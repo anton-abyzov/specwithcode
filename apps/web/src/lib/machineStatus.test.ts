@@ -299,7 +299,7 @@ describe("a send held while this machine catches up", () => {
   });
 
   it("says so when it did not go out, and where the message is", () => {
-    for (const reason of ["edited", "left", "timed-out", "stopped"] as const) {
+    for (const reason of ["edited", "left", "timed-out", "stopped", "not-ready"] as const) {
       const toast = heldSendStoppedToast(reason);
       expect(toast.title).toMatch(/^Not sent/);
       // Never a transport error's own words.

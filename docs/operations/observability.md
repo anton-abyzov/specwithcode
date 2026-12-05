@@ -142,13 +142,14 @@ waiting. Read CPU together with page faults:
 
 The event loop monitor runs on the loop it measures, so it reports nothing about a loop that never
 comes back, and a span cannot record the process dying. Those events go to a plain file instead:
-`<logsDir>/server-lifecycle.ndjson`, one JSON line each, capped at 1 MiB (the older half is dropped).
-It stays on the machine. Read it with `specweave-studio doctor`, which lists the lines in its window
-and fails when there are any.
+`<logsDir>/server-lifecycle.ndjson`, one JSON line each, capped at 1 MiB (the older half is dropped
+when the server starts and when it adds a line itself). It stays on the machine. Error text is
+written without secrets, emails or the home folder. Read it with `specweave-studio doctor`, which
+lists the lines in its window and fails when there are any.
 
 | `kind`            | Written when                                                                        | Written by                 |
 | ----------------- | ----------------------------------------------------------------------------------- | -------------------------- |
-| `fatal`           | An uncaught error is about to end the process. Has `errorName`, `message`, `stack`. | The process, synchronously |
+| `fatal`           | An uncaught error, or a failure of the server program, is about to end the process. | The process, synchronously |
 | `exit-unexpected` | The process exits with a non-zero code and nobody asked it to stop.                 | The process, synchronously |
 | `forced-exit`     | The process began to exit, or was asked to stop, and did not finish.                | The exit deadline helper   |
 | `stall`           | The event loop has not run for 10 s. Written while it is still stalled.             | The stall watchdog thread  |
@@ -163,18 +164,23 @@ supervises it (the desktop app, launchd, systemd) starts a new one:
   ignores `SIGTERM`. When the process begins to exit, the guard starts a small detached `/bin/sh`
   helper that ends it with `SIGKILL` after 5 s if it is still there. A stop request (`SIGTERM`,
   `SIGINT`) gets 120 s. The helper checks its own parent process, never the pid alone, so it cannot
-  signal a process that reused the pid.
+  signal a process that reused the pid. The guard's `exit` listener runs before every listener
+  registered earlier, so one that never returns cannot keep the helper from starting. On macOS the
+  helper first writes a 1 s sample of the process to `<logsDir>/stalls/<time>-exit-<pid>.sample.txt`:
+  the main thread's frames there name the step that never returned.
 - **Stall watchdog** (`apps/server/src/observability/StallWatchdog.ts`). A second thread in the
   server process watches a counter the event loop advances every second. After 10 s without a beat
   it writes the `stall` line and, on macOS, a 2 s process sample to
-  `<logsDir>/stalls/stall-<pid>-<time>.sample.txt` (newest 10 kept). The sample shows the native and
+  `<logsDir>/stalls/<time>-stall-<pid>.sample.txt` (newest 10 kept). The sample shows the native and
   JavaScript frames the main thread is stuck in. On Linux the line carries the main thread's state
   from `/proc`. After 60 s it ends the process with `SIGKILL`. It starts counting once the server
-  is ready, so startup work does not count. Time during which the watchdog thread did not run
-  either (the computer slept, the process was paused), a heap snapshot write and an attached
-  debugger do not count.
+  is ready, so startup work does not count. When the watchdog thread did not run either (the
+  computer slept, the process was paused) or the clock moved, the count starts over, so a server
+  gets the full 60 s again after a wake. A heap snapshot write and an attached debugger do not
+  count. The debugger is noticed within a second of attaching; to pause on a breakpoint sooner than
+  that, start the server with `STUDIO_STALL_EXIT_MS=0`.
 
-Neither guard runs on Windows.
+Neither guard runs on Windows. There the desktop app's check below is the only one.
 
 - `STUDIO_STALL_RECORD_MS`: stall time before the `stall` line and sample, default `10000`
 - `STUDIO_STALL_EXIT_MS`: stall time before the process ends itself, default `60000`; `0` turns the

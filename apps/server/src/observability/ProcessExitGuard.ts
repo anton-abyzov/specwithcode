@@ -13,7 +13,12 @@
  * with SIGKILL if it is still there. It tells "still there" by its own parent
  * process, never by pid alone: once the server is gone the helper has another
  * parent, so a reused pid is never signalled. Node keeps its first seconds of
- * teardown, so an uncaught error still reaches stderr.
+ * teardown, so an uncaught error still reaches stderr. On macOS the helper
+ * first writes a one-second sample of the hung process's native stacks, which
+ * is the only record of the step that never returned.
+ *
+ * The `exit` listener is put in front of every listener registered before it:
+ * a listener that never returns must not keep the helper from starting.
  *
  * The listeners stay for the life of the process on purpose: a graceful stop
  * ends in the same native teardown, after every Effect finalizer has run.
@@ -23,6 +28,7 @@
  * @module ProcessExitGuard
  */
 import * as NodeChildProcess from "node:child_process";
+import * as NodePath from "node:path";
 
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import * as Effect from "effect/Effect";
@@ -30,6 +36,7 @@ import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
 import { appendServerLifecycleSync, serverLifecyclePath } from "./serverLifecycleLog.ts";
+import { STALL_SAMPLES_DIR } from "./stallWatchdogThread.ts";
 
 /** How long Node's own teardown gets after the `exit` event. */
 const EXIT_DEADLINE_SECONDS = 5;
@@ -40,9 +47,11 @@ const EXIT_DEADLINE_SECONDS = 5;
  */
 const STOP_DEADLINE_SECONDS = 120;
 
-// $1 server pid, $2 seconds to wait, $3 lifecycle file, $4 reason.
+// $1 server pid, $2 seconds to wait, $3 lifecycle file, $4 reason, $5 folder for the sample.
 // The check runs every second so the helper leaves as soon as the server has.
+// The sample gets five seconds, and the parent is checked again after it.
 const HELPER_SCRIPT = [
+  "umask 077",
   "n=0",
   'while [ "$n" -lt "$2" ]; do',
   "  sleep 1",
@@ -50,6 +59,16 @@ const HELPER_SCRIPT = [
   '  [ "$parent" = "$1" ] || exit 0',
   "  n=$((n + 1))",
   "done",
+  'if [ -n "$5" ] && [ -x /usr/bin/sample ]; then',
+  '  mkdir -p "$5" 2>/dev/null',
+  '  /usr/bin/sample "$1" 1 -mayDie -file "$5/$(date -u +%Y-%m-%dT%H-%M-%SZ)-exit-$1.sample.txt" >/dev/null 2>&1 &',
+  "  s=$!",
+  "  i=0",
+  '  while kill -0 "$s" 2>/dev/null && [ "$i" -lt 5 ]; do sleep 1; i=$((i + 1)); done',
+  '  kill -9 "$s" 2>/dev/null',
+  "  parent=$(ps -o ppid= -p $$ 2>/dev/null | tr -d ' ')",
+  '  [ "$parent" = "$1" ] || exit 0',
+  "fi",
   'printf \'{"time":"%s","pid":%s,"kind":"forced-exit","role":"server","reason":"%s"}\\n\' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$4" >> "$3" 2>/dev/null',
   'kill -9 "$1"',
 ].join("\n");
@@ -60,6 +79,8 @@ export interface ExitDeadlineInput {
   readonly lifecyclePath: string;
   /** `exit`: the process began to exit. `stop`: it was asked to stop. */
   readonly reason: "exit" | "stop";
+  /** Where the sample of a process that is about to be ended goes (macOS). */
+  readonly samplesDir?: string;
 }
 
 /** The helper's command line. Values travel as arguments, never inside the script. */
@@ -77,6 +98,7 @@ export function exitDeadlineCommand(input: ExitDeadlineInput): {
       String(Math.max(1, Math.trunc(input.seconds))),
       input.lifecyclePath,
       input.reason,
+      input.samplesDir ?? "",
     ],
   };
 }
@@ -110,6 +132,7 @@ interface GuardedProcess {
     event: "exit" | "SIGTERM" | "SIGINT",
     listener: (...args: any[]) => void,
   ) => unknown;
+  readonly prependListener: (event: "exit", listener: (...args: any[]) => void) => unknown;
   readonly off: (
     event: "exit" | "SIGTERM" | "SIGINT",
     listener: (...args: any[]) => void,
@@ -129,25 +152,27 @@ export interface ExitGuardInput {
  *
  * The stop listeners assume another listener ends the process, as
  * `NodeRuntime.runMain` does; on their own they would only delay the stop
- * until the deadline.
+ * until the deadline. They leave after the first stop request, so a second
+ * signal is never held back by this guard.
  */
 export function installExitGuard(input: ExitGuardInput): () => void {
   const proc = input.proc ?? process;
   const spawn = input.spawn ?? NodeChildProcess.spawn;
   const lifecyclePath = serverLifecyclePath(input.logsDir);
+  const samplesDir = NodePath.join(input.logsDir, STALL_SAMPLES_DIR);
   let stopRequested = false;
-  let stopDeadlineStarted = false;
 
   const onStop = () => {
     stopRequested = true;
-    if (stopDeadlineStarted) return;
-    stopDeadlineStarted = true;
+    proc.off("SIGTERM", onStop);
+    proc.off("SIGINT", onStop);
     startExitDeadline(
       {
         pid: proc.pid,
         seconds: input.stopSeconds ?? STOP_DEADLINE_SECONDS,
         lifecyclePath,
         reason: "stop",
+        samplesDir,
       },
       spawn,
     );
@@ -167,6 +192,7 @@ export function installExitGuard(input: ExitGuardInput): () => void {
         seconds: input.exitSeconds ?? EXIT_DEADLINE_SECONDS,
         lifecyclePath,
         reason: "exit",
+        samplesDir,
       },
       spawn,
     );
@@ -174,7 +200,9 @@ export function installExitGuard(input: ExitGuardInput): () => void {
 
   proc.on("SIGTERM", onStop);
   proc.on("SIGINT", onStop);
-  proc.on("exit", onExit);
+  // First in line: a listener registered earlier that never returns would
+  // otherwise keep the deadline from ever starting.
+  proc.prependListener("exit", onExit);
   return () => {
     proc.off("SIGTERM", onStop);
     proc.off("SIGINT", onStop);

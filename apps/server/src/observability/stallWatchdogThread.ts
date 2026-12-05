@@ -51,9 +51,11 @@ export interface StallWatchdogStep {
  * One look at the beat counter.
  *
  * A stall is counted only over ticks of this thread that arrived on time. A
- * tick that arrives late means the whole process was held (the machine slept,
- * the process was paused, memory was swapped out), and that time is not the
- * event loop's fault.
+ * tick that arrives late, or a clock that moved, means the whole process was
+ * held (the machine slept, the process was paused, memory was swapped out).
+ * The count then starts over, so a server gets the full time again after a
+ * wake. `now` is the wall clock for that reason: a monotonic clock stands
+ * still during sleep and would hide the gap.
  */
 export function stallWatchdogStep(
   state: StallWatchdogState,
@@ -68,7 +70,7 @@ export function stallWatchdogStep(
     };
   }
   const onTime = gap >= 0 && gap <= input.tickMs * 3;
-  const stalledMs = onTime ? state.stalledMs + gap : state.stalledMs;
+  const stalledMs = onTime ? state.stalledMs + gap : 0;
   if (stalledMs >= input.exitMs) {
     return {
       state: { ...state, lastTickAt: input.now, stalledMs, recorded: true },
@@ -100,7 +102,8 @@ export interface StallWatchdogThreadData {
 
 /** File name of the lifecycle record; the same as `serverLifecycleLog.ts`. */
 const LIFECYCLE_FILE = "server-lifecycle.ndjson";
-const STALL_SAMPLES_DIR = "stalls";
+/** Folder under the logs folder for process samples; the exit helper writes there too. */
+export const STALL_SAMPLES_DIR = "stalls";
 
 /** The worker's source. `stepSource` is `stallWatchdogStep.toString()`. */
 export const stallWatchdogThreadSource = (stepSource: string): string => `
@@ -135,7 +138,8 @@ const takeSample = () => {
       try { fs.rmSync(path.join(samplesDir, name), { force: true }); } catch {}
     }
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    const file = path.join(samplesDir, "stall-" + pid + "-" + stamp + ".sample.txt");
+    // The time comes first, so sorting by name is sorting by age.
+    const file = path.join(samplesDir, stamp + "-stall-" + pid + ".sample.txt");
     const child = spawn("/usr/bin/sample", [String(pid), "2", "-mayDie", "-file", file], {
       detached: true,
       stdio: "ignore",
@@ -159,10 +163,10 @@ const mainThreadState = () => {
   }
 };
 
-let state = { lastBeat: Atomics.load(cells, 0), lastTickAt: performance.now(), stalledMs: 0, recorded: false };
+let state = { lastBeat: Atomics.load(cells, 0), lastTickAt: Date.now(), stalledMs: 0, recorded: false };
 setInterval(() => {
   const result = step(state, {
-    now: performance.now(),
+    now: Date.now(),
     beat: Atomics.load(cells, 0),
     watching: Atomics.load(cells, 1) === 1 && Atomics.load(cells, 2) === 0,
     tickMs,

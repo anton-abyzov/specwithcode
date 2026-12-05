@@ -15,7 +15,12 @@
  * @module serverLifecycleLog
  */
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+
+import { redactDiagnosticText } from "@specweave-studio/shared/crashReport";
+
+import { startsServer } from "../loginShellPathPrefetch.ts";
 
 const SERVER_LIFECYCLE_FILE = "server-lifecycle.ndjson";
 /** Past this size the older half is dropped before the next line is added. */
@@ -62,29 +67,48 @@ export interface ServerLifecycleRecord {
 export const serverLifecyclePath = (logsDir: string): string =>
   NodePath.join(logsDir, SERVER_LIFECYCLE_FILE);
 
-/** `server` for `serve` and for the desktop app's child, which has no subcommand. */
+/**
+ * `server` for every invocation that starts the server: `serve`, `start`, no
+ * subcommand, and the desktop app's child. `argv` is the whole `process.argv`.
+ */
 export function serverLifecycleRole(argv: ReadonlyArray<string>): "server" | "cli" {
-  return argv.includes("serve") || argv.includes("--bootstrap-fd") ? "server" : "cli";
+  return argv.includes("--bootstrap-fd") || startsServer(argv.slice(2)) ? "server" : "cli";
 }
 
 const MAX_TEXT = 8_000;
 
+const safeHomeDir = (): string | null => {
+  try {
+    return NodeOS.homedir();
+  } catch {
+    return null;
+  }
+};
+
 const clip = (value: string): string =>
   value.length > MAX_TEXT ? `${value.slice(0, MAX_TEXT)}…` : value;
 
-/** The error fields of a fatal record. Never throws, whatever was thrown. */
+/**
+ * The error fields of a fatal record. Never throws, whatever was thrown.
+ *
+ * `doctor` prints these and people paste its output, so secrets, emails and
+ * the home folder are removed the same way a crash report removes them.
+ */
 export function serverLifecycleErrorFields(
   error: unknown,
+  homeDir: string | null = safeHomeDir(),
 ): Pick<ServerLifecycleRecord, "errorName" | "message" | "stack"> {
   try {
     if (error instanceof Error) {
       return {
         errorName: clip(String(error.name || "Error")),
-        message: clip(String(error.message ?? "")),
-        ...(typeof error.stack === "string" ? { stack: clip(error.stack) } : {}),
+        message: clip(redactDiagnosticText(String(error.message ?? ""), homeDir)),
+        ...(typeof error.stack === "string"
+          ? { stack: clip(redactDiagnosticText(error.stack, homeDir)) }
+          : {}),
       };
     }
-    return { errorName: typeof error, message: clip(String(error)) };
+    return { errorName: typeof error, message: clip(redactDiagnosticText(String(error), homeDir)) };
   } catch {
     return { errorName: "unknown", message: "The thrown value could not be read." };
   }
@@ -97,6 +121,20 @@ function dropOlderHalf(path: string): void {
   const temporary = `${path}.${String(process.pid)}.tmp`;
   NodeFS.writeFileSync(temporary, kept, { mode: 0o600 });
   NodeFS.renameSync(temporary, path);
+}
+
+/**
+ * Trims a file that passed the cap. The watchdog thread and the exit helper
+ * add lines without checking the size, so the server calls this once at start,
+ * before either of them exists. Never throws.
+ */
+export function trimServerLifecycleSync(logsDir: string): void {
+  try {
+    const path = serverLifecyclePath(logsDir);
+    if (NodeFS.statSync(path).size > SERVER_LIFECYCLE_MAX_BYTES) dropOlderHalf(path);
+  } catch {
+    // No file yet, or it could not be trimmed.
+  }
 }
 
 /** Adds one line. Never throws: a record must not change how the process ends. */

@@ -34,6 +34,7 @@ import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
 import { forkParked } from "../serverActivation.ts";
+import { trimServerLifecycleSync } from "./serverLifecycleLog.ts";
 import {
   STALL_CELL_BEAT,
   STALL_CELL_INSPECTOR,
@@ -84,6 +85,8 @@ function inspectorOpen(): boolean {
 }
 
 export interface StallWatchdogHandle {
+  /** Settles once the thread runs. A thread that failed to start settles too. */
+  readonly online: Promise<void>;
   /** Starts counting. Before this the watchdog only follows the beat. */
   readonly arm: () => void;
   /** Stops counting until the returned function is called. Calls may nest. */
@@ -103,6 +106,8 @@ export interface StartStallWatchdogInput {
 /** Starts the beat and the thread. Throws when the worker cannot be created. */
 export function startStallWatchdog(input: StartStallWatchdogInput): StallWatchdogHandle {
   const tickMs = input.tickMs ?? STALL_TICK_MS;
+  // The thread adds lines without checking the file's size.
+  trimServerLifecycleSync(input.logsDir);
   const buffer = new SharedArrayBuffer(STALL_CELLS * Int32Array.BYTES_PER_ELEMENT);
   const cells = new Int32Array(buffer);
   const workerData: StallWatchdogThreadData = {
@@ -120,6 +125,11 @@ export function startStallWatchdog(input: StartStallWatchdogInput): StallWatchdo
     { eval: true, workerData },
   );
   // A watchdog that dies must never take the server with it, and never holds up its exit.
+  const online = new Promise<void>((resolve) => {
+    worker.once("online", () => resolve());
+    worker.once("error", () => resolve());
+    worker.once("exit", () => resolve());
+  });
   worker.on("error", () => {});
   worker.unref();
 
@@ -138,6 +148,7 @@ export function startStallWatchdog(input: StartStallWatchdogInput): StallWatchdo
       !armed ? STALL_MODE_OFF : pauses > 0 ? STALL_MODE_PAUSED : STALL_MODE_ARMED,
     );
   return {
+    online,
     arm: () => {
       armed = true;
       publish();

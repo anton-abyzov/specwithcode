@@ -581,7 +581,9 @@ export const HELD_SEND_TOAST = {
 } as const;
 
 /** What a held send that did not go out says, so nobody waits for it. */
-export function heldSendStoppedToast(reason: "edited" | "left" | "timed-out" | "stopped"): {
+export function heldSendStoppedToast(
+  reason: "edited" | "left" | "timed-out" | "stopped" | "not-ready",
+): {
   readonly title: string;
   readonly description: string;
 } {
@@ -605,6 +607,11 @@ export function heldSendStoppedToast(reason: "edited" | "left" | "timed-out" | "
       return {
         title: "Not sent: the connection to SpecWithCode on this machine failed",
         description: "Your message is still in the composer.",
+      };
+    case "not-ready":
+      return {
+        title: "Not sent automatically: the thread was not ready",
+        description: "Your message is still in the composer. Press Send.",
       };
   }
 }

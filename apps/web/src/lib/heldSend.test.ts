@@ -5,6 +5,7 @@ import {
   heldSendFingerprint,
   heldSendStep,
   type HeldSend,
+  heldSendWentNowhere,
 } from "./heldSend";
 
 const draft = {
@@ -88,5 +89,19 @@ describe("held send fingerprint", () => {
     expect(heldSendFingerprint({ ...draft, files: [{ id: "f-1" }] })).not.toBe(base);
     expect(heldSendFingerprint({ ...draft, threadContexts: [{}] })).not.toBe(base);
     expect(heldSendFingerprint(null)).toBe("empty");
+  });
+});
+
+describe("heldSendWentNowhere", () => {
+  const same = { fingerprintHeld: "a", fingerprintNow: "a", sendInFlight: false, heldAgain: false };
+
+  it("is true only for an unchanged draft that is neither on its way nor held again", () => {
+    expect(heldSendWentNowhere(same)).toBe(true);
+    // The send consumed the draft.
+    expect(heldSendWentNowhere({ ...same, fingerprintNow: "empty" })).toBe(false);
+    // Still being sent.
+    expect(heldSendWentNowhere({ ...same, sendInFlight: true })).toBe(false);
+    // This machine dropped again and the send is held once more.
+    expect(heldSendWentNowhere({ ...same, heldAgain: true })).toBe(false);
   });
 });

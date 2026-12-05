@@ -71,15 +71,38 @@ describe("stall watchdog step", () => {
     expect(run([5, 5, 5, 5, 6, 7], {})).toEqual([]);
   });
 
-  it("does not count time the watchdog itself did not run: the process was held", () => {
+  it("starts the count over when the watchdog itself did not run: the process was held", () => {
     // Five seconds stalled, then the next look arrives 30 minutes late (the machine slept).
     const at = (second: number) => (second <= 5 ? second * 1_000 : second * 1_000 + 1_800_000);
     const actions = run(
-      Array.from({ length: 12 }, () => 5),
+      Array.from({ length: 20 }, () => 5),
       { at },
     );
-    // Seconds 1 to 5 and 7 to 11 count; the late look at second 6 does not.
-    expect(actions).toEqual(["record@11:10000"]);
+    // The late look at second 6 clears the five seconds before it; ten more are needed.
+    expect(actions).toEqual(["record@16:10000"]);
+  });
+
+  it("never ends a server on the strength of what it counted before a sleep", () => {
+    // 58 seconds stalled, a sleep, then two seconds awake: 60 in all, yet no exit.
+    const at = (second: number) => (second <= 58 ? second * 1_000 : second * 1_000 + 3_600_000);
+    const actions = run(
+      Array.from({ length: 62 }, () => 5),
+      { at },
+    );
+    expect(actions).toEqual(["record@10:10000"]);
+  });
+
+  it("starts the count over when the clock moves back", () => {
+    const at = (second: number) => (second <= 5 ? second * 1_000 : second * 1_000 - 600_000);
+    const actions = run(
+      Array.from({ length: 14 }, () => 5),
+      { at },
+    );
+    expect(actions).toEqual([]);
+  });
+
+  it("names a sample by its time first, so the oldest is removed first whatever the pid", () => {
+    expect(stallWatchdogThreadSource("null")).toContain('stamp + "-stall-" + pid');
   });
 
   it("never counts while it is not watching, and starts over afterwards", () => {
@@ -135,6 +158,7 @@ describe("stall watchdog thread, in this process", () => {
     const logsDir = scratch();
     const watchdog = startStallWatchdog({ logsDir, platform: "test", thresholds, tickMs: 50 });
     try {
+      await watchdog.online;
       watchdog.arm();
       await settle(200);
       blockFor(900);
@@ -154,6 +178,7 @@ describe("stall watchdog thread, in this process", () => {
     const logsDir = scratch();
     const watchdog = startStallWatchdog({ logsDir, platform: "test", thresholds, tickMs: 50 });
     try {
+      await watchdog.online;
       await settle(150);
       blockFor(700);
       await settle(150);
@@ -191,7 +216,7 @@ const worker = new Worker(fs.readFileSync(process.env.THREAD_SOURCE, "utf8"), {
 worker.unref();
 setInterval(() => Atomics.add(view, 0, 1), 100);
 Atomics.store(view, 1, 1);
-process.stdout.write("armed\\n");
+worker.once("online", () => process.stdout.write("armed\\n"));
 if (process.env.BLOCK === "1") setTimeout(() => { for (;;) {} }, 300);
 `;
 

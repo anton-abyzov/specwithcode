@@ -175,6 +175,10 @@ import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as Observability from "./observability/Observability.ts";
 import * as HeapSnapshot from "./observability/HeapSnapshot.ts";
 import * as ProcessExitGuard from "./observability/ProcessExitGuard.ts";
+import {
+  appendServerLifecycleSync,
+  serverLifecycleErrorFields,
+} from "./observability/serverLifecycleLog.ts";
 import * as StallWatchdog from "./observability/StallWatchdog.ts";
 import * as DiskSpaceMonitor from "./observability/DiskSpaceMonitor.ts";
 import * as EventLoopMonitor from "./observability/EventLoopMonitor.ts";
@@ -1767,6 +1771,14 @@ export const runServer: Effect.Effect<
       ? Effect.void
       : Effect.gen(function* () {
           const config = yield* ServerConfig.ServerConfig;
+          // The local record first: it does not depend on the crash report
+          // switch, and a failure of the server program never reaches the
+          // process-level hook that writes it for an uncaught error.
+          appendServerLifecycleSync(config.logsDir, {
+            kind: "fatal",
+            role: "server",
+            ...serverLifecycleErrorFields(Cause.squash(cause)),
+          });
           recordFatalCrashReportSync({
             kind: "fatal",
             category: "server_program",

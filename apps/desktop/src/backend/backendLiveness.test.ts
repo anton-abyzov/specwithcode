@@ -77,6 +77,12 @@ describe("backend liveness step", () => {
     );
   });
 
+  it("does not add misses across a clock that moved back", () => {
+    const result = feed([...misses(10, 8), [5, false]]);
+    assert.strictEqual(result.unresponsiveAt, undefined);
+    assert.strictEqual(result.state.misses, 1);
+  });
+
   it("does not count while the backend says it blocks on purpose", () => {
     const held = Array.from({ length: 30 }, (_, index) => [10 + index * 10, false, true] as const);
     const result = feed([...held, ...misses(310, 8)]);

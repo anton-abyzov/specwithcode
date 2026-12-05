@@ -87,9 +87,10 @@ export function backendLivenessStep(
     };
   }
   // Checks are one interval apart plus one request. A longer gap means this
-  // side did not run either, so what came before it proves nothing.
-  const gapped =
-    state.lastCheckAt !== undefined && check.now - state.lastCheckAt > 3 * check.intervalMs;
+  // side did not run either, so what came before it proves nothing. A clock
+  // that moved back says the same: the time between the two checks is unknown.
+  const gap = state.lastCheckAt === undefined ? 0 : check.now - state.lastCheckAt;
+  const gapped = gap < 0 || gap > 3 * check.intervalMs;
   const misses = gapped ? 1 : state.misses + 1;
   return {
     state: {
@@ -146,8 +147,9 @@ export const watchBackendLiveness = <R>(input: {
       const answered = yield* input.check;
       const held = answered ? false : yield* input.isHeld ?? Effect.succeed(false);
       const now = yield* Clock.currentTimeMillis;
-      // Checks start one interval apart, however long a check took.
-      wait = Math.max(0, intervalMs - (now - startedAt));
+      // Checks start one interval apart, however long a check took. The wait
+      // never exceeds one interval, whatever the wall clock did meanwhile.
+      wait = Math.min(intervalMs, Math.max(0, intervalMs - (now - startedAt)));
       const step = backendLivenessStep(state, {
         now,
         answered,
@@ -157,7 +159,7 @@ export const watchBackendLiveness = <R>(input: {
       });
       state = step.state;
       if (step.unresponsive) {
-        return { misses: state.misses, silentMs: now - state.lastAnswerAt };
+        return { misses: state.misses, silentMs: Math.max(0, now - state.lastAnswerAt) };
       }
     }
   });

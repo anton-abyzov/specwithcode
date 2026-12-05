@@ -81,6 +81,12 @@ export function checkServerLifecycle(
     const count = counts.get(kind) ?? 0;
     return count === 0 ? [] : [`${count} ${LABELS[kind][count === 1 ? 0 : 1]}`];
   });
+  // A stall's end is named only when its start is outside the window or was
+  // trimmed from the file; otherwise one stall would be counted twice.
+  const ended = counts.get("stall-recovered") ?? 0;
+  if (parts.length === 0 && ended > 0) {
+    parts.push(`${ended} ${LABELS["stall-recovered"][ended === 1 ? 0 : 1]}`);
+  }
   const format = new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",

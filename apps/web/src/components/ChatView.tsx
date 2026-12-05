@@ -583,7 +583,12 @@ import {
   heldSendStoppedToast,
   isThisMachineCatchingUp,
 } from "../lib/machineStatus";
-import { heldSendFingerprint, heldSendStep, type HeldSend } from "../lib/heldSend";
+import {
+  heldSendFingerprint,
+  heldSendStep,
+  heldSendWentNowhere,
+  type HeldSend,
+} from "../lib/heldSend";
 import { isDesktopLocalConnectionTarget, isThisMachineTarget } from "../connection/desktopLocal";
 import { useEnvironmentDisconnectDelay } from "../hooks/useEnvironmentDisconnectDelay";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -12745,11 +12750,20 @@ export default function ChatView(props: ChatViewProps) {
     ComposerDispatchMode,
     ComposerSubmissionIntent
   > | null>(null);
-  const heldSendRef = useLatestRef(heldSend);
+  // Written together with the state, so the send handler reads the hold as it
+  // is now and not as it was at the last render.
+  const heldSendRef = useRef<HeldSend<ComposerDispatchMode, ComposerSubmissionIntent> | null>(null);
+  const updateHeldSend = useCallback(
+    (next: HeldSend<ComposerDispatchMode, ComposerSubmissionIntent> | null) => {
+      heldSendRef.current = next;
+      setHeldSend(next);
+    },
+    [],
+  );
   const cancelHeldSend = useCallback(() => {
-    setHeldSend(null);
+    updateHeldSend(null);
     toastManager.close(HELD_SEND_TOAST_ID);
-  }, []);
+  }, [updateHeldSend]);
   const onSend = async (
     e?: { preventDefault: () => void },
     dispatchMode: ComposerDispatchMode = "auto",
@@ -12933,7 +12947,7 @@ export default function ChatView(props: ChatViewProps) {
     ) {
       // This machine comes back by itself, so the send is held, not refused.
       const alreadyHeld = heldSendRef.current !== null;
-      setHeldSend({
+      updateHeldSend({
         threadKey: routeThreadKey,
         fingerprint: heldSendFingerprint(
           useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
@@ -15360,23 +15374,48 @@ export default function ChatView(props: ChatViewProps) {
         useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
       ),
       phase: activeEnvironmentConnectionPhase,
+      // Every state in which `onSend` returns without a word is part of the
+      // readiness, so the hold waits for it. Right after a reconnect the
+      // providers and the draft's machine can still be loading.
       composerReady:
         heldSendComposerReady &&
+        Boolean(activeThread) &&
+        environmentChangeRef.current === null &&
+        !draftMachinePendingRef.current &&
+        composerRef.current?.getSendContext()?.providerAvailable === true &&
         !sendInFlightRef.current &&
         !feedbackUploadsInFlightRef.current.has(routeThreadKey) &&
         readEnvironmentScope(environmentId, AuthOrchestrationOperateScope),
       nowMs: heldSendNowMs,
     });
     if (step === "wait") return;
-    setHeldSend(null);
+    updateHeldSend(null);
     toastManager.close(HELD_SEND_TOAST_ID);
     if (step === "send") {
-      void onSendRef.current(undefined, heldSend.dispatchMode, heldSend.submissionIntent);
+      const held = heldSend;
+      void onSendRef.current(undefined, held.dispatchMode, held.submissionIntent).then(() => {
+        // A held send never ends without a word, whatever `onSend` decided.
+        if (
+          heldSendWentNowhere({
+            fingerprintHeld: held.fingerprint,
+            fingerprintNow: heldSendFingerprint(
+              useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+            ),
+            sendInFlight: sendInFlightRef.current,
+            heldAgain: heldSendRef.current !== null,
+          })
+        ) {
+          toastManager.add(
+            stackedThreadToast({ type: "warning", ...heldSendStoppedToast("not-ready") }),
+          );
+        }
+      });
       return;
     }
     toastManager.add(stackedThreadToast({ type: "warning", ...heldSendStoppedToast(step) }));
   }, [
     activeEnvironmentConnectionPhase,
+    activeThread,
     composerDraftTarget,
     environmentId,
     heldSend,
@@ -15384,15 +15423,17 @@ export default function ChatView(props: ChatViewProps) {
     heldSendNowMs,
     onSendRef,
     routeThreadKey,
+    updateHeldSend,
   ]);
   // Closing the thread view with a send still held: say it was not sent.
   useEffect(
     () => () => {
       if (heldSendRef.current === null) return;
+      heldSendRef.current = null;
       toastManager.close(HELD_SEND_TOAST_ID);
       toastManager.add(stackedThreadToast({ type: "warning", ...heldSendStoppedToast("left") }));
     },
-    [heldSendRef],
+    [],
   );
   // Resend once the cancelled dispatch has settled and the composer is free.
   // Every state that makes `onSend` bail and wait is part of the readiness

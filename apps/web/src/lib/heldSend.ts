@@ -81,3 +81,18 @@ export function heldSendStep(
   if (now.phase !== "connected" && !isThisMachineCatchingUp(now.phase)) return "stopped";
   return now.nowMs - held.heldAtMs > HELD_SEND_MAX_WAIT_MS ? "timed-out" : "wait";
 }
+
+/**
+ * Whether a held send that was handed to the send handler went nowhere. The
+ * handler has returns that say nothing. A held send never ends that way: a
+ * draft that is unchanged, not on its way and not held again was not sent,
+ * and the thread says so.
+ */
+export function heldSendWentNowhere(input: {
+  readonly fingerprintHeld: string;
+  readonly fingerprintNow: string;
+  readonly sendInFlight: boolean;
+  readonly heldAgain: boolean;
+}): boolean {
+  return !input.heldAgain && !input.sendInFlight && input.fingerprintNow === input.fingerprintHeld;
+}

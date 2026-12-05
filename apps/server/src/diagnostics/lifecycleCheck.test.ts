@@ -78,6 +78,23 @@ describe("doctor: server process", () => {
     );
   });
 
+  it("names a stall's end when its start is outside the window", () => {
+    const text = [
+      line({ time: "2026-12-05T19:59:50Z", pid: 7, kind: "stall", stalledMs: 10_020 }),
+      line({ time: "2026-12-05T20:00:14Z", pid: 7, kind: "stall-recovered", stalledMs: 34_200 }),
+    ].join("\n");
+
+    const check = checkServerLifecycle(text, {
+      ...options,
+      sinceMs: Date.parse("2026-12-05T20:00:00Z"),
+    });
+
+    expect(check.level).toBe("fail");
+    expect(check.title).toBe("Server process: 1 stall that ended");
+    // Inside the window both lines are one stall, counted once.
+    expect(checkServerLifecycle(text, options).title).toBe("Server process: 1 stall");
+  });
+
   it("looks only at the window and never at one-shot commands", () => {
     const text = [
       line({ time: "2026-12-05T10:00:00Z", pid: 1, kind: "forced-exit", reason: "stop" }),

@@ -50,6 +50,7 @@ describe("exit guard listeners", () => {
     expect(started).toHaveLength(1);
     expect(helperOf(started[0])).toEqual({ pid: "777", seconds: "5", reason: "exit" });
     expect(started[0]?.args[5]).toBe(serverLifecyclePath(logsDir));
+    expect(started[0]?.args[7]).toBe(NodePath.join(logsDir, "stalls"));
     // A clean exit is not worth a line.
     expect(readServerLifecycleSync(logsDir)).toEqual([]);
   });
@@ -80,6 +81,35 @@ describe("exit guard listeners", () => {
     proc.emit("exit", 1);
     expect(started.map((start) => helperOf(start).reason)).toEqual(["stop", "exit"]);
     expect(readServerLifecycleSync(logsDir)).toEqual([]);
+  });
+
+  it("starts the deadline before a listener that was registered earlier, which may never return", () => {
+    const proc = fakeProcess(781);
+    const order: Array<string> = [];
+    proc.on("exit", () => order.push("earlier listener"));
+    installExitGuard({
+      logsDir: scratch(),
+      proc,
+      spawn: (file, args) => {
+        order.push("helper");
+        return fakeSpawn([])(file, args);
+      },
+    });
+
+    proc.emit("exit", 0);
+
+    expect(order).toEqual(["helper", "earlier listener"]);
+  });
+
+  it("stops listening after the first stop request, so a second signal is never held back", () => {
+    const proc = fakeProcess(782);
+    installExitGuard({ logsDir: scratch(), proc, spawn: fakeSpawn([]) });
+    expect(proc.listenerCount("SIGTERM")).toBe(1);
+
+    proc.emit("SIGINT");
+
+    expect(proc.listenerCount("SIGTERM")).toBe(0);
+    expect(proc.listenerCount("SIGINT")).toBe(0);
   });
 
   it("removes its listeners", () => {
@@ -135,11 +165,13 @@ process.exit(3);
 describe.skipIf(!posix)("exit deadline helper", () => {
   it("ends a process that never finishes exiting, and says so", async () => {
     const logsDir = scratch();
+    const samplesDir = NodePath.join(logsDir, "stalls");
     const command = exitDeadlineCommand({
       pid: 0,
       seconds: 1,
       lifecyclePath: serverLifecyclePath(logsDir),
       reason: "exit",
+      samplesDir,
     });
     const args = command.args.map((arg, index) => (index === 3 ? "__PID__" : arg));
 
@@ -149,9 +181,16 @@ describe.skipIf(!posix)("exit deadline helper", () => {
     });
 
     expect(result.signal).toBe("SIGKILL");
-    expect(result.ms).toBeLessThan(8_000);
+    expect(result.ms).toBeLessThan(12_000);
     const records = readServerLifecycleSync(logsDir);
     expect(records).toMatchObject([{ kind: "forced-exit", role: "server", reason: "exit" }]);
+    // macOS: the stacks of the process that would not exit were written first.
+    if (NodeFS.existsSync("/usr/bin/sample")) {
+      const samples = NodeFS.readdirSync(samplesDir);
+      expect(samples).toHaveLength(1);
+      expect(samples[0]).toMatch(/^\d{4}-\d{2}-\d{2}T[\d-]+Z-exit-\d+\.sample\.txt$/);
+      expect(NodeFS.statSync(NodePath.join(samplesDir, samples[0] ?? "")).size).toBeGreaterThan(0);
+    }
   }, 20_000);
 
   it("leaves a process that exits by itself alone", async () => {
