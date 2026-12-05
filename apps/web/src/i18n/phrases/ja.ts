@@ -4742,8 +4742,12 @@ export const ja: PhraseCatalog = {
   "No sign-ins on this machine yet. Add one under Settings > Providers.":
     "このマシンにはまだサインインがありません。設定 > プロバイダー で追加してください。",
   "No sign-ins: every launch is refused": "サインインなし: すべての起動が拒否されます",
+  "Couldn't check. To open this machine's projects from {machineLabel}, make a one-time link here and open it there.":
+    "確認できませんでした。{machineLabel} からこのマシンのプロジェクトを開くには、ここで 1 回限りのリンクを作成し、そちらで開いてください。",
   "No. To open this machine's projects from {machineLabel}, make a one-time link here and open it there.":
     "いいえ。{machineLabel} からこのマシンのプロジェクトを開くには、ここで 1 回限りのリンクを作成し、そちらで開いてください。",
+  "Yes. {machineLabel} already lists this machine; open it there from Settings > Machines.":
+    "はい。{machineLabel} にはこのマシンがすでに表示されています。そちらの設定 > マシンから開いてください。",
   "Not set up yet.": "まだ設定されていません。",
   "Nothing allowed yet: tick a project or pick All projects":
     "まだ何も許可されていません: プロジェクトにチェックを入れるか、「すべてのプロジェクト」を選んでください",

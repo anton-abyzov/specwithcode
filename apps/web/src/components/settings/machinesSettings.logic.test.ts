@@ -25,6 +25,7 @@ import {
   rejoinedMachineOf,
   replacedMachineRecords,
   sharedProjectRole,
+  seesThisMachineFrom,
   unseenFleetMachines,
   withAccountConnectState,
   type MachineProjectInput,
@@ -989,5 +990,27 @@ describe("old records of a machine that joined again", () => {
     const here = rows[0]!.projects.own[0]!;
     expect(here.role).toBe("coordinator");
     expect([here.roleLabel, here.elsewhere[0]?.roleLabel]).toEqual(["", ""]);
+  });
+});
+
+describe("seesThisMachineFrom", () => {
+  const listing = (status: string) => ({
+    machines: [{ environmentId: "env-here", status }],
+  });
+
+  it("answers yes when the other machine's fleet lists this one, reachable or not", () => {
+    expect(seesThisMachineFrom(listing("reachable"), "env-here")).toBe("yes");
+    // An unreachable entry still proves the listing; only the route is down.
+    expect(seesThisMachineFrom(listing("unreachable"), "env-here")).toBe("yes");
+  });
+
+  it("answers no for a missing entry or an address that answered as a different machine", () => {
+    expect(seesThisMachineFrom({ machines: [] }, "env-here")).toBe("no");
+    expect(seesThisMachineFrom(listing("identity-mismatch"), "env-here")).toBe("no");
+  });
+
+  it("answers unknown without a snapshot or a primary environment", () => {
+    expect(seesThisMachineFrom(null, "env-here")).toBe("unknown");
+    expect(seesThisMachineFrom(listing("reachable"), null)).toBe("unknown");
   });
 });

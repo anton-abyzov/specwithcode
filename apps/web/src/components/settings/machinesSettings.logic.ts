@@ -825,6 +825,28 @@ export function pairingLinkBaseUrl(input: {
   return null;
 }
 
+/** What the other machine's own fleet list says about this one. */
+export type SeesThisMachine = "yes" | "no" | "unknown";
+
+/**
+ * Whether the other machine's app lists this one, read from that machine's
+ * own fleet snapshot. No snapshot means this window could not ask it; an
+ * entry that answered as a different machine does not count as seeing.
+ */
+export function seesThisMachineFrom(
+  snapshot: {
+    readonly machines: ReadonlyArray<{
+      readonly environmentId: string;
+      readonly status: string;
+    }>;
+  } | null,
+  primaryEnvironmentId: string | null,
+): SeesThisMachine {
+  if (snapshot === null || primaryEnvironmentId === null) return "unknown";
+  const machine = snapshot.machines.find((m) => m.environmentId === primaryEnvironmentId);
+  return machine === undefined || machine.status === "identity-mismatch" ? "no" : "yes";
+}
+
 /** Where to paste the link on the other machine. */
 export function connectBothWaysInstruction(machineLabel: string): string {
   return `On ${machineLabel}, open Settings > Machines > Advanced > Saved connections > Add connection > Remote link and paste this link.`;

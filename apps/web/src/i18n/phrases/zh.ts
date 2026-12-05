@@ -4558,8 +4558,12 @@ export const zh: PhraseCatalog = {
   "No sign-ins on this machine yet. Add one under Settings > Providers.":
     "这台电脑上还没有登录。请在 设置 > 提供方 中添加。",
   "No sign-ins: every launch is refused": "没有登录：每次启动都会被拒绝",
+  "Couldn't check. To open this machine's projects from {machineLabel}, make a one-time link here and open it there.":
+    "无法检查。要从 {machineLabel} 打开这台电脑的项目，请在这里生成一次性链接，然后在那里打开。",
   "No. To open this machine's projects from {machineLabel}, make a one-time link here and open it there.":
     "否。要从 {machineLabel} 打开这台电脑的项目，请在这里生成一次性链接，然后在那里打开。",
+  "Yes. {machineLabel} already lists this machine; open it there from Settings > Machines.":
+    "是。{machineLabel} 已列出这台电脑；请在那里的设置 > 机器中打开。",
   "Not set up yet.": "尚未设置。",
   "Nothing allowed yet: tick a project or pick All projects":
     "尚未允许任何内容：请勾选一个项目或选择“所有项目”",

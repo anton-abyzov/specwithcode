@@ -1,7 +1,8 @@
 /**
- * "Its app sees this machine": app connections live in each app, so the other
- * machine's app opens a one-time link made here. Shown in a machine card's
- * Connection details.
+ * "Its app sees this machine": answered from the other machine's own fleet
+ * list when this window can read it; otherwise app connections live in each
+ * app, so the other machine's app opens a one-time link made here. Shown in
+ * a machine card's Connection details.
  *
  * @module ConnectBothWays
  */
@@ -35,7 +36,9 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   connectBothWaysInstruction,
   pairingLinkBaseUrl,
+  seesThisMachineFrom,
   type MachineRowModel,
+  type SeesThisMachine,
 } from "./machinesSettings.logic";
 import { resolveDesktopPairingUrl } from "./pairingUrls";
 import { DetailLine } from "./DetailLine";
@@ -133,6 +136,7 @@ export function ConnectBothWays({
   return (
     <ConnectBothWaysView
       machineLabel={nickname}
+      sees={seesThisMachineFrom(there.snapshot, primaryEnvironmentId)}
       canCreate={canCreate}
       creating={creating}
       created={created}
@@ -160,6 +164,7 @@ async function copyText(value: string, what: string) {
 
 export function ConnectBothWaysView({
   machineLabel,
+  sees,
   canCreate,
   creating,
   created,
@@ -168,6 +173,8 @@ export function ConnectBothWaysView({
   onDone,
 }: {
   machineLabel: string;
+  /** What the other machine's own fleet list says about this one. */
+  sees: SeesThisMachine;
   canCreate: boolean;
   creating: boolean;
   created: CreatedLink | null;
@@ -183,13 +190,27 @@ export function ConnectBothWaysView({
     >
       {teamRulesLock !== null ? (
         <TeamRulesLockNote lock={teamRulesLock} />
+      ) : created === null && sees === "yes" ? (
+        <p className="text-xs text-muted-foreground">
+          {tx(
+            "Yes. {machineLabel} already lists this machine; open it there from Settings > Machines.",
+            {
+              machineLabel,
+            },
+          )}
+        </p>
       ) : created === null ? (
         <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs text-muted-foreground">
-            {tx(
-              "No. To open this machine's projects from {machineLabel}, make a one-time link here and open it there.",
-              { machineLabel },
-            )}
+            {sees === "no"
+              ? tx(
+                  "No. To open this machine's projects from {machineLabel}, make a one-time link here and open it there.",
+                  { machineLabel },
+                )
+              : tx(
+                  "Couldn't check. To open this machine's projects from {machineLabel}, make a one-time link here and open it there.",
+                  { machineLabel },
+                )}
           </p>
           <Button
             className="shrink-0 self-start sm:self-auto"
