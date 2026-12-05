@@ -37,3 +37,5 @@ CREATE INDEX `idx_relay_connect_entitlements_user` ON `relay_connect_entitlement
 CREATE UNIQUE INDEX `idx_relay_connect_entitlements_external_ref` ON `relay_connect_entitlements` (`external_ref`);--> statement-breakpoint
 CREATE INDEX `idx_relay_environment_links_install` ON `relay_environment_links` (`install_hash`,`revoked_at`);--> statement-breakpoint
 UPDATE relay_managed_endpoint_allocations SET pool='granted' WHERE user_id IN (SELECT user_id FROM relay_managed_tunnel_limits);
+--> statement-breakpoint
+UPDATE relay_managed_endpoint_allocations SET tunnel_recorded_at = updated_at WHERE tunnel_id IS NOT NULL;

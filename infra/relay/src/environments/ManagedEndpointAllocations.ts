@@ -393,7 +393,10 @@ const cloudflareTunnelCount = (
     where not (n.user_id = ${input.userId} and n.environment_id = ${input.environmentId})
       and (
         (n.tunnel_recorded_at > c.checked_at and n.tunnel_deleted_at is null)
-        or ((n.tunnel_id is null or n.tunnel_deleted_at is not null) and n.updated_at > ${inFlightSince})
+        or (
+          (n.tunnel_id is null or (n.tunnel_deleted_at is not null and n.updated_at > n.tunnel_deleted_at))
+          and n.updated_at > ${inFlightSince}
+        )
       )
   )
   from relay_tunnel_census c where c.id = ${CLOUDFLARE_ACCOUNT_CENSUS_ID}
@@ -678,7 +681,7 @@ export const make = Effect.gen(function* () {
           tunnelReleasedAt: null,
           tunnelDeletedAt: null,
           updatedAt: recordedAt,
-          tunnelRecordedAt: sql`case when ${relayManagedEndpointAllocations.tunnelId} = ${input.tunnelId} then coalesce(${relayManagedEndpointAllocations.tunnelRecordedAt}, ${recordedAt}) else ${recordedAt} end`,
+          tunnelRecordedAt: sql`case when ${relayManagedEndpointAllocations.tunnelId} = ${input.tunnelId} then ${relayManagedEndpointAllocations.tunnelRecordedAt} else ${recordedAt} end`,
           generation: sql`${relayManagedEndpointAllocations.generation} + 1`,
         })
         .where(

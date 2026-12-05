@@ -64,7 +64,7 @@ describe("the connect guardrails migration", () => {
 
     const allocations = database
       .prepare(
-        "select user_id, tunnel_id, dns_record_id, generation, pool, tunnel_deleted_at from relay_managed_endpoint_allocations order by user_id",
+        "select user_id, tunnel_id, dns_record_id, generation, pool, tunnel_deleted_at, tunnel_recorded_at from relay_managed_endpoint_allocations order by user_id",
       )
       .all();
     expect(allocations).toEqual([
@@ -75,6 +75,7 @@ describe("the connect guardrails migration", () => {
         generation: 3,
         pool: "free",
         tunnel_deleted_at: null,
+        tunnel_recorded_at: at,
       },
       {
         user_id: "vip",
@@ -83,6 +84,7 @@ describe("the connect guardrails migration", () => {
         generation: 3,
         pool: "granted",
         tunnel_deleted_at: null,
+        tunnel_recorded_at: at,
       },
     ]);
     const link = database
