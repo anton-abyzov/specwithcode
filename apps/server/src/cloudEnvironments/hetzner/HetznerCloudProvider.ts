@@ -187,6 +187,22 @@ export const makeHetznerProvider = Effect.fnUntraced(function* (options: Hetzner
 
   const get = <A, I>(operation: string, path: string, schema: Schema.Codec<A, I>) =>
     send(operation, HttpClientRequest.get(`${baseUrl}${path}`), schema);
+  /** Hetzner pages lists at 50: follow until a short page (at most 20 pages, 1,000 items). */
+  const listAll = <A, I, T>(
+    operation: string,
+    path: string,
+    schema: Schema.Codec<A, I>,
+    pick: (page: A) => ReadonlyArray<T>,
+  ): Effect.Effect<ReadonlyArray<T>, CloudProviderError> =>
+    Effect.gen(function* () {
+      const all: T[] = [];
+      for (let page = 1; page <= 20; page++) {
+        const items = pick(yield* get(operation, `${path}&per_page=50&page=${page}`, schema));
+        all.push(...items);
+        if (items.length < 50) break;
+      }
+      return all;
+    });
   const post = <A, I>(
     operation: string,
     path: string,
@@ -443,14 +459,15 @@ export const makeHetznerProvider = Effect.fnUntraced(function* (options: Hetzner
         yield* del("sleep", `/servers/${serverId}`);
         // Past this point sleep has succeeded: an older snapshot left behind costs
         // cents and goes with the next sleep or destroy, so its cleanup cannot fail it.
-        yield* get(
+        yield* listAll(
           "sleep",
-          `/images?type=snapshot&per_page=50&label_selector=${selector(environmentKey)}`,
+          `/images?type=snapshot&label_selector=${selector(environmentKey)}`,
           ImagesResponse,
+          (page) => page.images,
         ).pipe(
           Effect.flatMap((older) =>
             Effect.forEach(
-              older.images.filter((image) => image.id !== snapshotId),
+              older.filter((image) => image.id !== snapshotId),
               (image) => del("sleep", `/images/${image.id}`).pipe(Effect.ignore),
               { discard: true },
             ),
@@ -467,41 +484,54 @@ export const makeHetznerProvider = Effect.fnUntraced(function* (options: Hetzner
 
     wake: (input) => createServer("wake", { ...input, image: input.snapshotId }),
 
+    removeServers: ({ environmentKey }) =>
+      listAll(
+        "delete",
+        `/servers?label_selector=${selector(environmentKey)}`,
+        ServersResponse,
+        (page) => page.servers,
+      ).pipe(
+        Effect.flatMap((servers) =>
+          Effect.forEach(servers, (server) => del("delete", `/servers/${server.id}`), {
+            discard: true,
+          }),
+        ),
+      ),
+
     destroy: ({ environmentKey }) =>
       Effect.gen(function* () {
-        const servers = yield* get(
+        const servers = yield* listAll(
           "destroy",
-          `/servers?per_page=50&label_selector=${selector(environmentKey)}`,
+          `/servers?label_selector=${selector(environmentKey)}`,
           ServersResponse,
+          (page) => page.servers,
         );
-        yield* Effect.forEach(
-          servers.servers,
-          (server) => del("destroy", `/servers/${server.id}`),
-          {
-            discard: true,
-          },
-        );
-        const images = yield* get(
+        yield* Effect.forEach(servers, (server) => del("destroy", `/servers/${server.id}`), {
+          discard: true,
+        });
+        const images = yield* listAll(
           "destroy",
-          `/images?type=snapshot&per_page=50&label_selector=${selector(environmentKey)}`,
+          `/images?type=snapshot&label_selector=${selector(environmentKey)}`,
           ImagesResponse,
+          (page) => page.images,
         );
-        yield* Effect.forEach(images.images, (image) => del("destroy", `/images/${image.id}`), {
+        yield* Effect.forEach(images, (image) => del("destroy", `/images/${image.id}`), {
           discard: true,
         });
         // An IP deleted with its server may still list for a moment; deleting it again is fine.
-        const ips = yield* get(
+        const ips = yield* listAll(
           "destroy",
-          `/primary_ips?per_page=50&label_selector=${selector(environmentKey)}`,
+          `/primary_ips?label_selector=${selector(environmentKey)}`,
           PrimaryIpsResponse,
+          (page) => page.primary_ips,
         );
-        yield* Effect.forEach(ips.primary_ips, (ip) => del("destroy", `/primary_ips/${ip.id}`), {
+        yield* Effect.forEach(ips, (ip) => del("destroy", `/primary_ips/${ip.id}`), {
           discard: true,
         });
         return {
-          servers: servers.servers.length,
-          snapshots: images.images.length,
-          primaryIps: ips.primary_ips.length,
+          servers: servers.length,
+          snapshots: images.length,
+          primaryIps: ips.length,
         };
       }),
   };

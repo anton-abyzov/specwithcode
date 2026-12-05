@@ -187,4 +187,17 @@ describe("HetznerCloudProvider contract", () => {
       expect(fake.servers.has(other.serverId)).toBe(true);
     }),
   );
+
+  it.live("destroy follows Hetzner's pages past 50 servers", () =>
+    Effect.gen(function* () {
+      const { fake, provider } = setup();
+      const hetzner = yield* provider;
+      for (let index = 0; index < 55; index++) {
+        yield* hetzner.create({ ...createInput, name: `swc-env-abc123-${index}` });
+      }
+      const removed = yield* hetzner.destroy({ environmentKey: KEY });
+      expect(removed.servers).toBe(55);
+      expect(fake.servers.size).toBe(0);
+    }),
+  );
 });

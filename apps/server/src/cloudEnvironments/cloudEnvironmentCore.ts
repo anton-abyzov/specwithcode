@@ -391,11 +391,28 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
           userData,
         }),
       ).pipe(
+        // A timeout or dropped answer may still have made the server: delete what
+        // carries this key, and forget the record only once nothing can bill.
         Effect.tapError(() =>
-          mutate((file) => [
-            { ...file, environments: file.environments.filter((entry) => entry.id !== key) },
-            undefined,
-          ]),
+          Effect.gen(function* () {
+            const cleared =
+              (yield* provider.removeServers({ environmentKey: key }).pipe(Effect.result))._tag ===
+              "Success";
+            if (cleared) {
+              yield* mutate((file) => [
+                { ...file, environments: file.environments.filter((entry) => entry.id !== key) },
+                undefined,
+              ]);
+            } else {
+              yield* updateEnvironment(key, () => ({
+                state: "failed",
+                enrolmentHash: null,
+                enrolmentExpiresAt: null,
+                detail:
+                  "Create stopped and Hetzner could not be checked for a half-made server, so one may bill: destroy it here.",
+              }));
+            }
+          }),
         ),
         Effect.ensuring(Effect.sync(() => inFlight.delete(key))),
       );
@@ -554,12 +571,20 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
         }),
       ).pipe(
         Effect.tapError((error) =>
-          updateEnvironment(id, () => ({
-            state: previous.state,
-            detail: `Wake stopped; the snapshot is unchanged. ${error.reason}`,
-            enrolmentHash: null,
-            enrolmentExpiresAt: null,
-          })),
+          Effect.gen(function* () {
+            // As for create: a server the failed call still made is deleted (snapshot kept).
+            const cleared =
+              (yield* provider.removeServers({ environmentKey: id }).pipe(Effect.result))._tag ===
+              "Success";
+            yield* updateEnvironment(id, () => ({
+              state: cleared ? previous.state : "failed",
+              detail: cleared
+                ? `Wake stopped; the snapshot is unchanged. ${error.reason}`
+                : `Wake stopped and Hetzner could not be checked for a half-made server, so one may bill: destroy it here, or wake again. ${error.reason}`,
+              enrolmentHash: null,
+              enrolmentExpiresAt: null,
+            }));
+          }),
         ),
         Effect.ensuring(Effect.sync(() => inFlight.delete(id))),
       );
@@ -851,10 +876,36 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
    * back to its snapshot; a new one is removed; one that linked but never joined
    * the fleet is kept and flagged.
    */
-  const expireEnrolment = (environment: StoredCloudEnvironment) =>
+  const expiring = new Set(["creating", "linking", "waking"]);
+  /**
+   * Runs under the broker link lock, so no link is in flight. The claim re-reads
+   * the record and ends its enrolment in one write: a link after it is refused,
+   * and a destroy waits while the id is in flight.
+   */
+  const expireEnrolment = (id: string) =>
+    linkLock.withPermits(1)(
+      Effect.gen(function* () {
+        const provider = yield* requireProvider.pipe(Effect.orElseSucceed(() => null));
+        if (provider === null) return;
+        const environment = yield* claim(
+          id,
+          (current) =>
+            expiring.has(current.state) &&
+            !inFlight.has(current.id) &&
+            current.enrolmentExpiresAt !== null &&
+            Date.parse(current.enrolmentExpiresAt) <= now(),
+          () => ({ enrolmentHash: null, enrolmentExpiresAt: null }),
+        );
+        if (environment === null) return;
+        inFlight.add(id);
+        yield* expireClaimed(environment, provider).pipe(
+          Effect.ensuring(Effect.sync(() => inFlight.delete(id))),
+        );
+      }),
+    );
+
+  const expireClaimed = (environment: StoredCloudEnvironment, provider: CloudEnvironmentProvider) =>
     Effect.gen(function* () {
-      const provider = yield* requireProvider.pipe(Effect.orElseSucceed(() => null));
-      if (provider === null) return;
       if (environment.snapshotId !== null) {
         const removed =
           environment.serverId === null ||
@@ -898,19 +949,13 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
   const idleSweep = Effect.gen(function* () {
     yield* flushPendingUnlinks;
     for (const environment of (yield* ports.store.read).environments) {
-      if (inFlight.has(environment.id)) continue;
-      if (
-        environment.state !== "creating" &&
-        environment.state !== "linking" &&
-        environment.state !== "waking"
-      )
-        continue;
+      if (inFlight.has(environment.id) || !expiring.has(environment.state)) continue;
       if (
         environment.enrolmentExpiresAt === null ||
         Date.parse(environment.enrolmentExpiresAt) > now()
       )
         continue;
-      yield* expireEnrolment(environment);
+      yield* expireEnrolment(environment.id);
     }
     const file = yield* ports.store.read;
     const slept: string[] = [];

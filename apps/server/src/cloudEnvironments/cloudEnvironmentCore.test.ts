@@ -9,7 +9,7 @@ import {
   type CloudEnvironmentStoreFile,
   type RelayAnswer,
 } from "./cloudEnvironmentPorts.ts";
-import { makeFakeHetzner } from "./hetzner/fakeHetzner.testkit.ts";
+import { makeFakeHetzner, type FakeHetznerOptions } from "./hetzner/fakeHetzner.testkit.ts";
 import { makeHetznerProvider } from "./hetzner/HetznerCloudProvider.ts";
 
 const HETZNER_TOKEN = "hetzner-token-0123456789abcdef";
@@ -57,11 +57,12 @@ interface Options {
   readonly serverBearer?: string | null;
   readonly maxTunnels?: number | null;
   readonly brokerAddress?: string | null;
+  readonly hetzner?: FakeHetznerOptions;
 }
 
 const setup = (options: Options = {}) =>
   Effect.gen(function* () {
-    const hetzner = makeFakeHetzner({ token: HETZNER_TOKEN });
+    const hetzner = makeFakeHetzner({ token: HETZNER_TOKEN, ...options.hetzner });
     const relay = makeFakeRelay(options.maxTunnels === undefined ? 3 : options.maxTunnels);
     let file: CloudEnvironmentStoreFile = EMPTY_STORE;
     let token: string | null = HETZNER_TOKEN;
@@ -456,6 +457,33 @@ describe("cloud environment lifecycle (mocked Hetzner)", () => {
       const environment = (yield* t.core.snapshot).environments[0]!;
       expect(environment).toMatchObject({ state: "sleeping", serverId: null });
       expect(environment.snapshotId).not.toBeNull();
+    }),
+  );
+
+  it.live("a create whose answer was lost still deletes the server it made", () =>
+    Effect.gen(function* () {
+      const t = yield* setup({ hetzner: { createAnswerLost: true } });
+      yield* Effect.flip(t.core.create({ label: "Build box", sizeId: "cpx22", location: "hel1" }));
+      expect(t.hetzner.servers.size).toBe(0);
+      expect((yield* t.core.snapshot).environments).toEqual([]);
+    }),
+  );
+
+  it.live("after its enrolment expires, a late link is refused and nothing is marked linked", () =>
+    Effect.gen(function* () {
+      const t = yield* setup({ serverBearer: null });
+      yield* t.core.create({ label: "Build box", sizeId: "cpx22", location: "hel1" });
+      const code = t.userData.at(-1)!.enrolmentCode;
+      t.advance(31 * 60_000);
+      yield* t.core.idleSweep;
+      yield* t.core.linkStep({ id: "env-abc123", clerkToken: "window-token" });
+      const link = yield* t.core.brokerLink(code, { vm: "vm-env" });
+      expect(link.status).toBe(401);
+      expect((yield* t.core.snapshot).environments[0]).toMatchObject({
+        state: "failed",
+        slotHeld: false,
+      });
+      expect(t.relay.linked.has("vm-env")).toBe(false);
     }),
   );
 });

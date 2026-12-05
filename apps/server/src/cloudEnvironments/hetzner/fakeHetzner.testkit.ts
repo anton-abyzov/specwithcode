@@ -40,6 +40,8 @@ export interface FakeHetznerOptions {
   readonly snapshotFails?: boolean;
   /** The server ignores the graceful shutdown. */
   readonly ignoresShutdown?: boolean;
+  /** Creating a server makes it, then answers 503 (a dropped answer). */
+  readonly createAnswerLost?: boolean;
   /** Deleting a snapshot answers 500. */
   readonly imageDeleteFails?: boolean;
 }
@@ -145,9 +147,12 @@ export const makeFakeHetzner = (options: FakeHetznerOptions = {}) => {
     }
     if (root === "servers") {
       if (request.method === "GET" && idText === undefined) {
+        const perPage = Number(url.searchParams.get("per_page") ?? "25");
+        const page = Number(url.searchParams.get("page") ?? "1");
         return json(request, 200, {
           servers: [...servers.values()]
             .filter((server) => matches(server.labels, selector))
+            .slice((page - 1) * perPage, page * perPage)
             .map((server) => ({ id: server.id, status: server.status })),
         });
       }
@@ -186,6 +191,7 @@ export const makeFakeHetzner = (options: FakeHetznerOptions = {}) => {
           primaryIpId: ipId,
         };
         servers.set(serverId, server);
+        if (options.createAnswerLost) return json(request, 503, { error: { code: "unavailable" } });
         return json(request, 201, {
           server: { id: serverId, status: "initializing" },
           action: action(),

@@ -139,8 +139,11 @@ export const layer = Layer.effect(
       // The macOS login Keychain first (the owner's choice); the private secret
       // store on Linux, or when the Keychain refuses (locked, no login session).
       token: {
-        get: Effect.flatMap(keychain.get, (fromKeychain) =>
-          fromKeychain !== null ? Effect.succeed(fromKeychain) : fileToken.get,
+        // The file holds a token only when the Keychain refused the last save (a
+        // Keychain save clears it), so it is read first: a stale Keychain copy that
+        // could not be removed while locked never shadows the newer token.
+        get: Effect.flatMap(fileToken.get, (fromFile) =>
+          fromFile !== null ? Effect.succeed(fromFile) : keychain.get,
         ),
         set: (token) =>
           Effect.flatMap(keychain.set(token), (inKeychain) =>
