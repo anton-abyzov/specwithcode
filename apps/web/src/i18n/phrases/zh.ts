@@ -4567,8 +4567,8 @@ export const zh: PhraseCatalog = {
   "Nothing to choose on this machine yet.": "这台电脑上还没有可选的内容。",
   "Off: agents on {machine} can start work here, but cannot create, change, run or delete scheduled routines on this machine. Turn it on if {machine} should set up recurring work here.":
     "关闭时：{machine} 上的智能体可以在这里开始工作，但不能创建、更改、运行或删除这台电脑上的定时例行任务。如果 {machine} 需要在这里设置周期性工作，请开启。",
-  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Revoke under Who can run work here in Settings > Machines.":
-    "现在 {coordinatorLabel} 上的智能体可以选择这台电脑。请在这里保持 SpecWithCode 打开；这台电脑睡眠或应用关闭时，它在那里会显示为无响应。要停止，请在 设置 > 机器 的“谁可以在这里运行工作”下选择“撤销”。",
+  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Stop under Who can run work here in Settings > Machines.":
+    "现在 {coordinatorLabel} 上的智能体可以选择这台电脑。请在这里保持 SpecWithCode 打开；这台电脑睡眠或应用关闭时，它在那里会显示为无响应。要停止，请在 设置 > 机器 的“谁可以在这里运行工作”下选择“停止”。",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "开启时：{machine} 上的智能体可以在它可用的项目中，创建、更改、运行和删除这台电脑上的定时例行任务。关闭后，它们仍可在这里开始工作，但不会动定时任务。",
   "Opening {label} through SpecWithCode Connect…": "正在通过 SpecWithCode Connect 打开 {label}…",

@@ -4774,8 +4774,8 @@ export const es: PhraseCatalog = {
   "Nothing to choose on this machine yet.": "Aún no hay nada que elegir en esta máquina.",
   "Off: agents on {machine} can start work here, but cannot create, change, run or delete scheduled routines on this machine. Turn it on if {machine} should set up recurring work here.":
     "Desactivado: los agentes de {machine} pueden iniciar trabajo aquí, pero no pueden crear, cambiar, ejecutar ni eliminar rutinas programadas en esta máquina. Actívalo si {machine} debe configurar trabajo recurrente aquí.",
-  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Revoke under Who can run work here in Settings > Machines.":
-    "En {coordinatorLabel}, los agentes ya pueden elegir esta máquina. Mantén SpecWithCode abierto aquí; mientras esta máquina duerme o la app está cerrada, allí aparece como que no responde. Para detenerlo, elige Revocar en Quién puede ejecutar trabajo aquí, en Ajustes > Máquinas.",
+  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Stop under Who can run work here in Settings > Machines.":
+    "En {coordinatorLabel}, los agentes ya pueden elegir esta máquina. Mantén SpecWithCode abierto aquí; mientras esta máquina duerme o la app está cerrada, allí aparece como que no responde. Para detenerlo, elige Detener en Quién puede ejecutar trabajo aquí, en Ajustes > Máquinas.",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "Activado: los agentes de {machine} pueden crear, cambiar, ejecutar y eliminar rutinas programadas en esta máquina, en los proyectos que puede usar. Desactívalo para que puedan iniciar trabajo aquí sin tocar las programaciones.",
   "Opening {label} through SpecWithCode Connect…":

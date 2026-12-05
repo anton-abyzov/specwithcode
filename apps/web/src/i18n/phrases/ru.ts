@@ -4744,8 +4744,8 @@ export const ru: PhraseCatalog = {
   "Nothing to choose on this machine yet.": "На этой машине пока нечего выбрать.",
   "Off: agents on {machine} can start work here, but cannot create, change, run or delete scheduled routines on this machine. Turn it on if {machine} should set up recurring work here.":
     "Выключено: агенты на {machine} могут запускать здесь работу, но не могут создавать, менять, запускать или удалять запланированные рутины на этой машине. Включите, если {machine} должна настраивать здесь повторяющуюся работу.",
-  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Revoke under Who can run work here in Settings > Machines.":
-    "На {coordinatorLabel} агенты теперь могут выбирать эту машину. Держите SpecWithCode открытым здесь: пока машина спит или приложение закрыто, там она отображается как не отвечающая. Чтобы прекратить, нажмите «Отозвать» в разделе «Кто может запускать здесь работу» в «Настройки > Машины».",
+  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Stop under Who can run work here in Settings > Machines.":
+    "На {coordinatorLabel} агенты теперь могут выбирать эту машину. Держите SpecWithCode открытым здесь: пока машина спит или приложение закрыто, там она отображается как не отвечающая. Чтобы остановить, нажмите «Остановить» в разделе «Кто может запускать здесь работу» в «Настройки > Машины».",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "Включено: агенты на {machine} могут создавать, менять, запускать и удалять запланированные рутины на этой машине в доступных ей проектах. Выключите, чтобы они могли запускать здесь работу, но не трогали расписания.",
   "Opening {label} through SpecWithCode Connect…": "Открываем {label} через SpecWithCode Connect…",

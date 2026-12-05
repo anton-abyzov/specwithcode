@@ -415,7 +415,7 @@ describe("allowing the chosen machine", () => {
     expect(refreshGrants).toHaveBeenCalled();
     expect(view.text()).toContain("M1 can run work here · Full access · renews by itself");
     expect(view.text()).toContain("On M1: done");
-    expect(view.text()).toContain("choose Revoke under Who can run work here");
+    expect(view.text()).toContain("choose Stop under Who can run work here");
     expect(view.text()).toContain("Once M4 is open on M1");
     expect(view.text()).toContain("choose “Add to another machine…”");
     expect(view.text()).toContain("choose M4 under “Run on”");

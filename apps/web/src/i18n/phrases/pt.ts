@@ -4758,8 +4758,8 @@ export const pt: PhraseCatalog = {
   "Nothing to choose on this machine yet.": "Ainda não há nada para escolher nesta máquina.",
   "Off: agents on {machine} can start work here, but cannot create, change, run or delete scheduled routines on this machine. Turn it on if {machine} should set up recurring work here.":
     "Desligado: agentes em {machine} podem iniciar trabalho aqui, mas não podem criar, alterar, executar nem excluir rotinas agendadas nesta máquina. Ligue se {machine} deve configurar trabalho recorrente aqui.",
-  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Revoke under Who can run work here in Settings > Machines.":
-    "Em {coordinatorLabel}, os agentes já podem escolher esta máquina. Mantenha o SpecWithCode aberto aqui; enquanto esta máquina dorme ou o app está fechado, ela aparece lá como sem resposta. Para parar, escolha Revogar em Quem pode executar trabalho aqui, em Configurações > Máquinas.",
+  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Stop under Who can run work here in Settings > Machines.":
+    "Em {coordinatorLabel}, os agentes já podem escolher esta máquina. Mantenha o SpecWithCode aberto aqui; enquanto esta máquina dorme ou o app está fechado, ela aparece lá como sem resposta. Para parar, escolha Parar em Quem pode executar trabalho aqui, em Configurações > Máquinas.",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "Ligado: agentes em {machine} podem criar, alterar, executar e excluir rotinas agendadas nesta máquina, nos projetos que ela pode usar. Desligue para que iniciem trabalho aqui sem mexer nos agendamentos.",
   "Opening {label} through SpecWithCode Connect…": "Abrindo {label} pelo SpecWithCode Connect…",

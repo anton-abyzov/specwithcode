@@ -571,7 +571,6 @@ export function MachineWorkGrantsList({
   canManage,
   pending,
   error,
-  notice,
   onRefresh,
   onChange,
 }: {
@@ -582,7 +581,6 @@ export function MachineWorkGrantsList({
   /** The coordinator whose change is being saved. */
   pending: EnvironmentId | null;
   error: string | null;
-  notice: string | null;
   onRefresh: () => void;
   onChange: (change: GrantChange) => void;
 }) {
@@ -633,18 +631,13 @@ export function MachineWorkGrantsList({
           {tx("Changing this needs Manage access on this machine.")}
         </p>
       ) : null}
-      {notice || error ? (
+      {error ? (
         <div className="space-y-1 border-t border-border/60 px-3 py-2 text-xs sm:px-4">
-          {notice ? (
-            <p role="status" className="text-muted-foreground">
-              {notice}
-            </p>
-          ) : null}
-          {error ? (
-            <p role="alert" className="text-destructive-foreground">
-              {error}
-            </p>
-          ) : null}
+          {/* The machine row owns its live status. A second footer notice was stale
+             after Stop was followed by Allow, and could contradict the grant row. */}
+          <p role="alert" className="text-destructive-foreground">
+            {error}
+          </p>
         </div>
       ) : null}
     </SettingsSection>
@@ -675,7 +668,6 @@ export function MachineWorkGrants({
       canManage={changes.canManage}
       pending={changes.pending}
       error={changes.error}
-      notice={changes.notice}
       onRefresh={refresh}
       onChange={(next) => void changes.change(next)}
     />

@@ -4777,8 +4777,8 @@ export const de: PhraseCatalog = {
   "Nothing to choose on this machine yet.": "Auf diesem Rechner gibt es noch nichts zur Auswahl.",
   "Off: agents on {machine} can start work here, but cannot create, change, run or delete scheduled routines on this machine. Turn it on if {machine} should set up recurring work here.":
     "Aus: Agents auf {machine} dürfen hier Arbeit starten, aber keine geplanten Routinen auf diesem Rechner erstellen, ändern, ausführen oder löschen. Schalte es ein, wenn {machine} hier wiederkehrende Arbeit einrichten soll.",
-  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Revoke under Who can run work here in Settings > Machines.":
-    "Auf {coordinatorLabel} können Agents diesen Rechner jetzt wählen. Lass SpecWithCode hier geöffnet; solange dieser Rechner schläft oder die App geschlossen ist, wird er dort als nicht antwortend angezeigt. Zum Beenden wähle „Widerrufen“ unter „Wer hier Arbeit ausführen darf“ in Einstellungen > Rechner.",
+  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Stop under Who can run work here in Settings > Machines.":
+    "Auf {coordinatorLabel} können Agents diesen Rechner jetzt wählen. Lass SpecWithCode hier geöffnet; solange dieser Rechner schläft oder die App geschlossen ist, wird er dort als nicht antwortend angezeigt. Zum Beenden wähle „Stop“ unter „Wer hier Arbeit ausführen darf“ in Einstellungen > Rechner.",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "An: Agents auf {machine} dürfen geplante Routinen auf diesem Rechner erstellen, ändern, ausführen und löschen, in den Projekten, die er nutzen darf. Schalte es aus, damit sie hier Arbeit starten, die Zeitpläne aber in Ruhe lassen.",
   "Opening {label} through SpecWithCode Connect…":
