@@ -24,8 +24,7 @@ export const routeLayer = HttpRouter.add(
   CLOUD_ENVIRONMENT_BROKER_PATH,
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const environments = yield* Effect.serviceOption(CloudEnvironments);
-    if (Option.isNone(environments)) return answer(404, { error: "not_found" });
+    const service = yield* CloudEnvironments;
     const contentLength = Number(request.headers["content-length"] ?? "0");
     if (!Number.isFinite(contentLength) || contentLength > MAX_BODY_BYTES) {
       return answer(413, { error: "too_large" });
@@ -35,7 +34,6 @@ export const routeLayer = HttpRouter.add(
     const body = decode(text);
     if (Option.isNone(body)) return answer(400, { error: "bad_request" });
     const { code, step, payload, line } = body.value;
-    const service = environments.value;
     const result =
       step === "challenge"
         ? yield* service.brokerChallenge(code, payload ?? {})

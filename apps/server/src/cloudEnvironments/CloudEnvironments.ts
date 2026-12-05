@@ -1,7 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - the store is a small private JSON file beside the fleet files.
 import * as NodeFSP from "node:fs/promises";
 // @effect-diagnostics-next-line nodeBuiltinImport:off - enrolment codes and keys come from node:crypto.
-import { randomBytes } from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -274,8 +274,8 @@ export const layer = Layer.effect(
       },
       userData: (input) =>
         buildCloudInit({ ...input, version: descriptor.serverVersion ?? "0.0.0" }),
-      randomCode: Effect.sync(() => randomBytes(32).toString("base64url")),
-      randomKey: Effect.sync(() => `env-${randomBytes(4).toString("hex")}`),
+      randomCode: Effect.sync(() => NodeCrypto.randomBytes(32).toString("base64url")),
+      randomKey: Effect.sync(() => `env-${NodeCrypto.randomBytes(4).toString("hex")}`),
     };
     const core = yield* makeCloudEnvironmentCore(ports);
     yield* registerLaunchWake({

@@ -1,5 +1,5 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - enrolment codes are hashed with node:crypto.
-import { createHash } from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 
 import {
   CloudEnvironmentError,
@@ -36,7 +36,7 @@ export const BEARER_WAIT_MS = 20_000;
 export const DEFAULT_IDLE_SLEEP_MINUTES = 30;
 
 export const hashEnrolmentCode = (code: string): string =>
-  createHash("sha256").update(code, "utf8").digest("hex");
+  NodeCrypto.createHash("sha256").update(code, "utf8").digest("hex");
 
 const fail = (code: CloudEnvironmentError["code"], reason: string) =>
   Effect.fail(new CloudEnvironmentError({ code, reason }));
@@ -138,9 +138,9 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
     effect: Effect.Effect<A, CloudProviderError>,
   ): Effect.Effect<A, CloudEnvironmentError> =>
     effect.pipe(
-      Effect.catchTag("CloudProviderError", (error) =>
-        fail("provider", `${operation}: ${providerReason(error)}`),
-      ),
+      Effect.catchTags({
+        CloudProviderError: (error) => fail("provider", `${operation}: ${providerReason(error)}`),
+      }),
     );
 
   /** Runs a long step after the call returns; its outcome lands in the stored state. */
@@ -266,13 +266,11 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
       if (trimmed.length < 20)
         return yield* fail("token_rejected", "That is not a Hetzner API token.");
       const provider = yield* ports.provider(trimmed);
-      yield* provider
-        .verifyToken()
-        .pipe(
-          Effect.catchTag("CloudProviderError", (error) =>
-            fail("token_rejected", providerReason(error)),
-          ),
-        );
+      yield* provider.verifyToken().pipe(
+        Effect.catchTags({
+          CloudProviderError: (error) => fail("token_rejected", providerReason(error)),
+        }),
+      );
       yield* ports.token.set(trimmed);
       return yield* snapshot;
     });
@@ -583,12 +581,16 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
     });
 
   /** A window hands over a fresh Connect token; it serves waiting VMs and pending unlinks. */
-  const linkStep = (input: { readonly id: string; readonly clerkToken: string }) =>
+  const linkStep = (input: { readonly id?: string; readonly clerkToken: string }) =>
     Effect.gen(function* () {
       heldBearer = { token: input.clerkToken, until: now() + HELD_BEARER_TTL_MS };
       yield* flushPendingUnlinks;
+      const slots = yield* ports.relay.slots(input.clerkToken);
       const file = yield* ports.store.read;
-      const environment = file.environments.find((entry) => entry.id === input.id);
+      const environment =
+        input.id === undefined
+          ? undefined
+          : file.environments.find((entry) => entry.id === input.id);
       const waiting =
         environment !== undefined &&
         (environment.state === "linking" ||
@@ -597,6 +599,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
       return {
         outcome: waiting ? "linked" : "not_waiting",
         detail: waiting ? "Handed over; it links on its next try." : null,
+        slots,
       } satisfies CloudLinkStepResult;
     });
 

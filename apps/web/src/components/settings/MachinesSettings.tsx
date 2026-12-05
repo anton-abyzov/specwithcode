@@ -105,6 +105,7 @@ import { ThisMachineAdvanced } from "./ThisMachineAdvanced";
 import { usePrimaryFleet } from "./usePrimaryFleet";
 import { useReplacedMachineRecords } from "./useReplacedMachineRecords";
 import { RemoveOldRecord } from "./RemoveOldRecord";
+import { CloudEnvironmentsSection } from "./CloudEnvironmentsSection";
 
 export type { MachineRowModel } from "./machinesSettings.logic";
 export { ConnectBothWaysView, type CreatedLink } from "./ConnectBothWays";
@@ -373,6 +374,7 @@ export function MachinesSettingsPanel() {
             )}
             {parts.otherMachines}
             {joinCard}
+            <CloudEnvironmentsSection />
             <AwayAccessRequestsAll />
             {workGrants}
             {fleet.primaryEnvironmentId ? (

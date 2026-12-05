@@ -338,6 +338,7 @@ export const make = Effect.gen(function* () {
       storageCleanup: true,
       cleanOldAppVersions: true,
       storageCleanupPlan: true,
+      cloudEnvironments: true,
       projectWorktreeCleanup: true,
       threadHistoryRetention: true,
       threadHistoryHorizon: true,

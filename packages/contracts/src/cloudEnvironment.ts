@@ -151,10 +151,24 @@ export const CloudUpdateInput = Schema.Struct({
   ),
 });
 /** A fresh Connect token from the app window, used at once to link a waiting VM and then dropped. */
-export const CloudLinkStepInput = Schema.Struct({ id: bounded(64), clerkToken: bounded(8192) });
+/**
+ * The window hands this machine a fresh Connect token while Settings is open.
+ * Without `id` it only frees queued slots and reads the slot count.
+ */
+export const CloudLinkStepInput = Schema.Struct({
+  id: Schema.optionalKey(bounded(64)),
+  clerkToken: bounded(8192),
+});
+/** Managed Connect links in use on the account; `max` null means no limit. */
+export const CloudSlotUse = Schema.Struct({
+  used: Schema.Number,
+  max: Schema.NullOr(Schema.Number),
+});
+export type CloudSlotUse = typeof CloudSlotUse.Type;
 export const CloudLinkStepResult = Schema.Struct({
   outcome: Schema.Literals(["linked", "not_waiting", "limit", "failed"]),
   detail: Schema.NullOr(bounded(2000)),
+  slots: Schema.optionalKey(Schema.NullOr(CloudSlotUse)),
 });
 export type CloudLinkStepResult = typeof CloudLinkStepResult.Type;
 
