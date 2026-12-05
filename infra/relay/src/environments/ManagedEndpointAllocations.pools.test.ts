@@ -62,7 +62,11 @@ const withAgedTunnel = (userId: string, environmentId: string) =>
     const db = yield* RelayDb.RelayDb;
     yield* db
       .update(relayManagedEndpointAllocations)
-      .set({ tunnelId: `cf-${userId}-${environmentId}`, updatedAt: "1900-01-01T00:00:00.000Z" })
+      .set({
+        tunnelId: `cf-${userId}-${environmentId}`,
+        tunnelRecordedAt: now,
+        updatedAt: "1900-01-01T00:00:00.000Z",
+      })
       .where(where(userId, environmentId));
   });
 
@@ -241,6 +245,29 @@ describe("service-wide refusals", () => {
     }).pipe(Effect.provide(layer())),
   );
 
+  it.effect("a tunnel already in the count is not counted again when its row is touched", () =>
+    Effect.gen(function* () {
+      const db = yield* RelayDb.RelayDb;
+      yield* linked("user-1", "env-1", { maxTunnels: 3 });
+      yield* db.insert(relayTunnelCensus).values({
+        id: ManagedEndpointAllocations.CLOUDFLARE_ACCOUNT_CENSUS_ID,
+        totalTunnels: 4,
+        checkedAt: "2999-01-01T00:00:00.000Z",
+      });
+      // A reconnect or readiness write moves updated_at, not the tunnel.
+      yield* db
+        .update(relayManagedEndpointAllocations)
+        .set({ updatedAt: "2999-06-01T00:00:00.000Z" })
+        .where(where("user-1", "env-1"));
+      const capped: Capacity = { maxTunnels: 3, globalCap: 5 };
+      expect((yield* reserve("user-2", "env-1", capped)).environmentId).toBe("env-1");
+      // That reservation is making a tunnel: it counts for the next one.
+      expect(yield* Effect.flip(reserve("user-3", "env-1", capped))).toMatchObject({
+        reason: "service_capacity",
+      });
+    }).pipe(Effect.provide(layer())),
+  );
+
   it.effect("checks the Cloudflare account's tunnel count, not only this stage's rows", () =>
     Effect.gen(function* () {
       const db = yield* RelayDb.RelayDb;
@@ -258,7 +285,7 @@ describe("service-wide refusals", () => {
         globalActiveTunnels: 5,
       });
       expect((yield* reserve("user-1", "env-1", capped)).environmentId).toBe("env-1");
-      // Allocations created after the count are added to it.
+      // Tunnels recorded after the count are added to it.
       yield* db
         .update(relayTunnelCensus)
         .set({ totalTunnels: 4, checkedAt: "1960-01-01T00:00:00.000Z" });

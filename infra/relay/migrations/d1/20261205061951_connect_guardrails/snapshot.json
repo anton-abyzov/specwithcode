@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "7e194343-7b92-4972-a962-d3c98e628d2f",
+  "id": "56722019-946a-4baf-b397-4af3961b702e",
   "prevIds": ["b69b6da3-c60a-4e22-b61c-26adf2bdf92f"],
   "ddl": [
     {
@@ -1223,6 +1223,16 @@
       "default": null,
       "generated": null,
       "name": "tunnel_deleted_at",
+      "entityType": "columns",
+      "table": "relay_managed_endpoint_allocations"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "tunnel_recorded_at",
       "entityType": "columns",
       "table": "relay_managed_endpoint_allocations"
     },

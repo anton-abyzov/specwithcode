@@ -181,6 +181,8 @@ export const relayManagedEndpointAllocations = sqliteTable(
     // tunnel is recorded again. A recorded tunnel without it may still exist, so
     // it keeps holding its slots.
     tunnelDeletedAt: text("tunnel_deleted_at"),
+    /** When the current tunnel id was first recorded; the census adds tunnels recorded after its count. */
+    tunnelRecordedAt: text("tunnel_recorded_at"),
     // Which capacity the slot draws on: "free" (the shared free pool), "paid"
     // (an entitlement) or "granted" (a manual override).
     pool: text("pool").notNull().default("free"),

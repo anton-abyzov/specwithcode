@@ -11,7 +11,7 @@ import { applyMigration } from "../testing/sqliteD1.ts";
 // schema before it, keeps every existing row, and records the slots of
 // accounts with a manual override as granted rather than free.
 
-const MIGRATION = "20261205052232_connect_guardrails";
+const MIGRATION = "20261205061951_connect_guardrails";
 const migrations = NodeFS.readdirSync(
   NodePath.join(import.meta.dirname, "../../migrations/d1"),
 ).sort();

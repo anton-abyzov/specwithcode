@@ -379,16 +379,22 @@ const freePoolSlotCount = (input: ManagedEndpointAllocationKey, inFlightSince: s
 )`;
 
 /**
- * Cloudflare's last count of every tunnel in the account, plus the
- * allocations this stage created or touched since that count (a relink can
- * make a new tunnel on an old row). Zero before the first
- * count, so a fresh stage is not refused.
+ * Cloudflare's last count of every tunnel in the account, plus this stage's
+ * tunnels recorded since that count and its reservations still making one.
+ * The caller's own row is left out. Zero before the first count, so a fresh
+ * stage is not refused.
  */
-const cloudflareTunnelCount = sql`coalesce((
+const cloudflareTunnelCount = (
+  input: ManagedEndpointAllocationKey,
+  inFlightSince: string,
+) => sql`coalesce((
   select c.total_tunnels + (
     select count(*) from relay_managed_endpoint_allocations n
-    where (n.created_at > c.checked_at or n.updated_at > c.checked_at)
-      and n.tunnel_deleted_at is null
+    where not (n.user_id = ${input.userId} and n.environment_id = ${input.environmentId})
+      and (
+        (n.tunnel_recorded_at > c.checked_at and n.tunnel_deleted_at is null)
+        or ((n.tunnel_id is null or n.tunnel_deleted_at is not null) and n.updated_at > ${inFlightSince})
+      )
   )
   from relay_tunnel_census c where c.id = ${CLOUDFLARE_ACCOUNT_CENSUS_ID}
 ), 0)`;
@@ -543,7 +549,7 @@ export const make = Effect.gen(function* () {
           capacity.globalCap === undefined
             ? sql``
             : sql`and ${globalSlotCount(key, inFlightSince)} < ${capacity.globalCap}
-              and ${cloudflareTunnelCount} < ${capacity.globalCap}`
+              and ${cloudflareTunnelCount(key, inFlightSince)} < ${capacity.globalCap}`
         }`;
       const results = yield* RelayDb.batch(db, [
         RelayDb.rawQuery(sql`
@@ -597,7 +603,7 @@ export const make = Effect.gen(function* () {
               ${accountFree} as account_free_count,
               ${globalSlotCount(key, inFlightSince)} as global_count,
               ${freePoolSlotCount(key, inFlightSince)} as free_pool_count,
-              ${cloudflareTunnelCount} as cloudflare_count`,
+              ${cloudflareTunnelCount(key, inFlightSince)} as cloudflare_count`,
           ),
         ]).pipe(Effect.mapError(reserveError));
         const count = (column: string) => Number(counted[0]?.[0]?.[column] ?? 0);
@@ -658,6 +664,7 @@ export const make = Effect.gen(function* () {
     recordTunnel: Effect.fn("relay.managed_endpoint_allocations.record_tunnel")(function* (
       input: RecordManagedEndpointTunnelInput,
     ) {
+      const recordedAt = DateTime.formatIso(yield* DateTime.now);
       return yield* db
         .update(relayManagedEndpointAllocations)
         .set({
@@ -670,7 +677,8 @@ export const make = Effect.gen(function* () {
           recoveryEnvironmentPublicKey: sql`case when ${relayManagedEndpointAllocations.tunnelId} = ${input.tunnelId} then ${relayManagedEndpointAllocations.recoveryEnvironmentPublicKey} else null end`,
           tunnelReleasedAt: null,
           tunnelDeletedAt: null,
-          updatedAt: DateTime.formatIso(yield* DateTime.now),
+          updatedAt: recordedAt,
+          tunnelRecordedAt: sql`case when ${relayManagedEndpointAllocations.tunnelId} = ${input.tunnelId} then coalesce(${relayManagedEndpointAllocations.tunnelRecordedAt}, ${recordedAt}) else ${recordedAt} end`,
           generation: sql`${relayManagedEndpointAllocations.generation} + 1`,
         })
         .where(
