@@ -37,9 +37,12 @@ export const shellQuote = (value: string): string => `'${value.replaceAll("'", `
 const SAFE_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const SAFE_KEY = /^[a-z0-9-]{1,63}$/;
 
-/** The label goes into a `su -c` string; only plain characters survive it. */
+/** The label goes into a `su -c` string; only plain characters survive it, and it never reads as an option. */
 const safeLabel = (label: string): string =>
-  label.replace(/[^A-Za-z0-9 ._-]/g, "-").slice(0, 80) || "cloud environment";
+  label
+    .replace(/[^A-Za-z0-9 ._-]/g, "-")
+    .replace(/^[-\s]+/, "")
+    .slice(0, 80) || "cloud environment";
 
 /** Ids and enrolment codes are base64url-like; nothing else is ever put in the script. */
 const SAFE_TOKEN = /^[A-Za-z0-9_-]{1,256}$/;
@@ -111,6 +114,7 @@ COORDINATOR=${shellQuote(input.coordinatorEnvironmentId)}
 LABEL=${shellQuote(safeLabel(input.label))}
 VERSION=${shellQuote(input.version)}
 WAKE=${input.wake ? "1" : "0"}
+RELINK=${ssh ? "1" : "0"}
 ENROLMENT=${shellQuote(input.enrolmentCode)}
 USER_NAME=swc
 CODE_FILE=/home/$USER_NAME/.specwithcode-enrolment
@@ -130,13 +134,16 @@ printf '%s' "$ENROLMENT" > "$CODE_FILE"
 
 if ! as_user 'command -v specwithcode >/dev/null'; then
   apt-get update -y && apt-get install -y curl ca-certificates git
-  as_user "curl -fsSL ${shellQuote(installer)} -o /tmp/specwithcode-install.sh && sh /tmp/specwithcode-install.sh --standalone --version $VERSION"
+  # A private folder for the installer: nobody else on the host can swap it.
+  as_user "umask 077; T=\\$(mktemp -d) && curl -fsSL ${shellQuote(installer)} -o \\"\\$T/install.sh\\" && sh \\"\\$T/install.sh\\" --standalone --version $VERSION; S=\\$?; rm -rf \\"\\$T\\"; exit \\$S"
   as_user 'specwithcode provision --standalone --no-tailscale' || echo "provision reported a problem; the server still runs"
 fi
 # API keys for the agents land here, readable only by $USER_NAME (docs/user/linux-worker.md).
 as_user 'umask 077; mkdir -p ~/.config/specwithcode && chmod 700 ~/.config/specwithcode'
 
-if [ "$WAKE" = "1" ]; then
+# Over SSH the host may have linked before (a second run repairs it): forget that link,
+# keeping its identity, so it links again with this run's code and the fleet step finds it.
+if [ "$WAKE" = "1" ] || [ "$RELINK" = "1" ]; then
   as_user "specwithcode connect broker --url \\"$BROKER\\" --code-file \\"$CODE_FILE\\" --wake"
 else
   as_user "specwithcode connect broker --url \\"$BROKER\\" --code-file \\"$CODE_FILE\\""
@@ -165,7 +172,8 @@ if ${fleetGuard}; then
     | grep -oE 'swc-machine-[A-Za-z0-9_-]+' | head -1)
   [ -n "$LINE" ] || { echo "no invitation line"; exit 1; }
   BODY=$(printf '{"code":"%s","step":"fleet","line":"%s"}' "$ENROLMENT" "$LINE")
-  curl -fsS -X POST -H 'content-type: application/json' --data "$BODY" "$BROKER_STEP_URL"
+  # Over standard input, so the code never shows in the host's process list.
+  printf '%s' "$BODY" | curl -fsS -X POST -H 'content-type: application/json' --data-binary @- "$BROKER_STEP_URL"
   install -m 600 -o "$USER_NAME" /dev/null "$MARKER"
 fi
 echo "== $(date -u +%FT%TZ) ready"

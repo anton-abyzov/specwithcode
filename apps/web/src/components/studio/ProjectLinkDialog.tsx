@@ -164,7 +164,11 @@ export function ProjectLinkDialog({
     : null;
   const groups = linkCandidateGroups({ ranked, project, namedKey });
   const target = candidates.find((item) => keyOf(item) === selected);
-  const hereProblem = machines.problem(project.environmentId);
+  // A project with no folder also needs each machine, this one included, to link one (1647).
+  const problemOf = (environmentId: EnvironmentId) =>
+    machines.problem(environmentId) ??
+    (project.workspaceRoot === null ? machines.folderlessProblem(environmentId) : null);
+  const hereProblem = problemOf(project.environmentId);
   const hereLabel = machines.label(project.environmentId);
   const thereLabel = target ? machines.label(target.environmentId) : "the other machine";
 
@@ -247,7 +251,7 @@ export function ProjectLinkDialog({
   // Once the folders are read, the best copy is selected, unless a caller named one or the
   // person already picked. It is chosen once, so a row never changes under the pointer.
   const best = scanned
-    ? bestLinkCopy(groups.copies, (environmentId) => machines.problem(environmentId) === null)
+    ? bestLinkCopy(groups.copies, (environmentId) => problemOf(environmentId) === null)
     : null;
   const bestKey = best ? keyOf(best.project) : null;
   useEffect(() => {
@@ -286,13 +290,7 @@ export function ProjectLinkDialog({
         ? tx(LINK_REFUSAL_WORDS[sides.joining.joinRefusal], { machine: sides.joiningLabel })
         : null
     : null;
-  // A project with no folder also needs the other machine to link one (1647).
-  const machineProblem =
-    hereProblem ??
-    (target
-      ? (machines.problem(target.environmentId) ??
-        (project.workspaceRoot === null ? machines.folderlessProblem(target.environmentId) : null))
-      : null);
+  const machineProblem = hereProblem ?? (target ? problemOf(target.environmentId) : null);
   const ready =
     sides !== null &&
     refusal === null &&
@@ -629,7 +627,7 @@ export function ProjectLinkDialog({
                   }}
                   scanned={scanned}
                   machineLabel={machines.label}
-                  machineProblem={machines.problem}
+                  machineProblem={problemOf}
                 />
               )}
             </fieldset>

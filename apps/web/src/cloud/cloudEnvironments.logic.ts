@@ -44,10 +44,16 @@ export function isCloudStateMoving(state: CloudEnvironmentState): boolean {
   );
 }
 
-/** A Connect token is useful to the server: a VM waits to link, or slots wait to be freed. */
+/**
+ * A Connect token is useful to the server: a VM or a host set up over SSH (1647)
+ * waits to link, or slots wait to be freed.
+ */
 export function needsWindowToken(snapshot: CloudEnvironmentsSnapshot): boolean {
   return (
     snapshot.pendingUnlinks > 0 ||
+    (snapshot.sshHosts ?? []).some(
+      (host) => host.state === "installing" || host.state === "linking",
+    ) ||
     snapshot.environments.some(
       (environment) =>
         environment.state === "linking" ||

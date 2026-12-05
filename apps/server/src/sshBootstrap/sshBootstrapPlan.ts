@@ -30,6 +30,7 @@ const USER = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/;
 export class SshTargetError extends Error {}
 
 export interface SshTarget {
+  /** As `ssh` takes it: an IPv6 address without brackets. */
   readonly host: string;
   readonly user: string | null;
   readonly port: number | null;
@@ -52,9 +53,12 @@ export function parseSshTarget(
   const port = input.port ?? null;
   if (port !== null && (!Number.isInteger(port) || port < 1 || port > 65535))
     throw new SshTargetError("Give a port between 1 and 65535.");
-  const where = user === null ? host : `${user}@${host}`;
+  // `ssh` takes an IPv6 address bare; the person reads it in brackets, so a port reads apart.
+  const bare = host.replace(/^\[(.*)\]$/, "$1");
+  const shown = bare.includes(":") ? `[${bare}]` : bare;
+  const where = user === null ? shown : `${user}@${shown}`;
   return {
-    host,
+    host: bare,
     user,
     port,
     destination: port === null || port === 22 ? where : `${where}:${port}`,

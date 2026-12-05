@@ -26,6 +26,7 @@ const setup = (
     const fleetRemoves: string[] = [];
     const unlinks: string[] = [];
     let codes = 0;
+    let keys = 0;
     const ports: CloudEnvironmentPorts = {
       store: {
         read: Effect.sync(() => file),
@@ -78,7 +79,7 @@ const setup = (
         throw new Error("no cloud-init for an SSH host");
       },
       randomCode: Effect.sync(() => `ssh-enrolment-code-${++codes}-abcdefghijklmnop`),
-      randomKey: Effect.succeed("env-1a2b3c4d"),
+      randomKey: Effect.sync(() => (keys++ === 0 ? "env-1a2b3c4d" : `env-${keys}a2b3c4d`)),
     };
     const core = yield* makeCloudEnvironmentCore(ports, { now: () => clock });
     const runs: Array<{ args: ReadonlyArray<string>; stdin: string }> = [];
@@ -108,7 +109,7 @@ const setup = (
         runner,
         auditDir: null,
         // Run in place, so the test reads the outcome right after.
-        background: (effect) => effect,
+        background: (effect) => Effect.as(effect, null),
       });
     return {
       core,
@@ -201,6 +202,68 @@ describe("Connect via SSH through the cloud environment broker (1647)", () => {
       const host = (yield* t.core.snapshot).sshHosts![0]!;
       expect(host.state).toBe("failed");
       expect(host.detail).toContain("did not link within 30 minutes");
+    }),
+  );
+
+  it.effect("refuses a second link with the same code by another machine, and undoes it", () =>
+    Effect.gen(function* () {
+      const t = yield* setup();
+      const opened = yield* t.core.sshOpen({ label: "VPS", destination: "root@vps" });
+      const code = opened.enrolmentCode;
+      expect((yield* t.core.brokerLink(code, { host: "vps-env" })).status).toBe(200);
+      const replay = yield* t.core.brokerLink(code, { host: "intruder-env" });
+      expect(replay).toEqual({ status: 409, body: { error: "identity_mismatch" } });
+      expect(t.unlinks).toEqual(["intruder-env"]);
+      expect((yield* t.core.snapshot).sshHosts![0]!.environmentId).toBe("vps-env");
+    }),
+  );
+
+  it.effect("a second run on a host that joined before replaces its older record", () =>
+    Effect.gen(function* () {
+      const t = yield* setup();
+      const ssh = t.bootstrap(t.hostRunner("joins"));
+      yield* ssh.sshRun(input);
+      yield* ssh.sshRun(input);
+      const hosts = (yield* ssh.snapshot).sshHosts!;
+      expect(hosts).toHaveLength(1);
+      expect(hosts[0]).toMatchObject({ state: "running", environmentId: "vps-env" });
+      // Its slot and fleet entry stay: nothing was unlinked or removed.
+      expect(t.unlinks).toEqual([]);
+      expect(t.fleetRemoves).toEqual([]);
+    }),
+  );
+
+  it.effect("remove stops a setup still running there", () =>
+    Effect.gen(function* () {
+      const t = yield* setup();
+      let stopped = false;
+      const hanging: SshRunner = {
+        run: () =>
+          Effect.never.pipe(
+            Effect.onInterrupt(() =>
+              Effect.sync(() => {
+                stopped = true;
+              }),
+            ),
+          ),
+      };
+      const ssh = makeSshBootstrap({
+        core: t.core,
+        broker: Effect.succeed({
+          address: "https://m5.connect.test",
+          environmentId: "laptop-env",
+          machineLabel: "M5",
+        }),
+        version: "1.1.43",
+        runner: hanging,
+        auditDir: null,
+        background: (effect) => Effect.forkDetach(effect),
+      });
+      const host = yield* ssh.sshRun(input);
+      yield* Effect.yieldNow;
+      const after = yield* ssh.sshRemove(host.id);
+      expect(stopped).toBe(true);
+      expect(after.sshHosts).toEqual([]);
     }),
   );
 

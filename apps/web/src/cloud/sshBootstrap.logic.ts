@@ -41,10 +41,13 @@ export const keyTransferPrompt = (machineLabel: string): string =>
  * written as the worker user. Copy the key only after this command is waiting.
  */
 export const keyOverSshCommand = (destination: string): string => {
-  const host = destination.replace(/:(\d+)$/, "");
-  const port = /:(\d+)$/.exec(destination)?.[1];
+  // `user@host`, `user@host:port` or `user@[v6]:port`: the server writes an IPv6 address in brackets.
+  const match = /^(?:([^@]+)@)?(?:\[([^\]]+)\]|([^:]+))(?::(\d+))?$/.exec(destination);
+  const user = match?.[1];
+  const host = match?.[2] ?? match?.[3] ?? destination;
+  const port = match?.[4];
   const portFlag = port === undefined ? "" : ` -p ${port}`;
-  return `ssh -t${portFlag} ${host} 'sudo -u ${LINUX_WORKER_USER} bash -c "umask 077; mkdir -p ~/.config/specwithcode; printf \\"Paste the API key, then Enter: \\"; read -rs K; printf \\"%s\\n\\" \\"\\$K\\" > ~/.config/specwithcode/anthropic.key; echo; echo saved"'`;
+  return `ssh -t${portFlag} ${user === undefined ? "" : `${user}@`}${host} 'sudo -u ${LINUX_WORKER_USER} bash -c "umask 077; mkdir -p ~/.config/specwithcode; printf \\"Paste the API key, then Enter: \\"; read -rs K; printf \\"%s\\n\\" \\"\\$K\\" > ~/.config/specwithcode/anthropic.key; echo; echo saved"'`;
 };
 
 /** Run on the host (docs/user/linux-worker.md): Claude Code reads the key, so nothing is signed in. */

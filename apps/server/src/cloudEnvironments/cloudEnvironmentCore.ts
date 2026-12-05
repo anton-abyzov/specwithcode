@@ -1068,7 +1068,9 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
     brokerFleet,
     sshOpen: sshHosts.open,
     sshRunEnded: sshHosts.runEnded,
-    sshRemove: (id: string) => Effect.andThen(sshHosts.remove(id), snapshot),
+    // Under the link lock: a link in flight for this host finishes first, so its slot is freed.
+    sshRemove: (id: string) =>
+      Effect.andThen(linkLock.withPermits(1)(sshHosts.remove(id)), snapshot),
     idleSweep,
     wakeForLaunch,
     isRunning,
