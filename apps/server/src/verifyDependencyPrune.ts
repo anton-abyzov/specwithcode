@@ -40,7 +40,7 @@ import {
   changedAfter,
   findDependencyInstalls,
   hasNestedGitBoundary,
-  hasNestedGitInSubtreeSync,
+  hasNestedGitInSubtree,
   hasOpenFilesIn,
   IDLE_DEPENDENCIES_MS,
   INSTALL_STATE_FILES,
@@ -864,102 +864,92 @@ export async function pruneVerificationCopyDependencies(
         };
     }
 
-    // Crash-safe order: atomically quarantine, inode-verify, and unlink the install
-    // state marker BEFORE removing `node_modules` so an interrupted prune still
-    // forces a clean reinstall on the next `checks copy` or `checks run`.
-    if (pinnedStateFile !== null) {
-      const safeStateFile = verifyPinnedDescendant(
-        realCopy,
-        copyStat,
-        pinnedStateFile,
-        activeContext.foldCase,
-      );
-      const stateLeaf = pinnedStateFile.segments[pinnedStateFile.segments.length - 1];
-      if (safeStateFile === null || stateLeaf === undefined)
-        return {
-          copy,
-          result: "failed",
-          removed,
-          detail: `${VERIFY_STATE_FILE} changed or became a symlink`,
-        };
-      const gitSeg = pinnedStateFile.segments[0];
-      let gitStillPinned = false;
-      if (gitSeg !== undefined) {
-        try {
-          const gitStat = NodeFS.lstatSync(NodePath.join(realCopy, ".git"), { bigint: true });
-          gitStillPinned =
-            !gitStat.isSymbolicLink() &&
-            gitStat.isDirectory() &&
-            gitStat.dev === gitSeg.dev &&
-            gitStat.ino === gitSeg.ino;
-        } catch {
-          gitStillPinned = false;
-        }
+    // Transactional quarantine order:
+    // 1. Quarantine `specwithcode-verify.json` (without unlinking yet).
+    // 2. Quarantine and async-verify ALL `node_modules` installs (checking
+    //    pinned identity and nested `.git` checkouts).
+    // 3. If ANY pre-deletion check fails, restore both all quarantined installs
+    //    AND `specwithcode-verify.json` so a subsequent `checks run` does not
+    //    see missing state and run `npm ci` over a restored nested worktree.
+    // 4. Only once every install is safely quarantined and clean, unlink
+    //    `specwithcode-verify.json` before deleting the quarantined installs so
+    //    an interrupted deletion forces a clean reinstall.
+    let stagedState: {
+      readonly original: string;
+      readonly staged: string;
+      readonly dev: bigint;
+      readonly ino: bigint;
+    } | null = null;
+    const stagedInstalls: Array<{ readonly original: string; readonly staged: string }> = [];
+    let deleteCursor = 0;
+
+    const rollbackStaged = (fromInstallIndex = 0): void => {
+      for (let i = stagedInstalls.length - 1; i >= fromInstallIndex; i -= 1) {
+        const entry = stagedInstalls[i]!;
+        restoreQuarantined(entry.staged, entry.original);
       }
-      if (!gitStillPinned) {
-        return {
-          copy,
-          result: "failed",
-          removed,
-          detail: `.git changed or became a symlink before preserving install config`,
-        };
+      if (fromInstallIndex === 0 && stagedState !== null) {
+        restoreQuarantined(stagedState.staged, stagedState.original);
+        stagedState = null;
       }
-      // Publish persistent custom install provenance BEFORE renaming canonical
-      // specwithcode-verify.json so an interruption between rename and unlink
-      // never hides legacy custom install provenance.
-      const preserved = preserveLegacyCustomInstallConfig(realCopy, {
-        statePath: safeStateFile,
-        expectedStatePin: { dev: stateLeaf.dev, ino: stateLeaf.ino },
-      });
-      if (!preserved.ok) {
-        return {
-          copy,
-          result: "failed",
-          removed,
-          detail: `cannot preserve install provenance before prune: ${preserved.reason}`,
-        };
-      }
-      const stagedState = quarantinePathFor(safeStateFile, ".specwithcode-verify-unlink");
-      try {
-        NodeFS.renameSync(safeStateFile, stagedState);
-      } catch (cause) {
-        if ((cause as NodeJS.ErrnoException).code !== "ENOENT")
-          return {
-            copy,
-            result: "failed",
-            removed,
-            detail: `cannot clear ${VERIFY_STATE_FILE}: ${errorText(cause)}`,
-          };
-      }
-      if (NodeFS.existsSync(stagedState)) {
-        let stagedStat: NodeFS.BigIntStats;
-        try {
-          stagedStat = NodeFS.lstatSync(stagedState, { bigint: true });
-        } catch (cause) {
-          restoreQuarantined(stagedState, safeStateFile);
-          return {
-            copy,
-            result: "failed",
-            removed,
-            detail: `cannot verify ${VERIFY_STATE_FILE}: ${errorText(cause)}`,
-          };
-        }
-        if (
-          stagedStat.isSymbolicLink() ||
-          !stagedStat.isFile() ||
-          stagedStat.dev !== stateLeaf.dev ||
-          stagedStat.ino !== stateLeaf.ino
-        ) {
-          restoreQuarantined(stagedState, safeStateFile);
+    };
+
+    try {
+      if (pinnedStateFile !== null) {
+        const safeStateFile = verifyPinnedDescendant(
+          realCopy,
+          copyStat,
+          pinnedStateFile,
+          activeContext.foldCase,
+        );
+        const stateLeaf = pinnedStateFile.segments[pinnedStateFile.segments.length - 1];
+        if (safeStateFile === null || stateLeaf === undefined)
           return {
             copy,
             result: "failed",
             removed,
             detail: `${VERIFY_STATE_FILE} changed or became a symlink`,
           };
+        const gitSeg = pinnedStateFile.segments[0];
+        let gitStillPinned = false;
+        if (gitSeg !== undefined) {
+          try {
+            const gitStat = NodeFS.lstatSync(NodePath.join(realCopy, ".git"), { bigint: true });
+            gitStillPinned =
+              !gitStat.isSymbolicLink() &&
+              gitStat.isDirectory() &&
+              gitStat.dev === gitSeg.dev &&
+              gitStat.ino === gitSeg.ino;
+          } catch {
+            gitStillPinned = false;
+          }
         }
+        if (!gitStillPinned) {
+          return {
+            copy,
+            result: "failed",
+            removed,
+            detail: `.git changed or became a symlink before preserving install config`,
+          };
+        }
+        // Publish persistent custom install provenance BEFORE renaming canonical
+        // specwithcode-verify.json so an interruption between rename and unlink
+        // never hides legacy custom install provenance.
+        const preserved = preserveLegacyCustomInstallConfig(realCopy, {
+          statePath: safeStateFile,
+          expectedStatePin: { dev: stateLeaf.dev, ino: stateLeaf.ino },
+        });
+        if (!preserved.ok) {
+          return {
+            copy,
+            result: "failed",
+            removed,
+            detail: `cannot preserve install provenance before prune: ${preserved.reason}`,
+          };
+        }
+        const stagedStatePath = quarantinePathFor(safeStateFile, ".specwithcode-verify-unlink");
         try {
-          NodeFS.unlinkSync(stagedState);
+          NodeFS.renameSync(safeStateFile, stagedStatePath);
         } catch (cause) {
           if ((cause as NodeJS.ErrnoException).code !== "ENOENT")
             return {
@@ -969,101 +959,196 @@ export async function pruneVerificationCopyDependencies(
               detail: `cannot clear ${VERIFY_STATE_FILE}: ${errorText(cause)}`,
             };
         }
+        if (NodeFS.existsSync(stagedStatePath)) {
+          let stagedStat: NodeFS.BigIntStats;
+          try {
+            stagedStat = NodeFS.lstatSync(stagedStatePath, { bigint: true });
+          } catch (cause) {
+            restoreQuarantined(stagedStatePath, safeStateFile);
+            return {
+              copy,
+              result: "failed",
+              removed,
+              detail: `cannot verify ${VERIFY_STATE_FILE}: ${errorText(cause)}`,
+            };
+          }
+          if (
+            stagedStat.isSymbolicLink() ||
+            !stagedStat.isFile() ||
+            stagedStat.dev !== stateLeaf.dev ||
+            stagedStat.ino !== stateLeaf.ino
+          ) {
+            restoreQuarantined(stagedStatePath, safeStateFile);
+            return {
+              copy,
+              result: "failed",
+              removed,
+              detail: `${VERIFY_STATE_FILE} changed or became a symlink`,
+            };
+          }
+          stagedState = {
+            original: safeStateFile,
+            staged: stagedStatePath,
+            dev: stateLeaf.dev,
+            ino: stateLeaf.ino,
+          };
+        }
       }
-    }
 
-    const removeDir = activeContext.removeDir ?? defaultRemoveDir;
-    for (const pinnedInstall of pinnedInstalls) {
-      // Only re-check queue tickets after an async `removeDir` yields; before the
-      // first quarantine there are no awaits after the post-refresh queue check,
-      // and the state marker has already been cleared.
-      if (removed.length > 0) {
-        const midQueueBusy = heavyCheckQueueBusyReason(context.heavyCheckPaths, context.probe);
-        if (midQueueBusy !== null)
+      for (const pinnedInstall of pinnedInstalls) {
+        const safeInstall = verifyPinnedDescendant(
+          realCopy,
+          copyStat,
+          pinnedInstall,
+          activeContext.foldCase,
+        );
+        const installLeaf = pinnedInstall.segments[pinnedInstall.segments.length - 1];
+        if (safeInstall === null || installLeaf === undefined) {
+          rollbackStaged(0);
           return {
             copy,
             result: "failed",
             removed,
-            detail: midQueueBusy,
+            detail: `refused to remove ${pinnedInstall.target}: path changed or became a symlink`,
           };
+        }
+        if (await hasNestedGitBoundary(realCopy, safeInstall)) {
+          rollbackStaged(0);
+          return {
+            copy,
+            result: "failed",
+            removed,
+            detail: `refused to remove ${pinnedInstall.target}: crosses a nested git boundary`,
+          };
+        }
+
+        const stagedInstall = quarantinePathFor(safeInstall, ".specwithcode-prune");
+        try {
+          NodeFS.renameSync(safeInstall, stagedInstall);
+        } catch (cause) {
+          if ((cause as NodeJS.ErrnoException).code === "ENOENT") continue;
+          rollbackStaged(0);
+          return {
+            copy,
+            result: "failed",
+            removed,
+            detail: `cannot quarantine ${pinnedInstall.target}: ${errorText(cause)}`,
+          };
+        }
+        stagedInstalls.push({ original: safeInstall, staged: stagedInstall });
+
+        let stagedStat: NodeFS.BigIntStats;
+        try {
+          stagedStat = NodeFS.lstatSync(stagedInstall, { bigint: true });
+        } catch (cause) {
+          rollbackStaged(0);
+          return {
+            copy,
+            result: "failed",
+            removed,
+            detail: `cannot verify ${pinnedInstall.target}: ${errorText(cause)}`,
+          };
+        }
+        if (
+          stagedStat.isSymbolicLink() ||
+          !stagedStat.isDirectory() ||
+          stagedStat.dev !== installLeaf.dev ||
+          stagedStat.ino !== installLeaf.ino
+        ) {
+          rollbackStaged(0);
+          return {
+            copy,
+            result: "failed",
+            removed,
+            detail: `refused to remove ${pinnedInstall.target}: path changed or became a symlink`,
+          };
+        }
+        if (await hasNestedGitInSubtree(stagedInstall)) {
+          rollbackStaged(0);
+          return {
+            copy,
+            result: "failed",
+            removed,
+            detail: `refused to remove ${pinnedInstall.target}: contains a nested git checkout`,
+          };
+        }
       }
 
-      // Re-verify every pinned ancestor and leaf `(dev, ino)` right before quarantine.
-      const safeInstall = verifyPinnedDescendant(
-        realCopy,
-        copyStat,
-        pinnedInstall,
-        activeContext.foldCase,
-      );
-      const installLeaf = pinnedInstall.segments[pinnedInstall.segments.length - 1];
-      if (safeInstall === null || installLeaf === undefined)
-        return {
-          copy,
-          result: "failed",
-          removed,
-          detail: `refused to remove ${pinnedInstall.target}: path changed or became a symlink`,
-        };
-      if (hasNestedGitBoundary(realCopy, safeInstall))
-        return {
-          copy,
-          result: "failed",
-          removed,
-          detail: `refused to remove ${pinnedInstall.target}: crosses a nested git boundary`,
-        };
+      // Re-check queue waiters after the async nested-git walks before crossing
+      // the destructive commit boundary.
+      const preCommitQueueBusy = heavyCheckQueueBusyReason(context.heavyCheckPaths, context.probe);
+      if (preCommitQueueBusy !== null) {
+        rollbackStaged(0);
+        return { copy, result: "failed", removed, detail: preCommitQueueBusy };
+      }
 
-      // Quarantine the verified directory to a sibling temp name inside its pinned
-      // parent and re-verify `(dev, ino)` on the moved entry before recursive delete.
-      const stagedInstall = quarantinePathFor(safeInstall, ".specwithcode-prune");
-      try {
-        NodeFS.renameSync(safeInstall, stagedInstall);
-      } catch (cause) {
-        if ((cause as NodeJS.ErrnoException).code === "ENOENT") continue;
-        return {
-          copy,
-          result: "failed",
-          removed,
-          detail: `cannot quarantine ${pinnedInstall.target}: ${errorText(cause)}`,
-        };
+      if (stagedState !== null) {
+        let stateCommitStat: NodeFS.BigIntStats;
+        try {
+          stateCommitStat = NodeFS.lstatSync(stagedState.staged, { bigint: true });
+        } catch (cause) {
+          rollbackStaged(0);
+          return {
+            copy,
+            result: "failed",
+            removed,
+            detail: `cannot verify ${VERIFY_STATE_FILE}: ${errorText(cause)}`,
+          };
+        }
+        if (
+          stateCommitStat.isSymbolicLink() ||
+          !stateCommitStat.isFile() ||
+          stateCommitStat.dev !== stagedState.dev ||
+          stateCommitStat.ino !== stagedState.ino
+        ) {
+          rollbackStaged(0);
+          return {
+            copy,
+            result: "failed",
+            removed,
+            detail: `${VERIFY_STATE_FILE} changed or became a symlink`,
+          };
+        }
+        try {
+          NodeFS.unlinkSync(stagedState.staged);
+        } catch (cause) {
+          if ((cause as NodeJS.ErrnoException).code !== "ENOENT") {
+            rollbackStaged(0);
+            return {
+              copy,
+              result: "failed",
+              removed,
+              detail: `cannot clear ${VERIFY_STATE_FILE}: ${errorText(cause)}`,
+            };
+          }
+        }
+        stagedState = null;
       }
-      let stagedStat: NodeFS.BigIntStats;
-      try {
-        stagedStat = NodeFS.lstatSync(stagedInstall, { bigint: true });
-      } catch (cause) {
-        restoreQuarantined(stagedInstall, safeInstall);
-        return {
-          copy,
-          result: "failed",
-          removed,
-          detail: `cannot verify ${pinnedInstall.target}: ${errorText(cause)}`,
-        };
+
+      const removeDir = activeContext.removeDir ?? defaultRemoveDir;
+      for (let i = 0; i < stagedInstalls.length; i += 1) {
+        if (i > 0) {
+          const midQueueBusy = heavyCheckQueueBusyReason(context.heavyCheckPaths, context.probe);
+          if (midQueueBusy !== null) {
+            rollbackStaged(i);
+            return {
+              copy,
+              result: "failed",
+              removed,
+              detail: midQueueBusy,
+            };
+          }
+        }
+        const entry = stagedInstalls[i]!;
+        deleteCursor = i + 1;
+        await removeDir(entry.staged);
+        removed.push(entry.original);
       }
-      if (
-        stagedStat.isSymbolicLink() ||
-        !stagedStat.isDirectory() ||
-        stagedStat.dev !== installLeaf.dev ||
-        stagedStat.ino !== installLeaf.ino
-      ) {
-        restoreQuarantined(stagedInstall, safeInstall);
-        return {
-          copy,
-          result: "failed",
-          removed,
-          detail: `refused to remove ${pinnedInstall.target}: path changed or became a symlink`,
-        };
-      }
-      if (hasNestedGitInSubtreeSync(stagedInstall)) {
-        restoreQuarantined(stagedInstall, safeInstall);
-        return {
-          copy,
-          result: "failed",
-          removed,
-          detail: `refused to remove ${pinnedInstall.target}: contains a nested git checkout`,
-        };
-      }
-      await removeDir(stagedInstall);
-      removed.push(safeInstall);
+      return { copy, result: "pruned", removed };
+    } catch (cause) {
+      rollbackStaged(deleteCursor);
+      return { copy, result: "failed", removed, detail: errorText(cause) };
     }
-    return { copy, result: "pruned", removed };
   } catch (cause) {
     return { copy, result: "failed", removed, detail: errorText(cause) };
   } finally {

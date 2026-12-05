@@ -708,6 +708,19 @@ export function ensureVerificationCopyDependencies(options: {
     }
     const command = plan.command;
     exclusive(() => {
+      const nestedGit = findNestedGitCheckoutSync(copy);
+      if (nestedGit.state === "found") {
+        throw new VerificationCopyError(
+          "failed",
+          `Refused to run ${command} in ${copy}: contains nested git checkout or linked worktree (${nestedGit.rel}).`,
+        );
+      }
+      if (nestedGit.state === "unknown") {
+        throw new VerificationCopyError(
+          "failed",
+          `Refused to run ${command} in ${copy}: cannot verify absence of nested git checkouts (${nestedGit.reason}).`,
+        );
+      }
       log(
         commandChanged
           ? `checks: the install command changed, running ${command} in ${copy}`
@@ -742,6 +755,40 @@ export function ensureVerificationCopyDependencies(options: {
   }
   recordVerificationCopyUse(copy, now());
   return installed;
+}
+
+const NESTED_GIT_WALK_LIMIT = 200_000;
+
+function findNestedGitCheckoutSync(
+  copy: string,
+):
+  | { readonly state: "none" }
+  | { readonly state: "found"; readonly rel: string }
+  | { readonly state: "unknown"; readonly reason: string } {
+  const pending = [copy];
+  let dirs = 0;
+  while (pending.length > 0) {
+    const current = pending.pop()!;
+    dirs += 1;
+    if (dirs > NESTED_GIT_WALK_LIMIT)
+      return { state: "unknown", reason: `more than ${NESTED_GIT_WALK_LIMIT} folders` };
+    let entries: Array<NodeFS.Dirent>;
+    try {
+      entries = NodeFS.readdirSync(current, { withFileTypes: true });
+    } catch (cause) {
+      return { state: "unknown", reason: `cannot list ${current}: ${(cause as Error).message}` };
+    }
+    for (const entry of entries) {
+      if (entry.name === ".git") {
+        if (current === copy) continue;
+        return { state: "found", rel: NodePath.relative(copy, current) || "." };
+      }
+      if (entry.isDirectory() && !entry.isSymbolicLink()) {
+        pending.push(NodePath.join(current, entry.name));
+      }
+    }
+  }
+  return { state: "none" };
 }
 
 /**

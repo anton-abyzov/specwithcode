@@ -6,6 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { afterAll, afterEach, assert, beforeAll, describe, it } from "@effect/vitest";
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import * as Effect from "effect/Effect";
 
 import { listProcessCwds } from "./homeUsage/processCwds.ts";
@@ -1311,6 +1312,62 @@ describe("merged clone sweep", () => {
         "keep external wt\n",
       );
     });
+
+    it("quarantines a clone before its final status check so late writes to the original path fail instead of being lost", async () => {
+      const target = clone();
+      const decision = await decideClone({ path: target, root: scratch, kind: "clone" }, context());
+      assert.strictEqual(decision.action, "remove");
+      let sawQuarantined = false;
+      let lateWriteError = "";
+      const result = await removeClone(
+        decision,
+        context({
+          openFilesIn: async (dir) => {
+            if (NodePath.basename(dir).startsWith(".specwithcode-sweep-")) {
+              sawQuarantined = true;
+              try {
+                NodeFS.writeFileSync(NodePath.join(target, "late.txt"), "unsaved\n");
+              } catch (error) {
+                lateWriteError = (error as NodeJS.ErrnoException).code ?? "err";
+              }
+            }
+            return false;
+          },
+        }),
+      );
+      assert.isTrue(sawQuarantined);
+      assert.strictEqual(lateWriteError, "ENOENT");
+      assert.strictEqual(result.result, "removed");
+      assert.isFalse(NodeFS.existsSync(target));
+    });
+
+    it.skipIf(HostProcessPlatform.defaultValue() === "win32")(
+      "does not block the event loop when git invokes a slow fsmonitor hook during clone planning",
+      async () => {
+        const target = clone();
+        const hook = NodePath.join(root, `slow-fsmonitor-${++counter}.sh`);
+        NodeFS.writeFileSync(hook, "#!/bin/sh\nsleep 0.5\nexit 1\n", { mode: 0o700 });
+        git(target, "config", "core.fsmonitor", hook);
+        age(target);
+        let last = performance.now();
+        let maxLag = 0;
+        const heartbeat = setInterval(() => {
+          const now = performance.now();
+          maxLag = Math.max(maxLag, now - last);
+          last = now;
+        }, 20);
+        try {
+          const decision = await decideClone(
+            { path: target, root: scratch, kind: "clone" },
+            context(),
+          );
+          assert.strictEqual(decision.action, "remove");
+        } finally {
+          clearInterval(heartbeat);
+        }
+        assert.isBelow(maxLag, 250);
+      },
+    );
   });
 });
 

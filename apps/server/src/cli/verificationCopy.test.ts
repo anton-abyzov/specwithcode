@@ -656,4 +656,35 @@ fs.mkdirSync(path.join(process.cwd(), "node_modules", "pkg"), { recursive: true 
       assert.isFalse(NodeFS.existsSync(configPath));
     },
   );
+
+  it("refuses to run the install command when a nested git checkout exists in the copy", () => {
+    const foreign = NodePath.join(root, "foreign-nested");
+    NodeFS.mkdirSync(foreign, { recursive: true });
+    NodeChildProcess.execFileSync("git", ["init", "--initial-branch=main", "-q"], { cwd: foreign });
+    NodeFS.writeFileSync(NodePath.join(foreign, "keep.txt"), "base\n");
+    NodeChildProcess.execFileSync("git", ["add", "-A"], { cwd: foreign });
+    NodeChildProcess.execFileSync(
+      "git",
+      ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "init"],
+      { cwd: foreign },
+    );
+
+    const first = ensureVerificationCopy({ source, home, env });
+    const nested = NodePath.join(first.path, "node_modules", "foreign-wt");
+    NodeChildProcess.execFileSync("git", ["worktree", "add", "--detach", "-q", nested], {
+      cwd: foreign,
+    });
+    NodeFS.writeFileSync(NodePath.join(nested, "keep.txt"), "unsaved\n");
+    NodeFS.unlinkSync(NodePath.join(first.path, ".git", "specwithcode-verify.json"));
+
+    let caught: unknown;
+    try {
+      ensureVerificationCopyDependencies({ copy: first.path, env });
+    } catch (error) {
+      caught = error;
+    }
+    assert.instanceOf(caught, VerificationCopyError);
+    assert.include((caught as Error).message, "nested git checkout");
+    assert.strictEqual(NodeFS.readFileSync(NodePath.join(nested, "keep.txt"), "utf8"), "unsaved\n");
+  });
 });

@@ -29,6 +29,7 @@
  * @module mergedCloneSweep
  */
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -110,29 +111,6 @@ function run(
 }
 
 const git = (clone: string, ...args: ReadonlyArray<string>) => run("git", args, clone);
-
-function gitSync(clone: string, ...args: ReadonlyArray<string>): CommandResult {
-  try {
-    const stdout = NodeChildProcess.execFileSync("git", [...args], {
-      cwd: clone,
-      encoding: "utf8",
-      timeout: COMMAND_TIMEOUT_MS,
-      maxBuffer: 16 * 1024 * 1024,
-      stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" },
-    });
-    return { code: 0, stdout: stdout.trim() };
-  } catch (cause) {
-    const err = cause as { status?: unknown; stdout?: unknown };
-    const stdout =
-      typeof err.stdout === "string"
-        ? err.stdout.trim()
-        : Buffer.isBuffer(err.stdout)
-          ? err.stdout.toString("utf8").trim()
-          : "";
-    return { code: typeof err.status === "number" ? err.status : null, stdout };
-  }
-}
 
 /**
  * One spelling per repository: `https://github.com/Acme/App.git`,
@@ -245,7 +223,10 @@ type NestedGitInspection =
   | { readonly state: "found"; readonly path: string }
   | { readonly state: "unknown"; readonly reason: string };
 
-async function inspectNestedGitCheckouts(clone: string): Promise<NestedGitInspection> {
+async function inspectNestedGitCheckouts(
+  clone: string,
+  includeRoot = false,
+): Promise<NestedGitInspection> {
   const pending = [clone];
   let dirs = 0;
   while (pending.length > 0) {
@@ -256,33 +237,6 @@ async function inspectNestedGitCheckouts(clone: string): Promise<NestedGitInspec
     let entries: Array<NodeFS.Dirent>;
     try {
       entries = await NodeFS.promises.readdir(current, { withFileTypes: true });
-    } catch (cause) {
-      return { state: "unknown", reason: `cannot list ${current}: ${errorText(cause)}` };
-    }
-    for (const entry of entries) {
-      if (entry.name === ".git") {
-        if (current === clone) continue;
-        return { state: "found", path: NodePath.join(current, ".git") };
-      }
-      if (entry.isDirectory() && !entry.isSymbolicLink()) {
-        pending.push(NodePath.join(current, entry.name));
-      }
-    }
-  }
-  return { state: "none" };
-}
-
-function inspectNestedGitCheckoutsSync(clone: string, includeRoot = false): NestedGitInspection {
-  const pending = [clone];
-  let dirs = 0;
-  while (pending.length > 0) {
-    const current = pending.pop()!;
-    dirs += 1;
-    if (dirs > NESTED_GIT_WALK_LIMIT)
-      return { state: "unknown", reason: `more than ${NESTED_GIT_WALK_LIMIT} folders` };
-    let entries: Array<NodeFS.Dirent>;
-    try {
-      entries = NodeFS.readdirSync(current, { withFileTypes: true });
     } catch (cause) {
       return { state: "unknown", reason: `cannot list ${current}: ${errorText(cause)}` };
     }
@@ -314,8 +268,8 @@ function nestedGitKeepReason(clone: string, inspection: NestedGitInspection): st
  * Whether `dir` or any non-symlink descendant inside `dir` contains a `.git`
  * entry, or cannot be completely scanned within the walk limit. Fails closed.
  */
-export function hasNestedGitInSubtreeSync(dir: string): boolean {
-  return inspectNestedGitCheckoutsSync(dir, true).state !== "none";
+export async function hasNestedGitInSubtree(dir: string): Promise<boolean> {
+  return (await inspectNestedGitCheckouts(dir, true)).state !== "none";
 }
 
 /**
@@ -325,11 +279,11 @@ export function hasNestedGitInSubtreeSync(dir: string): boolean {
  * on any non-ENOENT error, walk-limit overflow, or if `target` does not climb
  * cleanly back to `tree`.
  */
-export function hasNestedGitBoundary(tree: string, target: string): boolean {
+export async function hasNestedGitBoundary(tree: string, target: string): Promise<boolean> {
   let current = target;
   while (current !== tree) {
     try {
-      NodeFS.lstatSync(NodePath.join(current, ".git"));
+      await NodeFS.promises.lstat(NodePath.join(current, ".git"));
       return true;
     } catch (cause) {
       if ((cause as NodeJS.ErrnoException).code !== "ENOENT") return true;
@@ -338,20 +292,23 @@ export function hasNestedGitBoundary(tree: string, target: string): boolean {
     if (parent === current) return true;
     current = parent;
   }
-  return hasNestedGitInSubtreeSync(target);
+  return hasNestedGitInSubtree(target);
 }
 
 /**
- * Synchronous deletion-boundary revalidation for a clone: confirms the clone
- * and its `.git` remain real directories, HEAD has not moved, the working tree
- * is clean, no unpushed commits/stashes/linked worktrees exist, and no nested
- * Git checkouts or foreign linked worktrees appeared. Fails closed on any error.
+ * Non-blocking deletion-boundary revalidation for a clone: confirms the clone
+ * and its `.git` remain real directories, HEAD has not moved, no unpushed
+ * commits/stashes/linked worktrees or nested checkouts exist, and runs
+ * `git status` last to catch late edits. Fails closed on any error.
  */
-function recheckCloneCleanAndSafeSync(clone: string, expectedHead: string | null): string | null {
+async function recheckCloneCleanAndSafe(
+  clone: string,
+  expectedHead: string | null,
+): Promise<string | null> {
   try {
-    const cloneStat = NodeFS.lstatSync(clone);
+    const cloneStat = await NodeFS.promises.lstat(clone);
     if (cloneStat.isSymbolicLink() || !cloneStat.isDirectory()) return "not a real directory";
-    const gitStat = NodeFS.lstatSync(NodePath.join(clone, ".git"));
+    const gitStat = await NodeFS.promises.lstat(NodePath.join(clone, ".git"));
     if (gitStat.isSymbolicLink() || !gitStat.isDirectory())
       return "a linked worktree or submodule (.git is not a folder)";
   } catch (cause) {
@@ -360,24 +317,19 @@ function recheckCloneCleanAndSafeSync(clone: string, expectedHead: string | null
 
   const worktreesDir = NodePath.join(clone, ".git", "worktrees");
   try {
-    const wtStat = NodeFS.lstatSync(worktreesDir);
+    const wtStat = await NodeFS.promises.lstat(worktreesDir);
     if (wtStat.isSymbolicLink() || !wtStat.isDirectory()) return "has linked worktrees";
-    if (NodeFS.readdirSync(worktreesDir).length > 0) return "has linked worktrees";
+    if ((await NodeFS.promises.readdir(worktreesDir)).length > 0) return "has linked worktrees";
   } catch (cause) {
     if ((cause as NodeJS.ErrnoException).code !== "ENOENT")
       return `cannot inspect .git/worktrees: ${errorText(cause)}`;
   }
 
-  const head = gitSync(clone, "rev-parse", "--verify", "HEAD^{commit}");
+  const head = await git(clone, "rev-parse", "--verify", "HEAD^{commit}");
   if (head.code !== 0) return "no commit checked out";
   if (expectedHead !== null && head.stdout !== expectedHead) return "HEAD changed since the check";
 
-  const status = gitSync(clone, "status", "--porcelain", "--untracked-files=all");
-  if (status.code !== 0) return "git status failed";
-  if (status.stdout.length > 0)
-    return `uncommitted or untracked files (${status.stdout.split("\n").length})`;
-
-  const unpushed = gitSync(
+  const unpushed = await git(
     clone,
     "log",
     "--branches",
@@ -387,21 +339,32 @@ function recheckCloneCleanAndSafeSync(clone: string, expectedHead: string | null
     "1",
     "--format=%H",
   );
-  const detached = gitSync(clone, "rev-list", "-n", "1", "HEAD", "--not", "--remotes");
+  const detached = await git(clone, "rev-list", "-n", "1", "HEAD", "--not", "--remotes");
   if (unpushed.code !== 0 || detached.code !== 0) return "cannot list local commits";
   if (unpushed.stdout.length > 0 || detached.stdout.length > 0)
     return "has commits that are on no remote";
 
-  const stash = gitSync(clone, "stash", "list");
+  const stash = await git(clone, "stash", "list");
   if (stash.code !== 0) return "cannot list stashes";
   if (stash.stdout.length > 0) return "has a stash";
 
-  const worktrees = gitSync(clone, "worktree", "list", "--porcelain");
+  const worktrees = await git(clone, "worktree", "list", "--porcelain");
   if (worktrees.code !== 0) return "cannot list linked worktrees";
   if (worktrees.stdout.split("\n").filter((line) => line.startsWith("worktree ")).length > 1)
     return "has linked worktrees";
 
-  return nestedGitKeepReason(clone, inspectNestedGitCheckoutsSync(clone));
+  const nestedReason = nestedGitKeepReason(clone, await inspectNestedGitCheckouts(clone));
+  if (nestedReason !== null) return nestedReason;
+
+  // Run `git status` last so late tracked edits or untracked files are checked
+  // right before deletion (on a quarantined path, concurrent writers targeting
+  // the original path cannot race into this clone).
+  const status = await git(clone, "status", "--porcelain", "--untracked-files=all");
+  if (status.code !== 0) return "git status failed";
+  if (status.stdout.length > 0)
+    return `uncommitted or untracked files (${status.stdout.split("\n").length})`;
+
+  return null;
 }
 
 /** App-owned directories that must never be walked or modified by the generic clone sweep. */
@@ -523,6 +486,11 @@ export async function findClones(
       }
       if (depth >= maxDepth) continue;
       for (const entry of entries) {
+        if (
+          entry.name.startsWith(".specwithcode-sweep-") ||
+          entry.name.startsWith(".specwithcode-prune-")
+        )
+          continue;
         const child = NodePath.join(folder, entry.name);
         if (
           entry.isDirectory() &&
@@ -932,10 +900,10 @@ export async function decideClone(
     }
   }
   if (removeReason !== null) {
-    // Re-check synchronously after async open-file and merge checks so late
-    // tracked edits, external linked worktrees, or nested checkouts created
-    // during those awaits are never marked removable.
-    const postCheckReason = recheckCloneCleanAndSafeSync(clone, head.stdout);
+    // Re-check asynchronously after open-file and merge checks so late tracked
+    // edits, external linked worktrees, or nested checkouts created during those
+    // awaits are never marked removable without blocking the event loop.
+    const postCheckReason = await recheckCloneCleanAndSafe(clone, head.stdout);
     if (postCheckReason !== null) return keep(postCheckReason);
     return decision("remove", removeReason);
   }
@@ -992,9 +960,13 @@ export async function removeClone(
   const again = await decideClone(decision, context);
   if (again.action !== "remove")
     return { result: "skipped", detail: `changed since the check: ${again.reason}` };
+
+  let root: string;
+  let real: string;
+  let realStat: NodeFS.BigIntStats;
   try {
-    const root = NodeFS.realpathSync(decision.root);
-    const real = NodeFS.realpathSync(decision.path);
+    root = NodeFS.realpathSync(decision.root);
+    real = NodeFS.realpathSync(decision.path);
     const excluded = (context.excludeRoots ?? []).map(canonicalizeExisting);
     if (
       real !== decision.path ||
@@ -1003,12 +975,96 @@ export async function removeClone(
       overlapsAnyRoot(real, excluded, context.foldCase)
     )
       return { result: "skipped", detail: "not a real folder inside its root" };
-    // Re-check synchronously at the mutation boundary with no awaits before rmSync.
-    const boundaryReason = recheckCloneCleanAndSafeSync(real, again.head);
-    if (boundaryReason !== null)
-      return { result: "skipped", detail: `changed since the check: ${boundaryReason}` };
-    NodeFS.rmSync(real, { recursive: true });
-    const parent = NodePath.dirname(real);
+    realStat = NodeFS.lstatSync(real, { bigint: true });
+    if (realStat.isSymbolicLink() || !realStat.isDirectory())
+      return { result: "skipped", detail: "not a real folder inside its root" };
+  } catch (cause) {
+    return { result: "failed", detail: errorText(cause) };
+  }
+
+  // Atomically quarantine the clone to a sibling hidden folder before the final
+  // non-blocking revalidation. Once moved, concurrent writers targeting `real`
+  // cannot race into `staged`, while edits made before rename stay in `staged`
+  // and are restored if detected.
+  const parent = NodePath.dirname(real);
+  const staged = NodePath.join(
+    parent,
+    `.specwithcode-sweep-${NodePath.basename(real)}-${process.pid}-${NodeCrypto.randomBytes(6).toString("hex")}`,
+  );
+  try {
+    NodeFS.renameSync(real, staged);
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === "ENOENT")
+      return { result: "skipped", detail: "clone disappeared before quarantine" };
+    return { result: "failed", detail: `cannot quarantine clone: ${errorText(cause)}` };
+  }
+
+  const restoreStaged = (): boolean => {
+    try {
+      if (NodeFS.existsSync(real)) return false;
+      NodeFS.renameSync(staged, real);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  try {
+    let stagedStat: NodeFS.BigIntStats;
+    try {
+      stagedStat = NodeFS.lstatSync(staged, { bigint: true });
+    } catch (cause) {
+      restoreStaged();
+      return { result: "failed", detail: `cannot inspect quarantined clone: ${errorText(cause)}` };
+    }
+    if (
+      stagedStat.isSymbolicLink() ||
+      !stagedStat.isDirectory() ||
+      stagedStat.dev !== realStat.dev ||
+      stagedStat.ino !== realStat.ino
+    ) {
+      restoreStaged();
+      return { result: "skipped", detail: "changed since the check: directory identity changed" };
+    }
+
+    const openBefore = await (context.openFilesIn ?? hasOpenFilesIn)(staged);
+    if (openBefore !== false) {
+      const restored = restoreStaged();
+      const base =
+        openBefore === null ? "cannot check for open files" : "a process has a file open in it";
+      return {
+        result: "skipped",
+        detail: restored
+          ? `changed since the check: ${base}`
+          : `changed since the check: ${base} (preserved at ${staged})`,
+      };
+    }
+
+    const boundaryReason = await recheckCloneCleanAndSafe(staged, again.head);
+    if (boundaryReason !== null) {
+      const restored = restoreStaged();
+      return {
+        result: "skipped",
+        detail: restored
+          ? `changed since the check: ${boundaryReason}`
+          : `changed since the check: ${boundaryReason} (preserved at ${staged})`,
+      };
+    }
+
+    const openAfter = await (context.openFilesIn ?? hasOpenFilesIn)(staged);
+    if (openAfter !== false) {
+      const restored = restoreStaged();
+      const base =
+        openAfter === null ? "cannot check for open files" : "a process has a file open in it";
+      return {
+        result: "skipped",
+        detail: restored
+          ? `changed since the check: ${base}`
+          : `changed since the check: ${base} (preserved at ${staged})`,
+      };
+    }
+
+    await NodeFS.promises.rm(staged, { recursive: true });
     // Only scratch roots remove empty dated parents; managed worktree project
     // buckets (even ones whose project name starts with YYYY-MM-DD) stay intact.
     if (
@@ -1016,13 +1072,14 @@ export async function removeClone(
       parent !== root &&
       pathInside(root, parent, false) &&
       /^\d{4}-\d{2}-\d{2}/.test(NodePath.basename(parent)) &&
-      NodeFS.readdirSync(parent).length === 0
+      (await NodeFS.promises.readdir(parent)).length === 0
     ) {
-      NodeFS.rmdirSync(parent);
+      await NodeFS.promises.rmdir(parent);
       return { result: "removed", removedParent: parent };
     }
     return { result: "removed" };
   } catch (cause) {
+    restoreStaged();
     return { result: "failed", detail: errorText(cause) };
   }
 }
@@ -1082,7 +1139,7 @@ export async function findDependencyInstalls(
   const rootInstalled = hasInstallState(NodePath.join(tree, "node_modules"));
   const written: Array<string> = [];
   for (const install of installs) {
-    if (hasNestedGitBoundary(tree, install)) continue;
+    if (await hasNestedGitBoundary(tree, install)) continue;
     const verifyPin = options.pinBeforeQualify ? options.pinBeforeQualify(install) : () => true;
     if (verifyPin === null) continue;
     if (!hasInstallState(install) && !(rootInstalled && (await onlyLinks(install)))) continue;
@@ -1091,7 +1148,7 @@ export async function findDependencyInstalls(
       const tracked = await git(tree, "ls-files", "-z", "--", NodePath.relative(tree, install));
       if (tracked.code !== 0 || tracked.stdout.length > 0) continue;
     }
-    if (!verifyPin() || hasNestedGitBoundary(tree, install)) continue;
+    if (!verifyPin() || (await hasNestedGitBoundary(tree, install))) continue;
     written.push(install);
   }
   return written;
@@ -1325,10 +1382,28 @@ export async function pruneDependencies(
         NodeFS.realpathSync(install) !== install ||
         !pathInside(tree, install, false) ||
         !NodeFS.lstatSync(install).isDirectory() ||
-        hasNestedGitBoundary(tree, install)
+        (await hasNestedGitBoundary(tree, install))
       )
         continue;
-      await NodeFS.promises.rm(install, { recursive: true });
+      const staged = NodePath.join(
+        NodePath.dirname(install),
+        `.specwithcode-prune-${process.pid}-${NodeCrypto.randomBytes(6).toString("hex")}`,
+      );
+      try {
+        NodeFS.renameSync(install, staged);
+      } catch (cause) {
+        if ((cause as NodeJS.ErrnoException).code === "ENOENT") continue;
+        throw cause;
+      }
+      if (await hasNestedGitInSubtree(staged)) {
+        try {
+          if (!NodeFS.existsSync(install)) NodeFS.renameSync(staged, install);
+        } catch {
+          // Best-effort restore when a concurrent actor raced the rename.
+        }
+        continue;
+      }
+      await NodeFS.promises.rm(staged, { recursive: true });
       removed.push(install);
     }
     return removed.length === 0

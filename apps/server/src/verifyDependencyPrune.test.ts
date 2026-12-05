@@ -389,28 +389,54 @@ describe("verifyDependencyPrune", () => {
     assert.isTrue(NodeFS.existsSync(modules));
     assert.isNull(readHolder(lockPaths));
 
-    // 4. Mid-loop symlink swap between first and second node_modules refuses without touching outside target.
+    // 4a. Pre-quarantine symlink swap fails closed, preserves victim, and rolls back verify state + sibling installs.
     const victim = NodePath.join(root, "outside-victim");
     NodeFS.mkdirSync(victim, { recursive: true });
     NodeFS.writeFileSync(NodePath.join(victim, "precious.txt"), "safe");
+    const statePath = NodePath.join(copy, ".git", VERIFY_STATE_FILE);
+    let swapRefreshes = 0;
+    const preSwapped = await pruneVerificationCopyDependencies(
+      copy,
+      baseContext({
+        refreshContext: async () => {
+          swapRefreshes += 1;
+          if (swapRefreshes === 2) {
+            NodeFS.rmSync(pkgModules, { recursive: true, force: true });
+            NodeFS.symlinkSync(victim, pkgModules);
+          }
+          return { livePaths: [], processCwds: [], now: Date.now() };
+        },
+      }),
+    );
+    assert.strictEqual(swapRefreshes, 2);
+    assert.strictEqual(preSwapped.result, "failed");
+    assert.include(preSwapped.detail ?? "", "changed or became a symlink");
+    assert.isTrue(NodeFS.existsSync(NodePath.join(victim, "precious.txt")));
+    assert.isTrue(NodeFS.existsSync(modules));
+    assert.isTrue(NodeFS.existsSync(statePath));
+    assert.isNull(readHolder(lockPaths));
+
+    // 4b. Restore pkgModules; a symlink placed at the original path during removeDir cannot affect victim because all installs are pre-quarantined.
+    NodeFS.unlinkSync(pkgModules);
+    NodeFS.mkdirSync(NodePath.join(pkgModules, "dep"), { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(pkgModules, ".modules.yaml"), "layoutVersion: 5\n");
+    ageTree(copy, 25 * 3_600_000);
     let calls = 0;
-    const swapped = await pruneVerificationCopyDependencies(
+    const swappedMidDelete = await pruneVerificationCopyDependencies(
       copy,
       baseContext({
         removeDir: async (target) => {
           calls += 1;
           NodeFS.rmSync(target, { recursive: true, force: true });
-          if (calls === 1) {
-            // Swap the remaining node_modules into a symlink pointing outside the copy.
-            NodeFS.rmSync(pkgModules, { recursive: true, force: true });
+          if (calls === 1 && !NodeFS.existsSync(pkgModules)) {
             NodeFS.symlinkSync(victim, pkgModules);
           }
         },
       }),
     );
-    assert.strictEqual(swapped.result, "failed");
-    assert.include(swapped.detail ?? "", "changed or became a symlink");
+    assert.strictEqual(swappedMidDelete.result, "pruned");
     assert.isTrue(NodeFS.existsSync(NodePath.join(victim, "precious.txt")));
+    assert.isTrue(NodeFS.lstatSync(pkgModules).isSymbolicLink());
     assert.isNull(readHolder(lockPaths));
   });
 
@@ -953,4 +979,51 @@ describe("verifyDependencyPrune", () => {
       );
     },
   );
+
+  it("rolls back verify state when a nested git worktree appears before quarantine so reinstall cannot wipe it", async () => {
+    const foreign = NodePath.join(root, "foreign-repo");
+    NodeFS.mkdirSync(foreign, { recursive: true });
+    NodeChildProcess.execFileSync("git", ["init", "--initial-branch=main", "-q"], { cwd: foreign });
+    NodeFS.writeFileSync(NodePath.join(foreign, "source.txt"), "original\n");
+    NodeChildProcess.execFileSync("git", ["add", "-A"], { cwd: foreign });
+    NodeChildProcess.execFileSync(
+      "git",
+      ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "init"],
+      { cwd: foreign },
+    );
+
+    const { path: copy } = ensureVerificationCopy({ source, home, env });
+    const statePath = NodePath.join(copy, ".git", VERIFY_STATE_FILE);
+    const linked = NodePath.join(copy, "node_modules", "foreign-wt");
+    const unique = NodePath.join(linked, "source.txt");
+    ageTree(copy, 25 * 3_600_000);
+
+    let nestedRefreshes = 0;
+    const result = await pruneVerificationCopyDependencies(
+      copy,
+      baseContext({
+        refreshContext: async () => {
+          nestedRefreshes += 1;
+          if (nestedRefreshes === 2) {
+            NodeChildProcess.execFileSync("git", ["worktree", "add", "--detach", "-q", linked], {
+              cwd: foreign,
+            });
+            NodeFS.writeFileSync(unique, "unique uncommitted edit\n");
+          }
+          return { livePaths: [], processCwds: [], now: Date.now() };
+        },
+      }),
+    );
+
+    assert.strictEqual(nestedRefreshes, 2);
+    assert.strictEqual(result.result, "failed");
+    assert.match(result.detail ?? "", /nested git/);
+    assert.isTrue(NodeFS.existsSync(statePath));
+    assert.strictEqual(NodeFS.readFileSync(unique, "utf8"), "unique uncommitted edit\n");
+    assert.strictEqual(
+      ensureVerificationCopyDependencies({ copy, env, ignoreUnsetCommandMismatch: true }),
+      false,
+    );
+    assert.strictEqual(NodeFS.readFileSync(unique, "utf8"), "unique uncommitted edit\n");
+  });
 });
