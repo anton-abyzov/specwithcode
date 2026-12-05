@@ -17,11 +17,11 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-export const SERVER_LIFECYCLE_FILE = "server-lifecycle.ndjson";
+const SERVER_LIFECYCLE_FILE = "server-lifecycle.ndjson";
 /** Past this size the older half is dropped before the next line is added. */
 export const SERVER_LIFECYCLE_MAX_BYTES = 1024 * 1024;
 
-export const SERVER_LIFECYCLE_KINDS = [
+const SERVER_LIFECYCLE_KINDS = [
   /** An uncaught error or unhandled rejection that is about to end the process. */
   "fatal",
   /** The process began to exit with a failure code and nobody had asked it to stop. */

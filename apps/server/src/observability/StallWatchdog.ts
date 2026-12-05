@@ -47,12 +47,12 @@ import {
   type StallWatchdogThreadData,
 } from "./stallWatchdogThread.ts";
 
-export const STALL_TICK_MS = 1_000;
+const STALL_TICK_MS = 1_000;
 /** A stall this long is recorded while it is still happening. */
-export const STALL_RECORD_MS = 10_000;
+const STALL_RECORD_MS = 10_000;
 /** A stall this long ends the process. The worst loop delay measured under load was under 2 s. */
-export const STALL_EXIT_MS = 60_000;
-export const STALL_KEEP_SAMPLES = 10;
+const STALL_EXIT_MS = 60_000;
+const STALL_KEEP_SAMPLES = 10;
 
 export interface StallThresholds {
   readonly recordMs: number;

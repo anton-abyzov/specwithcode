@@ -100,7 +100,7 @@ export interface StallWatchdogThreadData {
 
 /** File name of the lifecycle record; the same as `serverLifecycleLog.ts`. */
 const LIFECYCLE_FILE = "server-lifecycle.ndjson";
-export const STALL_SAMPLES_DIR = "stalls";
+const STALL_SAMPLES_DIR = "stalls";
 
 /** The worker's source. `stepSource` is `stallWatchdogStep.toString()`. */
 export const stallWatchdogThreadSource = (stepSource: string): string => `

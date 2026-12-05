@@ -22,12 +22,12 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
-export const BACKEND_LIVENESS_INTERVAL = Duration.seconds(10);
-export const BACKEND_LIVENESS_REQUEST_TIMEOUT = Duration.seconds(5);
+const BACKEND_LIVENESS_INTERVAL = Duration.seconds(10);
+const BACKEND_LIVENESS_REQUEST_TIMEOUT = Duration.seconds(5);
 /** Nine checks ten seconds apart: about 90 s without an answer. */
-export const BACKEND_LIVENESS_MISS_LIMIT = 9;
+const BACKEND_LIVENESS_MISS_LIMIT = 9;
 /** A hold marker older than this is left over from a backend that died while it held. */
-export const BACKEND_HOLD_MAX_AGE = Duration.minutes(30);
+const BACKEND_HOLD_MAX_AGE = Duration.minutes(30);
 
 export interface BackendLivenessSettings {
   readonly interval: Duration.Duration;

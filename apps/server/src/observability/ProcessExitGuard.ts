@@ -32,13 +32,13 @@ import * as ServerConfig from "../config.ts";
 import { appendServerLifecycleSync, serverLifecyclePath } from "./serverLifecycleLog.ts";
 
 /** How long Node's own teardown gets after the `exit` event. */
-export const EXIT_DEADLINE_SECONDS = 5;
+const EXIT_DEADLINE_SECONDS = 5;
 /**
  * How long a stop request (SIGTERM, SIGINT) gets. Longer than any supervisor
  * waits (launchd gives a boot service 90 s), so this only ends a stop that
  * nobody else would.
  */
-export const STOP_DEADLINE_SECONDS = 120;
+const STOP_DEADLINE_SECONDS = 120;
 
 // $1 server pid, $2 seconds to wait, $3 lifecycle file, $4 reason.
 // The check runs every second so the helper leaves as soon as the server has.

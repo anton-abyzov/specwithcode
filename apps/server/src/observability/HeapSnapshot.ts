@@ -18,7 +18,7 @@ import { pauseStallWatchdog } from "./StallWatchdog.ts";
  * event loop is about to block on purpose. Returns the function that takes the
  * word back. Never throws: without the marker the write only risks a restart.
  */
-export function holdServerSync(baseDir: string, pid: number = process.pid): () => void {
+function holdServerSync(baseDir: string, pid: number = process.pid): () => void {
   const dir = NodePath.join(baseDir, "runtime");
   const marker = NodePath.join(dir, SERVER_HOLD_MARKER_FILE);
   try {
