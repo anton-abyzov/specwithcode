@@ -42,24 +42,24 @@ function rankTitle(title: string, query: string, tokens: readonly string[], phra
   return phrase ? 1 : 0;
 }
 
-const SETTINGS_SEARCH_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
-  ssh: ["remote login", "machines", "file transfer", "sharing"],
-  scp: ["file transfer", "machines", "sharing"],
-  rsync: ["file transfer", "machines", "sharing"],
-  sftp: ["file transfer", "machines", "sharing"],
-  airdrop: ["file transfer", "machines", "sharing"],
-  remote: ["machines", "sharing", "connect"],
-  login: ["remote login", "sign in", "sharing"],
-  sharing: ["machines", "file transfer", "sharing"],
-  share: ["machines", "file transfer", "sharing"],
-  transfer: ["file transfer", "machines"],
-  transfers: ["file transfer", "machines"],
-  keybinding: ["keybindings"],
-  shortcut: ["keybindings"],
-  shortcuts: ["keybindings"],
-  hotkey: ["keybindings"],
-  theme: ["appearance"],
-};
+const SETTINGS_SEARCH_SYNONYMS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["ssh", ["remote login", "machines", "file transfer", "sharing"]],
+  ["scp", ["file transfer", "machines", "sharing"]],
+  ["rsync", ["file transfer", "machines", "sharing"]],
+  ["sftp", ["file transfer", "machines", "sharing"]],
+  ["airdrop", ["file transfer", "machines", "sharing"]],
+  ["remote", ["machines", "sharing", "connect"]],
+  ["login", ["remote login", "sign in", "sharing"]],
+  ["sharing", ["machines", "file transfer", "sharing"]],
+  ["share", ["machines", "file transfer", "sharing"]],
+  ["transfer", ["file transfer", "machines"]],
+  ["transfers", ["file transfer", "machines"]],
+  ["keybinding", ["keybindings"]],
+  ["shortcut", ["keybindings"]],
+  ["shortcuts", ["keybindings"]],
+  ["hotkey", ["keybindings"]],
+  ["theme", ["appearance"]],
+]);
 
 const FUZZY_MIN_TOKEN_LENGTH = 4;
 
@@ -117,7 +117,7 @@ function tokenMatchesExact(token: string, fields: readonly string[]): boolean {
 }
 
 function tokenMatchesSynonym(token: string, fields: readonly string[]): boolean {
-  const synonyms = SETTINGS_SEARCH_SYNONYMS[token];
+  const synonyms = SETTINGS_SEARCH_SYNONYMS.get(token);
   if (!synonyms) return false;
   return synonyms.some((synonym) => fields.some((field) => field.includes(synonym)));
 }
@@ -150,6 +150,7 @@ function extractFieldWords(fields: readonly string[]): string[] {
 interface MatchEvaluation {
   readonly tier: 0 | 1 | 2 | 3;
   readonly matchedTokens: number;
+  readonly exactTokens: number;
 }
 
 function evaluateFieldsMatch(
@@ -159,11 +160,13 @@ function evaluateFieldsMatch(
 ): MatchEvaluation | null {
   let maxTier: 0 | 1 | 2 = 0;
   let matchedTokens = 0;
+  let exactTokens = 0;
   let hasStrongMatch = false;
 
   for (const token of tokens) {
     if (tokenMatchesExact(token, fields)) {
       matchedTokens++;
+      exactTokens++;
       if (token.length >= FUZZY_MIN_TOKEN_LENGTH) hasStrongMatch = true;
       continue;
     }
@@ -181,10 +184,10 @@ function evaluateFieldsMatch(
   }
 
   if (matchedTokens === tokens.length) {
-    return { tier: maxTier, matchedTokens };
+    return { tier: maxTier, matchedTokens, exactTokens };
   }
   if (tokens.length >= 2 && hasStrongMatch) {
-    return { tier: 3, matchedTokens };
+    return { tier: 3, matchedTokens, exactTokens };
   }
   return null;
 }
@@ -204,12 +207,14 @@ export function searchSettingsGrouped<Section extends string, Row extends Search
     readonly tier: 0 | 1 | 2 | 3;
     readonly rank: number;
     readonly matchedTokens: number;
+    readonly exactTokens: number;
   }
   interface RowMatch {
     readonly row: Row;
     readonly tier: 0 | 1 | 2 | 3;
     readonly rank: number;
     readonly matchedTokens: number;
+    readonly exactTokens: number;
     readonly index: number;
   }
   const groups = new Map<
@@ -221,19 +226,20 @@ export function searchSettingsGrouped<Section extends string, Row extends Search
     }
   >();
 
-  let hasFullMatch = false;
+  let hasStrongFullMatch = false;
 
   for (const entry of sections) {
     const label = normalizeSearchText(entry.label);
     const fields = [label, ...(entry.searchTerms ?? []).map(normalizeSearchText)];
     const evaluation = evaluateFieldsMatch(tokens, fields, extractFieldWords(fields));
-    if (evaluation && evaluation.tier < 3) hasFullMatch = true;
+    if (evaluation && evaluation.tier < 2) hasStrongFullMatch = true;
     groups.set(entry.section, {
       label: entry.label,
       sectionMatch: evaluation
         ? {
             tier: evaluation.tier,
             matchedTokens: evaluation.matchedTokens,
+            exactTokens: evaluation.exactTokens,
             rank: rankTitle(
               label,
               normalizedQuery,
@@ -257,25 +263,50 @@ export function searchSettingsGrouped<Section extends string, Row extends Search
     ];
     const evaluation = evaluateFieldsMatch(tokens, fields, extractFieldWords(fields));
     if (!evaluation) return;
-    if (evaluation.tier < 3) hasFullMatch = true;
+    if (evaluation.tier < 2) hasStrongFullMatch = true;
     const phrase = fields.some((field) => field.includes(normalizedQuery));
     group.rows.push({
       row,
       index,
       tier: evaluation.tier,
       matchedTokens: evaluation.matchedTokens,
+      exactTokens: evaluation.exactTokens,
       rank: rankTitle(title, normalizedQuery, tokens, phrase),
     });
   });
 
-  // Drop partial-token fallback matches (tier 3) whenever any full-query match exists.
-  const keepTier = (tier: 0 | 1 | 2 | 3) => !hasFullMatch || tier < 3;
+  // Drop partial-token fallback matches (tier 3) only when a strong full-query match (tier 0-1) exists,
+  // so a weak fuzzy guess (e.g. "word" -> "work") does not suppress direct-token fallback results.
+  const keepTier = (tier: 0 | 1 | 2 | 3) => !hasStrongFullMatch || tier < 3;
+
+  const compareMatchQuality = (
+    left: {
+      readonly tier: 0 | 1 | 2 | 3;
+      readonly exactTokens: number;
+      readonly matchedTokens: number;
+      readonly rank: number;
+    },
+    right: {
+      readonly tier: 0 | 1 | 2 | 3;
+      readonly exactTokens: number;
+      readonly matchedTokens: number;
+      readonly rank: number;
+    },
+  ) => {
+    const leftStrong = left.tier < 2 ? left.tier : 2;
+    const rightStrong = right.tier < 2 ? right.tier : 2;
+    return (
+      leftStrong - rightStrong ||
+      (leftStrong === 2 ? right.exactTokens - left.exactTokens : 0) ||
+      left.tier - right.tier ||
+      right.matchedTokens - left.matchedTokens ||
+      right.rank - left.rank
+    );
+  };
 
   const byRow = (left: RowMatch, right: RowMatch) =>
     Number(left.row.secondary ?? false) - Number(right.row.secondary ?? false) ||
-    left.tier - right.tier ||
-    right.matchedTokens - left.matchedTokens ||
-    right.rank - left.rank ||
+    compareMatchQuality(left, right) ||
     left.index - right.index;
 
   const ordered = [...groups.entries()]
@@ -293,9 +324,7 @@ export function searchSettingsGrouped<Section extends string, Row extends Search
         if (left.sectionMatch === null) return 1;
         if (right.sectionMatch === null) return -1;
         return (
-          left.sectionMatch.tier - right.sectionMatch.tier ||
-          right.sectionMatch.matchedTokens - left.sectionMatch.matchedTokens ||
-          right.sectionMatch.rank - left.sectionMatch.rank ||
+          compareMatchQuality(left.sectionMatch, right.sectionMatch) ||
           sectionOrder.get(left.section)! - sectionOrder.get(right.section)!
         );
       }

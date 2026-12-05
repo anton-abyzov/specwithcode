@@ -52,11 +52,11 @@ export function useConversationCoordinatorMessages(
     [members],
   );
   const renderText = useCallback(
-    (text: string) => (
+    (text: string, sourceEnvironmentId?: EnvironmentId) => (
       <ChatMarkdown
         text={text}
         cwd={project.workspaceRoot ?? undefined}
-        environmentId={project.environmentId}
+        environmentId={sourceEnvironmentId ?? project.environmentId}
         isStreaming={false}
       />
     ),

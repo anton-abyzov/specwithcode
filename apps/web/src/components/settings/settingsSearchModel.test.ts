@@ -1,7 +1,16 @@
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { searchSettingsBySection } from "./settingsSearch";
+vi.mock("~/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/env")>();
+  return { ...actual, isElectron: true };
+});
+
+import { SETTINGS_SEARCH_ITEMS, searchSettings, searchSettingsBySection } from "./settingsSearch";
 import { searchSettingsGrouped } from "./settingsSearchModel";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const sections = [
   { section: "general", label: "General" },
@@ -66,48 +75,56 @@ describe("searchSettingsBySection", () => {
     ).toBe(false);
   });
 
-  it("recovers multi-word queries like 'sharing word' and partial-token fallbacks with Machines results", () => {
-    const sharingWord = searchSettingsBySection("sharing word");
-    expect(sharingWord.some((r) => r.kind === "row" && r.section === "/settings/machines")).toBe(
-      true,
-    );
+  it("recovers multi-word queries like 'sharing word' with Machines first and macOS Sharing shortcut present", () => {
+    vi.stubGlobal("navigator", { platform: "MacIntel" });
+    const sharingWord = searchSettingsBySection("sharing word", SETTINGS_SEARCH_ITEMS);
+    const rowIds = sharingWord.filter((r) => r.kind === "row").map((r) => r.id);
+    expect(rowIds[0]).toBe("machines");
+    expect(rowIds).toContain("macos-sharing-remote-login");
+    expect(rowIds.indexOf("machines")).toBeLessThan(rowIds.indexOf("macos-sharing-remote-login"));
 
-    const partialFallback = searchSettingsBySection("sharing unindexedterm");
-    const rowIds = partialFallback.filter((r) => r.kind === "row").map((r) => r.id);
-    expect(rowIds).toContain("machines");
+    const partialFallback = searchSettingsBySection("sharing unindexedterm", SETTINGS_SEARCH_ITEMS);
+    const partialIds = partialFallback.filter((r) => r.kind === "row").map((r) => r.id);
+    expect(partialIds[0]).toBe("machines");
+    expect(partialIds).toContain("macos-sharing-remote-login");
   });
 
-  it("matches synonym queries like 'remote login' and 'ssh' to Machines", () => {
-    const remoteLoginRows = searchSettingsBySection("remote login")
-      .filter((r) => r.kind === "row")
-      .map((r) => r.id);
-    expect(remoteLoginRows).toContain("machines");
-
-    const sshRows = searchSettingsBySection("ssh")
-      .filter((r) => r.kind === "row")
-      .map((r) => r.id);
-    expect(sshRows).toContain("machines");
-  });
-
-  it("tolerates single-character typos like 'shairng'", () => {
-    const results = searchSettingsBySection("shairng");
-    const rowIds = results.filter((r) => r.kind === "row").map((r) => r.id);
-    expect(rowIds).toContain("machines");
-  });
-
-  it("ranks the macOS Sharing shortcut after Machines rows when available", () => {
-    const results = searchSettingsBySection("remote login");
-    const rowIds = results.filter((r) => r.kind === "row").map((r) => r.id);
-    const machinesIdx = rowIds.indexOf("machines");
-    const macSharingIdx = rowIds.indexOf("macos-sharing-remote-login");
-    expect(machinesIdx).toBeGreaterThanOrEqual(0);
-    if (macSharingIdx !== -1) {
-      expect(machinesIdx).toBeLessThan(macSharingIdx);
+  it("matches 'remote login', 'ssh', and 'file transfer' with Machines first and macOS Sharing secondary", () => {
+    vi.stubGlobal("navigator", { platform: "MacIntel" });
+    for (const query of ["remote login", "ssh", "file transfer"]) {
+      const rowIds = searchSettingsBySection(query, SETTINGS_SEARCH_ITEMS)
+        .filter((r) => r.kind === "row")
+        .map((r) => r.id);
+      expect(rowIds[0]).toBe("machines");
+      if (query !== "file transfer") {
+        expect(rowIds).toContain("macos-sharing-remote-login");
+        expect(rowIds.indexOf("machines")).toBeLessThan(
+          rowIds.indexOf("macos-sharing-remote-login"),
+        );
+      }
     }
   });
 
-  it("returns no matches for nonsense queries", () => {
+  it("preserves exact keybinding ranking for 'copy link'", () => {
+    vi.stubGlobal("navigator", { platform: "MacIntel" });
+    expect(searchSettings("copy link", SETTINGS_SEARCH_ITEMS)[0]).toMatchObject({
+      id: "keybinding-thread.copyReference",
+      to: "/settings/keybindings",
+    });
+  });
+
+  it("tolerates single-character typos like 'shairng'", () => {
+    vi.stubGlobal("navigator", { platform: "MacIntel" });
+    const results = searchSettingsBySection("shairng", SETTINGS_SEARCH_ITEMS);
+    const rowIds = results.filter((r) => r.kind === "row").map((r) => r.id);
+    expect(rowIds).toContain("machines");
+    expect(rowIds).toContain("macos-sharing-remote-login");
+  });
+
+  it("returns no matches for nonsense queries and Object.prototype keys like 'constructor'", () => {
     expect(searchSettingsBySection("zzzzz")).toEqual([]);
     expect(searchSettingsBySection("zzzzz qqqqq")).toEqual([]);
+    expect(searchSettingsBySection("constructor")).toEqual([]);
+    expect(searchSettings("constructor")).toEqual([]);
   });
 });

@@ -1287,7 +1287,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/machines",
     searchTerms: [
       "worker grant revoke coordinator fleet remote work machine access projects sign-ins accounts delegation",
-      "who can run work on this mac machine allowed incoming file transfer sharing share files remote login ssh",
+      "who can run work on this mac machine allowed incoming",
     ],
   },
   {
@@ -1361,21 +1361,21 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
-    id: "remote-environments",
-    title: "Saved connections",
-    to: "/settings/machines",
-    searchTerms: [
-      "environments remote add pair backend host code ssh config agent tunnel saved specweave-studio connect",
-    ],
-  },
-  {
     id: "machines",
     title: "Machines",
     to: "/settings/machines",
     targetId: "machines",
     searchTerms: [
       "machines fleet see connect both ways pairing link workers allowed shared projects coordinator runs workers folder accounts also on",
-      "file transfer send copy share files between machines sharing remote login ssh scp rsync sftp airdrop",
+      "file transfer send move share files between machines sharing remote login ssh scp rsync sftp airdrop",
+    ],
+  },
+  {
+    id: "remote-environments",
+    title: "Saved connections",
+    to: "/settings/machines",
+    searchTerms: [
+      "environments remote add pair backend host code ssh config agent tunnel saved specweave-studio connect",
     ],
   },
   {
