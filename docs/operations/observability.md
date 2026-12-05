@@ -180,9 +180,14 @@ Neither guard runs on Windows.
 - `STUDIO_STALL_EXIT_MS`: stall time before the process ends itself, default `60000`; `0` turns the
   watchdog off
 
-The desktop app has its own check from outside: once its backend is ready it asks for
-`/.well-known/studio/environment` every 10 s, and ends and restarts a backend that fails 9 checks
-in a row. That covers a process that is alive and cannot run its own guards.
+The desktop app has its own check from outside
+(`apps/desktop/src/backend/backendLiveness.ts`): once its backend is ready it asks for
+`/.well-known/studio/environment` every 10 s with a 5 s timeout, and ends and restarts a backend
+that misses 9 checks in a row. That covers a process that is alive and cannot run its own guards.
+The restart is logged in `server-child.log` with the reason `unresponsive` and the backend's last
+output. Misses do not add up across a gap in the checks (the computer slept), and not during a heap
+snapshot write. `STUDIO_BACKEND_LIVENESS=0` in the app's environment turns the check off, for a
+debugger session on the backend.
 
 ### Related Artifacts
 
@@ -753,7 +758,9 @@ Before you take one:
 
 - The server stops while it writes the file. For a large heap this can take a minute or more.
   Connected clients can reconnect during the pause, and the event loop monitor records the pause
-  as a stall. The stall watchdog does not count it. Send the signal once. A second signal sent during a write
+  as a stall. The stall watchdog does not count it, and the desktop app does not restart the
+  backend for it: the server leaves a `server-hold` marker in `<home>/runtime` for as long as the
+  write takes. Send the signal once. A second signal sent during a write
   takes another snapshot after the first one finishes.
 - The write needs about as much free memory as the heap uses. On a machine that is already
   swapping, it can make the problem worse or crash the server.
