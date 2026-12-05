@@ -885,4 +885,72 @@ describe("verifyDependencyPrune", () => {
     assert.instanceOf(caught, VerificationCopyError);
     assert.include((caught as VerificationCopyError).message, VERIFICATION_INSTALL_COMMAND_ENV);
   });
+
+  it("refuses to prune verification copy node_modules containing a nested git checkout", async () => {
+    const { path: copy } = ensureVerificationCopy({ source, home, env });
+    const otherRepo = NodePath.join(root, "other-repo-verify-nm");
+    NodeFS.mkdirSync(otherRepo, { recursive: true });
+    git(otherRepo, "init", "--quiet", "--initial-branch=main");
+    NodeFS.writeFileSync(NodePath.join(otherRepo, "keep.txt"), "v1\n");
+    git(otherRepo, "add", "keep.txt");
+    git(otherRepo, "commit", "--quiet", "-m", "init other");
+
+    const foreignWt = NodePath.join(copy, "node_modules", "foreign");
+    git(otherRepo, "worktree", "add", "--quiet", "-b", "verify-nm-branch", foreignWt, "main");
+    const foreignFile = NodePath.join(foreignWt, "keep.txt");
+    NodeFS.writeFileSync(foreignFile, "unsaved edit inside verify node_modules\n");
+    ageTree(copy, 25 * 3_600_000);
+
+    const decision = await decideVerificationCopyDependencyPrune(copy, baseContext());
+    assert.isNull(decision);
+
+    const result = await pruneVerificationCopyDependencies(copy, baseContext());
+    assert.strictEqual(result.result, "skipped");
+    assert.strictEqual(
+      NodeFS.readFileSync(foreignFile, "utf8"),
+      "unsaved edit inside verify node_modules\n",
+    );
+  });
+
+  it.skipIf(HostProcessPlatform.defaultValue() === "win32")(
+    "fails closed without moving specwithcode-verify.json when a lockfile is a symlinked FIFO",
+    async () => {
+      const customScript = NodePath.join(root, "legacy-fifo-install.mjs");
+      NodeFS.writeFileSync(
+        customScript,
+        [
+          'import fs from "node:fs";',
+          'fs.mkdirSync("node_modules/pkg", { recursive: true });',
+          'fs.writeFileSync("node_modules/.modules.yaml", "layoutVersion: 5\\n");',
+        ].join("\n"),
+      );
+      const customEnv = {
+        ...process.env,
+        [VERIFICATION_INSTALL_COMMAND_ENV]: `"${process.execPath}" "${customScript}"`,
+      };
+      const { path: copy } = ensureVerificationCopy({ source, home, env: customEnv });
+      const statePath = NodePath.join(copy, ".git", VERIFY_STATE_FILE);
+      const configPath = NodePath.join(copy, ".git", "specwithcode-verify-config.json");
+      NodeFS.unlinkSync(configPath);
+
+      const fifoPath = NodePath.join(root, "lockfile.fifo");
+      NodeChildProcess.execFileSync("mkfifo", [fifoPath]);
+      const lockPath = NodePath.join(copy, "pnpm-lock.yaml");
+      NodeFS.unlinkSync(lockPath);
+      NodeFS.symlinkSync(fifoPath, lockPath);
+      ageTree(copy, 25 * 3_600_000);
+
+      // Must fail closed immediately (never block on the FIFO) and leave canonical state intact.
+      const result = await pruneVerificationCopyDependencies(copy, baseContext());
+      assert.strictEqual(result.result, "failed");
+      assert.include(result.detail ?? "", "pnpm-lock.yaml");
+      assert.isTrue(NodeFS.existsSync(statePath));
+      assert.isTrue(NodeFS.existsSync(NodePath.join(copy, "node_modules")));
+      assert.isFalse(
+        NodeFS.readdirSync(NodePath.join(copy, ".git")).some((name) =>
+          name.startsWith(".specwithcode-verify-unlink"),
+        ),
+      );
+    },
+  );
 });

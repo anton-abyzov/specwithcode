@@ -224,6 +224,13 @@ interface InstallPlan {
   readonly command: string | null;
 }
 
+const KNOWN_INSTALLERS: ReadonlyArray<readonly [string, string, string]> = [
+  ["pnpm", "pnpm-lock.yaml", "pnpm install --frozen-lockfile"],
+  ["npm", "package-lock.json", "npm ci"],
+  ["yarn", "yarn.lock", "yarn install --immutable"],
+  ["bun", "bun.lock", "bun install --frozen-lockfile"],
+];
+
 /** The install command for the copy's `packageManager`, and its lockfile's hash. */
 export function installPlan(copy: string, env: NodeJS.ProcessEnv = process.env): InstallPlan {
   let manager = "";
@@ -233,22 +240,131 @@ export function installPlan(copy: string, env: NodeJS.ProcessEnv = process.env):
   } catch {
     // No package.json: nothing to install unless a lockfile says otherwise.
   }
-  const known: ReadonlyArray<readonly [string, string, string]> = [
-    ["pnpm", "pnpm-lock.yaml", "pnpm install --frozen-lockfile"],
-    ["npm", "package-lock.json", "npm ci"],
-    ["yarn", "yarn.lock", "yarn install --immutable"],
-    ["bun", "bun.lock", "bun install --frozen-lockfile"],
-  ];
   const exists = (file: string) => NodeFS.existsSync(NodePath.join(copy, file));
   const match =
-    known.find(([name, lockfile]) => name === manager && exists(lockfile)) ??
-    known.find(([, lockfile]) => exists(lockfile));
+    KNOWN_INSTALLERS.find(([name, lockfile]) => name === manager && exists(lockfile)) ??
+    KNOWN_INSTALLERS.find(([, lockfile]) => exists(lockfile));
   if (match === undefined) return { lockfileHash: null, command: null };
   const hash = NodeCrypto.createHash("sha256")
     .update(NodeFS.readFileSync(NodePath.join(copy, match[1])))
     .digest("hex");
   const override = env[VERIFICATION_INSTALL_COMMAND_ENV]?.trim();
   return { lockfileHash: hash, command: override || match[2] };
+}
+
+function readRegularFileBoundedSync(
+  filePath: string,
+  maxBytes: number,
+  expectedPin?: { readonly dev: bigint; readonly ino: bigint },
+):
+  | { readonly ok: true; readonly content: string }
+  | { readonly ok: false; readonly code?: string; readonly reason: string } {
+  const flags =
+    NodeFS.constants.O_RDONLY |
+    (NodeFS.constants.O_NOFOLLOW ?? 0) |
+    (NodeFS.constants.O_NONBLOCK ?? 0);
+  let fd: number;
+  try {
+    fd = NodeFS.openSync(filePath, flags);
+  } catch (cause) {
+    const code = (cause as NodeJS.ErrnoException).code;
+    return {
+      ok: false,
+      ...(code !== undefined ? { code } : {}),
+      reason:
+        code === "ELOOP"
+          ? `${NodePath.basename(filePath)} is a symlink`
+          : `cannot open ${NodePath.basename(filePath)}: ${(cause as Error).message}`,
+    };
+  }
+  try {
+    const stat = NodeFS.fstatSync(fd, { bigint: true });
+    if (!stat.isFile()) {
+      return { ok: false, reason: `${NodePath.basename(filePath)} is not a regular file` };
+    }
+    if (
+      expectedPin !== undefined &&
+      (stat.dev !== expectedPin.dev || stat.ino !== expectedPin.ino)
+    ) {
+      return { ok: false, reason: `${NodePath.basename(filePath)} changed during inspection` };
+    }
+    if (stat.size > BigInt(maxBytes)) {
+      return {
+        ok: false,
+        reason: `${NodePath.basename(filePath)} exceeds ${maxBytes} bytes`,
+      };
+    }
+    const chunks: Array<Buffer> = [];
+    let total = 0;
+    const buf = Buffer.allocUnsafe(Math.min(Math.max(Number(stat.size), 1), 16_384));
+    while (true) {
+      const read = NodeFS.readSync(fd, buf, 0, buf.length, null);
+      if (read === 0) break;
+      total += read;
+      if (total > maxBytes) {
+        return {
+          ok: false,
+          reason: `${NodePath.basename(filePath)} exceeds ${maxBytes} bytes`,
+        };
+      }
+      chunks.push(Buffer.from(buf.subarray(0, read)));
+    }
+    return { ok: true, content: Buffer.concat(chunks, total).toString("utf8") };
+  } catch (cause) {
+    return {
+      ok: false,
+      reason: `cannot read ${NodePath.basename(filePath)}: ${(cause as Error).message}`,
+    };
+  } finally {
+    NodeFS.closeSync(fd);
+  }
+}
+
+/**
+ * Derives the default install command for `copy` without following symlinks or
+ * opening/hashing lockfiles (so a symlinked or FIFO lockfile fails closed
+ * immediately instead of blocking under the heavy-check lock).
+ */
+function defaultInstallCommandSafe(
+  copy: string,
+):
+  | { readonly ok: true; readonly command: string | null }
+  | { readonly ok: false; readonly reason: string } {
+  let manager = "";
+  const manifest = readRegularFileBoundedSync(NodePath.join(copy, "package.json"), 1_048_576);
+  if (manifest.ok) {
+    try {
+      const parsed = JSON.parse(manifest.content) as { packageManager?: unknown };
+      manager = String(parsed.packageManager ?? "").split("@")[0] ?? "";
+    } catch {
+      // Unparseable package.json falls back to lockfile detection, matching installPlan.
+    }
+  } else if (manifest.code !== "ENOENT") {
+    return { ok: false, reason: manifest.reason };
+  }
+
+  const present = new Set<string>();
+  for (const [, lockfile] of KNOWN_INSTALLERS) {
+    try {
+      const stat = NodeFS.lstatSync(NodePath.join(copy, lockfile));
+      if (stat.isSymbolicLink() || !stat.isFile()) {
+        return { ok: false, reason: `${lockfile} is a symlink or not a regular file` };
+      }
+      present.add(lockfile);
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code !== "ENOENT") {
+        return {
+          ok: false,
+          reason: `cannot inspect ${lockfile}: ${(cause as Error).message}`,
+        };
+      }
+    }
+  }
+
+  const match =
+    KNOWN_INSTALLERS.find(([name, lockfile]) => name === manager && present.has(lockfile)) ??
+    KNOWN_INSTALLERS.find(([, lockfile]) => present.has(lockfile));
+  return { ok: true, command: match?.[2] ?? null };
 }
 
 interface InstalledState {
@@ -337,7 +453,10 @@ function writeCustomInstallConfig(copy: string, command: string | null): void {
  */
 export function preserveLegacyCustomInstallConfig(
   copy: string,
-  stagedStatePath?: string,
+  options?: {
+    readonly statePath?: string;
+    readonly expectedStatePin?: { readonly dev: bigint; readonly ino: bigint };
+  },
 ):
   | { readonly ok: true; readonly preserved: boolean }
   | { readonly ok: false; readonly reason: string } {
@@ -348,26 +467,23 @@ export function preserveLegacyCustomInstallConfig(
       return { ok: false, reason: ".git is not a real directory" };
     }
 
-    const statePath = stagedStatePath ?? NodePath.join(gitDir, STATE_FILE);
-    let stateRaw: string;
-    try {
-      if (stagedStatePath === undefined) {
-        const stateStat = NodeFS.lstatSync(statePath);
-        if (!stateStat.isFile() || stateStat.isSymbolicLink()) {
-          return { ok: false, reason: `${STATE_FILE} is a symlink or not a regular file` };
-        }
-      }
-      stateRaw = NodeFS.readFileSync(statePath, "utf8");
-    } catch (cause) {
-      if (stagedStatePath === undefined && (cause as NodeJS.ErrnoException).code === "ENOENT") {
+    const customStatePath = options?.statePath;
+    const statePath = customStatePath ?? NodePath.join(gitDir, STATE_FILE);
+    const stateRead = readRegularFileBoundedSync(statePath, 65_536, options?.expectedStatePin);
+    if (!stateRead.ok) {
+      if (
+        customStatePath === undefined &&
+        options?.expectedStatePin === undefined &&
+        stateRead.code === "ENOENT"
+      ) {
         return { ok: true, preserved: false };
       }
-      return { ok: false, reason: `cannot read ${STATE_FILE}: ${(cause as Error).message}` };
+      return { ok: false, reason: stateRead.reason };
     }
 
     let parsedState: { lockfileHash?: unknown; command?: unknown };
     try {
-      parsedState = JSON.parse(stateRaw) as { lockfileHash?: unknown; command?: unknown };
+      parsedState = JSON.parse(stateRead.content) as { lockfileHash?: unknown; command?: unknown };
     } catch (cause) {
       return { ok: false, reason: `cannot parse ${STATE_FILE}: ${(cause as Error).message}` };
     }
@@ -379,33 +495,34 @@ export function preserveLegacyCustomInstallConfig(
     if (recordedCommand.length === 0) return { ok: true, preserved: false };
 
     const configPath = NodePath.join(gitDir, VERIFY_INSTALL_CONFIG_FILE);
-    try {
-      const existingStat = NodeFS.lstatSync(configPath);
-      if (!existingStat.isFile() || existingStat.isSymbolicLink()) {
+    const existingRead = readRegularFileBoundedSync(configPath, 65_536);
+    if (existingRead.ok) {
+      let existing: { customInstallCommand?: unknown; command?: unknown };
+      try {
+        existing = JSON.parse(existingRead.content) as {
+          customInstallCommand?: unknown;
+          command?: unknown;
+        };
+      } catch (cause) {
         return {
           ok: false,
-          reason: `${VERIFY_INSTALL_CONFIG_FILE} is a symlink or not a regular file`,
+          reason: `cannot parse ${VERIFY_INSTALL_CONFIG_FILE}: ${(cause as Error).message}`,
         };
       }
-      const existing = JSON.parse(NodeFS.readFileSync(configPath, "utf8")) as {
-        customInstallCommand?: unknown;
-        command?: unknown;
-      };
       if (existing?.customInstallCommand === true && typeof existing.command === "string") {
         return { ok: true, preserved: false };
       }
       return { ok: false, reason: `${VERIFY_INSTALL_CONFIG_FILE} is corrupt` };
-    } catch (cause) {
-      if ((cause as NodeJS.ErrnoException).code !== "ENOENT") {
-        return {
-          ok: false,
-          reason: `cannot read ${VERIFY_INSTALL_CONFIG_FILE}: ${(cause as Error).message}`,
-        };
-      }
+    }
+    if (existingRead.code !== "ENOENT") {
+      return { ok: false, reason: existingRead.reason };
     }
 
-    const defaultCommand = installPlan(copy, {}).command;
-    if (recordedCommand === defaultCommand) return { ok: true, preserved: false };
+    const defaultCmd = defaultInstallCommandSafe(copy);
+    if (!defaultCmd.ok) {
+      return { ok: false, reason: defaultCmd.reason };
+    }
+    if (recordedCommand === defaultCmd.command) return { ok: true, preserved: false };
 
     const temp = NodePath.join(
       gitDir,

@@ -1195,6 +1195,122 @@ describe("merged clone sweep", () => {
       assert.include(result.detail ?? "", "nested git checkout or linked worktree");
       assert.isTrue(NodeFS.existsSync(NodePath.join(nestedWt, "late.txt")));
     });
+
+    it("never prunes a node_modules directory containing a nested git checkout below it", async () => {
+      const otherRepo = NodePath.join(root, "other-repo-inside-nm");
+      NodeFS.mkdirSync(otherRepo, { recursive: true });
+      git(otherRepo, "init", "--quiet", "--initial-branch=main");
+      git(otherRepo, "config", "user.name", "Test");
+      git(otherRepo, "config", "user.email", "test@example.com");
+      NodeFS.writeFileSync(NodePath.join(otherRepo, "index.js"), "export const v = 1;\n");
+      git(otherRepo, "add", "index.js");
+      git(otherRepo, "commit", "--quiet", "-m", "init other");
+
+      const clone = NodePath.join(scratch, "2026-10-01-nm-nested-git", "widgets");
+      NodeFS.mkdirSync(NodePath.dirname(clone), { recursive: true });
+      git(root, "clone", "--quiet", origin, clone);
+      NodeFS.writeFileSync(NodePath.join(clone, "yarn.lock"), "");
+      NodeFS.appendFileSync(NodePath.join(clone, ".git", "info", "exclude"), "\nyarn.lock\n");
+      const nmDir = NodePath.join(clone, "node_modules");
+      NodeFS.mkdirSync(nmDir, { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(nmDir, ".modules.yaml"), "layoutVersion: 5\n");
+      const foreignWt = NodePath.join(nmDir, "foreign");
+      git(otherRepo, "worktree", "add", "--quiet", "-b", "inside-nm-branch", foreignWt, "main");
+      const foreignEdit = NodePath.join(foreignWt, "index.js");
+      NodeFS.writeFileSync(foreignEdit, "export const v = 2; // unsaved edit\n");
+
+      const old = new Date(Date.now() - 10 * 86_400_000);
+      const ageRecursive = (dir: string) => {
+        for (const entry of NodeFS.readdirSync(dir, { withFileTypes: true })) {
+          const full = NodePath.join(dir, entry.name);
+          if (entry.isDirectory()) ageRecursive(full);
+          if (!entry.isSymbolicLink()) NodeFS.utimesSync(full, old, old);
+        }
+        NodeFS.utimesSync(dir, old, old);
+      };
+      ageRecursive(clone);
+
+      const depCtx = context({ changedAt: (stat) => stat.mtimeMs });
+      const kept = await decideClone({ path: clone, root: scratch, kind: "clone" }, depCtx);
+      assert.strictEqual(kept.action, "keep");
+      assert.isNull(await decideDependencyPrune(kept, depCtx));
+      const pruned = await pruneDependencies(kept, depCtx);
+      assert.strictEqual(pruned.result, "skipped");
+      assert.strictEqual(
+        NodeFS.readFileSync(foreignEdit, "utf8"),
+        "export const v = 2; // unsaved edit\n",
+      );
+    });
+
+    it("skips removeClone when a tracked edit or external linked worktree appears during openFilesIn", async () => {
+      // Case 1: Late tracked file edit during openFilesIn.
+      const cloneEdited = NodePath.join(scratch, "2026-10-01-toctou-edit", "widgets");
+      NodeFS.mkdirSync(NodePath.dirname(cloneEdited), { recursive: true });
+      git(root, "clone", "--quiet", origin, cloneEdited);
+      age(cloneEdited);
+      const initialEdited = await decideClone(
+        { path: cloneEdited, root: scratch, kind: "clone" },
+        context(),
+      );
+      assert.strictEqual(initialEdited.action, "remove");
+
+      let edited = false;
+      const editResult = await removeClone(
+        initialEdited,
+        context({
+          openFilesIn: async () => {
+            if (!edited) {
+              edited = true;
+              NodeFS.writeFileSync(
+                NodePath.join(cloneEdited, "README.md"),
+                "late unsaved tracked edit\n",
+              );
+            }
+            return false;
+          },
+        }),
+      );
+      assert.strictEqual(editResult.result, "skipped");
+      assert.include(editResult.detail ?? "", "uncommitted or untracked");
+      assert.strictEqual(
+        NodeFS.readFileSync(NodePath.join(cloneEdited, "README.md"), "utf8"),
+        "late unsaved tracked edit\n",
+      );
+
+      // Case 2: Late external linked worktree created from the clone during openFilesIn.
+      const cloneWt = NodePath.join(scratch, "2026-10-01-toctou-ext-wt", "widgets");
+      NodeFS.mkdirSync(NodePath.dirname(cloneWt), { recursive: true });
+      git(root, "clone", "--quiet", origin, cloneWt);
+      age(cloneWt);
+      const initialWt = await decideClone(
+        { path: cloneWt, root: scratch, kind: "clone" },
+        context(),
+      );
+      assert.strictEqual(initialWt.action, "remove");
+
+      const externalWt = NodePath.join(root, "external-linked-wt");
+      let linked = false;
+      const wtResult = await removeClone(
+        initialWt,
+        context({
+          openFilesIn: async () => {
+            if (!linked) {
+              linked = true;
+              git(cloneWt, "worktree", "add", "--quiet", "-b", "late-ext", externalWt, "HEAD");
+              NodeFS.writeFileSync(NodePath.join(externalWt, "notes.txt"), "keep external wt\n");
+            }
+            return false;
+          },
+        }),
+      );
+      assert.strictEqual(wtResult.result, "skipped");
+      assert.include(wtResult.detail ?? "", "linked worktrees");
+      assert.isTrue(NodeFS.existsSync(cloneWt));
+      assert.strictEqual(
+        NodeFS.readFileSync(NodePath.join(externalWt, "notes.txt"), "utf8"),
+        "keep external wt\n",
+      );
+    });
   });
 });
 

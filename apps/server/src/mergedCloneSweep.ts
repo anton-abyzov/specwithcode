@@ -111,6 +111,29 @@ function run(
 
 const git = (clone: string, ...args: ReadonlyArray<string>) => run("git", args, clone);
 
+function gitSync(clone: string, ...args: ReadonlyArray<string>): CommandResult {
+  try {
+    const stdout = NodeChildProcess.execFileSync("git", [...args], {
+      cwd: clone,
+      encoding: "utf8",
+      timeout: COMMAND_TIMEOUT_MS,
+      maxBuffer: 16 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" },
+    });
+    return { code: 0, stdout: stdout.trim() };
+  } catch (cause) {
+    const err = cause as { status?: unknown; stdout?: unknown };
+    const stdout =
+      typeof err.stdout === "string"
+        ? err.stdout.trim()
+        : Buffer.isBuffer(err.stdout)
+          ? err.stdout.toString("utf8").trim()
+          : "";
+    return { code: typeof err.status === "number" ? err.status : null, stdout };
+  }
+}
+
 /**
  * One spelling per repository: `https://github.com/Acme/App.git`,
  * `git@github.com:acme/app` and `ssh://git@github.com/acme/app/` are the
@@ -249,7 +272,7 @@ async function inspectNestedGitCheckouts(clone: string): Promise<NestedGitInspec
   return { state: "none" };
 }
 
-function inspectNestedGitCheckoutsSync(clone: string): NestedGitInspection {
+function inspectNestedGitCheckoutsSync(clone: string, includeRoot = false): NestedGitInspection {
   const pending = [clone];
   let dirs = 0;
   while (pending.length > 0) {
@@ -265,7 +288,7 @@ function inspectNestedGitCheckoutsSync(clone: string): NestedGitInspection {
     }
     for (const entry of entries) {
       if (entry.name === ".git") {
-        if (current === clone) continue;
+        if (!includeRoot && current === clone) continue;
         return { state: "found", path: NodePath.join(current, ".git") };
       }
       if (entry.isDirectory() && !entry.isSymbolicLink()) {
@@ -288,9 +311,18 @@ function nestedGitKeepReason(clone: string, inspection: NestedGitInspection): st
 }
 
 /**
- * Whether any directory between `tree` (exclusive) and `target` (inclusive)
- * contains a `.git` entry (linked worktree file, nested repository folder, or
- * symlink). Fails closed on any non-ENOENT error or if `target` does not climb
+ * Whether `dir` or any non-symlink descendant inside `dir` contains a `.git`
+ * entry, or cannot be completely scanned within the walk limit. Fails closed.
+ */
+export function hasNestedGitInSubtreeSync(dir: string): boolean {
+  return inspectNestedGitCheckoutsSync(dir, true).state !== "none";
+}
+
+/**
+ * Whether any directory between `tree` (exclusive) and `target` (inclusive),
+ * or any non-symlink descendant inside `target`, contains a `.git` entry
+ * (linked worktree file, nested repository folder, or symlink). Fails closed
+ * on any non-ENOENT error, walk-limit overflow, or if `target` does not climb
  * cleanly back to `tree`.
  */
 export function hasNestedGitBoundary(tree: string, target: string): boolean {
@@ -306,7 +338,70 @@ export function hasNestedGitBoundary(tree: string, target: string): boolean {
     if (parent === current) return true;
     current = parent;
   }
-  return false;
+  return hasNestedGitInSubtreeSync(target);
+}
+
+/**
+ * Synchronous deletion-boundary revalidation for a clone: confirms the clone
+ * and its `.git` remain real directories, HEAD has not moved, the working tree
+ * is clean, no unpushed commits/stashes/linked worktrees exist, and no nested
+ * Git checkouts or foreign linked worktrees appeared. Fails closed on any error.
+ */
+function recheckCloneCleanAndSafeSync(clone: string, expectedHead: string | null): string | null {
+  try {
+    const cloneStat = NodeFS.lstatSync(clone);
+    if (cloneStat.isSymbolicLink() || !cloneStat.isDirectory()) return "not a real directory";
+    const gitStat = NodeFS.lstatSync(NodePath.join(clone, ".git"));
+    if (gitStat.isSymbolicLink() || !gitStat.isDirectory())
+      return "a linked worktree or submodule (.git is not a folder)";
+  } catch (cause) {
+    return `cannot read it: ${errorText(cause)}`;
+  }
+
+  const worktreesDir = NodePath.join(clone, ".git", "worktrees");
+  try {
+    const wtStat = NodeFS.lstatSync(worktreesDir);
+    if (wtStat.isSymbolicLink() || !wtStat.isDirectory()) return "has linked worktrees";
+    if (NodeFS.readdirSync(worktreesDir).length > 0) return "has linked worktrees";
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code !== "ENOENT")
+      return `cannot inspect .git/worktrees: ${errorText(cause)}`;
+  }
+
+  const head = gitSync(clone, "rev-parse", "--verify", "HEAD^{commit}");
+  if (head.code !== 0) return "no commit checked out";
+  if (expectedHead !== null && head.stdout !== expectedHead) return "HEAD changed since the check";
+
+  const status = gitSync(clone, "status", "--porcelain", "--untracked-files=all");
+  if (status.code !== 0) return "git status failed";
+  if (status.stdout.length > 0)
+    return `uncommitted or untracked files (${status.stdout.split("\n").length})`;
+
+  const unpushed = gitSync(
+    clone,
+    "log",
+    "--branches",
+    "--not",
+    "--remotes",
+    "-n",
+    "1",
+    "--format=%H",
+  );
+  const detached = gitSync(clone, "rev-list", "-n", "1", "HEAD", "--not", "--remotes");
+  if (unpushed.code !== 0 || detached.code !== 0) return "cannot list local commits";
+  if (unpushed.stdout.length > 0 || detached.stdout.length > 0)
+    return "has commits that are on no remote";
+
+  const stash = gitSync(clone, "stash", "list");
+  if (stash.code !== 0) return "cannot list stashes";
+  if (stash.stdout.length > 0) return "has a stash";
+
+  const worktrees = gitSync(clone, "worktree", "list", "--porcelain");
+  if (worktrees.code !== 0) return "cannot list linked worktrees";
+  if (worktrees.stdout.split("\n").filter((line) => line.startsWith("worktree ")).length > 1)
+    return "has linked worktrees";
+
+  return nestedGitKeepReason(clone, inspectNestedGitCheckoutsSync(clone));
 }
 
 /** App-owned directories that must never be walked or modified by the generic clone sweep. */
@@ -837,10 +932,11 @@ export async function decideClone(
     }
   }
   if (removeReason !== null) {
-    // Re-scan after async open-file and merge checks so a nested checkout or
-    // foreign linked worktree created during those awaits is never marked removable.
-    const postCheckNestedReason = nestedGitKeepReason(clone, inspectNestedGitCheckoutsSync(clone));
-    if (postCheckNestedReason !== null) return keep(postCheckNestedReason);
+    // Re-check synchronously after async open-file and merge checks so late
+    // tracked edits, external linked worktrees, or nested checkouts created
+    // during those awaits are never marked removable.
+    const postCheckReason = recheckCloneCleanAndSafeSync(clone, head.stdout);
+    if (postCheckReason !== null) return keep(postCheckReason);
     return decision("remove", removeReason);
   }
   return keep(
@@ -908,9 +1004,9 @@ export async function removeClone(
     )
       return { result: "skipped", detail: "not a real folder inside its root" };
     // Re-check synchronously at the mutation boundary with no awaits before rmSync.
-    const nestedReason = nestedGitKeepReason(real, inspectNestedGitCheckoutsSync(real));
-    if (nestedReason !== null)
-      return { result: "skipped", detail: `changed since the check: ${nestedReason}` };
+    const boundaryReason = recheckCloneCleanAndSafeSync(real, again.head);
+    if (boundaryReason !== null)
+      return { result: "skipped", detail: `changed since the check: ${boundaryReason}` };
     NodeFS.rmSync(real, { recursive: true });
     const parent = NodePath.dirname(real);
     // Only scratch roots remove empty dated parents; managed worktree project

@@ -40,6 +40,7 @@ import {
   changedAfter,
   findDependencyInstalls,
   hasNestedGitBoundary,
+  hasNestedGitInSubtreeSync,
   hasOpenFilesIn,
   IDLE_DEPENDENCIES_MS,
   INSTALL_STATE_FILES,
@@ -881,6 +882,43 @@ export async function pruneVerificationCopyDependencies(
           removed,
           detail: `${VERIFY_STATE_FILE} changed or became a symlink`,
         };
+      const gitSeg = pinnedStateFile.segments[0];
+      let gitStillPinned = false;
+      if (gitSeg !== undefined) {
+        try {
+          const gitStat = NodeFS.lstatSync(NodePath.join(realCopy, ".git"), { bigint: true });
+          gitStillPinned =
+            !gitStat.isSymbolicLink() &&
+            gitStat.isDirectory() &&
+            gitStat.dev === gitSeg.dev &&
+            gitStat.ino === gitSeg.ino;
+        } catch {
+          gitStillPinned = false;
+        }
+      }
+      if (!gitStillPinned) {
+        return {
+          copy,
+          result: "failed",
+          removed,
+          detail: `.git changed or became a symlink before preserving install config`,
+        };
+      }
+      // Publish persistent custom install provenance BEFORE renaming canonical
+      // specwithcode-verify.json so an interruption between rename and unlink
+      // never hides legacy custom install provenance.
+      const preserved = preserveLegacyCustomInstallConfig(realCopy, {
+        statePath: safeStateFile,
+        expectedStatePin: { dev: stateLeaf.dev, ino: stateLeaf.ino },
+      });
+      if (!preserved.ok) {
+        return {
+          copy,
+          result: "failed",
+          removed,
+          detail: `cannot preserve install provenance before prune: ${preserved.reason}`,
+        };
+      }
       const stagedState = quarantinePathFor(safeStateFile, ".specwithcode-verify-unlink");
       try {
         NodeFS.renameSync(safeStateFile, stagedState);
@@ -918,39 +956,6 @@ export async function pruneVerificationCopyDependencies(
             result: "failed",
             removed,
             detail: `${VERIFY_STATE_FILE} changed or became a symlink`,
-          };
-        }
-        const gitSeg = pinnedStateFile.segments[0];
-        let gitStillPinned = false;
-        if (gitSeg !== undefined) {
-          try {
-            const gitStat = NodeFS.lstatSync(NodePath.join(realCopy, ".git"), { bigint: true });
-            gitStillPinned =
-              !gitStat.isSymbolicLink() &&
-              gitStat.isDirectory() &&
-              gitStat.dev === gitSeg.dev &&
-              gitStat.ino === gitSeg.ino;
-          } catch {
-            gitStillPinned = false;
-          }
-        }
-        if (!gitStillPinned) {
-          restoreQuarantined(stagedState, safeStateFile);
-          return {
-            copy,
-            result: "failed",
-            removed,
-            detail: `.git changed or became a symlink before preserving install config`,
-          };
-        }
-        const preserved = preserveLegacyCustomInstallConfig(realCopy, stagedState);
-        if (!preserved.ok) {
-          restoreQuarantined(stagedState, safeStateFile);
-          return {
-            copy,
-            result: "failed",
-            removed,
-            detail: `cannot preserve install provenance before prune: ${preserved.reason}`,
           };
         }
         try {
@@ -1044,6 +1049,15 @@ export async function pruneVerificationCopyDependencies(
           result: "failed",
           removed,
           detail: `refused to remove ${pinnedInstall.target}: path changed or became a symlink`,
+        };
+      }
+      if (hasNestedGitInSubtreeSync(stagedInstall)) {
+        restoreQuarantined(stagedInstall, safeInstall);
+        return {
+          copy,
+          result: "failed",
+          removed,
+          detail: `refused to remove ${pinnedInstall.target}: contains a nested git checkout`,
         };
       }
       await removeDir(stagedInstall);
