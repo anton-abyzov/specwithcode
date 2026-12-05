@@ -414,7 +414,8 @@ class Pipeline(unittest.TestCase):
         self.addCleanup(self.flow.kept.clear)
         mode = update_apply.PageMode.prepare(self.n, 'm4', self.expected, True, migrations=True)
         before, auth, _ = mode.snapshot()
-        self.assertEqual(mode.assert_fallback_room(), additive_migrations.full_read_pending(71))  # 072 pending asks no full-read room.
+        with only_069():  # 072 pending asks no full-read room, whatever disk this host has.
+            self.assertEqual(mode.assert_fallback_room(), [])
         self.flow.mark();self.flow.stop();self.flow.clone()
         mode.stopped(self.flow.held, before, auth, START, 'browser-cookie')
         new = self.flow.restart(writes=False);self.pid = 101
