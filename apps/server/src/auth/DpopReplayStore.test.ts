@@ -145,9 +145,12 @@ const makeTempDir = () =>
     Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "studio-dpop-replay-"))),
     (dir) =>
       Effect.sync(() => {
-        NodeFS.rmSync(dir, { recursive: true, force: true });
+        NodeFS.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
       }),
   );
+
+const makeChildScope = () =>
+  Effect.acquireRelease(Scope.make(), (scope) => Scope.close(scope, Exit.void));
 
 it.effect("records fresh keys, rejects live replays, and allows reuse after TTL expiry", () =>
   Effect.gen(function* () {
@@ -1188,14 +1191,15 @@ it.effect(
 
       // Seed DB1 and have Store A open it so Store A retains the open file descriptors
       // (including the mmap'd -shm WAL index) for DB1's inode.
-      const storeAScope = yield* Scope.make();
+      const storeAScope = yield* makeChildScope();
       const storeA = yield* DpopReplayStore.makeAtPath(dbPath, { fsyncDir: () => {} }).pipe(
         Scope.provide(storeAScope),
       );
       yield* storeA.record("db1-initial-marker");
       expect(yield* storeA.has("db1-initial-marker")).toBe(true);
 
-      // Corrupt DB1 and its WAL/SHM files in place (preserving their open inodes).
+      // Corrupt DB1 and its WAL file in place (preserving their open inodes; skip `-shm`, which
+      // SQLite holds under a mandatory byte-range lock on Windows while Store A is open).
       const corruptInPlace = (filePath: string) => {
         if (!NodeFS.existsSync(filePath)) return;
         const size = Math.max(4096, NodeFS.statSync(filePath).size);
@@ -1208,29 +1212,34 @@ it.effect(
       };
       corruptInPlace(dbPath);
       corruptInPlace(`${dbPath}-wal`);
-      corruptInPlace(`${dbPath}-shm`);
 
-      const storeBScope = yield* Scope.make();
+      const storeBScope = yield* makeChildScope();
       const storeB = yield* DpopReplayStore.makeAtPath(dbPath, { fsyncDir: () => {} }).pipe(
         Scope.provide(storeBScope),
       );
       assert.isTrue(Exit.isFailure(yield* storeB.has("detect-corruption").pipe(Effect.exit)));
 
-      // Advance past recovery TTL: Store B quarantines DB1, creates healthy DB2, and records a marker.
+      // Advance past recovery TTL: Store B quarantines DB1 (or switches generation on Windows where
+      // Store A's open handle prevents renaming DB1), creates healthy DB2, and records a marker.
       yield* TestClock.setTime(start + ttlMs);
       yield* storeB.record("healthy-db2-marker");
       expect(yield* storeB.has("healthy-db2-marker")).toBe(true);
 
-      // Store A's cached handle detects DB1 was replaced by DB2's inode on its very next call,
-      // closes DB1, reopens healthy DB2 without writing a sentinel, and observes Store B's marker.
+      // Store A's cached handle detects DB1 was replaced (by inode on POSIX or `.generation` on
+      // Windows) on its very next call, closes DB1, reopens healthy DB2 without writing a sentinel,
+      // and observes Store B's marker.
       expect(yield* storeA.has("db1-initial-marker")).toBe(false);
       expect(yield* storeA.has("healthy-db2-marker")).toBe(true);
       expect(NodeFS.existsSync(sentinelPath)).toBe(false);
-      expect(
-        NodeFS.readdirSync(dir).filter((name) =>
-          name.startsWith(`${DpopReplayStore.DPOP_REPLAY_DB_FILENAME}.corrupt.`),
-        ),
-      ).toHaveLength(1);
+      if ((yield* HostProcessPlatform) === "win32") {
+        expect(NodeFS.existsSync(`${dbPath}.generation`)).toBe(true);
+      } else {
+        expect(
+          NodeFS.readdirSync(dir).filter((name) =>
+            name.startsWith(`${DpopReplayStore.DPOP_REPLAY_DB_FILENAME}.corrupt.`),
+          ),
+        ).toHaveLength(1);
+      }
       yield* Scope.close(storeAScope, Exit.void);
       yield* Scope.close(storeBScope, Exit.void);
     }).pipe(Effect.scoped),

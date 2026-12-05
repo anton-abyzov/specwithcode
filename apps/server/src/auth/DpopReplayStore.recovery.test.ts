@@ -6,6 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import { assert, expect, it } from "@effect/vitest";
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import { DateTime, Deferred, Duration, Effect, Exit, Fiber, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -23,12 +24,17 @@ const makeTempDir = () =>
     Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "dpop-replay-rec-test-"))),
     (dir) =>
       Effect.sync(() => {
-        NodeFS.rmSync(dir, { recursive: true, force: true });
+        NodeFS.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
       }),
   );
 
+const makeChildScope = () =>
+  Effect.acquireRelease(Scope.make(), (scope) => Scope.close(scope, Exit.void));
+
 const corruptDbFilesInPlace = (dbPath: string) => {
-  for (const filePath of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
+  // Corrupt the main DB and WAL sidecar without writing to `-shm`, which SQLite holds under a
+  // mandatory byte-range lock on Windows while any handle is open.
+  for (const filePath of [dbPath, `${dbPath}-wal`]) {
     if (!NodeFS.existsSync(filePath)) continue;
     const size = Math.max(4096, NodeFS.statSync(filePath).size);
     const fd = NodeFS.openSync(filePath, "r+");
@@ -126,7 +132,7 @@ it.effect(
       yield* TestClock.setTime(start);
 
       // Idle Store A opens DB1 and retains its handle (simulating an unclosed Windows file handle).
-      const storeAScope = yield* Scope.make();
+      const storeAScope = yield* makeChildScope();
       const storeA = yield* DpopReplayStore.makeAtPath(dbPath, { fsyncDir: () => {} }).pipe(
         Scope.provide(storeAScope),
       );
@@ -157,7 +163,7 @@ it.effect(
         },
       };
 
-      const storeBScope = yield* Scope.make();
+      const storeBScope = yield* makeChildScope();
       const storeB = yield* DpopReplayStore.makeAtPath(dbPath, {
         fsyncDir: () => {},
         fsOps: ebusyFsOps,
@@ -222,7 +228,7 @@ it.effect(
         }),
         { mode: 0o600 },
       );
-      const storeCScope = yield* Scope.make();
+      const storeCScope = yield* makeChildScope();
       const storeC = yield* DpopReplayStore.makeAtPath(dbPath, { fsyncDir: () => {} }).pipe(
         Scope.provide(storeCScope),
       );
@@ -938,14 +944,22 @@ it.effect(
       const sentinelPath = `${dbPath}.recovery-until`;
       yield* TestClock.setTime(start);
 
-      const storeScope = yield* Scope.make();
+      const storeScope = yield* makeChildScope();
       const store = yield* DpopReplayStore.makeAtPath(dbPath, {
         fsyncDir: () => {},
       }).pipe(Scope.provide(storeScope));
 
       // Open a healthy DB first so `store` takes the fast shared-lock path and escalates to
-      // the exclusive recovery lock upon hitting SQLite corruption.
+      // the exclusive recovery lock upon hitting SQLite corruption. Advance the WAL from a peer
+      // store before corrupting `dbPath`/`-wal` so SQLite invalidates `store`'s page cache on
+      // the next read even without overwriting the Windows-locked `-shm` sidecar.
       yield* store.record("initial-key");
+      const walBumpScope = yield* makeChildScope();
+      const walBumpStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+        fsyncDir: () => {},
+      }).pipe(Scope.provide(walBumpScope));
+      yield* walBumpStore.record("wal-bump-key");
+      yield* Scope.close(walBumpScope, Exit.void);
       corruptDbFilesInPlace(dbPath);
 
       const sharedEntered = yield* Deferred.make<void>();
@@ -1114,7 +1128,7 @@ it.effect(
       NodeFS.writeFileSync(dbPath, "corrupt base generation");
       let blockBaseQuarantine = true;
       const busyError = Object.assign(new Error("EBUSY"), { code: "EBUSY" });
-      const cachedScope = yield* Scope.make();
+      const cachedScope = yield* makeChildScope();
       const cachedStore = yield* DpopReplayStore.makeAtPath(dbPath, {
         fsyncDir: () => {},
         fsOps: {
@@ -1157,6 +1171,11 @@ it.effect(
         })}\n`,
         { mode: 0o600 },
       );
+      const isWindows = (yield* HostProcessPlatform) === "win32";
+      if (isWindows) {
+        // Windows NTFS forbids unlinking a file while an open SQLite handle holds it.
+        yield* Scope.close(cachedScope, Exit.void);
+      }
       const tDelete = start + ttlMs + 5_000;
       yield* TestClock.setTime(tDelete);
       for (const candidate of [activeGenPath, `${activeGenPath}-wal`, `${activeGenPath}-shm`]) {
@@ -1167,7 +1186,7 @@ it.effect(
       expect(NodeFS.existsSync(activeGenPath)).toBe(false);
 
       // Cold store must fail closed and NOT silently recreate the deleted `.gen.*` database.
-      const coldScope = yield* Scope.make();
+      const coldScope = yield* makeChildScope();
       const coldStore = yield* DpopReplayStore.makeAtPath(dbPath, {
         fsyncDir: () => {},
       }).pipe(Scope.provide(coldScope));
@@ -1181,12 +1200,15 @@ it.effect(
       expect(sentinel.state).toBe("pointer_corrupt");
       expect(sentinel.untilMs).toBe(tDelete + ttlMs);
 
-      // Cached peer holding the old handle must also fail closed immediately.
-      assert.isTrue(Exit.isFailure(yield* cachedStore.has("live-gen2-marker").pipe(Effect.exit)));
-      assert.isTrue(
-        Exit.isFailure(yield* cachedStore.record("during-missing-target").pipe(Effect.exit)),
-      );
-      expect(NodeFS.existsSync(activeGenPath)).toBe(false);
+      // Cached peer holding the old handle (possible on POSIX where open files can be unlinked)
+      // must also fail closed immediately.
+      if (!isWindows) {
+        assert.isTrue(Exit.isFailure(yield* cachedStore.has("live-gen2-marker").pipe(Effect.exit)));
+        assert.isTrue(
+          Exit.isFailure(yield* cachedStore.record("during-missing-target").pipe(Effect.exit)),
+        );
+        expect(NodeFS.existsSync(activeGenPath)).toBe(false);
+      }
 
       // Still fail-closed 1 ms before TTL expiry.
       yield* TestClock.setTime(tDelete + ttlMs - 1);
@@ -1199,7 +1221,16 @@ it.effect(
       yield* TestClock.setTime(tDelete + ttlMs);
       expect(yield* coldStore.has("after-missing-target-recovery")).toBe(false);
       yield* coldStore.record("after-missing-target-recovery");
-      expect(yield* cachedStore.has("after-missing-target-recovery")).toBe(true);
+      if (!isWindows) {
+        expect(yield* cachedStore.has("after-missing-target-recovery")).toBe(true);
+      } else {
+        const peerScope = yield* makeChildScope();
+        const peerStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+          fsyncDir: () => {},
+        }).pipe(Scope.provide(peerScope));
+        expect(yield* peerStore.has("after-missing-target-recovery")).toBe(true);
+        yield* Scope.close(peerScope, Exit.void);
+      }
       expect(NodeFS.existsSync(sentinelPath)).toBe(false);
       expect(NodeFS.existsSync(ptrPath)).toBe(false);
       expect(NodeFS.existsSync(bakPath)).toBe(false);
