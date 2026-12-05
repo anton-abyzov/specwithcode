@@ -187,11 +187,12 @@ export const make = Effect.gen(function* () {
       // A failed read lets the link through: the caps still hold, and the
       // provision that follows would fail on the same database anyway.
       effect.pipe(
-        Effect.catchTag("EffectDrizzleQueryError", (error) =>
-          Effect.logWarning("Could not check managed link eligibility; link allowed", {
-            errorTag: error._tag,
-          }).pipe(Effect.as(null)),
-        ),
+        Effect.catchTags({
+          EffectDrizzleQueryError: (error) =>
+            Effect.logWarning("Could not check managed link eligibility; link allowed", {
+              errorTag: error._tag,
+            }).pipe(Effect.as(null)),
+        }),
       ),
   );
 

@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - the test reads migration folders directly.
-import { readdirSync } from "node:fs";
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
 
 import { describe, expect, it } from "@effect/vitest";
 
@@ -12,14 +12,16 @@ import { applyMigration } from "../testing/sqliteD1.ts";
 // accounts with a manual override as granted rather than free.
 
 const MIGRATION = "20261205052232_connect_guardrails";
-const migrations = readdirSync(join(import.meta.dirname, "../../migrations/d1")).sort();
+const migrations = NodeFS.readdirSync(
+  NodePath.join(import.meta.dirname, "../../migrations/d1"),
+).sort();
 
 const at = "2026-12-01T00:00:00.000Z";
 
 describe("the connect guardrails migration", () => {
   it("is the newest migration and runs on an empty database", () => {
     expect(migrations.at(-1)).toBe(MIGRATION);
-    const database = new DatabaseSync(":memory:");
+    const database = new NodeSqlite.DatabaseSync(":memory:");
     for (const entry of migrations) applyMigration(database, entry);
     const tables = database
       .prepare("select name from sqlite_master where type = 'table' order by name")
@@ -35,7 +37,7 @@ describe("the connect guardrails migration", () => {
   });
 
   it("keeps existing rows and marks overridden accounts' slots as granted", () => {
-    const database = new DatabaseSync(":memory:");
+    const database = new NodeSqlite.DatabaseSync(":memory:");
     for (const entry of migrations.slice(0, -1)) applyMigration(database, entry);
     const insertAllocation = database.prepare(
       `insert into relay_managed_endpoint_allocations

@@ -46,7 +46,7 @@ const ENTITLEMENTS_PER_RUN = 50;
 
 /** The highest alert level `total` has reached; 0 for none. */
 export function tunnelAlertLevel(total: number): number {
-  return TUNNEL_ALERT_LEVELS.filter((level) => total >= level).at(-1) ?? 0;
+  return TUNNEL_ALERT_LEVELS.findLast((level) => total >= level) ?? 0;
 }
 
 const decodePreferencesJson = Schema.decodeUnknownOption(
@@ -231,11 +231,12 @@ export const make = Effect.gen(function* () {
     }
     return { totalTunnels: reading.totalTunnels, alertedLevel: level };
   }).pipe(
-    Effect.catchTag("EffectDrizzleQueryError", (cause) =>
-      Effect.fail(
-        new ConnectGuardrailsPersistenceError({ operation: "check-tunnel-count", cause }),
-      ),
-    ),
+    Effect.catchTags({
+      EffectDrizzleQueryError: (cause) =>
+        Effect.fail(
+          new ConnectGuardrailsPersistenceError({ operation: "check-tunnel-count", cause }),
+        ),
+    }),
     Effect.withSpan("relay.connect_guardrails.check_tunnel_count"),
   );
 
@@ -353,9 +354,12 @@ export const make = Effect.gen(function* () {
       }
       return { noticed, unlinked };
     },
-    Effect.catchTag("EffectDrizzleQueryError", (cause) =>
-      Effect.fail(new ConnectGuardrailsPersistenceError({ operation: "end-entitlements", cause })),
-    ),
+    Effect.catchTags({
+      EffectDrizzleQueryError: (cause) =>
+        Effect.fail(
+          new ConnectGuardrailsPersistenceError({ operation: "end-entitlements", cause }),
+        ),
+    }),
   );
 
   return ConnectGuardrails.of({ checkTunnelCount, endExpiredEntitlements });
