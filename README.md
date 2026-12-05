@@ -97,7 +97,7 @@ curl -fsSL https://specwithcode.com/install.sh | bash
 <tr>
 <td colspan="2">
 <h3>Your machines, your phone</h3>
-<p>Join a Mac, a Linux box or a Windows PC and run a thread where the code already is. Approve a command from the <a href="https://apps.apple.com/app/specwithcode/id6824245458">iPhone and iPad app</a> or the <a href="https://play.google.com/store/apps/details?id=com.specwithcode.android">Android app</a>. Connect reaches a machine through a managed link: 3 per account are free (the first 300 founders keep 10), and an extra link will cost $8 a month or $80 a year once checkout opens. Tailscale or your own Cloudflare tunnel needs no link. An Apple Watch app is in the source as an opt-in build and is not in the App Store build yet. No picture here: the capture rig runs on one machine, with no phone attached.</p>
+<p>Join a Mac, a Linux box or a Windows PC and run a thread where the code already is. Approve a command from the <a href="https://apps.apple.com/app/specwithcode/id6824245458">iPhone and iPad app</a> or the <a href="https://play.google.com/store/apps/details?id=com.specwithcode.android">Android app</a>. Connect reaches a machine through a managed link: 3 per account are free (founders keep 10 while the free pool has room), and an extra link will cost $8 a month or $80 a year once checkout opens. Tailscale or your own Cloudflare tunnel needs no link. An Apple Watch app is in the source as an opt-in build and is not in the App Store build yet. No picture here: the capture rig runs on one machine, with no phone attached.</p>
 <p><a href="docs/user/add-a-machine.md">Docs</a></p>
 </td>
 </tr>
