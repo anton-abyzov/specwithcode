@@ -28,9 +28,10 @@ import type { RoutineRunner } from "./ScheduledTaskRunner.ts";
 import { runsHere } from "./ScheduledTaskRunnerRecords.ts";
 import { taskError } from "./ScheduledTaskStorage.ts";
 
-/** Save `input` in place of the routine, or only delete the routine. */
+/** Save `input` in place of the routine, update the row in place, or only delete the routine. */
 export type UnchangedReplacement =
   | { readonly kind: "replace"; readonly input: ScheduledTaskUpsertInput }
+  | { readonly kind: "update"; readonly input: ScheduledTaskUpsertInput }
   | { readonly kind: "drop" };
 
 type FindTask = (id: ScheduledTaskId) => Effect.Effect<ScheduledTask | null, ScheduledTaskError>;
@@ -106,6 +107,12 @@ export const makeReplaceUnchanged =
             if ((yield* deps.readGrant(id)) !== undefined) return "left" as const;
             const step = yield* decide(fresh, deps.findTask);
             if (step === null) return "left" as const;
+            if (step.kind === "update") {
+              const asSaved = { ...fresh.task, ownThread: true, id };
+              if ((yield* deps.runner.hold(asSaved)) !== null) return "left" as const;
+              yield* deps.upsert({ ...step.input, id }, { appOwnSave: true });
+              return "replaced" as const;
+            }
             if (step.kind === "replace") {
               // The replacement is saved under its own id, which a peer may
               // already rest a copy of before its row arrives: any fleet

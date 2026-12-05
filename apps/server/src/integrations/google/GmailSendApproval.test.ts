@@ -259,6 +259,48 @@ it.effect("refuses expired approvals before sending", () => {
   }).pipe(Effect.provide(store.layer));
 });
 
+it.effect("retains snapshot index entries when remove fails so a later sweep retries", () => {
+  const store = storage();
+  let failRemove = true;
+  const flakyLayer = Layer.succeed(ServerSecretStore.ServerSecretStore, {
+    get: (name) => Effect.sync(() => Option.fromNullishOr(store.values.get(name))),
+    set: (name, value) =>
+      Effect.sync(() => {
+        store.values.set(name, value);
+      }),
+    create: (name, value) =>
+      Effect.sync(() => {
+        store.values.set(name, value);
+      }),
+    getOrCreateRandom: () => Effect.die("unused"),
+    remove: (name) =>
+      failRemove && name.startsWith("gmail-approval-v2-")
+        ? Effect.fail(
+            new ServerSecretStore.SecretStoreRemoveError({
+              resource: name,
+              cause: new Error("EACCES"),
+            }),
+          )
+        : Effect.sync(() => {
+            store.values.delete(name);
+          }),
+  });
+  return Effect.gen(function* () {
+    const service = yield* Approval.make;
+    const card = yield* service.prepare("p", "chat", source);
+    yield* TestClock.adjust("3 days");
+    // First sweep fails to unlink the snapshot file, so it must stay indexed.
+    yield* service.purgeExpired();
+    expect(store.values.has(`gmail-approval-v2-${card.snapshotId}`)).toBe(true);
+    expect(store.values.has("gmail-approval-index-v1")).toBe(true);
+    // Once unlink succeeds, the retry sweep removes both the file and the index entry.
+    failRemove = false;
+    yield* service.purgeExpired();
+    expect(store.values.has(`gmail-approval-v2-${card.snapshotId}`)).toBe(false);
+    expect(store.values.has("gmail-approval-index-v1")).toBe(false);
+  }).pipe(Effect.provide(flakyLayer));
+});
+
 it("honors ASCII charset declarations and defaults across transfer encodings", () => {
   const encoded = (type: string, encoding: string, body: string) =>
     Buffer.from(

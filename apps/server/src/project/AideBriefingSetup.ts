@@ -324,7 +324,7 @@ export function fullAccessBriefingDowngrade(
     return null;
   }
   return {
-    commandId: CommandId.make(`aide-briefing:${task.projectId}`),
+    id: task.id,
     title: task.title,
     prompt: task.prompt,
     enabled: task.enabled,
@@ -365,7 +365,7 @@ const downgradeFullAccessBriefings = Effect.gen(function* () {
             fresh.task.updatedAt === found.task.updatedAt &&
               fresh.task.enabled === found.task.enabled &&
               fullAccessBriefingDowngrade(fresh.task, runtimeMode, fresh.savedBy) !== null
-              ? { kind: "replace" as const, input: downgraded }
+              ? { kind: "update" as const, input: downgraded }
               : null,
           ),
         ).pipe(

@@ -159,6 +159,11 @@ const harness = (
             Effect.succeed(byId(other)),
           );
           if (step === null) return "left" as const;
+          if (step.kind === "update") {
+            upserts.push({ ...step.input, id });
+            upsertOptions.push({ appOwnSave: true });
+            return "replaced" as const;
+          }
           if (step.kind === "replace") {
             upserts.push(step.input);
             upsertOptions.push({ appOwnSave: true });
@@ -399,7 +404,7 @@ it.effect(
     expect(
       fullAccessBriefingDowngrade(existingFullAccess, "auto-accept-edits", undefined),
     ).toMatchObject({
-      commandId: "aide-briefing:aide",
+      id: "scheduled-task:aide-briefing:aide",
       runtimeMode: "auto-accept-edits",
     });
     expect(fullAccessBriefingDowngrade(existingFullAccess, "auto-accept-edits", person)).toBeNull();
@@ -408,10 +413,11 @@ it.effect(
       yield* runOnce;
       expect(h.upserts).toEqual([
         expect.objectContaining({
-          commandId: "aide-briefing:aide",
+          id: "scheduled-task:aide-briefing:aide",
           runtimeMode: "auto-accept-edits",
         }),
       ]);
+      expect(h.deleted).toEqual([]);
       expect(h.upsertOptions).toEqual([{ appOwnSave: true }]);
     }).pipe(Effect.provide(h.layer));
   },

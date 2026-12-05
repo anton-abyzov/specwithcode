@@ -290,7 +290,12 @@ export function GoogleAccountSettingsPanel() {
       accountId === undefined
         ? []
         : (accountsOf(status).find((account) => account.id === accountId)?.services ?? granted);
-    const services = overrideServices !== undefined ? [...overrideServices] : [...wantedFrom(base)];
+    const services =
+      overrideServices !== undefined
+        ? [...overrideServices]
+        : accountId !== undefined && selected !== null && accountId !== selected.id
+          ? [...(base.length > 0 ? base : ["calendar", "gmail", "drive"])]
+          : [...wantedFrom(base)];
     void run("Could not start Google sign-in", () =>
       startSignIn({
         environmentId,
@@ -689,17 +694,23 @@ export function GoogleAccountSettingsPanel() {
                         <div className="flex flex-wrap gap-1">
                           <TeamRulesInert lock={teamRulesLock}>
                             {(() => {
+                              const isSelectedAccount =
+                                selected !== null && account.id === selected.id;
+                              const accountWanted = isSelectedAccount
+                                ? wantedFrom(account.services)
+                                : new Set<GoogleService>(
+                                    account.services.length > 0
+                                      ? account.services
+                                      : ["calendar", "gmail", "drive"],
+                                  );
                               const accountPending = account.connected
-                                ? pendingGoogleGrants(
-                                    account.services,
-                                    wantedFrom(account.services),
-                                  )
+                                ? pendingGoogleGrants(account.services, accountWanted)
                                 : [];
                               return (
                                 <Button
                                   size="xs"
                                   variant={accountPending.length > 0 ? "default" : "outline"}
-                                  disabled={!canWrite || busy || wanted.size === 0}
+                                  disabled={!canWrite || busy || accountWanted.size === 0}
                                   aria-label={`${account.connected ? "Reconnect" : "Connect"} ${accountTitle(account)}`}
                                   onClick={() => beginSignIn(account.id)}
                                 >
@@ -1038,7 +1049,10 @@ export function GoogleAccountSettingsPanel() {
                       size="xs"
                       variant={account.id === selected?.id ? "default" : "outline"}
                       aria-pressed={account.id === selected?.id}
-                      onClick={() => setPickedAccount(account.id)}
+                      onClick={() => {
+                        setPickedAccount(account.id);
+                        setChoices(new Map());
+                      }}
                     >
                       {accountTitle(account)}
                     </Button>
