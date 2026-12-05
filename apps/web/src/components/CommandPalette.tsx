@@ -2038,6 +2038,8 @@ function OpenCommandPaletteDialog(props: {
       setNewAssistantIcon(null);
       setNewProjectPublishesToGitHub(false);
       setNewProjectUsesSpecweave(true);
+      // A failure from an earlier visit is not said again on a fresh form.
+      setNewProjectFailure(null);
       pushPaletteView({
         addonIcon:
           kind === "personal" ? (

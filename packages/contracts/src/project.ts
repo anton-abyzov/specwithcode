@@ -248,7 +248,7 @@ export const ProjectCreateToolOptions = Schema.Struct({
     }),
   ),
   parentPath: Schema.optional(
-    TrimmedNonEmptyString.annotate({
+    FilesystemPathString.annotate({
       description:
         "An existing folder on that machine (absolute, or ~ for its home) to make the project in, as <parentPath>/<slug>. Omitted: that machine's projects folder, such as ~/Projects. Not with workspaceRoot.",
     }),

@@ -588,7 +588,9 @@ describe("handoff file method and intent", () => {
     // The Workspace locations rows live under Details, not on top of the screen.
     expect(more.querySelector('[data-slot="handoff-workspace-summary"]')).not.toBeNull();
     // Opened on it, it is listed as what it does, so the person can leave it.
-    expect(methodRadio("Continue in the folder already there").getAttribute("aria-checked")).toBe("true");
+    expect(methodRadio("Continue in the folder already there").getAttribute("aria-checked")).toBe(
+      "true",
+    );
     expect(button("Continue the coordinator on MacBook Pro")).toBeDefined();
     await click(methodRadio("Download from GitHub"));
     expect(onMethodChange).toHaveBeenLastCalledWith("clone");
@@ -744,9 +746,9 @@ describe("handoff file method and intent", () => {
     expect(() => methodRadio("Continue in the folder already there")).toThrow();
     expect(document.body.textContent).not.toContain("Git only, no file copy");
     await handoff({ intent: "move", copyFlow: undefined, copyTargetLabel: null, method: "folder" });
-    expect(methodRadio("Continue in the folder already there").closest("label")?.textContent).toContain(
-      "Always moves the coordinator there.",
-    );
+    expect(
+      methodRadio("Continue in the folder already there").closest("label")?.textContent,
+    ).toContain("Always moves the coordinator there.");
     expect(document.querySelector("h2")?.textContent).toBe(
       "Continue the coordinator on MacBook Pro",
     );

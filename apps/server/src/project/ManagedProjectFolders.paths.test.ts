@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as NodeOS from "node:os";
 
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
+import * as ServerConfig from "../config.ts";
 import * as ManagedProjectFolders from "./ManagedProjectFolders.ts";
 import * as ProjectService from "./ProjectService.ts";
 import {
@@ -35,6 +36,8 @@ const createOverWire = (input: { readonly name: string; readonly parentPath: str
 // those cases run on macOS and Linux, where people's disks can hold them.
 const onWindows = HostProcessPlatform.defaultValue() === "win32";
 const itPosix = onWindows ? it.effect.skip : it.effect;
+/** A trailing space where the platform can hold one. */
+const edge = onWindows ? "" : " ";
 
 const PARENT_SPELLINGS = [
   "trip notes ",
@@ -95,15 +98,15 @@ itPosix("creates through a trailing slash and through a symbolic link to the par
   ),
 );
 
-itPosix("names the exact parent when it is missing, a file, or a home shorthand", () =>
+it.effect("names the exact parent when it is missing, a file, or a home shorthand", () =>
   withScratch(({ baseDir }) =>
     Effect.gen(function* () {
       const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       // Only "trip notes " exists; the trimmed spelling does not.
-      yield* fs.makeDirectory(path.join(baseDir, "trip notes "));
-      const trimmed = path.join(baseDir, "trip notes");
+      yield* fs.makeDirectory(path.join(baseDir, `trip notes${edge}`));
+      const trimmed = path.join(baseDir, onWindows ? "absent notes" : "trip notes");
       const missing = yield* Effect.flip(createOverWire({ name: "quorum", parentPath: trimmed }));
       assert.deepEqual(ManagedProjectFolders.projectCreateFailureOf(missing).projectCreateFailure, {
         reason: "parent_missing",
@@ -125,7 +128,7 @@ itPosix("names the exact parent when it is missing, a file, or a home shorthand"
   ),
 );
 
-itPosix("sets up an empty folder or one named like the project, and binds a non-Git one", () =>
+it.effect("sets up an empty folder or one named like the project, and binds a non-Git one", () =>
   withScratch(({ baseDir }) =>
     withGitEnv(
       TEST_IDENTITY,
@@ -133,7 +136,7 @@ itPosix("sets up an empty folder or one named like the project, and binds a non-
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         // An empty folder named like the project gets the repository in place.
-        const empty = path.join(baseDir, "space parent ", "quorum");
+        const empty = path.join(baseDir, `space parent${edge}`, "quorum");
         yield* fs.makeDirectory(empty, { recursive: true });
         yield* fs.writeFileString(path.join(empty, ".DS_Store"), "");
         const inEmpty = yield* createOverWire({ name: "quorum", parentPath: empty });
@@ -161,7 +164,7 @@ itPosix("sets up an empty folder or one named like the project, and binds a non-
   ),
 );
 
-itPosix("binds an existing repository whose path has spaces and unicode, as is", () =>
+it.effect("binds an existing repository whose path has spaces and unicode, as is", () =>
   withScratch(({ baseDir }) =>
     withGitEnv(
       TEST_IDENTITY,
@@ -169,7 +172,7 @@ itPosix("binds an existing repository whose path has spaces and unicode, as is",
         const projects = yield* ProjectService.ProjectService;
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const repo = path.join(baseDir, "trip notes ", "together-we-go é");
+        const repo = path.join(baseDir, `trip notes${edge}`, "together-we-go é");
         yield* fs.makeDirectory(repo, { recursive: true });
         yield* git(repo, ["init", "--quiet", "--initial-branch=trunk"]);
         yield* git(repo, ["commit", "--quiet", "--allow-empty", "-m", "Theirs"]);
@@ -235,6 +238,55 @@ itPosix("previews the exact folder a parent with a trailing space creates", () =
         kind: "creates",
         path: path.join(parentPath, "quorum"),
       });
+    }),
+  ),
+);
+
+itPosix("previews no outcome for a project folder whose own name ends in a space", () =>
+  withScratch(({ baseDir }) =>
+    Effect.gen(function* () {
+      const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const repo = path.join(baseDir, "trip guide ");
+      yield* fs.makeDirectory(path.join(repo, ".git"), { recursive: true });
+      // The create refuses it as the project, so the footer must not say "Uses".
+      assert.isTrue(
+        Option.isNone(yield* folders.previewNamedProject({ name: "Trip", parentPath: repo })),
+      );
+    }),
+  ),
+);
+
+// 1642 review: a missing outcome from a new server means the create would refuse
+// the folder, so the client must not fall back to its own "Creates" guess.
+it.effect("marks a listing it checked, with or without an outcome", () =>
+  withScratch(({ baseDir }) =>
+    Effect.gen(function* () {
+      const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.makeDirectory(config.stateDir, { recursive: true });
+      type Checked = {
+        readonly parentPath: string;
+        readonly outcomeChecked?: boolean;
+        readonly outcome?: { kind: string };
+      };
+      const refused: Checked = yield* ManagedProjectFolders.withCreateOutcome(folders, "quorum", {
+        parentPath: config.stateDir,
+      });
+      assert.equal(refused.outcomeChecked, true);
+      assert.isUndefined(refused.outcome);
+      const fine: Checked = yield* ManagedProjectFolders.withCreateOutcome(folders, "quorum", {
+        parentPath: baseDir,
+      });
+      assert.equal(fine.outcomeChecked, true);
+      assert.equal(fine.outcome?.kind, "creates");
+      // Unasked, the listing is left as it was.
+      const unasked = yield* ManagedProjectFolders.withCreateOutcome(folders, undefined, {
+        parentPath: baseDir,
+      });
+      assert.deepEqual(unasked, { parentPath: baseDir });
     }),
   ),
 );

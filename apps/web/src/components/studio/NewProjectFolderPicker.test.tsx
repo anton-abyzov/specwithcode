@@ -29,6 +29,8 @@ const state = vi.hoisted(() => ({
   serverOutcome: null as Record<string, unknown> | null,
   /** The server's answer when it checks the listed folder for a named project. */
   previewError: null as string | null,
+  /** A newer server checked the folder and found no way to create there. */
+  refusedByServer: false,
 }));
 vi.mock("../../state/filesystem", () => ({
   useFilesystemReadAccess: () => ({
@@ -81,6 +83,7 @@ vi.mock("../../state/query", () => ({
               ...(input.input.projectName && state.serverOutcome
                 ? { outcome: state.serverOutcome }
                 : {}),
+              ...(input.input.projectName && state.refusedByServer ? { outcomeChecked: true } : {}),
               entries: TREE[parentPath]!.map((entry) => ({
                 ...entry,
                 fullPath: `${parentPath}/${entry.name}`,
@@ -104,6 +107,7 @@ beforeEach(() => {
     createFailure: null,
     serverOutcome: null,
     previewError: null,
+    refusedByServer: false,
   });
   delete TREE[`${HOME}/Projects/clients`];
   localStorage.clear();
@@ -519,4 +523,22 @@ it("refuses to use a folder whose name ends in a space as the project", async ()
     expect.stringContaining("begins or ends with a space"),
   );
   delete TREE[`${HOME}/Projects/trip notes `];
+});
+
+// 1642 review: a newer server that checked and found no outcome would refuse
+// the create; the listing's own guess must not say "Creates".
+it("says the machine cannot make a project there when the server checked and found no way", async () => {
+  state.refusedByServer = true;
+  const onProblem = vi.fn();
+  await render({
+    selectedPath: `${HOME}/Projects/notes`,
+    projectName: "quorum",
+    machineLabel: "MacBook Air",
+    onProblem,
+  });
+  await act(async () => new Promise((done) => setTimeout(done, 350)));
+  expect(outcome()).toBe(
+    "MacBook Air cannot make a project in this folder. Choose another folder.",
+  );
+  expect(onProblem).toHaveBeenLastCalledWith(expect.stringContaining("cannot make a project"));
 });

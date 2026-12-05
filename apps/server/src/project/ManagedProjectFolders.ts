@@ -179,7 +179,9 @@ export const withCreateOutcome = <
         .previewNamedProject({ name: projectName, parentPath: result.parentPath })
         .pipe(
           Effect.map((outcome) =>
-            Option.isSome(outcome) ? { ...result, outcome: outcome.value } : result,
+            Option.isSome(outcome)
+              ? { ...result, outcome: outcome.value, outcomeChecked: true }
+              : { ...result, outcomeChecked: true },
           ),
         );
 

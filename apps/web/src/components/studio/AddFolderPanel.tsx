@@ -25,6 +25,7 @@ import { displayPath, projectFolderNameProblem, type KnownProject } from "./fold
 import { usePathCompletion } from "./PathField";
 import {
   addFolderKey,
+  cleanTypedPath,
   folderChoiceState,
   pathKindProblem,
   typedDirectory,
@@ -182,7 +183,7 @@ export function useAddFolder(input: {
 
   // What the bar names: the listed folder itself, or a name inside it.
   const insideListed = hasTrailingPathSeparator(value) || value.trim().length === 0;
-  const leaf = typedLeaf(value.trim(), windows);
+  const leaf = typedLeaf(cleanTypedPath(value), windows);
   const sameName = (name: string) =>
     machine.ignoresCase ? name.toLowerCase() === leaf.toLowerCase() : name === leaf;
   // The highlighted row is the one the bar names, wherever a refreshed list has put it.
@@ -195,8 +196,8 @@ export function useAddFolder(input: {
         ? null
         : (entries.find((entry) => sameName(entry.name)) ?? null);
   const path = insideListed
-    ? ((loaded ? query.data!.parentPath : null) ?? value.trim())
-    : (exact?.fullPath ?? value.trim());
+    ? ((loaded ? query.data!.parentPath : null) ?? cleanTypedPath(value))
+    : (exact?.fullPath ?? cleanTypedPath(value));
   const missing = failedToList && /does not exist/.test(errorText(query.error));
   const missingFolder = missing && insideListed ? browse.directoryPath : null;
   const reportMissing = useEffectEvent((folder: string) => input.onMissing?.(folder));

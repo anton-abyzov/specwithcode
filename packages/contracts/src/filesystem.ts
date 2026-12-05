@@ -61,6 +61,12 @@ export const FilesystemBrowseResult = Schema.Struct({
   unreadable: Schema.optionalKey(Schema.Boolean),
   /** Asked for with `projectName`; absent from older servers and for an unreadable folder. */
   outcome: Schema.optionalKey(FilesystemProjectOutcome),
+  /**
+   * The server checked the folder for `projectName`. With no `outcome`, the
+   * create would refuse it (a protected folder, every name taken). Absent from
+   * older servers, whose missing outcome says nothing (1642).
+   */
+  outcomeChecked: Schema.optionalKey(Schema.Boolean),
 });
 export type FilesystemBrowseResult = typeof FilesystemBrowseResult.Type;
 
@@ -79,10 +85,10 @@ function decodedFilesystemBrowseErrorMessage(props: object): string | undefined 
 export class FilesystemBrowseError extends Schema.TaggedError<FilesystemBrowseError>()(
   "FilesystemBrowseError",
   {
-    partialPath: Schema.optional(TrimmedNonEmptyString),
-    cwd: Schema.optional(TrimmedNonEmptyString),
+    partialPath: Schema.optional(FilesystemPathString),
+    cwd: Schema.optional(FilesystemPathString),
     failure: Schema.optional(FilesystemBrowseFailure),
-    parentPath: Schema.optional(TrimmedNonEmptyString),
+    parentPath: Schema.optional(FilesystemPathString),
     platform: Schema.optional(TrimmedNonEmptyString),
     /** The folder does not exist. Absent from older servers, whose message says so. */
     missing: Schema.optional(Schema.Boolean),

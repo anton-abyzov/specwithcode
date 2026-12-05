@@ -240,8 +240,8 @@ export function HandoffSecretsStep({
       )}
       {elsewhere.length > 0 && (
         <SecretHintList slot="copy-secrets-hints" hints={elsewhere}>
-          Not copied: these secrets live in a vault, the keychain or another machine's settings.
-          Set them up on {targetLabel} yourself.
+          Not copied: these secrets live in a vault, the keychain or another machine's settings. Set
+          them up on {targetLabel} yourself.
         </SecretHintList>
       )}
       {tracked.length > 0 && (

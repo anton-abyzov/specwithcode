@@ -134,7 +134,13 @@ export function NewProjectFolderPicker({
       ? `${machineLabel ?? "This machine"} cannot use this folder: ${errorText(
           decided.error,
         ).replace("on this machine", machineLabel ? `on ${machineLabel}` : "on this machine")}`
-      : null;
+      : asked !== null &&
+          decided.data?.outcomeChecked === true &&
+          decided.data.outcome === undefined &&
+          sameFolder(decided.data.parentPath, asked.path)
+        ? // The machine checked and would refuse: no guess may say "Creates".
+          `${machineLabel ?? "This machine"} cannot make a project in this folder. Choose another folder.`
+        : null;
   const expected =
     listing === null || projectName === undefined || previewProblem !== null
       ? null
