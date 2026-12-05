@@ -200,7 +200,7 @@ function plural(count: number, noun: string): string {
 
 /** One paragraph on what plan cards read before and after, or null when nothing changes. */
 export function planningImpactText(
-  check: Pick<ProjectFolderCheck, "planning" | "currentRoot">,
+  check: Pick<ProjectFolderCheck, "planning" | "currentRoot" | "attaching">,
 ): string | null {
   const planning = check.planning;
   if (planning === undefined || !planning.changes) return null;
@@ -216,7 +216,7 @@ export function planningImpactText(
     planning.brokenLinks.length === 0
       ? ""
       : ` ${plural(planning.brokenLinks.length, "thread link")} to ${planning.brokenLinks.slice(0, 5).join(", ")}${planning.brokenLinks.length > 5 ? " and others" : ""} would show "not found".`;
-  return `Plan cards read ${before} now and would read ${after} after the change.${broken} Nothing is deleted or rewritten: ${planning.currentRoot === null ? "detaching the folder restores them" : `changing the folder back to ${check.currentRoot} restores them`}.`;
+  return `Plan cards read ${before} now and would read ${after} after the change.${broken} Nothing is deleted or rewritten: ${check.attaching === true ? "detaching the folder restores them" : `changing the folder back to ${check.currentRoot} restores them`}.`;
 }
 
 /** The refusal the user reads when a check says the change cannot happen yet. */
@@ -672,6 +672,7 @@ export const make = Effect.gen(function* () {
         targetRoot: normalized.root,
         unchanged,
         targetExists: normalized.exists,
+        ...(noFolder ? { attaching: true } : {}),
         currentRepository,
         targetRepository,
         sameRepository:

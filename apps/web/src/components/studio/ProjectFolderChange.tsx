@@ -112,7 +112,9 @@ export function layoutSummary(layout: NonNullable<ProjectFolderCheck["layout"]>)
 }
 
 /** The planning change the user must confirm, or null when plan cards read the same increments. */
-export function planningSummary(check: Pick<ProjectFolderCheck, "planning" | "currentRoot">) {
+export function planningSummary(
+  check: Pick<ProjectFolderCheck, "planning" | "currentRoot" | "attaching">,
+) {
   const planning = check.planning;
   if (planning === undefined || !planning.changes) return null;
   const before =
@@ -130,7 +132,7 @@ export function planningSummary(check: Pick<ProjectFolderCheck, "planning" | "cu
         ? null
         : `${plural(planning.brokenLinks.length, "linked increment")} would show "not found": ${planning.brokenLinks.slice(0, 5).join(", ")}${planning.brokenLinks.length > 5 ? ", …" : ""}.`,
     undo:
-      planning.currentRoot === null
+      check.attaching === true
         ? "Nothing is deleted or rewritten. To go back, detach the folder in Project settings."
         : `Nothing is deleted or rewritten. To go back, change the folder to ${displayFolder(check.currentRoot)} again.`,
   };
@@ -654,7 +656,7 @@ export function ProjectFolderChange({
       : !blocked
         ? "Nothing blocks the change now."
         : (!check.sameRepository && !confirmRepository) || (planning !== null && !confirmPlanning)
-          ? "Confirm the folder above, then press Change folder."
+          ? `Confirm the folder above, then press ${project.workspaceRoot === null ? "Attach folder" : "Change folder"}.`
           : null;
 
   const Wrapper = embedded ? "div" : "section";

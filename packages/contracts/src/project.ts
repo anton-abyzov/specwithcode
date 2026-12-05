@@ -437,6 +437,11 @@ export const ProjectFolderCheck = Schema.Struct({
   targetRoot: Schema.String,
   unchanged: Schema.Boolean,
   targetExists: Schema.Boolean,
+  /**
+   * The project has no folder yet, so this attaches one: `currentRoot` is its
+   * internal app folder, never shown or offered as an undo. Absent from older servers.
+   */
+  attaching: Schema.optionalKey(Schema.Boolean),
   /** Canonical remote of each folder, or null when it has none. */
   currentRepository: Schema.NullOr(Schema.String),
   targetRepository: Schema.NullOr(Schema.String),

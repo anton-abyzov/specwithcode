@@ -2835,6 +2835,20 @@ it("explains each refusal in the user's terms", () => {
     'Plan cards read 12 increments in /umb now and would read none after the change. 1 thread link to 0007-auth would show "not found". Nothing is deleted or rewritten: changing the folder back to /a restores them. Confirm the planning change to use /b.',
   );
   expect(ProjectFolderChange.folderChangeRefusal(planning, true, true)).toBeNull();
+  // 1646: the undo names the earlier folder only when there was one.
+  const noIncrementsBefore = {
+    ...planning,
+    planning: { ...planning.planning, currentRoot: null, currentIncrements: 0, targetRoot: "/b" },
+  };
+  expect(ProjectFolderChange.planningImpactText(noIncrementsBefore)).toContain(
+    "changing the folder back to /a restores them",
+  );
+  expect(
+    ProjectFolderChange.planningImpactText({ ...noIncrementsBefore, attaching: true }),
+  ).toContain("detaching the folder restores them");
+  expect(
+    ProjectFolderChange.planningImpactText({ ...noIncrementsBefore, attaching: true }),
+  ).not.toContain("/a");
   expect(
     ProjectFolderChange.folderChangeRefusal(
       { ...planning, planning: { ...planning.planning, changes: false } },
