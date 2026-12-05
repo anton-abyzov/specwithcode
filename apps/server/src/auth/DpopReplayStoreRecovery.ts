@@ -292,25 +292,22 @@ const hasSqliteMagicHeader = (filePath: string): boolean => {
   }
 };
 
-/**
- * Returns the main DB's file identity only when `dbPath` has a valid SQLite
- * header and a non-empty `-wal` companion, i.e. the exact case where closing
- * the last peer handle can auto-checkpoint WAL frames into `dbPath` in place
- * and mutate its SHA-256 before the recovery TTL expires.
- */
-export const readWalCheckpointFileIdentity = (dbPath: string): FileIdentity | null => {
-  if (dbPath === ":memory:" || !hasSqliteMagicHeader(dbPath)) {
-    return null;
+const hasWalOrShmCompanion = (dbPath: string): boolean => {
+  try {
+    if (NodeFS.statSync(`${dbPath}-wal`).size > 0) {
+      return true;
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") {
+      return true;
+    }
   }
   try {
-    const walStat = NodeFS.statSync(`${dbPath}-wal`);
-    if (walStat.size <= 0) {
-      return null;
-    }
-  } catch {
-    return null;
+    NodeFS.statSync(`${dbPath}-shm`);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT";
   }
-  return readFileIdentity(dbPath);
 };
 
 const hashFileInto = (
@@ -347,28 +344,94 @@ const hashFileInto = (
   }
 };
 
+export interface CorruptDatabaseBinding {
+  readonly fingerprint: string | null;
+  readonly fileId: FileIdentity | null;
+}
+
+/**
+ * Captures the domain-separated SHA-256 fingerprint of `dbPath` (+ optional
+ * non-empty `-wal`) together with `dbPath`'s file identity from the same open
+ * descriptor whenever `dbPath` has a valid SQLite header and WAL/SHM activity
+ * was observed before or after hashing. Checking WAL/SHM before hashing the
+ * main file eliminates the race where a closing peer auto-checkpoints `-wal`
+ * into `dbPath` and removes `-wal`/`-shm` mid-capture.
+ */
+export const captureCorruptDatabaseBinding = (
+  dbPath: string,
+  hooks?: {
+    readonly onAfterMainDbHash?: () => void;
+  },
+): CorruptDatabaseBinding => {
+  if (dbPath === ":memory:") {
+    return { fingerprint: null, fileId: null };
+  }
+  const hadWalOrShmBefore = hasWalOrShmCompanion(dbPath);
+  const dbHash = NodeCrypto.createHash("sha256");
+  let fd: number | null = null;
+  let identity: FileIdentity | null = null;
+  let hasMagicHeader = false;
+  try {
+    fd = NodeFS.openSync(dbPath, "r");
+    const stat = NodeFS.fstatSync(fd, { bigint: true });
+    identity = {
+      dev: stat.dev,
+      ino: stat.ino,
+      birthtimeMs: Math.trunc(Number(stat.birthtimeMs)),
+    };
+    const buffer = Buffer.allocUnsafe(64 * 1024);
+    const headerCapture = Buffer.alloc(SQLITE_MAGIC_HEADER.length);
+    let headerCaptured = 0;
+    for (;;) {
+      const bytesRead = NodeFS.readSync(fd, buffer, 0, buffer.length, null);
+      if (bytesRead === 0) {
+        break;
+      }
+      if (headerCaptured < SQLITE_MAGIC_HEADER.length) {
+        const needed = Math.min(bytesRead, SQLITE_MAGIC_HEADER.length - headerCaptured);
+        buffer.copy(headerCapture, headerCaptured, 0, needed);
+        headerCaptured += needed;
+      }
+      dbHash.update(bytesRead === buffer.length ? buffer : buffer.subarray(0, bytesRead));
+    }
+    hasMagicHeader =
+      headerCaptured === SQLITE_MAGIC_HEADER.length && headerCapture.equals(SQLITE_MAGIC_HEADER);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+      return { fingerprint: null, fileId: null };
+    }
+    throw error;
+  } finally {
+    if (fd !== null) {
+      try {
+        NodeFS.closeSync(fd);
+      } catch {
+        // Ignore close errors on read-only fingerprint descriptor.
+      }
+    }
+  }
+  hooks?.onAfterMainDbHash?.();
+  const walHash = NodeCrypto.createHash("sha256");
+  const walRes = hashFileInto(walHash, `${dbPath}-wal`);
+  const hasNonEmptyWal = walRes.exists && walRes.bytes > 0;
+  const hasWalOrShmAfter = hasNonEmptyWal || hasWalOrShmCompanion(dbPath);
+  const fingerprint = NodeCrypto.createHash("sha256")
+    .update(`db:${dbHash.digest("hex")}\nwal:${hasNonEmptyWal ? walHash.digest("hex") : "none"}\n`)
+    .digest("hex");
+  return {
+    fingerprint,
+    fileId: hasMagicHeader && (hadWalOrShmBefore || hasWalOrShmAfter) ? identity : null,
+  };
+};
+
 /**
  * Computes a domain-separated SHA-256 fingerprint of the on-disk SQLite main
  * file and optional non-empty `-wal` companion (excluding volatile `-shm` and
  * empty 0-byte `-wal` files that SQLite creates/unlinks on connection open/close),
  * or `null` when `dbPath` does not exist.
  */
-export const fingerprintDatabaseFiles = (dbPath: string): string | null => {
-  if (dbPath === ":memory:") {
-    return null;
-  }
-  const dbHash = NodeCrypto.createHash("sha256");
-  const dbRes = hashFileInto(dbHash, dbPath);
-  if (!dbRes.exists) {
-    return null;
-  }
-  const walHash = NodeCrypto.createHash("sha256");
-  const walRes = hashFileInto(walHash, `${dbPath}-wal`);
-  const hasNonEmptyWal = walRes.exists && walRes.bytes > 0;
-  return NodeCrypto.createHash("sha256")
-    .update(`db:${dbHash.digest("hex")}\nwal:${hasNonEmptyWal ? walHash.digest("hex") : "none"}\n`)
-    .digest("hex");
-};
+export const fingerprintDatabaseFiles = (dbPath: string): string | null =>
+  captureCorruptDatabaseBinding(dbPath).fingerprint;
 
 /**
  * Syncs a directory on POSIX filesystems that support directory-fd fsync.
@@ -535,6 +598,17 @@ const parseGenerationPointer = (raw: string, dbPath: string): GenerationPointer 
   }
 };
 
+export const hasGenerationSwitchEvidence = (dbPath: string): boolean => {
+  if (dbPath === ":memory:") {
+    return false;
+  }
+  if (pathExistsOrErrorFast(generationPointerBackupPath(dbPath))) {
+    return true;
+  }
+  const baseName = NodePath.basename(dbPath);
+  return listGenerationDbFiles(dbPath).some((entry) => entry !== baseName);
+};
+
 export const readGenerationState = (dbPath: string): ResolvedGenerationState => {
   if (dbPath === ":memory:") {
     return {
@@ -552,6 +626,9 @@ export const readGenerationState = (dbPath: string): ResolvedGenerationState => 
     raw = NodeFS.readFileSync(ptrPath, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+      if (hasGenerationSwitchEvidence(dbPath)) {
+        throw new CorruptGenerationPointerError(ptrPath);
+      }
       return {
         activeFile: baseName,
         activePath: dbPath,
@@ -1209,16 +1286,15 @@ export const readRecoverySentinel = (
       try {
         const status = probeDatabaseCorruption(genState.activePath);
         if (status === "corrupt") {
-          const dbFingerprint = fingerprintDatabaseFiles(genState.activePath);
-          const dbFileId = readWalCheckpointFileIdentity(genState.activePath);
+          const binding = captureCorruptDatabaseBinding(genState.activePath);
           writeRecoverySentinel(
             dbPath,
             parsed.untilMs,
-            dbFingerprint !== null ? "pending" : "quarantined",
+            binding.fingerprint !== null ? "pending" : "quarantined",
             syncDir,
-            dbFingerprint,
+            binding.fingerprint,
             genState.activeFile,
-            dbFileId,
+            binding.fileId,
           );
         } else {
           writeRecoverySentinel(
@@ -1244,16 +1320,15 @@ export const readRecoverySentinel = (
   try {
     const status = probeDatabaseCorruption(genState.activePath);
     if (status === "corrupt") {
-      const dbFingerprint = fingerprintDatabaseFiles(genState.activePath);
-      const dbFileId = readWalCheckpointFileIdentity(genState.activePath);
+      const binding = captureCorruptDatabaseBinding(genState.activePath);
       writeRecoverySentinel(
         dbPath,
         fallbackUntilMs,
-        dbFingerprint !== null ? "pending" : "quarantined",
+        binding.fingerprint !== null ? "pending" : "quarantined",
         syncDir,
-        dbFingerprint,
+        binding.fingerprint,
         genState.activeFile,
-        dbFileId,
+        binding.fileId,
       );
     } else {
       writeRecoverySentinel(

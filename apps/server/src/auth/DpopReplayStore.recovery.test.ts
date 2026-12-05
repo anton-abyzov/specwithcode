@@ -6,10 +6,15 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import { assert, expect, it } from "@effect/vitest";
-import { DateTime, Duration, Effect, Exit, Fiber, Scope } from "effect";
+import { DateTime, Deferred, Duration, Effect, Exit, Fiber, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
 import * as DpopReplayStore from "./DpopReplayStore.ts";
+import {
+  captureCorruptDatabaseBinding,
+  withOsRecoverySharedLock,
+  writeRecoverySentinel,
+} from "./DpopReplayStoreRecovery.ts";
 
 const makeTempDir = () =>
   Effect.acquireRelease(
@@ -618,5 +623,284 @@ it.effect(
       );
 
       yield* Scope.close(recoverScope, Exit.void);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "heals a missing .generation pointer from .generation.bak and fails closed when only .gen.* files remain",
+  () =>
+    Effect.gen(function* () {
+      const start = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T12:00:00Z"));
+      const ttlMs = Duration.toMillis(DpopReplayStore.DPOP_REPLAY_TTL);
+      const dir = yield* makeTempDir();
+      const dbPath = NodePath.join(dir, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
+      const ptrPath = `${dbPath}.generation`;
+      const bakPath = `${dbPath}.generation.bak`;
+      const sentinelPath = `${dbPath}.recovery-until`;
+      yield* TestClock.setTime(start);
+
+      // Force a generation switch (simulated Windows EBUSY) so `.generation` + `.generation.bak`
+      // point to a healthy `.gen.*` replacement DB, then remove the retired base file.
+      NodeFS.writeFileSync(dbPath, "corrupt base generation");
+      const busyError = Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+      const switchScope = yield* Scope.make();
+      const switchStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+        fsyncDir: () => {},
+        fsOps: {
+          renameSync: () => {
+            throw busyError;
+          },
+          unlinkSync: () => {
+            throw busyError;
+          },
+        },
+      }).pipe(Scope.provide(switchScope));
+
+      assert.isTrue(Exit.isFailure(yield* switchStore.has("trigger-switch").pipe(Effect.exit)));
+      yield* TestClock.setTime(start + ttlMs);
+      yield* switchStore.record("live-gen2-marker");
+      expect(NodeFS.existsSync(ptrPath)).toBe(true);
+      expect(NodeFS.existsSync(bakPath)).toBe(true);
+      const validPtrContent = NodeFS.readFileSync(ptrPath, "utf8");
+
+      // Simulate retired-base cleanup having already removed the original base filename.
+      NodeFS.rmSync(dbPath, { force: true });
+      expect(NodeFS.existsSync(dbPath)).toBe(false);
+
+      // Scenario A: Primary `.generation` is deleted while `.generation.bak` is intact.
+      // Must NOT silently open an empty base DB; must restore `.generation` and keep markers.
+      NodeFS.unlinkSync(ptrPath);
+      const healScope = yield* Scope.make();
+      const healStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+        fsyncDir: () => {},
+      }).pipe(Scope.provide(healScope));
+      expect(yield* healStore.has("live-gen2-marker")).toBe(true);
+      expect(NodeFS.readFileSync(ptrPath, "utf8")).toBe(validPtrContent);
+      expect(NodeFS.existsSync(dbPath)).toBe(false);
+      expect(NodeFS.existsSync(sentinelPath)).toBe(false);
+
+      // Already-open handle also converges and restores `.generation` if deleted again.
+      NodeFS.unlinkSync(ptrPath);
+      expect(yield* switchStore.has("live-gen2-marker")).toBe(true);
+      expect(NodeFS.readFileSync(ptrPath, "utf8")).toBe(validPtrContent);
+
+      yield* Scope.close(healScope, Exit.void);
+      yield* Scope.close(switchScope, Exit.void);
+
+      // Scenario B: Both `.generation` and `.generation.bak` are deleted while the active
+      // `.gen.*` DB file still exists on disk -> must fail closed for a full TTL window
+      // instead of creating an empty base DB and dropping unexpired replay markers.
+      const t2 = start + ttlMs + 10_000;
+      yield* TestClock.setTime(t2);
+      NodeFS.unlinkSync(ptrPath);
+      NodeFS.unlinkSync(bakPath);
+
+      const recoverScope = yield* Scope.make();
+      const recoverStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+        fsyncDir: () => {},
+      }).pipe(Scope.provide(recoverScope));
+
+      // Idle prune must also detect the missing pointer with lingering `.gen.*` files.
+      expect(yield* recoverStore.pruneExpired()).toBe(0);
+      expect(NodeFS.existsSync(sentinelPath)).toBe(true);
+      const sentinelRaw = JSON.parse(NodeFS.readFileSync(sentinelPath, "utf8")) as {
+        state: string;
+        untilMs: number;
+      };
+      expect(sentinelRaw.state).toBe("pointer_corrupt");
+      expect(sentinelRaw.untilMs).toBe(t2 + ttlMs);
+      expect(NodeFS.existsSync(dbPath)).toBe(false);
+
+      assert.isTrue(Exit.isFailure(yield* recoverStore.has("live-gen2-marker").pipe(Effect.exit)));
+
+      yield* TestClock.setTime(t2 + ttlMs - 1);
+      assert.isTrue(Exit.isFailure(yield* recoverStore.has("still-in-window").pipe(Effect.exit)));
+
+      yield* TestClock.setTime(t2 + ttlMs);
+      expect(yield* recoverStore.has("after-missing-ptr-recovery")).toBe(false);
+      yield* recoverStore.record("after-missing-ptr-recovery");
+      expect(yield* recoverStore.has("after-missing-ptr-recovery")).toBe(true);
+      expect(NodeFS.existsSync(sentinelPath)).toBe(false);
+
+      yield* Scope.close(recoverScope, Exit.void);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "keeps WAL file identity when a closing peer checkpoints WAL mid-capture so quarantine runs on the original deadline",
+  () =>
+    Effect.gen(function* () {
+      const start = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T12:00:00Z"));
+      const ttlMs = Duration.toMillis(DpopReplayStore.DPOP_REPLAY_TTL);
+      const dir = yield* makeTempDir();
+      const dbPath = NodePath.join(dir, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
+      const sentinelPath = `${dbPath}.recovery-until`;
+      yield* TestClock.setTime(start);
+
+      const sha256File = (filePath: string) =>
+        NodeCrypto.createHash("sha256").update(NodeFS.readFileSync(filePath)).digest("hex");
+
+      const seedScope = yield* Scope.make();
+      const seedStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+        fsyncDir: () => {},
+      }).pipe(Scope.provide(seedScope));
+      for (let i = 0; i < 80; i += 1) {
+        yield* seedStore.record(`aaa-seed-${String(i).padStart(3, "0")}-${"x".repeat(120)}`);
+        yield* seedStore.record(`zzz-seed-${String(i).padStart(3, "0")}-${"z".repeat(120)}`);
+      }
+      yield* Scope.close(seedScope, Exit.void);
+
+      // Open a peer SQLite handle in WAL mode and write fresh `zzz` frames without closing.
+      const peerDb = new NodeSqlite.DatabaseSync(dbPath, { allowExtension: false });
+      try {
+        peerDb.exec("PRAGMA journal_mode = WAL;");
+        const insert = peerDb.prepare(
+          "INSERT OR REPLACE INTO dpop_replay_markers (replay_key, expires_at_ms) VALUES (?, ?)",
+        );
+        for (let i = 0; i < 8; i += 1) {
+          insert.run(`zzz-mid-capture-${i}-${"y".repeat(120)}`, start + ttlMs);
+        }
+        expect(NodeFS.existsSync(`${dbPath}-wal`)).toBe(true);
+        expect(NodeFS.statSync(`${dbPath}-wal`).size).toBeGreaterThan(0);
+
+        // Corrupt an `aaa` leaf page in the main DB while preserving page 1 header and `zzz` WAL.
+        const corruptKey = `aaa-seed-010-${"x".repeat(120)}`;
+        const dbBytes = NodeFS.readFileSync(dbPath);
+        const aaaOffset = dbBytes.lastIndexOf(corruptKey);
+        expect(aaaOffset).toBeGreaterThanOrEqual(8192);
+        const corruptPageStart = Math.floor(aaaOffset / 4096) * 4096;
+        const fd = NodeFS.openSync(dbPath, "r+");
+        try {
+          NodeFS.writeSync(fd, Buffer.alloc(4096, 0xaa), 0, 4096, corruptPageStart);
+        } finally {
+          NodeFS.closeSync(fd);
+        }
+
+        const shaBeforeClose = sha256File(dbPath);
+        // Simulate the peer closing and auto-checkpointing WAL right between hashing the main DB
+        // file and reading `-wal`.
+        const binding = captureCorruptDatabaseBinding(dbPath, {
+          onAfterMainDbHash: () => {
+            peerDb.close();
+          },
+        });
+        expect(sha256File(dbPath)).not.toBe(shaBeforeClose);
+        expect(NodeFS.existsSync(`${dbPath}-wal`)).toBe(false);
+        expect(binding.fingerprint).not.toBeNull();
+        expect(binding.fileId).not.toBeNull();
+
+        writeRecoverySentinel(
+          dbPath,
+          start + ttlMs,
+          "pending",
+          () => {},
+          binding.fingerprint,
+          DpopReplayStore.DPOP_REPLAY_DB_FILENAME,
+          binding.fileId,
+        );
+      } finally {
+        try {
+          peerDb.close();
+        } catch {
+          // Already closed inside onAfterMainDbHash.
+        }
+      }
+
+      // At the original deadline, expiry finalization must match via dbFileId and quarantine
+      // immediately with NO second TTL window.
+      yield* TestClock.setTime(start + ttlMs);
+      const recoverScope = yield* Scope.make();
+      const recoverStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+        fsyncDir: () => {},
+      }).pipe(Scope.provide(recoverScope));
+      expect(yield* recoverStore.has("after-mid-capture-checkpoint")).toBe(false);
+      yield* recoverStore.record("after-mid-capture-checkpoint");
+      expect(yield* recoverStore.has("after-mid-capture-checkpoint")).toBe(true);
+      expect(NodeFS.existsSync(sentinelPath)).toBe(false);
+      expect(
+        NodeFS.readdirSync(dir).some((name) =>
+          name.startsWith(`${DpopReplayStore.DPOP_REPLAY_DB_FILENAME}.corrupt.`),
+        ),
+      ).toBe(true);
+
+      yield* Scope.close(recoverScope, Exit.void);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "measures fail-closed recovery TTL from inside the exclusive lock after lock contention",
+  () =>
+    Effect.gen(function* () {
+      const start = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T12:00:00Z"));
+      const ttlMs = Duration.toMillis(DpopReplayStore.DPOP_REPLAY_TTL);
+      const contentionDelayMs = 45_000;
+      const dir = yield* makeTempDir();
+      const dbPath = NodePath.join(dir, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
+      const sentinelPath = `${dbPath}.recovery-until`;
+      yield* TestClock.setTime(start);
+
+      const storeScope = yield* Scope.make();
+      const store = yield* DpopReplayStore.makeAtPath(dbPath, {
+        fsyncDir: () => {},
+      }).pipe(Scope.provide(storeScope));
+
+      // Open a healthy DB first so `store` takes the fast shared-lock path and escalates to
+      // the exclusive recovery lock upon hitting SQLite corruption.
+      yield* store.record("initial-key");
+      corruptDbFilesInPlace(dbPath);
+
+      const sharedEntered = yield* Deferred.make<void>();
+      const releaseShared = yield* Deferred.make<void>();
+
+      // Hold the shared OS recovery lock in a peer fiber so `store`'s corruption recovery must
+      // wait before acquiring the recovery lock.
+      const peerLockFiber = yield* Effect.forkChild(
+        withOsRecoverySharedLock(
+          dbPath,
+          5_000,
+          5,
+          (cause) => new DpopReplayStore.DpopReplayStoreError({ operation: "has", cause }),
+          () =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(sharedEntered, undefined);
+              yield* Deferred.await(releaseShared);
+            }),
+        ),
+      );
+      yield* Deferred.await(sharedEntered);
+
+      // Start `store.has` at `start`; it hits corruption on the shared path and then blocks
+      // waiting for the exclusive recovery lock while `peerLockFiber` still holds shared.
+      const recoveryFiber = yield* Effect.forkChild(
+        store.has("trigger-recovery").pipe(Effect.exit),
+      );
+      for (let i = 0; i < 10; i += 1) {
+        yield* Effect.yieldNow;
+      }
+
+      // Advance the clock while the peer still holds the shared lock (and could still write),
+      // then release the shared lock so exclusive recovery begins at `start + contentionDelayMs`.
+      yield* TestClock.setTime(start + contentionDelayMs);
+      yield* Deferred.succeed(releaseShared, undefined);
+      yield* Fiber.join(peerLockFiber);
+
+      const recoveryExit = yield* Fiber.join(recoveryFiber);
+      assert.isTrue(Exit.isFailure(recoveryExit));
+
+      const parsedSentinel = JSON.parse(NodeFS.readFileSync(sentinelPath, "utf8")) as {
+        state: string;
+        untilMs: number;
+      };
+      expect(parsedSentinel.state).toBe("pending");
+      expect(parsedSentinel.untilMs).toBe(start + contentionDelayMs + ttlMs);
+
+      // Must remain fail-closed until the full post-lock TTL expires.
+      yield* TestClock.setTime(start + ttlMs + contentionDelayMs - 1);
+      assert.isTrue(Exit.isFailure(yield* store.has("still-fail-closed").pipe(Effect.exit)));
+
+      yield* TestClock.setTime(start + contentionDelayMs + ttlMs);
+      expect(yield* store.has("post-contention-recovered")).toBe(false);
+
+      yield* Scope.close(storeScope, Exit.void);
     }).pipe(Effect.scoped),
 );

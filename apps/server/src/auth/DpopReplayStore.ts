@@ -13,14 +13,16 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
 import {
+  captureCorruptDatabaseBinding,
   chmodQuiet,
   cleanupRetiredGenerationsLocked,
   DEFAULT_RECOVERY_LOCK_POLL_MS,
   DEFAULT_RECOVERY_LOCK_TIMEOUT_MS,
   DPOP_INIT_SQL,
-  fingerprintDatabaseFiles,
   fsyncDirForDurability,
+  generationPointerBackupPath,
   generationPointerPath,
+  hasGenerationSwitchEvidence,
   isCorruptGenerationPointerError,
   isDifferentFileIdentity,
   isSamePointerIdentityState,
@@ -33,7 +35,6 @@ import {
   readGenerationState,
   readPointerIdentityState,
   readRecoverySentinel,
-  readWalCheckpointFileIdentity,
   recoverySentinelPath,
   releaseOsRecoveryLockRef,
   retainOsRecoveryLockRef,
@@ -211,6 +212,12 @@ const isOpenedHandleCurrent = (dbPath: string, handle: OpenedDatabase): boolean 
   ) {
     return false;
   }
+  if (
+    handle.generationFileId === null &&
+    pathExistsOrErrorFast(generationPointerBackupPath(dbPath))
+  ) {
+    return false;
+  }
   const currentDbState = readFileIdentityState(handle.activePath);
   if (currentDbState.kind !== "present" || handle.fileId === null) {
     return false;
@@ -308,17 +315,19 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
     const recoverFromCorruptionLocked = (
       operation: "open" | "has" | "record" | "prune",
       cause: unknown,
-      nowMs: number,
       staleActivePath: string | null,
       staleFileId: FileIdentity | null,
     ): Effect.Effect<void, DpopReplayStoreError> =>
       Effect.gen(function* () {
         closeOpenedQuiet();
-        const existingUntilMs = readExistingActiveSentinelUntilMs(dbPath, nowMs);
+        // Sample time after acquiring the exclusive recovery lock so lock wait
+        // time while peers finish writes cannot shorten the fail-closed window.
+        const recoveryNowMs = yield* Clock.currentTimeMillis;
+        const existingUntilMs = readExistingActiveSentinelUntilMs(dbPath, recoveryNowMs);
         const untilMs = Math.max(
           existingUntilMs,
           failClosedUntilMs ?? 0,
-          nowMs + DPOP_REPLAY_TTL_MS,
+          recoveryNowMs + DPOP_REPLAY_TTL_MS,
         );
         failClosedUntilMs = null;
 
@@ -352,16 +361,15 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
               return { kind: "recorded" as const };
             }
             if (status === "corrupt") {
-              const dbFingerprint = fingerprintDatabaseFiles(genState.activePath);
-              const dbFileId = readWalCheckpointFileIdentity(genState.activePath);
+              const binding = captureCorruptDatabaseBinding(genState.activePath);
               writeRecoverySentinel(
                 dbPath,
                 untilMs,
-                dbFingerprint !== null ? "pending" : "quarantined",
+                binding.fingerprint !== null ? "pending" : "quarantined",
                 syncDir,
-                dbFingerprint,
+                binding.fingerprint,
                 genState.activeFile,
-                dbFileId,
+                binding.fileId,
               );
               return { kind: "recorded" as const };
             }
@@ -398,7 +406,7 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
         );
 
         if (probeOutcome.kind === "superseded_healthy") {
-          failClosedUntilMs = existingUntilMs > nowMs ? existingUntilMs : 0;
+          failClosedUntilMs = existingUntilMs > recoveryNowMs ? existingUntilMs : 0;
           yield* Effect.logWarning(
             "Stale DPoP replay database handle hit corruption after replacement; preserving healthy database",
             {
@@ -424,9 +432,7 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
         );
       });
 
-    const openDatabaseLocked = (
-      nowMs: number,
-    ): Effect.Effect<OpenedDatabase, DpopReplayStoreError> =>
+    const openDatabaseLocked = (): Effect.Effect<OpenedDatabase, DpopReplayStoreError> =>
       Effect.try({
         try: () => {
           const genState = readGenerationState(dbPath);
@@ -445,8 +451,9 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
             (isSqliteCorruptionError(error.cause) || isCorruptGenerationPointerError(error.cause)),
           (error) =>
             Effect.gen(function* () {
-              yield* recoverFromCorruptionLocked("open", error.cause, nowMs, null, null);
-              const activeUntilMs = failClosedUntilMs ?? nowMs + DPOP_REPLAY_TTL_MS;
+              yield* recoverFromCorruptionLocked("open", error.cause, null, null);
+              const recoveryNowMs = yield* Clock.currentTimeMillis;
+              const activeUntilMs = failClosedUntilMs ?? recoveryNowMs + DPOP_REPLAY_TTL_MS;
               return yield* failClosedWindowError("open", activeUntilMs);
             }),
         ),
@@ -454,7 +461,6 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
 
     const runQueryInsideExclusiveLock = <A>(
       operation: "has" | "record" | "prune",
-      nowMs: number,
       handle: OpenedDatabase,
       fn: (db: OpenedDatabase) => A,
     ): Effect.Effect<A, DpopReplayStoreError> =>
@@ -464,13 +470,7 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
       }).pipe(
         Effect.tapError((error) =>
           !isMemory && isSqliteCorruptionError(error.cause)
-            ? recoverFromCorruptionLocked(
-                operation,
-                error.cause,
-                nowMs,
-                handle.activePath,
-                handle.fileId,
-              )
+            ? recoverFromCorruptionLocked(operation, error.cause, handle.activePath, handle.fileId)
             : Effect.void,
         ),
       );
@@ -486,8 +486,7 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
      */
     const executeWithActiveDatabase = <A>(
       operation: "has" | "record",
-      nowMs: number,
-      fn: (handle: OpenedDatabase) => A,
+      fn: (handle: OpenedDatabase, nowMs: number) => A,
     ): Effect.Effect<A, DpopReplayStoreError> =>
       Effect.gen(function* () {
         if (closed) {
@@ -496,24 +495,26 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
             cause: new Error("DPoP replay store is closed."),
           });
         }
-        if (failClosedUntilMs !== null && failClosedUntilMs > nowMs) {
+        const preLockNowMs = yield* Clock.currentTimeMillis;
+        if (failClosedUntilMs !== null && failClosedUntilMs > preLockNowMs) {
           return yield* failClosedWindowError(operation, failClosedUntilMs);
         }
         if (isMemory) {
           if (opened === null) {
-            opened = yield* openDatabaseLocked(nowMs);
+            opened = yield* openDatabaseLocked();
           }
           return yield* Effect.try({
-            try: () => fn(opened!),
+            try: () => fn(opened!, preLockNowMs),
             catch: (cause) => new DpopReplayStoreError({ operation, cause }),
           });
         }
         if (failClosedUntilMs === 0 && opened !== null) {
           const fastResult = yield* withSharedRecoveryLock(operation, () =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
               if (closed) {
                 return { kind: "closed" as const };
               }
+              const sharedNowMs = yield* Clock.currentTimeMillis;
               if (
                 failClosedUntilMs !== 0 ||
                 opened === null ||
@@ -525,7 +526,7 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
               }
               const handle = opened;
               try {
-                return { kind: "ok" as const, value: fn(handle) };
+                return { kind: "ok" as const, value: fn(handle, sharedNowMs) };
               } catch (cause) {
                 return {
                   kind: "error" as const,
@@ -551,7 +552,6 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
                 recoverFromCorruptionLocked(
                   operation,
                   fastResult.cause,
-                  nowMs,
                   fastResult.activePath,
                   fastResult.fileId,
                 ),
@@ -568,7 +568,8 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
                 cause: new Error("DPoP replay store is closed."),
               });
             }
-            if (failClosedUntilMs !== null && failClosedUntilMs > nowMs) {
+            const lockedNowMs = yield* Clock.currentTimeMillis;
+            if (failClosedUntilMs !== null && failClosedUntilMs > lockedNowMs) {
               return yield* failClosedWindowError(operation, failClosedUntilMs);
             }
             if (opened !== null && !isOpenedHandleCurrent(dbPath, opened)) {
@@ -578,27 +579,27 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
               closeOpenedQuiet();
             }
             const activeUntilMs = yield* Effect.try({
-              try: () => readRecoverySentinel(dbPath, nowMs, DPOP_REPLAY_TTL_MS, syncDir, fsOps),
+              try: () =>
+                readRecoverySentinel(dbPath, lockedNowMs, DPOP_REPLAY_TTL_MS, syncDir, fsOps),
               catch: (cause) => new DpopReplayStoreError({ operation, cause }),
             });
             failClosedUntilMs = activeUntilMs;
-            if (activeUntilMs > nowMs) {
+            if (activeUntilMs > lockedNowMs) {
               closeOpenedQuiet();
               return yield* failClosedWindowError(operation, activeUntilMs);
             }
             let handle = opened;
             if (handle === null || !isOpenedHandleCurrent(dbPath, handle)) {
               closeOpenedQuiet();
-              handle = yield* openDatabaseLocked(nowMs);
+              handle = yield* openDatabaseLocked();
             }
-            return yield* runQueryInsideExclusiveLock(operation, nowMs, handle, fn);
+            return yield* runQueryInsideExclusiveLock(operation, handle, (h) => fn(h, lockedNowMs));
           }),
         );
       });
 
     const executePruneStep = <A>(
-      nowMs: number,
-      fn: (handle: OpenedDatabase) => A,
+      fn: (handle: OpenedDatabase, nowMs: number) => A,
     ): Effect.Effect<A | null, DpopReplayStoreError> =>
       Effect.gen(function* () {
         if (closed) {
@@ -607,7 +608,8 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
             cause: new Error("DPoP replay store is closed."),
           });
         }
-        if (failClosedUntilMs !== null && failClosedUntilMs > nowMs) {
+        const preLockNowMs = yield* Clock.currentTimeMillis;
+        if (failClosedUntilMs !== null && failClosedUntilMs > preLockNowMs) {
           return null;
         }
         if (isMemory) {
@@ -615,16 +617,17 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
             return null;
           }
           return yield* Effect.try({
-            try: () => fn(opened!),
+            try: () => fn(opened!, preLockNowMs),
             catch: (cause) => new DpopReplayStoreError({ operation: "prune", cause }),
           });
         }
         if (failClosedUntilMs === 0 && opened !== null && !opened.hasPendingRetiredFiles) {
           const fastResult = yield* withSharedRecoveryLock("prune", () =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
               if (closed) {
                 return { kind: "closed" as const };
               }
+              const sharedNowMs = yield* Clock.currentTimeMillis;
               if (
                 failClosedUntilMs !== 0 ||
                 opened === null ||
@@ -638,7 +641,7 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
               }
               const handle = opened;
               try {
-                return { kind: "ok" as const, value: fn(handle) };
+                return { kind: "ok" as const, value: fn(handle, sharedNowMs) };
               } catch (cause) {
                 return {
                   kind: "error" as const,
@@ -664,7 +667,6 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
                 recoverFromCorruptionLocked(
                   "prune",
                   fastResult.cause,
-                  nowMs,
                   fastResult.activePath,
                   fastResult.fileId,
                 ),
@@ -674,12 +676,13 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
           }
         }
         // Avoid creating the persistent recovery lock file during idle prune ticks when no DB,
-        // recovery sentinel, or generation pointer exists on disk yet.
+        // recovery sentinel, generation pointer, or switched generation files exist on disk yet.
         if (
           opened === null &&
           !pathExistsOrErrorFast(dbPath) &&
           !pathExistsOrErrorFast(recoverySentinelPath(dbPath)) &&
-          !pathExistsOrErrorFast(generationPointerPath(dbPath))
+          !pathExistsOrErrorFast(generationPointerPath(dbPath)) &&
+          !hasGenerationSwitchEvidence(dbPath)
         ) {
           return null;
         }
@@ -691,7 +694,8 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
                 cause: new Error("DPoP replay store is closed."),
               });
             }
-            if (failClosedUntilMs !== null && failClosedUntilMs > nowMs) {
+            const lockedNowMs = yield* Clock.currentTimeMillis;
+            if (failClosedUntilMs !== null && failClosedUntilMs > lockedNowMs) {
               return null;
             }
             if (opened !== null && !isOpenedHandleCurrent(dbPath, opened)) {
@@ -701,17 +705,23 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
               closeOpenedQuiet();
             }
             const activeUntilMs = yield* Effect.try({
-              try: () => readRecoverySentinel(dbPath, nowMs, DPOP_REPLAY_TTL_MS, syncDir, fsOps),
+              try: () =>
+                readRecoverySentinel(dbPath, lockedNowMs, DPOP_REPLAY_TTL_MS, syncDir, fsOps),
               catch: (cause) => new DpopReplayStoreError({ operation: "prune", cause }),
             });
             failClosedUntilMs = activeUntilMs;
-            if (activeUntilMs > nowMs) {
+            if (activeUntilMs > lockedNowMs) {
               closeOpenedQuiet();
               return null;
             }
             yield* Effect.try({
               try: () => {
-                const stillPending = cleanupRetiredGenerationsLocked(dbPath, nowMs, syncDir, fsOps);
+                const stillPending = cleanupRetiredGenerationsLocked(
+                  dbPath,
+                  lockedNowMs,
+                  syncDir,
+                  fsOps,
+                );
                 if (opened !== null) {
                   const genState = tryReadOrHealGenerationStateLocked(dbPath, syncDir);
                   if (genState !== null && genState.activePath === opened.activePath) {
@@ -740,9 +750,9 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
               if (!exists) {
                 return null;
               }
-              handle = yield* openDatabaseLocked(nowMs);
+              handle = yield* openDatabaseLocked();
             }
-            return yield* runQueryInsideExclusiveLock("prune", nowMs, handle, fn);
+            return yield* runQueryInsideExclusiveLock("prune", handle, (h) => fn(h, lockedNowMs));
           }),
         );
       });
@@ -770,8 +780,7 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
             cause: new Error("DPoP replay store is closed."),
           });
         }
-        const nowMs = yield* Clock.currentTimeMillis;
-        return yield* executeWithActiveDatabase("has", nowMs, (handle) => {
+        return yield* executeWithActiveDatabase("has", (handle, nowMs) => {
           if (isInLegacyMarkerWindow(replayKey, nowMs)) {
             return true;
           }
@@ -787,14 +796,12 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
             cause: new Error("DPoP replay store is closed."),
           });
         }
-        const nowMs = yield* Clock.currentTimeMillis;
         const ttlMs = Math.max(1, Duration.toMillis(options?.ttl ?? DPOP_REPLAY_TTL));
-        const expiresAtMs = nowMs + ttlMs;
-        const alreadyExists = yield* executeWithActiveDatabase("record", nowMs, (handle) => {
+        const alreadyExists = yield* executeWithActiveDatabase("record", (handle, nowMs) => {
           if (isInLegacyMarkerWindow(replayKey, nowMs)) {
             return true;
           }
-          const result = handle.recordStmt.run(replayKey, expiresAtMs, nowMs);
+          const result = handle.recordStmt.run(replayKey, nowMs + ttlMs, nowMs);
           return Number(result.changes) === 0;
         });
         if (alreadyExists) {
@@ -810,11 +817,10 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
             cause: new Error("DPoP replay store is closed."),
           });
         }
-        const nowMs = yield* Clock.currentTimeMillis;
         const batchSize = Math.max(1, Math.floor(options?.batchSize ?? DEFAULT_PRUNE_BATCH_SIZE));
         let totalRemoved = 0;
         while (true) {
-          const removed = yield* executePruneStep(nowMs, (handle) =>
+          const removed = yield* executePruneStep((handle, nowMs) =>
             Number(handle.pruneStmt.run(nowMs, batchSize).changes),
           );
           if (removed === null) {
@@ -827,7 +833,7 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
           yield* Effect.yieldNow;
         }
         if (totalRemoved > 0) {
-          yield* executePruneStep(nowMs, (handle) => {
+          yield* executePruneStep((handle) => {
             handle.db.exec(`PRAGMA incremental_vacuum(${INCREMENTAL_VACUUM_PAGES});`);
             return 0;
           });
