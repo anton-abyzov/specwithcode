@@ -42,6 +42,153 @@ function rankTitle(title: string, query: string, tokens: readonly string[], phra
   return phrase ? 1 : 0;
 }
 
+const SETTINGS_SEARCH_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
+  ssh: ["remote login", "machines", "file transfer", "sharing"],
+  scp: ["file transfer", "machines", "sharing"],
+  rsync: ["file transfer", "machines", "sharing"],
+  sftp: ["file transfer", "machines", "sharing"],
+  airdrop: ["file transfer", "machines", "sharing"],
+  remote: ["machines", "sharing", "connect"],
+  login: ["remote login", "sign in", "sharing"],
+  sharing: ["machines", "file transfer", "sharing"],
+  share: ["machines", "file transfer", "sharing"],
+  transfer: ["file transfer", "machines"],
+  transfers: ["file transfer", "machines"],
+  keybinding: ["keybindings"],
+  shortcut: ["keybindings"],
+  shortcuts: ["keybindings"],
+  hotkey: ["keybindings"],
+  theme: ["appearance"],
+};
+
+const FUZZY_MIN_TOKEN_LENGTH = 4;
+
+/** True when `a` and `b` are within Damerau-Levenshtein edit distance 1. */
+function isWithinEditDistanceOne(a: string, b: string): boolean {
+  const lenA = a.length;
+  const lenB = b.length;
+  if (Math.abs(lenA - lenB) > 1) return false;
+  if (a === b) return true;
+
+  if (lenA === lenB) {
+    let firstDiff = -1;
+    for (let i = 0; i < lenA; i++) {
+      if (a[i] !== b[i]) {
+        if (firstDiff === -1) {
+          firstDiff = i;
+        } else {
+          // Allow one adjacent transposition (e.g. "shairng" vs "sharing").
+          if (
+            i === firstDiff + 1 &&
+            a[firstDiff] === b[i] &&
+            a[i] === b[firstDiff] &&
+            a.slice(i + 1) === b.slice(i + 1)
+          ) {
+            return true;
+          }
+          return false;
+        }
+      }
+    }
+    return firstDiff !== -1;
+  }
+
+  const shorter = lenA < lenB ? a : b;
+  const longer = lenA < lenB ? b : a;
+  let i = 0;
+  let j = 0;
+  let skipped = false;
+  while (i < shorter.length && j < longer.length) {
+    if (shorter[i] === longer[j]) {
+      i++;
+      j++;
+    } else if (skipped) {
+      return false;
+    } else {
+      skipped = true;
+      j++;
+    }
+  }
+  return true;
+}
+
+function tokenMatchesExact(token: string, fields: readonly string[]): boolean {
+  return fields.some((field) => field.includes(token));
+}
+
+function tokenMatchesSynonym(token: string, fields: readonly string[]): boolean {
+  const synonyms = SETTINGS_SEARCH_SYNONYMS[token];
+  if (!synonyms) return false;
+  return synonyms.some((synonym) => fields.some((field) => field.includes(synonym)));
+}
+
+function tokenMatchesFuzzy(token: string, fieldWords: readonly string[]): boolean {
+  if (token.length < FUZZY_MIN_TOKEN_LENGTH) return false;
+  return fieldWords.some((word) => {
+    if (word.length < FUZZY_MIN_TOKEN_LENGTH) return false;
+    return isWithinEditDistanceOne(token, word);
+  });
+}
+
+function extractFieldWords(fields: readonly string[]): string[] {
+  const words: string[] = [];
+  for (const field of fields) {
+    for (const word of field.split(" ")) {
+      if (word.length > 0) words.push(word);
+    }
+  }
+  return words;
+}
+
+/**
+ * Tiered match score (lower tier is better):
+ * - 0: every token matches directly
+ * - 1: every token matches directly or via a curated synonym
+ * - 2: every token matches directly, via synonym, or within edit distance 1 (len >= 4)
+ * - 3: partial-token fallback when query has >= 2 tokens and >= 1 token (len >= 4) matches
+ */
+interface MatchEvaluation {
+  readonly tier: 0 | 1 | 2 | 3;
+  readonly matchedTokens: number;
+}
+
+function evaluateFieldsMatch(
+  tokens: readonly string[],
+  fields: readonly string[],
+  fieldWords: readonly string[],
+): MatchEvaluation | null {
+  let maxTier: 0 | 1 | 2 = 0;
+  let matchedTokens = 0;
+  let hasStrongMatch = false;
+
+  for (const token of tokens) {
+    if (tokenMatchesExact(token, fields)) {
+      matchedTokens++;
+      if (token.length >= FUZZY_MIN_TOKEN_LENGTH) hasStrongMatch = true;
+      continue;
+    }
+    if (tokenMatchesSynonym(token, fields)) {
+      matchedTokens++;
+      if (maxTier < 1) maxTier = 1;
+      if (token.length >= FUZZY_MIN_TOKEN_LENGTH) hasStrongMatch = true;
+      continue;
+    }
+    if (tokenMatchesFuzzy(token, fieldWords)) {
+      matchedTokens++;
+      if (maxTier < 2) maxTier = 2;
+      hasStrongMatch = true;
+    }
+  }
+
+  if (matchedTokens === tokens.length) {
+    return { tier: maxTier, matchedTokens };
+  }
+  if (tokens.length >= 2 && hasStrongMatch) {
+    return { tier: 3, matchedTokens };
+  }
+  return null;
+}
+
 export function searchSettingsGrouped<Section extends string, Row extends SearchableSettingsRow>(
   query: string,
   sections: ReadonlyArray<SearchableSettingsSection<Section>>,
@@ -51,34 +198,54 @@ export function searchSettingsGrouped<Section extends string, Row extends Search
   const normalizedQuery = normalizeSearchText(query);
   if (normalizedQuery.length === 0) return [];
   const tokens = normalizedQuery.split(" ");
-  const matches = (fields: readonly string[]) =>
-    tokens.every((token) => fields.some((field) => field.includes(token)));
 
   const sectionOrder = new Map(sections.map((entry, index) => [entry.section, index]));
+  interface SectionMatch {
+    readonly tier: 0 | 1 | 2 | 3;
+    readonly rank: number;
+    readonly matchedTokens: number;
+  }
+  interface RowMatch {
+    readonly row: Row;
+    readonly tier: 0 | 1 | 2 | 3;
+    readonly rank: number;
+    readonly matchedTokens: number;
+    readonly index: number;
+  }
   const groups = new Map<
     Section,
     {
       label: string;
-      sectionRank: number | null;
-      rows: { row: Row; rank: number; index: number }[];
+      sectionMatch: SectionMatch | null;
+      rows: RowMatch[];
     }
   >();
+
+  let hasFullMatch = false;
+
   for (const entry of sections) {
     const label = normalizeSearchText(entry.label);
     const fields = [label, ...(entry.searchTerms ?? []).map(normalizeSearchText)];
+    const evaluation = evaluateFieldsMatch(tokens, fields, extractFieldWords(fields));
+    if (evaluation && evaluation.tier < 3) hasFullMatch = true;
     groups.set(entry.section, {
       label: entry.label,
-      sectionRank: matches(fields)
-        ? rankTitle(
-            label,
-            normalizedQuery,
-            tokens,
-            fields.some((f) => f.includes(normalizedQuery)),
-          )
+      sectionMatch: evaluation
+        ? {
+            tier: evaluation.tier,
+            matchedTokens: evaluation.matchedTokens,
+            rank: rankTitle(
+              label,
+              normalizedQuery,
+              tokens,
+              fields.some((f) => f.includes(normalizedQuery)),
+            ),
+          }
         : null,
       rows: [],
     });
   }
+
   rows.forEach((row, index) => {
     const group = groups.get(sectionOf(row));
     if (!group) return;
@@ -88,28 +255,50 @@ export function searchSettingsGrouped<Section extends string, Row extends Search
       normalizeSearchText(group.label),
       ...(row.searchTerms ?? []).map(normalizeSearchText),
     ];
-    if (!matches(fields)) return;
+    const evaluation = evaluateFieldsMatch(tokens, fields, extractFieldWords(fields));
+    if (!evaluation) return;
+    if (evaluation.tier < 3) hasFullMatch = true;
     const phrase = fields.some((field) => field.includes(normalizedQuery));
-    group.rows.push({ row, index, rank: rankTitle(title, normalizedQuery, tokens, phrase) });
+    group.rows.push({
+      row,
+      index,
+      tier: evaluation.tier,
+      matchedTokens: evaluation.matchedTokens,
+      rank: rankTitle(title, normalizedQuery, tokens, phrase),
+    });
   });
 
-  const byRow = (
-    left: { row: Row; rank: number; index: number },
-    right: { row: Row; rank: number; index: number },
-  ) =>
+  // Drop partial-token fallback matches (tier 3) whenever any full-query match exists.
+  const keepTier = (tier: 0 | 1 | 2 | 3) => !hasFullMatch || tier < 3;
+
+  const byRow = (left: RowMatch, right: RowMatch) =>
     Number(left.row.secondary ?? false) - Number(right.row.secondary ?? false) ||
+    left.tier - right.tier ||
+    right.matchedTokens - left.matchedTokens ||
     right.rank - left.rank ||
     left.index - right.index;
+
   const ordered = [...groups.entries()]
-    .filter(([, group]) => group.sectionRank !== null || group.rows.length > 0)
-    .map(([section, group]) => ({ section, ...group, rows: group.rows.toSorted(byRow) }))
+    .map(([section, group]) => ({
+      section,
+      label: group.label,
+      sectionMatch:
+        group.sectionMatch && keepTier(group.sectionMatch.tier) ? group.sectionMatch : null,
+      rows: group.rows.filter((entry) => keepTier(entry.tier)).toSorted(byRow),
+    }))
+    .filter((group) => group.sectionMatch !== null || group.rows.length > 0)
     .toSorted((left, right) => {
-      // Sections the query names lead, best name match first.
-      if (left.sectionRank !== null || right.sectionRank !== null)
+      // Sections the query names lead, best tier and name match first.
+      if (left.sectionMatch !== null || right.sectionMatch !== null) {
+        if (left.sectionMatch === null) return 1;
+        if (right.sectionMatch === null) return -1;
         return (
-          (right.sectionRank ?? -1) - (left.sectionRank ?? -1) ||
+          left.sectionMatch.tier - right.sectionMatch.tier ||
+          right.sectionMatch.matchedTokens - left.sectionMatch.matchedTokens ||
+          right.sectionMatch.rank - left.sectionMatch.rank ||
           sectionOrder.get(left.section)! - sectionOrder.get(right.section)!
         );
+      }
       const a = left.rows[0]!;
       const b = right.rows[0]!;
       return byRow(a, b);
@@ -121,7 +310,7 @@ export function searchSettingsGrouped<Section extends string, Row extends Search
       id: settingsSectionResultId(group.section),
       section: group.section,
       label: group.label,
-      matched: group.sectionRank !== null,
+      matched: group.sectionMatch !== null,
     },
     ...group.rows.map(({ row }) => ({
       kind: "row" as const,

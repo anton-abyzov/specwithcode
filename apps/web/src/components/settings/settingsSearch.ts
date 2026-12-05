@@ -1,8 +1,12 @@
 import { isElectron } from "~/env";
 import { DESIGN_FEATURES } from "~/components/design/designFeatures";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
-import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@specweave-studio/contracts";
-import type { EnvironmentId } from "@specweave-studio/contracts";
+import {
+  STATIC_KEYBINDING_COMMANDS,
+  type EnvironmentId,
+  type KeybindingCommand,
+  type SystemSettingsPane,
+} from "@specweave-studio/contracts";
 import type { EnvironmentConnectionPhase } from "@specweave-studio/client-runtime/connection";
 import { DEFAULT_KEYBINDINGS } from "@specweave-studio/shared/keybindings";
 import { commandLabel } from "./KeybindingsSettings.logic";
@@ -56,6 +60,8 @@ export interface SettingsSearchItem {
   readonly title: string;
   readonly to: SettingsPath;
   readonly targetId?: string;
+  /** Opens a macOS System Settings pane directly instead of navigating to a Settings route. */
+  readonly systemSettingsPane?: SystemSettingsPane;
   /** Descriptions, option labels, and aliases people may remember instead of the title. */
   readonly searchTerms?: ReadonlyArray<string>;
   readonly scope?: SettingsSearchScope;
@@ -1281,7 +1287,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/machines",
     searchTerms: [
       "worker grant revoke coordinator fleet remote work machine access projects sign-ins accounts delegation",
-      "who can run work on this mac machine allowed incoming",
+      "who can run work on this mac machine allowed incoming file transfer sharing share files remote login ssh",
     ],
   },
   {
@@ -1369,6 +1375,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     targetId: "machines",
     searchTerms: [
       "machines fleet see connect both ways pairing link workers allowed shared projects coordinator runs workers folder accounts also on",
+      "file transfer send copy share files between machines sharing remote login ssh scp rsync sftp airdrop",
     ],
   },
   {
@@ -1384,6 +1391,18 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "GitHub sharing",
     to: "/settings/machines",
     searchTerms: ["pull request trusted environments shared credentials permissions read actions"],
+  },
+  {
+    id: "macos-sharing-remote-login",
+    title: "Open macOS Sharing (Remote Login)",
+    to: "/settings/machines",
+    systemSettingsPane: "sharing",
+    desktopOnly: true,
+    macOnly: true,
+    secondary: true,
+    searchTerms: [
+      "macos system settings general sharing remote login ssh sftp file sharing screen sharing",
+    ],
   },
   {
     id: "mods",

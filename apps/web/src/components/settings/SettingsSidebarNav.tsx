@@ -37,6 +37,7 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 
 import { useIsConnectAdmin } from "~/cloud/connectAdminState";
 import { cn } from "~/lib/utils";
+import { readLocalApi } from "~/localApi";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import {
@@ -255,6 +256,10 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
         return;
       }
       const item = result.row;
+      if (item.systemSettingsPane !== undefined) {
+        void readLocalApi()?.shell.openSystemSettings(item.systemSettingsPane);
+        return;
+      }
       const targetId = item.targetId ?? item.id;
       const to = settingsSearchDestination(item, scopeSearch);
       if (pathname === to && currentHash.replace(/^#/, "") === targetId) {

@@ -220,6 +220,8 @@ import {
   type MarkdownFileLinkMeta,
 } from "../markdown-links";
 import { isMarkdownFileLinkLabel } from "@specweave-studio/client-runtime/markdown-links";
+import { isElectron } from "../env";
+import { parseAllowlistedSystemSettingsHref } from "@specweave-studio/shared/systemSettingsLinks";
 import { readLocalApi } from "../localApi";
 import { useExistingFileLinks } from "./chat/useExistingFileLinks";
 import {
@@ -228,7 +230,7 @@ import {
   type MarkdownDocumentTarget,
 } from "./chat/MarkdownDocumentReader";
 import { useAssetUrlRefresh, useAssetUrlState } from "../assets/assetUrls";
-import { cn } from "../lib/utils";
+import { cn, isMacPlatform } from "../lib/utils";
 import { useRemoteOpenResolution, type RemoteOpenMode } from "../remoteOpen";
 import { useRightPanelStore } from "../rightPanelStore";
 import { openFileInFront, stepOutOfViewerOverlay, viewerOverlayInFront } from "~/lib/openInFront";
@@ -631,6 +633,7 @@ const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
       "studio",
       "studio-citation",
       "studio-context",
+      "x-apple.systempreferences",
     ],
     src: [...(defaultSchema.protocols?.src ?? []), "file", "studio-context"],
   },
@@ -2911,6 +2914,7 @@ function useChatMarkdownState({
   const markdownUrlTransform = useCallback((href: string) => {
     if (parseAssistantCitationHref(href)) return href;
     if (parseComposerContextHref(href)) return href;
+    if (parseAllowlistedSystemSettingsHref(href) !== null) return href;
     // Every thread link renders as a chip below; one that names no thread says so.
     if (href.startsWith(STUDIO_THREAD_HREF_PREFIX)) return href;
     if (isWindowsDrivePathHref(href)) return href;
@@ -3294,9 +3298,17 @@ function useChatMarkdownState({
     canUseShellActions && typeof window !== "undefined"
       ? window.desktopBridge?.startFileDrag
       : undefined;
+  const canOpenLocalMacSystemSettings =
+    (environmentId === null ? canOperateHost : canUseShellActions) &&
+    isElectron &&
+    typeof navigator !== "undefined" &&
+    isMacPlatform(navigator.platform) &&
+    readLocalApi() !== undefined;
   const componentState = useMemo(
     () => ({
       canOperateHost,
+      canOpenLocalMacSystemSettings,
+      machineName,
       startFileDrag,
       canOperatePreview,
       cwd,
@@ -3331,6 +3343,8 @@ function useChatMarkdownState({
     }),
     [
       canOperateHost,
+      canOpenLocalMacSystemSettings,
+      machineName,
       startFileDrag,
       canOperatePreview,
       cwd,
@@ -3496,6 +3510,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
   a: function MarkdownAnchor({ node, href, children, title: _title, ...props }) {
     const {
       canOperateHost,
+      canOpenLocalMacSystemSettings,
+      machineName,
       canOperatePreview,
       cwd,
       environmentId,
@@ -3559,6 +3575,50 @@ const CHAT_MARKDOWN_COMPONENTS = {
     // no thread; never let it fall through to an empty `<a href="">`.
     if (href?.startsWith(STUDIO_THREAD_HREF_PREFIX))
       return <DeadThreadLinkChip label={hastPlainTextDeep(node) || "Thread"} reason="missing" />;
+    const systemSettingsLink = href ? parseAllowlistedSystemSettingsHref(href) : null;
+    if (systemSettingsLink !== null) {
+      const label = hastPlainTextDeep(node) || `Open ${systemSettingsLink.macPath}`;
+      if (canOpenLocalMacSystemSettings) {
+        return (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 align-baseline text-xs font-medium text-primary underline decoration-primary/40 underline-offset-2 transition-colors hover:bg-primary/10 hover:decoration-primary cursor-pointer"
+                  data-system-settings-pane={systemSettingsLink.pane}
+                  onClick={() => {
+                    void readLocalApi()?.shell.openSystemSettings(systemSettingsLink.pane);
+                  }}
+                >
+                  {label}
+                </button>
+              }
+            />
+            <TooltipPopup>{systemSettingsLink.macPath}</TooltipPopup>
+          </Tooltip>
+        );
+      }
+      const unavailableHint = machineName
+        ? `Open on ${machineName}: ${systemSettingsLink.macPath}`
+        : `Open on macOS: ${systemSettingsLink.macPath}`;
+      return (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span
+                className="inline-flex items-center gap-1 rounded bg-muted/60 px-1.5 py-0.5 align-baseline text-xs font-medium text-muted-foreground"
+                data-system-settings-pane={systemSettingsLink.pane}
+                data-system-settings-unavailable="true"
+              >
+                {label}
+              </span>
+            }
+          />
+          <TooltipPopup>{unavailableHint}</TooltipPopup>
+        </Tooltip>
+      );
+    }
     const normalizedHref = href ? normalizeMarkdownLinkHrefKey(href) : "";
     const fileLinkMeta = normalizedHref
       ? (markdownFileLinkMetaByHref.get(normalizedHref) ??

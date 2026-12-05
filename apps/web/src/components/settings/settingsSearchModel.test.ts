@@ -65,4 +65,49 @@ describe("searchSettingsBySection", () => {
       ),
     ).toBe(false);
   });
+
+  it("recovers multi-word queries like 'sharing word' and partial-token fallbacks with Machines results", () => {
+    const sharingWord = searchSettingsBySection("sharing word");
+    expect(sharingWord.some((r) => r.kind === "row" && r.section === "/settings/machines")).toBe(
+      true,
+    );
+
+    const partialFallback = searchSettingsBySection("sharing unindexedterm");
+    const rowIds = partialFallback.filter((r) => r.kind === "row").map((r) => r.id);
+    expect(rowIds).toContain("machines");
+  });
+
+  it("matches synonym queries like 'remote login' and 'ssh' to Machines", () => {
+    const remoteLoginRows = searchSettingsBySection("remote login")
+      .filter((r) => r.kind === "row")
+      .map((r) => r.id);
+    expect(remoteLoginRows).toContain("machines");
+
+    const sshRows = searchSettingsBySection("ssh")
+      .filter((r) => r.kind === "row")
+      .map((r) => r.id);
+    expect(sshRows).toContain("machines");
+  });
+
+  it("tolerates single-character typos like 'shairng'", () => {
+    const results = searchSettingsBySection("shairng");
+    const rowIds = results.filter((r) => r.kind === "row").map((r) => r.id);
+    expect(rowIds).toContain("machines");
+  });
+
+  it("ranks the macOS Sharing shortcut after Machines rows when available", () => {
+    const results = searchSettingsBySection("remote login");
+    const rowIds = results.filter((r) => r.kind === "row").map((r) => r.id);
+    const machinesIdx = rowIds.indexOf("machines");
+    const macSharingIdx = rowIds.indexOf("macos-sharing-remote-login");
+    expect(machinesIdx).toBeGreaterThanOrEqual(0);
+    if (macSharingIdx !== -1) {
+      expect(machinesIdx).toBeLessThan(macSharingIdx);
+    }
+  });
+
+  it("returns no matches for nonsense queries", () => {
+    expect(searchSettingsBySection("zzzzz")).toEqual([]);
+    expect(searchSettingsBySection("zzzzz qqqqq")).toEqual([]);
+  });
 });
