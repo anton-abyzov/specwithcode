@@ -54,8 +54,10 @@ export interface StallWatchdogStep {
  * tick that arrives late, or a clock that moved, means the whole process was
  * held (the machine slept, the process was paused, memory was swapped out).
  * The count then starts over, so a server gets the full time again after a
- * wake. `now` is the wall clock for that reason: a monotonic clock stands
- * still during sleep and would hide the gap.
+ * wake. A stall already recorded is closed there with what was counted, and
+ * one that goes on after the wake is recorded again with a new sample. `now`
+ * is the wall clock for that reason: a monotonic clock stands still during
+ * sleep and would hide the gap.
  */
 export function stallWatchdogStep(
   state: StallWatchdogState,
@@ -70,7 +72,14 @@ export function stallWatchdogStep(
     };
   }
   const onTime = gap >= 0 && gap <= input.tickMs * 3;
-  const stalledMs = onTime ? state.stalledMs + gap : 0;
+  if (!onTime) {
+    return {
+      state: { ...state, lastTickAt: input.now, stalledMs: 0, recorded: false },
+      action: state.recorded ? "recovered" : "none",
+      stalledMs: state.stalledMs,
+    };
+  }
+  const stalledMs = state.stalledMs + gap;
   if (stalledMs >= input.exitMs) {
     return {
       state: { ...state, lastTickAt: input.now, stalledMs, recorded: true },
@@ -98,6 +107,8 @@ export interface StallWatchdogThreadData {
   readonly exitMs: number;
   /** How many process samples to keep. */
   readonly keepSamples: number;
+  /** Size past which the lifecycle file loses its older half. */
+  readonly maxBytes: number;
 }
 
 /** File name of the lifecycle record; the same as `serverLifecycleLog.ts`. */
@@ -114,12 +125,25 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 const step = (${stepSource});
 const cells = new Int32Array(workerData.cells);
-const { pid, logsDir, platform, tickMs, recordMs, exitMs, keepSamples } = workerData;
+const { pid, logsDir, platform, tickMs, recordMs, exitMs, keepSamples, maxBytes } = workerData;
 const samplesDir = path.join(logsDir, ${JSON.stringify(STALL_SAMPLES_DIR)});
+
+// This thread writes most of the file's lines while the server runs, so it keeps the cap too.
+const trim = (file) => {
+  try {
+    if (!(maxBytes > 0) || fs.statSync(file).size <= maxBytes) return;
+    const text = fs.readFileSync(file, "utf8");
+    const cut = text.indexOf("\\n", Math.floor(text.length / 2));
+    const temporary = file + "." + pid + ".thread.tmp";
+    fs.writeFileSync(temporary, cut === -1 ? "" : text.slice(cut + 1), { mode: 0o600 });
+    fs.renameSync(temporary, file);
+  } catch {}
+};
 
 const append = (record) => {
   try {
     fs.mkdirSync(logsDir, { recursive: true });
+    trim(path.join(logsDir, ${JSON.stringify(LIFECYCLE_FILE)}));
     fs.appendFileSync(
       path.join(logsDir, ${JSON.stringify(LIFECYCLE_FILE)}),
       JSON.stringify({ time: new Date().toISOString(), pid, role: "server", ...record }) + "\\n",

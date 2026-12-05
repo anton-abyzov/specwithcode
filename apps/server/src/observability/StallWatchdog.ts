@@ -26,6 +26,8 @@
  *
  * @module StallWatchdog
  */
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 import * as NodeWorkerThreads from "node:worker_threads";
 
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
@@ -34,7 +36,7 @@ import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
 import { forkParked } from "../serverActivation.ts";
-import { trimServerLifecycleSync } from "./serverLifecycleLog.ts";
+import { SERVER_LIFECYCLE_MAX_BYTES, trimServerLifecycleSync } from "./serverLifecycleLog.ts";
 import {
   STALL_CELL_BEAT,
   STALL_CELL_INSPECTOR,
@@ -43,6 +45,7 @@ import {
   STALL_MODE_ARMED,
   STALL_MODE_OFF,
   STALL_MODE_PAUSED,
+  STALL_SAMPLES_DIR,
   stallWatchdogStep,
   stallWatchdogThreadSource,
   type StallWatchdogThreadData,
@@ -103,11 +106,26 @@ export interface StartStallWatchdogInput {
   readonly tickMs?: number;
 }
 
+/** Keeps the newest samples. Their names start with the time, so name order is age order. */
+export function pruneSamplesSync(samplesDir: string, keep: number): void {
+  try {
+    const names = NodeFS.readdirSync(samplesDir)
+      .filter((name) => name.endsWith(".sample.txt"))
+      .sort();
+    for (const name of names.slice(0, Math.max(0, names.length - keep))) {
+      NodeFS.rmSync(NodePath.join(samplesDir, name), { force: true });
+    }
+  } catch {
+    // No folder yet.
+  }
+}
+
 /** Starts the beat and the thread. Throws when the worker cannot be created. */
 export function startStallWatchdog(input: StartStallWatchdogInput): StallWatchdogHandle {
   const tickMs = input.tickMs ?? STALL_TICK_MS;
-  // The thread adds lines without checking the file's size.
+  // The exit helper adds lines and samples without looking at what is there.
   trimServerLifecycleSync(input.logsDir);
+  pruneSamplesSync(NodePath.join(input.logsDir, STALL_SAMPLES_DIR), STALL_KEEP_SAMPLES);
   const buffer = new SharedArrayBuffer(STALL_CELLS * Int32Array.BYTES_PER_ELEMENT);
   const cells = new Int32Array(buffer);
   const workerData: StallWatchdogThreadData = {
@@ -119,6 +137,7 @@ export function startStallWatchdog(input: StartStallWatchdogInput): StallWatchdo
     recordMs: input.thresholds.recordMs,
     exitMs: input.thresholds.exitMs,
     keepSamples: STALL_KEEP_SAMPLES,
+    maxBytes: SERVER_LIFECYCLE_MAX_BYTES,
   };
   const worker = new NodeWorkerThreads.Worker(
     stallWatchdogThreadSource(stallWatchdogStep.toString()),

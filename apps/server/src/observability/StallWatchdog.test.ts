@@ -6,8 +6,12 @@ import * as NodePath from "node:path";
 
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { readServerLifecycleSync } from "./serverLifecycleLog.ts";
-import { stallThresholdsFromEnv, startStallWatchdog } from "./StallWatchdog.ts";
+import {
+  readServerLifecycleSync,
+  SERVER_LIFECYCLE_MAX_BYTES,
+  serverLifecyclePath,
+} from "./serverLifecycleLog.ts";
+import { pruneSamplesSync, stallThresholdsFromEnv, startStallWatchdog } from "./StallWatchdog.ts";
 import {
   stallWatchdogStep,
   stallWatchdogThreadSource,
@@ -83,13 +87,48 @@ describe("stall watchdog step", () => {
   });
 
   it("never ends a server on the strength of what it counted before a sleep", () => {
-    // 58 seconds stalled, a sleep, then two seconds awake: 60 in all, yet no exit.
+    // 58 seconds stalled, a sleep, then three seconds awake: over 60 in all, yet no exit.
     const at = (second: number) => (second <= 58 ? second * 1_000 : second * 1_000 + 3_600_000);
     const actions = run(
       Array.from({ length: 62 }, () => 5),
       { at },
     );
-    expect(actions).toEqual(["record@10:10000"]);
+    // The recorded stall is closed at the wake with what was counted before it.
+    expect(actions).toEqual(["record@10:10000", "recovered@59:58000"]);
+  });
+
+  it("records a stall again, and ends the server, when it goes on after a wake", () => {
+    const at = (second: number) => (second <= 12 ? second * 1_000 : second * 1_000 + 3_600_000);
+    const actions = run(
+      Array.from({ length: 73 }, () => 5),
+      { at },
+    );
+    expect(actions).toEqual([
+      "record@10:10000",
+      "recovered@13:12000",
+      "record@23:10000",
+      "exit@73:60000",
+    ]);
+  });
+
+  it("keeps the newest samples whatever wrote them", () => {
+    const dir = scratch();
+    const names = [
+      "2026-12-05T20-00-00Z-exit-900.sample.txt",
+      "2026-12-05T21-00-00-000Z-stall-12.sample.txt",
+      "2026-12-05T22-00-00Z-exit-7.sample.txt",
+      "notes.txt",
+    ];
+    for (const name of names) NodeFS.writeFileSync(NodePath.join(dir, name), "x");
+
+    pruneSamplesSync(dir, 2);
+    pruneSamplesSync(NodePath.join(dir, "absent"), 2);
+
+    expect(NodeFS.readdirSync(dir).sort()).toEqual([
+      "2026-12-05T21-00-00-000Z-stall-12.sample.txt",
+      "2026-12-05T22-00-00Z-exit-7.sample.txt",
+      "notes.txt",
+    ]);
   });
 
   it("starts the count over when the clock moves back", () => {
@@ -174,6 +213,33 @@ describe("stall watchdog thread, in this process", () => {
     }
   });
 
+  it("keeps the file under its cap while it adds lines", async () => {
+    const logsDir = scratch();
+    const watchdog = startStallWatchdog({ logsDir, platform: "test", thresholds, tickMs: 50 });
+    try {
+      await watchdog.online;
+      // Grown past the cap after the start-time trim, as a long run of stalls would.
+      const line = `${JSON.stringify({ time: "2026-12-05T20:37:29.820Z", pid: 1, kind: "stall", stalledMs: 1 })}\n`;
+      NodeFS.writeFileSync(
+        serverLifecyclePath(logsDir),
+        line.repeat(Math.ceil((SERVER_LIFECYCLE_MAX_BYTES + 50_000) / line.length)),
+      );
+      watchdog.arm();
+      await settle(200);
+      blockFor(900);
+
+      expect(NodeFS.statSync(serverLifecyclePath(logsDir)).size).toBeLessThan(
+        SERVER_LIFECYCLE_MAX_BYTES,
+      );
+      expect(readServerLifecycleSync(logsDir).at(-1)).toMatchObject({
+        kind: "stall",
+        pid: process.pid,
+      });
+    } finally {
+      watchdog.stop();
+    }
+  });
+
   it("stays silent before it is armed and while it is paused", async () => {
     const logsDir = scratch();
     const watchdog = startStallWatchdog({ logsDir, platform: "test", thresholds, tickMs: 50 });
@@ -211,6 +277,7 @@ const worker = new Worker(fs.readFileSync(process.env.THREAD_SOURCE, "utf8"), {
     recordMs: 400,
     exitMs: 1200,
     keepSamples: 2,
+    maxBytes: 1048576,
   },
 });
 worker.unref();

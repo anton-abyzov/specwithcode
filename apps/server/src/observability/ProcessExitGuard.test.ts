@@ -181,7 +181,7 @@ describe.skipIf(!posix)("exit deadline helper", () => {
     });
 
     expect(result.signal).toBe("SIGKILL");
-    expect(result.ms).toBeLessThan(12_000);
+    expect(result.ms).toBeLessThan(10_000);
     const records = readServerLifecycleSync(logsDir);
     expect(records).toMatchObject([{ kind: "forced-exit", role: "server", reason: "exit" }]);
     // macOS: the stacks of the process that would not exit were written first.

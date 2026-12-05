@@ -608,10 +608,11 @@ export function heldSendStoppedToast(
         title: "Not sent: the connection to SpecWithCode on this machine failed",
         description: "Your message is still in the composer.",
       };
+    // Also shown after a send that failed with its own message, so it names no cause.
     case "not-ready":
       return {
-        title: "Not sent automatically: the thread was not ready",
-        description: "Your message is still in the composer. Press Send.",
+        title: "Not sent automatically",
+        description: "Your message is still in the composer. Check the thread, then press Send.",
       };
   }
 }

@@ -49,7 +49,9 @@ const STOP_DEADLINE_SECONDS = 120;
 
 // $1 server pid, $2 seconds to wait, $3 lifecycle file, $4 reason, $5 folder for the sample.
 // The check runs every second so the helper leaves as soon as the server has.
-// The sample gets five seconds, and the parent is checked again after it.
+// The sample gets three seconds, so the whole wait stays under ten, and the
+// parent is checked again after it. The sampler is ended only while it is
+// still this shell's child: its pid may belong to someone else once it is gone.
 const HELPER_SCRIPT = [
   "umask 077",
   "n=0",
@@ -64,11 +66,15 @@ const HELPER_SCRIPT = [
   '  /usr/bin/sample "$1" 1 -mayDie -file "$5/$(date -u +%Y-%m-%dT%H-%M-%SZ)-exit-$1.sample.txt" >/dev/null 2>&1 &',
   "  s=$!",
   "  i=0",
-  '  while kill -0 "$s" 2>/dev/null && [ "$i" -lt 5 ]; do sleep 1; i=$((i + 1)); done',
-  '  kill -9 "$s" 2>/dev/null',
+  '  while kill -0 "$s" 2>/dev/null && [ "$i" -lt 3 ]; do sleep 1; i=$((i + 1)); done',
+  '  if kill -0 "$s" 2>/dev/null; then',
+  "    sp=$(ps -o ppid= -p \"$s\" 2>/dev/null | tr -d ' ')",
+  '    [ "$sp" = "$$" ] && kill -9 "$s" 2>/dev/null',
+  "  fi",
   "  parent=$(ps -o ppid= -p $$ 2>/dev/null | tr -d ' ')",
   '  [ "$parent" = "$1" ] || exit 0',
   "fi",
+  'mkdir -p "$(dirname "$3")" 2>/dev/null',
   'printf \'{"time":"%s","pid":%s,"kind":"forced-exit","role":"server","reason":"%s"}\\n\' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$4" >> "$3" 2>/dev/null',
   'kill -9 "$1"',
 ].join("\n");
