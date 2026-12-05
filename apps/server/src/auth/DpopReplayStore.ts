@@ -149,7 +149,7 @@ const isSqliteCorruptionError = (cause: unknown): boolean => {
   );
 };
 
-type RecoverySentinelState = "pending" | "quarantined";
+type RecoverySentinelState = "pending" | "quarantined" | "legacy";
 
 interface ParsedRecoverySentinel {
   readonly untilMs: number;
@@ -163,9 +163,13 @@ export interface MakeAtPathOptions {
 const UNSUPPORTED_POSIX_DIR_FSYNC_CODES = new Set(["EINVAL", "ENOSYS", "ENOTSUP", "EOPNOTSUPP"]);
 
 /**
- * Syncs a directory so a preceding rename/unlink becomes durable on crash.
+ * Syncs a directory on POSIX filesystems that support directory-fd fsync.
  * Windows does not expose POSIX directory-fd fsync; POSIX skips only explicit
  * "unsupported" errnos and propagates real I/O or permission failures.
+ *
+ * Crash-safety during corruption recovery does not depend on directory fsync
+ * because the corrupt database is retained in place until the fail-closed
+ * window expires.
  *
  * @internal
  */
@@ -237,14 +241,15 @@ const parseRecoverySentinel = (raw: string): ParsedRecoverySentinel | null => {
   if (!Number.isSafeInteger(untilMs) || untilMs <= 0) {
     return null;
   }
-  const state: RecoverySentinelState = match[2] === "pending" ? "pending" : "quarantined";
+  const state: RecoverySentinelState =
+    match[2] === "pending" ? "pending" : match[2] === "quarantined" ? "quarantined" : "legacy";
   return { untilMs, state };
 };
 
 const writeRecoverySentinel = (
   dbPath: string,
   failClosedUntilMs: number,
-  state: RecoverySentinelState,
+  state: Exclude<RecoverySentinelState, "legacy">,
   syncDir: (dirPath: string) => void,
 ): void => {
   if (dbPath === ":memory:") {
@@ -279,70 +284,6 @@ const writeRecoverySentinel = (
     }
     throw error;
   }
-};
-
-const readRecoverySentinel = (
-  dbPath: string,
-  nowMs: number,
-  syncDir: (dirPath: string) => void,
-): number => {
-  if (dbPath === ":memory:") {
-    return 0;
-  }
-  const sentinelPath = recoverySentinelPath(dbPath);
-  let raw: string;
-  try {
-    raw = NodeFS.readFileSync(sentinelPath, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
-      return 0;
-    }
-    throw error;
-  }
-  const parsed = parseRecoverySentinel(raw);
-  if (parsed !== null) {
-    if (parsed.state === "pending") {
-      // Ensure the pending sentinel rename is durable before moving or deleting the corrupt DB,
-      // then finish the interrupted quarantine under the original deadline so recovery never
-      // incurs a second TTL window once the first deadline expires.
-      const sentinelDir = NodePath.dirname(sentinelPath);
-      syncDir(sentinelDir);
-      quarantineCorruptDatabase(dbPath, nowMs, syncDir);
-      if (parsed.untilMs <= nowMs) {
-        unlinkQuiet(sentinelPath);
-        syncDir(sentinelDir);
-        return 0;
-      }
-      writeRecoverySentinel(dbPath, parsed.untilMs, "quarantined", syncDir);
-      return parsed.untilMs;
-    }
-    if (parsed.untilMs <= nowMs) {
-      try {
-        unlinkQuiet(sentinelPath);
-      } catch {
-        // Best-effort cleanup of expired quarantined recovery sentinel.
-      }
-      return 0;
-    }
-    return parsed.untilMs;
-  }
-  // Corrupt sentinel file: fail closed for a fresh TTL window rather than failing open.
-  const fallbackUntilMs = nowMs + DPOP_REPLAY_TTL_MS;
-  try {
-    writeRecoverySentinel(dbPath, fallbackUntilMs, "quarantined", syncDir);
-  } catch {
-    // Keep the in-memory fail-closed deadline even if rewriting fails.
-  }
-  return fallbackUntilMs;
-};
-
-const hasLegacyMarkerFile = (secretsDir: string, replayKey: string): boolean => {
-  if (!SAFE_LEGACY_REPLAY_KEY.test(replayKey) || replayKey.includes("..")) {
-    return false;
-  }
-  return NodeFS.existsSync(
-    NodePath.join(secretsDir, `${LEGACY_DPOP_REPLAY_MARKER_PREFIX}${replayKey}.bin`),
-  );
 };
 
 const openDatabaseAt = (dbPath: string): OpenedDatabase => {
@@ -388,6 +329,108 @@ const openDatabaseAt = (dbPath: string): OpenedDatabase => {
   }
 };
 
+const probeDatabaseCorruption = (dbPath: string): "missing" | "healthy" | "corrupt" => {
+  if (dbPath === ":memory:" || !NodeFS.existsSync(dbPath)) {
+    return "missing";
+  }
+  let handle: OpenedDatabase | null = null;
+  try {
+    handle = openDatabaseAt(dbPath);
+    const row = handle.db.prepare("PRAGMA integrity_check(1)").get() as
+      | { readonly integrity_check?: unknown }
+      | undefined;
+    return row?.integrity_check === "ok" ? "healthy" : "corrupt";
+  } catch (error) {
+    if (isSqliteCorruptionError(error)) {
+      return "corrupt";
+    }
+    throw error;
+  } finally {
+    if (handle !== null) {
+      try {
+        handle.db.close();
+      } catch {
+        // Ignore close errors after integrity probe.
+      }
+    }
+  }
+};
+
+/**
+ * Completes recovery once the fail-closed deadline has elapsed.
+ * Probes `dbPath` before quarantining so an already-recovered healthy database
+ * (including after an upgrade from a legacy bare-timestamp sentinel or a crash
+ * between quarantine and sentinel removal) is preserved untouched, while any
+ * remaining corrupt database is quarantined before resuming normal operations.
+ */
+const finalizeExpiredRecovery = (
+  dbPath: string,
+  nowMs: number,
+  syncDir: (dirPath: string) => void,
+): string | null => {
+  if (dbPath === ":memory:") {
+    return null;
+  }
+  const sentinelPath = recoverySentinelPath(dbPath);
+  const sentinelDir = NodePath.dirname(sentinelPath);
+  let quarantinePath: string | null = null;
+  const status = probeDatabaseCorruption(dbPath);
+  if (status === "corrupt") {
+    quarantinePath = quarantineCorruptDatabase(dbPath, nowMs, syncDir);
+  } else if (status === "missing") {
+    unlinkQuiet(`${dbPath}-wal`);
+    unlinkQuiet(`${dbPath}-shm`);
+  }
+  unlinkQuiet(sentinelPath);
+  syncDir(sentinelDir);
+  return quarantinePath;
+};
+
+const readRecoverySentinel = (
+  dbPath: string,
+  nowMs: number,
+  syncDir: (dirPath: string) => void,
+): number => {
+  if (dbPath === ":memory:") {
+    return 0;
+  }
+  const sentinelPath = recoverySentinelPath(dbPath);
+  let raw: string;
+  try {
+    raw = NodeFS.readFileSync(sentinelPath, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+      return 0;
+    }
+    throw error;
+  }
+  const parsed = parseRecoverySentinel(raw);
+  if (parsed !== null) {
+    if (parsed.untilMs <= nowMs) {
+      finalizeExpiredRecovery(dbPath, nowMs, syncDir);
+      return 0;
+    }
+    return parsed.untilMs;
+  }
+  // Corrupt sentinel file: retain any database in place and fail closed for a fresh TTL window.
+  const fallbackUntilMs = nowMs + DPOP_REPLAY_TTL_MS;
+  try {
+    writeRecoverySentinel(dbPath, fallbackUntilMs, "pending", syncDir);
+  } catch {
+    // Keep the in-memory fail-closed deadline even if rewriting fails.
+  }
+  return fallbackUntilMs;
+};
+
+const hasLegacyMarkerFile = (secretsDir: string, replayKey: string): boolean => {
+  if (!SAFE_LEGACY_REPLAY_KEY.test(replayKey) || replayKey.includes("..")) {
+    return false;
+  }
+  return NodeFS.existsSync(
+    NodePath.join(secretsDir, `${LEGACY_DPOP_REPLAY_MARKER_PREFIX}${replayKey}.bin`),
+  );
+};
+
 /**
  * Creates a scoped SQLite-backed DPoP replay marker store at `dbPath`.
  * Opens lazily on first use so processes that never verify DPoP proofs do not
@@ -427,12 +470,9 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
             failClosedUntilMs = readRecoverySentinel(dbPath, nowMs, syncDir);
           }
           if (failClosedUntilMs > 0 && nowMs >= failClosedUntilMs) {
+            closeOpenedQuiet();
+            finalizeExpiredRecovery(dbPath, nowMs, syncDir);
             failClosedUntilMs = 0;
-            try {
-              unlinkQuiet(recoverySentinelPath(dbPath));
-            } catch {
-              // Best-effort cleanup of expired recovery sentinel.
-            }
           }
           return failClosedUntilMs;
         },
@@ -464,9 +504,11 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
         closeOpenedQuiet();
         const untilMs = Math.max(failClosedUntilMs ?? 0, nowMs + DPOP_REPLAY_TTL_MS);
         failClosedUntilMs = null;
-        // Persist a pending fail-closed deadline before moving or deleting the corrupt DB so a crash
-        // or persistence failure cannot leave a restart opening an empty replay store, and an
-        // interrupted quarantine completes under the original deadline instead of issuing a second.
+        // Persist a pending fail-closed deadline and retain the corrupt database in place
+        // for the full TTL window. Because the corrupt file is not moved or replaced until
+        // `untilMs` elapses, a crash or power loss that drops the sentinel directory entry
+        // (including on Windows or filesystems without directory fsync) still re-hits the
+        // corrupt database on restart and stays fail-closed.
         yield* Effect.try({
           try: () => writeRecoverySentinel(dbPath, untilMs, "pending", syncDir),
           catch: (writeError) =>
@@ -489,55 +531,12 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
             ),
           ),
         );
-        const quarantinePath = yield* Effect.try({
-          try: () => quarantineCorruptDatabase(dbPath, nowMs, syncDir),
-          catch: (quarantineError) =>
-            new DpopReplayStoreError({
-              operation,
-              cause: quarantineError,
-            }),
-        }).pipe(
-          Effect.tapError((error) =>
-            Effect.logError(
-              "Failed to quarantine corrupt DPoP replay SQLite database; keeping pending recovery sentinel",
-              {
-                operation,
-                dbPath,
-                failClosedUntilMs: untilMs,
-                maxLostWindowMs: DPOP_REPLAY_TTL_MS,
-                quarantineError: error.cause,
-                cause,
-              },
-            ),
-          ),
-        );
-        yield* Effect.try({
-          try: () => writeRecoverySentinel(dbPath, untilMs, "quarantined", syncDir),
-          catch: (finalizeError) =>
-            new DpopReplayStoreError({
-              operation,
-              cause: finalizeError,
-            }),
-        }).pipe(
-          Effect.tapError((error) =>
-            Effect.logError("Failed to finalize DPoP replay recovery sentinel after quarantine", {
-              operation,
-              dbPath,
-              quarantinePath,
-              failClosedUntilMs: untilMs,
-              maxLostWindowMs: DPOP_REPLAY_TTL_MS,
-              sentinelWriteError: error.cause,
-              cause,
-            }),
-          ),
-        );
         failClosedUntilMs = untilMs;
         yield* Effect.logError(
-          "Quarantined corrupt DPoP replay SQLite database; enforcing fail-closed recovery window",
+          "Detected corrupt DPoP replay SQLite database; retaining in place and enforcing fail-closed recovery window",
           {
             operation,
             dbPath,
-            quarantinePath,
             failClosedUntilMs: untilMs,
             maxLostWindowMs: DPOP_REPLAY_TTL_MS,
             cause,
@@ -569,13 +568,12 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
             (error) =>
               Effect.gen(function* () {
                 yield* recoverFromCorruption("open", error.cause, nowMs);
-                return yield* Effect.try({
-                  try: () => {
-                    opened = openDatabaseAt(dbPath);
-                    return opened;
-                  },
-                  catch: (retryCause) =>
-                    new DpopReplayStoreError({ operation: "open", cause: retryCause }),
+                const activeUntilMs = failClosedUntilMs ?? nowMs + DPOP_REPLAY_TTL_MS;
+                return yield* new DpopReplayStoreError({
+                  operation: "open",
+                  cause: new Error(
+                    `DPoP replay store is in fail-closed corruption recovery window until ${activeUntilMs}.`,
+                  ),
                 });
               }),
           ),

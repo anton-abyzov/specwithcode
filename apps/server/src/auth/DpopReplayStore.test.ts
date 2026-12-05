@@ -163,12 +163,13 @@ it.effect(
       const start = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T12:00:00Z"));
       yield* TestClock.setTime(start);
 
-      NodeFS.writeFileSync(dbPath, "not a sqlite database at all");
+      const corruptBytes = "not a sqlite database at all";
+      NodeFS.writeFileSync(dbPath, corruptBytes);
 
       const firstScope = yield* Scope.make();
       const firstStore = yield* DpopReplayStore.makeAtPath(dbPath).pipe(Scope.provide(firstScope));
 
-      // Detecting corruption quarantines the corrupt file and fails closed instead of accepting replays.
+      // Detecting corruption retains the corrupt file in place and fails closed instead of accepting replays.
       const firstHas = yield* firstStore.has("possibly-replayed-key").pipe(Effect.exit);
       assert.isTrue(Exit.isFailure(firstHas));
       if (Exit.isFailure(firstHas)) {
@@ -181,21 +182,21 @@ it.effect(
       const firstRecord = yield* firstStore.record("possibly-replayed-key").pipe(Effect.exit);
       assert.isTrue(Exit.isFailure(firstRecord));
 
-      const entries = NodeFS.readdirSync(dir);
+      const entriesDuringWindow = NodeFS.readdirSync(dir);
+      expect(NodeFS.readFileSync(dbPath, "utf8")).toBe(corruptBytes);
       expect(
-        entries.some((name) =>
+        entriesDuringWindow.some((name) =>
           name.startsWith(`${DpopReplayStore.DPOP_REPLAY_DB_FILENAME}.corrupt.`),
         ),
+      ).toBe(false);
+      expect(
+        entriesDuringWindow.includes(`${DpopReplayStore.DPOP_REPLAY_DB_FILENAME}.recovery-until`),
       ).toBe(true);
-      expect(entries.includes(`${DpopReplayStore.DPOP_REPLAY_DB_FILENAME}.recovery-until`)).toBe(
-        true,
-      );
       if ((yield* HostProcessPlatform) !== "win32") {
-        expect(NodeFS.statSync(dbPath).mode & 0o777).toBe(0o600);
         expect(NodeFS.statSync(`${dbPath}.recovery-until`).mode & 0o777).toBe(0o600);
       }
 
-      // Close and reopen before the TTL window expires: restart must remain fail-closed.
+      // Close and reopen before the TTL window expires: restart must remain fail-closed with DB retained.
       yield* Scope.close(firstScope, Exit.void);
       yield* TestClock.adjust(
         Duration.subtract(DpopReplayStore.DPOP_REPLAY_TTL, Duration.millis(1)),
@@ -216,13 +217,23 @@ it.effect(
           expect(DpopReplayStore.isDpopReplayStoreError(reason.error)).toBe(true);
         }
       }
+      expect(NodeFS.readFileSync(dbPath, "utf8")).toBe(corruptBytes);
 
-      // Once the full replay TTL window has elapsed, normal operations resume and the sentinel is removed.
+      // Once the full replay TTL window has elapsed, the corrupt file is quarantined, normal
+      // operations resume on a fresh 0o600 DB, and the recovery sentinel is removed.
       yield* TestClock.adjust(Duration.millis(1));
       expect(yield* secondStore.has("fresh-key")).toBe(false);
       yield* secondStore.record("fresh-key");
       expect(yield* secondStore.has("fresh-key")).toBe(true);
+      expect(
+        NodeFS.readdirSync(dir).some((name) =>
+          name.startsWith(`${DpopReplayStore.DPOP_REPLAY_DB_FILENAME}.corrupt.`),
+        ),
+      ).toBe(true);
       expect(NodeFS.existsSync(`${dbPath}.recovery-until`)).toBe(false);
+      if ((yield* HostProcessPlatform) !== "win32") {
+        expect(NodeFS.statSync(dbPath).mode & 0o777).toBe(0o600);
+      }
 
       const replay = yield* secondStore.record("fresh-key").pipe(Effect.exit);
       assert.isTrue(Exit.isFailure(replay));
@@ -386,7 +397,56 @@ it("fsyncDirForDurability propagates real POSIX errors and skips only unsupporte
 });
 
 it.effect(
-  "aborts quarantine when directory fsync fails with EIO and keeps the corrupt database untouched until sync succeeds",
+  "stays fail-closed on restart if the recovery sentinel is lost mid-window on platforms without directory fsync",
+  () =>
+    Effect.gen(function* () {
+      const dir = yield* makeTempDir();
+      const dbPath = NodePath.join(dir, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
+      const sentinelPath = `${dbPath}.recovery-until`;
+      const start = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T12:00:00Z"));
+      yield* TestClock.setTime(start);
+
+      const corruptBytes = "not a sqlite database at all";
+      NodeFS.writeFileSync(dbPath, corruptBytes);
+
+      const firstScope = yield* Scope.make();
+      const firstStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+        // Simulate Windows or a POSIX filesystem without directory fsync.
+        fsyncDir: () => {},
+      }).pipe(Scope.provide(firstScope));
+
+      const firstAttempt = yield* firstStore.has("possibly-replayed-key").pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(firstAttempt));
+      expect(NodeFS.readFileSync(dbPath, "utf8")).toBe(corruptBytes);
+      expect(NodeFS.existsSync(sentinelPath)).toBe(true);
+      yield* Scope.close(firstScope, Exit.void);
+
+      // Simulate power loss dropping the unsynced sentinel directory entry mid-window.
+      NodeFS.unlinkSync(sentinelPath);
+      yield* TestClock.adjust(Duration.minutes(1));
+
+      const secondScope = yield* Scope.make();
+      const secondStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+        fsyncDir: () => {},
+      }).pipe(Scope.provide(secondScope));
+      const restartAttempt = yield* secondStore.record("possibly-replayed-key").pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(restartAttempt));
+      if (Exit.isFailure(restartAttempt)) {
+        const reason = restartAttempt.cause.reasons[0];
+        expect(reason?._tag).toBe("Fail");
+        if (reason?._tag === "Fail") {
+          expect(DpopReplayStore.isDpopReplayStoreError(reason.error)).toBe(true);
+        }
+      }
+      // Corrupt DB is still in place and a new sentinel enforces fail-closed recovery.
+      expect(NodeFS.readFileSync(dbPath, "utf8")).toBe(corruptBytes);
+      expect(NodeFS.existsSync(sentinelPath)).toBe(true);
+      yield* Scope.close(secondScope, Exit.void);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "keeps the corrupt database untouched when directory fsync fails with EIO and recovers cleanly after expiry once sync succeeds",
   () =>
     Effect.gen(function* () {
       const dir = yield* makeTempDir();
@@ -407,7 +467,7 @@ it.effect(
 
       const store = yield* DpopReplayStore.makeAtPath(dbPath, { fsyncDir });
 
-      // First failure aborts before quarantining because syncing the sentinel directory failed.
+      // First failure keeps the corrupt DB in place when syncing the sentinel directory fails.
       const firstAttempt = yield* store.has("replayed-key").pipe(Effect.exit);
       assert.isTrue(Exit.isFailure(firstAttempt));
       expect(NodeFS.readFileSync(dbPath, "utf8")).toBe(corruptBytes);
@@ -417,7 +477,7 @@ it.effect(
         ),
       ).toBe(false);
 
-      // A retry while directory sync still fails must also refuse to quarantine the corrupt DB.
+      // A retry during the window stays fail-closed and keeps the corrupt DB untouched.
       const secondAttempt = yield* store.record("replayed-key").pipe(Effect.exit);
       assert.isTrue(Exit.isFailure(secondAttempt));
       expect(NodeFS.readFileSync(dbPath, "utf8")).toBe(corruptBytes);
@@ -427,36 +487,35 @@ it.effect(
         ),
       ).toBe(false);
 
-      // Once directory sync recovers, quarantine completes under the original pending deadline
-      // and the store stays fail-closed until that deadline elapses.
+      // At expiry while directory sync still fails, recovery fails closed without dropping the sentinel.
+      yield* TestClock.adjust(DpopReplayStore.DPOP_REPLAY_TTL);
+      const expiredWhileFailing = yield* store.has("fresh-key").pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(expiredWhileFailing));
+      expect(NodeFS.existsSync(sentinelPath)).toBe(true);
+
+      // Once directory sync recovers, expired recovery finishes quarantine, clears the sentinel, and resumes.
       shouldFailSync = false;
-      const thirdAttempt = yield* store.has("replayed-key").pipe(Effect.exit);
-      assert.isTrue(Exit.isFailure(thirdAttempt));
+      expect(yield* store.has("fresh-key")).toBe(false);
+      yield* store.record("fresh-key");
+      expect(yield* store.has("fresh-key")).toBe(true);
       expect(
         NodeFS.readdirSync(dir).some((name) =>
           name.startsWith(`${DpopReplayStore.DPOP_REPLAY_DB_FILENAME}.corrupt.`),
         ),
       ).toBe(true);
-      expect(NodeFS.readFileSync(sentinelPath, "utf8").trim()).toBe(
-        `${start + Duration.toMillis(DpopReplayStore.DPOP_REPLAY_TTL)} quarantined`,
-      );
-
-      yield* TestClock.adjust(DpopReplayStore.DPOP_REPLAY_TTL);
-      expect(yield* store.has("fresh-key")).toBe(false);
-      yield* store.record("fresh-key");
-      expect(yield* store.has("fresh-key")).toBe(true);
+      expect(NodeFS.existsSync(sentinelPath)).toBe(false);
     }).pipe(Effect.scoped),
 );
 
 it.effect(
-  "completes an interrupted quarantine under the original deadline without issuing a second recovery window",
+  "completes pending and legacy bare-numeric recovery sentinels under the original deadline without a second window and preserves healthy DBs",
   () =>
     Effect.gen(function* () {
       const start = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T12:00:00Z"));
       const ttlMs = Duration.toMillis(DpopReplayStore.DPOP_REPLAY_TTL);
       const originalDeadline = start + ttlMs;
 
-      // Case 1: Process restarts mid-window after persisting a pending sentinel before quarantine.
+      // Case 1: Process restarts mid-window with a pending sentinel and corrupt DB still in place.
       const dirMidWindow = yield* makeTempDir();
       const dbPathMid = NodePath.join(dirMidWindow, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
       const sentinelMid = `${dbPathMid}.recovery-until`;
@@ -468,48 +527,110 @@ it.effect(
       const midScope = yield* Scope.make();
       const midStore = yield* DpopReplayStore.makeAtPath(dbPathMid).pipe(Scope.provide(midScope));
 
-      // Still fails closed during the original window, while completing quarantine in place.
+      // Still fails closed during the original window with the corrupt DB retained in place.
       const midAttempt = yield* midStore.has("key-during-window").pipe(Effect.exit);
       assert.isTrue(Exit.isFailure(midAttempt));
       expect(
         NodeFS.readdirSync(dirMidWindow).some((name) =>
           name.startsWith(`${DpopReplayStore.DPOP_REPLAY_DB_FILENAME}.corrupt.`),
         ),
-      ).toBe(true);
-      expect(NodeFS.readFileSync(sentinelMid, "utf8").trim()).toBe(
-        `${originalDeadline} quarantined`,
-      );
+      ).toBe(false);
 
-      // Exactly at the original deadline, recovery finishes immediately with no second window.
+      // Exactly at the original deadline, quarantine runs and recovery finishes with no second window.
       yield* TestClock.setTime(originalDeadline);
       expect(yield* midStore.has("fresh-after-original-deadline")).toBe(false);
       yield* midStore.record("fresh-after-original-deadline");
       expect(yield* midStore.has("fresh-after-original-deadline")).toBe(true);
-      expect(NodeFS.existsSync(sentinelMid)).toBe(false);
-      yield* Scope.close(midScope, Exit.void);
-
-      // Case 2: Process restarts only after the original deadline already expired with quarantine still pending.
-      const dirPostWindow = yield* makeTempDir();
-      const dbPathPost = NodePath.join(dirPostWindow, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
-      const sentinelPost = `${dbPathPost}.recovery-until`;
-      yield* TestClock.setTime(originalDeadline);
-
-      NodeFS.writeFileSync(dbPathPost, "corrupt sqlite bytes");
-      NodeFS.writeFileSync(sentinelPost, `${originalDeadline} pending\n`, { mode: 0o600 });
-
-      const postScope = yield* Scope.make();
-      const postStore = yield* DpopReplayStore.makeAtPath(dbPathPost).pipe(
-        Scope.provide(postScope),
-      );
-      expect(yield* postStore.has("fresh-after-expiry")).toBe(false);
-      yield* postStore.record("fresh-after-expiry");
-      expect(yield* postStore.has("fresh-after-expiry")).toBe(true);
       expect(
-        NodeFS.readdirSync(dirPostWindow).some((name) =>
+        NodeFS.readdirSync(dirMidWindow).some((name) =>
           name.startsWith(`${DpopReplayStore.DPOP_REPLAY_DB_FILENAME}.corrupt.`),
         ),
       ).toBe(true);
-      expect(NodeFS.existsSync(sentinelPost)).toBe(false);
-      yield* Scope.close(postScope, Exit.void);
+      expect(NodeFS.existsSync(sentinelMid)).toBe(false);
+      yield* Scope.close(midScope, Exit.void);
+
+      // Case 2: Legacy bare-numeric sentinel (`<untilMs>`) with corrupt DB still on disk
+      // (previous build stopped between writing the sentinel and moving the corrupt DB).
+      const dirLegacyCorrupt = yield* makeTempDir();
+      const dbPathLegacyCorrupt = NodePath.join(
+        dirLegacyCorrupt,
+        DpopReplayStore.DPOP_REPLAY_DB_FILENAME,
+      );
+      const sentinelLegacyCorrupt = `${dbPathLegacyCorrupt}.recovery-until`;
+      yield* TestClock.setTime(start + Math.floor(ttlMs / 2));
+
+      NodeFS.writeFileSync(dbPathLegacyCorrupt, "corrupt sqlite bytes");
+      NodeFS.writeFileSync(sentinelLegacyCorrupt, `${originalDeadline}\n`, { mode: 0o600 });
+
+      const legacyCorruptScope = yield* Scope.make();
+      const legacyCorruptStore = yield* DpopReplayStore.makeAtPath(dbPathLegacyCorrupt).pipe(
+        Scope.provide(legacyCorruptScope),
+      );
+      const legacyBeforeExpiry = yield* legacyCorruptStore.has("before-expiry").pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(legacyBeforeExpiry));
+
+      // At originalDeadline, quarantines the corrupt DB immediately with no second recovery window.
+      yield* TestClock.setTime(originalDeadline);
+      expect(yield* legacyCorruptStore.has("fresh-after-legacy-corrupt")).toBe(false);
+      yield* legacyCorruptStore.record("fresh-after-legacy-corrupt");
+      expect(yield* legacyCorruptStore.has("fresh-after-legacy-corrupt")).toBe(true);
+      expect(
+        NodeFS.readdirSync(dirLegacyCorrupt).some((name) =>
+          name.startsWith(`${DpopReplayStore.DPOP_REPLAY_DB_FILENAME}.corrupt.`),
+        ),
+      ).toBe(true);
+      expect(NodeFS.existsSync(sentinelLegacyCorrupt)).toBe(false);
+      yield* Scope.close(legacyCorruptScope, Exit.void);
+
+      // Case 3: Legacy bare-numeric sentinel (`<untilMs>`) after legacy quarantine already
+      // produced a healthy DB containing recorded markers — healthy DB must be preserved.
+      const dirLegacyHealthy = yield* makeTempDir();
+      const dbPathLegacyHealthy = NodePath.join(
+        dirLegacyHealthy,
+        DpopReplayStore.DPOP_REPLAY_DB_FILENAME,
+      );
+      const sentinelLegacyHealthy = `${dbPathLegacyHealthy}.recovery-until`;
+      yield* TestClock.setTime(start);
+
+      const seedScope = yield* Scope.make();
+      const seedStore = yield* DpopReplayStore.makeAtPath(dbPathLegacyHealthy).pipe(
+        Scope.provide(seedScope),
+      );
+      yield* seedStore.record("preserved-marker", { ttl: Duration.minutes(30) });
+      yield* Scope.close(seedScope, Exit.void);
+
+      NodeFS.writeFileSync(sentinelLegacyHealthy, `${originalDeadline}\n`, { mode: 0o600 });
+      yield* TestClock.setTime(originalDeadline);
+
+      const legacyHealthyScope = yield* Scope.make();
+      const legacyHealthyStore = yield* DpopReplayStore.makeAtPath(dbPathLegacyHealthy).pipe(
+        Scope.provide(legacyHealthyScope),
+      );
+      expect(yield* legacyHealthyStore.has("preserved-marker")).toBe(true);
+      expect(
+        NodeFS.readdirSync(dirLegacyHealthy).some((name) =>
+          name.startsWith(`${DpopReplayStore.DPOP_REPLAY_DB_FILENAME}.corrupt.`),
+        ),
+      ).toBe(false);
+      expect(NodeFS.existsSync(sentinelLegacyHealthy)).toBe(false);
+      yield* Scope.close(legacyHealthyScope, Exit.void);
+
+      // Case 4: Expired pending sentinel reappearing (e.g. sentinel-unlink rollback after crash)
+      // next to an already-recovered healthy DB preserves the healthy DB and its markers.
+      NodeFS.writeFileSync(sentinelLegacyHealthy, `${originalDeadline} pending\n`, {
+        mode: 0o600,
+      });
+      const rollbackScope = yield* Scope.make();
+      const rollbackStore = yield* DpopReplayStore.makeAtPath(dbPathLegacyHealthy).pipe(
+        Scope.provide(rollbackScope),
+      );
+      expect(yield* rollbackStore.has("preserved-marker")).toBe(true);
+      expect(
+        NodeFS.readdirSync(dirLegacyHealthy).some((name) =>
+          name.startsWith(`${DpopReplayStore.DPOP_REPLAY_DB_FILENAME}.corrupt.`),
+        ),
+      ).toBe(false);
+      expect(NodeFS.existsSync(sentinelLegacyHealthy)).toBe(false);
+      yield* Scope.close(rollbackScope, Exit.void);
     }).pipe(Effect.scoped),
 );
