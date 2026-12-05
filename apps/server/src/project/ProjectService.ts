@@ -124,7 +124,9 @@ export interface ProjectCreateInput extends ProjectCreatePayload {
   readonly projectId: ProjectId;
 }
 
-export interface ProjectUpdateInput extends ProjectUpdatePayload {
+export interface ProjectUpdateInput extends Omit<ProjectUpdatePayload, "workspaceRoot"> {
+  /** Null detaches the folder (only through the folder service, which checks first). */
+  readonly workspaceRoot?: string | null | undefined;
   /** Internal adoption guard: inspection does not authorize rebinding a canonical path. */
   readonly requireUnchangedEnvironmentPaths?: boolean;
   readonly ownership?: ProjectOwnershipUpdate;
@@ -842,10 +844,12 @@ export const make = Effect.gen(function* () {
       let workspaceRoot =
         input.workspaceRoot === undefined
           ? previousRoot
-          : yield* normalizeWorkspaceRoot({
-              projectId: input.projectId,
-              workspaceRoot: input.workspaceRoot,
-            });
+          : input.workspaceRoot === null
+            ? null
+            : yield* normalizeWorkspaceRoot({
+                projectId: input.projectId,
+                workspaceRoot: input.workspaceRoot,
+              });
       const priorEnvironment =
         existing.value.workspaceSettings?.environment ??
         DEFAULT_PROJECT_WORKSPACE_SETTINGS.environment;

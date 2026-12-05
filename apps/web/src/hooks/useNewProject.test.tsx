@@ -342,3 +342,61 @@ it("stores SpecWeave as seen for a new project made with it unticked, and only t
   }
   expect(state.answer).not.toHaveBeenCalled();
 });
+
+// 1646: a project with just a name sends noFolder and nothing that needs a folder.
+it("creates a project with no folder: noFolder only, no parent, publish or SpecWeave", async () => {
+  state.waitForProject.mockResolvedValue({ id: "p1", environmentId: "m1", title: "Research" });
+  state.newThread.mockImplementation(async (_ref, options) => {
+    options?.onNotOpened?.("no_scratch");
+    return null;
+  });
+  state.fingerprint.mockResolvedValueOnce(created({ workspaceRoot: null }));
+  await act(async () => {
+    await expect(
+      create({
+        environmentId: "m1" as never,
+        name: "Research",
+        noFolder: true,
+        parentPath: "/home/me/Projects",
+        specweave: false,
+        github: { account: "me" },
+      }),
+    ).resolves.toBe(true);
+  });
+  // The create itself, then nothing else: no publish and no SpecWeave answer.
+  expect(state.fingerprint).toHaveBeenCalledExactlyOnceWith({
+    environmentId: "m1",
+    input: { name: "Research", kind: "code", noFolder: true },
+  });
+  expect(state.answer).not.toHaveBeenCalled();
+  toastWith({
+    type: "success",
+    title: "Created Research",
+    description:
+      "No folder yet on M1Max. Attach a folder or repository anytime from Project settings > General.",
+  });
+  toastWith({
+    title: "Research is ready",
+    description:
+      "Research was created with no folder on M1Max. Open it from the sidebar, or choose it in Add project.",
+  });
+  expect(JSON.stringify(state.toast.mock.calls)).not.toContain("null");
+});
+
+it("sends today's input when a folder was chosen", async () => {
+  state.waitForProject.mockResolvedValue(null);
+  state.fingerprint.mockResolvedValueOnce(created({}));
+  await act(async () => {
+    await create({
+      environmentId: "m4" as never,
+      name: "ec",
+      parentPath: "/home/me/Projects",
+      specweave: true,
+      github: null,
+    });
+  });
+  expect(state.fingerprint).toHaveBeenCalledExactlyOnceWith({
+    environmentId: "m4",
+    input: { name: "ec", kind: "code", parentPath: "/home/me/Projects", specweave: true },
+  });
+});

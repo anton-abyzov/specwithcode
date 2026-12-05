@@ -72,9 +72,13 @@ export function repositorySummary(
     ProjectFolderCheck,
     "sameRepository" | "currentRepository" | "targetRepository" | "currentRoot" | "targetRoot"
   >,
+  attaching = false,
 ): string {
   const current = check.currentRepository;
   const target = check.targetRepository;
+  // Attaching to a project with no folder: there is no earlier repository to compare.
+  if (attaching)
+    return target === null ? "The folder has no Git remote." : `Repository: ${target}.`;
   if (check.sameRepository) return `Same repository: ${target ?? current ?? "no Git remote"}.`;
   const inside = comparablePath(check.currentRoot).startsWith(
     `${comparablePath(check.targetRoot)}/`,
@@ -108,7 +112,9 @@ export function layoutSummary(layout: NonNullable<ProjectFolderCheck["layout"]>)
 }
 
 /** The planning change the user must confirm, or null when plan cards read the same increments. */
-export function planningSummary(check: Pick<ProjectFolderCheck, "planning" | "currentRoot">) {
+export function planningSummary(
+  check: Pick<ProjectFolderCheck, "planning" | "currentRoot" | "attaching">,
+) {
   const planning = check.planning;
   if (planning === undefined || !planning.changes) return null;
   const before =
@@ -125,7 +131,10 @@ export function planningSummary(check: Pick<ProjectFolderCheck, "planning" | "cu
       planning.brokenLinks.length === 0
         ? null
         : `${plural(planning.brokenLinks.length, "linked increment")} would show "not found": ${planning.brokenLinks.slice(0, 5).join(", ")}${planning.brokenLinks.length > 5 ? ", …" : ""}.`,
-    undo: `Nothing is deleted or rewritten. To go back, change the folder to ${displayFolder(check.currentRoot)} again.`,
+    undo:
+      check.attaching === true
+        ? "Nothing is deleted or rewritten. To go back, detach the folder in Project settings."
+        : `Nothing is deleted or rewritten. To go back, change the folder to ${displayFolder(check.currentRoot)} again.`,
   };
 }
 
@@ -298,6 +307,7 @@ export function changedSummary(
     ProjectFolderCheck,
     "currentRoot" | "targetRoot" | "threadCount" | "keptInPlaceCount" | "reboundWorktreeCount"
   >,
+  attached = false,
 ): string {
   const parts = [`The project now uses ${check.targetRoot}.`];
   if (check.keptInPlaceCount > 0) {
@@ -316,7 +326,12 @@ export function changedSummary(
       `${plural(check.reboundWorktreeCount, "thread checkout")} inside the old folder now ${check.reboundWorktreeCount === 1 ? "points" : "point"} at the same place in the new one.`,
     );
   }
-  parts.push(`To undo, change the folder back to ${check.currentRoot}.`);
+  // An attach has no earlier folder to go back to: the app folder is internal.
+  parts.push(
+    attached
+      ? "To undo, detach the folder in Project settings."
+      : `To undo, change the folder back to ${check.currentRoot}.`,
+  );
   if (check.keptInPlaceCount > 0) parts.push("Changing it back does not move the kept threads.");
   return parts.join(" ");
 }
@@ -603,7 +618,7 @@ export function ProjectFolderChange({
     }
     if (alsoSwitch && switchDiffers !== null) onUseWorktreesChange?.(switchDiffers.recommendedOn);
     setDone(
-      changedSummary(applied) +
+      changedSummary(applied, project.workspaceRoot === null) +
         (alsoSwitch && switchDiffers !== null
           ? ` Use worktrees is now ${switchDiffers.recommendedOn ? "on" : "off"}.`
           : ""),
@@ -641,7 +656,7 @@ export function ProjectFolderChange({
       : !blocked
         ? "Nothing blocks the change now."
         : (!check.sameRepository && !confirmRepository) || (planning !== null && !confirmPlanning)
-          ? "Confirm the folder above, then press Change folder."
+          ? `Confirm the folder above, then press ${project.workspaceRoot === null ? "Attach folder" : "Change folder"}.`
           : null;
 
   const Wrapper = embedded ? "div" : "section";
@@ -657,8 +672,9 @@ export function ProjectFolderChange({
               {machine ? `Project folder on ${machine}` : "Project folder"}
             </h3>
             <p className="project-muted">
-              Point this project at another folder, such as the repository root after it moved. Its
-              threads, memory and history stay with the project.
+              {project.workspaceRoot === null
+                ? "This project has no folder yet. Attach a folder or repository to turn on Git, the board, file search and scripts. Its threads, memory and history stay with the project."
+                : "Point this project at another folder, such as the repository root after it moved. Its threads, memory and history stay with the project."}
             </p>
             <div className="project-folder-current" title={project.workspaceRoot ?? undefined}>
               <FolderGit2Icon size={15} aria-hidden="true" />
@@ -762,7 +778,7 @@ export function ProjectFolderChange({
             ) : (
               <>
                 <CheckLine tone={check.sameRepository ? "ok" : "warn"}>
-                  {repositorySummary(check)}{" "}
+                  {repositorySummary(check, project.workspaceRoot === null)}{" "}
                   {check.keptInPlaceCount > 0
                     ? `${plural(check.threadCount, "thread")} stay in the project. ${pluralVerb(check.keptInPlaceCount, "thread", "keep")} running in ${check.currentRoot}, so their files and sessions do not change; new threads and the coordinator use the new folder`
                     : `${plural(check.threadCount, "thread")} move with the project`}
@@ -895,7 +911,13 @@ export function ProjectFolderChange({
                   ) : (
                     <FolderInputIcon aria-hidden="true" />
                   )}
-                  {phase === "changing" ? "Changing folder…" : "Change folder"}
+                  {phase === "changing"
+                    ? project.workspaceRoot === null
+                      ? "Attaching folder…"
+                      : "Changing folder…"
+                    : project.workspaceRoot === null
+                      ? "Attach folder"
+                      : "Change folder"}
                 </button>
               </div>
             ) : null}

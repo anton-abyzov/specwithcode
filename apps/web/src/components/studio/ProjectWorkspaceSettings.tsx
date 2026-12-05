@@ -56,6 +56,8 @@ import {
   Clock3Icon,
 } from "lucide-react";
 import { ProjectFolderChange } from "./ProjectFolderChange";
+import { ProjectFolderDetach } from "./ProjectFolderDetach";
+import { supportsFolderlessProjects } from "../../studio/folderlessProjects";
 import { ProjectSpecweaveSetting } from "./ProjectSpecweaveSetting";
 import { useProjectDeletionWorktrees } from "./ProjectDeletionWorktrees";
 import { ProjectThreadsDeletion } from "./ProjectThreadsDeletion";
@@ -576,8 +578,22 @@ export function ProjectWorkspaceSettings({
                       </WithProjectWorktreesSwitch>
                     </SettingsScopeProvider>
                   ) : null}
-                  {/* Where threads run, next to the folder; the same setting as Settings > Projects. */}
-                  {snapshot.settings.kind !== "personal" ? (
+                  {/* Detach sits by the folder; only servers that keep projects with no folder take it. */}
+                  {snapshot.settings.kind !== "personal" &&
+                  project.workspaceRoot !== null &&
+                  supportsFolderlessProjects(hostConfig) ? (
+                    <ProjectFolderDetach
+                      project={project}
+                      disabled={disabled}
+                      blockedReason={
+                        dirty ? "Save or discard your unsaved changes to change the folder." : null
+                      }
+                      onDetached={onSaved}
+                    />
+                  ) : null}
+                  {/* Where threads run, next to the folder; the same setting as Settings > Projects.
+                      A project with no folder has no checkout to make worktrees of. */}
+                  {snapshot.settings.kind !== "personal" && project.workspaceRoot !== null ? (
                     <SettingsScopeProvider search={limitScope} onChange={keepProjectScope}>
                       <SettingsSection
                         id="project-use-worktrees"
@@ -712,7 +728,8 @@ export function ProjectWorkspaceSettings({
                     disabled={disabled}
                     onChange={(list) => change(setWorkerMachines, list)}
                   />
-                  {snapshot.settings.kind !== "personal" ? (
+                  {/* SpecWeave lives in the folder: offered once one is attached. */}
+                  {snapshot.settings.kind !== "personal" && project.workspaceRoot !== null ? (
                     <ProjectSpecweaveSetting
                       project={project}
                       specweave={snapshot.specweave}

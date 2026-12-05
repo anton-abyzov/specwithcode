@@ -6,6 +6,7 @@ import { environmentShell } from "../../state/shell";
 import { useProjectAttention } from "../../studio/useProjectAttention";
 import { paneWords } from "../../studio/assistantTerms";
 import { hasProjectFolder } from "../../studio/sendToMachine";
+import { FolderlessPane } from "./AttachFolderEmptyState";
 import { ThreadArtifactsMenu } from "../chat/ThreadArtifacts";
 import { CoordinatorComposerControls } from "./CoordinatorAccessPicker";
 import { useProjectThreadInventory } from "../../studio/useProjectThreadInventory";
@@ -2393,8 +2394,17 @@ export function ProjectWorkspaceSurface({
                   }}
                 />
               ) : paneTab === "board" ? (
-                // The board reads the plan from the project's folder; with no folder it has none.
-                project.workspaceRoot === null ? null : (
+                // The board reads the plan from the project's folder; with no folder it offers one.
+                project.workspaceRoot === null ? (
+                  <FolderlessPane
+                    tab="board"
+                    bar={paneBar}
+                    title="No folder yet"
+                    body="The board shows the plan kept in the project's folder or repository. Attach one to plan work and track it here."
+                    onAttach={() => openSettingsAt("general", "project-folder")}
+                    disabled={!canOperate}
+                  />
+                ) : (
                   <BoardPane
                     environmentId={project.environmentId}
                     projectId={project.id}
@@ -2420,7 +2430,16 @@ export function ProjectWorkspaceSurface({
                   />
                 )
               ) : paneTab === "artifacts" ? (
-                project.workspaceRoot === null ? null : (
+                project.workspaceRoot === null ? (
+                  <FolderlessPane
+                    tab="artifacts"
+                    bar={paneBar}
+                    title="No folder yet"
+                    body="This project has no folder yet. Attach a folder or repository to keep and browse its artifacts here."
+                    onAttach={() => openSettingsAt("general", "project-folder")}
+                    disabled={!canOperate}
+                  />
+                ) : (
                   <ArtifactsPane
                     environmentId={project.environmentId}
                     projectId={project.id}
@@ -2433,7 +2452,16 @@ export function ProjectWorkspaceSurface({
                   />
                 )
               ) : paneTab === "library" ? (
-                project.workspaceRoot === null ? null : (
+                project.workspaceRoot === null ? (
+                  <FolderlessPane
+                    tab="library"
+                    bar={paneBar}
+                    title="No folder yet"
+                    body="The library lists the files in the project's folder. Attach a folder or repository to browse them here."
+                    onAttach={() => openSettingsAt("general", "project-folder")}
+                    disabled={!canOperate}
+                  />
+                ) : (
                   <LibraryPane
                     environmentId={project.environmentId}
                     projectId={project.id}

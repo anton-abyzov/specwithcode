@@ -146,6 +146,27 @@ export type NamedProjectError =
   | NamedProjectCreateError
   | PersonalAssistantDisabledError;
 
+/**
+ * Why `projects.createNew` refuses `noFolder` with options that need a folder,
+ * instead of dropping them or making a folder after all (1646). Undefined: allowed.
+ */
+export function folderlessCreateRefusal(input: {
+  readonly parentPath?: string | undefined;
+  readonly kind?: "code" | "personal" | undefined;
+  readonly specweave?: boolean | undefined;
+  readonly sample?: string | undefined;
+}): string | undefined {
+  const needsFolder = [
+    input.parentPath === undefined ? null : "a parent folder",
+    input.kind === "personal" ? "a personal assistant" : null,
+    input.specweave === true ? "SpecWeave" : null,
+    input.sample === undefined ? null : "the sample project",
+  ].filter((part): part is string => part !== null);
+  return needsFolder.length === 0
+    ? undefined
+    : `A project with no folder cannot have ${needsFolder.join(", ")}. Create it with no folder and attach one later, or create it with a folder.`;
+}
+
 /** The typed reason a create failure carries to the client, when there is one. */
 export function projectCreateFailureOf(error: NamedProjectError): {
   readonly projectCreateFailure?: ProjectCreateFailure;
@@ -260,6 +281,16 @@ export class ManagedProjectFolders extends Context.Service<
         /** With `sample`: why its own automatic review could not be turned off. */
         readonly sampleAutoReviewError?: string;
       },
+      NamedProjectError
+    >;
+    /**
+     * A code project with no folder (1646): nothing is made on disk, no Git and no
+     * SpecWeave. Its threads run in its app folder until a folder is attached.
+     */
+    readonly createFolderlessProject: (input: {
+      readonly name: string;
+    }) => Effect.Effect<
+      { readonly projectId: ProjectId; readonly workspaceRoot: null },
       NamedProjectError
     >;
     /**
@@ -924,6 +955,29 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const createFolderlessProject: ManagedProjectFolders["Service"]["createFolderlessProject"] =
+    Effect.fn("ManagedProjectFolders.createFolderlessProject")(function* (input) {
+      const id = yield* crypto.randomUUIDv4.pipe(
+        Effect.mapError(
+          (cause) => new NamedProjectCreateError({ workspaceRoot: namedProjectsRoot, cause }),
+        ),
+      );
+      const project = yield* projects
+        .create({
+          commandId: CommandId.make(`named-project:${id}`),
+          projectId: ProjectId.make(id),
+          title: input.name,
+          kind: "code",
+          workspaceRoot: null,
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) => new NamedProjectCreateError({ workspaceRoot: namedProjectsRoot, cause }),
+          ),
+        );
+      return { projectId: project.id, workspaceRoot: null };
+    });
+
   const createNamedProject: ManagedProjectFolders["Service"]["createNamedProject"] = Effect.fn(
     "ManagedProjectFolders.createNamedProject",
   )(function* (input) {
@@ -1179,6 +1233,7 @@ const make = Effect.gen(function* () {
       input.kind === "personal"
         ? assistantLock.withPermits(1)(createNamedProject(input))
         : namedLock.withPermits(1)(createNamedProject(input)),
+    createFolderlessProject,
   });
 });
 

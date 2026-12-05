@@ -1074,7 +1074,8 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
       if (commitError !== undefined) {
         Alert.alert("Created without a first commit", commitError);
       }
-      if (publishesToGitHub && githubTarget !== null) {
+      // A project with no folder has no repository to publish.
+      if (publishesToGitHub && githubTarget !== null && workspaceRoot !== null) {
         void publishRepository({
           environmentId: environment.environmentId,
           input: {

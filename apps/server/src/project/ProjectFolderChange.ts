@@ -109,6 +109,16 @@ export class ProjectFolderService extends Context.Service<
       ProjectFolderChangeResult,
       ProjectService.ProjectServiceError | ProjectFolderCheckError
     >;
+    /**
+     * Detach the project's folder (1646): the project keeps its threads, goal,
+     * instructions and memory, and nothing on disk is deleted. Refused while any of
+     * its threads runs, and for a project with extra folders or repositories (they are
+     * approved relative to the folder).
+     */
+    readonly detach: (input: {
+      readonly commandId: CommandId;
+      readonly projectId: ProjectId;
+    }) => Effect.Effect<Project, ProjectService.ProjectServiceError>;
   }
 >()("specweave-studio/project/ProjectFolderService") {}
 
@@ -190,7 +200,7 @@ function plural(count: number, noun: string): string {
 
 /** One paragraph on what plan cards read before and after, or null when nothing changes. */
 export function planningImpactText(
-  check: Pick<ProjectFolderCheck, "planning" | "currentRoot">,
+  check: Pick<ProjectFolderCheck, "planning" | "currentRoot" | "attaching">,
 ): string | null {
   const planning = check.planning;
   if (planning === undefined || !planning.changes) return null;
@@ -206,7 +216,7 @@ export function planningImpactText(
     planning.brokenLinks.length === 0
       ? ""
       : ` ${plural(planning.brokenLinks.length, "thread link")} to ${planning.brokenLinks.slice(0, 5).join(", ")}${planning.brokenLinks.length > 5 ? " and others" : ""} would show "not found".`;
-  return `Plan cards read ${before} now and would read ${after} after the change.${broken} Nothing is deleted or rewritten: changing the folder back to ${check.currentRoot} restores them.`;
+  return `Plan cards read ${before} now and would read ${after} after the change.${broken} Nothing is deleted or rewritten: ${check.attaching === true ? "detaching the folder restores them" : `changing the folder back to ${check.currentRoot} restores them`}.`;
 }
 
 /** The refusal the user reads when a check says the change cannot happen yet. */
@@ -662,10 +672,14 @@ export const make = Effect.gen(function* () {
         targetRoot: normalized.root,
         unchanged,
         targetExists: normalized.exists,
+        ...(noFolder ? { attaching: true } : {}),
         currentRepository,
         targetRepository,
         sameRepository:
-          unchanged || (currentRepository !== null && currentRepository === targetRepository),
+          // Attaching: the app folder has no repository to tell apart from the new one.
+          unchanged ||
+          noFolder ||
+          (currentRepository !== null && currentRepository === targetRepository),
         conflictingProject:
           conflictingProject === null
             ? null
@@ -1152,7 +1166,79 @@ export const make = Effect.gen(function* () {
     return { stopped, failed } satisfies ProjectFolderStopResult;
   });
 
-  return ProjectFolderService.of({ check, stop, change });
+  const detach: ProjectFolderService["Service"]["detach"] = Effect.fn(
+    "ProjectFolderService.detach",
+  )(function* (input) {
+    const found = yield* projects.getById(input.projectId);
+    if (Option.isNone(found))
+      return yield* new ProjectService.ProjectNotFoundError({ projectId: input.projectId });
+    const project = found.value;
+    const root = project.workspaceRoot;
+    if (root === null) return project;
+    const refuse = (
+      reason: "folder_protected" | "environment_invalid" | "active_work",
+      detail: string,
+    ) => new ProjectService.ProjectFolderChangeError({ projectId: project.id, reason, detail });
+    if (Option.isSome(serverConfig) && isScratchWorkspaceRoot(serverConfig.value.baseDir, root))
+      return yield* refuse("folder_protected", CHAT_FOLDER_REFUSAL);
+    if (project.workspaceSettings?.kind === "personal")
+      return yield* refuse(
+        "folder_protected",
+        "The personal assistant keeps its folder, so it cannot be detached.",
+      );
+    if (Option.isNone(serverConfig))
+      return yield* refuse(
+        "folder_protected",
+        "The app cannot tell where this project's threads would run without a folder, so the folder stays.",
+      );
+    const managedRoot = managedProjectWorkspace(serverConfig.value.baseDir, project.id);
+    const environment = project.workspaceSettings?.environment;
+    if (
+      (environment?.additionalFolders.length ?? 0) > 0 ||
+      (environment?.repositories.length ?? 0) > 0
+    )
+      return yield* refuse(
+        "environment_invalid",
+        "This project lets its agents use more folders or repositories, which are approved relative to its folder. Remove them in Project settings > Environment, then detach the folder.",
+      );
+    const threads = yield* projectThreads(project.id).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ProjectService.ProjectOperationError({
+            operation: "list-threads",
+            projectId: project.id,
+            cause,
+          }),
+      ),
+    );
+    const running = threads.filter((thread) => threadBlocksFolderChange(thread));
+    if (running.length > 0)
+      return yield* refuse(
+        "active_work",
+        `${running.length === 1 ? "A thread is" : `${running.length} threads are`} still working in this project's folder. Stop ${running.length === 1 ? "it" : "them"} or wait, then detach the folder.`,
+      );
+    const detached = yield* projects.update({
+      commandId: input.commandId,
+      projectId: project.id,
+      workspaceRoot: null,
+    });
+    // Threads that ran in the folder now run in the project's app folder: release
+    // their cached agent processes and move Claude transcripts, as a folder change does.
+    // Threads in their own worktree keep it.
+    const relocatedSessions = yield* relocateSessions(
+      threads
+        .filter((thread) => thread.worktreePath === null)
+        .map((thread) => ({ threadId: thread.id, cwd: managedRoot })),
+    );
+    yield* Effect.logInfo("project.folder.detached", {
+      projectId: project.id,
+      from: root,
+      relocatedSessions,
+    });
+    return detached;
+  });
+
+  return ProjectFolderService.of({ check, stop, change, detach });
 });
 
 export const layer = Layer.effect(ProjectFolderService, make);

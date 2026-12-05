@@ -1260,9 +1260,16 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     }),
   ),
   studio_project_create: McpToolAccess.writesEnvironment(
-    ({ workspaceRoot, machine, parentPath, github, specweave, ...input }) =>
+    ({ workspaceRoot, machine, parentPath, github, specweave, noFolder, ...input }) =>
       Effect.gen(function* () {
-        const unusable = refuseUnusableOptions({ ...input, workspaceRoot, parentPath, github });
+        const unusable = refuseUnusableOptions({
+          ...input,
+          workspaceRoot,
+          parentPath,
+          github,
+          noFolder,
+          specweave,
+        });
         if (unusable !== undefined) return yield* unusable;
         // Another machine creates it there, by its own rules and grant checks.
         if (machine !== undefined) {
@@ -1276,6 +1283,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                 ...(parentPath === undefined ? {} : { parentPath }),
                 ...(github === undefined ? {} : { github }),
                 ...(specweave === undefined ? {} : { specweave }),
+                ...(noFolder === undefined ? {} : { noFolder }),
               },
             });
         }
@@ -1317,6 +1325,36 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           });
         if (work !== undefined && input.defaultModelSelection != null)
           yield* assertAccountInGrant(work, input.defaultModelSelection.instanceId);
+        // A project with no folder: only a record, nothing on disk (1646).
+        if (noFolder === true) {
+          if (
+            input.scripts !== undefined ||
+            input.createWorkspaceRootIfMissing !== undefined ||
+            input.defaultModelSelection !== undefined ||
+            input.origin === "automated"
+          )
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message:
+                "A project with no folder takes only a title. Set scripts or a model afterwards with studio_project_update; a check's project needs its own folder.",
+            });
+          const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+          const created = yield* folders
+            .createFolderlessProject({ name: input.title })
+            .pipe(Effect.mapError(createFailure));
+          const project = yield* projects
+            .getById(created.projectId)
+            .pipe(
+              Effect.mapError(unavailable),
+              Effect.flatMap(
+                Option.match({ onNone: () => Effect.fail(unavailable()), onSome: Effect.succeed }),
+              ),
+            );
+          return {
+            ...project,
+            specweave: "No folder, so no SpecWeave. Attach a folder to set it up.",
+          };
+        }
         if (workspaceRoot === undefined) {
           // Project creation records no model default (only an update does), so
           // reject what this mode would otherwise drop silently.

@@ -42,6 +42,14 @@ const SupportsCreateSpecweave = Schema.Struct({
   features: Schema.Struct({ projectCreateSpecweave: Schema.Literal(true) }),
 });
 const decodeSpecweaveSupport = Schema.decodeUnknownOption(SupportsCreateSpecweave);
+const SupportsCreateNoFolder = Schema.Struct({
+  features: Schema.Struct({ projectCreateNoFolder: Schema.Literal(true) }),
+});
+const decodeNoFolderSupport = Schema.decodeUnknownOption(SupportsCreateNoFolder);
+
+/** A machine on a SpecWithCode from before `noFolder` would make a folder instead. */
+export const olderMachineNoFolderMessage = (label: string) =>
+  `${label} runs an older SpecWithCode that cannot create a project with no folder; it would make a folder and a Git repository instead. Update SpecWithCode on ${label}, or create the project there with a folder.`;
 
 /** Publishing uses that machine's own GitHub sign-in, which a work grant does not cover. */
 export const GRANT_GITHUB_MESSAGE =
@@ -144,6 +152,11 @@ export const createProjectOnMachine = Effect.fn("mcp.createProjectOnMachine")(fu
       code: "machine_unsupported",
       message: olderMachineMessage(machine.label),
     });
+  if (input.arguments.noFolder === true && Option.isNone(decodeNoFolderSupport(capabilities)))
+    return yield* new OrchestratorMcpFailure({
+      code: "machine_unsupported",
+      message: olderMachineNoFolderMessage(machine.label),
+    });
   // One that predates `specweave` makes the project without it, and the result says so.
   const knowsSpecweave = Option.isSome(decodeSpecweaveSupport(capabilities));
   const { specweave: _specweave, ...withoutSpecweave } = input.arguments;
@@ -176,6 +189,7 @@ export const createProjectOnMachine = Effect.fn("mcp.createProjectOnMachine")(fu
   // Only where that machine would have set it up: a code project from a title, not declined.
   const wantedThere =
     input.arguments.kind !== "personal" &&
+    input.arguments.noFolder !== true &&
     input.arguments.specweave !== false &&
     input.arguments.workspaceRoot === undefined;
   // A folder used as it is gets none from a current machine either.

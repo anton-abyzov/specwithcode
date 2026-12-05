@@ -22,6 +22,7 @@ import {
   AdversarialReviewError,
   type CardAnswerProvenance,
   OrchestrationDispatchCommandError,
+  type ProjectCreateNewResult,
 } from "@specweave-studio/contracts";
 import * as Crypto from "effect/Crypto";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -1980,6 +1981,7 @@ const layerWsRpc = (
             threadSnapshotPagination: true,
             specweaveSetUp: true,
             firstFeatureSample: true,
+            folderlessProjects: true,
             ...(firstFeatureFinished ? { firstFeatureFinished: true } : {}),
             ...Option.match(scratchWorkspaceRoot, {
               onNone: () => ({}),
@@ -2066,7 +2068,11 @@ const layerWsRpc = (
 
       const mutateProject = Effect.fn("ws.projects.mutate")(function* (mutation: ProjectMutation) {
         const result = yield* projectMutationOperation(
-          { ...projectService, changeFolder: projectFolders.change },
+          {
+            ...projectService,
+            changeFolder: projectFolders.change,
+            detachFolder: projectFolders.detach,
+          },
           mutation,
           mutation.type === "project.create" ||
             (mutation.type === "project.update" &&
@@ -2998,8 +3004,22 @@ const layerWsRpc = (
               (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
             ),
           ),
-        [WS_METHODS.projectsCreateNew]: (input) =>
-          managedFolders.createNamedProject(input).pipe(
+        [WS_METHODS.projectsCreateNew]: (input) => {
+          // No folder: options that need one are refused, never dropped (1646).
+          const refusal =
+            input.noFolder === true
+              ? ManagedProjectFolders.folderlessCreateRefusal(input)
+              : undefined;
+          if (refusal !== undefined)
+            return Effect.fail(new OrchestrationDispatchCommandError({ message: refusal }));
+          return (
+            (input.noFolder === true
+              ? managedFolders.createFolderlessProject({ name: input.name })
+              : managedFolders.createNamedProject(input)) as Effect.Effect<
+              ProjectCreateNewResult,
+              ManagedProjectFolders.NamedProjectError
+            >
+          ).pipe(
             Effect.mapError(
               (cause) =>
                 new OrchestrationDispatchCommandError({
@@ -3008,7 +3028,8 @@ const layerWsRpc = (
                   cause,
                 }),
             ),
-          ),
+          );
+        },
         [WS_METHODS.projectCloneCancel]: (input) =>
           projectCloneTracker.cancel(input.projectId).pipe(Effect.map((applied) => ({ applied }))),
         [WS_METHODS.projectCloneRetry]: (input) =>

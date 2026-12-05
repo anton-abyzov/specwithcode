@@ -70,3 +70,31 @@ describe("a failed create and an unusable folder (1642)", () => {
     expect(ready).not.toContain(' disabled=""');
   });
 });
+
+describe("a project with no folder (1646)", () => {
+  it("enables Create project with only a name, whatever the folder field holds", () => {
+    for (const extra of [
+      { hasFolder: false },
+      { hasFolder: true, folderProblem: "MacBook Air cannot use this folder." },
+    ]) {
+      const html = renderToStaticMarkup(
+        <ProjectCreationAction {...props} {...extra} withoutFolder />,
+      );
+      expect(html).toContain("Ready. Press Enter or click Create project.");
+      expect(html).not.toContain("Project location");
+      expect(html).not.toContain(' disabled=""');
+    }
+    const unnamed = renderToStaticMarkup(
+      <ProjectCreationAction {...props} hasName={false} hasFolder={false} withoutFolder />,
+    );
+    expect(unnamed).toContain("Enter a project name");
+    expect(unnamed).toContain(' disabled=""');
+  });
+  it("still asks for a folder where the server cannot keep a project without one", () => {
+    const html = renderToStaticMarkup(
+      <ProjectCreationAction {...props} hasFolder={false} withoutFolder={false} />,
+    );
+    expect(html).toContain("Open the folder for the project under Project location.");
+    expect(html).toContain(' disabled=""');
+  });
+});

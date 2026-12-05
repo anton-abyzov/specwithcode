@@ -103,7 +103,7 @@ export const layer = HttpApiBuilder.group(
           yield* annotateEnvironmentRequest(args.endpoint.name);
           const session = yield* requireEnvironmentScope(AuthOrchestrationOperateScope);
           const operation = projectMutationOperation(
-            { ...projects, changeFolder: folders.change },
+            { ...projects, changeFolder: folders.change, detachFolder: folders.detach },
             args.payload,
             args.payload.type === "project.create" ||
               (args.payload.type === "project.update" &&

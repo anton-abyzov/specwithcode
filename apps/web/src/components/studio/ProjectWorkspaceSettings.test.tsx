@@ -38,6 +38,7 @@ const state = vi.hoisted(() => ({
   initialFocus: null as React.RefObject<HTMLElement | null> | null,
   fleet: null as Record<string, unknown> | null,
   worktreesOn: true as boolean | null,
+  folderless: false,
   environment: {
     revision: 7,
     workspaceRoot: "/scratch/atlas",
@@ -108,7 +109,11 @@ vi.mock("../../studio/fleet", () => ({
 vi.mock("../../state/environments", () => ({
   useEnvironment: () => ({
     connection: { phase: "connected" },
-    serverConfig: { providers: state.providers, settings: state.hostSettings },
+    serverConfig: {
+      providers: state.providers,
+      settings: state.hostSettings,
+      ...(state.folderless ? { folderlessProjects: true } : {}),
+    },
   }),
 }));
 vi.mock("../../state/projects", () => ({
@@ -265,6 +270,11 @@ vi.mock("./ProjectFolderChange", () => ({
         <h3>Project folder</h3>
       </div>
     </section>
+  ),
+}));
+vi.mock("./ProjectFolderDetach", () => ({
+  ProjectFolderDetach: ({ blockedReason }: { blockedReason?: string | null }) => (
+    <p data-folder-detach={blockedReason ?? ""}>Detach folder</p>
   ),
 }));
 vi.mock("../computerUse/ComputerUsePermissions", () => ({
@@ -477,6 +487,45 @@ function twoMachineFleet() {
     ],
   };
 }
+describe("Detach folder (1646)", () => {
+  afterEach(() => {
+    state.folderless = false;
+  });
+  it("sits beside the project folder only on servers that keep projects with no folder", async () => {
+    state.folderless = true;
+    await render("general", true, { kind: "code" });
+    const text = container.textContent ?? "";
+    expect(container.querySelector("[data-folder-detach]")).not.toBeNull();
+    expect(text.indexOf("Project folder")).toBeLessThan(text.indexOf("Detach folder"));
+    expect(text.indexOf("Detach folder")).toBeLessThan(text.indexOf("Goal"));
+
+    // An older server, and the personal assistant, never offer it.
+    state.folderless = false;
+    await render("general", true, { kind: "code" });
+    expect(container.querySelector("[data-folder-detach]")).toBeNull();
+    state.folderless = true;
+    await render("general", true, { kind: "personal" });
+    expect(container.querySelector("[data-folder-detach]")).toBeNull();
+  });
+});
+
+describe("project with no folder (1646)", () => {
+  afterEach(() => {
+    (project as { workspaceRoot: string | null }).workspaceRoot = "/scratch/atlas";
+  });
+  it("offers no worktrees or SpecWeave setup until a folder is attached", async () => {
+    await render("general", true, { kind: "code" });
+    expect(container.querySelector("[data-use-worktrees]")).not.toBeNull();
+    const withFolder = container.textContent ?? "";
+    (project as { workspaceRoot: string | null }).workspaceRoot = null;
+    await render("general", true, { kind: "code" });
+    expect(container.querySelector("[data-use-worktrees]")).toBeNull();
+    const text = container.textContent ?? "";
+    expect(withFolder).toContain("SpecWeave");
+    expect(text).not.toContain("SpecWeave");
+  });
+});
+
 describe("project folder placement", () => {
   it("puts Project folder right under Name and icon, before Goal and Machines for workers", async () => {
     state.fleet = twoMachineFleet();

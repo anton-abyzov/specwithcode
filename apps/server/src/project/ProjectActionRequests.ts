@@ -529,9 +529,14 @@ export const make = Effect.gen(function* () {
         // The asking thread is running now; work still running when the user approves is refused then.
         const hardRefusal = folderChangeRefusal({ ...check, activeThreads: [] }, true, true);
         if (hardRefusal !== null) return yield* failure(hardRefusal.detail);
-        const repository = check.sameRepository
-          ? `Both folders are checkouts of ${check.targetRepository}.`
-          : `The new folder ${check.targetRepository === null ? "has no Git remote" : `is a checkout of ${check.targetRepository}`}, and the current one ${check.currentRepository === null ? "has none" : `is ${check.currentRepository}`}. Approving confirms it is the right folder.`;
+        const attaching = project.workspaceRoot === null;
+        const repository = attaching
+          ? check.targetRepository === null
+            ? "The folder has no Git remote."
+            : `The folder is a checkout of ${check.targetRepository}.`
+          : check.sameRepository
+            ? `Both folders are checkouts of ${check.targetRepository}.`
+            : `The new folder ${check.targetRepository === null ? "has no Git remote" : `is a checkout of ${check.targetRepository}`}, and the current one ${check.currentRepository === null ? "has none" : `is ${check.currentRepository}`}. Approving confirms it is the right folder.`;
         const planning = planningImpactText(check);
         const threadsText = folderThreadsText({
           from: check.currentRoot,
@@ -543,7 +548,7 @@ export const make = Effect.gen(function* () {
         });
         const nested = nestedProjectsText(check);
         return {
-          question: `Change the folder of the project ${name} from ${check.currentRoot} to ${check.targetRoot}?\n\n${repository}${planning === null ? "" : ` ${planning}`}\n\n${threadsText} Memory and history stay with the project.${nested === null ? "" : ` ${nested}`}\n\n${why}`,
+          question: `${attaching ? `Attach ${check.targetRoot} to the project ${name}, which has no folder yet?` : `Change the folder of the project ${name} from ${check.currentRoot} to ${check.targetRoot}?`}\n\n${repository}${planning === null ? "" : ` ${planning}`}\n\n${threadsText} Memory and history stay with the project.${nested === null ? "" : ` ${nested}`}\n\n${why}`,
         };
       }
     }
@@ -742,6 +747,8 @@ export const make = Effect.gen(function* () {
       case "change_folder": {
         if (params.workspaceRoot === undefined)
           return yield* failure("The request named no folder.");
+        const before = yield* projects.getById(projectId);
+        const attaching = Option.isSome(before) && before.value.workspaceRoot === null;
         const changed = yield* folders.change({
           commandId,
           projectId,
@@ -752,7 +759,8 @@ export const make = Effect.gen(function* () {
           confirmPlanningImpact: true,
           approvalRequestId,
         });
-        return `Changed the folder of ${name} from ${changed.previousRoot ?? "no folder"} to ${changed.project.workspaceRoot ?? "no folder"}. ${folderThreadsText(
+        // The app folder a project with no folder runs in is internal: never named.
+        return `${attaching ? `Attached ${changed.project.workspaceRoot ?? "no folder"} to ${name}.` : `Changed the folder of ${name} from ${changed.previousRoot ?? "no folder"} to ${changed.project.workspaceRoot ?? "no folder"}.`} ${folderThreadsText(
           {
             from: changed.previousRoot,
             to: changed.project.workspaceRoot ?? "no folder",
