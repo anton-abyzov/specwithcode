@@ -103,6 +103,7 @@ export * from "./worktreeMcp.ts";
 export * from "./resourceTelemetry.ts";
 export * from "./provision.ts";
 export * from "./machineTools.ts";
+export * from "./cloudEnvironment.ts";
 export * from "./projectCredentials.ts";
 export * from "./projectSync.ts";
 export * from "./documentSession.ts";
