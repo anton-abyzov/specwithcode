@@ -154,7 +154,67 @@ type RecoverySentinelState = "pending" | "quarantined" | "legacy";
 interface ParsedRecoverySentinel {
   readonly untilMs: number;
   readonly state: RecoverySentinelState;
+  readonly dbFingerprint: string | null;
 }
+
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+
+const createSqliteCorruptionError = (detail: string): Error & { errcode: number } => {
+  const error = new Error(`database disk image is malformed: ${detail}`) as Error & {
+    errcode: number;
+  };
+  error.errcode = 11;
+  return error;
+};
+
+const hashFileInto = (hash: NodeCrypto.Hash, filePath: string): boolean => {
+  let fd: number | null = null;
+  try {
+    fd = NodeFS.openSync(filePath, "r");
+    const buffer = Buffer.allocUnsafe(64 * 1024);
+    for (;;) {
+      const bytesRead = NodeFS.readSync(fd, buffer, 0, buffer.length, null);
+      if (bytesRead === 0) {
+        break;
+      }
+      hash.update(bytesRead === buffer.length ? buffer : buffer.subarray(0, bytesRead));
+    }
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+      return false;
+    }
+    throw error;
+  } finally {
+    if (fd !== null) {
+      try {
+        NodeFS.closeSync(fd);
+      } catch {
+        // Ignore close errors on read-only fingerprint descriptor.
+      }
+    }
+  }
+};
+
+/**
+ * Computes a domain-separated SHA-256 fingerprint of the on-disk SQLite main
+ * file and optional `-wal` companion (excluding volatile `-shm`), or `null`
+ * when `dbPath` does not exist.
+ */
+const fingerprintDatabaseFiles = (dbPath: string): string | null => {
+  if (dbPath === ":memory:") {
+    return null;
+  }
+  const dbHash = NodeCrypto.createHash("sha256");
+  if (!hashFileInto(dbHash, dbPath)) {
+    return null;
+  }
+  const walHash = NodeCrypto.createHash("sha256");
+  const hasWal = hashFileInto(walHash, `${dbPath}-wal`);
+  return NodeCrypto.createHash("sha256")
+    .update(`db:${dbHash.digest("hex")}\nwal:${hasWal ? walHash.digest("hex") : "none"}\n`)
+    .digest("hex");
+};
 
 export interface MakeAtPathOptions {
   readonly fsyncDir?: (dirPath: string) => void;
@@ -233,17 +293,37 @@ const quarantineCorruptDatabase = (
 const recoverySentinelPath = (dbPath: string): string => `${dbPath}${RECOVERY_SENTINEL_SUFFIX}`;
 
 const parseRecoverySentinel = (raw: string): ParsedRecoverySentinel | null => {
-  const match = /^(\d+)(?:\s+(pending|quarantined))?$/.exec(raw.trim());
-  if (match === null) {
+  const parts = raw.trim().split(/\s+/);
+  if (parts.length < 1 || parts.length > 3) {
     return null;
   }
-  const untilMs = Number(match[1]);
+  const [untilRaw, stateRaw, fingerprintRaw] = parts;
+  if (untilRaw === undefined || !/^\d+$/.test(untilRaw)) {
+    return null;
+  }
+  const untilMs = Number(untilRaw);
   if (!Number.isSafeInteger(untilMs) || untilMs <= 0) {
     return null;
   }
-  const state: RecoverySentinelState =
-    match[2] === "pending" ? "pending" : match[2] === "quarantined" ? "quarantined" : "legacy";
-  return { untilMs, state };
+  if (stateRaw === undefined) {
+    return { untilMs, state: "legacy", dbFingerprint: null };
+  }
+  if (stateRaw === "quarantined") {
+    if (fingerprintRaw !== undefined) {
+      return null;
+    }
+    return { untilMs, state: "quarantined", dbFingerprint: null };
+  }
+  if (stateRaw === "pending") {
+    if (fingerprintRaw === undefined) {
+      return { untilMs, state: "pending", dbFingerprint: null };
+    }
+    if (!SHA256_HEX_RE.test(fingerprintRaw)) {
+      return null;
+    }
+    return { untilMs, state: "pending", dbFingerprint: fingerprintRaw };
+  }
+  return null;
 };
 
 const writeRecoverySentinel = (
@@ -251,6 +331,7 @@ const writeRecoverySentinel = (
   failClosedUntilMs: number,
   state: Exclude<RecoverySentinelState, "legacy">,
   syncDir: (dirPath: string) => void,
+  dbFingerprint: string | null = null,
 ): void => {
   if (dbPath === ":memory:") {
     return;
@@ -259,10 +340,14 @@ const writeRecoverySentinel = (
   const sentinelDir = NodePath.dirname(sentinelPath);
   NodeFS.mkdirSync(sentinelDir, { recursive: true, mode: 0o700 });
   const tempPath = `${sentinelPath}.${NodeCrypto.randomUUID()}.tmp`;
+  const payload =
+    state === "pending" && dbFingerprint !== null
+      ? `${Math.trunc(failClosedUntilMs)} pending ${dbFingerprint}\n`
+      : `${Math.trunc(failClosedUntilMs)} ${state}\n`;
   let fd: number | null = null;
   try {
     fd = NodeFS.openSync(tempPath, "wx", 0o600);
-    NodeFS.writeFileSync(fd, `${Math.trunc(failClosedUntilMs)} ${state}\n`, "utf8");
+    NodeFS.writeFileSync(fd, payload, "utf8");
     NodeFS.fsyncSync(fd);
     NodeFS.closeSync(fd);
     fd = null;
@@ -286,13 +371,30 @@ const writeRecoverySentinel = (
   }
 };
 
+const verifyDatabaseIntegrity = (db: NodeSqlite.DatabaseSync): void => {
+  const row = db.prepare("PRAGMA integrity_check(1)").get() as
+    | { readonly integrity_check?: unknown }
+    | undefined;
+  if (row?.integrity_check !== "ok") {
+    throw createSqliteCorruptionError(String(row?.integrity_check ?? "unknown"));
+  }
+};
+
 const openDatabaseAt = (dbPath: string): OpenedDatabase => {
   const isMemory = dbPath === ":memory:";
+  const existed = !isMemory && NodeFS.existsSync(dbPath);
   if (!isMemory) {
     NodeFS.mkdirSync(NodePath.dirname(dbPath), { recursive: true, mode: 0o700 });
   }
   const db = new NodeSqlite.DatabaseSync(dbPath, { allowExtension: false });
   try {
+    db.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS};`);
+    // Validate existing on-disk databases before initialization or queries so
+    // partial B-tree/index corruption cannot pass open and serve operations if
+    // a crash dropped the recovery sentinel on a platform without dir fsync.
+    if (existed) {
+      verifyDatabaseIntegrity(db);
+    }
     db.exec(INIT_SQL);
     if (!isMemory) {
       chmodQuiet(dbPath, 0o600);
@@ -333,22 +435,21 @@ const probeDatabaseCorruption = (dbPath: string): "missing" | "healthy" | "corru
   if (dbPath === ":memory:" || !NodeFS.existsSync(dbPath)) {
     return "missing";
   }
-  let handle: OpenedDatabase | null = null;
+  let db: NodeSqlite.DatabaseSync | null = null;
   try {
-    handle = openDatabaseAt(dbPath);
-    const row = handle.db.prepare("PRAGMA integrity_check(1)").get() as
-      | { readonly integrity_check?: unknown }
-      | undefined;
-    return row?.integrity_check === "ok" ? "healthy" : "corrupt";
+    db = new NodeSqlite.DatabaseSync(dbPath, { allowExtension: false });
+    db.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS};`);
+    verifyDatabaseIntegrity(db);
+    return "healthy";
   } catch (error) {
     if (isSqliteCorruptionError(error)) {
       return "corrupt";
     }
     throw error;
   } finally {
-    if (handle !== null) {
+    if (db !== null) {
       try {
-        handle.db.close();
+        db.close();
       } catch {
         // Ignore close errors after integrity probe.
       }
@@ -358,13 +459,17 @@ const probeDatabaseCorruption = (dbPath: string): "missing" | "healthy" | "corru
 
 /**
  * Completes recovery once the fail-closed deadline has elapsed.
- * Probes `dbPath` before quarantining so an already-recovered healthy database
- * (including after an upgrade from a legacy bare-timestamp sentinel or a crash
- * between quarantine and sentinel removal) is preserved untouched, while any
- * remaining corrupt database is quarantined before resuming normal operations.
+ * Only quarantines `dbPath` when an expired `pending` sentinel carries a
+ * database fingerprint matching the file currently on disk. An explicit
+ * `quarantined` sentinel, a mismatched fingerprint (e.g., sentinel-unlink
+ * rollback alongside a replacement DB), or an unfingerprinted legacy sentinel
+ * at expiry never authorizes quarantining the current DB: the stale sentinel is
+ * removed so normal `openDatabaseAt` either preserves a healthy DB or opens a
+ * fresh fail-closed window for any newly corrupted generation.
  */
 const finalizeExpiredRecovery = (
   dbPath: string,
+  parsed: ParsedRecoverySentinel,
   nowMs: number,
   syncDir: (dirPath: string) => void,
 ): string | null => {
@@ -374,12 +479,14 @@ const finalizeExpiredRecovery = (
   const sentinelPath = recoverySentinelPath(dbPath);
   const sentinelDir = NodePath.dirname(sentinelPath);
   let quarantinePath: string | null = null;
-  const status = probeDatabaseCorruption(dbPath);
-  if (status === "corrupt") {
-    quarantinePath = quarantineCorruptDatabase(dbPath, nowMs, syncDir);
-  } else if (status === "missing") {
-    unlinkQuiet(`${dbPath}-wal`);
-    unlinkQuiet(`${dbPath}-shm`);
+  if (parsed.state === "pending" && parsed.dbFingerprint !== null) {
+    const currentFingerprint = fingerprintDatabaseFiles(dbPath);
+    if (currentFingerprint === null) {
+      unlinkQuiet(`${dbPath}-wal`);
+      unlinkQuiet(`${dbPath}-shm`);
+    } else if (currentFingerprint === parsed.dbFingerprint) {
+      quarantinePath = quarantineCorruptDatabase(dbPath, nowMs, syncDir);
+    }
   }
   unlinkQuiet(sentinelPath);
   syncDir(sentinelDir);
@@ -407,17 +514,57 @@ const readRecoverySentinel = (
   const parsed = parseRecoverySentinel(raw);
   if (parsed !== null) {
     if (parsed.untilMs <= nowMs) {
-      finalizeExpiredRecovery(dbPath, nowMs, syncDir);
+      finalizeExpiredRecovery(dbPath, parsed, nowMs, syncDir);
       return 0;
+    }
+    // Upgrade active legacy bare-numeric (or unfingerprinted pending) sentinels
+    // in place while still inside the fail-closed window, keeping the original
+    // deadline so an interrupted legacy recovery quarantines at `untilMs`
+    // without starting a second window.
+    if (
+      parsed.state === "legacy" ||
+      (parsed.state === "pending" && parsed.dbFingerprint === null)
+    ) {
+      try {
+        const status = probeDatabaseCorruption(dbPath);
+        if (status === "corrupt") {
+          const dbFingerprint = fingerprintDatabaseFiles(dbPath);
+          writeRecoverySentinel(
+            dbPath,
+            parsed.untilMs,
+            dbFingerprint !== null ? "pending" : "quarantined",
+            syncDir,
+            dbFingerprint,
+          );
+        } else {
+          writeRecoverySentinel(dbPath, parsed.untilMs, "quarantined", syncDir, null);
+        }
+      } catch {
+        // Keep enforcing the active fail-closed deadline even if upgrading fails.
+      }
     }
     return parsed.untilMs;
   }
-  // Corrupt sentinel file: retain any database in place and fail closed for a fresh TTL window.
+  // Corrupt sentinel file: enforce a fresh TTL window and only bind deferred
+  // quarantine when `dbPath` is actually corrupt right now (never quarantine a
+  // healthy database because of a corrupt sentinel).
   const fallbackUntilMs = nowMs + DPOP_REPLAY_TTL_MS;
   try {
-    writeRecoverySentinel(dbPath, fallbackUntilMs, "pending", syncDir);
+    const status = probeDatabaseCorruption(dbPath);
+    if (status === "corrupt") {
+      const dbFingerprint = fingerprintDatabaseFiles(dbPath);
+      writeRecoverySentinel(
+        dbPath,
+        fallbackUntilMs,
+        dbFingerprint !== null ? "pending" : "quarantined",
+        syncDir,
+        dbFingerprint,
+      );
+    } else {
+      writeRecoverySentinel(dbPath, fallbackUntilMs, "quarantined", syncDir, null);
+    }
   } catch {
-    // Keep the in-memory fail-closed deadline even if rewriting fails.
+    // Keep the in-memory fail-closed deadline even if probing or rewriting fails.
   }
   return fallbackUntilMs;
 };
@@ -466,13 +613,11 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
     ): Effect.Effect<number, DpopReplayStoreError> =>
       Effect.try({
         try: () => {
-          if (failClosedUntilMs === null) {
+          if (failClosedUntilMs === null || (failClosedUntilMs > 0 && nowMs >= failClosedUntilMs)) {
+            if (failClosedUntilMs !== null && failClosedUntilMs > 0) {
+              closeOpenedQuiet();
+            }
             failClosedUntilMs = readRecoverySentinel(dbPath, nowMs, syncDir);
-          }
-          if (failClosedUntilMs > 0 && nowMs >= failClosedUntilMs) {
-            closeOpenedQuiet();
-            finalizeExpiredRecovery(dbPath, nowMs, syncDir);
-            failClosedUntilMs = 0;
           }
           return failClosedUntilMs;
         },
@@ -504,13 +649,26 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
         closeOpenedQuiet();
         const untilMs = Math.max(failClosedUntilMs ?? 0, nowMs + DPOP_REPLAY_TTL_MS);
         failClosedUntilMs = null;
-        // Persist a pending fail-closed deadline and retain the corrupt database in place
-        // for the full TTL window. Because the corrupt file is not moved or replaced until
-        // `untilMs` elapses, a crash or power loss that drops the sentinel directory entry
-        // (including on Windows or filesystems without directory fsync) still re-hits the
-        // corrupt database on restart and stays fail-closed.
+        // Persist a generation-bound pending fail-closed deadline and retain the
+        // corrupt database in place for the full TTL window. Because the corrupt
+        // file is not moved or replaced until `untilMs` elapses (and `openDatabaseAt`
+        // runs `PRAGMA integrity_check(1)` on every existing database), a crash or
+        // power loss that drops the sentinel directory entry (including on Windows
+        // or filesystems without directory fsync) still re-hits corruption on
+        // restart and stays fail-closed. Binding the deadline to the corrupt DB's
+        // SHA-256 ensures a leftover expired sentinel can never authorize
+        // quarantining a newer replacement database generation.
         yield* Effect.try({
-          try: () => writeRecoverySentinel(dbPath, untilMs, "pending", syncDir),
+          try: () => {
+            const dbFingerprint = fingerprintDatabaseFiles(dbPath);
+            writeRecoverySentinel(
+              dbPath,
+              untilMs,
+              dbFingerprint !== null ? "pending" : "quarantined",
+              syncDir,
+              dbFingerprint,
+            );
+          },
           catch: (writeError) =>
             new DpopReplayStoreError({
               operation,
