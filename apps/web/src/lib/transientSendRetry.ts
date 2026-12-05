@@ -60,11 +60,27 @@ export const THIS_MACHINE_NOT_SENT = `${THIS_MACHINE_BUSY_TITLE}, so this was no
 /** What a send says when this machine's connection dropped under it: it may have landed. */
 export const THIS_MACHINE_MAYBE_SENT = `${THIS_MACHINE_BUSY_TITLE} and stopped answering, so this may not have gone through. Check before trying again.`;
 
+/** What a send to another machine says when the connection dropped under it. */
+export const CONNECTION_DROPPED_MAYBE_SENT =
+  "The connection dropped while this was being sent, so it may not have gone through. Check before trying again.";
+
+// A transport error's own words name a library class ("SocketReadError: An
+// error occurred during Read"), not what happened to the message. A sentence
+// such as "<machine> is not connected." is not one of these and is kept.
+const RAW_TRANSPORT_TEXT =
+  /\b(?:Socket(?:Read|Write|Close|Open)Error|RpcClientError|ClientProtocolError|ping timeout|Socket is not connected)\b/i;
+
+/** Whether a failure's text is a transport error's own words, which no composer shows. */
+export function isRawTransportText(message: string): boolean {
+  return RAW_TRANSPORT_TEXT.test(message);
+}
+
 /**
  * The text for a failed send. The app's own machine is never "not connected":
  * a send it did not take while busy says so, instead of the connection's raw
  * "<machine> is not connected." A dropped socket may have carried the request,
- * so it is not called unsent. Another machine keeps the host's own words.
+ * so it is not called unsent, and its own words ("SocketReadError: ...") are
+ * never shown. Another machine keeps the host's words when they are a sentence.
  */
 export function hostSendFailureText(
   error: unknown,
@@ -72,7 +88,18 @@ export function hostSendFailureText(
 ): string {
   if (input.isThisMachine && isUnsentHostFailure(error)) return THIS_MACHINE_NOT_SENT;
   if (input.isThisMachine && isTransientSendFailure(error)) return THIS_MACHINE_MAYBE_SENT;
-  return error instanceof Error && error.message ? error.message : input.fallback;
+  const message = error instanceof Error && error.message ? error.message : input.fallback;
+  if (!isRawTransportText(message)) return message;
+  return input.isThisMachine ? THIS_MACHINE_MAYBE_SENT : CONNECTION_DROPPED_MAYBE_SENT;
+}
+
+/**
+ * The last guard before a composer prints a failure it knows nothing about:
+ * the message as it is, unless it is a transport error's own words.
+ */
+export function composerFailureText(error: unknown, fallback: string): string {
+  const message = error instanceof Error && error.message ? error.message : fallback;
+  return isRawTransportText(message) ? CONNECTION_DROPPED_MAYBE_SENT : message;
 }
 
 export interface TransientRetryOptions {

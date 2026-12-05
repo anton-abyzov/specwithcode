@@ -31,7 +31,7 @@ import {
   useDurableCoordinatorDraft,
   whenHostReady,
 } from "../../lib/durableComposerDraftBindings";
-import { retryTransientSend } from "../../lib/transientSendRetry";
+import { hostSendFailureText, retryTransientSend } from "../../lib/transientSendRetry";
 import { ProjectCoordinatorDetails } from "./ProjectCoordinatorDetails";
 import { ProjectMachineHandoff } from "./ProjectMachineHandoff";
 import { useMachineHandoffRequest } from "./useMachineHandoffRequest";
@@ -1254,9 +1254,14 @@ export function ProjectWorkspaceSurface({
           );
           if (result._tag === "Failure") {
             const e = squashAtomCommandFailure(result);
-            throw e instanceof Error
-              ? e
-              : new Error("Delivery was not confirmed. Retry preserves the same request identity.");
+            // Plain words for a lost connection; the failure itself stays as the cause.
+            throw new Error(
+              hostSendFailureText(e, {
+                isThisMachine: hostIsThisDevice,
+                fallback: "Delivery was not confirmed. Retry preserves the same request identity.",
+              }),
+              { cause: e },
+            );
           }
           onConfirmed?.();
           receipt.acknowledge(commandId);
@@ -1306,6 +1311,7 @@ export function ProjectWorkspaceSurface({
       runAfterSave,
       refreshWorkspace,
       providerEntries,
+      hostIsThisDevice,
     ],
   );
   const coordinatorMessages = coordinatorThread?.projection.messages;

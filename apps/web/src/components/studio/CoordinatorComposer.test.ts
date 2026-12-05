@@ -119,3 +119,49 @@ describe("submitCoordinatorDraft when the box changes during the check", () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 });
+
+describe("submitCoordinatorDraft and a lost connection", () => {
+  const submitFailing = async (error: unknown) => {
+    const onError = vi.fn();
+    const clearSentPrompt = vi.fn();
+    const clearSent = vi.fn();
+    const { composer } = composerWith("Deploy it");
+    await submitCoordinatorDraft({
+      composer: { ...(composer as object), clearSentPrompt } as never,
+      attached: {
+        dismissProblem: vi.fn(),
+        prepare: vi.fn(async () => []),
+        hold: vi.fn(() => () => {}),
+        clearSent,
+      } as never,
+      onAppCommand: null,
+      onSend: async () => {
+        throw error;
+      },
+      onError,
+    });
+    // The draft and its files stay in the box.
+    expect(clearSentPrompt).not.toHaveBeenCalled();
+    expect(clearSent).not.toHaveBeenCalled();
+    return String(onError.mock.lastCall?.[0]);
+  };
+
+  it("never prints a transport error's own words", async () => {
+    for (const words of [
+      "SocketReadError: An error occurred during Read",
+      "RpcClientError: ping timeout",
+    ]) {
+      const shown = await submitFailing(new Error(words));
+      expect(shown).not.toMatch(/SocketReadError|RpcClientError|ping timeout/);
+      expect(shown).toBe(
+        "The connection dropped while this was being sent, so it may not have gone through. Check before trying again.",
+      );
+    }
+  });
+
+  it("keeps what the host said", async () => {
+    expect(await submitFailing(new Error("Choose a model for the coordinator."))).toBe(
+      "Choose a model for the coordinator.",
+    );
+  });
+});
