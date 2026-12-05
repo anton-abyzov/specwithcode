@@ -115,16 +115,35 @@ const answeredSend = (answer: unknown) =>
 
 const SNAPSHOT_QUESTION_PATTERN = /^draft:.+:snapshot:([a-f0-9]{64})$/u;
 
+type RuntimeRequestSlice = Pick<
+  OrchestrationV2RuntimeRequest,
+  "id" | "kind" | "status" | "answers"
+>;
+
+type UserInputTurnItemSlice = {
+  readonly type: string;
+  readonly requestId?: string;
+  readonly questions?: ReadonlyArray<{ readonly id: string }>;
+};
+
+const questionIdsByBaseRequest = (turnItems: ReadonlyArray<UserInputTurnItemSlice> = []) => {
+  const byBase = new Map<string, string[]>();
+  for (const item of turnItems) {
+    if (item.type !== "user_input_request" || item.requestId === undefined) continue;
+    const base = baseRequestId(item.requestId);
+    const list = byBase.get(base) ?? [];
+    for (const question of item.questions ?? []) list.push(question.id);
+    byBase.set(base, list);
+  }
+  return byBase;
+};
+
 /** Snapshot ids on closed reply cards that were never approved with Send. */
 export function unapprovedSnapshotsOnClosedCards(
-  requests: ReadonlyArray<
-    Pick<OrchestrationV2RuntimeRequest, "id" | "kind" | "status" | "answers" | "questions">
-  >,
+  requests: ReadonlyArray<RuntimeRequestSlice>,
+  turnItems: ReadonlyArray<UserInputTurnItemSlice> = [],
 ): ReadonlyArray<string> {
-  const families = new Map<
-    string,
-    Array<Pick<OrchestrationV2RuntimeRequest, "id" | "kind" | "status" | "answers" | "questions">>
-  >();
+  const families = new Map<string, Array<RuntimeRequestSlice>>();
   for (const request of requests) {
     if (request.kind !== "user_input" || !isGmailSendRequestId(request.id)) continue;
     const base = baseRequestId(request.id);
@@ -132,16 +151,17 @@ export function unapprovedSnapshotsOnClosedCards(
     if (group === undefined) families.set(base, [request]);
     else group.push(request);
   }
+  const questionsByBase = questionIdsByBaseRequest(turnItems);
   const unapproved = new Set<string>();
-  for (const group of families.values()) {
+  for (const [base, group] of families.entries()) {
     if (group.some((card) => card.status === "pending")) continue;
     const allSnapshots = new Set<string>();
     const approvedSnapshots = new Set<string>();
+    for (const questionId of questionsByBase.get(base) ?? []) {
+      const match = SNAPSHOT_QUESTION_PATTERN.exec(questionId);
+      if (match !== null) allSnapshots.add(match[1]!);
+    }
     for (const card of group) {
-      for (const question of card.questions ?? []) {
-        const match = SNAPSHOT_QUESTION_PATTERN.exec(question.id);
-        if (match !== null) allSnapshots.add(match[1]!);
-      }
       for (const [key, value] of Object.entries(card.answers ?? {})) {
         const match = SNAPSHOT_QUESTION_PATTERN.exec(key);
         if (match === null) continue;
@@ -158,13 +178,12 @@ export function unapprovedSnapshotsOnClosedCards(
 
 const discardClosedUnapprovedSnapshots = (
   service: Google.GoogleAccountService["Service"],
-  requests: ReadonlyArray<
-    Pick<OrchestrationV2RuntimeRequest, "id" | "kind" | "status" | "answers" | "questions">
-  >,
+  requests: ReadonlyArray<RuntimeRequestSlice>,
+  turnItems: ReadonlyArray<UserInputTurnItemSlice>,
 ) =>
   Effect.gen(function* () {
     if (service.gmailDiscardSendApproval === undefined) return;
-    for (const snapshotId of unapprovedSnapshotsOnClosedCards(requests)) {
+    for (const snapshotId of unapprovedSnapshotsOnClosedCards(requests, turnItems)) {
       yield* service.gmailDiscardSendApproval(snapshotId).pipe(
         Effect.catchDefect(() => Effect.void),
         Effect.ignore,
@@ -224,8 +243,8 @@ const callerRecords = Effect.fn("mcp.google.sendCallerRecords")(function* (opera
   }
   const threads = yield* ThreadManagement.ThreadManagementService;
   const records = yield* threads
-    .getThreadRecords(thread.threadId, ["runs", "runtimeRequests"], {
-      turnItemTypes: [],
+    .getThreadRecords(thread.threadId, ["runs", "runtimeRequests", "turnItems"], {
+      turnItemTypes: ["user_input_request"],
       messageRoles: [],
     })
     .pipe(Effect.mapError(() => failure("The calling thread could not be read.")));
@@ -244,7 +263,7 @@ export const proposeSend = Effect.fn("mcp.google.proposeSend")(function* (
     return yield* failure(`One card holds at most ${MAX_DRAFTS_PER_CARD} drafts.`);
   }
   const { scope, thread, threads, records } = yield* callerRecords("Proposing a reply");
-  yield* discardClosedUnapprovedSnapshots(service, records.runtimeRequests);
+  yield* discardClosedUnapprovedSnapshots(service, records.runtimeRequests, records.turnItems);
   const threadId: ThreadId = thread.threadId;
   const drafts = yield* Effect.forEach(unique, (draftId) =>
     service
@@ -319,17 +338,17 @@ export const sendApproved = Effect.fn("mcp.google.sendApproved")(function* (
   input: { readonly draftId: string; readonly approvalRequestId: string },
 ) {
   const { thread, records } = yield* callerRecords("Sending a reply");
-  yield* discardClosedUnapprovedSnapshots(service, records.runtimeRequests);
+  yield* discardClosedUnapprovedSnapshots(service, records.runtimeRequests, records.turnItems);
   const base = baseRequestId(input.approvalRequestId);
   const prefix = `draft:${input.draftId}:snapshot:`;
   const snapshotIds = [
     ...new Set(
-      records.runtimeRequests
-        .filter((request) => baseRequestId(request.id) === base)
-        .flatMap((request) => [
-          ...Object.keys(request.answers ?? {}),
-          ...(request.questions ?? []).map((question) => question.id),
-        ])
+      [
+        ...records.runtimeRequests
+          .filter((request) => baseRequestId(request.id) === base)
+          .flatMap((request) => Object.keys(request.answers ?? {})),
+        ...(questionIdsByBaseRequest(records.turnItems).get(base) ?? []),
+      ]
         .filter((id) => id.startsWith(prefix))
         .map((id) => id.slice(prefix.length)),
     ),

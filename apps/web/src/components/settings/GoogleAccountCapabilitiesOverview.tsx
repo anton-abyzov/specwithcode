@@ -8,7 +8,7 @@
  * @module GoogleAccountCapabilitiesOverview
  */
 import type { GoogleService } from "@specweave-studio/contracts";
-import { LockIcon, ShieldCheckIcon } from "lucide-react";
+import { LayersIcon, ShieldCheckIcon } from "lucide-react";
 
 import { useTx } from "../../i18n";
 import { Badge } from "../ui/badge";
@@ -114,7 +114,7 @@ export function GoogleAccountCapabilitiesOverview(props: GoogleAccountCapabiliti
         data-testid="google-permission-stack"
       >
         <div className="flex items-center gap-1.5 font-medium text-foreground">
-          <LockIcon className="size-3.5 shrink-0" aria-hidden />
+          <LayersIcon className="size-3.5 shrink-0" aria-hidden />
           <span>{tx("How permissions stack")}</span>
         </div>
         <ol className="grid gap-1 text-muted-foreground sm:grid-cols-3 sm:gap-3">

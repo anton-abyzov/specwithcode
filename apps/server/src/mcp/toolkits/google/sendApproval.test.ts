@@ -166,37 +166,53 @@ describe("sendRefusal", () => {
     const c1 = sendRequestId(base.threadId, [s1, s2, s3]);
     const c2 = sendRequestId(base.threadId, [s4]);
     const c3 = sendRequestId(base.threadId, [s5]);
-    const unapproved = unapprovedSnapshotsOnClosedCards([
-      {
-        id: c1,
-        kind: "user_input",
-        status: "resolved",
-        questions: [
-          { id: draftQuestionId("d1", s1), header: "", question: "", options: [] },
-          { id: draftQuestionId("d2", s2), header: "", question: "", options: [] },
-          { id: draftQuestionId("d3", s3), header: "", question: "", options: [] },
-        ],
-        answers: {
-          [draftQuestionId("d1", s1)]: "Send",
-          [draftQuestionId("d2", s2)]: ["Send"],
-          [draftQuestionId("d3", s3)]: "Don't send",
+    const unapproved = unapprovedSnapshotsOnClosedCards(
+      [
+        {
+          id: c1,
+          kind: "user_input",
+          status: "resolved",
+          answers: {
+            [draftQuestionId("d1", s1)]: "Send",
+            [draftQuestionId("d2", s2)]: ["Send"],
+            [draftQuestionId("d3", s3)]: "Don't send",
+          },
         },
-      },
-      {
-        id: c2,
-        kind: "user_input",
-        status: "cancelled",
-        questions: [{ id: draftQuestionId("d4", s4), header: "", question: "", options: [] }],
-        answers: undefined,
-      },
-      {
-        id: c3,
-        kind: "user_input",
-        status: "pending",
-        questions: [{ id: draftQuestionId("d5", s5), header: "", question: "", options: [] }],
-        answers: undefined,
-      },
-    ]);
+        {
+          id: c2,
+          kind: "user_input",
+          status: "cancelled",
+          answers: undefined,
+        },
+        {
+          id: c3,
+          kind: "user_input",
+          status: "pending",
+          answers: undefined,
+        },
+      ],
+      [
+        {
+          type: "user_input_request",
+          requestId: c1,
+          questions: [
+            { id: draftQuestionId("d1", s1) },
+            { id: draftQuestionId("d2", s2) },
+            { id: draftQuestionId("d3", s3) },
+          ],
+        },
+        {
+          type: "user_input_request",
+          requestId: c2,
+          questions: [{ id: draftQuestionId("d4", s4) }],
+        },
+        {
+          type: "user_input_request",
+          requestId: c3,
+          questions: [{ id: draftQuestionId("d5", s5) }],
+        },
+      ],
+    );
     expect(unapproved).toEqual([s3, s4]);
   });
 });

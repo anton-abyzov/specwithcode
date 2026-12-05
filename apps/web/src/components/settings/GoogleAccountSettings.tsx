@@ -290,11 +290,11 @@ export function GoogleAccountSettingsPanel() {
       accountId === undefined
         ? []
         : (accountsOf(status).find((account) => account.id === accountId)?.services ?? granted);
-    const services =
+    const services: GoogleService[] =
       overrideServices !== undefined
         ? [...overrideServices]
         : accountId !== undefined && selected !== null && accountId !== selected.id
-          ? [...(base.length > 0 ? base : ["calendar", "gmail", "drive"])]
+          ? [...(base.length > 0 ? base : (["calendar", "gmail", "drive"] as const))]
           : [...wantedFrom(base)];
     void run("Could not start Google sign-in", () =>
       startSignIn({
@@ -824,7 +824,7 @@ export function GoogleAccountSettingsPanel() {
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   size="xs"
-                  variant="ghost-muted"
+                  variant="outline"
                   disabled={!canWrite || busy}
                   onClick={() => setEditingPermissions(true)}
                 >
@@ -847,7 +847,7 @@ export function GoogleAccountSettingsPanel() {
                       {pendingGrants.length === 0 && !untickedGranted ? (
                         <Button
                           size="xs"
-                          variant="ghost-muted"
+                          variant="outline"
                           onClick={() => setEditingPermissions(false)}
                         >
                           {tx("Hide")}
