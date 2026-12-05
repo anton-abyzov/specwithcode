@@ -324,13 +324,21 @@ export function nextBoardPromotions(
  */
 export function boardWaitingEvidence(
   cards: ReadonlyArray<Pick<ProjectBoardCard, "incrementId" | "column" | "status">>,
-  threads: ReadonlyMap<string, ReadonlyArray<{ readonly tone: string }>>,
+  threads: ReadonlyMap<
+    string,
+    ReadonlyArray<{ readonly tone: string; readonly needsYou?: boolean }>
+  >,
 ): ReadonlySet<string> {
   const ids = new Set<string>();
   for (const card of cards) {
     if (card.column === "done" || card.column === "review" || isParkedIncrementStatus(card.status))
       continue;
-    if ((threads.get(card.incrementId) ?? []).some((thread) => thread.tone === "waiting")) {
+    if (
+      (threads.get(card.incrementId) ?? []).some(
+        (thread) =>
+          thread.needsYou === true || thread.tone === "waiting" || thread.tone === "limited",
+      )
+    ) {
       ids.add(card.incrementId);
     }
   }
@@ -397,7 +405,13 @@ export function boardCardReadyToClose(
   card: Pick<ProjectBoardCard, "column" | "tasks"> &
     Partial<Pick<ProjectBoardCard, "status" | "columnReason" | "paused">>,
 ): boolean {
-  if (card.column === "done" || boardCardPaused(card)) return false;
+  if (
+    card.column === "done" ||
+    boardCardPaused(card) ||
+    (card.status !== undefined && isParkedIncrementStatus(card.status))
+  ) {
+    return false;
+  }
   if (card.columnReason === "tasks") return true;
   if (card.tasks.total > 0 && card.tasks.done >= card.tasks.total) return true;
   if (card.status !== undefined && READY_TO_CLOSE_STATUSES.has(card.status.trim().toLowerCase())) {
@@ -627,10 +641,11 @@ export function boardHealthOptions(
   cards: ReadonlyArray<HealthCard>,
   threadsByIncrement: ReadonlyMap<string, ReadonlyArray<{ readonly tone: string }>>,
   now: number,
+  routineExceptions = 0,
 ): BoardHealthOption[] {
   const counts: Record<BoardHealthFilterId, number> = {
     live: 0,
-    ready: 0,
+    ready: routineExceptions,
     blocked: 0,
     needsFix: 0,
     stalled: 0,
@@ -798,6 +813,7 @@ export interface BoardRoutineException {
   readonly statusLabel: string;
   readonly reason: string;
   readonly threadId: string | null;
+  readonly environmentId?: string | undefined;
   readonly lastRunAt: string | null;
   readonly updatedAt: string | null;
 }
@@ -807,36 +823,48 @@ export interface BoardRoutineInput {
   readonly projectId: string;
   readonly title: string;
   readonly enabled: boolean;
-  readonly threadId: string | null;
-  readonly lastRunStatus: "never" | "running" | "succeeded" | "failed";
-  readonly lastRunError: string | null;
-  readonly lastRunAt: string | null;
-  readonly updatedAt: string;
+  readonly threadId?: string | null | undefined;
+  readonly environmentId?: string | undefined;
+  readonly lastRunStatus?: string | null | undefined;
+  readonly lastRunError?: string | null | undefined;
+  readonly lastRunAt?: string | null | undefined;
+  readonly updatedAt?: string | null | undefined;
   readonly brief?: { readonly prepareOnly?: boolean | undefined } | null | undefined;
 }
 
 export interface BoardRoutineThreadState {
   readonly tone: string;
   readonly status: string;
+  readonly needsYou?: boolean | undefined;
+}
+
+function routineThreadKey(environmentId: string | undefined, threadId: string): string {
+  return environmentId !== undefined ? `${environmentId}\u0000${threadId}` : threadId;
 }
 
 /**
  * Scheduled routines that need a person's attention right now, scoped to the
- * active project and enabled routines only. Quiet healthy routines never
- * appear on the Board. Any routine whose thread is already shown on an
- * increment card is skipped so it is not duplicated.
+ * active project (or pre-scoped across linked runner + local copy when
+ * `projectId` is `null`) and enabled routines only. Quiet healthy routines
+ * never appear on the Board. Failed routines always surface; waiting/draft
+ * routines whose thread is already shown on a visible Needs you increment card
+ * are skipped so they are not duplicated.
  */
 export function boardExceptionRoutines(
   tasks: ReadonlyArray<BoardRoutineInput>,
-  projectId: string,
+  projectId: string | null,
   threadsById: ReadonlyMap<string, BoardRoutineThreadState>,
   incrementThreadIds: ReadonlySet<string>,
 ): BoardRoutineException[] {
   const result: BoardRoutineException[] = [];
   for (const task of tasks) {
-    if (task.projectId !== projectId || !task.enabled) continue;
-    if (task.threadId !== null && incrementThreadIds.has(task.threadId)) continue;
-    const thread = task.threadId !== null ? threadsById.get(task.threadId) : undefined;
+    if ((projectId !== null && task.projectId !== projectId) || !task.enabled) continue;
+    const threadId = task.threadId ?? null;
+    const lastRunAt = task.lastRunAt ?? null;
+    const updatedAt = task.updatedAt ?? "";
+    const scopedKey = threadId !== null ? routineThreadKey(task.environmentId, threadId) : null;
+    const thread =
+      threadId !== null ? (threadsById.get(scopedKey!) ?? threadsById.get(threadId)) : undefined;
     const kind = classifyBoardCardKind({ incrementId: "", title: task.title });
     if (task.lastRunStatus === "failed") {
       result.push({
@@ -846,13 +874,20 @@ export function boardExceptionRoutines(
         exception: "failed",
         statusLabel: "Failed",
         reason: task.lastRunError?.trim() || "Last run failed",
-        threadId: task.threadId,
-        lastRunAt: task.lastRunAt,
-        updatedAt: task.updatedAt,
+        threadId,
+        ...(task.environmentId !== undefined ? { environmentId: task.environmentId } : {}),
+        lastRunAt,
+        updatedAt,
       });
       continue;
     }
-    if (thread?.tone === "waiting") {
+    if (
+      threadId !== null &&
+      (incrementThreadIds.has(scopedKey!) || incrementThreadIds.has(threadId))
+    ) {
+      continue;
+    }
+    if (thread?.needsYou === true || thread?.tone === "waiting" || thread?.tone === "limited") {
       result.push({
         id: task.id,
         title: task.title,
@@ -860,9 +895,10 @@ export function boardExceptionRoutines(
         exception: "waiting",
         statusLabel: "Answer needed",
         reason: thread.status.trim() || "Waiting on your reply",
-        threadId: task.threadId,
-        lastRunAt: task.lastRunAt,
-        updatedAt: task.updatedAt,
+        threadId,
+        ...(task.environmentId !== undefined ? { environmentId: task.environmentId } : {}),
+        lastRunAt,
+        updatedAt,
       });
       continue;
     }
@@ -880,9 +916,10 @@ export function boardExceptionRoutines(
         exception: "draft",
         statusLabel: "Draft ready",
         reason: "Prepared for your review. Settle its thread once posted or dismissed.",
-        threadId: task.threadId,
-        lastRunAt: task.lastRunAt,
-        updatedAt: task.updatedAt,
+        threadId,
+        ...(task.environmentId !== undefined ? { environmentId: task.environmentId } : {}),
+        lastRunAt,
+        updatedAt,
       });
     }
   }

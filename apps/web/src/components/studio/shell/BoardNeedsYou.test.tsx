@@ -10,7 +10,7 @@ import { act, cloneElement, type ReactElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { EnvironmentThreadShell } from "../../../studio/shellModel";
+import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import type { ProjectPaneBarProps } from "./ProjectPaneBar";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -18,6 +18,9 @@ import type { ProjectPaneBarProps } from "./ProjectPaneBar";
 const runtime = vi.hoisted(() => ({
   reply: null as ProjectBoardResult | null,
   routines: [] as Array<Record<string, unknown>>,
+  routinesByEnv: new Map<string, Array<Record<string, unknown>>>(),
+  projects: [] as Array<Record<string, unknown>>,
+  environments: [] as Array<Record<string, unknown>>,
   refresh: vi.fn(),
   working: {
     byIncrement: new Map<string, unknown[]>(),
@@ -45,21 +48,35 @@ vi.mock("../../../studio/projectWorkspace", () => ({
     boardMove: { label: "Move increment" },
   },
 }));
+vi.mock("../../../state/entities", () => ({
+  useProjects: () => runtime.projects,
+}));
+vi.mock("../../../state/environments", () => ({
+  useEnvironments: () => ({ environments: runtime.environments }),
+}));
 vi.mock("../../../state/server", () => ({
   serverEnvironment: {
-    scheduledTasksLive: () => ({ kind: "routines" }),
+    scheduledTasksLive: ({ environmentId }: { environmentId: string }) => ({
+      kind: "routines",
+      environmentId,
+    }),
   },
 }));
 vi.mock("../../../state/use-atom-command", () => ({
   useAtomCommand: () => async () => ({ _tag: "Success" as const, value: undefined }),
 }));
 vi.mock("../../../state/query", () => ({
-  useEnvironmentQuery: (atom: { kind: string } | null) =>
+  useEnvironmentQuery: (atom: { kind: string; environmentId?: string } | null) =>
     atom === null
       ? { data: undefined, error: null, isPending: false, refresh: runtime.refresh }
       : atom.kind === "routines"
         ? {
-            data: { tasks: runtime.routines },
+            data: {
+              tasks:
+                atom.environmentId && runtime.routinesByEnv.has(atom.environmentId)
+                  ? runtime.routinesByEnv.get(atom.environmentId)!
+                  : runtime.routines,
+            },
             error: null,
             isPending: false,
             refresh: runtime.refresh,
@@ -96,14 +113,16 @@ const card = (
   title: incrementId,
   column,
   status: column === "done" ? "completed" : column === "planned" ? "planned" : "active",
+  blocked: false,
   tasks: { total: 4, done: column === "review" ? 4 : 1 },
   pullRequests: [],
-  reasons: [],
+  specPath: `/repo/.specweave/increments/${incrementId}/spec.md`,
   updatedAt: "2026-11-14T11:00:00.000Z",
   ...overrides,
 });
 
 const board = (cards: ProjectBoardCard[]): ProjectBoardResult => ({
+  projectId,
   cards,
   counts: {
     planned: cards.filter((c) => c.column === "planned").length,
@@ -111,7 +130,6 @@ const board = (cards: ProjectBoardCard[]): ProjectBoardResult => ({
     review: cards.filter((c) => c.column === "review").length,
     done: cards.filter((c) => c.column === "done").length,
   },
-  source: { kind: "checkout", name: "main" },
 });
 
 const threadShell = (id: string, title: string, pendingApproval = false): EnvironmentThreadShell =>
@@ -133,10 +151,13 @@ const threadShell = (id: string, title: string, pendingApproval = false): Enviro
   }) as unknown as EnvironmentThreadShell;
 
 const bar: ProjectPaneBarProps = {
-  pane: "board",
-  onSelect: () => undefined,
+  tab: "board",
+  onTabChange: () => undefined,
   counts: {},
-  boardTab: true,
+  onNewThread: () => undefined,
+  expanded: false,
+  onToggleExpanded: () => undefined,
+  onClose: () => undefined,
 };
 
 describe("BoardPane Needs you, Kind filter, and routine exceptions", () => {
@@ -150,6 +171,9 @@ describe("BoardPane Needs you, Kind filter, and routine exceptions", () => {
     root = createRoot(container);
     runtime.reply = null;
     runtime.routines = [];
+    runtime.routinesByEnv = new Map();
+    runtime.projects = [];
+    runtime.environments = [];
     runtime.working = {
       byIncrement: new Map(),
       multiMachine: false,
@@ -313,10 +337,183 @@ describe("BoardPane Needs you, Kind filter, and routine exceptions", () => {
     expect(groupCards("active")).toEqual(["0201-eng", "0202-mkt"]);
   });
 
-  it("hides the Kind filter strip when only engineering increments and no routine exceptions exist", async () => {
+  it("always shows all four Kind filter choices with counts even on an engineering-only board", async () => {
     runtime.reply = board([card("0301-eng", "active", { kind: "engineering" })]);
     runtime.routines = [];
     await render();
-    expect(container.querySelector(".sws-board-kind")).toBeNull();
+    const kindPill = (kind: string) =>
+      container.querySelector(`[data-kind="${kind}"]`) as HTMLButtonElement;
+    expect(kindPill("all")?.textContent).toContain("All");
+    expect(kindPill("all")?.textContent).toContain("1");
+    expect(kindPill("engineering")?.textContent).toContain("Engineering");
+    expect(kindPill("engineering")?.textContent).toContain("1");
+    expect(kindPill("marketing")?.textContent).toContain("Marketing");
+    expect(kindPill("marketing")?.textContent).toContain("0");
+    expect(kindPill("routines")?.textContent).toContain("Routines");
+    expect(kindPill("routines")?.textContent).toContain("0");
+  });
+
+  it("includes routine exceptions in the Needs you health pill while keeping increment count separate", async () => {
+    runtime.reply = board([card("0401-eng", "active", { kind: "engineering" })]);
+    runtime.routines = [
+      {
+        id: "r-fail",
+        projectId,
+        title: "Nightly sync",
+        enabled: true,
+        threadId: null,
+        lastRunStatus: "failed",
+        lastRunError: "HTTP 502",
+        lastRunAt: "2026-11-14T11:50:00.000Z",
+        updatedAt: "2026-11-14T11:50:00.000Z",
+      },
+    ];
+    await render();
+    expect(container.querySelector("[data-not-done]")?.getAttribute("data-not-done")).toBe("1");
+    const needsYouPill = container.querySelector(
+      '[data-health="ready"]',
+    ) as HTMLButtonElement | null;
+    expect(needsYouPill).not.toBeNull();
+    expect(needsYouPill?.textContent).toContain("Needs you");
+    expect(needsYouPill?.textContent).toContain("1");
+  });
+
+  it("surfaces a failed routine even when its thread is bound to an increment absent from the board", async () => {
+    const failedThread = threadShell("t-orphan", "Orphan routine thread", false);
+    runtime.reply = board([card("0501-other", "active", { kind: "engineering" })]);
+    runtime.working.byIncrement.set("0502-missing", [
+      {
+        thread: failedThread,
+        tone: "idle",
+        status: null,
+        updatedAt: "2026-11-14T11:30:00.000Z",
+        machine: { label: "M5", remote: false, state: "online", executionMachineId: environmentId },
+        color: "blue",
+        binding: "claim",
+        boundTaskId: "T-01",
+        boundAt: "2026-11-14T11:30:00.000Z",
+      },
+    ]);
+    runtime.routines = [
+      {
+        id: "r-orphan-fail",
+        projectId,
+        title: "Orphan failed routine",
+        enabled: true,
+        threadId: "t-orphan",
+        lastRunStatus: "failed",
+        lastRunError: "Rate limited",
+        lastRunAt: "2026-11-14T11:50:00.000Z",
+        updatedAt: "2026-11-14T11:50:00.000Z",
+      },
+    ];
+    await render([failedThread]);
+    expect(routineIds()).toEqual(["r-orphan-fail"]);
+  });
+
+  it("reads coordinator-following routine exceptions from the online linked runner", async () => {
+    const RUNNER_ENV = EnvironmentId.make("env-runner");
+    const RUNNER_PROJECT = ProjectId.make("proj-runner");
+    const runnerThread = {
+      ...threadShell("t-runner-routine", "Runner routine thread", false),
+      environmentId: RUNNER_ENV,
+      projectId: RUNNER_PROJECT,
+    } as unknown as EnvironmentThreadShell;
+
+    runtime.environments = [
+      { environmentId, connection: { phase: "connected" } },
+      { environmentId: RUNNER_ENV, connection: { phase: "connected" } },
+    ];
+    runtime.projects = [
+      {
+        id: projectId,
+        environmentId,
+        workspaceSettings: {
+          logicalProject: { id: "lp-1" },
+          coordinatorBinding: {
+            state: "transferred",
+            successor: { environmentId: RUNNER_ENV, projectId: RUNNER_PROJECT },
+          },
+        },
+      },
+      {
+        id: RUNNER_PROJECT,
+        environmentId: RUNNER_ENV,
+        workspaceSettings: {
+          logicalProject: { id: "lp-1" },
+          coordinatorBinding: { state: "active", routineOwner: true },
+        },
+      },
+    ];
+    runtime.reply = board([card("0601-eng", "active", { kind: "engineering" })]);
+    runtime.routinesByEnv.set(RUNNER_ENV, [
+      {
+        id: "r-linked-fail",
+        projectId: RUNNER_PROJECT,
+        title: "Linked runner digest",
+        enabled: true,
+        ownThread: true,
+        threadId: "t-runner-routine",
+        schedule: { type: "fixed_time", timeOfDay: "09:00" },
+        lastRunStatus: "failed",
+        lastRunError: "Runner token expired",
+        lastRunAt: "2026-11-14T11:55:00.000Z",
+        updatedAt: "2026-11-14T11:55:00.000Z",
+      },
+    ]);
+    runtime.routinesByEnv.set(environmentId, []);
+
+    const opened: Array<{ id: string; env: string }> = [];
+    await render([runnerThread], (t) => opened.push({ id: t.id, env: t.environmentId }));
+    expect(routineIds()).toEqual(["r-linked-fail"]);
+    const routineBtn = container.querySelector(
+      '[data-board-routine="r-linked-fail"] button',
+    ) as HTMLButtonElement;
+    await act(async () => routineBtn.click());
+    expect(opened).toEqual([{ id: "t-runner-routine", env: RUNNER_ENV }]);
+  });
+
+  it("promotes an active increment when its failed thread still reports a live blocker (needsYou)", async () => {
+    const blockerThread = threadShell("t-blocker", "Blocker thread", false);
+    runtime.reply = board([card("0701-blocker", "active", { kind: "engineering" })]);
+    runtime.working.byIncrement.set("0701-blocker", [
+      {
+        thread: blockerThread,
+        tone: "failed",
+        needsYou: true,
+        status: "Blocked",
+        updatedAt: "2026-11-14T11:30:00.000Z",
+        machine: { label: "M5", remote: false, state: "online", executionMachineId: environmentId },
+        color: "blue",
+        binding: "claim",
+        boundTaskId: "T-01",
+        boundAt: "2026-11-14T11:30:00.000Z",
+      },
+    ]);
+    await render([blockerThread]);
+    expect(groupCards("review")).toEqual(["0701-blocker"]);
+    expect(groupCards("active")).toEqual([]);
+  });
+
+  it("does not offer closure on a parked backlog card even when all its tasks are done", async () => {
+    runtime.reply = board([
+      card("0801-parked", "planned", {
+        status: "backlog",
+        tasks: { done: 2, total: 2 },
+      }),
+    ]);
+    await render();
+    const parkedToggle = container.querySelector(
+      '[data-group="parked"] button[aria-expanded]',
+    ) as HTMLButtonElement | null;
+    if (parkedToggle && parkedToggle.getAttribute("aria-expanded") === "false") {
+      await act(async () => parkedToggle.click());
+    }
+    const parkedCard = container.querySelector('[data-board-card="0801-parked"]')!;
+    const menuItems = [...parkedCard.querySelectorAll('[role="menuitem"]')].map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(menuItems).not.toContain("Close (run gate)");
+    expect(menuItems).not.toContain("Complete");
   });
 });

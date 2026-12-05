@@ -20,7 +20,7 @@ import { useEnvironments } from "../../../state/environments";
 import { useMachineIdentities } from "../../../studio/machineIdentity";
 import { useMachineNicknames } from "../../../studio/machineNickname";
 import { BOARD_CARD_THREADS, boardThreadOrder } from "../../../studio/projectBoardModel";
-import { threadAttentionNote } from "../../../studio/projectWorkspaceModel";
+import { projectThreadGroup, threadAttentionNote } from "../../../studio/projectWorkspaceModel";
 import {
   THREAD_TONE_LABELS,
   threadStatusWord,
@@ -42,6 +42,8 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 export interface BoardThread {
   readonly thread: EnvironmentThreadShell;
   readonly tone: ThreadTone;
+  /** True when the Threads pane groups this thread in "Needs you". */
+  readonly needsYou?: boolean;
   /** "Working", "Needs you"…; null once resolved. */
   readonly status: string | null;
   readonly updatedAt: string;
@@ -290,6 +292,7 @@ export function useBoardThreads(input: {
       held.push({
         thread,
         tone: threadTone(thread, offline),
+        needsYou: projectThreadGroup(thread, offline) === "Needs you",
         status: threadStatusWord(
           thread,
           offline,

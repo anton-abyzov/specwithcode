@@ -887,8 +887,14 @@ export function useThreadIncrementState(input: {
   }
   return state;
 }
-const ENVIRONMENTS = { environments: MACHINES.map((machine) => ({ ...machine })) };
+const ENVIRONMENTS = {
+  environments: MACHINES.map((machine) => ({
+    ...machine,
+    connection: { phase: machine.environmentId === "spare" ? "disconnected" : "connected" },
+  })),
+};
 export const useEnvironments = () => ENVIRONMENTS;
+export const useProjects = () => [];
 const UNREACHABLE: ReadonlySet<string> = new Set(["spare"]);
 export const useUnreachableHosts = () => UNREACHABLE;
 // No machine judged yet: the threads list reads its machines as they are.

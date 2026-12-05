@@ -78,7 +78,11 @@ import {
   type BoardRoutineException,
 } from "../../../studio/projectBoardModel";
 import { projectWorkspace } from "../../../studio/projectWorkspace";
+import { routineFollowsCoordinator, routineRunnerOf } from "../../../studio/routineRunner";
+import { useProjects } from "../../../state/entities";
+import { useEnvironments } from "../../../state/environments";
 import { serverEnvironment } from "../../../state/server";
+import { projectThreadGroup } from "../../../studio/projectWorkspaceModel";
 import {
   compactAge,
   nowFromMinute,
@@ -346,58 +350,122 @@ function BoardCards({
     () => (data ? boardWithPromotions(data, promotions.ids, waitingIds) : null),
     [data, promotions.ids, waitingIds],
   );
+  const projects = useProjects();
+  const { environments } = useEnvironments();
+  const runner = useMemo(() => {
+    const connectedById = new Map(
+      environments.map((env) => [env.environmentId, env.connection?.phase === "connected"]),
+    );
+    return routineRunnerOf(
+      projects.find((p) => p.environmentId === environmentId && p.id === projectId),
+      projects,
+      (member) => connectedById.get(member.environmentId) === true,
+    );
+  }, [environmentId, environments, projectId, projects]);
+  const runnerEnvironmentId = runner?.online ? runner.member.environmentId : environmentId;
+  const runnerProjectId = runner?.online ? runner.member.id : projectId;
   const routinesAtom = useMemo(
     () =>
       typeof serverEnvironment?.scheduledTasksLive === "function"
+        ? serverEnvironment.scheduledTasksLive({ environmentId: runnerEnvironmentId, input: {} })
+        : null,
+    [runnerEnvironmentId],
+  );
+  const hereRoutinesAtom = useMemo(
+    () =>
+      runner?.online && typeof serverEnvironment?.scheduledTasksLive === "function"
         ? serverEnvironment.scheduledTasksLive({ environmentId, input: {} })
         : null,
-    [environmentId],
+    [environmentId, runner?.online],
   );
   const routinesQuery = useEnvironmentQuery(routinesAtom);
-  const routineTasks = useMemo(
-    () => (Array.isArray(routinesQuery.data?.tasks) ? routinesQuery.data.tasks : []),
-    [routinesQuery.data],
-  );
+  const hereRoutinesQuery = useEnvironmentQuery(hereRoutinesAtom);
+  const routineTasks = useMemo(() => {
+    const listed = (
+      Array.isArray(routinesQuery.data?.tasks) ? routinesQuery.data.tasks : []
+    ).filter((t) => t.projectId === runnerProjectId);
+    const main = (runner ? listed.filter(routineFollowsCoordinator) : listed).map((t) => ({
+      ...t,
+      environmentId: runnerEnvironmentId,
+    }));
+    const here = runner
+      ? (runner.online
+          ? (Array.isArray(hereRoutinesQuery.data?.tasks)
+              ? hereRoutinesQuery.data.tasks
+              : []
+            ).filter((t) => t.projectId === projectId)
+          : listed
+        )
+          .filter((t) => !routineFollowsCoordinator(t))
+          .map((t) => ({ ...t, environmentId }))
+      : [];
+    return [...main, ...here];
+  }, [
+    environmentId,
+    hereRoutinesQuery.data,
+    projectId,
+    routinesQuery.data,
+    runner,
+    runnerEnvironmentId,
+    runnerProjectId,
+  ]);
   const threadsById = useMemo(() => {
-    const map = new Map<string, { tone: string; status: string }>();
+    const map = new Map<string, { tone: string; status: string; needsYou: boolean }>();
     for (const thread of threads) {
-      if (thread.deletedAt != null || thread.environmentId !== environmentId) continue;
+      if (thread.deletedAt != null) continue;
       const tone = threadTone(thread);
-      map.set(thread.id, { tone, status: threadStatusWord(thread) ?? "" });
+      map.set(`${thread.environmentId}\u0000${thread.id}`, {
+        tone,
+        status: threadStatusWord(thread) ?? "",
+        needsYou: projectThreadGroup(thread) === "Needs you",
+      });
     }
     return map;
-  }, [environmentId, threads]);
+  }, [threads]);
   const threadShellsById = useMemo(() => {
     const map = new Map<string, EnvironmentThreadShell>();
     for (const thread of threads) {
-      if (thread.deletedAt != null || thread.environmentId !== environmentId) continue;
-      map.set(thread.id, thread);
+      if (thread.deletedAt != null) continue;
+      map.set(`${thread.environmentId}\u0000${thread.id}`, thread);
     }
     return map;
-  }, [environmentId, threads]);
+  }, [threads]);
   const incrementThreadIds = useMemo(() => {
     const ids = new Set<string>();
-    for (const list of working.byIncrement.values()) {
-      for (const entry of list) ids.add(entry.thread.id);
+    const visibleReviewIds = new Set(
+      (board?.cards ?? []).filter((c) => c.column === "review").map((c) => c.incrementId),
+    );
+    for (const [incrementId, list] of working.byIncrement) {
+      if (!visibleReviewIds.has(incrementId)) continue;
+      for (const entry of list) {
+        ids.add(`${entry.thread.environmentId}\u0000${entry.thread.id}`);
+      }
     }
     return ids;
-  }, [working.byIncrement]);
+  }, [board?.cards, working.byIncrement]);
   const exceptionRoutines = useMemo(
-    () => boardExceptionRoutines(routineTasks, projectId, threadsById, incrementThreadIds),
-    [incrementThreadIds, projectId, routineTasks, threadsById],
+    () => boardExceptionRoutines(routineTasks, null, threadsById, incrementThreadIds),
+    [incrementThreadIds, routineTasks, threadsById],
   );
   const kindCounts = useMemo(() => {
+    let openIncrements = 0;
     let engineering = 0;
     let marketing = 0;
     for (const card of board?.cards ?? []) {
       if (card.column === "done") continue;
+      openIncrements += 1;
       if (boardCardKind(card) === "marketing") marketing += 1;
       else engineering += 1;
     }
     for (const routine of exceptionRoutines) {
       if (routine.kind === "marketing") marketing += 1;
     }
-    return { engineering, marketing, routines: exceptionRoutines.length };
+    return {
+      all: openIncrements + exceptionRoutines.length,
+      engineering,
+      marketing,
+      routines: exceptionRoutines.length,
+    };
   }, [board, exceptionRoutines]);
   const groups = useMemo(() => boardGroups(board?.cards ?? []), [board]);
   const counts = useMemo(
@@ -405,8 +473,11 @@ function BoardCards({
     [board],
   );
   const healthOptions = useMemo(
-    () => (board ? boardHealthOptions(board.cards, working.byIncrement, now) : []),
-    [board, now, working.byIncrement],
+    () =>
+      board
+        ? boardHealthOptions(board.cards, working.byIncrement, now, exceptionRoutines.length)
+        : [],
+    [board, exceptionRoutines.length, now, working.byIncrement],
   );
   const moveCard = useCallback(
     async (incrementId: string, target: ProjectBoardMoveTarget) => {
@@ -802,7 +873,9 @@ function BoardCards({
                   now={now}
                   thread={
                     routine.threadId !== null
-                      ? (threadShellsById.get(routine.threadId) ?? null)
+                      ? (threadShellsById.get(
+                          `${routine.environmentId ?? environmentId}\u0000${routine.threadId}`,
+                        ) ?? null)
                       : null
                   }
                   onOpenThread={onOpenThread}
@@ -1033,13 +1106,11 @@ const NO_THREADS: ReadonlyArray<never> = [];
 const NO_ROUTINES: ReadonlyArray<BoardRoutineException> = [];
 
 /**
- * Top-level kind filter (`All | Engineering | Marketing | Routines`).
- * Shown only when the board has marketing work or routine exceptions, or
- * while a non-`all` filter is active (keeping `All` clickable even if the
- * last exception clears).
+ * Top-level kind filter (`All | Engineering | Marketing | Routines`) with counts.
  */
 function BoardKindStrip(props: {
   readonly counts: {
+    readonly all: number;
     readonly engineering: number;
     readonly marketing: number;
     readonly routines: number;
@@ -1047,18 +1118,12 @@ function BoardKindStrip(props: {
   readonly pick: BoardKindFilterId;
   readonly onPick: (next: BoardKindFilterId) => void;
 }) {
-  const show = props.counts.marketing > 0 || props.counts.routines > 0 || props.pick !== "all";
-  if (!show) return null;
-  const items: Array<{ readonly id: BoardKindFilterId; readonly count?: number }> = [{ id: "all" }];
-  if (props.counts.engineering > 0 || props.pick === "engineering") {
-    items.push({ id: "engineering", count: props.counts.engineering });
-  }
-  if (props.counts.marketing > 0 || props.pick === "marketing") {
-    items.push({ id: "marketing", count: props.counts.marketing });
-  }
-  if (props.counts.routines > 0 || props.pick === "routines") {
-    items.push({ id: "routines", count: props.counts.routines });
-  }
+  const items: ReadonlyArray<{ readonly id: BoardKindFilterId; readonly count: number }> = [
+    { id: "all", count: props.counts.all },
+    { id: "engineering", count: props.counts.engineering },
+    { id: "marketing", count: props.counts.marketing },
+    { id: "routines", count: props.counts.routines },
+  ];
   return (
     <div className="sws-board-kind" role="group" aria-label="Filter board by kind">
       {items.map((item) => {
@@ -1073,9 +1138,7 @@ function BoardKindStrip(props: {
             onClick={() => props.onPick(item.id)}
           >
             <span>{BOARD_KIND_LABELS[item.id]}</span>
-            {item.count !== undefined ? (
-              <span className="sws-board-health-count">{item.count}</span>
-            ) : null}
+            <span className="sws-board-health-count">{item.count}</span>
           </button>
         );
       })}
