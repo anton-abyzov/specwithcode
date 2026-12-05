@@ -170,18 +170,24 @@ export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv> = {
 
       const checkProvider = checkGrokProviderStatus(effectiveConfig, processEnv, cwd).pipe(
         Effect.flatMap((snapshot) =>
-          effectiveConfig.enabled && snapshot.installed && snapshot.auth.status === "authenticated"
-            ? (snapshot.version?.startsWith("2.") && !processEnv.XAI_API_KEY?.trim()
-                ? readUnifiedGrokAccount(effectiveConfig, processEnv)
-                : readGrokAccount(processEnv)
-              ).pipe(
-                Effect.map(({ email, usageLimits }) => ({
-                  ...snapshot,
-                  auth: email ? { ...snapshot.auth, email } : snapshot.auth,
-                  usageLimits,
-                })),
-              )
-            : Effect.succeed(snapshot),
+          Effect.gen(function* () {
+            if (
+              !effectiveConfig.enabled ||
+              !snapshot.installed ||
+              snapshot.auth.status !== "authenticated"
+            ) {
+              return snapshot;
+            }
+            const { email, usageLimits } =
+              snapshot.version?.startsWith("2.") && !processEnv.XAI_API_KEY?.trim()
+                ? yield* readUnifiedGrokAccount(effectiveConfig, processEnv)
+                : yield* readGrokAccount(processEnv);
+            return {
+              ...snapshot,
+              auth: email ? { ...snapshot.auth, email } : snapshot.auth,
+              usageLimits,
+            };
+          }),
         ),
         Effect.map(stampIdentity),
         Effect.provideService(HttpClient.HttpClient, httpClient),
