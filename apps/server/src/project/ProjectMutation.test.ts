@@ -190,3 +190,34 @@ it.effect("lets the same folder through as a no-op and leaves unknown projects t
     ]);
   }),
 );
+
+it.effect("takes an older client's echo of the folder it was sent for a project with none", () =>
+  Effect.gen(function* () {
+    const folderless = { ...project, workspaceRoot: null } satisfies Project;
+    const updates = yield* Ref.make(0);
+    const projects: Pick<ProjectService["Service"], "create" | "delete" | "update" | "getById"> = {
+      getById: () => Effect.succeedSome(folderless),
+      create: () => Effect.succeed(folderless),
+      update: () => Ref.update(updates, (count) => count + 1).pipe(Effect.as(folderless)),
+      delete: () => Effect.succeed(folderless),
+    };
+    const rename = (workspaceRoot: string) =>
+      projectMutationOperation(projects, {
+        type: "project.update",
+        commandId: CommandId.make(`command:rename:${workspaceRoot}`),
+        projectId,
+        title: "Renamed",
+        workspaceRoot,
+      });
+    // The placeholder older clients get, and the app folder a thread shell names.
+    yield* rename(`/.specwithcode-no-folder/${projectId}`);
+    yield* rename(
+      "/data/app/project-workspaces/id-70726f6a6563743a6d75746174696f6e2d6d617070696e67",
+    );
+    assert.equal(yield* Ref.get(updates), 2);
+    // A real folder still goes through the folder change.
+    const moved = yield* rename("/work/elsewhere").pipe(Effect.flip);
+    assert.instanceOf(moved, ProjectFolderChangeError);
+    assert.equal(yield* Ref.get(updates), 2);
+  }),
+);

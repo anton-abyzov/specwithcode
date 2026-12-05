@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import type { ProjectFolderService } from "./ProjectFolderChange.ts";
+import { namesFolderlessProject } from "./ProjectRuntimeRoot.ts";
 import { ProjectFolderChangeError, type ProjectService } from "./ProjectService.ts";
 
 type ProjectMutations = Pick<
@@ -69,8 +70,10 @@ export const projectMutationOperation = Effect.fn("projectMutationOperation")(fu
         const current = yield* projects.getById(mutation.projectId);
         if (
           Option.isSome(current) &&
-          (current.value.workspaceRoot === null ||
-            !sameRoot(current.value.workspaceRoot, mutation.workspaceRoot))
+          (current.value.workspaceRoot === null
+            ? // An older client echoes the folder it was sent for a project with none.
+              !namesFolderlessProject(mutation.workspaceRoot, mutation.projectId)
+            : !sameRoot(current.value.workspaceRoot, mutation.workspaceRoot))
         )
           return yield* new ProjectFolderChangeError({
             projectId: mutation.projectId,

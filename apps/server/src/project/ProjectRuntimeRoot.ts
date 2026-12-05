@@ -16,6 +16,7 @@
 import * as NodeFSP from "node:fs/promises";
 // @effect-diagnostics-next-line nodeBuiltinImport:off - plain helpers shared by promise and Effect callers.
 import * as NodePath from "node:path";
+import { isFolderlessWireRoot } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -32,6 +33,16 @@ const workspaceSegment = (projectId: string): string =>
 /** The app-managed folder of a project with no folder. The folder may not exist yet. */
 export const managedProjectWorkspace = (baseDir: string, projectId: string): string =>
   NodePath.join(baseDir, PROJECT_WORKSPACES_FOLDER, workspaceSegment(projectId));
+
+/**
+ * Whether `folder` is how a client may name a project with no folder: its app folder
+ * (sent in thread shells) or the placeholder older clients receive in its place.
+ * Such a client echoes it back unchanged with other edits.
+ */
+export const namesFolderlessProject = (folder: string, projectId: string): boolean =>
+  isFolderlessWireRoot(folder) ||
+  (NodePath.basename(folder) === workspaceSegment(projectId) &&
+    NodePath.basename(NodePath.dirname(folder)) === PROJECT_WORKSPACES_FOLDER);
 
 /** Whether `folder` is, or is inside, the app-managed project workspaces. */
 export const isInsideManagedProjectWorkspaces = (baseDir: string, folder: string): boolean => {
