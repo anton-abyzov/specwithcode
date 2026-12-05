@@ -19,6 +19,14 @@ export interface CloudInitInput {
   /** The release to install: the creating machine's own version. */
   readonly version: string;
   readonly releaseBaseUrl?: string;
+  /**
+   * `ssh` (1647): run over the owner's SSH session by Connect via SSH. The output
+   * goes back over the session as well as to its log, the body is read whole before
+   * it runs (so no command can eat the rest of the script from standard input), a
+   * host without apt-get is refused before anything changes, and the fleet line is
+   * sent again on every run, so a second run repairs a host instead of skipping it.
+   */
+  readonly origin?: "cloud" | "ssh";
 }
 
 const RELEASES = "https://github.com/anton-abyzov/specwithcode/releases/download";
@@ -57,6 +65,9 @@ const safeHttpsBase = (value: string, what: string): string => {
   return text;
 };
 
+/** The end of the SSH form: a marker the app reads, then the body runs with stdin closed. */
+const SSH_TAIL = "echo SPECWITHCODE_READY\n}\nmain </dev/null\n";
+
 /** How long the VM keeps trying to link: its enrolment code expires after 30 minutes. */
 const LINK_WINDOW_SECONDS = 32 * 60;
 
@@ -70,14 +81,30 @@ export function buildCloudInit(input: CloudInitInput): string {
   const base = safeHttpsBase(input.releaseBaseUrl ?? RELEASES, "release address");
   const installer = `${base}/v${input.version}/install.sh`;
   const brokerUrl = new URL(CLOUD_ENVIRONMENT_BROKER_PATH, brokerAddress).toString();
-  return `#!/bin/bash
+  const ssh = input.origin === "ssh";
+  const head = ssh
+    ? `#!/bin/bash
+# SpecWithCode Connect via SSH ${input.environmentKey}.
+# Holds a single-use enrolment code only (it expires in 30 minutes).
+main() {
+set -euo pipefail
+umask 077
+exec > >(tee -a /var/log/specwithcode-ssh.log) 2>&1
+echo "== $(date -u +%FT%TZ) Connect via SSH"
+command -v apt-get >/dev/null 2>&1 || { echo "SPECWITHCODE_UNSUPPORTED: this host has no apt-get. Connect via SSH sets up Ubuntu and Debian; follow docs/user/linux-worker.md on others."; exit 3; }
+command -v loginctl >/dev/null 2>&1 || { echo "SPECWITHCODE_UNSUPPORTED: this host has no systemd login manager (loginctl)."; exit 3; }
+`
+    : `#!/bin/bash
 # SpecWithCode cloud environment ${input.environmentKey}.
 # Holds a single-use enrolment code only (it expires in 30 minutes).
 set -euo pipefail
 umask 077
 exec >>/var/log/specwithcode-cloud.log 2>&1
 echo "== $(date -u +%FT%TZ) first boot (${input.wake ? "wake" : "create"})"
-
+`;
+  // Over SSH the line is sent on every run: a second run repairs the host's place in the fleet.
+  const fleetGuard = ssh ? `[ "$WAKE" = "0" ]` : `[ "$WAKE" = "0" ] && [ ! -f "$MARKER" ]`;
+  return `${head}
 BROKER=${shellQuote(brokerAddress)}
 BROKER_STEP_URL=${shellQuote(brokerUrl)}
 COORDINATOR=${shellQuote(input.coordinatorEnvironmentId)}
@@ -131,7 +158,7 @@ until linked; do
   sleep 15
 done
 
-if [ "$WAKE" = "0" ] && [ ! -f "$MARKER" ]; then
+if ${fleetGuard}; then
   LINE=$(as_user "specwithcode fleet invite --coordinator \\"$COORDINATOR\\" --via connect --label \\"$LABEL\\"" \\
     | grep -oE 'swc-machine-[A-Za-z0-9_-]+' | head -1)
   [ -n "$LINE" ] || { echo "no invitation line"; exit 1; }
@@ -140,5 +167,5 @@ if [ "$WAKE" = "0" ] && [ ! -f "$MARKER" ]; then
   install -m 600 -o "$USER_NAME" /dev/null "$MARKER"
 fi
 echo "== $(date -u +%FT%TZ) ready"
-`;
+${ssh ? SSH_TAIL : ""}`;
 }

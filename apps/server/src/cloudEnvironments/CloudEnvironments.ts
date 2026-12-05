@@ -35,6 +35,11 @@ import { makeHetznerProvider } from "./hetzner/HetznerCloudProvider.ts";
 import { cloudFleetLineRefusal } from "./fleetLineCheck.ts";
 import { makeKeychainToken } from "./keychainToken.ts";
 import { registerLaunchWake } from "./launchWake.ts";
+import {
+  makeSshBootstrap,
+  nodeSshRunner,
+  type SshBootstrapMethods,
+} from "../sshBootstrap/SshBootstrap.ts";
 
 /**
  * Cloud environments on this machine (1648): the service the RPC handlers,
@@ -46,9 +51,14 @@ export const STORE_FILE = "cloud-environments.json";
 const CLEARED_TOKEN = "cleared";
 const IDLE_SWEEP_EVERY = "1 minute";
 
-export class CloudEnvironments extends Context.Service<CloudEnvironments, CloudEnvironmentCore>()(
-  "specweave-studio/cloudEnvironments/CloudEnvironments",
-) {}
+/** The cloud environments, plus Connect via SSH for hosts the app did not make (1647). */
+export type CloudEnvironmentsService = Omit<CloudEnvironmentCore, keyof SshBootstrapMethods> &
+  SshBootstrapMethods;
+
+export class CloudEnvironments extends Context.Service<
+  CloudEnvironments,
+  CloudEnvironmentsService
+>()("specweave-studio/cloudEnvironments/CloudEnvironments") {}
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -65,6 +75,7 @@ const readStore = (path: string): Effect.Effect<CloudEnvironmentStoreFile> =>
             version: 1 as const,
             environments: parsed.environments,
             pendingUnlinks: Array.isArray(parsed.pendingUnlinks) ? parsed.pendingUnlinks : [],
+            ...(Array.isArray(parsed.sshHosts) ? { sshHosts: parsed.sshHosts } : {}),
           }
         : EMPTY_STORE;
     }),
@@ -323,7 +334,15 @@ export const layer = Layer.effect(
       isRunning: core.isRunning,
     });
     yield* Effect.addFinalizer(() => registerLaunchWake(null));
-    return core;
+    const ssh = makeSshBootstrap({
+      core,
+      broker: ports.broker,
+      version: descriptor.serverVersion ?? "0.0.0",
+      runner: nodeSshRunner,
+      auditDir: path.join(config.stateDir, "ssh-bootstrap"),
+      background: (effect) => Effect.asVoid(Effect.forkDetach(effect.pipe(Effect.ignore))),
+    });
+    return { ...core, ...ssh } satisfies CloudEnvironmentsService;
   }),
 );
 

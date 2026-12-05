@@ -21,6 +21,7 @@ import type {
   RelayAnswer,
   StoredCloudEnvironment,
 } from "./cloudEnvironmentPorts.ts";
+import { makeSshHostRecords } from "./sshHostRecords.ts";
 
 /**
  * The cloud environment lifecycle (1648), on the machine that holds the
@@ -272,6 +273,22 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
     };
   });
 
+  /** Hosts set up over SSH (1647): linked through this broker, never touched by a provider. */
+  const sshHosts = makeSshHostRecords({
+    ports,
+    mutate,
+    now,
+    iso,
+    openEnrolment,
+    currentBearer,
+    waitForBearer,
+    releaseSlot,
+    isLimitAnswer,
+    ownRouteAdvice: OWN_ROUTE_ADVICE,
+  });
+  /** The SSH host an enrolment code belongs to, when no cloud environment holds it. */
+  const sshEnrolled = (code: string) => sshHosts.enrolled(hashEnrolmentCode(code));
+
   const snapshot: Effect.Effect<CloudEnvironmentsSnapshot> = Effect.gen(function* () {
     const [file, token, broker, serverBearer] = yield* Effect.all([
       ports.store.read,
@@ -286,6 +303,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
       serverCanLink: serverBearer !== null,
       pendingUnlinks: file.pendingUnlinks.length,
       environments: file.environments.map(publicView),
+      sshHosts: yield* sshHosts.list,
     };
   });
 
@@ -735,8 +753,11 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
   const brokerChallenge = (code: string, payload: unknown) =>
     Effect.gen(function* () {
       const environment = yield* enrolled(code);
-      if (environment === null)
+      if (environment === null) {
+        const host = yield* sshEnrolled(code);
+        if (host !== null) return yield* sshHosts.challenge(host, payload);
         return { status: 401, body: { error: "enrolment_invalid" } } satisfies RelayAnswer;
+      }
       let bearer = yield* currentBearer;
       if (bearer === null) {
         // Only from a state that is waiting for this VM; never over sleep or destroy.
@@ -775,8 +796,11 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
   const brokerLinkNow = (code: string, payload: unknown) =>
     Effect.gen(function* () {
       const environment = yield* enrolled(code);
-      if (environment === null)
+      if (environment === null) {
+        const host = yield* sshEnrolled(code);
+        if (host !== null) return yield* sshHosts.link(host, payload);
         return { status: 401, body: { error: "enrolment_invalid" } } satisfies RelayAnswer;
+      }
       const bearer = yield* currentBearer;
       if (bearer === null) {
         return {
@@ -848,8 +872,11 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
   const brokerFleet = (code: string, line: string) =>
     Effect.gen(function* () {
       const environment = yield* enrolled(code);
-      if (environment === null)
+      if (environment === null) {
+        const host = yield* sshEnrolled(code);
+        if (host !== null) return yield* sshHosts.fleet(host, line);
         return { status: 401, body: { error: "enrolment_invalid" } } satisfies RelayAnswer;
+      }
       if (environment.environmentId === null) {
         return { status: 409, body: { error: "not_linked" } } satisfies RelayAnswer;
       }
@@ -958,6 +985,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
 
   const idleSweep = Effect.gen(function* () {
     yield* flushPendingUnlinks;
+    yield* sshHosts.expire;
     for (const environment of (yield* ports.store.read).environments) {
       if (inFlight.has(environment.id) || !expiring.has(environment.state)) continue;
       if (
@@ -1038,6 +1066,9 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
     brokerChallenge,
     brokerLink,
     brokerFleet,
+    sshOpen: sshHosts.open,
+    sshRunEnded: sshHosts.runEnded,
+    sshRemove: (id: string) => Effect.andThen(sshHosts.remove(id), snapshot),
     idleSweep,
     wakeForLaunch,
     isRunning,

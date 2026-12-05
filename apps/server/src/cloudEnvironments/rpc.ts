@@ -27,6 +27,9 @@ export const layerRpcHandlers = WsCloudEnvironmentsRpcGroup.middleware(RpcInstru
       [M.destroy]: (input) => environments.destroy(input),
       [M.update]: (input) => environments.update(input),
       [M.linkStep]: (input) => environments.linkStep(input),
+      [M.sshPlan]: (input) => environments.sshPlan(input),
+      [M.sshRun]: (input) => environments.sshRun(input),
+      [M.sshRemove]: ({ id }) => environments.sshRemove(id),
     };
   }),
 );

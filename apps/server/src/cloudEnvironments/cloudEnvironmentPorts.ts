@@ -1,4 +1,4 @@
-import type { CloudEnvironment } from "@specweave-studio/contracts";
+import type { CloudEnvironment, SshHost } from "@specweave-studio/contracts";
 import type * as Effect from "effect/Effect";
 import type { CloudEnvironmentProvider } from "./CloudEnvironmentProvider.ts";
 
@@ -17,9 +17,20 @@ export interface StoredCloudEnvironment extends CloudEnvironment {
   readonly enrolmentExpiresAt: string | null;
 }
 
+/**
+ * A host set up over SSH (1647): its own record, never a `StoredCloudEnvironment`,
+ * so no provider call (sleep, expiry, destroy) ever touches it.
+ */
+export interface StoredSshHost extends Omit<SshHost, "logTail"> {
+  readonly enrolmentHash: string | null;
+  readonly enrolmentExpiresAt: string | null;
+}
+
 export interface CloudEnvironmentStoreFile {
   readonly version: 1;
   readonly environments: ReadonlyArray<StoredCloudEnvironment>;
+  /** Hosts set up over SSH; absent in files from before 1647. */
+  readonly sshHosts?: ReadonlyArray<StoredSshHost>;
   /** Environment ids to unlink from Connect as soon as a sign-in is at hand. */
   readonly pendingUnlinks: ReadonlyArray<string>;
 }
