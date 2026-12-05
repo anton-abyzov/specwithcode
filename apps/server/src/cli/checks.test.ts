@@ -475,4 +475,40 @@ describe("specweave-studio checks", () => {
         }),
       ),
   );
+
+  it.effect(
+    "run refreshes specwithcode-verify-used.json when running inside a verification copy",
+    () =>
+      withRoot((root) =>
+        Effect.gen(function* () {
+          const fixture = fixtureRepository(root);
+          assert.strictEqual(
+            yield* runCli(
+              root,
+              ["checks", "copy", fixture.source, "--base-dir", fixture.home],
+              fixture.env,
+            ),
+            0,
+          );
+          const copy = NodePath.join(fixture.home, "verify", "widgets");
+          const usedFile = NodePath.join(copy, ".git", "specwithcode-verify-used.json");
+          NodeFS.writeFileSync(usedFile, JSON.stringify({ usedAtMs: 1_000 }));
+
+          const prevCwd = process.cwd();
+          process.chdir(copy);
+          try {
+            const code = yield* runCli(
+              root,
+              ["checks", "run", "--", process.execPath, "-e", "process.exit(0)"],
+              {},
+            );
+            assert.strictEqual(code, 0);
+          } finally {
+            process.chdir(prevCwd);
+          }
+          const updated = JSON.parse(NodeFS.readFileSync(usedFile, "utf8")) as { usedAtMs: number };
+          assert.isAbove(updated.usedAtMs, 1_000_000_000_000);
+        }),
+      ),
+  );
 });

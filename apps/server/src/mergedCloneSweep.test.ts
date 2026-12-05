@@ -16,8 +16,10 @@ import {
   cloneSweepRoots,
   decideClone,
   decideDependencyPrune,
+  excludedCloneSweepRoots,
   findClones,
   hasSocketFileIn,
+  isSafeManagedWorktreeRoot,
   lsofListsFileInside,
   MERGED_CLONE_GRACE_MS,
   normalizeRemoteUrl,
@@ -821,6 +823,87 @@ describe("merged clone sweep", () => {
       assert.isNull(await decideDependencyPrune(tree, context(byMtime)));
       assert.isTrue(NodeFS.existsSync(NodePath.join(elsewhere, "left-pad")));
       assert.isTrue(NodeFS.existsSync(NodePath.join(tree.path, "apps", "web", "node_modules")));
+    });
+  });
+
+  describe("managed worktree root guards and excluded home subtrees", () => {
+    it("rejects unsafe custom worktree roots and keeps dated project buckets intact", async () => {
+      const home = NodePath.join(root, "guard-home");
+      const safeWorktrees = NodePath.join(home, "worktrees");
+      const customSafe = NodePath.join(root, "custom-wt-root");
+      const verifyDir = NodePath.join(home, "verify");
+      NodeFS.mkdirSync(safeWorktrees, { recursive: true });
+      NodeFS.mkdirSync(customSafe, { recursive: true });
+      NodeFS.mkdirSync(verifyDir, { recursive: true });
+
+      assert.isFalse(isSafeManagedWorktreeRoot("/", home, false));
+      assert.isFalse(isSafeManagedWorktreeRoot(NodeOS.homedir(), home, false));
+      assert.isFalse(isSafeManagedWorktreeRoot(home, home, false));
+      assert.isFalse(isSafeManagedWorktreeRoot(NodePath.dirname(home), home, false));
+      assert.isFalse(isSafeManagedWorktreeRoot(verifyDir, home, false));
+      assert.isTrue(isSafeManagedWorktreeRoot(safeWorktrees, home, false));
+      assert.isTrue(isSafeManagedWorktreeRoot(customSafe, home, false));
+
+      const roots = cloneSweepRoots(
+        home,
+        [],
+        ["/", NodeOS.homedir(), home, verifyDir, safeWorktrees, customSafe],
+      );
+      assert.isFalse(roots.includes(NodeOS.homedir()));
+      assert.isFalse(roots.includes(home));
+      assert.isFalse(roots.includes(verifyDir));
+      assert.isTrue(roots.includes(safeWorktrees));
+      assert.isTrue(roots.includes(customSafe));
+
+      // A registered project whose bucket starts with YYYY-MM-DD stays intact after removing
+      // a stray clone inside it, and a stray .git directly on the bucket never removes the bucket.
+      const datedBucket = NodePath.join(safeWorktrees, "2000-01-01-widgets");
+      const stray = NodePath.join(datedBucket, "stray-copy");
+      NodeFS.mkdirSync(datedBucket, { recursive: true });
+      git(root, "clone", "--quiet", origin, stray);
+      age(stray);
+
+      const decisions = await planCloneSweep([safeWorktrees], context(), {
+        worktreeRoots: [safeWorktrees],
+        protectedBucketNames: ["2000-01-01-widgets"],
+      });
+      assert.strictEqual(decisions.length, 1);
+      assert.strictEqual(decisions[0]!.path, stray);
+      assert.strictEqual(decisions[0]!.rootKind, "worktrees");
+      assert.strictEqual(decisions[0]!.action, "remove");
+
+      const removed = await removeClone(decisions[0]!, context());
+      assert.strictEqual(removed.result, "removed");
+      assert.isUndefined(removed.removedParent);
+      assert.isFalse(NodeFS.existsSync(stray));
+      assert.isTrue(NodeFS.existsSync(datedBucket));
+    });
+
+    it("excludes <home>/verify even when --root targets <home> or <home>/verify directly", async () => {
+      const home = NodePath.join(root, "verify-exclude-home");
+      const verifyRepo = NodePath.join(home, "verify", "widgets");
+      NodeFS.mkdirSync(NodePath.dirname(verifyRepo), { recursive: true });
+      git(root, "clone", "--quiet", origin, verifyRepo);
+      NodeFS.writeFileSync(NodePath.join(verifyRepo, "yarn.lock"), "");
+      NodeFS.mkdirSync(NodePath.join(verifyRepo, "node_modules", "left-pad"), { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(verifyRepo, "node_modules", ".modules.yaml"),
+        "layoutVersion: 5\n",
+      );
+      age(verifyRepo);
+
+      const excludeRoots = excludedCloneSweepRoots(home);
+      const ctx = context({ excludeRoots });
+
+      // Sweeping <home> or <home>/verify directly yields no candidates at all.
+      assert.deepStrictEqual(await planCloneSweep([home], ctx), []);
+      assert.deepStrictEqual(await planCloneSweep([NodePath.join(home, "verify")], ctx), []);
+
+      // Direct decideClone and decideDependencyPrune also refuse to touch verify/.
+      const direct = await decideClone({ path: verifyRepo, root: home, kind: "clone" }, ctx);
+      assert.strictEqual(direct.action, "keep");
+      assert.include(direct.reason, "excluded app directory");
+      assert.isNull(await decideDependencyPrune(direct, ctx));
     });
   });
 });

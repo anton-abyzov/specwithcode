@@ -164,10 +164,15 @@ export function walkTreeSync(
       return false;
     }
   };
-  const hasSiblingFile = (target: string, names: ReadonlyArray<string>): boolean => {
-    const parent = path.dirname(target);
-    return names.some((name) => isFile(path.join(parent, name)));
+  const isDir = (target: string): boolean => {
+    try {
+      return fs.lstatSync(target, { bigint: true }).isDirectory();
+    } catch {
+      return false;
+    }
   };
+  const hasInnerFile = (target: string, relPaths: ReadonlyArray<string>): boolean =>
+    relPaths.some((rel) => isFile(path.join(target, rel)));
   const opaqueNames = new Set([
     "node_modules",
     ".pnpm-store",
@@ -191,14 +196,14 @@ export function walkTreeSync(
     ".expo",
     "DerivedData",
   ]);
-  const buildManifests = [
-    "package.json",
-    "Cargo.toml",
-    "pyproject.toml",
-    "go.mod",
-    "CMakeLists.txt",
-    "Makefile",
-    "tsconfig.json",
+  const generatedBuildMarkers = [
+    "CACHEDIR.TAG",
+    "CMakeCache.txt",
+    "build.ninja",
+    "asset-manifest.json",
+    ".vite/manifest.json",
+    "tsconfig.tsbuildinfo",
+    ".tsbuildinfo",
   ];
   const opaque = (target: string): boolean => {
     const name = path.basename(target);
@@ -207,14 +212,14 @@ export function walkTreeSync(
     if (name === "venv") return isFile(path.join(target, "pyvenv.cfg"));
     if (name === "target")
       return (
-        isFile(path.join(target, "CACHEDIR.TAG")) ||
-        hasSiblingFile(target, ["Cargo.toml", "pom.xml"])
+        hasInnerFile(target, ["CACHEDIR.TAG", ".rustc_info.json"]) ||
+        (isFile(path.join(path.dirname(target), "pom.xml")) &&
+          isDir(path.join(target, "maven-status")))
       );
-    if (name === "Pods")
-      return isFile(path.join(target, "Manifest.lock")) || hasSiblingFile(target, ["Podfile"]);
-    if (name === ".build") return hasSiblingFile(target, ["Package.swift"]);
+    if (name === "Pods") return isFile(path.join(target, "Manifest.lock"));
+    if (name === ".build") return hasInnerFile(target, ["workspace-state.json", "build.db"]);
     if (name === "dist" || name === "build" || name === "out")
-      return hasSiblingFile(target, buildManifests);
+      return hasInnerFile(target, generatedBuildMarkers);
     return false;
   };
 

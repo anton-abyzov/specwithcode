@@ -56,14 +56,14 @@ const UNAMBIGUOUS_OPAQUE_FOLDERS: ReadonlySet<string> = new Set([
   "DerivedData",
 ]);
 
-const PROJECT_MANIFEST_FILES = [
-  "package.json",
-  "Cargo.toml",
-  "pyproject.toml",
-  "go.mod",
-  "CMakeLists.txt",
-  "Makefile",
-  "tsconfig.json",
+const GENERATED_BUILD_OUTPUT_MARKERS = [
+  "CACHEDIR.TAG",
+  "CMakeCache.txt",
+  "build.ninja",
+  "asset-manifest.json",
+  ".vite/manifest.json",
+  "tsconfig.tsbuildinfo",
+  ".tsbuildinfo",
 ] as const;
 
 const isRealFile = (target: string): boolean => {
@@ -74,21 +74,29 @@ const isRealFile = (target: string): boolean => {
   }
 };
 
-const hasSiblingFile = (dir: string, names: ReadonlyArray<string>): boolean => {
-  const parent = NodePath.dirname(dir);
-  return names.some((name) => isRealFile(NodePath.join(parent, name)));
+const isRealDir = (target: string): boolean => {
+  try {
+    return NodeFS.lstatSync(target).isDirectory();
+  } catch {
+    return false;
+  }
 };
+
+const hasInnerFile = (dir: string, relPaths: ReadonlyArray<string>): boolean =>
+  relPaths.some((rel) => isRealFile(NodePath.join(dir, rel)));
 
 /**
  * A folder the walk reads but does not enter: unambiguous dependency/cache/build
  * folders (`node_modules`, `.git/objects`, `.next`, `.turbo`, `.venv`, etc.) and
- * marker-verified project build folders (`dist`/`build`/`out` beside a project
- * manifest, `target` with `CACHEDIR.TAG` or Cargo/Maven manifest, `venv` with
- * `pyvenv.cfg`, `Pods` with `Podfile`/`Manifest.lock`, `.build` beside
- * `Package.swift`). Installs, builds and fetches fill these with tens of
- * thousands of entries that would trip the walk limit, and their contents' times
- * reflect tooling output rather than edits. The folder's own time still counts,
- * and plain user folders without a real project marker are still walked.
+ * marker-verified generated output folders whose own contents carry a tool
+ * marker (`venv/pyvenv.cfg`, `target/CACHEDIR.TAG`, `target/.rustc_info.json`,
+ * `target/maven-status` beside `pom.xml`, `Pods/Manifest.lock`,
+ * `.build/workspace-state.json` or `.build/build.db`, and `dist`/`build`/`out`
+ * containing a concrete generated-output marker such as `CACHEDIR.TAG`,
+ * `CMakeCache.txt`, `build.ninja`, `asset-manifest.json`, `.vite/manifest.json`,
+ * or `.tsbuildinfo`). A sibling manifest alone (e.g. `../package.json`) never
+ * hides `dist`/`build`/`out`, so hand-authored files edited in place inside them
+ * are always dated.
  */
 export const isOpaqueFolder = (path: string): boolean => {
   const name = NodePath.basename(path);
@@ -97,14 +105,14 @@ export const isOpaqueFolder = (path: string): boolean => {
   if (name === "venv") return isRealFile(NodePath.join(path, "pyvenv.cfg"));
   if (name === "target")
     return (
-      isRealFile(NodePath.join(path, "CACHEDIR.TAG")) ||
-      hasSiblingFile(path, ["Cargo.toml", "pom.xml"])
+      hasInnerFile(path, ["CACHEDIR.TAG", ".rustc_info.json"]) ||
+      (isRealFile(NodePath.join(NodePath.dirname(path), "pom.xml")) &&
+        isRealDir(NodePath.join(path, "maven-status")))
     );
-  if (name === "Pods")
-    return isRealFile(NodePath.join(path, "Manifest.lock")) || hasSiblingFile(path, ["Podfile"]);
-  if (name === ".build") return hasSiblingFile(path, ["Package.swift"]);
+  if (name === "Pods") return isRealFile(NodePath.join(path, "Manifest.lock"));
+  if (name === ".build") return hasInnerFile(path, ["workspace-state.json", "build.db"]);
   if (name === "dist" || name === "build" || name === "out")
-    return hasSiblingFile(path, PROJECT_MANIFEST_FILES);
+    return hasInnerFile(path, GENERATED_BUILD_OUTPUT_MARKERS);
   return false;
 };
 

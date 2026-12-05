@@ -427,6 +427,62 @@ fs.mkdirSync(path.join(process.cwd(), "node_modules", "pkg"), { recursive: true 
     assert.strictEqual(installs(), 3);
   });
 
+  it("reinstalls when install command changes after a no-node_modules custom override, and records last-used on warm hits", () => {
+    const noopScript = NodePath.join(root, "install-noop.cjs");
+    NodeFS.writeFileSync(
+      noopScript,
+      `const fs = require("node:fs");
+fs.appendFileSync(${JSON.stringify(installLog)}, "noop\\n");
+`,
+    );
+    const realScript = NodePath.join(root, "install-real.cjs");
+    NodeFS.writeFileSync(
+      realScript,
+      `const fs = require("node:fs");
+const path = require("node:path");
+fs.appendFileSync(${JSON.stringify(installLog)}, "real\\n");
+fs.mkdirSync(path.join(process.cwd(), "node_modules", "pkg"), { recursive: true });
+`,
+    );
+    const noopEnv = {
+      ...process.env,
+      [VERIFICATION_INSTALL_COMMAND_ENV]: `"${process.execPath}" "${noopScript}"`,
+    };
+    const realEnv = {
+      ...process.env,
+      [VERIFICATION_INSTALL_COMMAND_ENV]: `"${process.execPath}" "${realScript}"`,
+    };
+
+    const t1 = 1_700_000_000_000;
+    const first = ensureVerificationCopy({ source, home, env: noopEnv, now: () => t1 });
+    assert.isTrue(first.installed);
+    assert.isFalse(NodeFS.existsSync(NodePath.join(first.path, "node_modules")));
+    const usedFile = NodePath.join(first.path, ".git", "specwithcode-verify-used.json");
+    assert.strictEqual(
+      (JSON.parse(NodeFS.readFileSync(usedFile, "utf8")) as { usedAtMs: number }).usedAtMs,
+      t1,
+    );
+
+    // Same noop command stays warm without reinstalling, while refreshing last-used timestamp.
+    const t2 = t1 + 60_000;
+    const warm = ensureVerificationCopy({ source, home, env: noopEnv, now: () => t2 });
+    assert.isFalse(warm.installed);
+    assert.strictEqual(
+      (JSON.parse(NodeFS.readFileSync(usedFile, "utf8")) as { usedAtMs: number }).usedAtMs,
+      t2,
+    );
+
+    // Switching to a different install command on the SAME lockfile must reinstall and create node_modules.
+    const t3 = t2 + 60_000;
+    const switched = ensureVerificationCopy({ source, home, env: realEnv, now: () => t3 });
+    assert.isTrue(switched.installed);
+    assert.isTrue(NodeFS.existsSync(NodePath.join(switched.path, "node_modules", "pkg")));
+    assert.deepStrictEqual(NodeFS.readFileSync(installLog, "utf8").split("\n").filter(Boolean), [
+      "noop",
+      "real",
+    ]);
+  });
+
   it("names the copy after the repository and picks the install command from packageManager", () => {
     assert.strictEqual(repositoryName("https://github.com/acme/widgets.git"), "widgets");
     assert.strictEqual(repositoryName("git@github.com:acme/widgets.git"), "widgets");

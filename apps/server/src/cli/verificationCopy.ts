@@ -28,6 +28,8 @@ export const VERIFICATION_INSTALL_COMMAND_ENV = "STUDIO_CHECKS_INSTALL_COMMAND";
 
 /** Inside the copy's `.git`, so it is never part of the working tree. */
 const STATE_FILE = "specwithcode-verify.json";
+/** Records the latest successful `checks copy` / `checks run` use, even when no checkout file changed. */
+export const VERIFY_LAST_USED_FILE = "specwithcode-verify-used.json";
 
 export class VerificationCopyError extends Error {
   readonly kind: "dirty" | "busy" | "failed";
@@ -247,6 +249,7 @@ export function installPlan(copy: string, env: NodeJS.ProcessEnv = process.env):
 
 interface InstalledState {
   readonly lockfileHash: string;
+  readonly command?: string;
   readonly hasNodeModules?: boolean;
 }
 
@@ -256,12 +259,77 @@ function readInstalledState(copy: string): InstalledState | null {
     if (typeof state.lockfileHash !== "string") return null;
     return {
       lockfileHash: state.lockfileHash,
+      ...(typeof state.command === "string" ? { command: state.command } : {}),
       ...(typeof state.hasNodeModules === "boolean"
         ? { hasNodeModules: state.hasNodeModules }
         : {}),
     };
   } catch {
     return null;
+  }
+}
+
+/**
+ * Atomically records that `copy` was actively used at `nowMs` inside
+ * `<copy>/.git/specwithcode-verify-used.json`. Best-effort and non-fatal;
+ * refuses to follow a symlinked `.git`.
+ */
+export function recordVerificationCopyUse(copy: string, nowMs = Date.now()): boolean {
+  try {
+    const copyStat = NodeFS.lstatSync(copy);
+    if (!copyStat.isDirectory() || copyStat.isSymbolicLink()) return false;
+    const gitDir = NodePath.join(copy, ".git");
+    const gitStat = NodeFS.lstatSync(gitDir);
+    if (!gitStat.isDirectory() || gitStat.isSymbolicLink()) return false;
+    const target = NodePath.join(gitDir, VERIFY_LAST_USED_FILE);
+    const temp = NodePath.join(
+      gitDir,
+      `${VERIFY_LAST_USED_FILE}.${process.pid}.${NodeCrypto.randomBytes(4).toString("hex")}.tmp`,
+    );
+    const payload = JSON.stringify({
+      usedAt: new Date(nowMs).toISOString(),
+      usedAtMs: nowMs,
+    });
+    NodeFS.writeFileSync(temp, payload, { flag: "wx" });
+    try {
+      NodeFS.renameSync(temp, target);
+    } catch {
+      NodeFS.rmSync(temp, { force: true });
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * If `cwd` is inside a verification copy (`<home>/verify/<name>` or a
+ * subdirectory of one), records active use so read-only `checks run` commands
+ * reset the 24-hour idle dependency-prune timer.
+ */
+export function recordVerificationCopyUseForCwd(cwd: string, nowMs = Date.now()): boolean {
+  try {
+    let dir = NodeFS.realpathSync(cwd);
+    for (let depth = 0; depth < 16; depth += 1) {
+      const gitDir = NodePath.join(dir, ".git");
+      try {
+        if (NodeFS.lstatSync(gitDir).isDirectory()) {
+          if (NodePath.basename(NodePath.dirname(dir)) === "verify") {
+            return recordVerificationCopyUse(dir, nowMs);
+          }
+          return false;
+        }
+      } catch {
+        // Keep walking up.
+      }
+      const parent = NodePath.dirname(dir);
+      if (parent === dir) return false;
+      dir = parent;
+    }
+    return false;
+  } catch {
+    return false;
   }
 }
 
@@ -360,24 +428,32 @@ export function ensureVerificationCopy(options: VerificationCopyOptions): Verifi
     });
   }
 
+  const now = options.now ?? Date.now;
+  // Record use before checking installs so a concurrent idle-prune pass sees activity.
+  recordVerificationCopyUse(copy, now());
+
   const plan = installPlan(copy, env);
   const installedState = readInstalledState(copy);
   const hasOverride = Boolean(env[VERIFICATION_INSTALL_COMMAND_ENV]?.trim());
-  const expectsNodeModules = installedState?.hasNodeModules ?? !hasOverride;
+  const commandChanged =
+    installedState !== null && plan.command !== null && installedState.command !== plan.command;
+  const expectsNodeModules = !commandChanged && (installedState?.hasNodeModules ?? !hasOverride);
   const missingNodeModules =
     expectsNodeModules && !NodeFS.existsSync(NodePath.join(copy, "node_modules"));
   let installed = false;
   if (
     plan.command !== null &&
     plan.lockfileHash !== null &&
-    (installedState?.lockfileHash !== plan.lockfileHash || missingNodeModules)
+    (installedState?.lockfileHash !== plan.lockfileHash || commandChanged || missingNodeModules)
   ) {
     const command = plan.command;
     exclusive(() => {
       log(
-        missingNodeModules && installedState?.lockfileHash === plan.lockfileHash
-          ? `checks: node_modules is missing, running ${command} in ${copy}`
-          : `checks: the lockfile changed, running ${command} in ${copy}`,
+        commandChanged
+          ? `checks: the install command changed, running ${command} in ${copy}`
+          : missingNodeModules && installedState?.lockfileHash === plan.lockfileHash
+            ? `checks: node_modules is missing, running ${command} in ${copy}`
+            : `checks: the lockfile changed, running ${command} in ${copy}`,
       );
       try {
         // stdout is the copy's path alone, so the install's output goes to stderr.
@@ -393,12 +469,13 @@ export function ensureVerificationCopy(options: VerificationCopyOptions): Verifi
         JSON.stringify({
           lockfileHash: plan.lockfileHash,
           command,
-          installedAt: new Date().toISOString(),
+          installedAt: new Date(now()).toISOString(),
           hasNodeModules: NodeFS.existsSync(NodePath.join(copy, "node_modules")),
         }),
       );
     });
     installed = true;
   }
+  recordVerificationCopyUse(copy, now());
   return { path: copy, commit, created, moved, installed };
 }

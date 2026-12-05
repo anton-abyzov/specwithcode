@@ -54,7 +54,9 @@ import {
   cloneSweepLivePaths,
   cloneSweepRoots,
   decideDependencyPrune,
+  excludedCloneSweepRoots,
   ghMergedPullRequest,
+  isSafeManagedWorktreeRoot,
   planCloneSweep,
   pruneDependencies,
   registeredRepositories,
@@ -74,12 +76,7 @@ import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
 import { forkParked } from "./serverActivation.ts";
 import * as Settings from "./serverSettings.ts";
-import {
-  findStaleGitPacks,
-  removeStaleGitPacks,
-  SWEEP_STALE_PACK_MS,
-  verificationCopyGitDirs,
-} from "./staleGitPacks.ts";
+import { SWEEP_STALE_PACK_MS } from "./staleGitPacks.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import {
   dependencyInstallPaths,
@@ -105,8 +102,11 @@ import {
 } from "./worktreesDirectory.ts";
 import { machineHeavyCheckPaths } from "./cli/checks.ts";
 import {
+  collectInterruptedDownloads,
+  findAnotherInstanceDatabaseSync,
   planVerificationCopyDependencyPrunes,
   pruneVerificationCopyDependencies,
+  sweepInterruptedDownloads,
 } from "./verifyDependencyPrune.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import { withWorkspaceLease } from "./workspace/workspaceLease.ts";
@@ -571,19 +571,13 @@ export const make = Effect.gen(function* () {
       Effect.catch((error) => Effect.logWarning("storage cleanup state write failed", { error })),
     );
   /** The database of another instance on this base dir (a dev server), or null. */
-  const anotherInstanceDatabase = Effect.gen(function* () {
-    for (const name of yield* fs
-      .readDirectory(config.baseDir)
-      .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))) {
-      if (path.join(config.baseDir, name) === path.resolve(config.stateDir)) continue;
-      const database = path.join(config.baseDir, name, "statev2.sqlite");
-      const found = yield* fs.stat(database).pipe(
-        Effect.map(() => true),
-        Effect.orElseSucceed(() => false),
-      );
-      if (found) return database;
-    }
-    return null;
+  const anotherInstanceDatabase = Effect.sync(() => {
+    const r = findAnotherInstanceDatabaseSync(
+      config.baseDir,
+      config.stateDir,
+      casesFoldOn(platform),
+    );
+    return r.ok ? r.otherDb : r.reason;
   });
   const cleanOrphanWorktrees = Effect.fn("StorageCleanup.cleanOrphanWorktrees")(function* (
     serverSettings: ServerSettings,
@@ -943,15 +937,18 @@ export const make = Effect.gen(function* () {
       readonly workspace_settings_json: string | null;
     }>(CLONE_SWEEP_PROJECTS_SQL);
     const registered = yield* Effect.promise(() => registeredRepositories(projects));
+    const excludeRoots = excludedCloneSweepRoots(config.baseDir);
+    const protectedBucketNames = registered.projectRoots.map((root) => path.basename(root));
+    const canApply = Effect.gen(function* () {
+      if (!(yield* settingsService.getSettings).storageCleanup.removeMergedClones) return false;
+      return (yield* anotherInstanceDatabase) === null;
+    });
     const readContext = Effect.gen(function* () {
       const bindings = yield* readBindings;
       const terminalPaths = [...liveTerminals.values()]
         .flatMap((entries) => [...entries.values()])
-        .filter((terminal) => terminal.status === "starting" || terminal.status === "running")
-        .map((terminal) => ({
-          paths: [path.resolve(terminal.cwd)],
-          owner: `terminal of thread ${terminal.threadId}`,
-        }));
+        .filter((t) => t.status === "starting" || t.status === "running")
+        .map((t) => ({ paths: [path.resolve(t.cwd)], owner: `terminal of thread ${t.threadId}` }));
       return {
         registeredRemotes: registered.remotes,
         sourceTreeNames: registered.sourceTreeNames,
@@ -959,17 +956,25 @@ export const make = Effect.gen(function* () {
         processCwds: yield* listProcessCwds(platform),
         now: yield* Clock.currentTimeMillis,
         foldCase: casesFoldOn(platform),
+        excludeRoots,
         mergedPullRequest: ghMergedPullRequest,
       } satisfies CloneSweepContext;
     });
     const context = yield* readContext;
-    const worktreeRoots = managedWorktreesDirectories(serverSettings, config.worktreesDir, path);
+    const worktreeRoots = managedWorktreesDirectories(
+      serverSettings,
+      config.worktreesDir,
+      path,
+    ).filter((root) => isSafeManagedWorktreeRoot(root, config.baseDir, context.foldCase));
     const decisions = yield* Effect.promise(() =>
       planCloneSweep(
         cloneSweepRoots(config.baseDir, registered.projectRoots, worktreeRoots),
         context,
         {
           sourceTreeNames: registered.sourceTreeNames,
+          worktreeRoots,
+          protectedBucketNames,
+          excludeRoots,
         },
       ),
     );
@@ -979,10 +984,9 @@ export const make = Effect.gen(function* () {
           path: decision.path,
           reason: decision.reason,
         });
-        // A copy that stays still loses its dependency installs once it sat unused for a day.
         const prune = yield* Effect.promise(() => decideDependencyPrune(decision, context));
         if (prune?.action !== "prune") continue;
-        if (!(yield* settingsService.getSettings).storageCleanup.removeMergedClones) return;
+        if (!(yield* canApply)) return;
         const current = yield* readContext;
         const pruned = yield* Effect.promise(() => pruneDependencies(decision, current));
         yield* Effect.logInfo(`merged clone sweep dependencies ${pruned.result}`, {
@@ -993,8 +997,7 @@ export const make = Effect.gen(function* () {
         });
         continue;
       }
-      // The setting and the owners are read again right before each removal.
-      if (!(yield* settingsService.getSettings).storageCleanup.removeMergedClones) return;
+      if (!(yield* canApply)) return;
       const fresh = yield* readContext;
       const removal = yield* Effect.promise(() => removeClone(decision, fresh));
       yield* Effect.logInfo(`merged clone sweep ${removal.result}`, {
@@ -1004,6 +1007,7 @@ export const make = Effect.gen(function* () {
       });
     }
     const heavyCheckPaths = machineHeavyCheckPaths();
+    const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
     const verifyPrunes = yield* Effect.promise(() =>
       planVerificationCopyDependencyPrunes(config.baseDir, {
         livePaths: context.livePaths,
@@ -1021,7 +1025,7 @@ export const make = Effect.gen(function* () {
         });
         continue;
       }
-      if (!(yield* settingsService.getSettings).storageCleanup.removeMergedClones) return;
+      if (!(yield* canApply)) return;
       const current = yield* readContext;
       const pruned = yield* Effect.promise(() =>
         pruneVerificationCopyDependencies(verifyPrune.copy, {
@@ -1030,6 +1034,19 @@ export const make = Effect.gen(function* () {
           now: current.now,
           foldCase: current.foldCase,
           heavyCheckPaths,
+          refreshContext: () =>
+            runPromise(
+              Effect.gen(function* () {
+                if (!(yield* canApply))
+                  return { abortReason: "cleanup disabled or another instance active" };
+                const locked = yield* readContext;
+                return {
+                  livePaths: locked.livePaths,
+                  processCwds: locked.processCwds,
+                  now: locked.now,
+                };
+              }),
+            ),
         }),
       );
       yield* Effect.logInfo(`verify copy dependencies ${pruned.result}`, {
@@ -1051,58 +1068,30 @@ export const make = Effect.gen(function* () {
   /** Leftover download files in each checks copy (`<baseDir>/verify/*`), one item per copy. */
   const interruptedDownloads = (now: number) =>
     Effect.sync(() =>
-      verificationCopyGitDirs(config.baseDir).flatMap(
-        (gitDir): ReadonlyArray<StorageCleanupPlanItem> => {
-          const packs = findStaleGitPacks(gitDir, {
-            olderThanMs: SWEEP_STALE_PACK_MS,
-            nowMs: now,
-          });
-          if (packs.length === 0) return [];
-          return [
-            {
-              kind: "interrupted-downloads",
-              path: path.dirname(gitDir),
-              action: "remove",
-              reason: "interrupted-downloads",
-              detail: packs.length === 1 ? "1 leftover file" : `${packs.length} leftover files`,
-              bytes: packs.reduce((total, pack) => total + pack.bytes, 0),
-              threadId: null,
-              threadTitle: null,
-              threadCount: 0,
-            },
-          ];
-        },
+      collectInterruptedDownloads(config.baseDir, now, SWEEP_STALE_PACK_MS).map(
+        ({ copy, count, bytes }): StorageCleanupPlanItem => ({
+          kind: "interrupted-downloads",
+          path: copy,
+          action: "remove",
+          reason: "interrupted-downloads",
+          detail: count === 1 ? "1 leftover file" : `${count} leftover files`,
+          bytes,
+          threadId: null,
+          threadTitle: null,
+          threadCount: 0,
+        }),
       ),
     );
   /** Removes them; one item per checks copy, as the plan lists them, with the files' summed size. */
   const removeInterruptedDownloads = (now: number) =>
-    Effect.sync(() => {
-      let files = 0;
-      const removed = verificationCopyGitDirs(config.baseDir).flatMap(
-        (gitDir): ReadonlyArray<RemovedItem> => {
-          const packs = removeStaleGitPacks(gitDir, {
-            olderThanMs: SWEEP_STALE_PACK_MS,
-            nowMs: now,
-          }).removed;
-          if (packs.length === 0) return [];
-          files += packs.length;
-          return [
-            {
-              path: path.dirname(gitDir),
-              bytes: packs.reduce((total, pack) => total + pack.bytes, 0),
-            },
-          ];
-        },
-      );
-      return { removed, files };
-    }).pipe(
+    Effect.sync(() => sweepInterruptedDownloads(config.baseDir, now, SWEEP_STALE_PACK_MS)).pipe(
       Effect.tap(({ removed, files }) =>
         files === 0
           ? Effect.void
           : Effect.logInfo("storage cleanup removed leftover download files", {
               copies: removed.length,
               files,
-              bytes: removed.reduce((total, item) => total + (item.bytes ?? 0), 0),
+              bytes: removed.reduce((total, item) => total + item.bytes, 0),
             }),
       ),
       Effect.map(({ removed }) => removed),

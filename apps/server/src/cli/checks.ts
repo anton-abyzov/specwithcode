@@ -48,7 +48,11 @@ import {
   runUnderHeavyCheckGate,
   tryAcquireHeavyCheckLock,
 } from "./heavyCheckLock.ts";
-import { ensureVerificationCopy, VerificationCopyError } from "./verificationCopy.ts";
+import {
+  ensureVerificationCopy,
+  recordVerificationCopyUseForCwd,
+  VerificationCopyError,
+} from "./verificationCopy.ts";
 
 /** A flag was wrong; nothing ran. */
 export const CHECKS_EXIT_USAGE = 2;
@@ -434,9 +438,11 @@ const runCommand = Command.make("run", {
             waitTimeoutMs,
             log: (line) => process.stderr.write(`${line}\n`),
             beforeSpawn: () => {
+              recordVerificationCopyUseForCwd(runCwd);
               beforeSnapshot = snapshotGitStateForReceipt(runCwd);
             },
             afterExit: (runResult) => {
+              recordVerificationCopyUseForCwd(runCwd);
               recordChecksRunReceipt({
                 cwd: runCwd,
                 command: argv,

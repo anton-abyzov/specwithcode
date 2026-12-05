@@ -51,8 +51,13 @@ const git = (cwd: string, ...args: ReadonlyArray<string>) =>
     { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   ).trim();
 
-const ageTree = (target: string, msAgo: number) => {
-  const seconds = (Date.now() - msAgo) / 1000;
+const ageTree = (target: string, msAgo: number, includeUsedMarker = true) => {
+  const targetMs = Date.now() - msAgo;
+  const seconds = targetMs / 1000;
+  const usedFile = NodePath.join(target, ".git", "specwithcode-verify-used.json");
+  if (includeUsedMarker && NodeFS.existsSync(usedFile)) {
+    NodeFS.writeFileSync(usedFile, JSON.stringify({ usedAtMs: targetMs }));
+  }
   const walk = (entry: string) => {
     const stat = NodeFS.lstatSync(entry);
     if (stat.isDirectory()) {
@@ -175,7 +180,7 @@ describe("verifyDependencyPrune", () => {
       // Apply fails fast without waiting and leaves both state file and node_modules untouched.
       const pruned = await pruneVerificationCopyDependencies(copy, baseContext());
       assert.strictEqual(pruned.result, "skipped");
-      assert.include(pruned.detail ?? "", "heavy-check gate is busy");
+      assert.include(pruned.detail ?? "", "heavy-check gate is held");
       assert.isTrue(NodeFS.existsSync(modules));
       assert.isTrue(NodeFS.existsSync(stateFile));
     } finally {
@@ -208,13 +213,38 @@ describe("verifyDependencyPrune", () => {
       NodeFS.rmSync(liveTicket, { force: true });
     }
 
-    // 3. An unreadable/malformed ticket fails closed during planning.
-    const badTicket = NodePath.join(lockPaths.queueDir, "000000000000002-bad.json");
-    NodeFS.writeFileSync(badTicket, "{not json");
+    // 3. An unreadable/malformed or invalid-identity ticket fails closed in BOTH plan and apply.
+    for (const [label, body] of [
+      ["malformed", "{not json"],
+      ["invalid-pid", JSON.stringify({ pid: "bad", host: NodeOS.hostname() })],
+      ["invalid-host", JSON.stringify({ pid: process.pid, host: "" })],
+    ] as const) {
+      const badTicket = NodePath.join(lockPaths.queueDir, `000000000000002-${label}.json`);
+      NodeFS.writeFileSync(badTicket, body);
+      try {
+        assert.include(heavyCheckBusyReason(lockPaths) ?? "", "unreadable ticket");
+        const planned = await decideVerificationCopyDependencyPrune(copy, baseContext());
+        assert.strictEqual(planned?.action, "keep");
+        const pruned = await pruneVerificationCopyDependencies(copy, baseContext());
+        assert.strictEqual(pruned.result, "skipped");
+        assert.include(pruned.detail ?? "", "unreadable ticket");
+        assert.isTrue(NodeFS.existsSync(modules));
+        assert.isTrue(NodeFS.existsSync(stateFile));
+      } finally {
+        NodeFS.rmSync(badTicket, { force: true });
+      }
+    }
+
+    // 4. A lock file with malformed/non-positive pid fails closed instead of crashing.
+    NodeFS.mkdirSync(lockPaths.dir, { recursive: true });
+    NodeFS.writeFileSync(lockPaths.lockFile, JSON.stringify({ pid: 0, host: NodeOS.hostname() }));
     try {
-      assert.include(heavyCheckBusyReason(lockPaths) ?? "", "unreadable ticket");
+      assert.isNotNull(heavyCheckBusyReason(lockPaths));
+      const pruned = await pruneVerificationCopyDependencies(copy, baseContext());
+      assert.strictEqual(pruned.result, "skipped");
+      assert.isTrue(NodeFS.existsSync(modules));
     } finally {
-      NodeFS.rmSync(badTicket, { force: true });
+      NodeFS.rmSync(lockPaths.lockFile, { force: true });
     }
   });
 
@@ -258,20 +288,127 @@ describe("verifyDependencyPrune", () => {
     assert.include(byUnknownOpen?.reason ?? "", "cannot check for open files");
   });
 
-  it("keeps node_modules when state file cannot be cleared before deletion", async () => {
+  it("keeps node_modules when state file is non-regular, symlinked, or cannot be cleared", async () => {
     const { path: copy } = ensureVerificationCopy({ source, home, env });
     const modules = NodePath.join(copy, "node_modules");
     const stateFile = NodePath.join(copy, ".git", VERIFY_STATE_FILE);
-    // Replace state file with a non-empty directory so unlinkSync fails (EISDIR/EPERM).
+    // 1. Replace state file with a symlink to an outside file: refuses without unlinking target.
+    const outside = NodePath.join(root, "outside-secret.txt");
+    NodeFS.writeFileSync(outside, "keep");
+    NodeFS.rmSync(stateFile);
+    NodeFS.symlinkSync(outside, stateFile);
+    ageTree(copy, 25 * 3_600_000);
+
+    const symlinkResult = await pruneVerificationCopyDependencies(copy, baseContext());
+    assert.strictEqual(symlinkResult.result, "failed");
+    assert.include(symlinkResult.detail ?? "", "changed or became a symlink");
+    assert.isTrue(NodeFS.existsSync(outside));
+    assert.isTrue(NodeFS.existsSync(modules));
+    assert.isNull(readHolder(lockPaths));
+
+    // 2. Replace state file with a non-empty directory: also refused safely.
     NodeFS.rmSync(stateFile);
     NodeFS.mkdirSync(stateFile);
     NodeFS.writeFileSync(NodePath.join(stateFile, "blocker"), "x");
     ageTree(copy, 25 * 3_600_000);
 
-    const result = await pruneVerificationCopyDependencies(copy, baseContext());
-    assert.strictEqual(result.result, "failed");
-    assert.include(result.detail ?? "", VERIFY_STATE_FILE);
+    const dirResult = await pruneVerificationCopyDependencies(copy, baseContext());
+    assert.strictEqual(dirResult.result, "failed");
+    assert.include(dirResult.detail ?? "", "changed or became a symlink");
     assert.isTrue(NodeFS.existsSync(modules));
+    assert.isNull(readHolder(lockPaths));
+
+    // 3. Regular state file inside a read-only .git fails unlink and preserves node_modules.
+    if (HostProcessPlatform.defaultValue() !== "win32" && process.getuid?.() !== 0) {
+      NodeFS.rmSync(stateFile, { recursive: true, force: true });
+      NodeFS.writeFileSync(stateFile, JSON.stringify({ lockfileHash: "h" }));
+      ageTree(copy, 25 * 3_600_000);
+      const gitDir = NodePath.join(copy, ".git");
+      NodeFS.chmodSync(gitDir, 0o555);
+      try {
+        const roResult = await pruneVerificationCopyDependencies(copy, baseContext());
+        assert.strictEqual(roResult.result, "failed");
+        assert.include(roResult.detail ?? "", VERIFY_STATE_FILE);
+        assert.isTrue(NodeFS.existsSync(modules));
+        assert.isNull(readHolder(lockPaths));
+      } finally {
+        NodeFS.chmodSync(gitDir, 0o755);
+      }
+    }
+  });
+
+  it("defends against mid-loop symlink swaps, in-lock fresh owners, and fresh/corrupt verify-used markers", async () => {
+    const { path: copy } = ensureVerificationCopy({ source, home, env });
+    const modules = NodePath.join(copy, "node_modules");
+    const pkgDir = NodePath.join(copy, "packages", "a");
+    const pkgModules = NodePath.join(pkgDir, "node_modules");
+    NodeFS.mkdirSync(NodePath.join(pkgModules, "dep"), { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(pkgDir, "package.json"), JSON.stringify({ name: "a" }));
+    NodeFS.writeFileSync(NodePath.join(pkgModules, ".modules.yaml"), "layoutVersion: 5\n");
+
+    // 1. Fresh specwithcode-verify-used.json keeps copy even when all file mtimes are aged >24h.
+    ageTree(copy, 25 * 3_600_000, false);
+    const freshUsedPlan = await decideVerificationCopyDependencyPrune(copy, baseContext());
+    assert.strictEqual(freshUsedPlan?.action, "keep");
+    assert.include(freshUsedPlan?.reason ?? "", "idle period");
+
+    // 2. Malformed specwithcode-verify-used.json fails closed.
+    const usedFile = NodePath.join(copy, ".git", "specwithcode-verify-used.json");
+    NodeFS.writeFileSync(usedFile, "{corrupt");
+    const corruptUsedPlan = await decideVerificationCopyDependencyPrune(copy, baseContext());
+    assert.strictEqual(corruptUsedPlan?.action, "keep");
+    assert.include(corruptUsedPlan?.reason ?? "", "specwithcode-verify-used.json");
+
+    // 3. In-lock refreshContext returning a newly arrived live owner or abortReason cancels prune.
+    ageTree(copy, 25 * 3_600_000, true);
+    const abortedByOwner = await pruneVerificationCopyDependencies(
+      copy,
+      baseContext({
+        refreshContext: async () => ({
+          livePaths: [{ paths: [copy], owner: "thread newly-opened" }],
+          processCwds: [],
+          now: Date.now(),
+        }),
+      }),
+    );
+    assert.strictEqual(abortedByOwner.result, "skipped");
+    assert.include(abortedByOwner.detail ?? "", "thread newly-opened");
+    assert.isTrue(NodeFS.existsSync(modules));
+    assert.isNull(readHolder(lockPaths));
+
+    const abortedByGuard = await pruneVerificationCopyDependencies(
+      copy,
+      baseContext({
+        refreshContext: async () => ({ abortReason: "another instance appeared" }),
+      }),
+    );
+    assert.strictEqual(abortedByGuard.result, "skipped");
+    assert.include(abortedByGuard.detail ?? "", "another instance appeared");
+    assert.isTrue(NodeFS.existsSync(modules));
+    assert.isNull(readHolder(lockPaths));
+
+    // 4. Mid-loop symlink swap between first and second node_modules refuses without touching outside target.
+    const victim = NodePath.join(root, "outside-victim");
+    NodeFS.mkdirSync(victim, { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(victim, "precious.txt"), "safe");
+    let calls = 0;
+    const swapped = await pruneVerificationCopyDependencies(
+      copy,
+      baseContext({
+        removeDir: async (target) => {
+          calls += 1;
+          NodeFS.rmSync(target, { recursive: true, force: true });
+          if (calls === 1) {
+            // Swap the remaining node_modules into a symlink pointing outside the copy.
+            NodeFS.rmSync(pkgModules, { recursive: true, force: true });
+            NodeFS.symlinkSync(victim, pkgModules);
+          }
+        },
+      }),
+    );
+    assert.strictEqual(swapped.result, "failed");
+    assert.include(swapped.detail ?? "", "changed or became a symlink");
+    assert.isTrue(NodeFS.existsSync(NodePath.join(victim, "precious.txt")));
     assert.isNull(readHolder(lockPaths));
   });
 
@@ -385,6 +522,119 @@ describe("verifyDependencyPrune", () => {
             assert.isTrue(NodeFS.existsSync(NodePath.join(verifyCopy, ".git")));
             assert.isFalse(NodeFS.existsSync(verifyModules));
             assert.isFalse(NodeFS.existsSync(verifyState));
+          }),
+        ({ prevExit, prevLocks, prevTmp }) =>
+          Effect.sync(() => {
+            process.exitCode = prevExit;
+            if (prevLocks === undefined) delete process.env.STUDIO_HEAVY_CHECKS_DIR;
+            else process.env.STUDIO_HEAVY_CHECKS_DIR = prevLocks;
+            if (prevTmp === undefined) delete process.env.TMPDIR;
+            else process.env.TMPDIR = prevTmp;
+          }),
+      ),
+  );
+
+  it.effect.skipIf(HostProcessPlatform.defaultValue() === "win32")(
+    "clones sweep --apply refuses when removeMergedClones is off or another instance shares baseDir",
+    () =>
+      Effect.acquireUseRelease(
+        Effect.sync(() => {
+          const prevExit = process.exitCode;
+          const prevLocks = process.env.STUDIO_HEAVY_CHECKS_DIR;
+          const prevTmp = process.env.TMPDIR;
+          process.exitCode = undefined;
+          process.env.STUDIO_HEAVY_CHECKS_DIR = lockPaths.dir;
+          const isolatedTmp = NodePath.join(root, "isolated-tmp-guard");
+          NodeFS.mkdirSync(isolatedTmp, { recursive: true });
+          process.env.TMPDIR = isolatedTmp;
+          return { prevExit, prevLocks, prevTmp };
+        }),
+        () =>
+          Effect.gen(function* () {
+            const bareOrigin = NodePath.join(root, "bare-origin-guard.git");
+            git(root, "init", "--quiet", "--bare", "--initial-branch=main", bareOrigin);
+            git(source, "remote", "set-url", "origin", bareOrigin);
+            git(source, "push", "--quiet", "origin", "HEAD:main");
+
+            const stray = NodePath.join(home, "worktrees", "widgets", "stray-guard");
+            NodeFS.mkdirSync(NodePath.dirname(stray), { recursive: true });
+            git(root, "clone", "--quiet", bareOrigin, stray);
+            ageTree(stray, 3 * 3_600_000);
+
+            const { path: verifyCopy } = ensureVerificationCopy({ source, home, env });
+            const verifyModules = NodePath.join(verifyCopy, "node_modules");
+            ageTree(verifyCopy, 25 * 3_600_000);
+
+            const userdata = NodePath.join(home, "userdata");
+            NodeFS.mkdirSync(userdata, { recursive: true });
+            const db = new NodeSqlite.DatabaseSync(NodePath.join(userdata, "statev2.sqlite"));
+            try {
+              db.exec(`
+                PRAGMA journal_mode=WAL;
+                CREATE TABLE projection_projects (workspace_root TEXT, deleted_at TEXT, workspace_settings_json TEXT);
+                CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, payload_json TEXT, deleted_at TEXT, archived_at TEXT);
+                CREATE TABLE orchestration_v2_effect_outbox (thread_id TEXT, status TEXT);
+                CREATE TABLE orchestration_v2_projection_provider_sessions (payload_json TEXT, status TEXT, thread_id TEXT);
+              `);
+              db.prepare("INSERT INTO projection_projects VALUES (?, ?, ?)").run(
+                source,
+                null,
+                JSON.stringify({ environment: { repositories: [] } }),
+              );
+            } finally {
+              db.close();
+            }
+
+            // @effect-diagnostics-next-line globalDateInEffect:off -- setting TestClock relative to real wall clock after creating files.
+            yield* TestClock.setTime(Date.now() + 25 * 3_600_000);
+
+            // Case 1: storageCleanup.removeMergedClones === false refuses --apply.
+            NodeFS.writeFileSync(
+              NodePath.join(userdata, "settings.json"),
+              JSON.stringify({ storageCleanup: { removeMergedClones: false } }),
+            );
+            yield* Command.runWith(cli, { version: "0.0.0" })([
+              "clones",
+              "sweep",
+              "--base-dir",
+              home,
+              "--no-pull-requests",
+              "--apply",
+              "--json",
+            ]).pipe(
+              Effect.provide(
+                Layer.mergeAll(NodeServices.layer, NetService.layer, TestConsole.layer),
+              ),
+            );
+            assert.strictEqual(process.exitCode, 2);
+            assert.isTrue(NodeFS.existsSync(stray));
+            assert.isTrue(NodeFS.existsSync(verifyModules));
+
+            // Case 2: removeMergedClones enabled, but a sibling instance DB exists under home.
+            process.exitCode = undefined;
+            NodeFS.writeFileSync(
+              NodePath.join(userdata, "settings.json"),
+              JSON.stringify({ storageCleanup: { removeMergedClones: true } }),
+            );
+            const otherInstance = NodePath.join(home, "dev");
+            NodeFS.mkdirSync(otherInstance, { recursive: true });
+            NodeFS.writeFileSync(NodePath.join(otherInstance, "statev2.sqlite"), "");
+            yield* Command.runWith(cli, { version: "0.0.0" })([
+              "clones",
+              "sweep",
+              "--base-dir",
+              home,
+              "--no-pull-requests",
+              "--apply",
+              "--json",
+            ]).pipe(
+              Effect.provide(
+                Layer.mergeAll(NodeServices.layer, NetService.layer, TestConsole.layer),
+              ),
+            );
+            assert.strictEqual(process.exitCode, 2);
+            assert.isTrue(NodeFS.existsSync(stray));
+            assert.isTrue(NodeFS.existsSync(verifyModules));
           }),
         ({ prevExit, prevLocks, prevTmp }) =>
           Effect.sync(() => {

@@ -19,6 +19,7 @@ import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -42,7 +43,9 @@ import {
   decideDependencyPrune,
   type DependencyPruneDecision,
   type DependencyPruneResult,
+  excludedCloneSweepRoots,
   ghMergedPullRequest,
+  isSafeManagedWorktreeRoot,
   MERGED_CLONE_GRACE_MS,
   planCloneSweep,
   pruneDependencies,
@@ -52,8 +55,10 @@ import {
 import { openLiveDatabaseReadOnly } from "../persistence/liveDatabaseSnapshot.ts";
 import { casesFoldOn, errorText } from "../scratchPrune.ts";
 import {
+  findAnotherInstanceDatabaseSync,
   planVerificationCopyDependencyPrunes,
   pruneVerificationCopyDependencies,
+  readRemoveMergedClonesSetting,
   type VerifyDependencyPruneDecision,
   type VerifyDependencyPruneResult,
 } from "../verifyDependencyPrune.ts";
@@ -299,9 +304,28 @@ const sweepCommand = Command.make("sweep", {
         const firstRows = yield* readStore(paths.dbPath);
         const platform = yield* HostProcessPlatform;
         const foldCase = casesFoldOn(platform);
+        const stateDir = path.dirname(paths.dbPath);
+        const checkApplyGuards = (): string | null => {
+          const setting = readRemoveMergedClonesSetting(paths.settingsPath);
+          if (!setting.ok) return `cannot read settings, so nothing is removed: ${setting.reason}`;
+          if (!setting.enabled)
+            return "storageCleanup.removeMergedClones is disabled in settings.json; nothing was removed.";
+          const sibling = findAnotherInstanceDatabaseSync(home, stateDir, foldCase);
+          if (!sibling.ok)
+            return `cannot check for sibling app instances, so nothing is removed: ${sibling.reason}`;
+          if (sibling.otherDb !== null)
+            return `another SpecWithCode instance keeps a database at ${sibling.otherDb}, so nothing is removed.`;
+          return null;
+        };
+        if (flags.apply) {
+          const refusal = checkApplyGuards();
+          if (refusal !== null) return yield* refuse(refusal);
+        }
         const registered = yield* Effect.promise(async () =>
           registeredRepositories(firstRows.registered),
         );
+        const excludeRoots = excludedCloneSweepRoots(home);
+        const protectedBucketNames = registered.projectRoots.map((root) => path.basename(root));
         const readContext = Effect.gen(function* () {
           const bindings = yield* decodeWorktreeBindings(yield* readStore(paths.dbPath));
           return {
@@ -312,11 +336,16 @@ const sweepCommand = Command.make("sweep", {
             now: yield* Clock.currentTimeMillis,
             graceMs,
             foldCase,
+            excludeRoots,
             mergedPullRequest: flags.noPullRequests ? undefined : ghMergedPullRequest,
           } satisfies CloneSweepContext;
         });
         const context = yield* readContext;
-        const worktreeRoots = readWorktreeRoots(paths.settingsPath, paths.worktreesDir, path);
+        const worktreeRoots = readWorktreeRoots(
+          paths.settingsPath,
+          paths.worktreesDir,
+          path,
+        ).filter((root) => isSafeManagedWorktreeRoot(root, home, foldCase));
         const decisions = yield* Effect.promise(() =>
           planCloneSweep(
             Option.match(flags.root, {
@@ -324,7 +353,12 @@ const sweepCommand = Command.make("sweep", {
               onSome: (root) => [root],
             }),
             context,
-            { sourceTreeNames: registered.sourceTreeNames },
+            {
+              sourceTreeNames: registered.sourceTreeNames,
+              worktreeRoots,
+              protectedBucketNames,
+              excludeRoots,
+            },
           ),
         );
         const run = { decisions, removed: 0, skipped: 0, failed: 0 };
@@ -332,6 +366,8 @@ const sweepCommand = Command.make("sweep", {
         for (const decision of decisions) {
           let removal: CloneRemoval | null = null;
           if (flags.apply && decision.action === "remove") {
+            const refusal = checkApplyGuards();
+            if (refusal !== null) return yield* refuse(refusal);
             // Owners and processes are read again: a database that stopped being
             // readable refuses, and a clone bound or entered meanwhile stays.
             const fresh = yield* readContext;
@@ -347,6 +383,8 @@ const sweepCommand = Command.make("sweep", {
           if (prune.action === "prune") {
             dependencies.prunable += 1;
             if (flags.apply) {
+              const refusal = checkApplyGuards();
+              if (refusal !== null) return yield* refuse(refusal);
               const fresh = yield* readContext;
               pruned = yield* Effect.promise(() => pruneDependencies(decision, fresh));
               dependencies[pruned.result] += 1;
@@ -358,6 +396,9 @@ const sweepCommand = Command.make("sweep", {
 
         if (Option.isNone(flags.root)) {
           const heavyCheckPaths = machineHeavyCheckPaths();
+          const runPromise = Effect.runPromiseWith(
+            yield* Effect.context<FileSystem.FileSystem | Path.Path>(),
+          );
           const verifyPrunes = yield* Effect.promise(() =>
             planVerificationCopyDependencyPrunes(home, {
               livePaths: context.livePaths,
@@ -372,6 +413,8 @@ const sweepCommand = Command.make("sweep", {
             if (verifyPrune.action === "prune") {
               dependencies.prunable += 1;
               if (flags.apply) {
+                const refusal = checkApplyGuards();
+                if (refusal !== null) return yield* refuse(refusal);
                 const fresh = yield* readContext;
                 pruned = yield* Effect.promise(() =>
                   pruneVerificationCopyDependencies(verifyPrune.copy, {
@@ -380,6 +423,20 @@ const sweepCommand = Command.make("sweep", {
                     now: fresh.now,
                     foldCase: fresh.foldCase,
                     heavyCheckPaths,
+                    refreshContext: async () => {
+                      const guard = checkApplyGuards();
+                      if (guard !== null) return { abortReason: guard };
+                      try {
+                        const locked = await runPromise(readContext);
+                        return {
+                          livePaths: locked.livePaths,
+                          processCwds: locked.processCwds,
+                          now: locked.now,
+                        };
+                      } catch (cause) {
+                        return { abortReason: errorText(cause) };
+                      }
+                    },
                   }),
                 );
                 dependencies[pruned.result] += 1;

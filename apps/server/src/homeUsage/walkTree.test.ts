@@ -134,7 +134,7 @@ describe("walkTreeSync", () => {
       }
     > = {
       [root]: { children: ["scratch"], mtimeMs: oldNs },
-      [scratch]: { children: ["app", "notes"], mtimeMs: oldNs },
+      [scratch]: { children: ["app", "notes", "hand"], mtimeMs: oldNs },
       [NodePath.join(scratch, "app")]: {
         children: ["package.json", ".next", "dist"],
         mtimeMs: oldNs,
@@ -142,11 +142,19 @@ describe("walkTreeSync", () => {
       [NodePath.join(scratch, "app", "package.json")]: { mtimeMs: oldNs, size: 100n },
       [NodePath.join(scratch, "app", ".next")]: { children: ["chunk.js"], mtimeMs: oldNs },
       [NodePath.join(scratch, "app", ".next", "chunk.js")]: { mtimeMs: newNs, size: 8192n },
-      [NodePath.join(scratch, "app", "dist")]: { children: ["bundle.js"], mtimeMs: oldNs },
+      [NodePath.join(scratch, "app", "dist")]: {
+        children: ["CACHEDIR.TAG", "bundle.js"],
+        mtimeMs: oldNs,
+      },
+      [NodePath.join(scratch, "app", "dist", "CACHEDIR.TAG")]: { mtimeMs: oldNs, size: 42n },
       [NodePath.join(scratch, "app", "dist", "bundle.js")]: { mtimeMs: newNs, size: 4096n },
       [NodePath.join(scratch, "notes")]: { children: ["build"], mtimeMs: oldNs },
       [NodePath.join(scratch, "notes", "build")]: { children: ["draft.md"], mtimeMs: oldNs },
       [NodePath.join(scratch, "notes", "build", "draft.md")]: { mtimeMs: newNs, size: 512n },
+      [NodePath.join(scratch, "hand")]: { children: ["package.json", "build"], mtimeMs: oldNs },
+      [NodePath.join(scratch, "hand", "package.json")]: { mtimeMs: oldNs, size: 100n },
+      [NodePath.join(scratch, "hand", "build")]: { children: ["notes.md"], mtimeMs: oldNs },
+      [NodePath.join(scratch, "hand", "build", "notes.md")]: { mtimeMs: newNs, size: 256n },
     };
     const fake: WalkFs = {
       lstatSync: (target) => {
@@ -171,9 +179,11 @@ describe("walkTreeSync", () => {
     const children = part(result, "scratch").children;
     const app = children.find((c) => c.name === "app")!;
     const notes = children.find((c) => c.name === "notes")!;
+    const hand = children.find((c) => c.name === "hand")!;
     expect(app.newestMs).toBe(Number(oldNs));
     expect(app.bytes).toBeGreaterThanOrEqual(8192 + 4096 + 100);
     expect(notes.newestMs).toBe(Number(newNs));
+    expect(hand.newestMs).toBe(Number(newNs));
   });
 
   // oxlint-disable-next-line studio/no-global-process-runtime -- picks which tests run; no Effect runtime yet.

@@ -63,6 +63,8 @@ export interface CloneCandidate {
   /** The scan root it was found under. */
   readonly root: string;
   readonly kind: "clone" | "source-tree";
+  /** Managed worktree roots never use scratch dated-parent cleanup. */
+  readonly rootKind?: "scratch" | "worktrees";
 }
 
 export interface CloneDecision extends CloneCandidate {
@@ -132,17 +134,92 @@ export function normalizeRemoteUrl(url: string): string {
  * of registered repositories: a folder with one and no `.git` is an exported
  * source tree.
  */
+function canonicalizeExisting(target: string): string {
+  try {
+    return NodeFS.realpathSync(target);
+  } catch {
+    return NodePath.resolve(target);
+  }
+}
+
+function isInsideAnyRoot(target: string, roots: ReadonlyArray<string>, foldCase: boolean): boolean {
+  if (roots.length === 0) return false;
+  const resolved = canonicalizeExisting(target);
+  return roots.some((root) => pathInside(root, resolved, foldCase));
+}
+
+/** App-owned directories that must never be walked or modified by the generic clone sweep. */
+export function excludedCloneSweepRoots(home: string): ReadonlyArray<string> {
+  return [
+    NodePath.join(home, "verify"),
+    NodePath.join(home, "userdata"),
+    NodePath.join(home, "locks"),
+  ];
+}
+
+/**
+ * Whether `candidate` is safe to scan as a managed worktrees root. Rejects the
+ * filesystem root, OS home directory (or its ancestors), Studio `home` itself
+ * (or any ancestor of `home`, which would expose `<home>/verify`), and anything
+ * inside `<home>/verify`, checking both the lexical path and its canonical realpath.
+ */
+export function isSafeManagedWorktreeRoot(
+  candidate: string,
+  home: string,
+  foldCase = false,
+): boolean {
+  const resolvedHome = NodePath.resolve(home);
+  const resolved = NodePath.resolve(candidate);
+  const safePair = (dir: string, base: string): boolean => {
+    if (NodePath.dirname(dir) === dir) return false;
+    if (pathInside(dir, base, foldCase)) return false;
+    if (pathInside(NodePath.join(base, "verify"), dir, foldCase)) return false;
+    return true;
+  };
+  if (!safePair(resolved, resolvedHome)) return false;
+  try {
+    const realOsHome = NodeFS.realpathSync(NodeOS.homedir());
+    if (pathInside(resolved, realOsHome, foldCase)) return false;
+  } catch {
+    // ignore unresolvable homedir
+  }
+  try {
+    const realHome = NodeFS.realpathSync(resolvedHome);
+    const realCandidate = NodeFS.realpathSync(resolved);
+    if (!safePair(realCandidate, realHome)) return false;
+    try {
+      const realOsHome = NodeFS.realpathSync(NodeOS.homedir());
+      if (pathInside(realCandidate, realOsHome, foldCase)) return false;
+    } catch {
+      // ignore unresolvable homedir
+    }
+  } catch {
+    // Candidate does not exist yet; lexical checks above still enforce boundaries.
+  }
+  return true;
+}
+
 export async function findClones(
   roots: ReadonlyArray<string>,
   options: {
     readonly maxDepth?: number;
     readonly walkLimit?: number;
     readonly sourceTreeNames?: ReadonlyArray<string>;
+    readonly worktreeRoots?: ReadonlyArray<string>;
+    readonly protectedBucketNames?: ReadonlyArray<string>;
+    readonly excludeRoots?: ReadonlyArray<string>;
+    readonly foldCase?: boolean;
   } = {},
 ): Promise<ReadonlyArray<CloneCandidate>> {
   const maxDepth = options.maxDepth ?? MERGED_CLONE_MAX_DEPTH;
   let budget = options.walkLimit ?? MERGED_CLONE_WALK_LIMIT;
+  const foldCase = options.foldCase ?? false;
   const names = new Set(options.sourceTreeNames ?? []);
+  const normKey = (value: string) => (foldCase ? value.toLowerCase() : value);
+  const worktreeDirs = (options.worktreeRoots ?? []).map(canonicalizeExisting);
+  const worktreeKeys = new Set(worktreeDirs.map(normKey));
+  const bucketNames = new Set((options.protectedBucketNames ?? []).map(normKey));
+  const excluded = (options.excludeRoots ?? []).map(canonicalizeExisting);
   const found = new Map<string, CloneCandidate>();
   for (const given of roots) {
     let root: string;
@@ -151,19 +228,28 @@ export async function findClones(
     } catch {
       continue;
     }
+    if (isInsideAnyRoot(root, excluded, foldCase)) continue;
     const pending: Array<readonly [string, number]> = [[root, 0]];
     while (pending.length > 0 && budget > 0) {
       const [folder, depth] = pending.shift()!;
       budget -= 1;
+      if (depth > 0 && isInsideAnyRoot(folder, excluded, foldCase)) continue;
       let entries: Array<NodeFS.Dirent>;
       try {
         entries = await NodeFS.promises.readdir(folder, { withFileTypes: true });
       } catch {
         continue;
       }
-      if (depth > 0) {
+      const inWorktrees = isInsideAnyRoot(folder, worktreeDirs, foldCase);
+      const rootKind: "scratch" | "worktrees" = inWorktrees ? "worktrees" : "scratch";
+      const isProtectedBucket =
+        inWorktrees &&
+        worktreeKeys.has(normKey(NodePath.dirname(folder))) &&
+        bucketNames.has(normKey(NodePath.basename(folder)));
+      if (depth > 0 && !isProtectedBucket) {
         if (entries.some((entry) => entry.name === ".git")) {
-          if (!found.has(folder)) found.set(folder, { path: folder, root, kind: "clone" });
+          if (!found.has(folder))
+            found.set(folder, { path: folder, root, kind: "clone", rootKind });
           continue;
         }
         if (names.size > 0 && entries.some((entry) => entry.name === "package.json")) {
@@ -173,7 +259,7 @@ export async function findClones(
             ) as { name?: unknown };
             if (typeof manifest.name === "string" && names.has(manifest.name)) {
               if (!found.has(folder))
-                found.set(folder, { path: folder, root, kind: "source-tree" });
+                found.set(folder, { path: folder, root, kind: "source-tree", rootKind });
               continue;
             }
           } catch {
@@ -182,13 +268,16 @@ export async function findClones(
         }
       }
       if (depth >= maxDepth) continue;
-      for (const entry of entries)
+      for (const entry of entries) {
+        const child = NodePath.join(folder, entry.name);
         if (
           entry.isDirectory() &&
           !entry.isSymbolicLink() &&
-          !isOpaqueFolder(NodePath.join(folder, entry.name))
+          !isInsideAnyRoot(child, excluded, foldCase) &&
+          !isOpaqueFolder(child)
         )
-          pending.push([NodePath.join(folder, entry.name), depth + 1]);
+          pending.push([child, depth + 1]);
+      }
     }
   }
   return [...found.values()].toSorted((left, right) => left.path.localeCompare(right.path));
@@ -434,6 +523,8 @@ export interface CloneSweepContext {
   readonly dependencyIdleMs?: number;
   /** When an entry last changed. For tests, which can set mtimes but not ctimes. */
   readonly changedAt?: (stat: NodeFS.Stats) => number;
+  /** App-owned directories (such as `<home>/verify`) that generic clone sweeping must never touch. */
+  readonly excludeRoots?: ReadonlyArray<string>;
 }
 
 /** The newest change to the files git rewrites when someone works in a clone; null when unknown. */
@@ -473,6 +564,10 @@ export async function decideClone(
   const keep = (reason: string) => decision("keep", reason);
   if (candidate.kind === "source-tree")
     return decision("report", "source tree without .git: reported only, never removed");
+
+  const excluded = (context.excludeRoots ?? []).map(canonicalizeExisting);
+  if (isInsideAnyRoot(clone, excluded, context.foldCase))
+    return keep("inside an excluded app directory (managed separately)");
 
   let dotGit: NodeFS.Stats;
   try {
@@ -581,8 +676,14 @@ export async function planCloneSweep(
   context: CloneSweepContext,
   options: Parameters<typeof findClones>[1] = {},
 ): Promise<ReadonlyArray<CloneDecision>> {
+  const excludeRoots = options.excludeRoots ?? context.excludeRoots;
+  const findOptions: Parameters<typeof findClones>[1] = {
+    ...options,
+    foldCase: options.foldCase ?? context.foldCase,
+    ...(excludeRoots === undefined ? {} : { excludeRoots }),
+  };
   const decisions: Array<CloneDecision> = [];
-  for (const candidate of await findClones(roots, options))
+  for (const candidate of await findClones(roots, findOptions))
     decisions.push(await decideClone(candidate, context));
   return decisions;
 }
@@ -616,7 +717,10 @@ export async function removeClone(
       return { result: "skipped", detail: "not a real folder inside its root" };
     NodeFS.rmSync(real, { recursive: true });
     const parent = NodePath.dirname(real);
+    // Only scratch roots remove empty dated parents; managed worktree project
+    // buckets (even ones whose project name starts with YYYY-MM-DD) stay intact.
     if (
+      decision.rootKind !== "worktrees" &&
       parent !== root &&
       pathInside(root, parent, false) &&
       /^\d{4}-\d{2}-\d{2}/.test(NodePath.basename(parent)) &&
@@ -830,13 +934,22 @@ export async function decideDependencyPrune(
   }
   const installs = await findDependencyInstalls(tree, decision.kind);
   if (installs.length === 0) return null;
-  const candidate = { path: tree, root: decision.root, kind: decision.kind };
+  const candidate: CloneCandidate = {
+    path: tree,
+    root: decision.root,
+    kind: decision.kind,
+    ...(decision.rootKind === undefined ? {} : { rootKind: decision.rootKind }),
+  };
   const keep = (reason: string): DependencyPruneDecision => ({
     ...candidate,
     action: "keep",
     reason,
     installs,
   });
+
+  const excluded = (context.excludeRoots ?? []).map(canonicalizeExisting);
+  if (isInsideAnyRoot(tree, excluded, context.foldCase))
+    return keep("inside an excluded app directory (managed separately)");
 
   const owner = context.livePaths.find((live) =>
     live.paths.some(
@@ -969,11 +1082,15 @@ export function cloneSweepRoots(
   home: string,
   projectRoots: ReadonlyArray<string>,
   worktreeRoots: ReadonlyArray<string> = [NodePath.join(home, "worktrees")],
+  foldCase = false,
 ): ReadonlyArray<string> {
+  const safeWorktreeRoots = worktreeRoots.filter((root) =>
+    isSafeManagedWorktreeRoot(root, home, foldCase),
+  );
   return [
     ...new Set([
       NodePath.join(home, "scratch"),
-      ...worktreeRoots,
+      ...safeWorktreeRoots,
       NodeOS.tmpdir(),
       ...(NodePath.sep === "/" ? ["/tmp"] : []),
       ...projectRoots.flatMap((root) => [
