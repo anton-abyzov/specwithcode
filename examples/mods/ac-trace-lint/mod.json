@@ -1,7 +1,7 @@
 {
   "name": "ac-trace-lint",
-  "version": "0.3.0",
-  "description": "Finds acceptance criteria no task covers, tasks that cite no AC, and ACs met only by skipped tasks",
+  "version": "1.0.0",
+  "description": "Acceptance criteria no task covers and tasks that cite none, across open SpecWeave increments",
   "main": "./register.js",
   "permissions": ["specweave:read"]
 }
