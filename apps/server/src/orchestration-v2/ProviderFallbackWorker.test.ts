@@ -1171,6 +1171,7 @@ describe("sweep redeem path", () => {
   };
   const settings = {
     ...DEFAULT_SERVER_SETTINGS,
+  threadModelMode: "model" as const,
     providerLimitRedeemResets: true,
     providerLimitAction: "ask" as const,
   };
@@ -1441,6 +1442,7 @@ describe("sweep API credit path", () => {
   };
   const ruleOn = {
     ...DEFAULT_SERVER_SETTINGS,
+  threadModelMode: "model" as const,
     providerLimitUseApiCredits: true,
     providerLimitAction: "ask" as const,
   };
@@ -2040,6 +2042,7 @@ describe("sweep switch path with a stale fallback read", () => {
   };
   const settings = {
     ...DEFAULT_SERVER_SETTINGS,
+  threadModelMode: "model" as const,
     providerLimitAction: "switch" as const,
     providerLimitFallbackModelSelection: null,
   };
@@ -2131,6 +2134,7 @@ describe("sweep switch path with a stale fallback read", () => {
 describe("sweep over threads with nothing to do", () => {
   const settings = {
     ...DEFAULT_SERVER_SETTINGS,
+  threadModelMode: "model" as const,
     providerLimitAction: "switch" as const,
     providerLimitFallbackModelSelection: { instanceId: codexId, model: "gpt-6" },
   };
@@ -2232,6 +2236,7 @@ describe("sweep switch path to a named provider not checked since restart", () =
   };
   const settings = {
     ...DEFAULT_SERVER_SETTINGS,
+  threadModelMode: "model" as const,
     providerLimitAction: "switch" as const,
     providerLimitFallbackModelSelection: { instanceId: openCodeId, model: zenFree },
     providerLimitFallbackModels: [{ instanceId: openCodeId, model: zenFree }],
@@ -2332,6 +2337,7 @@ describe("sweep switch path down the fallback order", () => {
   };
   const settings = {
     ...DEFAULT_SERVER_SETTINGS,
+  threadModelMode: "model" as const,
     providerLimitAction: "switch" as const,
     providerLimitFallbackModelSelection: null,
     providerLimitFallbackModels: [
@@ -2638,7 +2644,8 @@ describe("a stopped worker and its coordinator", () => {
     };
     const deps = Layer.mergeAll(
       Layer.mock(Projects.ProjectService)({ getById: () => Effect.succeed(Option.some(project)) }),
-      fallbackPolicyTestLayer({ ...DEFAULT_SERVER_SETTINGS, providerLimitAction: "switch" }),
+      fallbackPolicyTestLayer({ ...DEFAULT_SERVER_SETTINGS,
+  threadModelMode: "model" as const, providerLimitAction: "switch" }),
       Layer.mock(Providers.ProviderRegistry)({
         getProviders: Effect.succeed([claudeSpent, copilot]),
       }),

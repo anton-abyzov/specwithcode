@@ -130,6 +130,7 @@ function sweepFixture(
     }),
     fallbackPolicyTestLayer({
       ...DEFAULT_SERVER_SETTINGS,
+  threadModelMode: "model" as const,
       providerLimitAction: "switch",
       providerLimitSwitchAtPercent: 95,
       providerLimitFallbackModelSelection: { instanceId: copilot.instanceId, model: "opus" },

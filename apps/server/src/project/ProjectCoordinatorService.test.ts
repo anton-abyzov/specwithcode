@@ -251,6 +251,7 @@ it.effect("keeps coordinator usage fallback inside the project's approved folder
     });
     f.setSettings({
       ...DEFAULT_SERVER_SETTINGS,
+      threadModelMode: "model",
       providerLimitAction: "switch",
       providerLimitSwitchAtPercent: 95,
     });

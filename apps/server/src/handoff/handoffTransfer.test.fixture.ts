@@ -420,6 +420,8 @@ export const makeRig = (
         Layer.succeed(ServerSettings.ServerSettingsService, {
           getSettings: Effect.succeed({
             ...DEFAULT_SERVER_SETTINGS,
+            // The rig's copies run one fixed model; tracks scenarios opt in.
+            threadModelMode: "model" as const,
             projectSettingsOverrides: {
               [target.projectId]: { defaultThreadEnvMode: "worktree" as const },
             },

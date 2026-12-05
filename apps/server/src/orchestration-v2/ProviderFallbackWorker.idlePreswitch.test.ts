@@ -64,6 +64,7 @@ const project = {
 };
 const settings: ServerSettings = {
   ...DEFAULT_SERVER_SETTINGS,
+  threadModelMode: "model" as const,
   providerLimitAction: "switch",
   providerLimitFallbackModelSelection: onCodex,
   providerLimitSwitchAtPercent: 90,

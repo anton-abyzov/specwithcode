@@ -679,6 +679,7 @@ describe("GitHub PR review template", () => {
       crossFamilyReviewModel(
         {
           ...DEFAULT_SERVER_SETTINGS,
+          threadModelMode: "model",
           defaultModelSelection: {
             instanceId: ProviderInstanceId.make(defaultModel.instanceId),
             model: defaultModel.model,
