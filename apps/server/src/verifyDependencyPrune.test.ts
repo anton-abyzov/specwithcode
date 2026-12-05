@@ -26,7 +26,9 @@ import {
 } from "./cli/heavyCheckLock.ts";
 import {
   ensureVerificationCopy,
+  ensureVerificationCopyDependencies,
   VERIFICATION_INSTALL_COMMAND_ENV,
+  VerificationCopyError,
 } from "./cli/verificationCopy.ts";
 import {
   decideVerificationCopyDependencyPrune,
@@ -817,4 +819,70 @@ describe("verifyDependencyPrune", () => {
           }),
       ),
   );
+
+  it("preserves legacy custom-installer provenance before unlinking verify state and fails closed on symlinked config", async () => {
+    const customScript = NodePath.join(root, "legacy-custom-prune-install.mjs");
+    NodeFS.writeFileSync(
+      customScript,
+      [
+        'import fs from "node:fs";',
+        'fs.mkdirSync("node_modules/pkg", { recursive: true });',
+        'fs.writeFileSync("node_modules/.modules.yaml", "layoutVersion: 5\\n");',
+      ].join("\n"),
+    );
+    const customEnv = {
+      ...env,
+      [VERIFICATION_INSTALL_COMMAND_ENV]: `"${process.execPath}" "${customScript}"`,
+    };
+    const unsetEnv: NodeJS.ProcessEnv = { ...env };
+    delete unsetEnv[VERIFICATION_INSTALL_COMMAND_ENV];
+
+    const { path: copy } = ensureVerificationCopy({ source, home, env: customEnv });
+    const configPath = NodePath.join(copy, ".git", "specwithcode-verify-config.json");
+    const statePath = NodePath.join(copy, ".git", "specwithcode-verify.json");
+    const modulesPath = NodePath.join(copy, "node_modules");
+
+    // Simulate a legacy copy created before specwithcode-verify-config.json existed.
+    NodeFS.unlinkSync(configPath);
+
+    // Case 1: Symlinked config path fails closed without unlinking state or node_modules.
+    const outsideTarget = NodePath.join(root, "outside-config.json");
+    NodeFS.writeFileSync(outsideTarget, "{}");
+    NodeFS.symlinkSync(outsideTarget, configPath);
+    ageTree(copy, 25 * 3_600_000);
+    const failed = await pruneVerificationCopyDependencies(copy, baseContext());
+    assert.strictEqual(failed.result, "failed");
+    assert.include(failed.detail ?? "", "specwithcode-verify-config.json");
+    assert.isTrue(NodeFS.existsSync(statePath));
+    assert.isTrue(NodeFS.existsSync(modulesPath));
+    NodeFS.unlinkSync(configPath);
+    ageTree(copy, 25 * 3_600_000);
+
+    // Case 2: Pruning a legacy custom copy without prior warm reuse preserves config before unlinking state.
+    const pruned = await pruneVerificationCopyDependencies(copy, baseContext());
+    assert.strictEqual(pruned.result, "pruned");
+    assert.isFalse(NodeFS.existsSync(statePath));
+    assert.isFalse(NodeFS.existsSync(modulesPath));
+    assert.isTrue(NodeFS.existsSync(configPath));
+    const saved = JSON.parse(NodeFS.readFileSync(configPath, "utf8")) as {
+      customInstallCommand: boolean;
+      command: string;
+    };
+    assert.strictEqual(saved.customInstallCommand, true);
+    assert.strictEqual(saved.command, customEnv[VERIFICATION_INSTALL_COMMAND_ENV]);
+
+    // Subsequent direct checks run without override refuses silent default-installer fallback.
+    let caught: unknown = null;
+    try {
+      ensureVerificationCopyDependencies({
+        copy,
+        env: unsetEnv,
+        ignoreUnsetCommandMismatch: true,
+      });
+    } catch (cause) {
+      caught = cause;
+    }
+    assert.instanceOf(caught, VerificationCopyError);
+    assert.include((caught as VerificationCopyError).message, VERIFICATION_INSTALL_COMMAND_ENV);
+  });
 });

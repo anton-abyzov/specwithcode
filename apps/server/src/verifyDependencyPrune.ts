@@ -32,10 +32,14 @@ import {
   type ProcessProbe,
   systemProcessProbe,
 } from "./cli/heavyCheckLock.ts";
-import { VERIFY_LAST_USED_FILE } from "./cli/verificationCopy.ts";
+import {
+  preserveLegacyCustomInstallConfig,
+  VERIFY_LAST_USED_FILE,
+} from "./cli/verificationCopy.ts";
 import {
   changedAfter,
   findDependencyInstalls,
+  hasNestedGitBoundary,
   hasOpenFilesIn,
   IDLE_DEPENDENCIES_MS,
   INSTALL_STATE_FILES,
@@ -916,6 +920,39 @@ export async function pruneVerificationCopyDependencies(
             detail: `${VERIFY_STATE_FILE} changed or became a symlink`,
           };
         }
+        const gitSeg = pinnedStateFile.segments[0];
+        let gitStillPinned = false;
+        if (gitSeg !== undefined) {
+          try {
+            const gitStat = NodeFS.lstatSync(NodePath.join(realCopy, ".git"), { bigint: true });
+            gitStillPinned =
+              !gitStat.isSymbolicLink() &&
+              gitStat.isDirectory() &&
+              gitStat.dev === gitSeg.dev &&
+              gitStat.ino === gitSeg.ino;
+          } catch {
+            gitStillPinned = false;
+          }
+        }
+        if (!gitStillPinned) {
+          restoreQuarantined(stagedState, safeStateFile);
+          return {
+            copy,
+            result: "failed",
+            removed,
+            detail: `.git changed or became a symlink before preserving install config`,
+          };
+        }
+        const preserved = preserveLegacyCustomInstallConfig(realCopy, stagedState);
+        if (!preserved.ok) {
+          restoreQuarantined(stagedState, safeStateFile);
+          return {
+            copy,
+            result: "failed",
+            removed,
+            detail: `cannot preserve install provenance before prune: ${preserved.reason}`,
+          };
+        }
         try {
           NodeFS.unlinkSync(stagedState);
         } catch (cause) {
@@ -960,6 +997,13 @@ export async function pruneVerificationCopyDependencies(
           result: "failed",
           removed,
           detail: `refused to remove ${pinnedInstall.target}: path changed or became a symlink`,
+        };
+      if (hasNestedGitBoundary(realCopy, safeInstall))
+        return {
+          copy,
+          result: "failed",
+          removed,
+          detail: `refused to remove ${pinnedInstall.target}: crosses a nested git boundary`,
         };
 
       // Quarantine the verified directory to a sibling temp name inside its pinned

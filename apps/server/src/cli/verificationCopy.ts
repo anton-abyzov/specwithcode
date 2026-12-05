@@ -257,7 +257,7 @@ interface InstalledState {
   readonly hasNodeModules?: boolean;
 }
 
-const INSTALL_CONFIG_FILE = "specwithcode-verify-config.json";
+export const VERIFY_INSTALL_CONFIG_FILE = "specwithcode-verify-config.json";
 
 interface CustomInstallConfig {
   readonly customInstallCommand: true;
@@ -285,7 +285,7 @@ function readCustomInstallConfig(copy: string): CustomInstallConfig | null {
     const gitDir = NodePath.join(copy, ".git");
     const gitStat = NodeFS.lstatSync(gitDir);
     if (!gitStat.isDirectory() || gitStat.isSymbolicLink()) return null;
-    const configPath = NodePath.join(gitDir, INSTALL_CONFIG_FILE);
+    const configPath = NodePath.join(gitDir, VERIFY_INSTALL_CONFIG_FILE);
     const configStat = NodeFS.lstatSync(configPath);
     if (!configStat.isFile() || configStat.isSymbolicLink()) return null;
     const parsed = JSON.parse(NodeFS.readFileSync(configPath, "utf8"));
@@ -302,7 +302,7 @@ function writeCustomInstallConfig(copy: string, command: string | null): void {
   const gitDir = NodePath.join(copy, ".git");
   const gitStat = NodeFS.lstatSync(gitDir);
   if (!gitStat.isDirectory() || gitStat.isSymbolicLink()) return;
-  const target = NodePath.join(gitDir, INSTALL_CONFIG_FILE);
+  const target = NodePath.join(gitDir, VERIFY_INSTALL_CONFIG_FILE);
   if (command === null) {
     try {
       const targetStat = NodeFS.lstatSync(target);
@@ -316,7 +316,7 @@ function writeCustomInstallConfig(copy: string, command: string | null): void {
   }
   const temp = NodePath.join(
     gitDir,
-    `${INSTALL_CONFIG_FILE}.${process.pid}.${NodeCrypto.randomBytes(4).toString("hex")}.tmp`,
+    `${VERIFY_INSTALL_CONFIG_FILE}.${process.pid}.${NodeCrypto.randomBytes(4).toString("hex")}.tmp`,
   );
   NodeFS.writeFileSync(temp, JSON.stringify({ customInstallCommand: true, command }), {
     flag: "wx",
@@ -326,6 +326,118 @@ function writeCustomInstallConfig(copy: string, command: string | null): void {
   } catch (cause) {
     NodeFS.rmSync(temp, { force: true });
     throw cause;
+  }
+}
+
+/**
+ * Backfills `.git/specwithcode-verify-config.json` from a legacy
+ * `.git/specwithcode-verify.json` when the copy was installed with a custom
+ * `SPECWITHCODE_VERIFY_INSTALL_COMMAND` before the config file existed.
+ * Fails closed if the state or config file is a symlink, unreadable, or corrupt.
+ */
+export function preserveLegacyCustomInstallConfig(
+  copy: string,
+  stagedStatePath?: string,
+):
+  | { readonly ok: true; readonly preserved: boolean }
+  | { readonly ok: false; readonly reason: string } {
+  try {
+    const gitDir = NodePath.join(copy, ".git");
+    const gitStat = NodeFS.lstatSync(gitDir);
+    if (!gitStat.isDirectory() || gitStat.isSymbolicLink()) {
+      return { ok: false, reason: ".git is not a real directory" };
+    }
+
+    const statePath = stagedStatePath ?? NodePath.join(gitDir, STATE_FILE);
+    let stateRaw: string;
+    try {
+      if (stagedStatePath === undefined) {
+        const stateStat = NodeFS.lstatSync(statePath);
+        if (!stateStat.isFile() || stateStat.isSymbolicLink()) {
+          return { ok: false, reason: `${STATE_FILE} is a symlink or not a regular file` };
+        }
+      }
+      stateRaw = NodeFS.readFileSync(statePath, "utf8");
+    } catch (cause) {
+      if (stagedStatePath === undefined && (cause as NodeJS.ErrnoException).code === "ENOENT") {
+        return { ok: true, preserved: false };
+      }
+      return { ok: false, reason: `cannot read ${STATE_FILE}: ${(cause as Error).message}` };
+    }
+
+    let parsedState: { lockfileHash?: unknown; command?: unknown };
+    try {
+      parsedState = JSON.parse(stateRaw) as { lockfileHash?: unknown; command?: unknown };
+    } catch (cause) {
+      return { ok: false, reason: `cannot parse ${STATE_FILE}: ${(cause as Error).message}` };
+    }
+    if (typeof parsedState?.lockfileHash !== "string") {
+      return { ok: false, reason: `${STATE_FILE} is missing lockfileHash` };
+    }
+    const recordedCommand =
+      typeof parsedState.command === "string" ? parsedState.command.trim() : "";
+    if (recordedCommand.length === 0) return { ok: true, preserved: false };
+
+    const configPath = NodePath.join(gitDir, VERIFY_INSTALL_CONFIG_FILE);
+    try {
+      const existingStat = NodeFS.lstatSync(configPath);
+      if (!existingStat.isFile() || existingStat.isSymbolicLink()) {
+        return {
+          ok: false,
+          reason: `${VERIFY_INSTALL_CONFIG_FILE} is a symlink or not a regular file`,
+        };
+      }
+      const existing = JSON.parse(NodeFS.readFileSync(configPath, "utf8")) as {
+        customInstallCommand?: unknown;
+        command?: unknown;
+      };
+      if (existing?.customInstallCommand === true && typeof existing.command === "string") {
+        return { ok: true, preserved: false };
+      }
+      return { ok: false, reason: `${VERIFY_INSTALL_CONFIG_FILE} is corrupt` };
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code !== "ENOENT") {
+        return {
+          ok: false,
+          reason: `cannot read ${VERIFY_INSTALL_CONFIG_FILE}: ${(cause as Error).message}`,
+        };
+      }
+    }
+
+    const defaultCommand = installPlan(copy, {}).command;
+    if (recordedCommand === defaultCommand) return { ok: true, preserved: false };
+
+    const temp = NodePath.join(
+      gitDir,
+      `${VERIFY_INSTALL_CONFIG_FILE}.${process.pid}.${NodeCrypto.randomBytes(4).toString("hex")}.tmp`,
+    );
+    NodeFS.writeFileSync(
+      temp,
+      JSON.stringify({ customInstallCommand: true, command: recordedCommand }),
+      {
+        flag: "wx",
+      },
+    );
+    try {
+      NodeFS.linkSync(temp, configPath);
+      return { ok: true, preserved: true };
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code === "EEXIST") {
+        const existing = readCustomInstallConfig(copy);
+        if (existing !== null) return { ok: true, preserved: false };
+      }
+      return {
+        ok: false,
+        reason: `cannot write ${VERIFY_INSTALL_CONFIG_FILE}: ${(cause as Error).message}`,
+      };
+    } finally {
+      NodeFS.rmSync(temp, { force: true });
+    }
+  } catch (cause) {
+    return {
+      ok: false,
+      reason: `cannot inspect install config: ${(cause as Error).message}`,
+    };
   }
 }
 
@@ -508,6 +620,8 @@ export function ensureVerificationCopyDependencies(options: {
       writeCustomInstallConfig(copy, hasOverride ? command : null);
     });
     installed = true;
+  } else if (installedState !== null) {
+    preserveLegacyCustomInstallConfig(copy);
   }
   recordVerificationCopyUse(copy, now());
   return installed;

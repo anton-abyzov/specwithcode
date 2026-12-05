@@ -581,4 +581,44 @@ fs.mkdirSync(path.join(process.cwd(), "node_modules", "pkg"), { recursive: true 
     assert.isTrue(NodeFS.existsSync(NodePath.join(first.path, "node_modules", "pkg")));
     assert.isTrue(NodeFS.existsSync(NodePath.join(first.path, "custom-artifact.txt")));
   });
+
+  it("backfills custom install config during warm reuse of a legacy custom-installed copy", () => {
+    const customScript = NodePath.join(root, "legacy-warm-install.mjs");
+    NodeFS.writeFileSync(
+      customScript,
+      [
+        'import fs from "node:fs";',
+        'fs.mkdirSync("node_modules/pkg", { recursive: true });',
+        'fs.writeFileSync("node_modules/.modules.yaml", "layoutVersion: 5\\n");',
+      ].join("\n"),
+    );
+    const customEnv = {
+      ...process.env,
+      [VERIFICATION_INSTALL_COMMAND_ENV]: `"${process.execPath}" "${customScript}"`,
+    };
+    const unsetEnv: NodeJS.ProcessEnv = { ...process.env };
+    delete unsetEnv[VERIFICATION_INSTALL_COMMAND_ENV];
+
+    const first = ensureVerificationCopy({ source, home, env: customEnv });
+    const configPath = NodePath.join(first.path, ".git", "specwithcode-verify-config.json");
+    assert.isTrue(NodeFS.existsSync(configPath));
+    // Simulate a legacy copy created before specwithcode-verify-config.json existed.
+    NodeFS.unlinkSync(configPath);
+    assert.isFalse(NodeFS.existsSync(configPath));
+
+    assert.isFalse(
+      ensureVerificationCopyDependencies({
+        copy: first.path,
+        env: unsetEnv,
+        ignoreUnsetCommandMismatch: true,
+      }),
+    );
+    assert.isTrue(NodeFS.existsSync(configPath));
+    const saved = JSON.parse(NodeFS.readFileSync(configPath, "utf8")) as {
+      customInstallCommand: boolean;
+      command: string;
+    };
+    assert.strictEqual(saved.customInstallCommand, true);
+    assert.strictEqual(saved.command, customEnv[VERIFICATION_INSTALL_COMMAND_ENV]);
+  });
 });

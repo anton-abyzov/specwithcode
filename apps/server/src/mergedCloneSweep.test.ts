@@ -1074,6 +1074,127 @@ describe("merged clone sweep", () => {
       assert.strictEqual(removed.result, "skipped");
       assert.isTrue(NodeFS.existsSync(NodePath.join(nestedWt, "unsaved.txt")));
     });
+
+    it("never discovers or prunes node_modules inside an ignored foreign linked worktree", async () => {
+      const otherRepo = NodePath.join(root, "other-repo-dep-boundary");
+      NodeFS.mkdirSync(otherRepo, { recursive: true });
+      git(otherRepo, "init", "--quiet", "--initial-branch=main");
+      git(otherRepo, "config", "user.name", "Test");
+      git(otherRepo, "config", "user.email", "test@example.com");
+      NodeFS.writeFileSync(NodePath.join(otherRepo, "package.json"), '{"name":"foreign"}\n');
+      NodeFS.mkdirSync(NodePath.join(otherRepo, "node_modules", "vendored"), { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(otherRepo, "node_modules", ".modules.yaml"),
+        "layoutVersion: 5\n",
+      );
+      NodeFS.writeFileSync(
+        NodePath.join(otherRepo, "node_modules", "vendored", "index.js"),
+        "export const v = 1;\n",
+      );
+      git(otherRepo, "add", "-f", "package.json", "node_modules");
+      git(otherRepo, "commit", "--quiet", "-m", "init foreign with tracked node_modules");
+
+      const clone = NodePath.join(scratch, "2026-10-01-nested-wt-deps", "widgets");
+      NodeFS.mkdirSync(NodePath.dirname(clone), { recursive: true });
+      git(root, "clone", "--quiet", origin, clone);
+      NodeFS.writeFileSync(NodePath.join(clone, "yarn.lock"), "");
+      NodeFS.appendFileSync(
+        NodePath.join(clone, ".git", "info", "exclude"),
+        "\nyarn.lock\nignored/\n",
+      );
+      const nestedWt = NodePath.join(clone, "ignored", "foreign-wt");
+      NodeFS.mkdirSync(NodePath.dirname(nestedWt), { recursive: true });
+      git(otherRepo, "worktree", "add", "--quiet", "-b", "foreign-dep-branch", nestedWt, "main");
+      // Local uncommitted edit inside the foreign linked worktree's tracked node_modules.
+      const foreignFile = NodePath.join(nestedWt, "node_modules", "vendored", "index.js");
+      NodeFS.writeFileSync(foreignFile, "export const v = 2; // unsaved edit\n");
+
+      const old = new Date(Date.now() - 10 * 86_400_000);
+      const ageRecursive = (dir: string) => {
+        for (const entry of NodeFS.readdirSync(dir, { withFileTypes: true })) {
+          const full = NodePath.join(dir, entry.name);
+          if (entry.isDirectory()) ageRecursive(full);
+          if (!entry.isSymbolicLink()) NodeFS.utimesSync(full, old, old);
+        }
+        NodeFS.utimesSync(dir, old, old);
+      };
+      ageRecursive(clone);
+
+      const depCtx = context({ changedAt: (stat) => stat.mtimeMs });
+      const kept = await decideClone({ path: clone, root: scratch, kind: "clone" }, depCtx);
+      assert.strictEqual(kept.action, "keep");
+      assert.include(kept.reason, "nested git checkout or linked worktree");
+
+      // Without an enclosing node_modules, nothing is prunable because discovery stops at nestedWt/.git.
+      assert.isNull(await decideDependencyPrune(kept, depCtx));
+      const skipped = await pruneDependencies(kept, depCtx);
+      assert.strictEqual(skipped.result, "skipped");
+      assert.strictEqual(
+        NodeFS.readFileSync(foreignFile, "utf8"),
+        "export const v = 2; // unsaved edit\n",
+      );
+
+      // Even if the enclosing clone has its own top-level node_modules, only the enclosing one is pruned.
+      NodeFS.mkdirSync(NodePath.join(clone, "node_modules", "left-pad"), { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(clone, "node_modules", ".modules.yaml"),
+        "layoutVersion: 5\n",
+      );
+      ageRecursive(clone);
+      const pruneDecision = await decideDependencyPrune(kept, depCtx);
+      assert.isNotNull(pruneDecision);
+      assert.strictEqual(pruneDecision!.action, "prune");
+      assert.deepStrictEqual(pruneDecision!.installs, [NodePath.join(clone, "node_modules")]);
+      const pruned = await pruneDependencies(kept, depCtx);
+      assert.strictEqual(pruned.result, "pruned");
+      assert.deepStrictEqual(pruned.removed, [NodePath.join(clone, "node_modules")]);
+      assert.isFalse(NodeFS.existsSync(NodePath.join(clone, "node_modules")));
+      assert.strictEqual(
+        NodeFS.readFileSync(foreignFile, "utf8"),
+        "export const v = 2; // unsaved edit\n",
+      );
+    });
+
+    it("keeps a clone if a foreign linked worktree appears during removeClone's async checks", async () => {
+      const otherRepo = NodePath.join(root, "other-repo-toctou");
+      NodeFS.mkdirSync(otherRepo, { recursive: true });
+      git(otherRepo, "init", "--quiet", "--initial-branch=main");
+      git(otherRepo, "config", "user.name", "Test");
+      git(otherRepo, "config", "user.email", "test@example.com");
+      NodeFS.writeFileSync(NodePath.join(otherRepo, "other.txt"), "hello\n");
+      git(otherRepo, "add", "other.txt");
+      git(otherRepo, "commit", "--quiet", "-m", "init other");
+
+      const clone = NodePath.join(scratch, "2026-10-01-toctou-nested-wt", "widgets");
+      NodeFS.mkdirSync(NodePath.dirname(clone), { recursive: true });
+      git(root, "clone", "--quiet", origin, clone);
+      NodeFS.appendFileSync(NodePath.join(clone, ".git", "info", "exclude"), "\nignored/\n");
+      age(clone);
+
+      const initial = await decideClone({ path: clone, root: scratch, kind: "clone" }, context());
+      assert.strictEqual(initial.action, "remove");
+
+      // Simulate a foreign linked worktree being created while `openFilesIn` awaits inside removeClone.
+      const nestedWt = NodePath.join(clone, "ignored", "late-wt");
+      let created = false;
+      const result = await removeClone(
+        initial,
+        context({
+          openFilesIn: async () => {
+            if (!created) {
+              created = true;
+              NodeFS.mkdirSync(NodePath.dirname(nestedWt), { recursive: true });
+              git(otherRepo, "worktree", "add", "--quiet", "-b", "late-branch", nestedWt, "main");
+              NodeFS.writeFileSync(NodePath.join(nestedWt, "late.txt"), "must survive\n");
+            }
+            return false;
+          },
+        }),
+      );
+      assert.strictEqual(result.result, "skipped");
+      assert.include(result.detail ?? "", "nested git checkout or linked worktree");
+      assert.isTrue(NodeFS.existsSync(NodePath.join(nestedWt, "late.txt")));
+    });
   });
 });
 
