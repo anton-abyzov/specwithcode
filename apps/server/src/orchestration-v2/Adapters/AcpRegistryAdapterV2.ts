@@ -50,6 +50,15 @@ import { makeAcpNativeLoggerFactory } from "../../provider/acp/AcpNativeLogging.
 import * as ProviderEventLoggers from "../../provider/ProviderEventLoggers.ts";
 import { isCommandMissingCause } from "../../provider/providerSnapshot.ts";
 import { mergeProviderInstanceEnvironment } from "../../provider/ProviderInstanceEnvironment.ts";
+import {
+  COPILOT_USAGE_AGENT_ID,
+  readCopilotConfigUser,
+  resolveCopilotHome,
+} from "../../provider/copilotUsageLimits.ts";
+import {
+  COPILOT_TOKEN_VARIABLE,
+  copilotAccountSpawnEnvironment,
+} from "../../provider/acp/CopilotAccountPin.ts";
 import * as IdAllocator from "../IdAllocator.ts";
 import { makeProviderFailure } from "../ProviderFailure.ts";
 import {
@@ -243,6 +252,45 @@ function acpRegistryMissingCommand(
   });
 }
 
+/**
+ * The spawn with the pinned GitHub account's token for a Copilot CLI that has
+ * no sign-in of its own (see CopilotAccountPin). The session environment
+ * inherits the server's when the spawn asks for that, so both are read.
+ */
+const pinCopilotAccount = (
+  options: AcpRegistryAdapterV2Options,
+  spawn: AcpSessionRuntime.AcpSpawnInput,
+): Effect.Effect<AcpSessionRuntime.AcpSpawnInput, EffectAcpErrors.AcpSpawnError> =>
+  Effect.gen(function* () {
+    const environment: NodeJS.ProcessEnv = {
+      ...(spawn.extendEnv === false ? {} : options.environment),
+      ...spawn.env,
+    };
+    const usageInput = { instanceEnvironment: {}, processEnvironment: environment };
+    const copilotHome = resolveCopilotHome(usageInput, yield* Path.Path);
+    const configLogin = (yield* readCopilotConfigUser(usageInput))?.login;
+    const pinned = yield* copilotAccountSpawnEnvironment({
+      key: { stateDir: options.serverConfig.stateDir, instanceId: options.instanceId, copilotHome },
+      environment,
+      configLogin,
+    });
+    const token = pinned[COPILOT_TOKEN_VARIABLE];
+    return token === undefined || token === environment[COPILOT_TOKEN_VARIABLE]
+      ? spawn
+      : { ...spawn, env: { ...spawn.env, [COPILOT_TOKEN_VARIABLE]: token } };
+  }).pipe(
+    Effect.provideService(FileSystem.FileSystem, options.fileSystem),
+    Effect.provide(Path.layer),
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, options.childProcessSpawner),
+    Effect.mapError(
+      (cause) =>
+        new EffectAcpErrors.AcpSpawnError({
+          command: spawn.command,
+          cause: new Error(cause.message),
+        }),
+    ),
+  );
+
 function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
   return (
     input: AcpAdapterV2RuntimeInput,
@@ -271,24 +319,29 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
         ...(input.resumeSessionId === undefined ? {} : { resumeSessionId: input.resumeSessionId }),
         spawner: options.childProcessSpawner,
       });
-      const spawn = startupModel?.spawn ?? resolved.spawn;
+      const resolvedSpawn = startupModel?.spawn ?? resolved.spawn;
+      // GitHub access is resolved per spawn, so a copy or removal reaches the next session.
+      const gitHubSpawn =
+        processEnvironment === undefined && agentEnvironment === undefined && !hasGitHubSpawnToken()
+          ? resolvedSpawn
+          : {
+              ...resolvedSpawn,
+              env: withGitHubSpawnEnvironment({
+                ...resolvedSpawn.env,
+                ...processEnvironment,
+                ...agentEnvironment,
+              }),
+            };
+      // Per-agent exception, next to the startup model above: a Copilot CLI
+      // without its own sign-in keeps the account it was pinned to.
+      const spawn =
+        options.settings.agentId === COPILOT_USAGE_AGENT_ID
+          ? yield* pinCopilotAccount(options, gitHubSpawn)
+          : gitHubSpawn;
       const context = yield* Layer.build(
         AcpSessionRuntime.layer({
           ...runtimeInput,
-          // GitHub access is resolved per spawn, so a copy or removal reaches the next session.
-          spawn:
-            processEnvironment === undefined &&
-            agentEnvironment === undefined &&
-            !hasGitHubSpawnToken()
-              ? spawn
-              : {
-                  ...spawn,
-                  env: withGitHubSpawnEnvironment({
-                    ...spawn.env,
-                    ...processEnvironment,
-                    ...agentEnvironment,
-                  }),
-                },
+          spawn,
           ...(options.settings.authMethodId ? { authMethodId: options.settings.authMethodId } : {}),
         }).pipe(
           Layer.provide(

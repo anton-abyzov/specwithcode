@@ -17,7 +17,6 @@ import { createModelCapabilities } from "@specweave-studio/shared/model";
 import { compareSemverVersions } from "@specweave-studio/shared/semver";
 import * as Clock from "effect/Clock";
 import * as Crypto from "effect/Crypto";
-import type * as Duration from "effect/Duration";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as DateTime from "effect/DateTime";
@@ -41,9 +40,6 @@ import type { TextGeneration } from "../../textGeneration/TextGeneration.ts";
 import { ProviderDriverError } from "../Errors.ts";
 import { makeManagedServerProvider } from "../makeManagedServerProvider.ts";
 import {
-  COPILOT_USAGE_AGENT_ID,
-  type CachedCopilotUsage,
-  type CopilotUsageReading,
   makeCachedCopilotUsageLimits,
   readCopilotSignedInLogin,
   readCopilotUsage,
@@ -60,6 +56,7 @@ import { providerModelsFromSettings } from "../providerSnapshot.ts";
 import { withRegistryAvailableVersion } from "../acp/AcpRegistryAvailableVersion.ts";
 import { mergeSessionModelsIntoCatalog } from "../acp/AcpSessionModelMerge.ts";
 import { readGeminiAuthSource, withGeminiAuthSource } from "../acp/GeminiAuthSource.ts";
+import { readCopilotAccountPinState, withCopilotAccountWarning } from "../acp/CopilotAccountPin.ts";
 import { makeManualOnlyProviderMaintenanceCapabilities } from "../providerMaintenance.ts";
 import {
   haveProviderSnapshotSettingsChanged,
@@ -686,116 +683,19 @@ export function withLastProbedSignOut(
     : placeholder;
 }
 
-/**
- * Shows the account a Copilot instance is signed in as. A signed-out
- * instance shows none, even when its CLI still remembers the last login.
- */
-export function withCopilotLogin(
-  provider: ServerProvider,
-  login: string | undefined,
-): ServerProvider {
-  const trimmed = login?.trim();
-  if (trimmed && provider.auth.status !== "unauthenticated") {
-    return provider.auth.login === trimmed
-      ? provider
-      : { ...provider, auth: { ...provider.auth, login: trimmed } };
-  }
-  if (provider.auth.login === undefined) return provider;
-  const { login: _login, ...auth } = provider.auth;
-  return { ...provider, auth };
-}
-
-/**
- * Picks the Copilot login to show after a usage read. The login in the
- * CLI's config.json wins, because the usage read may be cached from before
- * the user switched accounts. Without one, the read's login is used, then
- * the last known one.
- */
-export function resolveCopilotLogin(input: {
-  readonly configLogin: string | undefined;
-  readonly readingLogin: string | undefined;
-  readonly known: string | undefined;
-}): string | undefined {
-  return input.configLogin ?? input.readingLogin ?? input.known;
-}
-
-/** How long a status check waits on a Copilot usage read before it moves on. */
-export const COPILOT_USAGE_CHECK_BUDGET = "6 seconds";
-
-/**
- * The cache key of a Copilot usage reading: the CLI's sign-in folder, the
- * login it last signed in as and a stamp of gh's sign-in. A switch to another
- * account, in the CLI or through gh, changes the key, so the previous
- * account's quota and subscription are never shown for it.
- */
-export function copilotUsageCacheKey(input: {
-  readonly copilotHome: string;
-  readonly login: string | undefined;
-  /** Changes when gh's sign-in changes (see `readCopilotAccountStamp`). */
-  readonly accountStamp?: string | undefined;
-}): string {
-  return JSON.stringify([
-    input.copilotHome,
-    input.login?.trim().toLowerCase() ?? null,
-    input.accountStamp ?? null,
-  ]);
-}
-
-/**
- * Whether an instance's usage is read from GitHub: every Copilot CLI
- * instance, including one the user installed (source "local"), which signs
- * in the same way as a SpecWithCode-managed one.
- */
-export const readsCopilotUsage = (config: { readonly agentId?: string | undefined }): boolean =>
-  config.agentId === COPILOT_USAGE_AGENT_ID;
-
-/**
- * Adds a Copilot instance's usage to its status. The reading is keyed by the
- * account the CLI signs in as, so a new sign-in or another COPILOT_HOME
- * reads afresh. The check waits at most `budget`; a slower read keeps
- * running and fills the cache for the next check, and until then the last
- * good bars stay (a probeFailed reading keeps them).
- */
-export const withCopilotUsage = <R>(input: {
-  readonly provider: ServerProvider;
-  readonly cache: CachedCopilotUsage<CopilotUsageReading, R>;
-  readonly copilotHome: string;
-  /** The login in the CLI's config.json on this status check, if any. */
-  readonly configLogin: Ref.Ref<string | undefined>;
-  /** The login shown for the instance. */
-  readonly login: Ref.Ref<string | undefined>;
-  /** gh's sign-in stamp on this status check, if read. */
-  readonly accountStamp?: Ref.Ref<string | undefined>;
-  readonly budget?: Duration.Input;
-}): Effect.Effect<ServerProvider, never, R> =>
-  Effect.gen(function* () {
-    const { provider } = input;
-    if (!provider.enabled || !provider.installed || provider.auth.status === "unauthenticated") {
-      return provider;
-    }
-    const configLogin = yield* Ref.get(input.configLogin);
-    const accountStamp =
-      input.accountStamp === undefined ? undefined : yield* Ref.get(input.accountStamp);
-    const reading = yield* input.cache
-      .get(
-        copilotUsageCacheKey({ copilotHome: input.copilotHome, login: configLogin, accountStamp }),
-      )
-      .pipe(Effect.timeoutOption(input.budget ?? COPILOT_USAGE_CHECK_BUDGET));
-    let usageLimits: ServerProvider["usageLimits"];
-    if (Option.isSome(reading)) {
-      yield* Ref.update(input.login, (known) =>
-        resolveCopilotLogin({ configLogin, readingLogin: reading.value.login, known }),
-      );
-      usageLimits = reading.value.limits;
-    } else {
-      usageLimits = {
-        checkedAt: DateTime.formatIso(yield* DateTime.now),
-        windows: [],
-        unavailable: { reason: "probeFailed" },
-      };
-    }
-    return withCopilotLogin({ ...provider, usageLimits }, yield* Ref.get(input.login));
-  });
+export {
+  COPILOT_USAGE_CHECK_BUDGET,
+  copilotUsageCacheKey,
+  readsCopilotUsage,
+  resolveCopilotLogin,
+  withCopilotLogin,
+  withCopilotUsage,
+} from "../acp/CopilotInstanceStatus.ts";
+import {
+  readsCopilotUsage,
+  withCopilotLogin,
+  withCopilotUsage,
+} from "../acp/CopilotInstanceStatus.ts";
 
 /**
  * What an explicit fresh refresh clears: the Copilot usage reading and the
@@ -941,18 +841,41 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       const readProviderListedModels = Ref.get(providerListedModels).pipe(
         Effect.map((current) => current.models),
       );
+      // The login this instance is pinned to when its CLI has no sign-in of its own.
+      let copilotPinnedLogin: string | undefined;
       const copilotUsageInput = {
         instanceEnvironment: Object.fromEntries(
           (environment ?? []).map((variable) => [variable.name, variable.value]),
         ),
         processEnvironment,
+        pinnedLogin: () => copilotPinnedLogin,
       };
+      // Set while gh's active account is not the pinned one.
+      const copilotAccountWarning = yield* Ref.make<string | undefined>(undefined);
       // The GitHub account this Copilot instance's CLI is signed in as.
       const copilotLogin = yield* Ref.make<string | undefined>(undefined);
       // The login read from config.json on the latest status check, if any.
       const copilotConfigLogin = yield* Ref.make<string | undefined>(undefined);
       // gh's sign-in stamp on the latest status check, so a gh account switch reads afresh.
       const copilotAccountStamp = yield* Ref.make<string | undefined>(undefined);
+      const copilotPinKey = {
+        stateDir: serverConfig.stateDir,
+        instanceId,
+        copilotHome: isCopilotInstance ? resolveCopilotHome(copilotUsageInput, path) : "",
+      };
+      const refreshCopilotPin = readCopilotAccountPinState(copilotPinKey, processEnvironment).pipe(
+        Effect.flatMap(({ pinned, warning }) => {
+          copilotPinnedLogin = pinned;
+          return Effect.all([
+            Ref.set(copilotConfigLogin, pinned),
+            Ref.set(copilotLogin, pinned),
+            Ref.set(copilotAccountWarning, warning),
+          ]);
+        }),
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
       const refreshCopilotLogin = isCopilotInstance
         ? readCopilotSignedInLogin(copilotUsageInput).pipe(
             Effect.tap(() =>
@@ -962,14 +885,19 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
             ),
             Effect.provideService(FileSystem.FileSystem, fileSystem),
             Effect.provideService(Path.Path, path),
+            // A token in the environment decides the account (the usage read
+            // reports its login); a CLI sign-in names it; with neither the CLI
+            // would follow gh's active account, so it is pinned instead.
             Effect.flatMap((signedIn) =>
-              // A token in the environment decides the account; the usage
-              // read reports its login.
-              signedIn.fromEnvironmentToken
-                ? Ref.set(copilotConfigLogin, undefined)
-                : Ref.set(copilotConfigLogin, signedIn.login).pipe(
-                    Effect.andThen(Ref.set(copilotLogin, signedIn.login)),
-                  ),
+              !signedIn.fromEnvironmentToken && signedIn.login === undefined
+                ? refreshCopilotPin
+                : Effect.all([
+                    Ref.set(copilotAccountWarning, undefined),
+                    Ref.set(copilotConfigLogin, signedIn.login),
+                    signedIn.fromEnvironmentToken
+                      ? Effect.void
+                      : Ref.set(copilotLogin, signedIn.login),
+                  ]),
             ),
           )
         : Effect.void;
@@ -984,7 +912,10 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
               ? { ...input, auth: { ...input.auth, status: "authenticated" as const } }
               : input;
           const provider = isCopilotInstance
-            ? withCopilotLogin(confirmed, yield* Ref.get(copilotLogin))
+            ? withCopilotAccountWarning(
+                withCopilotLogin(confirmed, yield* Ref.get(copilotLogin)),
+                yield* Ref.get(copilotAccountWarning),
+              )
             : effectiveConfig.agentId === "gemini" && confirmed.auth.status !== "unauthenticated"
               ? withGeminiAuthSource(confirmed, readGeminiAuthSource(processEnvironment))
               : confirmed;
@@ -1035,7 +966,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
             ),
           )
         : undefined;
-      const copilotHome = isCopilotInstance ? resolveCopilotHome(copilotUsageInput, path) : "";
+      const copilotHome = copilotPinKey.copilotHome;
       const invalidateCopilotUsage = cachedCopilotUsage?.invalidate ?? Effect.void;
       const checkProviderWithUsage =
         cachedCopilotUsage === undefined
