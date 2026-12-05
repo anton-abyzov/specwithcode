@@ -10,7 +10,7 @@ import { Link } from "@tanstack/react-router";
 import { RefreshCwIcon, SearchIcon, SparklesIcon, TriangleAlertIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { SkillAuthoringSheet } from "../skills/SkillAuthoringSheet";
+import { FeatureSlot, lazyFeature } from "../LazyFeature";
 import { SkillsPager } from "../skills/SkillsPager";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import type { TimelineEntry } from "../../session-logic";
@@ -74,12 +74,19 @@ export interface ComposerSkillsPopoverProps {
   readonly uses?: ReadonlyArray<SessionSkillUse> | undefined;
 }
 
+// Writing a new skill is rare; its sheet (and YAML parsing) loads when it opens.
+const SkillAuthoringSheet = lazyFeature(() =>
+  import("../skills/SkillAuthoringSheet").then((module) => module.SkillAuthoringSheet),
+);
+
 export const ComposerSkillsPopover = memo(function ComposerSkillsPopover(
   props: ComposerSkillsPopoverProps,
 ) {
   const tx = useTx();
   const [open, setOpen] = useState(false);
   const [authoringOpen, setAuthoringOpen] = useState(false);
+  // The sheet mounts on its first open and stays, so closing it still animates.
+  const [authoringMounted, setAuthoringMounted] = useState(false);
   const context = `${props.environmentId}:${props.projectId}:${props.cwd}:${props.provider?.instanceId}`;
   const [resolved, setResolved] = useState<{
     context: string;
@@ -135,6 +142,7 @@ export const ComposerSkillsPopover = memo(function ComposerSkillsPopover(
               {...props}
               onCreate={() => {
                 setOpen(false);
+                setAuthoringMounted(true);
                 setAuthoringOpen(true);
               }}
               onSnapshot={setSnapshot}
@@ -142,18 +150,24 @@ export const ComposerSkillsPopover = memo(function ComposerSkillsPopover(
           ) : null}
         </PopoverPopup>
       </Popover>
-      {props.projectId ? (
-        <SkillAuthoringSheet
-          environmentId={props.environmentId}
-          projectId={props.projectId}
-          cwd={props.cwd ?? undefined}
-          threadId={props.threadId ?? undefined}
-          machineLabel={props.machineLabel}
-          initialInstanceId={props.provider?.instanceId}
-          initialModel={props.model}
-          open={authoringOpen}
-          onOpenChange={setAuthoringOpen}
-        />
+      {props.projectId && authoringMounted ? (
+        <FeatureSlot
+          feature={SkillAuthoringSheet}
+          placement="overlay"
+          onDismiss={() => setAuthoringOpen(false)}
+        >
+          <SkillAuthoringSheet
+            environmentId={props.environmentId}
+            projectId={props.projectId}
+            cwd={props.cwd ?? undefined}
+            threadId={props.threadId ?? undefined}
+            machineLabel={props.machineLabel}
+            initialInstanceId={props.provider?.instanceId}
+            initialModel={props.model}
+            open={authoringOpen}
+            onOpenChange={setAuthoringOpen}
+          />
+        </FeatureSlot>
       ) : null}
     </>
   );

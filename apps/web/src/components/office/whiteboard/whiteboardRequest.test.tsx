@@ -25,7 +25,7 @@ vi.mock("./newWhiteboard", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useCreateWhiteboard: () => ({ create: mocks.create }),
 }));
-vi.mock("../../studio/shell/ProjectArtifactShelf", () => ({
+vi.mock("../../studio/shell/useArtifactOpener", () => ({
   useArtifactOpener: () => ({ open: mocks.open, openPath: mocks.openPath, viewer: null }),
 }));
 vi.mock("../../ui/toast", async (importOriginal) => ({

@@ -2,7 +2,7 @@ import { EnvironmentId, ThreadId } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
 import { act } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
   messages: [] as Array<{ id: string; role: string; text: string; createdAt?: unknown }>,
@@ -221,6 +221,10 @@ const threadRef = {
 const CWD = "/Users/me/Projects/easychamp";
 
 let renderer: ReactTestRenderer | undefined;
+// The viewer loads on first open; loaded once here, it opens within the click's act().
+beforeAll(async () => {
+  await import("./ArtifactViewer");
+});
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers({ toFake: ["Date"] });

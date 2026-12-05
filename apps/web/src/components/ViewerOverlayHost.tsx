@@ -43,7 +43,8 @@ import {
 
 import { useProjectFileQuery } from "./files/projectFilesQueryState";
 import { mayBeMissing } from "./chat/MissingFileNotice";
-import { ArtifactViewer, ThreadArtifactStrip, useThreadViewables } from "./chat/ThreadArtifacts";
+import { ArtifactViewer } from "./chat/ArtifactViewer";
+import { ThreadArtifactStrip, useThreadViewables } from "./chat/ThreadArtifacts";
 import { HtmlSourceModeProvider, HtmlSourceSwitch } from "./files/LinkedFileBody";
 import { ViewerLinkedPane, viewerLinkHeader } from "./chat/ViewerLinkedPane";
 import { RenderErrorBoundary } from "./RenderErrorBoundary";

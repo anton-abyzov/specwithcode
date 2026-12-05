@@ -76,7 +76,7 @@ import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { CursorEnableLimits, CursorEnableRow, ProviderMark } from "./CursorUsageEnable";
 import { resetExpiryAccounts } from "./alerts/resetExpiry";
-import { UsageLimitsSection } from "./UsageLimits";
+import { UsageLimitsSection } from "./UsageLimitsSection";
 import { ResetExpiryBanner } from "./alerts/ResetExpiryBanner";
 import { resetBannerModel } from "./alerts/resetBanner.logic";
 import { UsageMachinesSection } from "./machines/UsageMachinesSection";

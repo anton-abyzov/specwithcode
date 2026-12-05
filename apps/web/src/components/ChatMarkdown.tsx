@@ -187,7 +187,7 @@ import {
 } from "./chat/shellCodeBlocks";
 import { RenderErrorBoundary } from "./RenderErrorBoundary";
 import { remarkDocumentReadability } from "./chat/documentReadability";
-import { MermaidDiagram } from "./chat/MermaidDiagram";
+import { lazyFeature } from "./LazyFeature";
 import { structuredFenceView } from "./chat/StructuredBlocks";
 import { STRUCTURED_FENCE_LANGUAGES } from "./chat/structuredBlocks.logic";
 import { useTheme } from "../hooks/useTheme";
@@ -1480,6 +1480,11 @@ function buildFileLinkParentSuffixByPath(filePaths: ReadonlyArray<string>): Map<
   return suffixByPath;
 }
 
+// Diagram code (and its SVG sanitizer) loads with the first mermaid block; the
+// block's boundary shows the source if it cannot load.
+const MermaidDiagram = lazyFeature(() =>
+  import("./chat/MermaidDiagram").then((module) => module.MermaidDiagram),
+);
 const MessageFileViewer = lazy(() =>
   import("./chat/ThreadArtifacts").then((module) => ({ default: module.MessageFileViewer })),
 );
