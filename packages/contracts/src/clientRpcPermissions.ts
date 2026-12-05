@@ -86,6 +86,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [CLOUD_ENVIRONMENT_RPC_METHODS.destroy]: AuthSettingsWriteScope,
   [CLOUD_ENVIRONMENT_RPC_METHODS.update]: AuthSettingsWriteScope,
   [CLOUD_ENVIRONMENT_RPC_METHODS.linkStep]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.sshPlan]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.sshRun]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.sshRemove]: AuthSettingsWriteScope,
   // Which sign-ins a project uses is read from its folder; saving the list writes one file there.
   [PROJECT_CREDENTIALS_RPC_METHODS.projectCredentialsScan]: AuthFilesystemReadScope,
   [PROJECT_CREDENTIALS_RPC_METHODS.projectCredentialsSave]: AuthFilesystemWriteScope,

@@ -79,6 +79,43 @@ steps below.
 - A `specwithcode` release that ships Linux archives:
   `studio-<version>-linux-<arch>-<commit>.tar.gz` next to `SHA256SUMS`.
 
+## Connect via SSH
+
+When you already reach the host over SSH, your main machine can set it up for
+you. Open **Settings > Machines > Cloud environments > Connect via SSH**, give
+the host (a name, an address or an alias from `~/.ssh/config`), the user and
+the port, and choose **Preview plan**. The plan shows the exact `ssh` command,
+each step and the whole script. Choose **Run** to start it; it runs in the
+background and the card shows its output.
+
+- No password is asked for or kept. The system `ssh` runs with `BatchMode=yes`,
+  so your own key, agent or `~/.ssh/config` signs in. An unknown host key is
+  refused: connect to the host once in Terminal and check its key first.
+- Connect as `root`, or as a user that may run `sudo` without a password. The
+  app never types a sudo password.
+- The script is the same one a cloud environment runs on first boot: it installs
+  the release checked against its `SHA256SUMS`, runs
+  `specwithcode provision --standalone --no-tailscale`, links through your main
+  machine's SpecWithCode Connect with a single-use code (30 minutes, sent over
+  standard input and never shown or logged), and joins the fleet with
+  `specwithcode fleet invite --coordinator <main machine>`. It needs Connect on
+  the main machine and a free Connect slot.
+- **Allow workers stays off.** The host joins your fleet but no work runs there
+  until you turn on **Allow workers** on its card in **Settings > Machines**.
+- Running it again on the same host repairs it: the install is skipped and it
+  links and joins again.
+- The main machine keeps an audit log of each run, owner-only, with the code
+  removed; the host logs to `/var/log/specwithcode-ssh.log`. **Remove** takes the
+  host out of the fleet and frees its Connect slot; the host itself stays.
+
+Once the host has joined, its card shows the next step: API keys, with the
+warning above. After you allow workers there, ask an agent on your main machine
+to send the key file with `studio_file_transfer`. It is a secret, so it asks you
+to approve it, travels encrypted and lands readable only by the worker user at
+`/home/swc/.config/specwithcode/anthropic.key` (the setup makes that folder with
+`umask 077`). Or type the key at a hidden prompt over SSH, as in
+[Give the agents API keys](#give-the-agents-api-keys).
+
 ## Install the server
 
 > On a fresh Ubuntu 22.04-26.04 or Debian 12 machine,
