@@ -319,8 +319,9 @@ export const make = Effect.gen(function* () {
           const over = live.slice(0, Math.max(0, live.length - limit.maxTunnels));
           let allRemoved = true;
           for (const { environmentId } of over) {
+            // False means the link was not revoked (a concurrent change):
+            // keep the row and try again on the next run.
             const removed = yield* unlink({ userId: entitlement.userId, environmentId }).pipe(
-              Effect.as(true),
               Effect.catch((error) =>
                 Effect.logWarning("Could not unlink a machine over its ended link limit", {
                   environmentId,

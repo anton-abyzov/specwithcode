@@ -380,12 +380,15 @@ const freePoolSlotCount = (input: ManagedEndpointAllocationKey, inFlightSince: s
 
 /**
  * Cloudflare's last count of every tunnel in the account, plus the
- * allocations this stage created since that count. Zero before the first
+ * allocations this stage created or touched since that count (a relink can
+ * make a new tunnel on an old row). Zero before the first
  * count, so a fresh stage is not refused.
  */
 const cloudflareTunnelCount = sql`coalesce((
   select c.total_tunnels + (
-    select count(*) from relay_managed_endpoint_allocations n where n.created_at > c.checked_at
+    select count(*) from relay_managed_endpoint_allocations n
+    where (n.created_at > c.checked_at or n.updated_at > c.checked_at)
+      and n.tunnel_deleted_at is null
   )
   from relay_tunnel_census c where c.id = ${CLOUDFLARE_ACCOUNT_CENSUS_ID}
 ), 0)`;
@@ -530,6 +533,13 @@ export const make = Effect.gen(function* () {
           : sql`${notDeleting(key)}
         and (${takesFreeSlot} or ${takesExtraSlot})
         ${
+          // Leftover paid or granted rows (an ended entitlement, a removed
+          // override) still count toward the account's limit.
+          capacity.maxTunnels === null
+            ? sql``
+            : sql`and ${accountSlotCount(key, inFlightSince)} < ${capacity.maxTunnels}`
+        }
+        ${
           capacity.globalCap === undefined
             ? sql``
             : sql`and ${globalSlotCount(key, inFlightSince)} < ${capacity.globalCap}
@@ -538,7 +548,7 @@ export const make = Effect.gen(function* () {
       const results = yield* RelayDb.batch(db, [
         RelayDb.rawQuery(sql`
           update relay_managed_endpoint_allocations as a
-          set updated_at = ${now}, pool = ${slotPool}
+          set updated_at = ${now}, pool = ${slotPool}, generation = a.generation + 1
           where a.user_id = ${key.userId}
             and a.environment_id = ${key.environmentId}
             and not ${liveManagedLink}
@@ -616,7 +626,10 @@ export const make = Effect.gen(function* () {
         const accountHasExtraLink =
           extraTunnels === null ||
           accountCount - Math.min(accountFreeCount, freeTunnels) < extraTunnels;
-        if (capacity.maxTunnels !== null && !accountHasFreeLink && !accountHasExtraLink) {
+        if (
+          capacity.maxTunnels !== null &&
+          ((!accountHasFreeLink && !accountHasExtraLink) || accountCount >= capacity.maxTunnels)
+        ) {
           return yield* refused({ reason: "account_limit" });
         }
         if (capacity.globalCap !== undefined && globalCount >= capacity.globalCap) {

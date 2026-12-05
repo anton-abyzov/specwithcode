@@ -201,4 +201,20 @@ describe("ConnectGuardrails ended entitlements", () => {
       expect(yield* db.select().from(relayConnectEntitlements)).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
+
+  it.effect("keeps the entitlement when an unlink revoked nothing", () => {
+    const { layer } = harness();
+    return Effect.gen(function* () {
+      yield* seed;
+      const db = yield* RelayDb.RelayDb;
+      yield* db
+        .update(relayConnectEntitlements)
+        .set({ noticeSentAt: "1969-12-01T00:00:00.000Z" })
+        .where(undefined as never);
+      const guardrails = yield* ConnectGuardrails.ConnectGuardrails;
+      const result = yield* guardrails.endExpiredEntitlements(() => Effect.succeed(false));
+      expect(result.unlinked).toBe(0);
+      expect(yield* db.select().from(relayConnectEntitlements)).toHaveLength(1);
+    }).pipe(Effect.provide(layer));
+  });
 });

@@ -930,6 +930,21 @@ export const make = Effect.gen(function* () {
       if (claimedGeneration === null) {
         return false;
       }
+      // Best effort; until it lands the slot stays held, which errs safe.
+      const recordTunnelDeleted = allocations
+        .markTunnelDeleted({
+          userId: input.userId,
+          environmentId: input.environmentId,
+          tunnelId,
+        })
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not record a deleted managed tunnel", {
+              environmentId: input.environmentId,
+              errorTag: error._tag,
+            }),
+          ),
+        );
       // After a failed delete: succeed if the tunnel is gone, since the delete
       // then took effect and only its response was lost; otherwise keep the
       // delete's error.
@@ -974,6 +989,8 @@ export const make = Effect.gen(function* () {
           }),
         );
         if (Option.isNone(currentTunnel)) {
+          // Already gone in Cloudflare: free its slot too.
+          yield* recordTunnelDeleted;
           return true;
         }
         const inactiveAt =
@@ -1049,21 +1066,7 @@ export const make = Effect.gen(function* () {
             );
             if (deleted) {
               // Cloudflare confirmed it: the tunnel no longer holds a slot.
-              // Best effort; until it lands the slot stays held, which errs safe.
-              yield* allocations
-                .markTunnelDeleted({
-                  userId: input.userId,
-                  environmentId: input.environmentId,
-                  tunnelId,
-                })
-                .pipe(
-                  Effect.catch((error) =>
-                    Effect.logWarning("Could not record a deleted managed tunnel", {
-                      environmentId: input.environmentId,
-                      errorTag: error._tag,
-                    }),
-                  ),
-                );
+              yield* recordTunnelDeleted;
             }
             return deleted;
           }),

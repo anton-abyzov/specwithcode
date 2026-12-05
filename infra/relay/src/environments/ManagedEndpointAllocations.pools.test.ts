@@ -199,6 +199,22 @@ describe("the shared free pool", () => {
     }).pipe(Effect.provide(layer())),
   );
 
+  it.effect("paid rows left after an entitlement ends still count toward the limit", () =>
+    Effect.gen(function* () {
+      const bought: Capacity = { maxTunnels: 4, freeTunnels: 1, freePoolCap: 10 };
+      yield* linked("buyer", "env-1", { ...bought, freeTunnels: 0 });
+      yield* linked("buyer", "env-2", { ...bought, freeTunnels: 0 });
+      yield* linked("buyer", "env-3", { ...bought, freeTunnels: 0 });
+      expect(yield* poolOf("buyer", "env-3")).toBe("paid");
+      // The entitlement ended: back to 3 free links, none of them recorded free.
+      expect(
+        yield* Effect.flip(
+          reserve("buyer", "env-4", { maxTunnels: 3, freeTunnels: 3, freePoolCap: 10 }),
+        ),
+      ).toMatchObject({ reason: "account_limit" });
+    }).pipe(Effect.provide(layer())),
+  );
+
   it.effect("an override's slots are recorded as granted", () =>
     Effect.gen(function* () {
       yield* reserve("vip", "env-1", {

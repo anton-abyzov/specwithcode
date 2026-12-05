@@ -179,6 +179,7 @@ export const layer = Api.make(
       ),
     );
     const apnsDeliveryJobSigningSecret = yield* randomApnsDeliveryJobSigningSecret;
+    const installIdentityPepper = yield* randomInstallIdentityPepper;
     const apnsDeliveryQueueSender = yield* Cloudflare.Queues.WriteQueue(apnsDeliveryQueue);
     const fcmDeliveryQueueSender = yield* Cloudflare.Queues.WriteQueue(fcmDeliveryQueue);
 
@@ -302,7 +303,7 @@ export const layer = Api.make(
         ...(freeManagedTunnelCap === undefined ? {} : { freeManagedTunnelCap }),
         managedLinksDisabled,
         installGuardEnforceAfter,
-        installIdentityPepper: yield* yield* randomInstallIdentityPepper,
+        installIdentityPepper: yield* installIdentityPepper,
         adminUserIds,
       });
     });
