@@ -77,6 +77,7 @@ describe("withCopilotAccountWarning", () => {
  */
 const FAKE_GH = `#!/bin/sh
 if [ "$1 $2" = "auth status" ]; then
+  if [ -z "$FAKE_GH_USERS" ]; then echo "You are not logged into any GitHub hosts. To log in, run: gh auth login" >&2; exit 1; fi
   for u in $FAKE_GH_USERS; do
     echo "  ✓ Logged in to github.com account $u (keyring)"
     if [ "$u" = "$FAKE_GH_ACTIVE" ]; then echo "  - Active account: true"; else echo "  - Active account: false"; fi
@@ -250,6 +251,22 @@ describe.skipIf(process.platform === "win32")("Copilot account pin", () => {
         });
         assert.include(probe.missing ?? "", "octo-work");
         assert.strictEqual(probe.environment[COPILOT_TOKEN_VARIABLE], undefined);
+      }),
+    ),
+  );
+
+  it.effect("refuses when gh holds no account at all", () =>
+    withFakeGh(({ stateDir, environment }) =>
+      Effect.gen(function* () {
+        yield* ensureCopilotAccountPin(key(stateDir), environment("octo-work", "octo-work"));
+        const exit = yield* Effect.exit(
+          copilotAccountSpawnEnvironment({
+            key: key(stateDir),
+            environment: environment("", ""),
+            configLogin: undefined,
+          }),
+        );
+        assert.isTrue(Exit.isFailure(exit));
       }),
     ),
   );

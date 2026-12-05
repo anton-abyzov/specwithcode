@@ -856,6 +856,8 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       };
       // Set while gh's active account is not the pinned one.
       const copilotAccountWarning = yield* Ref.make<string | undefined>(undefined);
+      // Set while gh no longer holds the pinned account.
+      const copilotAccountMissing = yield* Ref.make<string | undefined>(undefined);
       // The GitHub account this Copilot instance's CLI is signed in as.
       const copilotLogin = yield* Ref.make<string | undefined>(undefined);
       // The login read from config.json on the latest status check, if any.
@@ -911,8 +913,12 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       // Applied last: live configuration resets status and message.
       const withCurrentCopilotAccountWarning = (provider: ServerProvider) =>
         isCopilotInstance
-          ? Ref.get(copilotAccountWarning).pipe(
-              Effect.map((warning) => withCopilotAccountWarning(provider, warning)),
+          ? Effect.all([Ref.get(copilotAccountMissing), Ref.get(copilotAccountWarning)]).pipe(
+              Effect.map(([missing, warning]) =>
+                missing !== undefined && provider.enabled
+                  ? { ...provider, status: "error" as const, message: missing }
+                  : withCopilotAccountWarning(provider, warning),
+              ),
             )
           : Effect.succeed(provider);
       const withLiveRuntimeState = (input: ServerProvider) =>
@@ -1008,6 +1014,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       // lists that account's models (see CopilotAccountPin).
       const copilotEnvironment = isCopilotInstance
         ? readCopilotProbeEnvironment(copilotPinKey, copilotUsageInput).pipe(
+            Effect.tap(({ missing }) => Ref.set(copilotAccountMissing, missing)),
             Effect.provideService(FileSystem.FileSystem, fileSystem),
             Effect.provideService(Path.Path, path),
             Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -1352,30 +1359,38 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         acpSessionManagement: {
           listSessions: ({ cwd, cursor }) =>
             copilotEnvironment.pipe(
-              Effect.flatMap(({ environment }) =>
-                provideAcpManagementServices(
-                  listAcpRegistrySessions({
-                    instanceId,
-                    settings: effectiveConfig,
-                    cwd,
-                    environment,
-                    ...(cursor === undefined ? {} : { cursor }),
-                  }),
-                ),
+              Effect.flatMap(({ environment, missing }) =>
+                missing !== undefined
+                  ? Effect.fail(
+                      new AcpRegistryOperationError({ reason: "probe_failed", message: missing }),
+                    )
+                  : provideAcpManagementServices(
+                      listAcpRegistrySessions({
+                        instanceId,
+                        settings: effectiveConfig,
+                        cwd,
+                        environment,
+                        ...(cursor === undefined ? {} : { cursor }),
+                      }),
+                    ),
               ),
             ),
           deleteSession: ({ cwd, sessionId }) =>
             copilotEnvironment.pipe(
-              Effect.flatMap(({ environment }) =>
-                provideAcpManagementServices(
-                  deleteAcpRegistrySession({
-                    instanceId,
-                    settings: effectiveConfig,
-                    cwd,
-                    environment,
-                    sessionId,
-                  }),
-                ),
+              Effect.flatMap(({ environment, missing }) =>
+                missing !== undefined
+                  ? Effect.fail(
+                      new AcpRegistryOperationError({ reason: "probe_failed", message: missing }),
+                    )
+                  : provideAcpManagementServices(
+                      deleteAcpRegistrySession({
+                        instanceId,
+                        settings: effectiveConfig,
+                        cwd,
+                        environment,
+                        sessionId,
+                      }),
+                    ),
               ),
             ),
           listProviders: (cwd) =>

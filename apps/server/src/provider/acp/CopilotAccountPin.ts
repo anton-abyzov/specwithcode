@@ -35,10 +35,10 @@ import type { ServerProvider } from "@specweave-studio/contracts";
 import {
   type CopilotUsageInput,
   readCopilotConfigUser,
-  readGhAccounts,
   readGhToken,
   runGh,
 } from "../copilotUsageLimits.ts";
+import { parseGhAuthStatus } from "./copilotExistingSignIns.ts";
 
 const GITHUB_HOST = "github.com";
 const GH_TIMEOUT_MS = 5_000;
@@ -115,6 +115,36 @@ export const readGhActiveLogin = (
       Option.match(result, {
         onNone: () => undefined,
         onSome: ({ stdout, stderr }) => parseGhActiveAccount(`${stdout}\n${stderr}`),
+      }),
+    ),
+    Effect.orElseSucceed(() => undefined),
+  );
+
+/**
+ * The github.com accounts `gh auth status` lists, empty when it answered that
+ * none is signed in, undefined when gh is missing or did not answer in time.
+ */
+export const readGhStatusAccounts = (
+  environment: NodeJS.ProcessEnv,
+): Effect.Effect<
+  ReadonlyArray<string> | undefined,
+  never,
+  ChildProcessSpawner.ChildProcessSpawner
+> =>
+  runGh(["auth", "status", "--hostname", GITHUB_HOST], environment).pipe(
+    Effect.timeoutOption(GH_TIMEOUT_MS),
+    Effect.map((result) =>
+      Option.match(result, {
+        onNone: () => undefined,
+        onSome: ({ stdout, stderr }) => {
+          const text = `${stdout}\n${stderr}`;
+          const accounts = parseGhAuthStatus(text)
+            .filter((account) => account.host === GITHUB_HOST)
+            .map((account) => account.account);
+          // gh says so plainly when no host is signed in; anything else that
+          // lists nothing is not an answer.
+          return accounts.length > 0 || /not logged in/iu.test(text) ? accounts : undefined;
+        },
       }),
     ),
     Effect.orElseSucceed(() => undefined),
@@ -229,8 +259,8 @@ export const copilotAccountSpawnEnvironment = Effect.fn("copilotAccountSpawnEnvi
         // Only an account gh confirms it no longer lists is missing. An older gh
         // without --user, or a locked keychain, also exits non-zero; those fall
         // back to the CLI's own choice rather than block the session.
-        const held = yield* readGhAccounts(input.environment);
-        if (held.length > 0 && !held.some((account) => sameLogin(account, login))) {
+        const held = yield* readGhStatusAccounts(input.environment);
+        if (held !== undefined && !held.some((account) => sameLogin(account, login))) {
           return yield* new CopilotPinnedAccountMissing({ login });
         }
         return input.environment;
