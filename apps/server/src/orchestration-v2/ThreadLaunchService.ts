@@ -1,6 +1,12 @@
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import { runtimeRootOf } from "../project/ProjectRuntimeRoot.ts";
+import {
+  folderlessAcceptsStrategy,
+  folderlessFallbackStrategy,
+  type LaunchFolderProject,
+  NO_FOLDER_BRANCH_REFUSAL,
+} from "./ThreadLaunchFolder.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
 import {
@@ -102,7 +108,6 @@ export interface LaunchRepositoryCheckout {
 }
 
 /** A project as a launch sees it: always with the folder its threads run in. */
-type LaunchFolderProject = Project & { readonly workspaceRoot: string };
 
 interface LaunchRepositoryProject {
   readonly title: string;
@@ -419,14 +424,8 @@ const make = Effect.gen(function* () {
     threadId?: ThreadId,
   ) {
     if (project.workspaceRoot !== null) return project as LaunchFolderProject;
-    if (input.workspaceStrategy.type !== "root" || input.workspaceStrategy.branch !== undefined)
-      return yield* mapError(
-        input,
-        "resolve-repository",
-        threadId,
-      )(
-        "This project has no folder, so its threads run in the project's own app folder without Git. Attach a folder or repository to use branches and worktrees.",
-      );
+    if (!folderlessAcceptsStrategy(input.workspaceStrategy))
+      return yield* mapError(input, "resolve-repository", threadId)(NO_FOLDER_BRANCH_REFUSAL);
     const root = yield* runtimeRootOf(project);
     if (root === null)
       return yield* mapError(
@@ -1193,16 +1192,8 @@ const make = Effect.gen(function* () {
     const project = Option.getOrUndefined(
       yield* projects.getById(input.projectId).pipe(Effect.orElseSucceed(() => Option.none())),
     );
-    // A project with no folder has no repository to branch: a thread asked to start in a
-    // new worktree (a default, a routine, an older client) starts in the project's own
-    // app folder instead. A named repository or existing worktree is refused in resolveGitRoot.
-    if (
-      project?.workspaceRoot === null &&
-      input.workspaceStrategy.type === "worktree" &&
-      input.workspaceStrategy.repository === undefined &&
-      (input.workspaceStrategy.repositories?.length ?? 0) === 0
-    )
-      return { ...input, workspaceStrategy: { type: "root" as const } };
+    const fallback = folderlessFallbackStrategy(project, input.workspaceStrategy);
+    if (fallback !== undefined) return { ...input, workspaceStrategy: fallback };
     const { workspaceStrategy, notice } = yield* Effect.promise(() =>
       emptyThreadFolderLaunch(
         input.workspaceStrategy,

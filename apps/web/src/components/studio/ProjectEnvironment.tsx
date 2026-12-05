@@ -247,14 +247,18 @@ export function ProjectEnvironment({
     value.repositories.some((r) => projectRepositoryIdentity(r.url) === urlIdentity);
   const typedFolder = cloneFolder ?? defaultCloneFolder(url, found ?? []);
   const folderError = url.trim() === "" ? null : cloneFolderError(typedFolder);
+  // A repository is cloned into the project's folder; a project with no folder has none.
+  const projectFolder = project.workspaceRoot;
   const cannotAdd =
     blocked ||
+    projectFolder === null ||
     urlIdentity === null ||
     duplicateUrl ||
     folderError !== null ||
     value.repositories.length >= 32;
   const submitAdd = (mode: "clone" | "match") => {
-    addEntry(url.trim(), resolveCloneFolder(project.workspaceRoot, typedFolder), mode);
+    if (projectFolder === null) return;
+    addEntry(url.trim(), resolveCloneFolder(projectFolder, typedFolder), mode);
     setUrl("");
     setCloneFolder(null);
   };
@@ -531,7 +535,8 @@ export function ProjectEnvironment({
         {value.additionalFolders.map((path) => {
           const problem = folderProblem(path);
           const saveError = entryMatchesFolder(entryError?.entry, path) ? entryError : null;
-          const inside = insideProjectFolder(project.workspaceRoot, path);
+          const inside =
+            project.workspaceRoot !== null && insideProjectFolder(project.workspaceRoot, path);
           return (
             <div key={path} data-entry-key={`folder:${path}`}>
               <div className="project-environment-entry">

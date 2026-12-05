@@ -1310,7 +1310,7 @@ const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerminalDra
         readonly runtimeEnv: Record<string, string>;
       }
     >();
-    if (!project) {
+    if (!project || project.workspaceRoot === null) {
       return next;
     }
 
@@ -1393,7 +1393,7 @@ const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerminalDra
   const cwd = useMemo(
     () =>
       launchContext?.cwd ??
-      (project
+      (project && project.workspaceRoot !== null
         ? projectScriptCwd({
             project: { cwd: project.workspaceRoot },
             worktreePath: effectiveWorktreePath,
@@ -1403,7 +1403,7 @@ const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerminalDra
   );
   const runtimeEnv = useMemo(
     () =>
-      project
+      project && project.workspaceRoot !== null
         ? projectScriptRuntimeEnv({
             project: { cwd: project.workspaceRoot },
             worktreePath: effectiveWorktreePath,
@@ -1439,7 +1439,7 @@ const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerminalDra
         threadId,
         terminalId,
         cwd,
-        ...(project ? { fallbackCwd: project.workspaceRoot } : {}),
+        ...(project?.workspaceRoot != null ? { fallbackCwd: project.workspaceRoot } : {}),
         ...(effectiveWorktreePath != null ? { worktreePath: effectiveWorktreePath } : {}),
         env: runtimeEnv,
       },
@@ -1470,7 +1470,7 @@ const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerminalDra
         threadId,
         terminalId,
         cwd,
-        ...(project ? { fallbackCwd: project.workspaceRoot } : {}),
+        ...(project?.workspaceRoot != null ? { fallbackCwd: project.workspaceRoot } : {}),
         ...(effectiveWorktreePath != null ? { worktreePath: effectiveWorktreePath } : {}),
         env: runtimeEnv,
       },
@@ -1502,7 +1502,7 @@ const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerminalDra
         threadId,
         terminalId,
         cwd,
-        ...(project ? { fallbackCwd: project.workspaceRoot } : {}),
+        ...(project?.workspaceRoot != null ? { fallbackCwd: project.workspaceRoot } : {}),
         ...(effectiveWorktreePath != null ? { worktreePath: effectiveWorktreePath } : {}),
         env: runtimeEnv,
       },
@@ -1599,7 +1599,7 @@ const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerminalDra
           threadRef={threadRef}
           threadId={threadId}
           cwd={cwd}
-          fallbackCwd={project.workspaceRoot}
+          {...(project.workspaceRoot !== null ? { fallbackCwd: project.workspaceRoot } : {})}
           worktreePath={effectiveWorktreePath}
           runtimeEnv={runtimeEnv}
           visible={visible}
@@ -1689,7 +1689,7 @@ const PersistentThreadTerminalPanel = memo(function PersistentThreadTerminalPane
     () =>
       launchContext?.cwd ??
       activeSummary?.cwd ??
-      (project
+      (project && project.workspaceRoot !== null
         ? projectScriptCwd({
             project: { cwd: project.workspaceRoot },
             worktreePath,
@@ -1699,7 +1699,7 @@ const PersistentThreadTerminalPanel = memo(function PersistentThreadTerminalPane
   );
   const runtimeEnv = useMemo(
     () =>
-      project
+      project && project.workspaceRoot !== null
         ? projectScriptRuntimeEnv({
             project: { cwd: project.workspaceRoot },
             worktreePath,
@@ -1735,13 +1735,13 @@ const PersistentThreadTerminalPanel = memo(function PersistentThreadTerminalPane
       const terminalCwd =
         launchContext?.cwd ??
         summary?.cwd ??
-        (project
+        (project && project.workspaceRoot !== null
           ? projectScriptCwd({
               project: { cwd: project.workspaceRoot },
               worktreePath: terminalWorktreePath,
             })
           : null);
-      if (!terminalCwd || !project) continue;
+      if (!terminalCwd || !project || project.workspaceRoot === null) continue;
       locations.set(terminalId, {
         cwd: terminalCwd,
         worktreePath: terminalWorktreePath,
@@ -1770,7 +1770,7 @@ const PersistentThreadTerminalPanel = memo(function PersistentThreadTerminalPane
       threadRef={threadRef}
       threadId={threadRef.threadId}
       cwd={cwd}
-      fallbackCwd={project.workspaceRoot}
+      {...(project.workspaceRoot !== null ? { fallbackCwd: project.workspaceRoot } : {})}
       worktreePath={worktreePath}
       runtimeEnv={runtimeEnv}
       height={0}
@@ -3311,7 +3311,7 @@ function useChatViewState(props: ChatViewProps) {
   );
   const activeEnvironmentBootstrapComplete = activeEnvironmentShell.data?.snapshot._tag === "Some";
   const activeProjectKey = activeProject
-    ? `${activeProject.environmentId}:${activeProject.workspaceRoot}`
+    ? `${activeProject.environmentId}:${activeProject.workspaceRoot ?? activeProject.id}`
     : null;
   const [pendingFileSurfaceIdsByProject, setPendingFileSurfaceIdsByProject] = useState<
     ReadonlyMap<string, ReadonlySet<string>>
@@ -4997,12 +4997,13 @@ function useChatViewState(props: ChatViewProps) {
       : JSON.stringify([itemId, latestCheckpointCompletedAt]);
   }, [serverVisibleTurnItems, turnDiffSummaries]);
 
-  const gitCwd = activeProject
-    ? projectScriptCwd({
-        project: { cwd: activeProject.workspaceRoot },
-        worktreePath: activeThread?.worktreePath ?? null,
-      })
-    : null;
+  const gitCwd =
+    activeProject && activeProject.workspaceRoot !== null
+      ? projectScriptCwd({
+          project: { cwd: activeProject.workspaceRoot },
+          worktreePath: activeThread?.worktreePath ?? null,
+        })
+      : null;
   const gitStatusCwd = activeThread?.worktreePath ?? gitCwd;
   const gitStatusQuery = useChatGitStatus(
     gitStatusCwd === null
@@ -6299,7 +6300,7 @@ function useChatViewActions(
     )
       return;
     if (nextOpen && hasTerminalWriteAccess() && terminalUiState.terminalIds.length === 0) {
-      if (!activeThreadId || !activeProject) {
+      if (!activeThreadId || !activeProject || activeProject.workspaceRoot === null) {
         return;
       }
       const cwdForOpen = gitCwd ?? activeProject.workspaceRoot;
@@ -6349,7 +6350,8 @@ function useChatViewActions(
         !activeThreadTarget ||
         hasReachedSplitLimit ||
         !activeThreadId ||
-        !activeProject
+        !activeProject ||
+        activeProject.workspaceRoot === null
       ) {
         return;
       }
@@ -6396,7 +6398,13 @@ function useChatViewActions(
     ],
   );
   const createNewTerminal = useCallback(() => {
-    if (!hasTerminalWriteAccess() || !activeThreadTarget || !activeThreadId || !activeProject) {
+    if (
+      !hasTerminalWriteAccess() ||
+      !activeThreadTarget ||
+      !activeThreadId ||
+      !activeProject ||
+      activeProject.workspaceRoot === null
+    ) {
       return;
     }
     const cwdForOpen = gitCwd ?? activeProject.workspaceRoot;
@@ -6484,6 +6492,8 @@ function useChatViewActions(
       },
     ) => {
       if (!hasTerminalWriteAccess() || !activeThreadId || !activeProject || !activeThread) return;
+      // A project with no folder has nowhere to run a script.
+      if (activeProject.workspaceRoot === null) return;
       if (options?.rememberAsLastInvoked !== false) {
         setLastInvokedScriptByProjectId((current) => {
           if (current[activeProject.id] === script.id) return current;
@@ -6624,7 +6634,7 @@ function useChatViewActions(
   // Shell code blocks in this thread's messages run on its host, in its worktree.
   const shellRunTarget = useMemo<ShellRunTarget | null>(
     () =>
-      activeProject && activeThreadId && gitCwd !== null
+      activeProject && activeProject.workspaceRoot !== null && activeThreadId && gitCwd !== null
         ? {
             environmentId,
             threadId: activeThreadId,
@@ -6649,7 +6659,7 @@ function useChatViewActions(
   const persistProjectScripts = useCallback(
     async (input: {
       projectId: ProjectId;
-      projectCwd: string;
+      projectCwd: string | null;
       previousScripts: ReadonlyArray<ProjectScript>;
       nextScripts: ReadonlyArray<ProjectScript>;
       keybinding: NewProjectScriptInput["keybinding"];
@@ -7482,7 +7492,13 @@ function useChatViewActions(
     previewPanelOpen,
   ]);
   const addTerminalSurface = useCallback(() => {
-    if (!hasTerminalWriteAccess() || !activeThreadTarget || !activeThreadId || !activeProject)
+    if (
+      !hasTerminalWriteAccess() ||
+      !activeThreadTarget ||
+      !activeThreadId ||
+      !activeProject ||
+      activeProject.workspaceRoot === null
+    )
       return;
     const cwd = gitCwd ?? activeProject.workspaceRoot;
     const terminalId = allocateTerminalId();
@@ -7520,6 +7536,7 @@ function useChatViewActions(
         !activeThreadTarget ||
         !activeThreadId ||
         !activeProject ||
+        activeProject.workspaceRoot === null ||
         activeRightPanelSurface?.kind !== "terminal" ||
         activeRightPanelSurface.terminalIds.length >= MAX_TERMINALS_PER_GROUP
       ) {
@@ -8670,12 +8687,13 @@ function useChatViewActions(
     // Not the next free number: the tab is added after the open answers, and another
     // terminal opened meanwhile must not get this one's id.
     allocateTerminalId: () => nextTerminalId(terminalUiState.terminalIds, randomUUID()),
-    env: activeProject
-      ? projectScriptRuntimeEnv({
-          project: { cwd: activeProject.workspaceRoot },
-          worktreePath: activeThreadWorktreePath,
-        })
-      : undefined,
+    env:
+      activeProject && activeProject.workspaceRoot !== null
+        ? projectScriptRuntimeEnv({
+            project: { cwd: activeProject.workspaceRoot },
+            worktreePath: activeThreadWorktreePath,
+          })
+        : undefined,
     showTerminal: (threadTarget, terminalId) => {
       if (activeThreadId && claudeShipCwd) {
         setTerminalUiLaunchContext({
@@ -10783,7 +10801,7 @@ export default function ChatView(props: ChatViewProps) {
             worktreePath: null,
             createdAt,
           },
-          ...(branch && targetProject
+          ...(branch && targetProject && targetProject.workspaceRoot !== null
             ? {
                 prepareWorktree: {
                   projectCwd: targetProject.workspaceRoot,
@@ -13796,13 +13814,17 @@ export default function ChatView(props: ChatViewProps) {
                           worktreePath: null,
                           createdAt: messageCreatedAt,
                         },
-                        prepareWorktree: {
-                          projectCwd: activeProject.workspaceRoot,
-                          baseBranch: activeThreadBranch!,
-                          requireWorktree: true,
-                          ...(startFromOrigin ? { startFromOrigin: true } : {}),
-                        },
-                        runSetupScript: true,
+                        ...(activeProject.workspaceRoot !== null
+                          ? {
+                              prepareWorktree: {
+                                projectCwd: activeProject.workspaceRoot,
+                                baseBranch: activeThreadBranch!,
+                                requireWorktree: true,
+                                ...(startFromOrigin ? { startFromOrigin: true } : {}),
+                              },
+                              runSetupScript: true,
+                            }
+                          : {}),
                       },
                       createdAt: messageCreatedAt,
                     },
@@ -14144,7 +14166,7 @@ export default function ChatView(props: ChatViewProps) {
                     },
                   }
                 : {}),
-              ...(baseBranchForWorktree
+              ...(baseBranchForWorktree && activeProject.workspaceRoot !== null
                 ? {
                     prepareWorktree: {
                       projectCwd: activeProject.workspaceRoot,

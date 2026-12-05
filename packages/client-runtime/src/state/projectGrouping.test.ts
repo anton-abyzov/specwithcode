@@ -95,7 +95,7 @@ const repositoryIdentity = {
 
 function makeProject(
   id: string,
-  workspaceRoot: string,
+  workspaceRoot: string | null,
   overrides: Partial<EnvironmentProject> = {},
 ): EnvironmentProject {
   return {
@@ -338,6 +338,25 @@ describe("buildProjectGroups", () => {
       "studio-3",
       "studio-2",
     ]);
+  });
+
+  it("keeps two folderless projects apart in every grouping mode", () => {
+    const first = makeProject("notes", null, { repositoryIdentity: null });
+    const second = makeProject("ideas", null, { repositoryIdentity: null });
+    expect(derivePhysicalProjectKey(first)).not.toBe(derivePhysicalProjectKey(second));
+
+    for (const mode of ["repository", "repository_path", "separate"] as const) {
+      const groups = buildProjectGroups({ projects: [first, second], settings: settings(mode) });
+      expect(groups.map((group) => group.label).toSorted()).toEqual(["ideas", "notes"]);
+    }
+  });
+
+  it("never groups a folderless project under a repository identity", () => {
+    const groups = buildProjectGroups({
+      projects: [makeProject("studio", "/work/studio"), makeProject("loose", null)],
+      settings: settings("repository"),
+    });
+    expect(groups).toHaveLength(2);
   });
 
   it("dedupes stale registrations at one physical path using the freshest project", () => {

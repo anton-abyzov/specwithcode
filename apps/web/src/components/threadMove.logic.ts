@@ -87,7 +87,7 @@ export interface MoveTargetProject {
   readonly environmentId: EnvironmentId;
   readonly id: ProjectId;
   readonly title: string;
-  readonly workspaceRoot?: string | undefined;
+  readonly workspaceRoot?: string | null | undefined;
   readonly workspaceSettings?:
     | {
         readonly logicalProject?:
@@ -116,7 +116,7 @@ const isShared = (project: MoveTargetProject) =>
     (member) => member.environmentId !== project.environmentId || member.projectId !== project.id,
   );
 const nameKey = (title: string) => title.trim().toLowerCase();
-const folderName = (root: string | undefined) =>
+const folderName = (root: string | null | undefined) =>
   root?.replaceAll("\\", "/").replace(/\/+$/u, "").split("/").findLast(Boolean) ?? null;
 
 /**

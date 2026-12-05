@@ -54,7 +54,7 @@ export interface HandoffModeOverride {
   readonly id: ProjectId;
   /** Null when the project is gone from this machine. */
   readonly title: string | null;
-  readonly workspaceRoot?: string | undefined;
+  readonly workspaceRoot?: string | null | undefined;
   readonly archived?: boolean;
   readonly mode: "on" | "off";
 }

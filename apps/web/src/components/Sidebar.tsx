@@ -2571,7 +2571,9 @@ export default function Sidebar() {
         getId: getProjectOrderKey,
         getPreferenceIds: (project) => [
           getProjectOrderKey(project),
-          legacyProjectCwdPreferenceKey(project.workspaceRoot),
+          ...(project.workspaceRoot !== null
+            ? [legacyProjectCwdPreferenceKey(project.workspaceRoot)]
+            : []),
         ],
       }),
     [projectOrder, projects],

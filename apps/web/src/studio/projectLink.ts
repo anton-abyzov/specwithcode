@@ -263,7 +263,9 @@ export function looksLikeSameProject(
   return (
     (key !== null && key === groupingKey(there)) ||
     here.title.trim().toLowerCase() === there.title.trim().toLowerCase() ||
-    folder(here.workspaceRoot) === folder(there.workspaceRoot)
+    (here.workspaceRoot !== null &&
+      there.workspaceRoot !== null &&
+      folder(here.workspaceRoot) === folder(there.workspaceRoot))
   );
 }
 
@@ -317,7 +319,7 @@ export function linkCandidates<P extends EnvironmentProject>(
   const ownIdentity = project.workspaceSettings?.logicalProject?.id;
   return projects.filter((item) => {
     if (item.environmentId === project.environmentId) return false;
-    if (!isProjectFolder(item.workspaceRoot, item.id)) return false;
+    if (item.workspaceRoot === null || !isProjectFolder(item.workspaceRoot, item.id)) return false;
     if ((item.workspaceSettings?.kind ?? "code") !== "code") return false;
     const named =
       initialCandidate !== null &&

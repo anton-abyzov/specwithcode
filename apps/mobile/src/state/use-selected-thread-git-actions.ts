@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo } from "react";
 
-import { EnvironmentProject, EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
+import {
+  EnvironmentProject,
+  EnvironmentThreadShell,
+} from "@specweave-studio/client-runtime/state/shell";
 import type { AtomCommandResult } from "@specweave-studio/client-runtime/state/runtime";
 import {
   type GitActionRequestInput,
@@ -153,7 +156,7 @@ export function useSelectedThreadGitActions() {
       label: string,
       execute: (input: {
         readonly thread: EnvironmentThreadShell;
-        readonly project: EnvironmentProject;
+        readonly project: EnvironmentProject & { readonly workspaceRoot: string };
         readonly cwd: string;
       }) => Promise<AtomCommandResult<T, E>>,
       options?: { readonly managedExternally?: boolean; readonly changesThreadBranch?: boolean },
@@ -161,6 +164,8 @@ export function useSelectedThreadGitActions() {
       if (
         !selectedThread ||
         !selectedThreadProject ||
+        // A project without a folder has no Git repository to act on.
+        selectedThreadProject.workspaceRoot === null ||
         !selectedThreadCwd ||
         !readEnvironmentScope(selectedThread.environmentId, AuthSourceControlWriteScope) ||
         (options?.changesThreadBranch === true &&
@@ -174,10 +179,14 @@ export function useSelectedThreadGitActions() {
         cwd: selectedThreadCwd,
       };
       setPendingConnectionError(null);
+      const project = {
+        ...selectedThreadProject,
+        workspaceRoot: selectedThreadProject.workspaceRoot,
+      };
       const run = () =>
         execute({
           thread: selectedThread,
-          project: selectedThreadProject,
+          project,
           cwd: selectedThreadCwd,
         });
       const result =

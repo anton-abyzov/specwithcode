@@ -32,7 +32,7 @@ import { SettingsRow } from "./settingsLayout";
 interface AcpSessionProject {
   readonly id: ProjectId;
   readonly title: string;
-  readonly workspaceRoot: string;
+  readonly workspaceRoot: string | null;
 }
 
 function reportFailure(title: string, result: AtomCommandResult<unknown, unknown>) {

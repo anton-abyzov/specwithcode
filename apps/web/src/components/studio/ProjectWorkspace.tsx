@@ -447,7 +447,7 @@ export function ProjectWorkspace({
                   >
                     {/* A full folder path wraps inside the button instead of widening the page. */}
                     <span className="min-w-0 wrap-anywhere">
-                      Use {checkoutName(checkout)} · {checkout.workspaceRoot}
+                      Use {checkoutName(checkout)} · {checkout.workspaceRoot ?? "No folder"}
                     </span>
                   </Button>
                 ))

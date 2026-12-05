@@ -14,7 +14,7 @@ export function resolveNewTaskWorkspaceLabel(input: {
 
 export function resolveNewTaskBranchWorktreePath(input: {
   readonly workspaceMode: WorkspaceMode;
-  readonly projectCwd: string;
+  readonly projectCwd: string | null;
   readonly branchWorktreePath: string | null | undefined;
 }): string | null {
   if (
@@ -33,7 +33,7 @@ export function resolveNewTaskLocalWorkspaceSelection(input: {
     readonly current: boolean;
     readonly worktreePath?: string | null;
   }>;
-  readonly projectCwd: string;
+  readonly projectCwd: string | null;
 }): {
   readonly branch: string | null;
   readonly worktreePath: string | null;
