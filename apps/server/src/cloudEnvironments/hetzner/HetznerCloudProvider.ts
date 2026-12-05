@@ -197,7 +197,10 @@ export const makeHetznerProvider = Effect.fnUntraced(function* (options: Hetzner
     Effect.gen(function* () {
       const all: T[] = [];
       for (let page = 1; page <= 20; page++) {
-        const items = pick(yield* get(operation, `${path}&per_page=50&page=${page}`, schema));
+        const separator = path.includes("?") ? "&" : "?";
+        const items = pick(
+          yield* get(operation, `${path}${separator}per_page=50&page=${page}`, schema),
+        );
         all.push(...items);
         if (items.length < 50) break;
       }
@@ -339,13 +342,13 @@ export const makeHetznerProvider = Effect.fnUntraced(function* (options: Hetzner
       Effect.gen(function* () {
         const [types, locations, pricing] = yield* Effect.all(
           [
-            get("sizes", "/server_types?per_page=50", ServerTypesResponse),
+            listAll("sizes", "/server_types", ServerTypesResponse, (page) => page.server_types),
             get("locations", "/locations", LocationsResponse),
             get("pricing", "/pricing", PricingResponse),
           ],
           { concurrency: 3 },
         );
-        const sizes: ReadonlyArray<CloudSize> = types.server_types
+        const sizes: ReadonlyArray<CloudSize> = types
           .filter((type) => type.deprecation === undefined || type.deprecation === null)
           .map((type) => ({
             id: type.name,

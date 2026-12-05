@@ -19,7 +19,8 @@ export interface KeychainToken {
   readonly get: Effect.Effect<string | null>;
   /** False when the Keychain refused; the caller keeps the token elsewhere. */
   readonly set: (token: string) => Effect.Effect<boolean>;
-  readonly clear: Effect.Effect<void>;
+  /** False when an item may still be there (locked Keychain); not found counts as cleared. */
+  readonly clear: Effect.Effect<boolean>;
 }
 
 const run = (args: ReadonlyArray<string>, input?: string) =>
@@ -48,7 +49,7 @@ export const makeKeychainToken = (account: string, platform: string): KeychainTo
       available: false,
       get: Effect.succeed(null),
       set: () => Effect.succeed(false),
-      clear: Effect.void,
+      clear: Effect.succeed(true),
     };
   }
   const quotedAccount = `"${account.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
@@ -69,6 +70,9 @@ export const makeKeychainToken = (account: string, platform: string): KeychainTo
             Effect.map((stored) => stored === token),
           )
         : Effect.succeed(false),
-    clear: run(["delete-generic-password", "-s", SERVICE, "-a", account]).pipe(Effect.asVoid),
+    // 44 is errSecItemNotFound.
+    clear: run(["delete-generic-password", "-s", SERVICE, "-a", account]).pipe(
+      Effect.map(({ code }) => code === 0 || code === 44),
+    ),
   };
 };

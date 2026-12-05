@@ -42,6 +42,8 @@ import { registerLaunchWake } from "./launchWake.ts";
  */
 export const HETZNER_TOKEN_SECRET = "cloud-hetzner-token";
 export const STORE_FILE = "cloud-environments.json";
+/** In the file store: the token was removed while the Keychain copy could not be. */
+const CLEARED_TOKEN = "cleared";
 const IDLE_SWEEP_EVERY = "1 minute";
 
 export class CloudEnvironments extends Context.Service<CloudEnvironments, CloudEnvironmentCore>()(
@@ -143,7 +145,11 @@ export const layer = Layer.effect(
         // Keychain save clears it), so it is read first: a stale Keychain copy that
         // could not be removed while locked never shadows the newer token.
         get: Effect.flatMap(fileToken.get, (fromFile) =>
-          fromFile !== null ? Effect.succeed(fromFile) : keychain.get,
+          fromFile === CLEARED_TOKEN
+            ? Effect.succeed(null)
+            : fromFile !== null
+              ? Effect.succeed(fromFile)
+              : keychain.get,
         ),
         set: (token) =>
           Effect.flatMap(keychain.set(token), (inKeychain) =>
@@ -152,7 +158,11 @@ export const layer = Layer.effect(
               : // An older Keychain copy would shadow the new token on read.
                 Effect.andThen(keychain.clear, fileToken.set(token)),
           ),
-        clear: Effect.andThen(keychain.clear, fileToken.clear),
+        // A Keychain copy that could not be removed (locked) is masked by a marker
+        // in the file store, so a removed token never comes back on unlock.
+        clear: Effect.flatMap(keychain.clear, (cleared) =>
+          cleared ? fileToken.clear : fileToken.set(CLEARED_TOKEN),
+        ),
       },
       provider: (token) =>
         makeHetznerProvider({ token }).pipe(

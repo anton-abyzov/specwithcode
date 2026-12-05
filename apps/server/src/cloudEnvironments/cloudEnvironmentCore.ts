@@ -739,11 +739,20 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
         return { status: 401, body: { error: "enrolment_invalid" } } satisfies RelayAnswer;
       let bearer = yield* currentBearer;
       if (bearer === null) {
-        yield* updateEnvironment(environment.id, () => ({
-          state: "linking",
-          detail:
-            "Up and waiting to link. Open SpecWithCode on this machine and it links on its own.",
-        }));
+        // Only from a state that is waiting for this VM; never over sleep or destroy.
+        yield* claim(
+          environment.id,
+          (current) =>
+            current.enrolmentHash === environment.enrolmentHash &&
+            (current.state === "creating" ||
+              current.state === "waking" ||
+              current.state === "linking"),
+          () => ({
+            state: "linking",
+            detail:
+              "Up and waiting to link. Open SpecWithCode on this machine and it links on its own.",
+          }),
+        );
         bearer = yield* waitForBearer;
       }
       if (bearer === null) {
@@ -789,9 +798,10 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
         const removed =
           provider === null
             ? false
-            : asleep && environment.serverId !== null
-              ? (yield* provider
-                  .deleteServer(environment.serverId, environment.id)
+            : asleep
+              ? // By label, not by recorded id: the snapshot stays, any server goes.
+                (yield* provider
+                  .removeServers({ environmentKey: environment.id })
                   .pipe(Effect.result))._tag === "Success"
               : (yield* provider.destroy({ environmentKey: environment.id }).pipe(Effect.result))
                   ._tag === "Success";
@@ -908,8 +918,8 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       if (environment.snapshotId !== null) {
         const removed =
-          environment.serverId === null ||
-          (yield* provider.deleteServer(environment.serverId, environment.id).pipe(Effect.result))
+          // By label: a server made just before a crash has no recorded id yet.
+          (yield* provider.removeServers({ environmentKey: environment.id }).pipe(Effect.result))
             ._tag === "Success";
         yield* updateEnvironment(environment.id, () => ({
           state: removed ? "sleeping" : "failed",
