@@ -13,6 +13,7 @@ import * as DateTime from "effect/DateTime";
 import {
   buildBoundedThreadProjection,
   boundedTimelineEncodedBytes,
+  bytesOfJson,
   computeLatestLocalTurnOrdinal,
   decodeThreadHistoryCursor,
   encodeThreadHistoryCursor,
@@ -925,5 +926,42 @@ describe("threadHistoryPaging", () => {
       markdown: "",
       detailInTurnItem: true,
     });
+  });
+
+  it("matches Buffer.byteLength(JSON.stringify) for lone surrogates and toJSON(key)", () => {
+    const samples: ReadonlyArray<unknown> = [
+      "lone high \ud800 end",
+      "lone low \udc00 end",
+      "high-then-high \ud800\ud801 and valid pair \ud83d\ude80",
+      'controls \u0000\b\t\n\f\r"\\',
+      {
+        a: {
+          toJSON(key: string) {
+            return key === "a" ? "kept" : undefined;
+          },
+        },
+        b: {
+          toJSON() {
+            return undefined;
+          },
+        },
+        c: [
+          {
+            toJSON(key: string) {
+              return key === "0" ? undefined : "ok";
+            },
+          },
+          {
+            toJSON(key: string) {
+              return `idx-${key}`;
+            },
+          },
+        ],
+        d: NOW,
+      },
+    ];
+    for (const sample of samples) {
+      expect(bytesOfJson(sample)).toBe(Buffer.byteLength(JSON.stringify(sample), "utf8"));
+    }
   });
 });

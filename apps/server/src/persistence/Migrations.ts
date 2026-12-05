@@ -31,6 +31,7 @@ import Migration0075 from "./Migrations/075_DevicePairingCreators.ts";
 import Migration0076 from "./Migrations/076_ScheduledTaskRunners.ts";
 import Migration0077 from "./Migrations/077_ScheduledTaskCopyDefinitions.ts";
 import Migration0078 from "./Migrations/078_ProjectWorkspaceRootOptional.ts";
+import Migration0079 from "./Migrations/079_TurnItemUserMessageIndex.ts";
 
 // Import all migrations statically
 import Migration0001 from "./Migrations/001_OrchestrationEvents.ts";
@@ -186,6 +187,7 @@ export const migrationEntries = [
   [76, "ScheduledTaskRunners", Migration0076],
   [77, "ScheduledTaskCopyDefinitions", Migration0077],
   [78, "ProjectWorkspaceRootOptional", Migration0078],
+  [79, "TurnItemUserMessageIndex", Migration0079],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

@@ -76,6 +76,8 @@ class LiveEngine(
     internal val engineDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
     /** Machines and thread lists kept between launches; null keeps nothing (tests). */
     internal val fleetCache: FleetCache? = null,
+    /** Recent thread snapshots + ETags kept between opens and launches; null keeps nothing (tests). */
+    internal val threadSnapshotCache: ThreadSnapshotCache? = null,
 ) : AppEngine, LinkedProjectEngine {
     internal val scope = CoroutineScope(SupervisorJob() + engineDispatcher)
     internal lateinit var model: AppModel

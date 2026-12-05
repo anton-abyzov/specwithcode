@@ -7,6 +7,7 @@ import com.specwithcode.wire.ThreadHistoryPage
 import com.specwithcode.wire.ThreadSnapshot
 import com.specwithcode.wire.WireDates
 import com.specwithcode.wire.WireJson
+import com.specwithcode.wire.decodeFromUtf8Bytes
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -127,6 +128,10 @@ class MachineHttp(
         /** The machine's own 404 for a thread it does not hold. */
         internal const val NOT_FOUND_TAG = "EnvironmentResourceNotFoundError"
 
+        /** Default initial window size for bounded thread snapshots. */
+        const val DEFAULT_BOUNDED_MAX_USER_TURNS = 5
+        const val DEFAULT_BOUNDED_MAX_TURN_ITEMS = 150
+
         const val TOKEN_EXCHANGE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:token-exchange"
         const val BOOTSTRAP_TOKEN_TYPE = "urn:specweave-studio:params:oauth:token-type:environment-bootstrap"
         const val ACCESS_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:access_token"
@@ -233,23 +238,47 @@ class MachineHttp(
         return decode(ShellSnapshot.serializer(), perform(request, snapshotTimeoutMillis, authenticated = true))
     }
 
-    /** `GET /api/orchestration/threads/{id}`. Null when the thread was deleted (404). */
-    suspend fun threadSnapshot(auth: MachineAuth, httpBase: String, threadId: String): ThreadSnapshot? {
+    /** What `GET /api/orchestration/threads/{id}` answered. */
+    sealed interface LegacyThread {
+        data class Present(val snapshot: ThreadSnapshot) : LegacyThread
+
+        /** The machine returned a tagged `EnvironmentResourceNotFoundError` 404. */
+        data object Missing : LegacyThread
+
+        /** Route missing (untagged 404): fall back to the live WebSocket stream. */
+        data object Unsupported : LegacyThread
+    }
+
+    /**
+     * `GET /api/orchestration/threads/{id}`. A 404 means the thread was deleted only when the
+     * machine's own `EnvironmentResourceNotFoundError` tag says so; any other 404 is treated as
+     * [LegacyThread.Unsupported] so the caller falls through to the WebSocket stream.
+     */
+    suspend fun threadSnapshot(auth: MachineAuth, httpBase: String, threadId: String): LegacyThread {
         val url = httpBase.toHttpBase().newBuilder().encodedPath("/").addPathSegments("api/orchestration/threads")
             .addPathSegment(threadId).query(null).fragment(null).build()
         val request = authorized(auth, "GET", url, null, orchestration = true)
-        val data = try {
-            perform(request, snapshotTimeoutMillis, authenticated = true)
-        } catch (e: TransportException.Http) {
-            if (e.status == 404) return null
-            throw e
+        val response = try {
+            transport.send(request, snapshotTimeoutMillis)
+        } catch (e: IOException) {
+            throw TransportException.fromIo(e)
         }
-        return decode(ThreadSnapshot.serializer(), data)
+        if (response.status == 404) {
+            val tag = runCatching {
+                (WireJson.parseToJsonElement(response.body.decodeToString()).jsonObject["_tag"] as? JsonPrimitive)?.content
+            }.getOrNull()
+            return if (tag == NOT_FOUND_TAG) LegacyThread.Missing else LegacyThread.Unsupported
+        }
+        if (!response.isSuccessful) throw errorFor(response, authenticated = true)
+        return LegacyThread.Present(decode(ThreadSnapshot.serializer(), response.body))
     }
 
     /** What `GET /api/orchestration/threads/{id}/bounded` answered. */
     sealed interface BoundedThread {
-        data class Present(val snapshot: ThreadSnapshot) : BoundedThread
+        data class Present(val snapshot: ThreadSnapshot, val etag: String? = null) : BoundedThread
+
+        /** Conditional GET (`If-None-Match`) matched the server's current snapshot. */
+        data object NotModified : BoundedThread
 
         /** The machine said the thread is gone. */
         data object Missing : BoundedThread
@@ -262,16 +291,34 @@ class MachineHttp(
      * The recent window of a thread with a cursor for older history, as client-runtime's
      * `boundedThreadSnapshotHttp.ts` reads it. A 404 is "deleted" only when the machine's own
      * not-found error says so; any other 404 means the route is missing on an older server.
+     *
+     * Sends `compact=1` and bounded window limits so newer servers skip duplicating `turnItems`
+     * and cut payload size; older servers ignore unknown query parameters. When [ifNoneMatch] is
+     * provided, a matching `304 Not Modified` returns [BoundedThread.NotModified].
      */
-    suspend fun threadBoundedSnapshot(auth: MachineAuth, httpBase: String, threadId: String): BoundedThread {
+    suspend fun threadBoundedSnapshot(
+        auth: MachineAuth,
+        httpBase: String,
+        threadId: String,
+        ifNoneMatch: String? = null,
+        maxUserTurns: Int = DEFAULT_BOUNDED_MAX_USER_TURNS,
+        maxTurnItems: Int = DEFAULT_BOUNDED_MAX_TURN_ITEMS,
+    ): BoundedThread {
         // boundLongTurns=1: one long turn is windowed too (its pages keep that in the cursor).
-        val url = threadUrl(httpBase, threadId, "bounded").newBuilder().addQueryParameter("boundLongTurns", "1").build()
-        val request = authorized(auth, "GET", url, null, orchestration = true)
+        // compact=1: omits duplicate projection.turnItems (rebuilt locally from visibleTurnItems).
+        val url = threadUrl(httpBase, threadId, "bounded").newBuilder()
+            .addQueryParameter("boundLongTurns", "1")
+            .addQueryParameter("compact", "1")
+            .addQueryParameter("maxUserTurns", maxUserTurns.toString())
+            .addQueryParameter("maxTurnItems", maxTurnItems.toString())
+            .build()
+        val request = authorized(auth, "GET", url, null, orchestration = true, ifNoneMatch = ifNoneMatch)
         val response = try {
             transport.send(request, snapshotTimeoutMillis)
         } catch (e: IOException) {
             throw TransportException.fromIo(e)
         }
+        if (response.status == 304) return BoundedThread.NotModified
         if (response.status == 404) {
             val tag = runCatching {
                 (WireJson.parseToJsonElement(response.body.decodeToString()).jsonObject["_tag"] as? JsonPrimitive)?.content
@@ -279,8 +326,9 @@ class MachineHttp(
             return if (tag == NOT_FOUND_TAG) BoundedThread.Missing else BoundedThread.Unsupported
         }
         if (!response.isSuccessful) throw errorFor(response, authenticated = true)
-        val snapshot = runCatching { WireJson.decodeFromString(ThreadSnapshot.serializer(), response.body.decodeToString()) }.getOrNull()
-        return if (snapshot != null) BoundedThread.Present(snapshot) else BoundedThread.Unsupported
+        val snapshot = runCatching { WireJson.decodeFromUtf8Bytes(ThreadSnapshot.serializer(), response.body) }.getOrNull()
+        val etag = response.headers["ETag"]?.trim()?.ifEmpty { null }
+        return if (snapshot != null) BoundedThread.Present(snapshot, etag) else BoundedThread.Unsupported
     }
 
     /** `GET /api/orchestration/threads/{id}/history?cursor=`: the page older than [cursor]. */
@@ -351,7 +399,14 @@ class MachineHttp(
     private fun authorized(auth: MachineAuth, method: String, httpBase: String, path: String, body: RequestBody?, orchestration: Boolean = false) =
         authorized(auth, method, url(httpBase, path), body, orchestration)
 
-    private fun authorized(auth: MachineAuth, method: String, url: HttpUrl, body: RequestBody?, orchestration: Boolean = false): Request {
+    private fun authorized(
+        auth: MachineAuth,
+        method: String,
+        url: HttpUrl,
+        body: RequestBody?,
+        orchestration: Boolean = false,
+        ifNoneMatch: String? = null,
+    ): Request {
         val builder = Request.Builder().url(url).header("Accept", "application/json").method(method, body)
         when (auth) {
             is MachineAuth.Bearer -> builder.header("Authorization", "Bearer ${auth.token}")
@@ -360,6 +415,7 @@ class MachineHttp(
                 .header("DPoP", DpopProof.make(auth.key, method, url, accessToken = auth.token, now = now()))
         }
         if (orchestration) builder.header(OrchestrationProtocol.HEADER, OrchestrationProtocol.VERSION.toString())
+        if (!ifNoneMatch.isNullOrBlank()) builder.header("If-None-Match", ifNoneMatch)
         return builder.build()
     }
 
@@ -408,7 +464,7 @@ class MachineHttp(
     }
 
     internal fun <T> decode(serializer: KSerializer<T>, data: ByteArray): T = try {
-        WireJson.decodeFromString(serializer, data.decodeToString())
+        WireJson.decodeFromUtf8Bytes(serializer, data)
     } catch (e: IllegalArgumentException) {
         throw TransportException.InvalidResponse(e.javaClass.simpleName)
     }

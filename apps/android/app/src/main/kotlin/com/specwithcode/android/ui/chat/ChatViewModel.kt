@@ -182,6 +182,37 @@ class ChatViewModel(
 
     private val extras = combine(replyStyle, model.state.map(::threadModels).distinctUntilChanged(), recentModels.ids, ::Extras)
 
+    private class FoldMemo(
+        val source: List<TranscriptRow>,
+        val detail: TimelineDetail,
+        val running: Boolean,
+        val expanded: Set<String>,
+        val folded: List<TranscriptRow>,
+    )
+
+    @Volatile
+    private var foldMemo: FoldMemo? = null
+
+    private fun foldedRows(
+        source: List<TranscriptRow>,
+        detail: TimelineDetail,
+        running: Boolean,
+        expanded: Set<String>,
+    ): List<TranscriptRow> {
+        val cached = foldMemo
+        if (cached != null &&
+            cached.source === source &&
+            cached.detail == detail &&
+            cached.running == running &&
+            cached.expanded == expanded
+        ) {
+            return cached.folded
+        }
+        val folded = TranscriptFolding.rows(source, detail, running, expanded)
+        foldMemo = FoldMemo(source, detail, running, expanded, folded)
+        return folded
+    }
+
     val ui: StateFlow<ChatUi> = combine(session.state, local, detailPrefs.state, extras, dictationState, ::build)
         .stateIn(viewModelScope, SharingStarted.Eagerly, current())
 
@@ -203,7 +234,7 @@ class ChatViewModel(
             busyRequests = l.busy,
             error = l.error,
             sending = l.sending,
-            rows = TranscriptFolding.rows(chat.rows, detail, running, l.expandedFolds),
+            rows = foldedRows(chat.rows, detail, running, l.expandedFolds),
             detail = detail,
             ownDetail = details.hasOwn(detailKey),
             defaultDetail = details.default,

@@ -96,16 +96,153 @@ public enum WireCoding {
 
   private static let lock = NSLock()
 
-  /// Parses `DateTimeUtc` (always with milliseconds) and lenient `IsoDateTime` strings.
+  /// Fast lock-free parser for standard ISO-8601 UTC / offset timestamps
+  /// (`YYYY-MM-DDTHH:MM:SS[.fff...][Z|±HH:MM]`). Falls back to `ISO8601DateFormatter`
+  /// only for non-standard forms.
   public static func parseDate(_ s: String) -> Date? {
+    if let fast = parseISO8601Fast(s) { return fast }
     lock.lock(); defer { lock.unlock() }
     return isoFractional.date(from: s) ?? isoPlain.date(from: s)
   }
 
+  private static func parseISO8601Fast(_ s: String) -> Date? {
+    let utf8 = s.utf8
+    let count = utf8.count
+    // Minimum valid: "YYYY-MM-DDTHH:MM:SSZ" (20 bytes)
+    guard count >= 20 else { return nil }
+    return s.utf8.withContiguousStorageIfAvailable { buf -> Date? in
+      parseISO8601Bytes(buf)
+    } ?? parseISO8601Bytes(Array(utf8))
+  }
+
+  private static func parseISO8601Bytes<C: RandomAccessCollection>(_ buf: C) -> Date? where C.Element == UInt8, C.Index == Int {
+    let n = buf.count
+    guard n >= 20 else { return nil }
+    // Check separators: YYYY-MM-DD[T|t| ]HH:MM:SS
+    guard buf[4] == 0x2D, buf[7] == 0x2D,
+          buf[10] == 0x54 || buf[10] == 0x74 || buf[10] == 0x20,
+          buf[13] == 0x3A, buf[16] == 0x3A else { return nil }
+
+    @inline(__always) func digit(_ i: Int) -> Int? {
+      let c = buf[i]
+      guard c >= 0x30 && c <= 0x39 else { return nil }
+      return Int(c - 0x30)
+    }
+    @inline(__always) func two(_ i: Int) -> Int? {
+      guard let a = digit(i), let b = digit(i + 1) else { return nil }
+      return a * 10 + b
+    }
+    @inline(__always) func four(_ i: Int) -> Int? {
+      guard let a = two(i), let b = two(i + 2) else { return nil }
+      return a * 100 + b
+    }
+
+    guard let year = four(0),
+          let month = two(5), month >= 1 && month <= 12,
+          let day = two(8), day >= 1 && day <= 31,
+          let hour = two(11), hour <= 23,
+          let minute = two(14), minute <= 59,
+          let second = two(17), second <= 59 else { return nil }
+
+    // Validate day against month length (including Gregorian leap years).
+    let maxDay: Int
+    switch month {
+    case 2:
+      let isLeap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+      maxDay = isLeap ? 29 : 28
+    case 4, 6, 9, 11:
+      maxDay = 30
+    default:
+      maxDay = 31
+    }
+    guard day <= maxDay else { return nil }
+
+    var idx = 19
+    var fractional = 0.0
+    if idx < n && (buf[idx] == 0x2E || buf[idx] == 0x2C) {
+      idx += 1
+      var scale = 0.1
+      var digits = 0
+      while idx < n, let d = digit(idx) {
+        if digits < 9 {
+          fractional += Double(d) * scale
+          scale *= 0.1
+        }
+        digits += 1
+        idx += 1
+      }
+      guard digits > 0 else { return nil }
+    }
+
+    guard idx < n else { return nil }
+    var offsetSeconds = 0
+    let tz = buf[idx]
+    if tz == 0x5A || tz == 0x7A { // 'Z' or 'z'
+      idx += 1
+      guard idx == n else { return nil }
+    } else if tz == 0x2B || tz == 0x2D { // '+' or '-'
+      let sign = tz == 0x2B ? 1 : -1
+      idx += 1
+      guard idx + 2 <= n, let tzHour = two(idx), tzHour <= 23 else { return nil }
+      idx += 2
+      var tzMin = 0
+      if idx < n {
+        if buf[idx] == 0x3A { idx += 1 }
+        guard idx + 2 == n, let m = two(idx), m <= 59 else { return nil }
+        tzMin = m
+      }
+      offsetSeconds = sign * (tzHour * 3600 + tzMin * 60)
+    } else {
+      return nil
+    }
+
+    // Howard Hinnant days-from-civil (Gregorian days since 1970-01-01).
+    let y = month <= 2 ? year - 1 : year
+    let era = (y >= 0 ? y : y - 399) / 400
+    let yoe = y - era * 400
+    let mAdj = month + (month > 2 ? -3 : 9)
+    let doy = (153 * mAdj + 2) / 5 + day - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    let days = Int64(era * 146_097 + doe - 719_468)
+
+    let epochSeconds = days * 86_400 + Int64(hour * 3600 + minute * 60 + second - offsetSeconds)
+    return Date(timeIntervalSince1970: Double(epochSeconds) + fractional)
+  }
+
   /// Formats like JavaScript `Date.toISOString()`: UTC with milliseconds.
   public static func formatDate(_ d: Date) -> String {
-    lock.lock(); defer { lock.unlock() }
-    return isoFractional.string(from: d)
+    let t = d.timeIntervalSince1970
+    guard t.isFinite else {
+      lock.lock(); defer { lock.unlock() }
+      return isoFractional.string(from: d)
+    }
+    let totalMs = Int64((t * 1000.0).rounded())
+    var sec = totalMs / 1000
+    var ms = Int(totalMs % 1000)
+    if ms < 0 { ms += 1000; sec -= 1 }
+    var days = sec / 86_400
+    var rem = Int(sec % 86_400)
+    if rem < 0 { rem += 86_400; days -= 1 }
+
+    // Howard Hinnant civil-from-days.
+    let z = days + 719_468
+    let era = (z >= 0 ? z : z - 146_096) / 146_097
+    let doe = Int(z - era * 146_097)
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365
+    var year = Int(era) * 400 + yoe
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let day = doy - (153 * mp + 2) / 5 + 1
+    let month = mp + (mp < 10 ? 3 : -9)
+    if month <= 2 { year += 1 }
+    guard year >= 0 && year <= 9999 else {
+      lock.lock(); defer { lock.unlock() }
+      return isoFractional.string(from: d)
+    }
+    let hour = rem / 3600
+    let minute = (rem % 3600) / 60
+    let second = rem % 60
+    return String(format: "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", year, month, day, hour, minute, second, ms)
   }
 
   public static var decoder: JSONDecoder {
@@ -235,6 +372,265 @@ public enum RpcServerMessage: Sendable, Decodable {
       throw DecodingError.dataCorruptedError(forKey: .requestId, in: c, debugDescription: "Non-numeric request id \(s)")
     }
     return i
+  }
+}
+
+/// Decoded RPC server frame where `Chunk` items stay as raw UTF-8 JSON slices,
+/// avoiding decoding large snapshots into `JSONValue` and re-encoding them.
+public enum RpcDecodedServerFrame: Sendable {
+  case rawChunk(requestId: RpcRequestID, rawValues: [Data])
+  case message(RpcServerMessage)
+
+  /// Parses one JSON object or an array of JSON objects from a WebSocket text frame.
+  public static func decode(from data: Data) throws -> [RpcDecodedServerFrame] {
+    if let scanned = RpcFrameScanner.scan(data) {
+      return scanned
+    }
+    let decoder = WireCoding.decoder
+    if let batch = try? decoder.decode([RpcServerMessage].self, from: data) {
+      return batch.map(RpcDecodedServerFrame.message)
+    }
+    return [.message(try decoder.decode(RpcServerMessage.self, from: data))]
+  }
+}
+
+/// Minimal iterative UTF-8 JSON scanner that extracts raw `values` slices from
+/// Effect RPC `"Chunk"` envelopes without parsing their payloads into `JSONValue`.
+private enum RpcFrameScanner {
+  static func scan(_ data: Data) -> [RpcDecodedServerFrame]? {
+    data.withUnsafeBytes { raw in
+      guard let ptr = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }
+      let n = raw.count
+      var i = 0
+      skipWS(ptr, n, &i)
+      guard i < n else { return nil }
+      if ptr[i] == 0x5B { // '[' batch of frames
+        i += 1
+        skipWS(ptr, n, &i)
+        var frames: [RpcDecodedServerFrame] = []
+        if i < n && ptr[i] == 0x5D {
+          i += 1
+          skipWS(ptr, n, &i)
+          return i == n ? frames : nil
+        }
+        while i < n {
+          guard let frame = scanSingleObject(ptr, n, &i, data: data) else { return nil }
+          frames.append(frame)
+          skipWS(ptr, n, &i)
+          guard i < n else { return nil }
+          if ptr[i] == 0x2C { // ','
+            i += 1
+            skipWS(ptr, n, &i)
+            continue
+          }
+          if ptr[i] == 0x5D { // ']'
+            i += 1
+            skipWS(ptr, n, &i)
+            return i == n ? frames : nil
+          }
+          return nil
+        }
+        return nil
+      } else if ptr[i] == 0x7B { // '{' single frame
+        guard let frame = scanSingleObject(ptr, n, &i, data: data) else { return nil }
+        skipWS(ptr, n, &i)
+        return i == n ? [frame] : nil
+      }
+      return nil
+    }
+  }
+
+  private static func scanSingleObject(_ ptr: UnsafePointer<UInt8>, _ n: Int, _ i: inout Int, data: Data) -> RpcDecodedServerFrame? {
+    let objStart = i
+    guard i < n && ptr[i] == 0x7B else { return nil }
+    i += 1
+    skipWS(ptr, n, &i)
+    guard i < n else { return nil }
+    if ptr[i] == 0x7D {
+      i += 1
+      return nil // empty object cannot be valid RpcServerMessage
+    }
+
+    var isChunk: Bool?
+    var requestId: Int?
+    var rawValues: [Data]?
+
+    while i < n {
+      guard let key = scanSimpleString(ptr, n, &i) else { return nil }
+      skipWS(ptr, n, &i)
+      guard i < n && ptr[i] == 0x3A else { return nil } // ':'
+      i += 1
+      skipWS(ptr, n, &i)
+      guard i < n else { return nil }
+
+      switch key {
+      case "_tag":
+        guard let tag = scanSimpleString(ptr, n, &i) else { return nil }
+        if tag == "Chunk" {
+          isChunk = true
+        } else {
+          // Non-chunk frame: skip to the end of this object and decode normally.
+          i = objStart
+          guard skipValue(ptr, n, &i) else { return nil }
+          let slice = data.subdata(in: objStart..<i)
+          guard let msg = try? WireCoding.decoder.decode(RpcServerMessage.self, from: slice) else { return nil }
+          return .message(msg)
+        }
+      case "requestId":
+        guard let id = scanRequestId(ptr, n, &i) else { return nil }
+        requestId = id
+      case "values":
+        if isChunk == false {
+          guard skipValue(ptr, n, &i) else { return nil }
+        } else {
+          guard let slices = scanArrayElementSlices(ptr, n, &i, data: data) else { return nil }
+          rawValues = slices
+        }
+      default:
+        guard skipValue(ptr, n, &i) else { return nil }
+      }
+
+      skipWS(ptr, n, &i)
+      guard i < n else { return nil }
+      if ptr[i] == 0x2C { // ','
+        i += 1
+        skipWS(ptr, n, &i)
+        continue
+      }
+      if ptr[i] == 0x7D { // '}'
+        i += 1
+        if isChunk == true, let id = requestId, let values = rawValues {
+          return .rawChunk(requestId: id, rawValues: values)
+        }
+        return nil
+      }
+      return nil
+    }
+    return nil
+  }
+
+  private static func scanArrayElementSlices(_ ptr: UnsafePointer<UInt8>, _ n: Int, _ i: inout Int, data: Data) -> [Data]? {
+    guard i < n && ptr[i] == 0x5B else { return nil } // '['
+    i += 1
+    skipWS(ptr, n, &i)
+    var slices: [Data] = []
+    if i < n && ptr[i] == 0x5D {
+      i += 1
+      return slices
+    }
+    while i < n {
+      let elemStart = i
+      guard skipValue(ptr, n, &i) else { return nil }
+      slices.append(data.subdata(in: elemStart..<i))
+      skipWS(ptr, n, &i)
+      guard i < n else { return nil }
+      if ptr[i] == 0x2C {
+        i += 1
+        skipWS(ptr, n, &i)
+        continue
+      }
+      if ptr[i] == 0x5D {
+        i += 1
+        return slices
+      }
+      return nil
+    }
+    return nil
+  }
+
+  /// Scans an ASCII string with no backslash escapes (used for `_tag` and top-level keys).
+  private static func scanSimpleString(_ ptr: UnsafePointer<UInt8>, _ n: Int, _ i: inout Int) -> String? {
+    guard i < n && ptr[i] == 0x22 else { return nil } // '"'
+    i += 1
+    let start = i
+    while i < n {
+      let c = ptr[i]
+      if c == 0x22 {
+        let str = String(decoding: UnsafeBufferPointer(start: ptr + start, count: i - start), as: UTF8.self)
+        i += 1
+        return str
+      }
+      if c == 0x5C || c < 0x20 { return nil } // fall back on escapes/control chars
+      i += 1
+    }
+    return nil
+  }
+
+  private static func scanRequestId(_ ptr: UnsafePointer<UInt8>, _ n: Int, _ i: inout Int) -> Int? {
+    guard i < n else { return nil }
+    if ptr[i] == 0x22 {
+      guard let s = scanSimpleString(ptr, n, &i) else { return nil }
+      return Int(s)
+    }
+    var sign = 1
+    if ptr[i] == 0x2D { sign = -1; i += 1 }
+    let start = i
+    var value = 0
+    while i < n {
+      let c = ptr[i]
+      guard c >= 0x30 && c <= 0x39 else { break }
+      let (mul, o1) = value.multipliedReportingOverflow(by: 10)
+      let (add, o2) = mul.addingReportingOverflow(Int(c - 0x30))
+      if o1 || o2 { return nil }
+      value = add
+      i += 1
+    }
+    guard i > start else { return nil }
+    return sign * value
+  }
+
+  @inline(__always)
+  private static func skipWS(_ ptr: UnsafePointer<UInt8>, _ n: Int, _ i: inout Int) {
+    while i < n {
+      let c = ptr[i]
+      if c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D { i += 1 } else { break }
+    }
+  }
+
+  /// Iteratively skips any valid JSON value.
+  private static func skipValue(_ ptr: UnsafePointer<UInt8>, _ n: Int, _ i: inout Int) -> Bool {
+    guard i < n else { return false }
+    let first = ptr[i]
+    if first == 0x22 { return skipString(ptr, n, &i) }
+    if first != 0x7B && first != 0x5B {
+      // Primitive: number, true, false, null.
+      while i < n {
+        let c = ptr[i]
+        if c == 0x2C || c == 0x5D || c == 0x7D || c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D { break }
+        i += 1
+      }
+      return true
+    }
+    var depth = 0
+    while i < n {
+      let c = ptr[i]
+      if c == 0x22 {
+        guard skipString(ptr, n, &i) else { return false }
+        continue
+      }
+      if c == 0x7B || c == 0x5B {
+        depth += 1
+      } else if c == 0x7D || c == 0x5D {
+        depth -= 1
+        i += 1
+        if depth == 0 { return true }
+        continue
+      }
+      i += 1
+    }
+    return false
+  }
+
+  @inline(__always)
+  private static func skipString(_ ptr: UnsafePointer<UInt8>, _ n: Int, _ i: inout Int) -> Bool {
+    i += 1 // skip opening '"'
+    while i < n {
+      let c = ptr[i]
+      if c == 0x22 { i += 1; return true }
+      if c == 0x5C { i += 2; continue }
+      i += 1
+    }
+    return false
   }
 }
 

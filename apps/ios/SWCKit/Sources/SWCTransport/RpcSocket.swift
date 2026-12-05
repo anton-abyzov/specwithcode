@@ -7,12 +7,31 @@ import Synchronization
 /// server sends nothing more on this stream until it gets the ack.
 public struct RpcChunk: Sendable {
   public let requestId: RpcRequestID
-  public let values: [JSONValue]
+  /// Raw UTF-8 JSON slices for each item in `values`, when the frame came from
+  /// the zero-copy scanner. Callers that decode typed models directly from
+  /// `rawValues` avoid decoding into `JSONValue` and re-encoding.
+  public let rawValues: [Data]?
+  private let decodedValues: [JSONValue]?
   private let acker: Acker
+
+  public var values: [JSONValue] {
+    if let decodedValues { return decodedValues }
+    guard let rawValues else { return [] }
+    let decoder = WireCoding.decoder
+    return rawValues.compactMap { try? decoder.decode(JSONValue.self, from: $0) }
+  }
 
   init(requestId: RpcRequestID, values: [JSONValue], acker: Acker) {
     self.requestId = requestId
-    self.values = values
+    self.rawValues = nil
+    self.decodedValues = values
+    self.acker = acker
+  }
+
+  init(requestId: RpcRequestID, rawValues: [Data], acker: Acker) {
+    self.requestId = requestId
+    self.rawValues = rawValues
+    self.decodedValues = nil
     self.acker = acker
   }
 
@@ -131,9 +150,9 @@ public actor RpcSocket {
           await self?.lost(error)
           return
         }
-        let messages = RpcSocket.decode(frame, with: decoder)
+        let frames = RpcSocket.decodeFrames(frame, with: decoder)
         guard let self else { return }
-        await self.handle(messages)
+        await self.handle(frames)
       }
     })
 
@@ -228,19 +247,32 @@ public actor RpcSocket {
     return nextId
   }
 
-  private func handle(_ messages: [RpcServerMessage]) {
-    for message in messages {
-      switch message {
+  private func handle(_ frames: [RpcDecodedServerFrame]) {
+    for frame in frames {
+      switch frame {
+      case let .rawChunk(requestId, rawValues):
+        guard case let .stream(continuation)? = pending[requestId] else { continue }
+        let outbox = self.outbox
+        let acker = Acker { outbox.yield(.ack(requestId: requestId)) }
+        continuation.yield(RpcChunk(requestId: requestId, rawValues: rawValues, acker: acker))
+      case let .message(message):
+        handleMessage(message)
+      }
+    }
+  }
+
+  private func handleMessage(_ message: RpcServerMessage) {
+    switch message {
       case .pong:
         awaitingPong = false
         missedPongs = 0
       case let .chunk(requestId, values):
-        guard case let .stream(continuation)? = pending[requestId] else { continue }
+        guard case let .stream(continuation)? = pending[requestId] else { return }
         let outbox = self.outbox
         let acker = Acker { outbox.yield(.ack(requestId: requestId)) }
         continuation.yield(RpcChunk(requestId: requestId, values: values, acker: acker))
       case let .exit(requestId, exit):
-        guard let entry = pending.removeValue(forKey: requestId) else { continue }
+        guard let entry = pending.removeValue(forKey: requestId) else { return }
         switch (entry, exit) {
         case let (.call(continuation, timeout), .success(value)):
           timeout.cancel()
@@ -258,7 +290,6 @@ public actor RpcSocket {
         Self.log.error("Socket defect: \(String(describing: value))")
       case let .unknown(tag):
         Self.log.debug("Ignoring frame \(tag, privacy: .public)")
-      }
     }
   }
 
@@ -333,6 +364,19 @@ public actor RpcSocket {
     let waiters = closeWaiters
     closeWaiters = [:]
     for waiter in waiters.values { waiter.resume(returning: reason) }
+  }
+
+  /// Decodes one frame into server frames, keeping `Chunk` payloads as raw UTF-8 slices.
+  nonisolated static func decodeFrames(_ frame: WebSocketFrame, with decoder: JSONDecoder) -> [RpcDecodedServerFrame] {
+    let data: Data = switch frame {
+    case let .text(text): Data(text.utf8)
+    case let .binary(data): data
+    }
+    do {
+      return try RpcDecodedServerFrame.decode(from: data)
+    } catch {
+      return decode(frame, with: decoder).map(RpcDecodedServerFrame.message)
+    }
   }
 
   /// Decodes one frame into server messages. Accepts a single message or a batch.

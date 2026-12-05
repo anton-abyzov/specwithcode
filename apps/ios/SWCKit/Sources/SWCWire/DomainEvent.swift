@@ -157,14 +157,24 @@ public struct ThreadSnapshot: Codable, Hashable, Sendable {
   public var historyCursor: String?
   public var hasMoreHistory: Bool?
   public var latestLocalTurnOrdinal: Int?
+  public var windowTurnStart: ProjectedTurnItem?
   public var payloadBudgetExceeded: Bool?
 
-  public init(snapshotSequence: Int, projection: ThreadProjection, historyCursor: String? = nil, hasMoreHistory: Bool? = nil, latestLocalTurnOrdinal: Int? = nil, payloadBudgetExceeded: Bool? = nil) {
+  public init(
+    snapshotSequence: Int,
+    projection: ThreadProjection,
+    historyCursor: String? = nil,
+    hasMoreHistory: Bool? = nil,
+    latestLocalTurnOrdinal: Int? = nil,
+    windowTurnStart: ProjectedTurnItem? = nil,
+    payloadBudgetExceeded: Bool? = nil
+  ) {
     self.snapshotSequence = snapshotSequence
     self.projection = projection
     self.historyCursor = historyCursor
     self.hasMoreHistory = hasMoreHistory
     self.latestLocalTurnOrdinal = latestLocalTurnOrdinal
+    self.windowTurnStart = windowTurnStart
     self.payloadBudgetExceeded = payloadBudgetExceeded
   }
 }
@@ -222,5 +232,45 @@ public enum ThreadStreamItem: Codable, Hashable, Sendable {
     case let .event(sequence, _): sequence
     case let .unknown(_, raw): raw["sequence"]?.intValue
     }
+  }
+}
+
+/// One older page from `GET /api/orchestration/threads/{id}/history`.
+public struct ThreadHistoryPage: Codable, Hashable, Sendable {
+  public var snapshotSequence: Int?
+  public var items: [ProjectedTurnItem]
+  public var nextCursor: String?
+  public var hasMoreHistory: Bool
+  public var messages: [ConversationMessage]?
+  public var payloadBudgetExceeded: Bool?
+
+  public init(
+    snapshotSequence: Int? = nil,
+    items: [ProjectedTurnItem] = [],
+    nextCursor: String? = nil,
+    hasMoreHistory: Bool = false,
+    messages: [ConversationMessage]? = nil,
+    payloadBudgetExceeded: Bool? = nil
+  ) {
+    self.snapshotSequence = snapshotSequence
+    self.items = items
+    self.nextCursor = nextCursor
+    self.hasMoreHistory = hasMoreHistory
+    self.messages = messages
+    self.payloadBudgetExceeded = payloadBudgetExceeded
+  }
+
+  enum CodingKeys: String, CodingKey {
+    case snapshotSequence, items, nextCursor, hasMoreHistory, messages, payloadBudgetExceeded
+  }
+
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    snapshotSequence = try c.decodeIfPresent(Int.self, forKey: .snapshotSequence)
+    items = try c.decodeArray(ProjectedTurnItem.self, forKey: .items)
+    nextCursor = try c.decodeIfPresent(String.self, forKey: .nextCursor)
+    hasMoreHistory = try c.decodeIfPresent(Bool.self, forKey: .hasMoreHistory) ?? false
+    messages = try c.decodeIfPresent([ConversationMessage].self, forKey: .messages)
+    payloadBudgetExceeded = try c.decodeIfPresent(Bool.self, forKey: .payloadBudgetExceeded)
   }
 }

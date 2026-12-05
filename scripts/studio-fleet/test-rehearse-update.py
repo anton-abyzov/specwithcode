@@ -118,9 +118,9 @@ class Rehearsal(unittest.TestCase):
         self.assertEqual(report['databaseProofMode'], 'full-stopped-clone' if pending else 'stopped-clone-pages-v1')
         self.assertEqual(report['fullReadMigrations'], pending)
         # The candidate server ran 072's rebuild, 073's new tables, 074's indexes and the new
-        # tables of 075, 076 and 077 on the clone; the page proof names them. A full read (078's
-        # column rebuild pending) proves the whole database instead and names none.
-        self.assertEqual(report['migrations'], [] if pending else [72, 73, 74, 75, 76, 77])
+        # tables/indexes of 075, 076, 077 and 079 on the clone; the page proof names them. A full
+        # read (078's column rebuild pending) proves the whole database instead and names none.
+        self.assertEqual(report['migrations'], [] if pending else [72, 73, 74, 75, 76, 77, 79])
         self.assertEqual(report['problems'], [])
         self.assertGreater(report['protectedTables'], 5)
         self.assertLess(report['seconds'], rehearse_update.FULL_READ_BUDGET_SECONDS if pending else rehearse_update.PAGE_BUDGET_SECONDS)

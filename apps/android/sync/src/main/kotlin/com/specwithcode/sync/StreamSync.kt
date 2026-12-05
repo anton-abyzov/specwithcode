@@ -112,11 +112,21 @@ class ThreadSync {
 
     val isSynchronized: Boolean @Synchronized get() = state.isSynchronized
 
-    /** Applies the HTTP snapshot fetched before subscribing. */
+    /** Applies the HTTP or cached snapshot fetched before subscribing. Returns null when stale/ignored. */
     @Synchronized
-    fun seed(snapshot: ThreadSnapshot): Update {
-        state.seed(snapshot)
+    fun seed(snapshot: ThreadSnapshot, synchronized: Boolean = true): Update? {
+        if (!state.seed(snapshot, synchronized)) return null
         return Update(state.projection, state.isSynchronized)
+    }
+
+    /** Marks a cached projection as synchronized without rebuilding it (after `304 Not Modified`). */
+    @Synchronized
+    fun confirmSynchronized(): Boolean = state.confirmSynchronized()
+
+    /** Clears held projection, cursor, and history state (e.g. when the thread is deleted on the server). */
+    @Synchronized
+    fun clear() {
+        state.clear()
     }
 
     /** Older history paged from the machine for the current thread. */

@@ -123,6 +123,81 @@ object ThreadHistory {
         return projection.copy(messages = older.map { held[it.id] ?: it } + projection.messages.filter { it.id !in moved })
     }
 
+    /**
+     * Refreshes an already-expanded projection with an authoritative same-sequence bounded
+     * snapshot from HTTP 200 without discarding older paged history or disturbing a pinned
+     * giant-turn prompt.
+     *
+     * Returns `null` when the incoming snapshot's window topology no longer matches the expanded
+     * timeline (e.g. different pin key or disjoint tail) so the caller falls back to full
+     * replacement and resets history pagination cleanly.
+     */
+    fun mergeAuthoritativeWindow(
+        existing: ThreadProjection,
+        incoming: ThreadProjection,
+        existingInitialPinKey: String?,
+        incomingPinKey: String?,
+        pagedHistoryKeys: Set<String>,
+        pagedMessageIds: Set<String>,
+    ): ThreadProjection? {
+        if (existingInitialPinKey != incomingPinKey) return null
+
+        val freshPin: ProjectedTurnItem?
+        val freshTail: List<ProjectedTurnItem>
+        if (incomingPinKey != null) {
+            val first = incoming.visibleTurnItems.firstOrNull()
+            if (first == null || key(first) != incomingPinKey) return null
+            freshPin = first
+            freshTail = incoming.visibleTurnItems.drop(1)
+        } else {
+            freshPin = null
+            freshTail = incoming.visibleTurnItems
+        }
+
+        val freshTailKeys = freshTail.mapTo(HashSet()) { key(it) }
+        if (incomingPinKey != null && existing.visibleTurnItems.none { key(it) == incomingPinKey }) {
+            return null
+        }
+
+        val oldTailKeys = ArrayList<String>()
+        for (row in existing.visibleTurnItems) {
+            val k = key(row)
+            if (k == incomingPinKey || k in pagedHistoryKeys) continue
+            oldTailKeys += k
+        }
+        if (oldTailKeys.isNotEmpty() && !freshTailKeys.containsAll(oldTailKeys)) {
+            return null
+        }
+
+        val mergedVisible = ArrayList<ProjectedTurnItem>(existing.visibleTurnItems.size + freshTail.size)
+        for (row in existing.visibleTurnItems) {
+            val k = key(row)
+            if (incomingPinKey != null && k == incomingPinKey) {
+                if (k !in freshTailKeys && freshPin != null) {
+                    mergedVisible += freshPin
+                }
+            } else if (k in pagedHistoryKeys && k !in freshTailKeys) {
+                mergedVisible += row
+            }
+        }
+        mergedVisible.addAll(freshTail)
+
+        val keptVisibleItemIds = mergedVisible.mapTo(HashSet()) { it.sourceItemId }
+        val incomingItemIds = incoming.turnItems.mapTo(HashSet()) { it.id }
+        val olderItems = existing.turnItems.filter { it.id in keptVisibleItemIds && it.id !in incomingItemIds }
+        val mergedItems = olderItems + incoming.turnItems
+
+        val incomingMsgIds = incoming.messages.mapTo(HashSet()) { it.id }
+        val olderMsgs = existing.messages.filter { it.id in pagedMessageIds && it.id !in incomingMsgIds }
+        val mergedMsgs = olderMsgs + incoming.messages
+
+        return incoming.copy(
+            messages = mergedMsgs,
+            turnItems = mergedItems,
+            visibleTurnItems = renumber(mergedVisible),
+        )
+    }
+
     /** The history state after [page] merged. */
     fun afterPage(current: ThreadHistoryMeta, page: ThreadHistoryPage): ThreadHistoryMeta {
         val key = current.windowTurnStartKey
