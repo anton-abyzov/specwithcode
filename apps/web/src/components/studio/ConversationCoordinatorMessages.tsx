@@ -56,7 +56,8 @@ export function useConversationCoordinatorMessages(
       <ChatMarkdown
         text={text}
         cwd={project.workspaceRoot ?? undefined}
-        environmentId={sourceEnvironmentId ?? project.environmentId}
+        environmentId={project.environmentId}
+        systemSettingsEnvironmentId={sourceEnvironmentId ?? project.environmentId}
         isStreaming={false}
       />
     ),

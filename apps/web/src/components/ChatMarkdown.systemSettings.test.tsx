@@ -53,7 +53,12 @@ vi.mock("../state/entities", () => ({
 
 let remoteOpenMode: "local-exec" | "remote" = "local-exec";
 vi.mock("../remoteOpen", () => ({
-  useRemoteOpenResolution: () => ({ state: { mode: remoteOpenMode }, isResolved: true }),
+  useRemoteOpenResolution: (environmentId: EnvironmentId | null) => ({
+    state: {
+      mode: environmentId === EnvironmentId.make("env-remote") ? "remote" : remoteOpenMode,
+    },
+    isResolved: true,
+  }),
 }));
 vi.mock("../editorPreferences", () => ({
   useOpenInPreferredEditor: () => vi.fn(),
@@ -170,6 +175,32 @@ describe("ChatMarkdown allowlisted macOS System Settings deep links", () => {
     for (const anchor of anchors) {
       expect(String(anchor.props.href ?? "")).not.toContain("x-apple.systempreferences");
     }
+    renderer!.unmount();
+  });
+
+  it("keeps local file links clickable while rendering peer System Settings links as inert badges", () => {
+    let renderer: ReactTestRenderer | null = null;
+    act(() => {
+      renderer = create(
+        <ChatMarkdown
+          text="Read [checklist.txt](/Users/anton/project/docs/checklist.txt) and open [Sharing](x-apple.systempreferences:com.apple.Sharing-Settings.extension)."
+          cwd="/Users/anton/project"
+          environmentId={EnvironmentId.make("env-local")}
+          systemSettingsEnvironmentId={EnvironmentId.make("env-remote")}
+        />,
+      );
+    });
+
+    const badges = renderer!.root.findAllByProps({
+      "data-system-settings-pane": "sharing",
+    });
+    expect(badges).toHaveLength(1);
+    expect(badges[0]!.type).toBe("span");
+
+    const fileAnchors = renderer!.root
+      .findAllByType("a")
+      .filter((anchor) => String(anchor.props.href ?? "").includes("checklist.txt"));
+    expect(fileAnchors).toHaveLength(1);
     renderer!.unmount();
   });
 });

@@ -64,6 +64,8 @@ export interface SettingsSearchItem {
   readonly systemSettingsPane?: SystemSettingsPane;
   /** Descriptions, option labels, and aliases people may remember instead of the title. */
   readonly searchTerms?: ReadonlyArray<string>;
+  /** Exact intent phrases that should rank like a primary title match for this row. */
+  readonly primaryTerms?: ReadonlyArray<string>;
   readonly scope?: SettingsSearchScope;
   // Its row only renders in the desktop app, so a browser result would land on
   // an anchor that isn't there.
@@ -1365,6 +1367,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "Machines",
     to: "/settings/machines",
     targetId: "machines",
+    primaryTerms: ["sharing", "share", "remote login", "ssh", "file transfer"],
     searchTerms: [
       "machines fleet see connect both ways pairing link workers allowed shared projects coordinator runs workers folder accounts also on",
       "file transfer send move share files between machines sharing remote login ssh scp rsync sftp airdrop",

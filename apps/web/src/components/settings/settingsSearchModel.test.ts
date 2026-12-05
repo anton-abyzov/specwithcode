@@ -89,9 +89,9 @@ describe("searchSettingsBySection", () => {
     expect(partialIds).toContain("macos-sharing-remote-login");
   });
 
-  it("matches 'remote login', 'ssh', and 'file transfer' with Machines first and macOS Sharing secondary", () => {
+  it("matches 'sharing', 'sharing word', 'remote login', 'ssh', and 'file transfer' with Machines first", () => {
     vi.stubGlobal("navigator", { platform: "MacIntel" });
-    for (const query of ["remote login", "ssh", "file transfer"]) {
+    for (const query of ["sharing", "sharing word", "remote login", "ssh", "file transfer"]) {
       const rowIds = searchSettingsBySection(query, SETTINGS_SEARCH_ITEMS)
         .filter((r) => r.kind === "row")
         .map((r) => r.id);
@@ -103,6 +103,27 @@ describe("searchSettingsBySection", () => {
         );
       }
     }
+    expect(searchSettings("github sharing", SETTINGS_SEARCH_ITEMS)[0]?.id).toBe("github-routing");
+  });
+
+  it("ranks full typo matches ahead of partial matches", () => {
+    const sections = [{ section: "display", label: "Display" }] as const;
+    const rows = [
+      { id: "display-color", title: "Display color", section: "display" as const },
+      {
+        id: "display-colour-brightness",
+        title: "Display colour brightness",
+        section: "display" as const,
+      },
+    ];
+    const results = searchSettingsGrouped(
+      "display color brightnss",
+      sections,
+      rows,
+      (row) => row.section,
+    );
+    const rowIds = results.filter((r) => r.kind === "row").map((r) => r.id);
+    expect(rowIds[0]).toBe("display-colour-brightness");
   });
 
   it("preserves exact keybinding ranking for 'copy link'", () => {

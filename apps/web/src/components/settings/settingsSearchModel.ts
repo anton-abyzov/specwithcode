@@ -15,6 +15,8 @@ export interface SearchableSettingsRow {
   readonly id: string;
   readonly title: string;
   readonly searchTerms?: ReadonlyArray<string>;
+  /** Exact intent phrases that should rank like a primary title match for this row. */
+  readonly primaryTerms?: ReadonlyArray<string>;
   /** Sorts after every other match in its group. */
   readonly secondary?: boolean;
 }
@@ -34,9 +36,16 @@ export function settingsSectionResultId(section: string) {
   return `section:${section}`;
 }
 
-function rankTitle(title: string, query: string, tokens: readonly string[], phrase: boolean) {
+function rankTitle(
+  title: string,
+  query: string,
+  tokens: readonly string[],
+  phrase: boolean,
+  primaryTerms?: ReadonlyArray<string>,
+) {
   if (title === query) return 5;
   if (title.startsWith(query)) return 4;
+  if (primaryTerms?.some((term) => term === query)) return 4;
   if (title.includes(query)) return 3;
   if (tokens.every((token) => title.includes(token))) return 2;
   return phrase ? 1 : 0;
@@ -161,6 +170,8 @@ function evaluateFieldsMatch(
   let maxTier: 0 | 1 | 2 = 0;
   let matchedTokens = 0;
   let exactTokens = 0;
+  let hasSynonymMatch = false;
+  let hasFuzzyMatch = false;
   let hasStrongMatch = false;
 
   for (const token of tokens) {
@@ -172,18 +183,22 @@ function evaluateFieldsMatch(
     }
     if (tokenMatchesSynonym(token, fields)) {
       matchedTokens++;
+      hasSynonymMatch = true;
       if (maxTier < 1) maxTier = 1;
       if (token.length >= FUZZY_MIN_TOKEN_LENGTH) hasStrongMatch = true;
       continue;
     }
     if (tokenMatchesFuzzy(token, fieldWords)) {
       matchedTokens++;
+      hasFuzzyMatch = true;
       if (maxTier < 2) maxTier = 2;
       hasStrongMatch = true;
     }
   }
 
-  if (matchedTokens === tokens.length) {
+  // Require full typo matches (tier 2) to match the item's own text directly rather than
+  // combining synonym expansion and edit-distance guessing across unrelated words.
+  if (matchedTokens === tokens.length && !(hasSynonymMatch && hasFuzzyMatch)) {
     return { tier: maxTier, matchedTokens, exactTokens };
   }
   if (tokens.length >= 2 && hasStrongMatch) {
@@ -256,9 +271,11 @@ export function searchSettingsGrouped<Section extends string, Row extends Search
     const group = groups.get(sectionOf(row));
     if (!group) return;
     const title = normalizeSearchText(row.title);
+    const primaryTerms = row.primaryTerms?.map(normalizeSearchText);
     const fields = [
       title,
       normalizeSearchText(group.label),
+      ...(primaryTerms ?? []),
       ...(row.searchTerms ?? []).map(normalizeSearchText),
     ];
     const evaluation = evaluateFieldsMatch(tokens, fields, extractFieldWords(fields));
@@ -271,7 +288,7 @@ export function searchSettingsGrouped<Section extends string, Row extends Search
       tier: evaluation.tier,
       matchedTokens: evaluation.matchedTokens,
       exactTokens: evaluation.exactTokens,
-      rank: rankTitle(title, normalizedQuery, tokens, phrase),
+      rank: rankTitle(title, normalizedQuery, tokens, phrase, primaryTerms),
     });
   });
 
@@ -292,17 +309,11 @@ export function searchSettingsGrouped<Section extends string, Row extends Search
       readonly matchedTokens: number;
       readonly rank: number;
     },
-  ) => {
-    const leftStrong = left.tier < 2 ? left.tier : 2;
-    const rightStrong = right.tier < 2 ? right.tier : 2;
-    return (
-      leftStrong - rightStrong ||
-      (leftStrong === 2 ? right.exactTokens - left.exactTokens : 0) ||
-      left.tier - right.tier ||
-      right.matchedTokens - left.matchedTokens ||
-      right.rank - left.rank
-    );
-  };
+  ) =>
+    left.tier - right.tier ||
+    (left.tier === 3 ? right.exactTokens - left.exactTokens : 0) ||
+    right.matchedTokens - left.matchedTokens ||
+    right.rank - left.rank;
 
   const byRow = (left: RowMatch, right: RowMatch) =>
     Number(left.row.secondary ?? false) - Number(right.row.secondary ?? false) ||

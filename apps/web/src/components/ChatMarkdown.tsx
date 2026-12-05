@@ -278,6 +278,8 @@ interface ChatMarkdownProps {
   pullRequestPanelRef?: ScopedThreadRef | undefined;
   /** Environment that owns non-thread markdown, such as a pull request panel. */
   environmentId?: EnvironmentId | undefined;
+  /** Environment that authored System Settings links when different from the file-link environment. */
+  systemSettingsEnvironmentId?: EnvironmentId | undefined;
   onTaskListChange?: ((input: { markerOffset: number; checked: boolean }) => void) | undefined;
   isStreaming?: boolean;
   skills?: ReadonlyArray<Pick<ServerProviderSkill, "name" | "displayName">>;
@@ -2651,6 +2653,7 @@ function useChatMarkdownState({
   threadRef,
   pullRequestPanelRef,
   environmentId: explicitEnvironmentId,
+  systemSettingsEnvironmentId: explicitSystemSettingsEnvironmentId,
   onTaskListChange,
   isStreaming = false,
   skills = EMPTY_MARKDOWN_SKILLS,
@@ -2698,16 +2701,30 @@ function useChatMarkdownState({
   });
   const pullRequestLinking = usePullRequestLinking(threadRef?.environmentId);
   const environmentId = threadRef?.environmentId ?? explicitEnvironmentId ?? null;
+  const systemSettingsEnvironmentId = explicitSystemSettingsEnvironmentId ?? environmentId;
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const canOperateSystemSettingsHost = useEnvironmentScope(
+    systemSettingsEnvironmentId,
+    AuthOrchestrationOperateScope,
+  );
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
   const remoteOpen = useRemoteOpenResolution(environmentId);
+  const systemSettingsRemoteOpen = useRemoteOpenResolution(systemSettingsEnvironmentId);
   // Paths in a thread's messages are on that thread's machine; on another
   // machine than this one, chips name it and say when it is offline.
   const remoteFileMachine = useRemoteFileMachine(environmentId);
   const machineName = useMachineName(environmentId);
+  const systemSettingsMachineName = useMachineName(systemSettingsEnvironmentId);
   const canUseShellActions =
     canOperateHost &&
     canUseMarkdownFileShellActions(environmentId, remoteOpen.state.mode, remoteOpen.isResolved);
+  const canUseSystemSettingsShellActions =
+    canOperateSystemSettingsHost &&
+    canUseMarkdownFileShellActions(
+      systemSettingsEnvironmentId,
+      systemSettingsRemoteOpen.state.mode,
+      systemSettingsRemoteOpen.isResolved,
+    );
   const preparedConnection = usePreparedConnection(environmentId);
   const openMarkdownMedia = useCallback(
     (
@@ -3299,7 +3316,9 @@ function useChatMarkdownState({
       ? window.desktopBridge?.startFileDrag
       : undefined;
   const canOpenLocalMacSystemSettings =
-    (environmentId === null ? canOperateHost : canUseShellActions) &&
+    (systemSettingsEnvironmentId === null
+      ? canOperateSystemSettingsHost
+      : canUseSystemSettingsShellActions) &&
     isElectron &&
     typeof navigator !== "undefined" &&
     isMacPlatform(navigator.platform) &&
@@ -3308,7 +3327,7 @@ function useChatMarkdownState({
     () => ({
       canOperateHost,
       canOpenLocalMacSystemSettings,
-      machineName,
+      machineName: systemSettingsMachineName,
       startFileDrag,
       canOperatePreview,
       cwd,
@@ -3344,7 +3363,7 @@ function useChatMarkdownState({
     [
       canOperateHost,
       canOpenLocalMacSystemSettings,
-      machineName,
+      systemSettingsMachineName,
       startFileDrag,
       canOperatePreview,
       cwd,
