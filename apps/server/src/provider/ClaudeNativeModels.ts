@@ -79,7 +79,16 @@ function capabilities(row: ModelInfo, existing?: ClaudeCatalogModel): ModelCapab
   if (row.supportsFastMode !== undefined)
     replace(
       "fastMode",
-      row.supportsFastMode ? [{ id: "fastMode", label: "Fast Mode", type: "boolean" }] : [],
+      row.supportsFastMode
+        ? [
+            {
+              id: "fastMode",
+              label: "Fast Mode",
+              type: "boolean",
+              description: "Up to 2.5x faster at a higher cost per token",
+            },
+          ]
+        : [],
     );
   return { optionDescriptors: descriptors };
 }
