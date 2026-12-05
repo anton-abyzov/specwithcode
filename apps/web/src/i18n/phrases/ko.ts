@@ -4696,8 +4696,8 @@ export const ko: PhraseCatalog = {
   "Nothing to choose on this machine yet.": "아직 이 컴퓨터에서 선택할 항목이 없습니다.",
   "Off: agents on {machine} can start work here, but cannot create, change, run or delete scheduled routines on this machine. Turn it on if {machine} should set up recurring work here.":
     "꺼짐: {machine}의 에이전트가 여기서 작업을 시작할 수 있지만 이 컴퓨터의 예약된 루틴을 만들거나 변경, 실행, 삭제할 수는 없습니다. {machine}이(가) 여기서 반복 작업을 설정해야 한다면 켜세요.",
-  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Revoke under Who can run work here in Settings > Machines.":
-    "이제 {coordinatorLabel}의 에이전트가 이 컴퓨터를 선택할 수 있습니다. 여기서 SpecWithCode를 열어 두세요. 이 컴퓨터가 잠자기 상태이거나 앱이 닫혀 있으면 그곳에 응답 없음으로 표시됩니다. 중지하려면 설정 > 머신의 '여기서 작업을 실행할 수 있는 사람'에서 취소를 선택하세요.",
+  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Stop under Who can run work here in Settings > Machines.":
+    "이제 {coordinatorLabel}의 에이전트가 이 컴퓨터를 선택할 수 있습니다. 여기서 SpecWithCode를 열어 두세요. 이 컴퓨터가 잠자기 상태이거나 앱이 닫혀 있으면 그곳에 응답 없음으로 표시됩니다. 중지하려면 설정 > 머신의 '여기서 작업을 실행할 수 있는 사람'에서 중지를 선택하세요.",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "켜짐: {machine}의 에이전트가 사용할 수 있는 프로젝트에서 이 컴퓨터의 예약된 루틴을 만들고 변경, 실행, 삭제할 수 있습니다. 여기서 작업은 시작하되 일정은 건드리지 않게 하려면 끄세요.",
   "Opening {label} through SpecWithCode Connect…":
