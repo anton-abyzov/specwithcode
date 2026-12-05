@@ -136,7 +136,7 @@ export function ConnectBothWays({
   return (
     <ConnectBothWaysView
       machineLabel={nickname}
-      sees={seesThisMachineFrom(there.snapshot, primaryEnvironmentId)}
+      sees={seesThisMachineFrom(there.failed ? null : there.snapshot, primaryEnvironmentId)}
       canCreate={canCreate}
       creating={creating}
       created={created}

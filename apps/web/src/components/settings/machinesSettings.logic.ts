@@ -829,22 +829,27 @@ export function pairingLinkBaseUrl(input: {
 export type SeesThisMachine = "yes" | "no" | "unknown";
 
 /**
- * Whether the other machine's app lists this one, read from that machine's
- * own fleet snapshot. No snapshot means this window could not ask it; an
- * entry that answered as a different machine does not count as seeing.
+ * Whether the other machine's app lists this one and can open it, read from
+ * that machine's own fleet snapshot. No snapshot means this window could not
+ * ask it. An entry that is unreachable, unpaired or answered as a different
+ * machine does not count: its Connect there is disabled, so the one-time
+ * link stays the recovery path.
  */
 export function seesThisMachineFrom(
   snapshot: {
     readonly machines: ReadonlyArray<{
       readonly environmentId: string;
-      readonly status: string;
+      readonly status: StudioFleetMachine["status"];
+      readonly pairingConfigured: boolean;
     }>;
   } | null,
   primaryEnvironmentId: string | null,
 ): SeesThisMachine {
   if (snapshot === null || primaryEnvironmentId === null) return "unknown";
   const machine = snapshot.machines.find((m) => m.environmentId === primaryEnvironmentId);
-  return machine === undefined || machine.status === "identity-mismatch" ? "no" : "yes";
+  return machine !== undefined && machine.status === "reachable" && machine.pairingConfigured
+    ? "yes"
+    : "no";
 }
 
 /** Where to paste the link on the other machine. */
