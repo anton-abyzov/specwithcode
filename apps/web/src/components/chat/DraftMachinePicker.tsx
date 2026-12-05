@@ -20,6 +20,7 @@ import {
   RotateCwIcon,
 } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { FeatureSlot, lazyFeature } from "../LazyFeature";
 
 import { useComposerDraftStore, type DraftId } from "~/composerDraftStore";
 import { environmentCatalog } from "~/connection/catalog";
@@ -69,11 +70,9 @@ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { machineShortCharsProps, useMachineNameFit } from "../machineNameFit";
 import { RenameMachineDialog } from "../settings/RenameMachineDialog";
 import { platformName } from "../settings/AccountJoinCard.logic";
-import { ProjectLinkDialog, type ProjectLinkTarget } from "../studio/ProjectLinkDialog";
+import type { ProjectLinkTarget } from "../studio/ProjectLinkDialog";
 import { cn } from "~/lib/utils";
 import { machineColorProps, useMachineIdentity } from "../../studio/machineIdentity";
-import { AddToMachineDialog } from "./AddToMachineDialog";
-import { DraftFolderCopy } from "./DraftFolderCopy";
 import { ComposerControl } from "./ComposerControl";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import {
@@ -83,6 +82,17 @@ import {
   selectDraftMachineTarget,
   type DraftMachineTarget,
 } from "./draftMachineSelection";
+
+// Each opens from one menu choice; their code loads when it is picked.
+const AddToMachineDialog = lazyFeature(() =>
+  import("./AddToMachineDialog").then((module) => module.AddToMachineDialog),
+);
+const DraftFolderCopy = lazyFeature(() =>
+  import("./DraftFolderCopy").then((module) => module.DraftFolderCopy),
+);
+const ProjectLinkDialog = lazyFeature(() =>
+  import("../studio/ProjectLinkDialog").then((module) => module.ProjectLinkDialog),
+);
 
 interface Props {
   readonly draftId: DraftId;
@@ -866,38 +876,56 @@ export function DraftMachinePicker(props: Props) {
         </MenuPopup>
       </Menu>
       {addTarget && (
-        <AddToMachineDialog
-          open
-          onOpenChange={(next) => {
-            if (!next) setAddTarget(null);
-          }}
-          source={addTarget.source}
-          destinationEnvironmentId={addTarget.environmentId}
-          onAdded={(target) => {
-            setAddTarget(null);
-            void select(target);
-          }}
-        />
+        <FeatureSlot
+          feature={AddToMachineDialog}
+          placement="overlay"
+          onDismiss={() => setAddTarget(null)}
+        >
+          <AddToMachineDialog
+            open
+            onOpenChange={(next) => {
+              if (!next) setAddTarget(null);
+            }}
+            source={addTarget.source}
+            destinationEnvironmentId={addTarget.environmentId}
+            onAdded={(target) => {
+              setAddTarget(null);
+              void select(target);
+            }}
+          />
+        </FeatureSlot>
       )}
       {copyTarget && (
-        <DraftFolderCopy
+        <FeatureSlot
           key={`${copyTarget.source.environmentId}:${copyTarget.source.id}`}
-          project={copyTarget.source}
-          machine={copyTarget.environmentId}
-          seq={copyTarget.seq}
-          onClose={() => setCopyTarget(null)}
-        />
+          feature={DraftFolderCopy}
+          placement="overlay"
+          onDismiss={() => setCopyTarget(null)}
+        >
+          <DraftFolderCopy
+            project={copyTarget.source}
+            machine={copyTarget.environmentId}
+            seq={copyTarget.seq}
+            onClose={() => setCopyTarget(null)}
+          />
+        </FeatureSlot>
       )}
       {linkTarget && (
-        <ProjectLinkDialog
-          open
-          onOpenChange={(next) => {
-            if (!next) setLinkTarget(null);
-          }}
-          project={linkTarget.project}
-          initialCandidate={linkTarget.candidate}
-          onLinked={() => void select(linkTarget.candidate)}
-        />
+        <FeatureSlot
+          feature={ProjectLinkDialog}
+          placement="overlay"
+          onDismiss={() => setLinkTarget(null)}
+        >
+          <ProjectLinkDialog
+            open
+            onOpenChange={(next) => {
+              if (!next) setLinkTarget(null);
+            }}
+            project={linkTarget.project}
+            initialCandidate={linkTarget.candidate}
+            onLinked={() => void select(linkTarget.candidate)}
+          />
+        </FeatureSlot>
       )}
       <RenameMachineDialog
         environmentId={renameTarget?.environmentId ?? null}

@@ -5,7 +5,7 @@ import {
   MachineLimitsButton,
   SubscriptionUsageSummary,
 } from "../../src/components/studio/shell/ProjectUsageIndicator";
-import { UsageLimitsSection } from "../../src/components/usage/UsageLimits";
+import { UsageLimitsSection } from "../../src/components/usage/UsageLimitsSection";
 import { applyThemePalette } from "../../src/themePalette";
 import { projectHost } from "./mocks";
 import "./fixture.css";

@@ -18,7 +18,8 @@ export default defineConfig({
             importer?.endsWith("/ViewerOverlayHost.tsx")) &&
             source.endsWith("/files/projectFilesQueryState")) ||
           // The Files fixture: the artifact viewer and a missing file's folder listing.
-          (importer?.endsWith("/ThreadArtifacts.tsx") &&
+          ((importer?.endsWith("/ThreadArtifacts.tsx") ||
+            importer?.endsWith("/ArtifactViewer.tsx")) &&
             (source.endsWith("/assets/assetUrls") ||
               source.endsWith("/files/projectFilesQueryState"))) ||
           (importer?.endsWith("/MissingFileNotice.tsx") && source === "./useExistingFileLinks") ||
@@ -95,6 +96,12 @@ export default defineConfig({
   build: {
     outDir: here("../../../../.artifacts/report-experience/site"),
     emptyOutDir: true,
-    rollupOptions: { input: { index: here("./index.html"), files: here("./files.html"), reportDoc: here("./report-doc.html") } },
+    rollupOptions: {
+      input: {
+        index: here("./index.html"),
+        files: here("./files.html"),
+        reportDoc: here("./report-doc.html"),
+      },
+    },
   },
 });

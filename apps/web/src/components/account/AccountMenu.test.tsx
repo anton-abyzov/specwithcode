@@ -1,6 +1,6 @@
 import { act, type ReactNode } from "react";
 import { create, type ReactTestInstance } from "react-test-renderer";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
   navigate: vi.fn(),
@@ -79,6 +79,10 @@ const items = (renderer: ReturnType<typeof create>) =>
 const item = (renderer: ReturnType<typeof create>, label: string) =>
   renderer.root.findAllByType("button").find((button) => textOf(button) === label)!;
 
+// The add dialog loads on first open; loaded once here, it opens within the click's act().
+beforeAll(async () => {
+  await import("../settings/AddDeviceDialog");
+});
 beforeEach(() => {
   state.navigate.mockReset();
   state.setOpenMobile.mockReset();
@@ -132,7 +136,8 @@ describe("the account menu's way to add a device or a machine", () => {
   it("opens the add dialog in place instead of jumping to Settings > Machines", async () => {
     const renderer = await mount(<AccountMenu compact={false} connect={null} />);
     const dialog = () => renderer.root.find((node) => node.props["data-add-device"] === true);
-    expect(dialog().props.open).toBe(false);
+    // Its code loads on the first open, so nothing is mounted before it.
+    expect(renderer.root.findAll((node) => node.props["data-add-device"] === true)).toHaveLength(0);
     await act(async () => item(renderer, "Add a device or machine").props.onClick());
     expect(dialog().props.open).toBe(true);
     expect(dialog().props["data-environment"]).toBe("env-here");
@@ -142,6 +147,7 @@ describe("the account menu's way to add a device or a machine", () => {
 
   it("sends a fallback to its place in Settings > Machines", async () => {
     const renderer = await mount(<AccountMenu compact={false} connect={null} />);
+    await act(async () => item(renderer, "Add a device or machine").props.onClick());
     const dialog = renderer.root.find((node) => node.props["data-add-device"] === true);
     await act(async () => dialog.props.onClose());
     expect(state.navigate).toHaveBeenCalledExactlyOnceWith({
