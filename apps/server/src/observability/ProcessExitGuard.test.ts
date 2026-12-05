@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off - starts real processes and measures how long the helper takes to end them.
 import * as NodeChildProcess from "node:child_process";
 import { EventEmitter } from "node:events";
 import * as NodeFS from "node:fs";

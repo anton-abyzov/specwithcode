@@ -2495,17 +2495,6 @@ function useChatViewState(props: ChatViewProps) {
   );
   const multipleModelSelectionsRef = useLatestRef(multipleModelSelections);
   const environmentUnavailableSendToastSlotRef = useRef(0);
-  // A send pressed while this machine's server was out; it goes out once the
-  // connection is back (`lib/heldSend.ts`).
-  const [heldSend, setHeldSend] = useState<HeldSend<
-    ComposerDispatchMode,
-    ComposerSubmissionIntent
-  > | null>(null);
-  const heldSendRef = useLatestRef(heldSend);
-  const cancelHeldSend = useCallback(() => {
-    setHeldSend(null);
-    toastManager.close(HELD_SEND_TOAST_ID);
-  }, []);
   const feedbackUploadsInFlightRef = useRef(new Set<string>());
   const terminalUiOpenByThreadRef = useRef<Record<string, boolean>>({});
 
@@ -12750,6 +12739,17 @@ export default function ChatView(props: ChatViewProps) {
     return false;
   }
 
+  // A send pressed while this machine's server was out; it goes out once the
+  // connection is back (`lib/heldSend.ts`).
+  const [heldSend, setHeldSend] = useState<HeldSend<
+    ComposerDispatchMode,
+    ComposerSubmissionIntent
+  > | null>(null);
+  const heldSendRef = useLatestRef(heldSend);
+  const cancelHeldSend = useCallback(() => {
+    setHeldSend(null);
+    toastManager.close(HELD_SEND_TOAST_ID);
+  }, []);
   const onSend = async (
     e?: { preventDefault: () => void },
     dispatchMode: ComposerDispatchMode = "auto",

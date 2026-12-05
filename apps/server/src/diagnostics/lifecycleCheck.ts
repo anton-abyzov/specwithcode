@@ -100,7 +100,7 @@ export function checkServerLifecycle(
         : []),
       ...shown.map(
         (record) =>
-          `${format.format(new Date(record.time))} (pid ${record.pid}): ${describe(record)}`,
+          `${format.format(Date.parse(record.time))} (pid ${record.pid}): ${describe(record)}`,
       ),
     ],
   };

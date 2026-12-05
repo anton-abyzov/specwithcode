@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the watchdog has to live on a thread of its own, outside the Effect runtime it watches.
+// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - the watchdog lives on a thread of its own, and its heartbeat is a plain timer on the event loop it watches, outside the Effect runtime.
 /**
  * Watches the server's event loop from another thread.
  *

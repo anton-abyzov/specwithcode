@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - reads the record back from a real temp folder.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

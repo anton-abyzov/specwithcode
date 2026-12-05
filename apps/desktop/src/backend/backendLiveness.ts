@@ -113,7 +113,7 @@ export const probeBackendOnce = (
       Effect.tap((response) => response.text.pipe(Effect.ignore)),
       Effect.timeoutOption(timeout),
       Effect.map(Option.isSome),
-      Effect.catch(() => Effect.succeed(false)),
+      Effect.orElseSucceed(() => false),
     );
   });
 
