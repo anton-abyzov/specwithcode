@@ -42,8 +42,9 @@ export class AgentTabGroups {
     this._adding = new Set();
     /** Adds run one at a time, so tabs opened together share one group per window. */
     this._queue = Promise.resolve();
+    this._disposed = false;
     this._onUpdated = (tabId, changeInfo) => {
-      if (!this._tabs.has(tabId) || changeInfo.groupId === undefined) return;
+      if (this._disposed || !this._tabs.has(tabId) || changeInfo.groupId === undefined) return;
       if (this._adding.has(tabId)) return;
       void this._checkStillGrouped(tabId, changeInfo.groupId);
     };
@@ -51,19 +52,26 @@ export class AgentTabGroups {
   }
 
   dispose({ ungroup = true } = {}) {
+    this._disposed = true;
     this._chrome.tabs.onUpdated.removeListener(this._onUpdated);
     const tabs = [...this._tabs];
     this._tabs.clear();
-    if (ungroup && tabs.length) Promise.resolve(this._chrome.tabs.ungroup(tabs)).catch(() => {});
+    if (ungroup && tabs.length) {
+      // Wait for any in-flight _group() call before ungrouping so a late add() cannot re-group a tab.
+      const run = () => Promise.resolve(this._chrome.tabs.ungroup(tabs)).catch(() => {});
+      this._queue = this._queue.then(run, run);
+    }
   }
 
   /** Adopt agent tabs restored by the service on reconnect without re-creating their group. */
   adopt(tabIds) {
+    if (this._disposed) return;
     for (const tabId of tabIds) this._tabs.add(tabId);
   }
 
   /** Update the visible group title in place when the profile is renamed live. */
   async setLabel(label) {
+    if (this._disposed) return;
     const prevTitle = groupTitle(this._label);
     this._label = label;
     const nextTitle = groupTitle(label);
@@ -78,6 +86,7 @@ export class AgentTabGroups {
   }
 
   add(tabId) {
+    if (this._disposed) return Promise.resolve();
     this._tabs.add(tabId);
     this._adding.add(tabId);
     const run = () => this._group(tabId).finally(() => this._adding.delete(tabId));
@@ -87,17 +96,24 @@ export class AgentTabGroups {
   }
 
   async _group(tabId) {
+    if (this._disposed || !this._tabs.has(tabId)) return;
     try {
       const tab = await this._chrome.tabs.get(tabId);
+      if (this._disposed || !this._tabs.has(tabId)) return;
       const existing = await this._chrome.tabGroups.query({
         windowId: tab.windowId,
         title: groupTitle(this._label),
       });
+      if (this._disposed || !this._tabs.has(tabId)) return;
       const groupId = await this._chrome.tabs.group(
         existing[0]
           ? { tabIds: [tabId], groupId: existing[0].id }
           : { tabIds: [tabId], createProperties: { windowId: tab.windowId } },
       );
+      if (this._disposed || !this._tabs.has(tabId)) {
+        Promise.resolve(this._chrome.tabs.ungroup([tabId])).catch(() => {});
+        return;
+      }
       if (!existing[0])
         await this._chrome.tabGroups.update(groupId, {
           title: groupTitle(this._label),
@@ -114,6 +130,7 @@ export class AgentTabGroups {
   }
 
   async _checkStillGrouped(tabId, groupId) {
+    if (this._disposed) return;
     if (groupId !== -1) {
       try {
         const group = await this._chrome.tabGroups.get(groupId);
@@ -122,8 +139,31 @@ export class AgentTabGroups {
         return;
       }
     }
+    if (this._disposed || !this._tabs.has(tabId)) return;
     this._tabs.delete(tabId);
     this._onTabReleased?.(tabId);
+  }
+}
+
+/** Keep only tab ids that still exist and still belong to a SpecWithCode tab group. */
+export async function filterTabsInOurGroups(chromeApi = globalThis.chrome, tabIds = []) {
+  if (!tabIds.length) return [];
+  try {
+    const groups = await chromeApi.tabGroups.query({});
+    const ourGroupIds = new Set(groups.filter((g) => isOurTitle(g.title)).map((g) => g.id));
+    if (!ourGroupIds.size) return [];
+    const kept = [];
+    for (const tabId of tabIds) {
+      try {
+        const tab = await chromeApi.tabs.get(tabId);
+        if (tab && ourGroupIds.has(tab.groupId)) kept.push(tabId);
+      } catch {
+        // Tab no longer exists.
+      }
+    }
+    return kept;
+  } catch {
+    return [];
   }
 }
 

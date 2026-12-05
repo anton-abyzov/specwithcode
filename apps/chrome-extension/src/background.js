@@ -10,7 +10,7 @@
 import { PROTOCOL_VERSION, parsePairingCode } from "./pairing.js";
 import { RelayConnection } from "./relayConnection.js";
 import { badgeFor, titleFor } from "./status.js";
-import { AgentTabGroups, cleanupStaleGroups } from "./tabGroup.js";
+import { AgentTabGroups, cleanupStaleGroups, filterTabsInOurGroups } from "./tabGroup.js";
 
 const KEEPALIVE_MS = 15_000;
 /** With a service that answers pings, this many missed pongs in a row means the socket is dead. */
@@ -18,6 +18,8 @@ const MISSED_PONGS_LIMIT = 3;
 const HANDSHAKE_TIMEOUT_MS = 8_000;
 /** Brief reconnects keep showing ON on the badge so transient drops do not flash red OFF. */
 const BADGE_GRACE_MS = 5_000;
+/** Backoff resets only after a connection stays healthy this long (or receives a pong). */
+const STABLE_CONNECTION_MS = 15_000;
 const RETRY_DELAYS_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
 /**
  * A rejected code is retried slowly instead of never: another SpecWithCode server can hold the
@@ -25,7 +27,7 @@ const RETRY_DELAYS_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
  * that was reset keeps being refused.
  */
 const REJECTED_RETRY_DELAYS_MS = [30_000, 60_000, 120_000, 300_000];
-/** Opening the popup tries at once when disconnected, at most this often. */
+/** Opening the popup on a disconnected/rejected profile tries once, no faster than this. */
 const POPUP_RETRY_MS = 10_000;
 const WATCHDOG_ALARM = "specwithcode-reconnect";
 /** The service closes with this code when the pairing token is wrong or was reset. */
@@ -55,6 +57,8 @@ const state = {
   nextRetryAt: null,
   /** True when repeated 4409 closes stopped automatic retries until the user reconnects. */
   conflictStopped: false,
+  /** How many times this browser session reconnected after its first connection. */
+  reconnectCount: 0,
 };
 
 let socket = null;
@@ -63,10 +67,13 @@ let groups = null;
 let keepalive = null;
 let retryTimer = null;
 let graceTimer = null;
+let graceUntil = 0;
+let stableTimer = null;
 let retryIndex = 0;
 let rejectedIndex = 0;
+let lastPopupRetryAt = 0;
+let connectCount = 0;
 let connecting = false;
-let popupRetryAt = 0;
 let serverSupportsLiveRename = false;
 /** Browser-session nonce in chrome.storage.session; survives SW restarts, clears on Chrome restart. */
 let sessionId = "";
@@ -189,6 +196,21 @@ async function ensureSessionId() {
   return sessionId;
 }
 
+function classifyCloseReason(code, reason) {
+  if (reason === "unpaired") return "unpaired";
+  if (reason === "paused") return "paused";
+  if (reason === "no heartbeat") return "no_heartbeat";
+  if (reason === "handshake timeout") return "handshake_timeout";
+  if (reason === "reconnect" || reason === "reconnect requested") return "reconnect_requested";
+  if (code === CLOSE_REPLACED) return "replaced";
+  if (code === CLOSE_REJECTED) return "rejected";
+  if (code === CLOSE_NOT_ALLOWED) return "not_allowed";
+  if (code === 1000) return "normal";
+  if (code === 1001) return "going_away";
+  if (code === 1006) return "abnormal";
+  return "peer_closed";
+}
+
 function persistStatus() {
   const status = {
     phase: state.phase,
@@ -198,6 +220,8 @@ function persistStatus() {
     nextRetryAt: state.nextRetryAt,
     retryIndex,
     rejectedIndex,
+    connectCount,
+    reconnectCount: state.reconnectCount,
     replacedTimestamps,
     conflictStopped: state.conflictStopped,
   };
@@ -214,12 +238,32 @@ function render() {
 function clearGraceTimer() {
   if (graceTimer) clearTimeout(graceTimer);
   graceTimer = null;
+  graceUntil = 0;
+}
+
+function armGraceWindow() {
+  if (graceTimer && Date.now() < graceUntil) return;
+  clearGraceTimer();
+  graceUntil = Date.now() + BADGE_GRACE_MS;
+  graceTimer = setTimeout(() => {
+    graceTimer = null;
+    graceUntil = 0;
+    if (
+      state.phase === "reconnecting" ||
+      state.phase === "connecting" ||
+      state.phase === "disconnected"
+    ) {
+      shownPhase = "disconnected";
+      render();
+    }
+  }, BADGE_GRACE_MS);
 }
 
 function setPhase(phase, message = "") {
   const was = state.phase;
   state.phase = phase;
   state.message = message;
+  const inGrace = shownPhase === "connected" && Date.now() < graceUntil;
   if (phase === "connected") {
     clearGraceTimer();
     state.lastConnectedAt = Date.now();
@@ -230,31 +274,30 @@ function setPhase(phase, message = "") {
   } else if (phase === "reconnecting") {
     if (was === "connected") state.disconnectedAt = Date.now();
     // Brief reconnects keep showing ON on the badge for BADGE_GRACE_MS so quick drops don't flash red OFF.
-    if (shownPhase === "connected" && !graceTimer) {
-      graceTimer = setTimeout(() => {
-        graceTimer = null;
-        if (state.phase === "reconnecting" || state.phase === "connecting") {
-          shownPhase = "disconnected";
-          render();
-        }
-      }, BADGE_GRACE_MS);
-    } else if (shownPhase !== "connected") {
+    if (shownPhase === "connected") {
+      armGraceWindow();
+    } else {
       shownPhase = "disconnected";
     }
+  } else if (phase === "paused" || phase === "not_paired") {
+    if (was === "connected") state.disconnectedAt = Date.now();
+    clearGraceTimer();
+    state.nextRetryAt = null;
+    shownPhase = phase;
+  } else if (phase === "connecting") {
+    if (was === "connected") state.disconnectedAt = Date.now();
+    // Keep ON during an active grace window, or keep OFF/! during a retry after failure.
+    if (shownPhase === "connected") {
+      armGraceWindow();
+    } else if (shownPhase !== "disconnected" && shownPhase !== "rejected") {
+      shownPhase = "connecting";
+    }
+  } else if (phase === "disconnected" && !state.conflictStopped && inGrace) {
+    // A failed retry inside the 5s grace window keeps ON until the grace deadline expires.
   } else {
     if (was === "connected") state.disconnectedAt = Date.now();
-    if (phase === "paused" || phase === "not_paired") {
-      clearGraceTimer();
-      state.nextRetryAt = null;
-      shownPhase = phase;
-    } else if (phase === "connecting") {
-      // Keep ON during an active grace window, or keep OFF/! during a retry after failure.
-      if (shownPhase !== "connected" && shownPhase !== "disconnected" && shownPhase !== "rejected")
-        shownPhase = "connecting";
-    } else {
-      clearGraceTimer();
-      shownPhase = phase;
-    }
+    clearGraceTimer();
+    shownPhase = phase;
   }
   render();
   persistStatus();
@@ -263,6 +306,8 @@ function setPhase(phase, message = "") {
 function stopKeepalive() {
   if (keepalive) clearInterval(keepalive);
   keepalive = null;
+  if (stableTimer) clearTimeout(stableTimer);
+  stableTimer = null;
 }
 
 function teardown(reason, { preserveGroups = false } = {}) {
@@ -280,6 +325,8 @@ function teardown(reason, { preserveGroups = false } = {}) {
   if (!preserveGroups) {
     persistedAgentTabs.clear();
     persistAgentTabs();
+    // Even if groups was null (e.g. paused/unpaired during backoff), clear any preserved SpecWithCode group.
+    if (!currentGroups) void cleanupStaleGroups(chrome, []);
   }
   relay?.close(reason);
   relay = null;
@@ -301,7 +348,8 @@ function clearRetry() {
 }
 
 function applyJitter(baseMs) {
-  const factor = 0.75 + Math.random() * 0.5;
+  // ±20% jitter so competing retries spread out smoothly.
+  const factor = 0.8 + Math.random() * 0.4;
   return Math.max(250, Math.round(baseMs * factor));
 }
 
@@ -372,6 +420,15 @@ async function connect() {
   setPhase("connecting");
   const currentSessionId = await ensureSessionId();
   if (run !== generation) return;
+  // Prune any tab the user closed or dragged out of our SpecWithCode group while disconnected.
+  if (persistedAgentTabs.size > 0) {
+    const valid = await filterTabsInOurGroups(chrome, [...persistedAgentTabs]);
+    if (run !== generation) return;
+    if (valid.length !== persistedAgentTabs.size) {
+      persistedAgentTabs = new Set(valid);
+      persistAgentTabs();
+    }
+  }
   let ws;
   try {
     ws = new WebSocket(settings.pairing.relayUrl);
@@ -424,17 +481,35 @@ async function connect() {
     // Any message proves the service is alive.
     awaitingPong = false;
     missedPongs = 0;
+    if (message?.method === "pong") {
+      if (retryIndex > 0) {
+        retryIndex = 0;
+        persistStatus();
+      }
+      return;
+    }
     if (message?.method === "welcome" && !welcomed) {
       welcomed = true;
       clearTimeout(handshakeTimer);
       connecting = false;
-      retryIndex = 0;
       rejectedIndex = 0;
       heartbeat = message.params?.heartbeat === true;
       serverSupportsLiveRename = message.params?.liveRename === true;
       if (typeof message.params?.machine === "string" && message.params.machine)
         state.machine = message.params.machine;
       state.connectedAt = Date.now();
+      connectCount += 1;
+      const isReconnect = connectCount > 1;
+      if (isReconnect) state.reconnectCount += 1;
+      // Reset retryIndex only once the connection stays healthy so rapid 4409 churn cannot zero backoff.
+      if (stableTimer) clearTimeout(stableTimer);
+      stableTimer = setTimeout(() => {
+        stableTimer = null;
+        if (state.phase === "connected" && retryIndex > 0) {
+          retryIndex = 0;
+          persistStatus();
+        }
+      }, STABLE_CONNECTION_MS);
       const keptAgentTabs = Array.isArray(message.params?.keptAgentTabs)
         ? message.params.keptAgentTabs.filter((id) => Number.isInteger(id) && id > 0)
         : [];
@@ -486,8 +561,21 @@ async function connect() {
         ws.send(JSON.stringify({ method: "ping" }));
         if (heartbeat) awaitingPong = true;
       }, KEEPALIVE_MS);
-      recordLog("connected", { keptAgentTabs: keptAgentTabs.length });
+      recordLog(isReconnect ? "reconnected" : "connected", {
+        keptAgentTabs: keptAgentTabs.length,
+        reconnectCount: state.reconnectCount,
+      });
       setPhase("connected");
+      return;
+    }
+    if (message?.method === "release_tabs" && Array.isArray(message.params?.tabIds)) {
+      let changed = false;
+      for (const tabId of message.params.tabIds) {
+        if (!Number.isInteger(tabId)) continue;
+        if (persistedAgentTabs.delete(tabId)) changed = true;
+        groups?.remove(tabId);
+      }
+      if (changed) persistAgentTabs();
       return;
     }
     if (message?.method === "renamed" && typeof message.params?.label === "string") {
@@ -513,9 +601,14 @@ async function connect() {
     clearTimeout(handshakeTimer);
     if (stale()) return;
     const wasWelcomed = welcomed;
+    const durationMs = state.connectedAt ? Math.max(0, Date.now() - state.connectedAt) : 0;
     const preserveGroups = event.code !== CLOSE_REJECTED && event.code !== CLOSE_NOT_ALLOWED;
     teardown("socket closed", { preserveGroups });
-    recordLog("closed", { code: event.code ?? 0, reason: event.reason ?? "" });
+    recordLog("closed", {
+      code: event.code ?? 0,
+      reason: classifyCloseReason(event.code, event.reason),
+      durationMs,
+    });
     if (event.code === CLOSE_NOT_ALLOWED) {
       setPhase(
         "rejected",
@@ -593,6 +686,8 @@ async function restoreStatus() {
     status.phase === "connected" ? Date.now() : (status.disconnectedAt ?? null);
   retryIndex = Number.isInteger(status.retryIndex) ? status.retryIndex : 0;
   rejectedIndex = Number.isInteger(status.rejectedIndex) ? status.rejectedIndex : 0;
+  connectCount = Number.isInteger(status.connectCount) ? status.connectCount : 0;
+  state.reconnectCount = Number.isInteger(status.reconnectCount) ? status.reconnectCount : 0;
   replacedTimestamps = Array.isArray(status.replacedTimestamps) ? status.replacedTimestamps : [];
   state.conflictStopped = status.conflictStopped === true;
   if (state.conflictStopped) {
@@ -633,20 +728,19 @@ const ready = restoreStatus()
     if (!waiting) void connect();
   });
 
-/** Answers the popup and the pairing page; someone is looking at this profile's state. */
+/** Answers the popup and the pairing page; wakes disconnected/rejected profiles without touching reconnecting backoff. */
 function answerStatus(sendResponse) {
-  // A disconnected profile gets a fresh attempt instead of a stale wait (unless stopped by a 4409 conflict).
-  const idle = !socket && !connecting && !state.conflictStopped;
   if (
-    idle &&
-    (state.phase === "disconnected" || state.phase === "reconnecting" || state.phase === "rejected")
+    (state.phase === "disconnected" || state.phase === "rejected") &&
+    !state.conflictStopped &&
+    replacedTimestamps.length === 0 &&
+    !socket &&
+    !connecting &&
+    Date.now() - lastPopupRetryAt >= POPUP_RETRY_MS
   ) {
-    const now = Date.now();
-    if (now >= popupRetryAt) {
-      popupRetryAt = now + POPUP_RETRY_MS;
-      clearRetry();
-      void connect();
-    }
+    lastPopupRetryAt = Date.now();
+    clearRetry();
+    void connect();
   }
   sendResponse({
     ok: true,
@@ -710,11 +804,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         (async () => {
           await chrome.storage.local.set({ paused: message.paused === true });
           if (message.paused === true) {
+            recordLog("paused");
             clearRetry();
             teardown("paused", { preserveGroups: false });
             setPhase("paused", "Paused. Agents cannot use this profile.");
             return {};
           }
+          recordLog("resumed");
           await reconnectNow();
           return {};
         })(),
@@ -722,6 +818,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case "unpair":
       return respond(
         (async () => {
+          recordLog("unpaired");
           await chrome.storage.local.remove(["pairing"]);
           clearRetry();
           replacedTimestamps = [];
@@ -732,6 +829,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         })(),
       );
     case "reconnect":
+      recordLog("manual_reconnect");
       return respond(reconnectNow().then(() => ({})));
     case "pairPageOpened":
       return respond(keepOnePairingTab(sender?.tab?.id).then(() => ({})));

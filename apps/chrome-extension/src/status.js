@@ -37,6 +37,8 @@ export function titleFor(view) {
     case "reconnecting":
       return `${name}: reconnecting…${next}`;
     case "disconnected":
+      if (view.conflictStopped)
+        return `${name}: NOT connected${since}. Paused after repeated duplicate connections. Click Reconnect to try again.`;
       return `${name}: NOT connected${since}. Agents cannot use this profile. Reconnecting on its own.`;
     case "rejected":
       return `${name}: NOT connected${since}. ${view.message || "SpecWithCode did not accept the pairing code."}${next}`;

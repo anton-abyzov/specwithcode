@@ -85,12 +85,16 @@ export class RelayConnection {
 
   /** Detach one tab on the user's request (the tab left the agents' group). */
   detachTab(tabId) {
-    if (this._closed || !this._attachedTabs.has(tabId)) return;
-    this._detachDebugger(tabId);
-    this._attachedTabs.delete(tabId);
-    this.ontabdetached?.(tabId);
-    // chrome.debugger.detach does not fire onDetach for the caller.
-    this._send({ method: "chrome.debugger.onDetach", params: [{ tabId }, "canceled_by_user"] });
+    if (this._closed) return;
+    if (this._attachedTabs.has(tabId)) {
+      this._detachDebugger(tabId);
+      this._attachedTabs.delete(tabId);
+      this.ontabdetached?.(tabId);
+      // chrome.debugger.detach does not fire onDetach for the caller.
+      this._send({ method: "chrome.debugger.onDetach", params: [{ tabId }, "canceled_by_user"] });
+    }
+    // Always notify the service so restored (not yet reattached) agent tabs lose ownership too.
+    this._send({ method: "tab_released", params: { tabId } });
   }
 
   _installEventForwarders() {

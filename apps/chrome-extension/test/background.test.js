@@ -24,6 +24,9 @@ function fakeChrome(stored, session = {}) {
   const activated = [];
   const focusedWindows = [];
   const ungrouped = [];
+  const tabGroups = new Map();
+  const tabGroupByTab = new Map();
+  let nextGroupId = 50;
   let nextTabId = 100;
   return {
     storage: {
@@ -61,11 +64,24 @@ function fakeChrome(stored, session = {}) {
       onStartup: listeners(),
       onInstalled: listeners(),
     },
-    tabGroups: { query: async () => [] },
+    tabGroups: {
+      query: async () => [...tabGroups.values()].map((g) => ({ ...g })),
+      update: async (groupId, props) => {
+        const g = tabGroups.get(groupId) ?? { id: groupId, title: "", color: "blue" };
+        Object.assign(g, props);
+        tabGroups.set(groupId, g);
+        return g;
+      },
+    },
     windows: { focused: [], update: async (id) => void focusedWindows.push(id) },
     tabs: {
       open: openTabs,
-      query: async () => openTabs.map((tab) => ({ ...tab })),
+      query: async (filter = {}) =>
+        openTabs
+          .filter(
+            (tab) => filter.groupId === undefined || tabGroupByTab.get(tab.id) === filter.groupId,
+          )
+          .map((tab) => ({ ...tab, groupId: tabGroupByTab.get(tab.id) ?? -1 })),
       create: async ({ url }) => {
         const tab = { id: nextTabId++, url, windowId: 1 };
         openTabs.push(tab);
@@ -80,16 +96,30 @@ function fakeChrome(stored, session = {}) {
         for (const id of [ids].flat()) {
           const index = openTabs.findIndex((t) => t.id === id);
           if (index >= 0) openTabs.splice(index, 1);
+          tabGroupByTab.delete(id);
         }
       },
       activated,
       ungrouped,
       ungroup: async (ids) => {
-        ungrouped.push(...[ids].flat());
+        for (const id of [ids].flat()) {
+          ungrouped.push(id);
+          tabGroupByTab.delete(id);
+        }
       },
-      get: async (id) =>
-        openTabs.find((t) => t.id === id) ?? { id, url: "https://example.com", windowId: 1 },
-      group: async () => 50,
+      get: async (id) => {
+        const existing = openTabs.find((t) => t.id === id);
+        const groupId = tabGroupByTab.get(id) ?? -1;
+        return existing
+          ? { ...existing, groupId }
+          : { id, url: "https://example.com", windowId: 1, groupId };
+      },
+      group: async ({ tabIds, groupId } = {}) => {
+        const gid = groupId ?? nextGroupId++;
+        if (!tabGroups.has(gid)) tabGroups.set(gid, { id: gid, title: "", color: "blue" });
+        for (const id of [tabIds].flat()) tabGroupByTab.set(id, gid);
+        return gid;
+      },
       onUpdated: listeners(),
       onCreated: listeners(),
       onRemoved: listeners(),
@@ -635,5 +665,81 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     await tick();
     expect((await ask({ type: "status" })).state.label).toBe("Personal (2)");
     expect(chrome.stored.label).toBe("Personal (2)");
+  });
+
+  it("prunes tabs dragged out while disconnected, handles release_tabs, and keeps badge grace across failed retries", async () => {
+    vi.useFakeTimers();
+    const { chrome, ask } = await startWorker();
+    await tick();
+    const ws1 = FakeWebSocket.opened[0];
+    ws1.open();
+    ws1.welcome({ keptAgentTabs: [] });
+    ws1.emit("message", {
+      data: JSON.stringify({
+        id: 1,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: 42 }, "1.3"],
+      }),
+    });
+    ws1.emit("message", {
+      data: JSON.stringify({
+        id: 2,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: 43 }, "1.3"],
+      }),
+    });
+    await tick();
+
+    // Server release_tabs ungroups and removes tab 43.
+    ws1.emit("message", {
+      data: JSON.stringify({ method: "release_tabs", params: { tabIds: [43] } }),
+    });
+    await tick();
+    expect(chrome.tabs.ungrouped).toContain(43);
+    expect(chrome.session.agentTabIds).toEqual([42]);
+
+    // Disconnect and user ungroups tab 42 while offline; reconnect prunes it before hello.
+    ws1.serverClose(1006);
+    await tick();
+    expect(chrome.action.badge.text).toBe("ON");
+    // A failed retry inside the 5s grace window keeps ON until grace expires.
+    await tick(1_500);
+    const ws2 = FakeWebSocket.opened[1];
+    ws2.serverClose(1006);
+    await tick();
+    expect(chrome.action.badge.text).toBe("ON");
+    await tick(4_000);
+    expect(chrome.action.badge.text).toBe("OFF");
+
+    // Ungroup tab 42 while offline, then reconnect: hello must not advertise tab 42.
+    await chrome.tabs.ungroup([42]);
+    await ask({ type: "reconnect" });
+    await tick();
+    const ws3 = FakeWebSocket.opened.at(-1);
+    ws3.open();
+    expect(ws3.sent[0].params.agentTabs).toEqual([]);
+  });
+
+  it("does not let popup status polls bypass 4409 replacement backoff and shows conflict tooltip", async () => {
+    vi.useFakeTimers();
+    const { chrome, ask } = await startWorker();
+    await tick();
+    const ws1 = FakeWebSocket.opened[0];
+    ws1.open();
+    ws1.welcome();
+    ws1.serverClose(4409);
+    await tick();
+    // Popup polls status immediately: must NOT open a second socket ahead of backoff.
+    await ask({ type: "status" });
+    await tick();
+    expect(FakeWebSocket.opened).toHaveLength(1);
+    // Second 4409 stops retries and updates tooltip.
+    await tick(3_000);
+    const ws2 = FakeWebSocket.opened[1];
+    ws2.open();
+    ws2.welcome();
+    ws2.serverClose(4409);
+    await tick();
+    expect(chrome.action.badge.title).toMatch(/duplicate connections/i);
   });
 });

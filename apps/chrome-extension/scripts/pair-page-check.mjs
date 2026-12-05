@@ -23,6 +23,7 @@ const check = (name, ok, detail = "") => {
 const hellos = [];
 const renames = [];
 let activeSocket = null;
+let expectedKeptTabs = [];
 const wss = new WebSocketServer({ host: "127.0.0.1", port: 0 });
 await new Promise((r) => wss.once("listening", r));
 wss.on("connection", (socket) => {
@@ -32,11 +33,17 @@ wss.on("connection", (socket) => {
       socket.close(4401, "pairing code rejected");
     } else if (msg.method === "hello") {
       activeSocket = socket;
-      hellos.push({ label: msg.params.label, sessionId: msg.params.sessionId });
+      const reported = Array.isArray(msg.params.agentTabs) ? msg.params.agentTabs : [];
+      hellos.push({
+        label: msg.params.label,
+        sessionId: msg.params.sessionId,
+        agentTabs: reported,
+      });
+      const kept = reported.filter((id) => expectedKeptTabs.includes(id));
       socket.send(
         JSON.stringify({
           method: "welcome",
-          params: { machine: "Test Mac", heartbeat: true, liveRename: true, keptAgentTabs: [] },
+          params: { machine: "Test Mac", heartbeat: true, liveRename: true, keptAgentTabs: kept },
         }),
       );
     } else if (msg.method === "rename") {
@@ -192,15 +199,54 @@ try {
     `renames=${renames.join(",")}, hellos=${hellos.length} (was ${hellosBeforeRename})`,
   );
 
-  // Transient server drop reconnects with the same sessionId.
+  // Open a real agent tab, attach/group it via the relay, drop the socket, and verify the group survives reconnect.
+  const agentPage = await context.newPage();
+  await agentPage.goto("about:blank");
+  const agentTabId = await worker.evaluate(async () => {
+    const tabs = await chrome.tabs.query({});
+    return tabs.find((t) => t.url === "about:blank")?.id ?? null;
+  });
+  expectedKeptTabs = agentTabId ? [agentTabId] : [];
+  if (agentTabId) {
+    activeSocket?.send(
+      JSON.stringify({
+        id: 901,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: agentTabId }, "1.3"],
+      }),
+    );
+    await popup.waitForTimeout(600);
+  }
+  const groupBeforeDrop = agentTabId
+    ? await worker.evaluate(async (tabId) => {
+        const tab = await chrome.tabs.get(tabId);
+        return tab.groupId;
+      }, agentTabId)
+    : -1;
+  check(
+    "agent tab is placed in a SpecWithCode tab group",
+    groupBeforeDrop > 0,
+    `groupId=${groupBeforeDrop}`,
+  );
+
+  // Transient server drop reconnects with the same sessionId and preserves the grouped agent tab.
   const sessionBeforeDrop = hellos.at(-1)?.sessionId;
   const hellosBeforeDrop = hellos.length;
   activeSocket?.terminate();
   await popup.waitForTimeout(2500);
+  const groupAfterDrop = agentTabId
+    ? await worker.evaluate(async (tabId) => {
+        const tab = await chrome.tabs.get(tabId);
+        return tab.groupId;
+      }, agentTabId)
+    : -1;
   check(
-    "transient drop reconnects with the same sessionId",
-    hellos.length === hellosBeforeDrop + 1 && hellos.at(-1)?.sessionId === sessionBeforeDrop,
-    `sessionId=${hellos.at(-1)?.sessionId}`,
+    "transient drop reconnects with the same sessionId and preserves agent tab group",
+    hellos.length === hellosBeforeDrop + 1 &&
+      hellos.at(-1)?.sessionId === sessionBeforeDrop &&
+      groupAfterDrop === groupBeforeDrop &&
+      hellos.at(-1)?.agentTabs?.includes(agentTabId),
+    `sessionId=${hellos.at(-1)?.sessionId}, groupId=${groupAfterDrop}, agentTabs=${JSON.stringify(hellos.at(-1)?.agentTabs)}`,
   );
 } finally {
   await context.close();

@@ -449,11 +449,12 @@ export const layer = Layer.effect(
     );
     // Chrome is looked for on macOS only; elsewhere the row does not claim it is missing.
     const platform = yield* HostProcessPlatform;
+    const runLogSync = Effect.runSyncWith(yield* Effect.context<never>());
     const logLifecycleEvent = (event: RelayLifecycleEvent) => {
       if (event.kind === "rejected" || event.kind === "replaced") {
-        Effect.runSync(Effect.logWarning("browser relay lifecycle", event));
+        runLogSync(Effect.logWarning("browser relay lifecycle", event));
       } else {
-        Effect.runSync(Effect.logInfo("browser relay lifecycle", event));
+        runLogSync(Effect.logInfo("browser relay lifecycle", event));
       }
     };
     const extension = makeBrowserExtension({

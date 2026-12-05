@@ -149,6 +149,8 @@ export interface RelayProfile {
   readonly extensionVersion: string;
   readonly extensionId: string;
   readonly instanceId: string;
+  /** Random nonce from chrome.storage.session (1.0.8+); null for older extensions. */
+  readonly sessionId: string | null;
   readonly browser: string;
   readonly connectedAt: number;
   readonly attachedTabs: Set<number>;
@@ -169,6 +171,37 @@ export interface RelayProfile {
   personKey: string;
 }
 
+export type RelayCloseClassification =
+  | "unpaired"
+  | "paused"
+  | "replaced"
+  | "rejected"
+  | "not_allowed"
+  | "bad_hello"
+  | "no_heartbeat"
+  | "handshake_timeout"
+  | "reconnect_requested"
+  | "normal"
+  | "going_away"
+  | "abnormal"
+  | "peer_closed";
+
+function classifyCloseReason(code?: number, reason?: string): RelayCloseClassification {
+  if (reason === CLOSE_REASON_UNPAIRED) return "unpaired";
+  if (reason === "paused") return "paused";
+  if (reason === "no heartbeat") return "no_heartbeat";
+  if (reason === "handshake timeout") return "handshake_timeout";
+  if (reason === "reconnect" || reason === "reconnect requested") return "reconnect_requested";
+  if (code === CLOSE_REPLACED) return "replaced";
+  if (code === CLOSE_REJECTED) return "rejected";
+  if (code === CLOSE_NOT_ALLOWED) return "not_allowed";
+  if (code === CLOSE_BAD_HELLO) return "bad_hello";
+  if (code === 1000) return "normal";
+  if (code === 1001) return "going_away";
+  if (code === 1006) return "abnormal";
+  return "peer_closed";
+}
+
 export type RelayLifecycleEvent =
   | {
       readonly kind: "connected" | "reconnected";
@@ -182,12 +215,14 @@ export type RelayLifecycleEvent =
       readonly kind: "replaced";
       readonly profileId: string;
       readonly label: string;
+      readonly code: number;
+      readonly reason: RelayCloseClassification;
       readonly durationMs: number;
     }
   | {
       readonly kind: "rejected";
       readonly code: number;
-      readonly reason: string;
+      readonly reason: RelayCloseClassification;
     }
   | {
       readonly kind: "renamed";
@@ -200,8 +235,7 @@ export type RelayLifecycleEvent =
       readonly profileId: string;
       readonly label: string;
       readonly closeCode?: number;
-      readonly closeReason?: string;
-      readonly reason: string;
+      readonly closeReason: RelayCloseClassification;
       readonly durationMs: number;
     };
 
@@ -365,8 +399,7 @@ export class BrowserRelayHub {
           this.savedTabStates.delete(profile.personKey);
           this.connectCounts.delete(profile.personKey);
         } else if (wasProfile) {
-          const saved = this.savedTabStates.get(profile.personKey);
-          if (saved) saved.updatedAt = this.now();
+          this.snapshotProfileState(profile, this.now());
         }
         this.dropConnection(connection, "The extension disconnected.", {
           ...(closeCode !== undefined ? { closeCode } : {}),
@@ -378,6 +411,19 @@ export class BrowserRelayHub {
     };
   }
 
+  private snapshotProfileState(profile: RelayProfile, now: number) {
+    if (!profile.sessionId) return;
+    this.savedTabStates.delete(profile.personKey);
+    this.savedTabStates.set(profile.personKey, {
+      sessionId: profile.sessionId,
+      agentTabs: new Set(profile.agentTabs),
+      lastTabByThread: new Map(profile.lastTabByThread),
+      tabOwners: new Map(profile.tabOwners),
+      updatedAt: now,
+    });
+    this.pruneSavedTabStates(now);
+  }
+
   private reject(connection: Connection, code: number, reason: string) {
     const profile = connection.profile;
     try {
@@ -386,27 +432,46 @@ export class BrowserRelayHub {
       // Already gone.
     }
     if (code === CLOSE_REPLACED && profile && !connection.closed) {
+      const now = this.now();
+      this.snapshotProfileState(profile, now);
       this.options.onLifecycleEvent?.({
         kind: "replaced",
         profileId: profile.id,
         label: profile.label,
-        durationMs: Math.max(0, this.now() - profile.connectedAt),
+        code: CLOSE_REPLACED,
+        reason: "replaced",
+        durationMs: Math.max(0, now - profile.connectedAt),
       });
       this.dropConnection(connection, reason, { suppressEvent: true });
       return;
     }
     if (!profile && !connection.closed) {
-      this.options.onLifecycleEvent?.({ kind: "rejected", code, reason });
+      this.options.onLifecycleEvent?.({
+        kind: "rejected",
+        code,
+        reason: classifyCloseReason(code, reason),
+      });
     }
     this.dropConnection(connection, reason, { closeCode: code, closeReason: reason });
   }
 
   private pruneSavedTabStates(now: number) {
+    const connectedKeys = new Set<string>();
+    for (const c of this.connections) {
+      if (c.profile) connectedKeys.add(c.profile.personKey);
+    }
     for (const [key, state] of this.savedTabStates) {
+      if (connectedKeys.has(key)) continue;
       if (now - state.updatedAt > SAVED_TAB_STATE_TTL_MS) this.savedTabStates.delete(key);
     }
     while (this.savedTabStates.size > MAX_SAVED_TAB_STATES) {
-      const oldest = this.savedTabStates.keys().next().value;
+      let oldest: string | undefined;
+      for (const key of this.savedTabStates.keys()) {
+        if (!connectedKeys.has(key)) {
+          oldest = key;
+          break;
+        }
+      }
       if (oldest === undefined) break;
       this.savedTabStates.delete(oldest);
     }
@@ -464,7 +529,9 @@ export class BrowserRelayHub {
       }
       // Restore agent tab state only within the same Chrome session (matching sessionId)
       // and only for the intersection of tabs both the server and extension still track.
+      // Live state lives on the connected profile; savedTabStates only holds disconnected snapshots.
       const saved = this.savedTabStates.get(personKey);
+      this.savedTabStates.delete(personKey);
       const agentTabs = new Set<number>();
       const lastTabByThread = new Map<string, number>();
       const tabOwners = new Map<number, TabOwner>();
@@ -480,19 +547,6 @@ export class BrowserRelayHub {
           if (agentTabs.has(tabId)) lastTabByThread.set(threadId, tabId);
         }
       }
-      if (hello.sessionId) {
-        this.savedTabStates.delete(personKey);
-        this.savedTabStates.set(personKey, {
-          sessionId: hello.sessionId,
-          agentTabs,
-          lastTabByThread,
-          tabOwners,
-          updatedAt: now,
-        });
-        this.pruneSavedTabStates(now);
-      } else {
-        this.savedTabStates.delete(personKey);
-      }
       const prevConnects = this.connectCounts.get(personKey) ?? 0;
       this.connectCounts.set(personKey, prevConnects + 1);
       connection.profile = {
@@ -501,6 +555,7 @@ export class BrowserRelayHub {
         extensionVersion: hello.extensionVersion,
         extensionId,
         instanceId: hello.instanceId,
+        sessionId: hello.sessionId || null,
         browser: browserFromUserAgent(hello.userAgent),
         connectedAt: now,
         attachedTabs: new Set(),
@@ -631,6 +686,22 @@ export class BrowserRelayHub {
         this.changed();
         return;
       }
+      case "tab_released": {
+        const tabId =
+          typeof params === "object" &&
+          params !== null &&
+          typeof (params as { tabId?: unknown }).tabId === "number"
+            ? (params as { tabId: number }).tabId
+            : undefined;
+        if (tabId === undefined) return;
+        profile.attachedTabs.delete(tabId);
+        profile.agentTabs.delete(tabId);
+        profile.tabOwners.delete(tabId);
+        for (const [thread, tab] of profile.lastTabByThread)
+          if (tab === tabId) profile.lastTabByThread.delete(thread);
+        this.changed();
+        return;
+      }
     }
   }
 
@@ -669,7 +740,11 @@ export class BrowserRelayHub {
       return;
     }
     const prevLabel = profile.label;
-    const nextLabel = this.uniqueLabel(raw, profile.id);
+    const nextLabel = this.uniqueLabel(
+      raw,
+      profile.id,
+      !profile.instanceId ? profile.extensionId : undefined,
+    );
     if (nextLabel !== prevLabel) {
       // Legacy installs without instanceId key holds and tab state by extensionId + label.
       if (!profile.instanceId) {
@@ -680,7 +755,6 @@ export class BrowserRelayHub {
           if (holds && !this.personHolds.has(newKey)) {
             this.personHolds.delete(oldKey);
             this.personHolds.set(newKey, holds);
-            this.personKeyMoved.set(oldKey, newKey);
           }
           const saved = this.savedTabStates.get(oldKey);
           if (saved && !this.savedTabStates.has(newKey)) {
@@ -692,6 +766,12 @@ export class BrowserRelayHub {
             this.connectCounts.delete(oldKey);
             this.connectCounts.set(newKey, count);
           }
+          const creating = this.personCreates.get(oldKey);
+          if (creating !== undefined) {
+            this.personCreates.delete(oldKey);
+            this.personCreates.set(newKey, (this.personCreates.get(newKey) ?? 0) + creating);
+          }
+          this.personKeyMoved.set(oldKey, newKey);
           profile.personKey = newKey;
         }
       }
@@ -707,14 +787,29 @@ export class BrowserRelayHub {
     this.send(connection, { method: "renamed", params: { label: profile.label } });
   }
 
-  private uniqueLabel(label: string, excludeProfileId?: string) {
+  private uniqueLabel(label: string, excludeProfileId?: string, legacyExtensionId?: string) {
     const taken = new Set(
       [...this.connections].flatMap((c) =>
         c.profile && c.profile.id !== excludeProfileId ? [c.profile.label] : [],
       ),
     );
-    if (!taken.has(label)) return label;
-    for (let i = 2; ; i++) if (!taken.has(`${label} (${i})`)) return `${label} (${i})`;
+    // For legacy installs without instanceId, also avoid colliding with disconnected legacy keys.
+    if (legacyExtensionId) {
+      const prefix = `${legacyExtensionId}\u0000`;
+      for (const key of this.personHolds.keys()) {
+        if (key.startsWith(prefix)) taken.add(key.slice(prefix.length));
+      }
+      for (const key of this.savedTabStates.keys()) {
+        if (key.startsWith(prefix)) taken.add(key.slice(prefix.length));
+      }
+    }
+    const base = label.slice(0, 60);
+    if (!taken.has(base)) return base;
+    for (let i = 2; ; i++) {
+      const suffix = ` (${i})`;
+      const candidate = `${base.slice(0, Math.max(1, 60 - suffix.length))}${suffix}`;
+      if (!taken.has(candidate)) return candidate;
+    }
   }
 
   private dropConnection(
@@ -744,8 +839,7 @@ export class BrowserRelayHub {
           profileId: connection.profile.id,
           label: connection.profile.label,
           ...(meta?.closeCode !== undefined ? { closeCode: meta.closeCode } : {}),
-          ...(meta?.closeReason !== undefined ? { closeReason: meta.closeReason } : {}),
-          reason,
+          closeReason: classifyCloseReason(meta?.closeCode, meta?.closeReason),
           durationMs: Math.max(0, now - connection.profile.connectedAt),
         });
       }
@@ -958,15 +1052,21 @@ export class BrowserRelayHub {
     return () => {
       if (ended) return;
       ended = true;
-      const left = (this.personCreates.get(key) ?? 1) - 1;
-      if (left <= 0) this.personCreates.delete(key);
-      else this.personCreates.set(key, left);
+      const currentKey = profile.personKey;
+      const left = (this.personCreates.get(currentKey) ?? 1) - 1;
+      if (left <= 0) this.personCreates.delete(currentKey);
+      else this.personCreates.set(currentKey, left);
     };
   }
 
-  /** The connected profile of an install, after any reconnect. */
+  /** The connected profile of an install, after any reconnect or rename. */
   profileByPersonKey(personKey: string): RelayProfile | undefined {
-    const key = this.personKeyMoved.get(personKey) ?? personKey;
+    let key = personKey;
+    const seen = new Set<string>();
+    while (this.personKeyMoved.has(key) && !seen.has(key)) {
+      seen.add(key);
+      key = this.personKeyMoved.get(key)!;
+    }
     return this.profiles().find((profile) => profile.personKey === key);
   }
 
@@ -1050,32 +1150,53 @@ export class BrowserRelayHub {
   async stop(profileId: string, threadId?: string) {
     const profile = this.profiles().find((p) => p.id === profileId);
     if (!profile) return;
-    const tabs =
-      threadId === undefined
-        ? // A person's sign-in tab is not the agents' to stop.
-          [...profile.attachedTabs].filter((tabId) => !profile.personTabs.has(tabId))
-        : [...profile.tabOwners].flatMap(([tabId, owner]) =>
-            owner.threadId === threadId ? [tabId] : [],
-          );
+    const tabSet = new Set<number>();
     if (threadId === undefined) {
+      // A person's sign-in tab is not the agents' to stop.
+      for (const tabId of profile.attachedTabs)
+        if (!profile.personTabs.has(tabId)) tabSet.add(tabId);
+      for (const tabId of profile.agentTabs) if (!profile.personTabs.has(tabId)) tabSet.add(tabId);
+      for (const tabId of profile.tabOwners.keys())
+        if (!profile.personTabs.has(tabId)) tabSet.add(tabId);
       profile.tabOwners.clear();
       profile.lastTabByThread.clear();
+      profile.agentTabs.clear();
+      this.savedTabStates.delete(profile.personKey);
     } else {
-      for (const tabId of tabs) profile.tabOwners.delete(tabId);
+      for (const [tabId, owner] of profile.tabOwners)
+        if (owner.threadId === threadId && !profile.personTabs.has(tabId)) tabSet.add(tabId);
+      const last = profile.lastTabByThread.get(threadId);
+      if (last !== undefined && !profile.personTabs.has(last)) tabSet.add(last);
+      for (const tabId of tabSet) {
+        profile.tabOwners.delete(tabId);
+        profile.agentTabs.delete(tabId);
+      }
       profile.lastTabByThread.delete(threadId);
     }
+    const tabs = [...tabSet];
+    const attachedToDetach = tabs.filter((tabId) => profile.attachedTabs.has(tabId));
     await Promise.allSettled(
-      tabs
-        .filter((tabId) => profile.attachedTabs.has(tabId))
-        .map((tabId) => this.call(profileId, "chrome.debugger.detach", [{ tabId }], 5_000)),
+      attachedToDetach.map((tabId) =>
+        this.call(profileId, "chrome.debugger.detach", [{ tabId }], 5_000),
+      ),
     );
     for (const tabId of tabs) profile.attachedTabs.delete(tabId);
+    // Notify the extension to ungroup and drop any restored (unattached) agent tabs too.
+    if (tabs.length > 0) {
+      try {
+        const connection = this.connectionFor(profileId);
+        this.send(connection, { method: "release_tabs", params: { tabIds: tabs } });
+      } catch {
+        // Disconnected during stop.
+      }
+    }
     this.changed();
   }
 
   /**
    * Let go of every tab held by threads whose key starts with `prefix`, idle
-   * or not, in every profile. The tabs stay open for the user.
+   * or not, in every profile (including disconnected saved session snapshots).
+   * The tabs stay open for the user.
    */
   async stopThreadsWithPrefix(prefix: string) {
     for (const profile of this.profiles()) {
@@ -1085,6 +1206,22 @@ export class BrowserRelayHub {
       for (const threadId of profile.lastTabByThread.keys())
         if (threadId.startsWith(prefix)) threads.add(threadId);
       for (const threadId of threads) await this.stop(profile.id, threadId);
+    }
+    for (const saved of this.savedTabStates.values()) {
+      const removedTabs = new Set<number>();
+      for (const [tabId, owner] of saved.tabOwners) {
+        if (owner.threadId.startsWith(prefix)) {
+          saved.tabOwners.delete(tabId);
+          removedTabs.add(tabId);
+        }
+      }
+      for (const [threadId, tabId] of saved.lastTabByThread) {
+        if (threadId.startsWith(prefix)) {
+          saved.lastTabByThread.delete(threadId);
+          removedTabs.add(tabId);
+        }
+      }
+      for (const tabId of removedTabs) saved.agentTabs.delete(tabId);
     }
   }
 

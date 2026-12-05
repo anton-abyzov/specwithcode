@@ -524,4 +524,72 @@ describe("reconnect tab state, live rename and lifecycle events", () => {
     expect(welcome.params.keptAgentTabs).toEqual([55]);
     expect(hub.heldForPerson(hub.profiles()[0]!, 77)).toBe(true);
   });
+
+  it("handles tab_released, stop/stopThreadsWithPrefix cleanup, CLOSE_REPLACED snapshots, and multi-rename", async () => {
+    const events: RelayLifecycleEvent[] = [];
+    const hub = new BrowserRelayHub({
+      verifyToken: (t) => t === "secret-tok",
+      machineName: () => "M5",
+      onLifecycleEvent: (e) => events.push(e),
+    });
+
+    // 1. tab_released clears agentTabs, tabOwners and lastTabByThread even when not debugger-attached.
+    const first = openProfile(hub, { sessionId: "sess-r", agentTabs: [] });
+    const p1 = hub.profiles()[0]!;
+    p1.agentTabs.add(11);
+    p1.agentTabs.add(12);
+    hub.claimTab(p1, "thread-x", 11);
+    hub.claimTab(p1, "thread-x", 12);
+    first.session.receive(JSON.stringify({ method: "tab_released", params: { tabId: 11 } }));
+    expect([...p1.agentTabs]).toEqual([12]);
+    expect(hub.tabOwner(p1, 11)).toBeNull();
+
+    // 2. CLOSE_REPLACED snapshots tab state before dropping the old socket so the new socket inherits it.
+    const second = openProfile(hub, { sessionId: "sess-r", agentTabs: [12] });
+    const welcome2 = second.sent.find((m) => m.method === "welcome") as {
+      params: { keptAgentTabs: number[] };
+    };
+    expect(welcome2.params.keptAgentTabs).toEqual([12]);
+    expect(
+      events.some((e) => e.kind === "replaced" && e.code === 4409 && e.reason === "replaced"),
+    ).toBe(true);
+
+    // 3. stop() clears agentTabs and sends release_tabs to the extension.
+    await hub.stop(hub.profiles()[0]!.id);
+    expect(second.sent.some((m) => m.method === "release_tabs")).toBe(true);
+
+    // 4. stopThreadsWithPrefix clears disconnected savedTabStates for matching threads.
+    const third = openProfile(hub, { sessionId: "sess-s", agentTabs: [] });
+    const p3 = hub.profiles()[0]!;
+    p3.agentTabs.add(21);
+    hub.claimTab(p3, "prefix-1", 21);
+    third.session.closed("arbitrary secret reason", 1006);
+    // Peer-supplied close reason is classified, never logged verbatim.
+    expect(JSON.stringify(events)).not.toContain("arbitrary secret reason");
+    await hub.stopThreadsWithPrefix("prefix-");
+    const fourth = openProfile(hub, { sessionId: "sess-s", agentTabs: [21] });
+    const welcome4 = fourth.sent.find((m) => m.method === "welcome") as {
+      params: { keptAgentTabs: number[] };
+    };
+    expect(welcome4.params.keptAgentTabs).toEqual([]);
+
+    // 5. Multiple legacy renames resolve transitively and uniqueLabel caps at 60 chars.
+    const legacy = openProfile(hub, { instanceId: "", label: "A", agentTabs: [] });
+    const lp = hub.profiles().find((p) => p.label === "A")!;
+    const keyA = lp.personKey;
+    const endCreate = hub.beginPersonCreate(lp);
+    legacy.session.receive(JSON.stringify({ method: "rename", params: { label: "B" } }));
+    legacy.session.receive(JSON.stringify({ method: "rename", params: { label: "C" } }));
+    expect(hub.profileByPersonKey(keyA)).toBe(lp);
+    expect(() => hub.claimTab(lp, "thread-other", 99)).toThrow();
+    endCreate();
+    expect(() => hub.claimTab(lp, "thread-other", 99)).not.toThrow();
+
+    const longName = "X".repeat(60);
+    openProfile(hub, { instanceId: "inst-long-1", label: longName, agentTabs: [] });
+    openProfile(hub, { instanceId: "inst-long-2", label: longName, agentTabs: [] });
+    const dup = hub.profiles().find((p) => p.instanceId === "inst-long-2")!;
+    expect(dup.label.length).toBeLessThanOrEqual(60);
+    expect(dup.label.endsWith(" (2)")).toBe(true);
+  });
 });
