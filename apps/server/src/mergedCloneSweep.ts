@@ -183,7 +183,11 @@ export async function findClones(
       }
       if (depth >= maxDepth) continue;
       for (const entry of entries)
-        if (entry.isDirectory() && !entry.isSymbolicLink() && entry.name !== "node_modules")
+        if (
+          entry.isDirectory() &&
+          !entry.isSymbolicLink() &&
+          !isOpaqueFolder(NodePath.join(folder, entry.name))
+        )
           pending.push([NodePath.join(folder, entry.name), depth + 1]);
     }
   }
@@ -337,9 +341,7 @@ export function lsofSpellings(path: string): ReadonlyArray<string> {
     ...new Set(
       styles.map((style) =>
         bytes
-          .map((byte) =>
-            byte >= 0x20 && byte < 0x7f ? String.fromCharCode(byte) : style(byte),
-          )
+          .map((byte) => (byte >= 0x20 && byte < 0x7f ? String.fromCharCode(byte) : style(byte)))
           .join(""),
       ),
     ),
@@ -644,7 +646,7 @@ export interface DependencyPruneDecision extends CloneCandidate {
  * symlinked `node_modules` is not an install of this copy, and in a clone a
  * `node_modules` with a tracked file in it is source, not an install.
  */
-async function findDependencyInstalls(
+export async function findDependencyInstalls(
   tree: string,
   kind: CloneCandidate["kind"],
 ): Promise<ReadonlyArray<string>> {
@@ -689,7 +691,7 @@ async function findDependencyInstalls(
 }
 
 /** Written by pnpm, npm and yarn at the end of every install. */
-const INSTALL_STATE_FILES = [".modules.yaml", ".package-lock.json", ".yarn-integrity"];
+export const INSTALL_STATE_FILES = [".modules.yaml", ".package-lock.json", ".yarn-integrity"];
 /** With one of these in the copy, the same install can be made again. */
 const LOCKFILES = [
   "pnpm-lock.yaml",
@@ -737,7 +739,7 @@ async function onlyLinks(install: string): Promise<boolean> {
  * never followed. An install or `.git/objects` counts by its own time only
  * (`isOpaqueFolder`), which is what an install in progress or a commit moves.
  */
-async function changedAfter(
+export async function changedAfter(
   tree: string,
   cutoff: number,
   timeOf: (stat: NodeFS.Stats) => number,
@@ -796,22 +798,29 @@ export async function decideDependencyPrune(
 ): Promise<DependencyPruneDecision | null> {
   const tree = decision.path;
   if (decision.action === "remove") return null;
-  if (
-    decision.kind === "clone" &&
-    !(
-      decision.origin !== null && context.registeredRemotes.has(normalizeRemoteUrl(decision.origin))
-    )
-  ) {
+  if (decision.kind === "clone") {
     try {
-      // A linked worktree or submodule belongs to another repository's folder.
+      // A linked worktree or submodule belongs to another repository's folder
+      // (managed worktree dependency pruning is governed by worktreeCleanupSweep).
       if (!NodeFS.lstatSync(NodePath.join(tree, ".git")).isDirectory()) return null;
-      const manifest = JSON.parse(
-        await NodeFS.promises.readFile(NodePath.join(tree, "package.json"), "utf8"),
-      ) as { name?: unknown };
-      if (typeof manifest.name !== "string") return null;
-      if (!(context.sourceTreeNames ?? []).includes(manifest.name)) return null;
     } catch {
       return null;
+    }
+    if (
+      !(
+        decision.origin !== null &&
+        context.registeredRemotes.has(normalizeRemoteUrl(decision.origin))
+      )
+    ) {
+      try {
+        const manifest = JSON.parse(
+          await NodeFS.promises.readFile(NodePath.join(tree, "package.json"), "utf8"),
+        ) as { name?: unknown };
+        if (typeof manifest.name !== "string") return null;
+        if (!(context.sourceTreeNames ?? []).includes(manifest.name)) return null;
+      } catch {
+        return null;
+      }
     }
   }
   try {
@@ -951,18 +960,26 @@ export function cloneSweepLivePaths(
   ];
 }
 
-/** Where clones are looked for: the app's scratch folder, the system temp folders, and each project's `scratch` and `.artifacts`. */
+/**
+ * Where clones are looked for: the app's scratch folder, managed worktrees
+ * folders (for stray full clones beside linked worktrees), the system temp
+ * folders, and each project's `scratch` and `.artifacts`.
+ */
 export function cloneSweepRoots(
   home: string,
   projectRoots: ReadonlyArray<string>,
+  worktreeRoots: ReadonlyArray<string> = [NodePath.join(home, "worktrees")],
 ): ReadonlyArray<string> {
   return [
-    NodePath.join(home, "scratch"),
-    NodeOS.tmpdir(),
-    ...(NodePath.sep === "/" ? ["/tmp"] : []),
-    ...projectRoots.flatMap((root) => [
-      NodePath.join(root, "scratch"),
-      NodePath.join(root, ".artifacts"),
+    ...new Set([
+      NodePath.join(home, "scratch"),
+      ...worktreeRoots,
+      NodeOS.tmpdir(),
+      ...(NodePath.sep === "/" ? ["/tmp"] : []),
+      ...projectRoots.flatMap((root) => [
+        NodePath.join(root, "scratch"),
+        NodePath.join(root, ".artifacts"),
+      ]),
     ]),
   ];
 }

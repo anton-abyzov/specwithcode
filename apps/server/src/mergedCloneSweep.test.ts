@@ -484,8 +484,54 @@ describe("merged clone sweep", () => {
     assert.strictEqual(normalizeRemoteUrl("/srv/git/app.git/"), "/srv/git/app");
     const roots = cloneSweepRoots("/home/app", ["/work/project"]);
     assert.include(roots, NodePath.join("/home/app", "scratch"));
+    assert.include(roots, NodePath.join("/home/app", "worktrees"));
     assert.include(roots, NodePath.join("/work/project", "scratch"));
     assert.include(roots, NodePath.join("/work/project", ".artifacts"));
+    const customRoots = cloneSweepRoots("/home/app", [], ["/srv/worktrees", "/srv/worktrees"]);
+    assert.strictEqual(customRoots.filter((entry) => entry === "/srv/worktrees").length, 1);
+    assert.notInclude(customRoots, NodePath.join("/home/app", "worktrees"));
+  });
+
+  it("sweeps stray full clones under worktrees/ while leaving linked worktrees and project buckets untouched", async () => {
+    const worktrees = NodePath.join(root, "managed-worktrees");
+    const bucket = NodePath.join(worktrees, "widgets");
+    const stray = NodePath.join(bucket, "stray-clone");
+    const linked = NodePath.join(bucket, "linked-wt");
+    NodeFS.mkdirSync(bucket, { recursive: true });
+    git(bucket, "clone", "--quiet", origin, stray);
+    age(stray);
+    const backing = clone();
+    git(backing, "worktree", "add", "--quiet", "--detach", linked, "HEAD");
+    NodeFS.writeFileSync(NodePath.join(linked, "yarn.lock"), "");
+    const linkedModules = NodePath.join(linked, "node_modules");
+    NodeFS.mkdirSync(NodePath.join(linkedModules, "left-pad"), { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(linkedModules, ".modules.yaml"), "layoutVersion: 5\n");
+    const oldAt = (Date.now() - 2 * 24 * 60 * 60_000) / 1000;
+    const ageAll = (target: string) => {
+      const stat = NodeFS.lstatSync(target);
+      if (stat.isDirectory())
+        for (const name of NodeFS.readdirSync(target)) ageAll(NodePath.join(target, name));
+      NodeFS.lutimesSync(target, oldAt, oldAt);
+    };
+    ageAll(linked);
+
+    const ctx = context({ changedAt: (stat) => stat.mtimeMs });
+    const plan = await planCloneSweep([worktrees], ctx);
+    const strayDecision = plan.find((entry) => entry.path === stray)!;
+    const linkedDecision = plan.find((entry) => entry.path === linked)!;
+    assert.strictEqual(strayDecision.action, "remove");
+    assert.strictEqual(linkedDecision.action, "keep");
+    assert.include(linkedDecision.reason, "linked worktree");
+    // Even if a linked worktree has a matching registered origin, decideDependencyPrune leaves it to worktreeCleanupSweep.
+    assert.isNull(await decideDependencyPrune({ ...linkedDecision, origin }, ctx));
+    assert.isNull(await decideDependencyPrune(linkedDecision, ctx));
+
+    const removed = await removeClone(strayDecision, ctx);
+    assert.strictEqual(removed.result, "removed");
+    assert.isUndefined(removed.removedParent);
+    assert.isFalse(NodeFS.existsSync(stray));
+    assert.isTrue(NodeFS.existsSync(bucket));
+    assert.isTrue(NodeFS.existsSync(NodePath.join(linkedModules, ".modules.yaml")));
   });
   describe("dependency installs of copies that stay", () => {
     const DAY = 24 * 60 * 60_000;
