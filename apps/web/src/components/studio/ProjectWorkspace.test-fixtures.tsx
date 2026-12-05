@@ -841,12 +841,9 @@ vi.mock("../../studio/useProjectAttention", async (importOriginal) => {
   };
 });
 vi.mock("../../studio/fleet", () => ({
-  REMOTE_WORKERS_REFRESH_MS: 10_000,
   useProjectRemoteWorkers: () => ({
     workers: [],
     loaded: true,
-    available: false,
-    refresh: () => {},
   }),
   useStudioFleet: () => ({ snapshot: null, loading: false, failed: false, refresh: () => {} }),
 }));

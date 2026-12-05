@@ -368,6 +368,27 @@ it("leaves the resolved-chats switch out of a project's settings", () => {
   expect(JSON.stringify(renderer.toJSON())).not.toContain("Delete worktrees of resolved chats");
 });
 
+it("updates merged clone cleanup only for machine settings", () => {
+  oneMachine();
+  act(() => {
+    renderer = create(<StorageSettingsPanel />);
+  });
+  const control = renderer.root
+    .findAllByProps({ "aria-label": "Delete merged scratch clones" })
+    .find((node) => typeof node.props.onCheckedChange === "function")!;
+  expect(control.props.checked).toBe(true);
+  act(() => control.props.onCheckedChange(false));
+  expect(state.update).toHaveBeenCalledWith({ storageCleanup: { removeMergedClones: false } });
+  state.member = {
+    environmentId: EnvironmentId.make("fixture"),
+    workspaceSettings: DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+  };
+  act(() => renderer.update(<StorageSettingsPanel />));
+  expect(
+    renderer.root.findAllByProps({ "aria-label": "Delete merged scratch clones" }),
+  ).toHaveLength(0);
+});
+
 it("no longer promises that an open chat always keeps its folder", () => {
   oneMachine();
   act(() => {

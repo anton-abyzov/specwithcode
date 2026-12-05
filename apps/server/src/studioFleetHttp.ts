@@ -1071,6 +1071,11 @@ export const layer = HttpApiBuilder.group(
             yield* requireEnvironmentScope(AuthOrchestrationReadScope);
             yield* noStore;
             const remote = yield* RemoteWorkers.RemoteWorkers;
+            if (query.projectIds !== undefined) {
+              const projectIds = [...new Set([query.projectId, ...query.projectIds])];
+              const projects = yield* remote.workersForProjects(projectIds);
+              return { workers: projects[0]?.workers ?? [], projects };
+            }
             return { workers: yield* remote.workersForProject(query.projectId) };
           }),
         )
