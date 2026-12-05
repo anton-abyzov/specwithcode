@@ -759,6 +759,13 @@ const make = Effect.gen(function* () {
     const nowSeconds = Math.floor(now.epochMilliseconds / 1_000);
     const descriptor = yield* environment.getDescriptor;
     const hardwareIdentity = yield* linkHardwareIdentity(request.challenge);
+    const scopes = linkProofScopes(request);
+    // Not salted per account: the relay stores only its own peppered hash of
+    // it, to allow one free account's managed links per install. Sent only
+    // with a managed link, the one thing it gates.
+    const installIdentity = scopes.includes("managed_tunnels")
+      ? yield* machineHardwareIdentity.get
+      : null;
     const payload = {
       iss: `studio-env:${descriptor.environmentId}`,
       aud: normalizeRelayIssuer(request.relayIssuer),
@@ -772,9 +779,10 @@ const make = Effect.gen(function* () {
       environmentPublicKey: normalizePemForSignedPayload(keyPair.publicKey),
       endpoint: request.endpoint,
       origin: request.origin,
-      scopes: linkProofScopes(request),
+      scopes,
       // Lets the relay replace this account's older record for this machine.
       ...(hardwareIdentity === null ? {} : { hardwareIdentity }),
+      ...(installIdentity === null ? {} : { installIdentity }),
     } satisfies RelayEnvironmentLinkProofPayload;
     return yield* signRelayJwt({
       privateKey: keyPair.privateKey,

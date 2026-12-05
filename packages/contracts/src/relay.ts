@@ -382,6 +382,12 @@ export const RelayEnvironmentLinkProofPayload = Schema.Struct({
   scopes: Schema.Array(RelayEnvironmentLinkScope),
   /** Lets the relay replace this account's older link for the same machine. */
   hardwareIdentity: Schema.optionalKey(RelayEnvironmentHardwareIdentity),
+  /**
+   * The machine's own hash of its hardware id and home folder, not salted per
+   * account. The relay stores only a peppered hash of it, to allow one free
+   * account's managed links per install.
+   */
+  installIdentity: Schema.optionalKey(RelayEnvironmentHardwareIdentity),
 });
 export type RelayEnvironmentLinkProofPayload = typeof RelayEnvironmentLinkProofPayload.Type;
 
@@ -640,6 +646,20 @@ export const RelayEnvironmentLinkLimitReason = Schema.Literals([
 ]);
 export type RelayEnvironmentLinkLimitReason = typeof RelayEnvironmentLinkLimitReason.Type;
 
+/**
+ * A narrower reason, for clients that know it: the kill switch is on, the
+ * shared free pool is full, the account has no verified email, or another
+ * free account already has managed links from this install. Older clients
+ * ignore it and read `reason`.
+ */
+export const RelayEnvironmentLinkLimitDetail = Schema.Literals([
+  "links_disabled",
+  "free_pool_full",
+  "email_unverified",
+  "second_free_account",
+]);
+export type RelayEnvironmentLinkLimitDetail = typeof RelayEnvironmentLinkLimitDetail.Type;
+
 export class RelayEnvironmentLinkLimitExceededError extends Schema.TaggedError<RelayEnvironmentLinkLimitExceededError>()(
   "RelayEnvironmentLinkLimitExceededError",
   {
@@ -647,6 +667,7 @@ export class RelayEnvironmentLinkLimitExceededError extends Schema.TaggedError<R
     maxTunnels: Schema.Number,
     // Older relays send no reason; treat a missing one as the account limit.
     reason: Schema.optionalKey(RelayEnvironmentLinkLimitReason),
+    detail: Schema.optionalKey(RelayEnvironmentLinkLimitDetail),
     traceId: TrimmedNonEmptyString,
   },
   { httpApiStatus: 403 },

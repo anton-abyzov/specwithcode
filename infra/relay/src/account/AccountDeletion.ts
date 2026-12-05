@@ -26,6 +26,8 @@ import {
   relayManagedEndpointAllocations,
   relayAdminActions,
   relayManagedTunnelLimits,
+  relayConnectEntitlementEvents,
+  relayConnectEntitlements,
   relayClientKeys,
   relayMobileDeviceRemovals,
   relayMobileDevices,
@@ -170,6 +172,13 @@ export const layerAccountRecords = Layer.effect(
           db
             .delete(relayManagedTunnelLimits)
             .where(and(eq(relayManagedTunnelLimits.userId, userId), noAllocation)),
+          // Extra links bought or granted go with the account, and so does their history.
+          db
+            .delete(relayConnectEntitlements)
+            .where(and(eq(relayConnectEntitlements.userId, userId), noAllocation)),
+          db
+            .delete(relayConnectEntitlementEvents)
+            .where(and(eq(relayConnectEntitlementEvents.userId, userId), noAllocation)),
           // What an owner did to this account names its machines and phones, so
           // it goes with the account. What this person did as an owner stays.
           db
