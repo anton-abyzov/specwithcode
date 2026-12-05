@@ -438,6 +438,10 @@ function BoardCards({
   // While the threads are read again the choice holds, so the board does not
   // widen and narrow under the person. A choice stays valid as the only entry.
   const offered = machineOptions.some((option) => option.id === machineChoice);
+  const filterableMachines = useMemo(
+    () => new Set(machineOptions.map((option) => option.id)),
+    [machineOptions],
+  );
   const machine = offered || !working.answered ? machineChoice : null;
   if (machineChoice !== null && !offered && board !== null && working.answered)
     setMachineChoice(null);
@@ -710,13 +714,24 @@ function BoardCards({
               viewId={viewId}
               pullRequestStates={pullRequestStates}
               selectedMachine={machine ?? undefined}
+              filterableMachines={
+                group !== "done" &&
+                showMachines &&
+                working.answered &&
+                (machineOptions.length > 1 || machine !== null)
+                  ? filterableMachines
+                  : undefined
+              }
               moving={movingId === card.incrementId}
               dragging={draggedId === card.incrementId}
               onOpen={openCard}
               onOpenThread={onOpenThread}
               onOpenLink={onOpenLink}
               onPickMachine={
-                showMachines && working.answered && machineOptions.length > 1
+                group !== "done" &&
+                showMachines &&
+                working.answered &&
+                (machineOptions.length > 1 || machine !== null)
                   ? (machineId) =>
                       setMachineChoice((current) => (current === machineId ? null : machineId))
                   : undefined

@@ -20,6 +20,7 @@ import { useEnvironments } from "../../../state/environments";
 import { useMachineIdentities } from "../../../studio/machineIdentity";
 import { useMachineNicknames } from "../../../studio/machineNickname";
 import { BOARD_CARD_THREADS, boardThreadOrder } from "../../../studio/projectBoardModel";
+import { threadAttentionNote } from "../../../studio/projectWorkspaceModel";
 import {
   THREAD_TONE_LABELS,
   threadStatusWord,
@@ -380,12 +381,14 @@ export function BoardThreadLines({
   threads,
   showMachine,
   selectedMachine,
+  filterableMachines,
   onOpen,
   onPickMachine,
 }: {
   threads: ReadonlyArray<BoardThread>;
   showMachine: boolean;
   selectedMachine?: string | undefined;
+  filterableMachines?: ReadonlySet<string> | undefined;
   onOpen: (thread: EnvironmentThreadShell) => void;
   onPickMachine?: ((machineId: string) => void) | undefined;
 }) {
@@ -396,10 +399,23 @@ export function BoardThreadLines({
   return (
     <ul className="sws-board-threads" aria-label="Threads on this increment">
       {shown.map((entry) => {
-        const tooltipParts = [entry.thread.title];
-        if (entry.status) tooltipParts.push(entry.status);
+        const fullAsk = threadAttentionNote(entry.thread)?.trim() || null;
+        const statusDetail =
+          fullAsk && entry.status
+            ? entry.status.includes(" · ")
+              ? `${entry.status.slice(0, entry.status.indexOf(" · "))} · ${fullAsk}`
+              : `${entry.status} · ${fullAsk}`
+            : (entry.status ?? THREAD_TONE_LABELS[entry.tone]);
+        const tooltipParts = [entry.thread.title, statusDetail];
         if (entry.boundTaskId) tooltipParts.push(`Task ${entry.boundTaskId}`);
-        if (showMachine || entry.machine.moved) tooltipParts.push(entry.machine.description);
+        tooltipParts.push(entry.machine.description);
+        const tooltipText = tooltipParts.join(" · ");
+        const canPickMachine =
+          onPickMachine !== undefined &&
+          (selectedMachine === entry.machine.executionMachineId ||
+            (entry.tone !== "resolved" &&
+              (filterableMachines === undefined ||
+                filterableMachines.has(entry.machine.executionMachineId))));
         return (
           <li key={`${entry.thread.environmentId}:${entry.thread.id}`}>
             <Tooltip>
@@ -418,18 +434,33 @@ export function BoardThreadLines({
                   <span className="sws-dot" data-tone={entry.tone} aria-hidden />
                   <span className="sws-board-thread-title">{entry.thread.title}</span>
                 </span>
-                {entry.status ? (
-                  <span className="sws-board-thread-status">{entry.status}</span>
-                ) : null}
               </TooltipTrigger>
-              <TooltipPopup side="bottom">{tooltipParts.join(" · ")}</TooltipPopup>
+              <TooltipPopup side="bottom">{tooltipText}</TooltipPopup>
             </Tooltip>
             {showMachine || entry.machine.moved ? (
               <BoardMachineMark
                 thread={entry}
                 selected={selectedMachine === entry.machine.executionMachineId}
-                onPickMachine={onPickMachine}
+                onPickMachine={canPickMachine ? onPickMachine : undefined}
               />
+            ) : null}
+            {entry.status ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      className="sws-board-thread-status"
+                      data-tone={entry.tone}
+                      aria-label={`Open thread ${entry.thread.title}: ${entry.status}`}
+                      onClick={() => onOpen(entry.thread)}
+                    />
+                  }
+                >
+                  {entry.status}
+                </TooltipTrigger>
+                <TooltipPopup side="bottom">{tooltipText}</TooltipPopup>
+              </Tooltip>
             ) : null}
           </li>
         );

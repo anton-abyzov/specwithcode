@@ -53,6 +53,7 @@ export interface BoardCardProps {
   pullRequestStates?: ReadonlyMap<string, string> | undefined;
   /** Machine filter currently active on the board, when any. */
   selectedMachine?: string | undefined;
+  filterableMachines?: ReadonlySet<string> | undefined;
   /** True while this card has a move request in flight. */
   moving?: boolean | undefined;
   /** True while this card is being dragged. */
@@ -77,6 +78,7 @@ export function BoardCard({
   viewId,
   pullRequestStates,
   selectedMachine,
+  filterableMachines,
   moving,
   dragging,
   onOpen,
@@ -334,7 +336,13 @@ export function BoardCard({
             {boardSourceLine(card.source, tx)}
           </TooltipTrigger>
           <TooltipPopup side="bottom">
-            {`${boardSourceLine(card.source, tx)} — ${boardSourceTitle(tx)} Click to inspect provenance.`}
+            {[
+              boardSourceLine(card.source, tx),
+              card.specPath,
+              `${boardSourceTitle(tx)} Click to inspect provenance.`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </TooltipPopup>
         </Tooltip>
       ) : null}
@@ -375,15 +383,24 @@ export function BoardCard({
           ) : null}
           {shownReasons.map((reason) => (
             <li key={reason.taskId ?? "paused"} className="sws-board-reason">
-              <button
-                type="button"
-                className="sws-board-reason-trigger"
-                onClick={() => onOpen(card.incrementId)}
-              >
-                <span className="sws-board-reason-text">
-                  <strong>{reason.label}</strong> {reason.text}
-                </span>
-              </button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      className="sws-board-reason-trigger"
+                      onClick={() => onOpen(card.incrementId)}
+                    />
+                  }
+                >
+                  <span className="sws-board-reason-text">
+                    <strong>{reason.label}</strong> {reason.text}
+                  </span>
+                </TooltipTrigger>
+                <TooltipPopup side="bottom">
+                  {`${reason.label} ${reason.text} — click to open increment`}
+                </TooltipPopup>
+              </Tooltip>
             </li>
           ))}
           {moreReasons > 0 ? (
@@ -403,6 +420,7 @@ export function BoardCard({
         threads={threads}
         showMachine={colored}
         selectedMachine={selectedMachine}
+        filterableMachines={filterableMachines}
         onOpen={onOpenThread}
         onPickMachine={onPickMachine}
       />

@@ -272,7 +272,7 @@ button.sws-board-card-open {
   align-items: center;
   justify-content: flex-end;
   gap: 5px 6px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   min-width: 0;
   max-width: 100%;
 }
@@ -281,6 +281,7 @@ button.sws-board-card-open {
   align-items: center;
   gap: 4px;
   flex-wrap: nowrap;
+  flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
 }
@@ -520,19 +521,21 @@ button.sws-board-legend-entry:hover {
   min-width: 0;
 }
 .sws-board-threads li {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 6px;
+  row-gap: 1px;
+  align-items: center;
   min-width: 0;
   max-width: 100%;
 }
 .sws-board-thread {
-  flex: 1;
+  grid-column: 1;
   min-width: 0;
   padding: 3px 4px;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 6px;
   border-radius: var(--radius-sm);
   font-size: var(--text-xs);
   text-align: left;
@@ -540,6 +543,7 @@ button.sws-board-legend-entry:hover {
   overflow: hidden;
 }
 .sws-board-thread:hover,
+.sws-board-thread-status:hover,
 .sws-board-thread-more:hover {
   background: var(--accent);
 }
@@ -559,23 +563,31 @@ button.sws-board-legend-entry:hover {
   color: var(--foreground);
 }
 .sws-board-thread-status {
+  grid-column: 1 / -1;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
-  padding-left: 14px;
+  width: 100%;
+  min-width: 0;
+  padding: 1px 4px 3px 18px;
+  border-radius: var(--radius-sm);
   font-size: var(--text-2xs);
   line-height: 1.35;
+  text-align: left;
   color: var(--muted-foreground);
+  cursor: pointer;
 }
-.sws-board-thread[data-tone="waiting"] .sws-board-thread-status {
+.sws-board-thread-status[data-tone="waiting"] {
   color: var(--shell-waiting);
 }
-.sws-board-thread[data-tone="failed"] .sws-board-thread-status {
+.sws-board-thread-status[data-tone="failed"] {
   color: var(--destructive-foreground);
 }
 .sws-board-thread-more {
+  grid-column: 1 / -1;
+  justify-self: start;
   padding: 2px 4px 2px 17px;
   border-radius: var(--radius-sm);
   font-size: var(--text-xs);
@@ -583,9 +595,10 @@ button.sws-board-legend-entry:hover {
   cursor: pointer;
 }
 .sws-board-machine {
+  grid-column: 2;
+  justify-self: end;
   flex: none;
-  max-width: 45%;
-  margin-top: 2px;
+  max-width: 100%;
   padding: 1px 5px;
   border-radius: 9999px;
   display: inline-flex;
