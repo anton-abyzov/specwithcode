@@ -56,6 +56,8 @@ import {
   Clock3Icon,
 } from "lucide-react";
 import { ProjectFolderChange } from "./ProjectFolderChange";
+import { ProjectFolderDetach } from "./ProjectFolderDetach";
+import { supportsFolderlessProjects } from "../../studio/folderlessProjects";
 import { ProjectSpecweaveSetting } from "./ProjectSpecweaveSetting";
 import { useProjectDeletionWorktrees } from "./ProjectDeletionWorktrees";
 import { ProjectThreadsDeletion } from "./ProjectThreadsDeletion";
@@ -575,6 +577,19 @@ export function ProjectWorkspaceSettings({
                         )}
                       </WithProjectWorktreesSwitch>
                     </SettingsScopeProvider>
+                  ) : null}
+                  {/* Detach sits by the folder; only servers that keep projects with no folder take it. */}
+                  {snapshot.settings.kind !== "personal" &&
+                  project.workspaceRoot !== null &&
+                  supportsFolderlessProjects(hostConfig) ? (
+                    <ProjectFolderDetach
+                      project={project}
+                      disabled={disabled}
+                      blockedReason={
+                        dirty ? "Save or discard your unsaved changes to change the folder." : null
+                      }
+                      onDetached={onSaved}
+                    />
                   ) : null}
                   {/* Where threads run, next to the folder; the same setting as Settings > Projects. */}
                   {snapshot.settings.kind !== "personal" ? (

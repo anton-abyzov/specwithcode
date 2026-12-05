@@ -22,6 +22,7 @@ import {
 import {
   createFailureDescription,
   createFailureNeedsGit,
+  noFolderYetDescription,
   nothingPushedDescription,
   notOpenedDescription,
   projectWhere,
@@ -56,7 +57,8 @@ export interface NewProjectFailure {
 
 /**
  * Starts a project in the chosen parent folder (or managed storage for Personal
- * and older callers). The server makes a new child folder with a README, an icon, and a first commit,
+ * and older callers), or, with `noFolder`, a project with just a name: nothing on
+ * disk, no Git and no SpecWeave until a folder is attached. The server makes a new child folder with a README, an icon, and a first commit,
  * or uses the chosen folder as-is when it is already a project; this then
  * opens a new thread draft in it. With `github`, it also publishes the
  * repository as private, without holding up the draft.
@@ -139,6 +141,11 @@ export function useNewProject() {
       readonly name: string;
       readonly parentPath?: string;
       readonly kind?: "code" | "personal";
+      /**
+       * Create a code project with no folder (1646). Only for servers whose config
+       * reports `folderlessProjects`; `parentPath`, `github` and `specweave` are ignored.
+       */
+      readonly noFolder?: boolean;
       readonly github: { readonly account: string | null } | null;
       /**
        * "Use SpecWeave" was ticked: run `specweave init` before the first commit.
@@ -153,14 +160,17 @@ export function useNewProject() {
        */
       readonly onFailure?: (failure: NewProjectFailure) => void;
     }): Promise<boolean> => {
+      const noFolder = input.noFolder === true && (input.kind ?? "code") === "code";
       const result = await createNew({
         environmentId: input.environmentId,
-        input: {
-          name: input.name,
-          kind: input.kind ?? "code",
-          ...(input.parentPath ? { parentPath: input.parentPath } : {}),
-          ...(input.specweave === true ? { specweave: true } : {}),
-        },
+        input: noFolder
+          ? { name: input.name, kind: "code", noFolder: true }
+          : {
+              name: input.name,
+              kind: input.kind ?? "code",
+              ...(input.parentPath ? { parentPath: input.parentPath } : {}),
+              ...(input.specweave === true ? { specweave: true } : {}),
+            },
       });
       const environment = environments.find(
         (candidate) => candidate.environmentId === input.environmentId,
@@ -242,16 +252,22 @@ export function useNewProject() {
                     input.kind === "personal"
                       ? "Personal assistant ready"
                       : `Created ${input.name}`,
-                  description: projectWhere(workspaceRoot, machine),
+                  description:
+                    workspaceRoot === null
+                      ? noFolderYetDescription(machine)
+                      : projectWhere(workspaceRoot, machine),
                 }
               : {
                   type: "warning",
                   title: `Created ${input.name} without a first commit`,
-                  description: `${commitError} The project is in ${projectWhere(workspaceRoot, machine)}.`,
+                  description:
+                    workspaceRoot === null
+                      ? commitError
+                      : `${commitError} The project is in ${projectWhere(workspaceRoot, machine)}.`,
                 },
           ),
         );
-      if (input.specweave === true && input.kind !== "personal") {
+      if (input.specweave === true && input.kind !== "personal" && !noFolder) {
         const { specweaveAdded } = result.value;
         if (specweaveError !== undefined) {
           const needsNode = result.value.specweaveNeedsNode === true;
@@ -291,14 +307,25 @@ export function useNewProject() {
       }
       // Unticked for a new project: the line above the composer would offer it
       // again, so the answer is stored as seen (1396). A failure only leaves it.
-      if (input.specweave === false && input.kind !== "personal" && existing !== true) {
+      if (
+        input.specweave === false &&
+        input.kind !== "personal" &&
+        existing !== true &&
+        !noFolder
+      ) {
         void answerSpecweave({
           environmentId: input.environmentId,
           input: { projectId, answer: "advice_seen" },
         });
       }
-      // An existing folder keeps its own remotes; publishing is for new repositories.
-      if (input.kind !== "personal" && input.github && existing !== true) {
+      // An existing folder keeps its own remotes; publishing is for new repositories,
+      // and a project with no folder has no repository to publish.
+      if (
+        input.kind !== "personal" &&
+        input.github &&
+        existing !== true &&
+        workspaceRoot !== null
+      ) {
         void publishToGitHub({
           environmentId: input.environmentId,
           workspaceRoot,
@@ -327,8 +354,12 @@ export function useNewProject() {
         toastManager.add(
           stackedThreadToast({
             type: "success",
-            title: `Opened ${title} in its existing folder`,
-            description: projectWhere(workspaceRoot, machine),
+            title:
+              workspaceRoot === null ? `Opened ${title}` : `Opened ${title} in its existing folder`,
+            description:
+              workspaceRoot === null
+                ? noFolderYetDescription(machine)
+                : projectWhere(workspaceRoot, machine),
           }),
         );
       }

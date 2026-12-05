@@ -92,6 +92,11 @@ export interface ChangeProjectFolderInput extends CommandMetadata {
   readonly confirmPlanningImpact?: boolean;
 }
 
+/** Detaches a project's folder; nothing on disk is deleted (servers with `folderlessProjects`). */
+export interface DetachProjectFolderInput extends CommandMetadata {
+  readonly projectId: ProjectId;
+}
+
 export interface DeleteProjectInput extends CommandMetadata {
   readonly confirmationTitle?: string;
   readonly projectId: ProjectId;
@@ -621,6 +626,11 @@ const mutateProject = Effect.fn("EnvironmentCommands.mutateProject")(function* (
         readonly workspaceRoot: string;
         readonly confirmDifferentRepository?: boolean;
         readonly confirmPlanningImpact?: boolean;
+      }
+    | {
+        readonly type: "project.folder.detach";
+        readonly commandId: CommandId;
+        readonly projectId: ProjectId;
       },
 ) {
   return yield* request(WS_METHODS.projectsMutate, mutation);
@@ -684,6 +694,20 @@ export const changeProjectFolder = Effect.fn("EnvironmentCommands.changeProjectF
     ...(input.confirmPlanningImpact === undefined
       ? {}
       : { confirmPlanningImpact: input.confirmPlanningImpact }),
+  });
+});
+
+/**
+ * Detaches the project's folder: the project keeps its threads, goal, instructions and
+ * memory, and its threads run in its app folder. Nothing on disk is deleted.
+ */
+export const detachProjectFolder = Effect.fn("EnvironmentCommands.detachProjectFolder")(function* (
+  input: DetachProjectFolderInput,
+) {
+  return yield* mutateProject({
+    type: "project.folder.detach",
+    commandId: yield* allocateCommandId(input),
+    projectId: input.projectId,
   });
 });
 

@@ -1,6 +1,12 @@
 "use client";
 
 import { ProjectCreationAction } from "./studio/ProjectCreationAction";
+import { NewProjectFolderDisclosure } from "./studio/NewProjectFolderDisclosure";
+import {
+  newProjectCreatesWithoutFolder,
+  newProjectFolderFields,
+  supportsFolderlessProjects,
+} from "../studio/folderlessProjects";
 
 import {
   assistantDisplayTitle,
@@ -1141,6 +1147,8 @@ function OpenCommandPaletteDialog(props: {
   const [newAssistantIcon, setNewAssistantIcon] = useState<AssistantLucideIcon | null>(null);
   const [newProjectPublishesToGitHub, setNewProjectPublishesToGitHub] = useState(false);
   const [newProjectUsesSpecweave, setNewProjectUsesSpecweave] = useState(true);
+  // Folder or repository, expanded: today's folder choices instead of no folder (1646).
+  const [newProjectFolderExpanded, setNewProjectFolderExpanded] = useState(false);
   const [isCreatingNewProject, setIsCreatingNewProject] = useState(false);
   // The last failed create, said in the form for the name, folder and machine it was for.
   const [newProjectFailure, setNewProjectFailure] = useState<{
@@ -1159,6 +1167,17 @@ function OpenCommandPaletteDialog(props: {
   const newProjectServerConfig =
     environments.find((environment) => environment.environmentId === newProjectEnvironmentId)
       ?.serverConfig ?? null;
+  // Collapsed Folder or repository on a server that keeps projects with no folder:
+  // Create needs only the name and the machine. Older servers always ask for a folder.
+  const newProjectWithoutFolder =
+    newProjectFlow !== null &&
+    newProjectCreatesWithoutFolder({
+      kind: newProjectFlow.kind,
+      supported: supportsFolderlessProjects(newProjectServerConfig),
+      folderExpanded: newProjectFolderExpanded,
+    });
+  const newProjectOffersFolderRow =
+    newProjectFlow?.kind === "code" && supportsFolderlessProjects(newProjectServerConfig);
   // The machine's own projects folder; app-managed storage only on servers that report no other.
   const newProjectDefaultFolder =
     newProjectServerConfig?.suggestedProjectsRoot ??
@@ -2043,6 +2062,7 @@ function OpenCommandPaletteDialog(props: {
       setNewAssistantIcon(null);
       setNewProjectPublishesToGitHub(false);
       setNewProjectUsesSpecweave(true);
+      setNewProjectFolderExpanded(false);
       // A failure from an earlier visit is not said again on a fresh form.
       setNewProjectFailure(null);
       pushPaletteView({
@@ -3691,7 +3711,7 @@ function OpenCommandPaletteDialog(props: {
   const newProjectAttemptKey =
     newProjectFlow === null
       ? null
-      : `${newProjectFlow.environmentId}\n${newProjectFlow.kind}\n${newProjectName}\n${folderChoice.path ?? ""}`;
+      : `${newProjectFlow.environmentId}\n${newProjectFlow.kind}\n${newProjectName}\n${newProjectWithoutFolder ? "(no folder)" : (folderChoice.path ?? "")}`;
   const shownNewProjectFailure =
     newProjectFailure !== null && newProjectFailure.key === newProjectAttemptKey
       ? newProjectFailure.failure
@@ -3700,6 +3720,7 @@ function OpenCommandPaletteDialog(props: {
     newProjectFlow !== null &&
     newProjectName.length > 0 &&
     (newProjectFlow.kind === "personal" ||
+      newProjectWithoutFolder ||
       (folderChoice.path !== null && folderChoice.problem === null)) &&
     canCreateProject &&
     !isCreatingNewProject &&
@@ -3749,26 +3770,20 @@ function OpenCommandPaletteDialog(props: {
         name: newProjectName,
         kind: newProjectFlow.kind,
         ...(assistantIcon === null ? {} : { icon: assistantIcon }),
-        // The machine's own default folder goes as no parent, so a server that has not
-        // made it yet creates it instead of refusing a missing parent.
-        ...(newProjectFlow.kind === "code" &&
-        folderChoice.path &&
-        folderChoice.path !== newProjectsRootFor(newProjectFlow.environmentId)
-          ? { parentPath: folderChoice.path }
-          : {}),
-        github:
-          newProjectFlow.kind === "code" &&
-          newProjectPublishesToGitHub &&
-          folderChoice.outcome?.kind !== "use"
-            ? newProjectGitHubTarget
-            : null,
-        // Unoffered (a personal assistant, an older server) it is left out.
-        ...(newProjectFlow.kind === "code" && newProjectSupportsSpecweave
-          ? { specweave: newProjectUsesSpecweave }
-          : {}),
+        ...newProjectFolderFields({
+          kind: newProjectFlow.kind,
+          withoutFolder: newProjectWithoutFolder,
+          folderPath: folderChoice.path,
+          machineDefaultFolder: newProjectsRootFor(newProjectFlow.environmentId),
+          usesExistingFolder: folderChoice.outcome?.kind === "use",
+          publishesToGitHub: newProjectPublishesToGitHub,
+          githubTarget: newProjectGitHubTarget,
+          specweaveOffered: newProjectSupportsSpecweave,
+          usesSpecweave: newProjectUsesSpecweave,
+        }),
       });
       if (created) {
-        if (newProjectFlow.kind === "code" && folderChoice.path) {
+        if (newProjectFlow.kind === "code" && !newProjectWithoutFolder && folderChoice.path) {
           rememberRecentFolder(newProjectFlow.environmentId, folderChoice.path);
         }
         if (newProjectFlow.kind === "code") newProjectDraft.keep("");
@@ -4052,7 +4067,10 @@ function OpenCommandPaletteDialog(props: {
             icon: <EnvironmentMachineIcon kind={option.machine} className="size-3.5" />,
           }));
   let displayedGroups: CommandPaletteView["groups"] = filteredGroups;
-  if (newProjectFlow !== null) {
+  if (newProjectWithoutFolder) {
+    // No folder: the SpecWeave and GitHub rows wait for one, so Enter only creates.
+    displayedGroups = [];
+  } else if (newProjectFlow !== null) {
     displayedGroups = projectCreationGroups({
       kind: newProjectFlow.kind,
       busy: isCreatingNewProject,
@@ -4549,6 +4567,7 @@ function OpenCommandPaletteDialog(props: {
             busy={isCreatingNewProject}
             failure={shownNewProjectFailure}
             folderProblem={folderChoice.problem}
+            withoutFolder={newProjectWithoutFolder}
             onCreate={() => void submitNewProject()}
           />
         ) : isAddFolder ? (
@@ -4634,6 +4653,7 @@ function OpenCommandPaletteDialog(props: {
           root={newProjectsRoot}
           machine={newProjectEnvironmentLabel}
           icon={assistantIcon}
+          withoutFolder={newProjectWithoutFolder}
         />
       ) : null}
       {newProjectFlow !== null && assistantIcon !== null ? (
@@ -4672,7 +4692,17 @@ function OpenCommandPaletteDialog(props: {
           onSelect={(environmentId) => switchNewProjectEnvironment(environmentId as EnvironmentId)}
         />
       ) : null}
-      {newProjectFlow?.kind === "code" ? folderChoice.picker : null}
+      {newProjectOffersFolderRow ? (
+        <NewProjectFolderDisclosure
+          expanded={newProjectFolderExpanded}
+          busy={isCreatingNewProject}
+          onExpandedChange={(expanded) => {
+            setNewProjectFolderExpanded(expanded);
+            setHighlightedItemValue(null);
+          }}
+        />
+      ) : null}
+      {newProjectFlow?.kind === "code" && !newProjectWithoutFolder ? folderChoice.picker : null}
       {remoteProjectContext ? (
         <div className="p-2 pb-0">
           <div className="px-2 py-1.5 font-medium text-muted-foreground text-xs">Repository</div>
@@ -4725,10 +4755,12 @@ function OpenCommandPaletteDialog(props: {
           onExecuteItem={executeItem}
         />
       ) : null}
-      {newProjectFlow?.kind === "code" && newProjectSupportsSpecweave ? (
+      {newProjectFlow?.kind === "code" &&
+      !newProjectWithoutFolder &&
+      newProjectSupportsSpecweave ? (
         <SpecweaveSetupDetails />
       ) : null}
-      {newProjectFlow !== null ? (
+      {newProjectFlow !== null && !newProjectWithoutFolder ? (
         <AddExistingProjectLink
           busy={isCreatingNewProject}
           onClick={() => showExistingProjectSources(newProjectFlow.environmentId)}

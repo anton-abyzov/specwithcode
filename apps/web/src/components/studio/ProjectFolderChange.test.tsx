@@ -30,24 +30,24 @@ vi.mock("@specweave-studio/client-runtime/state/runtime", () => ({
 }));
 import { ProjectFolderChange } from "./ProjectFolderChange";
 
-const stub = "/Users/me/Projects/sw-easychamp/easychamp";
-const parent = "/Users/me/Projects/sw-easychamp";
+const stub = "/Users/me/Projects/sw-sample-project/sample-project";
+const parent = "/Users/me/Projects/sw-sample-project";
 const project = {
-  id: "easychamp",
+  id: "sample-project",
   environmentId: "host",
-  title: "easychamp",
+  title: "sample-project",
   workspaceRoot: stub,
 } as EnvironmentProject;
 
 const check = (patch: Partial<ProjectFolderCheck> = {}): ProjectFolderCheck =>
   ({
-    projectId: "easychamp",
+    projectId: "sample-project",
     currentRoot: stub,
     targetRoot: parent,
     unchanged: false,
     targetExists: true,
     currentRepository: null,
-    targetRepository: "github.com/easychamp/easychamp",
+    targetRepository: "github.com/sample-project/sample-project",
     sameRepository: false,
     conflictingProject: null,
     activeThreads: [],
@@ -88,7 +88,7 @@ function render(blockedReason: string | null = null) {
 const umbrellaLayout = {
   kind: "umbrella",
   rootIsRepository: true,
-  repositories: ["repositories/easychamp/api", "repositories/easychamp/web"],
+  repositories: ["repositories/sample-project/api", "repositories/sample-project/web"],
   repositoryCount: 2,
   truncated: false,
 } as const;
@@ -123,7 +123,7 @@ describe("ProjectFolderChange", () => {
     expect(container.textContent).not.toContain("move with the project");
   });
 
-  it("re-points easychamp to the repository root after the user confirms the folder", async () => {
+  it("re-points sample-project to the repository root after the user confirms the folder", async () => {
     state.folderCheck.mockResolvedValue({ _tag: "Success", value: check() });
     state.changeFolder.mockResolvedValue({ _tag: "Success", value: {} });
     render();
@@ -131,10 +131,10 @@ describe("ProjectFolderChange", () => {
     await click("Check");
     expect(state.folderCheck).toHaveBeenCalledWith({
       environmentId: "host",
-      input: { projectId: "easychamp", workspaceRoot: parent },
+      input: { projectId: "sample-project", workspaceRoot: parent },
     });
     expect(container.textContent).toContain(
-      "The current folder has no Git remote; the new one is github.com/easychamp/easychamp. The current folder is inside the new one.",
+      "The current folder has no Git remote; the new one is github.com/sample-project/sample-project. The current folder is inside the new one.",
     );
     expect(container.textContent).toContain("14 threads move with the project");
     expect(container.textContent).not.toMatch(/Import SpecWeave|workspace/u);
@@ -147,10 +147,43 @@ describe("ProjectFolderChange", () => {
     await click("Change folder");
     expect(state.changeFolder).toHaveBeenCalledWith({
       environmentId: "host",
-      input: { projectId: "easychamp", workspaceRoot: parent, confirmDifferentRepository: true },
+      input: {
+        projectId: "sample-project",
+        workspaceRoot: parent,
+        confirmDifferentRepository: true,
+      },
     });
     expect(onChanged).toHaveBeenCalledOnce();
     expect(container.textContent).toContain(`The project now uses ${parent}.`);
+  });
+
+  // 1646: a project with no folder attaches one through the same check and change.
+  it("attaches a folder to a project with no folder", async () => {
+    const appFolder = "/Users/me/.specwithcode/project-workspaces/sample-project";
+    state.folderCheck.mockResolvedValue({
+      _tag: "Success",
+      value: check({ currentRoot: appFolder, sameRepository: true }),
+    });
+    state.changeFolder.mockResolvedValue({ _tag: "Success", value: {} });
+    act(() =>
+      root.render(
+        <ProjectFolderChange
+          project={{ ...project, workspaceRoot: null }}
+          disabled={false}
+          onChanged={onChanged}
+        />,
+      ),
+    );
+    expect(container.textContent).toContain("This project has no folder yet.");
+    expect(container.textContent).toContain("No folder");
+    await typeFolder(parent);
+    await click("Check");
+    await click("Attach folder");
+    expect(state.changeFolder).toHaveBeenCalledWith({
+      environmentId: "host",
+      input: { projectId: "sample-project", workspaceRoot: parent },
+    });
+    expect(onChanged).toHaveBeenCalledOnce();
   });
 
   it("names the project that owns the folder and keeps the change disabled", async () => {
@@ -183,7 +216,10 @@ describe("ProjectFolderChange", () => {
           _tag: "Success",
           // The old folder now has a Git remote for a different repository.
           // Worker stays in place and keeps the same run; it is no longer a blocker.
-          value: check({ keptInPlaceCount: 1, currentRepository: "github.com/easychamp/other" }),
+          value: check({
+            keptInPlaceCount: 1,
+            currentRepository: "github.com/sample-project/other",
+          }),
         });
       // The fresh folder Stop check also excludes the kept-in-place worker.
       state.folderStop.mockResolvedValue({ _tag: "Success", value: { stopped: [], failed: [] } });
@@ -281,7 +317,7 @@ describe("ProjectFolderChange", () => {
       expect(state.folderStop.mock.calls[0]![0]).toMatchObject({
         environmentId: "host",
         input: {
-          projectId: "easychamp",
+          projectId: "sample-project",
           workspaceRoot: parent,
           threads: [
             { id: "t1", runId: null },
@@ -551,7 +587,7 @@ describe("ProjectFolderChange", () => {
   });
 
   it("reports kept threads after moving up to the umbrella, not that every thread moved", async () => {
-    const repository = "/Users/me/Projects/sw-easychamp/repositories/easychamp/api";
+    const repository = "/Users/me/Projects/sw-sample-project/repositories/sample-project/api";
     state.folderCheck.mockResolvedValue({
       _tag: "Success",
       value: check({ currentRoot: repository, keptInPlaceCount: 13, layout: umbrellaLayout }),
@@ -615,7 +651,7 @@ describe("ProjectFolderChange", () => {
     const other = (n: number, patch: { relation?: "inside" | "contains"; deleted?: boolean }) => ({
       id: `p${n}`,
       title: `Repo ${n}`,
-      workspaceRoot: `${parent}/repositories/easychamp/repo-${n}`,
+      workspaceRoot: `${parent}/repositories/sample-project/repo-${n}`,
       relation: "inside" as const,
       deleted: false,
       ...patch,

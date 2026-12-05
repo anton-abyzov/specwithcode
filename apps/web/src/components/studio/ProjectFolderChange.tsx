@@ -657,8 +657,9 @@ export function ProjectFolderChange({
               {machine ? `Project folder on ${machine}` : "Project folder"}
             </h3>
             <p className="project-muted">
-              Point this project at another folder, such as the repository root after it moved. Its
-              threads, memory and history stay with the project.
+              {project.workspaceRoot === null
+                ? "This project has no folder yet. Attach a folder or repository to turn on Git, the board, file search and scripts. Its threads, memory and history stay with the project."
+                : "Point this project at another folder, such as the repository root after it moved. Its threads, memory and history stay with the project."}
             </p>
             <div className="project-folder-current" title={project.workspaceRoot ?? undefined}>
               <FolderGit2Icon size={15} aria-hidden="true" />
@@ -895,7 +896,13 @@ export function ProjectFolderChange({
                   ) : (
                     <FolderInputIcon aria-hidden="true" />
                   )}
-                  {phase === "changing" ? "Changing folder…" : "Change folder"}
+                  {phase === "changing"
+                    ? project.workspaceRoot === null
+                      ? "Attaching folder…"
+                      : "Changing folder…"
+                    : project.workspaceRoot === null
+                      ? "Attach folder"
+                      : "Change folder"}
                 </button>
               </div>
             ) : null}
