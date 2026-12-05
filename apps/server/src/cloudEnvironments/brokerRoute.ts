@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
+import { gateRequest, recordRequestFailure } from "../auth/CredentialFailureLimiter.ts";
 import { BrokerRequestBody, CLOUD_ENVIRONMENT_BROKER_PATH } from "../cloud/linkBroker.ts";
 import { CloudEnvironments } from "./CloudEnvironments.ts";
 
@@ -25,12 +26,20 @@ export const routeLayer = HttpRouter.add(
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const service = yield* CloudEnvironments;
+    // Wrong codes count like any other credential guess on a public route.
+    const blocked = yield* gateRequest(request).pipe(
+      Effect.as(false),
+      Effect.catch(() => Effect.succeed(true)),
+    );
+    if (blocked) return answer(429, { error: "too_many_attempts" });
     const contentLength = Number(request.headers["content-length"] ?? "0");
     if (!Number.isFinite(contentLength) || contentLength > MAX_BODY_BYTES) {
       return answer(413, { error: "too_large" });
     }
     const text = yield* request.text.pipe(Effect.orElseSucceed(() => ""));
-    if (text.length > MAX_BODY_BYTES) return answer(413, { error: "too_large" });
+    if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) {
+      return answer(413, { error: "too_large" });
+    }
     const body = decode(text);
     if (Option.isNone(body)) return answer(400, { error: "bad_request" });
     const { code, step, payload, line } = body.value;
@@ -40,6 +49,7 @@ export const routeLayer = HttpRouter.add(
         : step === "link"
           ? yield* service.brokerLink(code, payload ?? {})
           : yield* service.brokerFleet(code, line ?? "");
+    if (result.status === 401) yield* recordRequestFailure(request);
     return answer(result.status, result.body);
   }),
 );

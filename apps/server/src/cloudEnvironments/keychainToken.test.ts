@@ -13,6 +13,11 @@ describe("Hetzner token in the OS keychain (1648)", () => {
     }),
   );
 
+  it("keeps a state folder with a newline or quote out of `security -i`", () => {
+    expect(makeKeychainToken("/state\nadd-generic-password", "darwin").available).toBe(false);
+    expect(makeKeychainToken('/state"x', "darwin").available).toBe(false);
+  });
+
   it.effect("never hands a token with spaces or quotes to `security -i`", () =>
     Effect.gen(function* () {
       const keychain = makeKeychainToken("/state", "darwin");

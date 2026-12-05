@@ -42,7 +42,8 @@ const run = (args: ReadonlyArray<string>, input?: string) =>
 
 /** `account` keeps two servers on one Mac apart: their state folders differ. */
 export const makeKeychainToken = (account: string, platform: string): KeychainToken => {
-  if (platform !== "darwin") {
+  // The account goes into a `security -i` line: a control character there keeps the file store.
+  if (platform !== "darwin" || /[\u0000-\u001f"\\]/.test(account)) {
     return {
       available: false,
       get: Effect.succeed(null),
