@@ -138,4 +138,20 @@ describe("useStudioConnectAuthPrompt", () => {
     expect(store.has(CONNECT_SIGN_IN_STARTED_KEY)).toBe(false);
     expect(fake.value.openSignIn).toHaveBeenCalledTimes(1);
   });
+
+  it("leaves no note when finishing fails after the note was written for another origin", async () => {
+    const fake = fakeClerk(NEW_IDENTITY);
+    fake.value.setActive = vi.fn(async () => {
+      throw new Error("network");
+    });
+    fake.value.client.signIn.create = vi.fn(async () => {
+      throw new Error("network");
+    });
+    clerk.value = fake.value;
+    store.set(CONNECT_SIGN_IN_STARTED_KEY, startedNote("setup"));
+    renderPrompt().openAuthPrompt();
+    await flush();
+    expect(fake.value.client.signUp.create).toHaveBeenCalledTimes(1);
+    expect(store.has(CONNECT_SIGN_IN_STARTED_KEY)).toBe(false);
+  });
 });
