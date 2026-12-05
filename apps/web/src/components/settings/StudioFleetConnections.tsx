@@ -521,7 +521,10 @@ export function StudioFleetConnections({
         }
         noteMachineRemoved(machine.environmentId, true);
       }
-      const message = fleetRemoveNotice(removed, { name: machine.label, rejoinedAs: confirmedRejoinedAs });
+      const message = fleetRemoveNotice(removed, {
+        name: machine.label,
+        rejoinedAs: confirmedRejoinedAs,
+      });
       if (secretsWarning) setNotice(`${message} ${secretsWarning}`);
       else if (removed.workerAccess === "kept" || removed.managementToken === "kept")
         setNotice(message);
@@ -1303,6 +1306,11 @@ export function StudioFleetRoster({
                       </Link>
                     ),
                   },
+                )}
+              </p>
+              <p className="text-xs text-muted-foreground" data-add-machine-ssh-hint="">
+                {tx(
+                  "A Linux server you reach over SSH? Choose Connect via SSH under Settings > Machines > Cloud environments; this machine sets it up with your own SSH key.",
                 )}
               </p>
               <ol className="list-decimal space-y-2.5 ps-4 marker:text-xs marker:text-muted-foreground">

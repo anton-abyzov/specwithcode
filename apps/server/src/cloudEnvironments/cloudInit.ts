@@ -133,6 +133,8 @@ if ! as_user 'command -v specwithcode >/dev/null'; then
   as_user "curl -fsSL ${shellQuote(installer)} -o /tmp/specwithcode-install.sh && sh /tmp/specwithcode-install.sh --standalone --version $VERSION"
   as_user 'specwithcode provision --standalone --no-tailscale' || echo "provision reported a problem; the server still runs"
 fi
+# API keys for the agents land here, readable only by $USER_NAME (docs/user/linux-worker.md).
+as_user 'umask 077; mkdir -p ~/.config/specwithcode && chmod 700 ~/.config/specwithcode'
 
 if [ "$WAKE" = "1" ]; then
   as_user "specwithcode connect broker --url \\"$BROKER\\" --code-file \\"$CODE_FILE\\" --wake"

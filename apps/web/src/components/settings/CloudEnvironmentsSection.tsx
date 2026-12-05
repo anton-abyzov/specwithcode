@@ -22,12 +22,15 @@ import {
   sizeOptionLabel,
   slotUseText,
 } from "../../cloud/cloudEnvironments.logic";
+import { isSshHostMoving, supportsSshBootstrap } from "../../cloud/sshBootstrap.logic";
 import { cloudEnvironments } from "../../state/cloudEnvironments";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
+import { LinuxApiKeyStep } from "./LinuxApiKeyStep";
+import { SshBootstrapSheet } from "./SshBootstrapSheet";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 
@@ -86,7 +89,9 @@ export function CloudEnvironmentsMachine({
   const [message, setMessage] = useState<string | null>(null);
   useCloudLinkDriver(environmentId, snapshot, setSlots, list.refresh);
 
-  const moving = snapshot?.environments.some((entry) => isCloudStateMoving(entry.state)) ?? false;
+  const moving =
+    (snapshot?.environments.some((entry) => isCloudStateMoving(entry.state)) ?? false) ||
+    (snapshot?.sshHosts?.some((host) => isSshHostMoving(host.state)) ?? false);
   const refresh = list.refresh;
   useEffect(() => {
     if (!moving) return;
@@ -95,31 +100,93 @@ export function CloudEnvironmentsMachine({
   }, [moving, refresh]);
 
   return (
-    <SettingsRow
-      title={label ?? "Hetzner Cloud"}
-      literal={label !== null}
-      description="Linux machines in your own Hetzner account that join your fleet. You pay Hetzner directly. Idle ones sleep (snapshot, then delete) and wake when work is sent to them."
-      data-cloud-environments={environmentId}
-    >
-      <div className="space-y-3 pb-3 text-xs">
-        {canWrite ? null : (
-          <p className="text-muted-foreground" data-cloud-no-scope="">
-            {tx("This connection cannot manage cloud environments on this machine.")}
-          </p>
-        )}
-        {list.error !== null && snapshot === null ? (
-          <p role="alert" className="text-destructive-foreground">
-            {list.error}
-          </p>
-        ) : null}
-        {message !== null ? (
-          <p role="alert" className="text-destructive-foreground" data-cloud-message="">
-            {message}
-          </p>
-        ) : null}
-        {snapshot === null ? null : (
-          <>
-            <TokenPanel
+    <>
+      <SettingsRow
+        title={label ?? "Hetzner Cloud"}
+        literal={label !== null}
+        description="Linux machines in your own Hetzner account that join your fleet. You pay Hetzner directly. Idle ones sleep (snapshot, then delete) and wake when work is sent to them."
+        data-cloud-environments={environmentId}
+      >
+        <div className="space-y-3 pb-3 text-xs">
+          {canWrite ? null : (
+            <p className="text-muted-foreground" data-cloud-no-scope="">
+              {tx("This connection cannot manage cloud environments on this machine.")}
+            </p>
+          )}
+          {list.error !== null && snapshot === null ? (
+            <p role="alert" className="text-destructive-foreground">
+              {list.error}
+            </p>
+          ) : null}
+          {message !== null ? (
+            <p role="alert" className="text-destructive-foreground" data-cloud-message="">
+              {message}
+            </p>
+          ) : null}
+          {snapshot === null ? null : (
+            <>
+              <TokenPanel
+                environmentId={environmentId}
+                snapshot={snapshot}
+                canWrite={canWrite}
+                onDone={(text) => {
+                  setMessage(text);
+                  refresh();
+                }}
+              />
+              {slotUseText(slots) === null ? null : (
+                <p className="text-muted-foreground" data-cloud-slots="">
+                  {slotUseText(slots)}
+                </p>
+              )}
+              {isSlotLimitReached(slots) ? (
+                <p className="text-warning-foreground" data-cloud-own-route="">
+                  {tx(OWN_ROUTE_HINT)}
+                </p>
+              ) : null}
+              {snapshot.pendingUnlinks > 0 ? (
+                <p className="text-muted-foreground">
+                  {tx(
+                    "Slots of slept or destroyed machines are freed once you are signed in to Connect here.",
+                  )}
+                </p>
+              ) : null}
+              {snapshot.environments.map((environment) => (
+                <CloudEnvironmentCard
+                  key={environment.id}
+                  environmentId={environmentId}
+                  environment={environment}
+                  canWrite={canWrite}
+                  onDone={(text) => {
+                    setMessage(text);
+                    refresh();
+                  }}
+                />
+              ))}
+              {snapshot.tokenStored ? (
+                <CreateForm
+                  environmentId={environmentId}
+                  snapshot={snapshot}
+                  slots={slots}
+                  canWrite={canWrite}
+                  onDone={(text) => {
+                    setMessage(text);
+                    refresh();
+                  }}
+                />
+              ) : null}
+            </>
+          )}
+        </div>
+      </SettingsRow>
+      {snapshot !== null && supportsSshBootstrap(snapshot) ? (
+        <SettingsRow
+          title="Connect via SSH"
+          description="Set up a Linux server you already reach over SSH as a fleet worker. You read the plan before it runs; it uses your own SSH key and never a password."
+          data-ssh-bootstrap-row={environmentId}
+        >
+          <div className="pb-3 text-xs">
+            <SshBootstrapSheet
               environmentId={environmentId}
               snapshot={snapshot}
               canWrite={canWrite}
@@ -128,51 +195,10 @@ export function CloudEnvironmentsMachine({
                 refresh();
               }}
             />
-            {slotUseText(slots) === null ? null : (
-              <p className="text-muted-foreground" data-cloud-slots="">
-                {slotUseText(slots)}
-              </p>
-            )}
-            {isSlotLimitReached(slots) ? (
-              <p className="text-warning-foreground" data-cloud-own-route="">
-                {tx(OWN_ROUTE_HINT)}
-              </p>
-            ) : null}
-            {snapshot.pendingUnlinks > 0 ? (
-              <p className="text-muted-foreground">
-                {tx(
-                  "Slots of slept or destroyed machines are freed once you are signed in to Connect here.",
-                )}
-              </p>
-            ) : null}
-            {snapshot.environments.map((environment) => (
-              <CloudEnvironmentCard
-                key={environment.id}
-                environmentId={environmentId}
-                environment={environment}
-                canWrite={canWrite}
-                onDone={(text) => {
-                  setMessage(text);
-                  refresh();
-                }}
-              />
-            ))}
-            {snapshot.tokenStored ? (
-              <CreateForm
-                environmentId={environmentId}
-                snapshot={snapshot}
-                slots={slots}
-                canWrite={canWrite}
-                onDone={(text) => {
-                  setMessage(text);
-                  refresh();
-                }}
-              />
-            ) : null}
-          </>
-        )}
-      </div>
-    </SettingsRow>
+          </div>
+        </SettingsRow>
+      ) : null}
+    </>
   );
 }
 
@@ -432,6 +458,9 @@ function CloudEnvironmentCard({
       <p className="text-muted-foreground" data-cloud-route="">
         {tx(routeText(environment))}
       </p>
+      {environment.state === "running" && environment.fleetMachineId !== null ? (
+        <LinuxApiKeyStep machineLabel={environment.label} destination={null} />
+      ) : null}
       {cloudCostLines(environment).map((line) => (
         <p key={line} className="text-muted-foreground" data-cloud-cost="">
           {line}

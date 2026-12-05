@@ -7,7 +7,7 @@ import {
   createEnvironmentRpcCommand,
 } from "./runtime.ts";
 
-/** Settings > Machines > Cloud environments (1648). The token is write-only. */
+/** Settings > Machines > Cloud environments (1648) and Connect via SSH (1647). The token is write-only. */
 export function createCloudEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | Crypto.Crypto | R, E>,
 ) {
@@ -52,6 +52,19 @@ export function createCloudEnvironmentAtoms<R, E>(
     linkStep: createEnvironmentRpcCommand(runtime, {
       label: "cloud-environments:linkStep",
       tag: M.linkStep,
+    }),
+    /** Connect via SSH (1647): the plan to read, the run, and taking a host out. */
+    sshPlan: createEnvironmentRpcCommand(runtime, {
+      label: "cloud-environments:sshPlan",
+      tag: M.sshPlan,
+    }),
+    sshRun: createEnvironmentRpcCommand(runtime, {
+      label: "cloud-environments:sshRun",
+      tag: M.sshRun,
+    }),
+    sshRemove: createEnvironmentRpcCommand(runtime, {
+      label: "cloud-environments:sshRemove",
+      tag: M.sshRemove,
     }),
   };
 }
