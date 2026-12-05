@@ -1403,6 +1403,11 @@ export async function pruneDependencies(
           removed,
         };
       }
+      const openBeforeScan = await openFilesReason(tree, context);
+      if (openBeforeScan !== null) {
+        restoreIfPinned();
+        return { result: "skipped", detail: `changed since the check: ${openBeforeScan}`, removed };
+      }
       if (await hasNestedGitInSubtree(staged)) {
         restoreIfPinned();
         continue;

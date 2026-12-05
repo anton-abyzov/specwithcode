@@ -1146,20 +1146,11 @@ export async function pruneVerificationCopyDependencies(
             detail: `refused to remove ${pinnedInstall.target}: path changed or became a symlink`,
           };
         }
-        if (await hasNestedGitInSubtree(stagedInstall)) {
-          rollbackStaged(0);
-          return {
-            copy,
-            result: "failed",
-            removed,
-            detail: `refused to remove ${pinnedInstall.target}: contains a nested git checkout`,
-          };
-        }
       }
 
-      // Re-check open file handles AFTER all installs are quarantined so a file
-      // opened during the earlier age walk or quarantine scans is caught and
-      // rolled back before crossing the destructive commit boundary.
+      // Check open file handles right after quarantining all installs (before
+      // scanning subtrees) so any process with an existing open handle is
+      // caught immediately and rolled back.
       const openFilesCheck = activeContext.openFilesIn ?? hasOpenFilesIn;
       const openAfterQuarantine = await openFilesCheck(realCopy);
       if (openAfterQuarantine !== false) {
@@ -1175,11 +1166,10 @@ export async function pruneVerificationCopyDependencies(
         };
       }
 
-      // If multiple installs were quarantined, re-verify pins and re-scan
-      // earlier staged installs so replacement or a nested git checkout
-      // introduced while scanning later installs is rejected before commit.
-      for (let i = 0; i < stagedInstalls.length - 1; i += 1) {
-        const entry = stagedInstalls[i]!;
+      // Scan every quarantined install (including the last) after the
+      // post-quarantine open-file check, then re-verify open files before
+      // crossing the destructive commit boundary.
+      for (const entry of stagedInstalls) {
         if (
           !verifyStagedPin(
             realCopy,
@@ -1209,6 +1199,20 @@ export async function pruneVerificationCopyDependencies(
             detail: `refused to remove ${entry.original}: contains a nested git checkout`,
           };
         }
+      }
+
+      const openBeforeCommit = await openFilesCheck(realCopy);
+      if (openBeforeCommit !== false) {
+        rollbackStaged(0);
+        return {
+          copy,
+          result: "skipped",
+          removed,
+          detail:
+            openBeforeCommit === null
+              ? "changed since the check: could not check for open files"
+              : "changed since the check: files are open in it",
+        };
       }
 
       // Synchronous pre-commit gate (zero awaits before unlinking verify state):
@@ -1282,6 +1286,19 @@ export async function pruneVerificationCopyDependencies(
       const removeDir = activeContext.removeDir ?? defaultRemoveDir;
       for (let i = 0; i < stagedInstalls.length; i += 1) {
         if (i > 0) {
+          const openBeforeInstall = await openFilesCheck(realCopy);
+          if (openBeforeInstall !== false) {
+            rollbackStaged(i);
+            return {
+              copy,
+              result: "failed",
+              removed,
+              detail:
+                openBeforeInstall === null
+                  ? "changed since the check: could not check for open files"
+                  : "changed since the check: files are open in it",
+            };
+          }
           const midQueueBusy = heavyCheckQueueBusyReason(context.heavyCheckPaths, context.probe);
           if (midQueueBusy !== null) {
             rollbackStaged(i);

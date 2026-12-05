@@ -1130,4 +1130,42 @@ describe("verifyDependencyPrune", () => {
     assert.isTrue(NodeFS.existsSync(NodePath.join(copy, "node_modules")));
     assert.isTrue(NodeFS.existsSync(statePath));
   });
+
+  it("rechecks open files before each install removal and restores remaining installs on partial prune", async () => {
+    NodeFS.mkdirSync(NodePath.join(source, "packages", "sub"), { recursive: true });
+    NodeFS.writeFileSync(
+      NodePath.join(source, "packages", "sub", "package.json"),
+      JSON.stringify({ name: "sub" }),
+    );
+    git(source, "add", "packages/sub/package.json");
+    git(source, "commit", "-qm", "add subpackage for per-install open check");
+
+    const { path: copy } = ensureVerificationCopy({ source, home, env });
+    const rootInstall = NodePath.join(copy, "node_modules");
+    const subInstall = NodePath.join(copy, "packages", "sub", "node_modules");
+    const statePath = NodePath.join(copy, ".git", VERIFY_STATE_FILE);
+    NodeFS.mkdirSync(subInstall, { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(subInstall, ".modules.yaml"), "storeDir: /tmp\n");
+    ageTree(copy, 25 * 3_600_000);
+
+    let firstRemoved = false;
+    const result = await pruneVerificationCopyDependencies(
+      copy,
+      baseContext({
+        openFilesIn: async () => firstRemoved,
+        removeDir: async (target) => {
+          await NodeFS.promises.rm(target, { recursive: true });
+          firstRemoved = true;
+        },
+      }),
+    );
+
+    assert.isTrue(firstRemoved);
+    assert.strictEqual(result.result, "failed");
+    assert.match(result.detail ?? "", /open/);
+    assert.deepStrictEqual(result.removed, [rootInstall]);
+    assert.isFalse(NodeFS.existsSync(rootInstall));
+    assert.isTrue(NodeFS.existsSync(subInstall));
+    assert.isFalse(NodeFS.existsSync(statePath));
+  });
 });
