@@ -21,6 +21,7 @@ import * as NetAddress from "effect/net/NetAddress";
 
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE, EnvironmentId } from "@specweave-studio/contracts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import { CLOUD_LINK_BROKER_SECRET } from "./linkBroker.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfigModule from "../config.ts";
 import { writeServiceState } from "../serviceLauncher.ts";
@@ -209,10 +210,12 @@ describe("reconcileDesiredCloudLink", () => {
         ServerConfigModule.ServerConfig,
         ServerConfigModule.ServerConfig.of({} as ServerConfigModule.ServerConfig["Service"]),
       ),
-      Effect.provideService(
-        ServerSecretStore.ServerSecretStore,
-        makeSecretStore(unusedSecretStoreOperation),
-      ),
+      Effect.provideService(ServerSecretStore.ServerSecretStore, {
+        ...makeSecretStore(unusedSecretStoreOperation),
+        // A cloud VM's broker (1648) is the only secret read before the token check.
+        get: (name) =>
+          name === CLOUD_LINK_BROKER_SECRET ? Effect.succeedNone : unusedSecretStoreOperation(),
+      }),
       Effect.provideService(
         ServerEnvironment.ServerEnvironment,
         ServerEnvironment.ServerEnvironment.of({
@@ -1303,6 +1306,66 @@ describe("releaseManagedTunnelOnShutdown", () => {
           configuredRelayUrl: "https://relay.spec-weave.com",
           store,
           applyConfigCalls,
+          requests,
+          respond: () =>
+            requests.length === 1
+              ? Response.json({ challenge: "challenge", expiresAt: "2030-01-01T00:00:00Z" })
+              : Response.json({
+                  ok: true,
+                  cloudUserId: "user-123",
+                  environmentId: "env_123",
+                  endpoint: endpointFor(ownHost),
+                  endpointRuntime: tunnelConfig,
+                  relayIssuer: "https://relay.spec-weave.com",
+                  environmentCredential: "environment-credential",
+                  cloudMintPublicKey,
+                }),
+        }),
+        relayEnv,
+      );
+    });
+
+    // 1648: a cloud VM has no Connect sign-in; its broker adds the owner's bearer.
+    it.effect("a cloud VM links through its broker with the code and no bearer", () => {
+      const { store, values } = makeMemorySecretStore([
+        [CLOUD_CLI_DESIRED_LINK_SECRET, "managed"],
+        [
+          CLOUD_LINK_BROKER_SECRET,
+          JSON.stringify({ url: "https://m5.example.test", code: "c0de" }),
+        ],
+      ]);
+      const requests: Array<HttpClientRequest.HttpClientRequest> = [];
+      const cloudMintPublicKey = mintPublicKey();
+      const bodyOf = (request: HttpClientRequest.HttpClientRequest | undefined) =>
+        request?.body._tag === "Uint8Array"
+          ? (JSON.parse(new TextDecoder().decode(request.body.body)) as {
+              code: string;
+              step: string;
+            })
+          : null;
+      return Effect.gen(function* () {
+        const link = yield* CloudLink.CloudLink;
+        expect(yield* link.reconcileDesiredLink("http://127.0.0.1:8319")).toBe("managed");
+        expect(requests.map((request) => request.url)).toEqual([
+          "https://m5.example.test/api/cloud-environments/v1/broker",
+          "https://m5.example.test/api/cloud-environments/v1/broker",
+        ]);
+        expect(requests.map((request) => request.headers["authorization"])).toEqual([
+          undefined,
+          undefined,
+        ]);
+        expect(requests.map(bodyOf)).toMatchObject([
+          { code: "c0de", step: "challenge" },
+          { code: "c0de", step: "link" },
+        ]);
+        // Used once: the next start links with its own credential.
+        expect(values.has(CLOUD_LINK_BROKER_SECRET)).toBe(false);
+        expect(storedOrigin(values)).toMatchObject({ origin: ownOrigin, source: "link" });
+      }).pipe(
+        provideReleaseHarness({
+          configuredRelayUrl: "https://relay.spec-weave.com",
+          store,
+          applyConfigCalls: [],
           requests,
           respond: () =>
             requests.length === 1

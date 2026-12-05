@@ -90,6 +90,7 @@ vi.mock("../ui/tooltip", () => ({
   TooltipPopup: () => null,
 }));
 vi.mock("../../confirmDialog", () => ({ requestConfirmDialog: vi.fn(async () => true) }));
+vi.mock("./CloudEnvironmentsSection", () => ({ CloudEnvironmentsSection: () => null }));
 vi.mock("./HandoffModeSettings", () => ({ HandoffModeSettings: () => null }));
 // Access requests poll every connected machine; they have their own tests.
 vi.mock("../away/AwayAccessRequests", () => ({ AwayAccessRequestsAll: () => null }));

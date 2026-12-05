@@ -26,6 +26,7 @@ import { USAGE_RESET_LEDGER_RPC_METHODS, usageResetLedgerRpcs } from "./usageRes
 import { RESET_ANNOUNCEMENT_RPC_METHODS, resetAnnouncementRpcs } from "./resetAnnouncements.ts";
 import { provisionRpcs } from "./provision.ts";
 import { machineToolsRpcs } from "./machineTools.ts";
+import { cloudEnvironmentRpcs } from "./cloudEnvironment.ts";
 import { projectCredentialsRpcs } from "./projectCredentials.ts";
 import { GITHUB_SIGN_IN_RPC_METHODS, gitHubSignInRpcs } from "./gitHubSignIn.ts";
 import { MCP_SIGN_IN_RPC_METHODS, mcpSignInRpcs } from "./mcpSignIn.ts";
@@ -2571,6 +2572,11 @@ export const WsMachineToolsRpcGroup = RpcGroup.make(...machineToolsRpcs).middlew
   RpcScopeAuthorization,
 );
 
+/** Cloud environments (1648): VMs in the user's own Hetzner account; its own group for the same depth reason. */
+export const WsCloudEnvironmentsRpcGroup = RpcGroup.make(...cloudEnvironmentRpcs).middleware(
+  RpcScopeAuthorization,
+);
+
 /** The sign-ins a project uses and whether a machine has them; its own group for the same depth reason. */
 export const WsProjectCredentialsRpcGroup = RpcGroup.make(...projectCredentialsRpcs).middleware(
   RpcScopeAuthorization,
@@ -2638,6 +2644,7 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsCloneDestinationRpcGroup)
   .merge(WsProvisionRpcGroup)
   .merge(WsMachineToolsRpcGroup)
+  .merge(WsCloudEnvironmentsRpcGroup)
   .merge(WsProjectCredentialsRpcGroup)
   .merge(WsGitHubSignInRpcGroup)
   .merge(WsMcpSignInRpcGroup)

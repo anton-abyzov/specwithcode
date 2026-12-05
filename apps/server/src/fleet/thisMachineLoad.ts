@@ -16,6 +16,7 @@ import * as ServerConfig from "../config.ts";
 import { DiskSpaceMonitor } from "../observability/DiskSpaceMonitor.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import { HostResources } from "../resourceTelemetry/HostResources.ts";
+import { ServiceUpdatePreparation } from "../serviceUpdate/ServiceUpdatePreparation.ts";
 import { evaluateMachineLoad, isLoadFresh } from "./machineLoadPolicy.ts";
 import { thisMachineHardware } from "./thisMachineHardware.ts";
 import {
@@ -62,6 +63,18 @@ const readDiskFreeGiB: Effect.Effect<number | undefined> = Effect.gen(function* 
   if (Option.isNone(reading)) return undefined;
   const freeBytes = statfsBytes(reading.value.bavail, reading.value.bsize);
   return Math.max(0, freeBytes) / GIB;
+});
+
+/** The quiet-update check, report only: true when nothing at all runs or waits. */
+const readQuiet: Effect.Effect<boolean | undefined> = Effect.gen(function* () {
+  const preparation = yield* Effect.serviceOption(ServiceUpdatePreparation);
+  if (Option.isNone(preparation)) return undefined;
+  const report = yield* preparation.value.prepare({ stopWork: false }).pipe(
+    Effect.timeoutOption("1 second"),
+    Effect.map(Option.getOrUndefined),
+    Effect.catchCause(() => Effect.succeed(undefined)),
+  );
+  return report?.idle;
 });
 
 interface ActiveRunsReading {
@@ -204,6 +217,7 @@ export const thisMachineLoadSample: Effect.Effect<OrchestratorMcpMachineLoadSamp
         host: readHostMetrics,
         diskFreeGiB: readDiskFreeGiB,
         activeRuns: readActiveRuns,
+        quiet: readQuiet,
       },
       { concurrency: "unbounded" },
     ).pipe(
@@ -256,6 +270,7 @@ export const thisMachineLoadSample: Effect.Effect<OrchestratorMcpMachineLoadSamp
         ? {}
         : { diskFreeGiB: collected.value.diskFreeGiB }),
       activeRuns,
+      ...(collected.value.quiet === undefined ? {} : { quiet: collected.value.quiet }),
     };
     if (!invalidatedAfterRead) {
       commitCachedLoadSample({
