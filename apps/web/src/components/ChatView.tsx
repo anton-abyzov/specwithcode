@@ -5849,6 +5849,7 @@ function useChatViewActions(
     interruptThreadTurn,
     isAtEndRef,
     isGitRepo,
+    folderlessProject,
     isLocalDraftThread,
     isPhoneKeyboard,
     isPreparingWorktree,
@@ -7027,11 +7028,12 @@ function useChatViewActions(
     [activeThreadTarget, canOperatePreview, openPreview],
   );
   const addDiffSurface = useCallback(() => {
-    if (!activeThreadTarget || !isServerThread || !isGitRepo) return;
-    useDiffPanelStore.getState().selectGitScope(activeThreadTarget, "branch");
+    // A project with no folder opens it too: the panel offers to attach one.
+    if (!activeThreadTarget || !isServerThread || !(isGitRepo || folderlessProject)) return;
+    if (isGitRepo) useDiffPanelStore.getState().selectGitScope(activeThreadTarget, "branch");
     useRightPanelStore.getState().open(activeThreadTarget, "diff");
     onDiffPanelOpen?.();
-  }, [activeThreadTarget, isGitRepo, isServerThread, onDiffPanelOpen]);
+  }, [activeThreadTarget, folderlessProject, isGitRepo, isServerThread, onDiffPanelOpen]);
   const openChangesFromThreadPanel = useCallback(() => {
     addDiffSurface();
   }, [addDiffSurface]);

@@ -178,6 +178,9 @@ describe("ProjectFolderChange", () => {
     expect(container.textContent).toContain("No folder");
     await typeFolder(parent);
     await click("Check");
+    // Nothing to compare with: no "Same repository", and the app folder is never named.
+    expect(container.textContent).not.toContain("Same repository");
+    expect(container.textContent).not.toContain(appFolder);
     await click("Attach folder");
     expect(state.changeFolder).toHaveBeenCalledWith({
       environmentId: "host",

@@ -72,9 +72,13 @@ export function repositorySummary(
     ProjectFolderCheck,
     "sameRepository" | "currentRepository" | "targetRepository" | "currentRoot" | "targetRoot"
   >,
+  attaching = false,
 ): string {
   const current = check.currentRepository;
   const target = check.targetRepository;
+  // Attaching to a project with no folder: there is no earlier repository to compare.
+  if (attaching)
+    return target === null ? "The folder has no Git remote." : `Repository: ${target}.`;
   if (check.sameRepository) return `Same repository: ${target ?? current ?? "no Git remote"}.`;
   const inside = comparablePath(check.currentRoot).startsWith(
     `${comparablePath(check.targetRoot)}/`,
@@ -125,7 +129,10 @@ export function planningSummary(check: Pick<ProjectFolderCheck, "planning" | "cu
       planning.brokenLinks.length === 0
         ? null
         : `${plural(planning.brokenLinks.length, "linked increment")} would show "not found": ${planning.brokenLinks.slice(0, 5).join(", ")}${planning.brokenLinks.length > 5 ? ", …" : ""}.`,
-    undo: `Nothing is deleted or rewritten. To go back, change the folder to ${displayFolder(check.currentRoot)} again.`,
+    undo:
+      planning.currentRoot === null
+        ? "Nothing is deleted or rewritten. To go back, detach the folder in Project settings."
+        : `Nothing is deleted or rewritten. To go back, change the folder to ${displayFolder(check.currentRoot)} again.`,
   };
 }
 
@@ -769,7 +776,7 @@ export function ProjectFolderChange({
             ) : (
               <>
                 <CheckLine tone={check.sameRepository ? "ok" : "warn"}>
-                  {repositorySummary(check)}{" "}
+                  {repositorySummary(check, project.workspaceRoot === null)}{" "}
                   {check.keptInPlaceCount > 0
                     ? `${plural(check.threadCount, "thread")} stay in the project. ${pluralVerb(check.keptInPlaceCount, "thread", "keep")} running in ${check.currentRoot}, so their files and sessions do not change; new threads and the coordinator use the new folder`
                     : `${plural(check.threadCount, "thread")} move with the project`}

@@ -216,7 +216,7 @@ export function planningImpactText(
     planning.brokenLinks.length === 0
       ? ""
       : ` ${plural(planning.brokenLinks.length, "thread link")} to ${planning.brokenLinks.slice(0, 5).join(", ")}${planning.brokenLinks.length > 5 ? " and others" : ""} would show "not found".`;
-  return `Plan cards read ${before} now and would read ${after} after the change.${broken} Nothing is deleted or rewritten: changing the folder back to ${check.currentRoot} restores them.`;
+  return `Plan cards read ${before} now and would read ${after} after the change.${broken} Nothing is deleted or rewritten: ${planning.currentRoot === null ? "detaching the folder restores them" : `changing the folder back to ${check.currentRoot} restores them`}.`;
 }
 
 /** The refusal the user reads when a check says the change cannot happen yet. */

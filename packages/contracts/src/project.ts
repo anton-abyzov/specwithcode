@@ -1039,8 +1039,9 @@ export const ProjectCreateNewInput = Schema.Struct({
   /**
    * Make a project with no folder: nothing is made on disk, no Git and no
    * SpecWeave; its threads run in its app-managed folder until a folder is
-   * attached. `parentPath`, `specweave` and `sample` are then ignored. Send only
-   * to servers with `folderlessProjects`.
+   * attached. With `parentPath`, `specweave: true`, `sample` or kind
+   * `personal` the create is refused. Send only to servers with
+   * `folderlessProjects`.
    */
   noFolder: Schema.optional(Schema.Boolean),
 });

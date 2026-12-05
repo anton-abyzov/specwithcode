@@ -747,6 +747,8 @@ export const make = Effect.gen(function* () {
       case "change_folder": {
         if (params.workspaceRoot === undefined)
           return yield* failure("The request named no folder.");
+        const before = yield* projects.getById(projectId);
+        const attaching = Option.isSome(before) && before.value.workspaceRoot === null;
         const changed = yield* folders.change({
           commandId,
           projectId,
@@ -757,7 +759,8 @@ export const make = Effect.gen(function* () {
           confirmPlanningImpact: true,
           approvalRequestId,
         });
-        return `Changed the folder of ${name} from ${changed.previousRoot ?? "no folder"} to ${changed.project.workspaceRoot ?? "no folder"}. ${folderThreadsText(
+        // The app folder a project with no folder runs in is internal: never named.
+        return `${attaching ? `Attached ${changed.project.workspaceRoot ?? "no folder"} to ${name}.` : `Changed the folder of ${name} from ${changed.previousRoot ?? "no folder"} to ${changed.project.workspaceRoot ?? "no folder"}.`} ${folderThreadsText(
           {
             from: changed.previousRoot,
             to: changed.project.workspaceRoot ?? "no folder",
