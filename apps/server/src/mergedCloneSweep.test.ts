@@ -898,6 +898,50 @@ describe("merged clone sweep", () => {
       assert.isTrue(NodeFS.existsSync(NodePath.join(elsewhere, "left-pad")));
       assert.isTrue(NodeFS.existsSync(NodePath.join(tree.path, "apps", "web", "node_modules")));
     });
+
+    it.skipIf(HostProcessPlatform.defaultValue() === "win32")(
+      "refuses to prune dependencies when an ancestor is swapped to a symlink during nested-git walk",
+      async () => {
+        const tree = sourceTree((path) => {
+          NodeFS.rmSync(NodePath.join(path, "node_modules"), { recursive: true });
+          NodeFS.writeFileSync(
+            NodePath.join(path, "apps", "web", "node_modules", ".modules.yaml"),
+            "storeDir: /tmp\n",
+          );
+        });
+        const sub = NodePath.join(tree.path, "apps", "web");
+        const install = NodePath.join(sub, "node_modules");
+        const outside = NodePath.join(root, `outside-swap-${++counter}`);
+        const victim = NodePath.join(outside, "node_modules", "unique.txt");
+        NodeFS.mkdirSync(NodePath.dirname(victim), { recursive: true });
+        NodeFS.writeFileSync(victim, "keep-me\n");
+        const origReaddir = NodeFS.promises.readdir.bind(NodeFS.promises);
+        let hits = 0;
+        let swapped = false;
+        (NodeFS.promises as { readdir: typeof NodeFS.promises.readdir }).readdir = ((
+          dir: NodeFS.PathLike,
+          opts?: unknown,
+        ) => {
+          if (String(dir) === install && ++hits === 3 && !swapped) {
+            swapped = true;
+            NodeFS.renameSync(sub, `${sub}.orig`);
+            NodeFS.symlinkSync(outside, sub);
+          }
+          return origReaddir(dir, opts as never);
+        }) as typeof NodeFS.promises.readdir;
+        try {
+          const result = await pruneDependencies(tree, context(byMtime));
+          assert.isTrue(swapped);
+          assert.strictEqual(result.result, "failed");
+          assert.strictEqual(NodeFS.readFileSync(victim, "utf8"), "keep-me\n");
+          assert.isTrue(
+            NodeFS.existsSync(NodePath.join(`${sub}.orig`, "node_modules", ".modules.yaml")),
+          );
+        } finally {
+          (NodeFS.promises as { readdir: typeof NodeFS.promises.readdir }).readdir = origReaddir;
+        }
+      },
+    );
   });
 
   describe("managed worktree root guards and excluded home subtrees", () => {
@@ -1398,17 +1442,11 @@ describe("lsofListsFileInside", () => {
     "n/Users/dev/scratch/repo/apps/web/node_modules/vite/dist/index.js",
   ].join("\n");
 
-  it("finds a file open deep inside the folder, not only at its top", () => {
+  it("matches deep open files, ignores prefix neighbours, and folds case when configured", () => {
     assert.isTrue(lsofListsFileInside(listing, ["/Users/dev/scratch/repo"], false));
     assert.isTrue(lsofListsFileInside(listing, ["/Users/dev/scratch/repo/apps"], false));
-  });
-
-  it("ignores neighbours that only share a name prefix", () => {
     assert.isFalse(lsofListsFileInside(listing, ["/Users/dev/scratch/rep"], false));
     assert.isFalse(lsofListsFileInside(listing, ["/Users/dev/scratch/repo-2"], false));
-  });
-
-  it("checks every spelling of the folder and folds case where the disk does", () => {
     assert.isTrue(
       lsofListsFileInside(listing, ["/private/link", "/Users/dev/scratch/repo"], false),
     );

@@ -1,30 +1,13 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off -- walks folders with lstat (symlinks are never followed) and asks git, gh and lsof as child processes.
 /**
- * Which review and scratch clones may go once their work is merged.
+ * Which review/scratch clones may go once merged, and which kept copies may
+ * lose idle `node_modules` installs while leaving every other file untouched.
  *
- * With worktrees off, agents clone a registered project's repository to
- * review or verify a pull request, and the clone stays after the pull request
- * merges: 16 had to be removed by hand on one machine (9.7 GiB), one of them
- * inside a project root where the search index walked it.
- *
- * A clone is removed only when every check passes: its origin is a registered
- * project's repository, nothing changed in its `.git` for the grace period,
- * its work is merged (HEAD is in the remote default branch, or its branch has
- * a merged pull request with that same head), the working tree is clean with
- * no untracked files, no branch has a commit that is on no remote, there is
- * no stash, no project, non-archived thread or live agent session is bound to
- * it or to a folder inside it, and no process works in it or has a file open
- * in it. Anything that cannot be read keeps the clone. Source trees without
- * `.git` are only reported.
- *
- * A clone that stays, and a source tree without `.git`, still loses its
- * dependency installs (`node_modules` beside a `package.json`) once nothing
- * in it changed for a day and nobody uses it: 30 such copies of one
- * repository held most of a 173 GB app folder on one machine, and every file
- * that is not an install is left exactly as it was (`decideDependencyPrune`).
- *
- * The owners come from the same reading as `specweave-studio scratch prune`
- * and the worktree sweep (git/worktreeOwnership.ts); `pathInside` is theirs.
+ * A clone goes only when its origin is a registered project's repository,
+ * `.git` is older than the grace period, HEAD is merged, the tree is clean
+ * with no unpushed commits/stashes/linked worktrees/nested checkouts, and no
+ * live project/thread/session/process/open file uses it. Source trees without
+ * `.git` are only reported. Anything unreadable keeps the folder.
  *
  * @module mergedCloneSweep
  */
@@ -47,17 +30,11 @@ import {
 } from "./scratchPrune.ts";
 
 export const MERGED_CLONE_GRACE_MS = 2 * 60 * 60_000;
-/** A clone sits at most this many folders below a root: `<root>/<dated folder>/<name>/<clone>`. */
 export const MERGED_CLONE_MAX_DEPTH = 3;
-/** Folders read in one sweep before it stops looking further. */
 export const MERGED_CLONE_WALK_LIMIT = 20_000;
-/** A kept copy loses its dependency installs once nothing else in it changed for this long. */
 export const IDLE_DEPENDENCIES_MS = 24 * 60 * 60_000;
-/** Dependency installs are looked for this many folders below the copy's own folder. */
 const DEPENDENCY_FIND_DEPTH = 4;
-/** Folders read while looking for installs in one copy. */
 const DEPENDENCY_FIND_LIMIT = 5_000;
-/** Entries dated in one copy before its age counts as unknown, which keeps its installs. */
 export const DEPENDENCY_IDLE_WALK_LIMIT = 200_000;
 const COMMAND_TIMEOUT_MS = 20_000;
 
@@ -295,11 +272,56 @@ export async function hasNestedGitBoundary(tree: string, target: string): Promis
   return hasNestedGitInSubtree(target);
 }
 
+async function checkCloneStatus(clone: string): Promise<string | null> {
+  // Named in full so `status.showUntrackedFiles=no` cannot hide a file from the check.
+  const status = await git(clone, "status", "--porcelain", "--untracked-files=all");
+  if (status.code !== 0) return "git status failed";
+  if (status.stdout.length > 0)
+    return `uncommitted or untracked files (${status.stdout.split("\n").length})`;
+  return null;
+}
+
+async function checkCloneRepoState(clone: string, statusFirst: boolean): Promise<string | null> {
+  if (statusFirst) {
+    const statusReason = await checkCloneStatus(clone);
+    if (statusReason !== null) return statusReason;
+  }
+
+  const unpushed = await git(
+    clone,
+    "log",
+    "--branches",
+    "--not",
+    "--remotes",
+    "-n",
+    "1",
+    "--format=%H",
+  );
+  const detached = await git(clone, "rev-list", "-n", "1", "HEAD", "--not", "--remotes");
+  if (unpushed.code !== 0 || detached.code !== 0) return "cannot list local commits";
+  if (unpushed.stdout.length > 0 || detached.stdout.length > 0)
+    return "has commits that are on no remote";
+
+  const stash = await git(clone, "stash", "list");
+  if (stash.code !== 0) return "cannot list stashes";
+  if (stash.stdout.length > 0) return "has a stash";
+
+  // A linked worktree keeps its HEAD, index and commits inside this clone's .git.
+  const worktrees = await git(clone, "worktree", "list", "--porcelain");
+  if (worktrees.code !== 0) return "cannot list linked worktrees";
+  if (worktrees.stdout.split("\n").filter((line) => line.startsWith("worktree ")).length > 1)
+    return "has linked worktrees";
+
+  const nestedReason = nestedGitKeepReason(clone, await inspectNestedGitCheckouts(clone));
+  if (nestedReason !== null) return nestedReason;
+
+  return statusFirst ? null : checkCloneStatus(clone);
+}
+
 /**
- * Non-blocking deletion-boundary revalidation for a clone: confirms the clone
- * and its `.git` remain real directories, HEAD has not moved, no unpushed
- * commits/stashes/linked worktrees or nested checkouts exist, and runs
- * `git status` last to catch late edits. Fails closed on any error.
+ * Checks if `clone` and its `.git` remain real directories, HEAD has not moved,
+ * no unpushed commits/stashes/linked worktrees or nested checkouts exist, and
+ * `git status` is clean. Fails closed on any error.
  */
 async function recheckCloneCleanAndSafe(
   clone: string,
@@ -329,42 +351,7 @@ async function recheckCloneCleanAndSafe(
   if (head.code !== 0) return "no commit checked out";
   if (expectedHead !== null && head.stdout !== expectedHead) return "HEAD changed since the check";
 
-  const unpushed = await git(
-    clone,
-    "log",
-    "--branches",
-    "--not",
-    "--remotes",
-    "-n",
-    "1",
-    "--format=%H",
-  );
-  const detached = await git(clone, "rev-list", "-n", "1", "HEAD", "--not", "--remotes");
-  if (unpushed.code !== 0 || detached.code !== 0) return "cannot list local commits";
-  if (unpushed.stdout.length > 0 || detached.stdout.length > 0)
-    return "has commits that are on no remote";
-
-  const stash = await git(clone, "stash", "list");
-  if (stash.code !== 0) return "cannot list stashes";
-  if (stash.stdout.length > 0) return "has a stash";
-
-  const worktrees = await git(clone, "worktree", "list", "--porcelain");
-  if (worktrees.code !== 0) return "cannot list linked worktrees";
-  if (worktrees.stdout.split("\n").filter((line) => line.startsWith("worktree ")).length > 1)
-    return "has linked worktrees";
-
-  const nestedReason = nestedGitKeepReason(clone, await inspectNestedGitCheckouts(clone));
-  if (nestedReason !== null) return nestedReason;
-
-  // Run `git status` last so late tracked edits or untracked files are checked
-  // right before deletion (on a quarantined path, concurrent writers targeting
-  // the original path cannot race into this clone).
-  const status = await git(clone, "status", "--porcelain", "--untracked-files=all");
-  if (status.code !== 0) return "git status failed";
-  if (status.stdout.length > 0)
-    return `uncommitted or untracked files (${status.stdout.split("\n").length})`;
-
-  return null;
+  return checkCloneRepoState(clone, false);
 }
 
 /** App-owned directories that must never be walked or modified by the generic clone sweep. */
@@ -597,8 +584,11 @@ export type MergedPullRequestLookup = (input: {
   readonly head: string;
 }) => Promise<number | null>;
 
-/** Asks `gh` in the clone. Any failure (no gh, no sign-in, no network) is "not merged". */
-export const ghMergedPullRequest: MergedPullRequestLookup = async ({ clone, branch, head }) => {
+export async function ghMergedPullRequest({
+  clone,
+  branch,
+  head,
+}: Parameters<MergedPullRequestLookup>[0]): Promise<number | null> {
   const result = await run(
     "gh",
     [
@@ -620,13 +610,12 @@ export const ghMergedPullRequest: MergedPullRequestLookup = async ({ clone, bran
       number?: unknown;
       headRefOid?: unknown;
     }>;
-    // The same branch name merged earlier with other commits does not count.
     const match = rows.find((row) => row.headRefOid === head);
     return typeof match?.number === "number" ? match.number : null;
   } catch {
     return null;
   }
-};
+}
 
 /**
  * The ways lsof may write a path in the C locale: bytes from 0x80 as `\xHH`;
@@ -700,11 +689,8 @@ export async function hasSocketFileIn(folder: string): Promise<boolean | null> {
 }
 
 /**
- * Whether any process may have a file open anywhere inside `folder`; null when
- * that cannot be ruled out. It reads every process's open files once instead
- * of `+D`, which walks the whole tree and times out on a dependency install,
- * and counts a socket file in the folder as open. Any failure, timeout or
- * oversized listing is null, which keeps the folder.
+ * Whether any process may have a file or Unix socket open inside `folder`;
+ * null when that cannot be ruled out (fail closed).
  */
 export async function hasOpenFilesIn(folder: string): Promise<boolean | null> {
   const result = await run("lsof", ["-n", "-P", "-w", "-Fn"], undefined, 256 * 1024 * 1024);
@@ -735,20 +721,11 @@ export interface CloneSweepContext {
   /** Absent: only the ancestry rule decides "merged". */
   readonly mergedPullRequest?: MergedPullRequestLookup | undefined;
   readonly openFilesIn?: (folder: string) => Promise<boolean | null>;
-  /**
-   * `package.json` names of registered repositories. A clone with no origin, or
-   * with another one (a fork, a renamed repository), is still a copy of a
-   * registered repository for its dependency installs when its name is one of
-   * these. Only installs a package manager can write again go either way.
-   */
+  /** `package.json` names of registered repositories (used to recognize exported source trees). */
   readonly sourceTreeNames?: ReadonlyArray<string>;
-  /** How long a kept copy must be unchanged before its dependency installs go. */
   readonly dependencyIdleMs?: number;
-  /** When an entry last changed. For tests, which can set mtimes but not ctimes. */
   readonly changedAt?: (stat: NodeFS.Stats) => number;
-  /** App-owned directories (such as `<home>/verify`) that generic clone sweeping must never touch. */
   readonly excludeRoots?: ReadonlyArray<string>;
-  /** Managed worktree roots whose direct children are protected project buckets. */
   readonly worktreeRoots?: ReadonlyArray<string>;
 }
 
@@ -830,49 +807,14 @@ export async function decideClone(
   const branch = await git(clone, "symbolic-ref", "--quiet", "--short", "HEAD");
   facts.branch = branch.code === 0 && branch.stdout.length > 0 ? branch.stdout : null;
 
-  // Named in full so `status.showUntrackedFiles=no` cannot hide a file from the check.
-  const status = await git(clone, "status", "--porcelain", "--untracked-files=all");
-  if (status.code !== 0) return keep("git status failed");
-  if (status.stdout.length > 0)
-    return keep(`uncommitted or untracked files (${status.stdout.split("\n").length})`);
-
-  const unpushed = await git(
-    clone,
-    "log",
-    "--branches",
-    "--not",
-    "--remotes",
-    "-n",
-    "1",
-    "--format=%H",
-  );
-  const detached = await git(clone, "rev-list", "-n", "1", "HEAD", "--not", "--remotes");
-  if (unpushed.code !== 0 || detached.code !== 0) return keep("cannot list local commits");
-  if (unpushed.stdout.length > 0 || detached.stdout.length > 0)
-    return keep("has commits that are on no remote");
-
-  const stash = await git(clone, "stash", "list");
-  if (stash.code !== 0) return keep("cannot list stashes");
-  if (stash.stdout.length > 0) return keep("has a stash");
-
-  // A linked worktree keeps its HEAD, index and commits inside this clone's .git.
-  const worktrees = await git(clone, "worktree", "list", "--porcelain");
-  if (worktrees.code !== 0) return keep("cannot list linked worktrees");
-  if (worktrees.stdout.split("\n").filter((line) => line.startsWith("worktree ")).length > 1)
-    return keep("has linked worktrees");
-
-  // Also reject clones that contain an ignored nested repository or a linked
-  // worktree belonging to another repository, which `git status` and this
-  // clone's `git worktree list` both miss.
-  const nestedReason = nestedGitKeepReason(clone, await inspectNestedGitCheckouts(clone));
-  if (nestedReason !== null) return keep(nestedReason);
+  const repoReason = await checkCloneRepoState(clone, true);
+  if (repoReason !== null) return keep(repoReason);
 
   if (context.processCwds === null) return keep("cannot list running processes");
   const cwd = context.processCwds.find((path) => pathInside(clone, path, context.foldCase));
   if (cwd !== undefined) return keep(`a process is working in ${cwd}`);
-  const open = await (context.openFilesIn ?? hasOpenFilesIn)(clone);
-  if (open !== false)
-    return keep(open === null ? "cannot check for open files" : "a process has a file open in it");
+  const openReason = await openFilesReason(clone, context);
+  if (openReason !== null) return keep(openReason);
 
   const symbolic = await git(
     clone,
@@ -938,6 +880,15 @@ export async function planCloneSweep(
   return decisions;
 }
 
+async function openFilesReason(folder: string, context: CloneSweepContext): Promise<string | null> {
+  const open = await (context.openFilesIn ?? hasOpenFilesIn)(folder);
+  return open === false
+    ? null
+    : open === null
+      ? "cannot check for open files"
+      : "a process has a file open in it";
+}
+
 export interface CloneRemoval {
   readonly result: "removed" | "skipped" | "failed";
   readonly detail?: string;
@@ -999,9 +950,10 @@ export async function removeClone(
     return { result: "failed", detail: `cannot quarantine clone: ${errorText(cause)}` };
   }
 
+  const stagedPin: DirPin = { path: staged, dev: realStat.dev, ino: realStat.ino };
   const restoreStaged = (): boolean => {
     try {
-      if (NodeFS.existsSync(real)) return false;
+      if (!isPinnedDir(stagedPin) || NodeFS.existsSync(real)) return false;
       NodeFS.renameSync(staged, real);
       return true;
     } catch {
@@ -1009,60 +961,37 @@ export async function removeClone(
     }
   };
 
+  const skipWithRestore = (reason: string): CloneRemoval => {
+    const restored = restoreStaged();
+    return {
+      result: "skipped",
+      detail: restored
+        ? `changed since the check: ${reason}`
+        : `changed since the check: ${reason} (preserved at ${staged})`,
+    };
+  };
+
   try {
-    let stagedStat: NodeFS.BigIntStats;
-    try {
-      stagedStat = NodeFS.lstatSync(staged, { bigint: true });
-    } catch (cause) {
-      restoreStaged();
-      return { result: "failed", detail: `cannot inspect quarantined clone: ${errorText(cause)}` };
-    }
-    if (
-      stagedStat.isSymbolicLink() ||
-      !stagedStat.isDirectory() ||
-      stagedStat.dev !== realStat.dev ||
-      stagedStat.ino !== realStat.ino
-    ) {
+    if (!isPinnedDir(stagedPin)) {
       restoreStaged();
       return { result: "skipped", detail: "changed since the check: directory identity changed" };
     }
 
-    const openBefore = await (context.openFilesIn ?? hasOpenFilesIn)(staged);
-    if (openBefore !== false) {
-      const restored = restoreStaged();
-      const base =
-        openBefore === null ? "cannot check for open files" : "a process has a file open in it";
-      return {
-        result: "skipped",
-        detail: restored
-          ? `changed since the check: ${base}`
-          : `changed since the check: ${base} (preserved at ${staged})`,
-      };
-    }
+    const openBefore = await openFilesReason(staged, context);
+    if (openBefore !== null) return skipWithRestore(openBefore);
 
     const boundaryReason = await recheckCloneCleanAndSafe(staged, again.head);
-    if (boundaryReason !== null) {
-      const restored = restoreStaged();
-      return {
-        result: "skipped",
-        detail: restored
-          ? `changed since the check: ${boundaryReason}`
-          : `changed since the check: ${boundaryReason} (preserved at ${staged})`,
-      };
-    }
+    if (boundaryReason !== null) return skipWithRestore(boundaryReason);
 
-    const openAfter = await (context.openFilesIn ?? hasOpenFilesIn)(staged);
-    if (openAfter !== false) {
-      const restored = restoreStaged();
-      const base =
-        openAfter === null ? "cannot check for open files" : "a process has a file open in it";
-      return {
-        result: "skipped",
-        detail: restored
-          ? `changed since the check: ${base}`
-          : `changed since the check: ${base} (preserved at ${staged})`,
-      };
-    }
+    const openAfter = await openFilesReason(staged, context);
+    if (openAfter !== null) return skipWithRestore(openAfter);
+
+    if (
+      !isPinnedDir(stagedPin) ||
+      NodeFS.realpathSync(staged) !== staged ||
+      !pathInside(root, staged, false)
+    )
+      return { result: "failed", detail: "quarantined clone changed before removal" };
 
     await NodeFS.promises.rm(staged, { recursive: true });
     // Only scratch roots remove empty dated parents; managed worktree project
@@ -1244,17 +1173,9 @@ export async function changedAfter(
 const hours = (ms: number) => `${Math.max(0, Math.round(ms / 3_600_000))} h`;
 
 /**
- * Whether a copy the sweep leaves in place may lose its dependency installs.
- * Null when it is not such a copy: it is about to be removed whole, it is a
- * clone whose origin and `package.json` name are no registered repository's,
- * or it has no installs.
- *
- * The installs go only when the copy is a real folder, no project,
- * non-archived thread or live agent session is bound to it, to a folder in it
- * or to a folder around it below the scan root, no process works in it or has
- * a file open in it, and nothing but the installs changed for
- * `dependencyIdleMs`. Anything that cannot be read keeps them. Never changes
- * anything on disk.
+ * Whether a kept copy may lose its idle `node_modules` installs; null if it is
+ * already marked for full removal, unrecognized, or has no installs. Never
+ * modifies disk.
  */
 export async function decideDependencyPrune(
   decision: CloneDecision,
@@ -1319,9 +1240,8 @@ export async function decideDependencyPrune(
   if (context.processCwds === null) return keep("cannot list running processes");
   const cwd = context.processCwds.find((path) => pathInside(tree, path, context.foldCase));
   if (cwd !== undefined) return keep(`a process is working in ${cwd}`);
-  const open = await (context.openFilesIn ?? hasOpenFilesIn)(tree);
-  if (open !== false)
-    return keep(open === null ? "cannot check for open files" : "a process has a file open in it");
+  const openReason = await openFilesReason(tree, context);
+  if (openReason !== null) return keep(openReason);
 
   const idleMs = context.dependencyIdleMs ?? IDLE_DEPENDENCIES_MS;
   const timeOf = context.changedAt ?? changedAt;
@@ -1356,11 +1276,69 @@ export interface DependencyPruneResult {
   readonly removed: ReadonlyArray<string>;
 }
 
+type DirPin = { readonly path: string; readonly dev: bigint; readonly ino: bigint };
+
+function pinRealDir(path: string): DirPin | null {
+  try {
+    const stat = NodeFS.lstatSync(path, { bigint: true });
+    return !stat.isSymbolicLink() && stat.isDirectory()
+      ? { path, dev: stat.dev, ino: stat.ino }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function isPinnedDir(pin: DirPin): boolean {
+  const current = pinRealDir(pin.path);
+  return current !== null && current.dev === pin.dev && current.ino === pin.ino;
+}
+
+function pinDirChain(root: DirPin, target: string, foldCase: boolean): Array<DirPin> | null {
+  if (!isPinnedDir(root)) return null;
+  const rel = NodePath.relative(root.path, target);
+  if (!rel || rel === "." || NodePath.isAbsolute(rel)) return null;
+  const parts = rel.split(NodePath.sep);
+  if (parts.some((seg) => !seg || seg === "." || seg === "..")) return null;
+  const chain: Array<DirPin> = [];
+  let current = root.path;
+  for (const part of parts) {
+    current = NodePath.join(current, part);
+    const pin = pinRealDir(current);
+    if (pin === null) return null;
+    chain.push(pin);
+  }
+  try {
+    const real = NodeFS.realpathSync(current);
+    return real === current && pathInside(root.path, real, foldCase) ? chain : null;
+  } catch {
+    return null;
+  }
+}
+
+function verifyDirChain(
+  root: DirPin,
+  chain: ReadonlyArray<DirPin>,
+  leafPath: string,
+  leaf: DirPin,
+  foldCase: boolean,
+): boolean {
+  try {
+    return (
+      isPinnedDir(root) &&
+      chain.every(isPinnedDir) &&
+      isPinnedDir({ path: leafPath, dev: leaf.dev, ino: leaf.ino }) &&
+      NodeFS.realpathSync(leafPath) === leafPath &&
+      pathInside(root.path, leafPath, foldCase)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Removes the dependency installs of one copy decided prunable, after
- * deciding it again with `context` (read just before). Only folders named
- * `node_modules` that are real folders inside the copy go; symlinks inside
- * them are unlinked, never followed. Nothing else in the copy is touched.
+ * Re-decides and removes a kept copy's `node_modules` installs via quarantine,
+ * pinning every ancestor `(dev, ino)` so symlink swaps fail closed.
  */
 export async function pruneDependencies(
   decision: CloneDecision,
@@ -1374,17 +1352,32 @@ export async function pruneDependencies(
   try {
     const root = NodeFS.realpathSync(decision.root);
     const tree = NodeFS.realpathSync(decision.path);
-    if (tree !== decision.path || tree === root || !pathInside(root, tree, false))
+    const rootPin = pinRealDir(root);
+    const treePin = pinRealDir(tree);
+    if (
+      tree !== decision.path ||
+      tree === root ||
+      !pathInside(root, tree, false) ||
+      rootPin === null ||
+      treePin === null
+    )
       return { result: "skipped", detail: "not a real folder inside its root", removed };
     for (const install of again.installs) {
-      if (
-        NodePath.basename(install) !== "node_modules" ||
-        NodeFS.realpathSync(install) !== install ||
-        !pathInside(tree, install, false) ||
-        !NodeFS.lstatSync(install).isDirectory() ||
-        (await hasNestedGitBoundary(tree, install))
-      )
-        continue;
+      if (NodePath.basename(install) !== "node_modules") continue;
+      const chain = pinDirChain(treePin, install, context.foldCase);
+      if (chain === null) continue;
+      if (await hasNestedGitBoundary(tree, install)) continue;
+      const parentChain = chain.slice(0, -1);
+      const leaf = chain[chain.length - 1]!;
+      const pinValid = (leafPath: string) =>
+        isPinnedDir(rootPin) &&
+        verifyDirChain(treePin, parentChain, leafPath, leaf, context.foldCase);
+      if (!pinValid(install))
+        return {
+          result: "failed",
+          detail: `refused to remove ${install}: path changed or became a symlink`,
+          removed,
+        };
       const staged = NodePath.join(
         NodePath.dirname(install),
         `.specwithcode-prune-${process.pid}-${NodeCrypto.randomBytes(6).toString("hex")}`,
@@ -1395,13 +1388,37 @@ export async function pruneDependencies(
         if ((cause as NodeJS.ErrnoException).code === "ENOENT") continue;
         throw cause;
       }
-      if (await hasNestedGitInSubtree(staged)) {
+      const restoreIfPinned = () => {
         try {
-          if (!NodeFS.existsSync(install)) NodeFS.renameSync(staged, install);
+          if (pinValid(staged) && !NodeFS.existsSync(install)) NodeFS.renameSync(staged, install);
         } catch {
           // Best-effort restore when a concurrent actor raced the rename.
         }
+      };
+      if (!pinValid(staged)) {
+        restoreIfPinned();
+        return {
+          result: "failed",
+          detail: `refused to remove ${install}: path changed during quarantine`,
+          removed,
+        };
+      }
+      if (await hasNestedGitInSubtree(staged)) {
+        restoreIfPinned();
         continue;
+      }
+      const openReason = await openFilesReason(tree, context);
+      if (openReason !== null) {
+        restoreIfPinned();
+        return { result: "skipped", detail: `changed since the check: ${openReason}`, removed };
+      }
+      if (!pinValid(staged)) {
+        restoreIfPinned();
+        return {
+          result: "failed",
+          detail: `refused to remove ${install}: quarantined directory changed`,
+          removed,
+        };
       }
       await NodeFS.promises.rm(staged, { recursive: true });
       removed.push(install);

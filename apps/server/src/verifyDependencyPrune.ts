@@ -386,6 +386,46 @@ function verifyPinnedDescendant(
   }
 }
 
+function verifyStagedPin(
+  rootReal: string,
+  rootStat: { readonly dev: bigint; readonly ino: bigint },
+  parentSegments: ReadonlyArray<PinnedSegment>,
+  stagedPath: string,
+  expectKind: "file" | "directory",
+  dev: bigint,
+  ino: bigint,
+  foldCase: boolean,
+): boolean {
+  try {
+    const currentRoot = NodeFS.lstatSync(rootReal, { bigint: true });
+    if (
+      currentRoot.isSymbolicLink() ||
+      !currentRoot.isDirectory() ||
+      currentRoot.dev !== rootStat.dev ||
+      currentRoot.ino !== rootStat.ino
+    )
+      return false;
+
+    for (const seg of parentSegments) {
+      const stat = NodeFS.lstatSync(seg.path, { bigint: true });
+      if (stat.isSymbolicLink() || !stat.isDirectory()) return false;
+      if (stat.dev !== seg.dev || stat.ino !== seg.ino) return false;
+    }
+
+    const stat = NodeFS.lstatSync(stagedPath, { bigint: true });
+    if (stat.isSymbolicLink()) return false;
+    if (expectKind === "file" ? !stat.isFile() : !stat.isDirectory()) return false;
+    if (stat.dev !== dev || stat.ino !== ino) return false;
+    const realStaged = NodeFS.realpathSync(stagedPath);
+    const samePath = foldCase
+      ? realStaged.toLowerCase() === stagedPath.toLowerCase()
+      : realStaged === stagedPath;
+    return samePath && realStaged !== rootReal && pathInside(rootReal, realStaged, foldCase);
+  } catch {
+    return false;
+  }
+}
+
 function ownerBlockingCopy(
   copy: string,
   livePaths: ReadonlyArray<ScratchLivePath>,
@@ -877,19 +917,50 @@ export async function pruneVerificationCopyDependencies(
     let stagedState: {
       readonly original: string;
       readonly staged: string;
+      readonly parentSegments: ReadonlyArray<PinnedSegment>;
       readonly dev: bigint;
       readonly ino: bigint;
     } | null = null;
-    const stagedInstalls: Array<{ readonly original: string; readonly staged: string }> = [];
+    const stagedInstalls: Array<{
+      readonly original: string;
+      readonly staged: string;
+      readonly parentSegments: ReadonlyArray<PinnedSegment>;
+      readonly dev: bigint;
+      readonly ino: bigint;
+    }> = [];
     let deleteCursor = 0;
 
     const rollbackStaged = (fromInstallIndex = 0): void => {
       for (let i = stagedInstalls.length - 1; i >= fromInstallIndex; i -= 1) {
         const entry = stagedInstalls[i]!;
-        restoreQuarantined(entry.staged, entry.original);
+        if (
+          verifyStagedPin(
+            realCopy,
+            copyStat,
+            entry.parentSegments,
+            entry.staged,
+            "directory",
+            entry.dev,
+            entry.ino,
+            activeContext.foldCase,
+          )
+        )
+          restoreQuarantined(entry.staged, entry.original);
       }
       if (fromInstallIndex === 0 && stagedState !== null) {
-        restoreQuarantined(stagedState.staged, stagedState.original);
+        if (
+          verifyStagedPin(
+            realCopy,
+            copyStat,
+            stagedState.parentSegments,
+            stagedState.staged,
+            "file",
+            stagedState.dev,
+            stagedState.ino,
+            activeContext.foldCase,
+          )
+        )
+          restoreQuarantined(stagedState.staged, stagedState.original);
         stagedState = null;
       }
     };
@@ -960,25 +1031,19 @@ export async function pruneVerificationCopyDependencies(
             };
         }
         if (NodeFS.existsSync(stagedStatePath)) {
-          let stagedStat: NodeFS.BigIntStats;
-          try {
-            stagedStat = NodeFS.lstatSync(stagedStatePath, { bigint: true });
-          } catch (cause) {
-            restoreQuarantined(stagedStatePath, safeStateFile);
-            return {
-              copy,
-              result: "failed",
-              removed,
-              detail: `cannot verify ${VERIFY_STATE_FILE}: ${errorText(cause)}`,
-            };
-          }
+          const stateParentSegments = pinnedStateFile.segments.slice(0, -1);
           if (
-            stagedStat.isSymbolicLink() ||
-            !stagedStat.isFile() ||
-            stagedStat.dev !== stateLeaf.dev ||
-            stagedStat.ino !== stateLeaf.ino
+            !verifyStagedPin(
+              realCopy,
+              copyStat,
+              stateParentSegments,
+              stagedStatePath,
+              "file",
+              stateLeaf.dev,
+              stateLeaf.ino,
+              activeContext.foldCase,
+            )
           ) {
-            restoreQuarantined(stagedStatePath, safeStateFile);
             return {
               copy,
               result: "failed",
@@ -989,6 +1054,7 @@ export async function pruneVerificationCopyDependencies(
           stagedState = {
             original: safeStateFile,
             staged: stagedStatePath,
+            parentSegments: stateParentSegments,
             dev: stateLeaf.dev,
             ino: stateLeaf.ino,
           };
@@ -1021,8 +1087,24 @@ export async function pruneVerificationCopyDependencies(
             detail: `refused to remove ${pinnedInstall.target}: crosses a nested git boundary`,
           };
         }
+        // Re-verify the full pinned ancestor chain and leaf synchronously after
+        // the async nested-git boundary walk so a symlink swap cannot redirect
+        // the quarantine rename outside `realCopy`.
+        if (
+          verifyPinnedDescendant(realCopy, copyStat, pinnedInstall, activeContext.foldCase) !==
+          safeInstall
+        ) {
+          rollbackStaged(0);
+          return {
+            copy,
+            result: "failed",
+            removed,
+            detail: `refused to remove ${pinnedInstall.target}: path changed or became a symlink`,
+          };
+        }
 
         const stagedInstall = quarantinePathFor(safeInstall, ".specwithcode-prune");
+        const installParentSegments = pinnedInstall.segments.slice(0, -1);
         try {
           NodeFS.renameSync(safeInstall, stagedInstall);
         } catch (cause) {
@@ -1035,25 +1117,26 @@ export async function pruneVerificationCopyDependencies(
             detail: `cannot quarantine ${pinnedInstall.target}: ${errorText(cause)}`,
           };
         }
-        stagedInstalls.push({ original: safeInstall, staged: stagedInstall });
+        const stagedEntry = {
+          original: safeInstall,
+          staged: stagedInstall,
+          parentSegments: installParentSegments,
+          dev: installLeaf.dev,
+          ino: installLeaf.ino,
+        };
+        stagedInstalls.push(stagedEntry);
 
-        let stagedStat: NodeFS.BigIntStats;
-        try {
-          stagedStat = NodeFS.lstatSync(stagedInstall, { bigint: true });
-        } catch (cause) {
-          rollbackStaged(0);
-          return {
-            copy,
-            result: "failed",
-            removed,
-            detail: `cannot verify ${pinnedInstall.target}: ${errorText(cause)}`,
-          };
-        }
         if (
-          stagedStat.isSymbolicLink() ||
-          !stagedStat.isDirectory() ||
-          stagedStat.dev !== installLeaf.dev ||
-          stagedStat.ino !== installLeaf.ino
+          !verifyStagedPin(
+            realCopy,
+            copyStat,
+            stagedEntry.parentSegments,
+            stagedEntry.staged,
+            "directory",
+            stagedEntry.dev,
+            stagedEntry.ino,
+            activeContext.foldCase,
+          )
         ) {
           rollbackStaged(0);
           return {
@@ -1074,32 +1157,103 @@ export async function pruneVerificationCopyDependencies(
         }
       }
 
-      // Re-check queue waiters after the async nested-git walks before crossing
-      // the destructive commit boundary.
-      const preCommitQueueBusy = heavyCheckQueueBusyReason(context.heavyCheckPaths, context.probe);
-      if (preCommitQueueBusy !== null) {
+      // Re-check open file handles AFTER all installs are quarantined so a file
+      // opened during the earlier age walk or quarantine scans is caught and
+      // rolled back before crossing the destructive commit boundary.
+      const openFilesCheck = activeContext.openFilesIn ?? hasOpenFilesIn;
+      const openAfterQuarantine = await openFilesCheck(realCopy);
+      if (openAfterQuarantine !== false) {
         rollbackStaged(0);
-        return { copy, result: "failed", removed, detail: preCommitQueueBusy };
+        return {
+          copy,
+          result: "skipped",
+          removed,
+          detail:
+            openAfterQuarantine === null
+              ? "changed since the check: could not check for open files"
+              : "changed since the check: files are open in it",
+        };
       }
 
-      if (stagedState !== null) {
-        let stateCommitStat: NodeFS.BigIntStats;
-        try {
-          stateCommitStat = NodeFS.lstatSync(stagedState.staged, { bigint: true });
-        } catch (cause) {
+      // If multiple installs were quarantined, re-verify pins and re-scan
+      // earlier staged installs so replacement or a nested git checkout
+      // introduced while scanning later installs is rejected before commit.
+      for (let i = 0; i < stagedInstalls.length - 1; i += 1) {
+        const entry = stagedInstalls[i]!;
+        if (
+          !verifyStagedPin(
+            realCopy,
+            copyStat,
+            entry.parentSegments,
+            entry.staged,
+            "directory",
+            entry.dev,
+            entry.ino,
+            activeContext.foldCase,
+          )
+        ) {
           rollbackStaged(0);
           return {
             copy,
             result: "failed",
             removed,
-            detail: `cannot verify ${VERIFY_STATE_FILE}: ${errorText(cause)}`,
+            detail: `refused to remove ${entry.original}: quarantined directory changed`,
           };
         }
+        if (await hasNestedGitInSubtree(entry.staged)) {
+          rollbackStaged(0);
+          return {
+            copy,
+            result: "failed",
+            removed,
+            detail: `refused to remove ${entry.original}: contains a nested git checkout`,
+          };
+        }
+      }
+
+      // Synchronous pre-commit gate (zero awaits before unlinking verify state):
+      // confirm queue is idle, every staged install still matches its pinned
+      // (dev, ino) and ancestor chain, and staged verify state is intact.
+      const preCommitQueueBusy = heavyCheckQueueBusyReason(context.heavyCheckPaths, context.probe);
+      if (preCommitQueueBusy !== null) {
+        rollbackStaged(0);
+        return { copy, result: "failed", removed, detail: preCommitQueueBusy };
+      }
+      for (const entry of stagedInstalls) {
         if (
-          stateCommitStat.isSymbolicLink() ||
-          !stateCommitStat.isFile() ||
-          stateCommitStat.dev !== stagedState.dev ||
-          stateCommitStat.ino !== stagedState.ino
+          !verifyStagedPin(
+            realCopy,
+            copyStat,
+            entry.parentSegments,
+            entry.staged,
+            "directory",
+            entry.dev,
+            entry.ino,
+            activeContext.foldCase,
+          )
+        ) {
+          rollbackStaged(0);
+          return {
+            copy,
+            result: "failed",
+            removed,
+            detail: `refused to remove ${entry.original}: quarantined directory changed`,
+          };
+        }
+      }
+
+      if (stagedState !== null) {
+        if (
+          !verifyStagedPin(
+            realCopy,
+            copyStat,
+            stagedState.parentSegments,
+            stagedState.staged,
+            "file",
+            stagedState.dev,
+            stagedState.ino,
+            activeContext.foldCase,
+          )
         ) {
           rollbackStaged(0);
           return {
@@ -1140,6 +1294,26 @@ export async function pruneVerificationCopyDependencies(
           }
         }
         const entry = stagedInstalls[i]!;
+        if (
+          !verifyStagedPin(
+            realCopy,
+            copyStat,
+            entry.parentSegments,
+            entry.staged,
+            "directory",
+            entry.dev,
+            entry.ino,
+            activeContext.foldCase,
+          )
+        ) {
+          rollbackStaged(i + 1);
+          return {
+            copy,
+            result: "failed",
+            removed,
+            detail: `refused to remove ${entry.original}: quarantined directory changed`,
+          };
+        }
         deleteCursor = i + 1;
         await removeDir(entry.staged);
         removed.push(entry.original);

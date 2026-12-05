@@ -1026,4 +1026,108 @@ describe("verifyDependencyPrune", () => {
     );
     assert.strictEqual(NodeFS.readFileSync(unique, "utf8"), "unique uncommitted edit\n");
   });
+
+  it.skipIf(HostProcessPlatform.defaultValue() === "win32")(
+    "fails closed and rolls back when a quarantined install is swapped with a linked worktree while another is scanned",
+    async () => {
+      const foreign = NodePath.join(root, "foreign-swap-repo");
+      NodeFS.mkdirSync(foreign, { recursive: true });
+      NodeChildProcess.execFileSync("git", ["init", "--initial-branch=main", "-q"], {
+        cwd: foreign,
+      });
+      NodeFS.writeFileSync(NodePath.join(foreign, "source.txt"), "original\n");
+      NodeChildProcess.execFileSync("git", ["add", "-A"], { cwd: foreign });
+      NodeChildProcess.execFileSync(
+        "git",
+        ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "init"],
+        { cwd: foreign },
+      );
+
+      // Commit workspace subpackage in source so the verification copy remains git-clean.
+      NodeFS.mkdirSync(NodePath.join(source, "packages", "sub"), { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(source, "packages", "sub", "package.json"),
+        JSON.stringify({ name: "sub" }),
+      );
+      git(source, "add", "packages/sub/package.json");
+      git(source, "commit", "-qm", "add subpackage");
+
+      const { path: copy } = ensureVerificationCopy({ source, home, env });
+      const statePath = NodePath.join(copy, ".git", VERIFY_STATE_FILE);
+      const subInstall = NodePath.join(copy, "packages", "sub", "node_modules");
+      NodeFS.mkdirSync(subInstall, { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(subInstall, ".modules.yaml"), "storeDir: /tmp\n");
+      ageTree(copy, 25 * 3_600_000);
+
+      const origReaddir = NodeFS.promises.readdir.bind(NodeFS.promises);
+      let firstStaged: string | null = null;
+      let swapped = false;
+      const movedAway = NodePath.join(root, "moved-first-staged");
+      let uniqueFile = "";
+      (NodeFS.promises as { readdir: typeof NodeFS.promises.readdir }).readdir = ((
+        dir: NodeFS.PathLike,
+        opts?: unknown,
+      ) => {
+        const text = String(dir);
+        if (text.includes(".specwithcode-prune")) {
+          if (firstStaged === null) firstStaged = text;
+          else if (text !== firstStaged && !swapped) {
+            swapped = true;
+            NodeFS.renameSync(firstStaged, movedAway);
+            NodeChildProcess.execFileSync(
+              "git",
+              ["worktree", "add", "--detach", "-q", firstStaged],
+              { cwd: foreign },
+            );
+            uniqueFile = NodePath.join(firstStaged, "source.txt");
+            NodeFS.writeFileSync(uniqueFile, "unique worktree edit\n");
+          }
+        }
+        return origReaddir(dir, opts as never);
+      }) as typeof NodeFS.promises.readdir;
+
+      try {
+        const result = await pruneVerificationCopyDependencies(copy, baseContext());
+        assert.isTrue(swapped);
+        assert.strictEqual(result.result, "failed");
+        assert.strictEqual(NodeFS.readFileSync(uniqueFile, "utf8"), "unique worktree edit\n");
+        assert.isTrue(NodeFS.existsSync(movedAway));
+        assert.isTrue(NodeFS.existsSync(subInstall));
+        assert.isTrue(NodeFS.existsSync(statePath));
+      } finally {
+        (NodeFS.promises as { readdir: typeof NodeFS.promises.readdir }).readdir = origReaddir;
+      }
+    },
+  );
+
+  it("skips and rolls back when a file becomes open after the initial open-file check", async () => {
+    const { path: copy } = ensureVerificationCopy({ source, home, env });
+    const statePath = NodePath.join(copy, ".git", VERIFY_STATE_FILE);
+    ageTree(copy, 25 * 3_600_000);
+
+    let openChecks = 0;
+    let sawQuarantinedOnSecondCheck = false;
+    const result = await pruneVerificationCopyDependencies(
+      copy,
+      baseContext({
+        openFilesIn: async () => {
+          openChecks += 1;
+          if (openChecks === 2) {
+            sawQuarantinedOnSecondCheck = NodeFS.readdirSync(copy).some((name) =>
+              name.startsWith(".specwithcode-prune"),
+            );
+            return true;
+          }
+          return false;
+        },
+      }),
+    );
+
+    assert.strictEqual(openChecks, 2);
+    assert.isTrue(sawQuarantinedOnSecondCheck);
+    assert.strictEqual(result.result, "skipped");
+    assert.match(result.detail ?? "", /open/);
+    assert.isTrue(NodeFS.existsSync(NodePath.join(copy, "node_modules")));
+    assert.isTrue(NodeFS.existsSync(statePath));
+  });
 });
