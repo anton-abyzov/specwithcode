@@ -271,7 +271,8 @@ function CreateForm({
   const offered = (catalog?.sizes ?? []).filter((size) =>
     size.prices.some((price) => price.location === chosenLocation),
   );
-  const chosenSize = sizeId || offered[0]?.id || "";
+  // A size picked for another location may not be sold here.
+  const chosenSize = offered.some((size) => size.id === sizeId) ? sizeId : (offered[0]?.id ?? "");
   const blocked = createBlockedReason({
     canWrite,
     snapshot,

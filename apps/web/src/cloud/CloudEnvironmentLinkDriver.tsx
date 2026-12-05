@@ -34,8 +34,11 @@ export function CloudEnvironmentLinkDriver() {
     const timer = setInterval(refresh, WATCH_EVERY_MS);
     return () => clearInterval(timer);
   }, [hostEnvironmentId, refresh]);
-  // Without any VM there is nothing to hand over; skip the relay slot read too.
-  const snapshot = list.data !== null && list.data.environments.length > 0 ? list.data : null;
+  // Without any VM or slot to free there is nothing to hand over; skip the relay read too.
+  const snapshot =
+    list.data !== null && (list.data.environments.length > 0 || list.data.pendingUnlinks > 0)
+      ? list.data
+      : null;
   useCloudLinkDriver(hostEnvironmentId, snapshot, keepSlots, refresh);
   return null;
 }

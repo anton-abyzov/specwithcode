@@ -70,6 +70,10 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
   const isoAt = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
   const iso = () => isoAt(now());
   const lock = yield* Semaphore.make(1);
+  /** One broker link at a time, so two tries of one VM never race on its record. */
+  const linkLock = yield* Semaphore.make(1);
+  /** Environments with a provider call in flight (create, wake): destroy and expiry wait. */
+  const inFlight = new Set<string>();
   const background = new Set<Fiber.Fiber<unknown, unknown>>();
   /** A Connect token a window handed over, by nothing but time: used for every waiting VM. */
   let heldBearer: { readonly token: string; readonly until: number } | null = null;
@@ -92,6 +96,31 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
     mutate((file) => {
       const current = file.environments.find((environment) => environment.id === id);
       if (current === undefined) return [file, null] as const;
+      const next = { ...current, ...patch(current), updatedAt: iso() };
+      return [
+        {
+          ...file,
+          environments: file.environments.map((environment) =>
+            environment.id === id ? next : environment,
+          ),
+        },
+        next,
+      ] as const;
+    });
+
+  /**
+   * Moves an environment to its next state only if it is still in a state that
+   * allows it, in one store write, so two callers (a double click, a launch and
+   * Settings, sleep and destroy) never both act. Null when it moved meanwhile.
+   */
+  const claim = (
+    id: string,
+    allowed: (environment: StoredCloudEnvironment) => boolean,
+    patch: (environment: StoredCloudEnvironment) => Partial<StoredCloudEnvironment>,
+  ): Effect.Effect<StoredCloudEnvironment | null> =>
+    mutate((file) => {
+      const current = file.environments.find((environment) => environment.id === id);
+      if (current === undefined || !allowed(current)) return [file, null] as const;
       const next = { ...current, ...patch(current), updatedAt: iso() };
       return [
         {
@@ -346,6 +375,12 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
         label,
         wake: false,
       });
+      // Recorded before the server exists, so a VM is never made that this machine forgets.
+      yield* mutate((file) => [
+        { ...file, environments: [...file.environments, record] },
+        undefined,
+      ]);
+      inFlight.add(key);
       const server = yield* run(
         "Create",
         provider.create({
@@ -355,13 +390,17 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
           location: input.location,
           userData,
         }),
+      ).pipe(
+        Effect.tapError(() =>
+          mutate((file) => [
+            { ...file, environments: file.environments.filter((entry) => entry.id !== key) },
+            undefined,
+          ]),
+        ),
+        Effect.ensuring(Effect.sync(() => inFlight.delete(key))),
       );
-      const stored = { ...record, serverId: server.serverId };
-      yield* mutate((file) => [
-        { ...file, environments: [...file.environments, stored] },
-        undefined,
-      ]);
-      return publicView(stored);
+      const stored = yield* updateEnvironment(key, () => ({ serverId: server.serverId }));
+      return publicView(stored ?? { ...record, serverId: server.serverId });
     });
 
   const sleepNow = (
@@ -424,13 +463,21 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
       if (activity === null && options.auto) {
         return yield* fail("busy", "It cannot be reached, so idle sleep waits.");
       }
-      const marked = yield* updateEnvironment(id, () => ({
-        state: "going_to_sleep",
-        detail:
-          "Shutting down, then taking a snapshot. The server is deleted only once the snapshot is ready.",
-      }));
-      if (marked !== null) yield* inBackground(sleepNow(marked, provider));
-      return publicView(marked ?? environment);
+      const marked = yield* claim(
+        id,
+        (current) =>
+          current.state === "running" || (current.state === "failed" && current.serverId !== null),
+        () => ({
+          state: "going_to_sleep",
+          detail:
+            "Shutting down, then taking a snapshot. The server is deleted only once the snapshot is ready.",
+        }),
+      );
+      if (marked === null) {
+        return yield* fail("invalid_state", "It changed meanwhile; look again in a moment.");
+      }
+      yield* inBackground(sleepNow(marked, provider));
+      return publicView(marked);
     });
 
   const wake = (id: string) =>
@@ -470,6 +517,22 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
         }
       }
       const enrolment = yield* openEnrolment;
+      const previous = { state: environment.state, detail: environment.detail };
+      const claimed = yield* claim(
+        id,
+        (current) =>
+          current.snapshotId !== null &&
+          current.serverId === null &&
+          (current.state === "sleeping" || current.state === "failed"),
+        () => ({
+          state: "waking",
+          detail: "Recreating it from its snapshot.",
+          enrolmentHash: enrolment.hash,
+          enrolmentExpiresAt: enrolment.expiresAt,
+        }),
+      );
+      // Someone else is already waking it: one server, not two.
+      if (claimed === null) return publicView(yield* find(id));
       const userData = ports.userData({
         environmentKey: environment.id,
         brokerAddress: broker.address,
@@ -478,6 +541,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
         label: environment.label,
         wake: true,
       });
+      inFlight.add(id);
       const server = yield* run(
         "Wake",
         provider.wake({
@@ -488,6 +552,16 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
           userData,
           snapshotId: environment.snapshotId!,
         }),
+      ).pipe(
+        Effect.tapError((error) =>
+          updateEnvironment(id, () => ({
+            state: previous.state,
+            detail: `Wake stopped; the snapshot is unchanged. ${error.reason}`,
+            enrolmentHash: null,
+            enrolmentExpiresAt: null,
+          })),
+        ),
+        Effect.ensuring(Effect.sync(() => inFlight.delete(id))),
       );
       // A slot still waiting to be freed is reused by the relink, not freed after it.
       if (environment.environmentId !== null) {
@@ -532,13 +606,28 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
           );
         }
       }
-      const marked = yield* updateEnvironment(input.id, () => ({
-        state: "destroying",
-        detail:
-          "Removing it from the fleet and Connect, then deleting the server, snapshots and IPs.",
-        enrolmentHash: null,
-        enrolmentExpiresAt: null,
-      }));
+      // Not while a snapshot is being taken or a server is being made: either could
+      // finish after the deletes and leave something billing.
+      const marked = yield* claim(
+        input.id,
+        (current) =>
+          current.state !== "destroying" &&
+          current.state !== "going_to_sleep" &&
+          !inFlight.has(current.id),
+        () => ({
+          state: "destroying",
+          detail:
+            "Removing it from the fleet and Connect, then deleting the server, snapshots and IPs.",
+          enrolmentHash: null,
+          enrolmentExpiresAt: null,
+        }),
+      );
+      if (marked === null) {
+        return yield* fail(
+          "busy",
+          "It is going to sleep, waking or being made right now. Destroy it once that step ends.",
+        );
+      }
       yield* inBackground(
         Effect.gen(function* () {
           yield* releaseSlot(environment.environmentId);
@@ -561,7 +650,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
           ]);
         }),
       );
-      return publicView(marked ?? environment);
+      return publicView(marked);
     });
 
   const update = (input: {
@@ -647,6 +736,9 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
     });
 
   const brokerLink = (code: string, payload: unknown) =>
+    linkLock.withPermits(1)(brokerLinkNow(code, payload));
+
+  const brokerLinkNow = (code: string, payload: unknown) =>
     Effect.gen(function* () {
       const environment = yield* enrolled(code);
       if (environment === null)
@@ -668,18 +760,23 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
         // The relay refused the slot: stop the server billing and say why. A woken
         // VM goes back to its unchanged snapshot; a new one is removed entirely.
         const provider = yield* requireProvider.pipe(Effect.orElseSucceed(() => null));
-        if (provider !== null) {
-          if (environment.snapshotId !== null && environment.serverId !== null) {
-            yield* provider.deleteServer(environment.serverId).pipe(Effect.ignore);
-          } else {
-            yield* provider.destroy({ environmentKey: environment.id }).pipe(Effect.ignore);
-          }
-        }
         const asleep = environment.snapshotId !== null;
+        const removed =
+          provider === null
+            ? false
+            : asleep && environment.serverId !== null
+              ? (yield* provider
+                  .deleteServer(environment.serverId, environment.id)
+                  .pipe(Effect.result))._tag === "Success"
+              : (yield* provider.destroy({ environmentKey: environment.id }).pipe(Effect.result))
+                  ._tag === "Success";
+        // A server that could not be deleted is kept on record: it still bills.
         yield* updateEnvironment(environment.id, () => ({
-          state: asleep ? "sleeping" : "failed",
-          serverId: null,
-          detail: OWN_ROUTE_ADVICE,
+          state: removed && asleep ? "sleeping" : "failed",
+          serverId: removed ? null : environment.serverId,
+          detail: removed
+            ? OWN_ROUTE_ADVICE
+            : `${OWN_ROUTE_ADVICE} Deleting its server failed, so it still bills: destroy it here.`,
           enrolmentHash: null,
           enrolmentExpiresAt: null,
         }));
@@ -695,6 +792,8 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
         yield* updateEnvironment(environment.id, () => ({
           state: "failed",
           detail: "A different machine answered the wake, so it was unlinked again.",
+          enrolmentHash: null,
+          enrolmentExpiresAt: null,
         }));
         return { status: 409, body: { error: "identity_mismatch" } } satisfies RelayAnswer;
       }
@@ -722,7 +821,10 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
       if (environment.fleetMachineId !== null) {
         return { status: 200, body: { id: environment.fleetMachineId } } satisfies RelayAnswer;
       }
-      const added = yield* ports.fleet.add(line, environment.label).pipe(Effect.result);
+      // The line must name the VM that linked with this code, nothing else.
+      const added = yield* ports.fleet
+        .add(line, environment.label, environment.environmentId)
+        .pipe(Effect.result);
       if (added._tag === "Failure") {
         yield* updateEnvironment(environment.id, () => ({
           detail: `Linked, but joining the fleet failed: ${added.failure}`,
@@ -743,8 +845,73 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
   // --- Idle sleep and wake on launch ---------------------------------------------------
 
   /** One idle pass: environments idle past their window go to sleep. */
+  /**
+   * A VM that never linked within its enrolment window would bill forever with no
+   * way in: there is no hosted scheduler and the code has expired. A woken one goes
+   * back to its snapshot; a new one is removed; one that linked but never joined
+   * the fleet is kept and flagged.
+   */
+  const expireEnrolment = (environment: StoredCloudEnvironment) =>
+    Effect.gen(function* () {
+      const provider = yield* requireProvider.pipe(Effect.orElseSucceed(() => null));
+      if (provider === null) return;
+      if (environment.snapshotId !== null) {
+        const removed =
+          environment.serverId === null ||
+          (yield* provider.deleteServer(environment.serverId, environment.id).pipe(Effect.result))
+            ._tag === "Success";
+        yield* updateEnvironment(environment.id, () => ({
+          state: removed ? "sleeping" : "failed",
+          serverId: removed ? null : environment.serverId,
+          enrolmentHash: null,
+          enrolmentExpiresAt: null,
+          detail: removed
+            ? "It did not relink within 30 minutes, so the new server was deleted and the snapshot kept. Wake it again while a SpecWithCode window is open on this machine."
+            : "It did not relink within 30 minutes and its server could not be deleted, so it still bills: destroy it here.",
+        }));
+        return;
+      }
+      if (environment.environmentId !== null) {
+        yield* updateEnvironment(environment.id, () => ({
+          state: "failed",
+          enrolmentHash: null,
+          enrolmentExpiresAt: null,
+          detail:
+            "It linked but did not join the fleet within 30 minutes. Destroy it, or read /var/log/specwithcode-cloud.log on the VM.",
+        }));
+        return;
+      }
+      const removed =
+        (yield* provider.destroy({ environmentKey: environment.id }).pipe(Effect.result))._tag ===
+        "Success";
+      yield* updateEnvironment(environment.id, () => ({
+        state: "failed",
+        serverId: removed ? null : environment.serverId,
+        enrolmentHash: null,
+        enrolmentExpiresAt: null,
+        detail: removed
+          ? "It did not link within 30 minutes, so its server was deleted and nothing bills. Create it again while a SpecWithCode window is open on this machine."
+          : "It did not link within 30 minutes and its server could not be deleted, so it still bills: destroy it here.",
+      }));
+    });
+
   const idleSweep = Effect.gen(function* () {
     yield* flushPendingUnlinks;
+    for (const environment of (yield* ports.store.read).environments) {
+      if (inFlight.has(environment.id)) continue;
+      if (
+        environment.state !== "creating" &&
+        environment.state !== "linking" &&
+        environment.state !== "waking"
+      )
+        continue;
+      if (
+        environment.enrolmentExpiresAt === null ||
+        Date.parse(environment.enrolmentExpiresAt) > now()
+      )
+        continue;
+      yield* expireEnrolment(environment);
+    }
     const file = yield* ports.store.read;
     const slept: string[] = [];
     for (const environment of file.environments) {

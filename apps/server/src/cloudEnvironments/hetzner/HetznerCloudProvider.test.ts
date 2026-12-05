@@ -156,4 +156,35 @@ describe("HetznerCloudProvider contract", () => {
       ).toBe(true);
     }),
   );
+
+  it.live("a failed cleanup of older snapshots after the delete does not fail sleep", () =>
+    Effect.gen(function* () {
+      const { fake, provider } = setup({ imageDeleteFails: true });
+      const hetzner = yield* provider;
+      const first = yield* hetzner.create(createInput);
+      yield* hetzner.sleep({ environmentKey: KEY, serverId: first.serverId });
+      const second = yield* hetzner.wake({
+        ...createInput,
+        snapshotId: [...fake.images.keys()][0]!,
+      });
+      const slept = yield* hetzner.sleep({ environmentKey: KEY, serverId: second.serverId });
+      expect(fake.servers.size).toBe(0);
+      expect(fake.images.has(slept.snapshotId)).toBe(true);
+    }),
+  );
+
+  it.live("never sleeps or deletes a server without this environment's labels", () =>
+    Effect.gen(function* () {
+      const { fake, provider } = setup();
+      const hetzner = yield* provider;
+      const other = yield* hetzner.create({ ...createInput, environmentKey: "env-other1" });
+      const sleepError = yield* Effect.flip(
+        hetzner.sleep({ environmentKey: KEY, serverId: other.serverId }),
+      );
+      expect(sleepError.detail).toMatch(/left alone/);
+      const deleteError = yield* Effect.flip(hetzner.deleteServer(other.serverId, KEY));
+      expect(deleteError.detail).toMatch(/left alone/);
+      expect(fake.servers.has(other.serverId)).toBe(true);
+    }),
+  );
 });

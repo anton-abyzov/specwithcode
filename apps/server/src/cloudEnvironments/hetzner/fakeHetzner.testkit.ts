@@ -40,6 +40,8 @@ export interface FakeHetznerOptions {
   readonly snapshotFails?: boolean;
   /** The server ignores the graceful shutdown. */
   readonly ignoresShutdown?: boolean;
+  /** Deleting a snapshot answers 500. */
+  readonly imageDeleteFails?: boolean;
 }
 
 export const makeFakeHetzner = (options: FakeHetznerOptions = {}) => {
@@ -193,7 +195,9 @@ export const makeFakeHetzner = (options: FakeHetznerOptions = {}) => {
       if (server === undefined) return notFound(request);
       if (request.method === "GET") {
         if (server.status === "initializing") server.status = "running";
-        return json(request, 200, { server: { id: server.id, status: server.status } });
+        return json(request, 200, {
+          server: { id: server.id, status: server.status, labels: server.labels },
+        });
       }
       if (request.method === "DELETE") {
         servers.delete(id);
@@ -249,6 +253,8 @@ export const makeFakeHetzner = (options: FakeHetznerOptions = {}) => {
         });
       }
       if (request.method === "DELETE") {
+        if (options.imageDeleteFails)
+          return json(request, 500, { error: { code: "server_error" } });
         images.delete(id);
         return json(request, 204, {});
       }

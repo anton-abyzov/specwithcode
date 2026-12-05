@@ -33,12 +33,43 @@ const SAFE_KEY = /^[a-z0-9-]{1,63}$/;
 const safeLabel = (label: string): string =>
   label.replace(/[^A-Za-z0-9 ._-]/g, "-").slice(0, 80) || "cloud environment";
 
+/** Ids and enrolment codes are base64url-like; nothing else is ever put in the script. */
+const SAFE_TOKEN = /^[A-Za-z0-9_-]{1,256}$/;
+
+/** An https origin with plain host characters only: it is written into `bash -lc` strings. */
+const safeHttpsBase = (value: string, what: string): string => {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`Unexpected ${what}.`);
+  }
+  const text = url.toString().replace(/\/$/, "");
+  if (
+    url.protocol !== "https:" ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.search !== "" ||
+    url.hash !== "" ||
+    !/^https:\/\/[A-Za-z0-9.:/_-]+$/.test(text)
+  )
+    throw new Error(`Unexpected ${what}.`);
+  return text;
+};
+
+/** How long the VM keeps trying to link: its enrolment code expires after 30 minutes. */
+const LINK_WINDOW_SECONDS = 32 * 60;
+
 export function buildCloudInit(input: CloudInitInput): string {
   if (!SAFE_VERSION.test(input.version)) throw new Error("Unexpected version string.");
   if (!SAFE_KEY.test(input.environmentKey)) throw new Error("Unexpected environment key.");
-  const base = input.releaseBaseUrl ?? RELEASES;
+  if (!SAFE_TOKEN.test(input.coordinatorEnvironmentId))
+    throw new Error("Unexpected coordinator id.");
+  if (!SAFE_TOKEN.test(input.enrolmentCode)) throw new Error("Unexpected enrolment code.");
+  const brokerAddress = safeHttpsBase(input.brokerAddress, "broker address");
+  const base = safeHttpsBase(input.releaseBaseUrl ?? RELEASES, "release address");
   const installer = `${base}/v${input.version}/install.sh`;
-  const brokerUrl = new URL(CLOUD_ENVIRONMENT_BROKER_PATH, input.brokerAddress).toString();
+  const brokerUrl = new URL(CLOUD_ENVIRONMENT_BROKER_PATH, brokerAddress).toString();
   return `#!/bin/bash
 # SpecWithCode cloud environment ${input.environmentKey}.
 # Holds a single-use enrolment code only (it expires in 30 minutes).
@@ -47,7 +78,7 @@ umask 077
 exec >>/var/log/specwithcode-cloud.log 2>&1
 echo "== $(date -u +%FT%TZ) first boot (${input.wake ? "wake" : "create"})"
 
-BROKER=${shellQuote(input.brokerAddress)}
+BROKER=${shellQuote(brokerAddress)}
 BROKER_STEP_URL=${shellQuote(brokerUrl)}
 COORDINATOR=${shellQuote(input.coordinatorEnvironmentId)}
 LABEL=${shellQuote(safeLabel(input.label))}
@@ -84,18 +115,25 @@ fi
 as_user 'specwithcode service restart'
 
 # The server links through the broker on start. Without an open window there, the broker
-# waits; the server retries for 10 minutes, so restart it until it links (up to a day).
+# waits; check every 15 seconds and restart the server every 10 minutes, until the
+# enrolment code expires. Past that the creating machine removes or resets this VM.
 linked() { as_user 'specwithcode connect status --json' 2>/dev/null | grep -q '"linked": *true'; }
-for attempt in $(seq 1 144); do
-  linked && break
-  sleep 600
-  linked || as_user 'specwithcode service restart'
+START=$SECONDS
+LAST_RESTART=$SECONDS
+until linked; do
+  if [ $((SECONDS - START)) -ge ${LINK_WINDOW_SECONDS} ]; then
+    echo "not linked before the enrolment code expired"; exit 1
+  fi
+  if [ $((SECONDS - LAST_RESTART)) -ge 600 ]; then
+    as_user 'specwithcode service restart' || true
+    LAST_RESTART=$SECONDS
+  fi
+  sleep 15
 done
-linked || { echo "not linked after a day"; exit 1; }
 
 if [ "$WAKE" = "0" ] && [ ! -f "$MARKER" ]; then
   LINE=$(as_user "specwithcode fleet invite --coordinator \\"$COORDINATOR\\" --via connect --label \\"$LABEL\\"" \\
-    | grep -oE 'swc-machine-[^[:space:]]+' | head -1)
+    | grep -oE 'swc-machine-[A-Za-z0-9_-]+' | head -1)
   [ -n "$LINE" ] || { echo "no invitation line"; exit 1; }
   BODY=$(printf '{"code":"%s","step":"fleet","line":"%s"}' "$ENROLMENT" "$LINE")
   curl -fsS -X POST -H 'content-type: application/json' --data "$BODY" "$BROKER_STEP_URL"

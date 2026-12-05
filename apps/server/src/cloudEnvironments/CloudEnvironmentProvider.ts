@@ -86,7 +86,10 @@ export interface CloudEnvironmentProvider {
     readonly serverId: number;
   }) => Effect.Effect<CloudSleepResult, CloudProviderError>;
   /** Deletes one labelled server, keeping its snapshots. */
-  readonly deleteServer: (serverId: number) => Effect.Effect<void, CloudProviderError>;
+  readonly deleteServer: (
+    serverId: number,
+    environmentKey: string,
+  ) => Effect.Effect<void, CloudProviderError>;
   /** Recreates the server from its snapshot under the same name. */
   readonly wake: (input: CloudWakeInput) => Effect.Effect<CloudServerRef, CloudProviderError>;
   /** Deletes every labelled server, snapshot and Primary IP of the environment. */

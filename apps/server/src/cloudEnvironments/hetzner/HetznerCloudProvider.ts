@@ -64,7 +64,11 @@ const PricingResponse = Schema.Struct({
     ),
   }),
 });
-const HetznerServer = Schema.Struct({ id: Schema.Number, status: Schema.String });
+const HetznerServer = Schema.Struct({
+  id: Schema.Number,
+  status: Schema.String,
+  labels: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+});
 const ServerResponse = Schema.Struct({ server: HetznerServer });
 const ServersResponse = Schema.Struct({ servers: Schema.Array(HetznerServer) });
 const HetznerAction = Schema.Struct({
@@ -247,6 +251,29 @@ export const makeHetznerProvider = Effect.fnUntraced(function* (options: Hetzner
       "Hetzner did not finish the step in time.",
     );
 
+  /**
+   * The app changes only what it made (AC-01): a server without both labels, or
+   * with another environment's key, is refused. A server already gone passes.
+   */
+  const requireOwned = (operation: string, serverId: number, environmentKey: string) =>
+    get(operation, `/servers/${serverId}`, ServerResponse).pipe(
+      Effect.flatMap(({ server }) =>
+        server.labels?.[CLOUD_LABEL_MANAGED_BY] === CLOUD_LABEL_MANAGED_BY_VALUE &&
+        server.labels?.[CLOUD_LABEL_ENVIRONMENT] === environmentKey
+          ? Effect.void
+          : Effect.fail(
+              new CloudProviderError({
+                operation,
+                detail: `Server ${serverId} does not carry this environment's SpecWithCode labels, so it was left alone.`,
+              }),
+            ),
+      ),
+      Effect.catchIf(
+        (error) => error.status === 404,
+        () => Effect.void,
+      ),
+    );
+
   const readServer = (serverId: number): Effect.Effect<CloudServerRef, CloudProviderError> =>
     get("status", `/servers/${serverId}`, ServerResponse).pipe(
       Effect.map(({ server }) => ({ serverId: server.id, status: serverStatus(server.status) })),
@@ -342,6 +369,7 @@ export const makeHetznerProvider = Effect.fnUntraced(function* (options: Hetzner
 
     sleep: ({ environmentKey, serverId }) =>
       Effect.gen(function* () {
+        yield* requireOwned("sleep", serverId, environmentKey);
         const before = yield* readServer(serverId);
         if (before.status === "missing") {
           return yield* new CloudProviderError({
@@ -413,20 +441,29 @@ export const makeHetznerProvider = Effect.fnUntraced(function* (options: Hetzner
         );
         // Only now, with a confirmed snapshot, is the server deleted.
         yield* del("sleep", `/servers/${serverId}`);
-        const older = yield* get(
+        // Past this point sleep has succeeded: an older snapshot left behind costs
+        // cents and goes with the next sleep or destroy, so its cleanup cannot fail it.
+        yield* get(
           "sleep",
-          `/images?type=snapshot&label_selector=${selector(environmentKey)}`,
+          `/images?type=snapshot&per_page=50&label_selector=${selector(environmentKey)}`,
           ImagesResponse,
-        );
-        yield* Effect.forEach(
-          older.images.filter((image) => image.id !== snapshotId),
-          (image) => del("sleep", `/images/${image.id}`),
-          { discard: true },
+        ).pipe(
+          Effect.flatMap((older) =>
+            Effect.forEach(
+              older.images.filter((image) => image.id !== snapshotId),
+              (image) => del("sleep", `/images/${image.id}`).pipe(Effect.ignore),
+              { discard: true },
+            ),
+          ),
+          Effect.ignore,
         );
         return { snapshotId, snapshotGb: snapshot.image.image_size ?? null };
       }),
 
-    deleteServer: (serverId) => del("delete", `/servers/${serverId}`),
+    deleteServer: (serverId, environmentKey) =>
+      requireOwned("delete", serverId, environmentKey).pipe(
+        Effect.andThen(del("delete", `/servers/${serverId}`)),
+      ),
 
     wake: (input) => createServer("wake", { ...input, image: input.snapshotId }),
 
@@ -434,7 +471,7 @@ export const makeHetznerProvider = Effect.fnUntraced(function* (options: Hetzner
       Effect.gen(function* () {
         const servers = yield* get(
           "destroy",
-          `/servers?label_selector=${selector(environmentKey)}`,
+          `/servers?per_page=50&label_selector=${selector(environmentKey)}`,
           ServersResponse,
         );
         yield* Effect.forEach(
@@ -446,7 +483,7 @@ export const makeHetznerProvider = Effect.fnUntraced(function* (options: Hetzner
         );
         const images = yield* get(
           "destroy",
-          `/images?type=snapshot&label_selector=${selector(environmentKey)}`,
+          `/images?type=snapshot&per_page=50&label_selector=${selector(environmentKey)}`,
           ImagesResponse,
         );
         yield* Effect.forEach(images.images, (image) => del("destroy", `/images/${image.id}`), {
@@ -455,7 +492,7 @@ export const makeHetznerProvider = Effect.fnUntraced(function* (options: Hetzner
         // An IP deleted with its server may still list for a moment; deleting it again is fine.
         const ips = yield* get(
           "destroy",
-          `/primary_ips?label_selector=${selector(environmentKey)}`,
+          `/primary_ips?per_page=50&label_selector=${selector(environmentKey)}`,
           PrimaryIpsResponse,
         );
         yield* Effect.forEach(ips.primary_ips, (ip) => del("destroy", `/primary_ips/${ip.id}`), {

@@ -112,7 +112,7 @@ const setup = (options: Options = {}) =>
         slots: relay.slots,
       },
       fleet: {
-        add: (line, _label) =>
+        add: (line, _label, _expected) =>
           Effect.sync(() => {
             fleet.push(line);
             return `vm-${fleet.length}`;
@@ -394,6 +394,68 @@ describe("cloud environment lifecycle (mocked Hetzner)", () => {
       const snapshot = yield* t.core.setToken(HETZNER_TOKEN);
       expect(snapshot.tokenStored).toBe(true);
       expect(JSON.stringify(snapshot)).not.toContain(HETZNER_TOKEN);
+    }),
+  );
+
+  it.live("two wakes at once make one server, not two", () =>
+    Effect.gen(function* () {
+      const t = yield* setup();
+      yield* t.core.create({ label: "Build box", sizeId: "cpx22", location: "hel1" });
+      yield* enrolVm(t);
+      yield* t.core.sleep("env-abc123");
+      yield* t.core.settle;
+      yield* Effect.all([t.core.wake("env-abc123"), t.core.wake("env-abc123")], {
+        concurrency: "unbounded",
+      });
+      expect(t.hetzner.servers.size).toBe(1);
+      expect((yield* t.core.snapshot).environments[0]!.state).toBe("waking");
+    }),
+  );
+
+  it.live("destroy waits while a snapshot is being taken", () =>
+    Effect.gen(function* () {
+      const t = yield* setup();
+      yield* t.core.create({ label: "Build box", sizeId: "cpx22", location: "hel1" });
+      yield* enrolVm(t);
+      yield* t.core.sleep("env-abc123");
+      const refused = yield* Effect.flip(
+        t.core.destroy({ id: "env-abc123", confirmLabel: "Build box" }),
+      );
+      expect(refused.code).toBe("busy");
+      yield* t.core.settle;
+      expect((yield* t.core.snapshot).environments[0]!.state).toBe("sleeping");
+    }),
+  );
+
+  it.live("a new VM that never links within 30 minutes is removed, so nothing bills", () =>
+    Effect.gen(function* () {
+      const t = yield* setup({ serverBearer: null });
+      yield* t.core.create({ label: "Build box", sizeId: "cpx22", location: "hel1" });
+      expect(t.hetzner.servers.size).toBe(1);
+      t.advance(31 * 60_000);
+      yield* t.core.idleSweep;
+      expect(t.hetzner.servers.size).toBe(0);
+      const environment = (yield* t.core.snapshot).environments[0]!;
+      expect(environment).toMatchObject({ state: "failed", serverId: null });
+      expect(environment.detail).toMatch(/nothing bills/);
+    }),
+  );
+
+  it.live("a woken VM that never relinks goes back to its snapshot", () =>
+    Effect.gen(function* () {
+      const t = yield* setup();
+      yield* t.core.create({ label: "Build box", sizeId: "cpx22", location: "hel1" });
+      yield* enrolVm(t);
+      yield* t.core.sleep("env-abc123");
+      yield* t.core.settle;
+      yield* t.core.wake("env-abc123");
+      expect(t.hetzner.servers.size).toBe(1);
+      t.advance(31 * 60_000);
+      yield* t.core.idleSweep;
+      expect(t.hetzner.servers.size).toBe(0);
+      const environment = (yield* t.core.snapshot).environments[0]!;
+      expect(environment).toMatchObject({ state: "sleeping", serverId: null });
+      expect(environment.snapshotId).not.toBeNull();
     }),
   );
 });

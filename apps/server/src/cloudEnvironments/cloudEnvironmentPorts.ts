@@ -65,8 +65,15 @@ export interface CloudEnvironmentPorts {
     ) => Effect.Effect<{ readonly used: number; readonly max: number | null } | null>;
   };
   readonly fleet: {
-    /** Redeems a `fleet invite` line from the VM; returns its fleet machine id. */
-    readonly add: (line: string, label: string) => Effect.Effect<string, string>;
+    /**
+     * Redeems a `fleet invite` line from the VM; returns its fleet machine id.
+     * Refuses a line that does not name `expectedEnvironmentId` (the VM that linked).
+     */
+    readonly add: (
+      line: string,
+      label: string,
+      expectedEnvironmentId: string,
+    ) => Effect.Effect<string, string>;
     readonly remove: (fleetMachineId: string) => Effect.Effect<void>;
     /**
      * The VM's activity: null when it cannot be reached. `quiet` is true only

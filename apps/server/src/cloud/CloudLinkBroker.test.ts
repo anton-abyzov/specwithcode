@@ -82,7 +82,7 @@ describe("cloud-init user data (1648)", () => {
   const base = {
     environmentKey: "env-abc123",
     brokerAddress: "https://m5.example.connect",
-    enrolmentCode: "it's-a-code",
+    enrolmentCode: "c0de-abc_123",
     coordinatorEnvironmentId: "coord-env",
     label: "build-box",
     version: "1.1.39",
@@ -94,9 +94,16 @@ describe("cloud-init user data (1648)", () => {
     expect(script).toContain("/v1.1.39/install.sh");
     expect(script).toContain("connect broker");
     expect(script).toContain(`https://m5.example.connect${CLOUD_ENVIRONMENT_BROKER_PATH}`);
-    expect(script).toContain(shellQuote("it's-a-code"));
+    expect(script).toContain(shellQuote("c0de-abc_123"));
     expect(script).toContain("fleet invite");
     expect(script).toContain("WAKE=0");
+  });
+
+  it("polls for the link and gives up when the enrolment code expires", () => {
+    const script = buildCloudInit({ ...base, wake: false });
+    expect(script).not.toContain("sleep 600");
+    expect(script).toContain("sleep 15");
+    expect(script).toContain("-ge 1920");
   });
 
   it("relinks on wake without a new fleet invitation", () => {
@@ -113,5 +120,15 @@ describe("cloud-init user data (1648)", () => {
   it("refuses values that could break out of the script", () => {
     expect(() => buildCloudInit({ ...base, wake: false, version: "1.0.0; rm -rf /" })).toThrow();
     expect(() => buildCloudInit({ ...base, wake: false, environmentKey: "a b" })).toThrow();
+    expect(() => buildCloudInit({ ...base, wake: false, enrolmentCode: "it's" })).toThrow();
+    expect(() =>
+      buildCloudInit({ ...base, wake: false, coordinatorEnvironmentId: '"; reboot; "' }),
+    ).toThrow();
+    expect(() =>
+      buildCloudInit({ ...base, wake: false, brokerAddress: "https://x.test/$(id)" }),
+    ).toThrow();
+    expect(() =>
+      buildCloudInit({ ...base, wake: false, brokerAddress: "http://x.test" }),
+    ).toThrow();
   });
 });

@@ -32,6 +32,7 @@ import {
   type RelayAnswer,
 } from "./cloudEnvironmentPorts.ts";
 import { makeHetznerProvider } from "./hetzner/HetznerCloudProvider.ts";
+import { cloudFleetLineRefusal } from "./fleetLineCheck.ts";
 import { makeKeychainToken } from "./keychainToken.ts";
 import { registerLaunchWake } from "./launchWake.ts";
 
@@ -143,7 +144,10 @@ export const layer = Layer.effect(
         ),
         set: (token) =>
           Effect.flatMap(keychain.set(token), (inKeychain) =>
-            inKeychain ? fileToken.clear : fileToken.set(token),
+            inKeychain
+              ? fileToken.clear
+              : // An older Keychain copy would shadow the new token on read.
+                Effect.andThen(keychain.clear, fileToken.set(token)),
           ),
         clear: Effect.andThen(keychain.clear, fileToken.clear),
       },
@@ -241,8 +245,10 @@ export const layer = Layer.effect(
           ),
       },
       fleet: {
-        add: (line, label) =>
-          Effect.tryPromise({
+        add: (line, label, expectedEnvironmentId) => {
+          const refused = cloudFleetLineRefusal(line, expectedEnvironmentId);
+          if (refused !== null) return Effect.fail(refused);
+          return Effect.tryPromise({
             try: () =>
               addFleetMachine({
                 baseDir: config.baseDir,
@@ -253,7 +259,8 @@ export const layer = Layer.effect(
               }),
             catch: (cause) =>
               cause instanceof Error ? cause.message : "the invitation was refused",
-          }).pipe(Effect.map((added) => added.id)),
+          }).pipe(Effect.map((added) => added.id));
+        },
         remove: (fleetMachineId) =>
           Effect.tryPromise(() =>
             removeFleetMachineEverywhere({
