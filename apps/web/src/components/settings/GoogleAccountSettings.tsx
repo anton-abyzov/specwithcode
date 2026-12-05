@@ -25,7 +25,7 @@ import { CalendarClockIcon, MailIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { useProjects, useServerConfigs } from "../../state/entities";
-import { useAideEnabled } from "../../hooks/useSettings";
+import { useAideEnabled, usePrimarySettings } from "../../hooks/useSettings";
 import { findMachineAssistant } from "../../studio/personalAssistant";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
@@ -41,6 +41,16 @@ import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { ArchivedDisclosure } from "./ArchivedDisclosure";
 import {
+  GOOGLE_CAPABILITIES,
+  describeEffectiveAccess,
+  formatCapabilityList,
+  servicesToGrantFor,
+  toggleServiceWithDependencies,
+  wantedServicesWithDependencies,
+} from "./googleAccountCapabilities";
+import { GoogleAccountCapabilitiesOverview } from "./GoogleAccountCapabilitiesOverview";
+import { GooglePercyAccessSection } from "./GooglePercyAccessSection";
+import {
   bulkServiceChanges,
   enableAllChanges,
   googleBriefingAction,
@@ -51,15 +61,7 @@ import { PersonalDataAccessSection } from "./PersonalDataAccessSection";
 import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
 import { TeamRulesInert, TeamRulesLockNote } from "./TeamRulesLock";
 
-const SERVICE_LABELS: Record<GoogleService, string> = {
-  gmail: "Gmail",
-  calendar: "Calendar",
-  drive: "Drive",
-  gmailDrafts: "Gmail drafts",
-};
-
-const listServices = (services: ReadonlyArray<GoogleService>) =>
-  services.map((service) => SERVICE_LABELS[service]).join(", ");
+const listServices = (services: ReadonlyArray<GoogleService>) => formatCapabilityList(services);
 
 /** The saved accounts; a server from before several accounts reports one at the top level. */
 const accountsOf = (status: GoogleAccountStatus | null): ReadonlyArray<GoogleConnectedAccount> => {
@@ -150,6 +152,9 @@ export function GoogleAccountSettingsPanel() {
   const allProjects = useProjects();
   const scratchRoot = config?.scratchWorkspaceRoot ?? null;
   const aideEnabled = useAideEnabled();
+  const percyShared = usePrimarySettings(
+    (settings) => settings.personalAssistantShared.enabled === true,
+  );
   const statusAccounts = status?.accounts;
   const statusProjects = status?.projects;
   const projectsWithAccess = useMemo(
@@ -184,18 +189,14 @@ export function GoogleAccountSettingsPanel() {
   const [clientSecret, setClientSecret] = useState("");
   const [replacingClient, setReplacingClient] = useState(false);
   // Only the boxes the person changed; the rest follow what Google already granted,
-  // so reconnecting to add Gmail drafts keeps every service already approved.
+  // so reconnecting to add Draft replies keeps every capability already approved.
   const [choices, setChoices] = useState<ReadonlyMap<GoogleService, boolean>>(() => new Map());
   const granted = status?.connected ? status.services : [];
   const wantedFrom = (base: ReadonlyArray<GoogleService>) =>
-    new Set(
-      GOOGLE_SERVICES.filter(
-        (service) =>
-          choices.get(service) ??
-          (base.includes(service) || GOOGLE_READ_SERVICES.includes(service)),
-      ),
-    );
+    wantedServicesWithDependencies(choices, base);
   const wanted = wantedFrom(granted);
+  const untickedGranted =
+    status?.connected === true && scopedServices.some((service) => choices.get(service) === false);
   const [pasted, setPasted] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -265,7 +266,7 @@ export function GoogleAccountSettingsPanel() {
   };
 
   /** Signs in again to `accountId`, or adds whichever account the person picks at Google. */
-  const beginSignIn = (accountId?: string) => {
+  const beginSignIn = (accountId?: string, overrideServices?: ReadonlyArray<GoogleService>) => {
     if (environmentId === null) return;
     // Opened inside the click so the browser allows it; pointed at Google once the host answers.
     const tab = window.open("about:blank", "_blank");
@@ -274,11 +275,12 @@ export function GoogleAccountSettingsPanel() {
       accountId === undefined
         ? []
         : (accountsOf(status).find((account) => account.id === accountId)?.services ?? granted);
+    const services = overrideServices !== undefined ? [...overrideServices] : [...wantedFrom(base)];
     void run("Could not start Google sign-in", () =>
       startSignIn({
         environmentId,
         input: {
-          services: [...wantedFrom(base)],
+          services,
           ...(accountId === undefined || !multiAccount ? {} : { account: accountId }),
         },
       }),
@@ -301,9 +303,7 @@ export function GoogleAccountSettingsPanel() {
   const toggleService = (projectId: ProjectId, service: GoogleService, on: boolean) => {
     if (environmentId === null || status === null) return;
     const current = scopedProjects.find((entry) => entry.projectId === projectId)?.services ?? [];
-    const services = on
-      ? [...new Set([...current, service])]
-      : current.filter((entry) => entry !== service);
+    const services = toggleServiceWithDependencies(current, service, on);
     void run("Could not change project access", () =>
       setProjectAccess({ environmentId, input: { projectId, services, ...accountInput } }),
     );
@@ -388,6 +388,7 @@ export function GoogleAccountSettingsPanel() {
   const renderProjectRow = (project: (typeof projects)[number], assistant = false) => {
     if (status === null) return null;
     const enabled = scopedProjects.find((entry) => entry.projectId === project.id)?.services ?? [];
+    const effective = describeEffectiveAccess(scopedServices, enabled);
     const isDefault = selected !== null && defaultAccountOf(project.id) === selected.id;
     const briefing = googleBriefingAction(enabled, {
       assistant,
@@ -401,41 +402,55 @@ export function GoogleAccountSettingsPanel() {
     return (
       <li
         key={project.id}
-        className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:px-4"
+        className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-4"
       >
-        {assistant ? (
-          <span className="flex min-w-0 flex-col">
-            <span className="truncate text-sm">{project.title}</span>
-            <span className="text-muted-foreground text-xs">
-              {aideEnabled
-                ? tx("Your personal assistant. It starts with access when you connect an account.")
-                : tx("Hidden on this machine. You can still turn its access off here.")}
-            </span>
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="truncate font-medium text-sm">{project.title}</span>
+          <span className="text-muted-foreground text-xs" data-effective-access>
+            {tx(effective.text)}
           </span>
-        ) : (
-          <span className="min-w-0 truncate text-sm">{project.title}</span>
-        )}
+          {assistant && !aideEnabled ? (
+            <span className="text-muted-foreground text-xs">
+              {tx("Hidden on this machine. You can still turn its access off here.")}
+            </span>
+          ) : null}
+        </span>
         <TeamRulesInert lock={teamRulesLock}>
-          <div className="flex flex-wrap items-center gap-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             {GOOGLE_SERVICES.map((service) => {
-              const granted = scopedServices.includes(service);
+              const capability = GOOGLE_CAPABILITIES[service];
+              const isGranted = scopedServices.includes(service);
               return (
-                <label
-                  key={service}
-                  className="flex items-center gap-1.5 text-muted-foreground text-xs"
-                >
-                  <Switch
-                    size="sm"
-                    checked={granted && enabled.includes(service)}
-                    disabled={!canWrite || busy || !granted}
-                    aria-label={tx("{service} for {title}", {
-                      service: tx(SERVICE_LABELS[service]),
-                      title: project.title,
-                    })}
-                    onCheckedChange={(on) => toggleService(project.id, service, on)}
-                  />
-                  {SERVICE_LABELS[service]}
-                </label>
+                <div key={service} className="flex items-center gap-1.5">
+                  <label
+                    className={`flex items-center gap-1.5 text-xs ${
+                      isGranted ? "text-foreground" : "text-muted-foreground"
+                    }`}
+                  >
+                    <Switch
+                      size="sm"
+                      checked={isGranted && enabled.includes(service)}
+                      disabled={!canWrite || busy || !isGranted}
+                      aria-label={tx("{service} for {title}", {
+                        service: tx(capability.label),
+                        title: project.title,
+                      })}
+                      onCheckedChange={(on) => toggleService(project.id, service, on)}
+                    />
+                    {tx(capability.shortLabel)}
+                  </label>
+                  {!isGranted && canWrite && !busy && teamRulesLock === null ? (
+                    <button
+                      type="button"
+                      className="text-2xs text-muted-foreground underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                      onClick={() =>
+                        beginSignIn(selected?.id, servicesToGrantFor(scopedServices, service))
+                      }
+                    >
+                      {tx("Grant")}
+                    </button>
+                  ) : null}
+                </div>
               );
             })}
             {accounts.length > 1 && enabled.length > 0 && selected?.connected === true ? (
@@ -511,16 +526,16 @@ export function GoogleAccountSettingsPanel() {
         <div className="flex flex-col gap-1 px-3 py-3 text-muted-foreground text-sm sm:px-4">
           <p>
             {tx(
-              "Let Percy and the projects you choose read your Gmail, Calendar and Drive, so Percy can brief you on your day, find a document or check who is coming to a meeting.",
-            )}
-          </p>
-          <p className="text-xs">
-            {tx(
-              "Agents read. With Gmail drafts on they save reply drafts, and send one only when you choose Send for it on a reply card; they never change or delete anything. SpecWithCode talks Google from this machine, keeps the sign-in in a private file on this machine, and gives a project nothing until you turn it on below. Only Percy starts with access.",
+              "Choose which Google capabilities this machine may ask for, then decide whether Percy, your projects, or other machines may use them.",
             )}
           </p>
           {teamRulesLock ? <TeamRulesLockNote lock={teamRulesLock} /> : null}
         </div>
+
+        <GoogleAccountCapabilitiesOverview
+          connected={status?.connected === true}
+          grantedServices={scopedServices}
+        />
 
         {config !== undefined && !supported ? (
           <p className="px-3 py-3 text-muted-foreground text-sm sm:px-4">
@@ -636,7 +651,9 @@ export function GoogleAccountSettingsPanel() {
                             {" "}
                             ·{" "}
                             {account.connected
-                              ? `reads ${listServices(account.services) || "nothing"}`
+                              ? tx("granted: {value}", {
+                                  value: listServices(account.services) || tx("none"),
+                                })
                               : tx("not connected")}
                           </span>
                         </span>
@@ -724,9 +741,9 @@ export function GoogleAccountSettingsPanel() {
             ) : status.connected ? (
               <div className="flex flex-col gap-1 text-sm">
                 <span>
-                  {renderRich(tx("Signed in as {span}. SpecWithCode can read {value}."), {
+                  {renderRich(tx("Signed in as {span}. Granted in Google: {value}."), {
                     span: <span className="font-medium">{status.email ?? tx("your account")}</span>,
-                    value: listServices(status.services) || tx("nothing"),
+                    value: listServices(status.services) || tx("none"),
                   })}
                 </span>
                 {status.lastError ? (
@@ -738,29 +755,56 @@ export function GoogleAccountSettingsPanel() {
                 <span className="font-medium text-sm">{tx("Connect your Google account")}</span>
                 <span className="text-muted-foreground text-xs">
                   {tx(
-                    "Pick what SpecWithCode may read. Gmail drafts lets your assistant save replies and send an exact copy only after you choose Send on its review card. The original draft stays in Gmail. Google asks you to confirm access in your browser.",
+                    "Pick which capabilities to ask Google for. Read-only permissions are checked by default; Draft replies (you send) is optional and requires Read mail.",
                   )}
                 </span>
               </div>
             )}
 
             <TeamRulesInert lock={teamRulesLock}>
-              <div className="flex flex-wrap items-center gap-4">
-                {GOOGLE_SERVICES.map((service) => (
-                  <label key={service} className="flex items-center gap-2 text-sm">
-                    <Checkbox
-                      checked={wanted.has(service)}
-                      disabled={!canWrite || busy}
-                      aria-label={tx("Ask Google for {service}", {
-                        service: tx(SERVICE_LABELS[service]),
-                      })}
-                      onCheckedChange={(checked) =>
-                        setChoices((current) => new Map(current).set(service, checked === true))
-                      }
-                    />
-                    {SERVICE_LABELS[service]}
-                  </label>
-                ))}
+              <div className="flex flex-col gap-2">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                  {GOOGLE_SERVICES.map((service) => {
+                    const capability = GOOGLE_CAPABILITIES[service];
+                    return (
+                      <label key={service} className="flex items-center gap-2 text-sm">
+                        <Checkbox
+                          checked={wanted.has(service)}
+                          disabled={!canWrite || busy}
+                          aria-label={tx("Ask Google for {service}", {
+                            service: tx(capability.label),
+                          })}
+                          onCheckedChange={(checked) => {
+                            const on = checked === true;
+                            setChoices((current) => {
+                              const next = new Map(current).set(service, on);
+                              if (on) {
+                                for (const required of capability.requires ?? []) {
+                                  next.set(required, true);
+                                }
+                              } else {
+                                for (const candidate of GOOGLE_SERVICES) {
+                                  if (GOOGLE_CAPABILITIES[candidate].requires?.includes(service)) {
+                                    next.set(candidate, false);
+                                  }
+                                }
+                              }
+                              return next;
+                            });
+                          }}
+                        />
+                        <span>{tx(capability.label)}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                {untickedGranted ? (
+                  <span className="text-muted-foreground text-xs">
+                    {tx(
+                      "Unticking a permission asks for fewer permissions next time you reconnect. To revoke a permission you already granted at Google, disconnect this account or remove SpecWithCode in your Google Account settings.",
+                    )}
+                  </span>
+                ) : null}
               </div>
             </TeamRulesInert>
 
@@ -894,24 +938,24 @@ export function GoogleAccountSettingsPanel() {
                 </div>
               </div>
             ) : null}
-            {assistants.length > 0 ? (
-              <section aria-label={tx("Percy")} className="flex flex-col">
-                <span className="px-3 pt-4 font-medium text-sm sm:px-4">{tx("Percy")}</span>
-                <ul className="flex flex-col py-2">
-                  {assistants.map((assistant) => renderProjectRow(assistant, true))}
-                </ul>
-              </section>
-            ) : null}
+            <GooglePercyAccessSection
+              percyShared={percyShared}
+              assistantCount={assistants.length}
+              grantedServices={scopedServices}
+              rows={assistants.map((assistant) => renderProjectRow(assistant, true))}
+            />
             <div
               className={`flex flex-col gap-1 px-3 pt-4 pb-2 sm:px-4${assistants.length > 0 ? " border-t" : ""}`}
             >
               <span className="font-medium text-sm">
                 {accounts.length > 1
-                  ? tx("Projects that may read each account")
-                  : tx("Projects that may read it")}
+                  ? tx("Projects on this machine (per account)")
+                  : tx("Projects on this machine")}
               </span>
               <span className="text-muted-foreground text-xs">
-                {tx("Agents in a project see only the services you turn on for it.")}
+                {tx(
+                  "Regular projects start with no access. Turn on only the capabilities a project's agents need.",
+                )}
               </span>
             </div>
             {offerEnableAll && enableAllPending.length > 0 ? (
@@ -963,7 +1007,7 @@ export function GoogleAccountSettingsPanel() {
                   <div className="flex flex-col gap-1 border-b px-3 pb-2 sm:px-4">
                     {GOOGLE_SERVICES.filter((service) => scopedServices.includes(service)).map(
                       (service) => {
-                        const label = SERVICE_LABELS[service];
+                        const label = tx(GOOGLE_CAPABILITIES[service].shortLabel);
                         const onCount = projects.filter((project) =>
                           scopedProjects
                             .find((entry) => entry.projectId === project.id)
@@ -991,17 +1035,19 @@ export function GoogleAccountSettingsPanel() {
                               })}
                             </span>
                             <div className="flex gap-1">
-                              <Button
-                                size="xs"
-                                variant="outline"
-                                disabled={!canWrite || busy || onCount === projects.length}
-                                aria-label={tx("Enable {service} for all active projects", {
-                                  service: label,
-                                })}
-                                onClick={() => setServiceForAll(service, true)}
-                              >
-                                {tx("Enable for all active projects")}
-                              </Button>
+                              {GOOGLE_READ_SERVICES.includes(service) ? (
+                                <Button
+                                  size="xs"
+                                  variant="outline"
+                                  disabled={!canWrite || busy || onCount === projects.length}
+                                  aria-label={tx("Enable {service} for all active projects", {
+                                    service: label,
+                                  })}
+                                  onClick={() => setServiceForAll(service, true)}
+                                >
+                                  {tx("Enable for all active projects")}
+                                </Button>
+                              ) : null}
                               <Button
                                 size="xs"
                                 variant="outline"

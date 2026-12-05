@@ -10,6 +10,8 @@ import {
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
 import { visibleWithAideKeeping } from "../../studio/personalAssistant";
 
+import { toggleServiceWithDependencies } from "./googleAccountCapabilities";
+
 interface GoogleProjectAccess {
   readonly projectId: ProjectId;
   readonly services: ReadonlyArray<GoogleService>;
@@ -48,7 +50,7 @@ export function partitionGoogleProjects<
 }
 
 /** The services that set up Percy's own briefing routine once the assistant may read one. */
-const BRIEFING_SERVICES: ReadonlyArray<GoogleService> = ["gmail", "calendar"];
+const BRIEFING_SERVICES: ReadonlyArray<GoogleService> = new Set(["gmail", "calendar"]);
 
 /**
  * The briefing a row offers. The machine's assistant gets the Proactive briefing routine on
@@ -65,7 +67,7 @@ export function googleBriefingAction(
 ): "proactive" | "morning" | null {
   if (services.length === 0) return null;
   if (row.assistant && !row.aideEnabled) return null;
-  if (row.machineAssistant && services.some((service) => BRIEFING_SERVICES.includes(service)))
+  if (row.machineAssistant && services.some((service) => BRIEFING_SERVICES.has(service)))
     return "proactive";
   return "morning";
 }
@@ -80,11 +82,11 @@ export function bulkServiceChanges(
   const changes: GoogleProjectAccess[] = [];
   for (const projectId of projectIds) {
     const current = access.find((entry) => entry.projectId === projectId)?.services ?? [];
-    if (current.includes(service) === on) continue;
-    changes.push({
-      projectId,
-      services: on ? [...current, service] : current.filter((entry) => entry !== service),
-    });
+    const next = toggleServiceWithDependencies(current, service, on);
+    if (next.length === current.length && next.every((entry) => current.includes(entry))) {
+      continue;
+    }
+    changes.push({ projectId, services: next });
   }
   return changes;
 }

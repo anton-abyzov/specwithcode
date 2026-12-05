@@ -107,7 +107,10 @@ describe("personal data access", () => {
     expect(html).toContain("Dana&#x27;s MacBook asked for Gmail and was refused");
     expect(html).toContain("Dana&#x27;s MacBook read Calendar");
     expect(html).toContain("You allowed Dana&#x27;s MacBook to read Calendar");
-    expect(html).toContain("Percy&#x27;s chats, memory and routines are never shared.");
+    expect(html).toContain(
+      "Other paired machines never see Percy&#x27;s chats, memory, or routines.",
+    );
+    expect(html).toContain("Gmail covers both Read mail and Draft replies");
   });
 
   it("locks every control for a connection that cannot change settings", () => {
