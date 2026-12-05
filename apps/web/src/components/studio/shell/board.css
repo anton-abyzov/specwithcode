@@ -171,7 +171,7 @@
   border-radius: 9999px;
   border: 1px solid var(--border);
   background: var(--secondary);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 500;
   color: var(--muted-foreground);
   white-space: nowrap;
