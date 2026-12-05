@@ -89,9 +89,7 @@ jobs:
               rows+=("{$w,\"suite\":\"packages\",\"shard\":1,\"shards\":1,\"changed\":false}")
             fi
             if reaches '^apps/web/'; then
-              for shard in 1 2; do
-                rows+=("{$w,\"suite\":\"web\",\"shard\":$shard,\"shards\":2,\"changed\":true}")
-              done
+              rows+=("{$w,\"suite\":\"web\",\"shard\":1,\"shards\":1,\"changed\":true}")
             fi
             if reaches '^apps/server/'; then
               for shard in 1 2 3 4 5; do
