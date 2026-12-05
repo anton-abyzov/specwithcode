@@ -4,6 +4,7 @@ import * as NodeOs from "node:os";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
+  DEFAULT_PROJECT_WORKSPACE_SETTINGS,
   type OrchestrationV2Command,
   type OrchestrationV2ThreadShell,
   type Project,
@@ -379,6 +380,60 @@ it.layer(NodeServices.layer)("ProjectFolderService", (it) => {
         expect(changed.previousRoot).toBe(appFolder);
         expect(changed.project.workspaceRoot).toBe(parent);
         expect(scenario.updates).toMatchObject([{ commandId, projectId, workspaceRoot: parent }]);
+      }),
+    ),
+  );
+
+  it.effect("detaches the folder only when nothing runs and nothing hangs off it", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { scenario, stub } = yield* makeScenario;
+        // A running thread keeps the folder.
+        scenario.threads[1] = shell("worker", {
+          status: "running",
+          activeRunId: RunId.make("run:detach"),
+        });
+        const busy = yield* withFolders(scenario, (folders) =>
+          folders.detach({ commandId, projectId }),
+        ).pipe(Effect.flip);
+        expect(busy).toMatchObject({ reason: "active_work" });
+        expect(scenario.updates).toHaveLength(0);
+        scenario.threads[1] = shell("worker");
+
+        // Extra folders are approved relative to the folder, so they go first.
+        const withExtra = projectFixture(projectId, {
+          title: "easychamp",
+          workspaceRoot: stub,
+          workspaceSettings: {
+            ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+            environment: {
+              ...DEFAULT_PROJECT_WORKSPACE_SETTINGS.environment,
+              additionalFolders: ["/work/shared"],
+            },
+          } as never,
+        });
+        scenario.projects.set(projectId, withExtra);
+        const extra = yield* withFolders(scenario, (folders) =>
+          folders.detach({ commandId, projectId }),
+        ).pipe(Effect.flip);
+        expect(extra).toMatchObject({ reason: "environment_invalid" });
+        expect(scenario.updates).toHaveLength(0);
+
+        scenario.projects.set(
+          projectId,
+          projectFixture(projectId, { title: "easychamp", workspaceRoot: stub }),
+        );
+        const detached = yield* withFolders(scenario, (folders) =>
+          folders.detach({ commandId, projectId }),
+        );
+        expect(detached.workspaceRoot).toBeNull();
+        expect(scenario.updates).toEqual([{ commandId, projectId, workspaceRoot: null }]);
+        // Nothing on disk is touched.
+        const fs = yield* FileSystem.FileSystem;
+        expect(yield* fs.exists(stub)).toBe(true);
+        // Detaching again changes nothing.
+        yield* withFolders(scenario, (folders) => folders.detach({ commandId, projectId }));
+        expect(scenario.updates).toHaveLength(1);
       }),
     ),
   );

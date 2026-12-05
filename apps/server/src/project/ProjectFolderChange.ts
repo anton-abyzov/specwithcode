@@ -109,6 +109,16 @@ export class ProjectFolderService extends Context.Service<
       ProjectFolderChangeResult,
       ProjectService.ProjectServiceError | ProjectFolderCheckError
     >;
+    /**
+     * Detach the project's folder (1646): the project keeps its threads, goal,
+     * instructions and memory, and nothing on disk is deleted. Refused while any of
+     * its threads runs, and for a project with extra folders or repositories (they are
+     * approved relative to the folder).
+     */
+    readonly detach: (input: {
+      readonly commandId: CommandId;
+      readonly projectId: ProjectId;
+    }) => Effect.Effect<Project, ProjectService.ProjectServiceError>;
   }
 >()("specweave-studio/project/ProjectFolderService") {}
 
@@ -1152,7 +1162,54 @@ export const make = Effect.gen(function* () {
     return { stopped, failed } satisfies ProjectFolderStopResult;
   });
 
-  return ProjectFolderService.of({ check, stop, change });
+  const detach: ProjectFolderService["Service"]["detach"] = Effect.fn(
+    "ProjectFolderService.detach",
+  )(function* (input) {
+    const found = yield* projects.getById(input.projectId);
+    if (Option.isNone(found))
+      return yield* new ProjectService.ProjectNotFoundError({ projectId: input.projectId });
+    const project = found.value;
+    const root = project.workspaceRoot;
+    if (root === null) return project;
+    const refuse = (
+      reason: "folder_protected" | "environment_invalid" | "active_work",
+      detail: string,
+    ) => new ProjectService.ProjectFolderChangeError({ projectId: project.id, reason, detail });
+    if (Option.isSome(serverConfig) && isScratchWorkspaceRoot(serverConfig.value.baseDir, root))
+      return yield* refuse("folder_protected", CHAT_FOLDER_REFUSAL);
+    const environment = project.workspaceSettings?.environment;
+    if (
+      (environment?.additionalFolders.length ?? 0) > 0 ||
+      (environment?.repositories.length ?? 0) > 0
+    )
+      return yield* refuse(
+        "environment_invalid",
+        "This project lets its agents use more folders or repositories, which are approved relative to its folder. Remove them in Project settings > Environment, then detach the folder.",
+      );
+    const threads = yield* projectThreads(project.id).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ProjectService.ProjectOperationError({
+            operation: "list-threads",
+            projectId: project.id,
+            cause,
+          }),
+      ),
+    );
+    const running = threads.filter((thread) => threadBlocksFolderChange(thread));
+    if (running.length > 0)
+      return yield* refuse(
+        "active_work",
+        `${running.length === 1 ? "A thread is" : `${running.length} threads are`} still working in this project's folder. Stop ${running.length === 1 ? "it" : "them"} or wait, then detach the folder.`,
+      );
+    return yield* projects.update({
+      commandId: input.commandId,
+      projectId: project.id,
+      workspaceRoot: null,
+    });
+  });
+
+  return ProjectFolderService.of({ check, stop, change, detach });
 });
 
 export const layer = Layer.effect(ProjectFolderService, make);

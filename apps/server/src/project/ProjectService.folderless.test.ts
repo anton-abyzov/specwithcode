@@ -120,5 +120,21 @@ it.effect("keeps folder projects unique and lets a project with no folder take o
       })
       .pipe(Effect.flip);
     assert.equal(taken._tag, "ProjectConflictError");
+
+    // Detached, the folder is free again and the project keeps its id and title.
+    const detached = yield* service.update({
+      commandId: CommandId.make("folder:notes-detach"),
+      projectId: notes.id,
+      workspaceRoot: null,
+    });
+    assert.isNull(detached.workspaceRoot);
+    assert.equal(detached.title, "notes");
+    const reused = yield* service.create({
+      commandId: CommandId.make("folder:notes-reuse"),
+      projectId: ProjectId.make("project-notes-reuse"),
+      title: "Reuse",
+      workspaceRoot: "/fixtures/example-studio/notes",
+    });
+    assert.equal(reused.workspaceRoot, "/fixtures/example-studio/notes");
   }).pipe(Effect.provide(Layer.merge(layerTest, ServerSettings.layerTest()))),
 );

@@ -12,6 +12,8 @@ type ProjectMutations = Pick<
 > & {
   /** Absent where the folder service cannot run, such as the offline CLI. */
   readonly changeFolder?: ProjectFolderService["Service"]["change"];
+  /** Absent with `changeFolder`. */
+  readonly detachFolder?: ProjectFolderService["Service"]["detach"];
 };
 
 /** The same folder, ignoring surrounding spaces and trailing separators. */
@@ -129,6 +131,19 @@ export const projectMutationOperation = Effect.fn("projectMutationOperation")(fu
           : { confirmPlanningImpact: mutation.confirmPlanningImpact }),
       });
       return changed.project;
+    }
+
+    case "project.folder.detach": {
+      if (projects.detachFolder === undefined)
+        return yield* new ProjectFolderChangeError({
+          projectId: mutation.projectId,
+          reason: "folder_missing",
+          detail: "Start SpecWithCode to detach a project's folder.",
+        });
+      return yield* projects.detachFolder({
+        commandId: mutation.commandId,
+        projectId: mutation.projectId,
+      });
     }
   }
 });

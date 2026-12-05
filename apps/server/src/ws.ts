@@ -22,6 +22,7 @@ import {
   AdversarialReviewError,
   type CardAnswerProvenance,
   OrchestrationDispatchCommandError,
+  type ProjectCreateNewResult,
 } from "@specweave-studio/contracts";
 import * as Crypto from "effect/Crypto";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -1980,6 +1981,7 @@ const layerWsRpc = (
             threadSnapshotPagination: true,
             specweaveSetUp: true,
             firstFeatureSample: true,
+            folderlessProjects: true,
             ...(firstFeatureFinished ? { firstFeatureFinished: true } : {}),
             ...Option.match(scratchWorkspaceRoot, {
               onNone: () => ({}),
@@ -2066,7 +2068,11 @@ const layerWsRpc = (
 
       const mutateProject = Effect.fn("ws.projects.mutate")(function* (mutation: ProjectMutation) {
         const result = yield* projectMutationOperation(
-          { ...projectService, changeFolder: projectFolders.change },
+          {
+            ...projectService,
+            changeFolder: projectFolders.change,
+            detachFolder: projectFolders.detach,
+          },
           mutation,
           mutation.type === "project.create" ||
             (mutation.type === "project.update" &&
@@ -2999,7 +3005,14 @@ const layerWsRpc = (
             ),
           ),
         [WS_METHODS.projectsCreateNew]: (input) =>
-          managedFolders.createNamedProject(input).pipe(
+          (
+            (input.noFolder === true && input.kind !== "personal" && input.sample === undefined
+              ? managedFolders.createFolderlessProject({ name: input.name })
+              : managedFolders.createNamedProject(input)) as Effect.Effect<
+              ProjectCreateNewResult,
+              ManagedProjectFolders.NamedProjectError
+            >
+          ).pipe(
             Effect.mapError(
               (cause) =>
                 new OrchestrationDispatchCommandError({

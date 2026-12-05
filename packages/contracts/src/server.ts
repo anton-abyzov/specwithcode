@@ -911,6 +911,12 @@ export const ServerConfig = Schema.Struct({
    */
   firstFeatureSample: Schema.optionalKey(Schema.Boolean),
   /**
+   * Whether this server keeps projects with no folder: projects.createNew takes
+   * `noFolder` and `project.folder.detach` exists (1646). Without it clients
+   * always ask for a folder.
+   */
+  folderlessProjects: Schema.optionalKey(Schema.Boolean),
+  /**
    * A first feature guide on this machine ended `finished` (1398 AC-21), in a
    * project that may since have been removed. The offer is then gone for good;
    * the command palette can still make a new sample. Absent means not known.

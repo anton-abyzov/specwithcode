@@ -263,6 +263,16 @@ export class ManagedProjectFolders extends Context.Service<
       NamedProjectError
     >;
     /**
+     * A code project with no folder (1646): nothing is made on disk, no Git and no
+     * SpecWeave. Its threads run in its app folder until a folder is attached.
+     */
+    readonly createFolderlessProject: (input: {
+      readonly name: string;
+    }) => Effect.Effect<
+      { readonly projectId: ProjectId; readonly workspaceRoot: null },
+      NamedProjectError
+    >;
+    /**
      * What `createNamedProject` for a code project would do with this parent,
      * decided by the same rules, without touching anything: `uses` an existing
      * folder as the project, or `creates` the named (or numbered) folder.
@@ -924,6 +934,29 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const createFolderlessProject: ManagedProjectFolders["Service"]["createFolderlessProject"] =
+    Effect.fn("ManagedProjectFolders.createFolderlessProject")(function* (input) {
+      const id = yield* crypto.randomUUIDv4.pipe(
+        Effect.mapError(
+          (cause) => new NamedProjectCreateError({ workspaceRoot: namedProjectsRoot, cause }),
+        ),
+      );
+      const project = yield* projects
+        .create({
+          commandId: CommandId.make(`named-project:${id}`),
+          projectId: ProjectId.make(id),
+          title: input.name,
+          kind: "code",
+          workspaceRoot: null,
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) => new NamedProjectCreateError({ workspaceRoot: namedProjectsRoot, cause }),
+          ),
+        );
+      return { projectId: project.id, workspaceRoot: null };
+    });
+
   const createNamedProject: ManagedProjectFolders["Service"]["createNamedProject"] = Effect.fn(
     "ManagedProjectFolders.createNamedProject",
   )(function* (input) {
@@ -1179,6 +1212,7 @@ const make = Effect.gen(function* () {
       input.kind === "personal"
         ? assistantLock.withPermits(1)(createNamedProject(input))
         : namedLock.withPermits(1)(createNamedProject(input)),
+    createFolderlessProject,
   });
 });
 

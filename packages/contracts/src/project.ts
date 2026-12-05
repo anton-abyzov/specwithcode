@@ -270,6 +270,12 @@ export type ProjectCreatePayload = typeof ProjectCreatePayload.Type;
  * caller checks its `projectCreateOptions` feature first.
  */
 export const ProjectCreateToolOptions = Schema.Struct({
+  noFolder: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "true: a project with no folder, with just its title. Nothing is made on disk, no Git repository and no SpecWeave; its threads run in its own app folder and it keeps goal, instructions, memory and artifacts. Attach a folder later with studio_project_request change_folder. Not with workspaceRoot, parentPath, github or kind personal.",
+    }),
+  ),
   machine: Schema.optional(
     TrimmedNonEmptyString.check(Schema.isMaxLength(80)).annotate({
       description:
@@ -371,6 +377,16 @@ export const ProjectMutation = Schema.Union([
     confirmDifferentRepository: Schema.optional(Schema.Boolean),
     /** The user accepted that plan cards will read another SpecWeave planning root. */
     confirmPlanningImpact: Schema.optional(Schema.Boolean),
+  }),
+  /**
+   * Detach the project's folder: the project keeps its threads, goal,
+   * instructions and memory, and its threads run in its app folder. Nothing on
+   * disk is deleted. Refused while threads run. Only servers with `folderlessProjects`.
+   */
+  Schema.Struct({
+    type: Schema.Literal("project.folder.detach"),
+    commandId: CommandId,
+    projectId: ProjectId,
   }),
 ]);
 export type ProjectMutation = typeof ProjectMutation.Type;
@@ -1020,6 +1036,13 @@ export const ProjectCreateNewInput = Schema.Struct({
    * `existing: true`. Send only to servers with `firstFeatureSample`.
    */
   sample: Schema.optional(Schema.Literal("first-feature")),
+  /**
+   * Make a project with no folder: nothing is made on disk, no Git and no
+   * SpecWeave; its threads run in its app-managed folder until a folder is
+   * attached. `parentPath`, `specweave` and `sample` are then ignored. Send only
+   * to servers with `folderlessProjects`.
+   */
+  noFolder: Schema.optional(Schema.Boolean),
 });
 export type ProjectCreateNewInput = typeof ProjectCreateNewInput.Type;
 
@@ -1055,7 +1078,8 @@ export type ProjectCreateFailure = typeof ProjectCreateFailure.Type;
 
 export const ProjectCreateNewResult = Schema.Struct({
   projectId: ProjectId,
-  workspaceRoot: FilesystemPathString,
+  /** Null for a project made with `noFolder`. */
+  workspaceRoot: Schema.NullOr(FilesystemPathString),
   /** Why the first commit failed. The project and its files exist either way. */
   commitError: Schema.optionalKey(TrimmedNonEmptyString),
   /** The chosen folder was already a project and was used as-is. */
