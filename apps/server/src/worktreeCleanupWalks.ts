@@ -191,6 +191,8 @@ export interface TreeStatEntry {
   readonly ctimeNs: bigint;
   readonly isDirectory: boolean;
   readonly entriesDigest?: string;
+  readonly entryCount?: number;
+  readonly contentSha256?: string;
 }
 
 const READ_VERIFIED_CHUNK_BYTES = 16 * 1024;
@@ -232,7 +234,11 @@ export async function isSameDirectoryIdentity(
 function toTreeStatEntry(
   targetPath: string,
   stat: NodeFS.BigIntStats,
-  entriesDigest?: string,
+  extra?: {
+    readonly entriesDigest?: string;
+    readonly entryCount?: number;
+    readonly contentSha256?: string;
+  },
 ): TreeStatEntry {
   return {
     path: targetPath,
@@ -242,19 +248,24 @@ function toTreeStatEntry(
     mtimeNs: stat.mtimeNs,
     ctimeNs: stat.ctimeNs,
     isDirectory: stat.isDirectory(),
-    ...(entriesDigest !== undefined ? { entriesDigest } : {}),
+    ...(extra?.entriesDigest !== undefined ? { entriesDigest: extra.entriesDigest } : {}),
+    ...(extra?.entryCount !== undefined ? { entryCount: extra.entryCount } : {}),
+    ...(extra?.contentSha256 !== undefined ? { contentSha256: extra.contentSha256 } : {}),
   };
 }
 
 /**
  * Re-stat every recorded directory and fixture file in a snapshot, failing
  * closed if any entry disappeared, changed identity, had its nanosecond
- * mtime/ctime (or file size) altered, or had a directory's entry listing
- * change after verification.
+ * mtime/ctime (or file size/digest) altered, or had a directory's entry listing
+ * change after verification. Directory listings stream through `opendir` and
+ * abort immediately on cancellation or as soon as more than `entryCount` names
+ * are encountered.
  */
 export async function verifyTreeSnapshotUnchanged(
   entries: ReadonlyArray<TreeStatEntry>,
   signal?: AbortSignal,
+  openDir: typeof NodeFSP.opendir = NodeFSP.opendir,
 ): Promise<boolean> {
   for (const entry of entries) {
     if (signal?.aborted) return false;
@@ -265,9 +276,40 @@ export async function verifyTreeSnapshotUnchanged(
       if (stat.dev !== entry.dev || stat.ino !== entry.ino) return false;
       if (stat.mtimeNs !== entry.mtimeNs || stat.ctimeNs !== entry.ctimeNs) return false;
       if (!entry.isDirectory && stat.size !== entry.size) return false;
+      if (!entry.isDirectory && entry.contentSha256 !== undefined) {
+        const read = await readVerifiedRegularFile(entry.path, Number(entry.size), signal);
+        if (
+          read === null ||
+          read.stat.dev !== entry.dev ||
+          read.stat.ino !== entry.ino ||
+          read.stat.size !== entry.size ||
+          read.stat.mtimeNs !== entry.mtimeNs ||
+          read.stat.ctimeNs !== entry.ctimeNs
+        ) {
+          return false;
+        }
+        const digest = NodeCrypto.createHash("sha256").update(read.content).digest("hex");
+        if (digest !== entry.contentSha256) return false;
+      }
       if (entry.isDirectory && entry.entriesDigest !== undefined) {
-        const names = await NodeFSP.readdir(entry.path);
+        const maxNames = entry.entryCount ?? NESTED_WALK_MAX_ENTRIES;
+        const bufferSize = Math.max(1, Math.min(32, maxNames + 1));
+        const dir = await openDir(entry.path, { bufferSize });
+        const names: Array<string> = [];
+        try {
+          while (true) {
+            if (signal?.aborted) return false;
+            const dirent = await dir.read();
+            if (signal?.aborted) return false;
+            if (dirent === null) break;
+            if (names.length >= maxNames) return false;
+            names.push(dirent.name);
+          }
+        } finally {
+          await dir.close().catch(() => undefined);
+        }
         if (signal?.aborted) return false;
+        if (entry.entryCount !== undefined && names.length !== entry.entryCount) return false;
         if (hashDirectoryEntries(names) !== entry.entriesDigest) return false;
       }
     } catch {
@@ -280,7 +322,8 @@ export async function verifyTreeSnapshotUnchanged(
 /**
  * Open and read a regular non-symlink file with bounded chunked reads capped
  * at `maxBytes + 1` bytes, checking cancellation before and after each read
- * so a growing or continuously appended file cannot allocate past the budget.
+ * and requiring unchanged `(dev, ino, size, mtimeNs, ctimeNs)` before and
+ * after the read so a concurrent or same-size rewrite fails closed.
  */
 export async function readVerifiedRegularFile(
   filePath: string,
@@ -312,6 +355,9 @@ export async function readVerifiedRegularFile(
       !stat.isFile() ||
       stat.dev !== preStat.dev ||
       stat.ino !== preStat.ino ||
+      stat.size !== preStat.size ||
+      stat.mtimeNs !== preStat.mtimeNs ||
+      stat.ctimeNs !== preStat.ctimeNs ||
       stat.size > BigInt(maxBytes)
     ) {
       return null;
@@ -335,14 +381,17 @@ export async function readVerifiedRegularFile(
     if (
       signal?.aborted ||
       !endStat.isFile() ||
-      endStat.dev !== preStat.dev ||
-      endStat.ino !== preStat.ino ||
-      endStat.size !== BigInt(totalBytes)
+      endStat.dev !== stat.dev ||
+      endStat.ino !== stat.ino ||
+      endStat.size !== stat.size ||
+      endStat.size !== BigInt(totalBytes) ||
+      endStat.mtimeNs !== stat.mtimeNs ||
+      endStat.ctimeNs !== stat.ctimeNs
     ) {
       return null;
     }
     const content = chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks, totalBytes);
-    return { stat: endStat, content };
+    return { stat, content };
   } catch {
     return null;
   } finally {
@@ -403,7 +452,7 @@ async function verifyKnownDependencyFixture(
   if (read === null) return null;
   const digest = NodeCrypto.createHash("sha256").update(read.content).digest("hex");
   if (digest !== expectedSha) return null;
-  return toTreeStatEntry(childPath, read.stat);
+  return toTreeStatEntry(childPath, read.stat, { contentSha256: expectedSha });
 }
 
 /** Maximum time for bounded dependency walks when no caller AbortSignal is supplied. */
@@ -635,7 +684,12 @@ export async function verifyRebuildableBuildOutput(
       await dir.close().catch(() => undefined);
     }
     if (snapshot !== undefined && currentStat !== undefined && names !== undefined) {
-      snapshot.push(toTreeStatEntry(current, currentStat, hashDirectoryEntries(names)));
+      snapshot.push(
+        toTreeStatEntry(current, currentStat, {
+          entriesDigest: hashDirectoryEntries(names),
+          entryCount: names.length,
+        }),
+      );
     }
   }
   return true;
@@ -750,7 +804,12 @@ export async function verifyPrunableDependencyDirWithSnapshot(
     } finally {
       await dir.close().catch(() => undefined);
     }
-    snapshot.push(toTreeStatEntry(current, currentStat, hashDirectoryEntries(names)));
+    snapshot.push(
+      toTreeStatEntry(current, currentStat, {
+        entriesDigest: hashDirectoryEntries(names),
+        entryCount: names.length,
+      }),
+    );
   }
   return snapshot;
 }
@@ -837,7 +896,13 @@ async function snapshotWorktreeDirectories(
     } finally {
       await dir.close().catch(() => undefined);
     }
-    snapshotByPath.set(current, toTreeStatEntry(current, currentStat, hashDirectoryEntries(names)));
+    snapshotByPath.set(
+      current,
+      toTreeStatEntry(current, currentStat, {
+        entriesDigest: hashDirectoryEntries(names),
+        entryCount: names.length,
+      }),
+    );
   }
   return true;
 }

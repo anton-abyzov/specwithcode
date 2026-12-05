@@ -675,4 +675,166 @@ describe("verifyPrunableDependencyDir", () => {
         }),
       ),
   );
+
+  EffectVitest.it.effect(
+    "readVerifiedRegularFile rejects same-size in-place rewrite after EOF and verifyTreeSnapshotUnchanged rechecks fixture digests",
+    () =>
+      withTempRoot(({ path, root, writeFile }) =>
+        Effect.gen(function* () {
+          const pemPath = yield* writeFile(
+            "nm-same-size/expo-updates/android/src/main/certificates/expo-root.pem",
+            EXPO_ROOT_CERT_PEM,
+          );
+          yield* writeFile(
+            "nm-same-size/expo-updates/package.json",
+            JSON.stringify({ name: "expo-updates" }),
+          );
+          const origOpen = NodeFSP.open.bind(NodeFSP);
+
+          // 1) Same-size in-place rewrite after EOF and before endStat must fail closed.
+          let rewrote = false;
+          const rewriteAfterEofOpen = (async (targetPath, flags) => {
+            const handle = await origOpen(targetPath, flags);
+            if (String(targetPath) !== pemPath) return handle;
+            const origRead = handle.read.bind(handle);
+            handle.read = (async (...args: Parameters<typeof origRead>) => {
+              const result = await origRead(...args);
+              if (result.bytesRead === 0 && !rewrote) {
+                rewrote = true;
+                const writer = await origOpen(pemPath, "r+");
+                try {
+                  const before = await writer.stat();
+                  await writer.write(
+                    Buffer.from("Z".repeat(Buffer.byteLength(EXPO_ROOT_CERT_PEM))),
+                    0,
+                    Buffer.byteLength(EXPO_ROOT_CERT_PEM),
+                    0,
+                  );
+                  await NodeFSP.utimes(
+                    pemPath,
+                    before.atimeMs / 1000 + 2,
+                    before.mtimeMs / 1000 + 2,
+                  );
+                } finally {
+                  await writer.close();
+                }
+              }
+              return result;
+            }) as typeof handle.read;
+            return handle;
+          }) as typeof NodeFSP.open;
+
+          const rewrittenRead = yield* Effect.promise(() =>
+            readVerifiedRegularFile(pemPath, 64 * 1024, undefined, rewriteAfterEofOpen),
+          );
+          expect(rewrote).toBe(true);
+          expect(rewrittenRead).toBeNull();
+
+          // 2) Even if stat timestamps matched (e.g., coarse filesystem clocks), contentSha256 catches tampered fixtures.
+          yield* Effect.promise(() => NodeFSP.writeFile(pemPath, EXPO_ROOT_CERT_PEM));
+          const snapshot = yield* Effect.promise(() =>
+            verifyPrunableDependencyDirWithSnapshot(
+              path.join(root, "nm-same-size"),
+              new AbortController().signal,
+            ),
+          );
+          expect(snapshot).not.toBeNull();
+          const pemEntry = snapshot!.find((entry) => entry.path.endsWith("expo-root.pem"));
+          expect(pemEntry?.contentSha256).toBeTruthy();
+          expect(
+            yield* Effect.promise(() =>
+              verifyTreeSnapshotUnchanged([{ ...pemEntry!, contentSha256: "0".repeat(64) }]),
+            ),
+          ).toBe(false);
+        }),
+      ),
+  );
+
+  EffectVitest.it.effect(
+    "verifyTreeSnapshotUnchanged bounds directory reads on grown directories and stops on mid-stream abort",
+    () =>
+      withTempRoot(({ path, root, writeFile }) =>
+        Effect.gen(function* () {
+          yield* writeFile("grown-nm/pkg-a/index.js", "export const a = 1;\n");
+          yield* writeFile("grown-nm/pkg-b/index.js", "export const b = 2;\n");
+          const nmRoot = path.join(root, "grown-nm");
+          const snapshot = yield* Effect.promise(() =>
+            verifyPrunableDependencyDirWithSnapshot(nmRoot, new AbortController().signal),
+          );
+          expect(snapshot).not.toBeNull();
+          const rootEntry = snapshot!.find((entry) => entry.entryCount === 2);
+          expect(rootEntry).toBeDefined();
+
+          // Grow the directory to 129 entries; verification must stop at entryCount + 1 (3 reads).
+          for (let i = 0; i < 127; i += 1) {
+            yield* writeFile(`grown-nm/extra-${i}.js`, "x");
+          }
+          const origOpenDir = NodeFSP.opendir.bind(NodeFSP);
+          let grownReads = 0;
+          const countingOpenDir = (async (targetPath, options) => {
+            const dir = await origOpenDir(targetPath, options);
+            const origRead = dir.read.bind(dir);
+            dir.read = (async () => {
+              grownReads += 1;
+              return origRead();
+            }) as typeof dir.read;
+            return dir;
+          }) as typeof NodeFSP.opendir;
+
+          const grownValid = yield* Effect.promise(() =>
+            verifyTreeSnapshotUnchanged([rootEntry!], undefined, countingOpenDir),
+          );
+          expect(grownValid).toBe(false);
+          // Even if lstat mtimeNs didn't change on a coarse clock, the streaming read stops at entryCount + 1.
+          const latestStat = yield* Effect.promise(() =>
+            NodeFSP.lstat(rootEntry!.path, { bigint: true }),
+          );
+          grownReads = 0;
+          const grownSameClockValid = yield* Effect.promise(() =>
+            verifyTreeSnapshotUnchanged(
+              [
+                {
+                  ...rootEntry!,
+                  mtimeNs: latestStat.mtimeNs,
+                  ctimeNs: latestStat.ctimeNs,
+                },
+              ],
+              undefined,
+              countingOpenDir,
+            ),
+          );
+          expect(grownSameClockValid).toBe(false);
+          expect(grownReads).toBe(3);
+
+          // Mid-stream abort must stop immediately after the first read.
+          const abortRoot = path.join(root, "abort-nm");
+          for (let i = 0; i < 12; i += 1) {
+            yield* writeFile(`abort-nm/file-${i}.js`, "x");
+          }
+          const abortSnapshot = yield* Effect.promise(() =>
+            verifyPrunableDependencyDirWithSnapshot(abortRoot, new AbortController().signal),
+          );
+          expect(abortSnapshot).not.toBeNull();
+          const abortEntry = abortSnapshot!.find((entry) => entry.entryCount === 12);
+          expect(abortEntry).toBeDefined();
+          const controller = new AbortController();
+          let abortReads = 0;
+          const abortOpenDir = (async (targetPath, options) => {
+            const dir = await origOpenDir(targetPath, options);
+            const origRead = dir.read.bind(dir);
+            dir.read = (async () => {
+              abortReads += 1;
+              controller.abort();
+              return origRead();
+            }) as typeof dir.read;
+            return dir;
+          }) as typeof NodeFSP.opendir;
+          const abortValid = yield* Effect.promise(() =>
+            verifyTreeSnapshotUnchanged([abortEntry!], controller.signal, abortOpenDir),
+          );
+          expect(abortValid).toBe(false);
+          expect(abortReads).toBe(1);
+        }),
+      ),
+  );
 });
