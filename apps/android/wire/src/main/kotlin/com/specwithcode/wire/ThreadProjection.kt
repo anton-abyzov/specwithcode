@@ -1,6 +1,10 @@
 package com.specwithcode.wire
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -268,29 +272,54 @@ data class ThreadProjection(
     val renderableTurnItems: List<ProjectedTurnItem> get() = visibleTurnItems.filter { !it.item.isUnknown }
 }
 
-object ThreadProjectionSerializer : ObjectSerializer<ThreadProjection>("ThreadProjection") {
-    override fun JsonReader.read(): ThreadProjection {
-        val thread = req<AppThread>("thread")
+@Serializable
+private data class ThreadProjectionWire(
+    val thread: AppThread,
+    val runs: List<Run> = emptyList(),
+    val runtimeRequests: List<RuntimeRequest> = emptyList(),
+    val messages: List<ConversationMessage> = emptyList(),
+    val plans: List<PlanArtifact> = emptyList(),
+    val turnItems: List<TurnItem> = emptyList(),
+    val visibleTurnItems: List<ProjectedTurnItem> = emptyList(),
+    val updatedAt: WireInstant? = null,
+)
+
+/**
+ * Streaming serializer for [ThreadProjection]. Avoids building an intermediate [JsonObject] DOM
+ * over the entire projection so unmodeled fields (attempts, nodes, checkpoints, etc.) are skipped
+ * directly by the JSON lexer.
+ */
+object ThreadProjectionSerializer : KSerializer<ThreadProjection> {
+    private val surrogate = ThreadProjectionWire.serializer()
+    override val descriptor: SerialDescriptor = surrogate.descriptor
+
+    override fun deserialize(decoder: Decoder): ThreadProjection {
+        val raw = decoder.decodeSerializableValue(surrogate)
         return ThreadProjection(
-            thread = thread,
-            runs = list("runs"),
-            runtimeRequests = list("runtimeRequests"),
-            messages = list("messages"),
-            plans = list("plans"),
-            turnItems = list("turnItems"),
-            visibleTurnItems = list("visibleTurnItems"),
-            updatedAt = optInstant("updatedAt") ?: thread.updatedAt,
+            thread = raw.thread,
+            runs = raw.runs,
+            runtimeRequests = raw.runtimeRequests,
+            messages = raw.messages,
+            plans = raw.plans,
+            turnItems = raw.turnItems,
+            visibleTurnItems = raw.visibleTurnItems,
+            updatedAt = raw.updatedAt ?: raw.thread.updatedAt,
         )
     }
 
-    override fun JsonWriter.write(value: ThreadProjection) {
-        put("thread", value.thread)
-        put("runs", value.runs)
-        put("runtimeRequests", value.runtimeRequests)
-        put("messages", value.messages)
-        put("plans", value.plans)
-        put("turnItems", value.turnItems)
-        put("visibleTurnItems", value.visibleTurnItems)
-        putInstant("updatedAt", value.updatedAt)
+    override fun serialize(encoder: Encoder, value: ThreadProjection) {
+        encoder.encodeSerializableValue(
+            surrogate,
+            ThreadProjectionWire(
+                thread = value.thread,
+                runs = value.runs,
+                runtimeRequests = value.runtimeRequests,
+                messages = value.messages,
+                plans = value.plans,
+                turnItems = value.turnItems,
+                visibleTurnItems = value.visibleTurnItems,
+                updatedAt = value.updatedAt,
+            ),
+        )
     }
 }

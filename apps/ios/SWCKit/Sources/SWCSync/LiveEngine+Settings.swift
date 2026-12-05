@@ -55,6 +55,7 @@ extension LiveEngine {
   public func removeMachine(id: String) {
     guard let entry = machines.removeValue(forKey: id) else { return }
     if let fleetCache { Task { await fleetCache.dismiss(id) } }
+    if let threadCache { Task { await threadCache.clear(environmentId: id) } }
     fleetHome.remove(id)
     machineOrder.removeAll { $0 == id }
     entry.cancel()

@@ -63,6 +63,7 @@
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import { bumpThreadProjectionRevision } from "./ProjectionStore.ts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -573,9 +574,14 @@ export const runThreadHistoryRetention = (
           )).map((row) => row.id);
           if (rowids.length === 0) return;
           const deleted = yield* write(
-            sql.unsafe(
-              `DELETE FROM ${table} WHERE rowid IN (${rowids.map(() => "?").join(", ")})`,
-              rowids,
+            sql.withTransaction(
+              Effect.gen(function* () {
+                yield* sql.unsafe(
+                  `DELETE FROM ${table} WHERE rowid IN (${rowids.map(() => "?").join(", ")})`,
+                  rowids,
+                );
+                yield* bumpThreadProjectionRevision(sql, threadId);
+              }),
             ),
           );
           if (!deleted) return;

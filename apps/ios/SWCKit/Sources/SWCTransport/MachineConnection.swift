@@ -1,5 +1,6 @@
 import Foundation
 import os
+import SWCWire
 
 /// Keeps one machine connected: picks a route, gets a ticket, opens the
 /// socket, and reconnects with backoff when it drops.
@@ -359,6 +360,71 @@ public actor MachineConnection {
       // about this phone when Connect was the route that failed.
       throw connectFailure ?? error
     }
+  }
+
+  /// Fetches a compact bounded thread snapshot over HTTP using the active route
+  /// (or best-known configured route while the WebSocket is still connecting)
+  /// so cold thread opens do not wait for the WebSocket handshake.
+  public func fetchThreadBoundedSnapshot(
+    threadId: String,
+    ifNoneMatch: String? = nil,
+    maxUserTurns: Int = 5,
+    maxTurnItems: Int = 150,
+    compact: Bool = true
+  ) async throws -> BoundedThreadSnapshotResponse {
+    try await withBestRouteCredential { http, credential, httpBase in
+      try await http.threadBoundedSnapshot(
+        threadId: threadId,
+        credential: credential,
+        at: httpBase,
+        ifNoneMatch: ifNoneMatch,
+        maxUserTurns: maxUserTurns,
+        maxTurnItems: maxTurnItems,
+        compact: compact
+      )
+    }
+  }
+
+  /// Fetches the next older history page for a thread over HTTP.
+  public func fetchThreadHistoryPage(
+    threadId: String,
+    cursor: String,
+    limit: Int? = nil
+  ) async throws -> ThreadHistoryPage? {
+    try await withBestRouteCredential { http, credential, httpBase in
+      try await http.threadHistoryPage(
+        threadId: threadId,
+        cursor: cursor,
+        limit: limit,
+        credential: credential,
+        at: httpBase
+      )
+    }
+  }
+
+  private func withBestRouteCredential<T: Sendable>(
+    _ call: @Sendable (MachineHTTP, ConnectDevicesCredential, URL) async throws -> T
+  ) async throws -> T {
+    let route = status.route ?? record.routes.first ?? record.connectRoute
+    guard let route else { throw TransportError.unreachable("Offline") }
+    if route.issuer == ConnectAuthorizer.issuer {
+      guard let authorizer else { throw TransportError.needsRepair }
+      var refresh = false
+      while true {
+        do {
+          let (credential, key) = try await authorizer.credential(for: environmentId, at: route, refresh: refresh)
+          return try await call(http, .dpop(token: credential.token, key: key), route.httpBase)
+        } catch TransportError.needsRepair where !refresh {
+          refresh = true
+        } catch TransportError.http(status: 401, code: _) where !refresh {
+          refresh = true
+        }
+      }
+    }
+    guard let credential = try credentials.credential(for: route, of: environmentId) else {
+      throw TransportError.needsRepair
+    }
+    return try await call(http, .bearer(credential.token), route.httpBase)
   }
 
   // MARK: - Supervisor

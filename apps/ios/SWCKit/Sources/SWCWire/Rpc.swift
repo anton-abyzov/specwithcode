@@ -81,12 +81,21 @@ public struct SubscribeThreadInput: Codable, Hashable, Sendable {
   public var requestCompletionMarker: Bool?
   /// Allow a bounded snapshot with pageable history.
   public var acceptBoundedSnapshot: Bool?
+  /// Window a single huge turn as well as multi-turn history.
+  public var boundLongTurns: Bool?
 
-  public init(threadId: String, afterSequence: Int? = nil, requestCompletionMarker: Bool? = true, acceptBoundedSnapshot: Bool? = nil) {
+  public init(
+    threadId: String,
+    afterSequence: Int? = nil,
+    requestCompletionMarker: Bool? = true,
+    acceptBoundedSnapshot: Bool? = nil,
+    boundLongTurns: Bool? = nil
+  ) {
     self.threadId = threadId
     self.afterSequence = afterSequence
     self.requestCompletionMarker = requestCompletionMarker
     self.acceptBoundedSnapshot = acceptBoundedSnapshot
+    self.boundLongTurns = boundLongTurns
   }
 }
 

@@ -8,13 +8,25 @@ public enum TranscriptMapper {
   /// its environment id, for routed messages that carry one.
   public static func rows(for projection: ThreadProjection, environmentId: String, machineLabel: ((String) -> String)? = nil) -> [TranscriptRow] {
     let requests = Dictionary(projection.runtimeRequests.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
-    let timeline = projection.visibleTurnItems
-      .sorted { $0.position < $1.position }
-      .compactMap { row in
-        kind(for: row.item, requests: requests, environmentId: environmentId, machineLabel: machineLabel).map { kind in
-          TranscriptRow(id: row.id, kind: placed(kind, visibility: row.visibility))
+    let visible = projection.visibleTurnItems
+    var isSorted = true
+    if visible.count > 1 {
+      var prev = visible[0].position
+      for idx in 1..<visible.count {
+        let cur = visible[idx].position
+        if cur < prev {
+          isSorted = false
+          break
         }
+        prev = cur
       }
+    }
+    let ordered = isSorted ? visible : visible.sorted { $0.position < $1.position }
+    let timeline = ordered.compactMap { row in
+      kind(for: row.item, requests: requests, environmentId: environmentId, machineLabel: machineLabel).map { kind in
+        TranscriptRow(id: row.id, kind: placed(kind, visibility: row.visibility))
+      }
+    }
     return timeline + queuedRows(projection, machineLabel: machineLabel)
   }
 

@@ -117,6 +117,24 @@ class LiveEngineTest {
     /** What `/api/orchestration/threads/thr_1/bounded` answers; null plays an older machine without the route. */
     @Volatile private var boundedThread: String? = null
 
+    /** Optional ETag sent on `/api/orchestration/threads/thr_1/bounded`; matching `If-None-Match` answers 304. */
+    @Volatile private var boundedThreadEtag: String? = null
+
+    /** Optional latch held before answering `/api/orchestration/threads/thr_1/bounded`. */
+    @Volatile private var boundedThreadLatch: java.util.concurrent.CountDownLatch? = null
+
+    /** Optional custom dispatcher for `/api/orchestration/threads/thr_1/bounded`. */
+    @Volatile private var boundedThreadHandler: ((RecordedRequest) -> MockResponse)? = null
+
+    /** Optional override for `/api/orchestration/threads/thr_1`; set to 404 response for legacy untagged 404 test. */
+    @Volatile private var legacyThreadStatus: Int = 200
+
+    /** Optional override for `orchestration.subscribeThread` chunk sent on WS for `thr_1`. */
+    @Volatile private var subscribeThreadChunk: String? = null
+
+    /** Observed `If-None-Match` headers sent to `/api/orchestration/threads/thr_1/bounded`. */
+    private val boundedIfNoneMatch = CopyOnWriteArrayList<String?>()
+
     /** Older pages of thr_1 by cursor; a cursor not listed answers 500. */
     private val historyPages = java.util.concurrent.ConcurrentHashMap<String, String>()
 
@@ -140,10 +158,25 @@ class LiveEngineTest {
                     }
                     "/api/auth/session" -> json(if (revoked) """{"authenticated":false}""" else """{"authenticated":true,"scopes":[]}""")
                     "/api/orchestration/shell" -> json(shellJson ?: TestData.json("shellStreamItem.snapshot.json").jsonObject.getValue("snapshot").toString())
-                    "/api/orchestration/threads/thr_1" -> json(TestData.text("threadStreamItem.snapshot.json"))
+                    "/api/orchestration/threads/thr_1" -> if (legacyThreadStatus == 200) {
+                        json(TestData.text("threadStreamItem.snapshot.json"))
+                    } else {
+                        MockResponse().setResponseCode(legacyThreadStatus)
+                    }
                     "/api/orchestration/threads/thr_1/bounded" -> {
                         requests += "bounded boundLongTurns=${request.requestUrl?.queryParameter("boundLongTurns")}"
-                        boundedThread?.let { json(it) } ?: MockResponse().setResponseCode(404)
+                        boundedThreadHandler?.let { return it(request) }
+                        boundedThreadLatch?.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                        val inm = request.getHeader("If-None-Match")
+                        boundedIfNoneMatch += inm
+                        val etag = boundedThreadEtag
+                        if (etag != null && inm == etag) {
+                            MockResponse().setResponseCode(304).setHeader("ETag", etag)
+                        } else {
+                            boundedThread?.let { body ->
+                                json(body).apply { if (etag != null) setHeader("ETag", etag) }
+                            } ?: MockResponse().setResponseCode(404)
+                        }
                     }
                     "/api/orchestration/threads/thr_gone/bounded" ->
                         json("""{"_tag":"EnvironmentResourceNotFoundError","message":"Thread not found."}""").setResponseCode(404)
@@ -215,7 +248,7 @@ class LiveEngineTest {
                         "orchestration.subscribeThread" -> if (payload["threadId"]?.jsonPrimitive?.content == "thr_gone") {
                             fail(webSocket, id, "Thread not found.")
                         } else {
-                            chunk(webSocket, id, TestData.text("threadEvents.json"))
+                            chunk(webSocket, id, subscribeThreadChunk ?: TestData.text("threadEvents.json"))
                         }
                         "subscribeDeviceState" -> when {
                             refuseDevices -> failAuthorization(id)
@@ -318,6 +351,7 @@ class LiveEngineTest {
         viaConnect: Boolean = false,
         account: ConnectAccount? = null,
         fleetCache: FleetCache? = null,
+        threadSnapshotCache: ThreadSnapshotCache? = null,
         route: MachineRoute? = null,
         journal: HandoffJournal = InMemoryHandoffJournal(),
     ): Pair<LiveEngine, AppModel> = runBlocking {
@@ -333,7 +367,17 @@ class LiveEngineTest {
         val connect = account?.let {
             ConnectRuntime(ConnectConfig("pk_test_x", base.trimEnd('/')), it, InMemoryDpopKeyStore(), credentials, http, "device-1", "Test phone")
         }
-        val live = LiveEngine(registry, credentials, "Test phone", http = http, configuration = configuration, connect = connect, fleetCache = fleetCache, handoffJournal = journal)
+        val live = LiveEngine(
+            registry,
+            credentials,
+            "Test phone",
+            http = http,
+            configuration = configuration,
+            connect = connect,
+            fleetCache = fleetCache,
+            threadSnapshotCache = threadSnapshotCache,
+            handoffJournal = journal,
+        )
         engine = live
         val model = AppModel(live)
         live.setActive(true)
@@ -1640,5 +1684,267 @@ class LiveEngineTest {
         assertEquals(MachineDevices.NOT_ALLOWED_MESSAGE, devices.support.message)
         delay(400)
         assertEquals(1, calls.count { it.first == "subscribeDeviceState" })
+    }
+
+    @Test
+    fun threadSnapshotCacheHydratesWarmReopenAndColdRestartWith304Revalidation(): Unit = runBlocking {
+        boundedThread = JsonObject(
+            mapOf(
+                "snapshotSequence" to JsonPrimitive(99),
+                "projection" to threadFixture.getValue("projection").jsonObject,
+                "historyCursor" to JsonPrimitive("c1"),
+                "hasMoreHistory" to JsonPrimitive(true),
+                "latestLocalTurnOrdinal" to kotlinx.serialization.json.JsonNull,
+            ),
+        ).toString()
+        subscribeThreadChunk = """[{"kind":"synchronized"}]"""
+        boundedThreadEtag = """W/"thr-1-seq-42""""
+        val cacheDir = File(dir, "thread-snapshots")
+        val cache = ThreadSnapshotCache(cacheDir)
+        val (live1, model1) = start(threadSnapshotCache = cache)
+        eventually { model1.value.takeIf { it.recentThreads.isNotEmpty() } }
+
+        val target = ChatTarget.Thread(ThreadRef("env-1", "thr_1"))
+        val session1 = model1.session(target)
+        model1.openSession(session1)
+        val firstOpen = eventually { session1.value.takeIf { it.isLoaded && !it.isStale && it.rows.isNotEmpty() } }
+        val expectedRows = firstOpen.rows
+        // Disk write runs asynchronously on Dispatchers.IO; wait for it to flush.
+        eventually { ThreadSnapshotCache(cacheDir).read("env-1", "thr_1") }
+        assertEquals(listOf<String?>(null), boundedIfNoneMatch.toList())
+
+        // Close and reopen in the same engine (warm RAM LRU hit + 304 Not Modified revalidation).
+        model1.closeSession(session1)
+        val session2 = model1.session(target)
+        model1.openSession(session2)
+        val warmReopen = eventually { session2.value.takeIf { it.isLoaded && !it.isStale && boundedIfNoneMatch.size >= 2 } }
+        assertEquals(expectedRows, warmReopen.rows)
+        assertEquals("""W/"thr-1-seq-42"""", boundedIfNoneMatch[1])
+        model1.closeSession(session2)
+        live1.shutdown()
+
+        // Cold restart with a fresh cache pointed at the same directory: disk hydrates immediately
+        // and revalidates with If-None-Match -> 304 Not Modified.
+        val (_, model2) = start(threadSnapshotCache = ThreadSnapshotCache(cacheDir))
+        eventually { model2.value.takeIf { it.recentThreads.isNotEmpty() } }
+        val session3 = model2.session(target)
+        model2.openSession(session3)
+        val coldDiskOpen = eventually { session3.value.takeIf { it.isLoaded && !it.isStale && boundedIfNoneMatch.size >= 3 } }
+        assertEquals(expectedRows, coldDiskOpen.rows)
+        assertEquals("""W/"thr-1-seq-42"""", boundedIfNoneMatch[2])
+        model2.closeSession(session3)
+    }
+
+    @Test
+    fun delayedOlderHttpSnapshotNeverRollsBackNewerStreamStateOrOverwritesCache(): Unit = runBlocking {
+        // Stale seq 10 snapshot held on HTTP until WS has already delivered seq 105 on a quiet socket.
+        val projection = threadFixture.getValue("projection").jsonObject
+        val staleWindow = JsonObject(
+            projection + mapOf(
+                "visibleTurnItems" to kotlinx.serialization.json.JsonArray(emptyList()),
+                "turnItems" to kotlinx.serialization.json.JsonArray(emptyList()),
+            ),
+        )
+        boundedThread = JsonObject(
+            mapOf(
+                "snapshotSequence" to JsonPrimitive(10),
+                "projection" to staleWindow,
+                "hasMoreHistory" to JsonPrimitive(false),
+            ),
+        ).toString()
+        boundedThreadEtag = """W/"thr-1-seq-10""""
+        val httpGate = java.util.concurrent.CountDownLatch(1)
+        boundedThreadLatch = httpGate
+
+        val freshSnapshot = JsonObject(
+            mapOf(
+                "kind" to JsonPrimitive("snapshot"),
+                "snapshotSequence" to JsonPrimitive(105),
+                "projection" to projection,
+            ),
+        )
+        subscribeThreadChunk = """[$freshSnapshot,{"kind":"synchronized"}]"""
+
+        val cacheDir = File(dir, "stale-guard-cache")
+        val cache = ThreadSnapshotCache(cacheDir)
+        val (live, model) = start(threadSnapshotCache = cache)
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+
+        val target = ChatTarget.Thread(ThreadRef("env-1", "thr_1"))
+        val session = model.session(target)
+        model.openSession(session)
+
+        // Wait for WS seq 105 snapshot to arrive (after the 300ms seed wait window) while HTTP is still blocked.
+        val fromWs = eventually { session.value.takeIf { it.isLoaded && !it.isStale && it.rows.map { r -> r.id } == listOf("thr_1/ti_1") } }
+        assertEquals(listOf("thr_1/ti_1"), fromWs.rows.map { it.id })
+
+        // Now release the delayed HTTP seq 10 response.
+        httpGate.countDown()
+        eventually { boundedIfNoneMatch.takeIf { it.isNotEmpty() } }
+        delay(250)
+
+        // Live seq 105 rows must NOT be rolled back to stale empty seq 10, and stale seq 10 must NOT overwrite disk cache.
+        assertEquals(listOf("thr_1/ti_1"), session.value.rows.map { it.id })
+        assertNull(ThreadSnapshotCache(cacheDir).read("env-1", "thr_1"))
+        model.closeSession(session)
+        live.shutdown()
+    }
+
+    @Test
+    fun untaggedLegacy404FallsThroughToStreamWithoutEvictingState(): Unit = runBlocking {
+        // Older server / proxy returns plain untagged 404 on both /bounded and legacy /threads/{id}.
+        boundedThread = null
+        legacyThreadStatus = 404
+        val freshSnapshot = JsonObject(
+            mapOf(
+                "kind" to JsonPrimitive("snapshot"),
+                "snapshotSequence" to JsonPrimitive(105),
+                "projection" to threadFixture.getValue("projection").jsonObject,
+            ),
+        )
+        subscribeThreadChunk = """[$freshSnapshot,{"kind":"synchronized"}]"""
+
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+
+        val session = model.session(ChatTarget.Thread(ThreadRef("env-1", "thr_1")))
+        model.openSession(session)
+
+        // Both HTTP routes returned untagged 404; WS still populates the thread and no "no longer on" error appears.
+        val loaded = eventually { session.value.takeIf { it.isLoaded && !it.isStale && it.rows.map { r -> r.id } == listOf("thr_1/ti_1") } }
+        assertNull(loaded.loadError)
+        assertTrue("GET /api/orchestration/threads/thr_1/bounded" in requests)
+        assertTrue("GET /api/orchestration/threads/thr_1" in requests)
+        model.closeSession(session)
+        live.shutdown()
+    }
+
+    @Test
+    fun reconnectReplacesInFlightSeedAndRetriesHttpRevalidation(): Unit = runBlocking {
+        val projection = threadFixture.getValue("projection").jsonObject
+        val freshBoundedBody = JsonObject(
+            mapOf(
+                "snapshotSequence" to JsonPrimitive(108),
+                "projection" to projection,
+                "hasMoreHistory" to JsonPrimitive(false),
+            ),
+        ).toString()
+        val firstEntered = java.util.concurrent.CountDownLatch(1)
+        val releaseFirst = java.util.concurrent.CountDownLatch(1)
+        val attempts = java.util.concurrent.atomic.AtomicInteger(0)
+
+        boundedThreadHandler = { _ ->
+            when (attempts.incrementAndGet()) {
+                1 -> {
+                    firstEntered.countDown()
+                    releaseFirst.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    MockResponse().setResponseCode(500)
+                }
+                else -> json(freshBoundedBody).setHeader("ETag", """W/"thr-1-seq-108"""")
+            }
+        }
+        // Keep the WS stream idle (not yet synchronized) so HTTP revalidation drives the snapshot on reconnect.
+        subscribeThreadChunk = "[]"
+
+        val (live, model) = start()
+        try {
+            eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+            val session = model.session(ChatTarget.Thread(ThreadRef("env-1", "thr_1")))
+            model.openSession(session)
+
+            // Wait for generation 0's HTTP seed to enter the server and stall while WS connects.
+            assertTrue(firstEntered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            eventually { peers.takeIf { it.isNotEmpty() } }
+
+            // Force a socket reconnect while generation 0's HTTP seed is still in flight.
+            // Generation 1 must NOT reuse generation 0's hung seed: it must cancel/replace it
+            // and issue a fresh HTTP request that populates the thread even before attempt 1 releases.
+            peers.first().socket?.close(1001, "reconnect")
+            val loaded = eventually { session.value.takeIf { it.isLoaded && !it.isStale && it.rows.map { r -> r.id } == listOf("thr_1/ti_1") } }
+            assertEquals(listOf("thr_1/ti_1"), loaded.rows.map { it.id })
+            assertTrue(attempts.get() >= 2, "Expected reconnect to launch a new HTTP seed attempt, got ${attempts.get()}")
+            model.closeSession(session)
+        } finally {
+            releaseFirst.countDown()
+            live.shutdown()
+        }
+    }
+
+    @Test
+    fun warmCacheReconnectOnMarkerlessHostReplacesInFlightSeedAndRevalidates(): Unit = runBlocking {
+        // Host omits threadResumeCompletionMarker (default configExtra = "").
+        // Pre-populate disk cache with an older projection (seq 42, empty turn items) so
+        // sync.begin(awaitsMarker = false) immediately marks isSynchronized = true on open.
+        val fullProjection = threadFixture.getValue("projection").jsonObject
+        val cachedProjection = JsonObject(
+            fullProjection + mapOf(
+                "visibleTurnItems" to kotlinx.serialization.json.JsonArray(emptyList()),
+                "turnItems" to kotlinx.serialization.json.JsonArray(emptyList()),
+            ),
+        )
+        val cachedSnapshot = com.specwithcode.wire.WireJson.decodeFromString(
+            com.specwithcode.wire.ThreadSnapshot.serializer(),
+            JsonObject(
+                mapOf(
+                    "snapshotSequence" to JsonPrimitive(42),
+                    "projection" to cachedProjection,
+                    "hasMoreHistory" to JsonPrimitive(false),
+                ),
+            ).toString(),
+        )
+        val cacheDir = File(dir, "markerless-warm-reconnect-cache")
+        val cache = ThreadSnapshotCache(cacheDir)
+        cache.save("env-1", "thr_1", cachedSnapshot, """W/"thr-1-seq-42"""")
+
+        val freshBoundedBody = JsonObject(
+            mapOf(
+                "snapshotSequence" to JsonPrimitive(110),
+                "projection" to fullProjection,
+                "hasMoreHistory" to JsonPrimitive(false),
+            ),
+        ).toString()
+        val firstEntered = java.util.concurrent.CountDownLatch(1)
+        val releaseFirst = java.util.concurrent.CountDownLatch(1)
+        val attempts = java.util.concurrent.atomic.AtomicInteger(0)
+
+        boundedThreadHandler = { _ ->
+            when (attempts.incrementAndGet()) {
+                1 -> {
+                    firstEntered.countDown()
+                    releaseFirst.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    MockResponse().setResponseCode(500)
+                }
+                else -> json(freshBoundedBody).setHeader("ETag", """W/"thr-1-seq-110"""")
+            }
+        }
+        // Markerless socket resumes with no deltas after the cached sequence.
+        subscribeThreadChunk = "[]"
+
+        val (live, model) = start(threadSnapshotCache = cache)
+        try {
+            eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+            val session = model.session(ChatTarget.Thread(ThreadRef("env-1", "thr_1")))
+            model.openSession(session)
+
+            // Wait for generation 0's HTTP seed to enter the server while the warm disk cache is
+            // already hydrated and the markerless WS has connected.
+            assertTrue(firstEntered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            eventually { peers.takeIf { it.isNotEmpty() } }
+            eventually { session.value.takeIf { it.isLoaded } }
+
+            // Reconnect while generation 0's HTTP seed is still active. Even though sync.begin
+            // marked isSynchronized = true from the cached resumeSequence on this markerless host,
+            // generation 1 must replace the stale in-flight seed and apply seq 110.
+            peers.first().socket?.close(1001, "reconnect")
+            val revalidated = eventually {
+                session.value.takeIf { it.isLoaded && !it.isStale && it.rows.map { r -> r.id } == listOf("thr_1/ti_1") }
+            }
+            assertEquals(listOf("thr_1/ti_1"), revalidated.rows.map { it.id })
+            assertTrue(attempts.get() >= 2, "Expected reconnect on markerless host to launch a new HTTP seed attempt, got ${attempts.get()}")
+            model.closeSession(session)
+        } finally {
+            releaseFirst.countDown()
+            live.shutdown()
+        }
     }
 }

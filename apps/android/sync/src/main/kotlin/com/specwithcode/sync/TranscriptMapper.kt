@@ -38,11 +38,29 @@ data class ReceivedUserMessage(
 object TranscriptMapper {
     /** Rows in timeline order, then messages waiting in the queue. Item types this build does not know are skipped. */
     fun rows(projection: ThreadProjection, environmentId: String): List<TranscriptRow> {
-        val requests = projection.runtimeRequests.associateBy { it.id }
-        val timeline = projection.visibleTurnItems.sortedBy { it.position }.mapNotNull { row ->
-            kind(row.item, requests, environmentId)?.let { TranscriptRow(row.id, withheld(placed(it, row.visibility), row)) }
+        val requests = if (projection.runtimeRequests.isEmpty()) {
+            emptyMap()
+        } else {
+            projection.runtimeRequests.associateBy { it.id }
         }
-        return timeline + queuedRows(projection)
+        val visible = projection.visibleTurnItems
+        var sorted = true
+        for (i in 1 until visible.size) {
+            if (visible[i].position < visible[i - 1].position) {
+                sorted = false
+                break
+            }
+        }
+        val ordered = if (sorted) visible else visible.sortedBy { it.position }
+        val timeline = ArrayList<TranscriptRow>(ordered.size)
+        for (row in ordered) {
+            val mapped = kind(row.item, requests, environmentId) ?: continue
+            timeline.add(TranscriptRow(row.id, withheld(placed(mapped, row.visibility), row)))
+        }
+        val queued = queuedRows(projection)
+        if (queued.isEmpty()) return timeline
+        timeline.addAll(queued)
+        return timeline
     }
 
     /**
@@ -50,6 +68,7 @@ object TranscriptMapper {
      * they come from the runs and messages, in queue order. Automatic notification runs are left out.
      */
     internal fun queuedRows(projection: ThreadProjection): List<TranscriptRow> {
+        if (projection.runs.none { it.status == RunStatus.Queued }) return emptyList()
         val inTimeline = userMessages(projection).map { it.messageId }.toSet()
         val messages = projection.messages.associateBy { it.id }
         return projection.runs

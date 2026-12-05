@@ -112,6 +112,26 @@ object ThreadReducer {
     internal fun renumber(rows: List<ProjectedTurnItem>): List<ProjectedTurnItem> =
         rows.mapIndexed { index, row -> if (row.position == index) row else row.copy(position = index) }
 
+    /**
+     * Rebuilds `projection.turnItems` when a `compact=1` snapshot omitted the duplicate array or
+     * carried only out-of-window dependency items. Unions existing `turnItems` with all local rows
+     * in `visibleTurnItems`, deduplicating by `TurnItem.id`.
+     */
+    fun expandCompactTurnItems(projection: ThreadProjection): ThreadProjection {
+        if (projection.visibleTurnItems.isEmpty()) return projection
+        val threadId = projection.thread.id
+        val existingIds = HashSet<String>(projection.turnItems.size + projection.visibleTurnItems.size)
+        for (item in projection.turnItems) existingIds.add(item.id)
+        var missing: ArrayList<TurnItem>? = null
+        for (row in projection.visibleTurnItems) {
+            if ((row.visibility == TurnItemVisibility.Local || row.sourceThreadId == threadId) && existingIds.add(row.item.id)) {
+                if (missing == null) missing = ArrayList(projection.visibleTurnItems.size)
+                missing.add(row.item)
+            }
+        }
+        return if (missing == null) projection else projection.copy(turnItems = projection.turnItems + missing)
+    }
+
     internal fun oldestLocalOrdinal(rows: List<ProjectedTurnItem>): Int? =
         rows.filter { it.visibility == TurnItemVisibility.Local }.minOfOrNull { it.item.ordinal }
 
@@ -190,6 +210,21 @@ class ThreadState {
         cursorValid = false
     }
 
+    /** Clears every held projection, cursor, and history state (e.g. after server 404 thread_not_found). */
+    fun clear() {
+        projection = null
+        sequence = null
+        isSynchronized = false
+        partialTimeline = false
+        latestLocalTurnOrdinal = null
+        cursorValid = true
+        historyGeneration += 1
+        history = ThreadHistoryMeta.EMPTY
+        initialWindowPinKey = null
+        pagedHistoryKeys.clear()
+        pagedMessageIds.clear()
+    }
+
     /** Applies one stream item. Returns true when anything visible changed. */
     fun apply(item: ThreadStreamItem): Boolean = when (item) {
         ThreadStreamItem.Synchronized -> {
@@ -197,24 +232,55 @@ class ThreadState {
             isSynchronized = true
             changed
         }
-        is ThreadStreamItem.Snapshot -> {
-            seed(item.snapshot)
-            true
-        }
+        is ThreadStreamItem.Snapshot -> seed(item.snapshot, synchronized = true)
         is ThreadStreamItem.Event -> applyEvent(item.sequence, item.event)
         is ThreadStreamItem.Unknown -> false
     }
 
     /**
      * Takes a snapshot, from the stream or from `GET /api/orchestration/threads/{id}`. A snapshot
-     * is the thread as it is now, so it counts as synchronized at once.
+     * from the machine is current so it counts as synchronized at once; a cached snapshot starts
+     * unsynchronized until `304 Not Modified`, a fresh snapshot, or the stream confirms it.
+     *
+     * Never rolls back to an older sequence (`snapshot.snapshotSequence < sequence`), and ignores
+     * non-authoritative same-sequence snapshots when state is already held. Returns `true` when
+     * the snapshot was accepted and applied, or `false` when it was stale/ignored.
+     *
+     * When an authoritative same-sequence refresh arrives after older history has already been
+     * paged in (`history.expanded`), refreshes the current window in place while preserving the
+     * expanded older history, pin ordering, and cursor (falling back to full replacement when
+     * window topology changed).
      */
-    fun seed(snapshot: ThreadSnapshot) {
-        val (windowed, turnStartKey) = ThreadHistory.withWindowTurnStart(snapshot.projection, snapshot.windowTurnStart)
+    fun seed(snapshot: ThreadSnapshot, synchronized: Boolean = true): Boolean {
+        val existing = projection
+        val currentSeq = sequence
+        if (existing != null && currentSeq != null) {
+            if (snapshot.snapshotSequence < currentSeq) return false
+            if (snapshot.snapshotSequence == currentSeq && !synchronized) return false
+        }
+        val expanded = ThreadReducer.expandCompactTurnItems(snapshot.projection)
+        val (windowed, turnStartKey) = ThreadHistory.withWindowTurnStart(expanded, snapshot.windowTurnStart)
+        if (synchronized && history.expanded && existing != null && currentSeq == snapshot.snapshotSequence) {
+            val merged = ThreadHistory.mergeAuthoritativeWindow(
+                existing = existing,
+                incoming = windowed,
+                existingInitialPinKey = initialWindowPinKey,
+                incomingPinKey = turnStartKey,
+                pagedHistoryKeys = pagedHistoryKeys,
+                pagedMessageIds = pagedMessageIds,
+            )
+            if (merged != null) {
+                projection = merged
+                cursorValid = true
+                isSynchronized = true
+                latestLocalTurnOrdinal = snapshot.latestLocalTurnOrdinal ?: latestLocalTurnOrdinal
+                return true
+            }
+        }
         projection = windowed
         sequence = snapshot.snapshotSequence
         cursorValid = true
-        isSynchronized = true
+        isSynchronized = synchronized
         // A bounded snapshot is partial only while older history remains (client-runtime
         // threads.ts); a complete window applies every item.
         partialTimeline = snapshot.hasMoreHistory == true || snapshot.historyCursor != null
@@ -222,11 +288,22 @@ class ThreadState {
         // A new snapshot replaces any older pages, so its cursor starts over with it, and a page
         // asked for before it is dropped even when the machine hands back the same cursor.
         historyGeneration += 1
+        initialWindowPinKey = turnStartKey
+        pagedHistoryKeys.clear()
+        pagedMessageIds.clear()
         history = ThreadHistoryMeta(
             historyCursor = snapshot.historyCursor,
             hasMoreHistory = snapshot.hasMoreHistory == true && snapshot.historyCursor != null,
             windowTurnStartKey = turnStartKey,
         )
+        return true
+    }
+
+    /** Marks the currently held projection as synchronized (e.g. after `304 Not Modified`). */
+    fun confirmSynchronized(): Boolean {
+        if (projection == null || isSynchronized) return false
+        isSynchronized = true
+        return true
     }
 
     /** Older history paged from the machine: its cursor, and whether a page is on its way. */
@@ -235,6 +312,15 @@ class ThreadState {
 
     /** Bumped by every snapshot, so a page asked for before it never lands on it. */
     private var historyGeneration = 0
+
+    /** Pin key of the initial bounded window, retained after the gap closes for same-seq revalidation. */
+    private var initialWindowPinKey: String? = null
+
+    /** Keys of visible rows brought in by older-history pages on the current window. */
+    private val pagedHistoryKeys = HashSet<String>()
+
+    /** Message IDs brought in by older-history pages on the current window. */
+    private val pagedMessageIds = HashSet<String>()
 
     /**
      * Marks a page request for [cursor]. Null when no page is due or one is already on its way;
@@ -259,10 +345,18 @@ class ThreadState {
             history = ThreadHistoryMeta.EMPTY
             return false
         }
-        projection = ThreadHistory.mergeOlderMessages(
-            ThreadHistory.mergeOlder(current, page.items, history.windowTurnStartKey),
-            page.messages,
-        )
+        val beforeVisibleKeys = current.visibleTurnItems.mapTo(HashSet()) { ThreadHistory.key(it) }
+        val beforeMessageIds = current.messages.mapTo(HashSet()) { it.id }
+        val withOlder = ThreadHistory.mergeOlder(current, page.items, history.windowTurnStartKey)
+        val merged = ThreadHistory.mergeOlderMessages(withOlder, page.messages)
+        for (row in merged.visibleTurnItems) {
+            val k = ThreadHistory.key(row)
+            if (k !in beforeVisibleKeys) pagedHistoryKeys += k
+        }
+        for (msg in merged.messages) {
+            if (msg.id !in beforeMessageIds) pagedMessageIds += msg.id
+        }
+        projection = merged
         history = ThreadHistory.afterPage(history, page)
         // Every older row is held now, so live events apply in full again.
         if (!history.hasMoreHistory) partialTimeline = false
