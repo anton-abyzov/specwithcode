@@ -1286,10 +1286,12 @@ it.effect(
       expect(sentinel.untilMs).toBe(tCorrupt + ttlMs);
       expect(sentinel.activeFile).toBe(gen1Ptr.activeFile);
 
-      // Still fail-closed 1 ms before the original deadline.
+      // Still fail-closed 1 ms before the original deadline; all stores observe the
+      // sentinel and release their gen1 handles before expiry (important on Windows).
       yield* TestClock.setTime(tCorrupt + ttlMs - 1);
       assert.isTrue(Exit.isFailure(yield* probeStore.has("before-expiry").pipe(Effect.exit)));
       assert.isTrue(Exit.isFailure(yield* peerStore.has("before-expiry").pipe(Effect.exit)));
+      assert.isTrue(Exit.isFailure(yield* primaryStore.has("before-expiry").pipe(Effect.exit)));
 
       // At the exact original deadline, quarantine succeeds and transitions cleanly to a fresh
       // generation DB with NO second 10-minute fail-closed window.
@@ -1322,5 +1324,115 @@ it.effect(
       yield* Scope.close(probeScope, Exit.void);
       yield* Scope.close(peerScope, Exit.void);
       yield* Scope.close(primaryScope, Exit.void);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "heals a stale backup pointer on retry after interrupted generation publication before clearing the sentinel",
+  () =>
+    Effect.gen(function* () {
+      const start = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T15:00:00Z"));
+      const ttlMs = Duration.toMillis(DpopReplayStore.DPOP_REPLAY_TTL);
+      const dir = yield* makeTempDir();
+      const dbPath = NodePath.join(dir, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
+      const ptrPath = `${dbPath}.generation`;
+      const bakPath = `${dbPath}.generation.bak`;
+      const sentinelPath = `${dbPath}.recovery-until`;
+      yield* TestClock.setTime(start);
+
+      // Force initial switch to gen1.
+      NodeFS.writeFileSync(dbPath, "corrupt base");
+      let blockBaseQuarantine = true;
+      const busyError = Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+      const setupScope = yield* Scope.make();
+      const setupStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+        fsyncDir: () => {},
+        fsOps: {
+          renameSync: (oldPath, newPath) => {
+            if (blockBaseQuarantine && String(oldPath) === dbPath) {
+              throw busyError;
+            }
+            NodeFS.renameSync(oldPath, newPath);
+          },
+          unlinkSync: (targetPath) => {
+            if (blockBaseQuarantine && String(targetPath) === dbPath) {
+              throw busyError;
+            }
+            NodeFS.unlinkSync(targetPath);
+          },
+        },
+      }).pipe(Scope.provide(setupScope));
+      assert.isTrue(Exit.isFailure(yield* setupStore.has("seed-gen1").pipe(Effect.exit)));
+      yield* TestClock.setTime(start + ttlMs);
+      yield* setupStore.record("gen1-ready");
+      yield* Scope.close(setupScope, Exit.void);
+      blockBaseQuarantine = false;
+
+      const gen1Ptr = JSON.parse(NodeFS.readFileSync(ptrPath, "utf8")) as {
+        readonly activeFile: string;
+      };
+      const gen1Path = resolveGenerationFilePath(dbPath, gen1Ptr.activeFile);
+
+      // Corrupt gen1 and record a pending sentinel.
+      const tCorrupt = start + ttlMs + 5_000;
+      yield* TestClock.setTime(tCorrupt);
+      NodeFS.writeFileSync(gen1Path, "corrupt gen1");
+      const failScope = yield* Scope.make();
+      const failStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+        fsyncDir: () => {},
+      }).pipe(Scope.provide(failScope));
+      assert.isTrue(Exit.isFailure(yield* failStore.has("detect-gen1").pipe(Effect.exit)));
+      yield* Scope.close(failScope, Exit.void);
+
+      // Inject an EIO after `.generation` is updated to gen2 but before `.generation.bak`
+      // finishes publishing, leaving `.generation.bak` aimed at quarantined gen1 and the
+      // expired sentinel still on disk.
+      let injectedFailure = false;
+      const eioScope = yield* Scope.make();
+      const eioStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+        fsyncDir: (syncTargetDir) => {
+          if (
+            !injectedFailure &&
+            syncTargetDir === dir &&
+            NodeFS.existsSync(ptrPath) &&
+            !NodeFS.readFileSync(ptrPath, "utf8").includes(gen1Ptr.activeFile)
+          ) {
+            injectedFailure = true;
+            throw Object.assign(new Error("EIO"), { code: "EIO" });
+          }
+        },
+      }).pipe(Scope.provide(eioScope));
+
+      yield* TestClock.setTime(tCorrupt + ttlMs);
+      assert.isTrue(Exit.isFailure(yield* eioStore.has("interrupted-publish").pipe(Effect.exit)));
+      expect(injectedFailure).toBe(true);
+      expect(NodeFS.existsSync(sentinelPath)).toBe(true);
+      const gen2Ptr = JSON.parse(NodeFS.readFileSync(ptrPath, "utf8")) as {
+        readonly activeFile: string;
+      };
+      expect(gen2Ptr.activeFile).not.toBe(gen1Ptr.activeFile);
+      expect(NodeFS.readFileSync(bakPath, "utf8")).toContain(gen1Ptr.activeFile);
+      yield* Scope.close(eioScope, Exit.void);
+
+      // Retry recovery cleanly: `.generation.bak` must be synced to gen2 before clearing
+      // the sentinel, so subsequent corruption of `.generation` heals from `.generation.bak`
+      // without entering a fresh fail-closed window.
+      const retryScope = yield* Scope.make();
+      const retryStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+        fsyncDir: () => {},
+      }).pipe(Scope.provide(retryScope));
+      yield* retryStore.record("after-retry");
+      expect(NodeFS.existsSync(sentinelPath)).toBe(false);
+      expect(NodeFS.readFileSync(bakPath, "utf8")).toBe(NodeFS.readFileSync(ptrPath, "utf8"));
+      yield* Scope.close(retryScope, Exit.void);
+
+      NodeFS.writeFileSync(ptrPath, "{malformed primary pointer");
+      const healScope = yield* Scope.make();
+      const healStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+        fsyncDir: () => {},
+      }).pipe(Scope.provide(healScope));
+      expect(yield* healStore.has("after-retry")).toBe(true);
+      expect(NodeFS.existsSync(sentinelPath)).toBe(false);
+      yield* Scope.close(healScope, Exit.void);
     }).pipe(Effect.scoped),
 );

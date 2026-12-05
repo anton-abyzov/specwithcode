@@ -284,28 +284,6 @@ export const verifyDatabaseIntegrity = (db: NodeSqlite.DatabaseSync): void => {
   }
 };
 
-const SQLITE_MAGIC_HEADER = Buffer.from("SQLite format 3\0", "ascii");
-
-const hasSqliteMagicHeader = (filePath: string): boolean => {
-  let fd: number | null = null;
-  try {
-    fd = NodeFS.openSync(filePath, "r");
-    const header = Buffer.allocUnsafe(SQLITE_MAGIC_HEADER.length);
-    const bytesRead = NodeFS.readSync(fd, header, 0, header.length, 0);
-    return bytesRead === SQLITE_MAGIC_HEADER.length && header.equals(SQLITE_MAGIC_HEADER);
-  } catch {
-    return false;
-  } finally {
-    if (fd !== null) {
-      try {
-        NodeFS.closeSync(fd);
-      } catch {
-        // Ignore close errors.
-      }
-    }
-  }
-};
-
 const hasWalOrShmCompanion = (dbPath: string): boolean => {
   try {
     if (NodeFS.statSync(`${dbPath}-wal`).size > 0) {
@@ -366,10 +344,10 @@ export interface CorruptDatabaseBinding {
 /**
  * Captures the domain-separated SHA-256 fingerprint of `dbPath` (+ optional
  * non-empty `-wal`) together with `dbPath`'s file identity from the same open
- * descriptor whenever `dbPath` has a valid SQLite header and WAL/SHM activity
- * was observed before or after hashing. Checking WAL/SHM before hashing the
- * main file eliminates the race where a closing peer auto-checkpoints `-wal`
- * into `dbPath` and removes `-wal`/`-shm` mid-capture.
+ * descriptor whenever WAL/SHM activity was observed before or after hashing.
+ * Checking WAL/SHM before hashing the main file eliminates the race where a
+ * closing peer auto-checkpoints or removes `-wal`/`-shm` mid-capture, including
+ * when the main database header itself was corrupted.
  */
 export const captureCorruptDatabaseBinding = (
   dbPath: string,
@@ -384,7 +362,6 @@ export const captureCorruptDatabaseBinding = (
   const dbHash = NodeCrypto.createHash("sha256");
   let fd: number | null = null;
   let identity: FileIdentity | null = null;
-  let hasMagicHeader = false;
   try {
     fd = NodeFS.openSync(dbPath, "r");
     const stat = NodeFS.fstatSync(fd, { bigint: true });
@@ -394,22 +371,13 @@ export const captureCorruptDatabaseBinding = (
       birthtimeMs: Math.trunc(Number(stat.birthtimeMs)),
     };
     const buffer = Buffer.allocUnsafe(64 * 1024);
-    const headerCapture = Buffer.alloc(SQLITE_MAGIC_HEADER.length);
-    let headerCaptured = 0;
     for (;;) {
       const bytesRead = NodeFS.readSync(fd, buffer, 0, buffer.length, null);
       if (bytesRead === 0) {
         break;
       }
-      if (headerCaptured < SQLITE_MAGIC_HEADER.length) {
-        const needed = Math.min(bytesRead, SQLITE_MAGIC_HEADER.length - headerCaptured);
-        buffer.copy(headerCapture, headerCaptured, 0, needed);
-        headerCaptured += needed;
-      }
       dbHash.update(bytesRead === buffer.length ? buffer : buffer.subarray(0, bytesRead));
     }
-    hasMagicHeader =
-      headerCaptured === SQLITE_MAGIC_HEADER.length && headerCapture.equals(SQLITE_MAGIC_HEADER);
   } catch (error) {
     if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
       return { fingerprint: null, fileId: null };
@@ -434,7 +402,7 @@ export const captureCorruptDatabaseBinding = (
     .digest("hex");
   return {
     fingerprint,
-    fileId: hasMagicHeader && (hadWalOrShmBefore || hasWalOrShmAfter) ? identity : null,
+    fileId: hadWalOrShmBefore || hasWalOrShmAfter ? identity : null,
   };
 };
 
@@ -698,18 +666,44 @@ export const readGenerationState = (dbPath: string): ResolvedGenerationState => 
   };
 };
 
+const formatGenerationPointerPayload = (pointer: GenerationPointer): string =>
+  `${JSON.stringify({
+    version: GENERATION_POINTER_VERSION,
+    activeFile: pointer.activeFile,
+    retiredFiles: pointer.retiredFiles.slice(0, MAX_RETIRED_GENERATION_FILES),
+  })}\n`;
+
 export const writeGenerationPointer = (
   dbPath: string,
   pointer: GenerationPointer,
   syncDir: (dirPath: string) => void,
 ): void => {
-  const payload = `${JSON.stringify({
-    version: GENERATION_POINTER_VERSION,
-    activeFile: pointer.activeFile,
-    retiredFiles: pointer.retiredFiles.slice(0, MAX_RETIRED_GENERATION_FILES),
-  })}\n`;
+  const payload = formatGenerationPointerPayload(pointer);
   writeFileAtomically(generationPointerPath(dbPath), payload, syncDir);
   writeFileAtomically(generationPointerBackupPath(dbPath), payload, syncDir);
+};
+
+const ensureGenerationBackupSyncedLocked = (
+  dbPath: string,
+  genState: ResolvedGenerationState,
+  syncDir: (dirPath: string) => void,
+): void => {
+  if (genState.pointerFileId === null) {
+    return;
+  }
+  const expectedPayload = formatGenerationPointerPayload({
+    activeFile: genState.activeFile,
+    retiredFiles: genState.retiredFiles,
+  });
+  const bakPath = generationPointerBackupPath(dbPath);
+  try {
+    if (NodeFS.readFileSync(bakPath, "utf8") === expectedPayload) {
+      return;
+    }
+  } catch {
+    // Missing or unreadable backup; rewrite from the validated primary pointer.
+  }
+  writeFileAtomically(bakPath, expectedPayload, syncDir);
 };
 
 /**
@@ -1243,6 +1237,7 @@ export const finalizeExpiredRecovery = (
   }
   const targetFile = parsed.activeFile ?? NodePath.basename(dbPath);
   let quarantinePath: string | null = null;
+  let publishedNewGeneration = false;
 
   if (
     parsed.state === "pending" &&
@@ -1256,14 +1251,13 @@ export const finalizeExpiredRecovery = (
     } else if (parsed.dbFileId !== null) {
       const currentFileId = readFileIdentity(genState.activePath);
       if (
-        hasSqliteMagicHeader(genState.activePath) &&
         currentFileId !== null &&
         !isDifferentFileIdentity(parsed.dbFileId, currentFileId) &&
         probeDatabaseCorruption(genState.activePath) === "corrupt"
       ) {
-        // Closing the last peer connection can checkpoint a non-empty WAL into
-        // the main DB file in place, mutating its SHA-256 while preserving file
-        // identity and leaving corruption on unrelated pages intact.
+        // Closing the last peer connection can checkpoint or remove `-wal`,
+        // mutating the composite SHA-256 while preserving file identity and
+        // leaving the corrupt database intact.
         shouldQuarantine = true;
       }
     }
@@ -1274,6 +1268,7 @@ export const finalizeExpiredRecovery = (
         // holding the corrupt DB open causes EBUSY/EPERM on rename and unlink.
         // Switch atomically to a fresh generation DB instead of stalling recovery.
         switchToFreshGeneration(dbPath, genState, nowMs, syncDir);
+        publishedNewGeneration = true;
       } else {
         quarantinePath = outcome.quarantinePath;
         if (genState.pointerFileId !== null) {
@@ -1285,9 +1280,15 @@ export const finalizeExpiredRecovery = (
           switchToFreshGeneration(dbPath, genState, nowMs, syncDir, {
             retirePreviousActive: false,
           });
+          publishedNewGeneration = true;
         }
       }
     }
+  }
+  if (!publishedNewGeneration) {
+    // Resume backup publication if an earlier crash or fsync failure interrupted
+    // `writeGenerationPointer` between replacing `.generation` and `.generation.bak`.
+    ensureGenerationBackupSyncedLocked(dbPath, genState, syncDir);
   }
   unlinkQuiet(sentinelPath);
   syncDir(sentinelDir);
