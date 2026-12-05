@@ -411,6 +411,10 @@ export function BoardThreadLines({
             const note = threadAttentionNote(entry.thread)?.trim();
             return note ? `Reply needed · ${note}` : entry.status;
           }
+          if (entry.status.startsWith("Queue held")) {
+            const note = threadAttentionNote(entry.thread)?.trim();
+            return note ? `Queue held · ${note}` : entry.status;
+          }
           return entry.status;
         })();
         const tooltipParts = [entry.thread.title, statusDetail];

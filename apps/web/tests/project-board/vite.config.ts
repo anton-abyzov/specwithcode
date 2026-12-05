@@ -16,6 +16,7 @@ const stubs = new Set(
     "components/studio/shell/LibraryFileViewer",
     "state/environments",
     "state/query",
+    "state/server",
     "studio/machineIdentity",
     "studio/machineNickname",
     "studio/projectWorkspace",

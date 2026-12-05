@@ -23,6 +23,7 @@ const OLD_SERVER = params.get("server") === "old";
 // `?threads=reading`: one machine has not said yet which increments its threads work on.
 const THREADS_READING = params.get("threads") === "reading";
 const REMOVED = params.get("removed");
+const LANES = params.get("lanes") === "1";
 
 const NOW = Date.parse("2026-11-14T18:00:00Z");
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
@@ -504,7 +505,20 @@ function oldCard(entry: ProjectBoardCard): ProjectBoardCard {
   const { active: _active, ...tasks } = entry.tasks;
   return { ...rest, tasks, column: columnReason === "ledger" ? "planned" : entry.column };
 }
-const ALL: ProjectBoardCard[] = FIXTURES.map((entry) =>
+const MARKETING_FIXTURE: Fixture = {
+  card: card(
+    "0042-launch-video-campaign",
+    "Launch video campaign",
+    "planned",
+    [task(1, "Script the launch video"), task(2, "Publish teaser on social")],
+    { updatedAt: ago(25), kind: "marketing" },
+  ),
+  tasks: [task(1, "Script the launch video"), task(2, "Publish teaser on social")],
+  criteria: [],
+  problem: "Ship the launch video and social teaser for the release.",
+};
+
+const ALL: ProjectBoardCard[] = [...FIXTURES, ...(LANES ? [MARKETING_FIXTURE] : [])].map((entry) =>
   OLD_SERVER ? oldCard(entry.card) : entry.card,
 );
 
@@ -519,9 +533,43 @@ export const projectWorkspace = {
     input: request.input,
   }),
 };
+export const serverEnvironment = {
+  scheduledTasksLive: (_request: { environmentId: string; input: Record<string, never> }) => ({
+    kind: "routines" as const,
+  }),
+};
 type Request =
   | ReturnType<typeof projectWorkspace.board>
-  | ReturnType<typeof projectWorkspace.boardIncrement>;
+  | ReturnType<typeof projectWorkspace.boardIncrement>
+  | ReturnType<typeof serverEnvironment.scheduledTasksLive>;
+
+const ROUTINES = LANES
+  ? [
+      {
+        id: "routine-blog-draft",
+        projectId: "atlas",
+        title: "Weekly release blog draft",
+        enabled: true,
+        threadId: "thread-routine-draft",
+        lastRunStatus: "succeeded" as const,
+        lastRunError: null,
+        lastRunAt: ago(18),
+        updatedAt: ago(18),
+        brief: { prepareOnly: true },
+      },
+      {
+        id: "routine-healthy-sync",
+        projectId: "atlas",
+        title: "Healthy nightly sync",
+        enabled: true,
+        threadId: null,
+        lastRunStatus: "succeeded" as const,
+        lastRunError: null,
+        lastRunAt: ago(120),
+        updatedAt: ago(120),
+      },
+    ]
+  : [];
 
 function boardReply(input: BoardRequest): ProjectBoardResult {
   const words = (input.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
@@ -612,6 +660,9 @@ const NO_DATA = { data: undefined, error: null, isPending: false, refresh: () =>
 export function useEnvironmentQuery(request: Request | null) {
   const version = useSyncExternalStore(subscribeBoard, () => boardVersion);
   if (request === null) return NO_DATA;
+  if (request.kind === "routines") {
+    return { data: { tasks: ROUTINES }, error: null, isPending: false, refresh };
+  }
   const key =
     request.kind === "board"
       ? `board|${version}|${request.input.query ?? ""}|${request.input.doneLimit ?? 30}`
@@ -779,6 +830,30 @@ export const FIXTURE_THREADS: EnvironmentThreadShell[] = [
     ],
   }),
   thread(IDS.done, "Passkey sign-in", "desk", 3000, resolved),
+  ...(LANES
+    ? [
+        {
+          id: "thread-routine-draft",
+          environmentId: "desk",
+          projectId: "atlas",
+          title: "Weekly release blog draft",
+          runtime: { status: "idle" },
+          latestRun: null,
+          hasPendingApprovals: false,
+          hasPendingUserInput: false,
+          hasActionableProposedPlan: false,
+          pendingBackgroundTasks: [],
+          pullRequests: [],
+          modelSelection: { instanceId: "agent", model: "model" },
+          updatedAt: ago(18),
+          createdAt: ago(120),
+          settledOverride: null,
+          settledAt: null,
+          archivedAt: null,
+          deletedAt: null,
+        } as unknown as EnvironmentThreadShell,
+      ]
+    : []),
 ];
 // Old threads of no increment, past what one machine's pages hold: the list is cut.
 if (params.get("threads") === "many")

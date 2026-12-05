@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  classifyBoardCardKind,
   compareIncrementFolders,
   compareIncrementFoldersNewestFirst,
   fixFirstReasonText,
@@ -61,5 +62,24 @@ describe("specweaveIncrement", () => {
     expect(incrementShelf("planned", { pausedReason: "Fix first: stale" })).toBeNull();
     expect(incrementShelf("active")).toBeNull();
     expect(incrementShelf("completed")).toBeNull();
+  });
+
+  it("classifies marketing work conservatively and lets explicit metadata win", () => {
+    expect(classifyBoardCardKind({ kind: "marketing", title: "Worker pool" })).toBe("marketing");
+    expect(classifyBoardCardKind({ category: "growth", title: "Worker pool" })).toBe("marketing");
+    expect(classifyBoardCardKind({ kind: "engineering", title: "LinkedIn newsletter" })).toBe(
+      "engineering",
+    );
+    expect(classifyBoardCardKind({ tags: ["outreach"], title: "0900-notes" })).toBe("marketing");
+    expect(
+      classifyBoardCardKind({ incrementId: "1600-linkedin-campaign", title: "LinkedIn campaign" }),
+    ).toBe("marketing");
+    // Ambiguous engineering words like "launch" and "post" stay engineering.
+    expect(
+      classifyBoardCardKind({
+        incrementId: "1601-thread-launch-post-hook",
+        title: "Thread launch and HTTP POST hook",
+      }),
+    ).toBe("engineering");
   });
 });

@@ -64,7 +64,7 @@ try {
     ]) {
       const label = `${vp.name}-${theme}`;
       const page = await browser.newPage({ viewport: { width: vp.width, height: vp.height } });
-      await page.goto(`http://127.0.0.1:${port}/?theme=${theme}`);
+      await page.goto(`http://127.0.0.1:${port}/?theme=${theme}&lanes=1`);
       await page.waitForSelector(".sws-board-card");
       await page.waitForTimeout(200);
 
@@ -154,26 +154,34 @@ try {
           }
         }
 
-        // AC-07: Verify header "N not done" and column badge counts match rendered cards.
+        // AC-07 & AC-08: Verify header "N not done", "Needs you" heading, routine exception card, and column badge counts.
         const notDoneText =
           document.querySelector(".sws-board-not-done")?.textContent?.trim() ?? "";
         const notDoneMatch = /^(\d+) not done$/u.exec(notDoneText);
         const notDoneDeclared = notDoneMatch ? Number(notDoneMatch[1]) : -1;
+        const reviewTitle =
+          document.querySelector('[data-group="review"] .sws-group-bar')?.textContent?.trim() ?? "";
+        const routineCards = [...document.querySelectorAll("[data-board-routine]")];
+        const routineTitles = routineCards.map((el) => el.textContent ?? "");
         const columnMismatches = [];
-        let openCardTotal = 0;
+        let openIncrementTotal = 0;
         for (const group of document.querySelectorAll("[data-group]")) {
           const name = group.getAttribute("data-group");
           const countEl = group.querySelector(".sws-group-count");
           const declared = countEl ? Number(countEl.firstChild?.textContent?.trim()) : -1;
-          const rendered = group.querySelectorAll(".sws-board-card").length;
+          const renderedIncrements = group.querySelectorAll(
+            ".sws-board-card[data-increment]",
+          ).length;
+          const renderedRoutines = group.querySelectorAll("[data-board-routine]").length;
+          const renderedTotal = renderedIncrements + renderedRoutines;
           if (name !== "done") {
-            openCardTotal += declared >= 0 ? declared : 0;
+            openIncrementTotal += declared >= 0 ? declared - renderedRoutines : 0;
           }
           const expanded = group
             .querySelector("button[aria-expanded]")
             ?.getAttribute("aria-expanded");
-          if (expanded === "true" && declared !== rendered) {
-            columnMismatches.push(`${name}: badge ${declared} != rendered ${rendered}`);
+          if (expanded === "true" && declared !== renderedTotal) {
+            columnMismatches.push(`${name}: badge ${declared} != rendered ${renderedTotal}`);
           }
         }
 
@@ -184,7 +192,10 @@ try {
           answerNeededCount,
           replyNeededCount,
           notDoneDeclared,
-          openCardTotal,
+          openIncrementTotal,
+          reviewTitle,
+          routineCount: routineCards.length,
+          hasHealthyRoutine: routineTitles.some((t) => t.includes("Healthy nightly sync")),
           columnMismatches,
           problems: problems.slice(0, 10),
         };
@@ -202,14 +213,40 @@ try {
         `${label}: expected at least one visible "Reply needed · …" thread row`,
       );
       check(
-        report.notDoneDeclared === report.openCardTotal && report.notDoneDeclared > 0,
-        `${label}: header "${report.notDoneDeclared} not done" != sum of open groups ${report.openCardTotal}`,
+        report.reviewTitle.startsWith("Needs you"),
+        `${label}: expected review group title "Needs you", got "${report.reviewTitle}"`,
+      );
+      check(
+        report.routineCount === 1 && !report.hasHealthyRoutine,
+        `${label}: expected 1 exception routine and no healthy routine, got ${report.routineCount}`,
+      );
+      check(
+        report.notDoneDeclared === report.openIncrementTotal && report.notDoneDeclared > 0,
+        `${label}: header "${report.notDoneDeclared} not done" != sum of open increments ${report.openIncrementTotal}`,
       );
       check(
         report.columnMismatches.length === 0,
         `${label}: column count mismatches: ${report.columnMismatches.join("; ")}`,
       );
       check(report.problems.length === 0, `${label}: ${report.problems.join("; ")}`);
+
+      // AC-08: Kind filter switches cleanly between All, Marketing, and Routines.
+      const kindBar = page.getByLabel("Filter board by kind");
+      const marketingFilter = kindBar.getByRole("button", { name: /^Marketing/ });
+      check((await marketingFilter.count()) === 1, `${label}: Marketing kind filter missing`);
+      await marketingFilter.click();
+      check(
+        (await page.locator('[data-increment="0042-launch-video-campaign"]').count()) === 1 &&
+          (await page.locator(".sws-board-card[data-increment]").count()) === 1,
+        `${label}: Marketing filter should isolate the marketing card`,
+      );
+      await kindBar.getByRole("button", { name: /^Routines/ }).click();
+      check(
+        (await page.locator("[data-board-routine]").count()) === 1 &&
+          (await page.locator(".sws-board-card[data-increment]").count()) === 0,
+        `${label}: Routines filter should isolate exception routines`,
+      );
+      await kindBar.getByRole("button", { name: /^All/ }).click();
 
       // AC-05: Machine chip on an open card toggles filter, while Done-card chip stays provenance-only.
       const openChip = page
@@ -258,4 +295,4 @@ if (failures.length > 0) {
   console.error("Board polish audit FAILED:\n" + failures.map((f) => ` - ${f}`).join("\n"));
   process.exit(1);
 }
-console.log("Board polish audit PASSED (900px & 1800px, dark & light, AC-01..AC-07).");
+console.log("Board polish audit PASSED (900px & 1800px, dark & light, AC-01..AC-08).");

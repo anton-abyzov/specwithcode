@@ -15,9 +15,11 @@ import {
   BOARD_CARD_REASONS,
   BOARD_EDGE_MACHINES,
   boardCardBlocked,
+  boardCardKind,
   boardCardShelf,
   boardCardMachines,
   boardCardMoveOptions,
+  boardCardReadyToClose,
   boardCardTitle,
   boardEdgeLabel,
   boardOutOfReachNote,
@@ -58,6 +60,8 @@ export interface BoardCardProps {
   moving?: boolean | undefined;
   /** True while this card is being dragged. */
   dragging?: boolean | undefined;
+  /** Show a subtle `Marketing` pill when viewing mixed kinds. */
+  showKindBadge?: boolean | undefined;
   onOpen: (incrementId: string) => void;
   onOpenThread: (thread: EnvironmentThreadShell) => void;
   onOpenLink: (url: string) => void;
@@ -81,6 +85,7 @@ export function BoardCard({
   filterableMachines,
   moving,
   dragging,
+  showKindBadge,
   onOpen,
   onOpenThread,
   onOpenLink,
@@ -95,6 +100,8 @@ export function BoardCard({
   const progress = card.column === "done" ? null : boardProgress(card.tasks);
   const title = boardCardTitle(card);
   const number = incrementNumber(card.incrementId);
+  const readyToClose = card.column === "review" && boardCardReadyToClose(card);
+  const marketingTag = Boolean(showKindBadge && boardCardKind(card) === "marketing");
   // The edge takes the color of every machine the card's open work runs on;
   // finished work runs nowhere.
   const machines = boardCardMachines(threads);
@@ -194,6 +201,16 @@ export function BoardCard({
             ) : null}
           </span>
         </span>
+        {readyToClose || marketingTag ? (
+          <span className="sws-board-card-tags">
+            {readyToClose ? (
+              <span className="sws-board-card-tag sws-board-card-tag-ready">Ready to close</span>
+            ) : null}
+            {marketingTag ? (
+              <span className="sws-board-card-tag sws-board-card-tag-marketing">Marketing</span>
+            ) : null}
+          </span>
+        ) : null}
       </button>
       {hasStatus ? (
         <div className="sws-board-card-status">
