@@ -709,11 +709,18 @@ function BoardCards({
               now={now}
               viewId={viewId}
               pullRequestStates={pullRequestStates}
+              selectedMachine={machine ?? undefined}
               moving={movingId === card.incrementId}
               dragging={draggedId === card.incrementId}
               onOpen={openCard}
               onOpenThread={onOpenThread}
               onOpenLink={onOpenLink}
+              onPickMachine={
+                showMachines && working.answered && machineOptions.length > 1
+                  ? (machineId) =>
+                      setMachineChoice((current) => (current === machineId ? null : machineId))
+                  : undefined
+              }
               onAsk={onAsk}
               onMove={(incrementId, target) => void moveCard(incrementId, target)}
               onDragStart={onCardDragStart}

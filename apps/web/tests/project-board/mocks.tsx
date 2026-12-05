@@ -655,7 +655,15 @@ const MACHINES = [
 ] as const;
 type Machine = (typeof MACHINES)[number]["environmentId"];
 const running = { runtime: { status: "running" } };
-const asks = { hasPendingUserInput: true };
+const asks = {
+  hasPendingUserInput: true,
+  source: {
+    pendingRuntimeRequest: {
+      prompt:
+        "Should we keep the existing index format for backwards compatibility or run a full reindex on startup?",
+    },
+  },
+};
 const resolved = { settledOverride: "settled" };
 const movedTo = (machine: Machine) => ({
   source: {
@@ -715,7 +723,10 @@ export const FIXTURE_THREADS: EnvironmentThreadShell[] = [
     taskId: "T-18",
     at: T18_AT,
   }),
-  thread(IDS.blocked, "Answer the index format question", "desk", 6, asks),
+  thread(IDS.blocked, "Answer the index format question", "desk", 1, asks, {
+    taskId: "T-21",
+    at: T18_AT,
+  }),
   thread(
     IDS.blocked,
     "Measure the rewrite",

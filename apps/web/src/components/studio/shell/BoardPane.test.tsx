@@ -1454,5 +1454,90 @@ describe("BoardPane", () => {
       expect(legend()).toBeNull();
       expect(container.querySelector(".sws-board-card-edge")).toBeNull();
     });
+
+    it("filters by machine when clicking a card's machine chip and toggles off on second click", async () => {
+      runtime.reply = cards();
+      runtime.working = fleet();
+      await render();
+      const chip = article("0001-a").querySelector<HTMLButtonElement>("button.sws-board-machine")!;
+      expect(chip).not.toBeNull();
+      expect(chip.getAttribute("aria-pressed")).toBe("false");
+      await act(async () => chip.click());
+      expect(shown()).toEqual(["0001-a", "0002-b"]);
+      expect(
+        article("0001-a")
+          .querySelector<HTMLButtonElement>("button.sws-board-machine")!
+          .getAttribute("aria-pressed"),
+      ).toBe("true");
+      await act(async () =>
+        article("0001-a").querySelector<HTMLButtonElement>("button.sws-board-machine")!.click(),
+      );
+      expect(shown()).toHaveLength(5);
+    });
+  });
+
+  describe("clickable provenance and thread status layout", () => {
+    it("opens the increment view when clicking a card's worktree source or blocked reason", async () => {
+      runtime.reply = board([
+        card("0002-build", "active", {
+          source: { kind: "worktree", name: "perf-m5-latency" },
+          blocked: true,
+          blockedTasks: 1,
+          blockers: [
+            {
+              taskId: "T-01",
+              title: "Configure CI credentials",
+              note: "Waiting on CI credentials",
+              by: "codex",
+              at: "2026-06-01T00:00:00Z",
+            },
+          ],
+        }),
+      ]);
+      await render();
+      const sourceButton = article("0002-build").querySelector<HTMLButtonElement>(
+        "button.sws-board-card-source",
+      )!;
+      expect(sourceButton).not.toBeNull();
+      await act(async () => sourceButton.click());
+      expect(calls.at(-1)?.id).toBe("0002-build");
+      expect(article("0002-build").hasAttribute("data-open")).toBe(true);
+
+      // Click again on the blocked reason trigger to confirm it also calls onOpen.
+      const reasonButton = article("0002-build").querySelector<HTMLButtonElement>(
+        ".sws-board-reasons button.sws-board-reason-trigger",
+      )!;
+      expect(reasonButton).not.toBeNull();
+      const before = calls.length;
+      await act(async () => reasonButton.click());
+      expect(calls.length).toBeGreaterThan(before);
+      expect(calls.at(-1)?.id).toBe("0002-build");
+    });
+
+    it("keeps thread title and long answer-needed status in separate spans inside one clickable thread button", async () => {
+      runtime.reply = board([card("0001-plan", "active")]);
+      runtime.working = threadsOn([
+        [
+          "0001-plan",
+          [
+            {
+              ...working("t1", "waiting"),
+              status:
+                "Reply needed · The round 2 review found a blocking overflow in the board card thread layout",
+            },
+          ],
+        ],
+      ]);
+      await render();
+      const btn = article("0001-plan").querySelector<HTMLButtonElement>("button.sws-board-thread")!;
+      expect(btn.querySelector(".sws-board-thread-head .sws-board-thread-title")?.textContent).toBe(
+        "Thread t1",
+      );
+      expect(btn.querySelector(".sws-board-thread-status")?.textContent).toContain(
+        "Reply needed · The round 2 review",
+      );
+      await act(async () => btn.click());
+      expect(opened).toEqual(["t1"]);
+    });
   });
 });
