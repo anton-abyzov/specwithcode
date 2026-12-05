@@ -265,6 +265,117 @@ describe("newestTreeMtime and archiveFolder", () => {
     expect(age.known && age.entries).toBe(4);
   });
 
+  it("treats unambiguous caches and marker-verified build dirs as opaque, but walks plain user folders", () => {
+    const old = NOW - 30 * DAY_MS;
+    const project = NodePath.join(temp(), "app");
+    NodeFS.mkdirSync(project, { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(project, "package.json"), "{}");
+    NodeFS.writeFileSync(NodePath.join(project, "Cargo.toml"), "[package]");
+    NodeFS.writeFileSync(NodePath.join(project, "Package.swift"), "// swift");
+    NodeFS.writeFileSync(NodePath.join(project, "Podfile"), "target");
+    const opaqueDirs = [
+      NodePath.join(project, ".next"),
+      NodePath.join(project, ".turbo"),
+      NodePath.join(project, ".vite"),
+      NodePath.join(project, ".venv"),
+      NodePath.join(project, "DerivedData"),
+      NodePath.join(project, "dist"),
+      NodePath.join(project, "build"),
+      NodePath.join(project, "out"),
+      NodePath.join(project, "target"),
+      NodePath.join(project, "Pods"),
+      NodePath.join(project, ".build"),
+      NodePath.join(project, "venv"),
+    ];
+    for (const dir of opaqueDirs) {
+      NodeFS.mkdirSync(dir, { recursive: true });
+      for (let i = 0; i < 10; i += 1) NodeFS.writeFileSync(NodePath.join(dir, `f-${i}.out`), "x");
+    }
+    // Inside-folder generated markers prove each generic build dir is generated output.
+    NodeFS.mkdirSync(NodePath.join(project, "dist", ".vite"), { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(project, "dist", ".vite", "manifest.json"), "{}");
+    NodeFS.writeFileSync(NodePath.join(project, "build", "CMakeCache.txt"), "");
+    NodeFS.writeFileSync(
+      NodePath.join(project, "out", "CACHEDIR.TAG"),
+      "Signature: 8a477f597d28d172789f06886806bc55\n",
+    );
+    NodeFS.writeFileSync(
+      NodePath.join(project, "target", "CACHEDIR.TAG"),
+      "Signature: 8a477f597d28d172789f06886806bc55\n",
+    );
+    NodeFS.writeFileSync(NodePath.join(project, "Pods", "Manifest.lock"), "");
+    NodeFS.writeFileSync(NodePath.join(project, ".build", "workspace-state.json"), "{}");
+    NodeFS.writeFileSync(NodePath.join(project, "venv", "pyvenv.cfg"), "home = /usr");
+    for (const target of [
+      ...opaqueDirs,
+      NodePath.join(project, "package.json"),
+      NodePath.join(project, "Cargo.toml"),
+      NodePath.join(project, "Package.swift"),
+      NodePath.join(project, "Podfile"),
+      project,
+    ])
+      setTime(target, old);
+    // 1 root + 4 manifests + 12 opaque dirs = 17 entries (none of the 120+ inner files entered).
+    expect(newestTreeMtime(project, 25, modifiedOnly)).toEqual({
+      known: true,
+      newestMs: old,
+      entries: 17,
+    });
+
+    // A bare sibling manifest (package.json, Makefile, Cargo.toml, Podfile, Package.swift)
+    // WITHOUT an inside-folder generated marker must NOT hide hand-authored files in
+    // dist/build/out/target/Pods/.build/venv.
+    const handAuthored = NodePath.join(temp(), "hand-authored");
+    NodeFS.mkdirSync(handAuthored, { recursive: true });
+    for (const manifest of ["package.json", "Makefile", "Cargo.toml", "Podfile", "Package.swift"]) {
+      const f = NodePath.join(handAuthored, manifest);
+      NodeFS.writeFileSync(f, "x");
+      setTime(f, old);
+    }
+    for (const dir of ["build", "dist", "out", "target", "Pods", ".build", "venv"]) {
+      const d = NodePath.join(handAuthored, dir);
+      NodeFS.mkdirSync(d, { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(d, "draft.md"), "hand-edited");
+      setTime(d, old);
+    }
+    setTime(handAuthored, old);
+    const handAge = newestTreeMtime(handAuthored, undefined, modifiedOnly);
+    expect(handAge.known && handAge.newestMs > old).toBe(true);
+    // 1 root + 5 manifests + 7 dirs + 7 draft.md files = 20 entries walked.
+    expect(handAge.known && handAge.entries).toBe(20);
+
+    // Without a real manifest/marker, generic names like build/dist/out/target/venv are walked.
+    const notes = NodePath.join(temp(), "notes");
+    for (const dir of ["build", "dist", "out", "target", "venv"]) {
+      NodeFS.mkdirSync(NodePath.join(notes, dir), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(notes, dir, "draft.md"), "hand-edited");
+      setTime(NodePath.join(notes, dir), old);
+    }
+    setTime(notes, old);
+    const notesAge = newestTreeMtime(notes, undefined, modifiedOnly);
+    expect(notesAge.known && notesAge.newestMs > old).toBe(true);
+    expect(notesAge.known && notesAge.entries).toBe(11);
+
+    // A symlinked parent directory for a nested marker (e.g. build/.vite -> outside)
+    // must never make build/ opaque or hide a fresh hand-authored edit.
+    const linked = NodePath.join(temp(), "linked-marker");
+    const outside = NodePath.join(temp(), "outside-vite");
+    NodeFS.mkdirSync(NodePath.join(linked, "build"), { recursive: true });
+    NodeFS.mkdirSync(outside, { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(outside, "manifest.json"), "{}");
+    NodeFS.symlinkSync(outside, NodePath.join(linked, "build", ".vite"));
+    NodeFS.writeFileSync(NodePath.join(linked, "build", "hand-authored.md"), "fresh");
+    for (const target of [
+      NodePath.join(linked, "build", ".vite"),
+      NodePath.join(linked, "build"),
+      linked,
+    ])
+      setTime(target, old);
+    const linkedAge = newestTreeMtime(linked, undefined, modifiedOnly);
+    expect(linkedAge.known && linkedAge.newestMs > old).toBe(true);
+    expect(linkedAge.known && linkedAge.entries).toBe(4);
+  });
+
   it("is unknown past the entry limit or when a folder cannot be listed", () => {
     const root = temp();
     for (const name of ["a", "b", "c"]) NodeFS.writeFileSync(NodePath.join(root, name), "");
