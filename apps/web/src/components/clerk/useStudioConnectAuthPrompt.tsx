@@ -3,16 +3,25 @@ import { useClerk } from "@clerk/react";
 import {
   type ConnectSignInOrigin,
   markConnectSignInStarted,
+  readConnectSignInStartedNote,
 } from "../../cloud/connectSignInStarted";
 import { isElectron } from "../../env";
 import { resolveClerkSignInProps } from "./authRedirect";
+import { settleStaleSignIn } from "./settleStaleSignIn";
 
 export function useStudioConnectAuthPrompt() {
   const clerk = useClerk();
   const open = (origin: ConnectSignInOrigin, renewing?: string) => {
+    // Read before this attempt's note replaces it: a sign-in this window began
+    // in the last 15 minutes, whose return from the browser may have been lost.
+    const recent = readConnectSignInStartedNote() !== null;
     // Signing in through another site reloads this window; the note says a sign-in was under way.
     markConnectSignInStarted(origin, Date.now(), renewing);
-    clerk.openSignIn(resolveClerkSignInProps(window.location.href, isElectron));
+    const props = resolveClerkSignInProps(window.location.href, isElectron);
+    void settleStaleSignIn(clerk, { recent }).then((outcome) => {
+      // A finished sign-up is signed in already; the modal would refuse to open.
+      if (outcome !== "signed-up") clerk.openSignIn(props);
+    });
   };
   return {
     authPrompt: null,
