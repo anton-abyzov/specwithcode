@@ -118,8 +118,48 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # Only apps/web/src/i18n/messages/en.ts matched: run only when onboarding/firstRun keys changed.
-          if git diff -U0 HEAD^1 HEAD -- apps/web/src/i18n/messages/en.ts | grep -qE '^[+-].*(firstRun|onboarding)'; then
+          # Only apps/web/src/i18n/messages/en.ts matched: compare all wizard/onboarding/firstRun
+          # entries across both revisions (handling multiline values). Fail-open to run=true on
+          # any git or parse error.
+          if node <<'NODE'
+          const { execFileSync } = require("node:child_process");
+          const extractOnboardingEntries = (src) => {
+            const entries = new Map();
+            const keyRe = /^\s*"([^"]+)":\s*/gm;
+            const matches = [];
+            let m;
+            while ((m = keyRe.exec(src)) !== null) {
+              matches.push({ key: m[1], start: m.index, valueStart: m.index + m[0].length });
+            }
+            for (let i = 0; i < matches.length; i++) {
+              const cur = matches[i];
+              if (!/^(wizard\.|firstRun|onboarding)/i.test(cur.key)) continue;
+              const end = i + 1 < matches.length ? matches[i + 1].start : src.length;
+              const rawValue = src.slice(cur.valueStart, end).replace(/\/\/[^\n]*/g, "").trim();
+              entries.set(cur.key, rawValue);
+            }
+            return entries;
+          };
+          try {
+            const baseSrc = execFileSync("git", ["show", "HEAD^1:apps/web/src/i18n/messages/en.ts"], { encoding: "utf8" });
+            const headSrc = execFileSync("git", ["show", "HEAD:apps/web/src/i18n/messages/en.ts"], { encoding: "utf8" });
+            const baseMap = extractOnboardingEntries(baseSrc);
+            const headMap = extractOnboardingEntries(headSrc);
+            if (baseMap.size === 0 || headMap.size === 0) {
+              console.log("No wizard/onboarding entries parsed; failing open to run desktop builds.");
+              process.exit(0);
+            }
+            if (baseMap.size !== headMap.size) process.exit(0);
+            for (const [k, v] of baseMap) {
+              if (headMap.get(k) !== v) process.exit(0);
+            }
+            process.exit(1);
+          } catch (err) {
+            console.log(`Could not compare en.ts revisions (${err.message}); failing open to run desktop builds.`);
+            process.exit(0);
+          }
+          NODE
+          then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "Only non-onboarding strings changed in en.ts; skipping 3-OS desktop installer builds." >> "$GITHUB_STEP_SUMMARY"

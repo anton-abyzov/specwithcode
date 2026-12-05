@@ -104,8 +104,8 @@ jobs:
             non_doc_files=$(grep -vE '(\.md$|^docs/|^\.github/ISSUE_TEMPLATE/)' <<< "$files" || true)
             web_del_ren=$(git diff --diff-filter=DR --name-only HEAD^1 HEAD -- apps/web/ || true)
             if [ -n "$non_doc_files" ] && [ -z "$web_del_ren" ] \
-              && ! grep -qvE '^apps/web/src/' <<< "$non_doc_files" \
-              && ! grep -qE '(vite\.config|vitest\.config|tsconfig|package\.json|setupTests|testSetup|__fixtures__|/fixtures/)' <<< "$non_doc_files"; then
+              && ! grep -qvE '^apps/web/src/.*\.tsx?$' <<< "$non_doc_files" \
+              && ! grep -qE '(^apps/web/src/i18n/|vite\.config|vitest\.config|tsconfig|package\.json|setupTests|testSetup|__fixtures__|/fixtures/)' <<< "$non_doc_files"; then
               web_changed_only=true
             fi
           fi
@@ -126,8 +126,8 @@ jobs:
           else
             out server_matrix '[]'
           fi
-          out first_run "$(any "^(apps/web/src/components/onboarding/|apps/web/src/onboarding/|apps/web/src/components/computerUse/|apps/web/src/components/settings/BrowserExtension|apps/web/src/i18n/|apps/web/tests/first-run-walk/|apps/web/tests/access-recommendation/|scripts/studio-verify/first-run-walk\.mjs$)|$shared_re")"
-          out google "$(any "^(scripts/studio-google/|apps/server/src/google/|apps/server/src/ws/|apps/server/src/http/|apps/server/src/bin\.ts$|apps/server/src/serverSettings\.ts$|apps/web/src/components/settings/|apps/web/src/components/google/|apps/web/src/routes/settings|packages/contracts/|packages/shared/|package\.json$|pnpm-lock\.yaml$|$wf$)")"
+          out first_run "$(any "^(apps/web/src/components/onboarding/|apps/web/src/onboarding/|apps/web/src/components/computerUse/|apps/web/src/components/settings/BrowserExtension|apps/web/src/i18n/|apps/web/src/index\.css$|apps/web/src/styles/|apps/web/index\.html$|apps/web/vite\.config\.|apps/web/tests/first-run-walk/|apps/web/tests/access-recommendation/|scripts/studio-verify/first-run-walk\.mjs$)|$shared_re")"
+          out google "$(any "^(scripts/studio-google/|apps/server/src/integrations/google/|apps/server/src/mcp/toolkits/google/|apps/server/src/google/|apps/server/src/ws/|apps/server/src/ws\.ts$|apps/server/src/server\.ts$|apps/server/src/http/|apps/server/src/rpc/|apps/server/src/mcp/|apps/server/src/bin\.ts$|apps/server/src/serverSettings\.ts$|apps/web/src/components/settings/|apps/web/src/components/google/|apps/web/src/routes/settings|packages/contracts/|packages/shared/|package\.json$|pnpm-lock\.yaml$|$wf$)")"
           out fleet "$(any "^(scripts/studio-fleet/|apps/server/src/persistence/Migrations/|apps/server/src/project/|apps/server/src/serviceUpdate/|packages/contracts/src/settings\.ts$|apps/server/src/serverSettings\.ts$|packages/shared/src/serverSettings\.ts$|$wf$)")"
           out native "$(any "^(patches/|pnpm-workspace\.yaml$|pnpm-lock\.yaml$|apps/mobile/scripts/|$wf$)")"
           out deps "$(any '^pnpm-lock\.yaml$')"
@@ -326,10 +326,15 @@ jobs:
           PWDEBUG: "0"
           PLAYWRIGHT_HTML_OPEN: never
           RUN: ${{ matrix.run }}
+          EVENT_NAME: ${{ github.event_name }}
         # Under the job's 60 minutes, so a hung shard still leaves shards.json and its table.
         run: |
-          base="$(git merge-base origin/main HEAD)"
-          node scripts/release/test-sharded.mjs --shards 6 --run "$RUN" --out "$RUNNER_TEMP/server" --changed "$base" --timeout-minutes 45
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+            node scripts/release/test-sharded.mjs --shards 6 --run "$RUN" --out "$RUNNER_TEMP/server" --timeout-minutes 45
+          else
+            base="$(git merge-base origin/main HEAD)"
+            node scripts/release/test-sharded.mjs --shards 6 --run "$RUN" --out "$RUNNER_TEMP/server" --changed "$base" --timeout-minutes 45
+          fi
 
       - name: Upload shard results
         if: always()
@@ -434,7 +439,9 @@ jobs:
 
       - name: Fetch main
         if: needs.changes.outputs.web_changed_only == 'true'
-        run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main \
+            || echo "warn: could not fetch origin/main; falling back to full apps/web unit suite"
 
       - name: Setup Vite+
         env:
@@ -445,7 +452,9 @@ jobs:
           cache: true
           run-install: true
 
-      # Changed-only mode for ordinary apps/web/src/ edits, otherwise full suite sharded across 2 runners.
+      # Changed-only mode for ordinary apps/web/src/*.ts(x) edits, plus unconditional
+      # filesystem-reading guard tests that inspect source files outside the import graph.
+      # Falls back to the full suite whenever merge-base resolution fails.
       - name: Run apps/web
         working-directory: apps/web
         env:
@@ -459,10 +468,15 @@ jobs:
           TOTAL: ${{ matrix.total }}
         run: |
           if [ "$WEB_CHANGED_ONLY" = true ]; then
-            base="$(git merge-base origin/main HEAD || true)"
+            base="$(git merge-base origin/main HEAD 2>/dev/null || true)"
             if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
               echo "Running changed apps/web unit tests since $base"
               node --run test -- --changed "$base"
+              mapfile -t fs_guards < <(grep -rl "readFileSync" src --include='*.test.*' | sort)
+              if [ "${#fs_guards[@]}" -gt 0 ]; then
+                echo "Running ${#fs_guards[@]} filesystem-reading web guard test files"
+                node --run test -- "${fs_guards[@]}"
+              fi
             else
               echo "Could not resolve merge-base with origin/main; falling back to full apps/web unit suite"
               node --run test
