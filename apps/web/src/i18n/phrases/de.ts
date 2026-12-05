@@ -4159,8 +4159,8 @@ export const de: PhraseCatalog = {
     "Sobald {machineLabel} auf {coordinatorLabel} geöffnet ist, kannst du dort eine Projektkopie anlegen. Wähle im Rechnermenü des Projekts „{addAction}“. Wähle in einem neuen Chat unter „{runOn}“ den Rechner {machineLabel}.",
   "Signed in as {account}": "Angemeldet als {account}",
   "Loading sign-in…": "Anmeldung wird geladen…",
-  "One account for all your machines and your phone.":
-    "Ein Konto für alle deine Rechner und dein Telefon.",
+  "New here? This also creates your account, one for all your machines and your phone.":
+    "Neu hier? So erstellst du auch dein Konto, eines für alle deine Rechner und dein Telefon.",
   "On {hereLabel}, open Settings > Machines > Join one of your machines, pick {coordinatorLabel} and copy the line. On {coordinatorLabel}, open Settings > Machines > Add a machine, paste it, then choose Allow on {hereLabel}'s card.":
     "Öffne auf {hereLabel} Einstellungen > Rechner > „Einem deiner Rechner beitreten“, wähle {coordinatorLabel} und kopiere die Zeile. Öffne auf {coordinatorLabel} Einstellungen > Rechner > „Rechner hinzufügen“, füge die Zeile ein und wähle auf der Karte von {hereLabel} „Erlauben“.",
   "Join one of your machines": "Einem deiner Rechner beitreten",

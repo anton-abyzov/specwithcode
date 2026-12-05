@@ -53,7 +53,7 @@ vi.mock("@clerk/electron/passkeys", () => ({ passkeys: {} }));
 vi.mock("../../cloud/managedAuth", () => ({
   ManagedRelayAuthProvider: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("./clerkAppearance", () => ({ clerkAppearance: {} }));
+vi.mock("./clerkAppearance", () => ({ clerkAppearance: {}, desktopClerkAppearance: {} }));
 
 import ElectronManagedAuthShell from "./ElectronManagedAuthShell";
 import {

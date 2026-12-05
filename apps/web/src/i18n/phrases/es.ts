@@ -4163,8 +4163,8 @@ export const es: PhraseCatalog = {
     "Cuando abras {machineLabel} en {coordinatorLabel}, podrás añadir allí una copia del proyecto. En el menú de equipos del proyecto, elige «{addAction}». En un chat nuevo, selecciona {machineLabel} en «{runOn}».",
   "Signed in as {account}": "Sesión iniciada como {account}",
   "Loading sign-in…": "Cargando el inicio de sesión…",
-  "One account for all your machines and your phone.":
-    "Una cuenta para todos tus equipos y tu teléfono.",
+  "New here? This also creates your account, one for all your machines and your phone.":
+    "¿Es tu primera vez? Aquí también se crea tu cuenta, una para todos tus equipos y tu teléfono.",
   "On {hereLabel}, open Settings > Machines > Join one of your machines, pick {coordinatorLabel} and copy the line. On {coordinatorLabel}, open Settings > Machines > Add a machine, paste it, then choose Allow on {hereLabel}'s card.":
     "En {hereLabel}, abre Ajustes > Equipos > «Únete a uno de tus equipos», elige {coordinatorLabel} y copia la línea. En {coordinatorLabel}, abre Ajustes > Equipos > «Añadir un equipo», pega la línea y elige «Permitir» en la tarjeta de {hereLabel}.",
   "Join one of your machines": "Únete a uno de tus equipos",

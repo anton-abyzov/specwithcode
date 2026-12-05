@@ -9,6 +9,7 @@ import {
 import { isElectron } from "../../env";
 import { AuthSurfaceShell } from "../auth/AuthSurfaceShell";
 import { resolveClerkSignInProps } from "../clerk/authRedirect";
+import { settleStaleSignIn } from "../clerk/settleStaleSignIn";
 import { Button } from "../ui/button";
 
 function ConnectCliAuthMessage({
@@ -50,17 +51,28 @@ export function ConnectCliAuthorizeSurface() {
   const { isLoaded, isSignedIn } = useAuth();
   const signInOpened = useRef(false);
   const redirecting = useRef(false);
+  const opening = useRef(false);
 
   const openSignIn = useCallback(() => {
     if (!request) {
       return;
     }
-    clerk.openSignIn(
-      resolveClerkSignInProps(
-        connectCliSignInRedirectUrl(request, window.location.href),
-        isElectron,
-      ),
+    const props = resolveClerkSignInProps(
+      connectCliSignInRedirectUrl(request, window.location.href),
+      isElectron,
     );
+    if (opening.current) return;
+    opening.current = true;
+    // A failed earlier attempt would greet the person with its old error; this
+    // page never finishes one (it does not know who started it).
+    void settleStaleSignIn(clerk, { recent: false })
+      .then(() => {
+        // Signed in meanwhile: the page is on its way to the terminal's authorization.
+        if (!redirecting.current && !clerk.isSignedIn) clerk.openSignIn(props);
+      })
+      .finally(() => {
+        opening.current = false;
+      });
   }, [clerk, request]);
 
   useEffect(() => {

@@ -3992,7 +3992,8 @@ export const zh: PhraseCatalog = {
     "在 {coordinatorLabel} 上打开 {machineLabel} 后，即可向其添加项目副本。在项目的机器菜单中选择“{addAction}”。新建聊天时，在“{runOn}”下选择 {machineLabel}。",
   "Signed in as {account}": "已登录为 {account}",
   "Loading sign-in…": "正在加载登录…",
-  "One account for all your machines and your phone.": "一个账户，用于你所有的电脑和手机。",
+  "New here? This also creates your account, one for all your machines and your phone.":
+    "第一次使用？这里也会创建你的账户，所有电脑和手机共用一个账户。",
   "On {hereLabel}, open Settings > Machines > Join one of your machines, pick {coordinatorLabel} and copy the line. On {coordinatorLabel}, open Settings > Machines > Add a machine, paste it, then choose Allow on {hereLabel}'s card.":
     "在 {hereLabel} 上打开“设置 > 机器 > 加入你的一台电脑”，选择 {coordinatorLabel} 并复制该行。在 {coordinatorLabel} 上打开“设置 > 机器 > 添加电脑”，粘贴该行，然后在 {hereLabel} 的卡片上选择“允许”。",
   "Join one of your machines": "加入你的一台电脑",

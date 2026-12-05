@@ -4135,8 +4135,8 @@ export const ru: PhraseCatalog = {
     "Когда вы откроете {machineLabel} на {coordinatorLabel}, можно будет добавить туда копию проекта. В меню компьютеров проекта выберите «{addAction}». В новом чате выберите {machineLabel} в меню «{runOn}».",
   "Signed in as {account}": "Вход выполнен: {account}",
   "Loading sign-in…": "Загрузка входа…",
-  "One account for all your machines and your phone.":
-    "Одна учётная запись для всех ваших компьютеров и телефона.",
+  "New here? This also creates your account, one for all your machines and your phone.":
+    "Впервые здесь? Здесь же создаётся учётная запись, одна для всех ваших компьютеров и телефона.",
   "On {hereLabel}, open Settings > Machines > Join one of your machines, pick {coordinatorLabel} and copy the line. On {coordinatorLabel}, open Settings > Machines > Add a machine, paste it, then choose Allow on {hereLabel}'s card.":
     "На {hereLabel} откройте «Настройки» > «Машины» > «Присоединитесь к одному из своих компьютеров», выберите {coordinatorLabel} и скопируйте строку. На {coordinatorLabel} откройте «Настройки» > «Машины» > «Добавить машину», вставьте строку и нажмите «Разрешить» на карточке {hereLabel}.",
   "Join one of your machines": "Присоединитесь к одному из своих компьютеров",
