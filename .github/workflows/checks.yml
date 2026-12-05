@@ -409,7 +409,17 @@ jobs:
         run: |
           echo "PR Gate (packages): $PACKAGES; PR Gate (server): $SERVER"
           status=0
-          node scripts/release/test-sharded.mjs --merge "$RUNNER_TEMP"/server/pr-gate-server-* || status=1
+          mapfile -t shard_dirs < <(
+            find "$RUNNER_TEMP/server" -type f -name shards.json -printf '%h\n' | sort -u
+          )
+          if [ "${#shard_dirs[@]}" -eq 0 ]; then
+            echo "No downloaded server shard summaries found under $RUNNER_TEMP/server."
+            find "$RUNNER_TEMP/server" -maxdepth 4 -type f -printf '%p\n' | sort
+            exit 1
+          fi
+          echo "Server shard summaries:"
+          printf '  %s\n' "${shard_dirs[@]}"
+          node scripts/release/test-sharded.mjs --merge "${shard_dirs[@]}" || status=1
           [ "$PACKAGES" = success ] || status=1
           [ "$SERVER" = success ] || status=1
           exit "$status"
