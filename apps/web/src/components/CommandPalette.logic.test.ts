@@ -8,6 +8,11 @@ import {
 import type { Project, Thread } from "../types";
 import { makeThreadFixture } from "../test-fixtures";
 import {
+  searchSettingsBySection,
+  SETTINGS_SEARCH_ITEMS,
+  SETTINGS_SECTION_LABELS,
+} from "./settings/settingsSearch";
+import {
   collapseRestartedBrowsePath,
   buildCommandPaletteProjectMetadata,
   buildCommandPaletteRows,
@@ -860,6 +865,84 @@ describe("filterCommandPaletteGroups", () => {
       "setting:default-model",
       "setting:keybinding-modelPicker.toggle",
     ]);
+  });
+
+  it("preserves pre-filtered Settings recovery results and ranking for macOS sharing queries", () => {
+    vi.stubGlobal("navigator", { platform: "MacIntel" });
+    const macDesktopItems = SETTINGS_SEARCH_ITEMS.map((item) =>
+      item.id === "macos-sharing-remote-login" ? { ...item, desktopOnly: false } : item,
+    );
+    try {
+      const runPaletteSettingsSearch = (query: string) => {
+        const settingsSearchItems: CommandPaletteActionItem[] = searchSettingsBySection(
+          query,
+          macDesktopItems,
+        ).flatMap((result): CommandPaletteActionItem[] => {
+          if (result.kind === "section") {
+            if (!result.matched) return [];
+            return [
+              {
+                kind: "action",
+                value: `setting-section:${result.section}`,
+                searchTerms: [result.label, "settings"],
+                title: result.label,
+                icon: null,
+                run: async () => undefined,
+              },
+            ];
+          }
+          const item = result.row;
+          return [
+            {
+              kind: "action",
+              value: `setting:${item.id}`,
+              searchTerms: [
+                item.title,
+                SETTINGS_SECTION_LABELS[item.to],
+                ...(item.searchTerms ?? []),
+              ],
+              title: item.title,
+              ...(item.secondary ? { secondary: true } : {}),
+              icon: null,
+              run: async () => undefined,
+            },
+          ];
+        });
+
+        const [group] = filterCommandPaletteGroups({
+          activeGroups: [],
+          query,
+          isInSubmenu: false,
+          projectSearchItems: [],
+          settingsSearchItems,
+          settingsSearchPreFiltered: true,
+          threadSearchItems: [],
+        });
+        return group?.items.map((entry) => entry.value) ?? [];
+      };
+
+      for (const query of ["sharing", "sharing word", "remote login", "ssh", "file transfer"]) {
+        const values = runPaletteSettingsSearch(query);
+        expect(
+          values[0] === "setting:machines" || values[0] === "setting-section:/settings/machines",
+          `expected Machines first in palette for "${query}", got ${values.join(", ")}`,
+        ).toBe(true);
+        expect(values, `expected Machines row in palette for "${query}"`).toContain(
+          "setting:machines",
+        );
+        expect(values, `expected macOS Sharing action in palette for "${query}"`).toContain(
+          "setting:macos-sharing-remote-login",
+        );
+        const githubIndex = values.indexOf("setting:github-routing");
+        if (githubIndex !== -1) {
+          expect(values.indexOf("setting:machines")).toBeLessThan(githubIndex);
+        }
+      }
+
+      expect(runPaletteSettingsSearch("github sharing")[0]).toBe("setting:github-routing");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

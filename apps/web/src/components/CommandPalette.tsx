@@ -3494,6 +3494,7 @@ function OpenCommandPaletteDialog(props: {
       isInSubmenu: currentView !== null,
       projectSearchItems: projectSearchItems,
       settingsSearchItems,
+      settingsSearchPreFiltered: true,
       threadSearchItems:
         linkedThreadSearch?.linkedThreads && deferredQuery === linkedThreadSearch.query
           ? buildLinkedThreadActionItems({
