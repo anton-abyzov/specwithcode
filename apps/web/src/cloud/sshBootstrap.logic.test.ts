@@ -37,6 +37,10 @@ describe("Connect via SSH logic (1647)", () => {
     expect(spawnSync("bash", ["-n"], { input: inner, encoding: "utf8" }).status).toBe(0);
     expect(inner).toContain('printf "%s\\n" "$K" > ~/.config/specwithcode/anthropic.key');
     expect(keyOverSshCommand("my-alias")).toMatch(/^ssh -t my-alias '/);
+    expect(keyOverSshCommand("root@[2001:db8::1]:2222")).toMatch(
+      /^ssh -t -p 2222 root@2001:db8::1 '/,
+    );
+    expect(keyOverSshCommand("root@[2001:db8::1]")).toMatch(/^ssh -t root@2001:db8::1 '/);
   });
 
   it("points Claude Code at the key file with apiKeyHelper, so nothing is signed in", () => {

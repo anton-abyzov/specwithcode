@@ -7,6 +7,7 @@ import { ProjectLinkDialog } from "./ProjectLinkDialog";
 const state = vi.hoisted(() => ({
   projects: [] as Array<Record<string, unknown>>,
   problems: {} as Record<string, string | null>,
+  folderless: {} as Record<string, string | null>,
   calls: [] as Array<{ tag: string; environmentId: string; input: Record<string, unknown> }>,
   handlers: {} as Record<string, (request: { environmentId: string; input: any }) => unknown>,
   /** A commit answered: each side's read now lists both copies, unless a test says not. */
@@ -42,7 +43,7 @@ vi.mock("./useLinkMachines", () => ({
     label: (id: string) => ({ m4: "M4", m3: "M3", m1: "M1" })[id] ?? "Machine",
     state: (id: string) => (state.problems[id] ? "offline" : "ready"),
     problem: (id: string) => state.problems[id] ?? null,
-    folderlessProblem: () => null,
+    folderlessProblem: (id: string) => state.folderless[id] ?? null,
   }),
 }));
 vi.mock("../../lib/utils", async (importOriginal) => ({
@@ -145,6 +146,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   state.projects = [here, there, unrelated];
   state.problems = {};
+  state.folderless = {};
   state.calls = [];
   state.committed = false;
   localStorage.clear();
@@ -641,4 +643,14 @@ it("runs the link steps again when the read-back itself keeps failing", async ()
   failing = false;
   await click(button("Try again"));
   expect(text()).toContain("Projects linked");
+});
+
+it("names this machine when it cannot link a project with no folder, and links nothing (1647)", async () => {
+  const folderless = { ...here, workspaceRoot: null };
+  state.projects = [folderless, { ...there, workspaceRoot: null }];
+  state.folderless = { m4: "This project has no folder, and M4 runs an older SpecWithCode." };
+  await render({ project: folderless as never });
+  await settle();
+  expect(text()).toContain("M4 runs an older SpecWithCode");
+  expect(state.calls.some((call) => call.tag === "projectLink.prepare")).toBe(false);
 });

@@ -39,8 +39,9 @@ export function useCloudLinkDriver(
       (entry) =>
         entry.state === "linking" || entry.state === "creating" || entry.state === "waking",
     )?.id ?? null;
-  // Slots of destroyed VMs still free with the Hetzner token removed.
-  const ready = snapshot !== null && (snapshot.tokenStored || snapshot.pendingUnlinks > 0);
+  // Slots of destroyed VMs still free with the Hetzner token removed, and a host set up
+  // over SSH needs no Hetzner token at all.
+  const ready = snapshot !== null && (snapshot.tokenStored || waiting);
   useEffect(() => {
     if (environmentId === null || !ready || isSignedIn !== true) return;
     let cancelled = false;

@@ -22,6 +22,14 @@ type CommandResult = { readonly _tag: "Success" | "Failure"; readonly cause?: un
 const failureText = (result: CommandResult): string | null =>
   result._tag === "Failure" ? String(Cause.squash(result.cause as Cause.Cause<unknown>)) : null;
 
+/** A port the server takes: empty (left to `~/.ssh/config`) or a whole number 1-65535. */
+export const sshPortValid = (text: string): boolean => {
+  const trimmed = text.trim();
+  if (trimmed === "") return true;
+  const port = Number(trimmed);
+  return /^\d+$/.test(trimmed) && port >= 1 && port <= 65535;
+};
+
 /** The form as the server reads it; an empty user or port is left to `~/.ssh/config`. */
 export const sshInputOf = (form: {
   host: string;
@@ -63,7 +71,9 @@ export function SshBootstrapSheet({
   const [plan, setPlan] = useState<{ key: string; plan: SshBootstrapPlan } | null>(null);
   const [busy, setBusy] = useState(false);
   const input = sshInputOf(form);
-  const key = JSON.stringify(input);
+  const portValid = sshPortValid(form.port);
+  // The typed port is part of the key, so a port the server would not take hides the plan.
+  const key = JSON.stringify({ input, port: form.port.trim() });
   // A plan is for the exact host it was made for: any edit hides it and Run with it.
   const shown = plan !== null && plan.key === key ? plan.plan : null;
   const hosts = snapshot.sshHosts ?? [];
@@ -138,6 +148,11 @@ export function SshBootstrapSheet({
               onChange={edit("label")}
             />
           </div>
+          {portValid ? null : (
+            <p role="alert" className="text-destructive-foreground" data-ssh-port-invalid="">
+              {tx("Give a port between 1 and 65535, or leave it empty.")}
+            </p>
+          )}
           <p className="text-muted-foreground">
             {tx(
               "There is no password field: your SSH key, agent or ~/.ssh/config signs in. Connect once in Terminal first if the host's key is new to this machine.",
@@ -147,7 +162,7 @@ export function SshBootstrapSheet({
             <Button
               size="sm"
               variant="outline"
-              disabled={!canWrite || busy || input.host === ""}
+              disabled={!canWrite || busy || input.host === "" || !portValid}
               data-ssh-preview=""
               onClick={async () => {
                 setBusy(true);
@@ -162,7 +177,7 @@ export function SshBootstrapSheet({
             </Button>
             <Button
               size="sm"
-              disabled={!canWrite || busy || shown === null}
+              disabled={!canWrite || busy || shown === null || !portValid}
               data-ssh-run=""
               onClick={async () => {
                 setBusy(true);

@@ -340,7 +340,7 @@ export const layer = Layer.effect(
       version: descriptor.serverVersion ?? "0.0.0",
       runner: nodeSshRunner,
       auditDir: path.join(config.stateDir, "ssh-bootstrap"),
-      background: (effect) => Effect.asVoid(Effect.forkDetach(effect.pipe(Effect.ignore))),
+      background: (effect) => Effect.forkDetach(effect.pipe(Effect.ignore)),
     });
     return { ...core, ...ssh } satisfies CloudEnvironmentsService;
   }),

@@ -61,6 +61,27 @@ describe("cloud environments card", () => {
 
   it("asks the window for a token only while a VM waits or slots wait to be freed", () => {
     expect(needsWindowToken(SNAPSHOT)).toBe(false);
+    // A host set up over SSH waits for the same token, with no VM or Hetzner token (1647).
+    const sshHost = {
+      id: "ssh-1",
+      label: "VPS",
+      destination: "root@vps",
+      state: "linking" as const,
+      detail: null,
+      environmentId: null,
+      fleetMachineId: null,
+      slotHeld: false,
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:00:00.000Z",
+    };
+    expect(needsWindowToken({ ...SNAPSHOT, environments: [], sshHosts: [sshHost] })).toBe(true);
+    expect(
+      needsWindowToken({
+        ...SNAPSHOT,
+        environments: [],
+        sshHosts: [{ ...sshHost, state: "running" }],
+      }),
+    ).toBe(false);
     expect(needsWindowToken({ ...SNAPSHOT, pendingUnlinks: 1 })).toBe(true);
     expect(needsWindowToken({ ...SNAPSHOT, environments: [{ ...ENV, state: "linking" }] })).toBe(
       true,

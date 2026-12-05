@@ -102,8 +102,10 @@ background and the card shows its output.
   the main machine and a free Connect slot.
 - **Allow workers stays off.** The host joins your fleet but no work runs there
   until you turn on **Allow workers** on its card in **Settings > Machines**.
-- Running it again on the same host repairs it: the install is skipped and it
-  links and joins again.
+- Running it again repairs a setup that stopped before it linked: the install
+  is skipped. A host that is already linked to SpecWithCode Connect keeps that
+  link, since it may belong to another account; the run stops and says to run
+  `specwithcode connect unlink` there first if the host is not in your fleet.
 - The main machine keeps an audit log of each run, owner-only, with the code
   removed; the host logs to `/var/log/specwithcode-ssh.log`. **Remove** takes the
   host out of the fleet and frees its Connect slot; the host itself stays.

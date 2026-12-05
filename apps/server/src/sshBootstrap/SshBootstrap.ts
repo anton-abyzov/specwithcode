@@ -13,6 +13,7 @@ import {
   type SshHost,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 
 import type { CloudEnvironmentCore } from "../cloudEnvironments/cloudEnvironmentCore.ts";
 import {
@@ -52,13 +53,18 @@ export interface SshBootstrapDeps {
   readonly runner: SshRunner;
   /** Where audit logs go; null keeps none (tests). */
   readonly auditDir: string | null;
-  /** Starts the run after the call returns. */
-  readonly background: (effect: Effect.Effect<void>) => Effect.Effect<void>;
+  /** Starts the run after the call returns; its fiber, so Remove can stop it (null when run in place). */
+  readonly background: (
+    effect: Effect.Effect<void>,
+  ) => Effect.Effect<Fiber.Fiber<unknown, unknown> | null>;
   readonly releaseBaseUrl?: string;
 }
 
 const LOG_TAIL = 8000;
 const OUTPUT_MAX = 512 * 1024;
+/** Output with no line end yet is flushed past this, keeping a tail no code could straddle. */
+const PENDING_MAX = 64 * 1024;
+const PENDING_KEEP = 512;
 
 const invalid = (error: unknown) =>
   new CloudEnvironmentError({
@@ -69,6 +75,8 @@ const invalid = (error: unknown) =>
 export function makeSshBootstrap(deps: SshBootstrapDeps) {
   /** Each host's output, code removed, while this server runs. */
   const outputs = new Map<string, string>();
+  /** Runs in flight, so Remove stops the `ssh` process too. */
+  const running = new Map<string, Fiber.Fiber<unknown, unknown>>();
 
   const context = Effect.gen(function* () {
     const broker = yield* deps.broker;
@@ -95,7 +103,8 @@ export function makeSshBootstrap(deps: SshBootstrapDeps) {
   const audit = (id: string, text: string) =>
     deps.auditDir === null
       ? Effect.void
-      : Effect.promise(async () => {
+      : // A failed write is a failure the run ignores, never a defect that stops it.
+        Effect.tryPromise(async () => {
           await NodeFSP.mkdir(deps.auditDir!, { recursive: true, mode: 0o700 });
           await NodeFSP.appendFile(NodePath.join(deps.auditDir!, `${id}.log`), text, {
             mode: 0o600,
@@ -128,19 +137,23 @@ export function makeSshBootstrap(deps: SshBootstrapDeps) {
       );
       outputs.set(id, "");
       let pending = "";
+      // One write after another, so the log keeps the output's order.
+      let written: Promise<void> = Promise.resolve();
       const take = (text: string) => {
         // Whole lines only, so a code is never split across two writes.
         pending += text;
-        const end = pending.lastIndexOf("\n");
-        if (end < 0) return;
-        const lines = redactCode(pending.slice(0, end + 1), code);
-        pending = pending.slice(end + 1);
+        let end = pending.lastIndexOf("\n") + 1;
+        if (end === 0 && pending.length > PENDING_MAX) end = pending.length - PENDING_KEEP;
+        if (end === 0) return;
+        const lines = redactCode(pending.slice(0, end), code);
+        pending = pending.slice(end);
         outputs.set(id, ((outputs.get(id) ?? "") + lines).slice(-OUTPUT_MAX));
-        Effect.runFork(audit(id, lines));
+        written = written.then(() => Effect.runPromise(audit(id, lines))).catch(() => undefined);
       };
       const session = Effect.gen(function* () {
         const { exitCode } = yield* deps.runner.run({ args, stdin: script, onOutput: take });
         take("\n");
+        yield* Effect.promise(() => written);
         const output = outputs.get(id) ?? "";
         const outcome = sshRunOutcome(exitCode, output);
         yield* audit(id, `== exit ${exitCode ?? "none"}: ${outcome.kind}\n`);
@@ -149,7 +162,10 @@ export function makeSshBootstrap(deps: SshBootstrapDeps) {
           detail: outcome.kind === "failed" ? outcome.detail : null,
         });
       });
-      yield* deps.background(session);
+      const fiber = yield* deps.background(
+        session.pipe(Effect.ensuring(Effect.sync(() => running.delete(id)))),
+      );
+      if (fiber !== null) running.set(id, fiber);
       return opened.host;
     });
 
@@ -169,7 +185,11 @@ export function makeSshBootstrap(deps: SshBootstrapDeps) {
     sshRun: run,
     snapshot: Effect.map(deps.core.snapshot, withLogs),
     sshRemove: (id: string) =>
-      Effect.map(deps.core.sshRemove(id), (snapshot) => {
+      Effect.gen(function* () {
+        // Stops a setup still running there: its `ssh` process ends with it.
+        const fiber = running.get(id);
+        if (fiber !== undefined) yield* Fiber.interrupt(fiber);
+        const snapshot = yield* deps.core.sshRemove(id);
         outputs.delete(id);
         return withLogs(snapshot);
       }),

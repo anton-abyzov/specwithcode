@@ -142,6 +142,13 @@ describe("SshBootstrapSheet (1647)", () => {
     await type("Host", "other.example.com");
     expect(queryData("data-ssh-plan")).toHaveLength(0);
     expect(byData("data-ssh-run").props.disabled).toBe(true);
+    // A port the server would not take hides the plan and turns Run off; it never falls back to 22.
+    await type("Port", "2222a");
+    expect(queryData("data-ssh-plan")).toHaveLength(0);
+    expect(byData("data-ssh-run").props.disabled).toBe(true);
+    expect(byData("data-ssh-preview").props.disabled).toBe(true);
+    expect(byData("data-ssh-port-invalid")).toBeDefined();
+    await type("Port", "");
     await type("Host", "vps.example.com");
     await act(async () => byData("data-ssh-preview").props.onClick());
     await act(async () => byData("data-ssh-run").props.onClick());

@@ -28,7 +28,7 @@ describe("Connect via SSH plan (1647)", () => {
     expect(second).toEqual(first);
     expect(first.destination).toBe("deploy@vps.example.com:2222");
     expect(first.script).toContain(`ENROLMENT='${ENROLMENT_PLACEHOLDER}'`);
-    expect(first.script).toContain("install.sh --standalone --version $VERSION");
+    expect(first.script).toContain('install.sh\\" --standalone --version $VERSION');
     expect(first.script).toContain("specwithcode provision --standalone --no-tailscale");
     expect(first.script).toContain('fleet invite --coordinator \\"$COORDINATOR\\" --via connect');
     expect(first.steps.map((step) => step.title)).toContain(
@@ -63,9 +63,14 @@ describe("Connect via SSH plan (1647)", () => {
     expect(parseSshTarget({ host: "[2001:db8::1]", user: "root" }).destination).toBe(
       "root@[2001:db8::1]",
     );
+    // ssh takes an IPv6 address bare; the destination keeps brackets so a port reads apart.
+    const v6 = parseSshTarget({ host: "2001:db8::1", port: 2222 });
+    expect(v6.destination).toBe("[2001:db8::1]:2222");
+    expect(sshArguments(v6).slice(-2, -1)).toEqual(["2001:db8::1"]);
+    expect(sshArguments(parseSshTarget({ host: "[2001:db8::1]" })).at(-2)).toBe("2001:db8::1");
   });
 
-  it("is safe to run again: it skips the install and always joins again", () => {
+  it("is safe to run again: it skips the install and joins again", () => {
     const script = sshBootstrapScript(
       { key: "ssh-1a2b3c4d", label: "VPS", enrolmentCode: "code-0123456789abcdef" },
       context,
@@ -78,6 +83,20 @@ describe("Connect via SSH plan (1647)", () => {
     // It grants no worker access: the only fleet step is the invitation line.
     expect(script).not.toMatch(/allow[- ]?workers|workers? (?:grant|allow|start)/i);
     expect(script).not.toMatch(/password/i);
+    // A host already linked keeps its link (it may be another account's): the run stops and says why.
+    expect(script).toContain("SPECWITHCODE_UNSUPPORTED: this host is already linked");
+    expect(script).not.toContain("RELINK");
+    expect(script.indexOf("already linked")).toBeLessThan(script.indexOf("connect broker"));
+    // The code never goes in a command line on the host, and the installer sits in a private folder.
+    expect(script).toContain("--data-binary @-");
+    expect(script).not.toContain('--data "$BODY"');
+    expect(script).toContain("mktemp -d");
+    expect(script).not.toContain("/tmp/specwithcode-install.sh");
+    const dashed = sshBootstrapScript(
+      { key: "ssh-1a2b3c4d", label: "--rm box", enrolmentCode: "code-0123456789abcdef" },
+      context,
+    );
+    expect(dashed).toContain("LABEL='rm box'");
     // bash parses it without running anything.
     const parsed = NodeChildProcess.spawnSync("bash", ["-n"], { input: script, encoding: "utf8" });
     expect(parsed.stderr).toBe("");

@@ -179,6 +179,11 @@ export function makeSshHostRecords(deps: SshHostRecordDeps) {
       const body = answer.body as { readonly environmentId?: unknown };
       if (typeof body.environmentId !== "string") return answer;
       const environmentId = body.environmentId;
+      if (host.environmentId !== null && host.environmentId !== environmentId) {
+        // The code was used again by another machine before the fleet step: undo that link.
+        yield* ports.relay.unlink(bearer, environmentId);
+        return { status: 409, body: { error: "identity_mismatch" } } satisfies RelayAnswer;
+      }
       yield* update(host.id, (current) => ({
         environmentId,
         slotHeld: true,
@@ -202,6 +207,17 @@ export function makeSshHostRecords(deps: SshHostRecordDeps) {
         }));
         return { status: 422, body: { error: "fleet_add_failed" } } satisfies RelayAnswer;
       }
+      // A second run on a host that joined before: this record replaces the older one,
+      // which named the same machine (its slot and fleet entry are this one's now).
+      yield* mutate((file) => [
+        {
+          ...file,
+          sshHosts: hostsOf(file).filter(
+            (entry) => entry.id === host.id || entry.environmentId !== host.environmentId,
+          ),
+        },
+        undefined,
+      ]);
       yield* update(host.id, () => ({
         fleetMachineId: added.success,
         state: "running",
@@ -245,8 +261,21 @@ export function makeSshHostRecords(deps: SshHostRecordDeps) {
       const file = yield* ports.store.read;
       const host = hostsOf(file).find((entry) => entry.id === id);
       if (host === undefined) return yield* fail("not_found", "That machine is not listed here.");
-      if (host.fleetMachineId !== null) yield* ports.fleet.remove(host.fleetMachineId);
-      if (host.slotHeld) yield* deps.releaseSlot(host.environmentId);
+      // Another record may name the same machine (a VM, or another run on this host): its
+      // fleet entry and Connect slot stay while that record does.
+      const others = [...hostsOf(file).filter((entry) => entry.id !== id), ...file.environments];
+      if (
+        host.fleetMachineId !== null &&
+        !others.some((entry) => entry.fleetMachineId === host.fleetMachineId)
+      )
+        yield* ports.fleet.remove(host.fleetMachineId);
+      if (
+        host.slotHeld &&
+        !others.some(
+          (entry) => entry.environmentId !== null && entry.environmentId === host.environmentId,
+        )
+      )
+        yield* deps.releaseSlot(host.environmentId);
       yield* mutate((current) => [
         { ...current, sshHosts: hostsOf(current).filter((entry) => entry.id !== id) },
         undefined,

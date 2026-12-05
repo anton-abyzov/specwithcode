@@ -30,6 +30,7 @@ const USER = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/;
 export class SshTargetError extends Error {}
 
 export interface SshTarget {
+  /** As `ssh` takes it: an IPv6 address without brackets. */
   readonly host: string;
   readonly user: string | null;
   readonly port: number | null;
@@ -52,9 +53,12 @@ export function parseSshTarget(
   const port = input.port ?? null;
   if (port !== null && (!Number.isInteger(port) || port < 1 || port > 65535))
     throw new SshTargetError("Give a port between 1 and 65535.");
-  const where = user === null ? host : `${user}@${host}`;
+  // `ssh` takes an IPv6 address bare; the person reads it in brackets, so a port reads apart.
+  const bare = host.replace(/^\[(.*)\]$/, "$1");
+  const shown = bare.includes(":") ? `[${bare}]` : bare;
+  const where = user === null ? shown : `${user}@${shown}`;
   return {
-    host,
+    host: bare,
     user,
     port,
     destination: port === null || port === 22 ? where : `${where}:${port}`,
@@ -172,7 +176,7 @@ export function sshBootstrapPlan(
       "No password is asked for or kept: your SSH key, agent or ~/.ssh/config signs in. Connect to the host once in Terminal first if its key is new to this machine.",
       "Allow workers stays off. Turn it on for this machine in Settings > Machines when you want work to run there.",
       "On a rented server, give the agents API keys rather than subscription sign-ins (docs/user/linux-worker.md).",
-      "Running it again on the same host repairs it: the install is skipped and it links and joins again.",
+      "Running it again repairs a setup that stopped before it linked: the install is skipped. A host already linked to SpecWithCode Connect is left as it is, with what to do.",
     ],
   };
 }
