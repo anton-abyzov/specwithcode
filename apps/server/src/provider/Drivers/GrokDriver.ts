@@ -53,9 +53,6 @@ import { preferredGrokBinaryPath } from "../grokBinaryPreference.ts";
 const decodeGrokSettings = Schema.decodeSync(GrokSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("grok");
-// npm's `latest` tracks Grok's stable channel, the one `grok update` installs
-// by default, so the registry stays the source for "latest".
-const GROK_NPM_PACKAGE = "@xai-official/grok";
 // `grok update` finds the installer that owns the binary itself, so the
 // resolved executable is its own updater. It installs under `GROK_HOME`, so it
 // runs with the instance's environment. No executable means nothing to update,
@@ -66,16 +63,16 @@ const UPDATE: ProviderMaintenanceCapabilitiesResolver = {
       context
         ? makeProviderMaintenanceCapabilities({
             provider: DRIVER_KIND,
-            packageName: GROK_NPM_PACKAGE,
+            packageName: null,
             updateExecutable: context.resolvedCommandPath,
-            updateArgs: ["update"],
+            updateArgs: ["update", "--channel", "unified"],
             updateLockKey: "grok",
             platform: context.platform,
             env: context.env,
           })
         : makeManualOnlyProviderMaintenanceCapabilities({
             provider: DRIVER_KIND,
-            packageName: GROK_NPM_PACKAGE,
+            packageName: null,
           }),
     ),
 };

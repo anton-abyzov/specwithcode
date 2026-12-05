@@ -18,7 +18,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { HttpClient } from "effect/http";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import {
   createProviderVersionAdvisory,
@@ -155,6 +155,24 @@ it.layer(NodeServices.layer)("providerMaintenance", (it) => {
       Effect.map((version) => {
         expect(version).toBe("9.9.9");
       }),
+    ),
+  );
+
+  it.effect("reads Grok's stable unified version pointer", () =>
+    resolveLatestProviderVersion({
+      provider: driver("grok"),
+      update: null,
+      packageName: null,
+    }).pipe(
+      Effect.provideService(ProviderVersionCache, new Map()),
+      Effect.provideService(
+        HttpClient.HttpClient,
+        HttpClient.make((request) => {
+          expect(request.url).toBe("https://x.ai/cli/unified/latest");
+          return Effect.succeed(HttpClientResponse.fromWeb(request, new Response("2.0.9\n")));
+        }),
+      ),
+      Effect.map((version) => expect(version).toBe("2.0.9")),
     ),
   );
 

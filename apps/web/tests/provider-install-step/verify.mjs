@@ -33,7 +33,7 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 
 const MUSE = "curl -fsSL https://dev.meta.ai/install.sh | bash";
 const CLAUDE_WINDOWS = "irm https://claude.ai/install.ps1 | iex";
-const GROK = "curl -fsSL https://x.ai/cli/install.sh | bash";
+const GROK = "curl -fsSL https://x.ai/cli/unified/install.sh | bash";
 const WAITING = "Waiting for the install. This page updates by itself.";
 const OLDER = "After it installs, choose Check again.";
 const RUN = "Run in terminal";
