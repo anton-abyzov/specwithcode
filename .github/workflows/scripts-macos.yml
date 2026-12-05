@@ -53,7 +53,7 @@ jobs:
           node-version-file: package.json
           cache: true
           # The whole workspace, as the release installs it: some scripts tests read other
-          # packages' installed files (apps/web, apps/mobile, apps/server).
+          # packages' installed files (apps/mobile's @legendapp/list).
           run-install: true
 
       - name: Show the runner shell

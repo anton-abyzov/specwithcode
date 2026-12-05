@@ -48,6 +48,7 @@ on:
       - "scripts/desktop-e2e/**"
       - "scripts/release/verify-built-app.mjs"
       - "apps/web/src/components/onboarding/**"
+      - "apps/web/src/i18n/messages/en.ts"
       - "apps/web/src/onboarding/**"
       - "apps/web/src/components/computerUse/**"
       - "apps/web/src/components/settings/BrowserExtension*.tsx"
