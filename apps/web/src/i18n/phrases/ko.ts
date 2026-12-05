@@ -4687,8 +4687,12 @@ export const ko: PhraseCatalog = {
   "No sign-ins on this machine yet. Add one under Settings > Providers.":
     "아직 이 컴퓨터에 로그인이 없습니다. 설정 > 제공업체에서 추가하세요.",
   "No sign-ins: every launch is refused": "로그인 없음: 모든 실행이 거부됩니다",
+  "Couldn't check. To open this machine's projects from {machineLabel}, make a one-time link here and open it there.":
+    "확인하지 못했습니다. {machineLabel}에서 이 컴퓨터의 프로젝트를 열려면 여기서 일회용 링크를 만들어 그곳에서 여세요.",
   "No. To open this machine's projects from {machineLabel}, make a one-time link here and open it there.":
     "아니요. {machineLabel}에서 이 컴퓨터의 프로젝트를 열려면 여기서 일회용 링크를 만들어 그곳에서 여세요.",
+  "Yes. {machineLabel} already lists this machine; open it there from Settings > Machines.":
+    "예. {machineLabel}에 이 컴퓨터가 이미 표시됩니다. 그곳의 설정 > 머신에서 여세요.",
   "Not set up yet.": "아직 설정되지 않았습니다.",
   "Nothing allowed yet: tick a project or pick All projects":
     "아직 허용된 항목 없음: 프로젝트를 체크하거나 모든 프로젝트를 선택하세요",

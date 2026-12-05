@@ -4735,8 +4735,12 @@ export const ru: PhraseCatalog = {
   "No sign-ins on this machine yet. Add one under Settings > Providers.":
     "На этой машине пока нет входов. Добавьте вход в «Настройки > Провайдеры».",
   "No sign-ins: every launch is refused": "Нет входов: каждый запуск отклоняется",
+  "Couldn't check. To open this machine's projects from {machineLabel}, make a one-time link here and open it there.":
+    "Не удалось проверить. Чтобы открыть проекты этой машины с {machineLabel}, создайте здесь одноразовую ссылку и откройте её там.",
   "No. To open this machine's projects from {machineLabel}, make a one-time link here and open it there.":
     "Нет. Чтобы открыть проекты этой машины с {machineLabel}, создайте здесь одноразовую ссылку и откройте её там.",
+  "Yes. {machineLabel} already lists this machine; open it there from Settings > Machines.":
+    "Да. {machineLabel} уже видит эту машину; откройте её там в разделе Настройки > Машины.",
   "Not set up yet.": "Ещё не настроено.",
   "Nothing allowed yet: tick a project or pick All projects":
     "Пока ничего не разрешено: отметьте проект или выберите «Все проекты»",

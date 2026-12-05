@@ -4768,8 +4768,12 @@ export const de: PhraseCatalog = {
   "No sign-ins on this machine yet. Add one under Settings > Providers.":
     "Noch keine Anmeldungen auf diesem Rechner. Füge eine unter Einstellungen > Anbieter hinzu.",
   "No sign-ins: every launch is refused": "Keine Anmeldungen: Jeder Start wird abgelehnt",
+  "Couldn't check. To open this machine's projects from {machineLabel}, make a one-time link here and open it there.":
+    "Konnte nicht geprüft werden. Um die Projekte dieses Rechners von {machineLabel} aus zu öffnen, erstelle hier einen einmaligen Link und öffne ihn dort.",
   "No. To open this machine's projects from {machineLabel}, make a one-time link here and open it there.":
     "Nein. Um die Projekte dieses Rechners von {machineLabel} aus zu öffnen, erstelle hier einen einmaligen Link und öffne ihn dort.",
+  "Yes. {machineLabel} already lists this machine; open it there from Settings > Machines.":
+    "Ja. {machineLabel} führt diesen Rechner bereits auf; öffne ihn dort unter Einstellungen > Rechner.",
   "Not set up yet.": "Noch nicht eingerichtet.",
   "Nothing allowed yet: tick a project or pick All projects":
     "Noch nichts erlaubt: Hake ein Projekt an oder wähle „Alle Projekte“",

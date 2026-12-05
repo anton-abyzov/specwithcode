@@ -25,6 +25,7 @@ import {
   rejoinedMachineOf,
   replacedMachineRecords,
   sharedProjectRole,
+  seesThisMachineFrom,
   unseenFleetMachines,
   withAccountConnectState,
   type MachineProjectInput,
@@ -989,5 +990,28 @@ describe("old records of a machine that joined again", () => {
     const here = rows[0]!.projects.own[0]!;
     expect(here.role).toBe("coordinator");
     expect([here.roleLabel, here.elsewhere[0]?.roleLabel]).toEqual(["", ""]);
+  });
+});
+
+describe("seesThisMachineFrom", () => {
+  const listing = (status: StudioFleetMachine["status"], pairingConfigured = true) => ({
+    machines: [{ environmentId: "env-here", status, pairingConfigured }],
+  });
+
+  it("answers yes when the other machine's fleet lists this one and can connect to it", () => {
+    expect(seesThisMachineFrom(listing("reachable"), "env-here")).toBe("yes");
+  });
+
+  it("answers no when the entry cannot be opened there: missing, unreachable, unpaired or a different machine", () => {
+    expect(seesThisMachineFrom({ machines: [] }, "env-here")).toBe("no");
+    // Connect on the other machine is disabled for these, so the link stays the recovery path.
+    expect(seesThisMachineFrom(listing("unreachable"), "env-here")).toBe("no");
+    expect(seesThisMachineFrom(listing("identity-mismatch"), "env-here")).toBe("no");
+    expect(seesThisMachineFrom(listing("reachable", false), "env-here")).toBe("no");
+  });
+
+  it("answers unknown without a snapshot or a primary environment", () => {
+    expect(seesThisMachineFrom(null, "env-here")).toBe("unknown");
+    expect(seesThisMachineFrom(listing("reachable"), null)).toBe("unknown");
   });
 });

@@ -444,6 +444,7 @@ describe("Settings > Machines", () => {
     const html = renderToStaticMarkup(
       <ConnectBothWaysView
         machineLabel="MacBook Pro"
+        sees="no"
         canCreate
         creating={false}
         created={null}
@@ -454,6 +455,57 @@ describe("Settings > Machines", () => {
     );
     expect(html).toContain("Set by Acme");
     expect(html).not.toContain("one-time link");
+  });
+
+  it("answers Yes without a pairing link when the other machine's fleet lists this one", () => {
+    const html = renderToStaticMarkup(
+      <ConnectBothWaysView
+        machineLabel="MacBook Pro"
+        sees="yes"
+        canCreate
+        creating={false}
+        created={null}
+        onCreate={vi.fn()}
+        onDone={vi.fn()}
+      />,
+    );
+    expect(html).toContain("Yes. MacBook Pro already lists this machine");
+    expect(html).not.toContain("one-time link");
+    expect(html).not.toContain("Make pairing link");
+  });
+
+  it("answers No with the pairing link when the other machine does not list this one", () => {
+    const html = renderToStaticMarkup(
+      <ConnectBothWaysView
+        machineLabel="MacBook Pro"
+        sees="no"
+        canCreate
+        creating={false}
+        created={null}
+        onCreate={vi.fn()}
+        onDone={vi.fn()}
+      />,
+    );
+    expect(html).toContain("No. To open this machine&#x27;s projects from MacBook Pro");
+    expect(html).toContain("Make pairing link");
+  });
+
+  it("says the check could not be made when the other machine's fleet is unreadable", () => {
+    const html = renderToStaticMarkup(
+      <ConnectBothWaysView
+        machineLabel="MacBook Pro"
+        sees="unknown"
+        canCreate
+        creating={false}
+        created={null}
+        onCreate={vi.fn()}
+        onDone={vi.fn()}
+      />,
+    );
+    expect(html).toContain(
+      "Couldn&#x27;t check. To open this machine&#x27;s projects from MacBook Pro",
+    );
+    expect(html).toContain("Make pairing link");
   });
 
   it("shows each machine with visibility, workers, shared projects and accounts", () => {
@@ -830,6 +882,7 @@ describe("Settings > Machines", () => {
     const html = renderToStaticMarkup(
       <ConnectBothWaysView
         machineLabel="MacBook Pro"
+        sees="no"
         canCreate
         creating={false}
         created={{ link: null, code: "pairing-secret", expiresAt: "12:05 PM" }}

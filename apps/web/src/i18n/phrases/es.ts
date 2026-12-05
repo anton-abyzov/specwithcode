@@ -4765,8 +4765,12 @@ export const es: PhraseCatalog = {
   "No sign-ins on this machine yet. Add one under Settings > Providers.":
     "Aún no hay inicios de sesión en esta máquina. Añade uno en Ajustes > Proveedores.",
   "No sign-ins: every launch is refused": "Sin inicios de sesión: se rechaza cada inicio",
+  "Couldn't check. To open this machine's projects from {machineLabel}, make a one-time link here and open it there.":
+    "No se pudo comprobar. Para abrir los proyectos de esta máquina desde {machineLabel}, crea aquí un enlace de un solo uso y ábrelo allí.",
   "No. To open this machine's projects from {machineLabel}, make a one-time link here and open it there.":
     "No. Para abrir los proyectos de esta máquina desde {machineLabel}, crea aquí un enlace de un solo uso y ábrelo allí.",
+  "Yes. {machineLabel} already lists this machine; open it there from Settings > Machines.":
+    "Sí. {machineLabel} ya muestra esta máquina; ábrela allí en Ajustes > Máquinas.",
   "Not set up yet.": "Aún no configurado.",
   "Nothing allowed yet: tick a project or pick All projects":
     "Aún no hay nada permitido: marca un proyecto o elige Todos los proyectos",
