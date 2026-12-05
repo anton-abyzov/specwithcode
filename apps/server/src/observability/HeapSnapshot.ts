@@ -9,6 +9,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
+import { pauseStallWatchdog } from "./StallWatchdog.ts";
 
 /**
  * Writes one V8 heap snapshot into `logsDir` and logs its path. A failed write
@@ -21,9 +22,15 @@ export const writeHeapSnapshot = Effect.fn("server.heapSnapshot", { root: true }
     const timestamp = DateTime.formatIso(yield* DateTime.now).replaceAll(":", "-");
     const path = NodePath.join(logsDir, `server-${process.pid}-${timestamp}.heapsnapshot`);
     yield* Effect.annotateCurrentSpan({ path });
-    yield* Effect.try(() => NodeV8.writeHeapSnapshot(path)).pipe(
-      Effect.tapError(() => fs.remove(path, { force: true }).pipe(Effect.ignore)),
-    );
+    yield* Effect.try(() => {
+      // The write blocks the event loop for as long as it takes; that is not a stall.
+      const resume = pauseStallWatchdog();
+      try {
+        return NodeV8.writeHeapSnapshot(path);
+      } finally {
+        resume();
+      }
+    }).pipe(Effect.tapError(() => fs.remove(path, { force: true }).pipe(Effect.ignore)));
     yield* Effect.logInfo("Wrote heap snapshot.", { path });
   },
   Effect.catch((cause) => Effect.logWarning("Failed to write heap snapshot.", { cause })),

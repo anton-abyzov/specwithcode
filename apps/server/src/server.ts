@@ -174,6 +174,8 @@ import * as SourceControlRepositoryService from "./sourceControl/SourceControlRe
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as Observability from "./observability/Observability.ts";
 import * as HeapSnapshot from "./observability/HeapSnapshot.ts";
+import * as ProcessExitGuard from "./observability/ProcessExitGuard.ts";
+import * as StallWatchdog from "./observability/StallWatchdog.ts";
 import * as DiskSpaceMonitor from "./observability/DiskSpaceMonitor.ts";
 import * as EventLoopMonitor from "./observability/EventLoopMonitor.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
@@ -333,6 +335,8 @@ const HTTP_PREEMPTIVE_SHUTDOWN_GRACE_MS = 0;
 const layerResourceAttribution = ResourceAttribution.layer;
 const layerApplicationObservability = Layer.mergeAll(
   EventLoopMonitor.layer,
+  // An exit that starts must also finish; see ProcessExitGuard.
+  ProcessExitGuard.layer,
   // A full disk stalls the event loop long before writes fail outright, so
   // clients get one storage status instead of a cascade of timeouts.
   DiskSpaceMonitor.layer,
@@ -1709,6 +1713,8 @@ const layerMakeServer = Layer.unwrap(
       // Forgets the link of a machine its owner deregistered from another device.
       ConnectLinkWatch.layerWatch,
       HeapSnapshot.layer,
+      // Watches the event loop from another thread; arms once the server is active.
+      StallWatchdog.layer,
     );
 
     // @effect-diagnostics-next-line anyUnknownInErrorContext:off

@@ -38,6 +38,11 @@ import {
 } from "@specweave-studio/shared/teamRules";
 
 import packageJson from "../../package.json" with { type: "json" };
+import {
+  appendServerLifecycleSync,
+  serverLifecycleErrorFields,
+  serverLifecycleRole,
+} from "../observability/serverLifecycleLog.ts";
 
 export const CRASH_INSTALL_ID_FILE = "crash-install-id";
 export const PENDING_CRASH_REPORTS_DIR = "crash-reports";
@@ -338,6 +343,15 @@ export function installFatalCrashReportMonitor(
   proc.on("uncaughtExceptionMonitor", (error, origin) => {
     try {
       const paths = resolveCrashReportPathsSync({ argv: proc.argv, env: proc.env, homeDir });
+      // The local record comes first and does not depend on the crash report
+      // switch: it never leaves the machine, and without it nothing here says
+      // which error ended the process.
+      appendServerLifecycleSync(NodePath.join(paths.stateDir, "logs"), {
+        pid: proc.pid,
+        kind: "fatal",
+        role: serverLifecycleRole(proc.argv),
+        ...serverLifecycleErrorFields(error),
+      });
       recordFatalCrashReportSync({
         kind: origin === "unhandledRejection" ? "unhandled_rejection" : "uncaught_exception",
         error,
