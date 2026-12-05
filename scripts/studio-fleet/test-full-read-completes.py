@@ -89,6 +89,10 @@ def prepare(path, number):
         for table, rows in additive_migrations.FIXTURES[number].items():
             if table in tables:
                 present = columns(db, table)
+                # A smaller fixture table (test-update.py's) gains the columns the migration reads.
+                for column in [column for column in rows[0] if column not in present]:
+                    steps.append(('ALTER TABLE "%s" ADD COLUMN "%s"' % (table, column), []))
+                    present.append(column)
             else:
                 steps.append((table_sql(number, table), []))
                 memory = sqlite3.connect(':memory:')

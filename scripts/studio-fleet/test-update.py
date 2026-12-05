@@ -16,7 +16,7 @@ DISK=__import__('collections').namedtuple('DiskUsage','total used free')
 # What every apply now asks of launchd for its restart: the job unloaded (the copy is taken then) and loaded again.
 RESTART=['bootout','bootstrap']
 WAITING_SCHEMA="""
-CREATE TABLE projection_projects(project_id TEXT PRIMARY KEY, title TEXT, workspace_root TEXT NOT NULL DEFAULT '', deleted_at TEXT);
+CREATE TABLE projection_projects(project_id TEXT PRIMARY KEY, title TEXT);
 CREATE TABLE projection_threads(thread_id TEXT PRIMARY KEY);
 CREATE TABLE projection_state(projector TEXT PRIMARY KEY, last_applied_sequence INTEGER, updated_at TEXT);
 CREATE TABLE orchestration_events(sequence INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, stream_id TEXT NOT NULL, event_type TEXT NOT NULL, payload_json TEXT NOT NULL);
@@ -36,7 +36,7 @@ def waiting_fixture(state):
  """Two idle threads; t-wait waits on a usage limit, t-idle is finished."""
  state.mkdir(parents=True,exist_ok=True)
  db=sqlite3.connect(state/'statev2.sqlite');db.executescript(WAITING_SCHEMA)
- db.execute("INSERT INTO projection_projects(project_id, title, workspace_root) VALUES ('p1','Project','/work/p1')")
+ db.execute("INSERT INTO projection_projects VALUES ('p1','Project')")
  for thread in ['t-wait','t-idle']:
   db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?)",(thread,'p1','2026-10-11T03:00:00Z','{"limit":"waiting"}' if thread=='t-wait' else '{}'))
   db.execute("INSERT INTO orchestration_v2_projection_messages VALUES (?,?,?)",('m-'+thread,thread,'synthetic-private-message'))
@@ -394,10 +394,10 @@ class WaitingThreadActivity(unittest.TestCase):
  def test_a_project_event_never_excuses_another_project_or_a_thread(self):
   for statement in ["UPDATE projection_projects SET title='renamed' WHERE project_id='p2'",
                     "UPDATE orchestration_v2_projection_threads SET payload_json='edited' WHERE thread_id='t-idle'",
-                    "INSERT INTO projection_projects(project_id, title) VALUES ('p3','New')",
+                    "INSERT INTO projection_projects VALUES ('p3','New')",
                     "DELETE FROM projection_projects WHERE project_id='p2'"]:
    with self.subTest(statement=statement):
-    self.setUp();mutate_state(self.state,"INSERT INTO projection_projects(project_id, title) VALUES ('p2','Other')")
+    self.setUp();mutate_state(self.state,"INSERT INTO projection_projects VALUES ('p2','Other')")
     before=REAL_ROWS_SNAPSHOT(self.state)
     self.project_save();mutate_state(self.state,statement)
     rows,carried=REAL_ROWS_SINCE(self.state,before)
