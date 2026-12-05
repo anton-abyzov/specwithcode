@@ -900,4 +900,50 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     expect(reqLog).toMatchObject({ code: 1000, reason: "reconnect_requested" });
     expect(typeof reqLog.durationMs).toBe("number");
   });
+
+  it("bounds pending group waits so a hung tabs.group() cannot stall reconnect and fails closed on reconciliation error", async () => {
+    vi.useFakeTimers();
+    const { chrome } = await startWorker();
+    await tick();
+    const ws1 = FakeWebSocket.opened[0];
+    ws1.open();
+    ws1.welcome({ keptAgentTabs: [] });
+
+    // Hung tabs.group() never resolves.
+    chrome.tabs.group = () => new Promise(() => {});
+    ws1.emit("message", {
+      data: JSON.stringify({
+        id: 1,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: 70 }, "1.3"],
+      }),
+    });
+    await tick();
+
+    ws1.serverClose(1006);
+    // Retry fires at 1.5s, then hits the 2s bounded wait on pendingGroupWork and still connects.
+    await tick(1_500);
+    expect(FakeWebSocket.opened).toHaveLength(1);
+    await tick(2_100);
+    const ws2 = FakeWebSocket.opened[1];
+    expect(ws2).toBeDefined();
+    ws2.open();
+
+    // If tabGroups.query throws during welcome reconciliation, restored tabs fail closed.
+    chrome.tabGroups.query = async () => {
+      throw new Error("tabGroups unavailable");
+    };
+    ws2.welcome({ keptAgentTabs: [70] });
+    ws2.emit("message", {
+      data: JSON.stringify({
+        id: 2,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: 70 }, "1.3"],
+      }),
+    });
+    await tick(2_100);
+    const cmdResp = ws2.sent.find((m) => m.id === 2);
+    expect(cmdResp?.error).toMatch(/removed from the SpecWithCode group/i);
+    expect(ws2.sent.some((m) => m.method === "tab_released" && m.params?.tabId === 70)).toBe(true);
+  });
 });

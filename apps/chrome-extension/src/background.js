@@ -89,6 +89,20 @@ let shownPhase = "not_paired";
 let generation = 0;
 /** Tracks in-flight tab-group creation/naming across transient teardowns so reconnect pruning waits for it. */
 let pendingGroupWork = Promise.resolve();
+const PENDING_GROUP_WAIT_MS = 2_000;
+
+function waitForPendingGroupWork(timeoutMs = PENDING_GROUP_WAIT_MS) {
+  let timer;
+  const settled = pendingGroupWork.catch(() => {});
+  return Promise.race([
+    settled,
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, timeoutMs);
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
 
 function targetTabIdForCommand(method, args) {
   if (
@@ -344,7 +358,7 @@ function teardown(reason, { preserveGroups = false } = {}) {
   groups = null;
   if (currentGroups) {
     currentGroups.dispose({ ungroup: !preserveGroups });
-    const work = currentGroups.whenIdle();
+    const work = Promise.resolve(currentGroups.whenIdle()).catch(() => {});
     pendingGroupWork = pendingGroupWork.then(
       () => work,
       () => work,
@@ -354,7 +368,11 @@ function teardown(reason, { preserveGroups = false } = {}) {
     persistedAgentTabs.clear();
     persistAgentTabs();
     // Even if groups was null (e.g. paused/unpaired during backoff), clear any preserved SpecWithCode group.
-    if (!currentGroups) void pendingGroupWork.then(() => cleanupStaleGroups(chrome, []));
+    if (!currentGroups) {
+      void waitForPendingGroupWork()
+        .then(() => cleanupStaleGroups(chrome, []))
+        .catch(() => {});
+    }
   }
   relay?.close(reason);
   relay = null;
@@ -454,8 +472,8 @@ async function connect() {
   setPhase("connecting");
   const currentSessionId = await ensureSessionId();
   if (run !== generation) return;
-  // Wait for any in-flight tab-group naming from a prior transient disconnect before pruning.
-  await pendingGroupWork;
+  // Wait (bounded) for any in-flight tab-group naming from a prior transient disconnect before pruning.
+  await waitForPendingGroupWork();
   if (run !== generation) return;
   // Prune any tab the user closed or dragged out of our SpecWithCode group while disconnected.
   if (persistedAgentTabs.size > 0) {
@@ -562,7 +580,9 @@ async function connect() {
       });
       if (keptAgentTabs.length) groups.adopt(keptAgentTabs);
       // Ungroup any leftover SpecWithCode group tabs the service did not keep (e.g. after server restart).
-      void pendingGroupWork.then(() => cleanupStaleGroups(chrome, keptAgentTabs));
+      void waitForPendingGroupWork()
+        .then(() => cleanupStaleGroups(chrome, keptAgentTabs))
+        .catch(() => {});
       const pendingRestored = new Set(keptAgentTabs);
       const rejectedRestored = new Set();
       let reconcileDone = Promise.resolve();
@@ -593,27 +613,28 @@ async function connect() {
       });
       // Reconcile restored tabs after listeners are installed: if the user dragged a tab out or
       // closed it during the WebSocket handshake, release it on the service immediately and block
-      // any command targeting it while the check is in flight.
+      // any command targeting it while the check is in flight. Fail closed on error.
       if (keptAgentTabs.length) {
         const currentRelay = relay;
         const currentGroups = groups;
-        reconcileDone = pendingGroupWork
-          .then(() => filterTabsInOurGroups(chrome, keptAgentTabs))
-          .then((stillInGroup) => {
-            if (socket !== ws || relay !== currentRelay) return;
-            const valid = new Set(stillInGroup);
-            let changed = false;
-            for (const tabId of keptAgentTabs) {
-              if (!valid.has(tabId)) {
-                changed = true;
-                rejectedRestored.add(tabId);
-                persistedAgentTabs.delete(tabId);
-                currentGroups.remove(tabId);
-                currentRelay.detachTab(tabId);
-              }
+        const releaseInvalid = (validSet) => {
+          if (socket !== ws || relay !== currentRelay) return;
+          let changed = false;
+          for (const tabId of keptAgentTabs) {
+            if (!validSet.has(tabId)) {
+              changed = true;
+              rejectedRestored.add(tabId);
+              persistedAgentTabs.delete(tabId);
+              currentGroups.remove(tabId);
+              currentRelay.detachTab(tabId);
             }
-            if (changed) persistAgentTabs();
-          })
+          }
+          if (changed) persistAgentTabs();
+        };
+        reconcileDone = waitForPendingGroupWork()
+          .then(() => filterTabsInOurGroups(chrome, keptAgentTabs))
+          .then((stillInGroup) => releaseInvalid(new Set(stillInGroup)))
+          .catch(() => releaseInvalid(new Set()))
           .finally(() => {
             pendingRestored.clear();
           });
