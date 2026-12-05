@@ -253,7 +253,8 @@ export type ProjectChange = typeof ProjectChange.Type;
 export const ProjectCreatePayload = Schema.Struct({
   kind: Schema.optional(Schema.Literals(["code", "personal"])),
   title: TrimmedNonEmptyString,
-  workspaceRoot: TrimmedNonEmptyString,
+  /** The folder to attach; null makes a project with no folder. */
+  workspaceRoot: Schema.NullOr(TrimmedNonEmptyString),
   createWorkspaceRootIfMissing: Schema.optional(Schema.Boolean),
   defaultModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   scripts: Schema.optional(Schema.Array(ProjectScript)),

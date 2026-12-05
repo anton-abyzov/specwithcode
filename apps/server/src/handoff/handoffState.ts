@@ -514,7 +514,8 @@ export interface LinkableProject {
   readonly id: ProjectId;
   readonly title: string;
   readonly deletedAt?: string | null | undefined;
-  readonly workspaceRoot: string;
+  /** `null` when the project has no folder: it is never matched for a handoff. */
+  readonly workspaceRoot: string | null;
   readonly workspaceSettings?:
     | {
         readonly logicalProject?:
@@ -555,6 +556,7 @@ export function linkedLocalProject<P extends LinkableProject>(
   const linked = projects.filter(
     (project) =>
       (project.deletedAt ?? null) === null &&
+      project.workspaceRoot !== null &&
       lists(project, sourceEnvironmentId, sourceProjectId) &&
       lists(project, selfEnvironmentId, project.id),
   );

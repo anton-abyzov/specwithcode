@@ -529,7 +529,10 @@ export const layer = Layer.effect(
             return yield* refuse(
               "A report reference names a report of this machine under .specweave/increments/<increment>/reports/.",
             );
-        const reportRoot = Option.isSome(project) ? project.value.workspaceRoot : undefined;
+        // Reports live under an attached folder's increments; a project with none has no reports.
+        const reportRoot = Option.isSome(project)
+          ? (project.value.workspaceRoot ?? undefined)
+          : undefined;
         for (const ref of message.refs)
           if (ref.kind === "report") {
             const readable =

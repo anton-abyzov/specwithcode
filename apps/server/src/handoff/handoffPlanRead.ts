@@ -351,7 +351,9 @@ export const makeHandoffPlanRead =
         (candidate): Effect.Effect<HandoffThreadFact> =>
           Effect.gen(function* () {
             const { shell, project } = candidate;
-            const cwd = shell.worktreePath ?? project?.workspaceRoot ?? null;
+            // A project with no folder measures nothing: it cannot be handed off yet (1647).
+            const projectRoot = project?.workspaceRoot ?? null;
+            const cwd = shell.worktreePath ?? projectRoot;
             const folder =
               cwd === null
                 ? { unsaved: false, broken: null as string | null }
@@ -363,10 +365,10 @@ export const makeHandoffPlanRead =
               ? { kind: "error", message: PROJECT_UNREAD }
               : (checks.get(shell.id) ?? { kind: "skipped" });
             const measure =
-              !input.measure || cwd === null || project === null || folder.broken !== null
+              !input.measure || cwd === null || projectRoot === null || folder.broken !== null
                 ? null
                 : yield* Effect.tryPromise(async () => {
-                    const repositoryPath = await repositoryPathFor(project.workspaceRoot, cwd);
+                    const repositoryPath = await repositoryPathFor(projectRoot, cwd);
                     return measureTravel({
                       cwd,
                       threadId: shell.id,

@@ -69,7 +69,8 @@ export const projectMutationOperation = Effect.fn("projectMutationOperation")(fu
         const current = yield* projects.getById(mutation.projectId);
         if (
           Option.isSome(current) &&
-          !sameRoot(current.value.workspaceRoot, mutation.workspaceRoot)
+          (current.value.workspaceRoot === null ||
+            !sameRoot(current.value.workspaceRoot, mutation.workspaceRoot))
         )
           return yield* new ProjectFolderChangeError({
             projectId: mutation.projectId,

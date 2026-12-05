@@ -102,6 +102,8 @@ interface HarnessOptions {
   readonly threadReadFailsOnRecheck?: boolean;
   readonly continuation?: "queued" | "fails" | "dies";
   readonly projectMissing?: boolean;
+  /** The project has no folder attached. */
+  readonly projectFolderless?: boolean;
   readonly projectReadFails?: boolean;
   readonly existingBranchWorktreePath?: string | null;
   readonly pathSemantics?: "win32" | "posix";
@@ -197,7 +199,9 @@ const makeHarness = (options: HarnessOptions = {}) => {
       ? (Effect.fail("simulated project read failure") as never)
       : Effect.succeed(
           id === projectId && options.projectMissing !== true
-            ? Option.some(project)
+            ? Option.some(
+                options.projectFolderless === true ? { ...project, workspaceRoot: null } : project,
+              )
             : Option.none(),
         ),
   );
@@ -640,6 +644,20 @@ describe("studio_worktree_handoff", () => {
     return Effect.gen(function* () {
       const exit = yield* Effect.exit(runHandoff(harness, { branch: "feature/no-project" }));
       expectTypedFailure(exit, { _tag: "WorktreeMcpFailure", code: "project_not_found" });
+      expect(harness.createWorktree).not.toHaveBeenCalled();
+    });
+  });
+
+  it.effect("refuses a project with no folder before touching Git", () => {
+    const harness = makeHarness({ projectFolderless: true });
+    return Effect.gen(function* () {
+      const exit = yield* Effect.exit(runHandoff(harness, { branch: "feature/no-folder" }));
+      expectTypedFailure(exit, {
+        _tag: "WorktreeMcpFailure",
+        code: "invalid_request",
+        message: expect.stringContaining("has no folder"),
+      });
+      expect(harness.localStatus).not.toHaveBeenCalled();
       expect(harness.createWorktree).not.toHaveBeenCalled();
     });
   });

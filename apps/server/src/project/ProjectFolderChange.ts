@@ -21,6 +21,7 @@
  * those binds if anything after them fails, so a refused change leaves every
  * thread where it was.
  */
+import { runtimeRootOf } from "./ProjectRuntimeRoot.ts";
 import {
   CommandId,
   ProjectFolderCheckError,
@@ -342,16 +343,17 @@ export const make = Effect.gen(function* () {
       : store.value.list({ includeDeleted: true }).pipe(
           Effect.map((rows) =>
             rows.flatMap((row) => {
-              if (row.projectId === projectId) return [];
+              if (row.projectId === projectId || row.workspaceRoot === null) return [];
+              const rowRoot = row.workspaceRoot;
               // An active owner of the folder itself is the conflicting project; a
               // deleted one is listed, since its history does not come back.
               const relation =
                 row.deletedAt !== null &&
-                roots.some((root) => relativeWithin(path, root, row.workspaceRoot) === "")
+                roots.some((root) => relativeWithin(path, root, rowRoot) === "")
                   ? ("same" as const)
-                  : roots.some((root) => strictlyInside(path, root, row.workspaceRoot))
+                  : roots.some((root) => strictlyInside(path, root, rowRoot))
                     ? ("inside" as const)
-                    : roots.some((root) => strictlyInside(path, row.workspaceRoot, root))
+                    : roots.some((root) => strictlyInside(path, rowRoot, root))
                       ? ("contains" as const)
                       : null;
               return relation === null
@@ -360,7 +362,7 @@ export const make = Effect.gen(function* () {
                     {
                       id: row.projectId,
                       title: row.title,
-                      workspaceRoot: row.workspaceRoot,
+                      workspaceRoot: rowRoot,
                       relation,
                       deleted: row.deletedAt !== null,
                       ...(row.workspaceSettings?.archived === true ? { archived: true } : {}),
@@ -535,7 +537,15 @@ export const make = Effect.gen(function* () {
         }),
         Effect.mapError(() => checkFailure(`${input.workspaceRoot} could not be read.`)),
       );
-      const currentRoot = project.workspaceRoot;
+      // Attaching a folder to a project with no folder moves its threads out of the
+      // project's app-managed folder, which stands as the current folder here.
+      const currentRoot = yield* runtimeRootOf(project).pipe(
+        Effect.flatMap((root) =>
+          root === null
+            ? Effect.fail(checkFailure("The project's app folder could not be read."))
+            : Effect.succeed(root),
+        ),
+      );
       const realPath = (folder: string) =>
         fs.realPath(folder).pipe(Effect.orElseSucceed(() => folder));
       const realTarget = normalized.exists ? yield* realPath(normalized.root) : normalized.root;
@@ -874,7 +884,9 @@ export const make = Effect.gen(function* () {
             Effect.map(Option.getOrNull),
             Effect.orElseSucceed(() => null),
             Effect.flatMap((latestProject) =>
-              latestProject !== null && latestProject.workspaceRoot === previousRoot
+              latestProject !== null &&
+              // No folder still means the old place: the attach did not land.
+              (latestProject.workspaceRoot === previousRoot || latestProject.workspaceRoot === null)
                 ? undoKeeps
                 : Effect.logWarning("project.folder.keep-undo-skipped", {
                     projectId: input.projectId,
@@ -912,7 +924,7 @@ export const make = Effect.gen(function* () {
         if (keptIds.has(thread.id)) return [];
         const cwd =
           reboundIds.get(thread.id) ??
-          (thread.worktreePath === null ? project.workspaceRoot : null);
+          (thread.worktreePath === null ? (project.workspaceRoot ?? null) : null);
         return cwd === null ? [] : [{ threadId: thread.id, cwd }];
       }),
     );

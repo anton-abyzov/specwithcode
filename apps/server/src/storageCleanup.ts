@@ -660,6 +660,8 @@ export const make = Effect.gen(function* () {
         // umbrella) must allow it; with none, the global rule decides.
         const projectIds: Array<ProjectId> = [];
         for (const project of projects) {
+          // A project with no folder is on no repository.
+          if (project.workspaceRoot === null) continue;
           const projectReal = yield* canonical(project.workspaceRoot);
           if (
             projectReal === mainReal ||

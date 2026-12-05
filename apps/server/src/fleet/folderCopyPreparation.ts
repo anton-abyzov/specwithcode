@@ -79,7 +79,7 @@ export const makeProjectIdleCheck =
         title: string | null;
         projectId: string;
         projectTitle: string | null;
-        workspaceRoot: string;
+        workspaceRoot: string | null;
         worktreePath: string | null;
         running: number;
         waitingForAnswer: number;
@@ -123,7 +123,7 @@ export const makeProjectIdleCheck =
       for (const row of rows) {
         if (
           row.projectId === id ||
-          overlaps(yield* normalized(row.workspaceRoot)) ||
+          (row.workspaceRoot !== null && overlaps(yield* normalized(row.workspaceRoot))) ||
           (row.worktreePath && overlaps(yield* normalized(row.worktreePath)))
         )
           blocking.push({ ...row, reason: busyReasonOf(row) });

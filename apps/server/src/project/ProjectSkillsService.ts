@@ -1,4 +1,5 @@
 import * as ProviderSessions from "../orchestration-v2/ProviderSessionManager.ts";
+import { runtimeRootOf } from "./ProjectRuntimeRoot.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { checkWorkflow } from "./workflowCapabilities.ts";
 /**
@@ -350,11 +351,18 @@ export const make = Effect.gen(function* () {
   /** The folder `input` names, once the project's own root and worktrees allow it. */
   const cwdFor = (
     input: Pick<ProjectSkillsReadInput, "projectId" | "cwd" | "threadId" | "userLevel">,
-    workspaceRoot: string,
+    workspaceRoot: string | null,
   ) =>
     Effect.gen(function* () {
       // The machine-wide view: every agent scans the home folder, so only user-level skills show.
       if (input.userLevel === true) return home;
+      // The project's app-managed folder could not be made: nothing else may stand in for it.
+      if (workspaceRoot === null) {
+        return yield* new ProjectSkillsReadError({
+          projectId: input.projectId,
+          reason: "cwd_not_allowed",
+        });
+      }
       const worktrees =
         input.cwd === undefined || path.resolve(input.cwd) === path.resolve(workspaceRoot)
           ? []
@@ -390,7 +398,8 @@ export const make = Effect.gen(function* () {
         );
       if (Option.isNone(project))
         return yield* new ProjectSkillsReadError({ projectId, reason: "project_not_found" });
-      return project.value.workspaceRoot;
+      // A project with no folder runs its agents in its app-managed folder: its skills are read there.
+      return yield* runtimeRootOf({ id: projectId, workspaceRoot: project.value.workspaceRoot });
     });
 
   const resolveCwd = (
@@ -433,12 +442,16 @@ export const make = Effect.gen(function* () {
           reason: "project_not_found",
         });
       }
-      const workspaceRoot = project.value.workspaceRoot;
+      const workspaceRoot = yield* runtimeRootOf({
+        id: input.projectId,
+        workspaceRoot: project.value.workspaceRoot,
+      });
       const now = yield* Clock.currentTimeMillis;
       // A folder answered recently was allowed then; reuse it before any
       // thread lookup, so reopening the popover costs no database read.
-      if (input.refresh !== true) {
-        const target = path.resolve(input.userLevel === true ? home : (input.cwd ?? workspaceRoot));
+      const cachedFolder = input.userLevel === true ? home : (input.cwd ?? workspaceRoot);
+      if (input.refresh !== true && cachedFolder !== null) {
+        const target = path.resolve(cachedFolder);
         for (const entry of (yield* Ref.get(cache)).values())
           if (
             entry.projectId === input.projectId &&

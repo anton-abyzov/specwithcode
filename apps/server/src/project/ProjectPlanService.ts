@@ -1,4 +1,5 @@
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
+import { runtimeRootOf } from "./ProjectRuntimeRoot.ts";
 import { stringifyJson } from "../json.ts";
 import { sha256 } from "../nodeCrypto.ts";
 import * as DateTime from "effect/DateTime";
@@ -192,11 +193,15 @@ const make = Effect.gen(function* () {
     Effect.gen(function* () {
       const project = yield* requireProject(projectId);
       const { document, revision } = stored;
+      const planFolder = project.workspaceRoot;
+      // A SpecWeave plan lives in an attached folder; with none it reads as unavailable.
+      if (document.authority.kind === "specweave" && planFolder === null)
+        return yield* fail(projectId, "source_invalid");
       const external =
-        document.authority.kind === "specweave"
+        document.authority.kind === "specweave" && planFolder !== null
           ? yield* readExternal({
               projectId,
-              workspaceRoot: project.workspaceRoot,
+              workspaceRoot: planFolder,
               approvedFolders: project.workspaceSettings?.environment.additionalFolders ?? [],
               authority: document.authority,
             })
@@ -480,7 +485,11 @@ const make = Effect.gen(function* () {
             finishedAt: null,
             outcome: "unknown",
             command: task.verification,
-            workspaceRoot: project.workspaceRoot,
+            workspaceRoot:
+              (yield* runtimeRootOf({
+                id: project.projectId,
+                workspaceRoot: project.workspaceRoot,
+              })) ?? "",
             exitCode: null,
             stdout: "",
             stderr: "",

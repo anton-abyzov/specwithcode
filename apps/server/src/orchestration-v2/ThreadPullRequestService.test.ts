@@ -37,7 +37,7 @@ import { SWEEP_SHELL_SNAPSHOT_MAX_AGE_MS } from "./ShellSnapshotCache.ts";
 describe("ThreadPullRequestServiceV2 project guard", () => {
   it.effect("discovers a repository from a project shell without enrichment", () =>
     Effect.gen(function* () {
-      const project: OrchestrationProjectShell = {
+      const project: OrchestrationProjectShell & { readonly workspaceRoot: string } = {
         id: ProjectId.make("project-1"),
         title: "Project",
         workspaceRoot: "/workspace/project",
@@ -78,7 +78,7 @@ describe("ThreadPullRequestServiceV2 project guard", () => {
 
   it.effect("refreshes the cached repository identity only when asked", () =>
     Effect.gen(function* () {
-      const project: OrchestrationProjectShell = {
+      const project: OrchestrationProjectShell & { readonly workspaceRoot: string } = {
         id: ProjectId.make("project-1"),
         title: "Project",
         workspaceRoot: "/workspace/project",

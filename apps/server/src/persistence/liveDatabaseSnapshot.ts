@@ -320,12 +320,16 @@ export interface SnapshotLiveDatabaseOptions {
  * self-contained rollback-journal database, checked with `quick_check`, and
  * published only once complete.
  *
- * The backup copies every page in one step (`rate: -1`). In steps of a few
+ * The backup copies every page in one step (`rate: ALL_PAGES_PER_STEP`; Node 22
+ * refuses SQLite's `-1`). In steps of a few
  * pages SQLite starts over whenever the service writes between two steps, so
  * a busy multi-gigabyte database is never copied. Before any file is made the
  * destination must have the database's size plus `snapshotHeadroom` free.
  * Each attempt writes its own partial file and removes it when it fails.
  */
+/** More pages than any SQLite database holds, so one backup step copies everything. */
+const ALL_PAGES_PER_STEP = 2_147_483_647;
+
 export async function snapshotLiveDatabase(
   dbPath: string,
   outputPath: string,
@@ -352,7 +356,9 @@ export async function snapshotLiveDatabase(
     NodeFS.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const partial = `${target}${PARTIAL_MARK}${process.pid}-${randomBytes(4).toString("hex")}`;
     try {
-      await (options.backup ?? NodeSqlite.backup)(source, partial, { rate: -1 });
+      await (options.backup ?? NodeSqlite.backup)(source, partial, {
+        rate: ALL_PAGES_PER_STEP,
+      });
       const { quickCheck, pages } = await checkDatabaseCopy(partial, { makeSelfContained: true });
       if (quickCheck !== "ok") {
         throw new Error(`The snapshot failed PRAGMA quick_check: ${quickCheck}`);

@@ -80,9 +80,14 @@ export const make = Effect.gen(function* () {
   const registeredProjectRoots = projects.list().pipe(
     Effect.orElseSucceed((): ReadonlyArray<ProjectStore.ProjectRow> => []),
     Effect.flatMap((rows) =>
-      Effect.forEach(rows, (row) => canonicalRoot(row.workspaceRoot), {
-        concurrency: "unbounded",
-      }),
+      // A project with no folder adds nothing to the boundary.
+      Effect.forEach(
+        rows.flatMap((row) => (row.workspaceRoot === null ? [] : [row.workspaceRoot])),
+        canonicalRoot,
+        {
+          concurrency: "unbounded",
+        },
+      ),
     ),
     Effect.map((roots) => roots.filter((root): root is string => root !== null)),
   );

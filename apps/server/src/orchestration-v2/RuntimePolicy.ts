@@ -36,6 +36,8 @@ import {
   type ProviderAdapterV2RuntimePolicy as ProviderAdapterV2RuntimePolicyType,
 } from "./ProviderAdapter.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import * as ServerConfig from "../config.ts";
+import { ensureProjectRuntimeRoot } from "../project/ProjectRuntimeRoot.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { projectUsesWorktrees } from "../mcp/toolkits/project/launchWorkspace.ts";
 
@@ -126,6 +128,18 @@ export const layerFromProjectStore: Layer.Layer<
     // consults through the studio-code tool. Read again per turn when the
     // layer was built before the registry.
     const builtProviderRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
+    const serverConfig = yield* Effect.serviceOption(ServerConfig.ServerConfig);
+    const managedRuntimeRoot = (projectId: string) =>
+      Option.isNone(serverConfig)
+        ? Effect.fail("This project has no folder and the app's data folder is unknown.")
+        : Effect.tryPromise({
+            try: () =>
+              ensureProjectRuntimeRoot(serverConfig.value.baseDir, {
+                id: projectId,
+                workspaceRoot: null,
+              }),
+            catch: (cause) => String(cause),
+          });
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
         const settings = yield* serverSettings.getSettings.pipe(
@@ -167,7 +181,23 @@ export const layerFromProjectStore: Layer.Layer<
                 ),
               )
             : null;
-        const cwd = localProject === null ? worktreePath! : localProject.workspaceRoot;
+        // A project with no folder runs in its app-managed folder, made now if needed;
+        // never in the home folder or wherever the server process happens to be.
+        const cwd =
+          localProject === null
+            ? worktreePath!
+            : localProject.workspaceRoot !== null
+              ? localProject.workspaceRoot
+              : yield* managedRuntimeRoot(localProject.projectId).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new RuntimePolicyResolveError({
+                        projectId: input.thread.projectId,
+                        providerInstanceId: input.modelSelection.instanceId,
+                        cause,
+                      }),
+                  ),
+                );
         // Every provider turn passes here, whichever entry point started it, so
         // this is where Team rules hold. Refused, never lowered silently: the
         // message says what to change and the stored mode stays as it was.
@@ -223,6 +253,7 @@ export const layerFromProjectStore: Layer.Layer<
                 resolveProjectSettings(settings, input.thread.projectId, localProject),
               )
             : threadFolderProject !== null &&
+                threadFolderProject.workspaceRoot !== null &&
                 worktreePath !== null &&
                 !isInsideFolder(threadFolderProject.workspaceRoot, worktreePath)
               ? threadFolderProject.workspaceRoot

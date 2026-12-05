@@ -241,14 +241,16 @@ const make = Effect.gen(function* () {
     }
     const reviewer = resolution.reviewer;
     const increment = yield* sourceIncrement(source);
+    // A project with no folder and a source with no worktree have nowhere to read rounds from.
+    const roundsRoot = source.worktreePath ?? project.workspaceRoot;
     const recordedRounds =
-      increment?.specPath == null
+      increment?.specPath == null || roundsRoot === null
         ? null
         : yield* Effect.promise(() =>
             // The rounds of this branch only: a sibling pull request's are its own.
             readBranchReviewRounds({
               specPath: increment.specPath!,
-              root: source.worktreePath ?? project.workspaceRoot,
+              root: roundsRoot,
               branch: source.branch,
             }),
           );

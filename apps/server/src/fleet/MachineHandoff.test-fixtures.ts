@@ -127,7 +127,7 @@ const makeHarness = (
     /** Runs inside an existing copy's update, as work starting elsewhere would. */
     duringExistingCopyUpdate: null as Effect.Effect<void> | null,
     starts: [] as Array<{ commandId: string; projectId: string; prompt: string }>,
-    creations: [] as string[],
+    creations: [] as Array<string | null>,
     sendAttempts: [] as string[],
     launchFailure: options.launchFailure ?? false,
     preflights: 0,

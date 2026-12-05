@@ -873,7 +873,7 @@ const recoveryScenario = (
             ],
           });
           progressPath = NodePath.join(
-            h.projects.get(input.projectId)!.workspaceRoot,
+            h.projects.get(input.projectId)!.workspaceRoot!,
             "progress.ts",
           );
           NodeFS.writeFileSync(progressPath, "export const progress = 993;\n");

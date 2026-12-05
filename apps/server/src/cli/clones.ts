@@ -71,7 +71,7 @@ const refuse = (reason: string) => new ClonesSweepError({ reason });
 
 interface StoreRows extends WorktreeOwnerRows {
   readonly registered: ReadonlyArray<{
-    readonly workspace_root: string;
+    readonly workspace_root: string | null;
     readonly workspace_settings_json: string | null;
   }>;
 }

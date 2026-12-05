@@ -86,11 +86,11 @@ const setup = (
     Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
     Layer.mock(Project.ProjectService)({
       create: (input) =>
-        input.workspaceRoot === registered.workspaceRoot
+        input.workspaceRoot === registered.workspaceRoot && input.workspaceRoot !== null
           ? Effect.fail(
               new Project.ProjectConflictError({
                 projectId: input.projectId,
-                workspaceRoot: input.workspaceRoot,
+                workspaceRoot: input.workspaceRoot!,
                 conflictingProjectId: registeredId,
               }),
             )
@@ -114,7 +114,7 @@ const setup = (
         if (options.folderFails !== undefined) return Effect.fail(options.folderFails);
         return Effect.succeed({
           projectId: createdId,
-          workspaceRoot: created.workspaceRoot,
+          workspaceRoot: created.workspaceRoot!,
           ...(options.existingFolder ? { existing: true } : {}),
           ...(options.commitError === undefined ? {} : { commitError: options.commitError }),
         });

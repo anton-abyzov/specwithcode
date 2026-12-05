@@ -16,6 +16,10 @@
 import * as NodeFSP from "node:fs/promises";
 // @effect-diagnostics-next-line nodeBuiltinImport:off - plain helpers shared by promise and Effect callers.
 import * as NodePath from "node:path";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+
+import * as ServerConfig from "../config.ts";
 
 export const PROJECT_WORKSPACES_FOLDER = "project-workspaces";
 
@@ -44,13 +48,36 @@ export const projectRuntimeRoot = (
   project: { readonly id: string; readonly workspaceRoot: string | null },
 ): string => project.workspaceRoot ?? managedProjectWorkspace(baseDir, project.id);
 
-/** {@link projectRuntimeRoot}, making the managed folder (owner-only) when it is used. */
+/** {@link projectRuntimeRoot}, making the managed folder (owner-only, with `.specweave/`) when it is used. */
 export const ensureProjectRuntimeRoot = async (
   baseDir: string,
   project: { readonly id: string; readonly workspaceRoot: string | null },
 ): Promise<string> => {
   if (project.workspaceRoot !== null) return project.workspaceRoot;
   const folder = managedProjectWorkspace(baseDir, project.id);
-  await NodeFSP.mkdir(folder, { recursive: true, mode: 0o700 });
+  // Its `.specweave/` holds what the app saves for the project (sheets, documents,
+  // designs), which is only ever written where that folder exists.
+  await NodeFSP.mkdir(NodePath.join(folder, ".specweave"), { recursive: true, mode: 0o700 });
+  await NodeFSP.chmod(folder, 0o700);
   return folder;
 };
+
+/**
+ * {@link ensureProjectRuntimeRoot} for Effect callers, with the data folder read from
+ * ServerConfig. Null when the project has no folder and either the data folder is not
+ * known (layers built without ServerConfig) or the managed folder cannot be made; the
+ * caller then skips its work or refuses, and never falls back to another folder.
+ */
+export const runtimeRootOf = (project: {
+  readonly id: string;
+  readonly workspaceRoot: string | null;
+}): Effect.Effect<string | null> =>
+  project.workspaceRoot !== null
+    ? Effect.succeed(project.workspaceRoot)
+    : Effect.gen(function* () {
+        const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
+        if (Option.isNone(config)) return null;
+        return yield* Effect.tryPromise(() =>
+          ensureProjectRuntimeRoot(config.value.baseDir, project),
+        ).pipe(Effect.orElseSucceed(() => null));
+      });

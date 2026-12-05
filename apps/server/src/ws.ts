@@ -1,4 +1,5 @@
 import { teamRulesReachRefusal } from "@specweave-studio/shared/teamRules";
+import { runtimeRootOf } from "./project/ProjectRuntimeRoot.ts";
 import { currentTeamRules } from "./teamRules/TeamRules.ts";
 import * as ProjectRuntimeAccess from "./project/ProjectRuntimeAccess.ts";
 import * as TemporaryProjects from "./project/TemporaryProjects.ts";
@@ -858,22 +859,27 @@ const enrichProjectShells = Effect.fn("ws.orchestrationV2.enrichProjectShells")(
           // loadSnapshot, so later identity completions push refreshed
           // shells for multi-env grouping without blocking the initial
           // snapshot or completion marker on slow git probes.
-          projectEnrichment.getAvailable(project.workspaceRoot).pipe(
-            Effect.map((enrichment) => ({
-              project: {
-                ...project,
-                repositoryIdentity: enrichment.repositoryIdentity,
-              },
-              repositoryIdentityResolved: enrichment.repositoryIdentityResolved,
-            })),
-          ),
+          // A project with no folder has no repository to look up.
+          project.workspaceRoot === null
+            ? Effect.succeed({ project, repositoryIdentityResolved: false })
+            : projectEnrichment.getAvailable(project.workspaceRoot).pipe(
+                Effect.map((enrichment) => ({
+                  project: {
+                    ...project,
+                    repositoryIdentity: enrichment.repositoryIdentity,
+                  },
+                  repositoryIdentityResolved: enrichment.repositoryIdentityResolved,
+                })),
+              ),
         { concurrency: 16 },
       ).pipe(
         Effect.map((enriched) => ({
           projects: enriched.map((entry) => entry.project),
-          resolvedRepositoryIdentityRoots: enriched
-            .filter((entry) => entry.repositoryIdentityResolved)
-            .map((entry) => entry.project.workspaceRoot),
+          resolvedRepositoryIdentityRoots: enriched.flatMap((entry) =>
+            entry.repositoryIdentityResolved && entry.project.workspaceRoot !== null
+              ? [entry.project.workspaceRoot]
+              : [],
+          ),
         })),
       ),
     ),
@@ -1215,7 +1221,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
           );
           const snapshotSequence = yield* applicationEvents.latestApplicationSequence;
           const changedProjects = (yield* projects.listShells()).flatMap((project) =>
-            identities.has(project.workspaceRoot)
+            project.workspaceRoot !== null && identities.has(project.workspaceRoot)
               ? [{ ...project, repositoryIdentity: identities.get(project.workspaceRoot) ?? null }]
               : [],
           );
@@ -1579,7 +1585,20 @@ const layerWsRpc = (
                 message: `Project ${projectId} was not found.`,
               }),
             ),
-          onSome: Effect.succeed,
+          // ACP sessions of a project with no folder live in its app-managed folder.
+          onSome: (found) =>
+            runtimeRootOf(found).pipe(
+              Effect.flatMap((root) =>
+                root === null
+                  ? Effect.fail(
+                      new AcpRegistryOperationError({
+                        reason: "project_not_found",
+                        message: `Project ${projectId} has no folder this machine can use.`,
+                      }),
+                    )
+                  : Effect.succeed({ ...found, workspaceRoot: root }),
+              ),
+            ),
         });
       });
 
@@ -2754,7 +2773,13 @@ const layerWsRpc = (
         [WS_METHODS.modsList]: (_input) => studioMods.list,
         [WS_METHODS.modsSpecweave]: (_input) =>
           projectStore.list().pipe(
-            Effect.flatMap((rows) => readSharedSpecweaveProgress(rows)),
+            Effect.flatMap((rows) =>
+              readSharedSpecweaveProgress(
+                rows.flatMap((row) =>
+                  row.workspaceRoot === null ? [] : [{ ...row, workspaceRoot: row.workspaceRoot }],
+                ),
+              ),
+            ),
             Effect.mapError(
               (cause) => new ModsError({ detail: "Could not read SpecWeave progress.", cause }),
             ),
@@ -3173,10 +3198,16 @@ const layerWsRpc = (
                 resource: input.resource,
               });
             }
+            const assetRoot = thread.thread.worktreePath ?? (yield* runtimeRootOf(project.value));
+            if (assetRoot === null) {
+              return yield* new AssetWorkspaceContextNotFoundError({
+                resource: input.resource,
+              });
+            }
             return yield* issueAssetUrl({
               resource: input.resource,
               variant: input.variant,
-              workspaceRoot: thread.thread.worktreePath ?? project.value.workspaceRoot,
+              workspaceRoot: assetRoot,
             });
           }),
         [WS_METHODS.assetsPersistChatAttachments]: (input) =>

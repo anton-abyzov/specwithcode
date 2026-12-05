@@ -90,6 +90,10 @@ const readCloneUrl = Effect.fn("mcp.addToMachine.readCloneUrl")(function* (proje
     yield* projects.getById(projectId).pipe(Effect.mapError(unavailable)),
   );
   if (project === undefined) return yield* invalid("The project was not found.");
+  // A project with no folder has nothing to clone or copy yet (1647 adds metadata-only linking).
+  const workspaceRoot = project.workspaceRoot;
+  if (workspaceRoot === null)
+    return yield* invalid("This project has no folder. Attach a folder first.");
   // A checkout added a moment ago may have no cached identity yet.
   const identity =
     project.repositoryIdentity ??
@@ -97,12 +101,15 @@ const readCloneUrl = Effect.fn("mcp.addToMachine.readCloneUrl")(function* (proje
       Effect.flatMap(
         Option.match({
           onNone: () => Effect.succeed(null),
-          onSome: (resolver) => resolver.resolve(project.workspaceRoot, { refresh: true }),
+          onSome: (resolver) => resolver.resolve(workspaceRoot, { refresh: true }),
         }),
       ),
     ));
   // No remote another machine could clone (or no Git at all): the folder is copied instead.
-  return { project, cloneUrl: identity == null ? null : cloneUrlOf(identity) };
+  return {
+    project: { ...project, workspaceRoot },
+    cloneUrl: identity == null ? null : cloneUrlOf(identity),
+  };
 });
 
 /** What the agent does about the secret files a folder copy left here. */
@@ -289,7 +296,8 @@ export const addProjectToMachine = Effect.fn("mcp.addProjectToMachine")(function
     yield* linkedOrFail({
       sourceId: source.project.id,
       machine,
-      copy: created,
+      // Created at the clone, so a copy that came back without a folder is still there.
+      copy: { id: created.id, workspaceRoot: created.workspaceRoot ?? cloned.cwd },
       first: yield* linkCopy({ sourceId: source.project.id, machine, copyId: created.id }),
     });
   const strategy =
@@ -314,7 +322,7 @@ export const addProjectToMachine = Effect.fn("mcp.addProjectToMachine")(function
  * without secrets or rebuildable folders, then linked as a member of this project.
  */
 const copyProjectFolder = Effect.fn("mcp.addToMachine.copyProjectFolder")(function* (input: {
-  readonly project: Project;
+  readonly project: FolderProject;
   readonly machine: OrchestratorMcpMachineRef;
   readonly destinationPath: string;
   readonly branch: string | undefined;
@@ -369,7 +377,7 @@ const listProjectsOn = Effect.fn("mcp.addToMachine.listProjectsOn")(function* (
   machine: OrchestratorMcpMachineRef,
 ) {
   const remote = yield* RemoteWorkers.RemoteWorkers;
-  const listed: Project[] = [];
+  const listed: FolderProject[] = [];
   let cursor: number | null = 0;
   for (let page = 0; page < MAX_COPY_SEARCH_PAGES && cursor !== null; page++) {
     const answer: unknown = yield* remote.proxy({
@@ -381,7 +389,9 @@ const listProjectsOn = Effect.fn("mcp.addToMachine.listProjectsOn")(function* (
     const rows = "projects" in record && Array.isArray(record.projects) ? record.projects : [];
     for (const row of rows) {
       const decoded = decodeListedProject(row);
-      if (Option.isSome(decoded)) listed.push(decoded.value);
+      // A project there with no folder is never a copy of a repository here.
+      if (Option.isSome(decoded) && decoded.value.workspaceRoot !== null)
+        listed.push({ ...decoded.value, workspaceRoot: decoded.value.workspaceRoot });
     }
     cursor =
       "nextCursor" in record && typeof record.nextCursor === "number" ? record.nextCursor : null;
@@ -394,13 +404,16 @@ const listProjectsOn = Effect.fn("mcp.addToMachine.listProjectsOn")(function* (
   return listed;
 });
 
+/** A project with a folder attached: only these are copies of a repository. */
+type FolderProject = Project & { readonly workspaceRoot: string };
+
 export type ExistingCopyOutcome =
   | { readonly kind: "none" }
-  | { readonly kind: "ambiguous"; readonly candidates: ReadonlyArray<Project> }
-  | { readonly kind: "linked"; readonly copy: Project }
+  | { readonly kind: "ambiguous"; readonly candidates: ReadonlyArray<FolderProject> }
+  | { readonly kind: "linked"; readonly copy: FolderProject }
   | {
       readonly kind: "unlinked";
-      readonly copy: Project;
+      readonly copy: FolderProject;
       readonly problem: string;
       /** A link was tried and failed; false when the copy is left for the person to link. */
       readonly linkTried: boolean;

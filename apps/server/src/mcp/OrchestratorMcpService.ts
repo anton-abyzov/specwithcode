@@ -971,9 +971,20 @@ function launchIncrementFor(
   /** The state folder of the project's SpecWeave facts (1396); none in tests without a config. */
   stateDir?: string,
 ): Effect.Effect<LaunchIncrementOutcome, OrchestratorMcpFailure> {
+  const workspaceRoot = project.workspaceRoot;
+  // Plans live in an attached folder: a project with no folder runs its tasks without one.
+  if (workspaceRoot === null)
+    return Effect.succeed(
+      input.ref === undefined || input.ref === "none"
+        ? {}
+        : {
+            warning:
+              "This project has no folder, so the task runs without an increment. Attach a folder or repository to plan increments.",
+          },
+    );
   return Effect.promise(async () =>
     resolveLaunchIncrement({
-      workspaceRoot: project.workspaceRoot,
+      workspaceRoot,
       worktreePath: caller.worktreePath ?? null,
       ref: input.ref,
       caller: {
@@ -986,7 +997,9 @@ function launchIncrementFor(
       specweaveDeclined:
         stateDir === undefined
           ? project.workspaceSettings?.kind === "personal"
-          : await launchPlansWithoutSpecweave(setupTargetOf(project, null, stateDir)),
+          : await launchPlansWithoutSpecweave(
+              setupTargetOf({ ...project, workspaceRoot }, null, stateDir),
+            ),
     }),
   ).pipe(
     Effect.flatMap((resolved) =>
@@ -1474,7 +1487,9 @@ const make = Effect.gen(function* () {
         settings === null ? null : resolveProjectSettings(settings, project.id, project);
       const separateClones =
         resolved !== null && projectUsesWorktrees(resolved)
-          ? yield* Effect.promise(() => holdsSeparateClones(project.workspaceRoot))
+          ? project.workspaceRoot === null
+            ? false
+            : yield* Effect.promise(() => holdsSeparateClones(project.workspaceRoot!))
           : false;
       return scheduledTaskWorkspaceStrategy({ boundToThread, resolved, separateClones });
     });
@@ -3841,7 +3856,7 @@ const make = Effect.gen(function* () {
             : yield* Effect.promise(() =>
                 readBranchReviewRounds({
                   specPath: reviewIncrement.increment!.specPath,
-                  root: parent.thread.worktreePath ?? project.workspaceRoot,
+                  root: parent.thread.worktreePath ?? project.workspaceRoot ?? "",
                   branch: parent.thread.branch,
                 }),
               );
@@ -4015,7 +4030,13 @@ const make = Effect.gen(function* () {
           (yield* launchIncrementFor(project, parent.thread, { ref: input.increment }, stateDir));
         // "new" without SpecWeave: a card for the user instead of a worker (1396).
         const setupTarget =
-          stateDir === undefined ? null : setupTargetOf(project, parent.thread, stateDir);
+          stateDir === undefined || project.workspaceRoot === null
+            ? null
+            : setupTargetOf(
+                { ...project, workspaceRoot: project.workspaceRoot },
+                parent.thread,
+                stateDir,
+              );
         if (increment.needsSpecweave === true)
           return yield* Effect.promise(() => specweaveNeededLaunch(setupTarget));
         if (increment.raiseSetupCard === true && setupTarget !== null)
@@ -4413,12 +4434,25 @@ const make = Effect.gen(function* () {
         if (increments.some((entry) => entry.needsSpecweave === true))
           return yield* Effect.promise(() =>
             specweaveNeededLaunch(
-              stateDir === undefined ? null : setupTargetOf(project, parent.thread, stateDir),
+              stateDir === undefined || project.workspaceRoot === null
+                ? null
+                : setupTargetOf(
+                    { ...project, workspaceRoot: project.workspaceRoot },
+                    parent.thread,
+                    stateDir,
+                  ),
             ),
           );
-        if (stateDir !== undefined && increments.some((entry) => entry.raiseSetupCard === true))
+        const setupRoot = project.workspaceRoot;
+        if (
+          stateDir !== undefined &&
+          setupRoot !== null &&
+          increments.some((entry) => entry.raiseSetupCard === true)
+        )
           yield* Effect.promise(() =>
-            raiseSetupCardBeside(setupTargetOf(project, parent.thread, stateDir)),
+            raiseSetupCardBeside(
+              setupTargetOf({ ...project, workspaceRoot: setupRoot }, parent.thread, stateDir),
+            ),
           );
         const created = yield* Effect.forEach(
           input.threads,
