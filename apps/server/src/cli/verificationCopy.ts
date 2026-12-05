@@ -257,6 +257,13 @@ interface InstalledState {
   readonly hasNodeModules?: boolean;
 }
 
+const INSTALL_CONFIG_FILE = "specwithcode-verify-config.json";
+
+interface CustomInstallConfig {
+  readonly customInstallCommand: true;
+  readonly command: string;
+}
+
 function readInstalledState(copy: string): InstalledState | null {
   try {
     const state = JSON.parse(NodeFS.readFileSync(NodePath.join(copy, ".git", STATE_FILE), "utf8"));
@@ -270,6 +277,55 @@ function readInstalledState(copy: string): InstalledState | null {
     };
   } catch {
     return null;
+  }
+}
+
+function readCustomInstallConfig(copy: string): CustomInstallConfig | null {
+  try {
+    const gitDir = NodePath.join(copy, ".git");
+    const gitStat = NodeFS.lstatSync(gitDir);
+    if (!gitStat.isDirectory() || gitStat.isSymbolicLink()) return null;
+    const configPath = NodePath.join(gitDir, INSTALL_CONFIG_FILE);
+    const configStat = NodeFS.lstatSync(configPath);
+    if (!configStat.isFile() || configStat.isSymbolicLink()) return null;
+    const parsed = JSON.parse(NodeFS.readFileSync(configPath, "utf8"));
+    if (parsed?.customInstallCommand === true && typeof parsed.command === "string") {
+      return { customInstallCommand: true, command: parsed.command };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCustomInstallConfig(copy: string, command: string | null): void {
+  const gitDir = NodePath.join(copy, ".git");
+  const gitStat = NodeFS.lstatSync(gitDir);
+  if (!gitStat.isDirectory() || gitStat.isSymbolicLink()) return;
+  const target = NodePath.join(gitDir, INSTALL_CONFIG_FILE);
+  if (command === null) {
+    try {
+      const targetStat = NodeFS.lstatSync(target);
+      if (targetStat.isFile() && !targetStat.isSymbolicLink()) {
+        NodeFS.unlinkSync(target);
+      }
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code !== "ENOENT") throw cause;
+    }
+    return;
+  }
+  const temp = NodePath.join(
+    gitDir,
+    `${INSTALL_CONFIG_FILE}.${process.pid}.${NodeCrypto.randomBytes(4).toString("hex")}.tmp`,
+  );
+  NodeFS.writeFileSync(temp, JSON.stringify({ customInstallCommand: true, command }), {
+    flag: "wx",
+  });
+  try {
+    NodeFS.renameSync(temp, target);
+  } catch (cause) {
+    NodeFS.rmSync(temp, { force: true });
+    throw cause;
   }
 }
 
@@ -407,6 +463,20 @@ export function ensureVerificationCopyDependencies(options: {
       commandChanged ||
       missingNodeModules)
   ) {
+    if (options.ignoreUnsetCommandMismatch && !hasOverride) {
+      const customConfig = readCustomInstallConfig(copy);
+      const customCommand =
+        customConfig?.command ??
+        (installedState?.command !== undefined && installedState.command !== plan.command
+          ? installedState.command
+          : null);
+      if (customCommand !== null) {
+        throw new VerificationCopyError(
+          "failed",
+          `Verification copy ${copy} was installed with custom ${VERIFICATION_INSTALL_COMMAND_ENV} (${customCommand}), and its dependencies need restoration. Re-run with ${VERIFICATION_INSTALL_COMMAND_ENV} set, or refresh the copy with "specweave-studio checks copy".`,
+        );
+      }
+    }
     const command = plan.command;
     exclusive(() => {
       log(
@@ -435,6 +505,7 @@ export function ensureVerificationCopyDependencies(options: {
           hasNodeModules: NodeFS.existsSync(NodePath.join(copy, "node_modules")),
         }),
       );
+      writeCustomInstallConfig(copy, hasOverride ? command : null);
     });
     installed = true;
   }

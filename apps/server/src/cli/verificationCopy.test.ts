@@ -8,6 +8,7 @@ import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest";
 
 import {
   ensureVerificationCopy,
+  ensureVerificationCopyDependencies,
   findManagedVerificationCopyForCwd,
   installPlan,
   recordVerificationCopyUseForCwd,
@@ -515,5 +516,69 @@ fs.mkdirSync(path.join(process.cwd(), "node_modules", "pkg"), { recursive: true 
     assert.isNull(findManagedVerificationCopyForCwd(ordinary, home));
     assert.isFalse(recordVerificationCopyUseForCwd(ordinary, { home, nowMs: stamp }));
     assert.isFalse(NodeFS.existsSync(NodePath.join(ordinary, ".git", VERIFY_LAST_USED_FILE)));
+  });
+
+  it("refuses silent default-installer fallback when restoring a pruned custom-installed copy without override", () => {
+    const customScript = NodePath.join(root, "custom-artifact-install.mjs");
+    NodeFS.writeFileSync(
+      customScript,
+      [
+        'import fs from "node:fs";',
+        'fs.mkdirSync("node_modules/pkg", { recursive: true });',
+        'fs.writeFileSync("node_modules/.modules.yaml", "layoutVersion: 5\\n");',
+        'fs.writeFileSync("custom-artifact.txt", "built-by-custom-installer\\n");',
+      ].join("\n"),
+    );
+    const customEnv = {
+      ...process.env,
+      [VERIFICATION_INSTALL_COMMAND_ENV]: `"${process.execPath}" "${customScript}"`,
+    };
+    const unsetEnv: NodeJS.ProcessEnv = { ...process.env };
+    delete unsetEnv[VERIFICATION_INSTALL_COMMAND_ENV];
+
+    const first = ensureVerificationCopy({ source, home, env: customEnv });
+    assert.isTrue(first.installed);
+    assert.isTrue(NodeFS.existsSync(NodePath.join(first.path, "custom-artifact.txt")));
+
+    // Warm direct `checks run` without override stays warm without reinstalling.
+    assert.isFalse(
+      ensureVerificationCopyDependencies({
+        copy: first.path,
+        env: unsetEnv,
+        ignoreUnsetCommandMismatch: true,
+      }),
+    );
+
+    // Simulate idle dependency pruning: remove node_modules and specwithcode-verify.json.
+    NodeFS.rmSync(NodePath.join(first.path, "node_modules"), { recursive: true, force: true });
+    NodeFS.rmSync(NodePath.join(first.path, ".git", "specwithcode-verify.json"), { force: true });
+    NodeFS.rmSync(NodePath.join(first.path, "custom-artifact.txt"), { force: true });
+
+    // Direct `checks run` without override must fail with an actionable error instead of running default installer.
+    let caught: unknown = null;
+    try {
+      ensureVerificationCopyDependencies({
+        copy: first.path,
+        env: unsetEnv,
+        ignoreUnsetCommandMismatch: true,
+      });
+    } catch (cause) {
+      caught = cause;
+    }
+    assert.instanceOf(caught, VerificationCopyError);
+    assert.strictEqual((caught as VerificationCopyError).kind, "failed");
+    assert.include((caught as VerificationCopyError).message, VERIFICATION_INSTALL_COMMAND_ENV);
+    assert.isFalse(NodeFS.existsSync(NodePath.join(first.path, "node_modules")));
+
+    // Supplying the custom override restores both node_modules and the custom artifact.
+    assert.isTrue(
+      ensureVerificationCopyDependencies({
+        copy: first.path,
+        env: customEnv,
+        ignoreUnsetCommandMismatch: true,
+      }),
+    );
+    assert.isTrue(NodeFS.existsSync(NodePath.join(first.path, "node_modules", "pkg")));
+    assert.isTrue(NodeFS.existsSync(NodePath.join(first.path, "custom-artifact.txt")));
   });
 });

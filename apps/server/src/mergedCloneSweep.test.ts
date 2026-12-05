@@ -978,6 +978,102 @@ describe("merged clone sweep", () => {
       assert.include(direct.reason, "excluded app directory");
       assert.isNull(await decideDependencyPrune(direct, ctx));
     });
+
+    it("protects a live managed worktree set even when --root targets that set directly", async () => {
+      const worktrees = NodePath.join(root, "direct-set-worktrees");
+      const activeSet = NodePath.join(worktrees, "widgets", "set-live");
+      const nestedClone = NodePath.join(activeSet, "merged-clone");
+      NodeFS.mkdirSync(activeSet, { recursive: true });
+      git(root, "clone", "--quiet", origin, nestedClone);
+      NodeFS.writeFileSync(NodePath.join(nestedClone, "yarn.lock"), "");
+      NodeFS.mkdirSync(NodePath.join(nestedClone, "node_modules", "left-pad"), { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(nestedClone, "node_modules", ".modules.yaml"),
+        "layoutVersion: 5\n",
+      );
+      age(nestedClone);
+
+      const livePaths = cloneSweepLivePaths(
+        {
+          projects: [],
+          threads: [
+            {
+              kind: "thread",
+              threadId: "thread-live-set",
+              projectId: "proj-1",
+              title: "Live set",
+              worktreePath: activeSet,
+              path: activeSet,
+              paths: [activeSet],
+              archived: false,
+              settled: false,
+              deleted: false,
+              cleanupPending: false,
+              cleanupFailed: false,
+            },
+          ],
+          sessions: [],
+        },
+        [],
+      );
+      const ctx = context({
+        livePaths,
+        worktreeRoots: [worktrees],
+        changedAt: (stat) => stat.mtimeMs,
+      });
+
+      const directPlan = await planCloneSweep([activeSet], ctx, { worktreeRoots: [worktrees] });
+      assert.strictEqual(directPlan.length, 1);
+      assert.strictEqual(directPlan[0]!.path, nestedClone);
+      assert.strictEqual(directPlan[0]!.action, "keep");
+      assert.include(directPlan[0]!.reason, "in use by thread thread-live-set (open)");
+
+      // Dependency pruning on that kept clone also respects the managed worktree-set owner.
+      const depDecision = await decideDependencyPrune(directPlan[0]!, ctx);
+      assert.isNotNull(depDecision);
+      assert.strictEqual(depDecision!.action, "keep");
+      assert.include(depDecision!.reason, "in use by thread thread-live-set (open)");
+
+      // Scanning a subfolder inside the live worktree set also stays protected.
+      const subDir = NodePath.join(activeSet, "nested-sub");
+      const deepClone = NodePath.join(subDir, "merged-clone-2");
+      NodeFS.mkdirSync(subDir, { recursive: true });
+      git(root, "clone", "--quiet", origin, deepClone);
+      age(deepClone);
+      const subPlan = await planCloneSweep([subDir], ctx, { worktreeRoots: [worktrees] });
+      assert.strictEqual(subPlan.length, 1);
+      assert.strictEqual(subPlan[0]!.action, "keep");
+      assert.include(subPlan[0]!.reason, "in use by thread thread-live-set (open)");
+    });
+
+    it("keeps a clean clone that contains an ignored linked worktree from another repository", async () => {
+      const otherRepo = NodePath.join(root, "other-repo");
+      NodeFS.mkdirSync(otherRepo, { recursive: true });
+      git(otherRepo, "init", "--quiet", "--initial-branch=main");
+      git(otherRepo, "config", "user.name", "Test");
+      git(otherRepo, "config", "user.email", "test@example.com");
+      NodeFS.writeFileSync(NodePath.join(otherRepo, "other.txt"), "hello\n");
+      git(otherRepo, "add", "other.txt");
+      git(otherRepo, "commit", "--quiet", "-m", "init other");
+
+      const clone = NodePath.join(scratch, "2026-10-01-ignored-nested-wt", "widgets");
+      NodeFS.mkdirSync(NodePath.dirname(clone), { recursive: true });
+      git(root, "clone", "--quiet", origin, clone);
+      // Gitignore `ignored/` locally via .git/info/exclude so `git status --porcelain` stays clean.
+      NodeFS.appendFileSync(NodePath.join(clone, ".git", "info", "exclude"), "\nignored/\n");
+      const nestedWt = NodePath.join(clone, "ignored", "foreign-wt");
+      NodeFS.mkdirSync(NodePath.dirname(nestedWt), { recursive: true });
+      git(otherRepo, "worktree", "add", "--quiet", "-b", "foreign-branch", nestedWt, "main");
+      NodeFS.writeFileSync(NodePath.join(nestedWt, "unsaved.txt"), "do not lose\n");
+      age(clone);
+
+      const decision = await decideClone({ path: clone, root: scratch, kind: "clone" }, context());
+      assert.strictEqual(decision.action, "keep");
+      assert.include(decision.reason, "nested git checkout or linked worktree");
+      const removed = await removeClone(decision, context());
+      assert.strictEqual(removed.result, "skipped");
+      assert.isTrue(NodeFS.existsSync(NodePath.join(nestedWt, "unsaved.txt")));
+    });
   });
 });
 

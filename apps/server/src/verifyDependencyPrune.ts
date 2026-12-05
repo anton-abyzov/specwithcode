@@ -476,12 +476,47 @@ async function evaluateVerificationCopyDependencyPrune(
     return null;
   }
 
-  const installs = await findDependencyInstalls(realCopy, "clone");
+  const prePinned = new Map<string, PinnedDescendant>();
+  let pinMismatch = false;
+  const installs = await findDependencyInstalls(realCopy, "clone", {
+    pinBeforeQualify: (install) => {
+      if (NodePath.basename(install) !== "node_modules") {
+        pinMismatch = true;
+        return null;
+      }
+      const pinned = pinDescendant(realCopy, copyStat, install, "directory", context.foldCase);
+      if (pinned === null) {
+        pinMismatch = true;
+        return null;
+      }
+      prePinned.set(install, pinned);
+      return () => {
+        const ok = verifyPinnedDescendant(realCopy, copyStat, pinned, context.foldCase) !== null;
+        if (!ok) pinMismatch = true;
+        return ok;
+      };
+    },
+  });
+  if (pinMismatch) {
+    return {
+      decision: {
+        copy,
+        action: "keep",
+        reason: "dependency install path changed or became a symlink during qualification",
+        installs: [...prePinned.keys()],
+      },
+      copyStat,
+      pinnedGitDir: null,
+      pinnedStateFile: null,
+      stateFileUnsafe: false,
+      pinnedInstalls: [],
+    };
+  }
   if (installs.length === 0) return null;
 
-  // Pin every discovered install (plus `.git` and `.git/specwithcode-verify.json`)
-  // immediately upon qualification, BEFORE `openFilesIn` and `changedAfter`, so
-  // any replacement or symlink swap during slow scans fails closed on `(dev, ino)`.
+  // Pin `.git` and `.git/specwithcode-verify.json` alongside the pre-qualification
+  // install pins, BEFORE `openFilesIn` and `changedAfter`, so any replacement or
+  // symlink swap during slow scans fails closed on `(dev, ino)`.
   const pinnedGitDir = pinDescendant(
     realCopy,
     copyStat,
@@ -502,12 +537,11 @@ async function evaluateVerificationCopyDependencyPrune(
   const pinnedInstalls: Array<PinnedDescendant> = [];
   let unsafeInstall = false;
   for (const install of installs) {
-    if (NodePath.basename(install) !== "node_modules") {
-      unsafeInstall = true;
-      break;
-    }
-    const pinned = pinDescendant(realCopy, copyStat, install, "directory", context.foldCase);
-    if (pinned === null) {
+    const pinned = prePinned.get(install);
+    if (
+      pinned === undefined ||
+      verifyPinnedDescendant(realCopy, copyStat, pinned, context.foldCase) === null
+    ) {
       unsafeInstall = true;
       break;
     }
@@ -752,6 +786,15 @@ export async function pruneVerificationCopyDependencies(
           removed,
           detail: `changed since the check: used ${hours(fresh.now - freshLastUsed.usedAtMs)} ago, inside the ${hours(idleMs)} idle period`,
         };
+
+      // Re-check queue tickets AFTER awaiting `refreshContext` so a waiter that
+      // arrived during the refresh aborts cleanly before touching the state marker.
+      const postRefreshQueueBusy = heavyCheckQueueBusyReason(
+        context.heavyCheckPaths,
+        context.probe,
+      );
+      if (postRefreshQueueBusy !== null)
+        return { copy, result: "skipped", removed, detail: postRefreshQueueBusy };
     }
 
     const { copyStat, pinnedGitDir, pinnedStateFile, stateFileUnsafe, pinnedInstalls } = evaluated;
@@ -889,14 +932,19 @@ export async function pruneVerificationCopyDependencies(
 
     const removeDir = activeContext.removeDir ?? defaultRemoveDir;
     for (const pinnedInstall of pinnedInstalls) {
-      const midQueueBusy = heavyCheckQueueBusyReason(context.heavyCheckPaths, context.probe);
-      if (midQueueBusy !== null)
-        return {
-          copy,
-          result: removed.length === 0 ? "skipped" : "failed",
-          removed,
-          detail: midQueueBusy,
-        };
+      // Only re-check queue tickets after an async `removeDir` yields; before the
+      // first quarantine there are no awaits after the post-refresh queue check,
+      // and the state marker has already been cleared.
+      if (removed.length > 0) {
+        const midQueueBusy = heavyCheckQueueBusyReason(context.heavyCheckPaths, context.probe);
+        if (midQueueBusy !== null)
+          return {
+            copy,
+            result: "failed",
+            removed,
+            detail: midQueueBusy,
+          };
+      }
 
       // Re-verify every pinned ancestor and leaf `(dev, ino)` right before quarantine.
       const safeInstall = verifyPinnedDescendant(

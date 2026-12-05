@@ -506,6 +506,83 @@ describe("verifyDependencyPrune", () => {
     assert.isNull(readHolder(lockPaths));
   });
 
+  it("keeps state file intact when a waiter arrives during final refreshContext, and refuses node_modules swapped during git ls-files", async () => {
+    const { path: copy } = ensureVerificationCopy({ source, home, env });
+    const modules = NodePath.join(copy, "node_modules");
+    const stateFile = NodePath.join(copy, ".git", VERIFY_STATE_FILE);
+    ageTree(copy, 25 * 3_600_000);
+    NodeFS.mkdirSync(lockPaths.queueDir, { recursive: true });
+
+    // 1. Waiter arriving during the final refreshContext() aborts BEFORE unlinking specwithcode-verify.json.
+    let refreshCount = 0;
+    const lateTicket = NodePath.join(lockPaths.queueDir, "000002-during-refresh.json");
+    const refreshWaiterRes = await pruneVerificationCopyDependencies(
+      copy,
+      baseContext({
+        probe: { isRunning: () => true, startTimeOf: () => "started" },
+        refreshContext: async () => {
+          refreshCount += 1;
+          if (refreshCount === 2) {
+            NodeFS.writeFileSync(
+              lateTicket,
+              JSON.stringify({
+                id: "during-refresh",
+                pid: process.pid,
+                host: NodeOS.hostname(),
+                startedAt: "started",
+                enqueuedAt: new Date().toISOString(),
+              }),
+            );
+          }
+          return { livePaths: [], processCwds: [], now: Date.now() };
+        },
+      }),
+    );
+    assert.strictEqual(refreshWaiterRes.result, "skipped");
+    assert.include(refreshWaiterRes.detail ?? "", "waiting on the heavy-check gate");
+    assert.isTrue(NodeFS.existsSync(modules));
+    assert.isTrue(NodeFS.existsSync(stateFile));
+    NodeFS.rmSync(lateTicket);
+
+    // 2. Replacing node_modules with a fresh directory while `git ls-files` is running fails closed.
+    if (HostProcessPlatform.defaultValue() !== "win32") {
+      const realGit = NodeChildProcess.execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+      const fakeBin = NodePath.join(root, "fake-git-bin");
+      const movedAside = NodePath.join(root, "ls-files-old-modules");
+      const markerFile = NodePath.join(root, "ls-files-swapped");
+      NodeFS.mkdirSync(fakeBin, { recursive: true });
+      const wrapper = NodePath.join(fakeBin, "git");
+      NodeFS.writeFileSync(
+        wrapper,
+        [
+          "#!/bin/sh",
+          `if [ "$1" = "ls-files" ] && [ ! -f "${markerFile}" ]; then`,
+          `  touch "${markerFile}"`,
+          `  mv "${modules}" "${movedAside}"`,
+          `  mkdir -p "${modules}"`,
+          `  printf 'keep-me' > "${NodePath.join(modules, "unique.txt")}"`,
+          "fi",
+          `exec "${realGit}" "$@"`,
+          "",
+        ].join("\n"),
+        { mode: 0o755 },
+      );
+      const prevPath = process.env.PATH;
+      process.env.PATH = `${fakeBin}${NodePath.delimiter}${prevPath ?? ""}`;
+      try {
+        const swapDuringLsFiles = await pruneVerificationCopyDependencies(copy, baseContext());
+        assert.isTrue(NodeFS.existsSync(markerFile));
+        assert.strictEqual(swapDuringLsFiles.result, "skipped");
+        assert.include(swapDuringLsFiles.detail ?? "", "changed or became a symlink");
+        assert.isTrue(NodeFS.existsSync(NodePath.join(modules, "unique.txt")));
+        assert.isTrue(NodeFS.existsSync(stateFile));
+      } finally {
+        if (prevPath === undefined) delete process.env.PATH;
+        else process.env.PATH = prevPath;
+      }
+    }
+  });
+
   it.effect.skipIf(HostProcessPlatform.defaultValue() === "win32")(
     "clones sweep without --root removes stray clones in default and custom worktrees/, protects linked worktrees, and prunes idle verify/ node_modules",
     () =>

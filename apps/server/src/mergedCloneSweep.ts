@@ -33,6 +33,8 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
+
 import { type WorktreeBindings, worktreeThreadState } from "./git/worktreeOwnership.ts";
 import { readFolderLayout } from "./project/FolderLayout.ts";
 import {
@@ -169,6 +171,83 @@ function isDirectWorktreeBucket(
       (pathInside(root, resolved, foldCase) && pathInside(resolved, root, foldCase)) ||
       (pathInside(root, parent, foldCase) && pathInside(parent, root, foldCase)),
   );
+}
+
+function isManagedWorktreeSetPath(
+  target: string,
+  worktreeDirs: ReadonlyArray<string>,
+  foldCase: boolean,
+): boolean {
+  if (worktreeDirs.length === 0) return false;
+  const resolved = canonicalizeExisting(target);
+  return (
+    isInsideAnyRoot(resolved, worktreeDirs, foldCase) &&
+    !isDirectWorktreeBucket(resolved, worktreeDirs, foldCase)
+  );
+}
+
+function findLiveOwner(
+  target: string,
+  scanRoot: string,
+  context: CloneSweepContext,
+): ScratchLivePath | undefined {
+  const worktreeDirs = (context.worktreeRoots ?? []).map(canonicalizeExisting);
+  const resolvedScanRoot = canonicalizeExisting(scanRoot);
+  return context.livePaths.find((live) =>
+    live.paths.some((path) => {
+      const resolvedPath = canonicalizeExisting(path);
+      if (
+        pathInside(target, path, context.foldCase) ||
+        pathInside(target, resolvedPath, context.foldCase)
+      )
+        return true;
+      if (!pathInside(resolvedPath, target, context.foldCase)) return false;
+      // A live worktree-set binding under a managed worktrees root always owns
+      // everything inside it, even when the caller scans the set directly via --root.
+      if (isManagedWorktreeSetPath(resolvedPath, worktreeDirs, context.foldCase)) return true;
+      // Otherwise (e.g. dated scratch folders), an ancestor strictly below the scan root
+      // owns the target, while a broad ordinary project root at or above the scan root does not.
+      return (
+        pathInside(resolvedScanRoot, resolvedPath, context.foldCase) &&
+        !pathInside(resolvedPath, resolvedScanRoot, context.foldCase)
+      );
+    }),
+  );
+}
+
+const NESTED_GIT_WALK_LIMIT = 200_000;
+
+async function inspectNestedGitCheckouts(
+  clone: string,
+): Promise<
+  | { readonly state: "none" }
+  | { readonly state: "found"; readonly path: string }
+  | { readonly state: "unknown"; readonly reason: string }
+> {
+  const pending = [clone];
+  let dirs = 0;
+  while (pending.length > 0) {
+    const current = pending.pop()!;
+    dirs += 1;
+    if (dirs > NESTED_GIT_WALK_LIMIT)
+      return { state: "unknown", reason: `more than ${NESTED_GIT_WALK_LIMIT} folders` };
+    let entries: Array<NodeFS.Dirent>;
+    try {
+      entries = await NodeFS.promises.readdir(current, { withFileTypes: true });
+    } catch (cause) {
+      return { state: "unknown", reason: `cannot list ${current}: ${errorText(cause)}` };
+    }
+    for (const entry of entries) {
+      if (entry.name === ".git") {
+        if (current === clone) continue;
+        return { state: "found", path: NodePath.join(current, ".git") };
+      }
+      if (entry.isDirectory() && !entry.isSymbolicLink()) {
+        pending.push(NodePath.join(current, entry.name));
+      }
+    }
+  }
+  return { state: "none" };
 }
 
 /** App-owned directories that must never be walked or modified by the generic clone sweep. */
@@ -515,7 +594,8 @@ export async function hasOpenFilesIn(folder: string): Promise<boolean | null> {
   } catch {
     return null;
   }
-  if (lsofListsFileInside(result.stdout, folders, process.platform === "darwin")) return true;
+  if (lsofListsFileInside(result.stdout, folders, HostProcessPlatform.defaultValue() === "darwin"))
+    return true;
   const socket = await hasSocketFileIn(folder);
   return socket === false ? false : socket === true ? true : null;
 }
@@ -611,16 +691,7 @@ export async function decideClone(
   if (!context.registeredRemotes.has(normalizeRemoteUrl(origin.stdout)))
     return keep("origin is not a registered project's repository");
 
-  const owner = context.livePaths.find((live) =>
-    live.paths.some(
-      (path) =>
-        pathInside(clone, path, context.foldCase) ||
-        // A thread bound to a worktree set or dated folder around the clone uses it too.
-        (pathInside(path, clone, context.foldCase) &&
-          pathInside(candidate.root, path, context.foldCase) &&
-          !pathInside(path, candidate.root, context.foldCase)),
-    ),
-  );
+  const owner = findLiveOwner(clone, candidate.root, context);
   if (owner !== undefined) return keep(`in use by ${owner.owner}`);
 
   const graceMs = context.graceMs ?? MERGED_CLONE_GRACE_MS;
@@ -667,6 +738,17 @@ export async function decideClone(
   if (worktrees.code !== 0) return keep("cannot list linked worktrees");
   if (worktrees.stdout.split("\n").filter((line) => line.startsWith("worktree ")).length > 1)
     return keep("has linked worktrees");
+
+  // Also reject clones that contain an ignored nested repository or a linked
+  // worktree belonging to another repository, which `git status` and this
+  // clone's `git worktree list` both miss.
+  const nestedGit = await inspectNestedGitCheckouts(clone);
+  if (nestedGit.state === "found") {
+    const rel = NodePath.relative(clone, NodePath.dirname(nestedGit.path)) || ".";
+    return keep(`contains nested git checkout or linked worktree (${rel})`);
+  }
+  if (nestedGit.state === "unknown")
+    return keep(`cannot check for nested git checkouts: ${nestedGit.reason}`);
 
   if (context.processCwds === null) return keep("cannot list running processes");
   const cwd = context.processCwds.find((path) => pathInside(clone, path, context.foldCase));
@@ -797,6 +879,9 @@ export interface DependencyPruneDecision extends CloneCandidate {
 export async function findDependencyInstalls(
   tree: string,
   kind: CloneCandidate["kind"],
+  options: {
+    readonly pinBeforeQualify?: (install: string) => (() => boolean) | null;
+  } = {},
 ): Promise<ReadonlyArray<string>> {
   const installs: Array<string> = [];
   const pending: Array<readonly [string, number]> = [[tree, 0]];
@@ -828,11 +913,15 @@ export async function findDependencyInstalls(
   const rootInstalled = hasInstallState(NodePath.join(tree, "node_modules"));
   const written: Array<string> = [];
   for (const install of installs) {
+    const verifyPin = options.pinBeforeQualify ? options.pinBeforeQualify(install) : () => true;
+    if (verifyPin === null) continue;
     if (!hasInstallState(install) && !(rootInstalled && (await onlyLinks(install)))) continue;
+    if (!verifyPin()) continue;
     if (kind === "clone") {
       const tracked = await git(tree, "ls-files", "-z", "--", NodePath.relative(tree, install));
       if (tracked.code !== 0 || tracked.stdout.length > 0) continue;
     }
+    if (!verifyPin()) continue;
     written.push(install);
   }
   return written;
@@ -998,16 +1087,7 @@ export async function decideDependencyPrune(
   )
     return keep("overlaps an excluded app directory (managed separately)");
 
-  const owner = context.livePaths.find((live) =>
-    live.paths.some(
-      (path) =>
-        pathInside(tree, path, context.foldCase) ||
-        // A thread working in the dated folder around the copy uses the copy too.
-        (pathInside(path, tree, context.foldCase) &&
-          pathInside(decision.root, path, context.foldCase) &&
-          !pathInside(path, decision.root, context.foldCase)),
-    ),
-  );
+  const owner = findLiveOwner(tree, decision.root, context);
   if (owner !== undefined) return keep(`in use by ${owner.owner}`);
   if (context.processCwds === null) return keep("cannot list running processes");
   const cwd = context.processCwds.find((path) => pathInside(tree, path, context.foldCase));
