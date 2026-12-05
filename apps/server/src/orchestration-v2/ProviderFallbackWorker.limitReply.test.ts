@@ -129,8 +129,11 @@ function harness(
   const dispatched: OrchestrationV2ServerCommand[] = [];
   const deps = Layer.mergeAll(
     Layer.mock(Projects.ProjectService)({ getById: () => Effect.succeed(Option.some(project)) }),
-    fallbackPolicyTestLayer({ ...DEFAULT_SERVER_SETTINGS,
-  threadModelMode: "model" as const, providerLimitAction: "switch" }),
+    fallbackPolicyTestLayer({
+      ...DEFAULT_SERVER_SETTINGS,
+      threadModelMode: "model" as const,
+      providerLimitAction: "switch",
+    }),
     Layer.mock(Providers.ProviderRegistry)({
       getProviders: Effect.succeed(providers),
       refreshInstance: () => Effect.succeed([]),

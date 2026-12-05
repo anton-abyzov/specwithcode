@@ -1700,10 +1700,7 @@ const make = Effect.gen(function* () {
         ),
         Effect.catch(() => Effect.succeed(Option.none<string>())),
       );
-      if (
-        migrationCanWrite &&
-        Option.getOrUndefined(rawNow) === Option.getOrUndefined(rawConfig)
-      ) {
+      if (migrationCanWrite && Option.getOrUndefined(rawNow) === Option.getOrUndefined(rawConfig)) {
         yield* writeSettingsAtomically(migrated, false).pipe(
           Effect.catch((error) =>
             Effect.logWarning("failed to write migrated settings back to settings.json", {
