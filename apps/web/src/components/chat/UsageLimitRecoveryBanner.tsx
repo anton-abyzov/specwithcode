@@ -462,7 +462,7 @@ function RecoveryActions({
               <MenuPopup side="bottom" align="start">
                 {choices.map((choice) => (
                   <MenuItem
-                    key={`${choice.label}:${choice.model}`}
+                    key={`${choice.provider?.instanceId ?? choice.label}:${choice.model}`}
                     disabled={pending || choice.onContinue === undefined}
                     onClick={() => {
                       const run = choice.onContinue;

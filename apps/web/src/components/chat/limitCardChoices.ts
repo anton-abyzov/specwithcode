@@ -7,7 +7,12 @@
  * token or already full is recommended: those stay in the menu with the
  * reason.
  */
-import type { ModelLane, ModelSelection, ServerProvider } from "@specweave-studio/contracts";
+import type {
+  ModelLane,
+  ModelSelection,
+  ProviderInstanceId,
+  ServerProvider,
+} from "@specweave-studio/contracts";
 import { resolveProviderInstanceDisplayName } from "@specweave-studio/client-runtime/state/provider-instance-display";
 import { crossesToDaily } from "@specweave-studio/shared/dailyContinuation";
 import { describeModel, isSameModel } from "@specweave-studio/shared/modelIdentity";
@@ -17,8 +22,11 @@ import {
   fallbackSelectionKey,
   type FallbackOrderEntry,
   hasUsableFallbackCapacity,
+  isExcludedFallbackModel,
   isPaidModelOn,
+  isUnknownBillingAgent,
   providerUsedPercent,
+  usageDeniesTurn,
 } from "@specweave-studio/shared/providerFallback";
 
 type OrderInput = Parameters<typeof describeFallbackOrder>[0];
@@ -26,9 +34,26 @@ type OrderInput = Parameters<typeof describeFallbackOrder>[0];
 /** How many other models of the stopped thread's own account the card lists. */
 export const SAME_ACCOUNT_CHOICES = 3;
 
-/** Whether `slug` on `provider` can take a turn now and still has room: not billed per token, not full. */
-function hasRoomFor(provider: ServerProvider, slug: string, nowMs: number): boolean {
-  if (isPaidModelOn(provider, slug) || !canTakeTurn(provider, slug)) return false;
+type Excluded = Parameters<typeof isExcludedFallbackModel>[0];
+
+/**
+ * Whether `slug` on `provider` may be offered: it can take a turn, is not
+ * billed per token or of unknown billing, is not excluded from fallback, and
+ * is not full.
+ */
+function offerable(
+  provider: ServerProvider,
+  slug: string,
+  nowMs: number,
+  excluded: Excluded,
+): boolean {
+  if (
+    isPaidModelOn(provider, slug) ||
+    isUnknownBillingAgent(provider, slug) ||
+    isExcludedFallbackModel(excluded, provider.instanceId as ProviderInstanceId, slug) ||
+    !canTakeTurn(provider, slug)
+  )
+    return false;
   const used = providerUsedPercent(provider, nowMs, slug);
   return used === null || used < 100;
 }
@@ -46,6 +71,7 @@ export function limitCardExtras(input: {
   readonly currentInstanceId: string;
   readonly currentModel?: string | undefined;
   readonly nowMs: number;
+  readonly excluded?: Excluded;
 }): {
   readonly sameAccount: ReadonlyArray<FallbackOrderEntry>;
   readonly otherProviders: ReadonlyArray<FallbackOrderEntry>;
@@ -63,22 +89,33 @@ export function limitCardExtras(input: {
     unavailable: hasUsableFallbackCapacity(provider, input.nowMs, model) ? null : "unverified",
     resetAt: null,
   });
+  // Only when a recent read of the account shows the thread's own model spent
+  // (or refused) while the other model has room: a limit on one model, not on
+  // the account. An unread or account-wide limit offers nothing here.
+  const ownModelSpent =
+    current !== undefined &&
+    input.currentModel !== undefined &&
+    (usageDeniesTurn(current, input.currentModel) ||
+      (providerUsedPercent(current, input.nowMs, input.currentModel) ?? 0) >= 100);
   const sameAccount =
-    current === undefined
+    current === undefined || !ownModelSpent
       ? []
       : current.models
           .filter(
             (model) =>
               !model.isCustom &&
               (currentNames === null || !isSameModel({ slug: model.slug }, currentNames)) &&
-              hasRoomFor(current, model.slug, input.nowMs),
+              offerable(current, model.slug, input.nowMs, input.excluded) &&
+              hasUsableFallbackCapacity(current, input.nowMs, model.slug) &&
+              (providerUsedPercent(current, input.nowMs, model.slug) ?? 100) < 100,
           )
           .slice(0, SAME_ACCOUNT_CHOICES)
           .map((model) => entry(current, model.slug));
   const otherProviders = input.providers.flatMap((provider) => {
     if (provider.instanceId === input.currentInstanceId || provider.enabled === false) return [];
     const model = provider.models.find(
-      (candidate) => !candidate.isCustom && hasRoomFor(provider, candidate.slug, input.nowMs),
+      (candidate) =>
+        !candidate.isCustom && offerable(provider, candidate.slug, input.nowMs, input.excluded),
     );
     return model ? [entry(provider, model.slug)] : [];
   });
@@ -99,6 +136,7 @@ export function limitCardOrder(
     currentInstanceId: input.currentInstanceId,
     currentModel: input.currentModel,
     nowMs: input.nowMs,
+    excluded: input.rule.providerLimitExcludedModels,
   });
   const configured = limitTrackOrder(input);
   const seen = new Set<string>();

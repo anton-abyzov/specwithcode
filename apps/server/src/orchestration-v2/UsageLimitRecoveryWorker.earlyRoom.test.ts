@@ -159,6 +159,25 @@ describe("usage-limit recovery when the same subscription clears early", () => {
     }),
   );
 
+  it.effect("after a restart that finds the limit already cleared, waits for the reset", () =>
+    Effect.gen(function* () {
+      const h = claudeSweepHarness({
+        thread: fableStop(),
+        globalAutoResume: true,
+        provider: (at) => read(at, { fable: at === 0 ? 100 : 0 }),
+      });
+      h.state.snapshot = read(0, { fable: 100 });
+      yield* h.sweep;
+      yield* TestClock.adjust("1 hour");
+      h.state.snapshot = read(HOUR, { fable: 0 });
+      // A fresh sweep per call: nothing it saw spent survives, as after a restart.
+      yield* h.sweep;
+      yield* TestClock.adjust("3 minutes");
+      yield* h.sweep;
+      assert.deepEqual(resumes(h.state.commands), []);
+    }),
+  );
+
   it.effect("a held thread is not resumed early", () =>
     Effect.gen(function* () {
       const { h, running } = yield* afterEarlyReset((at) => read(at, { fable: 0 }));
@@ -175,13 +194,33 @@ describe("usage-limit recovery when the same subscription clears early", () => {
 describe("earlyRoomShowsRoom", () => {
   const base = { stopMs: 0, resetMs: RESET, nowMs: HOUR, model: FABLE } as const;
 
+  const spentIds = ["seven_day_fable"];
+
   it("returns the read time for a fresh read with the stopping window cleared", () => {
-    assert.equal(earlyRoomShowsRoom({ ...base, provider: read(HOUR, { fable: 0 }) }), HOUR);
+    assert.equal(
+      earlyRoomShowsRoom({ ...base, spentIds, provider: read(HOUR, { fable: 0 }) }),
+      HOUR,
+    );
+  });
+
+  it("proves nothing without a window seen spent for the stop (after a restart)", () => {
+    assert.isNull(earlyRoomShowsRoom({ ...base, provider: read(HOUR, { fable: 0 }) }));
+  });
+
+  it("leaves a stop to the account-change path once another account signed in", () => {
+    const switched = read(HOUR, { fable: 0 });
+    const moved = {
+      ...switched,
+      usageLimits: { ...switched.usageLimits!, accountChangedAt: iso(HOUR - 60_000) },
+    } as ServerProvider;
+    assert.isNull(earlyRoomShowsRoom({ ...base, spentIds, provider: moved }));
   });
 
   it("ignores a read from before the stop or older than the check interval", () => {
-    assert.isNull(earlyRoomShowsRoom({ ...base, stopMs: HOUR, provider: read(HOUR) }));
-    assert.isNull(earlyRoomShowsRoom({ ...base, nowMs: HOUR + 6 * 60_000, provider: read(HOUR) }));
+    assert.isNull(earlyRoomShowsRoom({ ...base, spentIds, stopMs: HOUR, provider: read(HOUR) }));
+    assert.isNull(
+      earlyRoomShowsRoom({ ...base, spentIds, nowMs: HOUR + 6 * 60_000, provider: read(HOUR) }),
+    );
   });
 
   it("needs every window seen spent for the stop again, with room", () => {
@@ -195,7 +234,9 @@ describe("earlyRoomShowsRoom", () => {
   });
 
   it("does nothing once the reset has passed: the reset-time resume takes over", () => {
-    assert.isNull(earlyRoomShowsRoom({ ...base, nowMs: RESET + 1, provider: read(RESET + 1) }));
+    assert.isNull(
+      earlyRoomShowsRoom({ ...base, spentIds, nowMs: RESET + 1, provider: read(RESET + 1) }),
+    );
   });
 });
 

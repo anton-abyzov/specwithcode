@@ -6,7 +6,7 @@ import {
 } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { limitCardOrder, recommendedLimitChoice } from "./limitCardChoices";
+import { limitCardExtras, limitCardOrder, recommendedLimitChoice } from "./limitCardChoices";
 
 const now = Date.parse("2026-11-30T19:26:00.000Z");
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -203,5 +203,45 @@ describe("the usage-limit card offers the same account and this machine (1664)",
   it("offers nothing more on the account when its weekly is spent", () => {
     const models = card([claudeSpent, codex(10)], oneModel).map((entry) => entry.selection);
     expect(models.filter((selection) => selection.instanceId === id("claudeAgent"))).toEqual([]);
+  });
+});
+
+describe("same-account choices need a verified one-model limit (1664 review)", () => {
+  const SONNET = "claude-sonnet-5-5";
+  const fableWeekly = (used: number): ServerProviderUsageWindow => ({
+    id: "seven_day_fable",
+    kind: "weekly",
+    label: "Weekly · Fable",
+    modelScope: "Fable",
+    usedPercent: used,
+    resetsAt: reset,
+  });
+  const card = (providers: ReadonlyArray<ServerProvider>, excluded?: unknown) =>
+    limitCardExtras({
+      providers,
+      currentInstanceId: id("claudeAgent"),
+      currentModel: FABLE,
+      nowMs: now,
+      ...(excluded ? { excluded: excluded as never } : {}),
+    }).sameAccount;
+  const claudeOn = (windows: ReadonlyArray<ServerProviderUsageWindow>, readAt = now) =>
+    source("claudeAgent", "claudeAgent", [OPUS, FABLE, SONNET], windows, readAt);
+  const sameAccount = (entries: ReturnType<typeof card>) => entries;
+
+  it("offers nothing on the account when its read is stale", () => {
+    expect(
+      sameAccount(card([claudeOn([weekly(63), fableWeekly(100)], now - 60 * 60_000)])),
+    ).toEqual([]);
+  });
+
+  it("offers nothing on the account when the thread's own model still reads room", () => {
+    expect(sameAccount(card([claudeOn([weekly(63), fableWeekly(40)])]))).toEqual([]);
+  });
+
+  it("never offers a model the project excluded from fallback", () => {
+    const models = sameAccount(
+      card([claudeOn([weekly(63), fableWeekly(100)])], [{ model: OPUS }]),
+    ).map((entry) => entry.selection.model);
+    expect(models).toEqual([SONNET]);
   });
 });

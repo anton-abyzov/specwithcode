@@ -292,8 +292,9 @@ export function spentWindowIdsForModel(
  * `limitReadShowsRoom` calls "room" for the stopped model, and that still
  * shows the window that stopped it, now at most EARLY_ROOM_MAX_USED_PERCENT: one that applies to the
  * model with a reset within EARLY_ROOM_RESET_MATCH_MS of the stop's, plus
- * every window in `spentIds` (the ones seen spent for this stop). A read that
- * leaves the stopping window out proves nothing. Returns the read's time, or
+ * every window in `spentIds` (the ones this process saw spent for the stop;
+ * none means no proof). A read that leaves one out, or one made after another
+ * account signed in, proves nothing. Returns the read's time, or
  * null.
  */
 export function earlyRoomShowsRoom(input: {
@@ -308,6 +309,16 @@ export function earlyRoomShowsRoom(input: {
   const limits = provider?.usageLimits;
   if (!limits || limits.unavailable !== undefined || !Number.isFinite(resetMs) || resetMs <= nowMs)
     return null;
+  // Only windows this process saw spent for the stop can prove it cleared. With
+  // none (a restart after the limit already cleared, or a read that never showed
+  // it spent) the stop waits for its reset: a sparse event read that leaves a
+  // model's own weekly out must never pass for room.
+  const spentIds = input.spentIds ?? [];
+  if (spentIds.length === 0) return null;
+  // Another account signed in since the stop is the account-change path's to
+  // resume (its approval setting, pacing and complete-read proof), never this one.
+  const changedMs = Date.parse(limits.accountChangedAt ?? "");
+  if (Number.isFinite(changedMs) && changedMs > stopMs) return null;
   const readMs = Date.parse(limits.checkedAt);
   if (
     !Number.isFinite(readMs) ||
@@ -325,7 +336,7 @@ export function earlyRoomShowsRoom(input: {
       window.usedPercent <= EARLY_ROOM_MAX_USED_PERCENT
     );
   });
-  const seenAgain = (input.spentIds ?? []).every((id) =>
+  const seenAgain = spentIds.every((id) =>
     applying.some(
       (window) => window.id === id && window.usedPercent <= EARLY_ROOM_MAX_USED_PERCENT,
     ),
