@@ -199,6 +199,58 @@ export function linkMachineState(input: {
   return input.canWrite ? "ready" : "permission";
 }
 
+/** Said when a machine cannot link a project with no folder yet (1647). */
+export const FOLDERLESS_LINK_UPDATE =
+  "Update SpecWithCode on {machine} to link a project with no folder.";
+
+/**
+ * Why `machine` cannot link this project, beyond its general link state: a project with
+ * no folder needs `capabilities.optionalProjectFolder` (1647). Null when nothing more is needed.
+ */
+export function folderlessLinkProblem(input: {
+  readonly folderless: boolean;
+  readonly supportsOptionalProjectFolder: boolean | undefined;
+}): string | null {
+  return input.folderless && input.supportsOptionalProjectFolder !== true
+    ? FOLDERLESS_LINK_UPDATE
+    : null;
+}
+
+/**
+ * Whether two previews may link, and how they compare: two copies with no folder share no
+ * repository and always match; a copy with no folder never matches a folder-backed one.
+ */
+export function previewMatch(
+  joining: Pick<ProjectLinkPreview, "fingerprint" | "folderless">,
+  kept: Pick<ProjectLinkPreview, "fingerprint" | "folderless">,
+): { score: number; rootMatches: boolean; summary: string; shared: number } {
+  const joiningFolderless = joining.folderless === true;
+  const keptFolderless = kept.folderless === true;
+  if (joiningFolderless && keptFolderless)
+    return { score: 1, rootMatches: true, summary: "Neither copy has a folder.", shared: 0 };
+  if (joiningFolderless || keptFolderless)
+    return {
+      score: 0,
+      rootMatches: false,
+      summary:
+        "One copy has no folder and the other has one. Attach a folder to the first, or detach the other's.",
+      shared: 0,
+    };
+  return fingerprintSummary(joining.fingerprint, kept.fingerprint);
+}
+
+/** What prepare adds for a kept copy with no folder: the caller checked the other machine. */
+export const folderlessPrepareFields = (kept: Pick<ProjectLinkPreview, "folderless">) =>
+  kept.folderless === true ? { optionalProjectFolder: true as const } : {};
+
+/** What accept carries from a prepared kept copy with no folder. */
+export const folderlessAcceptFields = (
+  prepared: Pick<ProjectLinkPrepareResult, "folderless" | "keptContent">,
+) => ({
+  ...(prepared.folderless === true ? { keptFolderless: true as const } : {}),
+  ...(prepared.keptContent ? { keptContent: prepared.keptContent } : {}),
+});
+
 export function linkMachineProblem(state: LinkMachineState, machine: string): string | null {
   switch (state) {
     case "ready":
@@ -312,14 +364,19 @@ export function rankCandidates(candidates: ReadonlyArray<LinkCandidate>): LinkCa
  */
 export function linkCandidates<P extends EnvironmentProject>(
   projects: ReadonlyArray<P>,
-  project: Pick<EnvironmentProject, "environmentId" | "workspaceSettings">,
+  project: Pick<EnvironmentProject, "environmentId" | "workspaceSettings"> & {
+    readonly workspaceRoot?: string | null;
+  },
   scratchRootFor: ScratchRootLookup,
   initialCandidate: { readonly environmentId: EnvironmentId; readonly projectId: ProjectId } | null,
 ): P[] {
   const ownIdentity = project.workspaceSettings?.logicalProject?.id;
+  // A project with no folder links only with copies with no folder, and the other way round (1647).
+  const folderless = project.workspaceRoot === null;
   return projects.filter((item) => {
     if (item.environmentId === project.environmentId) return false;
-    if (item.workspaceRoot === null || !isProjectFolder(item.workspaceRoot, item.id)) return false;
+    if (folderless !== (item.workspaceRoot === null)) return false;
+    if (item.workspaceRoot !== null && !isProjectFolder(item.workspaceRoot, item.id)) return false;
     if ((item.workspaceSettings?.kind ?? "code") !== "code") return false;
     const named =
       initialCandidate !== null &&
@@ -780,7 +837,7 @@ export async function linkCopyAsWorkers(
     return refused(LINK_REFUSAL_WORDS[kept.keepRefusal], { machine: input.keptLabel });
   if (joining.joinRefusal && !resuming)
     return refused(LINK_REFUSAL_WORDS[joining.joinRefusal], { machine: input.joiningLabel });
-  if (!fingerprintSummary(joining.fingerprint, kept.fingerprint).rootMatches)
+  if (!previewMatch(joining, kept).rootMatches)
     return refused("The copy's repository does not match the source.");
   const rows = noteMergeRows(kept.notes, joining.notes);
   if (joining.notesTruncated || rows.some((row) => row.kind === "conflict"))
@@ -796,6 +853,7 @@ export async function linkCopyAsWorkers(
         projectId: input.kept.projectId,
         joining: joining.member,
         equalCoordinators: true,
+        ...folderlessPrepareFields(kept),
       },
     }),
   );
@@ -811,6 +869,7 @@ export async function linkCopyAsWorkers(
         keptFingerprint: prepared.fingerprint,
         ...(prepared.sharedIcon ? { sharedIcon: prepared.sharedIcon } : {}),
         equalCoordinators: true,
+        ...folderlessAcceptFields(prepared),
       },
     }),
   );

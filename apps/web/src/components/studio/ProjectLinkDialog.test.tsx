@@ -42,6 +42,7 @@ vi.mock("./useLinkMachines", () => ({
     label: (id: string) => ({ m4: "M4", m3: "M3", m1: "M1" })[id] ?? "Machine",
     state: (id: string) => (state.problems[id] ? "offline" : "ready"),
     problem: (id: string) => state.problems[id] ?? null,
+    folderlessProblem: () => null,
   }),
 }));
 vi.mock("../../lib/utils", async (importOriginal) => ({

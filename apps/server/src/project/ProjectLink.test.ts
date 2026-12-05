@@ -628,7 +628,9 @@ describe("ProjectLink", () => {
         service.prepare({ operationId, projectId: pair.kept.projectId, joining: pair.joining }),
       ),
     );
-    expect(prepared.message).toContain("This project has no folder.");
+    // Prepare has no answer from the other machine yet: a caller that did not check it is refused.
+    expect(prepared.code).toBe("needs_update");
+    expect(prepared.message).toContain("This project has no folder");
   });
 
   it("recomputes a digest only when a note, goal or instructions change", async () => {

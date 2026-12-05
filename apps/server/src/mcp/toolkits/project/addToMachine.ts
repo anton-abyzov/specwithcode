@@ -30,6 +30,7 @@ import { readCaller, unavailable } from "../../threadAccess.ts";
 import { workGrantOf } from "../../workGrantAccess.ts";
 import { fleetPrincipalOf } from "../orchestrator/remote.ts";
 import { AGENT_CLONE_TIMEOUT_MS } from "./agentClone.ts";
+import { addFolderlessProjectToMachine } from "./addFolderlessToMachine.ts";
 
 export interface AddToMachineInput {
   readonly machine: string;
@@ -84,13 +85,24 @@ export const addToMachineHint = (
 ) =>
   `To put this project there, call studio_project_add_to_machine {machine:"${machine.label}", projectId:"${projectId}"}: it clones the repository there, or copies the project folder when it has no Git remote. Then launch again with machine:"${machine.label}" and the machineProjectId it returns.`;
 
+/** The project here when it has no folder; undefined for a folder-backed or missing one. */
+const readFolderless = Effect.fn("mcp.addToMachine.readFolderless")(function* (
+  projectId: ProjectId,
+) {
+  const projects = yield* ProjectService.ProjectService;
+  const project = Option.getOrUndefined(
+    yield* projects.getById(projectId).pipe(Effect.mapError(unavailable)),
+  );
+  return project !== undefined && project.workspaceRoot === null ? project : undefined;
+});
+
 const readCloneUrl = Effect.fn("mcp.addToMachine.readCloneUrl")(function* (projectId: ProjectId) {
   const projects = yield* ProjectService.ProjectService;
   const project = Option.getOrUndefined(
     yield* projects.getById(projectId).pipe(Effect.mapError(unavailable)),
   );
   if (project === undefined) return yield* invalid("The project was not found.");
-  // A project with no folder has nothing to clone or copy yet (1647 adds metadata-only linking).
+  // A project with no folder is added by addFolderlessProjectToMachine before this is read.
   const workspaceRoot = project.workspaceRoot;
   if (workspaceRoot === null)
     return yield* invalid("This project has no folder. Attach a folder first.");
@@ -145,6 +157,25 @@ export const addProjectToMachine = Effect.fn("mcp.addProjectToMachine")(function
       "That is this machine. Use studio_project_clone, then studio_project_create, to add a repository here.",
     );
   const machine = target.machine;
+  // A project with no folder: nothing to clone or copy, only a copy to make and link (1647).
+  const folderless =
+    input.projectId === undefined ? undefined : yield* readFolderless(input.projectId);
+  if (folderless !== undefined) {
+    if (
+      input.destinationPath !== undefined ||
+      input.branch !== undefined ||
+      input.protocol !== undefined
+    )
+      return yield* invalid(
+        "This project has no folder, so there is nothing to clone or copy: omit destinationPath, branch and protocol.",
+      );
+    return yield* addFolderlessProjectToMachine({
+      remote: yield* RemoteWorkers.RemoteWorkers,
+      project: folderless,
+      machine,
+      title: input.title,
+    });
+  }
   const source = input.projectId === undefined ? undefined : yield* readCloneUrl(input.projectId);
   // The repository is already there as a project of its own: link it rather than
   // cloning a second copy, which every machine would list as one more project.
