@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off -- the test checks a real folder on disk.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 
