@@ -237,15 +237,18 @@ export const casesFoldOn = (platform: NodeJS.Platform): boolean =>
  * these pure checks can share it; `foldCase` also matches paths stored with
  * other letter case.
  */
-export function pathInside(root: string, candidate: string, foldCase = false): boolean {
+export function pathInside(
+  root: string,
+  candidate: string,
+  foldCase = false,
+  paths: NodePath.PlatformPath = NodePath,
+): boolean {
   const relative = foldCase
-    ? NodePath.relative(root.toLowerCase(), candidate.toLowerCase())
-    : NodePath.relative(root, candidate);
+    ? paths.relative(root.toLowerCase(), candidate.toLowerCase())
+    : paths.relative(root, candidate);
   return (
     relative === "" ||
-    (relative !== ".." &&
-      !relative.startsWith(`..${NodePath.sep}`) &&
-      !NodePath.isAbsolute(relative))
+    (relative !== ".." && !relative.startsWith(`..${paths.sep}`) && !paths.isAbsolute(relative))
   );
 }
 

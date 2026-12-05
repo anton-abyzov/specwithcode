@@ -671,7 +671,7 @@ export function lsofListsFileInside(
     .some(
       (line) =>
         line.startsWith("n/") &&
-        spelled.some((folder) => pathInside(folder, line.slice(1), foldCase)),
+        spelled.some((folder) => pathInside(folder, line.slice(1), foldCase, NodePath.posix)),
     );
 }
 
