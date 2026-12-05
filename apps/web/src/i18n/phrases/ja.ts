@@ -4406,6 +4406,7 @@ export const ja: PhraseCatalog = {
   "Connect: checking…": "Connect：確認中…",
   "Connect: could not check": "Connect：確認できませんでした",
   "Connect: linked as {account}": "Connect：{account} としてリンク済み",
+  "Connect: linked to another account": "Connect：別のアカウントにリンク済み",
   "Connect: not in this build": "Connect：このビルドには含まれていません",
   "Connect: not signed in": "Connect：サインインしていません",
   "Connect: off by your team's rules": "Connect：チームのルールによりオフ",

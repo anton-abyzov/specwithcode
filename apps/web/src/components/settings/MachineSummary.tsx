@@ -140,6 +140,7 @@ function ConfiguredMachineSetupState({
     authLoaded: isLoaded,
     signedIn: isSignedIn === true,
     account: user?.primaryEmailAddress?.emailAddress ?? null,
+    userId: user?.id ?? null,
     link: linkState.data,
     linkPending: linkState.isPending,
   });

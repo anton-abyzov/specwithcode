@@ -51,6 +51,20 @@ describe("machineConnect", () => {
     linkPending: false,
   };
 
+  it("never labels a machine linked to another account with this window's email (1652)", () => {
+    const linkedToA = { linked: true, managedTunnelActive: true, cloudUserId: "user_a" };
+    expect(machineConnect({ ...read, userId: "user_b", link: linkedToA })).toEqual({
+      kind: "on",
+      account: null,
+      otherAccount: true,
+    });
+    expect(machineConnect({ ...read, userId: "user_a", link: linkedToA })).toEqual(on);
+    // A signed-out window names no account either way.
+    expect(machineConnect({ ...read, signedIn: false, userId: "user_b", link: linkedToA })).toEqual(
+      { kind: "on", account: null },
+    );
+  });
+
   it("has nothing to say in a build without SpecWithCode Connect", () => {
     expect(machineConnect({ ...read, configured: false })).toEqual({ kind: "unavailable" });
   });
@@ -284,6 +298,26 @@ describe("machineVersionState", () => {
 describe("machineFacts", () => {
   const texts = (input: Parameters<typeof machineFacts>[0]) =>
     machineFacts(input).map((fact) => [fact.ok, fact.text, fact.values]);
+
+  it("says the machine is linked to another account and counts none of this window's phones", () => {
+    expect(
+      texts({
+        connect: { kind: "on", account: null, otherAccount: true },
+        connectLocked: false,
+        phones: 2,
+        otherMachines: 0,
+      }).slice(0, 2),
+    ).toEqual([
+      [false, "Connect: linked to another account", undefined],
+      [false, "Phone: sign in to see", undefined],
+    ]);
+    expect(
+      machineNextStep({
+        ...base,
+        connect: { kind: "on", account: null, otherAccount: true },
+      }),
+    ).toEqual({ kind: "done" });
+  });
 
   it("always lists Connect, Phone and Other machines, in that order", () => {
     expect(

@@ -4238,6 +4238,7 @@ export const zh: PhraseCatalog = {
   "Connect: checking…": "Connect：正在检查…",
   "Connect: could not check": "Connect：无法检查",
   "Connect: linked as {account}": "Connect：已关联为 {account}",
+  "Connect: linked to another account": "Connect：已关联到另一个账户",
   "Connect: not in this build": "Connect：此版本不包含",
   "Connect: not signed in": "Connect：未登录",
   "Connect: off by your team's rules": "Connect：已被团队规则关闭",

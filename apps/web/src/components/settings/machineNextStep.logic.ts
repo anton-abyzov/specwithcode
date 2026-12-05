@@ -4,6 +4,8 @@
  * step to take next. Pure, so the page, the phone card and their tests agree.
  */
 
+import { isLinkedToAnotherAccount } from "../../cloud/cloudLinkAccount";
+
 /** This machine's link to SpecWithCode Connect. */
 export type MachineConnect =
   /** A build without SpecWithCode Connect. */
@@ -13,7 +15,11 @@ export type MachineConnect =
   | { readonly kind: "unknown" }
   | { readonly kind: "signed-out"; readonly deregistered?: true }
   | { readonly kind: "off"; readonly account: string | null; readonly deregistered?: true }
-  | { readonly kind: "on"; readonly account: string | null };
+  /**
+   * `otherAccount`: linked to an account other than the one signed in to this
+   * window; `account` is then null, never the window's email (1652).
+   */
+  | { readonly kind: "on"; readonly account: string | null; readonly otherAccount?: true };
 
 export function machineConnect(input: {
   /** SpecWithCode Connect is configured in this build. */
@@ -22,10 +28,14 @@ export function machineConnect(input: {
   readonly signedIn: boolean;
   /** The email the account shows, when the sign-in carries one. */
   readonly account: string | null;
+  /** The signed-in account's id; omitted where it is not known. */
+  readonly userId?: string | null | undefined;
   /** The machine's own link state; null while unread or unreadable. */
   readonly link: {
     readonly linked: boolean;
     readonly managedTunnelActive?: boolean | undefined;
+    /** The account the machine is linked to; null from a server that does not say. */
+    readonly cloudUserId?: string | null | undefined;
     /** Set while the machine is unlinked because it was deregistered from another device. */
     readonly revokedElsewhereAt?: string | undefined;
   } | null;
@@ -37,7 +47,9 @@ export function machineConnect(input: {
   // The machine says it is on: true whoever is signed in to this window.
   // A server from before the field links only with its own tunnel.
   if (input.link && (input.link.managedTunnelActive ?? input.link.linked)) {
-    return { kind: "on", account };
+    return isLinkedToAnotherAccount(input.link, input.signedIn ? input.userId : null)
+      ? { kind: "on", account: null, otherAccount: true }
+      : { kind: "on", account };
   }
   if (!input.authLoaded) return { kind: "loading" };
   // Only an unlinked machine carries the mark, and the next link clears it.
@@ -98,7 +110,10 @@ export function machineNextStep(input: {
       canAct: input.canChangeConnect,
     };
   }
-  if (input.phonesLocked || input.phoneStepDismissed) return { kind: "done" };
+  // Phones belong to the account the machine is linked to, not this window's.
+  if (connect.otherAccount || input.phonesLocked || input.phoneStepDismissed) {
+    return { kind: "done" };
+  }
   if (input.phones === "loading") return { kind: "loading" };
   // A list this window cannot read is not a reason to ask for a phone.
   return input.phones === 0 ? { kind: "add-phone" } : { kind: "done" };
@@ -234,7 +249,17 @@ export function machineFacts(input: {
   return [
     { key: "connect", ...connectFact(input.connect, input.connectLocked) },
     // Signed out and off, no phone reaches this machine through Connect.
-    { key: "phone", ...phoneFact(input.connect.kind === "signed-out" ? 0 : input.phones) },
+    {
+      key: "phone",
+      ...phoneFact(
+        input.connect.kind === "signed-out"
+          ? 0
+          : // This window's phones are not the ones that reach this machine.
+            input.connect.kind === "on" && input.connect.otherAccount
+            ? null
+            : input.phones,
+      ),
+    },
     input.otherMachines === 0
       ? { key: "machines", ok: false, text: "Other machines: none" }
       : {
@@ -249,6 +274,7 @@ export function machineFacts(input: {
 function connectFact(connect: MachineConnect, locked: boolean): Omit<MachineFact, "key"> {
   switch (connect.kind) {
     case "on":
+      if (connect.otherAccount) return { ok: false, text: "Connect: linked to another account" };
       return connect.account === null
         ? { ok: true, text: "Connect: on" }
         : { ok: true, text: "Connect: linked as {account}", values: { account: connect.account } };

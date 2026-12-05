@@ -4357,6 +4357,7 @@ export const ko: PhraseCatalog = {
   "Connect: checking…": "Connect: 확인 중…",
   "Connect: could not check": "Connect: 확인하지 못함",
   "Connect: linked as {account}": "Connect: {account}(으)로 연결됨",
+  "Connect: linked to another account": "Connect: 다른 계정에 연결됨",
   "Connect: not in this build": "Connect: 이 빌드에 없음",
   "Connect: not signed in": "Connect: 로그인 안 됨",
   "Connect: off by your team's rules": "Connect: 팀 규칙으로 꺼짐",

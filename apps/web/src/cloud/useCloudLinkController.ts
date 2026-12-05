@@ -21,6 +21,7 @@ import {
   unlinkPrimaryEnvironment as unlinkPrimaryEnvironmentAtom,
   updatePrimaryEnvironmentPreferences as updatePrimaryEnvironmentPreferencesAtom,
 } from "./linkEnvironmentAtoms";
+import { isLinkedToAnotherAccount, LINKED_TO_ANOTHER_ACCOUNT_MESSAGE } from "./cloudLinkAccount";
 import type { RelayClientInstallConsent } from "./linkEnvironment";
 import { readCachedPrimaryCloudLinkState, usePrimaryCloudLinkState } from "./primaryCloudLinkState";
 import { resolveRelayClerkTokenOptions } from "./publicConfig";
@@ -47,7 +48,7 @@ export interface CloudLinkDesiredState {
  * changes, so flipping publish alone is cheap.
  */
 export function useCloudLinkController() {
-  const { getToken, isSignedIn } = useAuth();
+  const { getToken, isSignedIn, userId } = useAuth();
   const refreshRelayEnvironments = useAtomCommand(relayEnvironmentDiscovery.refresh, {
     reportFailure: false,
   });
@@ -127,8 +128,18 @@ export function useCloudLinkController() {
     if (!canManageLink()) return false;
     const wantsLink = desired.managedTunnel || desired.publish;
     if (wantsLink && readLinkState() === null) return false;
+    // A machine linked to another account is neither relinked nor unlinked from
+    // this window: either would take it from that account's phones (1652).
+    const linkedToAnotherAccount = () => {
+      if (!isLinkedToAnotherAccount(readCachedPrimaryCloudLinkState(target), userId)) return false;
+      reportUpdateFailure(new Error(LINKED_TO_ANOTHER_ACCOUNT_MESSAGE));
+      return true;
+    };
+    if (linkedToAnotherAccount()) return false;
     const tokenResult = await settlePromise(() => getToken(resolveRelayClerkTokenOptions()));
     if (!canManageLink()) return false;
+    // The link may have been read again while the token was fetched.
+    if (linkedToAnotherAccount()) return false;
 
     // A failure after this point may follow a partially applied mutation (e.g.
     // the link succeeded but the preference update did not), so every exit —
