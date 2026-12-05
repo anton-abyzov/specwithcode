@@ -5124,10 +5124,10 @@ export const ko: PhraseCatalog = {
     "이 스레드의 기능이 완성되면 다른 계열의 모델이 작업을 검토하게 합니다.",
   "Remove worktrees whose chats are resolved or archived and have been inactive for this many days. Branches and chat history are kept.":
     "채팅이 해결되었거나 보관되었고 이 일수 동안 비활성인 워크트리를 삭제합니다. 브랜치와 채팅 기록은 유지됩니다.",
-  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed. A chat that is still open loses its folder after 6 quiet hours; a chat that is running or waiting always keeps it. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
-    "풀 리퀘스트가 병합되고 커밋이 기본 브랜치에 포함되었거나, 병합 없이 닫혔고 모든 커밋이 푸시된 워크트리를 삭제합니다. 아직 열려 있는 채팅은 6시간 동안 활동이 없으면 폴더를 잃습니다. 실행 중이거나 대기 중인 채팅은 항상 폴더를 유지합니다. 브랜치는 남으므로 다시 연 채팅은 폴더를 되찾습니다. 에이전트가 채팅 없이 만든 깨끗하고 푸시된 워크트리도 풀 리퀘스트가 병합되거나 닫히고 하루 동안 유휴 상태이면 삭제합니다.",
-  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch.":
-    "해결되었거나 보관된 채팅 중 브랜치에 기본 브랜치 이후의 커밋이 없는 워크트리를 삭제합니다.",
+  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed, after 2 quiet days. A chat that is running or waiting always keeps its folder. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
+    "풀 리퀘스트가 병합되고 커밋이 기본 브랜치에 포함되었거나, 병합 없이 닫혔고 모든 커밋이 푸시된 워크트리를 2일간 활동이 없으면 삭제합니다. 실행 중이거나 대기 중인 채팅은 항상 폴더를 유지합니다. 브랜치는 남으므로 다시 연 채팅은 폴더를 되찾습니다. 에이전트가 채팅 없이 만든 깨끗하고 푸시된 워크트리도 풀 리퀘스트가 병합되거나 닫히고 하루 동안 유휴 상태이면 삭제합니다.",
+  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch, after 2 quiet days.":
+    "해결되었거나 보관된 채팅 중 브랜치에 기본 브랜치 이후의 커밋이 없는 워크트리를 2일간 활동이 없으면 삭제합니다.",
   "What cleanup would remove": "정리로 삭제될 항목",
   "Chat worktrees and leftover downloads": "채팅 워크트리와 다운로드 잔여 파일",
   "Shows what the cleanup would remove and what it keeps, and why. The check asks the Git host about each finished folder, so it runs only when you press Check.":
@@ -5151,8 +5151,8 @@ export const ko: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "이 연결로는 이 컴퓨터의 저장 공간을 변경할 수 없습니다.",
   "Delete worktrees of resolved chats": "해결된 채팅의 워크트리 삭제",
-  "Removes the worktree of a resolved or archived chat once everything in it is committed and pushed. The branch stays, so a reopened chat gets its folder back.":
-    "해결되었거나 보관된 채팅의 워크트리를 그 안의 모든 내용이 커밋되고 푸시되면 삭제합니다. 브랜치는 남으므로 다시 연 채팅은 폴더를 되찾습니다.",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
+    "해결되었거나 보관된 채팅의 워크트리를 검증된 Git 무시 빌드 출력(dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo)을 포함해 모든 내용이 커밋되고 푸시된 뒤 2일간 활동이 없으면 삭제합니다. 프로젝트에서 자동 워크트리 정리가 켜져 있으면 유지되는 완료된 워크트리도 2일간 활동이 없을 때 유휴 Git 무시 node_modules를 정리합니다(다시 열면 의존성을 다시 설치하세요). 브랜치는 남으므로 다시 연 채팅은 폴더를 되찾습니다.",
   "Its pull request merged.": "풀 리퀘스트가 병합되었습니다.",
   "Its pull request closed and every commit is on the remote.":
     "풀 리퀘스트가 닫혔고 모든 커밋이 원격에 있습니다.",
@@ -5166,12 +5166,13 @@ export const ko: PhraseCatalog = {
   "Work in it has not finished.": "그 안의 작업이 아직 끝나지 않았습니다.",
   "A chat that is still open works in it or near it.":
     "아직 열려 있는 채팅이 그 안이나 근처에서 작업 중입니다.",
-  "It was used less than 6 hours ago.": "마지막으로 사용한 지 6시간이 지나지 않았습니다.",
+  "It was used less than 2 days ago.": "마지막으로 사용한 지 2일이 지나지 않았습니다.",
   "It has uncommitted changes.": "커밋하지 않은 변경 사항이 있습니다.",
   "It has files Git does not track.": "Git이 추적하지 않는 파일이 있습니다.",
   "It has commits that exist only on this machine.": "이 컴퓨터에만 있는 커밋이 있습니다.",
   "A stash was made on its branch.": "브랜치에서 stash가 만들어졌습니다.",
-  "It has ignored files that may hold data.": "데이터가 들어 있을 수 있는 무시된 파일이 있습니다.",
+  "It has ignored files outside verified build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) that may hold data.":
+    "검증된 빌드 출력(dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) 외에 데이터가 들어 있을 수 있는 무시된 파일이 있습니다.",
   "It holds more media than is copied automatically.":
     "자동으로 복사되는 양보다 많은 미디어가 있습니다.",
   "Something is working in it, or it is locked.": "무언가가 그 안에서 작업 중이거나 잠겨 있습니다.",

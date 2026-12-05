@@ -13,6 +13,7 @@ import {
   type StorageStatus,
 } from "@specweave-studio/contracts";
 import * as NodeSqliteClient from "@specweave-studio/shared/nodeSqliteClient";
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -45,6 +46,7 @@ import {
 
 const NOW_MS = Date.parse("2026-06-10T12:00:00.000Z");
 const DAY_MS = 24 * 60 * 60 * 1_000;
+const HOUR_MS = 60 * 60 * 1_000;
 
 function at(offsetMs: number): DateTime.Utc {
   return DateTime.makeUnsafe(NOW_MS + offsetMs);
@@ -161,6 +163,7 @@ const PROJECT_ID = ProjectId.make("project-1");
  * the shell snapshot and the ownership tables, as the projections keep them.
  */
 const cleanupFixture = Effect.gen(function* () {
+  yield* TestClock.setTime(NOW_MS);
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const sql = yield* SqlClient.SqlClient;
@@ -207,16 +210,20 @@ const cleanupFixture = Effect.gen(function* () {
     branch: string,
     worktreePath: string,
     state: "open" | "settled" | "archived",
+    ageMs: number = state === "open" ? HOUR_MS : 2 * DAY_MS,
   ) =>
     Effect.gen(function* () {
+      const doneAt = at(-ageMs);
+      const doneIso = DateTime.formatIso(doneAt);
       const thread = shell({
         id: ThreadId.make(id),
         projectId: PROJECT_ID,
         title: id,
         branch,
         worktreePath,
-        ...(state === "settled" ? { settledOverride: "settled", settledAt: at(-DAY_MS) } : {}),
-        ...(state === "archived" ? { archivedAt: at(-DAY_MS) } : {}),
+        latestRunCompletedAt: doneAt,
+        ...(state === "settled" ? { settledOverride: "settled", settledAt: doneAt } : {}),
+        ...(state === "archived" ? { archivedAt: doneAt } : {}),
       });
       threads.push(thread);
       yield* sql`INSERT INTO orchestration_v2_projection_threads VALUES (${id}, ${JSON.stringify({
@@ -224,8 +231,8 @@ const cleanupFixture = Effect.gen(function* () {
         projectId: PROJECT_ID,
         title: id,
         settledOverride: thread.settledOverride,
-        archivedAt: state === "archived" ? "2026-06-09T12:00:00.000Z" : null,
-      })}, NULL, ${state === "archived" ? "2026-06-09T12:00:00.000Z" : null})`;
+        archivedAt: state === "archived" ? doneIso : null,
+      })}, NULL, ${state === "archived" ? doneIso : null})`;
     });
   const removed: Array<string> = [];
   const hooks = {
@@ -326,9 +333,7 @@ const cleanupFixture = Effect.gen(function* () {
         removeWorktree: (input) =>
           Effect.sync(() =>
             removed.push(input.path.replace(/\/\.([^/]+)\.retiring-\d{8}-\d{6}$/, "/$1")),
-          ).pipe(
-            Effect.andThen(git.removeWorktree(input)),
-          ),
+          ).pipe(Effect.andThen(git.removeWorktree(input))),
       }),
       // No process of this machine works in the test's folders.
       Effect.provideService(WorktreeSweepProcessCwds, Effect.succeed([])),
@@ -381,6 +386,77 @@ describe("storage cleanup keeps folders of open threads", () => {
         // The branch stays so the checkout can be recreated.
         for (const branch of ["settled-merged", "archived-merged"])
           expect((yield* f.run(f.repo, ["rev-parse", "--verify", branch])).exitCode).toBe(0);
+      }).pipe(Effect.provide(cleanupLayer)),
+  );
+
+  EffectVitest.it.effect(
+    "keeps a settled merged worktree inside the 2-day reopen window and removes it after 2 days",
+    () =>
+      Effect.gen(function* () {
+        const f = yield* cleanupFixture;
+        const fresh = yield* f.addWorktree("fresh-settled");
+        yield* f.addThread("fresh", "fresh-settled", fresh, "settled", DAY_MS);
+        yield* f.sweep;
+        expect(yield* f.fs.exists(fresh)).toBe(true);
+        expect(f.removed).toEqual([]);
+        yield* TestClock.adjust(DAY_MS);
+        yield* f.sweep;
+        expect(yield* f.fs.exists(fresh)).toBe(false);
+        expect(f.removed).toEqual([fresh]);
+      }).pipe(Effect.provide(cleanupLayer)),
+  );
+
+  EffectVitest.it.effect(
+    "removes a settled worktree with verified gitignored build outputs but keeps .artifacts or secrets inside dist",
+    () =>
+      Effect.gen(function* () {
+        const f = yield* cleanupFixture;
+        yield* f.fs.makeDirectory(f.path.join(f.repo, "plugins", "demo"), { recursive: true });
+        yield* f.fs.writeFileString(
+          f.path.join(f.repo, "plugins", "demo", "package.json"),
+          '{"name":"demo"}\n',
+        );
+        yield* f.run(f.repo, ["add", "plugins/demo/package.json"]);
+        yield* f.run(f.repo, ["commit", "-m", "track plugin"]);
+        yield* f.run(f.repo, ["push", "origin", "main"]);
+        yield* f.fs.writeFileString(
+          f.path.join(f.repo, ".git", "info", "exclude"),
+          "dist/\n.astro/\n*.tsbuildinfo\nplugins/*/lib/\n.artifacts/\n",
+        );
+        const buildOnly = yield* f.addWorktree("settled-build-only");
+        yield* f.fs.makeDirectory(f.path.join(buildOnly, "dist"), { recursive: true });
+        yield* f.fs.writeFileString(f.path.join(buildOnly, "dist", "index.js"), "export {};\n");
+        yield* f.fs.makeDirectory(f.path.join(buildOnly, ".astro"), { recursive: true });
+        yield* f.fs.writeFileString(f.path.join(buildOnly, ".astro", "types.d.ts"), "// types\n");
+        yield* f.fs.writeFileString(f.path.join(buildOnly, "tsconfig.tsbuildinfo"), "{}");
+        yield* f.fs.makeDirectory(f.path.join(buildOnly, "plugins", "demo", "lib"), {
+          recursive: true,
+        });
+        yield* f.fs.writeFileString(
+          f.path.join(buildOnly, "plugins", "demo", "lib", "index.js"),
+          "module.exports = {};\n",
+        );
+
+        const withArtifacts = yield* f.addWorktree("settled-artifacts");
+        yield* f.fs.makeDirectory(f.path.join(withArtifacts, ".artifacts"), { recursive: true });
+        yield* f.fs.writeFileString(f.path.join(withArtifacts, ".artifacts", "note.txt"), "keep");
+
+        const withSecretInDist = yield* f.addWorktree("settled-dist-secret");
+        yield* f.fs.makeDirectory(f.path.join(withSecretInDist, "dist"), { recursive: true });
+        yield* f.fs.writeFileString(
+          f.path.join(withSecretInDist, "dist", ".env"),
+          "API_KEY=secret\n",
+        );
+
+        yield* f.addThread("build-only", "settled-build-only", buildOnly, "settled");
+        yield* f.addThread("with-artifacts", "settled-artifacts", withArtifacts, "settled");
+        yield* f.addThread("with-secret", "settled-dist-secret", withSecretInDist, "settled");
+
+        yield* f.sweep;
+        expect(f.removed).toEqual([buildOnly]);
+        expect(yield* f.fs.exists(buildOnly)).toBe(false);
+        expect(yield* f.fs.exists(withArtifacts)).toBe(true);
+        expect(yield* f.fs.exists(withSecretInDist)).toBe(true);
       }).pipe(Effect.provide(cleanupLayer)),
   );
 
@@ -701,9 +777,54 @@ describe("storage cleanup removes finished worktrees no thread records", () => {
           ])).stdout,
         ).toBe("build/\0");
         yield* f.sweep;
-        expect(f.removed).toEqual([touched]);
+        expect(f.removed).toEqual(HostProcessPlatform.defaultValue() === "win32" ? [] : [touched]);
         expect(yield* f.fs.exists(secret)).toBe(true);
         expect(yield* f.fs.readFileString(hiddenFile)).toBe("TOKEN=keep\n");
+      }).pipe(Effect.provide(cleanupLayer)),
+  );
+
+  EffectVitest.it.effect(
+    "removes an idle orphan worktree with verified allowlisted build outputs while keeping secrets or .artifacts",
+    () =>
+      Effect.gen(function* () {
+        const f = yield* cleanupFixture;
+        yield* f.fs.writeFileString(
+          f.path.join(f.repo, ".git", "info", "exclude"),
+          "dist/\n.build/\n.artifacts/\n",
+        );
+        const cleanBuild = yield* f.addWorktree("agent-clean-build");
+        const secretInDist = yield* f.addWorktree("agent-dist-secret");
+        const withArtifacts = yield* f.addWorktree("agent-artifacts");
+        yield* age(f, [cleanBuild, secretInDist, withArtifacts]);
+
+        yield* f.fs.makeDirectory(f.path.join(cleanBuild, "dist", "assets"), { recursive: true });
+        yield* f.fs.writeFileString(
+          f.path.join(cleanBuild, "dist", "assets", "useSecretsGate-1.js"),
+          "export {};\n",
+        );
+        yield* f.fs.makeDirectory(f.path.join(cleanBuild, ".build", "arm64", "debug"), {
+          recursive: true,
+        });
+        yield* f.fs.writeFileString(
+          f.path.join(cleanBuild, ".build", "arm64", "debug", "app"),
+          "bin",
+        );
+        yield* f.fs.symlink("arm64/debug", f.path.join(cleanBuild, ".build", "debug"));
+
+        yield* f.fs.makeDirectory(f.path.join(secretInDist, "dist"), { recursive: true });
+        yield* f.fs.writeFileString(f.path.join(secretInDist, "dist", ".env.prod"), "KEY=keep\n");
+
+        yield* f.fs.makeDirectory(f.path.join(withArtifacts, ".artifacts"), { recursive: true });
+        yield* f.fs.writeFileString(f.path.join(withArtifacts, ".artifacts", "dump.bin"), "keep");
+
+        yield* f.sweep;
+        // On Windows, open-file holder probing is unavailable, so verified build-output
+        // orphan cleanup fails closed and keeps `cleanBuild`.
+        expect(f.removed).toEqual(
+          HostProcessPlatform.defaultValue() === "win32" ? [] : [cleanBuild],
+        );
+        expect(yield* f.fs.exists(f.path.join(secretInDist, "dist", ".env.prod"))).toBe(true);
+        expect(yield* f.fs.exists(f.path.join(withArtifacts, ".artifacts", "dump.bin"))).toBe(true);
       }).pipe(Effect.provide(cleanupLayer)),
   );
 
@@ -738,9 +859,12 @@ describe("storage cleanup removes finished worktrees no thread records", () => {
         yield* f.sweep.pipe(Effect.ensuring(f.fs.chmod(unreadable, 0o755).pipe(Effect.ignore)));
         // Windows ignores these mode bits, so the folder there is readable and idle.
         const expected =
-          process.platform === "win32" ? [dangling, noReflog, unreadable] : [dangling, noReflog];
+          HostProcessPlatform.defaultValue() === "win32"
+            ? [dangling, noReflog, unreadable]
+            : [dangling, noReflog];
         expect([...f.removed].sort()).toEqual(expected.sort());
-        if (process.platform !== "win32") expect(yield* f.fs.exists(unreadable)).toBe(true);
+        if (HostProcessPlatform.defaultValue() !== "win32")
+          expect(yield* f.fs.exists(unreadable)).toBe(true);
       }).pipe(Effect.provide(cleanupLayer)),
   );
 
@@ -794,8 +918,95 @@ describe("storage cleanup removes finished worktrees no thread records", () => {
         yield* age(f, [worktree]);
         yield* f.sweep;
         expect(f.removed).toEqual([]);
-        expect(yield* f.fs.exists(f.path.join(worktree, "node_modules"))).toBe(false);
+        expect(yield* f.fs.exists(f.path.join(worktree, "node_modules"))).toBe(
+          HostProcessPlatform.defaultValue() === "win32",
+        );
         expect(yield* f.fs.exists(f.path.join(worktree, ".artifacts", "kept.txt"))).toBe(true);
+      }).pipe(Effect.provide(cleanupLayer)),
+  );
+
+  EffectVitest.it.effect(
+    "keeps orphan worktrees whose node_modules holds secrets or nested repos and restores set-aside worktrees when a file is held open",
+    () =>
+      Effect.gen(function* () {
+        const f = yield* cleanupFixture;
+        yield* f.fs.writeFileString(
+          f.path.join(f.repo, ".git", "info", "exclude"),
+          "node_modules/\ndist/\n",
+        );
+        const secretNm = yield* f.addWorktree("agent-nm-secret");
+        yield* f.fs.makeDirectory(f.path.join(secretNm, "node_modules", "pkg"), {
+          recursive: true,
+        });
+        yield* f.fs.writeFileString(
+          f.path.join(secretNm, "node_modules", "pkg", ".env"),
+          "TOKEN=keep\n",
+        );
+
+        const heldDist = yield* f.addWorktree("agent-held-dist");
+        const heldFile = f.path.join(heldDist, "dist", "bundle.js");
+        yield* f.fs.makeDirectory(f.path.dirname(heldFile), { recursive: true });
+        yield* f.fs.writeFileString(heldFile, "export {};\n");
+
+        // A retiring set-aside directory from another sweep must be ignored by orphan discovery.
+        const retiring = f.path.join(f.path.dirname(heldDist), ".other.retiring-20260610-120000");
+        yield* f.run(f.repo, ["worktree", "add", "-b", "retiring-branch", retiring]);
+
+        yield* age(f, [secretNm, heldDist, retiring]);
+
+        if (HostProcessPlatform.defaultValue() === "win32") {
+          yield* f.sweep;
+        } else {
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* f.fs.open(heldFile, { flag: "r" });
+              yield* f.sweep;
+            }),
+          );
+        }
+
+        expect(f.removed).toEqual([]);
+        expect(yield* f.fs.exists(f.path.join(secretNm, "node_modules", "pkg", ".env"))).toBe(true);
+        expect(yield* f.fs.exists(heldFile)).toBe(true);
+        expect(yield* f.fs.exists(retiring)).toBe(true);
+        const parentEntries = yield* f.fs.readDirectory(f.path.dirname(heldDist));
+        expect(
+          parentEntries.filter((name) => name.startsWith(".agent-held-dist.retiring-")),
+        ).toEqual([]);
+      }).pipe(Effect.provide(cleanupLayer)),
+  );
+
+  EffectVitest.it.effect(
+    "fails closed on Windows for orphan rebuildable removal and orphan node_modules pruning",
+    () =>
+      Effect.gen(function* () {
+        const f = yield* cleanupFixture;
+        yield* f.fs.writeFileString(
+          f.path.join(f.repo, ".git", "info", "exclude"),
+          "node_modules/\ndist/\n.artifacts/\n",
+        );
+        const buildOnly = yield* f.addWorktree("agent-win-dist");
+        yield* f.fs.makeDirectory(f.path.join(buildOnly, "dist"), { recursive: true });
+        yield* f.fs.writeFileString(f.path.join(buildOnly, "dist", "bundle.js"), "export {};\n");
+
+        const keptWithDeps = yield* f.addWorktree("agent-win-kept");
+        yield* f.fs.makeDirectory(f.path.join(keptWithDeps, "node_modules", "dep"), {
+          recursive: true,
+        });
+        yield* f.fs.writeFileString(
+          f.path.join(keptWithDeps, "node_modules", "dep", "index.js"),
+          "1",
+        );
+        yield* f.fs.makeDirectory(f.path.join(keptWithDeps, ".artifacts"), { recursive: true });
+        yield* f.fs.writeFileString(f.path.join(keptWithDeps, ".artifacts", "kept.txt"), "keep");
+
+        yield* age(f, [buildOnly, keptWithDeps]);
+        yield* f.sweep.pipe(Effect.provideService(HostProcessPlatform, "win32"));
+        expect(f.removed).toEqual([]);
+        expect(yield* f.fs.exists(f.path.join(buildOnly, "dist", "bundle.js"))).toBe(true);
+        expect(
+          yield* f.fs.exists(f.path.join(keptWithDeps, "node_modules", "dep", "index.js")),
+        ).toBe(true);
       }).pipe(Effect.provide(cleanupLayer)),
   );
 

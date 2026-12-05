@@ -10,13 +10,25 @@
 import * as NodeFSP from "node:fs/promises";
 
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import type * as Path from "effect/Path";
+import * as Random from "effect/Random";
 
 import type * as GitManager from "./git/GitManager.ts";
 import { checkWorktreeRegistration } from "./git/worktreeRegistration.ts";
+import { dependencyInstallPaths } from "./orphanWorktrees.ts";
 import type * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
+import {
+  entriesOutsideMembers,
+  isSameDirectoryIdentity,
+  readDirectoryIdentity,
+  type TreeStatEntry,
+  verifyPrunableDependencyDirWithSnapshot,
+  verifyTreeSnapshotUnchanged,
+} from "./worktreeCleanupWalks.ts";
 import {
   describeRemovalFailure,
   leftBehind,
@@ -24,11 +36,9 @@ import {
   openFilesUnder,
   type WorktreeRemovalFailure,
 } from "./worktreeRemovalFailures.ts";
-import {
-  type Assessment,
-  encodeJson,
-  type MemberState,
-} from "./worktreeCleanupMemberFacts.ts";
+import { type Assessment, encodeJson, type MemberState } from "./worktreeCleanupMemberFacts.ts";
+
+const DEP_NESTED_WALK_TIMEOUT = Duration.seconds(30);
 
 /** True when both files hold the same bytes, read in 1 MB chunks. */
 export async function sameBytes(left: string, right: string): Promise<boolean> {
@@ -70,9 +80,405 @@ export async function sameBytes(left: string, right: string): Promise<boolean> {
   }
 }
 
-/** `yyyyMMdd-HHmmss` in UTC, for an evidence folder name. */
-const evidenceStamp = (now: number) =>
+/** `yyyyMMdd-HHmmss` in UTC, for an evidence or retiring worktree folder name. */
+export const evidenceStamp = (now: number) =>
   DateTime.formatIso(DateTime.makeUnsafe(now)).slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
+
+async function verifyPrunableInstall(
+  realMember: string,
+  memberDev: bigint,
+  install: string,
+  path: Path.Path,
+  inside: (root: string, target: string) => boolean,
+): Promise<{
+  readonly realInstall: string;
+  readonly dev: bigint;
+  readonly ino: bigint;
+} | null> {
+  if (install === "" || path.isAbsolute(install)) return null;
+  const segments = install.split("/");
+  if (segments.some((segment) => segment === "" || segment === "." || segment === ".."))
+    return null;
+  if (segments[segments.length - 1] !== "node_modules") return null;
+  const expected = path.join(realMember, ...segments);
+  try {
+    const stat = await NodeFSP.lstat(expected, { bigint: true });
+    if (!stat.isDirectory() || stat.isSymbolicLink() || stat.dev !== memberDev) return null;
+    const realInstall = await NodeFSP.realpath(expected);
+    if (realInstall !== expected || !inside(realMember, realInstall)) return null;
+    return { realInstall, dev: stat.dev, ino: stat.ino };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Atomically stages every candidate `node_modules` directory in one worktree
+ * member to hidden sibling paths, verifies open-file holders (`requireVerified: true`),
+ * `lstat` inode/device identity, bounded secret/nested-repo scans with stat
+ * snapshots, and caller safety invariants, and only then removes the staged
+ * directories. Any failure or interruption restores every non-started staged
+ * directory back to its original path (only when its recorded inode matches
+ * and the original path is vacant).
+ */
+export const pruneStagedDependencyInstalls = <E = never, R = never>(input: {
+  readonly realMember: string;
+  readonly installs: ReadonlyArray<string>;
+  readonly fs: FileSystem.FileSystem;
+  readonly path: Path.Path;
+  readonly platform: NodeJS.Platform;
+  readonly inside: (root: string, target: string) => boolean;
+  readonly stillSafe: Effect.Effect<boolean, E, R>;
+  readonly probeOpenFiles?: typeof openFilesUnder;
+}): Effect.Effect<number, never, R> =>
+  Effect.gen(function* () {
+    const { realMember, installs, fs, path, platform, inside } = input;
+    const probeOpenFiles = input.probeOpenFiles ?? openFilesUnder;
+    const stillSafe = input.stillSafe.pipe(Effect.orElseSucceed(() => false));
+    if (installs.length === 0) return 0;
+    const memberStat = yield* Effect.tryPromise(() =>
+      NodeFSP.lstat(realMember, { bigint: true }),
+    ).pipe(Effect.orElseSucceed(() => null));
+    if (memberStat === null || !memberStat.isDirectory() || memberStat.isSymbolicLink()) return 0;
+
+    // Fail closed before staging anything when open-file probing is unavailable
+    // (e.g. Windows) or any process already holds a file open in the member.
+    const initialHolders = yield* Effect.promise(() =>
+      probeOpenFiles(realMember, platform, { requireVerified: true }),
+    );
+    if (initialHolders === null || initialHolders.length > 0) return 0;
+
+    const candidates: Array<{
+      readonly install: string;
+      readonly realInstall: string;
+      readonly dev: bigint;
+      readonly ino: bigint;
+    }> = [];
+    const seen = new Set<string>();
+    for (const install of installs.toSorted(
+      (left, right) => right.split("/").length - left.split("/").length,
+    )) {
+      const identity = yield* Effect.promise(() =>
+        verifyPrunableInstall(realMember, memberStat.dev, install, path, inside),
+      );
+      if (identity === null) return 0;
+      if (seen.has(identity.realInstall)) continue;
+      seen.add(identity.realInstall);
+      candidates.push({ install, ...identity });
+    }
+    if (candidates.length === 0) return 0;
+
+    interface StagedEntry {
+      readonly realInstall: string;
+      readonly stagedPath: string;
+      readonly dev: bigint;
+      readonly ino: bigint;
+      snapshot: ReadonlyArray<TreeStatEntry> | null;
+      removalStarted: boolean;
+    }
+
+    const staged: Array<StagedEntry> = [];
+    const restoreStaged = Effect.promise(async () => {
+      for (let index = staged.length - 1; index >= 0; index -= 1) {
+        const entry = staged[index]!;
+        if (entry.removalStarted) continue;
+        const targetExists = await NodeFSP.lstat(entry.realInstall)
+          .then(() => true)
+          .catch(() => false);
+        if (targetExists) continue;
+        const sameStaged = await isSameDirectoryIdentity(entry.stagedPath, {
+          dev: entry.dev,
+          ino: entry.ino,
+        });
+        if (!sameStaged) continue;
+        await NodeFSP.rename(entry.stagedPath, entry.realInstall).catch(() => undefined);
+      }
+      staged.length = 0;
+    });
+
+    return yield* Effect.gen(function* () {
+      // Stage every install in the member atomically before verifying contents
+      // or deleting any, so no partial pnpm graph is left behind and no new
+      // process can open files via the `node_modules` path while we verify.
+      for (const candidate of candidates) {
+        if (!(yield* stillSafe)) return 0;
+        const confirmed = yield* Effect.promise(() =>
+          verifyPrunableInstall(realMember, memberStat.dev, candidate.install, path, inside),
+        );
+        if (
+          confirmed === null ||
+          confirmed.realInstall !== candidate.realInstall ||
+          confirmed.dev !== candidate.dev ||
+          confirmed.ino !== candidate.ino
+        )
+          return 0;
+        const hi = yield* Random.nextIntBetween(0, 0x1_0000_0000);
+        const lo = yield* Random.nextIntBetween(0, 0x1_0000_0000);
+        const token = `${hi.toString(16).padStart(8, "0")}${lo.toString(16).padStart(8, "0")}`;
+        const stagedPath = path.join(
+          path.dirname(candidate.realInstall),
+          `.specwithcode-prune-${token}`,
+        );
+        const stagedEntry: StagedEntry = {
+          realInstall: candidate.realInstall,
+          stagedPath,
+          dev: candidate.dev,
+          ino: candidate.ino,
+          snapshot: null,
+          removalStarted: false,
+        };
+        const renamed = yield* Effect.uninterruptible(
+          Effect.gen(function* () {
+            staged.push(stagedEntry);
+            const ok = yield* Effect.tryPromise(() =>
+              NodeFSP.rename(candidate.realInstall, stagedPath),
+            ).pipe(
+              Effect.as(true),
+              Effect.orElseSucceed(() => false),
+            );
+            if (!ok) {
+              const actuallyMoved = yield* Effect.promise(() =>
+                isSameDirectoryIdentity(stagedPath, { dev: candidate.dev, ino: candidate.ino }),
+              );
+              if (!actuallyMoved) {
+                staged.pop();
+              }
+            }
+            return ok;
+          }),
+        );
+        if (!renamed) return 0;
+      }
+
+      // With `node_modules` moved aside, verify no process holds an open handle
+      // anywhere in the member (including under the renamed staging paths).
+      const postStageHolders = yield* Effect.promise(() =>
+        probeOpenFiles(realMember, platform, { requireVerified: true }),
+      );
+      if (postStageHolders === null || postStageHolders.length > 0) return 0;
+
+      for (const entry of staged) {
+        const sameStaged = yield* Effect.promise(() =>
+          isSameDirectoryIdentity(entry.stagedPath, { dev: entry.dev, ino: entry.ino }),
+        );
+        if (!sameStaged) return 0;
+        const snapshot = yield* Effect.promise((signal) =>
+          verifyPrunableDependencyDirWithSnapshot(entry.stagedPath, signal).catch(() => null),
+        ).pipe(
+          Effect.timeoutOption(DEP_NESTED_WALK_TIMEOUT),
+          Effect.map((result) => (Option.isSome(result) ? result.value : null)),
+        );
+        if (snapshot === null) return 0;
+        entry.snapshot = snapshot;
+      }
+
+      // Before removing EACH staged install, re-verify open-file holders, live
+      // eligibility, directory identity, and the full stat snapshot right at
+      // its own removal boundary so an earlier recursive removal cannot mask a
+      // concurrent write into a subsequent staged install. Any failed check
+      // stops the loop and `restoreStaged` restores every remaining install.
+      let removedCount = 0;
+      for (const entry of staged) {
+        const finalHolders = yield* Effect.promise(() =>
+          probeOpenFiles(realMember, platform, { requireVerified: true }),
+        );
+        if (finalHolders === null || finalHolders.length > 0) break;
+        if (!(yield* stillSafe)) break;
+        const sameStaged = yield* Effect.promise(() =>
+          isSameDirectoryIdentity(entry.stagedPath, { dev: entry.dev, ino: entry.ino }),
+        );
+        if (!sameStaged || entry.snapshot === null) break;
+        const unchanged = yield* Effect.promise((signal) =>
+          verifyTreeSnapshotUnchanged(entry.snapshot!, signal).catch(() => false),
+        ).pipe(
+          Effect.timeoutOption(DEP_NESTED_WALK_TIMEOUT),
+          Effect.map((result) => Option.isSome(result) && result.value),
+        );
+        if (!unchanged) break;
+        const removed = yield* Effect.uninterruptible(
+          Effect.gen(function* () {
+            entry.removalStarted = true;
+            return yield* fs.remove(entry.stagedPath, { recursive: true }).pipe(
+              Effect.as(true),
+              Effect.orElseSucceed(() => false),
+            );
+          }),
+        );
+        if (removed) removedCount += 1;
+      }
+      return removedCount;
+    }).pipe(Effect.ensuring(restoreStaged));
+  }).pipe(Effect.withSpan("WorktreeCleanupRemoval.pruneStagedDependencyInstalls"));
+
+/**
+ * Sets an orphan worktree aside with `git worktree move`, runs caller
+ * verification (returning a stat snapshot, whether verified open-file probing
+ * is required, and an optional Git recheck), runs any Git recheck BEFORE the
+ * final holder scan and stat-snapshot verification, and removes it with
+ * `git worktree remove` (never forced). Any interruption, aborted check, or
+ * Git refusal restores the worktree back to its original path when the
+ * recorded directory identity still matches and the original path is vacant.
+ */
+export const retireOrphanWorktree = <ESafe = never, EVerify = never, R = never>(input: {
+  readonly git: GitVcsDriver.GitVcsDriver["Service"];
+  readonly fs: FileSystem.FileSystem;
+  readonly mainCheckout: string;
+  readonly worktreePath: string;
+  readonly target: string;
+  readonly platform: NodeJS.Platform;
+  readonly stillSafe: Effect.Effect<boolean, ESafe, R>;
+  readonly verifyMoved: (target: string) => Effect.Effect<
+    {
+      readonly snapshot: ReadonlyArray<TreeStatEntry>;
+      readonly requireVerifiedHolders: boolean;
+      readonly recheckGit?: Effect.Effect<boolean, EVerify, R>;
+    } | null,
+    EVerify,
+    R
+  >;
+  readonly probeOpenFiles?: typeof openFilesUnder;
+}): Effect.Effect<
+  boolean,
+  | ESafe
+  | EVerify
+  | Effect.Error<ReturnType<GitVcsDriver.GitVcsDriver["Service"]["removeWorktree"]>>,
+  R
+> =>
+  Effect.gen(function* () {
+    const { git, fs, mainCheckout, worktreePath, target, platform, stillSafe, verifyMoved } = input;
+    const probeOpenFiles = input.probeOpenFiles ?? openFilesUnder;
+    if (yield* fs.exists(target).pipe(Effect.orElseSucceed(() => true))) return false;
+    const originalIdentity = yield* Effect.promise(() => readDirectoryIdentity(worktreePath));
+    if (originalIdentity === null) return false;
+
+    let setAside = false;
+    let committed = false;
+    const moveBack = Effect.gen(function* () {
+      if (!setAside || committed) return;
+      const originalExists = yield* fs.exists(worktreePath).pipe(Effect.orElseSucceed(() => true));
+      if (originalExists) return;
+      const sameTarget = yield* Effect.promise(() =>
+        isSameDirectoryIdentity(target, originalIdentity),
+      );
+      if (!sameTarget) return;
+      const restored = yield* git
+        .execute({
+          operation: "StorageCleanup.restoreOrphanWorktree",
+          cwd: mainCheckout,
+          args: ["worktree", "move", target, worktreePath],
+          allowNonZeroExit: true,
+          timeoutMs: 60_000,
+        })
+        .pipe(
+          Effect.map((result) => result.exitCode === 0),
+          Effect.orElseSucceed(() => false),
+        );
+      if (!restored) {
+        yield* Effect.logWarning(
+          "storage cleanup left an orphan worktree at its retiring path after an abort",
+          { worktreePath, target },
+        );
+      }
+    });
+
+    return yield* Effect.gen(function* () {
+      const moveOutcome = yield* Effect.uninterruptible(
+        Effect.gen(function* () {
+          const moved = yield* git
+            .execute({
+              operation: "StorageCleanup.setAsideOrphanWorktree",
+              cwd: mainCheckout,
+              args: ["worktree", "move", worktreePath, target],
+              allowNonZeroExit: true,
+              timeoutMs: 60_000,
+            })
+            .pipe(
+              Effect.map((result) => result.exitCode === 0),
+              Effect.orElseSucceed(() => false),
+            );
+          const sameTarget = yield* Effect.promise(() =>
+            isSameDirectoryIdentity(target, originalIdentity),
+          );
+          const originalExists = yield* fs
+            .exists(worktreePath)
+            .pipe(Effect.orElseSucceed(() => true));
+          if (sameTarget && !originalExists) {
+            setAside = true;
+          }
+          return { moved, sameTarget, originalExists };
+        }),
+      );
+      if (!moveOutcome.moved || !moveOutcome.sameTarget || moveOutcome.originalExists) {
+        if (moveOutcome.sameTarget || !moveOutcome.originalExists) {
+          yield* Effect.logWarning("storage cleanup could not set aside orphan worktree", {
+            worktreePath,
+            target,
+            moved: moveOutcome.moved,
+            targetExists: moveOutcome.sameTarget,
+            originalExists: moveOutcome.originalExists,
+          });
+        }
+        return false;
+      }
+
+      if (!(yield* stillSafe)) return false;
+      const verified = yield* verifyMoved(target);
+      if (verified === null) return false;
+
+      // Probe open-file holders after the initial walk, run any Git recheck
+      // BEFORE the final holder scan, and immediately re-verify fast invariants
+      // and the stat snapshot right before `git worktree remove` so no slow Git
+      // command runs after the final holder and snapshot boundary.
+      const realTarget = yield* fs.realPath(target).pipe(Effect.orElseSucceed(() => target));
+      const initialHolders = yield* Effect.promise(() =>
+        probeOpenFiles(realTarget, platform, {
+          requireVerified: verified.requireVerifiedHolders,
+        }),
+      );
+      if (initialHolders === null || initialHolders.length > 0) return false;
+      if (verified.recheckGit !== undefined) {
+        if (!(yield* verified.recheckGit)) return false;
+        const finalHolders = yield* Effect.promise(() =>
+          probeOpenFiles(realTarget, platform, {
+            requireVerified: verified.requireVerifiedHolders,
+          }),
+        );
+        if (finalHolders === null || finalHolders.length > 0) return false;
+      }
+      if (!(yield* stillSafe)) return false;
+      const sameTarget = yield* Effect.promise(() =>
+        isSameDirectoryIdentity(target, originalIdentity),
+      );
+      if (!sameTarget) return false;
+      const unchanged = yield* Effect.promise((signal) =>
+        verifyTreeSnapshotUnchanged(verified.snapshot, signal).catch(() => false),
+      ).pipe(
+        Effect.timeoutOption(DEP_NESTED_WALK_TIMEOUT),
+        Effect.map((result) => Option.isSome(result) && result.value),
+      );
+      if (!unchanged) return false;
+
+      // Mark committed only AFTER `git worktree remove` succeeds so a Git
+      // refusal leaves `committed = false` and `moveBack` restores the folder.
+      yield* Effect.uninterruptible(
+        git
+          .removeWorktree({
+            cwd: mainCheckout,
+            path: target,
+            force: false,
+            keepLeftBehind: true,
+          })
+          .pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                committed = true;
+              }),
+            ),
+          ),
+      );
+      return true;
+    }).pipe(Effect.ensuring(moveBack));
+  }).pipe(Effect.withSpan("WorktreeCleanupRemoval.retireOrphanWorktree"));
 
 export function makeRemoval(deps: {
   readonly git: GitVcsDriver.GitVcsDriver["Service"];
@@ -91,8 +497,17 @@ export function makeRemoval(deps: {
   ) => Effect.Effect<void>;
   readonly readNested: (state: MemberState) => Effect.Effect<void>;
 }) {
-  const { git, gitManager, fs, path, inside, realOrNull, memberStaysInside, readMemberGit, readNested } =
-    deps;
+  const {
+    git,
+    gitManager,
+    fs,
+    path,
+    inside,
+    realOrNull,
+    memberStaysInside,
+    readMemberGit,
+    readNested,
+  } = deps;
 
   /**
    * Copies ignored media to a new evidence folder and checks each copy by
@@ -196,20 +611,8 @@ export function makeRemoval(deps: {
       for (const folder of folders.toReversed()) await NodeFSP.rmdir(folder);
     }).pipe(Effect.ignore);
 
-  /**
-   * One member read again right before it goes: false when anything in it or
-   * about it differs from the assessment the removal rests on. Git deletes
-   * ignored files without asking, and earlier members can take minutes.
-   */
-  const memberUnchanged = Effect.fn("WorktreeCleanupSweep.memberUnchanged")(
-    function* (
-      assessment: Assessment,
-      state: MemberState,
-      /** Walk untracked and ignored folders for a repository; slow, so only once. */
-      walkNested: boolean,
-      /** Where it is now, once moved aside for removal; its own path otherwise. */
-      at: string = state.path,
-    ) {
+  const memberRegistrationVerified = Effect.fn("WorktreeCleanupSweep.memberRegistrationVerified")(
+    function* (assessment: Assessment, state: MemberState, at: string = state.path) {
       if (
         at === state.path &&
         state.member.relativePath !== "" &&
@@ -231,6 +634,26 @@ export function makeRemoval(deps: {
         const [own, parent] = yield* Effect.all([fs.stat(real), fs.stat(path.dirname(real))]);
         if (own.dev !== parent.dev) return false;
       }
+      return true;
+    },
+    Effect.orElseSucceed(() => false),
+  );
+
+  /**
+   * One member read again right before it goes: false when anything in it or
+   * about it differs from the assessment the removal rests on. Git deletes
+   * ignored files without asking, and earlier members can take minutes.
+   */
+  const memberUnchanged = Effect.fn("WorktreeCleanupSweep.memberUnchanged")(
+    function* (
+      assessment: Assessment,
+      state: MemberState,
+      /** Walk untracked and ignored folders for a repository; slow, so only once. */
+      walkNested: boolean,
+      /** Where it is now, once moved aside for removal; its own path otherwise. */
+      at: string = state.path,
+    ) {
+      if (!(yield* memberRegistrationVerified(assessment, state, at))) return false;
       const again: MemberState = {
         ...state,
         path: at,
@@ -356,10 +779,11 @@ export function makeRemoval(deps: {
         timeoutMs: 30_000,
       });
       if (keeper.exitCode !== 0) return false;
-      const name = `${path.basename(state.path)}-${evidenceStamp(DateTime.toEpochMillis(yield* DateTime.now))}`.replace(
-        /[^A-Za-z0-9._-]/g,
-        "-",
-      );
+      const name =
+        `${path.basename(state.path)}-${evidenceStamp(DateTime.toEpochMillis(yield* DateTime.now))}`.replace(
+          /[^A-Za-z0-9._-]/g,
+          "-",
+        );
       const ref = yield* git.execute({
         operation: "WorktreeCleanupSweep.reflogRef",
         cwd: at,
@@ -483,14 +907,17 @@ export function makeRemoval(deps: {
       // Every commit its HEAD reflog reaches is kept by one ref of the
       // repository before Git deletes that reflog with the worktree, so a
       // branch deleted elsewhere meanwhile loses nothing.
-      if (!(yield* keepReflog(state, target))) return yield* keepAside("Its history could not be kept");
+      if (!(yield* keepReflog(state, target)))
+        return yield* keepAside("Its history could not be kept");
       // Last: a process holding a file open in it, even one started outside
       // the folder, could still write after the readings above.
       const realTarget = (yield* realOrNull(target)) ?? target;
       const holders = yield* Effect.promise(() => openFilesUnder(realTarget, deps.platform));
       if (holders === null || holders.length > 0)
         return yield* keepAside(
-          holders === null ? "Which process has files open in it is not known" : `${holders.join(", ")} had files open in it`,
+          holders === null
+            ? "Which process has files open in it is not known"
+            : `${holders.join(", ")} had files open in it`,
         );
       // With nothing open in it and its old path gone, a write needs a new
       // open by the set-aside path; what was read before is read again, so a
@@ -569,5 +996,84 @@ export function makeRemoval(deps: {
     return { stopped: null, member: "", gone, failure: null };
   });
 
-  return { copyMedia, discardEvidence, removeMembers };
+  const listMemberDependencyInstalls = Effect.fn(
+    "WorktreeCleanupSweep.listMemberDependencyInstalls",
+  )(
+    function* (state: MemberState) {
+      const listed = yield* git.execute({
+        operation: "WorktreeCleanupSweep.listIgnoredForDepPrune",
+        cwd: state.path,
+        args: ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"],
+        maxOutputBytes: 1024 * 1024,
+        allowNonZeroExit: true,
+        timeoutMs: 30_000,
+      });
+      if (listed.exitCode !== 0 || listed.stdoutTruncated) return null;
+      const outside = yield* Effect.tryPromise(() =>
+        entriesOutsideMembers(
+          state.path,
+          listed.stdout.split("\0").filter((entry) => entry !== ""),
+          state.inside,
+        ),
+      );
+      return dependencyInstallPaths(outside.join("\0"));
+    },
+    Effect.orElseSucceed(() => null),
+  );
+
+  /** Fast check before acquiring the workspace lease: any gitignored `node_modules` candidate. */
+  const hasPrunableDependencies = Effect.fn("WorktreeCleanupSweep.hasPrunableDependencies")(
+    function* (assessment: Assessment) {
+      for (const state of assessment.members) {
+        if (!(yield* memberRegistrationVerified(assessment, state))) continue;
+        const installs = yield* listMemberDependencyInstalls(state);
+        if (installs !== null && installs.length > 0) return true;
+      }
+      return false;
+    },
+    Effect.orElseSucceed(() => false),
+  );
+
+  /**
+   * Prunes strictly gitignored, non-symlink, nested-repo-free and secret-free
+   * `node_modules` directories inside a kept finished chat worktree, leaving
+   * the worktree registration and every other file untouched.
+   */
+  const pruneIdleDependencies = Effect.fn("WorktreeCleanupSweep.pruneIdleDependencies")(function* (
+    assessment: Assessment,
+    stillFree: Effect.Effect<boolean>,
+  ) {
+    const depth = (state: MemberState) =>
+      state.member.relativePath === "" ? 0 : state.member.relativePath.split(path.sep).length;
+    let pruned = 0;
+    for (const state of assessment.members.toSorted((left, right) => depth(right) - depth(left))) {
+      if (!(yield* stillFree)) return pruned;
+      if (!(yield* memberRegistrationVerified(assessment, state))) continue;
+      const realMember = yield* realOrNull(state.path);
+      if (realMember === null) continue;
+      const installs = yield* listMemberDependencyInstalls(state);
+      if (installs === null || installs.length === 0) continue;
+      pruned += yield* pruneStagedDependencyInstalls({
+        realMember,
+        installs,
+        fs,
+        path,
+        platform: deps.platform,
+        inside,
+        stillSafe: Effect.gen(function* () {
+          if (!(yield* stillFree)) return false;
+          return yield* memberRegistrationVerified(assessment, state);
+        }),
+      });
+    }
+    return pruned;
+  });
+
+  return {
+    copyMedia,
+    discardEvidence,
+    removeMembers,
+    hasPrunableDependencies,
+    pruneIdleDependencies,
+  };
 }

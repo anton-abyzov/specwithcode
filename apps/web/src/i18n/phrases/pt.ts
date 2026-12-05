@@ -5188,10 +5188,10 @@ export const pt: PhraseCatalog = {
     "Faz um modelo de outra família revisar o trabalho desta thread quando a funcionalidade estiver pronta.",
   "Remove worktrees whose chats are resolved or archived and have been inactive for this many days. Branches and chat history are kept.":
     "Excluir worktrees cujos chats estão resolvidos ou arquivados e inativos por esta quantidade de dias. Branches e o histórico do chat são mantidos.",
-  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed. A chat that is still open loses its folder after 6 quiet hours; a chat that is running or waiting always keeps it. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
-    "Excluir worktrees cujo pull request foi mesclado e cujos commits estão na branch padrão, ou fechado sem mesclar com todos os commits enviados. Um chat ainda aberto perde a pasta após 6 horas sem atividade; um chat em execução ou aguardando sempre a mantém. A branch fica, então um chat reaberto recebe a pasta de volta. Também exclui worktrees limpas e enviadas que agentes criaram sem um chat quando o pull request é mesclado ou fechado e elas ficam um dia ociosas.",
-  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch.":
-    "Excluir worktrees de chats resolvidos ou arquivados cuja branch não tem commits além da branch padrão.",
+  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed, after 2 quiet days. A chat that is running or waiting always keeps its folder. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
+    "Excluir worktrees cujo pull request foi mesclado e cujos commits estão na branch padrão, ou fechado sem mesclar com todos os commits enviados, após 2 dias sem atividade. Um chat em execução ou aguardando sempre mantém a pasta. A branch fica, então um chat reaberto recebe a pasta de volta. Também exclui worktrees limpas e enviadas que agentes criaram sem um chat quando o pull request é mesclado ou fechado e elas ficam um dia ociosas.",
+  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch, after 2 quiet days.":
+    "Excluir worktrees de chats resolvidos ou arquivados cuja branch não tem commits além da branch padrão, após 2 dias sem atividade.",
   "What cleanup would remove": "O que a limpeza removeria",
   "Chat worktrees and leftover downloads": "Worktrees de chats e sobras de downloads",
   "Shows what the cleanup would remove and what it keeps, and why. The check asks the Git host about each finished folder, so it runs only when you press Check.":
@@ -5216,8 +5216,8 @@ export const pt: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "Esta conexão não pode alterar o armazenamento desta máquina.",
   "Delete worktrees of resolved chats": "Excluir worktrees de chats resolvidos",
-  "Removes the worktree of a resolved or archived chat once everything in it is committed and pushed. The branch stays, so a reopened chat gets its folder back.":
-    "Remove a worktree de um chat resolvido ou arquivado quando tudo nela estiver commitado e enviado. A branch fica, então um chat reaberto recebe a pasta de volta.",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
+    "Remove a worktree de um chat resolvido ou arquivado após 2 dias sem atividade quando tudo nela estiver commitado e enviado, incluindo saídas de build verificadas ignoradas pelo Git (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). Quando um projeto tem a limpeza automática de worktrees ativada, worktrees concluídas que permanecem ainda limpam node_modules ociosos ignorados pelo Git após 2 dias sem atividade (reinstale as dependências se reabrir). A branch fica, então um chat reaberto recebe a pasta de volta.",
   "Its pull request merged.": "O pull request foi mesclado.",
   "Its pull request closed and every commit is on the remote.":
     "O pull request foi fechado e todos os commits estão no remoto.",
@@ -5231,12 +5231,13 @@ export const pt: PhraseCatalog = {
   "Work in it has not finished.": "O trabalho nela não terminou.",
   "A chat that is still open works in it or near it.":
     "Um chat ainda aberto trabalha nela ou perto dela.",
-  "It was used less than 6 hours ago.": "Foi usada há menos de 6 horas.",
+  "It was used less than 2 days ago.": "Foi usada há menos de 2 dias.",
   "It has uncommitted changes.": "Tem alterações sem commit.",
   "It has files Git does not track.": "Tem arquivos que o Git não rastreia.",
   "It has commits that exist only on this machine.": "Tem commits que existem só nesta máquina.",
   "A stash was made on its branch.": "Um stash foi feito na branch.",
-  "It has ignored files that may hold data.": "Tem arquivos ignorados que podem conter dados.",
+  "It has ignored files outside verified build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) that may hold data.":
+    "Tem arquivos ignorados fora das saídas de build verificadas (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) que podem conter dados.",
   "It holds more media than is copied automatically.":
     "Contém mais mídia do que é copiado automaticamente.",
   "Something is working in it, or it is locked.":

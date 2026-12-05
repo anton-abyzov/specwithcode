@@ -85,13 +85,18 @@ import {
   dependencyInstallPaths,
   linkedWorktreeGitDir,
   newestReflogEntryMs,
-  onlyDependencyIgnores,
   onlyRebuildableUntracked,
   ORPHAN_SWEEP_INTERVAL_MS,
   ORPHAN_MERGED_IDLE_MS,
   orphanDependenciesPrunable,
   orphanWorktreeRemovable,
 } from "./orphanWorktrees.ts";
+import { onlyRebuildableIgnoresWithSnapshot, type TreeStatEntry } from "./worktreeCleanupWalks.ts";
+import {
+  evidenceStamp,
+  pruneStagedDependencyInstalls,
+  retireOrphanWorktree,
+} from "./worktreeCleanupRemoval.ts";
 import {
   isFilesystemRoot,
   legacyStudioPathAlias,
@@ -294,7 +299,44 @@ export const make = Effect.gen(function* () {
         maxOutputBytes: 64 * 1024,
       })
       .pipe(
-        Effect.map((result) => !result.stdoutTruncated && onlyDependencyIgnores(result.stdout)),
+        Effect.flatMap(
+          (
+            result,
+          ): Effect.Effect<{
+            readonly state: "none" | "rebuildable" | "blocked";
+            readonly snapshot: ReadonlyArray<TreeStatEntry> | null;
+            readonly rawOutput: string;
+          }> =>
+            result.stdoutTruncated
+              ? Effect.succeed({ state: "blocked", snapshot: null, rawOutput: "" })
+              : Effect.promise((signal) =>
+                  onlyRebuildableIgnoresWithSnapshot(cwd, result.stdout, undefined, signal)
+                    .then((snapshot) =>
+                      snapshot === null
+                        ? { state: "blocked" as const, snapshot: null, rawOutput: result.stdout }
+                        : {
+                            state:
+                              result.stdout === "" ? ("none" as const) : ("rebuildable" as const),
+                            snapshot,
+                            rawOutput: result.stdout,
+                          },
+                    )
+                    .catch(() => ({
+                      state: "blocked" as const,
+                      snapshot: null,
+                      rawOutput: result.stdout,
+                    })),
+                ).pipe(
+                  Effect.timeoutOption(Duration.seconds(30)),
+                  Effect.map((option) =>
+                    Option.getOrElse(option, () => ({
+                      state: "blocked" as const,
+                      snapshot: null,
+                      rawOutput: result.stdout,
+                    })),
+                  ),
+                ),
+        ),
       );
 
   // Null when the listing is too long to trust.
@@ -444,6 +486,8 @@ export const make = Effect.gen(function* () {
       depth: number,
     ): Effect.fn.Return<void, PlatformError> {
       for (const name of yield* fs.readDirectory(directory)) {
+        // Leave retiring set-aside folders alone so another sweep never touches them.
+        if (/^\..+\.retiring-\d{8}-\d{6}$/.test(name)) continue;
         const target = path.join(directory, name);
         const stat = yield* fs.stat(target).pipe(Effect.option);
         if (Option.isNone(stat) || stat.value.type !== "Directory") continue;
@@ -595,7 +639,7 @@ export const make = Effect.gen(function* () {
         if (yield* fs.exists(path.join(gitDir, "locked"))) return;
         // A folder that stays and has nothing left to prune needs no PR lookup.
         if (
-          (!(yield* ignoredOnlyDependencies(worktreePath)) ||
+          ((yield* ignoredOnlyDependencies(worktreePath)).state === "blocked" ||
             (yield* reflogOnlyCommits(worktreePath)) > 0) &&
           ((yield* dependencyInstalls(worktreePath))?.length ?? 0) === 0
         )
@@ -699,9 +743,9 @@ export const make = Effect.gen(function* () {
           return;
         if (!(yield* untrackedNone(worktreePath))) return;
         if (yield* keptForHiddenWork(worktreePath, { nestedRepositories: false })) return;
+        const ignoreResult = yield* ignoredOnlyDependencies(worktreePath);
         const keepFolder =
-          !(yield* ignoredOnlyDependencies(worktreePath)) ||
-          (yield* reflogOnlyCommits(worktreePath)) > 0;
+          ignoreResult.state === "blocked" || (yield* reflogOnlyCommits(worktreePath)) > 0;
         if (!allowed(yield* settingsService.getSettings)) return;
         // Owners last, right before removal: a thread, project, terminal or session
         // that moved in meanwhile keeps the folder.
@@ -709,22 +753,111 @@ export const make = Effect.gen(function* () {
         if (yield* fs.exists(path.join(gitDir, "locked"))) return;
         if (keepFolder) {
           if (!orphanDependenciesPrunable(facts)) return;
+          const realWorktree = yield* fs
+            .realPath(worktreePath)
+            .pipe(Effect.orElseSucceed(() => null));
+          if (realWorktree === null) return;
           const installs = (yield* dependencyInstalls(worktreePath)) ?? [];
-          for (const install of installs)
-            yield* fs.remove(path.join(worktreePath, install), { recursive: true, force: true });
-          if (installs.length > 0)
+          const pruned = yield* pruneStagedDependencyInstalls({
+            realMember: realWorktree,
+            installs,
+            fs,
+            path,
+            platform,
+            inside: (root, target) => pathWithin(path, root, target),
+            stillSafe: Effect.gen(function* () {
+              if (!allowed(yield* settingsService.getSettings)) return false;
+              if (yield* orphanOwned(worktreePath)) return false;
+              if (yield* fs.exists(path.join(gitDir, "locked"))) return false;
+              return !(yield* keptForHiddenWork(worktreePath, { nestedRepositories: false }));
+            }),
+          });
+          if (pruned > 0)
             yield* Effect.logInfo("storage cleanup removed a finished worktree's dependencies", {
               worktreePath,
               branch: status.branch,
             });
           return;
         }
-        yield* git.removeWorktree({
-          cwd: mainCheckout,
-          path: worktreePath,
-          force: false,
-          keepLeftBehind: true,
+        // Set aside with `git worktree move` before final holder and content checks
+        // so no process can race into the original path between verification and removal.
+        const stamp = evidenceStamp(DateTime.toEpochMillis(yield* DateTime.now));
+        const target = path.join(
+          path.dirname(worktreePath),
+          `.${path.basename(worktreePath)}.retiring-${stamp}`,
+        );
+        const removed = yield* retireOrphanWorktree({
+          git,
+          fs,
+          mainCheckout,
+          worktreePath,
+          target,
+          platform,
+          stillSafe: Effect.gen(function* () {
+            if (!allowed(yield* settingsService.getSettings)) return false;
+            if (yield* orphanOwned(worktreePath)) return false;
+            return !(yield* fs.exists(path.join(gitDir, "locked")));
+          }),
+          verifyMoved: (movedTarget) =>
+            Effect.gen(function* () {
+              const postMoveStatus = yield* git.statusDetailsLocal(movedTarget);
+              if (
+                !postMoveStatus.isRepo ||
+                postMoveStatus.hasWorkingTreeChanges ||
+                postMoveStatus.branch !== status.branch
+              )
+                return null;
+              if (
+                (yield* git.resolveCommit({ cwd: movedTarget, revision: "HEAD" })).commitSha !==
+                head.commitSha
+              )
+                return null;
+              if (!(yield* untrackedNone(movedTarget))) return null;
+              if (yield* keptForHiddenWork(movedTarget, { nestedRepositories: true })) return null;
+              if ((yield* reflogOnlyCommits(movedTarget)) > 0) return null;
+              const postMoveIgnores = yield* ignoredOnlyDependencies(movedTarget);
+              if (postMoveIgnores.state === "blocked" || postMoveIgnores.snapshot === null)
+                return null;
+              return {
+                snapshot: postMoveIgnores.snapshot,
+                requireVerifiedHolders:
+                  ignoreResult.state === "rebuildable" || postMoveIgnores.state === "rebuildable",
+                recheckGit: Effect.gen(function* () {
+                  const recheckStatus = yield* git.statusDetailsLocal(movedTarget);
+                  if (
+                    !recheckStatus.isRepo ||
+                    recheckStatus.hasWorkingTreeChanges ||
+                    recheckStatus.branch !== status.branch
+                  )
+                    return false;
+                  if (
+                    (yield* git.resolveCommit({ cwd: movedTarget, revision: "HEAD" })).commitSha !==
+                    head.commitSha
+                  )
+                    return false;
+                  if (!(yield* untrackedNone(movedTarget))) return false;
+                  const recheckIgnored = yield* git.execute({
+                    operation: "StorageCleanup.recheckIgnoredFiles",
+                    cwd: movedTarget,
+                    args: [
+                      "ls-files",
+                      "--others",
+                      "--ignored",
+                      "--exclude-standard",
+                      "--directory",
+                      "-z",
+                    ],
+                    maxOutputBytes: 64 * 1024,
+                  });
+                  return (
+                    !recheckIgnored.stdoutTruncated &&
+                    recheckIgnored.stdout === postMoveIgnores.rawOutput
+                  );
+                }),
+              };
+            }),
         });
+        if (!removed) return;
         yield* gitManager.invalidateStatus(mainCheckout);
         // The branch ref stays, so the work can be checked out again.
         yield* Effect.logInfo("storage cleanup removed orphan worktree", {

@@ -26,6 +26,7 @@ import * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "./config.ts";
 import * as GitManager from "./git/GitManager.ts";
@@ -420,4 +421,10 @@ export const sweepFixture = Effect.gen(function* () {
 export const sweepTest = <A, E>(
   name: string,
   test: () => Effect.Effect<A, E, Layer.Success<typeof testLayer> | Scope.Scope>,
-) => it.effect(name, () => test().pipe(Effect.provide(testLayer)));
+) =>
+  it.effect(name, () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      return yield* test();
+    }).pipe(Effect.provide(testLayer)),
+  );
