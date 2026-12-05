@@ -23,6 +23,7 @@ function fakeChrome(stored, session = {}) {
   const openTabs = [];
   const activated = [];
   const focusedWindows = [];
+  const ungrouped = [];
   let nextTabId = 100;
   return {
     storage: {
@@ -82,12 +83,23 @@ function fakeChrome(stored, session = {}) {
         }
       },
       activated,
-      ungroup: async () => {},
+      ungrouped,
+      ungroup: async (ids) => {
+        ungrouped.push(...[ids].flat());
+      },
+      get: async (id) =>
+        openTabs.find((t) => t.id === id) ?? { id, url: "https://example.com", windowId: 1 },
+      group: async () => 50,
       onUpdated: listeners(),
       onCreated: listeners(),
       onRemoved: listeners(),
     },
-    debugger: { onEvent: listeners(), onDetach: listeners() },
+    debugger: {
+      attach: async () => {},
+      detach: async () => {},
+      onEvent: listeners(),
+      onDetach: listeners(),
+    },
     stored: storage,
     session,
   };
@@ -206,17 +218,17 @@ describe("service worker connection", () => {
   });
 
   it("reconnects once after the service drops the live socket", async () => {
+    vi.useFakeTimers();
     const { ask } = await startWorker();
-    await flush();
+    await vi.advanceTimersByTimeAsync(0);
     const [first] = FakeWebSocket.opened;
     first.open();
     first.welcome();
     first.close(1006);
     first.closing();
-    await flush();
-    expect((await ask({ type: "status" })).state.phase).toBe("disconnected");
-    await new Promise((resolve) => setTimeout(resolve, 1_100));
-    await flush();
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await ask({ type: "status" })).state.phase).toBe("reconnecting");
+    await vi.advanceTimersByTimeAsync(1_300);
     expect(FakeWebSocket.opened).toHaveLength(2);
   });
 });
@@ -292,33 +304,35 @@ describe("staying connected for days", () => {
     expect(chrome.action.badge).toMatchObject({ text: "OFF", color: "#868e96" });
   });
 
-  it("drops a socket that stops answering pings and reconnects", async () => {
+  it("tolerates brief missed pongs, then drops after 3 missed pongs and flips badge after grace", async () => {
     vi.useFakeTimers();
     const { chrome, ask, ws } = await connected({ heartbeat: true });
-    await tick(20_000);
-    expect(ws.pings).toBe(1);
-    // No pong: the next keepalive finds the service silent.
-    await tick(20_000);
-    const state = await phase(ask);
-    expect(state.shownPhase).toBe("disconnected");
+    // Ping 1 at 15s, Ping 2 at 30s (missed=1), Ping 3 at 45s (missed=2): still connected.
+    await tick(45_000);
+    expect(ws.pings).toBe(3);
+    expect((await phase(ask)).phase).toBe("connected");
+    // 60s tick sees 3rd consecutive missed pong -> drops socket and enters grace window.
+    await tick(15_000);
+    expect(chrome.action.badge).toMatchObject({ text: "ON", color: "#2f9e44" });
+    // After 5s badge grace window without reconnecting, badge flips to red OFF.
+    await tick(5_000);
     expect(chrome.action.badge).toMatchObject({ text: "OFF", color: "#e03131" });
     expect(chrome.action.badge.title).toMatch(/NOT connected since/);
-    await tick(1_000);
-    expect(FakeWebSocket.opened).toHaveLength(2);
+    expect(FakeWebSocket.opened.length).toBeGreaterThanOrEqual(2);
   });
 
   it("stays connected while pongs arrive, and never judges an older service by silence", async () => {
     vi.useFakeTimers();
     const fresh = await connected({ heartbeat: true });
     for (let i = 0; i < 15; i += 1) {
-      await tick(20_000);
+      await tick(15_000);
       fresh.ws.emit("message", { data: JSON.stringify({ method: "pong" }) });
     }
     expect((await phase(fresh.ask)).phase).toBe("connected");
     await fresh.ask({ type: "unpair" });
     const older = await connected();
     await tick(10 * 60_000);
-    expect(older.ws.pings).toBe(30);
+    expect(older.ws.pings).toBe(40);
     expect((await phase(older.ask)).phase).toBe("connected");
   });
 
@@ -512,5 +526,114 @@ describe("pairing page and the profile name", () => {
     const status = (await ask({ type: "status" })).state;
     expect(status.phase).toBe("rejected");
     expect(status.message).toMatch(/Chrome Web Store/);
+  });
+});
+
+describe("reconnect stability: 4409, badge grace, tab preservation and live rename", () => {
+  const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+
+  it("never flashes red OFF when reconnecting inside the 5s grace window", async () => {
+    vi.useFakeTimers();
+    const { chrome, ask } = await startWorker();
+    await tick();
+    const ws1 = FakeWebSocket.opened[0];
+    ws1.open();
+    ws1.welcome({ heartbeat: true });
+    ws1.serverClose(1006);
+    await tick();
+    // Inside grace window: badge stays ON, while real phase is reconnecting.
+    expect(chrome.action.badge).toMatchObject({ text: "ON", color: "#2f9e44" });
+    expect((await ask({ type: "status" })).state.phase).toBe("reconnecting");
+    await tick(1_500);
+    const ws2 = FakeWebSocket.opened[1];
+    ws2.open();
+    ws2.welcome({ heartbeat: true });
+    await tick(5_000);
+    expect(chrome.action.badge).toMatchObject({ text: "ON", color: "#2f9e44" });
+    expect((await ask({ type: "status" })).state.phase).toBe("connected");
+  });
+
+  it("stops auto-retrying after 2 CLOSE_REPLACED (4409) closes within 2 minutes", async () => {
+    vi.useFakeTimers();
+    const { ask } = await startWorker();
+    await tick();
+    const ws1 = FakeWebSocket.opened[0];
+    ws1.open();
+    ws1.welcome();
+    ws1.serverClose(4409);
+    await tick();
+    expect((await ask({ type: "status" })).state.conflictStopped).toBe(false);
+    // Advance past escalated backoff (step 1 = 2s ±25% -> max 2.5s).
+    await tick(3_000);
+    expect(FakeWebSocket.opened).toHaveLength(2);
+    const ws2 = FakeWebSocket.opened[1];
+    ws2.open();
+    ws2.welcome();
+    ws2.serverClose(4409);
+    await tick();
+    const state = (await ask({ type: "status" })).state;
+    expect(state.conflictStopped).toBe(true);
+    expect(state.phase).toBe("disconnected");
+    expect(state.message).toMatch(/Another copy/);
+    // Does not auto-retry even after 5 minutes.
+    await tick(5 * 60_000);
+    expect(FakeWebSocket.opened).toHaveLength(2);
+    // Manual reconnect clears the conflict stop.
+    await ask({ type: "reconnect" });
+    await tick();
+    expect(FakeWebSocket.opened).toHaveLength(3);
+  });
+
+  it("preserves agent tab groups across transient disconnects and sends sessionId + agentTabs", async () => {
+    vi.useFakeTimers();
+    const { chrome } = await startWorker();
+    await tick();
+    const ws1 = FakeWebSocket.opened[0];
+    ws1.open();
+    ws1.welcome({ keptAgentTabs: [] });
+    const sessionId1 = ws1.sent[0].params.sessionId;
+    expect(sessionId1).toMatch(/^[0-9a-f-]{36}$/);
+    // Attach tab 42 through the relay.
+    ws1.emit("message", {
+      data: JSON.stringify({
+        id: 1,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: 42 }, "1.3"],
+      }),
+    });
+    await tick();
+    expect(chrome.session.agentTabIds).toEqual([42]);
+    // Transient close must NOT ungroup tab 42.
+    ws1.serverClose(1006);
+    await tick();
+    expect(chrome.tabs.ungrouped).toEqual([]);
+    // Reconnect sends the same sessionId and agentTabs: [42].
+    await tick(1_500);
+    const ws2 = FakeWebSocket.opened[1];
+    ws2.open();
+    expect(ws2.sent[0].params.sessionId).toBe(sessionId1);
+    expect(ws2.sent[0].params.agentTabs).toEqual([42]);
+  });
+
+  it("renames in place over the live WebSocket when server advertises liveRename", async () => {
+    vi.useFakeTimers();
+    const { chrome, ask } = await startWorker();
+    await tick();
+    const ws1 = FakeWebSocket.opened[0];
+    ws1.open();
+    ws1.welcome({ liveRename: true });
+    const res = await ask({ type: "rename", label: "Personal" });
+    expect(res.ok).toBe(true);
+    // Did NOT open a second WebSocket!
+    expect(FakeWebSocket.opened).toHaveLength(1);
+    expect(ws1.sent.at(-1)).toEqual({ method: "rename", params: { label: "Personal" } });
+    expect(chrome.stored.label).toBe("Personal");
+    // Server confirms with a uniquified label.
+    ws1.emit("message", {
+      data: JSON.stringify({ method: "renamed", params: { label: "Personal (2)" } }),
+    });
+    await tick();
+    expect((await ask({ type: "status" })).state.label).toBe("Personal (2)");
+    expect(chrome.stored.label).toBe("Personal (2)");
   });
 });

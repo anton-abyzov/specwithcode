@@ -50,11 +50,31 @@ export class AgentTabGroups {
     this._chrome.tabs.onUpdated.addListener(this._onUpdated);
   }
 
-  dispose() {
+  dispose({ ungroup = true } = {}) {
     this._chrome.tabs.onUpdated.removeListener(this._onUpdated);
     const tabs = [...this._tabs];
     this._tabs.clear();
-    if (tabs.length) Promise.resolve(this._chrome.tabs.ungroup(tabs)).catch(() => {});
+    if (ungroup && tabs.length) Promise.resolve(this._chrome.tabs.ungroup(tabs)).catch(() => {});
+  }
+
+  /** Adopt agent tabs restored by the service on reconnect without re-creating their group. */
+  adopt(tabIds) {
+    for (const tabId of tabIds) this._tabs.add(tabId);
+  }
+
+  /** Update the visible group title in place when the profile is renamed live. */
+  async setLabel(label) {
+    const prevTitle = groupTitle(this._label);
+    this._label = label;
+    const nextTitle = groupTitle(label);
+    if (prevTitle === nextTitle) return;
+    try {
+      const all = await this._chrome.tabGroups.query({});
+      const ours = all.filter((g) => g.title === prevTitle || isOurTitle(g.title));
+      await Promise.all(ours.map((g) => this._chrome.tabGroups.update(g.id, { title: nextTitle })));
+    } catch {
+      // Updating group titles is best-effort.
+    }
   }
 
   add(tabId) {
@@ -107,9 +127,10 @@ export class AgentTabGroups {
   }
 }
 
-/** Ungroup agent groups a previous service worker left behind. */
-export async function cleanupStaleGroups(chromeApi = globalThis.chrome) {
+/** Ungroup agent groups a previous service worker left behind, keeping any ids in `keepTabIds`. */
+export async function cleanupStaleGroups(chromeApi = globalThis.chrome, keepTabIds = []) {
   try {
+    const keep = new Set(keepTabIds);
     const groups = await chromeApi.tabGroups.query({});
     const stale = groups.filter((group) => isOurTitle(group.title));
     const tabs = (
@@ -117,7 +138,7 @@ export async function cleanupStaleGroups(chromeApi = globalThis.chrome) {
     )
       .flat()
       .map((tab) => tab.id)
-      .filter((id) => id !== undefined);
+      .filter((id) => id !== undefined && !keep.has(id));
     if (tabs.length) await chromeApi.tabs.ungroup(tabs);
   } catch {
     // Nothing to clean.
