@@ -15,9 +15,11 @@ import {
   BOARD_CARD_REASONS,
   BOARD_EDGE_MACHINES,
   boardCardBlocked,
+  boardCardKind,
   boardCardShelf,
   boardCardMachines,
   boardCardMoveOptions,
+  boardCardReadyToClose,
   boardCardTitle,
   boardEdgeLabel,
   boardOutOfReachNote,
@@ -51,13 +53,19 @@ export interface BoardCardProps {
   viewId: string;
   /** What the project's threads say of a pull request, by URL: "Open", "Merged"… */
   pullRequestStates?: ReadonlyMap<string, string> | undefined;
+  /** Machine filter currently active on the board, when any. */
+  selectedMachine?: string | undefined;
+  filterableMachines?: ReadonlySet<string> | undefined;
   /** True while this card has a move request in flight. */
   moving?: boolean | undefined;
   /** True while this card is being dragged. */
   dragging?: boolean | undefined;
+  /** Show a subtle `Marketing` pill when viewing mixed kinds. */
+  showKindBadge?: boolean | undefined;
   onOpen: (incrementId: string) => void;
   onOpenThread: (thread: EnvironmentThreadShell) => void;
   onOpenLink: (url: string) => void;
+  onPickMachine?: ((machineId: string) => void) | undefined;
   onAsk?: ((prompt: string) => void) | undefined;
   onMove?: ((incrementId: string, target: ProjectBoardMoveTarget) => void) | undefined;
   onDragStart?: ((event: DragEvent<HTMLElement>, card: ProjectBoardCard) => void) | undefined;
@@ -73,11 +81,15 @@ export function BoardCard({
   now,
   viewId,
   pullRequestStates,
+  selectedMachine,
+  filterableMachines,
   moving,
   dragging,
+  showKindBadge,
   onOpen,
   onOpenThread,
   onOpenLink,
+  onPickMachine,
   onAsk,
   onMove,
   onDragStart,
@@ -88,6 +100,8 @@ export function BoardCard({
   const progress = card.column === "done" ? null : boardProgress(card.tasks);
   const title = boardCardTitle(card);
   const number = incrementNumber(card.incrementId);
+  const readyToClose = card.column === "review" && boardCardReadyToClose(card);
+  const marketingTag = Boolean(showKindBadge && boardCardKind(card) === "marketing");
   // The edge takes the color of every machine the card's open work runs on;
   // finished work runs nowhere.
   const machines = boardCardMachines(threads);
@@ -187,11 +201,21 @@ export function BoardCard({
             ) : null}
           </span>
         </span>
+        {readyToClose || marketingTag ? (
+          <span className="sws-board-card-tags">
+            {readyToClose ? (
+              <span className="sws-board-card-tag sws-board-card-tag-ready">Ready to close</span>
+            ) : null}
+            {marketingTag ? (
+              <span className="sws-board-card-tag sws-board-card-tag-marketing">Marketing</span>
+            ) : null}
+          </span>
+        ) : null}
       </button>
       {hasStatus ? (
         <div className="sws-board-card-status">
           {progress ? (
-            <>
+            <span className="sws-board-card-progress">
               <span className="sws-board-meter" aria-hidden>
                 <span style={{ width: `${progress.percent}%` }} />
               </span>
@@ -199,98 +223,144 @@ export function BoardCard({
                 {Math.min(card.tasks.done, card.tasks.total)}/{card.tasks.total}
                 <span className="sr-only"> {card.tasks.total === 1 ? "task" : "tasks"} done</span>
               </span>
-            </>
+            </span>
           ) : null}
-          <span className="sws-board-card-fill" />
-          {pulls?.kind === "one" ? (
-            <button
-              type="button"
-              className="sws-chip"
-              aria-label={`Open pull request ${pulls.label}`}
-              onClick={() => onOpenLink(pulls.url)}
-            >
-              <PullRequestGlyph.pullRequest aria-hidden />
-              {pulls.label}
-            </button>
-          ) : pulls ? (
-            <Menu>
-              <MenuTrigger
-                render={<button type="button" className="sws-chip sws-board-chip-pulls" />}
-                aria-label={`${pulls.label} on ${number}: choose one to open`}
-              >
-                <PullRequestGlyph.pullRequest aria-hidden />
-                {pulls.label}
-                <ChevronDownIcon aria-hidden />
-              </MenuTrigger>
-              <MenuPopup align="end" side="bottom" className="min-w-40">
-                {pulls.items.map((item) => (
-                  <MenuItem key={item.url} onClick={() => onOpenLink(item.url)}>
-                    <span className="flex w-full items-center justify-between gap-6">
-                      <span className="font-mono">{item.label}</span>
-                      {pullRequestStates?.get(item.url) ? (
-                        <span className="text-muted-foreground">
-                          {pullRequestStates.get(item.url)}
-                        </span>
-                      ) : null}
-                    </span>
-                  </MenuItem>
-                ))}
-              </MenuPopup>
-            </Menu>
-          ) : null}
-          {openThread ? (
-            <button
-              type="button"
-              className="sws-board-action"
-              aria-label={`Open thread ${openThread.title} on ${number}`}
-              onClick={() => onOpenThread(openThread)}
-            >
-              Open thread
-            </button>
-          ) : ask && onAsk ? (
-            <button
-              type="button"
-              className="sws-board-action"
-              aria-label={`${ask.label} ${number} ${title} with the coordinator`}
-              onClick={() => onAsk(ask.prompt)}
-            >
-              {ask.label}
-            </button>
-          ) : null}
-          {moveOptions.length > 0 && onMove ? (
-            <Menu>
-              <MenuTrigger
-                render={
-                  <button
-                    type="button"
-                    className="sws-board-move"
-                    disabled={moving}
-                    aria-label={`Move ${number}`}
-                  />
-                }
-              >
-                <MoreHorizontalIcon aria-hidden />
-              </MenuTrigger>
-              <MenuPopup align="end" side="bottom" className="min-w-36">
-                {moveOptions.map((option) => (
-                  <MenuItem
-                    key={option.target}
-                    onClick={() => onMove(card.incrementId, option.target)}
+          <span className="sws-board-card-controls">
+            {pulls?.kind === "one" ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      className="sws-chip"
+                      aria-label={`Open pull request ${pulls.label}`}
+                      onClick={() => onOpenLink(pulls.url)}
+                    />
+                  }
+                >
+                  <PullRequestGlyph.pullRequest aria-hidden />
+                  {pulls.label}
+                </TooltipTrigger>
+                <TooltipPopup side="bottom">
+                  {pullRequestStates?.get(pulls.url)
+                    ? `${pulls.label} (${pullRequestStates.get(pulls.url)}) — open pull request`
+                    : `${pulls.label} — open pull request`}
+                </TooltipPopup>
+              </Tooltip>
+            ) : pulls ? (
+              <Menu>
+                <MenuTrigger
+                  render={<button type="button" className="sws-chip sws-board-chip-pulls" />}
+                  aria-label={`${pulls.label} on ${number}: choose one to open`}
+                >
+                  <PullRequestGlyph.pullRequest aria-hidden />
+                  {pulls.label}
+                  <ChevronDownIcon aria-hidden />
+                </MenuTrigger>
+                <MenuPopup align="end" side="bottom" className="min-w-40">
+                  {pulls.items.map((item) => (
+                    <MenuItem key={item.url} onClick={() => onOpenLink(item.url)}>
+                      <span className="flex w-full items-center justify-between gap-6">
+                        <span className="font-mono">{item.label}</span>
+                        {pullRequestStates?.get(item.url) ? (
+                          <span className="text-muted-foreground">
+                            {pullRequestStates.get(item.url)}
+                          </span>
+                        ) : null}
+                      </span>
+                    </MenuItem>
+                  ))}
+                </MenuPopup>
+              </Menu>
+            ) : null}
+            <span className="sws-board-card-primary">
+              {openThread ? (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        className="sws-board-action"
+                        aria-label={`Open thread ${openThread.title} on ${number}`}
+                        onClick={() => onOpenThread(openThread)}
+                      />
+                    }
                   >
-                    {option.label}
-                  </MenuItem>
-                ))}
-              </MenuPopup>
-            </Menu>
-          ) : null}
+                    Open thread
+                  </TooltipTrigger>
+                  <TooltipPopup side="bottom">Open thread {openThread.title}</TooltipPopup>
+                </Tooltip>
+              ) : ask && onAsk ? (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        className="sws-board-action"
+                        aria-label={`${ask.label} ${number} ${title} with the coordinator`}
+                        onClick={() => onAsk(ask.prompt)}
+                      />
+                    }
+                  >
+                    {ask.label}
+                  </TooltipTrigger>
+                  <TooltipPopup side="bottom">
+                    {ask.label} {number} with the coordinator
+                  </TooltipPopup>
+                </Tooltip>
+              ) : null}
+              {moveOptions.length > 0 && onMove ? (
+                <Menu>
+                  <MenuTrigger
+                    render={
+                      <button
+                        type="button"
+                        className="sws-board-move"
+                        disabled={moving}
+                        aria-label={`Move ${number}`}
+                      />
+                    }
+                  >
+                    <MoreHorizontalIcon aria-hidden />
+                  </MenuTrigger>
+                  <MenuPopup align="end" side="bottom" className="min-w-36">
+                    {moveOptions.map((option) => (
+                      <MenuItem
+                        key={option.target}
+                        onClick={() => onMove(card.incrementId, option.target)}
+                      >
+                        {option.label}
+                      </MenuItem>
+                    ))}
+                  </MenuPopup>
+                </Menu>
+              ) : null}
+            </span>
+          </span>
         </div>
       ) : null}
       {card.source ? (
         <Tooltip>
-          <TooltipTrigger render={<p className="sws-board-card-source" />}>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                className="sws-board-card-source"
+                onClick={() => onOpen(card.incrementId)}
+              />
+            }
+          >
             {boardSourceLine(card.source, tx)}
           </TooltipTrigger>
-          <TooltipPopup side="bottom">{boardSourceTitle(tx)}</TooltipPopup>
+          <TooltipPopup side="bottom">
+            {[
+              boardSourceLine(card.source, tx),
+              card.specPath,
+              `${boardSourceTitle(tx)} Click to inspect provenance.`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </TooltipPopup>
         </Tooltip>
       ) : null}
       {stuck !== null || shownReasons.length > 0 ? (
@@ -307,36 +377,70 @@ export function BoardCard({
         >
           {stuck !== null ? (
             <li className="sws-board-stuck">
-              {chip?.kind === "paused" ? (
-                <PauseIcon aria-hidden />
-              ) : (
-                <TriangleAlertIcon aria-hidden />
-              )}
-              <span>
-                <span className="sws-board-chip-blocked" data-chip={chip?.kind}>
-                  {stuck}
+              <button
+                type="button"
+                className="sws-board-reason-trigger"
+                onClick={() => onOpen(card.incrementId)}
+              >
+                {chip?.kind === "paused" ? (
+                  <PauseIcon aria-hidden />
+                ) : (
+                  <TriangleAlertIcon aria-hidden />
+                )}
+                <span>
+                  <span className="sws-board-chip-blocked" data-chip={chip?.kind}>
+                    {stuck}
+                  </span>
+                  {boardRestCanContinue(card) ? (
+                    <span className="sws-board-rest"> · rest can continue</span>
+                  ) : null}
                 </span>
-                {boardRestCanContinue(card) ? (
-                  <span className="sws-board-rest"> · rest can continue</span>
-                ) : null}
-              </span>
+              </button>
             </li>
           ) : null}
           {shownReasons.map((reason) => (
             <li key={reason.taskId ?? "paused"} className="sws-board-reason">
-              <span className="sws-board-reason-text">
-                <strong>{reason.label}</strong> {reason.text}
-              </span>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      className="sws-board-reason-trigger"
+                      onClick={() => onOpen(card.incrementId)}
+                    />
+                  }
+                >
+                  <span className="sws-board-reason-text">
+                    <strong>{reason.label}</strong> {reason.text}
+                  </span>
+                </TooltipTrigger>
+                <TooltipPopup side="bottom">
+                  {`${reason.label} ${reason.text} — click to open increment`}
+                </TooltipPopup>
+              </Tooltip>
             </li>
           ))}
           {moreReasons > 0 ? (
             <li className="sws-board-reason-more">
-              and {moreReasons} more, open the card to see {moreReasons === 1 ? "it" : "them"}
+              <button
+                type="button"
+                className="sws-board-reason-trigger"
+                onClick={() => onOpen(card.incrementId)}
+              >
+                and {moreReasons} more, open the card to see {moreReasons === 1 ? "it" : "them"}
+              </button>
             </li>
           ) : null}
         </ul>
       ) : null}
-      <BoardThreadLines threads={threads} showMachine={colored} onOpen={onOpenThread} />
+      <BoardThreadLines
+        threads={threads}
+        showMachine={colored}
+        selectedMachine={selectedMachine}
+        filterableMachines={filterableMachines}
+        onOpen={onOpenThread}
+        onPickMachine={onPickMachine}
+      />
     </article>
   );
 }

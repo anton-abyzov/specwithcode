@@ -15,6 +15,8 @@ import {
   PROJECT_BOARD_SHELVES,
 } from "@specweave-studio/contracts";
 import {
+  type BoardCardKind,
+  classifyBoardCardKind,
   fixFirstReasonText,
   incrementShelf,
   isParkedIncrementStatus,
@@ -23,7 +25,7 @@ import {
 export const BOARD_COLUMN_LABELS: Record<ProjectBoardColumn, string> = {
   planned: "Planned",
   active: "Active",
-  review: "Ready to close",
+  review: "Needs you",
   done: "Done",
 };
 
@@ -315,35 +317,107 @@ export function nextBoardPromotions(
 }
 
 /**
- * The board with those cards in Active. Planned is never cut by the server,
- * so moving a card and its count is exact, and every heading counts what its
- * column shows.
+ * Open, non-parked cards not already in `review` whose live thread is waiting
+ * on a person (pending approval, question, or reply). They surface in the
+ * `Needs you` (`review`) column while waiting, and return immediately once
+ * answered.
+ */
+export function boardWaitingEvidence(
+  cards: ReadonlyArray<Pick<ProjectBoardCard, "incrementId" | "column" | "status">>,
+  threads: ReadonlyMap<
+    string,
+    ReadonlyArray<{ readonly tone: string; readonly needsYou?: boolean }>
+  >,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const card of cards) {
+    if (card.column === "done" || card.column === "review" || isParkedIncrementStatus(card.status))
+      continue;
+    if (
+      (threads.get(card.incrementId) ?? []).some(
+        (thread) =>
+          thread.needsYou === true || thread.tone === "waiting" || thread.tone === "limited",
+      )
+    ) {
+      ids.add(card.incrementId);
+    }
+  }
+  return ids;
+}
+
+/**
+ * The board with active-thread promotions in Active and waiting-thread
+ * increments in Needs you (`review`). Planned and Active are never cut by the
+ * server, so moving a card and its count is exact, and every heading counts
+ * what its column shows.
  */
 export function boardWithPromotions<R extends Pick<ProjectBoardResult, "cards" | "counts">>(
   result: R,
   promoted: ReadonlySet<string>,
+  waiting: ReadonlySet<string> = new Set(),
 ): R {
-  let moved = 0;
+  let plannedDelta = 0;
+  let activeDelta = 0;
+  let reviewDelta = 0;
   const cards = result.cards.map((card) => {
-    if (
-      card.column !== "planned" ||
-      isParkedIncrementStatus(card.status) ||
-      !promoted.has(card.incrementId)
-    )
-      return card;
-    moved += 1;
-    return { ...card, column: "active" as const };
+    if (card.column === "done" || isParkedIncrementStatus(card.status)) return card;
+    if (card.column !== "review" && waiting.has(card.incrementId)) {
+      if (card.column === "planned") plannedDelta -= 1;
+      else if (card.column === "active") activeDelta -= 1;
+      reviewDelta += 1;
+      return { ...card, column: "review" as const };
+    }
+    if (card.column === "planned" && promoted.has(card.incrementId)) {
+      plannedDelta -= 1;
+      activeDelta += 1;
+      return { ...card, column: "active" as const };
+    }
+    return card;
   });
-  if (moved === 0) return result;
+  if (plannedDelta === 0 && activeDelta === 0 && reviewDelta === 0) return result;
   return {
     ...result,
     cards,
     counts: {
       ...result.counts,
-      planned: result.counts.planned - moved,
-      active: result.counts.active + moved,
+      planned: result.counts.planned + plannedDelta,
+      active: result.counts.active + activeDelta,
+      review: result.counts.review + reviewDelta,
     },
   };
+}
+
+const READY_TO_CLOSE_STATUSES: ReadonlySet<string> = new Set([
+  "ready-for-review",
+  "ready_for_review",
+  "in-review",
+  "in_review",
+  "review",
+]);
+
+/**
+ * True when an increment is actually eligible for the closure gate (all tasks
+ * done/skipped or status explicitly in review). Separate from `column === "review"`
+ * ("Needs you"), which also holds open increments whose thread is waiting on
+ * a person.
+ */
+export function boardCardReadyToClose(
+  card: Pick<ProjectBoardCard, "column" | "tasks"> &
+    Partial<Pick<ProjectBoardCard, "status" | "columnReason" | "paused">>,
+): boolean {
+  if (
+    card.column === "done" ||
+    boardCardPaused(card) ||
+    (card.status !== undefined && isParkedIncrementStatus(card.status))
+  ) {
+    return false;
+  }
+  if (card.columnReason === "tasks") return true;
+  if (card.tasks.total > 0 && card.tasks.done >= card.tasks.total) return true;
+  if (card.status !== undefined && READY_TO_CLOSE_STATUSES.has(card.status.trim().toLowerCase())) {
+    return true;
+  }
+  return false;
 }
 
 /* Requests for the coordinator ---------------------------------------------- */
@@ -355,7 +429,10 @@ export function boardWithPromotions<R extends Pick<ProjectBoardResult, "cards" |
 export function boardAsk(
   card: Pick<ProjectBoardCard, "incrementId" | "column" | "tasks"> &
     Partial<
-      Pick<ProjectBoardCard, "status" | "paused" | "pausedReason" | "blockedTasks" | "shelf">
+      Pick<
+        ProjectBoardCard,
+        "status" | "paused" | "pausedReason" | "blockedTasks" | "shelf" | "columnReason"
+      >
     >,
 ): { readonly label: string; readonly prompt: string } | null {
   if (card.column === "done") return null;
@@ -380,7 +457,7 @@ export function boardAsk(
       prompt: `Start increment ${card.incrementId} and pick up its next open task.`,
     };
   }
-  if (card.column === "review")
+  if (boardCardReadyToClose(card))
     return {
       label: "Review and close",
       prompt: `Verify, review and close increment ${card.incrementId}.`,
@@ -496,7 +573,7 @@ export type BoardHealthFilterId = (typeof BOARD_HEALTH_FILTERS)[number];
 
 export const BOARD_HEALTH_LABELS: Record<BoardHealthFilterId, string> = {
   live: "Live",
-  ready: "Ready to close",
+  ready: "Needs you",
   blocked: "Blocked",
   needsFix: "Needs fix",
   stalled: "Stalled",
@@ -564,10 +641,11 @@ export function boardHealthOptions(
   cards: ReadonlyArray<HealthCard>,
   threadsByIncrement: ReadonlyMap<string, ReadonlyArray<{ readonly tone: string }>>,
   now: number,
+  routineExceptions = 0,
 ): BoardHealthOption[] {
   const counts: Record<BoardHealthFilterId, number> = {
     live: 0,
-    ready: 0,
+    ready: routineExceptions,
     blocked: 0,
     needsFix: 0,
     stalled: 0,
@@ -615,7 +693,8 @@ export function boardCardMoveOptions(
   card: Pick<
     ProjectBoardCard,
     "column" | "status" | "paused" | "tasks" | "blockedTasks" | "source" | "hasTaskEvents"
-  >,
+  > &
+    Partial<Pick<ProjectBoardCard, "columnReason">>,
 ): BoardMoveOption[] {
   if (card.column === "done" || card.source?.kind === "remote") return [];
   const options: BoardMoveOption[] = [];
@@ -628,7 +707,7 @@ export function boardCardMoveOptions(
     if (card.column === "planned") {
       options.push({ target: "active", label: "Move to Active" });
     }
-    if (card.column === "review") {
+    if (boardCardReadyToClose(card)) {
       options.push({ target: "done", label: "Close (run gate)" });
     }
     if (boardCardCanDemoteToPlanned(card)) {
@@ -643,7 +722,7 @@ type DropCard = Pick<
   ProjectBoardCard,
   "column" | "status" | "paused" | "tasks" | "blockedTasks" | "source" | "hasTaskEvents"
 > &
-  Partial<Pick<ProjectBoardCard, "shelf" | "pausedReason">>;
+  Partial<Pick<ProjectBoardCard, "shelf" | "pausedReason" | "columnReason">>;
 
 /** Returns the target status if dropping `card` onto `group` is allowed, else null. */
 export function boardDropTargetAllowed(
@@ -665,7 +744,7 @@ export function boardDropTargetAllowed(
   ) {
     return "planned";
   }
-  if (group === "done" && card.column === "review" && !boardCardPaused(card)) {
+  if (group === "done" && boardCardReadyToClose(card)) {
     return "done";
   }
   return null;
@@ -685,7 +764,7 @@ export function boardDropRefusalReason(card: DropCard, group: BoardGroupId): str
     return "This increment is already paused or in the backlog.";
   }
   if (group === "review") {
-    return "Ready to close is set automatically once all tasks are done or skipped.";
+    return "Needs you is set automatically when work is ready to close or waiting on you.";
   }
   if (group === "done") {
     return "Finish all tasks before dropping into Done to run the specweave complete closure gate.";
@@ -694,6 +773,169 @@ export function boardDropRefusalReason(card: DropCard, group: BoardGroupId): str
     return "Cannot move back to Planned after task work has started.";
   }
   return "This move is not allowed.";
+}
+
+/* Kind filter & exception-only routines ------------------------------------- */
+
+export const BOARD_KIND_FILTERS = ["all", "engineering", "marketing", "routines"] as const;
+export type BoardKindFilterId = (typeof BOARD_KIND_FILTERS)[number];
+
+export const BOARD_KIND_LABELS: Record<BoardKindFilterId, string> = {
+  all: "All",
+  engineering: "Engineering",
+  marketing: "Marketing",
+  routines: "Routines",
+};
+
+/** Resolve a card's workstream kind, falling back conservatively for older servers. */
+export function boardCardKind(
+  card: Pick<ProjectBoardCard, "incrementId" | "title"> & Partial<Pick<ProjectBoardCard, "kind">>,
+): BoardCardKind {
+  return card.kind ?? classifyBoardCardKind({ incrementId: card.incrementId, title: card.title });
+}
+
+export function boardCardMatchesKind(
+  card: Pick<ProjectBoardCard, "incrementId" | "title"> & Partial<Pick<ProjectBoardCard, "kind">>,
+  filter: BoardKindFilterId,
+): boolean {
+  if (filter === "all") return true;
+  if (filter === "routines") return false;
+  return boardCardKind(card) === filter;
+}
+
+export type BoardRoutineExceptionKind = "failed" | "waiting" | "draft";
+
+export interface BoardRoutineException {
+  readonly id: string;
+  readonly title: string;
+  readonly kind: BoardCardKind;
+  readonly exception: BoardRoutineExceptionKind;
+  readonly statusLabel: string;
+  readonly reason: string;
+  readonly threadId: string | null;
+  readonly environmentId?: string | undefined;
+  readonly lastRunAt: string | null;
+  readonly updatedAt: string | null;
+}
+
+export interface BoardRoutineInput {
+  readonly id: string;
+  readonly projectId: string;
+  readonly title: string;
+  readonly enabled: boolean;
+  readonly threadId?: string | null | undefined;
+  readonly environmentId?: string | undefined;
+  readonly lastRunStatus?: string | null | undefined;
+  readonly lastRunError?: string | null | undefined;
+  readonly lastRunAt?: string | null | undefined;
+  readonly updatedAt?: string | null | undefined;
+  readonly brief?: { readonly prepareOnly?: boolean | undefined } | null | undefined;
+}
+
+export interface BoardRoutineThreadState {
+  readonly tone: string;
+  readonly status: string;
+  readonly needsYou?: boolean | undefined;
+}
+
+function routineThreadKey(environmentId: string | undefined, threadId: string): string {
+  return environmentId !== undefined ? `${environmentId}\u0000${threadId}` : threadId;
+}
+
+/**
+ * Scheduled routines that need a person's attention right now, scoped to the
+ * active project (or pre-scoped across linked runner + local copy when
+ * `projectId` is `null`) and enabled routines only. Quiet healthy routines
+ * never appear on the Board. Failed routines always surface; waiting/draft
+ * routines whose thread is already shown on a visible Needs you increment card
+ * are skipped so they are not duplicated.
+ */
+export function boardExceptionRoutines(
+  tasks: ReadonlyArray<BoardRoutineInput>,
+  projectId: string | null,
+  threadsById: ReadonlyMap<string, BoardRoutineThreadState>,
+  incrementThreadIds: ReadonlySet<string>,
+): BoardRoutineException[] {
+  const result: BoardRoutineException[] = [];
+  for (const task of tasks) {
+    if ((projectId !== null && task.projectId !== projectId) || !task.enabled) continue;
+    const threadId = task.threadId ?? null;
+    const lastRunAt = task.lastRunAt ?? null;
+    const updatedAt = task.updatedAt ?? "";
+    const scopedKey = threadId !== null ? routineThreadKey(task.environmentId, threadId) : null;
+    const thread =
+      threadId !== null ? (threadsById.get(scopedKey!) ?? threadsById.get(threadId)) : undefined;
+    const kind = classifyBoardCardKind({ incrementId: "", title: task.title });
+    if (task.lastRunStatus === "failed") {
+      result.push({
+        id: task.id,
+        title: task.title,
+        kind,
+        exception: "failed",
+        statusLabel: "Failed",
+        reason: task.lastRunError?.trim() || "Last run failed",
+        threadId,
+        ...(task.environmentId !== undefined ? { environmentId: task.environmentId } : {}),
+        lastRunAt,
+        updatedAt,
+      });
+      continue;
+    }
+    if (
+      threadId !== null &&
+      (incrementThreadIds.has(scopedKey!) || incrementThreadIds.has(threadId))
+    ) {
+      continue;
+    }
+    if (thread?.needsYou === true || thread?.tone === "waiting" || thread?.tone === "limited") {
+      result.push({
+        id: task.id,
+        title: task.title,
+        kind,
+        exception: "waiting",
+        statusLabel: "Answer needed",
+        reason: thread.status.trim() || "Waiting on your reply",
+        threadId,
+        ...(task.environmentId !== undefined ? { environmentId: task.environmentId } : {}),
+        lastRunAt,
+        updatedAt,
+      });
+      continue;
+    }
+    if (
+      task.brief?.prepareOnly === true &&
+      task.lastRunStatus === "succeeded" &&
+      thread !== undefined &&
+      thread.tone !== "resolved" &&
+      thread.tone !== "working"
+    ) {
+      result.push({
+        id: task.id,
+        title: task.title,
+        kind,
+        exception: "draft",
+        statusLabel: "Draft ready",
+        reason: "Prepared for your review. Settle its thread once posted or dismissed.",
+        threadId,
+        ...(task.environmentId !== undefined ? { environmentId: task.environmentId } : {}),
+        lastRunAt,
+        updatedAt,
+      });
+    }
+  }
+  return result.toSorted((left, right) =>
+    (right.lastRunAt ?? right.updatedAt ?? "").localeCompare(
+      left.lastRunAt ?? left.updatedAt ?? "",
+    ),
+  );
+}
+
+export function boardRoutineMatchesKind(
+  routine: Pick<BoardRoutineException, "kind">,
+  filter: BoardKindFilterId,
+): boolean {
+  if (filter === "all" || filter === "routines") return true;
+  return routine.kind === filter;
 }
 
 /* Machines ------------------------------------------------------------------ */

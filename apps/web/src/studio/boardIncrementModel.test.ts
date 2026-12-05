@@ -250,7 +250,7 @@ describe("columnWhy", () => {
     ).toBeNull();
   });
 
-  it("explains Ready to close by the tasks", () => {
+  it("explains Needs you by the tasks", () => {
     expect(
       columnWhy({
         card: card({ column: "review", status: "active", columnReason: "tasks" }),
@@ -258,7 +258,7 @@ describe("columnWhy", () => {
         threadsAtWork: 0,
       }),
     ).toEqual({
-      column: "Ready to close",
+      column: "Needs you",
       because: "every task is done or skipped",
       status: "active",
     });

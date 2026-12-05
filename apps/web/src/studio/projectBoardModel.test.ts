@@ -18,17 +18,21 @@ import {
   boardCardBlocked,
   boardCardCanDemoteToPlanned,
   boardCardGroup,
+  boardCardKind,
   boardCardShelf,
   boardCardMachines,
   boardCardMatchesHealth,
+  boardCardMatchesKind,
   boardCardMoveOptions,
   boardCardOnMachine,
   boardCardPaused,
+  boardCardReadyToClose,
   boardCardTitle,
   boardColumnMore,
   boardDropRefusalReason,
   boardDropTargetAllowed,
   boardEdgeLabel,
+  boardExceptionRoutines,
   boardGroupCounts,
   boardGroups,
   boardHealthOptions,
@@ -40,9 +44,11 @@ import {
   boardPullRequestChip,
   boardPullRequestStates,
   boardReasons,
+  boardRoutineMatchesKind,
   boardStuckChip,
   boardRestCanContinue,
   boardThreadEvidence,
+  boardWaitingEvidence,
   boardThreadOrder,
   boardWithPromotions,
   incrementNumber,
@@ -530,7 +536,7 @@ describe("board health strip", () => {
 
     expect(boardHealthOptions(all, threads, now)).toEqual([
       { id: "live", label: "Live", count: 1 },
-      { id: "ready", label: "Ready to close", count: 1 },
+      { id: "ready", label: "Needs you", count: 1 },
       { id: "blocked", label: "Blocked", count: 1 },
       { id: "needsFix", label: "Needs fix", count: 1 },
       { id: "stalled", label: "Stalled", count: 1 },
@@ -1055,5 +1061,165 @@ describe("where a card comes from and what is left", () => {
     ).toBe("Project folder is 1 commit behind origin/main. Last fetched 3h ago.");
     expect(boardBehindLine({ ref: "origin/main", count: 0, fetchedAt: null }, english)).toBeNull();
     expect(boardBehindLine(undefined, english)).toBeNull();
+  });
+});
+
+describe("Needs you, Kind filter, and exception-only routines", () => {
+  it("separates waiting-on-user Needs you cards from ready-to-close cards", () => {
+    const waitingActive = {
+      ...card("0010-wait", "active"),
+      tasks: { total: 4, done: 1 },
+    };
+    const parked = { ...card("0011-park", "planned"), status: "paused", paused: true };
+    const ready = {
+      ...card("0012-done-tasks", "review"),
+      tasks: { total: 3, done: 3 },
+    };
+    const threads = new Map([
+      ["0010-wait", [{ tone: "waiting" }]],
+      ["0011-park", [{ tone: "waiting" }]],
+    ]);
+
+    const waiting = boardWaitingEvidence([waitingActive, parked, ready], threads);
+    expect([...waiting]).toEqual(["0010-wait"]);
+
+    const base = {
+      cards: [waitingActive, parked, ready],
+      counts: { planned: 1, active: 1, review: 1, done: 0 },
+    };
+    const promoted = boardWithPromotions(base, new Set(), waiting);
+    const movedWaiting = promoted.cards.find((c) => c.incrementId === "0010-wait")!;
+    const readyCard = promoted.cards.find((c) => c.incrementId === "0012-done-tasks")!;
+
+    expect(movedWaiting.column).toBe("review");
+    expect(promoted.counts).toEqual({ planned: 1, active: 0, review: 2, done: 0 });
+    expect(boardCardReadyToClose(movedWaiting)).toBe(false);
+    expect(boardCardReadyToClose(readyCard)).toBe(true);
+    expect(boardCardMoveOptions(movedWaiting).map((o) => o.target)).not.toContain("done");
+    expect(boardDropTargetAllowed(movedWaiting, "done")).toBeNull();
+    expect(boardAsk(movedWaiting)?.label).toBe("Continue");
+    expect(boardCardMoveOptions(readyCard).map((o) => o.target)).toContain("done");
+    expect(boardAsk(readyCard)?.label).toBe("Review and close");
+  });
+
+  it("classifies and filters Engineering vs Marketing cards conservatively", () => {
+    const eng = card("0100-thread-launch-post", "active");
+    const mkt = { ...card("0101-linkedin-campaign", "active"), kind: "marketing" as const };
+    expect(boardCardKind(eng)).toBe("engineering");
+    expect(boardCardKind(mkt)).toBe("marketing");
+    expect(boardCardMatchesKind(eng, "all")).toBe(true);
+    expect(boardCardMatchesKind(eng, "engineering")).toBe(true);
+    expect(boardCardMatchesKind(eng, "marketing")).toBe(false);
+    expect(boardCardMatchesKind(eng, "routines")).toBe(false);
+    expect(boardCardMatchesKind(mkt, "marketing")).toBe(true);
+    expect(boardCardMatchesKind(mkt, "engineering")).toBe(false);
+  });
+
+  it("surfaces only enabled, failed/waiting/draft-ready routines for this project without increment duplicates", () => {
+    const threadsById = new Map([
+      ["t-wait", { tone: "waiting", status: "Needs input" }],
+      ["t-draft", { tone: "idle", status: "Idle" }],
+      ["t-draft-settled", { tone: "resolved", status: "Resolved" }],
+      ["t-draft-running", { tone: "working", status: "Working" }],
+      ["t-inc", { tone: "waiting", status: "Needs input" }],
+    ]);
+    const tasks = [
+      {
+        id: "r-fail",
+        projectId: "atlas",
+        title: "Nightly backup",
+        enabled: true,
+        lastRunStatus: "failed",
+        lastRunError: "Disk full on /srv",
+        lastRunAt: "2026-11-14T11:00:00.000Z",
+        updatedAt: "2026-11-14T11:00:00.000Z",
+      },
+      {
+        id: "r-wait",
+        projectId: "atlas",
+        title: "Social queue triage",
+        enabled: true,
+        threadId: "t-wait",
+        lastRunStatus: "succeeded",
+        updatedAt: "2026-11-14T11:30:00.000Z",
+      },
+      {
+        id: "r-draft",
+        projectId: "atlas",
+        title: "Weekly newsletter draft",
+        enabled: true,
+        threadId: "t-draft",
+        lastRunStatus: "succeeded",
+        brief: { prepareOnly: true },
+        updatedAt: "2026-11-14T11:15:00.000Z",
+      },
+      {
+        id: "r-draft-settled",
+        projectId: "atlas",
+        title: "Settled draft",
+        enabled: true,
+        threadId: "t-draft-settled",
+        lastRunStatus: "succeeded",
+        brief: { prepareOnly: true },
+        updatedAt: "2026-11-14T11:10:00.000Z",
+      },
+      {
+        id: "r-draft-running",
+        projectId: "atlas",
+        title: "Running draft",
+        enabled: true,
+        threadId: "t-draft-running",
+        lastRunStatus: "succeeded",
+        brief: { prepareOnly: true },
+        updatedAt: "2026-11-14T11:10:00.000Z",
+      },
+      {
+        id: "r-disabled",
+        projectId: "atlas",
+        title: "Disabled failing routine",
+        enabled: false,
+        lastRunStatus: "failed",
+        lastRunError: "Old error",
+        updatedAt: "2026-11-14T11:00:00.000Z",
+      },
+      {
+        id: "r-other-project",
+        projectId: "other",
+        title: "Other project failure",
+        enabled: true,
+        lastRunStatus: "failed",
+        updatedAt: "2026-11-14T11:00:00.000Z",
+      },
+      {
+        id: "r-dup-increment",
+        projectId: "atlas",
+        title: "Increment-bound routine",
+        enabled: true,
+        threadId: "t-inc",
+        lastRunStatus: "succeeded",
+        updatedAt: "2026-11-14T11:20:00.000Z",
+      },
+      {
+        id: "r-healthy",
+        projectId: "atlas",
+        title: "Healthy cron",
+        enabled: true,
+        lastRunStatus: "succeeded",
+        updatedAt: "2026-11-14T11:00:00.000Z",
+      },
+    ];
+
+    const exceptions = boardExceptionRoutines(tasks, "atlas", threadsById, new Set(["t-inc"]));
+    expect(exceptions.map((r) => [r.id, r.exception, r.kind])).toEqual([
+      ["r-wait", "waiting", "marketing"],
+      ["r-draft", "draft", "marketing"],
+      ["r-fail", "failed", "engineering"],
+    ]);
+    expect(boardRoutineMatchesKind(exceptions[0]!, "all")).toBe(true);
+    expect(boardRoutineMatchesKind(exceptions[0]!, "routines")).toBe(true);
+    expect(boardRoutineMatchesKind(exceptions[0]!, "marketing")).toBe(true);
+    expect(boardRoutineMatchesKind(exceptions[0]!, "engineering")).toBe(false);
+    expect(boardRoutineMatchesKind(exceptions[2]!, "engineering")).toBe(true);
+    expect(boardRoutineMatchesKind(exceptions[2]!, "marketing")).toBe(false);
   });
 });

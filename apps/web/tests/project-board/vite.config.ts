@@ -14,8 +14,10 @@ const stubs = new Set(
   [
     "browser/useOpenLink",
     "components/studio/shell/LibraryFileViewer",
+    "state/entities",
     "state/environments",
     "state/query",
+    "state/server",
     "studio/machineIdentity",
     "studio/machineNickname",
     "studio/projectWorkspace",
