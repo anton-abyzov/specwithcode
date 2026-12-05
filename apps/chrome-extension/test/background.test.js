@@ -946,4 +946,136 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     expect(cmdResp?.error).toMatch(/removed from the SpecWithCode group/i);
     expect(ws2.sent.some((m) => m.method === "tab_released" && m.params?.tabId === 70)).toBe(true);
   });
+
+  it("blocks deferred commands after unpair, mid-reconcile drag-out, array tabs.remove, and cleans up late group titles", async () => {
+    vi.useFakeTimers();
+    const { chrome, ask } = await startWorker();
+    chrome.tabs.open.push(
+      { id: 80, url: "https://example.com/80", windowId: 1 },
+      { id: 81, url: "https://example.com/81", windowId: 1 },
+      { id: 82, url: "https://example.com/82", windowId: 1 },
+    );
+    await tick();
+    const ws1 = FakeWebSocket.opened[0];
+    ws1.open();
+    ws1.welcome({ keptAgentTabs: [] });
+
+    // 1. Late group title finishing after the 2s bounded wait gets ungrouped on welcome.
+    const origUpdate = chrome.tabGroups.update;
+    let finishLateTitle;
+    chrome.tabGroups.update = (id, props) =>
+      new Promise((resolve) => {
+        finishLateTitle = () => resolve(origUpdate(id, props));
+      });
+    ws1.emit("message", {
+      data: JSON.stringify({
+        id: 1,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: 80 }, "1.3"],
+      }),
+    });
+    await tick();
+    expect(finishLateTitle).toBeTypeOf("function");
+    ws1.serverClose(1006);
+    await tick(1_500);
+    await tick(2_100);
+    const ws2 = FakeWebSocket.opened[1];
+    expect(ws2).toBeDefined();
+    ws2.open();
+    // Tab 80 was not titled yet when connect() pruned, so server keeps [].
+    ws2.welcome({ keptAgentTabs: [] });
+    await tick();
+    // Now the late title finishes; cleanup must ungroup tab 80 so no orphaned SpecWithCode group remains.
+    chrome.tabGroups.update = origUpdate;
+    finishLateTitle();
+    await tick();
+    const tab80After = await chrome.tabs.get(80);
+    expect(tab80After.groupId).toBe(-1);
+
+    // 2. Mid-reconcile drag-out of tab 81 while tab 82's tabs.get is still pending blocks queued commands
+    //    and gates array-form chrome.tabs.remove([81]).
+    ws2.emit("message", {
+      data: JSON.stringify({
+        id: 2,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: 81 }, "1.3"],
+      }),
+    });
+    ws2.emit("message", {
+      data: JSON.stringify({
+        id: 3,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: 82 }, "1.3"],
+      }),
+    });
+    await tick();
+    ws2.serverClose(1006);
+    await tick(3_000);
+    const ws3 = FakeWebSocket.opened[2];
+    ws3.open();
+    const origTabsGet = chrome.tabs.get;
+    let releaseTab82Get;
+    chrome.tabs.get = (id) => {
+      if (id === 82) {
+        return new Promise((resolve) => {
+          releaseTab82Get = () => resolve(origTabsGet(id));
+        });
+      }
+      return origTabsGet(id);
+    };
+    const updatedCalls = [];
+    chrome.tabs.update = async (id, props) => {
+      updatedCalls.push({ id, props });
+      return { id };
+    };
+    const removedCalls = [];
+    chrome.tabs.remove = async (ids) => {
+      removedCalls.push(ids);
+    };
+    ws3.welcome({ keptAgentTabs: [81, 82] });
+    await tick();
+    // Tab 81 was already read as grouped, tab 82 is paused. Queue update + array remove on 81.
+    ws3.emit("message", {
+      data: JSON.stringify({ id: 4, method: "chrome.tabs.update", params: [81, { active: true }] }),
+    });
+    ws3.emit("message", {
+      data: JSON.stringify({ id: 5, method: "chrome.tabs.remove", params: [[81]] }),
+    });
+    // User drags tab 81 out before tab 82 finishes.
+    await chrome.tabs.ungroup([81]);
+    chrome.tabs.onUpdated.fire(81, { groupId: -1 }, { id: 81, groupId: -1 });
+    chrome.tabs.get = origTabsGet;
+    releaseTab82Get();
+    await tick();
+    expect(updatedCalls).toEqual([]);
+    expect(removedCalls).toEqual([]);
+    expect(ws3.sent.find((m) => m.id === 4)?.error).toMatch(/removed from the SpecWithCode group/i);
+    expect(ws3.sent.find((m) => m.id === 5)?.error).toMatch(/removed from the SpecWithCode group/i);
+
+    // 3. Unpair while a command is waiting on reconciliation must NOT run the deferred command.
+    ws3.serverClose(1006);
+    await tick(7_000);
+    const ws4 = FakeWebSocket.opened[3];
+    ws4.open();
+    const origQuery = chrome.tabGroups.query;
+    let releaseQuery;
+    chrome.tabGroups.query = (filter) =>
+      new Promise((resolve) => {
+        const prev = releaseQuery;
+        releaseQuery = () => {
+          prev?.();
+          resolve(origQuery(filter));
+        };
+      });
+    ws4.welcome({ keptAgentTabs: [82] });
+    ws4.emit("message", {
+      data: JSON.stringify({ id: 6, method: "chrome.tabs.update", params: [82, { active: true }] }),
+    });
+    await tick();
+    await ask({ type: "unpair" });
+    chrome.tabGroups.query = origQuery;
+    releaseQuery();
+    await tick();
+    expect(updatedCalls).toEqual([]);
+  });
 });

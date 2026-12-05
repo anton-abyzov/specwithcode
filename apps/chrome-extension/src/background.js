@@ -104,23 +104,23 @@ function waitForPendingGroupWork(timeoutMs = PENDING_GROUP_WAIT_MS) {
   });
 }
 
-function targetTabIdForCommand(method, args) {
+function targetTabIdsForCommand(method, args) {
   if (
     method === "chrome.debugger.attach" ||
     method === "chrome.debugger.detach" ||
     method === "chrome.debugger.sendCommand"
   ) {
     const id = args[0]?.tabId;
-    return typeof id === "number" ? id : undefined;
+    return typeof id === "number" ? [id] : [];
   }
-  if (
-    method === "chrome.tabs.get" ||
-    method === "chrome.tabs.update" ||
-    method === "chrome.tabs.remove"
-  ) {
-    return typeof args[0] === "number" ? args[0] : undefined;
+  if (method === "chrome.tabs.get" || method === "chrome.tabs.update") {
+    return typeof args[0] === "number" ? [args[0]] : [];
   }
-  return undefined;
+  if (method === "chrome.tabs.remove") {
+    if (Array.isArray(args[0])) return args[0].filter((id) => typeof id === "number");
+    return typeof args[0] === "number" ? [args[0]] : [];
+  }
+  return [];
 }
 
 /** A profile name, trimmed and bounded. Empty means the person has not named it yet. */
@@ -369,9 +369,8 @@ function teardown(reason, { preserveGroups = false } = {}) {
     persistAgentTabs();
     // Even if groups was null (e.g. paused/unpaired during backoff), clear any preserved SpecWithCode group.
     if (!currentGroups) {
-      void waitForPendingGroupWork()
-        .then(() => cleanupStaleGroups(chrome, []))
-        .catch(() => {});
+      void cleanupStaleGroups(chrome, []).catch(() => {});
+      void pendingGroupWork.then(() => cleanupStaleGroups(chrome, [])).catch(() => {});
     }
   }
   relay?.close(reason);
@@ -570,28 +569,36 @@ async function connect() {
         : [];
       persistedAgentTabs = new Set(keptAgentTabs);
       persistAgentTabs();
+      const pendingRestored = new Set(keptAgentTabs);
+      const rejectedRestored = new Set();
+      let reconcileDone = Promise.resolve();
       groups = new AgentTabGroups({
         label: settings.label,
         onTabReleased: (tabId) => {
+          if (pendingRestored.has(tabId)) rejectedRestored.add(tabId);
           persistedAgentTabs.delete(tabId);
           persistAgentTabs();
           relay?.detachTab(tabId);
         },
       });
       if (keptAgentTabs.length) groups.adopt(keptAgentTabs);
-      // Ungroup any leftover SpecWithCode group tabs the service did not keep (e.g. after server restart).
-      void waitForPendingGroupWork()
-        .then(() => cleanupStaleGroups(chrome, keptAgentTabs))
+      // Ungroup any leftover SpecWithCode group tabs the service did not keep (e.g. after server
+      // restart). Also run again once pendingGroupWork truly settles so a late group title after
+      // the bounded wait cannot leave an orphaned SpecWithCode group behind.
+      void cleanupStaleGroups(chrome, keptAgentTabs).catch(() => {});
+      void pendingGroupWork
+        .then(() => {
+          if (socket !== ws) return;
+          return cleanupStaleGroups(chrome, [...persistedAgentTabs]);
+        })
         .catch(() => {});
-      const pendingRestored = new Set(keptAgentTabs);
-      const rejectedRestored = new Set();
-      let reconcileDone = Promise.resolve();
       relay = new RelayConnection(ws, {
         beforeCommand: async (method, args) => {
-          const tabId = targetTabIdForCommand(method, args);
-          if (tabId === undefined) return;
-          if (pendingRestored.has(tabId)) await reconcileDone;
-          if (rejectedRestored.has(tabId)) {
+          const tabIds = targetTabIdsForCommand(method, args);
+          if (!tabIds.length) return;
+          if (tabIds.some((id) => pendingRestored.has(id))) await reconcileDone;
+          if (stale()) throw new Error("Connection closed.");
+          if (tabIds.some((id) => rejectedRestored.has(id))) {
             throw new Error("Tab was removed from the SpecWithCode group.");
           }
         },

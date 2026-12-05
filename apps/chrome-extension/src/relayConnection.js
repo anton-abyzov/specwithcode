@@ -150,12 +150,15 @@ export class RelayConnection {
   }
 
   async _handleCommand(message) {
+    if (this._closed) throw new Error("Connection closed.");
     if (!ALLOWED_CHROME_COMMANDS.has(message.method))
       throw new Error(`Unknown method: ${message.method}`);
     const args = Array.isArray(message.params) ? message.params : [];
     if (this._beforeCommand) await this._beforeCommand(message.method, args);
+    if (this._closed) throw new Error("Connection closed.");
     if (message.method === "chrome.debugger.attach") {
       const tab = await this._chrome.tabs.get(args[0]?.tabId);
+      if (this._closed) throw new Error("Connection closed.");
       if (isNonDebuggableUrl(tab?.url))
         throw new Error("Chrome does not let extensions control this page.");
     }
