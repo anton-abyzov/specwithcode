@@ -817,11 +817,14 @@ export function createProviderVersionAdvisory(input: {
   };
 }
 
-const fetchNpmLatestVersion = Effect.fn("fetchNpmLatestVersion")(function* (packageName: string) {
+const GROK_UNIFIED_LATEST = "https://x.ai/cli/unified/latest";
+
+const fetchLatestVersion = Effect.fn("fetchLatestVersion")(function* (source: string) {
   const client = yield* HttpClient.HttpClient;
+  const unified = source === GROK_UNIFIED_LATEST;
   const request = HttpClientRequest.get(
-    `https://registry.npmjs.org/${encodeURIComponent(packageName)}/latest`,
-  ).pipe(HttpClientRequest.setHeader("accept", "application/json"));
+    unified ? source : `https://registry.npmjs.org/${encodeURIComponent(source)}/latest`,
+  ).pipe(HttpClientRequest.setHeader("accept", unified ? "text/plain" : "application/json"));
   const response = yield* client.execute(request).pipe(
     Effect.timeoutOption(LATEST_VERSION_TIMEOUT_MS),
     Effect.orElseSucceed(() => Option.none()),
@@ -832,6 +835,10 @@ const fetchNpmLatestVersion = Effect.fn("fetchNpmLatestVersion")(function* (pack
   const httpResponse = response.value;
   if (httpResponse.status < 200 || httpResponse.status >= 300) {
     return null;
+  }
+  if (unified) {
+    const version = (yield* httpResponse.text.pipe(Effect.orElseSucceed(() => ""))).trim();
+    return /^\d+\.\d+\.\d+$/.test(version) ? version : null;
   }
   const payload = yield* httpResponse.json.pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(NpmLatestVersionResponse)),
@@ -846,20 +853,23 @@ export const resolveLatestProviderVersion = Effect.fn("resolveLatestProviderVers
   if (maintenanceCapabilities.latestVersion !== undefined) {
     return maintenanceCapabilities.latestVersion;
   }
-  const packageName = maintenanceCapabilities.packageName;
-  if (!packageName) {
+  const source =
+    maintenanceCapabilities.provider === "grok"
+      ? GROK_UNIFIED_LATEST
+      : maintenanceCapabilities.packageName;
+  if (!source) {
     return null;
   }
 
   const latestVersionCache = yield* ProviderVersionCache;
-  const cached = latestVersionCache.get(packageName);
+  const cached = latestVersionCache.get(source);
   const now = DateTime.toEpochMillis(yield* DateTime.now);
   if (cached && cached.expiresAt > now) {
     return cached.version;
   }
 
-  const version = yield* fetchNpmLatestVersion(packageName);
-  latestVersionCache.set(packageName, {
+  const version = yield* fetchLatestVersion(source);
+  latestVersionCache.set(source, {
     expiresAt: now + LATEST_VERSION_CACHE_TTL_MS,
     version,
   });

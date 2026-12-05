@@ -46,6 +46,8 @@ import {
   resolveGrokAcpBaseModelId,
 } from "./acp/GrokAcpSupport.ts";
 import { sessionModelStateFromInitialize } from "./acp/AcpRuntimeModel.ts";
+import { grokUsageResponseToLimits } from "./grokUsageLimits.ts";
+import { makeUnavailableUsageLimits } from "./providerUsageLimits.ts";
 import { discoverGrokSkills } from "./Drivers/GrokSkills.ts";
 
 const GROK_PRESENTATION = {
@@ -327,6 +329,66 @@ const runGrokCliCommand = (
       }),
     );
   });
+
+const decodeUnifiedUsage = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      status: Schema.Literal("ok"),
+      usedPercent: Schema.Finite,
+      period: Schema.String,
+      resetsAt: Schema.optional(Schema.NullOr(Schema.String)),
+    }),
+  ),
+);
+const decodeUnifiedIdentity = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      isAuthenticated: Schema.Literal(true),
+      userInfo: Schema.Struct({ email: Schema.String }),
+    }),
+  ),
+);
+
+export const readUnifiedGrokAccount = Effect.fn("readUnifiedGrokAccount")(function* (
+  settings: GrokSettings,
+  environment: NodeJS.ProcessEnv,
+) {
+  const checkedAt = DateTime.formatIso(yield* DateTime.now);
+  const output = (args: string[]) =>
+    runGrokCliCommand(settings, args, environment).pipe(
+      Effect.timeout("10 seconds"),
+      Effect.map((result) => (result.code === 0 ? result.stdout : "")),
+      Effect.orElseSucceed(() => ""),
+    );
+  const [usage, identity] = yield* Effect.all(
+    [
+      output(["usage", "--json"]).pipe(Effect.map(decodeUnifiedUsage)),
+      output(["whoami", "--format", "json"]).pipe(Effect.map(decodeUnifiedIdentity)),
+    ],
+    { concurrency: 2 },
+  );
+  return {
+    email: Option.getOrUndefined(identity)?.userInfo.email,
+    usageLimits: Option.isSome(usage)
+      ? grokUsageResponseToLimits(
+          {
+            config: {
+              creditUsagePercent: usage.value.usedPercent,
+              currentPeriod: {
+                type: usage.value.period.toUpperCase(),
+                end: usage.value.resetsAt ?? undefined,
+              },
+            },
+          },
+          checkedAt,
+        )
+      : makeUnavailableUsageLimits({
+          checkedAt,
+          reason: "probeFailed",
+          message: "Grok could not read usage limits.",
+        }),
+  };
+});
 
 const decodeAvailableCommands = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown));
 const decodeAvailableCommand = Schema.decodeUnknownOption(

@@ -26,6 +26,7 @@ import {
   buildInitialGrokProviderSnapshot,
   checkGrokProviderStatus,
   enrichGrokSnapshot,
+  readUnifiedGrokAccount,
 } from "../GrokProvider.ts";
 import { readGrokAccount } from "../grokUsageLimits.ts";
 import { makeManagedServerProvider } from "../makeManagedServerProvider.ts";
@@ -53,9 +54,6 @@ import { preferredGrokBinaryPath } from "../grokBinaryPreference.ts";
 const decodeGrokSettings = Schema.decodeSync(GrokSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("grok");
-// npm's `latest` tracks Grok's stable channel, the one `grok update` installs
-// by default, so the registry stays the source for "latest".
-const GROK_NPM_PACKAGE = "@xai-official/grok";
 // `grok update` finds the installer that owns the binary itself, so the
 // resolved executable is its own updater. It installs under `GROK_HOME`, so it
 // runs with the instance's environment. No executable means nothing to update,
@@ -66,16 +64,16 @@ const UPDATE: ProviderMaintenanceCapabilitiesResolver = {
       context
         ? makeProviderMaintenanceCapabilities({
             provider: DRIVER_KIND,
-            packageName: GROK_NPM_PACKAGE,
+            packageName: null,
             updateExecutable: context.resolvedCommandPath,
-            updateArgs: ["update"],
+            updateArgs: ["update", "--channel", "unified"],
             updateLockKey: "grok",
             platform: context.platform,
             env: context.env,
           })
         : makeManualOnlyProviderMaintenanceCapabilities({
             provider: DRIVER_KIND,
-            packageName: GROK_NPM_PACKAGE,
+            packageName: null,
           }),
     ),
 };
@@ -172,15 +170,24 @@ export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv> = {
 
       const checkProvider = checkGrokProviderStatus(effectiveConfig, processEnv, cwd).pipe(
         Effect.flatMap((snapshot) =>
-          effectiveConfig.enabled && snapshot.installed && snapshot.auth.status === "authenticated"
-            ? readGrokAccount(processEnv).pipe(
-                Effect.map(({ email, usageLimits }) => ({
-                  ...snapshot,
-                  auth: email ? { ...snapshot.auth, email } : snapshot.auth,
-                  usageLimits,
-                })),
-              )
-            : Effect.succeed(snapshot),
+          Effect.gen(function* () {
+            if (
+              !effectiveConfig.enabled ||
+              !snapshot.installed ||
+              snapshot.auth.status !== "authenticated"
+            ) {
+              return snapshot;
+            }
+            const { email, usageLimits } =
+              snapshot.version?.startsWith("2.") && !processEnv.XAI_API_KEY?.trim()
+                ? yield* readUnifiedGrokAccount(effectiveConfig, processEnv)
+                : yield* readGrokAccount(processEnv);
+            return {
+              ...snapshot,
+              auth: email ? { ...snapshot.auth, email } : snapshot.auth,
+              usageLimits,
+            };
+          }),
         ),
         Effect.map(stampIdentity),
         Effect.provideService(HttpClient.HttpClient, httpClient),

@@ -293,8 +293,8 @@ describe("resolveAgentInstallCommand", () => {
     ],
     [
       "grok",
-      "curl -fsSL https://x.ai/cli/install.sh | bash",
-      "irm https://x.ai/cli/install.ps1 | iex",
+      "curl -fsSL https://x.ai/cli/unified/install.sh | bash",
+      "irm https://x.ai/cli/unified/install.ps1 | iex",
     ],
     [
       "muse",
