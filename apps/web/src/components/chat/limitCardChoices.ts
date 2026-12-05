@@ -10,17 +10,108 @@
 import type { ModelLane, ModelSelection, ServerProvider } from "@specweave-studio/contracts";
 import { resolveProviderInstanceDisplayName } from "@specweave-studio/client-runtime/state/provider-instance-display";
 import { crossesToDaily } from "@specweave-studio/shared/dailyContinuation";
+import { describeModel, isSameModel } from "@specweave-studio/shared/modelIdentity";
 import {
+  canTakeTurn,
   describeFallbackOrder,
   fallbackSelectionKey,
   type FallbackOrderEntry,
+  hasUsableFallbackCapacity,
   isPaidModelOn,
+  providerUsedPercent,
 } from "@specweave-studio/shared/providerFallback";
 
 type OrderInput = Parameters<typeof describeFallbackOrder>[0];
 
-/** The card's order: the thread's own track, then Daily for a Complex thread on Tracks. */
+/** How many other models of the stopped thread's own account the card lists. */
+export const SAME_ACCOUNT_CHOICES = 3;
+
+/** Whether `slug` on `provider` can take a turn now and still has room: not billed per token, not full. */
+function hasRoomFor(provider: ServerProvider, slug: string, nowMs: number): boolean {
+  if (isPaidModelOn(provider, slug) || !canTakeTurn(provider, slug)) return false;
+  const used = providerUsedPercent(provider, nowMs, slug);
+  return used === null || used < 100;
+}
+
+/**
+ * Models the card offers beyond the project's order (owner, December 5,
+ * 2026): when one model's limit stops a thread, other models of the same
+ * account that still have room come first (Opus or Sonnet when only the Fable
+ * weekly is spent), and every other ready provider on this machine offers its
+ * first model with room after the project's order. Works the same whether the
+ * project runs One model or Tracks; nothing billed per token is added.
+ */
+export function limitCardExtras(input: {
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly currentInstanceId: string;
+  readonly currentModel?: string | undefined;
+  readonly nowMs: number;
+}): {
+  readonly sameAccount: ReadonlyArray<FallbackOrderEntry>;
+  readonly otherProviders: ReadonlyArray<FallbackOrderEntry>;
+} {
+  const current = input.providers.find(
+    (provider) => provider.instanceId === input.currentInstanceId,
+  );
+  const currentNames =
+    current && input.currentModel ? describeModel(current, input.currentModel) : null;
+  // Room is verified only by a recent read, as for the project's own order;
+  // otherwise the entry says its usage is unread and never outranks one that is.
+  const entry = (provider: ServerProvider, model: string): FallbackOrderEntry => ({
+    selection: { instanceId: provider.instanceId, model },
+    provider,
+    unavailable: hasUsableFallbackCapacity(provider, input.nowMs, model) ? null : "unverified",
+    resetAt: null,
+  });
+  const sameAccount =
+    current === undefined
+      ? []
+      : current.models
+          .filter(
+            (model) =>
+              !model.isCustom &&
+              (currentNames === null || !isSameModel({ slug: model.slug }, currentNames)) &&
+              hasRoomFor(current, model.slug, input.nowMs),
+          )
+          .slice(0, SAME_ACCOUNT_CHOICES)
+          .map((model) => entry(current, model.slug));
+  const otherProviders = input.providers.flatMap((provider) => {
+    if (provider.instanceId === input.currentInstanceId || provider.enabled === false) return [];
+    const model = provider.models.find(
+      (candidate) => !candidate.isCustom && hasRoomFor(provider, candidate.slug, input.nowMs),
+    );
+    return model ? [entry(provider, model.slug)] : [];
+  });
+  return { sameAccount, otherProviders };
+}
+
+/**
+ * The card's order: other models of the same account with room, the thread's
+ * own track (then Daily for a Complex thread on Tracks), then the first model
+ * with room of every other ready provider here. Each selection appears once,
+ * in its first place.
+ */
 export function limitCardOrder(
+  input: OrderInput & { readonly review?: boolean | undefined },
+): ReadonlyArray<FallbackOrderEntry> {
+  const extras = limitCardExtras({
+    providers: input.providers,
+    currentInstanceId: input.currentInstanceId,
+    currentModel: input.currentModel,
+    nowMs: input.nowMs,
+  });
+  const configured = limitTrackOrder(input);
+  const seen = new Set<string>();
+  return [...extras.sameAccount, ...configured, ...extras.otherProviders].filter((entry) => {
+    const key = fallbackSelectionKey(entry.selection);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** The project's own order: the thread's track, then Daily for a Complex thread on Tracks. */
+function limitTrackOrder(
   input: OrderInput & { readonly review?: boolean | undefined },
 ): ReadonlyArray<FallbackOrderEntry> {
   const own = describeFallbackOrder(input);

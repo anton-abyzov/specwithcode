@@ -190,7 +190,9 @@ it("auto-continues a Claude thread at its reset when the box is ticked", async (
     recovery: { ...recovery, autoResume: true },
   });
   await act(() => renderer!.update(<>{armed.description}</>));
-  expect(text()).toContain("This thread continues by itself at the reset.");
+  expect(text()).toContain(
+    "This thread continues by itself at the reset, or sooner if the limit clears early.",
+  );
 });
 it("offers to continue the stopped turn with another ready provider", async () => {
   const change = vi.fn().mockResolvedValue(undefined);
@@ -845,4 +847,25 @@ it("shows the project switch locked on while Settings turns it on everywhere", a
   });
   expect(projectBox().props.checked).toBe(true);
   expect(projectBox().props.disabled).toBe(true);
+});
+
+it("ends the menu with any model from the full picker (1664)", async () => {
+  const onChooseAnyModel = vi.fn();
+  const onChange = vi.fn().mockResolvedValue(undefined);
+  const item = usageLimitRecoveryBannerItem({
+    ...props,
+    recovery: { ...recovery, autoResume: true },
+    onChange,
+    fallbackChoices: [],
+    onChooseAnyModel,
+  });
+  await act(() => {
+    renderer = create(<>{item.actions}</>);
+  });
+  const row = renderer!.root.findByType("menuitem" as never);
+  expect(rendered(row)).toContain("Choose any model…");
+  await act(async () => row.props.onClick());
+  expect(onChooseAnyModel).toHaveBeenCalledOnce();
+  // Opening the picker keeps the stop armed: nothing is chosen yet.
+  expect(onChange).not.toHaveBeenCalled();
 });

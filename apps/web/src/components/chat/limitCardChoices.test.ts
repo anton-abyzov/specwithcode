@@ -89,6 +89,8 @@ describe("the usage-limit card's choices (1579)", () => {
       ["gpt-6.2-astra", "unverified"],
       [OPUS, "full"],
       ["gpt-6-luna", "unverified"],
+      // 1664: every other ready provider here offers its first model last.
+      ["gpt-6.2-sol", "unverified"],
     ]);
   });
 
@@ -134,5 +136,72 @@ describe("the usage-limit card's choices (1579)", () => {
     ] as unknown as ReturnType<typeof order>;
     expect(recommendedLimitChoice(named, all, ctx([claudeSpent, codex(10)]))).not.toBeNull();
     expect(recommendedLimitChoice(named, all, ctx([claudeSpent, paidCodex]))).toBeNull();
+  });
+});
+
+describe("the usage-limit card offers the same account and this machine (1664)", () => {
+  const SONNET = "claude-sonnet-5-5";
+  const HAIKU = "claude-haiku-5-5";
+  const OLD_FABLE = "claude-fable-5-1";
+  const fableWeekly = (used: number): ServerProviderUsageWindow => ({
+    id: "seven_day_fable",
+    kind: "weekly",
+    label: "Weekly · Fable",
+    modelScope: "Fable",
+    usedPercent: used,
+    resetsAt: reset,
+  });
+  // Only the Fable weekly is spent; the account's weekly has 37% left.
+  const claudeFableSpent = source(
+    "claudeAgent",
+    "claudeAgent",
+    [OPUS, FABLE, SONNET, HAIKU, OLD_FABLE, "claude-opus-4-8"],
+    [weekly(63), fableWeekly(100)],
+  );
+  const grokOnCursor = source("grok", "grok", ["grok-4.7"], [weekly(1)]);
+  // A One model project whose saved order names a model this machine's Grok lacks.
+  const oneModel = {
+    threadModelMode: "model" as const,
+    providerLimitFallbackModelSelection: null,
+    providerLimitFallbackModels: [{ instanceId: id("grok"), model: FABLE }],
+    modelLanes: { routine: [], complex: [] },
+  };
+  const card = (providers: ReadonlyArray<ServerProvider>, ruleIn: typeof oneModel | typeof rule) =>
+    limitCardOrder({
+      providers,
+      currentInstanceId: id("claudeAgent"),
+      currentModel: FABLE,
+      rule: ruleIn,
+      nowMs: now,
+      belowPercent: 100,
+    });
+
+  it("lists other models of the same account with room first, then the order, then this machine", () => {
+    const entries = card([claudeFableSpent, codex(10), grokOnCursor], oneModel);
+    expect(keys(entries)).toEqual([
+      [OPUS, null],
+      [SONNET, null],
+      [HAIKU, null],
+      // The saved order's entry: Grok here offers no claude-fable-5-2.
+      [FABLE, "missing"],
+      ["gpt-6.2-sol", null],
+      ["grok-4.7", null],
+    ]);
+    // Fable 5.1 shares the spent Fable weekly, so it is never offered.
+    expect(entries.map((entry) => entry.selection.model)).not.toContain(OLD_FABLE);
+    expect(recommendedLimitChoice(entries, () => true, ctx([claudeFableSpent]))?.selection).toEqual(
+      { instanceId: id("claudeAgent"), model: OPUS },
+    );
+  });
+
+  it("does the same on a Tracks project", () => {
+    const models = card([claudeFableSpent, codex(10)], rule).map((entry) => entry.selection.model);
+    expect(models.slice(0, 3)).toEqual([OPUS, SONNET, HAIKU]);
+    expect(models).toContain("gpt-6.2-sol");
+  });
+
+  it("offers nothing more on the account when its weekly is spent", () => {
+    const models = card([claudeSpent, codex(10)], oneModel).map((entry) => entry.selection);
+    expect(models.filter((selection) => selection.instanceId === id("claudeAgent"))).toEqual([]);
   });
 });

@@ -162,7 +162,7 @@ export const zh: Messages = {
   "limit.reset.at": "已于 {clock} 重置",
   "limit.next.waiting": "很快就会重置，因此此会话会在这里等待并继续，而不是切换。",
   "limit.next.resumingNow": "限制已重置，正在这里继续。",
-  "limit.next.continuesAtReset": "此会话会在重置时自动继续。",
+  "limit.next.continuesAtReset": "此会话会在重置时自动继续；如果限制提前解除，会更早继续。",
   "limit.next.continuingNow": "限制已重置，正在继续。",
   "limit.next.byRule": "按项目规则使用 {label} 继续。",
   "limit.title.credits": "API 额度已用完",
@@ -191,6 +191,7 @@ export const zh: Messages = {
   "limit.otherModelsAria": "其他备用模型",
   "limit.otherModels": "其他模型",
   "limit.chooseModel": "选择模型",
+  "limit.chooseAnyModel": "选择任意模型…",
   "limit.device.hint":
     "在 {label}（{model}）上开启一个会话，并附上此对话的书面摘要。未从此设备推送的更改不会一起带过去。",
   "limit.device.fresh": "在 {label} 上重新开始（仅摘要）",

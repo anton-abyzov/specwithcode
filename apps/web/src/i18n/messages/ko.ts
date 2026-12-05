@@ -170,7 +170,8 @@ export const ko: Messages = {
   "limit.next.waiting":
     "초기화가 가까워서 이 스레드는 전환하지 않고 기다렸다가 여기서 다시 시작합니다.",
   "limit.next.resumingNow": "한도가 초기화되어 여기서 다시 시작합니다.",
-  "limit.next.continuesAtReset": "이 스레드는 초기화되면 자동으로 계속됩니다.",
+  "limit.next.continuesAtReset":
+    "이 스레드는 초기화되면 자동으로 계속되며, 한도가 먼저 풀리면 더 일찍 계속됩니다.",
   "limit.next.continuingNow": "한도가 초기화되어 계속 진행합니다.",
   "limit.next.byRule": "프로젝트 규칙에 따라 {label}에서 계속합니다.",
   "limit.title.credits": "API 크레딧을 모두 사용했습니다",
@@ -202,6 +203,7 @@ export const ko: Messages = {
   "limit.otherModelsAria": "다른 대체 모델",
   "limit.otherModels": "다른 모델",
   "limit.chooseModel": "모델 선택",
+  "limit.chooseAnyModel": "다른 모델 선택…",
   "limit.device.hint":
     "이 대화의 요약과 함께 {label}({model})에서 스레드를 시작합니다. 이 기기에서 푸시하지 않은 변경 사항은 함께 가지 않습니다.",
   "limit.device.fresh": "{label}에서 새로 시작(요약만)",

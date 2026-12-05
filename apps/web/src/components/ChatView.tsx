@@ -11005,6 +11005,8 @@ export default function ChatView(props: ChatViewProps) {
                   continueLimitedOn(selection),
                 ),
           fallbackChoices: limitFallbackChoices,
+          // The last entry of the card's menu: any model, from the full picker.
+          onChooseAnyModel: () => composerRef.current?.openModelPicker(),
           waiting: limitWaiting,
           device:
             limitDeviceTarget === null

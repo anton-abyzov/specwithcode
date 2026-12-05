@@ -183,7 +183,8 @@ export const es: Messages = {
   "limit.next.waiting":
     "El reinicio está cerca, así que este hilo espera y continúa aquí en lugar de cambiar.",
   "limit.next.resumingNow": "Continuando aquí ahora que el límite se reinició.",
-  "limit.next.continuesAtReset": "Este hilo continúa por sí solo al reiniciarse.",
+  "limit.next.continuesAtReset":
+    "Este hilo continúa por sí solo al reiniciarse, o antes si el límite se libera antes.",
   "limit.next.continuingNow": "Continuando ahora que el límite se reinició.",
   "limit.next.byRule": "Continuando con {label} según la regla del proyecto.",
   "limit.title.credits": "Créditos de API agotados",
@@ -216,6 +217,7 @@ export const es: Messages = {
   "limit.otherModelsAria": "Otros modelos de respaldo",
   "limit.otherModels": "Otros modelos",
   "limit.chooseModel": "Elegir un modelo",
+  "limit.chooseAnyModel": "Elegir cualquier modelo…",
   "limit.device.hint":
     "Iniciar un hilo en {label} ({model}) con un resumen escrito de esta conversación. Los cambios no enviados desde este dispositivo no se llevan.",
   "limit.device.fresh": "Empezar de cero en {label} (solo resumen)",

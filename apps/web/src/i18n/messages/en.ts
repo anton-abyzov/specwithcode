@@ -189,7 +189,8 @@ export const en = {
   "limit.next.waiting":
     "The reset is close, so this thread waits and resumes here instead of switching.",
   "limit.next.resumingNow": "Resuming here now that the limit has reset.",
-  "limit.next.continuesAtReset": "This thread continues by itself at the reset.",
+  "limit.next.continuesAtReset":
+    "This thread continues by itself at the reset, or sooner if the limit clears early.",
   "limit.next.continuingNow": "Continuing now that the limit has reset.",
   "limit.next.byRule": "Continuing with {label} by project rule.",
   "limit.title.credits": "API credits used up",
@@ -221,6 +222,7 @@ export const en = {
   "limit.otherModelsAria": "Other fallback models",
   "limit.otherModels": "Other models",
   "limit.chooseModel": "Choose a model",
+  "limit.chooseAnyModel": "Choose any model…",
   "limit.device.hint":
     "Start a thread on {label} ({model}) with a written summary of this conversation. Changes not pushed from this device do not go with it.",
   "limit.device.fresh": "Start fresh on {label} (summary only)",

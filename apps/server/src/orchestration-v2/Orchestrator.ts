@@ -30,9 +30,11 @@ import { guardProjectCreation } from "../project/ProjectCommandAdmission.ts";
 import { limitLiftedResumeText } from "./limitLifted.ts";
 import {
   accountChangeOf,
+  earlyRoomOf,
   applyLimitObservation,
   derivedLimitResumeAt,
   hasFreshLimitPermission,
+  limitRecoveryChain,
   limitResumeDisarm,
   personStopHoldsRun,
   STOPPED_THREAD_REFUSAL,
@@ -704,12 +706,22 @@ function limitRecoveryResumeAllowed(
   // A resume the worker sent because the instance moved to another account
   // with room (see accountChangeShowsRoom) needs no wait for the old reset.
   const changedMs = commandId === undefined ? null : accountChangeOf(commandId);
+  // One the worker sent because a read of the same subscription showed the
+  // limit cleared before its reset (see earlyRoomShowsRoom) is keyed on the
+  // stop it was read for, and only before that reset.
+  const roomStopMs = commandId === undefined ? null : earlyRoomOf(commandId);
   const permitted =
     hasFreshLimitPermission(shell, nowMs) ||
     (changedMs !== null &&
       run?.completedAt != null &&
       changedMs > DateTime.toEpochMillis(run.completedAt) &&
-      changedMs <= nowMs);
+      changedMs <= nowMs) ||
+    (roomStopMs !== null &&
+      run?.completedAt != null &&
+      roomStopMs === DateTime.toEpochMillis(run.completedAt) &&
+      recovery?.availability === undefined &&
+      limitRecoveryChain(recovery?.requestId).attempt === 0 &&
+      Date.parse(recovery?.resetAt ?? "") > nowMs);
   // A stop with no usable reset, or one back after an automatic resume in the
   // same window, resumes once its derived wait is over, the way the recovery
   // worker decides (it sends only after a fresh read shows room). Pending
