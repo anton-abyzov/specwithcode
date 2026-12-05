@@ -1,7 +1,9 @@
 import { useClerk } from "@clerk/react";
+import { useRef } from "react";
 
 import {
   type ConnectSignInOrigin,
+  forgetConnectSignInStarted,
   markConnectSignInStarted,
   readConnectSignInStartedNote,
 } from "../../cloud/connectSignInStarted";
@@ -11,25 +13,41 @@ import { settleStaleSignIn } from "./settleStaleSignIn";
 
 export function useStudioConnectAuthPrompt() {
   const clerk = useClerk();
-  const open = (origin: ConnectSignInOrigin, renewing?: string) => {
-    // Read before this attempt's note replaces it: a sign-in this window began
-    // in the last 15 minutes, whose return from the browser may have been lost.
-    const recent = readConnectSignInStartedNote() !== null;
-    // Signing in through another site reloads this window; the note says a sign-in was under way.
-    markConnectSignInStarted(origin, Date.now(), renewing);
-    const props = resolveClerkSignInProps(window.location.href, isElectron);
-    void settleStaleSignIn(clerk, { recent }).then((outcome) => {
+  // One open at a time: a second press while the first settles would read the
+  // note the first is about to write and count an old attempt as recent.
+  const opening = useRef(false);
+  const open = async (origin: ConnectSignInOrigin, renewing?: string) => {
+    if (opening.current) return;
+    opening.current = true;
+    try {
+      // A sign-in this window began in the last 15 minutes, whose return from
+      // the browser may have been lost. Never for a renew: renewing one account
+      // must not create another.
+      const prior = readConnectSignInStartedNote();
+      const recent = prior !== null && prior.origin !== "renew" && origin !== "renew";
+      // Signing in through another site reloads this window; the note says a sign-in was under way.
+      const mark = () => markConnectSignInStarted(origin, Date.now(), renewing);
+      const outcome = await settleStaleSignIn(clerk, { recent, beforeSignIn: mark });
       // A finished sign-up is signed in already; the modal would refuse to open.
-      if (outcome !== "signed-up") clerk.openSignIn(props);
-    });
+      if (outcome === "signed-up") return;
+      if (outcome === "stuck") {
+        // The old attempt is still there: no note, so the next press never counts it as recent.
+        if (prior !== null) forgetConnectSignInStarted(prior.origin);
+      } else {
+        mark();
+      }
+      clerk.openSignIn(resolveClerkSignInProps(window.location.href, isElectron));
+    } finally {
+      opening.current = false;
+    }
   };
   return {
     authPrompt: null,
     // Takes no argument: it is passed to buttons as their click handler.
-    openAuthPrompt: () => open("app"),
+    openAuthPrompt: () => void open("app"),
     /** For the first-run setup, which links this machine in its own step. */
-    openSetupAuthPrompt: () => open("setup"),
+    openSetupAuthPrompt: () => void open("setup"),
     /** For Sign in again now, after its sign-out (1417): the account being renewed. */
-    openRenewAuthPrompt: (accountId: string) => open("renew", accountId),
+    openRenewAuthPrompt: (accountId: string) => void open("renew", accountId),
   };
 }

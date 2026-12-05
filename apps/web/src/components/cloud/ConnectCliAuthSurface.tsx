@@ -9,6 +9,7 @@ import {
 import { isElectron } from "../../env";
 import { AuthSurfaceShell } from "../auth/AuthSurfaceShell";
 import { resolveClerkSignInProps } from "../clerk/authRedirect";
+import { settleStaleSignIn } from "../clerk/settleStaleSignIn";
 import { Button } from "../ui/button";
 
 function ConnectCliAuthMessage({
@@ -55,12 +56,13 @@ export function ConnectCliAuthorizeSurface() {
     if (!request) {
       return;
     }
-    clerk.openSignIn(
-      resolveClerkSignInProps(
-        connectCliSignInRedirectUrl(request, window.location.href),
-        isElectron,
-      ),
+    const props = resolveClerkSignInProps(
+      connectCliSignInRedirectUrl(request, window.location.href),
+      isElectron,
     );
+    // A failed earlier attempt would greet the person with its old error; this
+    // page never finishes one (it does not know who started it).
+    void settleStaleSignIn(clerk, { recent: false }).then(() => clerk.openSignIn(props));
   }, [clerk, request]);
 
   useEffect(() => {
