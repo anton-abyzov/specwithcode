@@ -20,7 +20,6 @@ import {
   DEFAULT_RECOVERY_LOCK_TIMEOUT_MS,
   DPOP_INIT_SQL,
   fsyncDirForDurability,
-  generationPointerBackupPath,
   generationPointerPath,
   hasGenerationSwitchEvidence,
   isCorruptGenerationPointerError,
@@ -197,6 +196,14 @@ const openDatabaseAt = (
   }
 };
 
+const hasGenerationSwitchEvidenceOrError = (dbPath: string): boolean => {
+  try {
+    return hasGenerationSwitchEvidence(dbPath);
+  } catch {
+    return true;
+  }
+};
+
 const isOpenedHandleCurrent = (dbPath: string, handle: OpenedDatabase): boolean => {
   if (dbPath === ":memory:") {
     return true;
@@ -212,10 +219,7 @@ const isOpenedHandleCurrent = (dbPath: string, handle: OpenedDatabase): boolean 
   ) {
     return false;
   }
-  if (
-    handle.generationFileId === null &&
-    pathExistsOrErrorFast(generationPointerBackupPath(dbPath))
-  ) {
+  if (handle.generationFileId === null && hasGenerationSwitchEvidenceOrError(dbPath)) {
     return false;
   }
   const currentDbState = readFileIdentityState(handle.activePath);
@@ -682,7 +686,7 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
           !pathExistsOrErrorFast(dbPath) &&
           !pathExistsOrErrorFast(recoverySentinelPath(dbPath)) &&
           !pathExistsOrErrorFast(generationPointerPath(dbPath)) &&
-          !hasGenerationSwitchEvidence(dbPath)
+          !hasGenerationSwitchEvidenceOrError(dbPath)
         ) {
           return null;
         }

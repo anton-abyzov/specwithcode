@@ -727,6 +727,103 @@ it.effect(
 );
 
 it.effect(
+  "routes a cached healthy base handle to fail-closed recovery when both generation pointers disappear after a busy-base switch",
+  () =>
+    Effect.gen(function* () {
+      const start = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T12:00:00Z"));
+      const ttlMs = Duration.toMillis(DpopReplayStore.DPOP_REPLAY_TTL);
+      const dir = yield* makeTempDir();
+      const dbPath = NodePath.join(dir, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
+      const ptrPath = `${dbPath}.generation`;
+      const bakPath = `${dbPath}.generation.bak`;
+      const sentinelPath = `${dbPath}.recovery-until`;
+      yield* TestClock.setTime(start);
+
+      // Idle peer opens and caches a healthy handle on the base DB (generationFileId === null).
+      const idleScope = yield* Scope.make();
+      const idleBaseStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+        fsyncDir: () => {},
+      }).pipe(Scope.provide(idleScope));
+      yield* idleBaseStore.record("base-era-marker");
+      expect(yield* idleBaseStore.has("base-era-marker")).toBe(true);
+
+      // Simulate Windows pointer-corrupt recovery where the base DB cannot be moved or unlinked
+      // because the idle peer still holds it open: peer B switches to a fresh `.gen.*` DB and
+      // removes the sentinel while `dbPath` remains intact with its original file identity.
+      NodeFS.writeFileSync(ptrPath, "{corrupt-pointer\n", "utf8");
+      const peerScope = yield* Scope.make();
+      const peerStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+        fsyncDir: () => {},
+        fsOps: {
+          renameSync: (oldPath, newPath) => {
+            if (oldPath === dbPath) {
+              const error = new Error("EBUSY: resource busy or locked") as NodeJS.ErrnoException;
+              error.code = "EBUSY";
+              throw error;
+            }
+            NodeFS.renameSync(oldPath, newPath);
+          },
+          unlinkSync: (targetPath) => {
+            if (targetPath === dbPath) {
+              const error = new Error("EBUSY: resource busy or locked") as NodeJS.ErrnoException;
+              error.code = "EBUSY";
+              throw error;
+            }
+            NodeFS.unlinkSync(targetPath);
+          },
+        },
+      }).pipe(Scope.provide(peerScope));
+
+      assert.isTrue(
+        Exit.isFailure(yield* peerStore.has("trigger-pointer-corrupt").pipe(Effect.exit)),
+      );
+      expect(NodeFS.existsSync(sentinelPath)).toBe(true);
+
+      yield* TestClock.setTime(start + ttlMs);
+      yield* peerStore.record("active-gen-marker");
+      expect(yield* peerStore.has("active-gen-marker")).toBe(true);
+      expect(NodeFS.existsSync(sentinelPath)).toBe(false);
+      expect(NodeFS.existsSync(ptrPath)).toBe(true);
+      expect(NodeFS.existsSync(bakPath)).toBe(true);
+      expect(NodeFS.existsSync(dbPath)).toBe(true);
+      yield* Scope.close(peerScope, Exit.void);
+
+      // Both generation pointer files now disappear while `dbPath` stays healthy with its
+      // original file identity and the switched `.gen.*` file survives on disk.
+      const t2 = start + ttlMs + 5_000;
+      yield* TestClock.setTime(t2);
+      NodeFS.unlinkSync(ptrPath);
+      NodeFS.unlinkSync(bakPath);
+
+      // The still-open cached base handle MUST NOT query the retired base DB and return false;
+      // it must detect the surviving `.gen.*` file, close its stale handle, and fail closed.
+      assert.isTrue(
+        Exit.isFailure(yield* idleBaseStore.has("active-gen-marker").pipe(Effect.exit)),
+      );
+      expect(NodeFS.existsSync(sentinelPath)).toBe(true);
+      const sentinelRaw = JSON.parse(NodeFS.readFileSync(sentinelPath, "utf8")) as {
+        state: string;
+        untilMs: number;
+      };
+      expect(sentinelRaw.state).toBe("pointer_corrupt");
+      expect(sentinelRaw.untilMs).toBe(t2 + ttlMs);
+
+      assert.isTrue(
+        Exit.isFailure(yield* idleBaseStore.record("replay-during-window").pipe(Effect.exit)),
+      );
+
+      // Once the fail-closed window expires, the peer recovers cleanly onto a fresh generation.
+      yield* TestClock.setTime(t2 + ttlMs);
+      expect(yield* idleBaseStore.has("post-recovery-marker")).toBe(false);
+      yield* idleBaseStore.record("post-recovery-marker");
+      expect(yield* idleBaseStore.has("post-recovery-marker")).toBe(true);
+      expect(NodeFS.existsSync(sentinelPath)).toBe(false);
+
+      yield* Scope.close(idleScope, Exit.void);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
   "keeps WAL file identity when a closing peer checkpoints WAL mid-capture so quarantine runs on the original deadline",
   () =>
     Effect.gen(function* () {
