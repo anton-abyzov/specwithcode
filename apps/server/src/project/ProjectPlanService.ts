@@ -476,6 +476,13 @@ const make = Effect.gen(function* () {
           if (!task.verification) return yield* fail(projectId, "invalid");
           if (task.evidence.length >= PROJECT_PLAN_EVIDENCE_LIMIT)
             return yield* fail(projectId, "evidence_limit");
+          // A project with no folder verifies in its app folder; with none made, nothing runs
+          // (an empty folder would run the command wherever the server was started).
+          const verifyRoot = yield* runtimeRootOf({
+            id: project.projectId,
+            workspaceRoot: project.workspaceRoot,
+          });
+          if (verifyRoot === null) return yield* fail(projectId, "invalid");
           const receipt: ProjectPlanEvidence = {
             commandId: input.commandId,
             taskId: task.id,
@@ -485,11 +492,7 @@ const make = Effect.gen(function* () {
             finishedAt: null,
             outcome: "unknown",
             command: task.verification,
-            workspaceRoot:
-              (yield* runtimeRootOf({
-                id: project.projectId,
-                workspaceRoot: project.workspaceRoot,
-              })) ?? "",
+            workspaceRoot: verifyRoot,
             exitCode: null,
             stdout: "",
             stderr: "",

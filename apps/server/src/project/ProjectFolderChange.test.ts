@@ -37,6 +37,7 @@ import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProjectFolderChange from "./ProjectFolderChange.ts";
 import * as ProjectService from "./ProjectService.ts";
+import { managedProjectWorkspace } from "./ProjectRuntimeRoot.ts";
 import { projectFixture } from "./ProjectWorkspace.testkit.ts";
 import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
 
@@ -321,6 +322,63 @@ it.layer(NodeServices.layer)("ProjectFolderService", (it) => {
         expect(changed.previousRoot).toBe(stub);
         expect(changed.project.workspaceRoot).toBe(parent);
         expect(scenario.updates).toEqual([{ commandId, projectId, workspaceRoot: parent }]);
+      }),
+    ),
+  );
+
+  it.effect("attaches a folder to a project with no folder, reading only on the check", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { scenario, parent } = yield* makeScenario;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = path.join(scenario.root, "data");
+        yield* fs.makeDirectory(baseDir);
+        const config = ServerConfig.ServerConfig.of({ baseDir } as never);
+        const appFolder = managedProjectWorkspace(baseDir, projectId);
+        scenario.projects.set(
+          projectId,
+          projectFixture(projectId, { title: "Notes", workspaceRoot: null }),
+        );
+        const withConfig = <A, E>(
+          use: (
+            folders: ProjectFolderChange.ProjectFolderService["Service"],
+          ) => Effect.Effect<A, E>,
+        ) =>
+          withFolders(scenario, use).pipe(Effect.provideService(ServerConfig.ServerConfig, config));
+
+        const check = yield* withConfig((folders) =>
+          folders.check({ projectId, workspaceRoot: parent }),
+        );
+        expect(check).toMatchObject({
+          currentRoot: appFolder,
+          targetRoot: parent,
+          unchanged: false,
+          currentRepository: null,
+          activeThreads: [],
+        });
+        // A check reads only: the app folder is named, never made.
+        expect(yield* fs.exists(appFolder)).toBe(false);
+
+        // The app folder is never a project's own folder.
+        yield* fs.makeDirectory(appFolder, { recursive: true });
+        const appCheck = yield* withConfig((folders) =>
+          folders.check({ projectId, workspaceRoot: appFolder }),
+        );
+        expect(appCheck.refusal).toMatchObject({ reason: "folder_protected" });
+
+        const changed = yield* withConfig((folders) =>
+          folders.change({
+            commandId,
+            projectId,
+            workspaceRoot: parent,
+            confirmDifferentRepository: true,
+            confirmPlanningImpact: true,
+          }),
+        );
+        expect(changed.previousRoot).toBe(appFolder);
+        expect(changed.project.workspaceRoot).toBe(parent);
+        expect(scenario.updates).toMatchObject([{ commandId, projectId, workspaceRoot: parent }]);
       }),
     ),
   );

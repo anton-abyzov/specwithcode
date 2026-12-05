@@ -3850,13 +3850,15 @@ const make = Effect.gen(function* () {
         // A re-review reads only the change since the last recorded round of
         // this branch, and a round past the limit is the owner's call
         // (reviewBranch.ts, reviewRounds.ts).
+        // A project with no folder has no branch to count rounds on.
+        const reviewRoot = parent.thread.worktreePath ?? project.workspaceRoot;
         const reviewRounds =
-          reviewIncrement?.increment === undefined
+          reviewIncrement?.increment === undefined || reviewRoot === null
             ? null
             : yield* Effect.promise(() =>
                 readBranchReviewRounds({
                   specPath: reviewIncrement.increment!.specPath,
-                  root: parent.thread.worktreePath ?? project.workspaceRoot ?? "",
+                  root: reviewRoot,
                   branch: parent.thread.branch,
                 }),
               );

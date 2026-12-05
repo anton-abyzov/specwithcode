@@ -361,9 +361,12 @@ export const makeLiveWorkspace = (transports: LiveTransports): LiveWorkspace => 
       const settings = yield* transports.settings;
       const providers = yield* transports.providers;
       const all = yield* activeProjects;
+      // Config is keyed by folder, so a project with no folder has no entry yet.
       const chosen = all.filter(
         (project) =>
-          input.folders === undefined || input.folders.includes(text(project.workspaceRoot)),
+          typeof project.workspaceRoot === "string" &&
+          project.workspaceRoot !== "" &&
+          (input.folders === undefined || input.folders.includes(project.workspaceRoot)),
       );
       const listed = yield* transports.tool("list_scheduled_tasks", {});
       const tasks = isRecord(listed) ? records(listed.tasks) : [];

@@ -21,6 +21,7 @@ import {
   withoutChatContext,
 } from "./scratchProject.ts";
 import * as ServerConfig from "../config.ts";
+import { managedProjectWorkspace } from "./ProjectRuntimeRoot.ts";
 import { normalizeProjectEnvironment } from "./ProjectEnvironmentPaths.ts";
 import {
   CommandId,
@@ -439,6 +440,10 @@ export const make = Effect.gen(function* () {
     id: row.projectId,
     title: row.title,
     workspaceRoot: row.workspaceRoot,
+    // Where a project with no folder runs, also what older clients see as its folder.
+    ...(row.workspaceRoot === null && Option.isSome(serverConfig)
+      ? { managedWorkspaceRoot: managedProjectWorkspace(serverConfig.value.baseDir, row.projectId) }
+      : {}),
     repositoryIdentity: enrichment?.repositoryIdentity ?? null,
     faviconPath: row.faviconPath ?? enrichment?.faviconPath ?? null,
     defaultModelSelection: row.defaultModelSelection,

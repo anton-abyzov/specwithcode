@@ -24,11 +24,20 @@ import * as ServerConfig from "../config.ts";
 
 export const PROJECT_WORKSPACES_FOLDER = "project-workspaces";
 
-const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+/** Lowercase only (case-insensitive disks), no trailing dot, never the `id-` form itself. */
+const SAFE_SEGMENT = /^(?!id-)[a-z0-9][a-z0-9._-]{0,127}(?<!\.)$/;
+/** Names Windows reserves in any folder, with or without an extension. */
+const RESERVED_SEGMENT = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/;
 
-/** A project id as one path segment; an id that is not a plain name is hex-encoded. */
+/**
+ * A project id as one path segment. Two ids never share a segment: a plain lowercase id
+ * is used as it is and every other id is hex-encoded behind `id-`, a prefix no plain
+ * segment has.
+ */
 const workspaceSegment = (projectId: string): string =>
-  SAFE_SEGMENT.test(projectId) ? projectId : `id-${Buffer.from(projectId).toString("hex")}`;
+  SAFE_SEGMENT.test(projectId) && !RESERVED_SEGMENT.test(projectId)
+    ? projectId
+    : `id-${Buffer.from(projectId).toString("hex")}`;
 
 /** The app-managed folder of a project with no folder. The folder may not exist yet. */
 export const managedProjectWorkspace = (baseDir: string, projectId: string): string =>
@@ -50,7 +59,12 @@ export const isInsideManagedProjectWorkspaces = (baseDir: string, folder: string
     NodePath.join(baseDir, PROJECT_WORKSPACES_FOLDER),
     NodePath.resolve(folder),
   );
-  return relative === "" || (!relative.startsWith("..") && !NodePath.isAbsolute(relative));
+  return (
+    relative === "" ||
+    (relative !== ".." &&
+      !relative.startsWith(`..${NodePath.sep}`) &&
+      !NodePath.isAbsolute(relative))
+  );
 };
 
 /** The attached folder, or the managed one when the project has none. */

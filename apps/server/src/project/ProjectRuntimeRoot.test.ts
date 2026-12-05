@@ -30,6 +30,12 @@ describe("ProjectRuntimeRoot", () => {
       assert.equal(NodePath.dirname(folder), "/data/app/project-workspaces", id);
     }
     assert.isFalse(isInsideManagedProjectWorkspaces(base, "/data/app"));
+    assert.isTrue(isInsideManagedProjectWorkspaces(base, "/data/app/project-workspaces/..notes"));
+    // No two ids share a folder, also on case-insensitive disks and on Windows.
+    const ids = ["ProjA", "proja", "..", "id-2e2e", "con", "notes.", "notes"];
+    const folders = ids.map((id) => managedProjectWorkspace(base, id).toLowerCase());
+    assert.equal(new Set(folders).size, ids.length);
+    assert.isFalse(folders.some((folder) => /\/(con|notes\.)$/.test(folder)));
     assert.equal(projectRuntimeRoot(base, { id: "p", workspaceRoot: "/repos/p" }), "/repos/p");
   });
 

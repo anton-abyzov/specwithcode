@@ -21,7 +21,7 @@
  * those binds if anything after them fails, so a refused change leaves every
  * thread where it was.
  */
-import { runtimeRootOf } from "./ProjectRuntimeRoot.ts";
+import { isInsideManagedProjectWorkspaces, managedProjectWorkspace } from "./ProjectRuntimeRoot.ts";
 import {
   CommandId,
   ProjectFolderCheckError,
@@ -539,30 +539,42 @@ export const make = Effect.gen(function* () {
       );
       // Attaching a folder to a project with no folder moves its threads out of the
       // project's app-managed folder, which stands as the current folder here.
-      const currentRoot = yield* runtimeRootOf(project).pipe(
-        Effect.flatMap((root) =>
-          root === null
-            ? Effect.fail(checkFailure("The project's app folder could not be read."))
-            : Effect.succeed(root),
-        ),
-      );
+      // A check only reads: the app folder is named, never made, here.
+      const noFolder = project.workspaceRoot === null;
+      const currentRoot =
+        project.workspaceRoot ??
+        (Option.isSome(serverConfig)
+          ? managedProjectWorkspace(serverConfig.value.baseDir, project.id)
+          : yield* checkFailure("The project's app folder is not known on this machine."));
       const realPath = (folder: string) =>
         fs.realPath(folder).pipe(Effect.orElseSucceed(() => folder));
       const realTarget = normalized.exists ? yield* realPath(normalized.root) : normalized.root;
+      // Attaching always changes something: the app folder is never the project's own.
       const unchanged =
-        normalized.root === currentRoot ||
-        (normalized.exists && realTarget === (yield* realPath(currentRoot)));
-      let refusal: ProjectFolderCheck["refusal"] = normalized.file
+        !noFolder &&
+        (normalized.root === currentRoot ||
+          (normalized.exists && realTarget === (yield* realPath(currentRoot))));
+      const appFolder =
+        Option.isSome(serverConfig) &&
+        [normalized.root, realTarget].some((folder) =>
+          isInsideManagedProjectWorkspaces(serverConfig.value.baseDir, folder),
+        );
+      let refusal: ProjectFolderCheck["refusal"] = appFolder
         ? {
-            reason: "folder_not_directory",
-            detail: `${normalized.root} is a file, not a folder. Choose the folder that holds the project.`,
+            reason: "folder_protected",
+            detail: `${normalized.root} is a folder the app keeps for projects with no folder. Choose the project's own folder.`,
           }
-        : normalized.exists && !unchanged && (yield* exposesProtectedRealPath(realTarget, path))
+        : normalized.file
           ? {
-              reason: "folder_protected",
-              detail: `${normalized.root} is a protected folder: the home folder, the filesystem root, or a folder that holds them or holds credentials or app data. Choose the project's own folder.`,
+              reason: "folder_not_directory",
+              detail: `${normalized.root} is a file, not a folder. Choose the folder that holds the project.`,
             }
-          : undefined;
+          : normalized.exists && !unchanged && (yield* exposesProtectedRealPath(realTarget, path))
+            ? {
+                reason: "folder_protected",
+                detail: `${normalized.root} is a protected folder: the home folder, the filesystem root, or a folder that holds them or holds credentials or app data. Choose the project's own folder.`,
+              }
+            : undefined;
       // Every chat's folder lives in Scratch, and its path is what keeps chats apart.
       if (
         !unchanged &&
@@ -584,7 +596,8 @@ export const make = Effect.gen(function* () {
       const conflictThreads =
         conflictingProject === null ? 0 : (yield* projectThreads(conflictingProject.id)).length;
       const [current, target] = yield* Effect.all([
-        repositoryOf(currentRoot),
+        // The app folder is not a repository, and may not exist yet.
+        noFolder ? Effect.succeed({ key: null, error: null }) : repositoryOf(currentRoot),
         usable ? repositoryOf(normalized.root) : Effect.succeed({ key: null, error: null }),
       ]);
       const currentRepository = current.key;
