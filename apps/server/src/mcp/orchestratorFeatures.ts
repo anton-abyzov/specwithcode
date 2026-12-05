@@ -19,6 +19,8 @@ export const orchestratorFeatures = (limits: {
   projectCreateNoFolder: true,
   // studio_project_link_accept leaves the joining copy's coordinator active (1390 AC-35).
   equalCoordinators: true,
+  // A project with no folder links and is added to another machine without a folder (1647).
+  optionalProjectFolder: true,
   maxBatchThreads: 20,
   maxLiveChildTasks: limits.maxLiveChildTasks,
   maxDelegationDepth: limits.maxDepth,

@@ -280,6 +280,11 @@ export const ProjectLinkPreview = Schema.Struct({
   joinRefusal: Schema.NullOr(ProjectLinkRefusal),
   /** This machine keeps its coordinator when it joins. Absent before equal coordinators. */
   equalCoordinators: Schema.optional(Schema.Literal(true)),
+  /**
+   * This copy has no folder (1647): `workspaceRoot` is a placeholder and `fingerprint`
+   * is empty. It links only with another copy with no folder.
+   */
+  folderless: Schema.optional(Schema.Literal(true)),
   /** A member's read-only copy of its coordinator's notes, goal and instructions. */
   replica: Schema.optional(Schema.NullOr(ProjectCoordinatorReplica)),
   /** After a takeover: coordinator turns this copy ran while it was unreachable. */
@@ -304,6 +309,13 @@ export const ProjectLinkSharedIcon = Schema.Struct({
 });
 export type ProjectLinkSharedIcon = typeof ProjectLinkSharedIcon.Type;
 
+/** The kept copy's goal and instructions, which a joining copy with none takes (1647). */
+export const ProjectLinkKeptContent = Schema.Struct({
+  goal: bounded(PROJECT_GOAL_MAX_LENGTH),
+  instructions: bounded(PROJECT_INSTRUCTIONS_MAX_LENGTH),
+});
+export type ProjectLinkKeptContent = typeof ProjectLinkKeptContent.Type;
+
 /** Kept machine: make sure the kept copy has a shared identity (adopting one if needed). */
 export const ProjectLinkPrepareInput = Schema.Struct({
   operationId: ProjectLinkOperationId,
@@ -315,6 +327,12 @@ export const ProjectLinkPrepareInput = Schema.Struct({
    * nothing: a caller from before equal coordinators never sends it.
    */
   equalCoordinators: Schema.optional(Schema.Literal(true)),
+  /**
+   * The caller checked that the joining machine links copies with no folder
+   * (`optionalProjectFolder`, 1647). A kept copy with no folder refuses without it
+   * (`needs_update`) and writes nothing.
+   */
+  optionalProjectFolder: Schema.optional(Schema.Literal(true)),
 });
 export type ProjectLinkPrepareInput = typeof ProjectLinkPrepareInput.Type;
 export const ProjectLinkPrepareResult = Schema.Struct({
@@ -326,6 +344,10 @@ export const ProjectLinkPrepareResult = Schema.Struct({
   /** This step gave the kept copy its first shared identity. */
   adopted: Schema.Boolean,
   sharedIcon: Schema.optionalKey(ProjectLinkSharedIcon),
+  /** The kept copy has no folder; its fingerprint is empty (1647). */
+  folderless: Schema.optional(Schema.Literal(true)),
+  /** The kept copy's goal and instructions, for a joining copy with no folder (1647). */
+  keptContent: Schema.optional(ProjectLinkKeptContent),
 });
 export type ProjectLinkPrepareResult = typeof ProjectLinkPrepareResult.Type;
 
@@ -343,6 +365,13 @@ export const ProjectLinkAcceptInput = Schema.Struct({
    * joining copy refuses with `needs_update` and writes nothing.
    */
   equalCoordinators: Schema.optional(Schema.Literal(true)),
+  /**
+   * The kept copy has no folder (1647). A joining copy with no folder needs it; a
+   * folder-backed one refuses it (`repository_mismatch`).
+   */
+  keptFolderless: Schema.optional(Schema.Literal(true)),
+  /** The kept copy's goal and instructions, taken when the joining copy has none. */
+  keptContent: Schema.optional(ProjectLinkKeptContent),
 });
 export type ProjectLinkAcceptInput = typeof ProjectLinkAcceptInput.Type;
 export const ProjectLinkAcceptResult = Schema.Struct({
@@ -628,6 +657,8 @@ export class ProjectLinkError extends Schema.TaggedError<ProjectLinkError>()("Pr
       needs_update:
         "One of the two machines is on a version from before every machine ran its own coordinator. Update SpecWithCode on both, then link again.",
     };
+    // A needs_update detail names its own update; the default speaks of equal coordinators.
+    if (this.code === "needs_update" && this.detail) return this.detail;
     return this.detail ? `${messages[this.code]} ${this.detail}` : messages[this.code];
   }
 }

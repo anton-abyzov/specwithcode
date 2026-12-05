@@ -417,6 +417,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** A linked copy adopts its coordinator's member list (`projectLink.syncMembers`),
       so machines linked after it joined are members there too. Absent on older servers. */
   linkedMembersSync: Schema.optionalKey(Schema.Boolean),
+  /** Links a project with no folder to its copy on another machine: metadata and
+      memory only, no clone or folder copy (1647). Absent on older servers, which
+      refuse such a link, so callers ask to update that machine first. */
+  optionalProjectFolder: Schema.optionalKey(Schema.Boolean),
   /** Has the per-machine "Pause running work for updates" setting
       (`pauseWorkForUpdates`). Absent on older servers, which drop the key and
       still pause work after their wait, so clients show no value for them. */

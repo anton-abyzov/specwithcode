@@ -408,6 +408,7 @@ export const make = Effect.gen(function* () {
       coordinatorStandby: true,
       coordinatorRearm: true,
       linkedMembersSync: true,
+      optionalProjectFolder: true,
       updatePauseSetting: true,
       linkedPlans: true,
       projectKnowledge: true,
