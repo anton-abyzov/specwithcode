@@ -59,6 +59,14 @@ describe("machineConnect", () => {
       otherAccount: true,
     });
     expect(machineConnect({ ...read, userId: "user_a", link: linkedToA })).toEqual(on);
+    // A publish-only link to another account is not "off" for this window to turn on.
+    expect(
+      machineConnect({
+        ...read,
+        userId: "user_b",
+        link: { ...linkedToA, managedTunnelActive: false },
+      }),
+    ).toEqual({ kind: "on", account: null, otherAccount: true });
     // A signed-out window names no account either way.
     expect(machineConnect({ ...read, signedIn: false, userId: "user_b", link: linkedToA })).toEqual(
       { kind: "on", account: null },

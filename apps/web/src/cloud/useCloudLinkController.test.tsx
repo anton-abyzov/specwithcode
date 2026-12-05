@@ -263,7 +263,19 @@ describe("useCloudLinkController", () => {
     expect(testState.unlink).toHaveBeenCalledExactlyOnceWith({ target, clerkToken: null });
   });
 
-  it("unlinks if the link-state read fails while requesting the cloud token", async () => {
+  it("does not unlink from a signed-in window that cannot read whose link it is (1652)", async () => {
+    await mountController();
+    testState.getToken.mockImplementationOnce(async () => {
+      testState.snapshot = null;
+      return "clerk-token";
+    });
+
+    expect(await reconcile({ managedTunnel: false, publish: false })).toBe(false);
+    expectNoMutations();
+  });
+
+  it("unlinks from a signed-out window if the link-state read fails while requesting the cloud token", async () => {
+    testState.userId = null;
     await mountController();
     testState.getToken.mockImplementationOnce(async () => {
       testState.snapshot = null;

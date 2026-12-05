@@ -22,6 +22,7 @@ import {
   updatePrimaryEnvironmentPreferences as updatePrimaryEnvironmentPreferencesAtom,
 } from "./linkEnvironmentAtoms";
 import { isLinkedToAnotherAccount, LINKED_TO_ANOTHER_ACCOUNT_MESSAGE } from "./cloudLinkAccount";
+import { CONNECT_ACCOUNT_AUTH } from "./connectOnboarding";
 import type { RelayClientInstallConsent } from "./linkEnvironment";
 import { readCachedPrimaryCloudLinkState, usePrimaryCloudLinkState } from "./primaryCloudLinkState";
 import { resolveRelayClerkTokenOptions } from "./publicConfig";
@@ -48,7 +49,9 @@ export interface CloudLinkDesiredState {
  * changes, so flipping publish alone is cheap.
  */
 export function useCloudLinkController() {
-  const { getToken, isSignedIn, userId } = useAuth();
+  // A pending sign-in still names its account: read as signed out, it would
+  // pass the other-account check below.
+  const { getToken, isSignedIn, userId } = useAuth(CONNECT_ACCOUNT_AUTH);
   const refreshRelayEnvironments = useAtomCommand(relayEnvironmentDiscovery.refresh, {
     reportFailure: false,
   });
@@ -131,7 +134,16 @@ export function useCloudLinkController() {
     // A machine linked to another account is neither relinked nor unlinked from
     // this window: either would take it from that account's phones (1652).
     const linkedToAnotherAccount = () => {
-      if (!isLinkedToAnotherAccount(readCachedPrimaryCloudLinkState(target), userId)) return false;
+      const state = readCachedPrimaryCloudLinkState(target);
+      // A signed-in window that cannot read whose link this is does not change
+      // it: the link may be another account's. Signed out, it unlinks as before.
+      if (state === null && userId) {
+        reportUpdateFailure(
+          new Error("Wait until the current SpecWithCode Connect settings can be read."),
+        );
+        return true;
+      }
+      if (!isLinkedToAnotherAccount(state, userId)) return false;
       reportUpdateFailure(new Error(LINKED_TO_ANOTHER_ACCOUNT_MESSAGE));
       return true;
     };

@@ -171,6 +171,18 @@ describe("joinCardConnect", () => {
     });
   });
 
+  it("names no account and asks for no switch on a machine linked to another account (1652)", () => {
+    expect(
+      joinCardConnect({
+        loaded: true,
+        signedIn: true,
+        account: "b@example.com",
+        userId: "user_b",
+        link: { linked: true, managedTunnelActive: false, cloudUserId: "user_a" },
+      }),
+    ).toEqual({ kind: "signed-in", account: null, connectOn: null });
+  });
+
   it("carries the account and whether other machines can reach this one", () => {
     const signedIn = { loaded: true, signedIn: true, account: "anton@example.com" };
     expect(joinCardConnect({ ...signedIn, link })).toEqual({

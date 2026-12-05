@@ -46,10 +46,13 @@ export function machineConnect(input: {
   const account = input.signedIn ? input.account : null;
   // The machine says it is on: true whoever is signed in to this window.
   // A server from before the field links only with its own tunnel.
+  // Any link to another account, a publish-only one included: this window can
+  // neither turn it on nor off, and its phones are not that account's.
+  if (input.link && isLinkedToAnotherAccount(input.link, input.signedIn ? input.userId : null)) {
+    return { kind: "on", account: null, otherAccount: true };
+  }
   if (input.link && (input.link.managedTunnelActive ?? input.link.linked)) {
-    return isLinkedToAnotherAccount(input.link, input.signedIn ? input.userId : null)
-      ? { kind: "on", account: null, otherAccount: true }
-      : { kind: "on", account };
+    return { kind: "on", account };
   }
   if (!input.authLoaded) return { kind: "loading" };
   // Only an unlinked machine carries the mark, and the next link clears it.
