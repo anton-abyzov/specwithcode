@@ -38,6 +38,13 @@ import SWCWire
     // A bare version is not a model name.
     #expect(ThreadIdentity.withoutMaker("Grok 5", harness: "Grok") == "Grok 5")
     #expect(ThreadIdentity.withoutMaker("Grok Build", harness: "Grok") == "Build")
+    // Cursor became Grok Build: the harness and its built-in model share a name.
+    #expect(ThreadIdentity.withoutMaker("Grok Build", harness: "Grok Build") == "Default")
+    #expect(ThreadIdentity.withoutMaker("grok build", harness: "Grok Build") == "Default")
+    #expect(ThreadIdentity.withoutMaker("Grok 4.7", harness: "Grok Build") == "Grok 4.7")
+    #expect(ThreadIdentity.withoutMaker("Default", harness: "Grok Build") == "Default")
+    #expect(ThreadIdentity.harnessNames["cursor"] == "Grok Build")
+    #expect(ThreadIdentity.harnessNames["grok"] == "Grok Build")
     #expect(ThreadIdentity.withoutMaker("Claudette 2", harness: "Claude Code") == "Claudette 2")
   }
   @Test func readsAnUncataloguedModelAsTheDesktopDoes() {

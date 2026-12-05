@@ -1,4 +1,5 @@
 import { stringifyJson } from "../json.ts";
+import { runtimeRootOf } from "./ProjectRuntimeRoot.ts";
 import * as Schema from "effect/Schema";
 import {
   DEFAULT_PROJECT_ENVIRONMENT,
@@ -84,9 +85,12 @@ export const makeEnvironmentRuntime = Effect.gen(function* () {
         // One unusable entry never fails the turn: it is skipped and named, and a moved
         // folder is never followed to where it now leads. Only an execution folder that
         // is gone or now leads elsewhere fails.
+        const executionRoot = yield* runtimeRootOf(project);
+        if (executionRoot === null)
+          return yield* new ProjectEnvironmentError({ projectId: project.id, code: "not_found" });
         const resolved = yield* resolveProjectEnvironmentForRun(
           project.id,
-          project.workspaceRoot,
+          executionRoot,
           environment,
         ).pipe(
           // A stored folder that no longer resolves is the same event: it moved after approval.

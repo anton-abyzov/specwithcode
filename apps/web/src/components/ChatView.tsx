@@ -422,7 +422,6 @@ import { resolveDiscoveredServerUrl } from "../browser/browserTargetResolver";
 import { previewRuntimeTabId } from "../browser/previewRuntimeTabId";
 import { addBrowserSurface } from "./preview/addBrowserSurface";
 import { closePreviewSession } from "./preview/closePreviewSession";
-import { ThreadPreviewMiniPlayer } from "./preview/ThreadPreviewMiniPlayer";
 import { usePreviewSession } from "./preview/usePreviewSession";
 import { subscribePreviewAction } from "./preview/previewActionBus";
 import { getConfiguredPreviewUrls } from "./preview/previewEmptyStateLogic";
@@ -437,10 +436,10 @@ import {
   pullRequestPanelContext,
   threadPullRequestPanelTarget,
 } from "./pullRequest/pullRequestDetail.logic";
-import { PullRequestDetailPanel } from "./pullRequest/PullRequestDetailPanel";
 import { PullRequestDetailGhost } from "./pullRequest/PullRequestGhosts";
 import { PullRequestsUnavailableState } from "./pullRequest/PullRequestsUnavailableState";
 import { RightPanelTabs } from "./RightPanelTabs";
+import { FeatureSlot, lazyFeature } from "./LazyFeature";
 import { LinkPullRequestDialogHost } from "./pullRequest/LinkPullRequestDialog";
 import { ThreadPullRequestsPanel } from "./pullRequest/ThreadPullRequestsPanel";
 import { useDeviceState } from "~/state/device";
@@ -696,6 +695,7 @@ import {
 import { queuedRunActionsUnavailableReason } from "./chat/queuedRunSummary";
 import { useLinkedThreadPullRequest } from "./ThreadStatusIndicators";
 import type { ComposerBannerStackItem } from "./chat/ComposerBannerStack";
+import { useStarOnGitHubNotice } from "./github/StarOnGitHubNotice";
 import { lifecycleDeliveryBannerItem } from "./chat/LifecycleDeliveryBanner";
 import {
   COMPUTER_USE_PERMISSION_COPY,
@@ -972,6 +972,16 @@ const DevicePanel = lazy(() =>
   import("./device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
 const FilePreviewPanel = lazy(() => import("./files/FilePreviewPanel"));
+const PinnedPageTab = lazy(() =>
+  import("./chat/PinnedPageTab").then((module) => ({ default: module.PinnedPageTab })),
+);
+// Only a thread with a pull request or a running preview shows these, after their code loads.
+const PullRequestDetailPanel = lazyFeature(() =>
+  import("./pullRequest/PullRequestDetailPanel").then((module) => module.PullRequestDetailPanel),
+);
+const ThreadPreviewMiniPlayer = lazyFeature(() =>
+  import("./preview/ThreadPreviewMiniPlayer").then((module) => module.ThreadPreviewMiniPlayer),
+);
 const EMPTY_PENDING_FILE_SURFACE_IDS: ReadonlySet<string> = new Set();
 const TYPE_TO_FOCUS_EDITABLE_SELECTOR = [
   "input",
@@ -1300,7 +1310,7 @@ const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerminalDra
         readonly runtimeEnv: Record<string, string>;
       }
     >();
-    if (!project) {
+    if (!project || project.workspaceRoot === null) {
       return next;
     }
 
@@ -1383,7 +1393,7 @@ const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerminalDra
   const cwd = useMemo(
     () =>
       launchContext?.cwd ??
-      (project
+      (project && project.workspaceRoot !== null
         ? projectScriptCwd({
             project: { cwd: project.workspaceRoot },
             worktreePath: effectiveWorktreePath,
@@ -1393,7 +1403,7 @@ const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerminalDra
   );
   const runtimeEnv = useMemo(
     () =>
-      project
+      project && project.workspaceRoot !== null
         ? projectScriptRuntimeEnv({
             project: { cwd: project.workspaceRoot },
             worktreePath: effectiveWorktreePath,
@@ -1429,7 +1439,7 @@ const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerminalDra
         threadId,
         terminalId,
         cwd,
-        ...(project ? { fallbackCwd: project.workspaceRoot } : {}),
+        ...(project?.workspaceRoot != null ? { fallbackCwd: project.workspaceRoot } : {}),
         ...(effectiveWorktreePath != null ? { worktreePath: effectiveWorktreePath } : {}),
         env: runtimeEnv,
       },
@@ -1460,7 +1470,7 @@ const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerminalDra
         threadId,
         terminalId,
         cwd,
-        ...(project ? { fallbackCwd: project.workspaceRoot } : {}),
+        ...(project?.workspaceRoot != null ? { fallbackCwd: project.workspaceRoot } : {}),
         ...(effectiveWorktreePath != null ? { worktreePath: effectiveWorktreePath } : {}),
         env: runtimeEnv,
       },
@@ -1492,7 +1502,7 @@ const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerminalDra
         threadId,
         terminalId,
         cwd,
-        ...(project ? { fallbackCwd: project.workspaceRoot } : {}),
+        ...(project?.workspaceRoot != null ? { fallbackCwd: project.workspaceRoot } : {}),
         ...(effectiveWorktreePath != null ? { worktreePath: effectiveWorktreePath } : {}),
         env: runtimeEnv,
       },
@@ -1589,7 +1599,7 @@ const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerminalDra
           threadRef={threadRef}
           threadId={threadId}
           cwd={cwd}
-          fallbackCwd={project.workspaceRoot}
+          {...(project.workspaceRoot !== null ? { fallbackCwd: project.workspaceRoot } : {})}
           worktreePath={effectiveWorktreePath}
           runtimeEnv={runtimeEnv}
           visible={visible}
@@ -1679,7 +1689,7 @@ const PersistentThreadTerminalPanel = memo(function PersistentThreadTerminalPane
     () =>
       launchContext?.cwd ??
       activeSummary?.cwd ??
-      (project
+      (project && project.workspaceRoot !== null
         ? projectScriptCwd({
             project: { cwd: project.workspaceRoot },
             worktreePath,
@@ -1689,7 +1699,7 @@ const PersistentThreadTerminalPanel = memo(function PersistentThreadTerminalPane
   );
   const runtimeEnv = useMemo(
     () =>
-      project
+      project && project.workspaceRoot !== null
         ? projectScriptRuntimeEnv({
             project: { cwd: project.workspaceRoot },
             worktreePath,
@@ -1725,13 +1735,13 @@ const PersistentThreadTerminalPanel = memo(function PersistentThreadTerminalPane
       const terminalCwd =
         launchContext?.cwd ??
         summary?.cwd ??
-        (project
+        (project && project.workspaceRoot !== null
           ? projectScriptCwd({
               project: { cwd: project.workspaceRoot },
               worktreePath: terminalWorktreePath,
             })
           : null);
-      if (!terminalCwd || !project) continue;
+      if (!terminalCwd || !project || project.workspaceRoot === null) continue;
       locations.set(terminalId, {
         cwd: terminalCwd,
         worktreePath: terminalWorktreePath,
@@ -1760,7 +1770,7 @@ const PersistentThreadTerminalPanel = memo(function PersistentThreadTerminalPane
       threadRef={threadRef}
       threadId={threadRef.threadId}
       cwd={cwd}
-      fallbackCwd={project.workspaceRoot}
+      {...(project.workspaceRoot !== null ? { fallbackCwd: project.workspaceRoot } : {})}
       worktreePath={worktreePath}
       runtimeEnv={runtimeEnv}
       height={0}
@@ -3301,7 +3311,7 @@ function useChatViewState(props: ChatViewProps) {
   );
   const activeEnvironmentBootstrapComplete = activeEnvironmentShell.data?.snapshot._tag === "Some";
   const activeProjectKey = activeProject
-    ? `${activeProject.environmentId}:${activeProject.workspaceRoot}`
+    ? `${activeProject.environmentId}:${activeProject.workspaceRoot ?? activeProject.id}`
     : null;
   const [pendingFileSurfaceIdsByProject, setPendingFileSurfaceIdsByProject] = useState<
     ReadonlyMap<string, ReadonlySet<string>>
@@ -4987,12 +4997,13 @@ function useChatViewState(props: ChatViewProps) {
       : JSON.stringify([itemId, latestCheckpointCompletedAt]);
   }, [serverVisibleTurnItems, turnDiffSummaries]);
 
-  const gitCwd = activeProject
-    ? projectScriptCwd({
-        project: { cwd: activeProject.workspaceRoot },
-        worktreePath: activeThread?.worktreePath ?? null,
-      })
-    : null;
+  const gitCwd =
+    activeProject && activeProject.workspaceRoot !== null
+      ? projectScriptCwd({
+          project: { cwd: activeProject.workspaceRoot },
+          worktreePath: activeThread?.worktreePath ?? null,
+        })
+      : null;
   const gitStatusCwd = activeThread?.worktreePath ?? gitCwd;
   const gitStatusQuery = useChatGitStatus(
     gitStatusCwd === null
@@ -6289,7 +6300,7 @@ function useChatViewActions(
     )
       return;
     if (nextOpen && hasTerminalWriteAccess() && terminalUiState.terminalIds.length === 0) {
-      if (!activeThreadId || !activeProject) {
+      if (!activeThreadId || !activeProject || activeProject.workspaceRoot === null) {
         return;
       }
       const cwdForOpen = gitCwd ?? activeProject.workspaceRoot;
@@ -6339,7 +6350,8 @@ function useChatViewActions(
         !activeThreadTarget ||
         hasReachedSplitLimit ||
         !activeThreadId ||
-        !activeProject
+        !activeProject ||
+        activeProject.workspaceRoot === null
       ) {
         return;
       }
@@ -6386,7 +6398,13 @@ function useChatViewActions(
     ],
   );
   const createNewTerminal = useCallback(() => {
-    if (!hasTerminalWriteAccess() || !activeThreadTarget || !activeThreadId || !activeProject) {
+    if (
+      !hasTerminalWriteAccess() ||
+      !activeThreadTarget ||
+      !activeThreadId ||
+      !activeProject ||
+      activeProject.workspaceRoot === null
+    ) {
       return;
     }
     const cwdForOpen = gitCwd ?? activeProject.workspaceRoot;
@@ -6474,6 +6492,8 @@ function useChatViewActions(
       },
     ) => {
       if (!hasTerminalWriteAccess() || !activeThreadId || !activeProject || !activeThread) return;
+      // A project with no folder has nowhere to run a script.
+      if (activeProject.workspaceRoot === null) return;
       if (options?.rememberAsLastInvoked !== false) {
         setLastInvokedScriptByProjectId((current) => {
           if (current[activeProject.id] === script.id) return current;
@@ -6614,7 +6634,7 @@ function useChatViewActions(
   // Shell code blocks in this thread's messages run on its host, in its worktree.
   const shellRunTarget = useMemo<ShellRunTarget | null>(
     () =>
-      activeProject && activeThreadId && gitCwd !== null
+      activeProject && activeProject.workspaceRoot !== null && activeThreadId && gitCwd !== null
         ? {
             environmentId,
             threadId: activeThreadId,
@@ -6639,7 +6659,7 @@ function useChatViewActions(
   const persistProjectScripts = useCallback(
     async (input: {
       projectId: ProjectId;
-      projectCwd: string;
+      projectCwd: string | null;
       previousScripts: ReadonlyArray<ProjectScript>;
       nextScripts: ReadonlyArray<ProjectScript>;
       keybinding: NewProjectScriptInput["keybinding"];
@@ -7472,7 +7492,13 @@ function useChatViewActions(
     previewPanelOpen,
   ]);
   const addTerminalSurface = useCallback(() => {
-    if (!hasTerminalWriteAccess() || !activeThreadTarget || !activeThreadId || !activeProject)
+    if (
+      !hasTerminalWriteAccess() ||
+      !activeThreadTarget ||
+      !activeThreadId ||
+      !activeProject ||
+      activeProject.workspaceRoot === null
+    )
       return;
     const cwd = gitCwd ?? activeProject.workspaceRoot;
     const terminalId = allocateTerminalId();
@@ -7510,6 +7536,7 @@ function useChatViewActions(
         !activeThreadTarget ||
         !activeThreadId ||
         !activeProject ||
+        activeProject.workspaceRoot === null ||
         activeRightPanelSurface?.kind !== "terminal" ||
         activeRightPanelSurface.terminalIds.length >= MAX_TERMINALS_PER_GROUP
       ) {
@@ -8660,12 +8687,13 @@ function useChatViewActions(
     // Not the next free number: the tab is added after the open answers, and another
     // terminal opened meanwhile must not get this one's id.
     allocateTerminalId: () => nextTerminalId(terminalUiState.terminalIds, randomUUID()),
-    env: activeProject
-      ? projectScriptRuntimeEnv({
-          project: { cwd: activeProject.workspaceRoot },
-          worktreePath: activeThreadWorktreePath,
-        })
-      : undefined,
+    env:
+      activeProject && activeProject.workspaceRoot !== null
+        ? projectScriptRuntimeEnv({
+            project: { cwd: activeProject.workspaceRoot },
+            worktreePath: activeThreadWorktreePath,
+          })
+        : undefined,
     showTerminal: (threadTarget, terminalId) => {
       if (activeThreadId && claudeShipCwd) {
         setTerminalUiLaunchContext({
@@ -10773,7 +10801,7 @@ export default function ChatView(props: ChatViewProps) {
             worktreePath: null,
             createdAt,
           },
-          ...(branch && targetProject
+          ...(branch && targetProject && targetProject.workspaceRoot !== null
             ? {
                 prepareWorktree: {
                   projectCwd: targetProject.workspaceRoot,
@@ -11544,6 +11572,26 @@ export default function ChatView(props: ChatViewProps) {
     wokeThreadBannerItem,
     setBranchMismatchDismissTick,
   ]);
+  const composerNotices = useStarOnGitHubNotice(composerBannerItems, {
+    threadKey: routeThreadKey,
+    sending: isSendBusy,
+    covered: suspendChatInput,
+    settingsReady: clientSettingsHydrated,
+    threadOpen:
+      isServerThread && !transcriptOnly && !reviewOnly && chatViewState.threadStatus === "live",
+    working: isWorking,
+    waitingForPerson:
+      activePendingApproval !== null ||
+      pendingUserInputs.length > 0 ||
+      showPlanFollowUpPrompt ||
+      hasHeldQueuedRuns,
+    latestRun: chatViewState.activeLatestRun,
+    latestRunSettled,
+    runtime: serverRuntime,
+    projection: serverProjection,
+    thread: activeThreadShell,
+    project: activeProject,
+  });
 
   useEffect(() => {
     setPendingServerThreadEnvMode(null);
@@ -13766,13 +13814,17 @@ export default function ChatView(props: ChatViewProps) {
                           worktreePath: null,
                           createdAt: messageCreatedAt,
                         },
-                        prepareWorktree: {
-                          projectCwd: activeProject.workspaceRoot,
-                          baseBranch: activeThreadBranch!,
-                          requireWorktree: true,
-                          ...(startFromOrigin ? { startFromOrigin: true } : {}),
-                        },
-                        runSetupScript: true,
+                        ...(activeProject.workspaceRoot !== null
+                          ? {
+                              prepareWorktree: {
+                                projectCwd: activeProject.workspaceRoot,
+                                baseBranch: activeThreadBranch!,
+                                requireWorktree: true,
+                                ...(startFromOrigin ? { startFromOrigin: true } : {}),
+                              },
+                              runSetupScript: true,
+                            }
+                          : {}),
                       },
                       createdAt: messageCreatedAt,
                     },
@@ -14114,7 +14166,7 @@ export default function ChatView(props: ChatViewProps) {
                     },
                   }
                 : {}),
-              ...(baseBranchForWorktree
+              ...(baseBranchForWorktree && activeProject.workspaceRoot !== null
                 ? {
                     prepareWorktree: {
                       projectCwd: activeProject.workspaceRoot,
@@ -15426,48 +15478,67 @@ export default function ChatView(props: ChatViewProps) {
       // is only right for the thread's own pull request, whose branch is already under the
       // reader's feet. A link the agent wrote can open any other one here, and that one has to be
       // checkable out like it is anywhere else.
-      <PullRequestDetailPanel
-        getShortcutContext={getShortcutContext}
-        shortcutsEnabled={
-          rightPanelOpen && activeRightPanelSurface?.id === renderedRightPanelSurface.id
-        }
+      <FeatureSlot
         key={`${renderedRightPanelSurface.host ?? ""}:${renderedRightPanelSurface.repository}#${renderedRightPanelSurface.number}`}
-        environmentId={activeThread.environmentId}
-        onSelectPullRequest={(reference) => {
-          if (activeThreadTarget)
-            useRightPanelStore.getState().openPullRequest(activeThreadTarget, {
-              projectId: reference.projectId,
-              repository: reference.repository,
-              number: reference.number,
-              ...(reference.host ? { host: reference.host } : {}),
-            });
-        }}
-        threadRef={activeThreadTarget}
-        reference={{
-          projectId: renderedRightPanelSurface.projectId as ProjectId,
-          ...(renderedRightPanelSurface.host ? { host: renderedRightPanelSurface.host } : {}),
-          repository: renderedRightPanelSurface.repository,
-          number: renderedRightPanelSurface.number,
-        }}
-        context={pullRequestPanelContext(
-          {
-            projectId: activeThread.projectId,
-            pullRequests: visiblePullRequests,
-            linkedPullRequest: linkedThreadPullRequest,
-            branchPullRequest:
-              activeThreadShell?.branchPullRequest ?? activeThread.branchPullRequest,
-          },
-          renderedRightPanelSurface,
-        )}
-        composerDraftTarget={composerDraftTarget}
-        onBack={
-          activeThreadTarget !== null && pullRequestsSurfaceAvailable && visiblePullRequestCount > 1
-            ? addPullRequestsSurface
-            : undefined
-        }
-      />
+        feature={PullRequestDetailPanel}
+        placement="inline"
+        loading={<PullRequestDetailGhost />}
+      >
+        <PullRequestDetailPanel
+          getShortcutContext={getShortcutContext}
+          shortcutsEnabled={
+            rightPanelOpen && activeRightPanelSurface?.id === renderedRightPanelSurface.id
+          }
+          environmentId={activeThread.environmentId}
+          onSelectPullRequest={(reference) => {
+            if (activeThreadTarget)
+              useRightPanelStore.getState().openPullRequest(activeThreadTarget, {
+                projectId: reference.projectId,
+                repository: reference.repository,
+                number: reference.number,
+                ...(reference.host ? { host: reference.host } : {}),
+              });
+          }}
+          threadRef={activeThreadTarget}
+          reference={{
+            projectId: renderedRightPanelSurface.projectId as ProjectId,
+            ...(renderedRightPanelSurface.host ? { host: renderedRightPanelSurface.host } : {}),
+            repository: renderedRightPanelSurface.repository,
+            number: renderedRightPanelSurface.number,
+          }}
+          context={pullRequestPanelContext(
+            {
+              projectId: activeThread.projectId,
+              pullRequests: visiblePullRequests,
+              linkedPullRequest: linkedThreadPullRequest,
+              branchPullRequest:
+                activeThreadShell?.branchPullRequest ?? activeThread.branchPullRequest,
+            },
+            renderedRightPanelSurface,
+          )}
+          composerDraftTarget={composerDraftTarget}
+          onBack={
+            activeThreadTarget !== null &&
+            pullRequestsSurfaceAvailable &&
+            visiblePullRequestCount > 1
+              ? addPullRequestsSurface
+              : undefined
+          }
+        />
+      </FeatureSlot>
     ) : renderedRightPanelSurface?.kind === "pull-requests" && activeThreadTarget ? (
       <ThreadPullRequestsPanel threadRef={activeThreadTarget} />
+    ) : renderedRightPanelSurface?.kind === "page" ? (
+      <Suspense fallback={null}>
+        <PinnedPageTab
+          key={renderedRightPanelSurface.id}
+          environmentId={activeThread.environmentId}
+          surface={renderedRightPanelSurface}
+          threadRef={activeThreadTarget}
+          cwd={gitCwd}
+          onClose={() => closeRightPanelSurface(renderedRightPanelSurface)}
+        />
+      </Suspense>
     ) : renderedRightPanelSurface?.kind === "device" ? (
       <Suspense fallback={null}>
         <DevicePanel
@@ -16438,7 +16509,7 @@ export default function ChatView(props: ChatViewProps) {
                                       />
                                     ) : null
                                   }
-                                  bannerItems={composerBannerItems}
+                                  bannerItems={composerNotices}
                                   // With attachments or contexts aboard the pick just inserts the
                                   // text, so it sends as a prompt like the typed path would.
                                   onUsageLimitsCommand={
@@ -16632,11 +16703,18 @@ export default function ChatView(props: ChatViewProps) {
             activePreviewMiniPlayer &&
             previewMiniPlayerVisible &&
             (activePreviewMiniPlayer.source.kind === "device" || canOperatePreview) ? (
-              <ThreadPreviewMiniPlayer
+              <FeatureSlot
                 key={`${activeThreadKey}:${previewMiniPlayerSourceKey(activePreviewMiniPlayer.source)}`}
-                threadRef={activeThreadTarget}
-                miniPlayer={activePreviewMiniPlayer}
-              />
+                feature={ThreadPreviewMiniPlayer}
+                placement="overlay"
+                // The floating player simply appears once loaded; no spinner over the thread.
+                loading={false}
+              >
+                <ThreadPreviewMiniPlayer
+                  threadRef={activeThreadTarget}
+                  miniPlayer={activePreviewMiniPlayer}
+                />
+              </FeatureSlot>
             ) : null}
 
             <AlertDialog open={branchRestoreConfirmOpen} onOpenChange={setBranchRestoreConfirmOpen}>

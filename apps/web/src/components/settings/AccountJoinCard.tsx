@@ -110,7 +110,7 @@ export function AccountJoinCard(props: AccountJoinCardProps) {
 
 function AccountJoinCardWithConnect(props: BodyProps) {
   // A pending sign-in must not read as signed out, or the card would ask to sign in again.
-  const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
+  const { isLoaded, isSignedIn, userId } = useAuth({ treatPendingAsSignedOut: false });
   const { user } = useUser();
   const link = usePrimaryCloudLinkState();
   const { openAuthPrompt } = useStudioConnectAuthPrompt();
@@ -121,6 +121,7 @@ function AccountJoinCardWithConnect(props: BodyProps) {
         loaded: isLoaded,
         signedIn: isSignedIn === true,
         account: user?.primaryEmailAddress?.emailAddress ?? null,
+        userId: userId ?? null,
         link: link.data,
       })}
       onSignIn={openAuthPrompt}

@@ -13,6 +13,7 @@ export default defineConfig({
       resolveId(source, importer) {
         const fromViewer =
           importer?.endsWith("/chat/ThreadArtifacts.tsx") ||
+          importer?.endsWith("/chat/ArtifactViewer.tsx") ||
           importer?.endsWith("/chat/ExpandedImageDialog.tsx");
         if (fromViewer && source.endsWith("/assets/assetUrls")) return here("./stubs.ts");
         if (

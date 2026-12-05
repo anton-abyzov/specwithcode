@@ -16,6 +16,8 @@ import { mcpSignInKo } from "./mcpSignIn/ko";
 import { deviceStepsKo } from "./deviceSteps/ko";
 import { previewUnreachableKo } from "./previewUnreachable/ko";
 import { guidedAddKo } from "./guidedAdd/ko";
+import { starNoticeKo } from "./starNotice/ko";
+import { featureLoadKo } from "./featureLoad/ko";
 
 /** Korean Settings titles and labels. "스레드" for thread, as in the message catalog. */
 export const ko: PhraseCatalog = {
@@ -26,6 +28,8 @@ export const ko: PhraseCatalog = {
   ...deviceStepsKo,
   ...previewUnreachableKo,
   ...guidedAddKo,
+  ...starNoticeKo,
+  ...featureLoadKo,
   ...handoffKo,
   ...iphoneKo,
   ...machineLabelsKo,
@@ -474,8 +478,6 @@ export const ko: PhraseCatalog = {
   "Include text and controls when the app makes them available.":
     "앱이 제공하는 경우 텍스트와 컨트롤을 포함합니다.",
   "Install and manage Antigravity.": "Antigravity를 설치하고 관리합니다.",
-  "Install or update the official registry agent on this environment. Your provider settings and sign-in are kept.":
-    "이 환경에 공식 레지스트리 에이전트를 설치하거나 업데이트합니다. 제공업체 설정과 로그인은 유지됩니다.",
   "Keep branch and worktree controls below the composer after a thread starts.":
     "스레드가 시작된 후에도 입력창 아래에 브랜치와 워크트리 컨트롤을 유지합니다.",
   "Keep every chat's raw event log (replay detail) this many days. Older activity folds into the chat itself: messages, steps, titles and pull request links stay readable. Chats linked to another machine or still working are never folded. 7 days by default.":
@@ -710,8 +712,8 @@ export const ko: PhraseCatalog = {
   Unavailable: "사용할 수 없음",
   "Waiting for the server to report installation and authentication details.":
     "서버가 설치 및 인증 정보를 보고하기를 기다리는 중입니다.",
-  "Cursor is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
-    "이 컴퓨터에서 Cursor가 꺼져 있어 계정 모델을 찾지 않습니다. 켜고 설정을 마치면 사용 가능한 모델을 확인할 수 있습니다.",
+  "Grok Build (Cursor account) is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
+    "이 컴퓨터에서 Grok Build (Cursor account)가 꺼져 있어 계정 모델을 찾지 않습니다. 켜고 설정을 마치면 사용 가능한 모델을 확인할 수 있습니다.",
   "{reach}: favorites, visibility and order. These preferences follow the provider instance ID, including matching default slots on other machines.":
     "{reach}: 즐겨찾기, 표시 여부, 순서. 이 설정은 제공업체 인스턴스 ID를 따르며, 다른 컴퓨터의 일치하는 기본 슬롯에도 적용됩니다.",
   "{name} cleared because the server address changed. Enter it again to use it there.":
@@ -1005,8 +1007,15 @@ export const ko: PhraseCatalog = {
   "Add an account or configure a provider on {environmentLabel}.":
     "{environmentLabel}에 계정을 추가하거나 제공업체를 구성하세요.",
   "Built-in providers": "기본 제공 제공업체",
-  "Grok runs the grok CLI already on {environmentLabel}. No CLI there? Add Grok Build below instead; it installs Grok as its own registry agent.":
-    "Grok은 {environmentLabel}에 이미 있는 grok CLI를 실행합니다. CLI가 없나요? 아래에서 Grok Build를 추가하세요. Grok을 별도의 레지스트리 에이전트로 설치합니다.",
+  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
+    "Grok Build CLI는 {environmentLabel}에 이미 있는 grok CLI를 실행합니다. CLI가 없나요? 아래에서 레지스트리 에이전트 Grok Build를 추가하세요. 자체 사본을 설치합니다.",
+  "How to connect": "연결 방법",
+  "Grok Build CLI": "Grok Build CLI",
+  "Cursor account (SDK)": "Cursor 계정 (SDK)",
+  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
+    "이 컴퓨터에서 grok 명령을 실행합니다. 자체 로그인이나 xAI API 키를 사용합니다.",
+  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
+    "Cursor 요금제나 Cursor API 키용입니다. Cursor SDK를 사용하므로 CLI가 필요 없습니다.",
   "Enter an official registry ID and any local executable or auth override.":
     "공식 레지스트리 ID와 필요한 경우 로컬 실행 파일 또는 인증 재정의를 입력하세요.",
   "Search registry": "레지스트리 검색",
@@ -1058,8 +1067,8 @@ export const ko: PhraseCatalog = {
   "Add project conventions, goals, and verification rules.":
     "프로젝트 규칙, 목표, 검증 규칙을 추가하세요.",
   "Add your working preferences and shared rules.": "작업 선호 사항과 공통 규칙을 추가하세요.",
-  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Cursor, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
-    "SpecWithCode는 이 지침 뒤에 자체 규칙(응답 스타일, 안전, 오케스트레이션)을 추가하며, 이 텍스트를 편집하거나 지워도 그 규칙은 제거되지 않습니다. 네이티브 프로젝트 지침도 계속 포함됩니다. 이 지침은 Claude Code, Codex, Cursor, OpenCode, ACP 에이전트의 모든 코디네이터와 워커, 그리고 Claude 워크플로 워커에 전달됩니다. 새 세션과 재개된 턴은 저장된 규칙을 사용하고, 실행 중인 워커는 시작 컨텍스트를 유지합니다.",
+  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Grok Build, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
+    "SpecWithCode는 이 지침 뒤에 자체 규칙(응답 스타일, 안전, 오케스트레이션)을 추가하며, 이 텍스트를 편집하거나 지워도 그 규칙은 제거되지 않습니다. 네이티브 프로젝트 지침도 계속 포함됩니다. 이 지침은 Claude Code, Codex, Grok Build, OpenCode, ACP 에이전트의 모든 코디네이터와 워커, 그리고 Claude 워크플로 워커에 전달됩니다. 새 세션과 재개된 턴은 저장된 규칙을 사용하고, 실행 중인 워커는 시작 컨텍스트를 유지합니다.",
   "Effective instructions preview": "적용되는 지침 미리보기",
   "Global instructions": "전역 지침",
   "Global instructions + project additions": "전역 지침 + 프로젝트 추가 지침",
@@ -2250,8 +2259,8 @@ export const ko: PhraseCatalog = {
   "Reading connected execution environments.": "연결된 실행 환경을 읽는 중입니다.",
   "Refresh provider status": "제공업체 상태 새로 고침",
   "Refreshing providers": "제공업체를 새로 고치는 중",
-  "Configure agents on {environmentLabel}. Add Copilot, Grok, Gemini or another agent, complete setup, then choose its models in chat.":
-    "{environmentLabel}에서 에이전트를 구성하세요. Copilot, Grok, Gemini 또는 다른 에이전트를 추가하고 설정을 마친 다음 채팅에서 모델을 고르세요.",
+  "Configure agents on {environmentLabel}. Add Copilot, Grok Build, Gemini or another agent, complete setup, then choose its models in chat.":
+    "{environmentLabel}에서 에이전트를 구성하세요. Copilot, Grok Build, Gemini 또는 다른 에이전트를 추가하고 설정을 마친 다음 채팅에서 모델을 고르세요.",
   "This provider instance is no longer available on this device.":
     "이 제공업체 인스턴스는 이 기기에서 더 이상 사용할 수 없습니다.",
   "No providers configured.": "구성된 제공업체가 없습니다.",
@@ -4089,7 +4098,8 @@ export const ko: PhraseCatalog = {
     "{coordinatorLabel}에서 {machineLabel}에 연결하면 프로젝트 사본을 추가할 수 있습니다. 프로젝트의 컴퓨터 메뉴에서 ‘{addAction}’을 선택하세요. 새 채팅의 ‘{runOn}’에서 {machineLabel}을(를) 선택하세요.",
   "Signed in as {account}": "{account}(으)로 로그인됨",
   "Loading sign-in…": "로그인 불러오는 중…",
-  "One account for all your machines and your phone.": "모든 컴퓨터와 휴대폰을 하나의 계정으로.",
+  "New here? This also creates your account, one for all your machines and your phone.":
+    "처음이신가요? 여기서 계정도 만들어집니다. 모든 컴퓨터와 휴대폰에서 쓰는 하나의 계정입니다.",
   "On {hereLabel}, open Settings > Machines > Join one of your machines, pick {coordinatorLabel} and copy the line. On {coordinatorLabel}, open Settings > Machines > Add a machine, paste it, then choose Allow on {hereLabel}'s card.":
     "{hereLabel}에서 설정 > 머신 > ‘내 컴퓨터 중 하나에 연결’을 열고 {coordinatorLabel}을 선택한 뒤 줄을 복사하세요. {coordinatorLabel}에서 설정 > 머신 > ‘컴퓨터 추가’를 열어 줄을 붙여넣고 {hereLabel} 카드에서 ‘허용’을 선택하세요.",
   "Join one of your machines": "내 컴퓨터 중 하나에 연결",
@@ -4347,6 +4357,7 @@ export const ko: PhraseCatalog = {
   "Connect: checking…": "Connect: 확인 중…",
   "Connect: could not check": "Connect: 확인하지 못함",
   "Connect: linked as {account}": "Connect: {account}(으)로 연결됨",
+  "Connect: linked to another account": "Connect: 다른 계정에 연결됨",
   "Connect: not in this build": "Connect: 이 빌드에 없음",
   "Connect: not signed in": "Connect: 로그인 안 됨",
   "Connect: off by your team's rules": "Connect: 팀 규칙으로 꺼짐",
@@ -5115,10 +5126,10 @@ export const ko: PhraseCatalog = {
     "이 스레드의 기능이 완성되면 다른 계열의 모델이 작업을 검토하게 합니다.",
   "Remove worktrees whose chats are resolved or archived and have been inactive for this many days. Branches and chat history are kept.":
     "채팅이 해결되었거나 보관되었고 이 일수 동안 비활성인 워크트리를 삭제합니다. 브랜치와 채팅 기록은 유지됩니다.",
-  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed. A chat that is still open loses its folder after 6 quiet hours; a chat that is running or waiting always keeps it. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
-    "풀 리퀘스트가 병합되고 커밋이 기본 브랜치에 포함되었거나, 병합 없이 닫혔고 모든 커밋이 푸시된 워크트리를 삭제합니다. 아직 열려 있는 채팅은 6시간 동안 활동이 없으면 폴더를 잃습니다. 실행 중이거나 대기 중인 채팅은 항상 폴더를 유지합니다. 브랜치는 남으므로 다시 연 채팅은 폴더를 되찾습니다. 에이전트가 채팅 없이 만든 깨끗하고 푸시된 워크트리도 풀 리퀘스트가 병합되거나 닫히고 하루 동안 유휴 상태이면 삭제합니다.",
-  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch.":
-    "해결되었거나 보관된 채팅 중 브랜치에 기본 브랜치 이후의 커밋이 없는 워크트리를 삭제합니다.",
+  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed, after 2 quiet days. A chat that is running or waiting always keeps its folder. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
+    "풀 리퀘스트가 병합되고 커밋이 기본 브랜치에 포함되었거나, 병합 없이 닫혔고 모든 커밋이 푸시된 워크트리를 2일간 활동이 없으면 삭제합니다. 실행 중이거나 대기 중인 채팅은 항상 폴더를 유지합니다. 브랜치는 남으므로 다시 연 채팅은 폴더를 되찾습니다. 에이전트가 채팅 없이 만든 깨끗하고 푸시된 워크트리도 풀 리퀘스트가 병합되거나 닫히고 하루 동안 유휴 상태이면 삭제합니다.",
+  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch, after 2 quiet days.":
+    "해결되었거나 보관된 채팅 중 브랜치에 기본 브랜치 이후의 커밋이 없는 워크트리를 2일간 활동이 없으면 삭제합니다.",
   "What cleanup would remove": "정리로 삭제될 항목",
   "Chat worktrees and leftover downloads": "채팅 워크트리와 다운로드 잔여 파일",
   "Shows what the cleanup would remove and what it keeps, and why. The check asks the Git host about each finished folder, so it runs only when you press Check.":
@@ -5142,8 +5153,8 @@ export const ko: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "이 연결로는 이 컴퓨터의 저장 공간을 변경할 수 없습니다.",
   "Delete worktrees of resolved chats": "해결된 채팅의 워크트리 삭제",
-  "Removes the worktree of a resolved or archived chat once everything in it is committed and pushed. The branch stays, so a reopened chat gets its folder back.":
-    "해결되었거나 보관된 채팅의 워크트리를 그 안의 모든 내용이 커밋되고 푸시되면 삭제합니다. 브랜치는 남으므로 다시 연 채팅은 폴더를 되찾습니다.",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
+    "해결되었거나 보관된 채팅의 워크트리를 검증된 Git 무시 빌드 출력(dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo)을 포함해 모든 내용이 커밋되고 푸시된 뒤 2일간 활동이 없으면 삭제합니다. 프로젝트에서 자동 워크트리 정리가 켜져 있으면 유지되는 완료된 워크트리도 2일간 활동이 없을 때 유휴 Git 무시 node_modules를 정리합니다(다시 열면 의존성을 다시 설치하세요). 브랜치는 남으므로 다시 연 채팅은 폴더를 되찾습니다.",
   "Its pull request merged.": "풀 리퀘스트가 병합되었습니다.",
   "Its pull request closed and every commit is on the remote.":
     "풀 리퀘스트가 닫혔고 모든 커밋이 원격에 있습니다.",
@@ -5157,12 +5168,13 @@ export const ko: PhraseCatalog = {
   "Work in it has not finished.": "그 안의 작업이 아직 끝나지 않았습니다.",
   "A chat that is still open works in it or near it.":
     "아직 열려 있는 채팅이 그 안이나 근처에서 작업 중입니다.",
-  "It was used less than 6 hours ago.": "마지막으로 사용한 지 6시간이 지나지 않았습니다.",
+  "It was used less than 2 days ago.": "마지막으로 사용한 지 2일이 지나지 않았습니다.",
   "It has uncommitted changes.": "커밋하지 않은 변경 사항이 있습니다.",
   "It has files Git does not track.": "Git이 추적하지 않는 파일이 있습니다.",
   "It has commits that exist only on this machine.": "이 컴퓨터에만 있는 커밋이 있습니다.",
   "A stash was made on its branch.": "브랜치에서 stash가 만들어졌습니다.",
-  "It has ignored files that may hold data.": "데이터가 들어 있을 수 있는 무시된 파일이 있습니다.",
+  "It has ignored files outside verified build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) that may hold data.":
+    "검증된 빌드 출력(dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) 외에 데이터가 들어 있을 수 있는 무시된 파일이 있습니다.",
   "It holds more media than is copied automatically.":
     "자동으로 복사되는 양보다 많은 미디어가 있습니다.",
   "Something is working in it, or it is locked.": "무언가가 그 안에서 작업 중이거나 잠겨 있습니다.",

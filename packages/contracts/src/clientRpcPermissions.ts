@@ -16,6 +16,7 @@ import {
 import { WS_METHODS } from "./rpc.ts";
 import { PROVISION_RPC_METHODS } from "./provision.ts";
 import { MACHINE_TOOLS_RPC_METHODS } from "./machineTools.ts";
+import { CLOUD_ENVIRONMENT_RPC_METHODS } from "./cloudEnvironment.ts";
 import { PROJECT_CREDENTIALS_RPC_METHODS } from "./projectCredentials.ts";
 import { PROJECT_SYNC_RPC_METHODS } from "./projectSync.ts";
 import { DOCUMENT_SESSION_RPC_METHODS } from "./documentSession.ts";
@@ -73,6 +74,18 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // First-run setup's machine basics: read like Check readiness, install like provisioning.
   [MACHINE_TOOLS_RPC_METHODS.machineToolsCheck]: AuthFilesystemReadScope,
   [MACHINE_TOOLS_RPC_METHODS.machineToolsInstall]: AuthEnvironmentMaintainScope,
+  // Cloud environments (1648) spend the owner's money in their own Hetzner account and
+  // hand a VM access to the fleet, like this machine's other access settings.
+  [CLOUD_ENVIRONMENT_RPC_METHODS.list]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.catalog]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.setToken]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.clearToken]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.create]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.sleep]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.wake]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.destroy]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.update]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.linkStep]: AuthSettingsWriteScope,
   // Which sign-ins a project uses is read from its folder; saving the list writes one file there.
   [PROJECT_CREDENTIALS_RPC_METHODS.projectCredentialsScan]: AuthFilesystemReadScope,
   [PROJECT_CREDENTIALS_RPC_METHODS.projectCredentialsSave]: AuthFilesystemWriteScope,
@@ -96,6 +109,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
   // Reading a folder's repositories and a copy's notes before linking.
   [WS_METHODS.projectsFingerprint]: AuthFilesystemReadScope,
+  [WS_METHODS.projectsBoardMove]: AuthFilesystemWriteScope,
   [WS_METHODS.projectLinkPreview]: AuthOrchestrationReadScope,
   // Linking rewrites who coordinates a project, like a handoff.
   [WS_METHODS.projectLinkPrepare]: AuthSettingsWriteScope,

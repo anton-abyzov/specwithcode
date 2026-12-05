@@ -323,12 +323,14 @@ export const layer = HttpApiBuilder.group(
             // identity resolution can exceed the client shell-snapshot budget
             // (ProcessRunner allows probes up to one minute). Background workers
             // plus the WS enrichment subscription fill in repositoryIdentity.
-            projectEnrichment.getAvailable(project.workspaceRoot).pipe(
-              Effect.map((enrichment) => ({
-                ...project,
-                repositoryIdentity: enrichment.repositoryIdentity,
-              })),
-            ),
+            project.workspaceRoot === null
+              ? Effect.succeed(project)
+              : projectEnrichment.getAvailable(project.workspaceRoot).pipe(
+                  Effect.map((enrichment) => ({
+                    ...project,
+                    repositoryIdentity: enrichment.repositoryIdentity,
+                  })),
+                ),
           { concurrency: 16 },
         ),
     );

@@ -189,7 +189,7 @@ describe("UsageScopeBar", () => {
     expect(rows.slice(1)).toEqual([
       { text: "Codex", brand: "openai" },
       { text: "Claude Code", brand: "claude" },
-      { text: "CursorOff", brand: "cursor" },
+      { text: "Grok Build (Cursor account)Off", brand: "grok" },
       { text: "Gemini CLI", brand: "gemini" },
       { text: "GitHub Copilot", brand: "copilot" },
       // No bundled brand and no registry icon: the neutral initials mark.

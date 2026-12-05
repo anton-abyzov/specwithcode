@@ -144,6 +144,9 @@ export const relayEnvironmentLinks = sqliteTable(
     // the raw hardware id never leaves it. A new link with the same value
     // replaces the account's older link for that machine.
     hardwareIdentity: text("hardware_identity"),
+    // The install's identity, not salted per account, hashed with a relay-only
+    // pepper. Lets the relay allow one free account's managed links per install.
+    installHash: text("install_hash"),
     revokedAt: text("revoked_at"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
@@ -156,6 +159,7 @@ export const relayEnvironmentLinks = sqliteTable(
       table.hardwareIdentity,
       table.revokedAt,
     ),
+    index("idx_relay_environment_links_install").on(table.installHash, table.revokedAt),
   ],
 );
 
@@ -173,6 +177,15 @@ export const relayManagedEndpointAllocations = sqliteTable(
     recoveryEnvironmentPublicKey: text("recovery_environment_public_key"),
     // Set when cleanup deletes the recorded tunnel; cleared when a tunnel is recorded again.
     tunnelReleasedAt: text("tunnel_released_at"),
+    // Set once Cloudflare confirms the recorded tunnel is deleted; cleared when a
+    // tunnel is recorded again. A recorded tunnel without it may still exist, so
+    // it keeps holding its slots.
+    tunnelDeletedAt: text("tunnel_deleted_at"),
+    /** When the current tunnel id was first recorded; the census adds tunnels recorded after its count. */
+    tunnelRecordedAt: text("tunnel_recorded_at"),
+    // Which capacity the slot draws on: "free" (the shared free pool), "paid"
+    // (an entitlement) or "granted" (a manual override).
+    pool: text("pool").notNull().default("free"),
     origin: text("origin", { mode: "json" }).$type<RelayManagedEndpointOrigin>(),
     generation: integer("generation").notNull().default(0),
     createdAt: text("created_at").notNull(),
@@ -183,6 +196,66 @@ export const relayManagedEndpointAllocations = sqliteTable(
     uniqueIndex("idx_relay_managed_endpoint_allocations_hostname").on(table.hostname),
     uniqueIndex("idx_relay_managed_endpoint_allocations_tunnel_name").on(table.tunnelName),
   ],
+);
+
+/**
+ * The last count of every tunnel in the Cloudflare account, read by the cron.
+ * All stages and anything else in the account share Cloudflare's tunnel limit,
+ * so this, not one stage's allocation rows, is what new tunnels are checked
+ * against. One row, id "cloudflare-account".
+ */
+export const relayTunnelCensus = sqliteTable("relay_tunnel_census", {
+  id: text("id").primaryKey(),
+  totalTunnels: integer("total_tunnels").notNull(),
+  checkedAt: text("checked_at").notNull(),
+  /** The highest alert threshold already sent for the current climb; 0 for none. */
+  alertedLevel: integer("alerted_level").notNull().default(0),
+  alertedAt: text("alerted_at"),
+});
+
+/**
+ * Extra managed links on top of an account's free or founder limit: granted by
+ * the owner today, bought through checkout once it is on. While `periodEnd` is
+ * unset or in the future the links count; after it they stop counting, and
+ * links over the new limit are unlinked once the notice period has passed.
+ */
+export const relayConnectEntitlements = sqliteTable(
+  "relay_connect_entitlements",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    extraLinks: integer("extra_links").notNull(),
+    /** "manual" (the owner) or "checkout" (a payment webhook). */
+    source: text("source").notNull(),
+    /** The payment provider's subscription id, so a repeated webhook is a no-op. */
+    externalRef: text("external_ref"),
+    periodEnd: text("period_end"),
+    /** When the account was told its extra links ended; links over the limit go 7 days later. */
+    noticeSentAt: text("notice_sent_at"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    index("idx_relay_connect_entitlements_user").on(table.userId),
+    uniqueIndex("idx_relay_connect_entitlements_external_ref").on(table.externalRef),
+  ],
+);
+
+/** Every change to an entitlement, and every link removed when one ended. */
+export const relayConnectEntitlementEvents = sqliteTable(
+  "relay_connect_entitlement_events",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    entitlementId: text("entitlement_id"),
+    /** "granted", "changed", "ended", "notice_sent", "unlinked_over_limit". */
+    kind: text("kind").notNull(),
+    detailJson: text("detail_json"),
+    /** The owner's user id, "checkout", or "cron". */
+    actor: text("actor").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [index("idx_relay_connect_entitlement_events_user").on(table.userId, table.createdAt)],
 );
 
 export const relayManagedTunnelLimits = sqliteTable("relay_managed_tunnel_limits", {

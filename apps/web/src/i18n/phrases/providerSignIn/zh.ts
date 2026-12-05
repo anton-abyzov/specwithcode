@@ -18,4 +18,11 @@ export const providerSignInZh: PhraseCatalog = {
   "Installed on {environmentLabel}. Google refused this account for Gemini CLI.":
     "已安装在 {environmentLabel}。Google 拒绝此账号使用 Gemini CLI。",
   "Use an API key": "使用 API 密钥",
+  "The check did not finish. Try again in a moment.": "检查未完成。请稍后重试。",
+  "Check status": "检查状态",
+  "Could not check the sign-in. Try again.": "无法检查登录状态。请重试。",
+  "Checked: signed in.": "已检查：已登录。",
+  "Checked: sign-in failed.": "已检查：登录失败。",
+  "Checked: sign-in could not be verified.": "已检查：无法验证登录。",
+  "Checked: not signed in yet.": "已检查：尚未登录。",
 };

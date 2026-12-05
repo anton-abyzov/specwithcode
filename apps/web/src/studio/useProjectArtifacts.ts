@@ -91,7 +91,8 @@ export interface ProjectArtifacts {
 export function useProjectArtifacts(input: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
-  readonly workspaceRoot: string;
+  /** Null when the project has no folder attached. */
+  readonly workspaceRoot: string | null;
   readonly enabled: boolean;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly designs: ReadonlyArray<DesignSummary>;
@@ -150,18 +151,22 @@ export function useProjectArtifacts(input: {
   }, [threads]);
 
   const apps = useProjectArtifactApps(threads);
+  const artifactRoot = library?.workspaceRoot ?? workspaceRoot;
   const artifacts = useMemo(
     () =>
-      collectProjectArtifacts({
-        workspaceRoot: library?.workspaceRoot ?? workspaceRoot,
-        library,
-        designs,
-        threadArtifacts,
-        threadOf: (threadId) => threadsById.get(threadId) ?? null,
-        pinned,
-        apps,
-      }),
-    [library, workspaceRoot, designs, threadArtifacts, threadsById, pinned, apps],
+      // A project with no folder, and no library folder from its machine, lists nothing yet.
+      artifactRoot === null
+        ? []
+        : collectProjectArtifacts({
+            workspaceRoot: artifactRoot,
+            library,
+            designs,
+            threadArtifacts,
+            threadOf: (threadId) => threadsById.get(threadId) ?? null,
+            pinned,
+            apps,
+          }),
+    [library, artifactRoot, designs, threadArtifacts, threadsById, pinned, apps],
   );
 
   return {

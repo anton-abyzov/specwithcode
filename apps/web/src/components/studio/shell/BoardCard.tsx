@@ -5,18 +5,19 @@
  * increment view; its thread lines, the pull request chip and the action keep
  * their own targets. A stuck card says what is stuck and why, never a bare word.
  */
-import type { ProjectBoardCard } from "@specweave-studio/contracts";
+import type { ProjectBoardCard, ProjectBoardMoveTarget } from "@specweave-studio/contracts";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
-import { ChevronDownIcon, TriangleAlertIcon } from "lucide-react";
-import { useId } from "react";
+import { ChevronDownIcon, MoreHorizontalIcon, PauseIcon, TriangleAlertIcon } from "lucide-react";
+import { useId, type DragEvent } from "react";
 
 import { viewPrimaryAction } from "../../../studio/boardIncrementModel";
 import {
   BOARD_CARD_REASONS,
   BOARD_EDGE_MACHINES,
-  boardBlockedChip,
   boardCardBlocked,
+  boardCardShelf,
   boardCardMachines,
+  boardCardMoveOptions,
   boardCardTitle,
   boardEdgeLabel,
   boardOutOfReachNote,
@@ -26,6 +27,7 @@ import {
   boardRestCanContinue,
   boardSourceLine,
   boardSourceTitle,
+  boardStuckChip,
   incrementNumber,
   threadIsLive,
 } from "../../../studio/projectBoardModel";
@@ -47,14 +49,19 @@ export interface BoardCardProps {
   now: number;
   /** The id of the view region, for the card's `aria-controls`. */
   viewId: string;
-  /** Under Blocked, the state the card left: "Active", "In review" or "Planned". */
-  stateLabel?: string | undefined;
   /** What the project's threads say of a pull request, by URL: "Open", "Merged"… */
   pullRequestStates?: ReadonlyMap<string, string> | undefined;
+  /** True while this card has a move request in flight. */
+  moving?: boolean | undefined;
+  /** True while this card is being dragged. */
+  dragging?: boolean | undefined;
   onOpen: (incrementId: string) => void;
   onOpenThread: (thread: EnvironmentThreadShell) => void;
   onOpenLink: (url: string) => void;
   onAsk?: ((prompt: string) => void) | undefined;
+  onMove?: ((incrementId: string, target: ProjectBoardMoveTarget) => void) | undefined;
+  onDragStart?: ((event: DragEvent<HTMLElement>, card: ProjectBoardCard) => void) | undefined;
+  onDragEnd?: (() => void) | undefined;
 }
 
 export function BoardCard({
@@ -65,12 +72,16 @@ export function BoardCard({
   multiMachine,
   now,
   viewId,
-  stateLabel,
   pullRequestStates,
+  moving,
+  dragging,
   onOpen,
   onOpenThread,
   onOpenLink,
   onAsk,
+  onMove,
+  onDragStart,
+  onDragEnd,
 }: BoardCardProps) {
   const countId = useId();
   const tx = useTx();
@@ -96,20 +107,44 @@ export function BoardCard({
       ? { ...primary, prompt: primary.prompt + boardOutOfReachNote(threads) }
       : null;
   const pulls = boardPullRequestChip(card.pullRequests);
-  const chip = boardBlockedChip(card);
+  const chip = boardStuckChip(card);
   const reasons = boardReasons(card);
   const shownReasons = reasons.slice(0, BOARD_CARD_REASONS);
   const moreReasons = reasons.length - shownReasons.length;
-  // "Paused" over a line that starts "Paused:" would say it twice.
-  const stuck = chip !== null && !(chip === "Paused" && reasons.length > 0) ? chip : null;
-  const hasStatus = progress !== null || pulls !== null || ask !== null || openThread !== null;
+  // "Paused" over a line that starts "Paused:" would say it twice. A fix a
+  // review asked for always says so: that chip is what the card is found by.
+  const stuck =
+    chip !== null && !(chip.label === "Paused" && reasons.length > 0) ? chip.label : null;
+  const shelf = boardCardShelf(card);
+  const moveOptions = onMove ? boardCardMoveOptions(card) : [];
+  const canDrag =
+    Boolean(onDragStart) &&
+    moveOptions.some(
+      (option) =>
+        option.target === "active" ||
+        option.target === "planned" ||
+        option.target === "done" ||
+        // Pause: a drop on the Parked drawer.
+        option.target === "paused",
+    );
+  const hasStatus =
+    progress !== null ||
+    pulls !== null ||
+    ask !== null ||
+    openThread !== null ||
+    moveOptions.length > 0;
   return (
     <article
       className="sws-board-card"
       data-increment={card.incrementId}
       data-blocked={boardCardBlocked(card) ? "" : undefined}
+      data-shelf={shelf ?? undefined}
       data-open={open ? "" : undefined}
       data-edge={edge.length > 0 ? "" : undefined}
+      data-dragging={dragging ? "" : undefined}
+      draggable={canDrag}
+      onDragStart={canDrag && onDragStart ? (event) => onDragStart(event, card) : undefined}
+      onDragEnd={canDrag ? onDragEnd : undefined}
     >
       {edge.length > 0 ? (
         <Tooltip>
@@ -145,7 +180,6 @@ export function BoardCard({
             {title}
           </strong>
           <span className="sws-board-card-aside">
-            {stateLabel ? <span className="sws-board-card-state">{stateLabel}</span> : null}
             {card.updatedAt ? (
               <time className="sws-thread-age" dateTime={card.updatedAt}>
                 {compactAge(card.updatedAt, now)}
@@ -223,6 +257,32 @@ export function BoardCard({
               {ask.label}
             </button>
           ) : null}
+          {moveOptions.length > 0 && onMove ? (
+            <Menu>
+              <MenuTrigger
+                render={
+                  <button
+                    type="button"
+                    className="sws-board-move"
+                    disabled={moving}
+                    aria-label={`Move ${number}`}
+                  />
+                }
+              >
+                <MoreHorizontalIcon aria-hidden />
+              </MenuTrigger>
+              <MenuPopup align="end" side="bottom" className="min-w-36">
+                {moveOptions.map((option) => (
+                  <MenuItem
+                    key={option.target}
+                    onClick={() => onMove(card.incrementId, option.target)}
+                  >
+                    {option.label}
+                  </MenuItem>
+                ))}
+              </MenuPopup>
+            </Menu>
+          ) : null}
         </div>
       ) : null}
       {card.source ? (
@@ -234,12 +294,28 @@ export function BoardCard({
         </Tooltip>
       ) : null}
       {stuck !== null || shownReasons.length > 0 ? (
-        <ul className="sws-board-reasons" aria-label="Why it is blocked">
+        <ul
+          className="sws-board-reasons"
+          data-kind={chip?.kind}
+          aria-label={
+            chip?.kind === "needsFix"
+              ? "What needs a fix"
+              : chip?.kind === "paused"
+                ? "Why it is paused"
+                : "Why it is blocked"
+          }
+        >
           {stuck !== null ? (
             <li className="sws-board-stuck">
-              <TriangleAlertIcon aria-hidden />
+              {chip?.kind === "paused" ? (
+                <PauseIcon aria-hidden />
+              ) : (
+                <TriangleAlertIcon aria-hidden />
+              )}
               <span>
-                <span className="sws-board-chip-blocked">{stuck}</span>
+                <span className="sws-board-chip-blocked" data-chip={chip?.kind}>
+                  {stuck}
+                </span>
                 {boardRestCanContinue(card) ? (
                   <span className="sws-board-rest"> · rest can continue</span>
                 ) : null}
@@ -249,7 +325,7 @@ export function BoardCard({
           {shownReasons.map((reason) => (
             <li key={reason.taskId ?? "paused"} className="sws-board-reason">
               <span className="sws-board-reason-text">
-                <strong>{reason.taskId ?? "Paused:"}</strong> {reason.text}
+                <strong>{reason.label}</strong> {reason.text}
               </span>
             </li>
           ))}

@@ -130,6 +130,29 @@ describe("HtmlRenderFrame stage pages", () => {
     expect(frame?.getAttribute("loading")).toBe("eager");
   });
 
+  // Review finding 1: a pinned copy would run without the Play gate, so stage pages offer no Pin.
+  it("offers no Pin to side panel on a stage page", async () => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () =>
+      root.render(
+        <HtmlRenderFrame
+          environmentId={"env-A" as never}
+          threadRef={{ environmentId: "env-A", threadId: "thread-A" } as never}
+          htmlRender={{
+            attachmentId: "thread-a-1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d-html",
+            title: "Deck",
+            height: 300,
+            stage: true,
+          }}
+        />,
+      ),
+    );
+    expect(container.textContent).toContain("Play");
+    expect(container.querySelector("[data-pin-page]")).toBeNull();
+  });
+
   it("never gives an inline report frame sound or fullscreen", async () => {
     await frameSrc(undefined);
     expect(document.querySelector("iframe")?.hasAttribute("allow")).toBe(false);
@@ -214,6 +237,28 @@ describe("useHtmlRenderSrc", () => {
     await act(async () => root.render(<Probe enabled />));
     expect(urlRequests).toContain("env-A");
     expect(container.textContent).toBe(URL_);
+  });
+
+  // Review finding 4: a failed near-expiry mint must not block the next good link.
+  it("takes a fresh cached link after a failed near-expiry mint", async () => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    asset.life = 0;
+    asset.refresh = async () => {
+      throw new Error("offline");
+    };
+    try {
+      await act(async () => root.render(<Probe enabled />));
+      expect(container.textContent).toBe("none");
+      // The cache now holds a fresh link (another reader minted it).
+      asset.life = 3_600_000;
+      await act(async () => root.render(<Probe enabled />));
+      expect(container.textContent).toBe(URL_);
+    } finally {
+      asset.life = 3_600_000;
+      asset.refresh = async () => URL_;
+    }
   });
 
   it("drops a link that arrives after the page was let go", async () => {

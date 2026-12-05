@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import { UsageLimitsSection } from "../../src/components/usage/UsageLimits";
+import { UsageLimitsSection } from "../../src/components/usage/UsageLimitsSection";
 import { applyThemePalette } from "../../src/themePalette";
 import "./fixture.css";
 

@@ -18,6 +18,8 @@ import {
   applyAcpRegistryAvailableCommands,
   applyAcpRegistryLiveConfiguration,
   buildCheckedAcpRegistrySnapshot,
+  COPILOT_NO_MODELS_MESSAGE,
+  probeWhenFree,
   withLastProbedSignOut,
   withCopilotLogin,
   resolveCopilotLogin,
@@ -137,6 +139,17 @@ describe("acpRegistrySnapshotReadiness", () => {
     expect(provider.iconUrl).toBe(
       "https://cdn.agentclientprotocol.com/registry/v1/latest/github-copilot-cli.svg",
     );
+    // Copilot opened a session but listed nothing: the picker must be able to say why.
+    expect(provider.models.map((model) => model.slug)).toEqual(["default"]);
+    expect(provider.noModelsReason).toBe(COPILOT_NO_MODELS_MESSAGE);
+    expect(provider.message).toBeUndefined();
+    const live = (models: ReadonlyArray<{ value: string; name: string }>) =>
+      applyAcpRegistryLiveConfiguration(
+        provider,
+        { currentModelId: undefined, models, configOptions: [] } as never,
+        { customModels: [], agentId: "github-copilot-cli" },
+      ).noModelsReason;
+    expect(live([])).toBe(COPILOT_NO_MODELS_MESSAGE);
   });
 
   it("refuses Copilot identity advertised by another agent", () => {
@@ -278,6 +291,7 @@ describe("acpRegistrySnapshotReadiness", () => {
         skills: [],
       },
     });
+    expect(snapshot.noModelsReason).toBeUndefined();
     expect(snapshot.auth.status).toBe("unknown");
     expect(snapshot.setup?.canAuthenticate).toBe(true);
     expect(
@@ -336,7 +350,8 @@ describe("acpRegistrySnapshotReadiness", () => {
     ).toMatchObject({
       auth: { status: "unknown", canLogout: true },
       nativeSessions: { canList: true, canLoad: true, canResume: true },
-      models: [{ slug: "live-model", isDefault: true }],
+      // The probed catalog stays the list; a session cannot replace it.
+      models: [{ slug: "probe-model", isDefault: true }],
     });
   });
 
@@ -386,7 +401,12 @@ describe("acpRegistrySnapshotReadiness", () => {
         },
         { customModels: [], agentId: "gemini" },
       ),
-    ).toEqual([["gemini-4-argon", false], ["gemini-4-carbon", false], ["gemini-4-neon", false], ["gemini-4-hydrogen", false]]);
+    ).toEqual([
+      ["gemini-4-argon", false],
+      ["gemini-4-carbon", false],
+      ["gemini-4-neon", false],
+      ["gemini-4-hydrogen", false],
+    ]);
     expect(
       slugs(geminiCatalog, {
         customModels: ["gemini-4-argon"],
@@ -478,7 +498,14 @@ describe("acpRegistrySnapshotReadiness", () => {
         customModels: [],
         agentId: "gemini",
       }).models.map((model) => model.slug),
-    ).toEqual(["auto", "gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen"]);
+    ).toEqual([
+      "auto",
+      "gemini-3.8-flash",
+      "gemini-4-argon",
+      "gemini-4-carbon",
+      "gemini-4-neon",
+      "gemini-4-hydrogen",
+    ]);
   });
 
   it("maps registry inspection status to provider readiness", () => {
@@ -1060,3 +1087,14 @@ describe("acpRegistrySnapshotReadiness for a missing command", () => {
     ).toMatchObject({ installed: false, status: "error" });
   });
 });
+
+it.effect("runs a probe the agent was too busy for once it is free", () =>
+  Effect.gen(function* () {
+    let calls = 0;
+    const probe = Effect.sync(() => (++calls < 3 ? Option.none<string>() : Option.some("read")));
+    const fiber = yield* probeWhenFree(probe).pipe(Effect.forkChild);
+    yield* TestClock.adjust("2 seconds");
+    expect(yield* Fiber.join(fiber)).toEqual(Option.some("read"));
+    expect(calls).toBe(3);
+  }),
+);

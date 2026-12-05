@@ -5,6 +5,7 @@ import * as DateTime from "effect/DateTime";
 import { environmentShell } from "../../state/shell";
 import { useProjectAttention } from "../../studio/useProjectAttention";
 import { paneWords } from "../../studio/assistantTerms";
+import { hasProjectFolder } from "../../studio/sendToMachine";
 import { ThreadArtifactsMenu } from "../chat/ThreadArtifacts";
 import { CoordinatorComposerControls } from "./CoordinatorAccessPicker";
 import { useProjectThreadInventory } from "../../studio/useProjectThreadInventory";
@@ -180,10 +181,7 @@ import { missingFolderProjects } from "../design/gallery/boardOwner";
 import { useProjectDesigns } from "../design/useProjectDesigns";
 import { useBoardIncrementRoute } from "../../studio/useBoardIncrementRoute";
 import { useProjectPaneDeepLink } from "../../studio/useProjectPaneDeepLink";
-import {
-  useWhiteboardDeepLink,
-  type WhiteboardRequest,
-} from "../office/whiteboard/quickWhiteboard";
+import { WhiteboardDeepLink, type WhiteboardRequest } from "../office/whiteboard/quickWhiteboard";
 import { PullRequestsPane } from "./shell/PullRequestsPane";
 import { ScheduledPane } from "./shell/ScheduledPane";
 import type { ProjectPaneBarProps } from "./shell/ProjectPaneBar";
@@ -1682,17 +1680,23 @@ export function ProjectWorkspaceSurface({
     threads: shells,
     designs: designs.designs,
   });
+  // Files, boards and the library live in a folder: the machine's library folder, else the project's.
+  const artifactRoot = projectArtifacts.library?.workspaceRoot ?? project.workspaceRoot;
   // `?new=whiteboard` and `?open=<path>` from the whiteboard picker make or open a board here.
-  const newWhiteboard = useWhiteboardDeepLink({
-    request: whiteboardRequest,
-    ready: selectionSettled,
-    checkoutGone: whiteboardCheckoutGone,
-    environmentId: project.environmentId,
-    workspaceRoot: projectArtifacts.library?.workspaceRoot ?? project.workspaceRoot,
-    artifacts: projectArtifacts.artifacts,
-    loaded: projectArtifacts.loaded,
-    onCreated: projectArtifacts.refresh,
-  });
+  // A project with no folder has nowhere to keep a board, so its link waits for one.
+  const newWhiteboard =
+    artifactRoot === null ? null : (
+      <WhiteboardDeepLink
+        request={whiteboardRequest}
+        ready={selectionSettled}
+        checkoutGone={whiteboardCheckoutGone}
+        environmentId={project.environmentId}
+        workspaceRoot={artifactRoot}
+        artifacts={projectArtifacts.artifacts}
+        loaded={projectArtifacts.loaded}
+        onCreated={projectArtifacts.refresh}
+      />
+    );
   const coordinatorIds = useMemo(() => {
     const ids = new Set<string>();
     if (paneScope.coordinatorThreadId) ids.add(paneScope.coordinatorThreadId);
@@ -1910,7 +1914,10 @@ export function ProjectWorkspaceSurface({
                     ) : null}
                   </button>
                 </Tip>
-                <ThreadArtifactsMenu threadRef={coordinatorRef} cwd={project.workspaceRoot} />
+                <ThreadArtifactsMenu
+                  threadRef={coordinatorRef}
+                  cwd={project.workspaceRoot ?? undefined}
+                />
                 <TimelineDetailMenu
                   appearance="project"
                   active={!(paneOpen && (paneExpanded || phone))}
@@ -1992,7 +1999,7 @@ export function ProjectWorkspaceSurface({
                     question: coordinatorQuestion,
                     composer,
                     environmentId: project.environmentId,
-                    cwd: project.workspaceRoot,
+                    cwd: project.workspaceRoot ?? undefined,
                     uploadsSupported,
                     canAttach: canOperate && connected,
                     hostReachable: connected,
@@ -2124,7 +2131,7 @@ export function ProjectWorkspaceSurface({
                     <CoordinatorQuestionCard
                       question={coordinatorQuestion}
                       environmentId={project.environmentId}
-                      cwd={project.workspaceRoot}
+                      cwd={project.workspaceRoot ?? undefined}
                       onAnswerElsewhere={openCoordinatorPage}
                     />
                   ) : null
@@ -2269,7 +2276,8 @@ export function ProjectWorkspaceSurface({
                         </Tip>
                       ) : null}
                     </span>
-                    {machinePrivate ? null : (
+                    {/* Move and copy send the folder; a project with no folder has none. */}
+                    {machinePrivate || !hasProjectFolder(project) ? null : (
                       <ProjectMachineHandoff
                         key={`${project.environmentId}:${project.id}`}
                         project={project}
@@ -2385,58 +2393,67 @@ export function ProjectWorkspaceSurface({
                   }}
                 />
               ) : paneTab === "board" ? (
-                <BoardPane
-                  environmentId={project.environmentId}
-                  projectId={project.id}
-                  workspaceRoot={project.workspaceRoot}
-                  bar={paneBar}
-                  specweave={snapshot?.specweave === true}
-                  setup={
-                    snapshot ? (
-                      <BoardSpecweaveSetup
-                        project={project}
-                        snapshot={snapshot}
-                        disabled={!canOperate || !connected}
-                        onChanged={query.refresh}
-                      />
-                    ) : null
-                  }
-                  threads={workers}
-                  machineLabels={machineLabels}
-                  onOpenThread={(thread) => openThread(thread.id, thread.environmentId)}
-                  openIncrement={boardIncrement.incrementId}
-                  onOpenIncrement={boardIncrement.open}
-                  onAsk={draftRequest}
-                />
+                // The board reads the plan from the project's folder; with no folder it has none.
+                project.workspaceRoot === null ? null : (
+                  <BoardPane
+                    environmentId={project.environmentId}
+                    projectId={project.id}
+                    workspaceRoot={project.workspaceRoot}
+                    bar={paneBar}
+                    specweave={snapshot?.specweave === true}
+                    setup={
+                      snapshot ? (
+                        <BoardSpecweaveSetup
+                          project={project}
+                          snapshot={snapshot}
+                          disabled={!canOperate || !connected}
+                          onChanged={query.refresh}
+                        />
+                      ) : null
+                    }
+                    threads={workers}
+                    machineLabels={machineLabels}
+                    onOpenThread={(thread) => openThread(thread.id, thread.environmentId)}
+                    openIncrement={boardIncrement.incrementId}
+                    onOpenIncrement={boardIncrement.open}
+                    onAsk={draftRequest}
+                  />
+                )
               ) : paneTab === "artifacts" ? (
-                <ArtifactsPane
-                  environmentId={project.environmentId}
-                  projectId={project.id}
-                  workspaceRoot={project.workspaceRoot}
-                  artifacts={projectArtifacts}
-                  bar={paneBar}
-                  designProject={designProject}
-                  onOpenThread={openThread}
-                  designs={designs}
-                />
+                project.workspaceRoot === null ? null : (
+                  <ArtifactsPane
+                    environmentId={project.environmentId}
+                    projectId={project.id}
+                    workspaceRoot={project.workspaceRoot}
+                    artifacts={projectArtifacts}
+                    bar={paneBar}
+                    designProject={designProject}
+                    onOpenThread={openThread}
+                    designs={designs}
+                  />
+                )
               ) : paneTab === "library" ? (
-                <LibraryPane
-                  environmentId={project.environmentId}
-                  projectId={project.id}
-                  workspaceRoot={project.workspaceRoot}
-                  canChange={canOperate && connected}
-                  bar={paneBar}
-                  artifactCount={projectArtifacts.artifacts.length}
-                  onShowArtifacts={() => {
-                    setPaneTab("artifacts");
-                    // The row that was focused goes with the Library; focus the tab's search.
-                    requestAnimationFrame(() =>
-                      document
-                        .querySelector<HTMLInputElement>("#sws-pane-artifacts input[type='search']")
-                        ?.focus(),
-                    );
-                  }}
-                />
+                project.workspaceRoot === null ? null : (
+                  <LibraryPane
+                    environmentId={project.environmentId}
+                    projectId={project.id}
+                    workspaceRoot={project.workspaceRoot}
+                    canChange={canOperate && connected}
+                    bar={paneBar}
+                    artifactCount={projectArtifacts.artifacts.length}
+                    onShowArtifacts={() => {
+                      setPaneTab("artifacts");
+                      // The row that was focused goes with the Library; focus the tab's search.
+                      requestAnimationFrame(() =>
+                        document
+                          .querySelector<HTMLInputElement>(
+                            "#sws-pane-artifacts input[type='search']",
+                          )
+                          ?.focus(),
+                      );
+                    }}
+                  />
+                )
               ) : paneTab === "prs" ? (
                 <PullRequestsPane
                   pullRequests={pullRequests}
@@ -2511,19 +2528,19 @@ export function ProjectWorkspaceSurface({
                   waitingRemoteWorkers={remoteWorkers}
                   designsByThread={designs.byThreadId}
                   shelf={
-                    <ProjectArtifactShelf
-                      environmentId={project.environmentId}
-                      workspaceRoot={
-                        projectArtifacts.library?.workspaceRoot ?? project.workspaceRoot
-                      }
-                      artifacts={projectArtifacts.artifacts}
-                      now={Date.now()}
-                      onPin={projectArtifacts.setPinned}
-                      onCreated={projectArtifacts.refresh}
-                      onOpenThread={openThread}
-                      designProject={designProject}
-                      onViewAll={() => setPaneTab("artifacts")}
-                    />
+                    artifactRoot === null ? null : (
+                      <ProjectArtifactShelf
+                        environmentId={project.environmentId}
+                        workspaceRoot={artifactRoot}
+                        artifacts={projectArtifacts.artifacts}
+                        now={Date.now()}
+                        onPin={projectArtifacts.setPinned}
+                        onCreated={projectArtifacts.refresh}
+                        onOpenThread={openThread}
+                        designProject={designProject}
+                        onViewAll={() => setPaneTab("artifacts")}
+                      />
+                    )
                   }
                   renderNotice={({ machineFilter, hasMenuFilter }) => (
                     <>

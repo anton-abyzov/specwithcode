@@ -15,8 +15,10 @@ import {
   buildGrokModelsFromSessionModelState,
   buildInitialGrokProviderSnapshot,
   checkGrokProviderStatus,
+  grokModelDisplayName,
   grokSlashCommandsFromInitialize,
   parseGrokModelsCliOutput,
+  readUnifiedGrokAccount,
 } from "./GrokProvider.ts";
 import { execScriptSource, writeFakeCli } from "../testUtils/fakeCli.ts";
 import { grokUsageResponseToLimits, readGrokAccount } from "./grokUsageLimits.ts";
@@ -78,6 +80,35 @@ describe("parseGrokModelsCliOutput", () => {
         advertised.replace("You are logged in with grok.com.", "You are not authenticated."),
       ).authenticated,
     ).toBe(false);
+  });
+});
+
+describe("grokModelDisplayName (1639)", () => {
+  it("shows the model named like the provider as Default, from every source", () => {
+    expect(grokModelDisplayName("grok-build", "Grok Build")).toBe("Default");
+    expect(grokModelDisplayName("grok-build", "grok-build")).toBe("Default");
+    expect(grokModelDisplayName("some-alias", "grok build")).toBe("Default");
+    expect(grokModelDisplayName("grok-4.7", "Grok 4.7")).toBe("Grok 4.7");
+    expect(
+      parseGrokModelsCliOutput(
+        "Available models:\n  * grok-build (default)\n  - grok-4.7\n",
+      ).models.map((model) => [model.slug, model.name]),
+    ).toEqual([
+      ["grok-build", "Default"],
+      ["grok-4.7", "Grok 4.7"],
+    ]);
+    expect(
+      buildGrokModelsFromSessionModelState({
+        currentModelId: "grok-build",
+        availableModels: [
+          { modelId: "grok-build", name: "Grok Build" },
+          { modelId: "grok-4.7", name: "Grok 4.7" },
+        ],
+      }).map((model) => [model.slug, model.name]),
+    ).toEqual([
+      ["grok-build", "Default"],
+      ["grok-4.7", "Grok 4.7"],
+    ]);
   });
 });
 
@@ -391,6 +422,19 @@ describe("buildInitialGrokProviderSnapshot", () => {
     }),
   );
 
+  it.effect("names the provider Grok Build and its built-in model apart from it (1639)", () =>
+    Effect.gen(function* () {
+      const snapshot = yield* buildInitialGrokProviderSnapshot(
+        decodeGrokSettings({ enabled: true }),
+      );
+      expect(snapshot.displayName).toBe("Grok Build");
+      // The slug is what threads store; only the name people read changed.
+      expect(snapshot.models.map((model) => [model.slug, model.name])).toEqual([
+        ["grok-build", "Default"],
+      ]);
+    }),
+  );
+
   it.effect("returns a pending snapshot when enabled", () =>
     Effect.gen(function* () {
       const snapshot = yield* buildInitialGrokProviderSnapshot(
@@ -639,6 +683,30 @@ describe("Grok usage limits", () => {
 });
 
 it.layer(NodeServices.layer)("readGrokAccount", (it) => {
+  it.effect("reads the unified account and weekly quota from the configured CLI", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped();
+      const binaryPath = writeFakeCli({
+        directory,
+        name: "grok",
+        source: `switch (process.argv.slice(2).join(" ")) {
+          case "usage --json": console.log(JSON.stringify({ status: "ok", period: "weekly", usedPercent: 1.75, resetsAt: "2026-12-08T22:25:19Z" })); break;
+          case "whoami --format json": console.log(JSON.stringify({ isAuthenticated: true, userInfo: {email: "user@example.com"} })); break;
+          default: process.exit(1);
+        }`,
+      });
+      const account = yield* readUnifiedGrokAccount(decodeGrokSettings({ binaryPath }), {
+        ...process.env,
+        GROK_HOME: directory,
+      });
+      expect(account.email).toBe("user@example.com");
+      expect(account.usageLimits.windows).toMatchObject([
+        { kind: "weekly", usedPercent: 1.75, resetsAt: "2026-12-08T22:25:19.000Z" },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("reads the configured Grok home and prefers the current login scope to legacy", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

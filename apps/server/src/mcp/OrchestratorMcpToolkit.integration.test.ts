@@ -1595,6 +1595,15 @@ describe("orchestrator MCP toolkit", () => {
             expect(capabilities.structuredContent).toMatchObject({
               inheritedProviderInstanceId: codexInstanceId,
               inheritedModel: codexModel,
+              hardware: expect.objectContaining({
+                arch: expect.any(String),
+                cpuCores: expect.any(Number),
+                memoryGiB: expect.any(Number),
+              }),
+              load: expect.objectContaining({
+                observedAt: expect.any(String),
+                activeRuns: expect.any(Number),
+              }),
               features: {
                 appOwnedSubagents: true,
                 asyncPolling: true,

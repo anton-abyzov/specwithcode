@@ -23,6 +23,26 @@ describe("resolveProviderInstanceDisplayName", () => {
     ).toBe("Work");
   });
 
+  it("names Cursor and Grok instances Grok Build, even from a machine on an older version (1639)", () => {
+    const cursor = ProviderDriverKind.make("cursor");
+    const grok = ProviderDriverKind.make("grok");
+    const name = (instanceId: string, driver: ProviderDriverKind, displayName?: string) =>
+      resolveProviderInstanceDisplayName({
+        instanceId: ProviderInstanceId.make(instanceId),
+        driver,
+        displayName,
+      });
+    expect(name("cursor", cursor, "Cursor")).toBe("Grok Build (Cursor account)");
+    expect(name("cursor", cursor, "Grok Build (Cursor account)")).toBe(
+      "Grok Build (Cursor account)",
+    );
+    expect(name("grok", grok, "Grok")).toBe("Grok Build");
+    expect(name("grok", grok)).toBe("Grok Build");
+    // A second instance still takes its id, and a chosen name still wins.
+    expect(name("cursor_work", cursor, "Cursor")).toBe("Cursor Work");
+    expect(name("cursor", cursor, "My Cursor plan")).toBe("My Cursor plan");
+  });
+
   it("humanizes a custom instance id when the snapshot only carries the brand label", () => {
     expect(
       resolveProviderInstanceDisplayName({

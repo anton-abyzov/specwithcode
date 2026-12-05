@@ -501,7 +501,7 @@ export function NewTaskFlowProvider(props: React.PropsWithChildren) {
   // uses for new draft threads: per-project setting, then the repo's
   // checked-in specweave-studio.json, then the server's configured default.
   const fileAccessSession = useEnvironmentQuery(
-    selectedProject !== null && selectedProject.workspaceRoot !== ""
+    selectedProject !== null && selectedProject.workspaceRoot
       ? environmentSession.sessionStateAtom(selectedProject.environmentId)
       : null,
   );
@@ -514,9 +514,9 @@ export function NewTaskFlowProvider(props: React.PropsWithChildren) {
   });
   const { canReadFiles } = fileAccess;
   const fileAccessPending =
-    selectedProject !== null && selectedProject.workspaceRoot !== "" && fileAccess.isPending;
+    selectedProject !== null && Boolean(selectedProject.workspaceRoot) && fileAccess.isPending;
   const studioProjectFileQuery = useEnvironmentQuery(
-    canReadFiles && selectedProject !== null && selectedProject.workspaceRoot !== ""
+    canReadFiles && selectedProject !== null && selectedProject.workspaceRoot
       ? projectEnvironment.readFile({
           environmentId: selectedProject.environmentId,
           input: { cwd: selectedProject.workspaceRoot, relativePath: STUDIO_PROJECT_FILE_NAME },
@@ -1141,7 +1141,7 @@ export function NewTaskFlowProvider(props: React.PropsWithChildren) {
         : selectedProject.title;
       const projectCwd = usingPendingSnapshot
         ? editingPendingTask?.creation?.projectCwd
-        : selectedProject.workspaceRoot;
+        : (selectedProject.workspaceRoot ?? undefined);
       return {
         environmentId: selectedProject.environmentId,
         threadId: ThreadId.make(metadata.threadId),

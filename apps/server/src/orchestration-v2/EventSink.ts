@@ -38,6 +38,7 @@ import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import { isClaudeFormRequest } from "./ClaudeFormResponses.ts";
 import * as EventStore from "./EventStore.ts";
+import { recordThisMachineRunVisible } from "../fleet/thisMachineLoadCache.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import { fenceReceiptWrite, receiptsInWrite } from "./SubagentSettlement.ts";
@@ -670,9 +671,22 @@ const layerBase: Layer.Layer<
         yield* Effect.forEach(storedEvents, (stored) => projectionStore.apply(stored.event), {
           concurrency: 1,
         });
+        const now = yield* DateTime.now;
+        const nowMs = DateTime.toEpochMillis(now);
+        for (const stored of storedEvents) {
+          if (
+            stored.event.type === "run.created" &&
+            (stored.event.payload.status === "queued" ||
+              stored.event.payload.status === "preparing" ||
+              stored.event.payload.status === "starting" ||
+              stored.event.payload.status === "running")
+          ) {
+            recordThisMachineRunVisible(stored.event.payload.id, nowMs);
+          }
+        }
         const sequence = storedEvents.at(-1)?.sequence;
         if (sequence !== undefined) {
-          const now = DateTime.formatIso(yield* DateTime.now);
+          const nowIso = DateTime.formatIso(now);
           yield* sql`
             INSERT INTO orchestration_v2_projection_metadata (
               projection_name,
@@ -684,7 +698,7 @@ const layerBase: Layer.Layer<
               'thread-projections',
               ${ProjectionStore.ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION},
               ${sequence},
-              ${now}
+              ${nowIso}
             )
             ON CONFLICT(projection_name)
             DO UPDATE SET

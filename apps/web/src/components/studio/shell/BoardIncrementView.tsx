@@ -49,8 +49,10 @@ import {
   viewThreadSections,
 } from "../../../studio/boardIncrementModel";
 import {
-  BOARD_COLUMN_LABELS,
+  BOARD_GROUP_LABELS,
+  boardCardGroup,
   boardCardPaused,
+  boardCardShelf,
   boardCardTitle,
   boardNoteText,
   boardProgress,
@@ -221,6 +223,7 @@ export function BoardIncrementView(props: BoardIncrementViewProps) {
   const abandoned = detail?.abandoned === true;
   const done = card?.column === "done";
   const paused = card !== null && boardCardPaused(card) && !done;
+  const needsFix = paused && card !== null && boardCardShelf(card) === "needsFix";
   // A removed increment has nothing left to start, resume or open.
   const primary =
     card && !missing
@@ -324,7 +327,7 @@ export function BoardIncrementView(props: BoardIncrementViewProps) {
               className="sws-chip sws-board-view-column"
               data-column={abandoned ? "abandoned" : card.column}
             >
-              {abandoned ? "Abandoned" : BOARD_COLUMN_LABELS[card.column]}
+              {abandoned ? "Abandoned" : BOARD_GROUP_LABELS[boardCardGroup(card)]}
             </span>
           ) : null}
           {stateLine ? <span className="sws-board-view-age">{stateLine}</span> : null}
@@ -475,10 +478,10 @@ export function BoardIncrementView(props: BoardIncrementViewProps) {
         ) : null}
 
         {paused && card && !missing ? (
-          <div className="sws-board-view-blocker" data-kind="paused">
+          <div className="sws-board-view-blocker" data-kind={needsFix ? "needsFix" : "paused"}>
             <strong className="sws-board-view-blocker-title">
-              <PauseIcon aria-hidden />
-              Paused
+              {needsFix ? <TriangleAlertIcon aria-hidden /> : <PauseIcon aria-hidden />}
+              {needsFix ? "Needs fix" : "Paused"}
             </strong>
             <p className="sws-board-view-blocker-reason">
               {boardNoteText(card.pausedReason ?? "") ||

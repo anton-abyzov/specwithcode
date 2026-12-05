@@ -205,6 +205,8 @@ export const setup = (
     readonly changed?: Signal;
     /** This machine's own threads, which outlive one server life. */
     readonly here?: ReleasedPeer;
+    /** Dynamic predicate controlling whether the primary target is still present in studio-fleet.json. */
+    readonly isConfigured?: () => boolean;
   } = {},
 ) => {
   const self = fleet.roles?.self ?? "env-m4";
@@ -480,7 +482,7 @@ export const setup = (
             : Effect.succeed({
                 version: 1 as const,
                 machines: [
-                  first,
+                  ...(fleet.isConfigured === undefined || fleet.isConfigured() ? [first] : []),
                   ...(fleet.roles?.more ?? []).map((other) => other.target),
                   ...(fleet.extraTargets ?? []),
                 ],

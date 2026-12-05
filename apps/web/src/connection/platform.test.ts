@@ -10,8 +10,14 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Stream from "effect/Stream";
 import {
+  BearerConnectionCredential,
+  BearerConnectionProfile,
+  BearerConnectionRegistration,
+  BearerConnectionTarget,
   ConnectionBlockedError,
   ConnectionTransientError,
+  PrimaryConnectionRegistration,
+  PrimaryConnectionTarget,
   Wakeups,
 } from "@specweave-studio/client-runtime/connection";
 import { ManagedRelaySessionError } from "@specweave-studio/client-runtime/relay";
@@ -24,6 +30,7 @@ import {
   isRejectedSecondaryBootstrap,
   layerWakeups,
   nextRejectedSecondaryBootstrap,
+  platformRegistrationsEqual,
   primaryRegistrationToRetainAfterTopologyRead,
   provisionDesktopSshEnvironment,
   readConnectClerkToken,
@@ -430,6 +437,60 @@ describe("readConnectClerkToken", () => {
       const error = yield* Effect.flip(readConnectClerkToken(session(() => Effect.succeed(null))));
       expect(error).toBeInstanceOf(ConnectionBlockedError);
       expect(error).toMatchObject({ reason: "authentication", connectSignInRequired: true });
+    }),
+  );
+});
+
+describe("platformRegistrationsEqual", () => {
+  const makePrimary = (httpBaseUrl = "http://127.0.0.1:8319/") =>
+    new PrimaryConnectionRegistration({
+      target: new PrimaryConnectionTarget({
+        environmentId: EnvironmentId.make(PRIMARY_LOCAL_ENVIRONMENT_ID),
+        label: "This machine",
+        httpBaseUrl,
+        wsBaseUrl: "ws://127.0.0.1:8319/",
+      }),
+    });
+
+  const makeBearer = (token = "token-1") =>
+    new BearerConnectionRegistration({
+      target: new BearerConnectionTarget({
+        environmentId: EnvironmentId.make("wsl-ubuntu"),
+        label: "WSL Ubuntu",
+        connectionId: "wsl-ubuntu",
+      }),
+      profile: new BearerConnectionProfile({
+        connectionId: "wsl-ubuntu",
+        environmentId: EnvironmentId.make("wsl-ubuntu"),
+        label: "WSL Ubuntu",
+        httpBaseUrl: "http://127.0.0.1:9319/",
+        wsBaseUrl: "ws://127.0.0.1:9319/",
+      }),
+      credential: new BearerConnectionCredential({ token }),
+    });
+
+  it("treats structurally equal registration snapshots as unchanged and detects token or target changes", () => {
+    const first = [makePrimary(), makeBearer("token-1")];
+    const identicalClone = [makePrimary(), makeBearer("token-1")];
+    const rotatedToken = [makePrimary(), makeBearer("token-2")];
+    const changedPrimary = [makePrimary("http://127.0.0.1:8320/"), makeBearer("token-1")];
+
+    expect(platformRegistrationsEqual(first, identicalClone)).toBe(true);
+    expect(platformRegistrationsEqual(first, rotatedToken)).toBe(false);
+    expect(platformRegistrationsEqual(first, changedPrimary)).toBe(false);
+    expect(platformRegistrationsEqual(first, [makePrimary()])).toBe(false);
+  });
+
+  it.effect("deduplicates repeated equal snapshots via Stream.changesWith", () =>
+    Effect.gen(function* () {
+      const emissions = yield* Stream.fromIterable([
+        [makePrimary(), makeBearer("token-1")],
+        [makePrimary(), makeBearer("token-1")],
+        [makePrimary(), makeBearer("token-2")],
+        [makePrimary(), makeBearer("token-2")],
+      ]).pipe(Stream.changesWith(platformRegistrationsEqual), Stream.runCollect);
+
+      expect([...emissions]).toHaveLength(2);
     }),
   );
 });

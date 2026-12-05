@@ -152,7 +152,7 @@ import {
 } from "../hooks/useProjectFolderChoice";
 import { folderDropRefusal } from "../lib/folderDrop";
 import { currentPlatform, systemDialogLabel } from "../lib/platformConventions";
-import { useFindFolderCopies, useNewProject } from "../hooks/useNewProject";
+import { type NewProjectFailure, useFindFolderCopies, useNewProject } from "../hooks/useNewProject";
 import {
   FolderLinkSuggestion,
   type FolderLinkSuggestionRequest,
@@ -314,7 +314,6 @@ import { ProjectFilePicker } from "./files/ProjectFilePicker";
 import { openLinkPullRequestDialog } from "./pullRequest/LinkPullRequestDialog";
 import { openLinkIncrementDialog } from "./chat/LinkIncrementDialog";
 import { requestChatSettings } from "../studio/chatSettingsRequest";
-import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
 import { toggleThemeEditorForTheme } from "./settings/themeEditorStore";
 import { searchSettingsBySection, SETTINGS_SECTION_LABELS } from "./settings/settingsSearch";
 import { txNow, useTx } from "../i18n";
@@ -326,6 +325,7 @@ import {
 import { openProjectSettings } from "../studio/projectSettingsRequests";
 import { ProjectSettingsShortcut } from "./ProjectSettingsShortcut";
 import { InPlaceProjectSettingsHost } from "./studio/InPlaceProjectSettings";
+import { ProjectContentSearchMode } from "./search/ProjectContentSearchMode";
 import { useProjectFolderCheckCommand } from "../studio/useProjectFolderHealth";
 import { announceWorkspaceGuidance } from "../studio/workspaceGuidanceToast";
 import {
@@ -884,7 +884,7 @@ function CommandPaletteDialog(props: {
       {props.mode === "files" ? (
         <ProjectFilePicker setOpen={props.setOpen} />
       ) : props.mode === "content" ? (
-        <ProjectContentSearchDialog onOpenChange={props.setOpen} />
+        <ProjectContentSearchMode onOpenChange={props.setOpen} />
       ) : (
         <OpenCommandPaletteDialog
           openIntent={props.openIntent}
@@ -1142,6 +1142,11 @@ function OpenCommandPaletteDialog(props: {
   const [newProjectPublishesToGitHub, setNewProjectPublishesToGitHub] = useState(false);
   const [newProjectUsesSpecweave, setNewProjectUsesSpecweave] = useState(true);
   const [isCreatingNewProject, setIsCreatingNewProject] = useState(false);
+  // The last failed create, said in the form for the name, folder and machine it was for.
+  const [newProjectFailure, setNewProjectFailure] = useState<{
+    readonly key: string;
+    readonly failure: NewProjectFailure;
+  } | null>(null);
   // State lags a render behind, so a repeated Enter could start a second create.
   const newProjectSubmittingRef = useRef(false);
   const createNewProject = useNewProject();
@@ -1292,7 +1297,9 @@ function OpenCommandPaletteDialog(props: {
         getId: getProjectOrderKey,
         getPreferenceIds: (project) => [
           getProjectOrderKey(project),
-          legacyProjectCwdPreferenceKey(project.workspaceRoot),
+          ...(project.workspaceRoot !== null
+            ? [legacyProjectCwdPreferenceKey(project.workspaceRoot)]
+            : []),
         ],
       }),
     [projectOrder, projects],
@@ -1509,7 +1516,9 @@ function OpenCommandPaletteDialog(props: {
 
   const projectCwdById = useMemo(
     () =>
-      new Map<ProjectId, string>(projects.map((project) => [project.id, project.workspaceRoot])),
+      new Map<ProjectId, string | null>(
+        projects.map((project) => [project.id, project.workspaceRoot]),
+      ),
     [projects],
   );
   const projectByKey = useMemo(
@@ -1723,8 +1732,9 @@ function OpenCommandPaletteDialog(props: {
           const group = projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
           const location = projectEnvironmentLocationById.get(project.environmentId);
           return [
-            ...(group?.memberProjects.flatMap((member) => [member.title, member.workspaceRoot]) ??
-              []),
+            ...(group?.memberProjects.flatMap((member) =>
+              member.workspaceRoot !== null ? [member.title, member.workspaceRoot] : [member.title],
+            ) ?? []),
             ...(location ? [location.label] : []),
           ];
         },
@@ -1747,7 +1757,7 @@ function OpenCommandPaletteDialog(props: {
                 <span className="truncate">{location.label}</span>
               </span>
               <CommandPaletteMetaDot />
-              <span className="truncate">{project.workspaceRoot}</span>
+              <span className="truncate">{project.workspaceRoot ?? "No folder"}</span>
             </span>
           );
         },
@@ -2033,6 +2043,8 @@ function OpenCommandPaletteDialog(props: {
       setNewAssistantIcon(null);
       setNewProjectPublishesToGitHub(false);
       setNewProjectUsesSpecweave(true);
+      // A failure from an earlier visit is not said again on a fresh form.
+      setNewProjectFailure(null);
       pushPaletteView({
         addonIcon:
           kind === "personal" ? (
@@ -2629,7 +2641,7 @@ function OpenCommandPaletteDialog(props: {
           environmentId,
           input: {
             instanceId: thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId,
-            cwd: thread.worktreePath ?? project.workspaceRoot,
+            cwd: thread.worktreePath ?? project.workspaceRoot ?? undefined,
             fresh: true,
           },
         });
@@ -3676,10 +3688,19 @@ function OpenCommandPaletteDialog(props: {
   // An assistant has a default name, so its name step can be submitted empty.
   const newProjectName =
     newProjectFlow === null ? query.trim() : resolveNewProjectName(newProjectFlow.kind, query);
+  const newProjectAttemptKey =
+    newProjectFlow === null
+      ? null
+      : `${newProjectFlow.environmentId}\n${newProjectFlow.kind}\n${newProjectName}\n${folderChoice.path ?? ""}`;
+  const shownNewProjectFailure =
+    newProjectFailure !== null && newProjectFailure.key === newProjectAttemptKey
+      ? newProjectFailure.failure
+      : null;
   const canSubmitNewProject =
     newProjectFlow !== null &&
     newProjectName.length > 0 &&
-    (newProjectFlow.kind === "personal" || folderChoice.path !== null) &&
+    (newProjectFlow.kind === "personal" ||
+      (folderChoice.path !== null && folderChoice.problem === null)) &&
     canCreateProject &&
     !isCreatingNewProject &&
     canCreateProjectInEnvironment(browseEnvironment?.connection.phase);
@@ -3719,8 +3740,11 @@ function OpenCommandPaletteDialog(props: {
     }
     newProjectSubmittingRef.current = true;
     setIsCreatingNewProject(true);
+    setNewProjectFailure(null);
+    const attemptKey = newProjectAttemptKey ?? "";
     try {
       const created = await createNewProject({
+        onFailure: (failure) => setNewProjectFailure({ key: attemptKey, failure }),
         environmentId: newProjectFlow.environmentId,
         name: newProjectName,
         kind: newProjectFlow.kind,
@@ -4523,6 +4547,8 @@ function OpenCommandPaletteDialog(props: {
             canCreate={canCreateProject}
             connected={canCreateProjectInEnvironment(browseEnvironment?.connection.phase)}
             busy={isCreatingNewProject}
+            failure={shownNewProjectFailure}
+            folderProblem={folderChoice.problem}
             onCreate={() => void submitNewProject()}
           />
         ) : isAddFolder ? (
@@ -4740,7 +4766,7 @@ function ProjectSearchDescription(props: {
     readonly label: string;
     readonly machine: EnvironmentMachineKind;
   };
-  readonly workspaceRoot: string;
+  readonly workspaceRoot: string | null;
 }) {
   if (!props.grouped) {
     return (
@@ -4756,7 +4782,7 @@ function ProjectSearchDescription(props: {
           <span className="truncate">{props.location.label}</span>
         </span>
         <CommandPaletteMetaDot />
-        <span className="truncate">{props.workspaceRoot}</span>
+        <span className="truncate">{props.workspaceRoot ?? "No folder"}</span>
       </span>
     );
   }

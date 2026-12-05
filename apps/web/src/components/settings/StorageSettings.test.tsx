@@ -342,7 +342,7 @@ it("switches machine-wide removal of resolved chats' worktrees, on by default", 
     renderer.root.findByProps({ "aria-label": "Delete worktrees of resolved chats" }).props
       .children,
   ).toContain(
-    "Removes the worktree of a resolved or archived chat once everything in it is committed and pushed. The branch stays, so a reopened chat gets its folder back.",
+    "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.",
   );
   const control = renderer.root
     .findAllByProps({ "aria-label": "Delete worktrees of resolved chats" })
@@ -376,6 +376,6 @@ it("no longer promises that an open chat always keeps its folder", () => {
   const text = JSON.stringify(renderer.toJSON());
   expect(text).not.toContain("Folders of open threads are always kept");
   expect(text).toContain(
-    "A chat that is still open loses its folder after 6 quiet hours; a chat that is running or waiting always keeps it.",
+    "after 2 quiet days. A chat that is running or waiting always keeps its folder.",
   );
 });

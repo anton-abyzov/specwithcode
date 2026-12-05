@@ -1,4 +1,4 @@
-import type { RunError } from "@cursor/sdk";
+import type { CursorSdkError, RunError } from "@cursor/sdk";
 import {
   ProviderSetupError,
   type OrchestrationV2ProviderFailure,
@@ -7,7 +7,7 @@ import {
 } from "@specweave-studio/contracts";
 import * as Cause from "effect/Cause";
 
-import { ConfigurationError, CursorSdkError, RateLimitError } from "../../provider/cursorSdk.ts";
+import { cursorSdk } from "../../provider/cursorSdk.ts";
 import { makeProviderFailure, redactProviderFailureText } from "../ProviderFailure.ts";
 
 /**
@@ -83,12 +83,10 @@ function findInCauseChain<A>(
   return undefined;
 }
 
-const isCursorSdkError = (value: unknown): value is InstanceType<typeof CursorSdkError> =>
-  value instanceof CursorSdkError;
+const isCursorSdkError = (value: unknown): value is CursorSdkError =>
+  value instanceof cursorSdk().CursorSdkError;
 
-export function cursorSdkErrorInCause(
-  cause: unknown,
-): InstanceType<typeof CursorSdkError> | undefined {
+export function cursorSdkErrorInCause(cause: unknown): CursorSdkError | undefined {
   return findInCauseChain(cause, isCursorSdkError);
 }
 
@@ -103,9 +101,9 @@ export function cursorFailureClass(
   const sdkError = cursorSdkErrorInCause(input.cause);
   // A plan-gated model can mention credit or usage pricing; it is a model
   // problem, so only codes classify a ConfigurationError.
-  const messageCanClassify = !(sdkError instanceof ConfigurationError);
+  const messageCanClassify = !(sdkError instanceof cursorSdk().ConfigurationError);
   const usageLimit =
-    sdkError instanceof RateLimitError ||
+    sdkError instanceof cursorSdk().RateLimitError ||
     isCursorUsageLimitCode(input.code ?? sdkError?.code) ||
     (messageCanClassify &&
       CURSOR_USAGE_LIMIT_MESSAGE.test(input.message ?? sdkError?.message ?? ""));
@@ -147,7 +145,7 @@ export function cursorModelUnavailableDetail(model: string): string {
 export const CURSOR_TURN_START_USAGE_LIMIT_DETAIL =
   "Cursor stopped this turn at a usage or rate limit. Wait for the limit to reset, add credit in Cursor, or switch to another provider.";
 
-function cursorUsageLimitDetail(sdkError: InstanceType<typeof CursorSdkError> | undefined): string {
+function cursorUsageLimitDetail(sdkError: CursorSdkError | undefined): string {
   const text = redactProviderFailureText(sdkError?.message ?? "")
     .trim()
     .slice(0, 500);
@@ -157,11 +155,12 @@ function cursorUsageLimitDetail(sdkError: InstanceType<typeof CursorSdkError> | 
 }
 
 function isCursorModelConfigurationError(value: unknown): boolean {
-  if (!(value instanceof CursorSdkError)) return false;
+  if (!(value instanceof cursorSdk().CursorSdkError)) return false;
   const code = normalizedCode(value.code);
   if (code !== undefined) return CURSOR_MODEL_CONFIGURATION_CODES.has(code);
   return (
-    value instanceof ConfigurationError && CURSOR_MODEL_CONFIGURATION_MESSAGE.test(value.message)
+    value instanceof cursorSdk().ConfigurationError &&
+    CURSOR_MODEL_CONFIGURATION_MESSAGE.test(value.message)
   );
 }
 

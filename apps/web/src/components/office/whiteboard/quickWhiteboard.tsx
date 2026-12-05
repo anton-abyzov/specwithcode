@@ -30,7 +30,7 @@ import { useEnvironmentScopeAccess } from "../../../state/session";
 import type { ProjectArtifact } from "../../../studio/projectArtifacts";
 import { parseProjectWorkspaceSearch } from "../../../studio/projectPaneThreads";
 import { projectWorkspace } from "../../../studio/projectWorkspace";
-import { useArtifactOpener } from "../../studio/shell/ProjectArtifactShelf";
+import { useArtifactOpener } from "../../studio/shell/useArtifactOpener";
 import { toastManager } from "../../ui/toast";
 import { useCreateWhiteboard } from "./newWhiteboard";
 
@@ -340,4 +340,9 @@ export function useWhiteboardDeepLink(input: {
     request,
   ]);
   return opener.viewer;
+}
+
+/** The deep link as a component, so a page mounts it only when it has a folder for boards. */
+export function WhiteboardDeepLink(props: Parameters<typeof useWhiteboardDeepLink>[0]): ReactNode {
+  return useWhiteboardDeepLink(props);
 }

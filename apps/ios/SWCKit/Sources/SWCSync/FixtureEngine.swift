@@ -482,6 +482,16 @@ public final class FixtureEngine: AppEngine {
     try await send(text, images: images, to: target)
   }
 
+  /// Utterances already taken, as a machine remembers its commands.
+  public private(set) var utterances: Set<String> = []
+  /// Makes the next sends fail after the machine took them: the answer was lost.
+  public var losesSendAnswers = false
+
+  public func send(_ text: String, utterance id: String, to target: ChatTarget) async throws {
+    if utterances.insert(id).inserted { try await send(text, images: [], to: target) }
+    if losesSendAnswers { throw FixtureFailure("The machine did not answer in time.") }
+  }
+
   public func send(_ text: String, images: [OutgoingImage], to target: ChatTarget) async throws {
     guard let model else { throw FixtureFailure("SpecWithCode isn't ready yet. Try again in a moment.") }
     if case let .thread(ref) = target, continuedThreads[ref] != nil { throw FixtureFailure(LiveEngine.handedOffReason) }
@@ -982,7 +992,7 @@ public final class FixtureEngine: AppEngine {
         rows.append(row("t", .tool(title: "Ran npm test", detail: "3 files failed · exit code 1", symbol: "terminal", status: .failed)))
         rows.append(row("e", .error(message: thread.preview ?? "The run failed.")))
       case .needsYou:
-        rows.append(row("q", .approval(requestId: "req-\(ref.threadId)", prompt: "git push origin HEAD", resolved: false)))
+        rows.append(row("q", .approval(requestId: "req-\(ref.threadId)", prompt: "git push origin HEAD", resolved: false, kind: "command", options: [ApprovalChoice(decision: .approve, label: "Approve"), ApprovalChoice(decision: .deny, label: "Deny")])))
       case .idle:
         rows.append(row("a", .assistant(markdown: thread.preview ?? "Done.", streaming: false)))
       }
@@ -1385,7 +1395,7 @@ private enum FixtureSample {
 
       Say the word if you'd like a dry run first.
       """, streaming: false),
-    .approval(requestId: "req-publish", prompt: "npm publish --tag next", resolved: false),
+    .approval(requestId: "req-publish", prompt: "npm publish --tag next", resolved: false, kind: "command", options: [ApprovalChoice(decision: .approve, label: "Approve"), ApprovalChoice(decision: .deny, label: "Deny")]),
   ]
 }
 

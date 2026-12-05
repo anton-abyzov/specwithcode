@@ -4,14 +4,20 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest";
 
 import {
   ensureVerificationCopy,
+  ensureVerificationCopyDependencies,
+  findManagedVerificationCopyForCwd,
   installPlan,
+  preserveLegacyCustomInstallConfig,
+  recordVerificationCopyUseForCwd,
   repositoryName,
   VERIFICATION_INSTALL_COMMAND_ENV,
   VerificationCopyError,
+  VERIFY_LAST_USED_FILE,
 } from "./verificationCopy.ts";
 
 let root: string;
@@ -203,10 +209,7 @@ describe("verification copy", () => {
     const local = copyOf();
     git(source, "remote", "set-url", "origin", "file:/work/widgets");
     assert.notStrictEqual(copyOf().path, local.path);
-    assert.strictEqual(
-      git(local.path, "remote", "get-url", "origin"),
-      "file://file:/work/widgets",
-    );
+    assert.strictEqual(git(local.path, "remote", "get-url", "origin"), "file://file:/work/widgets");
   });
 
   it("gives a written SSH port its own copy, since ssh_config may set another", () => {
@@ -388,6 +391,104 @@ describe("verification copy", () => {
     git(path, "fsck", "--no-progress");
   });
 
+  it("reinstalls when node_modules is pruned with or without the verify state file", () => {
+    const installScript = NodePath.join(root, "install-with-modules.cjs");
+    NodeFS.writeFileSync(
+      installScript,
+      `const fs = require("node:fs");
+const path = require("node:path");
+fs.appendFileSync(${JSON.stringify(installLog)}, process.cwd() + "\\n");
+fs.mkdirSync(path.join(process.cwd(), "node_modules", "pkg"), { recursive: true });
+`,
+    );
+    const withModulesEnv = {
+      ...process.env,
+      [VERIFICATION_INSTALL_COMMAND_ENV]: `"${process.execPath}" "${installScript}"`,
+    };
+    const first = ensureVerificationCopy({ source, home, env: withModulesEnv });
+    assert.isTrue(first.installed);
+    const modules = NodePath.join(first.path, "node_modules");
+    const stateFile = NodePath.join(first.path, ".git", "specwithcode-verify.json");
+    assert.isTrue(NodeFS.existsSync(modules));
+    assert.isTrue(NodeFS.existsSync(stateFile));
+
+    // Steady state does not reinstall.
+    const steady = ensureVerificationCopy({ source, home, env: withModulesEnv });
+    assert.isFalse(steady.installed);
+    assert.strictEqual(installs(), 1);
+
+    // Self-healing: removing node_modules while state file remains still triggers reinstall.
+    NodeFS.rmSync(modules, { recursive: true, force: true });
+    const healed = ensureVerificationCopy({ source, home, env: withModulesEnv });
+    assert.isTrue(healed.installed);
+    assert.isTrue(NodeFS.existsSync(modules));
+    assert.strictEqual(installs(), 2);
+
+    // Removing both state file and node_modules (the normal prune path) also reinstalls cleanly.
+    NodeFS.rmSync(stateFile, { force: true });
+    NodeFS.rmSync(modules, { recursive: true, force: true });
+    const pruned = ensureVerificationCopy({ source, home, env: withModulesEnv });
+    assert.isTrue(pruned.installed);
+    assert.isTrue(NodeFS.existsSync(modules));
+    assert.strictEqual(installs(), 3);
+  });
+
+  it("reinstalls when install command changes after a no-node_modules custom override, and records last-used on warm hits", () => {
+    const noopScript = NodePath.join(root, "install-noop.cjs");
+    NodeFS.writeFileSync(
+      noopScript,
+      `const fs = require("node:fs");
+fs.appendFileSync(${JSON.stringify(installLog)}, "noop\\n");
+`,
+    );
+    const realScript = NodePath.join(root, "install-real.cjs");
+    NodeFS.writeFileSync(
+      realScript,
+      `const fs = require("node:fs");
+const path = require("node:path");
+fs.appendFileSync(${JSON.stringify(installLog)}, "real\\n");
+fs.mkdirSync(path.join(process.cwd(), "node_modules", "pkg"), { recursive: true });
+`,
+    );
+    const noopEnv = {
+      ...process.env,
+      [VERIFICATION_INSTALL_COMMAND_ENV]: `"${process.execPath}" "${noopScript}"`,
+    };
+    const realEnv = {
+      ...process.env,
+      [VERIFICATION_INSTALL_COMMAND_ENV]: `"${process.execPath}" "${realScript}"`,
+    };
+
+    const t1 = 1_700_000_000_000;
+    const first = ensureVerificationCopy({ source, home, env: noopEnv, now: () => t1 });
+    assert.isTrue(first.installed);
+    assert.isFalse(NodeFS.existsSync(NodePath.join(first.path, "node_modules")));
+    const usedFile = NodePath.join(first.path, ".git", "specwithcode-verify-used.json");
+    assert.strictEqual(
+      (JSON.parse(NodeFS.readFileSync(usedFile, "utf8")) as { usedAtMs: number }).usedAtMs,
+      t1,
+    );
+
+    // Same noop command stays warm without reinstalling, while refreshing last-used timestamp.
+    const t2 = t1 + 60_000;
+    const warm = ensureVerificationCopy({ source, home, env: noopEnv, now: () => t2 });
+    assert.isFalse(warm.installed);
+    assert.strictEqual(
+      (JSON.parse(NodeFS.readFileSync(usedFile, "utf8")) as { usedAtMs: number }).usedAtMs,
+      t2,
+    );
+
+    // Switching to a different install command on the SAME lockfile must reinstall and create node_modules.
+    const t3 = t2 + 60_000;
+    const switched = ensureVerificationCopy({ source, home, env: realEnv, now: () => t3 });
+    assert.isTrue(switched.installed);
+    assert.isTrue(NodeFS.existsSync(NodePath.join(switched.path, "node_modules", "pkg")));
+    assert.deepStrictEqual(NodeFS.readFileSync(installLog, "utf8").split("\n").filter(Boolean), [
+      "noop",
+      "real",
+    ]);
+  });
+
   it("names the copy after the repository and picks the install command from packageManager", () => {
     assert.strictEqual(repositoryName("https://github.com/acme/widgets.git"), "widgets");
     assert.strictEqual(repositoryName("git@github.com:acme/widgets.git"), "widgets");
@@ -396,5 +497,194 @@ describe("verification copy", () => {
     assert.strictEqual(plan.command, "pnpm install --frozen-lockfile");
     assert.match(plan.lockfileHash ?? "", /^[0-9a-f]{64}$/);
     assert.deepStrictEqual(installPlan(root, {}), { lockfileHash: null, command: null });
+  });
+
+  it("resolves managed verification copies at arbitrary nesting depth and ignores unrelated verify/ clones", () => {
+    const { path: copy } = copyOf();
+    const deep = NodePath.join(copy, ...Array.from({ length: 20 }, (_, i) => `d${i}`));
+    NodeFS.mkdirSync(deep, { recursive: true });
+    assert.strictEqual(findManagedVerificationCopyForCwd(deep, home), copy);
+    const stamp = 1_750_000_000_000;
+    assert.isTrue(recordVerificationCopyUseForCwd(deep, { home, nowMs: stamp }));
+    const used = JSON.parse(
+      NodeFS.readFileSync(NodePath.join(copy, ".git", VERIFY_LAST_USED_FILE), "utf8"),
+    ) as { usedAtMs: number };
+    assert.strictEqual(used.usedAtMs, stamp);
+
+    // An ordinary clone outside <home>/verify whose parent happens to be named `verify` is ignored.
+    const ordinary = NodePath.join(root, "ordinary", "verify", "other");
+    NodeFS.mkdirSync(ordinary, { recursive: true });
+    git(root, "clone", "--quiet", source, ordinary);
+    assert.isNull(findManagedVerificationCopyForCwd(ordinary, home));
+    assert.isFalse(recordVerificationCopyUseForCwd(ordinary, { home, nowMs: stamp }));
+    assert.isFalse(NodeFS.existsSync(NodePath.join(ordinary, ".git", VERIFY_LAST_USED_FILE)));
+  });
+
+  it("refuses silent default-installer fallback when restoring a pruned custom-installed copy without override", () => {
+    const customScript = NodePath.join(root, "custom-artifact-install.mjs");
+    NodeFS.writeFileSync(
+      customScript,
+      [
+        'import fs from "node:fs";',
+        'fs.mkdirSync("node_modules/pkg", { recursive: true });',
+        'fs.writeFileSync("node_modules/.modules.yaml", "layoutVersion: 5\\n");',
+        'fs.writeFileSync("custom-artifact.txt", "built-by-custom-installer\\n");',
+      ].join("\n"),
+    );
+    const customEnv = {
+      ...process.env,
+      [VERIFICATION_INSTALL_COMMAND_ENV]: `"${process.execPath}" "${customScript}"`,
+    };
+    const unsetEnv: NodeJS.ProcessEnv = { ...process.env };
+    delete unsetEnv[VERIFICATION_INSTALL_COMMAND_ENV];
+
+    const first = ensureVerificationCopy({ source, home, env: customEnv });
+    assert.isTrue(first.installed);
+    assert.isTrue(NodeFS.existsSync(NodePath.join(first.path, "custom-artifact.txt")));
+
+    // Warm direct `checks run` without override stays warm without reinstalling.
+    assert.isFalse(
+      ensureVerificationCopyDependencies({
+        copy: first.path,
+        env: unsetEnv,
+        ignoreUnsetCommandMismatch: true,
+      }),
+    );
+
+    // Simulate idle dependency pruning: remove node_modules and specwithcode-verify.json.
+    NodeFS.rmSync(NodePath.join(first.path, "node_modules"), { recursive: true, force: true });
+    NodeFS.rmSync(NodePath.join(first.path, ".git", "specwithcode-verify.json"), { force: true });
+    NodeFS.rmSync(NodePath.join(first.path, "custom-artifact.txt"), { force: true });
+
+    // Direct `checks run` without override must fail with an actionable error instead of running default installer.
+    let caught: unknown = null;
+    try {
+      ensureVerificationCopyDependencies({
+        copy: first.path,
+        env: unsetEnv,
+        ignoreUnsetCommandMismatch: true,
+      });
+    } catch (cause) {
+      caught = cause;
+    }
+    assert.instanceOf(caught, VerificationCopyError);
+    assert.strictEqual((caught as VerificationCopyError).kind, "failed");
+    assert.include((caught as VerificationCopyError).message, VERIFICATION_INSTALL_COMMAND_ENV);
+    assert.isFalse(NodeFS.existsSync(NodePath.join(first.path, "node_modules")));
+
+    // Supplying the custom override restores both node_modules and the custom artifact.
+    assert.isTrue(
+      ensureVerificationCopyDependencies({
+        copy: first.path,
+        env: customEnv,
+        ignoreUnsetCommandMismatch: true,
+      }),
+    );
+    assert.isTrue(NodeFS.existsSync(NodePath.join(first.path, "node_modules", "pkg")));
+    assert.isTrue(NodeFS.existsSync(NodePath.join(first.path, "custom-artifact.txt")));
+  });
+
+  it("backfills custom install config during warm reuse of a legacy custom-installed copy", () => {
+    const customScript = NodePath.join(root, "legacy-warm-install.mjs");
+    NodeFS.writeFileSync(
+      customScript,
+      [
+        'import fs from "node:fs";',
+        'fs.mkdirSync("node_modules/pkg", { recursive: true });',
+        'fs.writeFileSync("node_modules/.modules.yaml", "layoutVersion: 5\\n");',
+      ].join("\n"),
+    );
+    const customEnv = {
+      ...process.env,
+      [VERIFICATION_INSTALL_COMMAND_ENV]: `"${process.execPath}" "${customScript}"`,
+    };
+    const unsetEnv: NodeJS.ProcessEnv = { ...process.env };
+    delete unsetEnv[VERIFICATION_INSTALL_COMMAND_ENV];
+
+    const first = ensureVerificationCopy({ source, home, env: customEnv });
+    const configPath = NodePath.join(first.path, ".git", "specwithcode-verify-config.json");
+    assert.isTrue(NodeFS.existsSync(configPath));
+    // Simulate a legacy copy created before specwithcode-verify-config.json existed.
+    NodeFS.unlinkSync(configPath);
+    assert.isFalse(NodeFS.existsSync(configPath));
+
+    assert.isFalse(
+      ensureVerificationCopyDependencies({
+        copy: first.path,
+        env: unsetEnv,
+        ignoreUnsetCommandMismatch: true,
+      }),
+    );
+    assert.isTrue(NodeFS.existsSync(configPath));
+    const saved = JSON.parse(NodeFS.readFileSync(configPath, "utf8")) as {
+      customInstallCommand: boolean;
+      command: string;
+    };
+    assert.strictEqual(saved.customInstallCommand, true);
+    assert.strictEqual(saved.command, customEnv[VERIFICATION_INSTALL_COMMAND_ENV]);
+  });
+
+  it.skipIf(HostProcessPlatform.defaultValue() === "win32")(
+    "preserveLegacyCustomInstallConfig rejects symlinked lockfiles and FIFOs without blocking",
+    () => {
+      const customScript = NodePath.join(root, "legacy-symlink-lock-install.mjs");
+      NodeFS.writeFileSync(
+        customScript,
+        [
+          'import fs from "node:fs";',
+          'fs.mkdirSync("node_modules/pkg", { recursive: true });',
+          'fs.writeFileSync("node_modules/.modules.yaml", "layoutVersion: 5\\n");',
+        ].join("\n"),
+      );
+      const customEnv = {
+        ...process.env,
+        [VERIFICATION_INSTALL_COMMAND_ENV]: `"${process.execPath}" "${customScript}"`,
+      };
+      const first = ensureVerificationCopy({ source, home, env: customEnv });
+      const configPath = NodePath.join(first.path, ".git", "specwithcode-verify-config.json");
+      NodeFS.unlinkSync(configPath);
+
+      const fifoPath = NodePath.join(root, "copy-lock.fifo");
+      NodeChildProcess.execFileSync("mkfifo", [fifoPath]);
+      const lockPath = NodePath.join(first.path, "pnpm-lock.yaml");
+      NodeFS.unlinkSync(lockPath);
+      NodeFS.symlinkSync(fifoPath, lockPath);
+
+      const res = preserveLegacyCustomInstallConfig(first.path);
+      assert.isFalse(res.ok);
+      if (!res.ok) assert.include(res.reason, "pnpm-lock.yaml");
+      assert.isFalse(NodeFS.existsSync(configPath));
+    },
+  );
+
+  it("refuses to run the install command when a nested git checkout exists in the copy", () => {
+    const foreign = NodePath.join(root, "foreign-nested");
+    NodeFS.mkdirSync(foreign, { recursive: true });
+    NodeChildProcess.execFileSync("git", ["init", "--initial-branch=main", "-q"], { cwd: foreign });
+    NodeFS.writeFileSync(NodePath.join(foreign, "keep.txt"), "base\n");
+    NodeChildProcess.execFileSync("git", ["add", "-A"], { cwd: foreign });
+    NodeChildProcess.execFileSync(
+      "git",
+      ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "init"],
+      { cwd: foreign },
+    );
+
+    const first = ensureVerificationCopy({ source, home, env });
+    const nested = NodePath.join(first.path, "node_modules", "foreign-wt");
+    NodeChildProcess.execFileSync("git", ["worktree", "add", "--detach", "-q", nested], {
+      cwd: foreign,
+    });
+    NodeFS.writeFileSync(NodePath.join(nested, "keep.txt"), "unsaved\n");
+    NodeFS.unlinkSync(NodePath.join(first.path, ".git", "specwithcode-verify.json"));
+
+    let caught: unknown;
+    try {
+      ensureVerificationCopyDependencies({ copy: first.path, env });
+    } catch (error) {
+      caught = error;
+    }
+    assert.instanceOf(caught, VerificationCopyError);
+    assert.include((caught as Error).message, "nested git checkout");
+    assert.strictEqual(NodeFS.readFileSync(NodePath.join(nested, "keep.txt"), "utf8"), "unsaved\n");
   });
 });

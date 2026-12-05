@@ -4,6 +4,7 @@
 
 - [Install SpecWithCode](./user/install.md)
 - [Welcome wizard](./user/welcome-wizard.md)
+- [Using the app](./user/using-the-app.md)
 - [Messages and context](./user/composer.md)
 - [Files in question answers](./user/question-attachments.md)
 - [Opening files and links](./user/opening-files-and-links.md)
@@ -19,7 +20,7 @@
 - [Appearance and themes](./user/appearance.md)
 - [Keyboard shortcuts](./user/keybindings.md)
 - [Keyboard focus](./user/keyboard-focus.md)
-- [Cursor](./user/cursor.md)
+- [Grok Build with a Cursor account](./user/cursor.md)
 - [SnapShots](./user/snap-shot.md)
 - [Visual replies](./user/html-renders.md)
 - [Import browser sessions](./user/browser-import.md)
@@ -52,7 +53,7 @@ Start with the [development runbook](./operations/development.md) and
 
 Internal notes preserve architectural decisions, constraints, and implementation traps that the
 source alone does not explain. Most code changes do not need an internal documentation update. Follow the
-[documentation rules](../AGENTS.md#documentation) before adding one.
+[documentation rules](../AGENTS.md#rules) before adding one.
 
 - [Architecture overview](./internals/overview.md)
 - [Glossary](./internals/glossary.md)

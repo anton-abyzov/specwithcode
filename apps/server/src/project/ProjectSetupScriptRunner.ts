@@ -359,7 +359,7 @@ export const make = Effect.gen(function* () {
     const cwd = input.worktreePath;
     const env = {
       ...projectScriptRuntimeEnv({
-        project: { cwd: project.workspaceRoot },
+        project: { cwd: project.workspaceRoot ?? input.worktreePath },
         worktreePath: input.worktreePath,
       }),
       // Setup can run before a client attaches. Truecolor probes in tools such

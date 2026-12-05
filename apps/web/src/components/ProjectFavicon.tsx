@@ -12,6 +12,7 @@ import type { IconName } from "lucide-react/dynamic";
 import type { ComponentType } from "react";
 import { lazy, Suspense, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
 import { projectFaviconUrlAtom } from "../state/assets";
 import { deriveProjectIdentity } from "../projectIdentity";
 import { projectIconColorClassName } from "../projectIconColors";
@@ -34,6 +35,9 @@ export type ProjectFaviconProject = Pick<
   EnvironmentProject,
   "environmentId" | "workspaceRoot" | "title" | "faviconPath" | "projectIcon" | "workspaceSettings"
 >;
+// A project with no folder has no favicon file to read.
+const NO_FOLDER_FAVICON = Atom.make<string | null>(null);
+
 export function ProjectFavicon(input: {
   project: ProjectFaviconProject;
   className?: string | undefined;
@@ -42,11 +46,13 @@ export function ProjectFavicon(input: {
   const { project } = input;
   const iconTitle = project.workspaceSettings?.iconSeedTitle ?? project.title;
   const src = useAtomValue(
-    projectFaviconUrlAtom({
-      environmentId: project.environmentId,
-      cwd: project.workspaceRoot,
-      faviconPath: project.faviconPath,
-    }),
+    project.workspaceRoot === null
+      ? NO_FOLDER_FAVICON
+      : projectFaviconUrlAtom({
+          environmentId: project.environmentId,
+          cwd: project.workspaceRoot,
+          faviconPath: project.faviconPath,
+        }),
   );
   if (project.projectIcon?.kind === "monogram") {
     return (
@@ -87,7 +93,7 @@ export function ProjectFavicon(input: {
   }
   const FallbackIcon = input.fallbackIcon ?? FolderCodeIcon;
 
-  if (!src || isProjectFaviconFallbackUrl(src)) {
+  if (!src || isProjectFaviconFallbackUrl(src) || project.workspaceRoot === null) {
     return (
       <ProjectFaviconFallback
         className={input.className}

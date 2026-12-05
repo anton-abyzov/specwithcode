@@ -26,7 +26,11 @@ export default defineConfig({
       enforce: "pre",
       resolveId(source, importer) {
         if (!importer) return;
-        if (source === "@tanstack/react-router" && importer.endsWith("ProjectArtifactShelf.tsx"))
+        if (
+          source === "@tanstack/react-router" &&
+          (importer.endsWith("ProjectArtifactShelf.tsx") ||
+            importer.endsWith("useArtifactOpener.tsx"))
+        )
           return mocks;
         const target = source.startsWith("~/")
           ? resolve(appSource, source.slice(2))

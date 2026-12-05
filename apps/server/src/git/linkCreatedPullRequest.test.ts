@@ -187,7 +187,10 @@ describe("linkCreatedPullRequest", () => {
       }).pipe(Effect.provide(layerDependencies));
       yield* linkCreatedPullRequest({
         threadId: THREAD_ID,
-        result: prResult({ status: "created", url: "https://github.com/studiotools/studio/pull/42" }),
+        result: prResult({
+          status: "created",
+          url: "https://github.com/studiotools/studio/pull/42",
+        }),
         commandId,
       }).pipe(Effect.provide(layerDependencies));
 
@@ -248,14 +251,14 @@ it.effect(
         { push: { status: "pushed" } },
       ).pipe(Effect.provide(layerDependencies));
       yield* refreshPushedPullRequests(
-        { cwd: project.workspaceRoot },
+        { cwd: project.workspaceRoot! },
         { push: { status: "pushed" } },
       ).pipe(Effect.provide(layerDependencies));
       yield* refreshPushedPullRequests({ cwd: "/unrelated" }, { push: { status: "pushed" } }).pipe(
         Effect.provide(layerDependencies),
       );
       yield* refreshPushedPullRequests(
-        { cwd: project.workspaceRoot, threadId: THREAD_ID },
+        { cwd: project.workspaceRoot!, threadId: THREAD_ID },
         { push: { status: "skipped_not_requested" } },
       ).pipe(Effect.provide(layerDependencies));
       yield* refreshPushedPullRequests(

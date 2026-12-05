@@ -8,7 +8,7 @@ import { legacyProjectCwdPreferenceKey } from "../uiStateStore";
 type OrderableProject = Parameters<typeof getProjectOrderKey>[0] & {
   readonly environmentId: EnvironmentId;
   readonly id: ProjectId;
-  readonly workspaceRoot: string;
+  readonly workspaceRoot: string | null;
   readonly kind?: string | undefined;
   readonly workspaceSettings?: { readonly kind?: string | undefined } | null | undefined;
 };
@@ -28,7 +28,9 @@ export function defaultNewThreadProjectRef<T extends OrderableProject>(input: {
     getId: getProjectOrderKey,
     getPreferenceIds: (project) => [
       getProjectOrderKey(project),
-      legacyProjectCwdPreferenceKey(project.workspaceRoot),
+      ...(project.workspaceRoot !== null
+        ? [legacyProjectCwdPreferenceKey(project.workspaceRoot)]
+        : []),
     ],
   });
   const first = ordered[0];

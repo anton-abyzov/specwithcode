@@ -1,5 +1,12 @@
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
+import { runtimeRootOf } from "../project/ProjectRuntimeRoot.ts";
+import {
+  folderlessAcceptsStrategy,
+  folderlessFallbackStrategy,
+  type LaunchFolderProject,
+  NO_FOLDER_BRANCH_REFUSAL,
+} from "./ThreadLaunchFolder.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
 import {
@@ -14,6 +21,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type ProviderDriverKind,
   type ProviderInteractionMode,
+  type Project,
   ProjectId,
   type RunId,
   type RuntimeMode,
@@ -98,6 +106,8 @@ export interface LaunchRepositoryCheckout {
   readonly id: string;
   readonly path: string;
 }
+
+/** A project as a launch sees it: always with the folder its threads run in. */
 
 interface LaunchRepositoryProject {
   readonly title: string;
@@ -403,6 +413,29 @@ const make = Effect.gen(function* () {
     }
   });
 
+  /**
+   * The project with the folder this launch runs in: its own, or for a project with no
+   * folder its app-managed one (made now). Such a project has no repository, so only a
+   * plain launch in that folder is accepted.
+   */
+  const withLaunchFolder = Effect.fn("ThreadLaunchService.withLaunchFolder")(function* (
+    input: PreparationInput,
+    project: Project,
+    threadId?: ThreadId,
+  ) {
+    if (project.workspaceRoot !== null) return project as LaunchFolderProject;
+    if (!folderlessAcceptsStrategy(input.workspaceStrategy))
+      return yield* mapError(input, "resolve-repository", threadId)(NO_FOLDER_BRANCH_REFUSAL);
+    const root = yield* runtimeRootOf(project);
+    if (root === null)
+      return yield* mapError(
+        input,
+        "resolve-project",
+        threadId,
+      )("The project's app folder could not be made.");
+    return { ...project, workspaceRoot: root } as LaunchFolderProject;
+  });
+
   const prepareInBackground = Effect.fn("ThreadLaunchService.prepareInBackground")(function* (
     input: PreparationInput,
     threadId: ThreadId,
@@ -417,6 +450,7 @@ const make = Effect.gen(function* () {
           onSome: Effect.succeed,
         }),
       ),
+      Effect.flatMap((found) => withLaunchFolder(input, found, threadId)),
     );
     const gitRoot = yield* resolveGitRoot(input, project, threadId);
 
@@ -1158,8 +1192,14 @@ const make = Effect.gen(function* () {
     const project = Option.getOrUndefined(
       yield* projects.getById(input.projectId).pipe(Effect.orElseSucceed(() => Option.none())),
     );
+    const fallback = folderlessFallbackStrategy(project, input.workspaceStrategy);
+    if (fallback !== undefined) return { ...input, workspaceStrategy: fallback };
     const { workspaceStrategy, notice } = yield* Effect.promise(() =>
-      emptyThreadFolderLaunch(input.workspaceStrategy, project, input.initialMessage?.text),
+      emptyThreadFolderLaunch(
+        input.workspaceStrategy,
+        project?.workspaceRoot === null ? undefined : (project as LaunchFolderProject | undefined),
+        input.initialMessage?.text,
+      ),
     );
     const message = input.initialMessage;
     if (notice === null || message === undefined) return { ...input, workspaceStrategy };
@@ -1191,7 +1231,7 @@ const make = Effect.gen(function* () {
       }
       // Reject an unknown repository before the thread exists, so the caller
       // sees why instead of a thread that fails during preparation.
-      yield* resolveGitRoot(input, project);
+      yield* resolveGitRoot(input, yield* withLaunchFolder(input, project));
       if (input.reuseExistingThread === true && input.threadId === undefined) {
         return yield* mapError(
           input,

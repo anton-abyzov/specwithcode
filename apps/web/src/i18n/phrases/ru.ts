@@ -16,6 +16,8 @@ import { mcpSignInRu } from "./mcpSignIn/ru";
 import { deviceStepsRu } from "./deviceSteps/ru";
 import { previewUnreachableRu } from "./previewUnreachable/ru";
 import { guidedAddRu } from "./guidedAdd/ru";
+import { starNoticeRu } from "./starNotice/ru";
+import { featureLoadRu } from "./featureLoad/ru";
 
 /** Russian Settings titles and labels. "тред" for thread, as in the message catalog. */
 export const ru: PhraseCatalog = {
@@ -26,6 +28,8 @@ export const ru: PhraseCatalog = {
   ...deviceStepsRu,
   ...previewUnreachableRu,
   ...guidedAddRu,
+  ...starNoticeRu,
+  ...featureLoadRu,
   ...handoffRu,
   ...iphoneRu,
   ...machineLabelsRu,
@@ -476,8 +480,6 @@ export const ru: PhraseCatalog = {
   "Include text and controls when the app makes them available.":
     "Включать текст и элементы управления, когда приложение их предоставляет.",
   "Install and manage Antigravity.": "Установка и управление Antigravity.",
-  "Install or update the official registry agent on this environment. Your provider settings and sign-in are kept.":
-    "Установить или обновить официального агента из реестра в этом окружении. Настройки провайдера и вход сохраняются.",
   "Keep branch and worktree controls below the composer after a thread starts.":
     "Оставлять управление веткой и worktree под полем ввода после начала треда.",
   "Keep every chat's raw event log (replay detail) this many days. Older activity folds into the chat itself: messages, steps, titles and pull request links stay readable. Chats linked to another machine or still working are never folded. 7 days by default.":
@@ -714,8 +716,8 @@ export const ru: PhraseCatalog = {
   Unavailable: "Недоступен",
   "Waiting for the server to report installation and authentication details.":
     "Ждём, пока сервер сообщит об установке и входе.",
-  "Cursor is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
-    "Cursor выключен на этой машине, поэтому поиск моделей аккаунта не запущен. Включите его и завершите настройку, чтобы проверить доступные модели.",
+  "Grok Build (Cursor account) is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
+    "Grok Build (Cursor account) выключен на этой машине, поэтому поиск моделей аккаунта не запущен. Включите его и завершите настройку, чтобы проверить доступные модели.",
   "{reach}: favorites, visibility and order. These preferences follow the provider instance ID, including matching default slots on other machines.":
     "{reach}: избранное, видимость и порядок. Эти настройки привязаны к ID экземпляра провайдера, включая совпадающие слоты по умолчанию на других машинах.",
   "{name} cleared because the server address changed. Enter it again to use it there.":
@@ -1011,8 +1013,15 @@ export const ru: PhraseCatalog = {
   "Add an account or configure a provider on {environmentLabel}.":
     "Добавьте аккаунт или настройте провайдера на {environmentLabel}.",
   "Built-in providers": "Встроенные провайдеры",
-  "Grok runs the grok CLI already on {environmentLabel}. No CLI there? Add Grok Build below instead; it installs Grok as its own registry agent.":
-    "Grok запускает grok CLI, уже установленный на {environmentLabel}. Там нет CLI? Добавьте ниже Grok Build — он устанавливает Grok как отдельного агента из реестра.",
+  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
+    "Grok Build CLI запускает grok CLI, уже установленный на {environmentLabel}. Там нет CLI? Добавьте ниже агента Grok Build из реестра: он установит собственную копию.",
+  "How to connect": "Способ подключения",
+  "Grok Build CLI": "Grok Build CLI",
+  "Cursor account (SDK)": "Аккаунт Cursor (SDK)",
+  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
+    "Запускает команду grok на этой машине с её собственным входом или API-ключом xAI.",
+  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
+    "Для тарифа Cursor или API-ключа Cursor. Использует Cursor SDK; CLI не нужен.",
   "Enter an official registry ID and any local executable or auth override.":
     "Введите официальный ID из реестра и, при необходимости, локальный исполняемый файл или переопределение авторизации.",
   "Search registry": "Искать в реестре",
@@ -1065,8 +1074,8 @@ export const ru: PhraseCatalog = {
     "Добавьте соглашения проекта, цели и правила проверки.",
   "Add your working preferences and shared rules.":
     "Добавьте свои рабочие предпочтения и общие правила.",
-  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Cursor, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
-    "SpecWithCode добавляет после них собственные правила (стиль ответов, безопасность и оркестрация); редактирование или очистка этого текста их никогда не удаляет. Нативные инструкции проекта по-прежнему включаются. Они доходят до каждого координатора и исполнителя в Claude Code, Codex, Cursor, OpenCode и агентах ACP, а также до исполнителей воркфлоу Claude. Новые сессии и возобновлённые ходы используют сохранённые правила; запущенные исполнители сохраняют контекст запуска.",
+  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Grok Build, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
+    "SpecWithCode добавляет после них собственные правила (стиль ответов, безопасность и оркестрация); редактирование или очистка этого текста их никогда не удаляет. Нативные инструкции проекта по-прежнему включаются. Они доходят до каждого координатора и исполнителя в Claude Code, Codex, Grok Build, OpenCode и агентах ACP, а также до исполнителей воркфлоу Claude. Новые сессии и возобновлённые ходы используют сохранённые правила; запущенные исполнители сохраняют контекст запуска.",
   "Effective instructions preview": "Предпросмотр действующих инструкций",
   "Global instructions": "Глобальные инструкции",
   "Global instructions + project additions": "Глобальные инструкции + дополнения проекта",
@@ -2265,8 +2274,8 @@ export const ru: PhraseCatalog = {
   "Reading connected execution environments.": "Чтение подключённых сред выполнения.",
   "Refresh provider status": "Обновить состояние провайдеров",
   "Refreshing providers": "Обновление провайдеров",
-  "Configure agents on {environmentLabel}. Add Copilot, Grok, Gemini or another agent, complete setup, then choose its models in chat.":
-    "Настройте агентов на {environmentLabel}. Добавьте Copilot, Grok, Gemini или другого агента, завершите настройку, затем выберите его модели в чате.",
+  "Configure agents on {environmentLabel}. Add Copilot, Grok Build, Gemini or another agent, complete setup, then choose its models in chat.":
+    "Настройте агентов на {environmentLabel}. Добавьте Copilot, Grok Build, Gemini или другого агента, завершите настройку, затем выберите его модели в чате.",
   "This provider instance is no longer available on this device.":
     "Этот экземпляр провайдера больше недоступен на этом устройстве.",
   "No providers configured.": "Провайдеры не настроены.",
@@ -4126,8 +4135,8 @@ export const ru: PhraseCatalog = {
     "Когда вы откроете {machineLabel} на {coordinatorLabel}, можно будет добавить туда копию проекта. В меню компьютеров проекта выберите «{addAction}». В новом чате выберите {machineLabel} в меню «{runOn}».",
   "Signed in as {account}": "Вход выполнен: {account}",
   "Loading sign-in…": "Загрузка входа…",
-  "One account for all your machines and your phone.":
-    "Одна учётная запись для всех ваших компьютеров и телефона.",
+  "New here? This also creates your account, one for all your machines and your phone.":
+    "Впервые здесь? Здесь же создаётся учётная запись, одна для всех ваших компьютеров и телефона.",
   "On {hereLabel}, open Settings > Machines > Join one of your machines, pick {coordinatorLabel} and copy the line. On {coordinatorLabel}, open Settings > Machines > Add a machine, paste it, then choose Allow on {hereLabel}'s card.":
     "На {hereLabel} откройте «Настройки» > «Машины» > «Присоединитесь к одному из своих компьютеров», выберите {coordinatorLabel} и скопируйте строку. На {coordinatorLabel} откройте «Настройки» > «Машины» > «Добавить машину», вставьте строку и нажмите «Разрешить» на карточке {hereLabel}.",
   "Join one of your machines": "Присоединитесь к одному из своих компьютеров",
@@ -4389,6 +4398,7 @@ export const ru: PhraseCatalog = {
   "Connect: checking…": "Connect: проверка…",
   "Connect: could not check": "Connect: не удалось проверить",
   "Connect: linked as {account}": "Connect: подключён как {account}",
+  "Connect: linked to another account": "Connect: подключён к другому аккаунту",
   "Connect: not in this build": "Connect: нет в этой сборке",
   "Connect: not signed in": "Connect: вход не выполнен",
   "Connect: off by your team's rules": "Connect: выключен правилами вашей команды",
@@ -5172,10 +5182,10 @@ export const ru: PhraseCatalog = {
     "Когда функция в этом треде готова, работу треда проверяет модель другого семейства.",
   "Remove worktrees whose chats are resolved or archived and have been inactive for this many days. Branches and chat history are kept.":
     "Удалять worktree, чаты которых решены или в архиве и неактивны столько дней. Ветки и история чатов сохраняются.",
-  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed. A chat that is still open loses its folder after 6 quiet hours; a chat that is running or waiting always keeps it. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
-    "Удалять worktree, пул-реквест которых смержен, а коммиты вошли в основную ветку, или закрыт без слияния, а все коммиты отправлены. Открытый чат теряет папку после 6 часов без активности; чат, который работает или ждёт ответа, всегда её сохраняет. Ветка остаётся, поэтому открытый заново чат получает папку обратно. Также удаляет чистые отправленные worktree, которые агенты создали без чата, когда их пул-реквест смержен или закрыт и они простаивают сутки.",
-  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch.":
-    "Удалять worktree решённых или архивных чатов, в ветке которых нет коммитов сверх основной ветки.",
+  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed, after 2 quiet days. A chat that is running or waiting always keeps its folder. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
+    "Удалять worktree, пул-реквест которых смержен, а коммиты вошли в основную ветку, или закрыт без слияния, а все коммиты отправлены, после 2 дней без активности. Чат, который работает или ждёт ответа, всегда сохраняет папку. Ветка остаётся, поэтому открытый заново чат получает папку обратно. Также удаляет чистые отправленные worktree, которые агенты создали без чата, когда их пул-реквест смержен или закрыт и они простаивают сутки.",
+  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch, after 2 quiet days.":
+    "Удалять worktree решённых или архивных чатов, в ветке которых нет коммитов сверх основной ветки, после 2 дней без активности.",
   "What cleanup would remove": "Что удалит очистка",
   "Chat worktrees and leftover downloads": "Worktree чатов и остатки загрузок",
   "Shows what the cleanup would remove and what it keeps, and why. The check asks the Git host about each finished folder, so it runs only when you press Check.":
@@ -5199,8 +5209,8 @@ export const ru: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "Это подключение не может менять хранилище этой машины.",
   "Delete worktrees of resolved chats": "Удалять worktree решённых чатов",
-  "Removes the worktree of a resolved or archived chat once everything in it is committed and pushed. The branch stays, so a reopened chat gets its folder back.":
-    "Удаляет worktree решённого или архивного чата, когда всё в нём закоммичено и отправлено. Ветка остаётся, поэтому открытый заново чат получает папку обратно.",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
+    "Удаляет worktree решённого или архивного чата после 2 дней без активности, когда всё в нём закоммичено и отправлено, включая проверенные игнорируемые Git артефакты сборки (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). Если в проекте включена автоматическая очистка worktree, в сохранённых завершённых worktree неактивные игнорируемые Git каталоги node_modules всё равно очищаются после 2 дней без активности (при повторном открытии переустановите зависимости). Ветка остаётся, поэтому открытый заново чат получает папку обратно.",
   "Its pull request merged.": "Его пул-реквест смержен.",
   "Its pull request closed and every commit is on the remote.":
     "Его пул-реквест закрыт, и все коммиты есть на удалённом репозитории.",
@@ -5214,14 +5224,14 @@ export const ru: PhraseCatalog = {
   "Work in it has not finished.": "Работа в нём не закончена.",
   "A chat that is still open works in it or near it.":
     "Ещё открытый чат работает в нём или рядом с ним.",
-  "It was used less than 6 hours ago.": "Им пользовались меньше 6 часов назад.",
+  "It was used less than 2 days ago.": "Им пользовались меньше 2 дней назад.",
   "It has uncommitted changes.": "В нём есть незакоммиченные изменения.",
   "It has files Git does not track.": "В нём есть файлы, которые Git не отслеживает.",
   "It has commits that exist only on this machine.":
     "В нём есть коммиты, которые есть только на этой машине.",
   "A stash was made on its branch.": "В его ветке есть stash.",
-  "It has ignored files that may hold data.":
-    "В нём есть игнорируемые файлы, в которых могут быть данные.",
+  "It has ignored files outside verified build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) that may hold data.":
+    "В нём есть игнорируемые файлы вне проверенных артефактов сборки (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo), в которых могут быть данные.",
   "It holds more media than is copied automatically.":
     "В нём больше медиафайлов, чем копируется автоматически.",
   "Something is working in it, or it is locked.": "В нём что-то работает, или он заблокирован.",

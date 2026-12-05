@@ -3,13 +3,16 @@ import { mcpCallerProvenance } from "../orchestration-v2/CardAnswerGate.ts";
 import {
   type ReviewDelegationDecision,
   reviewDelegationBrief,
+  reviewDelegationOrder,
   reviewDelegationTarget,
   reviewerLabel,
 } from "../review/reviewDelegation.ts";
 import { simulatedUsageLimitInstances } from "../orchestration-v2/ProviderFailure.ts";
 import { ProviderFallbackEnv } from "../orchestration-v2/ProviderFallbackWorker.ts";
 import { usageLimitHeldInstances } from "../orchestration-v2/UnopenableHolds.ts";
-import { readIncrementReviewPolicy, readIncrementReviewRounds } from "../review/incrementReview.ts";
+import { readIncrementReviewPolicy } from "../review/incrementReview.ts";
+import { readBranchReviewRounds } from "../review/reviewBranch.ts";
+import { refreshReviewerUsage } from "../review/reviewerUsageRefresh.ts";
 import {
   effectiveReviewRounds,
   isReviewDelegation,
@@ -968,9 +971,20 @@ function launchIncrementFor(
   /** The state folder of the project's SpecWeave facts (1396); none in tests without a config. */
   stateDir?: string,
 ): Effect.Effect<LaunchIncrementOutcome, OrchestratorMcpFailure> {
+  const workspaceRoot = project.workspaceRoot;
+  // Plans live in an attached folder: a project with no folder runs its tasks without one.
+  if (workspaceRoot === null)
+    return Effect.succeed(
+      input.ref === undefined || input.ref === "none"
+        ? {}
+        : {
+            warning:
+              "This project has no folder, so the task runs without an increment. Attach a folder or repository to plan increments.",
+          },
+    );
   return Effect.promise(async () =>
     resolveLaunchIncrement({
-      workspaceRoot: project.workspaceRoot,
+      workspaceRoot,
       worktreePath: caller.worktreePath ?? null,
       ref: input.ref,
       caller: {
@@ -983,7 +997,9 @@ function launchIncrementFor(
       specweaveDeclined:
         stateDir === undefined
           ? project.workspaceSettings?.kind === "personal"
-          : await launchPlansWithoutSpecweave(setupTargetOf(project, null, stateDir)),
+          : await launchPlansWithoutSpecweave(
+              setupTargetOf({ ...project, workspaceRoot }, null, stateDir),
+            ),
     }),
   ).pipe(
     Effect.flatMap((resolved) =>
@@ -1471,7 +1487,9 @@ const make = Effect.gen(function* () {
         settings === null ? null : resolveProjectSettings(settings, project.id, project);
       const separateClones =
         resolved !== null && projectUsesWorktrees(resolved)
-          ? yield* Effect.promise(() => holdsSeparateClones(project.workspaceRoot))
+          ? project.workspaceRoot === null
+            ? false
+            : yield* Effect.promise(() => holdsSeparateClones(project.workspaceRoot!))
           : false;
       return scheduledTaskWorkspaceStrategy({ boundToThread, resolved, separateClones });
     });
@@ -2284,6 +2302,8 @@ const make = Effect.gen(function* () {
     readonly providers: ReadonlyArray<ServerProvider>;
     readonly policy: IncrementReviewPolicy | null;
     readonly named: ModelSelection | null;
+    /** False when the round will be refused anyway: nothing is read for it. */
+    readonly refreshUsage?: boolean | undefined;
   }) =>
     Effect.gen(function* () {
       const preferences = Option.isNone(serverSettings)
@@ -2296,11 +2316,32 @@ const make = Effect.gen(function* () {
         input.project.id,
         input.project,
       ).settings;
+      // A named reviewer runs as asked; a pick first reads stale reviewer usage
+      // again, within a bound (reviewerUsageRefresh.ts).
+      const providers =
+        input.named !== null || input.refreshUsage === false
+          ? input.providers
+          : yield* refreshReviewerUsage({
+              registry: providerRegistry,
+              providers: input.providers,
+              // The same order the pick walks, the increment's policy applied.
+              candidates: reviewDelegationOrder({
+                providers: input.providers,
+                reviewers: settings.adversarialReview.reviewers,
+                tier: settings.adversarialReview.tier,
+                tiers: settings.modelTiers,
+                sourceOrder: settings.defaultModelProviders,
+                policy: input.policy,
+              }),
+              author: input.parent.thread.modelSelection,
+              nowMs: DateTime.toEpochMillis(yield* DateTime.now),
+            });
+      // Read after the refresh: a reading newer than the clock counts as unknown.
       const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
       const limited = new Set<string>(simulatedUsageLimitInstances(yield* ProviderFallbackEnv));
       for (const instanceId of yield* usageLimitHeldInstances(nowMs)) limited.add(instanceId);
       return reviewDelegationTarget({
-        providers: input.providers,
+        providers,
         author: input.parent.thread.modelSelection,
         named: input.named,
         reviewers: settings.adversarialReview.reviewers,
@@ -3806,13 +3847,20 @@ const make = Effect.gen(function* () {
             : yield* Effect.promise(() =>
                 readIncrementReviewPolicy(reviewIncrement.increment!.specPath),
               );
-        // A re-review reads only the change since the last recorded round,
-        // and a round past the limit is the owner's call (reviewRounds.ts).
+        // A re-review reads only the change since the last recorded round of
+        // this branch, and a round past the limit is the owner's call
+        // (reviewBranch.ts, reviewRounds.ts).
+        // A project with no folder has no branch to count rounds on.
+        const reviewRoot = parent.thread.worktreePath ?? project.workspaceRoot;
         const reviewRounds =
-          reviewIncrement?.increment === undefined
+          reviewIncrement?.increment === undefined || reviewRoot === null
             ? null
             : yield* Effect.promise(() =>
-                readIncrementReviewRounds(reviewIncrement.increment!.specPath),
+                readBranchReviewRounds({
+                  specPath: reviewIncrement.increment!.specPath,
+                  root: reviewRoot,
+                  branch: parent.thread.branch,
+                }),
               );
         const reviewPick =
           reviewTask && !targetPinsModel(input.target)
@@ -3822,6 +3870,24 @@ const make = Effect.gen(function* () {
                 providers,
                 policy: reviewPolicy,
                 named: null,
+                // A round the limit will refuse reads no usage. A run a
+                // person's message started may be let through by the gate
+                // below, so it reads usage like any round that runs.
+                refreshUsage:
+                  reviewRounds === null ||
+                  (parentRun.workStartedAt === undefined &&
+                    parent.messages?.some(
+                      (message) =>
+                        message.id === parentRun.userMessageId && messageFromPerson(message),
+                    ) === true) ||
+                  reviewRoundRefusal({
+                    rounds: reviewRounds,
+                    tier: reviewRounds.tier,
+                    latestHasHighFinding: reviewRounds.latestHasHighFinding,
+                    headReviewed: reviewRounds.headReviewed,
+                    startedByPerson: false,
+                    reviewsThisRun: 0,
+                  }) === null,
               })
             : null;
         if (reviewPick?.kind === "none")
@@ -3966,7 +4032,13 @@ const make = Effect.gen(function* () {
           (yield* launchIncrementFor(project, parent.thread, { ref: input.increment }, stateDir));
         // "new" without SpecWeave: a card for the user instead of a worker (1396).
         const setupTarget =
-          stateDir === undefined ? null : setupTargetOf(project, parent.thread, stateDir);
+          stateDir === undefined || project.workspaceRoot === null
+            ? null
+            : setupTargetOf(
+                { ...project, workspaceRoot: project.workspaceRoot },
+                parent.thread,
+                stateDir,
+              );
         if (increment.needsSpecweave === true)
           return yield* Effect.promise(() => specweaveNeededLaunch(setupTarget));
         if (increment.raiseSetupCard === true && setupTarget !== null)
@@ -3994,7 +4066,10 @@ const make = Effect.gen(function* () {
                 decision: review,
                 authorLabel: reviewerLabel(providers, parent.thread.modelSelection),
                 policy: reviewPolicy,
-                earlierRounds: reviewRounds === null ? undefined : reviewDeltaLines(reviewRounds),
+                earlierRounds:
+                  reviewRounds === null
+                    ? undefined
+                    : reviewDeltaLines(reviewRounds, reviewRounds.tier),
               }),
         );
         // A round past the limit is the owner's call (reviewRounds.ts). Checked
@@ -4032,6 +4107,9 @@ const make = Effect.gen(function* () {
               reviewRounds,
               priorReviewRoundsByTitle(subagents, input.title),
             ),
+            tier: reviewRounds?.tier,
+            latestHasHighFinding: reviewRounds?.latestHasHighFinding,
+            headReviewed: reviewRounds?.headReviewed,
             startedByPerson,
             reviewsThisRun: subagents.filter(
               (task) => task.runId === parentRun.id && isReviewDelegation(task),
@@ -4358,12 +4436,25 @@ const make = Effect.gen(function* () {
         if (increments.some((entry) => entry.needsSpecweave === true))
           return yield* Effect.promise(() =>
             specweaveNeededLaunch(
-              stateDir === undefined ? null : setupTargetOf(project, parent.thread, stateDir),
+              stateDir === undefined || project.workspaceRoot === null
+                ? null
+                : setupTargetOf(
+                    { ...project, workspaceRoot: project.workspaceRoot },
+                    parent.thread,
+                    stateDir,
+                  ),
             ),
           );
-        if (stateDir !== undefined && increments.some((entry) => entry.raiseSetupCard === true))
+        const setupRoot = project.workspaceRoot;
+        if (
+          stateDir !== undefined &&
+          setupRoot !== null &&
+          increments.some((entry) => entry.raiseSetupCard === true)
+        )
           yield* Effect.promise(() =>
-            raiseSetupCardBeside(setupTargetOf(project, parent.thread, stateDir)),
+            raiseSetupCardBeside(
+              setupTargetOf({ ...project, workspaceRoot: setupRoot }, parent.thread, stateDir),
+            ),
           );
         const created = yield* Effect.forEach(
           input.threads,

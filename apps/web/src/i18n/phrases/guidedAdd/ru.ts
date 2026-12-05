@@ -23,8 +23,8 @@ export const guidedAddRu: PhraseCatalog = {
   "Which AI tools get it": "Какие ИИ-инструменты его получат",
   "SpecWithCode cannot add web addresses to {tool}":
     "SpecWithCode не может добавлять веб-адреса в {tool}",
-  "Each tool keeps its own list. A thread sees this server when the tool it runs on is ticked. Grok threads read Claude Code's list.":
-    "У каждого инструмента свой список. Тред видит этот сервер, если отмечен инструмент, на котором он работает. Треды Grok читают список Claude Code.",
+  "Each tool keeps its own list. A thread sees this server when the tool it runs on is ticked. Grok Build threads read Claude Code's list.":
+    "У каждого инструмента свой список. Тред видит этот сервер, если отмечен инструмент, на котором он работает. Треды Grok Build читают список Claude Code.",
   "Other AI tools, such as Cursor or Gemini CLI, appear here once they are installed on {machine}.":
     "Другие ИИ-инструменты, например Cursor или Gemini CLI, появятся здесь, когда будут установлены на {machine}.",
   Where: "Где",

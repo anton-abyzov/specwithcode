@@ -129,7 +129,8 @@ export function CoordinatorComposer(
 function CoordinatorComposerForm(props: {
   readonly composer: ProjectCoordinatorComposer;
   readonly environmentId: EnvironmentId;
-  readonly cwd: string;
+  /** Null when the project has no folder attached. */
+  readonly cwd: string | null;
   /** Nothing can be sent for a reason the parent shows: a blocked host, no model, a send or save in flight. */
   readonly sendBlocked: boolean;
   /** Said when the send key is pressed and only a model is missing. */

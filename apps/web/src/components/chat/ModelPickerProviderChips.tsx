@@ -1,4 +1,5 @@
 import { useTx } from "../../i18n";
+import { noModelsReason } from "./unlistedCustomModel";
 import { Toolbar } from "@base-ui/react/toolbar";
 import { type ProviderInstanceId } from "@specweave-studio/contracts";
 import { memo, useLayoutEffect, useRef } from "react";
@@ -24,7 +25,8 @@ export function describeUnavailableInstance(entry: ProviderInstanceEntry): strin
     return `${label} — Disabled in settings.`;
   }
   if (entry.status === "ready" && entry.isAvailable) {
-    return label;
+    const reason = noModelsReason(entry.snapshot);
+    return reason ? `${label} — ${reason}` : label;
   }
   const kind =
     entry.status === "error" ? "Unavailable" : entry.status === "warning" ? "Limited" : "Not ready";

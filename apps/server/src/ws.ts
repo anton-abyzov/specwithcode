@@ -1,4 +1,5 @@
 import { teamRulesReachRefusal } from "@specweave-studio/shared/teamRules";
+import { runtimeRootOf } from "./project/ProjectRuntimeRoot.ts";
 import { currentTeamRules } from "./teamRules/TeamRules.ts";
 import * as ProjectRuntimeAccess from "./project/ProjectRuntimeAccess.ts";
 import * as TemporaryProjects from "./project/TemporaryProjects.ts";
@@ -136,10 +137,12 @@ import { RpcSerialization, RpcServer } from "effect/rpc";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
+import * as ModApprovalGate from "./mods/ModApprovalGate.ts";
 import * as StudioMods from "./mods/StudioMods.ts";
 import * as ComposerDrafts from "./composerDrafts/ComposerDrafts.ts";
 import * as StatusMonitor from "./statusPage/StatusMonitor.ts";
 import * as VoiceSpeech from "./voice/VoiceSpeech.ts";
+import * as ModGitSummary from "./mods/ModGitSummary.ts";
 import { readSharedSpecweaveProgress } from "./mods/SpecweaveProgress.ts";
 import * as TelegramChannel from "./channels/TelegramChannel.ts";
 import * as GoogleAccountService from "./integrations/google/GoogleAccountService.ts";
@@ -673,6 +676,15 @@ const ServerWsCoreRpcGroup = WsCoreRpcGroup.middleware(RpcInstrumentation).omit(
 // past this gap a single O(active-threads) snapshot is cheaper and bounded.
 // Matches the event store's default page size (DEFAULT_READ_FROM_SEQUENCE_LIMIT).
 const SHELL_RESUME_MAX_GAP = 1_000;
+
+/**
+ * The sequence a shell subscriber resumes from, or undefined when it gets a
+ * full snapshot. A client at sequence 0 (or below) holds nothing, so replaying
+ * the whole event log would rebuild the snapshot one event at a time; the
+ * snapshot is the same result in one read.
+ */
+export const shellResumeSequence = (afterSequence: number | undefined): number | undefined =>
+  afterSequence !== undefined && afterSequence > 0 ? afterSequence : undefined;
 // Row count alone does not bound replay memory: a few events with large tool
 // payloads can decode to gigabytes. Before replaying, sum the serialized
 // payload bytes of the range in SQL and reset with a snapshot past this budget.
@@ -847,22 +859,27 @@ const enrichProjectShells = Effect.fn("ws.orchestrationV2.enrichProjectShells")(
           // loadSnapshot, so later identity completions push refreshed
           // shells for multi-env grouping without blocking the initial
           // snapshot or completion marker on slow git probes.
-          projectEnrichment.getAvailable(project.workspaceRoot).pipe(
-            Effect.map((enrichment) => ({
-              project: {
-                ...project,
-                repositoryIdentity: enrichment.repositoryIdentity,
-              },
-              repositoryIdentityResolved: enrichment.repositoryIdentityResolved,
-            })),
-          ),
+          // A project with no folder has no repository to look up.
+          project.workspaceRoot === null
+            ? Effect.succeed({ project, repositoryIdentityResolved: false })
+            : projectEnrichment.getAvailable(project.workspaceRoot).pipe(
+                Effect.map((enrichment) => ({
+                  project: {
+                    ...project,
+                    repositoryIdentity: enrichment.repositoryIdentity,
+                  },
+                  repositoryIdentityResolved: enrichment.repositoryIdentityResolved,
+                })),
+              ),
         { concurrency: 16 },
       ).pipe(
         Effect.map((enriched) => ({
           projects: enriched.map((entry) => entry.project),
-          resolvedRepositoryIdentityRoots: enriched
-            .filter((entry) => entry.repositoryIdentityResolved)
-            .map((entry) => entry.project.workspaceRoot),
+          resolvedRepositoryIdentityRoots: enriched.flatMap((entry) =>
+            entry.repositoryIdentityResolved && entry.project.workspaceRoot !== null
+              ? [entry.project.workspaceRoot]
+              : [],
+          ),
         })),
       ),
     ),
@@ -1204,7 +1221,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
           );
           const snapshotSequence = yield* applicationEvents.latestApplicationSequence;
           const changedProjects = (yield* projects.listShells()).flatMap((project) =>
-            identities.has(project.workspaceRoot)
+            project.workspaceRoot !== null && identities.has(project.workspaceRoot)
               ? [{ ...project, repositoryIdentity: identities.get(project.workspaceRoot) ?? null }]
               : [],
           );
@@ -1268,8 +1285,9 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     const completionThenLive = (afterSequence: number) =>
       Stream.concat(completionMarker, liveFrom(afterSequence));
 
+    const resumeAfter = shellResumeSequence(input.afterSequence);
     const stream = yield* Effect.gen(function* () {
-      if (input.afterSequence === undefined) {
+      if (resumeAfter === undefined) {
         const loaded = yield* loadSnapshot();
         return composeShellStreamWithEnrichment({
           initial: initialSnapshotItems(loaded),
@@ -1280,10 +1298,10 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
 
       const highWater = yield* applicationEvents.latestApplicationSequence;
       if (
-        !(yield* canReplayPersistedRange(input.afterSequence, highWater, SHELL_RESUME_MAX_GAP)) ||
+        !(yield* canReplayPersistedRange(resumeAfter, highWater, SHELL_RESUME_MAX_GAP)) ||
         // Retention removed thread history after the cursor (ThreadHistoryRetention): snapshot.
         (yield* applicationEvents
-          .historyCompactedAfter(input.afterSequence)
+          .historyCompactedAfter(resumeAfter)
           .pipe(Effect.orElseSucceed(() => true)))
       ) {
         const loaded = yield* loadSnapshot();
@@ -1297,7 +1315,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       const loaded = yield* loadProjectMetadataSnapshot(highWater);
       const replay = toShellStream(
         applicationEvents.readApplicationEvents({
-          afterSequence: input.afterSequence,
+          afterSequence: resumeAfter,
           throughSequence: highWater,
         }),
       );
@@ -1567,7 +1585,20 @@ const layerWsRpc = (
                 message: `Project ${projectId} was not found.`,
               }),
             ),
-          onSome: Effect.succeed,
+          // ACP sessions of a project with no folder live in its app-managed folder.
+          onSome: (found) =>
+            runtimeRootOf(found).pipe(
+              Effect.flatMap((root) =>
+                root === null
+                  ? Effect.fail(
+                      new AcpRegistryOperationError({
+                        reason: "project_not_found",
+                        message: `Project ${projectId} has no folder this machine can use.`,
+                      }),
+                    )
+                  : Effect.succeed({ ...found, workspaceRoot: root }),
+              ),
+            ),
         });
       });
 
@@ -2742,12 +2773,24 @@ const layerWsRpc = (
         [WS_METHODS.modsList]: (_input) => studioMods.list,
         [WS_METHODS.modsSpecweave]: (_input) =>
           projectStore.list().pipe(
-            Effect.flatMap((rows) => readSharedSpecweaveProgress(rows)),
+            Effect.flatMap((rows) =>
+              readSharedSpecweaveProgress(
+                rows.flatMap((row) =>
+                  row.workspaceRoot === null ? [] : [{ ...row, workspaceRoot: row.workspaceRoot }],
+                ),
+              ),
+            ),
             Effect.mapError(
               (cause) => new ModsError({ detail: "Could not read SpecWeave progress.", cause }),
             ),
           ),
-        [WS_METHODS.modsApprove]: (input) => studioMods.approve(input),
+        // Only a person's session approves a mod; its name and hash are no secret.
+        [WS_METHODS.modsApprove]: (input) =>
+          answeredBy.pipe(
+            Effect.flatMap((provenance) =>
+              ModApprovalGate.approveModAsPerson(studioMods, input, provenance),
+            ),
+          ),
         [WS_METHODS.modsDisable]: (input) => studioMods.disable(input),
         [WS_METHODS.telegramChannelStatus]: (_input) => telegramChannel.status,
         [WS_METHODS.telegramChannelConfigure]: (input) => telegramChannel.configure(input),
@@ -3155,10 +3198,16 @@ const layerWsRpc = (
                 resource: input.resource,
               });
             }
+            const assetRoot = thread.thread.worktreePath ?? (yield* runtimeRootOf(project.value));
+            if (assetRoot === null) {
+              return yield* new AssetWorkspaceContextNotFoundError({
+                resource: input.resource,
+              });
+            }
             return yield* issueAssetUrl({
               resource: input.resource,
               variant: input.variant,
-              workspaceRoot: thread.thread.worktreePath ?? project.value.workspaceRoot,
+              workspaceRoot: assetRoot,
             });
           }),
         [WS_METHODS.assetsPersistChatAttachments]: (input) =>
@@ -3740,6 +3789,7 @@ const inferredWebSocketLayer = Layer.unwrap(
                   ProjectWorkspaceRpc.layerPlanningRpcHandlers,
                   designLayers.layerRpcHandlers(session),
                   UsageLimitHistory.layerRpcHandlers,
+                  ModGitSummary.layerRpcHandlers,
                   UsageResetLedger.layerRpcHandlers,
                   ResetAnnouncementMonitor.layerRpcHandlers,
                   skillsActionsHandlers,

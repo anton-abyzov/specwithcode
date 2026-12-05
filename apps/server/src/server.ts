@@ -11,6 +11,9 @@ import * as Random from "effect/Random";
 import * as Semaphore from "effect/Semaphore";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as StorageCleanupRpc from "./storageCleanupRpc.ts";
+import * as CloudEnvironments from "./cloudEnvironments/CloudEnvironments.ts";
+import * as CloudEnvironmentsRpc from "./cloudEnvironments/rpc.ts";
+import * as CloudEnvironmentsBroker from "./cloudEnvironments/brokerRoute.ts";
 import * as StorageMaintenance from "./persistence/StorageMaintenance.ts";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchReactor.ts";
@@ -43,7 +46,7 @@ import * as ServerConfig from "./config.ts";
 import { withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
 import { layerApiBodyLimit } from "./httpBodyLimit.ts";
-import { guardHttpResponseWriteErrors } from "./httpResponseErrorGuard.ts";
+import { guardHttpResponseWriteErrors, holdEarlyHttpRequests } from "./httpResponseErrorGuard.ts";
 import { HostProcessEnvironment, HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import { fixPath } from "./os-jank.ts";
 import { noteServerPathRead } from "./serverPath.ts";
@@ -399,7 +402,10 @@ const layerRelayClient = Layer.unwrap(
 const layerHttpServer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
-    return NodeHttpServer.layer(() => guardHttpResponseWriteErrors(NodeHttp.createServer()), {
+    // Requests that arrive before the routes are attached are answered then, not dropped.
+    const createServer = () =>
+      holdEarlyHttpRequests(guardHttpResponseWriteErrors(NodeHttp.createServer()));
+    return NodeHttpServer.layer(createServer, {
       host: config.host ?? "127.0.0.1",
       port: config.port,
       gracefulShutdownTimeout: HTTP_PREEMPTIVE_SHUTDOWN_GRACE_MS,
@@ -927,6 +933,11 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provideMerge(StorageCleanup.layerStart),
     Layer.provide(ProjectionStoreV2.layer),
   ),
+  // Cloud environments (1648): Settings > Machines, the VM broker's service, idle sleep.
+  Layer.mergeAll(CloudEnvironmentsRpc.layerRpcHandlers, CloudEnvironments.layerIdleSweep).pipe(
+    Layer.provideMerge(CloudEnvironments.layer),
+    Layer.provide(RemoteWorkers.layerFleetWorkers),
+  ),
   // After an app update, installs missing machine tools once the machine is quiet.
   ReadinessSweep.layerStart,
   // Deletes superseded event history every six hours, never during an update.
@@ -1196,6 +1207,7 @@ const layerMakeRoutes = Layer.mergeAll(
     FolderTransferRoute.layer,
     HandoffRoute.layer,
     AwayAccessRoute.layer,
+    CloudEnvironmentsBroker.routeLayer,
     AwayIntentRoute.layer,
     AwayHandoverRoute.layer,
     AwayRoutinesRoute.layer,

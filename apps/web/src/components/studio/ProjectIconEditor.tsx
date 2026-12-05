@@ -80,6 +80,7 @@ export function useProjectIconEditor({
     members.every(
       (member) =>
         member.environmentId === primaryEnvironmentId &&
+        member.workspaceRoot !== null &&
         canPickExternalProjectFavicon(member.workspaceRoot, navigator.platform),
     )
       ? window.desktopBridge?.pickProjectFavicon
@@ -140,15 +141,17 @@ export function useProjectIconEditor({
   const customized = members.some(
     (member) => member.faviconPath != null || member.projectIcon != null,
   );
+  // Choosing an image searches the project's folder; a project with no folder has only icons.
+  const folder = project.workspaceRoot;
   const dialogs: ReactNode = (
     <>
       {/* Mounted only while open: the closed picker would still search the workspace. */}
-      {filePickerOpen && !locked ? (
+      {filePickerOpen && !locked && folder !== null ? (
         <ProjectFaviconPickerDialog
-          cwd={project.workspaceRoot}
+          cwd={folder}
           environmentId={project.environmentId}
           onOpenChange={setFilePickerOpen}
-          {...(pickExternal ? { onPickExternal: () => pickExternal(project.workspaceRoot) } : {})}
+          {...(pickExternal ? { onPickExternal: () => pickExternal(folder) } : {})}
           onSelect={(path) => void save({ faviconPath: path, projectIcon: null })}
           open
           projectName={project.title}
@@ -174,7 +177,7 @@ export function useProjectIconEditor({
         disabled={locked}
         onSelect={(icon) => save({ faviconPath: null, projectIcon: icon })}
         onReset={() => save({ faviconPath: null, projectIcon: null })}
-        onChooseImage={() => setFilePickerOpen(true)}
+        {...(folder !== null ? { onChooseImage: () => setFilePickerOpen(true) } : {})}
       />
     ),
     dialogs,

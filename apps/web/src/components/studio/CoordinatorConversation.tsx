@@ -101,7 +101,7 @@ import { ProjectThreadCard, ProjectThreadChip } from "./ProjectThreadCards";
 import { RemoteWorkerCardList } from "./RemoteWorkerCards";
 import { CoordinatorAccessWaiting } from "./CoordinatorAccessWaiting";
 import { accessWaitingThreads } from "../../studio/accessWaiting";
-import { REMOTE_WORKERS_REFRESH_MS, useProjectRemoteWorkers } from "../../studio/fleet";
+import { useProjectRemoteWorkers } from "../../studio/fleet";
 import { placeRemoteWorkers } from "../../studio/remoteWorkerCards";
 import { CoordinatorMessageCard, CoordinatorOutgoingMessages } from "./CoordinatorMessageCard";
 import {
@@ -110,7 +110,6 @@ import {
   useConversationCoordinatorMessages,
   usePeerMessagePlacement,
 } from "./ConversationCoordinatorMessages";
-import { useLiveRefresh } from "../../hooks/useLiveRefresh";
 import { forgetReadingPlaces, useConversationFollow } from "./useConversationFollow";
 import { JumpToLatestButton } from "../chat/JumpToLatestButton";
 import { linkedThreadIds, newThreadsByMessage } from "../../studio/projectThreadMentions";
@@ -167,7 +166,7 @@ const CoordinatorThreadsContext = createContext<ReadonlyMap<string, EnvironmentT
 /** `machine`: the coordinator's own; chips name another thread's machine (1427). */
 function CoordinatorContexts(props: {
   workers: ReadonlyMap<string, EnvironmentThreadShell>;
-  shellRunTarget: ShellRunTarget;
+  shellRunTarget: ShellRunTarget | null;
   machine: string;
   children: React.ReactNode;
 }) {
@@ -300,14 +299,18 @@ export function CoordinatorConversation({
   );
   // A command in the coordinator's reply runs on the project's host, in its folder.
   const coordinatorRuntimeMode = coordinatorShell?.runtimeMode ?? null;
-  const shellRunTarget = useMemo<ShellRunTarget>(
-    () => ({
-      environmentId: project.environmentId,
-      threadId: coordinatorId,
-      cwd: project.workspaceRoot,
-      worktreePath: null,
-      runtimeMode: coordinatorRuntimeMode,
-    }),
+  // A project with no folder has nowhere to run it, so its commands stay plain text.
+  const shellRunTarget = useMemo<ShellRunTarget | null>(
+    () =>
+      project.workspaceRoot === null
+        ? null
+        : {
+            environmentId: project.environmentId,
+            threadId: coordinatorId,
+            cwd: project.workspaceRoot,
+            worktreePath: null,
+            runtimeMode: coordinatorRuntimeMode,
+          },
     [coordinatorId, coordinatorRuntimeMode, project.environmentId, project.workspaceRoot],
   );
   const executionProviders = useProviderEntries(project.environmentId);
@@ -569,11 +572,6 @@ export function CoordinatorConversation({
     ...peerThreads,
   ]);
   const [peerOnly, setPeerOnly] = useState(false);
-  useLiveRefresh(remote.refresh, {
-    enabled: remote.available,
-    key: `remote-workers:${project.environmentId}:${project.id}`,
-    intervalMs: REMOTE_WORKERS_REFRESH_MS,
-  });
   // Only the latest messages mount; scrolling up or "Show earlier" mounts more.
   // A find in this conversation mounts them all, so every match can be found, and
   // they stay mounted once it closes: the match it went to stays where it is.
@@ -857,7 +855,7 @@ export function CoordinatorConversation({
                 <CoordinatorDecisionRow
                   item={row.decision.item}
                   askedBy={COORDINATOR_ASKER}
-                  cwd={project.workspaceRoot}
+                  cwd={project.workspaceRoot ?? undefined}
                   threadRef={ref}
                 />
               </>
@@ -1077,7 +1075,8 @@ const CoordinatorMessageRow = memo(function CoordinatorMessageRow({
   readonly timestampFormat: TimestampFormat;
   readonly environmentId: EnvironmentProject["environmentId"];
   readonly projectId: EnvironmentProject["id"];
-  readonly workspaceRoot: string;
+  /** Null when the project has no folder attached. */
+  readonly workspaceRoot: string | null;
   readonly threadRef: ScopedThreadRef;
   readonly coordinatorId: ThreadId;
   /** The project's threads as links resolve them: IDs and titles, not live state. */
@@ -1141,7 +1140,7 @@ const CoordinatorMessageRow = memo(function CoordinatorMessageRow({
           <ChatMarkdown
             formatDates={message.role === "assistant"}
             text={text}
-            cwd={workspaceRoot}
+            cwd={workspaceRoot ?? undefined}
             threadRef={threadRef}
             isStreaming={false}
             renderContextReference={renderReference}
@@ -1243,7 +1242,7 @@ const CoordinatorMessageRow = memo(function CoordinatorMessageRow({
             renderMarkdown={(part) => (
               <ChatMarkdown
                 text={part}
-                cwd={workspaceRoot}
+                cwd={workspaceRoot ?? undefined}
                 threadRef={threadRef}
                 isStreaming={false}
                 lineBreaks
@@ -1270,7 +1269,7 @@ const CoordinatorMessageRow = memo(function CoordinatorMessageRow({
               <ChatMarkdown
                 formatDates={message.role === "assistant"}
                 text={part}
-                cwd={workspaceRoot}
+                cwd={workspaceRoot ?? undefined}
                 threadRef={threadRef}
                 isStreaming={false}
                 renderContextReference={renderReference}
@@ -1278,14 +1277,14 @@ const CoordinatorMessageRow = memo(function CoordinatorMessageRow({
               />
             )}
             renderAttachments={() => (
-              <ArtifactCards threadRef={threadRef} cwd={workspaceRoot} text={text} />
+              <ArtifactCards threadRef={threadRef} cwd={workspaceRoot ?? undefined} text={text} />
             )}
           >
             <ChatMarkdown
               formatDates={message.role === "assistant"}
               mediaFallback={message.role !== "user"}
               text={text}
-              cwd={workspaceRoot}
+              cwd={workspaceRoot ?? undefined}
               threadRef={threadRef}
               isStreaming={false}
               renderContextReference={renderReference}
@@ -1312,7 +1311,7 @@ const CoordinatorMessageRow = memo(function CoordinatorMessageRow({
               <ChatMarkdown
                 text={part}
                 className="text-muted-foreground"
-                cwd={workspaceRoot}
+                cwd={workspaceRoot ?? undefined}
                 threadRef={threadRef}
                 isStreaming={false}
                 lineBreaks
@@ -1338,7 +1337,7 @@ const CoordinatorMessageRow = memo(function CoordinatorMessageRow({
                 formatDates={message.role === "assistant"}
                 mediaFallback={message.role !== "user"}
                 text={text}
-                cwd={workspaceRoot}
+                cwd={workspaceRoot ?? undefined}
                 threadRef={threadRef}
                 isStreaming={message.streaming}
                 lineBreaks={message.role === "user"}
@@ -1454,7 +1453,7 @@ function AnnouncedThreadCard({
   onOpenPullRequest,
 }: {
   threadId: ThreadId;
-  projectRoot: string;
+  projectRoot: string | null;
   canChange: boolean;
   onOpenThread: (id: ThreadId) => void;
   onCreatePullRequest: (thread: EnvironmentThreadShell) => void;

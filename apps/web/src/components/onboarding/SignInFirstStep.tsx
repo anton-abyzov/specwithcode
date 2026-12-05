@@ -198,7 +198,9 @@ export function SignInFirstStep({
         : {
             state: "next",
             title: tx("Sign in"),
-            detail: tx("One account for all your machines and your phone."),
+            detail: tx(
+              "New here? This also creates your account, one for all your machines and your phone.",
+            ),
           };
   const install = useSyncExternalStore(
     subscribeRelayClientInstallDialog,

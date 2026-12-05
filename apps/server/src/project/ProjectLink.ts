@@ -358,7 +358,9 @@ const make = Effect.gen(function* () {
           project.workspaceSettings?.coordinatorThreadId ??
           ThreadId.make(`project-coordinator:${project.id}`),
       };
-      return project.workspaceRoot.length <= LOGICAL_PROJECT_MEMBER_ROOT_MAX_LENGTH
+      // A project with no folder lists no folder for its copy.
+      return project.workspaceRoot !== null &&
+        project.workspaceRoot.length <= LOGICAL_PROJECT_MEMBER_ROOT_MAX_LENGTH
         ? { ...member, workspaceRoot: project.workspaceRoot }
         : member;
     });
@@ -455,6 +457,11 @@ const make = Effect.gen(function* () {
     );
 
   const fingerprintOf = (workspaceRoot: string) => fingerprintFolder(workspaceRoot);
+  /** The folder a link compares; a project with no folder cannot be linked yet (1647). */
+  const folderOf = (project: Pick<Project, "workspaceRoot">) =>
+    project.workspaceRoot === null
+      ? fail("invalid", "This project has no folder. Attach a folder first.")
+      : Effect.succeed(project.workspaceRoot);
 
   const fingerprint: ProjectLink["Service"]["fingerprint"] = (input) =>
     Effect.gen(function* () {
@@ -462,7 +469,7 @@ const make = Effect.gen(function* () {
         return yield* fail("invalid", "Give a project or a folder.");
       const workspaceRoot =
         input.projectId !== undefined
-          ? (yield* load(input.projectId)).workspaceRoot
+          ? yield* folderOf(yield* load(input.projectId))
           : input.workspaceRoot!;
       return { workspaceRoot, fingerprint: yield* fingerprintOf(workspaceRoot) };
     });
@@ -555,6 +562,7 @@ const make = Effect.gen(function* () {
       const project = yield* load(projectId);
       // Another machine never reads a personal assistant's goal, instructions or notes.
       yield* refusePersonal(project);
+      const workspaceRoot = yield* folderOf(project);
       const member = yield* selfMember(project);
       const { goal, instructions, notes, notesTruncated } = yield* readContent(projectId);
       const binding = project.workspaceSettings?.coordinatorBinding;
@@ -571,10 +579,10 @@ const make = Effect.gen(function* () {
       return {
         member,
         title: project.workspaceSettings?.logicalProject?.title ?? project.title,
-        workspaceRoot: project.workspaceRoot,
+        workspaceRoot,
         logicalProject: project.workspaceSettings?.logicalProject ?? null,
         coordinatorBinding: project.workspaceSettings?.coordinatorBinding ?? null,
-        fingerprint: yield* fingerprintOf(project.workspaceRoot),
+        fingerprint: yield* fingerprintOf(workspaceRoot),
         goal,
         instructions,
         notes: notes.map((note) => ({
@@ -598,6 +606,7 @@ const make = Effect.gen(function* () {
       input.projectId,
       Effect.gen(function* () {
         const project = yield* load(input.projectId);
+        const workspaceRoot = yield* folderOf(project);
         const kept = yield* selfMember(project);
         if (input.joining.environmentId === kept.environmentId) return yield* fail("same_machine");
         yield* requireEqualPeer(input);
@@ -631,7 +640,7 @@ const make = Effect.gen(function* () {
           // As commit will list it, so the joining copy records the kept copy's folder too.
           logicalProject: withOwnRoot(logicalProject, kept),
           coordinatorBinding: binding,
-          fingerprint: yield* fingerprintOf(project.workspaceRoot),
+          fingerprint: yield* fingerprintOf(workspaceRoot),
           adopted,
           ...(sharedIcon ? { sharedIcon } : {}),
         };
@@ -669,7 +678,7 @@ const make = Effect.gen(function* () {
         const refusal = linkRefusals(project, shell?.activeRunId != null).join;
         if (refusal) return yield* fail(refusal);
         if (options?.copiedFromKept !== true) {
-          const own = yield* fingerprintOf(project.workspaceRoot);
+          const own = yield* fingerprintOf(yield* folderOf(project));
           if (!compareFingerprints(own, input.keptFingerprint).rootMatches)
             return yield* fail("repository_mismatch", rootSummary(own, input.keptFingerprint));
         }

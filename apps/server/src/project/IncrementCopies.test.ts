@@ -5,7 +5,14 @@ import * as NodePath from "node:path";
 
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { copyBatches, rankCopies, type BoardGitRun, type CopyRank } from "./IncrementCopies.ts";
+import {
+  copyBatches,
+  rankCopies,
+  renumberedTo,
+  settledIndexOf,
+  type BoardGitRun,
+  type CopyRank,
+} from "./IncrementCopies.ts";
 import {
   commitAll,
   doneLedger,
@@ -205,7 +212,14 @@ describe("the newest copy of an increment", () => {
       source: { kind: "remote", name: "origin/main" },
       reviews: [{ model: "gpt-6.1-sol", verdict: "ship" }],
     });
-    expect(board.counts).toEqual({ planned: 0, active: 0, review: 1, done: 0 });
+    expect(board.counts).toEqual({
+      planned: 0,
+      active: 0,
+      review: 1,
+      done: 0,
+      parked: 0,
+      needsFix: 0,
+    });
     expect(board.notDone).toBe(1);
     expect(board.behind).toMatchObject({ ref: "origin/main", count: 1 });
     // The spec opens: a real, read-only file outside the repository.
@@ -237,7 +251,14 @@ describe("the newest copy of an increment", () => {
       },
     );
     const board = await readProjectBoard(root, { now: NOW, cacheDir });
-    expect(board.counts).toEqual({ planned: 0, active: 0, review: 0, done: 1 });
+    expect(board.counts).toEqual({
+      planned: 0,
+      active: 0,
+      review: 0,
+      done: 1,
+      parked: 0,
+      needsFix: 0,
+    });
     expect(board.notDone).toBe(0);
     expect(board.cards[0]).toMatchObject({
       incrementId: id,
@@ -890,5 +911,90 @@ describe("the newest copy of an increment", () => {
     calls.length = 0;
     expect(await read()).toEqual(firstRead);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("a folder renumbered since a worktree was cut", () => {
+  const A = "f8ea7a5f-2983-4efb-9493-b40662cb8e88";
+  const B = "0d0c1c7e-56a1-4a51-9d09-1f2f3a4b5c6d";
+
+  it("is proven by the same uuid under another name that is not a lower number", () => {
+    const index = settledIndexOf([
+      { id: "1543-recognize-copies", uuid: A },
+      { id: "1469-folder-copy", uuid: B },
+      { id: "1600-plain-notes", uuid: null },
+    ]);
+    expect(renumberedTo("1439-recognize-copies", A, index)).toBe("1543-recognize-copies");
+    // Renamed too: the uuid still tells.
+    expect(renumberedTo("1439-other-words", A, index)).toBe("1543-recognize-copies");
+    // The same folder is no renumber, and a renumber never moves down.
+    expect(renumberedTo("1543-recognize-copies", A, index)).toBeNull();
+    expect(renumberedTo("1700-recognize-copies", A, index)).toBeNull();
+    // A pair that shares a number but not a uuid: both are real.
+    expect(
+      renumberedTo("1469-search-pages", "aaaaaaaa-0000-4000-8000-000000000001", index),
+    ).toBeNull();
+    // A uuid that proves nothing is not overruled by the name.
+    expect(
+      renumberedTo("1439-recognize-copies", "aaaaaaaa-0000-4000-8000-000000000001", index),
+    ).toBeNull();
+    // No uuid: the same name under a higher number, never an equal or lower one.
+    expect(renumberedTo("1396-plain-notes", null, index)).toBe("1600-plain-notes");
+    expect(renumberedTo("1600-plain-notes", null, index)).toBeNull();
+    expect(renumberedTo("1601-plain-notes", null, index)).toBeNull();
+    expect(renumberedTo("1396-other-notes", null, index)).toBeNull();
+  });
+
+  it("leaves a stale worktree copy off the board and keeps real pairs", async () => {
+    const root = await repository("board-renumber-", roots);
+    await writeIncrement(root, "0439-recognize-copies", {
+      tasks: 2,
+      metadata: { status: "planned", uuid: A },
+    });
+    const first = commitAll(root, "first");
+    // The worktree was cut here, and keeps the old folder.
+    const lane = await worktree(root, "old-lane", first, roots);
+    // The project folder renumbered it, and holds a real pair on one number.
+    git(
+      root,
+      "mv",
+      ".specweave/increments/0439-recognize-copies",
+      ".specweave/increments/0543-recognize-copies",
+    );
+    await writeIncrement(root, "0543-recognize-copies", {
+      tasks: 2,
+      metadata: { status: "planned", uuid: A },
+    });
+    await writeIncrement(root, "0469-folder-copy", {
+      tasks: 1,
+      metadata: { status: "planned", uuid: B },
+    });
+    // Only in the worktree, and real: the other half of the pair, and new work.
+    await writeIncrement(lane, "0469-search-pages", {
+      tasks: 1,
+      metadata: { status: "planned", uuid: "aaaaaaaa-0000-4000-8000-000000000001" },
+    });
+    await writeIncrement(lane, "0600-new-in-a-thread", {
+      tasks: 1,
+      metadata: { status: "planned" },
+    });
+    const cacheDir = await cache();
+
+    const board = await readProjectBoard(root, { now: NOW, cacheDir });
+    expect(board.cards.map((card) => card.incrementId).toSorted()).toEqual([
+      "0469-folder-copy",
+      "0469-search-pages",
+      "0543-recognize-copies",
+      "0600-new-in-a-thread",
+    ]);
+    expect(board.notDone).toBe(4);
+    expect(board.counts.planned).toBe(4);
+    // The view of the stale folder answers as one that is gone.
+    const view = await readProjectBoardIncrement(root, {
+      incrementId: "0439-recognize-copies",
+      now: NOW,
+      cacheDir,
+    });
+    expect(view).toBeNull();
   });
 });

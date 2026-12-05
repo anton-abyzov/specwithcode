@@ -368,6 +368,10 @@ export const ServerProvider = Schema.Struct({
   lastKnownAuth: Schema.optionalKey(ServerProviderAuth),
   checkedAt: IsoDateTime,
   message: Schema.optional(TrimmedNonEmptyString),
+  /** Set until the background check of sign-in and models has answered. */
+  probing: Schema.optionalKey(Schema.Boolean),
+  /** Why a connected agent's session offered no models. */
+  noModelsReason: Schema.optionalKey(TrimmedNonEmptyString),
   // Optional for back-compat: every legacy producer omits this field and
   // an absent value is interpreted as `"available"` by consumers (see
   // `isProviderAvailable`). New `ProviderInstanceRegistry` outputs set it
@@ -393,6 +397,12 @@ export const ServerProvider = Schema.Struct({
   // Absent when the driver has no notion of subscription usage.
   usageLimits: Schema.optional(ServerProviderUsageLimits),
   versionAdvisory: Schema.optionalKey(ServerProviderVersionAdvisory),
+  /**
+   * ACP Registry agents only: the registry's version when it is newer than
+   * the prepared install, so Install / update agent can say "Update to vX".
+   * Absent when the install is current, and on older servers.
+   */
+  registryAvailableVersion: Schema.optionalKey(TrimmedNonEmptyString),
   compatibilityAdvisory: Schema.optionalKey(ServerProviderCompatibilityAdvisory),
   updateState: Schema.optionalKey(ServerProviderUpdateState),
 });

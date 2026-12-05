@@ -161,7 +161,7 @@ export function useProjectSyncMenu(input: {
   // A second folder of the project on the machine shown is not another machine.
   const elsewhere = input.copies.filter(
     (copy) =>
-      isProjectFolder(copy.folder) &&
+      (copy.folder === null || isProjectFolder(copy.folder)) &&
       copy.key !== current &&
       checkoutKeyEnvironmentId(copy.key) !== project.environmentId,
   );

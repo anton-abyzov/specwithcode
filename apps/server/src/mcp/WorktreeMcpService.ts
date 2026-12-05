@@ -130,7 +130,16 @@ const make = Effect.gen(function* () {
                 `Project '${projectId}' was not found for thread '${scope.thread.threadId}'.`,
               ),
             ),
-          onSome: Effect.succeed,
+          onSome: (project) =>
+            // Worktrees branch from the project's own folder; a project with no folder has none.
+            project.workspaceRoot === null
+              ? Effect.fail(
+                  failure(
+                    "invalid_request",
+                    `Project '${projectId}' has no folder. Attach a folder first.`,
+                  ),
+                )
+              : Effect.succeed({ ...project, workspaceRoot: project.workspaceRoot }),
         }),
       ),
     );

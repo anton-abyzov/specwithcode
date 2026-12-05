@@ -95,14 +95,14 @@ describe("the worktree sweep", () => {
             branch: "shared-done",
             state: "settled",
           });
-          // Sub-chats are open in their own right; their last runs ended.
+          // Sub-chats are open in their own right; their last runs ended past the reopen window.
           yield* f.addChat({
             id: "review-done",
             folder: done,
             branch: "shared-done",
             state: "open",
             parent: "worker-done",
-            shell: { status: "completed", latestRunCompletedAt: at(-HOUR_MS) },
+            shell: { status: "completed", latestRunCompletedAt: at(-49 * HOUR_MS) },
           });
           yield* f.addChat({
             id: "review-of-review",
@@ -163,15 +163,15 @@ describe("the worktree sweep", () => {
         }),
     );
 
-    sweepTest("removes an open chat's merged folder only after six quiet hours", () =>
+    sweepTest("removes an open chat's merged folder only after two quiet days", () =>
       Effect.gen(function* () {
         const f = yield* sweepFixture;
         yield* TestClock.setTime(NOW_MS);
-        const fiveHours = yield* f.addWorktree("open-5h");
-        const sevenHours = yield* f.addWorktree("open-7h");
+        const recent = yield* f.addWorktree("open-47h");
+        const expired = yield* f.addWorktree("open-49h");
         for (const [folder, quietHours] of [
-          [fiveHours, 5],
-          [sevenHours, 7],
+          [recent, 47],
+          [expired, 49],
         ] as const)
           yield* f.addChat({
             id: `open-${quietHours}h`,
@@ -187,17 +187,85 @@ describe("the worktree sweep", () => {
             },
           });
         const result = yield* f.sweep("apply");
-        expect(f.reasons(result.items, [fiveHours, sevenHours])).toEqual([
+        expect(f.reasons(result.items, [recent, expired])).toEqual([
           "keep:recent",
           "remove:merged",
         ]);
-        expect(f.removed).toEqual([sevenHours]);
+        expect(f.removed).toEqual([expired]);
 
-        // An hour later the other one has been quiet for six hours too.
+        // An hour later the other one has been quiet for two days too.
         yield* TestClock.adjust("61 minutes");
         yield* f.sweep("apply");
-        expect(f.removed).toEqual([sevenHours, fiveHours]);
+        expect(f.removed).toEqual([expired, recent]);
       }),
+    );
+
+    sweepTest(
+      "reports verified merged or closed open-chat PRs as recent inside 48 hours and keeps unverified/open ones as open",
+      () =>
+        Effect.gen(function* () {
+          const f = yield* sweepFixture;
+          yield* TestClock.setTime(NOW_MS);
+          const mergedFolder = yield* f.addWorktree("open-recent-merged");
+          const closedFolder = yield* f.addWorktree("open-recent-closed");
+          const staleOpenFolder = yield* f.addWorktree("open-recent-stale");
+          const activeFolder = yield* f.addWorktree("open-recent-active");
+
+          const askedBranches: Array<string> = [];
+          f.hooks.pullRequest = (branch) => {
+            askedBranches.push(branch);
+            if (branch === "open-recent-merged") return "merged";
+            if (branch === "open-recent-closed") return "closed";
+            return "open";
+          };
+
+          for (const [id, folder, branch, pullRequests] of [
+            [
+              "open-recent-merged",
+              mergedFolder,
+              "open-recent-merged",
+              [{ snapshot: { state: "merged" } }],
+            ],
+            [
+              "open-recent-closed",
+              closedFolder,
+              "open-recent-closed",
+              [{ snapshot: { state: "closed" } }],
+            ],
+            [
+              "open-recent-stale",
+              staleOpenFolder,
+              "open-recent-stale",
+              [{ snapshot: { state: "merged" } }],
+            ],
+            ["open-recent-active", activeFolder, "open-recent-active", []],
+          ] as const) {
+            yield* f.addChat({
+              id,
+              folder,
+              branch,
+              state: "open",
+              shell: {
+                latestRunCompletedAt: at(-24 * HOUR_MS),
+                pullRequests: pullRequests as unknown as OrchestrationV2ThreadShell["pullRequests"],
+              },
+            });
+          }
+
+          const plan = yield* f.sweep("plan");
+          expect(
+            f.reasons(plan.items, [mergedFolder, closedFolder, staleOpenFolder, activeFolder]),
+          ).toEqual(["keep:recent", "keep:recent", "keep:open", "keep:open"]);
+          // Active open chat without a finished PR snapshot must not query the host.
+          expect(askedBranches).not.toContain("open-recent-active");
+          expect(askedBranches).toEqual(
+            expect.arrayContaining([
+              "open-recent-merged",
+              "open-recent-closed",
+              "open-recent-stale",
+            ]),
+          );
+        }),
     );
 
     sweepTest("asks the host once per branch head, however often sweeps and plans run", () =>
@@ -210,7 +278,7 @@ describe("the worktree sweep", () => {
           folder,
           branch: "open-quiet",
           state: "open",
-          shell: { latestRunCompletedAt: at(-7 * HOUR_MS) },
+          shell: { latestRunCompletedAt: at(-49 * HOUR_MS) },
         });
         let asked = 0;
         let answer: "open" | "merged" = "open";
@@ -250,7 +318,7 @@ describe("the worktree sweep", () => {
             folder,
             branch: "open-synced",
             state: "open" as const,
-            shell: { latestRunCompletedAt: at(-7 * HOUR_MS) },
+            shell: { latestRunCompletedAt: at(-49 * HOUR_MS) },
           };
           yield* f.addChat(chat);
           let asked = 0;
@@ -286,7 +354,7 @@ describe("the worktree sweep", () => {
           folder,
           branch: "open-offline",
           state: "open",
-          shell: { latestRunCompletedAt: at(-7 * HOUR_MS) },
+          shell: { latestRunCompletedAt: at(-49 * HOUR_MS) },
         });
         let asked = 0;
         f.hooks.pullRequest = () => {
@@ -690,6 +758,7 @@ describe("the worktree sweep", () => {
       "reads this machine's processes and removes a finished folder no process works in",
       () =>
         Effect.gen(function* () {
+          yield* TestClock.setTime(NOW_MS);
           const f = yield* sweepFixture;
           f.hooks.processCwds = "system";
           const finished = yield* f.addWorktree("system-processes");
@@ -793,6 +862,144 @@ describe("the worktree sweep", () => {
         expect(f.removed).toEqual([]);
         expect(yield* f.fs.readFileString(f.path.join(media, "shot.png"))).toBe("png bytes");
       }),
+    );
+
+    sweepTest("keeps a resolved folder for two quiet days, then removes it", () =>
+      Effect.gen(function* () {
+        const f = yield* sweepFixture;
+        const folder = yield* f.addWorktree("resolved-recent");
+        yield* f.addChat({
+          id: "resolved-recent",
+          folder,
+          branch: "resolved-recent",
+          state: "settled",
+          shell: { latestRunCompletedAt: at(-47 * HOUR_MS) },
+        });
+        expect(f.reasons((yield* f.sweep("apply")).items, [folder])).toEqual(["keep:recent"]);
+        expect(yield* f.fs.exists(folder)).toBe(true);
+
+        yield* TestClock.adjust("61 minutes");
+        expect(f.reasons((yield* f.sweep("apply")).items, [folder])).toEqual(["remove:resolved"]);
+        expect(yield* f.fs.exists(folder)).toBe(false);
+      }),
+    );
+
+    sweepTest(
+      "prunes gitignored node_modules inside kept finished worktrees after two quiet days while keeping the worktree and other files",
+      () =>
+        Effect.gen(function* () {
+          const f = yield* sweepFixture;
+          f.hooks.settings = {
+            ...f.hooks.settings,
+            projectSettingsOverrides: {
+              [OFF_PROJECT_ID]: { worktreeCleanup: { mode: "off" } },
+            } as ServerSettings["projectSettingsOverrides"],
+          };
+          yield* f.fs.writeFileString(
+            f.path.join(f.repo, ".git", "info", "exclude"),
+            "node_modules/\n.env\n",
+          );
+          const seedDeps = (folder: string) =>
+            Effect.gen(function* () {
+              yield* f.fs.makeDirectory(f.path.join(folder, "node_modules", "dep"), {
+                recursive: true,
+              });
+              yield* f.fs.writeFileString(
+                f.path.join(folder, "node_modules", "dep", "index.js"),
+                "module.exports = 1;\n",
+              );
+              yield* f.fs.makeDirectory(
+                f.path.join(folder, "packages", "app", "node_modules", "pkg"),
+                { recursive: true },
+              );
+              yield* f.fs.writeFileString(
+                f.path.join(folder, "packages", "app", "node_modules", "pkg", "index.js"),
+                "module.exports = 2;\n",
+              );
+              yield* f.fs.writeFileString(f.path.join(folder, ".env"), "SECRET=keep\n");
+              yield* f.fs.writeFileString(f.path.join(folder, "notes.txt"), "untracked\n");
+            });
+
+          // Kept resolved chat quiet >= 48h (unpushed commit + .env + untracked): dependencies prune.
+          const oldKept = yield* f.addWorktree("dep-prune-old");
+          yield* f.commit(oldKept, "local.txt");
+          yield* seedDeps(oldKept);
+          yield* f.addChat({
+            id: "dep-prune-old",
+            folder: oldKept,
+            branch: "dep-prune-old",
+            state: "settled",
+            shell: { latestRunCompletedAt: at(-49 * HOUR_MS) },
+          });
+
+          // Kept archived chat quiet < 48h: dependencies stay.
+          const recentKept = yield* f.addWorktree("dep-prune-recent");
+          yield* f.commit(recentKept, "local.txt");
+          yield* seedDeps(recentKept);
+          yield* f.addChat({
+            id: "dep-prune-recent",
+            folder: recentKept,
+            branch: "dep-prune-recent",
+            state: "archived",
+            shell: { latestRunCompletedAt: at(-47 * HOUR_MS) },
+          });
+
+          // Open chat quiet >= 48h: dependencies stay.
+          const openChat = yield* f.addWorktree("dep-prune-open");
+          yield* f.commit(openChat, "local.txt");
+          yield* seedDeps(openChat);
+          yield* f.addChat({
+            id: "dep-prune-open",
+            folder: openChat,
+            branch: "dep-prune-open",
+            state: "open",
+            shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
+          });
+
+          // Project with cleanup off: dependencies stay.
+          const offProject = yield* f.addWorktree("dep-prune-off");
+          yield* f.commit(offProject, "local.txt");
+          yield* seedDeps(offProject);
+          yield* f.addChat({
+            id: "dep-prune-off",
+            projectId: OFF_PROJECT_ID,
+            folder: offProject,
+            branch: "dep-prune-off",
+            state: "settled",
+            shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
+          });
+
+          // Plan mode is strictly read-only.
+          yield* f.sweep("plan");
+          expect(yield* f.fs.exists(f.path.join(oldKept, "node_modules"))).toBe(true);
+
+          const applied = yield* f.sweep("apply");
+          expect(f.reasons(applied.items, [oldKept, recentKept, openChat, offProject])).toEqual([
+            "keep:changes",
+            "keep:recent",
+            "keep:changes",
+            "keep:no-rule",
+          ]);
+          expect(f.removed).toEqual([]);
+          // Only oldKept's node_modules were pruned (on hosts that can verify open files);
+          // its worktree, .env, and untracked files stay.
+          expect(yield* f.fs.exists(oldKept)).toBe(true);
+          expect(yield* f.fs.exists(f.path.join(oldKept, "node_modules"))).toBe(
+            HostProcessPlatform.defaultValue() === "win32",
+          );
+          expect(yield* f.fs.exists(f.path.join(oldKept, "packages", "app", "node_modules"))).toBe(
+            HostProcessPlatform.defaultValue() === "win32",
+          );
+          expect(yield* f.fs.readFileString(f.path.join(oldKept, ".env"))).toBe("SECRET=keep\n");
+          expect(yield* f.fs.readFileString(f.path.join(oldKept, "notes.txt"))).toBe("untracked\n");
+          // All others kept their node_modules untouched.
+          for (const untouched of [recentKept, openChat, offProject]) {
+            expect(yield* f.fs.exists(f.path.join(untouched, "node_modules"))).toBe(true);
+            expect(
+              yield* f.fs.exists(f.path.join(untouched, "packages", "app", "node_modules")),
+            ).toBe(true);
+          }
+        }),
     );
   });
 });

@@ -117,6 +117,9 @@ export function acpRegistryCredentialBindingKey(input: {
   return home === defaultHome ? base : `${base}:${home}`;
 }
 
+/** As long as GitHub's device code stays valid. */
+export const COPILOT_SIGN_IN_TIMEOUT_MS = 15 * 60 * 1_000;
+
 const MAX_AGENT_REASON_LENGTH = 300;
 const MAX_AGENT_REASON_INPUT = 4_000;
 
@@ -624,6 +627,11 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
       if (!options.settings.enabled)
         return yield* setupFailure("start", "Enable this provider before signing in.", "disabled");
       let savedCredential: AcpRegistryCredential | undefined;
+      // Background checks wait while the agent starts, not while a person signs in.
+      const foreground = <X, E, R>(effect: Effect.Effect<X, E, R>) =>
+        Option.isSome(coordinator)
+          ? coordinator.value.withForegroundStartup(agentKey, effect)
+          : effect;
       const login = Effect.scoped(
         Effect.gen(function* () {
           const resolved = yield* resolve;
@@ -658,13 +666,11 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
                 : ({ action: "decline" } as const);
             }),
           );
-          const initialized = yield* runtime
-            .initialize()
-            .pipe(
-              Effect.mapError((cause) =>
-                failure("start", "Could not initialize the selected ACP agent.", cause),
-              ),
-            );
+          const initialized = yield* foreground(runtime.initialize()).pipe(
+            Effect.mapError((cause) =>
+              failure("start", "Could not initialize the selected ACP agent.", cause),
+            ),
+          );
           const method = initialized.authMethods?.find((method) => method.id === methodId);
           if (!method)
             return yield* failure("start", "The agent no longer advertises this sign-in method.");
@@ -675,147 +681,167 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
             // the ACP process reads the credentials its login command persisted.
             const verifiedRuntime = yield* makeRuntime(resolved.spawn);
             yield* context.verifying;
-            yield* verifiedRuntime
-              .start()
-              .pipe(
-                Effect.mapError((cause) =>
-                  failure(
-                    "verify",
-                    "The provider could not create a session after terminal sign-in.",
-                    cause,
-                  ),
+            yield* foreground(verifiedRuntime.start()).pipe(
+              Effect.mapError((cause) =>
+                failure(
+                  "verify",
+                  "The provider could not create a session after terminal sign-in.",
+                  cause,
                 ),
-              );
-          } else if (options.saveCredential && acpApiKeyCredential(method)) {
-            const credential = acpApiKeyCredential(method)!;
-            if (!runtime.authenticate)
-              return yield* failure("start", "This runtime does not support explicit ACP sign-in.");
-            // A key already set for this instance or machine is used as is.
-            if ((options.environment[credential.env]?.trim() ?? "").length > 0) {
-              yield* context.verifying;
-              yield* runtime
-                .authenticate(methodId)
-                .pipe(
-                  Effect.mapError(() =>
-                    failure(
-                      "verify",
-                      `${credential.label} did not accept the ${credential.env} already set on this machine.`,
+              ),
+            );
+            return;
+          }
+          yield* foreground(
+            Effect.gen(function* () {
+              if (options.saveCredential && acpApiKeyCredential(method)) {
+                const credential = acpApiKeyCredential(method)!;
+                if (!runtime.authenticate)
+                  return yield* failure(
+                    "start",
+                    "This runtime does not support explicit ACP sign-in.",
+                  );
+                // A key already set for this instance or machine is used as is.
+                if ((options.environment[credential.env]?.trim() ?? "").length > 0) {
+                  yield* context.verifying;
+                  yield* runtime
+                    .authenticate(methodId)
+                    .pipe(
+                      Effect.mapError(() =>
+                        failure(
+                          "verify",
+                          `${credential.label} did not accept the ${credential.env} already set on this machine.`,
+                        ),
+                      ),
+                    );
+                  yield* runtime
+                    .start()
+                    .pipe(
+                      Effect.mapError(() =>
+                        failure(
+                          "verify",
+                          "The provider could not create a session with this API key.",
+                        ),
+                      ),
+                    );
+                  // Later sessions sign in with the saved method; without it they
+                  // fall back to the agent's first method (a browser login for Gemini).
+                  if (options.settings.authMethodId !== methodId)
+                    savedCredential = {
+                      envName: credential.env,
+                      value: options.environment[credential.env]!.trim(),
+                      authMethodId: methodId,
+                      keepEnvironment: true,
+                    };
+                  return;
+                }
+                // Accepting a key switches the agent's sign-in mode on this machine,
+                // so nothing is sent unless the key can be saved afterwards.
+                if (options.canSaveCredential && !(yield* options.canSaveCredential))
+                  return yield* failure(
+                    "start",
+                    "This provider is no longer set up on this machine. Refresh and try again.",
+                  );
+                const submitted = yield* Deferred.make<string>();
+                yield* context.setInteraction(
+                  {
+                    type: "credentials",
+                    id: "api-key",
+                    fields: [
+                      { name: "api_key", label: `${credential.label} API key`, secret: true },
+                    ],
+                  },
+                  (response) => {
+                    if (response.type !== "credentials") return Effect.void;
+                    const value = response.values.api_key?.trim() ?? "";
+                    return value.length === 0
+                      ? Effect.fail(failure("respond", "Enter an API key."))
+                      : Deferred.succeed(submitted, value).pipe(Effect.asVoid);
+                  },
+                );
+                const apiKey = yield* Deferred.await(submitted);
+                // The instance can be removed while the prompt is open.
+                if (options.canSaveCredential && !(yield* options.canSaveCredential))
+                  return yield* failure(
+                    "start",
+                    "This provider is no longer set up on this machine. Refresh and try again.",
+                  );
+                yield* context.verifying;
+                // The agent keeps the key in memory for this connection only. The
+                // error cause is dropped so an agent echo of the key is never logged.
+                yield* runtime
+                  .authenticate(methodId, { "api-key": apiKey })
+                  .pipe(
+                    Effect.mapError(() =>
+                      failure("verify", `${credential.label} did not accept this API key.`),
                     ),
-                  ),
-                );
-              yield* runtime
-                .start()
-                .pipe(
-                  Effect.mapError(() =>
-                    failure("verify", "The provider could not create a session with this API key."),
-                  ),
-                );
-              // Later sessions sign in with the saved method; without it they
-              // fall back to the agent's first method (a browser login for Gemini).
-              if (options.settings.authMethodId !== methodId)
+                  );
+                yield* runtime
+                  .start()
+                  .pipe(
+                    Effect.mapError(() =>
+                      failure(
+                        "verify",
+                        "The provider could not create a session with this API key.",
+                      ),
+                    ),
+                  );
                 savedCredential = {
                   envName: credential.env,
-                  value: options.environment[credential.env]!.trim(),
+                  value: apiKey,
                   authMethodId: methodId,
-                  keepEnvironment: true,
                 };
-              return;
-            }
-            // Accepting a key switches the agent's sign-in mode on this machine,
-            // so nothing is sent unless the key can be saved afterwards.
-            if (options.canSaveCredential && !(yield* options.canSaveCredential))
-              return yield* failure(
-                "start",
-                "This provider is no longer set up on this machine. Refresh and try again.",
-              );
-            const submitted = yield* Deferred.make<string>();
-            yield* context.setInteraction(
-              {
-                type: "credentials",
-                id: "api-key",
-                fields: [{ name: "api_key", label: `${credential.label} API key`, secret: true }],
-              },
-              (response) => {
-                if (response.type !== "credentials") return Effect.void;
-                const value = response.values.api_key?.trim() ?? "";
-                return value.length === 0
-                  ? Effect.fail(failure("respond", "Enter an API key."))
-                  : Deferred.succeed(submitted, value).pipe(Effect.asVoid);
-              },
-            );
-            const apiKey = yield* Deferred.await(submitted);
-            // The instance can be removed while the prompt is open.
-            if (options.canSaveCredential && !(yield* options.canSaveCredential))
-              return yield* failure(
-                "start",
-                "This provider is no longer set up on this machine. Refresh and try again.",
-              );
-            yield* context.verifying;
-            // The agent keeps the key in memory for this connection only. The
-            // error cause is dropped so an agent echo of the key is never logged.
-            yield* runtime
-              .authenticate(methodId, { "api-key": apiKey })
-              .pipe(
-                Effect.mapError(() =>
-                  failure("verify", `${credential.label} did not accept this API key.`),
-                ),
-              );
-            yield* runtime
-              .start()
-              .pipe(
-                Effect.mapError(() =>
-                  failure("verify", "The provider could not create a session with this API key."),
-                ),
-              );
-            savedCredential = { envName: credential.env, value: apiKey, authMethodId: methodId };
-          } else {
-            if (method.type === undefined || method.type === "agent") {
-              if (!runtime.authenticate)
-                return yield* failure(
-                  "start",
-                  "This runtime does not support explicit ACP sign-in.",
-                );
-              yield* runtime.authenticate(methodId).pipe(
-                Effect.tapError((cause) => {
-                  const reason = acpAgentSignInReason(cause);
-                  // The reason is the agent's own, already cleaned of account
-                  // data; without this line it would exist nowhere.
-                  return Effect.logWarning("ACP agent did not complete sign-in", {
-                    agentId: agentKey,
-                    methodId,
-                    kind: errorTag(cause),
-                    ...(reason === undefined ? {} : { reason }),
-                  });
-                }),
-                Effect.mapError((cause) =>
-                  failure(
-                    "start",
-                    acpAgentSignInFailureMessage(resolved.agent?.name ?? "The ACP agent", cause),
-                    cause,
-                  ),
-                ),
-              );
-            }
-            // Legacy env_var methods use the secret-backed environment fields in
-            // provider settings. Never send their ID to authenticate.
-            yield* context.verifying;
-            yield* runtime
-              .start()
-              .pipe(
-                Effect.mapError((cause) =>
-                  failure(
-                    "verify",
-                    "The provider could not create a session after sign-in.",
-                    cause,
-                  ),
-                ),
-              );
-          }
+              } else {
+                if (method.type === undefined || method.type === "agent") {
+                  if (!runtime.authenticate)
+                    return yield* failure(
+                      "start",
+                      "This runtime does not support explicit ACP sign-in.",
+                    );
+                  yield* runtime.authenticate(methodId).pipe(
+                    Effect.tapError((cause) => {
+                      const reason = acpAgentSignInReason(cause);
+                      // The reason is the agent's own, already cleaned of account
+                      // data; without this line it would exist nowhere.
+                      return Effect.logWarning("ACP agent did not complete sign-in", {
+                        agentId: agentKey,
+                        methodId,
+                        kind: errorTag(cause),
+                        ...(reason === undefined ? {} : { reason }),
+                      });
+                    }),
+                    Effect.mapError((cause) =>
+                      failure(
+                        "start",
+                        acpAgentSignInFailureMessage(
+                          resolved.agent?.name ?? "The ACP agent",
+                          cause,
+                        ),
+                        cause,
+                      ),
+                    ),
+                  );
+                }
+                // Legacy env_var methods use the secret-backed environment fields in
+                // provider settings. Never send their ID to authenticate.
+                yield* context.verifying;
+                yield* runtime
+                  .start()
+                  .pipe(
+                    Effect.mapError((cause) =>
+                      failure(
+                        "verify",
+                        "The provider could not create a session after sign-in.",
+                        cause,
+                      ),
+                    ),
+                  );
+              }
+            }),
+          );
         }),
       );
-      yield* Option.isSome(coordinator)
-        ? coordinator.value.withForegroundStartup(agentKey, login)
-        : login;
+      yield* login;
       // Saving changes provider settings, which rebuilds this instance, so it
       // runs only after the key is verified.
       // The save rebuilds this instance and the rebuilt one owns the sign-in
@@ -866,6 +892,8 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
       }),
     },
     methods,
+    // GitHub's device code lasts 15 minutes, and a company sign-in can need most of it.
+    ...(isCopilotAgent ? { timeoutMs: COPILOT_SIGN_IN_TIMEOUT_MS } : {}),
     ...(options.settings.authMethodId ? { defaultMethodId: options.settings.authMethodId } : {}),
     authenticate,
     logout: signOut,

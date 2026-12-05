@@ -339,9 +339,24 @@ describe("specweaveCoordinatorKeys", () => {
       specweaveCoordinatorKeys({
         turnItems: [
           { id: "m", type: "user_message", status: "completed" },
-          { id: "t", type: "dynamic_tool", toolName: "studio-code.delegate_task", status: "completed" },
-          { id: "r", type: "dynamic_tool", toolName: "studio-code.task_status", status: "completed" },
-          { id: "u", type: "dynamic_tool", toolName: "mcp__studio-code__delegate_task", status: "running" },
+          {
+            id: "t",
+            type: "dynamic_tool",
+            toolName: "studio-code.delegate_task",
+            status: "completed",
+          },
+          {
+            id: "r",
+            type: "dynamic_tool",
+            toolName: "studio-code.task_status",
+            status: "completed",
+          },
+          {
+            id: "u",
+            type: "dynamic_tool",
+            toolName: "mcp__studio-code__delegate_task",
+            status: "running",
+          },
         ],
         messages: [
           { role: "user", createdAt: "2026-11-18T09:00:00Z", createdBy: "user" },

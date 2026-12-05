@@ -340,6 +340,11 @@ export const make = Effect.gen(function* () {
     folder: string,
   ) {
     if (!path.isAbsolute(folder)) return yield* failure(`Pass an absolute folder, not ${folder}.`);
+    const workspaceRoot = project.workspaceRoot;
+    if (workspaceRoot === null)
+      return yield* failure(
+        `"${project.title}" has no folder yet. Attach its main folder first; more folders are approved next to it.`,
+      );
     const canonical = yield* fs
       .realPath(folder)
       .pipe(Effect.mapError(() => failure(`${folder} does not exist on this machine.`)));
@@ -352,9 +357,7 @@ export const make = Effect.gen(function* () {
         `${canonical} cannot be approved: it is the home folder, the filesystem root, or holds credentials or app data such as ~/.ssh.`,
       );
     const environment = project.workspaceSettings?.environment ?? DEFAULT_PROJECT_ENVIRONMENT;
-    const root = yield* fs
-      .realPath(project.workspaceRoot)
-      .pipe(Effect.orElseSucceed(() => project.workspaceRoot));
+    const root = yield* fs.realPath(workspaceRoot).pipe(Effect.orElseSucceed(() => workspaceRoot));
     // Compared by filesystem identity: another spelling or mount of a reachable folder is
     // caught, and a distinct folder on a case-sensitive volume is not refused.
     const reachable = yield* Effect.tryPromise(() =>
@@ -371,19 +374,14 @@ export const make = Effect.gen(function* () {
         `"${project.title}" already has ${MAX_APPROVED_FOLDERS} approved folders, the limit. The user can remove one in project settings first.`,
       );
     // Saving would refuse a saved folder that moved, so refuse before asking the user.
-    yield* normalizeProjectEnvironment(
-      project.id,
-      project.workspaceRoot,
-      environment,
-      environment,
-    ).pipe(
+    yield* normalizeProjectEnvironment(project.id, workspaceRoot, environment, environment).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
       Effect.mapError((error) =>
         failure(`${canonical} cannot be approved for "${project.title}" yet. ${error.message}`),
       ),
     );
-    const resolved = yield* resolveProjectEnvironment(project.id, project.workspaceRoot, {
+    const resolved = yield* resolveProjectEnvironment(project.id, workspaceRoot, {
       ...environment,
       additionalFolders: [...environment.additionalFolders, folder],
     }).pipe(
@@ -754,10 +752,10 @@ export const make = Effect.gen(function* () {
           confirmPlanningImpact: true,
           approvalRequestId,
         });
-        return `Changed the folder of ${name} from ${changed.previousRoot} to ${changed.project.workspaceRoot}. ${folderThreadsText(
+        return `Changed the folder of ${name} from ${changed.previousRoot ?? "no folder"} to ${changed.project.workspaceRoot ?? "no folder"}. ${folderThreadsText(
           {
             from: changed.previousRoot,
-            to: changed.project.workspaceRoot,
+            to: changed.project.workspaceRoot ?? "no folder",
             keptInPlace: changed.keptInPlace,
             reboundWorktrees: changed.reboundWorktrees,
             done: true,

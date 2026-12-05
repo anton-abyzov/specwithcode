@@ -7,6 +7,7 @@ import * as Redacted from "effect/Redacted";
 import * as RelayConfiguration from "../Config.ts";
 import * as RelayDb from "../db.ts";
 import {
+  relayConnectEntitlements,
   relayConnectPromos,
   relayEnvironmentLinks,
   relayManagedTunnelLimits,
@@ -89,14 +90,14 @@ describe("ManagedTunnelLimits", () => {
     Effect.gen(function* () {
       expect(ManagedTunnelLimits.DEFAULT_MANAGED_TUNNEL_LIMIT).toBe(3);
       yield* setPromo({ grantsOpen: false });
-      expect(yield* resolve("user-1")).toEqual({ maxTunnels: 3, source: "free" });
+      expect(yield* resolve("user-1")).toMatchObject({ maxTunnels: 3, source: "free" });
     }).pipe(Effect.provide(layer())),
   );
 
   it.effect("uses the configured free limit", () =>
     Effect.gen(function* () {
       yield* setPromo({ seatCap: 0 });
-      expect(yield* resolve("user-1")).toEqual({ maxTunnels: 4, source: "free" });
+      expect(yield* resolve("user-1")).toMatchObject({ maxTunnels: 4, source: "free" });
     }).pipe(Effect.provide(layer({ connectFreeTunnelLimit: 4 }))),
   );
 
@@ -104,11 +105,11 @@ describe("ManagedTunnelLimits", () => {
     Effect.gen(function* () {
       // The seat is granted after the first link succeeds, so the limit for
       // that link already reflects it.
-      expect(yield* resolve("new-user")).toEqual({ maxTunnels: 10, source: "founder" });
+      expect(yield* resolve("new-user")).toMatchObject({ maxTunnels: 10, source: "founder" });
       yield* setPromo({ seatCap: 1 });
       yield* ensure("first");
-      expect(yield* resolve("first")).toEqual({ maxTunnels: 10, source: "founder" });
-      expect(yield* resolve("new-user")).toEqual({ maxTunnels: 3, source: "free" });
+      expect(yield* resolve("first")).toMatchObject({ maxTunnels: 10, source: "founder" });
+      expect(yield* resolve("new-user")).toMatchObject({ maxTunnels: 3, source: "free" });
     }).pipe(Effect.provide(layer())),
   );
 
@@ -116,15 +117,15 @@ describe("ManagedTunnelLimits", () => {
     Effect.gen(function* () {
       yield* ensure("founder");
       yield* setPromo({ seatCap: 300, seatsGranted: 400 });
-      expect(yield* resolve("founder")).toEqual({ maxTunnels: 10, source: "founder" });
-      expect(yield* resolve("new-user")).toEqual({ maxTunnels: 3, source: "free" });
+      expect(yield* resolve("founder")).toMatchObject({ maxTunnels: 10, source: "founder" });
+      expect(yield* resolve("new-user")).toMatchObject({ maxTunnels: 3, source: "free" });
     }).pipe(Effect.provide(layer())),
   );
 
   it.effect("gives founders the promo's founder limit", () =>
     Effect.gen(function* () {
       yield* ensure("founder");
-      expect(yield* resolve("founder")).toEqual({ maxTunnels: 10, source: "founder" });
+      expect(yield* resolve("founder")).toMatchObject({ maxTunnels: 10, source: "founder" });
 
       const db = yield* RelayDb.RelayDb;
       yield* db
@@ -132,9 +133,9 @@ describe("ManagedTunnelLimits", () => {
         .set({ founderTunnelLimit: 12, grantsOpen: false })
         .where(eq(relayConnectPromos.id, ConnectAccounts.FOUNDERS_PROMO_ID));
       // Closing grants keeps existing founders on the founder limit.
-      expect(yield* resolve("founder")).toEqual({ maxTunnels: 12, source: "founder" });
+      expect(yield* resolve("founder")).toMatchObject({ maxTunnels: 12, source: "founder" });
       yield* ensure("late");
-      expect(yield* resolve("late")).toEqual({ maxTunnels: 3, source: "free" });
+      expect(yield* resolve("late")).toMatchObject({ maxTunnels: 3, source: "free" });
     }).pipe(Effect.provide(layer())),
   );
 
@@ -143,8 +144,8 @@ describe("ManagedTunnelLimits", () => {
       yield* ensure("founder");
       yield* setOverride("founder", 1);
       yield* setOverride("someone", 25);
-      expect(yield* resolve("founder")).toEqual({ maxTunnels: 1, source: "override" });
-      expect(yield* resolve("someone")).toEqual({ maxTunnels: 25, source: "override" });
+      expect(yield* resolve("founder")).toMatchObject({ maxTunnels: 1, source: "override" });
+      expect(yield* resolve("someone")).toMatchObject({ maxTunnels: 25, source: "override" });
     }).pipe(Effect.provide(layer())),
   );
 
@@ -153,13 +154,13 @@ describe("ManagedTunnelLimits", () => {
       yield* ensure("founder");
       yield* setOverride("owner", 3, true);
       yield* setOverride("founder", 2, true);
-      expect(yield* resolve("owner")).toEqual({ maxTunnels: null, source: "override" });
-      expect(yield* resolve("founder")).toEqual({ maxTunnels: null, source: "override" });
+      expect(yield* resolve("owner")).toMatchObject({ maxTunnels: null, source: "override" });
+      expect(yield* resolve("founder")).toMatchObject({ maxTunnels: null, source: "override" });
       expect(ManagedTunnelLimits.toManagedTunnelPolicy(yield* resolve("owner"))).toEqual({
         kind: "unlimited",
       });
       yield* setPromo({ grantsOpen: false });
-      expect(yield* resolve("other")).toEqual({ maxTunnels: 3, source: "free" });
+      expect(yield* resolve("other")).toMatchObject({ maxTunnels: 3, source: "free" });
       expect(ManagedTunnelLimits.toManagedTunnelPolicy(yield* resolve("other"))).toEqual({
         kind: "limited",
         maxTunnels: 3,
@@ -208,4 +209,63 @@ describe("ManagedTunnelLimits", () => {
       ),
     );
   });
+
+  const entitle = (userId: string, extraLinks: number, periodEnd: string | null, id = userId) =>
+    Effect.gen(function* () {
+      const db = yield* RelayDb.RelayDb;
+      yield* db.insert(relayConnectEntitlements).values({
+        id: `ent-${id}`,
+        userId,
+        extraLinks,
+        source: "manual",
+        periodEnd,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+
+  it.effect("adds paid links on top of max(founder, free)", () =>
+    Effect.gen(function* () {
+      yield* ensure("founder");
+      yield* setPromo({ grantsOpen: false });
+      yield* entitle("founder", 2, null);
+      yield* entitle("free-user", 1, null);
+      // A founder who buys links gets them on top of 10, not inside it.
+      expect(yield* resolve("founder")).toEqual({
+        maxTunnels: 12,
+        source: "founder",
+        freeTunnels: 10,
+        paidTunnels: 2,
+      });
+      expect(yield* resolve("free-user")).toEqual({
+        maxTunnels: 4,
+        source: "free",
+        freeTunnels: 3,
+        paidTunnels: 1,
+      });
+    }).pipe(Effect.provide(layer())),
+  );
+
+  it.effect("stops counting extra links once their period has ended", () =>
+    Effect.gen(function* () {
+      yield* setPromo({ grantsOpen: false });
+      // The test clock starts in 1970.
+      yield* entitle("lapsed", 5, "1969-12-31T00:00:00.000Z", "a");
+      yield* entitle("lapsed", 1, "2999-01-01T00:00:00.000Z", "b");
+      expect(yield* resolve("lapsed")).toMatchObject({ maxTunnels: 4, paidTunnels: 1 });
+    }).pipe(Effect.provide(layer())),
+  );
+
+  it.effect("an override wins over entitlements and draws on no free links", () =>
+    Effect.gen(function* () {
+      yield* setOverride("vip", 6);
+      yield* entitle("vip", 4, null);
+      expect(yield* resolve("vip")).toEqual({
+        maxTunnels: 6,
+        source: "override",
+        freeTunnels: 0,
+        paidTunnels: 0,
+      });
+    }).pipe(Effect.provide(layer())),
+  );
 });

@@ -1410,13 +1410,17 @@ type MapRelayCommonApiError<E> =
 
 /** The 403 every managed-machine path returns when a cap refuses a new machine. */
 function relayLinkLimitExceededError(
-  limitError: Pick<ManagedTunnelLimits.ManagedTunnelLimitExceeded, "maxTunnels" | "reason">,
+  limitError: Pick<
+    ManagedTunnelLimits.ManagedTunnelLimitExceeded,
+    "maxTunnels" | "reason" | "detail"
+  >,
   traceId: string,
 ) {
   return new RelayEnvironmentLinkLimitExceededError({
     code: "environment_link_limit_exceeded",
     maxTunnels: limitError.maxTunnels,
     reason: limitError.reason,
+    ...(limitError.detail === undefined ? {} : { detail: limitError.detail }),
     traceId,
   });
 }

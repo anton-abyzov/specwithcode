@@ -1,4 +1,5 @@
 import { stringifyJson } from "../json.ts";
+import { runtimeRootOf } from "./ProjectRuntimeRoot.ts";
 import { sha256 } from "../nodeCrypto.ts";
 import {
   DEFAULT_PROJECT_WORKSPACE_SETTINGS,
@@ -59,10 +60,13 @@ export const make = Effect.gen(function* () {
       .pipe(Effect.mapError(() => fail(projectId, "not_found")));
     if (Option.isNone(found)) return yield* fail(projectId, "not_found");
     const settings = found.value.workspaceSettings ?? DEFAULT_PROJECT_WORKSPACE_SETTINGS;
+    // A project with no folder resolves against its app-managed folder.
+    const root = yield* runtimeRootOf({ id: projectId, workspaceRoot: found.value.workspaceRoot });
+    if (root === null) return yield* fail(projectId, "not_found");
     // A canonical approval must not silently follow a newly installed symlink.
     const resolved = yield* resolveCanonicalProjectEnvironment(
       projectId,
-      found.value.workspaceRoot,
+      root,
       settings.environment,
     ).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
@@ -150,11 +154,12 @@ export const make = Effect.gen(function* () {
     if (Option.isNone(found)) return yield* fail(projectId, "not_found");
     const settings = found.value.workspaceSettings ?? DEFAULT_PROJECT_WORKSPACE_SETTINGS;
     const environment = settings.environment;
-    const resolved = yield* resolveProjectEnvironmentForRun(
-      projectId,
-      found.value.workspaceRoot,
-      environment,
-    ).pipe(
+    const runRoot = yield* runtimeRootOf({
+      id: projectId,
+      workspaceRoot: found.value.workspaceRoot,
+    });
+    if (runRoot === null) return yield* fail(projectId, "not_found");
+    const resolved = yield* resolveProjectEnvironmentForRun(projectId, runRoot, environment).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
     );

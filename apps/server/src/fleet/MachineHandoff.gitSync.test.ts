@@ -293,7 +293,7 @@ describe("an existing copy that cannot reach the source heads (1326)", () => {
     const unrelated = ProjectId.make("unrelated-project");
     h.projects.set(unrelated, { ...root, id: unrelated, workspaceRoot: "/elsewhere/unrelated" });
     h.state.existingCopyFolders = [
-      root.workspaceRoot,
+      root.workspaceRoot!,
       "/worktrees/app-feature",
       "/worktrees/app-review",
     ];

@@ -298,6 +298,8 @@ export class MachineHandoff extends Context.Service<
   }
 >()("specweave-studio/fleet/MachineHandoff") {}
 
+const NO_FOLDER_DETAIL = "This project has no folder. Attach a folder first.";
+
 const make = Effect.gen(function* () {
   const serverConfig = yield* Effect.serviceOption(ServerConfig.ServerConfig);
   const projects = yield* ProjectService.ProjectService;
@@ -334,9 +336,23 @@ const make = Effect.gen(function* () {
         return yield* new MachineHandoffError({ code: "invalid" });
       return found.value;
     });
+  /** A project with a folder: a folderless one cannot be copied or handed off yet (1647). */
+  const folderProject = (id: ProjectId, allowFenced = false) =>
+    project(id, allowFenced).pipe(
+      Effect.flatMap((found) => {
+        const workspaceRoot = found.workspaceRoot;
+        return workspaceRoot === null
+          ? Effect.fail(new MachineHandoffError({ code: "invalid", detail: NO_FOLDER_DETAIL }))
+          : Effect.succeed({ ...found, workspaceRoot });
+      }),
+    );
   const idle = makeProjectIdleCheck(sql, fs, path);
   const unmergedWorkers = makeUnmergedWorkers(projections, git);
-  const context = (id: ProjectId, selected: ThreadId, current: Project) =>
+  const context = (
+    id: ProjectId,
+    selected: ThreadId,
+    current: Project & { readonly workspaceRoot: string },
+  ) =>
     guarded(
       Effect.gen(function* () {
         const source = yield* projections.getThreadShell(selected);
@@ -597,12 +613,12 @@ const make = Effect.gen(function* () {
       return nickname !== "" ? nickname : (yield* environment.getDescriptor).label;
     });
   const copyScopes: MachineHandoff["Service"]["copyScopes"] = (input) =>
-    project(input.projectId).pipe(
+    folderProject(input.projectId).pipe(
       Effect.mapError(asCopyError),
       Effect.flatMap((current) => attempt(() => discoverCopyScopes(current.workspaceRoot))),
     );
   const copyLeftBehind: MachineHandoff["Service"]["copyLeftBehind"] = (input) =>
-    project(input.projectId).pipe(
+    folderProject(input.projectId).pipe(
       Effect.mapError(asCopyError),
       Effect.flatMap((current) =>
         attempt(async () => ({
@@ -621,7 +637,7 @@ const make = Effect.gen(function* () {
       input.projectId,
       Effect.gen(function* () {
         yield* refuseCopyByTeamRules;
-        const current = yield* project(input.projectId).pipe(Effect.mapError(asCopyError));
+        const current = yield* folderProject(input.projectId).pipe(Effect.mapError(asCopyError));
         const scope = yield* attempt(() => resolveCopyScope(current.workspaceRoot, input.copyRoot));
         const sourceEnvironmentId = yield* environment.getEnvironmentId;
         if (input.destinationEnvironmentId === sourceEnvironmentId)
@@ -857,7 +873,7 @@ const make = Effect.gen(function* () {
         input.projectId,
         Effect.gen(function* () {
           yield* refuseMoveByTeamRules;
-          const current = yield* project(input.projectId, true);
+          const current = yield* folderProject(input.projectId, true);
           const sourceEnvironmentId = yield* environment.getEnvironmentId;
           const selected =
             input.sourceThreadId ??
@@ -1183,7 +1199,7 @@ const make = Effect.gen(function* () {
             metadata.sourceEnvironmentId === (yield* environment.getEnvironmentId)
           )
             return yield* new MachineHandoffError({ code: "invalid" });
-          const current = yield* project(input.projectId, true);
+          const current = yield* folderProject(input.projectId, true);
           const value = yield* store.read(`destination-${input.operationId}`);
           const saved =
             value === null

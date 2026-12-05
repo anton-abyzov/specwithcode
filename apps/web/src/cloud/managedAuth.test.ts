@@ -21,6 +21,7 @@ vi.mock("../lib/runtime", () => ({
   },
 }));
 
+vi.mock("./CloudEnvironmentLinkDriver", () => ({ CloudEnvironmentLinkDriver: () => null }));
 vi.mock("./ConnectRouteReconciler", () => ({
   ConnectRouteReconciler: () => null,
 }));

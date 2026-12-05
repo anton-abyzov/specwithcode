@@ -67,7 +67,14 @@ export const layerRpcHandlers = WsProjectCredentialsRpcGroup.middleware(RpcInstr
                   reason: "The project is no longer on this machine.",
                 }),
               )
-            : Effect.succeed(found.value.workspaceRoot),
+            : found.value.workspaceRoot === null
+              ? Effect.fail(
+                  new ProjectCredentialsError({
+                    code: "failed",
+                    reason: "This project has no folder. Attach a folder first.",
+                  }),
+                )
+              : Effect.succeed(found.value.workspaceRoot),
         ),
       );
 
@@ -180,7 +187,9 @@ export const layerRpcHandlers = WsProjectCredentialsRpcGroup.middleware(RpcInstr
               gate.run(
                 await probeMachine(
                   sources,
-                  shells.map((shell) => shell.workspaceRoot),
+                  shells.flatMap((shell) =>
+                    shell.workspaceRoot === null ? [] : [shell.workspaceRoot],
+                  ),
                   Option.isSome(project) ? project.value.workspaceRoot : null,
                   fresh,
                 ),

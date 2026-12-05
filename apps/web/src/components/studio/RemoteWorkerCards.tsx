@@ -7,10 +7,9 @@ import type { EnvironmentId, ProjectId, ThreadId } from "@specweave-studio/contr
 import type { StudioFleetRemoteWorker } from "@specweave-studio/contracts/studioFleet";
 import { ExternalLinkIcon, LaptopIcon } from "lucide-react";
 
-import { useLiveRefresh } from "../../hooks/useLiveRefresh";
 import { useOpenThread } from "../../hooks/useOpenThread";
 import { useAllEnvironmentShellsBootstrapped, useThreadShells } from "../../state/entities";
-import { REMOTE_WORKERS_REFRESH_MS, useProjectRemoteWorkers } from "../../studio/fleet";
+import { useProjectRemoteWorkers } from "../../studio/fleet";
 import { useMachineStillChecking } from "../../studio/machineChecking";
 import { useMachineNicknames } from "../../studio/machineNickname";
 import {
@@ -32,12 +31,7 @@ export function RemoteWorkerCards({
   /** The Threads pane's machine filter; only that machine's workers show under it. */
   machineFilter?: string | null;
 }) {
-  const { workers, available, refresh } = useProjectRemoteWorkers(environmentId, projectId);
-  useLiveRefresh(refresh, {
-    enabled: available,
-    key: `remote-workers:${environmentId}:${projectId}`,
-    intervalMs: REMOTE_WORKERS_REFRESH_MS,
-  });
+  const { workers } = useProjectRemoteWorkers(environmentId, projectId);
   const visible = visibleRemoteWorkers(workers, representedThreads, machineFilter);
   return <RemoteWorkerCardList workers={visible} placement="pane" />;
 }

@@ -23,8 +23,8 @@ export const guidedAddJa: PhraseCatalog = {
   "Which AI tools get it": "追加先の AI ツール",
   "SpecWithCode cannot add web addresses to {tool}":
     "SpecWithCode は {tool} にウェブアドレスを追加できません",
-  "Each tool keeps its own list. A thread sees this server when the tool it runs on is ticked. Grok threads read Claude Code's list.":
-    "ツールごとに独自のリストがあります。スレッドを実行するツールにチェックが入っていれば、そのスレッドからこのサーバーが見えます。Grok のスレッドは Claude Code のリストを読みます。",
+  "Each tool keeps its own list. A thread sees this server when the tool it runs on is ticked. Grok Build threads read Claude Code's list.":
+    "ツールごとに独自のリストがあります。スレッドを実行するツールにチェックが入っていれば、そのスレッドからこのサーバーが見えます。Grok Build のスレッドは Claude Code のリストを読みます。",
   "Other AI tools, such as Cursor or Gemini CLI, appear here once they are installed on {machine}.":
     "Cursor や Gemini CLI などの他の AI ツールは、{machine} にインストールするとここに表示されます。",
   Where: "場所",

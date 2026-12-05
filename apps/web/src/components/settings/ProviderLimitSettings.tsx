@@ -25,6 +25,7 @@ import {
   describeTrack,
   type TrackEntryRefusal,
   trackEntryRefusal,
+  trackEntrySource,
 } from "@specweave-studio/shared/modelTrackRules";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import {
@@ -213,10 +214,16 @@ export function ProviderLimitSettings({
         existing: daily,
         providers,
         instanceId: entry.instanceId,
+        sourceOrder: settings.defaultModelProviders,
       });
-      if (refused === null)
-        daily = [...addTrackEntry({ track: "daily", entries: daily, providers, entry })];
-      else if (refused !== "duplicate") {
+      // An order entry on a per-use source joins Daily on a subscription that lists its model.
+      const source =
+        refused === null
+          ? trackEntrySource({ entry, providers, sourceOrder: settings.defaultModelProviders })
+          : null;
+      if (source !== null)
+        daily = [...addTrackEntry({ track: "daily", entries: daily, providers, entry: source })];
+      else if (refused !== null && refused !== "duplicate") {
         kept.push(entry);
         refusedNames.push({
           name:

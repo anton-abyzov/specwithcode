@@ -53,6 +53,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../config.ts";
+import { projectRuntimeRoot } from "../ProjectRuntimeRoot.ts";
 import { parseJson, stringifyJson } from "../../json.ts";
 import { sha256 } from "../../nodeCrypto.ts";
 import * as DiskSpaceMonitor from "../../observability/DiskSpaceMonitor.ts";
@@ -456,6 +457,14 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const config = yield* ServerConfig.ServerConfig;
+  const projectKnowledgeFolder = (project: {
+    readonly projectId: string;
+    readonly workspaceRoot: string | null;
+  }) =>
+    projectRuntimeRoot(config.baseDir, {
+      id: project.projectId,
+      workspaceRoot: project.workspaceRoot,
+    });
   const events = yield* OrchestrationEventStore.OrchestrationEventStore;
   const guard = yield* WorkspaceSensitivePaths.sensitivePathGuard;
   const disk = yield* Effect.serviceOption(DiskSpaceMonitor.DiskSpaceMonitor);
@@ -792,7 +801,8 @@ const make = Effect.gen(function* () {
         byteLength: number;
       }>`SELECT name, revision, updated_at AS "updatedAt", byte_length AS "byteLength" FROM project_memory WHERE project_id = ${projectId} AND name <> 'MEMORY.md' ORDER BY updated_at DESC, name`;
       const scan = yield* Effect.tryPromise(() =>
-        scanKnowledgeFiles(project.value.workspaceRoot, guard),
+        // A project with no folder indexes what its app-managed folder holds.
+        scanKnowledgeFiles(projectKnowledgeFolder(project.value), guard),
       ).pipe(Effect.orElseSucceed((): KnowledgeScan => ({ files: [], complete: false })));
       const files = scan.files;
       const problem = scan.complete ? null : SCAN_PROBLEM;
@@ -886,7 +896,7 @@ const make = Effect.gen(function* () {
       }
       yield* writer.finish;
 
-      const chosen = chooseView(index, project.value.workspaceRoot, entry.mode);
+      const chosen = chooseView(index, projectKnowledgeFolder(project.value), entry.mode);
       const totals: Totals = {
         ...chosen.totals,
         bytes,
@@ -1076,7 +1086,7 @@ const make = Effect.gen(function* () {
         PROJECT_KNOWLEDGE_SEARCH_DEFAULT_RESULTS,
         PROJECT_KNOWLEDGE_SEARCH_MAX_RESULTS,
       );
-      const pattern = withinPattern(input.within, project.workspaceRoot);
+      const pattern = withinPattern(input.within, projectKnowledgeFolder(project));
       // One synchronous step, so the queue cannot close the index between the search and its reads.
       const found = yield* timed(input.projectId, "search", () => {
         const index = openIndex(input.projectId, entry, false);

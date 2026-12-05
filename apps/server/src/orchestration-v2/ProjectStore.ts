@@ -18,6 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
 import * as ServerConfig from "../config.ts";
+import { managedProjectWorkspace } from "../project/ProjectRuntimeRoot.ts";
 import { storedScratchRootMatcher, withoutChatContext } from "../project/scratchProject.ts";
 
 export class ProjectStoreV2Error extends Schema.TaggedError<ProjectStoreV2Error>()(
@@ -36,7 +37,8 @@ export class ProjectStoreV2Error extends Schema.TaggedError<ProjectStoreV2Error>
 export const ProjectRow = Schema.Struct({
   projectId: ProjectId,
   title: Schema.String,
-  workspaceRoot: Schema.String,
+  /** The attached folder; null for a project with no folder. */
+  workspaceRoot: Schema.NullOr(Schema.String),
   defaultModelSelection: Schema.NullOr(ModelSelection),
   defaultThreadEnvMode: Schema.NullOr(ThreadEnvMode),
   autoPull: Schema.Boolean,
@@ -60,11 +62,18 @@ const ProjectDbRow = Schema.Struct({
 });
 
 /** Shell fields without workspace-derived enrichment such as repository identity. */
-function toShell(row: ProjectRow, scratch: boolean): OrchestrationProjectShell {
+function toShell(
+  row: ProjectRow,
+  scratch: boolean,
+  baseDir: string | undefined,
+): OrchestrationProjectShell {
   return {
     id: row.projectId,
     title: row.title,
     workspaceRoot: row.workspaceRoot,
+    ...(row.workspaceRoot === null && baseDir !== undefined
+      ? { managedWorkspaceRoot: managedProjectWorkspace(baseDir, row.projectId) }
+      : {}),
     repositoryIdentity: null,
     defaultModelSelection: row.defaultModelSelection,
     defaultThreadEnvMode: row.defaultThreadEnvMode,
@@ -304,9 +313,11 @@ export const make = Effect.gen(function* () {
     const isScratch = Option.isSome(serverConfig)
       ? storedScratchRootMatcher(serverConfig.value.baseDir)
       : () => false;
+    const baseDir = Option.isSome(serverConfig) ? serverConfig.value.baseDir : undefined;
     return rows.map((row) => {
-      const scratch = isScratch(row.workspaceRoot);
-      return scratch ? withoutChatContext(toShell(row, scratch)) : toShell(row, scratch);
+      const scratch = row.workspaceRoot !== null && isScratch(row.workspaceRoot);
+      const shell = toShell(row, scratch, baseDir);
+      return scratch ? withoutChatContext(shell) : shell;
     });
   };
 

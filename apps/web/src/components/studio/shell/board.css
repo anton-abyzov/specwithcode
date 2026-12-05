@@ -3,7 +3,7 @@
 .sws-board {
   container: sws-board / inline-size;
 }
-/* Stacked: Blocked, Active, In review, Planned, Done, in the order of the document. */
+/* Stacked: Active, Ready to close, Planned, Done, in the order of the document. */
 .sws-board-columns {
   display: flex;
   flex-direction: column;
@@ -11,6 +11,16 @@
 }
 .sws-board-group {
   min-width: 0;
+  transition:
+    box-shadow 120ms ease,
+    background-color 120ms ease;
+}
+.sws-board-group[data-drop="allowed"] {
+  box-shadow: inset 0 0 0 2px var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+.sws-board-group[data-drop="refused"] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--shell-waiting) 55%, var(--border));
 }
 .sws-board-group-bar {
   min-height: 30px;
@@ -22,15 +32,99 @@
 .sws-board-group-bar .sws-group-count {
   margin-left: 0;
 }
-.sws-board-group[data-group="blocked"] .sws-board-group-bar {
-  background: color-mix(in srgb, var(--shell-waiting) 12%, transparent);
+.sws-board-health {
+  margin: 0 0 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-xs);
+}
+.sws-board-health-pill {
+  height: 24px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: var(--card);
+  font-weight: 500;
+  color: var(--foreground);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sws-board-health-pill:hover {
+  background: var(--accent);
+}
+.sws-board-health-pill[aria-pressed="true"] {
+  border-color: var(--foreground);
+  box-shadow: inset 0 0 0 1px var(--foreground);
+  font-weight: 600;
+}
+.sws-board-health-pill[data-health="blocked"] .sws-board-health-count {
   color: var(--shell-waiting);
 }
-.sws-board-group[data-group="blocked"] .sws-board-group-bar:hover {
-  background: color-mix(in srgb, var(--shell-waiting) 18%, transparent);
+.sws-board-health-pill[data-health="needsFix"] .sws-board-health-count {
+  color: var(--shell-waiting);
 }
-.sws-board-group[data-group="blocked"] .sws-board-group-bar :is(svg, .sws-group-count) {
-  color: inherit;
+.sws-board-health-pill[data-health="ready"] .sws-board-health-count {
+  color: var(--shell-done);
+}
+.sws-board-health-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+.sws-board-move-notice {
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 1px solid color-mix(in srgb, var(--shell-waiting) 45%, var(--border));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--shell-waiting) 10%, transparent);
+  font-size: var(--text-xs);
+  color: var(--foreground);
+}
+.sws-board-move-dismiss {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.sws-board-move-dismiss:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.sws-board-move {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.sws-board-move:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.sws-board-move:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.sws-board-move svg {
+  width: 14px;
+  height: 14px;
+}
+.sws-board-card[data-dragging] {
+  opacity: 0.55;
 }
 .sws-board-group-body {
   padding-top: 6px;
@@ -93,6 +187,8 @@ button.sws-board-card-open {
 :is(
   .sws-board-card-open,
   .sws-board-action,
+  .sws-board-move,
+  .sws-board-health-pill,
   .sws-board-thread,
   .sws-board-thread-more,
   .sws-board-more,
@@ -307,6 +403,14 @@ button.sws-board-legend-entry:hover {
   background: color-mix(in srgb, var(--shell-waiting) 12%, transparent);
   font-size: var(--text-xs);
   color: var(--foreground);
+}
+/* A pause is a deliberate stop, not an alarm: its lines are quiet. */
+.sws-board-reasons[data-kind="paused"] {
+  background: color-mix(in srgb, var(--muted) 70%, transparent);
+}
+.sws-board-reasons[data-kind="paused"] .sws-board-stuck svg,
+.sws-board-chip-blocked[data-chip="paused"] {
+  color: var(--muted-foreground);
 }
 /* The first line: what is stuck, and whether the rest can go on. */
 .sws-board-stuck {
@@ -534,9 +638,9 @@ button.sws-board-legend-entry:hover {
   align-items: flex-start;
   gap: 8px;
 }
-/* Side by side (BoardPane measures the board): Blocked is a band across the top,
-   then Planned, Active, In review and Done as columns. A folded column is a rail.
-   With the increment view open the board stays a stacked list beside it. */
+/* Side by side (BoardPane measures the board): Planned, Active, Ready to close
+   and Done as columns. A folded column is a rail. With the increment view open
+   the board stays a stacked list beside it. */
 .sws-board-columns[data-layout="columns"] {
   flex-flow: row wrap;
   align-items: stretch;
@@ -548,10 +652,6 @@ button.sws-board-legend-entry:hover {
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--muted) 55%, transparent);
 }
-.sws-board-columns[data-layout="columns"] > .sws-board-group[data-group="blocked"] {
-  flex: 0 0 100%;
-  background: color-mix(in srgb, var(--shell-waiting) 8%, transparent);
-}
 .sws-board-columns[data-layout="columns"] .sws-board-group-bar {
   padding: 0 4px;
   background: transparent;
@@ -559,26 +659,76 @@ button.sws-board-legend-entry:hover {
 .sws-board-columns[data-layout="columns"] .sws-board-group-bar:hover {
   background: var(--accent);
 }
-.sws-board-columns[data-layout="columns"] > [data-group="blocked"] .sws-board-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  align-items: start;
-}
 .sws-board-columns[data-layout="columns"] .sws-board-card {
   background: var(--background);
 }
-.sws-board-columns[data-layout="columns"]
-  > .sws-board-group[data-folded]:not([data-group="blocked"]) {
+.sws-board-columns[data-layout="columns"] > .sws-board-group[data-folded] {
   flex: 0 0 36px;
   padding: 4px 0;
 }
-.sws-board-columns[data-layout="columns"]
-  > .sws-board-group[data-folded]:not([data-group="blocked"])
-  .sws-board-group-bar {
+.sws-board-columns[data-layout="columns"] > .sws-board-group[data-folded] .sws-board-group-bar {
   width: 36px;
   height: 100%;
   min-height: 120px;
   padding: 10px 0;
   justify-content: flex-start;
   writing-mode: vertical-rl;
+}
+/* The two drawers beside the columns (BoardGroupSection `note`): Needs fix and
+   Parked. Folded until opened, so Planned shows only what is next. Stacked,
+   they are groups of the list like any other; side by side they sit above the
+   columns as one row of bars, and an open one spreads its cards across. */
+.sws-board-shelves {
+  margin: 0 0 10px;
+  display: flex;
+  flex-flow: row wrap;
+  align-items: flex-start;
+  gap: 10px;
+}
+.sws-board-shelves > .sws-board-group {
+  flex: 1 1 240px;
+  padding: 2px 8px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-lg);
+}
+.sws-board-shelves > .sws-board-group:not([data-folded]) {
+  flex-basis: 100%;
+  padding-bottom: 8px;
+}
+.sws-board-shelves .sws-board-group-bar {
+  padding: 0 4px;
+  background: transparent;
+}
+.sws-board-shelves .sws-board-group-bar:hover {
+  background: var(--accent);
+}
+.sws-board-shelves .sws-board-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 6px;
+  align-items: start;
+}
+.sws-board-group[data-shelf] .sws-board-group-bar {
+  color: var(--muted-foreground);
+}
+.sws-board-group[data-shelf][data-group="needsFix"] .sws-board-group-bar {
+  color: var(--foreground);
+}
+.sws-board-group[data-shelf][data-group="needsFix"] .sws-group-count {
+  color: var(--shell-waiting);
+  font-weight: 600;
+}
+.sws-board-group[data-shelf][data-group="needsFix"] {
+  border-color: color-mix(in srgb, var(--shell-waiting) 45%, var(--border));
+}
+.sws-board-shelf-note {
+  margin: 0 4px 6px;
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+}
+.sws-board-card[data-shelf="needsFix"] {
+  border-color: color-mix(in srgb, var(--shell-waiting) 45%, var(--border));
+}
+.sws-board-reasons[data-kind="paused"] .sws-board-reason-text strong {
+  color: var(--muted-foreground);
 }

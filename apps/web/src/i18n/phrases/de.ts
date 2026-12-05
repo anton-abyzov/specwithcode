@@ -16,6 +16,8 @@ import { mcpSignInDe } from "./mcpSignIn/de";
 import { deviceStepsDe } from "./deviceSteps/de";
 import { previewUnreachableDe } from "./previewUnreachable/de";
 import { guidedAddDe } from "./guidedAdd/de";
+import { starNoticeDe } from "./starNotice/de";
+import { featureLoadDe } from "./featureLoad/de";
 
 /** German Settings titles and labels, informal "du", as in the message catalog. */
 export const de: PhraseCatalog = {
@@ -26,6 +28,8 @@ export const de: PhraseCatalog = {
   ...deviceStepsDe,
   ...previewUnreachableDe,
   ...guidedAddDe,
+  ...starNoticeDe,
+  ...featureLoadDe,
   ...handoffDe,
   ...iphoneDe,
   ...machineLabelsDe,
@@ -479,8 +483,6 @@ export const de: PhraseCatalog = {
   "Include text and controls when the app makes them available.":
     "Text und Bedienelemente einbeziehen, wenn die App sie bereitstellt.",
   "Install and manage Antigravity.": "Antigravity installieren und verwalten.",
-  "Install or update the official registry agent on this environment. Your provider settings and sign-in are kept.":
-    "Den offiziellen Registry-Agenten in dieser Umgebung installieren oder aktualisieren. Deine Anbietereinstellungen und Anmeldung bleiben erhalten.",
   "Keep branch and worktree controls below the composer after a thread starts.":
     "Branch- und Worktree-Steuerung nach dem Start eines Threads unter dem Eingabefeld behalten.",
   "Keep every chat's raw event log (replay detail) this many days. Older activity folds into the chat itself: messages, steps, titles and pull request links stay readable. Chats linked to another machine or still working are never folded. 7 days by default.":
@@ -721,8 +723,8 @@ export const de: PhraseCatalog = {
   Unavailable: "Nicht verfügbar",
   "Waiting for the server to report installation and authentication details.":
     "Warte darauf, dass der Server Installation und Anmeldung meldet.",
-  "Cursor is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
-    "Cursor ist auf diesem Rechner ausgeschaltet, daher läuft keine Modellerkennung für das Konto. Schalte ihn ein und schließe die Einrichtung ab, um verfügbare Modelle zu prüfen.",
+  "Grok Build (Cursor account) is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
+    "Grok Build (Cursor account) ist auf diesem Rechner ausgeschaltet, daher läuft keine Modellerkennung für das Konto. Schalte ihn ein und schließe die Einrichtung ab, um verfügbare Modelle zu prüfen.",
   "{reach}: favorites, visibility and order. These preferences follow the provider instance ID, including matching default slots on other machines.":
     "{reach}: Favoriten, Sichtbarkeit und Reihenfolge. Diese Einstellungen folgen der Instanz-ID des Anbieters, auch bei passenden Standardplätzen auf anderen Rechnern.",
   "{name} cleared because the server address changed. Enter it again to use it there.":
@@ -1020,8 +1022,15 @@ export const de: PhraseCatalog = {
   "Add an account or configure a provider on {environmentLabel}.":
     "Füge auf {environmentLabel} ein Konto hinzu oder konfiguriere einen Anbieter.",
   "Built-in providers": "Integrierte Anbieter",
-  "Grok runs the grok CLI already on {environmentLabel}. No CLI there? Add Grok Build below instead; it installs Grok as its own registry agent.":
-    "Grok führt die grok-CLI aus, die bereits auf {environmentLabel} ist. Keine CLI dort? Füge stattdessen unten Grok Build hinzu; es installiert Grok als eigenen Registry-Agent.",
+  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
+    "Grok Build CLI führt die grok-CLI aus, die bereits auf {environmentLabel} ist. Keine CLI dort? Füge stattdessen unten den Registry-Agent Grok Build hinzu; er installiert seine eigene Kopie.",
+  "How to connect": "Verbindungsart",
+  "Grok Build CLI": "Grok Build CLI",
+  "Cursor account (SDK)": "Cursor-Konto (SDK)",
+  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
+    "Führt den Befehl grok auf diesem Rechner aus, mit eigener Anmeldung oder einem xAI-API-Schlüssel.",
+  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
+    "Für einen Cursor-Plan oder einen Cursor-API-Schlüssel. Nutzt das Cursor SDK; keine CLI nötig.",
   "Enter an official registry ID and any local executable or auth override.":
     "Gib eine offizielle Registry-ID und bei Bedarf eine lokale ausführbare Datei oder eine Auth-Überschreibung ein.",
   "Search registry": "Registry durchsuchen",
@@ -1074,8 +1083,8 @@ export const de: PhraseCatalog = {
     "Füge Projektkonventionen, Ziele und Prüfregeln hinzu.",
   "Add your working preferences and shared rules.":
     "Füge deine Arbeitsvorlieben und gemeinsamen Regeln hinzu.",
-  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Cursor, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
-    "SpecWithCode fügt danach eigene Regeln hinzu (Antwortstil, Sicherheit und Orchestrierung); Bearbeiten oder Leeren dieses Textes entfernt sie nie. Native Projektanweisungen bleiben enthalten. Sie erreichen jeden Koordinator und Worker in Claude Code, Codex, Cursor, OpenCode und ACP-Agents sowie Claude-Workflow-Worker. Neue Sitzungen und fortgesetzte Turns nutzen die gespeicherten Regeln; laufende Worker behalten ihren Startkontext.",
+  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Grok Build, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
+    "SpecWithCode fügt danach eigene Regeln hinzu (Antwortstil, Sicherheit und Orchestrierung); Bearbeiten oder Leeren dieses Textes entfernt sie nie. Native Projektanweisungen bleiben enthalten. Sie erreichen jeden Koordinator und Worker in Claude Code, Codex, Grok Build, OpenCode und ACP-Agents sowie Claude-Workflow-Worker. Neue Sitzungen und fortgesetzte Turns nutzen die gespeicherten Regeln; laufende Worker behalten ihren Startkontext.",
   "Effective instructions preview": "Vorschau der wirksamen Anweisungen",
   "Global instructions": "Globale Anweisungen",
   "Global instructions + project additions": "Globale Anweisungen + Projektergänzungen",
@@ -2282,8 +2291,8 @@ export const de: PhraseCatalog = {
   "Reading connected execution environments.": "Verbundene Ausführungsumgebungen werden gelesen.",
   "Refresh provider status": "Anbieterstatus aktualisieren",
   "Refreshing providers": "Anbieter werden aktualisiert",
-  "Configure agents on {environmentLabel}. Add Copilot, Grok, Gemini or another agent, complete setup, then choose its models in chat.":
-    "Konfiguriere Agents auf {environmentLabel}. Füge Copilot, Grok, Gemini oder einen anderen Agent hinzu, schließe die Einrichtung ab und wähle dann seine Modelle im Chat.",
+  "Configure agents on {environmentLabel}. Add Copilot, Grok Build, Gemini or another agent, complete setup, then choose its models in chat.":
+    "Konfiguriere Agents auf {environmentLabel}. Füge Copilot, Grok Build, Gemini oder einen anderen Agent hinzu, schließe die Einrichtung ab und wähle dann seine Modelle im Chat.",
   "This provider instance is no longer available on this device.":
     "Diese Anbieterinstanz ist auf diesem Gerät nicht mehr verfügbar.",
   "No providers configured.": "Keine Anbieter konfiguriert.",
@@ -4150,8 +4159,8 @@ export const de: PhraseCatalog = {
     "Sobald {machineLabel} auf {coordinatorLabel} geöffnet ist, kannst du dort eine Projektkopie anlegen. Wähle im Rechnermenü des Projekts „{addAction}“. Wähle in einem neuen Chat unter „{runOn}“ den Rechner {machineLabel}.",
   "Signed in as {account}": "Angemeldet als {account}",
   "Loading sign-in…": "Anmeldung wird geladen…",
-  "One account for all your machines and your phone.":
-    "Ein Konto für alle deine Rechner und dein Telefon.",
+  "New here? This also creates your account, one for all your machines and your phone.":
+    "Neu hier? So erstellst du auch dein Konto, eines für alle deine Rechner und dein Telefon.",
   "On {hereLabel}, open Settings > Machines > Join one of your machines, pick {coordinatorLabel} and copy the line. On {coordinatorLabel}, open Settings > Machines > Add a machine, paste it, then choose Allow on {hereLabel}'s card.":
     "Öffne auf {hereLabel} Einstellungen > Rechner > „Einem deiner Rechner beitreten“, wähle {coordinatorLabel} und kopiere die Zeile. Öffne auf {coordinatorLabel} Einstellungen > Rechner > „Rechner hinzufügen“, füge die Zeile ein und wähle auf der Karte von {hereLabel} „Erlauben“.",
   "Join one of your machines": "Einem deiner Rechner beitreten",
@@ -4417,6 +4426,7 @@ export const de: PhraseCatalog = {
   "Connect: checking…": "Connect: wird geprüft…",
   "Connect: could not check": "Connect: konnte nicht geprüft werden",
   "Connect: linked as {account}": "Connect: verknüpft als {account}",
+  "Connect: linked to another account": "Connect: mit einem anderen Konto verknüpft",
   "Connect: not in this build": "Connect: nicht in diesem Build",
   "Connect: not signed in": "Connect: nicht angemeldet",
   "Connect: off by your team's rules": "Connect: durch die Regeln deines Teams aus",
@@ -5208,10 +5218,10 @@ export const de: PhraseCatalog = {
     "Lässt ein Modell einer anderen Familie die Arbeit dieses Threads prüfen, sobald sein Feature fertig ist.",
   "Remove worktrees whose chats are resolved or archived and have been inactive for this many days. Branches and chat history are kept.":
     "Worktrees entfernen, deren Chats erledigt oder archiviert und so viele Tage inaktiv sind. Branches und Chatverlauf bleiben erhalten.",
-  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed. A chat that is still open loses its folder after 6 quiet hours; a chat that is running or waiting always keeps it. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
-    "Worktrees entfernen, deren Pull Request gemergt ist und deren Commits im Standardbranch enthalten sind, oder die ohne Merge geschlossen wurden und alle Commits gepusht haben. Ein noch offener Chat verliert seinen Ordner nach 6 ruhigen Stunden; ein Chat, der läuft oder wartet, behält ihn immer. Der Branch bleibt, sodass ein wieder geöffneter Chat seinen Ordner zurückbekommt. Entfernt auch saubere, gepushte Worktrees, die Agenten ohne Chat erstellt haben, sobald ihr Pull Request gemergt oder geschlossen ist und sie einen Tag inaktiv waren.",
-  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch.":
-    "Worktrees erledigter oder archivierter Chats entfernen, deren Branch keine Commits über den Standardbranch hinaus hat.",
+  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed, after 2 quiet days. A chat that is running or waiting always keeps its folder. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
+    "Worktrees entfernen, deren Pull Request gemergt ist und deren Commits im Standardbranch enthalten sind, oder die ohne Merge geschlossen wurden und alle Commits gepusht haben, nach 2 ruhigen Tagen. Ein Chat, der läuft oder wartet, behält seinen Ordner immer. Der Branch bleibt, sodass ein wieder geöffneter Chat seinen Ordner zurückbekommt. Entfernt auch saubere, gepushte Worktrees, die Agenten ohne Chat erstellt haben, sobald ihr Pull Request gemergt oder geschlossen ist und sie einen Tag inaktiv waren.",
+  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch, after 2 quiet days.":
+    "Worktrees erledigter oder archivierter Chats entfernen, deren Branch keine Commits über den Standardbranch hinaus hat, nach 2 ruhigen Tagen.",
   "What cleanup would remove": "Was die Bereinigung entfernen würde",
   "Chat worktrees and leftover downloads": "Worktrees von Chats und Download-Reste",
   "Shows what the cleanup would remove and what it keeps, and why. The check asks the Git host about each finished folder, so it runs only when you press Check.":
@@ -5236,8 +5246,8 @@ export const de: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "Diese Verbindung darf den Speicher dieses Rechners nicht ändern.",
   "Delete worktrees of resolved chats": "Worktrees erledigter Chats löschen",
-  "Removes the worktree of a resolved or archived chat once everything in it is committed and pushed. The branch stays, so a reopened chat gets its folder back.":
-    "Entfernt den Worktree eines erledigten oder archivierten Chats, sobald darin alles committet und gepusht ist. Der Branch bleibt, sodass ein wieder geöffneter Chat seinen Ordner zurückbekommt.",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
+    "Entfernt den Worktree eines erledigten oder archivierten Chats nach 2 ruhigen Tagen, sobald darin alles committet und gepusht ist, einschließlich geprüfter von Git ignorierter Build-Ausgaben (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). Wenn ein Projekt die automatische Worktree-Bereinigung aktiviert hat, entfernen behaltene fertige Worktrees nach 2 ruhigen Tagen dennoch ungenutzte von Git ignorierte node_modules (Abhängigkeiten beim erneuten Öffnen neu installieren). Der Branch bleibt, sodass ein wieder geöffneter Chat seinen Ordner zurückbekommt.",
   "Its pull request merged.": "Sein Pull Request wurde gemergt.",
   "Its pull request closed and every commit is on the remote.":
     "Sein Pull Request wurde geschlossen und jeder Commit ist auf dem Remote.",
@@ -5251,14 +5261,14 @@ export const de: PhraseCatalog = {
   "Work in it has not finished.": "Die Arbeit darin ist nicht abgeschlossen.",
   "A chat that is still open works in it or near it.":
     "Ein noch offener Chat arbeitet darin oder daneben.",
-  "It was used less than 6 hours ago.": "Er wurde vor weniger als 6 Stunden benutzt.",
+  "It was used less than 2 days ago.": "Er wurde vor weniger als 2 Tagen benutzt.",
   "It has uncommitted changes.": "Er hat nicht committete Änderungen.",
   "It has files Git does not track.": "Er hat Dateien, die Git nicht verfolgt.",
   "It has commits that exist only on this machine.":
     "Er hat Commits, die es nur auf diesem Rechner gibt.",
   "A stash was made on its branch.": "Auf seinem Branch wurde ein Stash angelegt.",
-  "It has ignored files that may hold data.":
-    "Er hat ignorierte Dateien, die Daten enthalten können.",
+  "It has ignored files outside verified build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) that may hold data.":
+    "Er hat ignorierte Dateien außerhalb geprüfter Build-Ausgaben (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo), die Daten enthalten können.",
   "It holds more media than is copied automatically.":
     "Er enthält mehr Medien, als automatisch kopiert werden.",
   "Something is working in it, or it is locked.": "Etwas arbeitet darin, oder er ist gesperrt.",

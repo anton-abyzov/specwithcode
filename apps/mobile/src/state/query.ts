@@ -18,7 +18,7 @@ function formatError(cause: Cause.Cause<unknown>): string {
   const error = Cause.squash(cause);
   return error instanceof Error && error.message.trim().length > 0
     ? error.message
-    : "The environment request failed.";
+    : "The machine refused the request without saying why. Try again.";
 }
 
 export function useEnvironmentQuery<A, E>(

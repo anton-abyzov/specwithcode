@@ -37,6 +37,7 @@ vi.mock("../lib/runtime", () => ({
   runtime: { runPromise: async () => null, runPromiseExit: async () => ({}) },
 }));
 vi.mock("../state/use-atom-command", () => ({ useAtomCommand: () => removeRelayEnvironments }));
+vi.mock("./CloudEnvironmentLinkDriver", () => ({ CloudEnvironmentLinkDriver: () => null }));
 vi.mock("./ConnectRouteReconciler", () => ({ ConnectRouteReconciler: () => null }));
 vi.mock("./ConnectMachineOwnersSync", () => ({ ConnectMachineOwnersSync: () => null }));
 vi.mock("./ConnectSessionGuard", () => ({ ConnectSessionGuard: () => null }));

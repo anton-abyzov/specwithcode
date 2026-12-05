@@ -1,5 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -176,16 +177,20 @@ export function decodeAccountsCursor(
 }
 
 /**
- * The same order as `ManagedTunnelLimits.resolve`, from rows read once for a
- * whole page: an override row, else a founder seat, else the founder limit
- * while seats are still being granted, else the free limit.
+ * The same rule as `ManagedTunnelLimits.resolve`, from rows read once for a
+ * whole page: an override row, else max(founder, free) plus the extra links
+ * of current entitlements. The founder limit applies to a founder seat, or
+ * while seats are still being granted.
  */
 export function resolveAdminMachineLimit(input: {
   readonly override: { readonly maxTunnels: number; readonly unlimited: boolean } | undefined;
   readonly founderLimit: number | undefined;
   readonly openPromoLimit: number | undefined;
   readonly freeLimit: number;
+  /** Extra links from entitlements whose period has not ended. */
+  readonly paidLinks?: number;
 }): RelayAdminMachineLimit {
+  const paid = Math.max(0, input.paidLinks ?? 0);
   if (input.override !== undefined) {
     if (input.override.unlimited) return { maxMachines: null, source: "override" };
     const finite = input.override.maxTunnels;
@@ -195,13 +200,11 @@ export function resolveAdminMachineLimit(input: {
       source: "override",
     };
   }
-  if (input.founderLimit !== undefined) {
-    return { maxMachines: input.founderLimit, source: "founder" };
+  const founder = input.founderLimit ?? input.openPromoLimit;
+  if (founder !== undefined && founder >= input.freeLimit) {
+    return { maxMachines: founder + paid, source: "founder" };
   }
-  if (input.openPromoLimit !== undefined) {
-    return { maxMachines: input.openPromoLimit, source: "founder" };
-  }
-  return { maxMachines: input.freeLimit, source: "free" };
+  return { maxMachines: input.freeLimit + paid, source: "free" };
 }
 
 function tunnelState(row: Row): RelayAdminTunnelState {
@@ -230,26 +233,34 @@ export const make = Effect.gen(function* () {
   ) {
     if (seen.length === 0) return [] as ReadonlyArray<AdminAccountRow>;
     const ids = inList(seen.map((row) => String(row.user_id)));
-    const [machines, phones, overrides, founders, openPromos] = yield* run(operation, [
-      sql`SELECT user_id, COUNT(*) AS n FROM relay_environment_links
+    const now = DateTime.formatIso(yield* DateTime.now);
+    const [machines, phones, overrides, founders, openPromos, entitlements] = yield* run(
+      operation,
+      [
+        sql`SELECT user_id, COUNT(*) AS n FROM relay_environment_links
           WHERE revoked_at IS NULL AND user_id IN (${ids}) GROUP BY user_id`,
-      sql`SELECT user_id, COUNT(*) AS n FROM relay_mobile_devices
+        sql`SELECT user_id, COUNT(*) AS n FROM relay_mobile_devices
           WHERE user_id IN (${ids}) GROUP BY user_id`,
-      sql`SELECT user_id, max_tunnels, unlimited FROM relay_managed_tunnel_limits
+        sql`SELECT user_id, max_tunnels, unlimited FROM relay_managed_tunnel_limits
           WHERE user_id IN (${ids})`,
-      sql`SELECT a.user_id, a.founder_number, p.founder_tunnel_limit
+        sql`SELECT a.user_id, a.founder_number, p.founder_tunnel_limit
           FROM relay_connect_accounts a
           LEFT JOIN relay_connect_promos p ON p.id = a.promo_id
           WHERE a.user_id IN (${ids})`,
-      sql`SELECT founder_tunnel_limit FROM relay_connect_promos
+        sql`SELECT founder_tunnel_limit FROM relay_connect_promos
           WHERE id = ${FOUNDERS_PROMO_ID} AND grants_open = 1 AND seats_granted < seat_cap`,
-    ]);
+        sql`SELECT user_id, SUM(extra_links) AS n FROM relay_connect_entitlements
+          WHERE user_id IN (${ids}) AND (period_end IS NULL OR period_end > ${now})
+          GROUP BY user_id`,
+      ],
+    );
     const byUser = (rows: ReadonlyArray<Row> | undefined) =>
       new Map((rows ?? []).map((row) => [String(row.user_id), row] as const));
     const machineCounts = byUser(machines);
     const phoneCounts = byUser(phones);
     const overrideRows = byUser(overrides);
     const founderRows = byUser(founders);
+    const paidRows = byUser(entitlements);
     const openPromo = openPromos?.[0];
     return seen.map((row): AdminAccountRow => {
       const userId = String(row.user_id);
@@ -274,6 +285,7 @@ export const make = Effect.gen(function* () {
           openPromoLimit:
             openPromo === undefined ? undefined : count(openPromo.founder_tunnel_limit),
           freeLimit,
+          paidLinks: count(paidRows.get(userId)?.n),
         }),
         machineCount: count(machineCounts.get(userId)?.n),
         phoneCount: count(phoneCounts.get(userId)?.n),

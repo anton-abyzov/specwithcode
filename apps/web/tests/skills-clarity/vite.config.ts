@@ -44,7 +44,10 @@ export default defineConfig({
         const swaps = Object.entries(SWAPS).find(([file]) => id.endsWith(file))?.[1];
         if (!swaps) return;
         return swaps.reduce(
-          (next, source) => next.replaceAll(`from "${source}"`, 'from "/mocks.tsx"'),
+          (next, source) =>
+            next
+              .replaceAll(`from "${source}"`, 'from "/mocks.tsx"')
+              .replaceAll(`import("${source}")`, 'import("/mocks.tsx")'),
           code,
         );
       },

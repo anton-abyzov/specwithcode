@@ -159,16 +159,22 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
     ),
     // Keep the last known methods when a refresh fails or is interrupted.
     Effect.catch((error) =>
-      SubscriptionRef.update(snapshot, (current) => ({
-        ...current,
-        state: {
-          ...current.state,
-          methods: current.state.methods ?? [],
-          message: error.detail,
-          // The message no longer describes a refusal, so neither does the state.
-          refusal: error.refusal,
-        },
-      })),
+      SubscriptionRef.update(snapshot, (current) => {
+        // The message no longer describes a refusal, so neither does the state.
+        // The key is left out, never set to undefined: the wire codec cannot
+        // encode an undefined value, and the client then lost the whole state
+        // ("The environment request failed.", Gemini CLI on m1, December 4, 2026).
+        const { refusal: _previousRefusal, ...state } = current.state;
+        return {
+          ...current,
+          state: {
+            ...state,
+            methods: current.state.methods ?? [],
+            message: error.detail,
+            ...(error.refusal === undefined ? {} : { refusal: error.refusal }),
+          },
+        };
+      }),
     ),
   );
   yield* refreshMethods.pipe(Effect.forkIn(scope));

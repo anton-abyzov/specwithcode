@@ -47,6 +47,13 @@ function errorMessage(error: unknown): string {
     : "An error occurred.";
 }
 
+/** Why a create failed, in words for the person, with the fix when the app has one. */
+export interface NewProjectFailure {
+  readonly message: string;
+  /** The machine has no Git: installs it there. */
+  readonly installGit?: () => void;
+}
+
 /**
  * Starts a project in the chosen parent folder (or managed storage for Personal
  * and older callers). The server makes a new child folder with a README, an icon, and a first commit,
@@ -140,6 +147,11 @@ export function useNewProject() {
       readonly specweave?: boolean;
       /** The icon chosen for a new assistant; the server's own starting icon stays without it. */
       readonly icon?: ProjectIconOverride;
+      /**
+       * Given by a form that stays open: a failed create is said there, next to
+       * its button, instead of in a toast across the window.
+       */
+      readonly onFailure?: (failure: NewProjectFailure) => void;
     }): Promise<boolean> => {
       const result = await createNew({
         environmentId: input.environmentId,
@@ -163,6 +175,26 @@ export function useNewProject() {
           const failure = squashAtomCommandFailure(result);
           // No Git there: the install is one click away, on that machine.
           const needsGit = createFailureNeedsGit(failure);
+          // Machines keep their own Percy switch: name the one that refused.
+          const description = isPersonalAssistantDisabledError(failure)
+            ? personalAssistantDisabledMessage(environment?.label)
+            : createFailureDescription(failure, machine);
+          if (input.onFailure) {
+            input.onFailure({
+              message: description,
+              ...(needsGit
+                ? {
+                    installGit: () =>
+                      requestMachineToolInstall({
+                        environmentId: input.environmentId,
+                        tool: "git",
+                        machineLabel: machine,
+                      }),
+                  }
+                : {}),
+            });
+            return false;
+          }
           toastManager.add(
             stackedThreadToast({
               type: "error",
@@ -182,14 +214,7 @@ export function useNewProject() {
                     actionVariant: "outline" as const,
                   }
                 : {}),
-              // Machines keep their own Percy switch: name the one that refused.
-              description: isPersonalAssistantDisabledError(failure)
-                ? personalAssistantDisabledMessage(
-                    environments.find(
-                      (environment) => environment.environmentId === input.environmentId,
-                    )?.label,
-                  )
-                : createFailureDescription(failure, machine),
+              description,
             }),
           );
         }

@@ -298,6 +298,7 @@ function ProviderSetupActions({
       />
 
       <ProviderAuthenticationSection
+        key={`${environmentId}:${instanceId}`}
         environmentId={environmentId}
         environmentLabel={environmentLabel}
         instanceId={instanceId}

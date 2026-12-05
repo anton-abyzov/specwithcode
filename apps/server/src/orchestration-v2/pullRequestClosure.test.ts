@@ -1,7 +1,14 @@
 import type { ThreadIncrementProgress, ThreadPullRequestLink } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { incrementReadyForClosurePass, mergedWatchDisposition } from "./pullRequestClosure.ts";
+import {
+  incrementReadyForClosurePass,
+  mergedWatchDisposition,
+  nonPrClosureMessagePrefixFor,
+  nonPrClosureThreadEligible,
+  nonPrClosureWakeAlreadySent,
+  nonPrClosureWakePrompt,
+} from "./pullRequestClosure.ts";
 
 const pr = (number: number, state: "open" | "closed" | "merged" | null): ThreadPullRequestLink => ({
   host: "github.com",
@@ -123,5 +130,76 @@ describe("increment closure wake", () => {
         tasks: ready.tasks.map((task) => ({ ...task, status: "blocked" })),
       }),
     ).toBe(false);
+  });
+
+  it("checks non-PR closure wake eligibility, deduplication, and prompt", () => {
+    const baseThread = {
+      id: "thread-1",
+      archivedAt: null,
+      settledAt: null,
+      settledOverride: null,
+      interactionMode: "default",
+      pullRequests: [] as ThreadPullRequestLink[],
+    };
+    const doneRuns = [{ status: "completed", userMessageId: "message:user-1" }];
+    expect(nonPrClosureThreadEligible(baseThread, doneRuns, false, "coord-1")).toBe(true);
+    expect(nonPrClosureThreadEligible(baseThread, doneRuns, true, "coord-1")).toBe(false);
+    expect(
+      nonPrClosureThreadEligible({ ...baseThread, id: "coord-1" }, doneRuns, false, "coord-1"),
+    ).toBe(false);
+    expect(
+      nonPrClosureThreadEligible({ ...baseThread, id: "project-coordinator:abc" }, doneRuns, false),
+    ).toBe(false);
+    expect(
+      nonPrClosureThreadEligible({ ...baseThread, interactionMode: "plan" }, doneRuns, false),
+    ).toBe(false);
+    expect(
+      nonPrClosureThreadEligible(
+        { ...baseThread, settledAt: "2026-12-01T00:00:00Z" },
+        doneRuns,
+        false,
+      ),
+    ).toBe(false);
+    expect(
+      nonPrClosureThreadEligible(
+        { ...baseThread, settledAt: "2026-12-01T00:00:00Z", settledOverride: "active" },
+        doneRuns,
+        false,
+      ),
+    ).toBe(true);
+    expect(nonPrClosureThreadEligible(baseThread, [{ status: "queued" }], false)).toBe(false);
+    expect(
+      nonPrClosureThreadEligible(baseThread, [{ status: "completed", queueHeld: true }], false),
+    ).toBe(false);
+    expect(
+      nonPrClosureThreadEligible(baseThread, doneRuns, false, "coord-1", { projectPaused: true }),
+    ).toBe(false);
+    expect(
+      nonPrClosureThreadEligible(baseThread, doneRuns, false, "coord-1", { projectArchived: true }),
+    ).toBe(false);
+    expect(
+      nonPrClosureThreadEligible(baseThread, doneRuns, false, "coord-1", {
+        hasHeldQueuedRuns: true,
+      }),
+    ).toBe(false);
+    expect(
+      nonPrClosureThreadEligible(
+        { ...baseThread, pullRequests: [pr(42, "open")] },
+        doneRuns,
+        false,
+      ),
+    ).toBe(false);
+
+    const id = "1610-simpler-board";
+    expect(nonPrClosureWakeAlreadySent(doneRuns, id)).toBe(false);
+    expect(
+      nonPrClosureWakeAlreadySent(
+        [{ userMessageId: `${nonPrClosureMessagePrefixFor(id)}run-1` }],
+        id,
+      ),
+    ).toBe(true);
+    expect(nonPrClosureWakePrompt(id)).toContain(`specweave verify ${id}`);
+    expect(nonPrClosureWakePrompt(id)).toContain(`specweave complete ${id}`);
+    expect(nonPrClosureWakePrompt(id)).toContain("pull request");
   });
 });

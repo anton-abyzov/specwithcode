@@ -76,7 +76,7 @@ export function useProjectCoordinatorModelControls(input: {
   project: LegacyProjectSettingsFields & {
     id: ProjectId;
     environmentId: EnvironmentId;
-    workspaceRoot: string;
+    workspaceRoot: string | null;
   };
   environmentSettings: ServerSettings | null | undefined;
   folderSettings: ProjectEnvironmentSettings | null | undefined;

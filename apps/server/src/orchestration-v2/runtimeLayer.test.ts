@@ -194,7 +194,7 @@ const watchedPullRequestDetail = (input: {
   },
   projectId: input.projectId,
   projectTitle: "Watch wake",
-  workspaceRoot: "/workspace/watch",
+  workspaceRoot: `/workspace/${input.projectId}`,
   repository: "anton-abyzov/specwithcode",
   number: input.number,
   title: "Watched pull request",
@@ -228,8 +228,27 @@ const seedProject = (input: {
   readonly defaultModelSelection: ModelSelection | null;
   readonly createdAt: string;
 }) =>
-  Effect.flatMap(ProjectStore.ProjectStoreV2, (projects) =>
-    projects.apply({
+  Effect.gen(function* () {
+    // Tests in one layer share a store, and many seed a project in the same real folder
+    // (the checkout). One live project per folder, as the app keeps it: an earlier test's
+    // project in that folder is retired first.
+    const projects = yield* ProjectStore.ProjectStoreV2;
+    const holder = yield* projects.findActiveByWorkspaceRoot(input.workspaceRoot);
+    if (Option.isSome(holder) && holder.value.projectId !== input.projectId)
+      yield* projects.apply({
+        sequence: 0,
+        eventId: EventId.make(`seed-retire:${holder.value.projectId}:${input.projectId}`),
+        aggregateKind: "project",
+        aggregateId: holder.value.projectId,
+        occurredAt: input.createdAt,
+        commandId: null,
+        causationEventId: null,
+        correlationId: null,
+        metadata: {},
+        type: "project.deleted",
+        payload: { projectId: holder.value.projectId, deletedAt: input.createdAt },
+      });
+    return yield* projects.apply({
       sequence: 0,
       eventId: EventId.make(`seed:${input.projectId}`),
       aggregateKind: "project",
@@ -249,8 +268,8 @@ const seedProject = (input: {
         createdAt: input.createdAt,
         updatedAt: input.createdAt,
       },
-    }),
-  );
+    });
+  });
 
 /** Explicit project setup for thread-command fixtures that only need admission. */
 const seedThreadProject = (projectId: ProjectId) =>
@@ -3143,7 +3162,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       yield* seedProject({
         projectId,
         title: "Watch wake",
-        workspaceRoot: "/workspace/watch",
+        // Each mode is its own project, and no two live projects share a folder.
+        workspaceRoot: `/workspace/${projectId}`,
         defaultModelSelection: null,
         createdAt: "2026-10-01T00:00:00.000Z",
       });

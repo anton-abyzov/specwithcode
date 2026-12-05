@@ -72,8 +72,11 @@ import {
   draftBase,
   matchesScheduledTaskScope,
   onceAtIso,
-  MORNING_BRIEFING_TEMPLATE,
+  GITHUB_PR_REVIEW_TEMPLATE,
   NEW_ROUTINE_TEMPLATE,
+  crossFamilyReviewModel,
+  githubGuardProblem,
+  githubPrReviewDraft,
   relativeLabel,
   morningBriefingDraft,
   scheduledTaskEditorCloseHref,
@@ -82,9 +85,11 @@ import {
   taskToDraft,
   type DraftState,
   type ScheduleMode,
+  type ScheduledTaskTemplate,
   type WorkspaceMode,
 } from "./scheduledTasksSettings.logic";
 import { Label } from "../ui/label";
+import { ScheduledTaskGithubGuardFields } from "./ScheduledTaskGithubGuardFields";
 import { ToggleGroup, Toggle } from "../ui/toggle-group";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia } from "../ui/empty";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
@@ -197,7 +202,7 @@ export const scheduleLabel = (schedule: ScheduledTaskSchedule): string =>
 export function ScheduledTasksSettings(target: {
   readonly environmentId?: EnvironmentId;
   readonly taskId?: ScheduledTaskId | undefined;
-  readonly template?: typeof MORNING_BRIEFING_TEMPLATE | typeof NEW_ROUTINE_TEMPLATE | undefined;
+  readonly template?: ScheduledTaskTemplate | undefined;
   readonly projectId?: ProjectId | undefined;
   readonly returnTo?: string | undefined;
 }) {
@@ -229,15 +234,21 @@ export function ScheduledTasksSettings(target: {
             task: null,
             preset: { ...EMPTY_DRAFT, projectId: templateProject.id },
           }
-        : {
-            environmentId: templateProject.environmentId,
-            task: null,
-            preset: morningBriefingDraft(EMPTY_DRAFT, {
-              id: templateProject.id,
-              coordinatorModelSelection:
-                templateProject.workspaceSettings?.coordinatorModelSelection ?? null,
-            }),
-          };
+        : target.template === GITHUB_PR_REVIEW_TEMPLATE
+          ? {
+              environmentId: templateProject.environmentId,
+              task: null,
+              preset: githubPrReviewDraft(EMPTY_DRAFT, templateProject),
+            }
+          : {
+              environmentId: templateProject.environmentId,
+              task: null,
+              preset: morningBriefingDraft(EMPTY_DRAFT, {
+                id: templateProject.id,
+                coordinatorModelSelection:
+                  templateProject.workspaceSettings?.coordinatorModelSelection ?? null,
+              }),
+            };
   const activeEditor = editor ?? templateEditor;
   const canCreate = useAtomValue(
     serverEnvironment.upsertScheduledTask.permissionAtom(defaultEnvironment?.environmentId ?? null),
@@ -372,18 +383,38 @@ export function ScheduledTasksSettings(target: {
         title="Routines"
         variant="plain"
         headerAction={
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={!defaultEnvironment || !canCreate}
-            onClick={() =>
-              defaultEnvironment &&
-              setEditor({ environmentId: defaultEnvironment.environmentId, task: null })
-            }
-          >
-            <PlusIcon className="size-3" />
-            {tx("New routine")}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!defaultEnvironment || !canCreate}
+              title={tx(
+                "Review your own pull requests with a model from another family and post the findings as a PR comment.",
+              )}
+              onClick={() =>
+                defaultEnvironment &&
+                setEditor({
+                  environmentId: defaultEnvironment.environmentId,
+                  task: null,
+                  preset: githubPrReviewDraft(EMPTY_DRAFT, null),
+                })
+              }
+            >
+              {tx("GitHub PR review")}
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!defaultEnvironment || !canCreate}
+              onClick={() =>
+                defaultEnvironment &&
+                setEditor({ environmentId: defaultEnvironment.environmentId, task: null })
+              }
+            >
+              <PlusIcon className="size-3" />
+              {tx("New routine")}
+            </Button>
+          </div>
         }
       >
         {scope.kind === "unavailable" ? (
@@ -636,9 +667,12 @@ function ScheduledTaskEditorDialog({
   // The real model picker is keyed by a `${instanceId}:${model}` string, which
   // is exactly how the draft stores its selection.
   const firstInstance = instanceEntries[0];
+  // A review template opens on a reviewer from another family than the project's model.
   const activeSelection = draft.modelKey
     ? splitModelKey(draft.modelKey)
-    : scheduledTaskDefaultModel(settings, selectedProject ?? null, instanceEntries);
+    : ((draft.pickReviewer === true
+        ? crossFamilyReviewModel(settings, selectedProject ?? null, instanceEntries)
+        : null) ?? scheduledTaskDefaultModel(settings, selectedProject ?? null, instanceEntries));
   const activeInstanceId =
     activeSelection?.instanceId ?? firstInstance?.instanceId ?? ("" as ProviderInstanceId);
   const activeModel = activeSelection?.model ?? "";
@@ -716,6 +750,11 @@ function ScheduledTaskEditorDialog({
           !(liveTask?.schedule.type === "webhook" && liveTask.webhook?.hasSecret)))
     ) {
       reportFailure("Signing secret is required", "Enter the signature header and secret.");
+      return;
+    }
+    const guardProblem = githubGuardProblem(draft);
+    if (guardProblem !== null) {
+      reportFailure("GitHub guard is incomplete", guardProblem);
       return;
     }
     if (
@@ -1189,6 +1228,7 @@ function ScheduledTaskEditorDialog({
                         </Field>
                       </div>
                     ) : null}
+                    <ScheduledTaskGithubGuardFields draft={draft} setDraft={setDraft} />
                   </TeamRulesInert>
                 </div>
               ) : draft.scheduleMode === "manual" ? (

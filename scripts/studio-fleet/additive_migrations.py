@@ -151,8 +151,8 @@ DECLARED = {
          "definition_hash TEXT NOT NULL )"),
         ('index', 'sqlite_autoindex_scheduled_task_copy_definitions_1', 'scheduled_task_copy_definitions', None),
     )),
-    # 078_TurnItemUserMessageIndex.ts
-    78: ('TurnItemUserMessageIndex', (
+    # 079_TurnItemUserMessageIndex.ts
+    79: ('TurnItemUserMessageIndex', (
         ('index', 'orchestration_v2_projection_turn_items_user_message_idx', 'orchestration_v2_projection_turn_items',
          "CREATE INDEX orchestration_v2_projection_turn_items_user_message_idx ON "
          "orchestration_v2_projection_turn_items(thread_id, ordinal DESC, turn_item_id DESC) "
@@ -173,6 +173,9 @@ DECLARED = {
 FULL_READ = {
     # 069_AuthSessionProofKeyThumbprint.ts: alters auth_sessions (a widening the full read accepts).
     69: 'AuthSessionProofKeyThumbprint',
+    # 078_ProjectWorkspaceRootOptional.ts: makes projection_projects.workspace_root nullable
+    # (add a column, copy, drop the old one, rename) and replaces its index with a partial one.
+    78: 'ProjectWorkspaceRootOptional',
 }
 FIRST_TRACKED = 68
 
@@ -216,6 +219,15 @@ REBUILT = {
 _SESSION_ROW = {'subject': 'owner', 'scopes': 'operate', 'method': 'browser-session-cookie',
                 'issued_at': '2026-10-21T00:00:00Z', 'expires_at': '2026-12-30T00:00:00Z'}
 FIXTURES = {
+    78: {'projection_projects': tuple({'project_id': 'fixture-project-%02d' % index,
+                                       'title': 'Fixture %d' % index,
+                                       'workspace_root': '/fixtures/project-%02d' % index,
+                                       'scripts_json': '[]',
+                                       'created_at': '2026-11-%02dT10:00:00Z' % (1 + index),
+                                       'updated_at': '2026-11-%02dT11:00:00Z' % (1 + index),
+                                       'deleted_at': '2026-11-30T00:00:00Z' if index % 4 == 0 else None,
+                                       'auto_pull': index % 2}
+                                      for index in range(12))},
     69: {'auth_sessions': tuple(dict(_SESSION_ROW, session_id='fixture-session-%d' % index,
                                      last_connected_at=None if index % 3 == 0 else '2026-10-22T13:%02d:00Z' % index,
                                      revoked_at='2026-10-23T00:00:00Z' if index % 4 == 0 else None)

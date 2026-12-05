@@ -18,7 +18,7 @@ export interface ScopeNoticeMember extends ProjectListMember {
 
 export interface ScopeNoticeGroup<M extends ScopeNoticeMember> extends ProjectListGroup {
   readonly displayName: string;
-  readonly workspaceRoot?: string | undefined;
+  readonly workspaceRoot?: string | null | undefined;
   readonly workspaceSettings?: { readonly kind?: string | undefined } | null | undefined;
   readonly memberProjects: ReadonlyArray<M>;
 }

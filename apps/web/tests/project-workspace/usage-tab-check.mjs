@@ -38,7 +38,7 @@ try {
   assert.match(text, /7 threads · 14 CLI sessions/);
   assert.match(text, /Daily tokens, last 30 days/);
   assert.equal(await usage.locator(".project-usage-trend-column").count(), 30);
-  assert.deepEqual(await rows("Tokens by harness"), ["Claude", "Codex", "Copilot", "Grok"]);
+  assert.deepEqual(await rows("Tokens by harness"), ["Claude", "Codex", "Copilot", "Grok Build"]);
   assert(!text.includes("acpRegistry"), "ACP agents are named by harness");
   const models = await rows("Tokens by model");
   // claude-opus-5.5, claude-opus-5-5 and claude-opus-5-5[1m] are one model.

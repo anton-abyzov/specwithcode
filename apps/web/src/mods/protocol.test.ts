@@ -1,9 +1,19 @@
 import { assert, describe, it } from "vite-plus/test";
 
+import { MOD_PERMISSIONS } from "@specweave-studio/contracts";
+
 import {
   decideModRequest,
   MAX_MOD_STATS,
+  MAX_SPARKLINE_VALUES,
+  MAX_TABLE_COLUMNS,
+  MAX_TEXT_LENGTH,
+  MAX_TREE_DEPTH,
   MAX_TREE_NODES,
+  MOD_BADGE_LENGTH,
+  MOD_EVENT_PERMISSIONS,
+  MOD_LABEL_LENGTH,
+  MOD_REQUEST_PERMISSIONS,
   MOD_STAT_DETAIL_LENGTH,
   MOD_STAT_LABEL_LENGTH,
   parseFrameMessage,
@@ -125,7 +135,264 @@ describe("parseModTree", () => {
   });
 });
 
+describe("parseModTree: Table, Badge, Progress and Sparkline", () => {
+  const el = (type: string, props: Record<string, unknown> = {}, ...children: unknown[]) => ({
+    type,
+    props,
+    children,
+  });
+
+  it("rebuilds each element from its allowlist and drops every other prop", () => {
+    const tree = parseModTree(
+      el(
+        "Box",
+        { style: "x" },
+        el("Badge", { tone: "warning", href: "https://example.test", className: "x" }, "82", "%"),
+        el("Progress", {
+          value: 0.42,
+          label: "Session",
+          tone: "success",
+          style: { width: "900%" },
+        }),
+        el("Sparkline", { values: [1, 2, 3], tone: "danger", label: "Trend", points: "0,0" }),
+        el("Table", {
+          columns: ["Provider", "Used"],
+          rows: [
+            { cells: ["Claude", el("Badge", { tone: "success" }, "ok")], onPress: 3, href: "x" },
+            ["Codex", 7],
+          ],
+          dangerouslySetInnerHTML: { __html: "<b>x</b>" },
+        }),
+      ),
+    );
+    assert.deepEqual(tree, {
+      type: "Box",
+      direction: "column",
+      gap: 1,
+      children: [
+        { type: "Badge", tone: "warning", text: "82%" },
+        { type: "Progress", value: 0.42, label: "Session", tone: "success" },
+        { type: "Sparkline", values: [1, 2, 3], label: "Trend", tone: "danger" },
+        {
+          type: "Table",
+          columns: ["Provider", "Used"],
+          rows: [
+            { cells: ["Claude", { type: "Badge", tone: "success", text: "ok" }], handler: 3 },
+            { cells: ["Codex", "7"], handler: null },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("keeps markup as text and never as an element", () => {
+    const markup = '<img src=x onerror="alert(1)">';
+    const tree = parseModTree(
+      el(
+        "Box",
+        {},
+        el("Badge", {}, markup, el("Text", {}, "nested")),
+        el("Table", {
+          columns: [markup],
+          rows: [[markup, el("Button", { onPress: 1 }, "x"), { html: markup }, null]],
+        }),
+        el("Progress", { label: markup }),
+      ),
+    );
+    assert.deepEqual(tree, {
+      type: "Box",
+      direction: "column",
+      gap: 1,
+      children: [
+        { type: "Badge", tone: "default", text: markup },
+        // A cell is text or a badge: anything else is an empty cell.
+        {
+          type: "Table",
+          columns: [markup],
+          rows: [{ cells: [markup, "", "", ""], handler: null }],
+        },
+        { type: "Progress", value: 0, label: markup, tone: "default" },
+      ],
+    });
+  });
+
+  it("clamps numbers and keeps only finite points, the newest ones", () => {
+    const values = Array.from({ length: 300 }, (_, index) => index);
+    const tree = parseModTree(
+      el(
+        "Box",
+        {},
+        el("Progress", { value: 7, tone: "loud" }),
+        el("Progress", { value: Number.NaN }),
+        el("Progress", { value: "0.5" }),
+        el("Progress", { value: -3 }),
+        el("Sparkline", { values: [1, "2", Number.NaN, Infinity, null, 4, { x: 1 }] }),
+        el("Sparkline", { values }),
+        el("Sparkline", { values: "1,2,3" }),
+      ),
+    );
+    assert.isNotNull(tree);
+    const children = typeof tree === "object" && tree?.type === "Box" ? tree.children : [];
+    assert.deepEqual(
+      children
+        .slice(0, 4)
+        .map((node) =>
+          typeof node === "object" && node.type === "Progress" ? [node.value, node.tone] : null,
+        ),
+      [
+        [1, "default"],
+        [0, "default"],
+        [0, "default"],
+        [0, "default"],
+      ],
+    );
+    const lines = children
+      .slice(4)
+      .map((node) => (typeof node === "object" && node.type === "Sparkline" ? node.values : null));
+    assert.deepEqual(lines[0], [1, 4]);
+    assert.equal(lines[1]?.length, MAX_SPARKLINE_VALUES);
+    assert.equal(lines[1]?.at(-1), 299);
+    assert.deepEqual(lines[2], []);
+    // Only the newest 120 entries are looked at, whatever they are.
+    const mixed = parseModTree(
+      el("Sparkline", { values: [...values, ...Array.from({ length: 119 }, () => "x"), 5] }),
+    );
+    assert.deepEqual(
+      typeof mixed === "object" && mixed?.type === "Sparkline" ? mixed.values : null,
+      [5],
+    );
+  });
+
+  it("keeps Sparkline points where their distance is still a number", () => {
+    const tree = parseModTree(
+      el("Sparkline", { values: [-1e308, 1e308, Number.MAX_VALUE, -Number.MAX_VALUE, 3] }),
+    );
+    const values = typeof tree === "object" && tree?.type === "Sparkline" ? tree.values : [];
+    assert.deepEqual(values, [-1e15, 1e15, 1e15, -1e15, 3]);
+    assert.isTrue(Number.isFinite(Math.max(...values) - Math.min(...values)));
+  });
+
+  it("counts a Badge's children as nodes and joins no more than the badge holds", () => {
+    // One node for the badge, then one per child, as under any other element.
+    const parts = (count: number) => Array.from({ length: count }, () => "ab");
+    assert.isNotNull(parseModTree(el("Badge", {}, ...parts(399))));
+    assert.isNull(parseModTree(el("Badge", {}, ...parts(400))));
+    assert.isNull(parseModTree(el("Badge", {}, ...Array.from({ length: 50_000 }, () => 7))));
+    // Junk children are counted too, so they cannot be walked for free.
+    assert.isNull(parseModTree(el("Badge", {}, ...Array.from({ length: 400 }, () => ({})))));
+    // In a table cell as well.
+    assert.isNull(parseModTree(el("Table", { rows: [[el("Badge", {}, ...parts(398))]] })));
+    const long = parseModTree(el("Badge", {}, ...parts(300)));
+    assert.equal(
+      typeof long === "object" && long?.type === "Badge" ? long.text : null,
+      "ab".repeat(MOD_BADGE_LENGTH / 2),
+    );
+    // Many long children spend the badge's length, not the tree's text budget.
+    const big = "x".repeat(MAX_TEXT_LENGTH);
+    assert.isNotNull(
+      parseModTree(el("Box", {}, el("Badge", {}, big, big, big, big, big), "after")),
+    );
+  });
+
+  it("counts every row and cell toward the node limit", () => {
+    const rows = (count: number) => Array.from({ length: count }, () => ["a", "b", "c"]);
+    // One table node, then four nodes per row.
+    assert.isNotNull(parseModTree(el("Table", { rows: rows(99) })));
+    assert.isNull(parseModTree(el("Table", { rows: rows(100) })));
+    assert.isNull(
+      parseModTree(el("Table", { columns: Array.from({ length: 12 }, () => "c"), rows: rows(97) })),
+    );
+    // Rows that are not rows are dropped, and still counted: junk cannot be walked for free.
+    const junk = Array.from({ length: 5_000 }, () => 7);
+    assert.isNull(parseModTree(el("Table", { rows: junk })));
+    const some = parseModTree(el("Table", { rows: [7, null, "x", { cells: "no" }, ["kept"]] }));
+    assert.deepEqual(typeof some === "object" && some?.type === "Table" ? some.rows : null, [
+      { cells: ["kept"], handler: null },
+    ]);
+    // Columns past the twelfth are cut, not counted.
+    const wide = parseModTree(
+      el("Table", {
+        columns: Array.from({ length: 40 }, () => "c"),
+        rows: [Array.from({ length: 40 }, () => "x")],
+      }),
+    );
+    assert.equal(typeof wide === "object" && wide?.type === "Table" ? wide.columns.length : 0, 12);
+    assert.equal(
+      typeof wide === "object" && wide?.type === "Table" ? wide.rows[0]?.cells.length : 0,
+      MAX_TABLE_COLUMNS,
+    );
+  });
+
+  it("counts cell, header, badge and label text toward the text limit", () => {
+    const big = "x".repeat(MAX_TEXT_LENGTH);
+    assert.isNotNull(parseModTree(el("Table", { rows: [[big, big, big, big]] })));
+    assert.isNull(parseModTree(el("Table", { rows: [[big, big, big, big, "y"]] })));
+    assert.isNull(parseModTree(el("Table", { columns: [big, big, big, big, "y"] })));
+    assert.isNull(parseModTree(el("Box", {}, big, big, big, big, el("Badge", {}, "y"))));
+    assert.isNull(parseModTree(el("Box", {}, big, big, big, big, el("Progress", { label: "y" }))));
+    assert.isNull(parseModTree(el("Box", {}, big, big, big, big, el("Sparkline", { label: "y" }))));
+    const cut = parseModTree(el("Box", {}, el("Badge", {}, big), el("Progress", { label: big })));
+    const children = typeof cut === "object" && cut?.type === "Box" ? cut.children : [];
+    assert.deepEqual(
+      children.map((node) =>
+        typeof node === "object" && node.type === "Badge"
+          ? node.text.length
+          : typeof node === "object" && node.type === "Progress"
+            ? node.label?.length
+            : null,
+      ),
+      [MOD_BADGE_LENGTH, MOD_LABEL_LENGTH],
+    );
+  });
+
+  it("refuses a table too deep in the tree", () => {
+    let tree: unknown = el("Table", { rows: [["a"]] });
+    for (let depth = 0; depth < MAX_TREE_DEPTH - 2; depth++) tree = el("Box", {}, tree);
+    assert.isNotNull(parseModTree(tree));
+    assert.isNull(parseModTree(el("Box", {}, tree)));
+  });
+});
+
 describe("decideModRequest", () => {
+  it("refuses usage, Git and artifacts without their own permission", () => {
+    const cases = [
+      ["usage.summary", "usage:read"],
+      ["git.summary", "git:read"],
+      ["artifacts.list", "artifacts:read"],
+    ] as const;
+    for (const [method, permission] of cases) {
+      const others = MOD_PERMISSIONS.filter((candidate) => candidate !== permission);
+      const refused = decideModRequest({
+        method,
+        permissions: others,
+        lastUserActionAt: 0,
+        now: 0,
+      });
+      assert.isFalse(refused.allowed);
+      assert.include(refused.reason ?? "", permission);
+      assert.isTrue(
+        decideModRequest({ method, permissions: [permission], lastUserActionAt: null, now: 0 })
+          .allowed,
+      );
+      assert.deepEqual(parseFrameMessage({ type: "request", requestId: 4, method }), {
+        type: "request",
+        requestId: 4,
+        method,
+        threadId: null,
+      });
+      assert.equal(MOD_REQUEST_PERMISSIONS[method], permission);
+    }
+    assert.deepEqual(
+      [MOD_EVENT_PERMISSIONS["usage.changed"], MOD_EVENT_PERMISSIONS["git.changed"]],
+      ["usage:read", "git:read"],
+    );
+    assert.equal(MOD_EVENT_PERMISSIONS["artifacts.changed"], "artifacts:read");
+    // Inherited names are not methods.
+    for (const method of ["toString", "constructor", "__proto__", "usage.write"]) {
+      assert.isNull(parseFrameMessage({ type: "request", requestId: 1, method }));
+    }
+  });
+
   it("needs the declared permission", () => {
     const decision = decideModRequest({
       method: "threads.list",
@@ -185,6 +452,19 @@ describe("buildModSrcdoc", () => {
     // The mod's code exists in the frame only as the worker's source string.
     assert.notMatch(html, /<script[^>]*>\s*export function register/u);
     assert.notInclude(html, 'location.href = "x"; }</script>');
+  });
+});
+
+describe("the worker runtime", () => {
+  it("offers the usage, Git and artifacts calls on $", () => {
+    const script = buildModScript("export function register(on) {}");
+    for (const call of [
+      'request("usage.summary")',
+      'request("git.summary")',
+      'request("artifacts.list")',
+    ]) {
+      assert.include(script, call);
+    }
   });
 });
 

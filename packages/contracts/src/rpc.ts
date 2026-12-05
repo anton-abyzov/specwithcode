@@ -26,6 +26,7 @@ import { USAGE_RESET_LEDGER_RPC_METHODS, usageResetLedgerRpcs } from "./usageRes
 import { RESET_ANNOUNCEMENT_RPC_METHODS, resetAnnouncementRpcs } from "./resetAnnouncements.ts";
 import { provisionRpcs } from "./provision.ts";
 import { machineToolsRpcs } from "./machineTools.ts";
+import { cloudEnvironmentRpcs } from "./cloudEnvironment.ts";
 import { projectCredentialsRpcs } from "./projectCredentials.ts";
 import { GITHUB_SIGN_IN_RPC_METHODS, gitHubSignInRpcs } from "./gitHubSignIn.ts";
 import { MCP_SIGN_IN_RPC_METHODS, mcpSignInRpcs } from "./mcpSignIn.ts";
@@ -203,6 +204,8 @@ import {
   ModsError,
   ModsListResult,
   ModSpecweaveResult,
+  MOD_SUMMARY_RPC_METHODS,
+  modSummaryRpcs,
 } from "./mods.ts";
 import {
   ComposerDraftError,
@@ -470,6 +473,7 @@ export const WS_METHODS = {
   ...PROJECT_PLAN_LINK_RPC_METHODS,
   ...LIMIT_HANDOFF_RPC_METHODS,
   ...USAGE_LIMIT_HISTORY_RPC_METHODS,
+  ...MOD_SUMMARY_RPC_METHODS,
   ...TEAM_USAGE_RPC_METHODS,
   ...USAGE_MACHINE_REPORT_RPC_METHODS,
   ...USAGE_DELIVERED_RPC_METHODS,
@@ -2471,6 +2475,11 @@ export const WsUsageLimitHistoryRpcGroup = RpcGroup.make(...usageLimitHistoryRpc
   RpcScopeAuthorization,
 );
 
+/** Usage and Git summaries for mods (1626); its own group for the same depth reason. */
+export const WsModSummariesRpcGroup = RpcGroup.make(...modSummaryRpcs).middleware(
+  RpcScopeAuthorization,
+);
+
 /** Team usage opt-in and preview (0898); its own group for the same depth reason. */
 export const WsTeamUsageRpcGroup = RpcGroup.make(...teamUsageRpcs).middleware(
   RpcScopeAuthorization,
@@ -2563,6 +2572,11 @@ export const WsMachineToolsRpcGroup = RpcGroup.make(...machineToolsRpcs).middlew
   RpcScopeAuthorization,
 );
 
+/** Cloud environments (1648): VMs in the user's own Hetzner account; its own group for the same depth reason. */
+export const WsCloudEnvironmentsRpcGroup = RpcGroup.make(...cloudEnvironmentRpcs).middleware(
+  RpcScopeAuthorization,
+);
+
 /** The sign-ins a project uses and whether a machine has them; its own group for the same depth reason. */
 export const WsProjectCredentialsRpcGroup = RpcGroup.make(...projectCredentialsRpcs).middleware(
   RpcScopeAuthorization,
@@ -2614,6 +2628,7 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsProjectPlanLinkRpcGroup)
   .merge(WsLimitHandoffRpcGroup)
   .merge(WsUsageLimitHistoryRpcGroup)
+  .merge(WsModSummariesRpcGroup)
   .merge(WsTeamUsageRpcGroup)
   .merge(WsUsageMachineReportRpcGroup)
   .merge(WsUsageDeliveredRpcGroup)
@@ -2629,6 +2644,7 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsCloneDestinationRpcGroup)
   .merge(WsProvisionRpcGroup)
   .merge(WsMachineToolsRpcGroup)
+  .merge(WsCloudEnvironmentsRpcGroup)
   .merge(WsProjectCredentialsRpcGroup)
   .merge(WsGitHubSignInRpcGroup)
   .merge(WsMcpSignInRpcGroup)

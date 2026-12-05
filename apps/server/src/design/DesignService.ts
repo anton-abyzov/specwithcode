@@ -78,6 +78,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import { runtimeRootOf } from "../project/ProjectRuntimeRoot.ts";
 import { exportDesign } from "./DesignExport.ts";
 import * as Move from "./DesignMove.ts";
 import * as Store from "./DesignStore.ts";
@@ -558,10 +559,17 @@ const make = Effect.gen(function* () {
     ) {
       return yield* forbidden("This machine does not share that project with this caller.");
     }
+    // A project with no folder keeps its designs in its app-managed folder.
+    const base = yield* runtimeRootOf({ id: row.projectId, workspaceRoot: row.workspaceRoot });
+    if (base === null)
+      return yield* new DesignError({
+        code: "not_found",
+        detail: "The project's app folder could not be made.",
+      });
     return {
       owner: { kind: "project", environmentId: here, projectId: row.projectId },
       label: row.title,
-      base: row.workspaceRoot,
+      base,
       relative: PROJECT_DESIGN_DIR,
     } satisfies ResolvedOwner;
   });

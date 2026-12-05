@@ -21,6 +21,7 @@ import {
   withoutChatContext,
 } from "./scratchProject.ts";
 import * as ServerConfig from "../config.ts";
+import { managedProjectWorkspace } from "./ProjectRuntimeRoot.ts";
 import { normalizeProjectEnvironment } from "./ProjectEnvironmentPaths.ts";
 import {
   CommandId,
@@ -439,6 +440,10 @@ export const make = Effect.gen(function* () {
     id: row.projectId,
     title: row.title,
     workspaceRoot: row.workspaceRoot,
+    // Where a project with no folder runs, also what older clients see as its folder.
+    ...(row.workspaceRoot === null && Option.isSome(serverConfig)
+      ? { managedWorkspaceRoot: managedProjectWorkspace(serverConfig.value.baseDir, row.projectId) }
+      : {}),
     repositoryIdentity: enrichment?.repositoryIdentity ?? null,
     faviconPath: row.faviconPath ?? enrichment?.faviconPath ?? null,
     defaultModelSelection: row.defaultModelSelection,
@@ -454,13 +459,16 @@ export const make = Effect.gen(function* () {
 
   const hydrate = Effect.fn("ProjectService.hydrate")(function* (row: ProjectStore.ProjectRow) {
     const enrichment =
-      row.deletedAt === null ? yield* projectEnrichment.getAvailable(row.workspaceRoot) : null;
+      row.deletedAt === null && row.workspaceRoot !== null
+        ? yield* projectEnrichment.getAvailable(row.workspaceRoot)
+        : null;
     const project = toProject(row, enrichment);
     const settings = row.workspaceSettings;
     // What "No project" saved in an older build stays stored and is never read or sent.
     return settings &&
       (settings.goal !== "" || settings.instructions !== "") &&
       Option.isSome(serverConfig) &&
+      row.workspaceRoot !== null &&
       storedScratchRootMatcher(serverConfig.value.baseDir)(row.workspaceRoot)
       ? withoutChatContext(project)
       : project;
@@ -514,7 +522,10 @@ export const make = Effect.gen(function* () {
     const repositoryKeys = new Map<ProjectId, string>();
     for (const row of [target, ...named]) {
       // Resolved now if needed: a checkout added a moment ago has no cached identity yet.
-      const identity = yield* projectEnrichment.repositoryIdentityNow(row.workspaceRoot);
+      const identity =
+        row.workspaceRoot === null
+          ? null
+          : yield* projectEnrichment.repositoryIdentityNow(row.workspaceRoot);
       if (identity) repositoryKeys.set(row.projectId, repositoryGroupingKeyOf(identity));
     }
     return findProjectNameOwner({
@@ -540,7 +551,7 @@ export const make = Effect.gen(function* () {
     const planAndCommit = Effect.gen(function* () {
       const project = Option.getOrUndefined(yield* readRow(projectId, { includeDeleted: true }));
       const workspaceOwner =
-        workspaceRoot === undefined
+        workspaceRoot == null
           ? undefined
           : Option.getOrUndefined(
               yield* projects
@@ -581,10 +592,9 @@ export const make = Effect.gen(function* () {
         error: encodeProjectCommandRejection(planned.failure),
       });
     });
+    // A project with no folder locks by its id only (projectLocks below).
     const inWorkspace =
-      workspaceRoot === undefined
-        ? planAndCommit
-        : workspaceLocks.withLock(workspaceRoot, planAndCommit);
+      workspaceRoot == null ? planAndCommit : workspaceLocks.withLock(workspaceRoot, planAndCommit);
     // Two personal creates at once must see each other: they share one lock.
     const receipt = yield* projectLocks
       .withLock(
@@ -678,6 +688,8 @@ export const make = Effect.gen(function* () {
     kind: string | undefined,
     arriving: boolean,
     namedModel: boolean,
+    // A project with no folder has no repository to make worktrees of.
+    hasFolder: boolean,
   ) =>
     Effect.gen(function* () {
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
@@ -690,6 +702,7 @@ export const make = Effect.gen(function* () {
           : {}),
         ...(settings.newProjectThreadEnvMode === "worktree" &&
         kind !== "personal" &&
+        hasFolder &&
         !arriving &&
         entry.defaultThreadEnvMode === undefined
           ? { defaultThreadEnvMode: "worktree" as const }
@@ -702,9 +715,12 @@ export const make = Effect.gen(function* () {
           : {}),
       };
       if (Object.keys(set).length === 0) return;
-      yield* serverSettings.value.updateSettings({
-        projectSettingsOverrideChanges: { [projectId]: { set } },
-      });
+      // Readers see the values before the project is returned; the settings
+      // file is saved right after, off the create path.
+      const changes = { [projectId]: { set } };
+      yield* serverSettings.value.applyProjectOverridesThenPersist === undefined
+        ? serverSettings.value.updateSettings({ projectSettingsOverrideChanges: changes })
+        : serverSettings.value.applyProjectOverridesThenPersist(changes);
     }).pipe(
       // Best effort: a settings store that cannot write (or a test double without
       // updateSettings) must never fail project creation.
@@ -723,11 +739,15 @@ export const make = Effect.gen(function* () {
           reason: "assistant_disabled",
         });
       }
-      const workspaceRoot = yield* normalizeWorkspaceRoot({
-        projectId: input.projectId,
-        workspaceRoot: input.workspaceRoot,
-        createIfMissing: input.createWorkspaceRootIfMissing ?? false,
-      });
+      // No folder: nothing to resolve on disk, and no other project can hold it.
+      const workspaceRoot =
+        input.workspaceRoot === null
+          ? null
+          : yield* normalizeWorkspaceRoot({
+              projectId: input.projectId,
+              workspaceRoot: input.workspaceRoot,
+              createIfMissing: input.createWorkspaceRootIfMissing ?? false,
+            });
       const serverEnvironment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
       const logicalId = input.initialLogicalProject?.id ?? `logical:${yield* randomUuidV4}`;
       const members = Option.isSome(serverEnvironment)
@@ -767,13 +787,14 @@ export const make = Effect.gen(function* () {
           ? {}
           : { sample: input.sample.kind, firstFeatureGuide: input.sample.firstFeatureGuide }),
       });
-      yield* projectEnrichment.invalidate([workspaceRoot]);
+      if (workspaceRoot !== null) yield* projectEnrichment.invalidate([workspaceRoot]);
       yield* seedNewProjectSettings(
         input.projectId,
         input.kind,
         input.initialLogicalProject !== undefined,
         // Only a model someone named: an explicit null just turns the default off.
         input.initialWorkerModelSelection != null,
+        workspaceRoot !== null,
       );
       const created = yield* readCommitted(input.projectId);
       if (input.initialWorkerModelSelection !== undefined || created.defaultModelSelection !== null)
@@ -831,6 +852,7 @@ export const make = Effect.gen(function* () {
       const changedRoot = workspaceRoot !== previousRoot;
       const chats =
         Option.isSome(serverConfig) &&
+        previousRoot !== null &&
         isScratchWorkspaceRoot(serverConfig.value.baseDir, previousRoot);
       // Moving the folder every chat lives in would turn "No project" into an ordinary
       // project whose goal, instructions and memory all its chats read.
@@ -851,9 +873,23 @@ export const make = Effect.gen(function* () {
         suppliedEnvironment ??
         existing.value.workspaceSettings?.environment ??
         DEFAULT_PROJECT_WORKSPACE_SETTINGS.environment;
+      // More folders and repositories are approved relative to the project's own folder,
+      // so a project with no folder attaches its main folder first.
+      if (
+        workspaceRoot === null &&
+        suppliedEnvironment !== undefined &&
+        (requestedEnvironment.additionalFolders.length > 0 ||
+          requestedEnvironment.repositories.length > 0)
+      ) {
+        return yield* new ProjectEnvironmentError({
+          projectId: input.projectId,
+          code: "path_not_approved",
+        });
+      }
       if (
         // Scratch keeps the path it is known by, also when that is a link onto another disk.
         !chats &&
+        workspaceRoot !== null &&
         (suppliedEnvironment !== undefined || input.workspaceRoot !== undefined) &&
         (requestedEnvironment.additionalFolders.length > 0 ||
           requestedEnvironment.repositories.length > 0 ||
@@ -887,8 +923,9 @@ export const make = Effect.gen(function* () {
       const environment =
         suppliedEnvironment === undefined && workspaceRoot === previousRoot
           ? undefined
-          : requestedEnvironment.additionalFolders.length === 0 &&
-              requestedEnvironment.repositories.length === 0
+          : workspaceRoot === null ||
+              (requestedEnvironment.additionalFolders.length === 0 &&
+                requestedEnvironment.repositories.length === 0)
             ? requestedEnvironment
             : yield* normalizeProjectEnvironment(
                 input.projectId,
@@ -985,7 +1022,9 @@ export const make = Effect.gen(function* () {
         ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
       });
       if (workspaceRoot !== previousRoot) {
-        yield* projectEnrichment.invalidate([previousRoot, workspaceRoot]);
+        yield* projectEnrichment.invalidate(
+          [previousRoot, workspaceRoot].filter((root): root is string => root !== null),
+        );
       }
       yield* dropProjectModelOverride(
         input.projectId,
@@ -1040,7 +1079,10 @@ export const make = Effect.gen(function* () {
 
   const bootstrap: ProjectService["Service"]["bootstrap"] = Effect.fn("ProjectService.bootstrap")(
     function* (input) {
-      const existing = yield* getByWorkspaceRoot(input.workspaceRoot);
+      const existing =
+        input.workspaceRoot === null
+          ? Option.none()
+          : yield* getByWorkspaceRoot(input.workspaceRoot);
       if (Option.isSome(existing)) return { project: existing.value, created: false };
       return { project: yield* create(input), created: true };
     },
@@ -1212,7 +1254,8 @@ export const make = Effect.gen(function* () {
       const project = existing.value;
       if (project.deletedAt !== null) {
         yield* commit({ type: "project.delete", commandId: input.commandId, projectId });
-        yield* projectEnrichment.invalidate([project.workspaceRoot]);
+        if (project.workspaceRoot !== null)
+          yield* projectEnrichment.invalidate([project.workspaceRoot]);
         return yield* readCommitted(projectId);
       }
 
@@ -1260,7 +1303,8 @@ export const make = Effect.gen(function* () {
           ? {}
           : { approvalRequestId: input.approvalRequestId }),
       });
-      yield* projectEnrichment.invalidate([project.workspaceRoot]);
+      if (project.workspaceRoot !== null)
+        yield* projectEnrichment.invalidate([project.workspaceRoot]);
       return yield* readCommitted(projectId);
     },
   );
@@ -1342,7 +1386,11 @@ export const make = Effect.gen(function* () {
   });
 
   const enrichShell = (shell: OrchestrationProjectShell) =>
-    projectEnrichment.getAvailable(shell.workspaceRoot).pipe(
+    shell.workspaceRoot === null
+      ? Effect.succeed(shell)
+      : enrichShellWithFolder(shell, shell.workspaceRoot);
+  const enrichShellWithFolder = (shell: OrchestrationProjectShell, workspaceRoot: string) =>
+    projectEnrichment.getAvailable(workspaceRoot).pipe(
       Effect.map((enrichment) => ({
         ...shell,
         repositoryIdentity: enrichment.repositoryIdentity,

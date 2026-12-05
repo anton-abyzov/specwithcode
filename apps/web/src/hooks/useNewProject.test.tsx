@@ -209,6 +209,40 @@ it("says the cause and the folder of a failed create, naming another machine", a
   }
 });
 
+// 1642: a form that stays open says the failure next to its button, not in a toast.
+it("hands a failed create to the form that asked, with Install Git when Git is missing", async () => {
+  const failure = (reason: string) =>
+    Object.assign(new Error("Failed to create the project folder."), {
+      projectCreateFailure: { reason, folder: "/Users/me/Projects/trip notes " },
+    });
+  for (const [reason, message, installs] of [
+    [
+      "parent_missing",
+      "The folder '/Users/me/Projects/trip notes ' does not exist on M1Max. Choose another folder.",
+      false,
+    ],
+    [
+      "git_missing",
+      "Git is not installed on M1Max, so the project could not be made a repository. Install Git there, then try again.",
+      true,
+    ],
+  ] as const) {
+    state.toast.mockReset();
+    const onFailure = vi.fn();
+    state.fingerprint.mockResolvedValueOnce({
+      _tag: "Failure",
+      cause: Cause.fail(failure(reason)),
+    });
+    await expect(
+      create({ environmentId: "m1" as never, name: "quorum", github: null, onFailure }),
+    ).resolves.toBe(false);
+    expect(state.toast).not.toHaveBeenCalled();
+    expect(onFailure).toHaveBeenCalledWith(
+      installs ? { message, installGit: expect.any(Function) } : { message },
+    );
+  }
+});
+
 it("gives the reason nothing was pushed, and the provider's reason for a failed publish", async () => {
   state.waitForProject.mockResolvedValue({ id: "p1", environmentId: "m4", title: "ec" });
   state.fingerprint

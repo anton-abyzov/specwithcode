@@ -1,5 +1,5 @@
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
-import { findProjectGroup } from "../components/studio/ProjectWorkspace";
+import { findProjectGroup } from "./findProjectGroup";
 import { useSettingsProjectGroups } from "../components/settings/useSettingsProjectGroups";
 import { useAideEnabled, useAideSettingSettled } from "../hooks/useSettings";
 import { useProjects, useThreadShell } from "../state/entities";

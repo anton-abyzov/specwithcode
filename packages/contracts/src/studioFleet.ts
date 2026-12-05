@@ -1,9 +1,72 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { AuthGrantScope } from "./auth.ts";
-import { AuthSessionId, EnvironmentId, IsoDateTime, ProjectId, ThreadId } from "./baseSchemas.ts";
+import {
+  AuthSessionId,
+  EnvironmentId,
+  IsoDateTime,
+  NonNegativeInt,
+  ProjectId,
+  ThreadId,
+} from "./baseSchemas.ts";
+import { ExecutionEnvironmentPlatformArch } from "./environment.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 import { TeamRulesPeerRules } from "./teamRules.ts";
+
+/**
+ * Static hardware profile of a machine for placement visibility.
+ * Absent from older machines.
+ */
+export const OrchestratorMcpMachineHardware = Schema.Struct({
+  cpuCores: NonNegativeInt,
+  memoryGiB: Schema.Number,
+  arch: ExecutionEnvironmentPlatformArch,
+  /** Human-readable CPU or SoC model name, e.g. "Apple M4 Max". */
+  cpuModel: Schema.optionalKey(Schema.String),
+  /** Hardware shape detected from the host (e.g. "laptop", "mac-mini", "server"). */
+  machineKind: Schema.optionalKey(Schema.String),
+  observedAt: IsoDateTime,
+});
+export type OrchestratorMcpMachineHardware = typeof OrchestratorMcpMachineHardware.Type;
+
+/**
+ * Raw live resource utilization reported by a machine on capability probes.
+ * Receivers evaluate busy status locally so thresholds stay consistent across versions.
+ */
+export const OrchestratorMcpMachineLoadSample = Schema.Struct({
+  observedAt: IsoDateTime,
+  /** Recent host CPU utilization ratio (0..1); telemetry only. */
+  cpuUtilization: Schema.optionalKey(Schema.Number),
+  /** 5-minute load average divided by logical CPU cores (omitted on Windows). */
+  load5mPerCore: Schema.optionalKey(Schema.Number),
+  /** Available memory in GiB. */
+  memoryAvailableGiB: Schema.optionalKey(Schema.Number),
+  /** Used memory ratio (0..1); telemetry only. */
+  memoryUsedRatio: Schema.optionalKey(Schema.Number),
+  /** Free disk space in GiB on the SpecWithCode state volume. */
+  diskFreeGiB: Schema.optionalKey(Schema.Number),
+  /** Actively working thread runs on this machine (excluding runs waiting on user input). */
+  activeRuns: NonNegativeInt,
+  /**
+   * Nothing at all is running or waiting: no runs, queued messages, open
+   * requests, scheduled task runs or folder copies (the same check a quiet
+   * update uses). Older servers omit it, and a missing value is never quiet.
+   */
+  quiet: Schema.optionalKey(Schema.Boolean),
+});
+export type OrchestratorMcpMachineLoadSample = typeof OrchestratorMcpMachineLoadSample.Type;
+
+/**
+ * Evaluated live load snapshot attached to machine listings and fleet snapshots.
+ */
+export const OrchestratorMcpMachineLoad = Schema.Struct({
+  ...OrchestratorMcpMachineLoadSample.fields,
+  /** True when the machine exceeds soft-skip thresholds and automatic placement skips it if another is free. */
+  busy: Schema.Boolean,
+  /** Short human-readable reasons why the machine is considered busy; empty when not busy. */
+  busyReasons: Schema.Array(Schema.String),
+});
+export type OrchestratorMcpMachineLoad = typeof OrchestratorMcpMachineLoad.Type;
 
 export const StudioFleetMachineId = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,47}$/),
@@ -77,6 +140,10 @@ export const StudioFleetMachine = Schema.Struct({
   machineName: Schema.optionalKey(Schema.String),
   /** Absent from servers older than coordinator workers. */
   workers: Schema.optionalKey(StudioFleetWorkers),
+  /** Last known hardware profile from capability probes or persisted peer cache. Absent on older servers. */
+  hardware: Schema.optionalKey(OrchestratorMcpMachineHardware),
+  /** Fresh evaluated live load from the capability probe cache when reachable. Absent when stale or on older servers. */
+  load: Schema.optionalKey(OrchestratorMcpMachineLoad),
 });
 export type StudioFleetMachine = typeof StudioFleetMachine.Type;
 /** A machine line in the fleet file the server skipped; the other machines still load. */
@@ -105,6 +172,10 @@ export const StudioFleetSnapshot = Schema.Struct({
   invalidEntries: Schema.optionalKey(Schema.Array(StudioFleetInvalidEntry)),
   /** Joins of the last week, newest last. Absent with none, and from older servers. */
   accountJoins: Schema.optionalKey(Schema.Array(StudioFleetAccountJoin)),
+  /** This machine's hardware profile. Absent from older servers. */
+  localHardware: Schema.optionalKey(OrchestratorMcpMachineHardware),
+  /** This machine's evaluated live load. Absent from older servers or if sampling fails. */
+  localLoad: Schema.optionalKey(OrchestratorMcpMachineLoad),
 });
 export type StudioFleetSnapshot = typeof StudioFleetSnapshot.Type;
 export const StudioFleetConnectInput = Schema.StructWithRest(

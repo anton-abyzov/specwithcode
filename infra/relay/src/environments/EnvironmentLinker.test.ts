@@ -22,6 +22,7 @@ import * as EnvironmentCredentials from "./EnvironmentCredentials.ts";
 import * as EnvironmentLinks from "./EnvironmentLinks.ts";
 import * as RelayConfiguration from "../Config.ts";
 import * as EnvironmentLinker from "./EnvironmentLinker.ts";
+import * as LinkEligibility from "./LinkEligibility.ts";
 import * as ManagedEndpointProvider from "./ManagedEndpointProvider.ts";
 import * as ManagedTunnelLimits from "./ManagedTunnelLimits.ts";
 
@@ -122,6 +123,7 @@ function layerTest(input?: {
   readonly prepareDeprovision?: ManagedEndpointProvider.ManagedEndpointProvider["Service"]["prepareDeprovision"];
 }) {
   return EnvironmentLinker.layer.pipe(
+    Layer.provide(LinkEligibility.layerAllowAll),
     Layer.provideMerge(RelayTokens.layer),
     Layer.provide(
       Layer.mergeAll(

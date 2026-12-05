@@ -328,7 +328,11 @@ export function buildCommandPaletteProjectMetadata(input: {
 
   for (const project of input.projects) {
     const label = input.locationByEnvironmentId.get(project.environmentId)?.label ?? "Remote";
-    searchTerms.push(project.title, project.workspaceRoot, label);
+    searchTerms.push(
+      project.title,
+      ...(project.workspaceRoot !== null ? [project.workspaceRoot] : []),
+      label,
+    );
     environmentLabels.add(label);
   }
 
@@ -350,11 +354,11 @@ export function buildProjectActionItems(input: {
     searchTerms: [
       project.displayName,
       project.title,
-      project.workspaceRoot,
+      ...(project.workspaceRoot !== null ? [project.workspaceRoot] : []),
       ...(input.searchTerms?.(project) ?? []),
     ],
     title: project.displayName,
-    description: input.renderDescription?.(project) ?? project.workspaceRoot,
+    description: input.renderDescription?.(project) ?? project.workspaceRoot ?? "No folder",
     icon: input.icon(project),
     ...(input.shortcutCommand !== undefined ? { shortcutCommand: input.shortcutCommand } : {}),
     run: async () => {

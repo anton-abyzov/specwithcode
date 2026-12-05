@@ -8,6 +8,7 @@ import { SourceControlPublishFailureReason } from "./sourceControl.ts";
 import {
   CommandId,
   EnvironmentId,
+  FilesystemPathString,
   ForwardCompatibleUnion,
   isUnknownUnionMember,
   IsoDateTime,
@@ -20,6 +21,7 @@ import {
   TrimmedString,
   type UnknownUnionMember,
 } from "./baseSchemas.ts";
+import { decodeProjectFolderWire, encodeProjectFolderWire } from "./projectFolderWire.ts";
 
 const PROJECT_SEARCH_ENTRIES_MAX_LIMIT = 200;
 const PROJECT_SEARCH_CONTENTS_MAX_LIMIT = 500;
@@ -186,10 +188,9 @@ export const ReceivedProjectIcon = ForwardCompatibleUnion(projectIconMembers, "k
   ),
 );
 
-export const Project = Schema.Struct({
+const projectSharedFields = {
   id: ProjectId,
   title: TrimmedNonEmptyString,
-  workspaceRoot: TrimmedNonEmptyString,
   repositoryIdentity: Schema.optional(Schema.NullOr(RepositoryIdentity)),
   faviconPath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   projectIcon: Schema.optional(Schema.NullOr(ReceivedProjectIcon)),
@@ -202,7 +203,35 @@ export const Project = Schema.Struct({
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   deletedAt: Schema.NullOr(IsoDateTime),
+} as const;
+
+/**
+ * A project as clients and the server work with it. `workspaceRoot` is `null` when no
+ * folder is attached; `managedWorkspaceRoot` is then the app-managed folder its threads
+ * run in, when the server said where that is.
+ */
+export const ProjectStruct = Schema.Struct({
+  ...projectSharedFields,
+  workspaceRoot: Schema.NullOr(TrimmedNonEmptyString),
+  managedWorkspaceRoot: Schema.optional(TrimmedNonEmptyString),
 });
+
+const ProjectWire = Schema.Struct({
+  ...projectSharedFields,
+  workspaceRoot: Schema.NullOr(TrimmedNonEmptyString),
+  folderless: Schema.optional(Schema.Boolean),
+});
+
+/** Encodes a project with no folder in the form older clients read; see projectFolderWire. */
+export const Project = ProjectWire.pipe(
+  Schema.decodeTo(
+    Schema.toType(ProjectStruct),
+    SchemaTransformation.transform<typeof ProjectStruct.Type, typeof ProjectWire.Type>({
+      decode: (wire) => decodeProjectFolderWire(wire),
+      encode: (project) => encodeProjectFolderWire(project),
+    }),
+  ),
+);
 export type Project = typeof Project.Type;
 
 export const ProjectSnapshot = Schema.Struct({
@@ -224,7 +253,8 @@ export type ProjectChange = typeof ProjectChange.Type;
 export const ProjectCreatePayload = Schema.Struct({
   kind: Schema.optional(Schema.Literals(["code", "personal"])),
   title: TrimmedNonEmptyString,
-  workspaceRoot: TrimmedNonEmptyString,
+  /** The folder to attach; null makes a project with no folder. */
+  workspaceRoot: Schema.NullOr(TrimmedNonEmptyString),
   createWorkspaceRootIfMissing: Schema.optional(Schema.Boolean),
   defaultModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   scripts: Schema.optional(Schema.Array(ProjectScript)),
@@ -247,7 +277,7 @@ export const ProjectCreateToolOptions = Schema.Struct({
     }),
   ),
   parentPath: Schema.optional(
-    TrimmedNonEmptyString.annotate({
+    FilesystemPathString.annotate({
       description:
         "An existing folder on that machine (absolute, or ~ for its home) to make the project in, as <parentPath>/<slug>. Omitted: that machine's projects folder, such as ~/Projects. Not with workspaceRoot.",
     }),
@@ -965,8 +995,8 @@ export type ProjectEnsureScratchResult = typeof ProjectEnsureScratchResult.Type;
  * the chosen folder itself when that is already a project.
  */
 export const ProjectCreateNewInput = Schema.Struct({
-  /** Existing parent on the destination machine; omitted by legacy clients. */
-  parentPath: Schema.optional(TrimmedNonEmptyString),
+  /** Existing parent on the destination machine, spelled exactly; omitted by legacy clients. */
+  parentPath: Schema.optional(FilesystemPathString),
   kind: Schema.optional(Schema.Literals(["code", "personal"])),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
   /**
@@ -1017,7 +1047,7 @@ export type ProjectCreateFailureReason = typeof ProjectCreateFailureReason.Type;
 export const ProjectCreateFailure = Schema.Struct({
   reason: ProjectCreateFailureReason,
   /** The folder the failure is about: the parent, or the project folder. */
-  folder: Schema.optionalKey(TrimmedNonEmptyString),
+  folder: Schema.optionalKey(FilesystemPathString),
   /** The tool's own words, such as git's error line. */
   detail: Schema.optionalKey(TrimmedNonEmptyString),
 });
@@ -1025,7 +1055,7 @@ export type ProjectCreateFailure = typeof ProjectCreateFailure.Type;
 
 export const ProjectCreateNewResult = Schema.Struct({
   projectId: ProjectId,
-  workspaceRoot: TrimmedNonEmptyString,
+  workspaceRoot: FilesystemPathString,
   /** Why the first commit failed. The project and its files exist either way. */
   commitError: Schema.optionalKey(TrimmedNonEmptyString),
   /** The chosen folder was already a project and was used as-is. */

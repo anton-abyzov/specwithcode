@@ -112,22 +112,34 @@ const make = Effect.gen(function* () {
     );
   const prepare = (identity: ProjectContextIdentity) =>
     knowledgeReady(identity.projectId).pipe(
+      // Compute the memory/knowledge snapshot before opening the SQLite write
+      // transaction so disk reads do not hold the SQLite writer lock.
       Effect.andThen(
-        sql
-          .withTransaction(
-            Effect.gen(function* () {
-              const { projectId, threadId, nativeThreadId, runId } = identity;
-              const key = scopeKey(identity);
-              const next = yield* workspace.contextSnapshot(
-                projectId,
-                threadId,
-                false,
-                identity.inlineKnowledge ?? true,
-              );
-              const compactions =
-                nativeThreadId === null
-                  ? []
-                  : yield* sql<{ turn_item_id: string }>`
+        workspace.contextSnapshot(
+          identity.projectId,
+          identity.threadId,
+          false,
+          identity.inlineKnowledge ?? true,
+        ),
+      ),
+      Effect.flatMap((next) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            const { projectId, threadId, nativeThreadId, runId } = identity;
+            // Re-check inside the transaction so a project deletion that committed
+            // after contextSnapshot cannot have its purged receipt recreated.
+            const liveProject = yield* sql<{ readonly project_id: string }>`
+      SELECT project_id FROM projection_projects
+      WHERE project_id = ${projectId} AND deleted_at IS NULL
+      LIMIT 1`;
+            if (liveProject.length === 0) {
+              return yield* new ProjectWorkspaceError({ projectId, code: "not_found" });
+            }
+            const key = scopeKey(identity);
+            const compactions =
+              nativeThreadId === null
+                ? []
+                : yield* sql<{ turn_item_id: string }>`
       SELECT item.turn_item_id FROM orchestration_v2_projection_turn_items item
       JOIN orchestration_v2_projection_runs run ON run.run_id = item.run_id
       WHERE item.thread_id = ${threadId}
@@ -137,43 +149,43 @@ const make = Effect.gen(function* () {
             AND attempt.provider = ${identity.driver} AND attempt.provider_instance_id = ${identity.providerInstanceId}
             AND json_extract(attempt.payload_json, '$.nativeThreadId') = ${nativeThreadId})
       ORDER BY run.ordinal DESC, item.ordinal DESC, item.turn_item_id DESC LIMIT 1`;
-              const epoch = compactions[0]?.turn_item_id ?? "initial";
-              const rows =
-                yield* sql<Row>`SELECT * FROM project_context_deliveries WHERE scope_key=${key}`;
-              const previous = rows[0];
-              // A retry of the same run reuses its immutable snapshot even if memory was edited meanwhile.
-              // A different real prompt after ambiguous acceptance restores the current full snapshot.
-              const pendingSameRun =
-                previous?.pending_run_id === runId &&
-                previous.pending_epoch === epoch &&
-                previous.pending_text !== null &&
-                decodeSnapshot(previous.pending_json) !== null;
-              const snapshotJson = pendingSameRun
-                ? previous.pending_json!
-                : stringifyJson(receiptOf(next));
-              const baseline =
-                previous?.accepted_json &&
-                previous.accepted_epoch === epoch &&
-                previous.pending_run_id === null
-                  ? decodeSnapshot(previous.accepted_json)
-                  : null;
-              const text = pendingSameRun
-                ? previous.pending_text!
-                : projectContextDelta(projectId, next, baseline);
-              yield* sql`INSERT INTO project_context_deliveries (scope_key,project_id,thread_id,accepted_json,accepted_epoch,pending_run_id,pending_json,pending_epoch,pending_text,updated_at)
+            const epoch = compactions[0]?.turn_item_id ?? "initial";
+            const rows =
+              yield* sql<Row>`SELECT * FROM project_context_deliveries WHERE scope_key=${key}`;
+            const previous = rows[0];
+            // A retry of the same run reuses its immutable snapshot even if memory was edited meanwhile.
+            // A different real prompt after ambiguous acceptance restores the current full snapshot.
+            const pendingSameRun =
+              previous?.pending_run_id === runId &&
+              previous.pending_epoch === epoch &&
+              previous.pending_text !== null &&
+              decodeSnapshot(previous.pending_json) !== null;
+            const snapshotJson = pendingSameRun
+              ? previous.pending_json!
+              : stringifyJson(receiptOf(next));
+            const baseline =
+              previous?.accepted_json &&
+              previous.accepted_epoch === epoch &&
+              previous.pending_run_id === null
+                ? decodeSnapshot(previous.accepted_json)
+                : null;
+            const text = pendingSameRun
+              ? previous.pending_text!
+              : projectContextDelta(projectId, next, baseline);
+            yield* sql`INSERT INTO project_context_deliveries (scope_key,project_id,thread_id,accepted_json,accepted_epoch,pending_run_id,pending_json,pending_epoch,pending_text,updated_at)
       VALUES (${key},${projectId},${threadId},${previous?.accepted_json ?? null},${previous?.accepted_epoch ?? null},${runId},${snapshotJson},${epoch},${text},${DateTime.formatIso(DateTime.nowUnsafe())})
       ON CONFLICT(scope_key) DO UPDATE SET pending_run_id=excluded.pending_run_id,pending_json=excluded.pending_json,pending_epoch=excluded.pending_epoch,pending_text=excluded.pending_text,updated_at=excluded.updated_at`;
-              const accepted =
-                sql`UPDATE project_context_deliveries SET accepted_json=pending_json,accepted_epoch=pending_epoch,pending_run_id=NULL,pending_json=NULL,pending_epoch=NULL,pending_text=NULL,updated_at=${DateTime.formatIso(DateTime.nowUnsafe())}
+            const accepted =
+              sql`UPDATE project_context_deliveries SET accepted_json=pending_json,accepted_epoch=pending_epoch,pending_run_id=NULL,pending_json=NULL,pending_epoch=NULL,pending_text=NULL,updated_at=${DateTime.formatIso(DateTime.nowUnsafe())}
       WHERE scope_key=${key} AND pending_run_id=${runId} AND pending_json=${snapshotJson} AND pending_epoch=${epoch}`.pipe(
-                  Effect.asVoid,
-                  failure(projectId),
-                );
-              return { text, accepted };
-            }),
-          )
-          .pipe(failure(identity.projectId)),
+                Effect.asVoid,
+                failure(projectId),
+              );
+            return { text, accepted };
+          }),
+        ),
       ),
+      failure(identity.projectId),
     );
   return ProjectContextDelivery.of({
     prepare,

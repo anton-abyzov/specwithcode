@@ -36,6 +36,11 @@ export async function checkoutNewTaskBranch<E>(input: {
     return AsyncResult.success(input.branch);
   }
 
+  if (input.project.workspaceRoot === null) {
+    return AsyncResult.failure(
+      Cause.fail(new Error("This project has no folder, so it has no branches to switch.")),
+    );
+  }
   const result = await input.switchRef({
     environmentId: input.project.environmentId,
     input: { cwd: input.project.workspaceRoot, refName: input.branch.name },

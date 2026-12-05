@@ -23,8 +23,8 @@ export const guidedAddKo: PhraseCatalog = {
   "Which AI tools get it": "추가할 AI 도구",
   "SpecWithCode cannot add web addresses to {tool}":
     "SpecWithCode는 {tool}에 웹 주소를 추가할 수 없습니다",
-  "Each tool keeps its own list. A thread sees this server when the tool it runs on is ticked. Grok threads read Claude Code's list.":
-    "도구마다 자체 목록이 있습니다. 스레드를 실행하는 도구가 선택되어 있으면 그 스레드에서 이 서버가 보입니다. Grok 스레드는 Claude Code의 목록을 읽습니다.",
+  "Each tool keeps its own list. A thread sees this server when the tool it runs on is ticked. Grok Build threads read Claude Code's list.":
+    "도구마다 자체 목록이 있습니다. 스레드를 실행하는 도구가 선택되어 있으면 그 스레드에서 이 서버가 보입니다. Grok Build 스레드는 Claude Code의 목록을 읽습니다.",
   "Other AI tools, such as Cursor or Gemini CLI, appear here once they are installed on {machine}.":
     "Cursor나 Gemini CLI 같은 다른 AI 도구는 {machine}에 설치하면 여기에 표시됩니다.",
   Where: "위치",

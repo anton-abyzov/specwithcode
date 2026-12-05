@@ -12,7 +12,7 @@ import type {
   ProviderInstanceId,
   ServerProvider,
 } from "@specweave-studio/contracts";
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { CopyIcon } from "lucide-react";
 
 import { isWebUrl } from "../../browser/webUrl";
@@ -25,6 +25,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { noModelsReason } from "../chat/unlistedCustomModel";
 import { SettingsRow } from "./settingsLayout";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { clearChatGptSignIn, noteChatGptSignInStarted } from "./chatGptWelcomeState";
@@ -41,6 +42,15 @@ const ProviderAuthTerminal = lazy(() => import("./ProviderAuthTerminal"));
 
 const API_KEY_METHOD = /api[\s_-]?key/iu;
 
+/** A machine on an older release marks an unanswered check only by its message. */
+function isStillChecking(provider: ServerProvider): boolean {
+  return (
+    provider.probing === true ||
+    (provider.driver === "acpRegistry" &&
+      provider.message?.startsWith("Checking ACP authentication") === true)
+  );
+}
+
 /** All actions target the provider's environment, even when the browser is on another device. */
 export function ProviderAuthenticationSection({
   environmentId,
@@ -48,12 +58,15 @@ export function ProviderAuthenticationSection({
   instanceId,
   provider,
   readOnly,
+  autoStartedFlowId = null,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly instanceId: ProviderInstanceId;
   readonly provider: ServerProvider;
   readonly readOnly: boolean;
+  /** A sign-in this window started from outside this section. */
+  readonly autoStartedFlowId?: string | null;
 }) {
   const tx = useTx();
   const target = { environmentId, input: { instanceId } };
@@ -64,6 +77,14 @@ export function ProviderAuthenticationSection({
   const complete = useAtomCommand(serverEnvironment.completeProviderAuth, commands);
   const cancel = useAtomCommand(serverEnvironment.cancelProviderAuth, commands);
   const logout = useAtomCommand(serverEnvironment.logoutProviderAuth, commands);
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, commands);
+  const [checking, setChecking] = useState(false);
+  const [checkResult, setCheckResult] = useState<ServerProvider | "failed" | null>(null);
+  const checkId = useRef(0);
+  // Only the window that started a sign-in opens its page, and only once.
+  const [startedFlowId, setStartedFlowId] = useState<string | null>(null);
+  const openedFlowId = useRef<string | null>(null);
+  const wasActive = useRef(false);
   const [methodId, setMethodId] = useState("");
   // The method the last sign-in started with, so picking it again is not "another method".
   const [startedMethodId, setStartedMethodId] = useState("");
@@ -125,7 +146,10 @@ export function ProviderAuthenticationSection({
               ? "Enter your credentials below."
               : "Finish signing in in your browser."
     : signedIn
-      ? "Signed in."
+      ? // Which credential runs it (Vertex AI, a saved API key) is said, never left to guess.
+        provider.auth.label?.trim()
+        ? `Signed in with ${provider.auth.label.trim()}.`
+        : "Signed in."
       : // What could not be read, or is not there, is said before anything about sign-in methods.
         signIn.kind === "unknown"
         ? tx("Could not read the sign-in state on {environmentLabel}.", { environmentLabel })
@@ -154,6 +178,7 @@ export function ProviderAuthenticationSection({
     auth.flowId === accountChangeFlowId
       ? auth.message
       : null);
+  const noModels = !active && signIn.kind !== "failed" ? noModelsReason(provider) : null;
   const disabled = readOnly || pending || query.error !== null || isDiscovering;
   const hostTarget = JSON.stringify([environmentId, instanceId, signedIn]);
   const copilotHost = hostDraft?.target === hostTarget ? hostDraft.choice : COPILOT_HOST_UNTOUCHED;
@@ -191,6 +216,46 @@ export function ProviderAuthenticationSection({
     ? (deviceCode?.url ??
       (interaction?.type === "browser" ? interaction.url : auth?.authorizationUrl))
     : undefined;
+
+  async function checkStatus() {
+    const id = ++checkId.current;
+    setChecking(true);
+    setCheckResult(null);
+    // A sign-in state that failed to load is asked for again too, so Check
+    // status is never a click that changes nothing.
+    if (query.error !== null) query.refresh();
+    const result = await refreshProviders({
+      environmentId,
+      input: { instanceId, fresh: true },
+    }).catch(() => null);
+    // A newer check answers for this one.
+    if (checkId.current !== id) return;
+    const checked =
+      result?._tag === "Success"
+        ? result.value.providers.find((candidate) => candidate.instanceId === instanceId)
+        : undefined;
+    setCheckResult(checked ?? "failed");
+    setChecking(false);
+  }
+
+  // A sign-in that ended in any way may still have been saved, so read the status again.
+  useEffect(() => {
+    // A lost connection does not end a sign-in.
+    if (query.error) return;
+    if (wasActive.current && !active) void checkStatus();
+    else if (!wasActive.current && active) setCheckResult(null);
+    wasActive.current = active;
+  }, [active, query.error]);
+
+  // The desktop app can open the page without a click; a browser would block it.
+  useEffect(() => {
+    const flowId = auth?.flowId;
+    if (!window.desktopBridge || readOnly || !deviceCode?.url || !flowId) return;
+    if (startedFlowId !== flowId && autoStartedFlowId !== flowId) return;
+    if (openedFlowId.current === flowId) return;
+    openedFlowId.current = flowId;
+    void openBrowser();
+  }, [auth?.flowId, deviceCode?.url, startedFlowId, autoStartedFlowId, readOnly]);
 
   async function run(command: () => Promise<AtomCommandResult<unknown, unknown>>) {
     if (pendingRef.current) return false;
@@ -284,10 +349,34 @@ export function ProviderAuthenticationSection({
         )
       }
       status={
-        statusMessage ? (
-          <p role="status" className="[overflow-wrap:anywhere]">
-            {statusMessage}
-          </p>
+        statusMessage || noModels || checkResult ? (
+          <div role="status" className="[overflow-wrap:anywhere]">
+            {statusMessage ? <p>{statusMessage}</p> : null}
+            {noModels ? <p>{noModels}</p> : null}
+            {checkResult ? (
+              <p data-sign-in-check>
+                {checkResult === "failed"
+                  ? tx("Could not check the sign-in. Try again.")
+                  : !checkResult.installed
+                    ? tx("Not installed on {environmentLabel} yet.", { environmentLabel })
+                    : isStillChecking(checkResult)
+                      ? tx("The check did not finish. Try again in a moment.")
+                      : checkResult.auth.status === "authenticated"
+                        ? tx("Checked: signed in.")
+                        : checkResult.auth.refusal
+                          ? tx("Checked: sign-in failed.")
+                          : checkResult.auth.status === "unauthenticated"
+                            ? tx("Checked: not signed in yet.")
+                            : tx("Checked: sign-in could not be verified.")}
+                {checkResult !== "failed" &&
+                checkResult.status !== "ready" &&
+                checkResult.message &&
+                checkResult.message !== statusMessage
+                  ? ` ${checkResult.message}`
+                  : null}
+              </p>
+            ) : null}
+          </div>
         ) : undefined
       }
       control={
@@ -400,7 +489,11 @@ export function ProviderAuthenticationSection({
                   </Button>
                 ) : null}
               </>
-            ) : !active && !needsExternalSetup && provider.setup?.canAuthenticate !== false ? (
+            ) : !active &&
+              !needsExternalSetup &&
+              // An unreadable sign-in state shows its error and Check status, not a dead Sign in.
+              query.error === null &&
+              provider.setup?.canAuthenticate !== false ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -423,11 +516,13 @@ export function ProviderAuthenticationSection({
                         ...(host ? { host } : {}),
                       },
                     });
-                    if (changesAccount && result._tag === "Success")
-                      setAccountChangeFlowId(
+                    if (result._tag === "Success") {
+                      const flowId =
                         (result.value as { readonly flowId?: string | null } | undefined)?.flowId ??
-                          null,
-                      );
+                        null;
+                      setStartedFlowId(flowId);
+                      if (changesAccount) setAccountChangeFlowId(flowId);
+                    }
                     return result;
                   });
                 }}
@@ -443,6 +538,15 @@ export function ProviderAuthenticationSection({
                         : tx("Sign in")}
               </Button>
             ) : null}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={checking}
+              aria-busy={checking || undefined}
+              onClick={() => void checkStatus()}
+            >
+              {checking ? tx("Checking…") : tx("Check status")}
+            </Button>
             {!active && signedIn && (provider.auth.canLogout ?? provider.setup?.canAuthenticate) ? (
               <Button
                 size="sm"

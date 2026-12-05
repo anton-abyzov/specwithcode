@@ -1,23 +1,23 @@
 /**
- * The project's Board tab: its SpecWeave increments as cards in Blocked,
- * Active, In review, Planned and Done, read from the increment files by
- * `projects.board`. Blocked is every open card that is paused or has a
- * blocked task, shown first. Each group folds, and the fold is remembered
- * per project. Side by side when the panel is wide (Blocked as a band above
- * the columns), stacked when it is narrow. A "Runs on" legend says what a
- * card's colored edge means and narrows the board to one machine. A card
- * opens the increment view (BoardIncrementView): beside the board in a wide
- * panel, in its place in a narrow one. A project without SpecWeave, or with
- * plans written before it was set up, gets the setup in its place (BoardSetup,
- * through `setup`) instead of a hidden tab.
+ * The project's Board tab: its SpecWeave increments as cards in Active,
+ * Ready to close, Planned and Done, read from the increment files by
+ * `projects.board`. A health strip at the top filters open increments by
+ * Live, Ready to close, Blocked, Stalled, and Not started. Each column folds,
+ * remembered per project. Side by side when the panel is wide, stacked when
+ * narrow. Cards can be moved via the card Move menu or drag-and-drop where
+ * guarded transitions apply. A "Runs on" legend narrows open work by machine.
+ * A card opens the increment view (BoardIncrementView). A project without
+ * SpecWeave gets BoardSetup in its place.
  */
 import type {
   EnvironmentId,
   ProjectBoardCard,
+  ProjectBoardMoveTarget,
   ProjectBoardResult,
   ProjectId,
 } from "@specweave-studio/contracts";
 import { PROJECT_BOARD_DONE_DEFAULT, PROJECT_BOARD_DONE_MAX } from "@specweave-studio/contracts";
+import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import * as Schema from "effect/Schema";
 import { SearchIcon } from "lucide-react";
@@ -29,6 +29,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type DragEvent,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -37,28 +38,36 @@ import { useOpenLink } from "../../../browser/useOpenLink";
 import { useLocalStorage } from "../../../hooks/useLocalStorage";
 import { useNowMinute } from "../../../hooks/useNowMinute";
 import { useEnvironmentQuery } from "../../../state/query";
+import { useAtomCommand } from "../../../state/use-atom-command";
 import {
   BOARD_COLUMN_PAGE,
   BOARD_DONE_STEP,
   BOARD_GROUPS,
   BOARD_GROUPS_WIDE,
+  BOARD_SHELF_NOTES,
+  BOARD_SHELVES,
   BOARD_GROUP_LABELS,
   NO_BOARD_PROMOTIONS,
   boardCardGroup,
+  boardCardMatchesHealth,
   boardCardOnMachine,
   boardColumnMore,
+  boardDropRefusalReason,
+  boardDropTargetAllowed,
   boardGroupCounts,
+  boardGroupIsShelf,
   boardGroups,
+  boardHealthOptions,
   boardBehindLine,
   boardIsEmpty,
   boardNotDone,
   boardMachineOptions,
   boardPullRequestStates,
-  boardStateLabel,
   boardThreadEvidence,
   boardWithPromotions,
   nextBoardPromotions,
   type BoardGroupId,
+  type BoardHealthFilterId,
 } from "../../../studio/projectBoardModel";
 import { projectWorkspace } from "../../../studio/projectWorkspace";
 import { compactAge, nowFromMinute } from "../../../studio/shellModel";
@@ -90,6 +99,8 @@ export type BoardViewLayout = "split" | "full";
 const FOLDED_STORAGE_KEY = "studio:project-board-folded:v1";
 const FoldedSchema = Schema.Record(Schema.String, Schema.Array(Schema.String));
 const NO_FOLDS: ReadonlyArray<string> = [];
+/** What the store holds for a group away from its default: a folded column, an opened drawer. */
+const foldName = (group: BoardGroupId) => (boardGroupIsShelf(group) ? `${group}:open` : group);
 
 interface BoardLayout {
   /** Where the increment view goes; null until the panel has been measured. */
@@ -205,18 +216,34 @@ function BoardCards({
   const [doneLimit, setDoneLimit] = useState(PROJECT_BOARD_DONE_DEFAULT);
   const [shown, setShown] = useState<Partial<Record<BoardGroupId, number>>>({});
   const [machineChoice, setMachineChoice] = useState<string | null>(null);
+  const [healthChoice, setHealthChoice] = useState<BoardHealthFilterId | null>(null);
+  const [movingId, setMovingId] = useState<string | null>(null);
+  const [moveNotice, setMoveNotice] = useState<string | null>(null);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverGroup, setDragOverGroup] = useState<BoardGroupId | null>(null);
+  const boardMoveCommand = useAtomCommand(projectWorkspace.boardMove, {
+    label: "Move increment",
+    reportFailure: false,
+  });
   const [foldedByProject, setFoldedByProject] = useLocalStorage<
     Readonly<Record<string, ReadonlyArray<string>>>,
     Readonly<Record<string, ReadonlyArray<string>>>
   >(FOLDED_STORAGE_KEY, {}, FoldedSchema);
   const foldKey = `${environmentId}:${projectId}`;
   const folds = foldedByProject[foldKey] ?? NO_FOLDS;
+  // A column is open until it is folded; a drawer is folded until it is
+  // opened. Each is remembered by the one name that says it left its default.
+  const storedFolded = useCallback(
+    (group: BoardGroupId) => folds.includes(foldName(group)) !== boardGroupIsShelf(group),
+    [folds],
+  );
   const setGroupFolded = useCallback(
     (group: BoardGroupId, fold: boolean) =>
       setFoldedByProject((current) => {
         const { [foldKey]: held = NO_FOLDS, ...rest } = current;
-        const next = held.filter((name) => name !== group);
-        if (fold) next.push(group);
+        const name = foldName(group);
+        const next = held.filter((entry) => entry !== name);
+        if (fold !== boardGroupIsShelf(group)) next.push(name);
         return next.length === 0 ? rest : { ...rest, [foldKey]: next };
       }),
     [foldKey, setFoldedByProject],
@@ -302,8 +329,92 @@ function BoardCards({
   );
   const groups = useMemo(() => boardGroups(board?.cards ?? []), [board]);
   const counts = useMemo(
-    () => (board ? boardGroupCounts(board.counts, groups.blocked) : null),
-    [board, groups.blocked],
+    () => (board ? boardGroupCounts(board.counts, board.cards) : null),
+    [board],
+  );
+  const healthOptions = useMemo(
+    () => (board ? boardHealthOptions(board.cards, working.byIncrement, now) : []),
+    [board, now, working.byIncrement],
+  );
+  const moveCard = useCallback(
+    async (incrementId: string, target: ProjectBoardMoveTarget) => {
+      if (movingId !== null) return;
+      setMoveNotice(null);
+      setMovingId(incrementId);
+      try {
+        const result = await boardMoveCommand({
+          environmentId,
+          input: { projectId, incrementId, target },
+        });
+        if (result._tag === "Success") {
+          refresh();
+        } else {
+          const error = squashAtomCommandFailure(result);
+          setMoveNotice(
+            error instanceof Error
+              ? error.message
+              : typeof error === "string" && error.trim() !== ""
+                ? error
+                : "Could not move increment.",
+          );
+        }
+      } finally {
+        setMovingId(null);
+      }
+    },
+    [boardMoveCommand, environmentId, movingId, projectId, refresh],
+  );
+  const draggedCard = useMemo(
+    () =>
+      draggedId && board ? (board.cards.find((c) => c.incrementId === draggedId) ?? null) : null,
+    [board, draggedId],
+  );
+  const onCardDragStart = useCallback((event: DragEvent<HTMLElement>, card: ProjectBoardCard) => {
+    setDraggedId(card.incrementId);
+    setDragOverGroup(null);
+    setMoveNotice(null);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", card.incrementId);
+  }, []);
+  const onCardDragEnd = useCallback(() => {
+    setDraggedId(null);
+    setDragOverGroup(null);
+  }, []);
+  const onGroupDragOver = useCallback(
+    (group: BoardGroupId, event: DragEvent<HTMLElement>) => {
+      if (!draggedCard) return;
+      event.preventDefault();
+      const allowed = boardDropTargetAllowed(draggedCard, group) !== null;
+      event.dataTransfer.dropEffect = allowed ? "move" : "none";
+      if (dragOverGroup !== group) setDragOverGroup(group);
+    },
+    [dragOverGroup, draggedCard],
+  );
+  const onGroupDragLeave = useCallback(
+    (group: BoardGroupId, event: DragEvent<HTMLElement>) => {
+      if (dragOverGroup !== group) return;
+      const related = event.relatedTarget as Node | null;
+      if (related && event.currentTarget.contains(related)) return;
+      setDragOverGroup(null);
+    },
+    [dragOverGroup],
+  );
+  const onGroupDrop = useCallback(
+    (group: BoardGroupId, event: DragEvent<HTMLElement>) => {
+      event.preventDefault();
+      const card = draggedCard;
+      setDraggedId(null);
+      setDragOverGroup(null);
+      if (!card) return;
+      const target = boardDropTargetAllowed(card, group);
+      if (target !== null) {
+        void moveCard(card.incrementId, target);
+        return;
+      }
+      const refusal = boardDropRefusalReason(card, group);
+      if (refusal) setMoveNotice(refusal);
+    },
+    [draggedCard, moveCard],
   );
   // The legend: shown whenever a card can carry a machine's color on its edge.
   const showMachines = useMemo(() => {
@@ -332,24 +443,31 @@ function BoardCards({
     setMachineChoice(null);
   // A search looks inside folded groups too; hiding a match would read as "not found".
   const searching = filter.trim() !== "" || searched !== "";
+  const filtered = machine !== null || healthChoice !== null;
   const held = useMemo(() => {
     const result = {} as Record<BoardGroupId, ProjectBoardCard[]>;
     for (const group of BOARD_GROUPS)
-      result[group] =
-        machine === null
-          ? groups[group]
-          : groups[group].filter((card) =>
-              boardCardOnMachine(
-                card,
-                working.byIncrement.get(card.incrementId) ?? NO_THREADS,
-                machine,
-              ),
+      result[group] = !filtered
+        ? groups[group]
+        : groups[group].filter((card) => {
+            const cardThreads = working.byIncrement.get(card.incrementId) ?? NO_THREADS;
+            return (
+              boardCardOnMachine(card, cardThreads, machine) &&
+              boardCardMatchesHealth(card, cardThreads, healthChoice, now)
             );
+          });
     return result;
-  }, [groups, machine, working.byIncrement]);
+  }, [filtered, groups, healthChoice, machine, now, working.byIncrement]);
+  // A health filter opens a drawer that holds a match, as a search opens every
+  // group: "Needs fix 20" over a folded drawer would show nothing.
+  const forcedOpen = useCallback(
+    (group: BoardGroupId) =>
+      boardGroupIsShelf(group) && healthChoice !== null && held[group].length > 0,
+    [healthChoice, held],
+  );
   const isFolded = useCallback(
-    (group: BoardGroupId) => !searching && folds.includes(group),
-    [folds, searching],
+    (group: BoardGroupId) => !searching && !forcedOpen(group) && storedFolded(group),
+    [forcedOpen, searching, storedFolded],
   );
   const listed = useMemo(() => {
     const result = {} as Record<BoardGroupId, ProjectBoardCard[]>;
@@ -378,7 +496,6 @@ function BoardCards({
   const viewOpen = openId !== null && board !== null;
   // Beside the open view the board is a stacked list, whatever the panel's width.
   const sideBySide = measured.columns && !viewOpen;
-  const order = sideBySide ? BOARD_GROUPS_WIDE : BOARD_GROUPS;
   const viewId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const openedCard = openId === null ? null : board?.cards.find((c) => c.incrementId === openId);
@@ -416,28 +533,32 @@ function BoardCards({
     const state = revealed.current;
     if (state.settled || openedGroup === null) return;
     if (state.group === null) {
-      state.opened = folds.includes(openedGroup);
+      state.opened = storedFolded(openedGroup);
       if (state.opened) setGroupFolded(openedGroup, false);
       state.group = openedGroup;
     } else if (state.group !== openedGroup) {
       // The board moved the card. Only the threads' promotion is followed.
       if (openedPromoted && openedColumn === "planned") {
         if (state.opened) setGroupFolded(state.group, true);
-        if (folds.includes(openedGroup)) setGroupFolded(openedGroup, false);
+        if (storedFolded(openedGroup)) setGroupFolded(openedGroup, false);
       }
       state.settled = true;
       return;
     }
     if (groupSettled) state.settled = true;
-  }, [folds, groupSettled, openId, openedColumn, openedGroup, openedPromoted, setGroupFolded]);
+  }, [
+    groupSettled,
+    openId,
+    openedColumn,
+    openedGroup,
+    openedPromoted,
+    setGroupFolded,
+    storedFolded,
+  ]);
   const toggleGroup = (group: BoardGroupId, folded: boolean) => {
     // The card's group, or the one the threads would move a planned card to.
     const follow = revealed.current;
-    if (
-      follow &&
-      (follow.group === group ||
-        (follow.group === "planned" && (group === "active" || group === "blocked")))
-    )
+    if (follow && (follow.group === group || (follow.group === "planned" && group === "active")))
       follow.settled = true;
     setGroupFolded(group, folded);
   };
@@ -528,6 +649,106 @@ function BoardCards({
     if (viewOpen && id) openCard(id, { replace: true });
   };
 
+  // A drawer with nothing in it is not drawn: an empty bar would only add noise.
+  // Under a machine or health filter that is what the filter keeps: "Parked 0"
+  // over a filtered board says nothing.
+  const shelfShown = (group: BoardGroupId) =>
+    filtered ? held[group].length > 0 : (counts?.[group] ?? 0) > 0;
+  const renderGroup = (group: BoardGroupId) => {
+    if (board === null) return null;
+    const shelf = boardGroupIsShelf(group);
+    if (shelf && !shelfShown(group)) return null;
+
+    const total = counts?.[group] ?? 0;
+    const folded = isFolded(group);
+    const limit = shown[group] ?? BOARD_COLUMN_PAGE;
+    // Finished work is not narrowed by open-work filters (machine or health).
+    // Its count stays the whole count.
+    const unsorted = group === "done" && filtered;
+    const more = unsorted
+      ? null
+      : boardColumnMore({
+          column: group,
+          held: held[group].length,
+          shown: limit,
+          loaded: groups[group].length,
+          total: board.counts.done,
+        });
+    const dropState =
+      draggedCard && dragOverGroup === group
+        ? boardDropTargetAllowed(draggedCard, group) !== null
+          ? "allowed"
+          : group !== boardCardGroup(draggedCard)
+            ? "refused"
+            : undefined
+        : undefined;
+    return (
+      <BoardGroupSection
+        key={group}
+        group={group}
+        label={BOARD_GROUP_LABELS[group]}
+        count={!filtered || unsorted ? total : held[group].length}
+        folded={folded}
+        locked={searching || forcedOpen(group)}
+        note={shelf ? BOARD_SHELF_NOTES[group] : undefined}
+        dropState={dropState}
+        onDragOver={(event) => onGroupDragOver(group, event)}
+        onDragLeave={(event) => onGroupDragLeave(group, event)}
+        onDrop={(event) => onGroupDrop(group, event)}
+        onToggle={() => toggleGroup(group, !folded)}
+      >
+        <div className="sws-board-cards">
+          {listed[group].map((card) => (
+            <BoardCard
+              key={card.incrementId}
+              card={card}
+              open={openId === card.incrementId}
+              threads={working.byIncrement.get(card.incrementId) ?? NO_THREADS}
+              threadsAnswered={working.answered}
+              multiMachine={working.multiMachine}
+              now={now}
+              viewId={viewId}
+              pullRequestStates={pullRequestStates}
+              moving={movingId === card.incrementId}
+              dragging={draggedId === card.incrementId}
+              onOpen={openCard}
+              onOpenThread={onOpenThread}
+              onOpenLink={onOpenLink}
+              onAsk={onAsk}
+              onMove={(incrementId, target) => void moveCard(incrementId, target)}
+              onDragStart={onCardDragStart}
+              onDragEnd={onCardDragEnd}
+            />
+          ))}
+        </div>
+        {unsorted ? (
+          <p className="sws-board-group-note">
+            {machine !== null
+              ? "Finished work is not sorted by machine. Choose All to see it."
+              : "Finished work is hidden while an open-work filter is active. Choose All to see it."}
+          </p>
+        ) : null}
+        {more ? (
+          <button
+            type="button"
+            className="sws-board-more"
+            disabled={more.kind === "older" && query.isPending}
+            onClick={() => {
+              if (more.kind === "older") {
+                setDoneLimit((value) => Math.min(PROJECT_BOARD_DONE_MAX, value + BOARD_DONE_STEP));
+                setShown((value) => ({ ...value, done: limit + BOARD_DONE_STEP }));
+              } else {
+                setShown((value) => ({ ...value, [group]: limit + BOARD_COLUMN_PAGE }));
+              }
+            }}
+          >
+            {more.label}
+          </button>
+        ) : null}
+      </BoardGroupSection>
+    );
+  };
+
   return (
     <>
       <ProjectPaneBar {...bar} />
@@ -572,6 +793,25 @@ function BoardCards({
           {board !== null ? (
             <BoardSummary notDone={boardNotDone(board)} behind={board.behind} now={now} />
           ) : null}
+          {board !== null && !boardIsEmpty(board) ? (
+            <BoardHealthStrip
+              options={healthOptions}
+              pick={healthChoice}
+              onPick={setHealthChoice}
+            />
+          ) : null}
+          {moveNotice ? (
+            <div className="sws-board-move-notice" role="alert">
+              <span>{moveNotice}</span>
+              <button
+                type="button"
+                className="sws-board-move-dismiss"
+                onClick={() => setMoveNotice(null)}
+              >
+                Dismiss
+              </button>
+            </div>
+          ) : null}
           <BoardMachineLegend
             options={machineOptions}
             pick={machine}
@@ -598,83 +838,18 @@ function BoardCards({
                 {`No increment matches "${searched}".`}
               </p>
             )
+          ) : sideBySide ? (
+            <>
+              {BOARD_SHELVES.some((group) => shelfShown(group)) ? (
+                <div className="sws-board-shelves">{BOARD_SHELVES.map(renderGroup)}</div>
+              ) : null}
+              <div className="sws-board-columns" data-layout="columns">
+                {BOARD_GROUPS_WIDE.map(renderGroup)}
+              </div>
+            </>
           ) : (
-            <div className="sws-board-columns" data-layout={sideBySide ? "columns" : "stack"}>
-              {order.map((group) => {
-                const total = counts?.[group] ?? 0;
-                // No stuck card: no Blocked group. The columns always show, even empty.
-                if (group === "blocked" && total === 0) return null;
-                const folded = isFolded(group);
-                const limit = shown[group] ?? BOARD_COLUMN_PAGE;
-                // Finished work is not narrowed by machine: it runs nowhere, and
-                // only its newest cards are loaded. Its count stays the whole count.
-                const unsorted = group === "done" && machine !== null;
-                const more = unsorted
-                  ? null
-                  : boardColumnMore({
-                      column: group,
-                      held: held[group].length,
-                      shown: limit,
-                      loaded: groups[group].length,
-                      total: board.counts.done,
-                    });
-                return (
-                  <BoardGroupSection
-                    key={group}
-                    group={group}
-                    label={BOARD_GROUP_LABELS[group]}
-                    count={machine === null || unsorted ? total : held[group].length}
-                    folded={folded}
-                    locked={searching}
-                    onToggle={() => toggleGroup(group, !folded)}
-                  >
-                    <div className="sws-board-cards">
-                      {listed[group].map((card) => (
-                        <BoardCard
-                          key={card.incrementId}
-                          card={card}
-                          open={openId === card.incrementId}
-                          threads={working.byIncrement.get(card.incrementId) ?? NO_THREADS}
-                          threadsAnswered={working.answered}
-                          multiMachine={working.multiMachine}
-                          now={now}
-                          viewId={viewId}
-                          stateLabel={boardStateLabel(card)}
-                          pullRequestStates={pullRequestStates}
-                          onOpen={openCard}
-                          onOpenThread={onOpenThread}
-                          onOpenLink={onOpenLink}
-                          onAsk={onAsk}
-                        />
-                      ))}
-                    </div>
-                    {unsorted ? (
-                      <p className="sws-board-group-note">
-                        Finished work is not sorted by machine. Choose All to see it.
-                      </p>
-                    ) : null}
-                    {more ? (
-                      <button
-                        type="button"
-                        className="sws-board-more"
-                        disabled={more.kind === "older" && query.isPending}
-                        onClick={() => {
-                          if (more.kind === "older") {
-                            setDoneLimit((value) =>
-                              Math.min(PROJECT_BOARD_DONE_MAX, value + BOARD_DONE_STEP),
-                            );
-                            setShown((value) => ({ ...value, done: limit + BOARD_DONE_STEP }));
-                          } else {
-                            setShown((value) => ({ ...value, [group]: limit + BOARD_COLUMN_PAGE }));
-                          }
-                        }}
-                      >
-                        {more.label}
-                      </button>
-                    ) : null}
-                  </BoardGroupSection>
-                );
-              })}
+            <div className="sws-board-columns" data-layout="stack">
+              {BOARD_GROUPS.map(renderGroup)}
             </div>
           )}
         </div>
@@ -721,6 +896,53 @@ function BoardCards({
 }
 
 const NO_THREADS: ReadonlyArray<never> = [];
+
+/**
+ * The Board's health strip: clickable filter pills with live counts for
+ * Live, Ready to close, Blocked, Stalled, and Not started open increments.
+ */
+function BoardHealthStrip(props: {
+  readonly options: ReadonlyArray<{
+    readonly id: BoardHealthFilterId;
+    readonly label: string;
+    readonly count: number;
+  }>;
+  readonly pick: BoardHealthFilterId | null;
+  readonly onPick: (next: BoardHealthFilterId | null) => void;
+}) {
+  const visible = props.options.filter((option) => option.count > 0 || option.id === props.pick);
+  if (visible.length === 0) return null;
+  return (
+    <div className="sws-board-health" role="group" aria-label="Filter increments by health">
+      {props.pick !== null ? (
+        <button
+          type="button"
+          className="sws-board-health-pill"
+          aria-pressed={false}
+          onClick={() => props.onPick(null)}
+        >
+          All
+        </button>
+      ) : null}
+      {visible.map((option) => {
+        const active = props.pick === option.id;
+        return (
+          <button
+            key={option.id}
+            type="button"
+            className="sws-board-health-pill"
+            data-health={option.id}
+            aria-pressed={active}
+            onClick={() => props.onPick(active ? null : option.id)}
+          >
+            <span>{option.label}</span>
+            <span className="sws-board-health-count">{option.count}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 /**
  * The Board's summary line: how many increments are not done, and, when the

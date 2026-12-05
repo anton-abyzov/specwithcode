@@ -660,10 +660,14 @@ export function ProjectFolderChange({
               Point this project at another folder, such as the repository root after it moved. Its
               threads, memory and history stay with the project.
             </p>
-            <div className="project-folder-current" title={project.workspaceRoot}>
+            <div className="project-folder-current" title={project.workspaceRoot ?? undefined}>
               <FolderGit2Icon size={15} aria-hidden="true" />
               <span>
-                <bdi>{displayFolder(project.workspaceRoot)}</bdi>
+                <bdi>
+                  {project.workspaceRoot === null
+                    ? "No folder"
+                    : displayFolder(project.workspaceRoot)}
+                </bdi>
               </span>
               <small>Current</small>
             </div>

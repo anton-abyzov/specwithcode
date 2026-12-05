@@ -38,6 +38,11 @@ import { themeCommand } from "./cli/theme.ts";
 import { doctorCommand, traceCommand } from "./cli/trace.ts";
 import { triageCommand } from "./cli/triage.ts";
 import { worktreeCommand } from "./cli/worktree.ts";
+import { threadCommand } from "./cli/thread.ts";
+import { routineCommand } from "./cli/routine.ts";
+import { mcpCommand } from "./cli/mcp.ts";
+import { applyCommand, exportCommand, planCommand } from "./cli/workspace.ts";
+import { makeAgentContextCommand } from "./cli/agentContext.ts";
 import { scratchCommand } from "./cli/scratch.ts";
 import { layerServerConfigProvider } from "./serverConfigProvider.ts";
 
@@ -101,6 +106,13 @@ export const makeCli = <const Name extends StudioCliName = "specweave-studio">({
       authCommand,
       browserCommand,
       projectCommand,
+      threadCommand,
+      routineCommand,
+      mcpCommand,
+      planCommand,
+      applyCommand,
+      exportCommand,
+      makeAgentContextCommand({ cli: name, version: packageJson.version }),
       percyCommand,
       skillsCommand,
       serviceCommand,

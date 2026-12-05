@@ -1,0 +1,58 @@
+name: Release unstick
+run-name: Release unstick ${{ inputs.version }} (pid ${{ inputs.pid }})
+
+# Frees a release that a lost runner left stuck on the release Mac, without a shell on that Mac.
+# When a run dies mid-release ("The self-hosted runner lost communication with the server"), its
+# staging folder keeps a lock, and every later run stops with
+#   release.sh X.Y.Z has a stale lock (pid N); review and remove that lock before resuming
+# Dispatch this with that version and that pid. scripts/release/release_unstick.py removes the
+# lock only when it names exactly that pid, the process is gone and no release.sh for the version
+# runs; anything else is refused and nothing changes.
+#
+# It shares the release queue (the concurrency group below), so it never runs beside a release.
+# It gets no secret and no `release` environment, and its inputs reach the script only as
+# environment variables. Then ask for the release again: scripts/release/request-release.sh.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The stuck version, as the failed run named it (1.x.y)
+        required: true
+        type: string
+      pid:
+        description: The pid in the "stale lock (pid N)" message
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-macos
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  unstick:
+    name: Free ${{ inputs.version }}
+    runs-on: ${{ vars.RELEASE_MACOS_RUNNER || 'swc-release' }}
+    timeout-minutes: 5
+    steps:
+      - name: Checkout the release scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release
+          path: release-unstick
+
+      - name: Free the stage
+        env:
+          UNSTICK_VERSION: ${{ inputs.version }}
+          UNSTICK_PID: ${{ inputs.pid }}
+        run: |
+          set -euo pipefail
+          [[ $UNSTICK_VERSION =~ ^1\.[0-9]{1,4}\.[0-9]{1,4}$ ]] || { echo "::error::version must look like 1.x.y"; exit 1; }
+          [[ $UNSTICK_PID =~ ^[1-9][0-9]{0,9}$ ]] || { echo "::error::pid must be a number"; exit 1; }
+          python3 -B release-unstick/scripts/release/release_unstick.py \
+            --version "$UNSTICK_VERSION" --pid "$UNSTICK_PID"

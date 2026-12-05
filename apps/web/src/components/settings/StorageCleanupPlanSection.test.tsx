@@ -2,7 +2,7 @@ import type { StorageCleanupPlan, StorageCleanupPlanItem } from "@specweave-stud
 import * as Cause from "effect/Cause";
 import { act, type ReactNode } from "react";
 import { create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const atoms = vi.hoisted(() => ({
   plan: Symbol("get-storage-cleanup-plan"),
@@ -76,7 +76,7 @@ vi.mock("../ui/button", () => ({
   ),
 }));
 
-import { SUPPORTED_LOCALES } from "../../i18n";
+import { SUPPORTED_LOCALES, loadLocaleCatalogs } from "../../i18n";
 import { translatePhrase } from "../../i18n/phrases";
 import { StorageCleanupPlanSection } from "./StorageCleanupPlanSection";
 
@@ -122,6 +122,9 @@ const PLAN: StorageCleanupPlan = {
 const AFTER: StorageCleanupPlan = { ...PLAN, items: [UNPUSHED], removableBytes: 0, complete: true };
 
 let renderer: ReactTestRenderer;
+
+// Languages other than English load on demand; have them all ready for these checks.
+beforeAll(() => Promise.all(SUPPORTED_LOCALES.map(loadLocaleCatalogs)));
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

@@ -32,7 +32,7 @@ const ACP_REGISTRY = ProviderDriverKind.make("acpRegistry");
  */
 const FEATURED_AGENT_NAMES: Readonly<Record<(typeof FEATURED_ACP_AGENT_IDS)[number], string>> = {
   "github-copilot-cli": "GitHub Copilot",
-  "grok-build": "Grok",
+  "grok-build": "Grok Build",
   gemini: "Gemini CLI",
 };
 
@@ -284,7 +284,7 @@ function remoteSignInStep(
     case "driver:grok":
     case "acp:grok-build":
       return {
-        step: `Grok's browser sign-in opens on ${machineLabel}. From here: create an xAI API key (console.x.ai) and add it as the secret variable XAI_API_KEY in Grok setup; it stays on ${machineLabel}.`,
+        step: `Grok Build's browser sign-in opens on ${machineLabel}. From here: create an xAI API key (console.x.ai) and add it as the secret variable XAI_API_KEY in Grok Build setup; it stays on ${machineLabel}.`,
         action: "Add API key",
       };
     default:

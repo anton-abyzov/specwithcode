@@ -67,14 +67,14 @@ installCursorShellSpawnGuard();
 // Cursor's Webpack chunks and local helpers must stay beside the SDK entry.
 // createRequire also loads that disk-backed package from a Node SEA executable.
 const requireCursorSdk = NodeModule.createRequire(import.meta.url);
-export const {
-  Agent,
-  AuthenticationError,
-  ConfigurationError,
-  createAgentPlatform,
-  Cursor,
-  CursorSdkError,
-  InMemoryCredentialStore,
-  RateLimitError,
-  UnknownAgentError,
-} = requireCursorSdk("@cursor/sdk") as typeof import("@cursor/sdk");
+
+type CursorSdkModule = typeof import("@cursor/sdk");
+let loadedCursorSdk: CursorSdkModule | undefined;
+
+/**
+ * The Cursor Agent SDK, loaded on first use. Requiring it takes about 90 ms
+ * of processor time, and a server start that never talks to Cursor should not
+ * pay for it.
+ */
+export const cursorSdk = (): CursorSdkModule =>
+  (loadedCursorSdk ??= requireCursorSdk("@cursor/sdk") as CursorSdkModule);

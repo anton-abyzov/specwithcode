@@ -91,7 +91,9 @@ const BRAND_BY_DRIVER: Readonly<Record<string, ProviderBrand>> = {
   claudeAgent: "claude",
   codex: "openai",
   grok: "grok",
-  cursor: "cursor",
+  // Cursor became Grok Build, and the vendor draws Grok Build with the Grok mark
+  // (its own pages and its registry entry). Both connections wear it.
+  cursor: "grok",
   opencode: "opencode",
   antigravity: "antigravity",
   pi: "pi",

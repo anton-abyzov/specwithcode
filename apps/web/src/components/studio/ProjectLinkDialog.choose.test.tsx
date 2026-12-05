@@ -3,8 +3,8 @@
 // before the person picks, and what the subtitle says about the coordinator.
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import { setLocalePreference } from "../../i18n";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
+import { setLocalePreference, loadLocaleCatalogs, SUPPORTED_LOCALES } from "../../i18n";
 import { ProjectLinkDialog } from "./ProjectLinkDialog";
 
 const state = vi.hoisted(() => ({
@@ -116,6 +116,9 @@ const render = (props: Partial<Parameters<typeof ProjectLinkDialog>[0]> = {}) =>
     ),
   );
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+
+// Languages other than English load on demand; have them all ready for these checks.
+beforeAll(() => Promise.all(SUPPORTED_LOCALES.map(loadLocaleCatalogs)));
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

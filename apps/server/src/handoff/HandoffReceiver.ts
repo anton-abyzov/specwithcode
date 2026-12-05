@@ -98,6 +98,7 @@ import {
   handoffSeed,
   HANDOFF_SEED_MAX_CHARS,
   NOT_LINKED_HERE,
+  NO_FOLDER_HERE,
   preflightFailures,
   shouldResume,
 } from "./handoffPreflight.ts";
@@ -410,12 +411,14 @@ export const make = Effect.gen(function* () {
       if (!inGrant(caller, project)) {
         return yield* refuse(403, "needs_grant", at(`no work grant for ${project.title}`), "grant");
       }
-      return project;
+      if (project.workspaceRoot === null)
+        return yield* refuse(409, "invalid", at(NO_FOLDER_HERE), "project-link");
+      return { ...project, workspaceRoot: project.workspaceRoot };
     });
 
-  const repositoryRoot = (project: Project, repositoryPath: string) =>
+  const repositoryRoot = (projectRoot: string, repositoryPath: string) =>
     Effect.tryPromise({
-      try: () => resolveRepositoryPath(project.workspaceRoot, repositoryPath),
+      try: () => resolveRepositoryPath(projectRoot, repositoryPath),
       catch: (cause) => fromBundleError(label, cause),
     });
 
@@ -423,7 +426,7 @@ export const make = Effect.gen(function* () {
     Effect.gen(function* () {
       yield* sameSource(caller, request.sourceEnvironmentId);
       const project = yield* requireProject(caller, request.sourceProjectId);
-      const root = yield* repositoryRoot(project, request.repositoryPath);
+      const root = yield* repositoryRoot(project.workspaceRoot, request.repositoryPath);
       const known = yield* Effect.tryPromise({
         try: () => knownCommits(root, request.candidates),
         catch: (cause) => fromBundleError(label, cause),
@@ -437,7 +440,7 @@ export const make = Effect.gen(function* () {
       const linked = requireProject(caller, sent.sourceProjectId);
       const { meta, landed, project } = yield* sets.take(caller, linked, sent, bundle);
       if (meta === null) return { sequence: sent.checkpoint.sequence };
-      const root = yield* repositoryRoot(project, meta.repositoryPath);
+      const root = yield* repositoryRoot(project.workspaceRoot, meta.repositoryPath);
       const targetRef = incomingRef(meta.sourceEnvironmentId, meta.sourceThreadId);
       const commit = meta.checkpoint.commit;
       yield* Effect.tryPromise({
@@ -533,15 +536,16 @@ export const make = Effect.gen(function* () {
           ? review.modelSelection
           : (input.modelSelection ?? detail?.modelSelection ?? null);
       let missing: ReadonlyArray<string> = [];
-      if (project !== null && replica !== undefined && detail !== undefined) {
+      const projectRoot = project?.workspaceRoot ?? null;
+      if (projectRoot !== null && replica !== undefined && detail !== undefined) {
         const required = replica.checkpoint.requiredSecretPaths ?? [];
         if (required.length > 0) {
-          missing = yield* repositoryRoot(project, detail.repositoryPath).pipe(
+          missing = yield* repositoryRoot(projectRoot, detail.repositoryPath).pipe(
             Effect.flatMap((root) => Effect.promise(() => missingFiles(root, required))),
             Effect.orElseSucceed(() => required),
           );
         }
-        missing = [...missing, ...(yield* sets.missingSecrets(project.workspaceRoot, detail.set))];
+        missing = [...missing, ...(yield* sets.missingSecrets(projectRoot, detail.set))];
       }
       const provider = modelSelection === null ? null : yield* providerFor(modelSelection);
       const holder = replica?.lease;
@@ -898,7 +902,7 @@ export const make = Effect.gen(function* () {
         );
       }
       const project = yield* requireProject(caller, detail.sourceProjectId);
-      const root = yield* repositoryRoot(project, detail.repositoryPath);
+      const root = yield* repositoryRoot(project.workspaceRoot, detail.repositoryPath);
       const checkpoint = replica.checkpoint;
       if (checkpoint.children?.some((child) => child.disposition === "unknown")) {
         return yield* refuse(
