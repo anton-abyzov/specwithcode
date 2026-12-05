@@ -137,6 +137,7 @@ import {
 } from "../Notification.ts";
 import { makeProviderFailure, makeProviderRetryTurnItem } from "../ProviderFailure.ts";
 import { limitReplyTurnFailure, usageLimitErrorFailure } from "./acpLimitReply.ts";
+import { modelUnavailableTurnFailure } from "./acpModelUnavailableReply.ts";
 import { nativeHistoryInvalidFailure } from "./acpHistoryError.ts";
 import { acpSelectionTransition } from "../ProviderSelectionTransition.ts";
 import {
@@ -1477,13 +1478,17 @@ function acpLimitReplyFailure(
   context: ActiveAcpTurn,
   nowMs: number | null,
 ): OrchestrationV2ProviderFailure | null {
-  return limitReplyTurnFailure({
-    ...(nowMs === null ? {} : { nowMs }),
+  const turn = {
     messageText: context.input.message.text,
     continuation: acpIsProviderContinuationMessage(context.input.message),
     didWork: context.tools.size > 0 || context.subagents.size > 0,
     assistantText: [...context.closedAssistantText, context.assistant.current?.text ?? ""],
-  });
+  };
+  // A reply that only says the model is not offered to the account fails too.
+  return (
+    limitReplyTurnFailure({ ...(nowMs === null ? {} : { nowMs }), ...turn }) ??
+    modelUnavailableTurnFailure(turn)
+  );
 }
 
 interface ActiveAcpTurn {
