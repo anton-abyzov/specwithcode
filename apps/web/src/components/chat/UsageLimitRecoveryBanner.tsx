@@ -89,6 +89,8 @@ type RecoveryProps = {
    * the stopped run there, or says why it cannot now.
    */
   fallbackChoices?: ReadonlyArray<FallbackChoice>;
+  /** Opens the composer's full model picker; listed last in the card's menu. */
+  onChooseAnyModel?: (() => void) | undefined;
   /**
    * The reset is within the project's wait: nothing switches or spends, and
    * the thread resumes here at the reset.
@@ -299,6 +301,7 @@ function RecoveryActions({
   snoozedUntil,
   fallback,
   fallbackChoices,
+  onChooseAnyModel,
   device,
   machines,
   onChange,
@@ -383,6 +386,8 @@ function RecoveryActions({
   }
   const choices = fallbackChoices ?? [];
   const handoffs = [fallback, device, ...choices].filter((target) => target != null);
+  // The full picker is always a way to switch, even with nothing else to offer.
+  const canSwitch = handoffs.length > 0 || onChooseAnyModel !== undefined;
   return (
     <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
       <label
@@ -414,10 +419,10 @@ function RecoveryActions({
       ) : null}
       {!canAutoContinue ? (
         <p className="basis-full text-xs text-muted-foreground">
-          {handoffs.length > 0 ? tr("limit.noReset.withHandoffs") : tr("limit.noReset")}
+          {canSwitch ? tr("limit.noReset.withHandoffs") : tr("limit.noReset")}
         </p>
       ) : null}
-      {handoffs.length > 0 ? (
+      {canSwitch ? (
         <div className="flex min-w-0 basis-full flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground">
             {scheduled ? tr("limit.orElsewhere") : tr("limit.insteadOfWaiting")}
@@ -443,7 +448,7 @@ function RecoveryActions({
               </span>
             </Button>
           ) : null}
-          {choices.length > 0 ? (
+          {choices.length > 0 || onChooseAnyModel ? (
             <Menu>
               <MenuTrigger
                 disabled={pending}
@@ -457,7 +462,7 @@ function RecoveryActions({
               <MenuPopup side="bottom" align="start">
                 {choices.map((choice) => (
                   <MenuItem
-                    key={`${choice.label}:${choice.model}`}
+                    key={`${choice.provider?.instanceId ?? choice.label}:${choice.model}`}
                     disabled={pending || choice.onContinue === undefined}
                     onClick={() => {
                       const run = choice.onContinue;
@@ -486,6 +491,11 @@ function RecoveryActions({
                     ) : null}
                   </MenuItem>
                 ))}
+                {onChooseAnyModel ? (
+                  <MenuItem disabled={pending} onClick={() => onChooseAnyModel()}>
+                    <span>{tr("limit.chooseAnyModel")}</span>
+                  </MenuItem>
+                ) : null}
               </MenuPopup>
             </Menu>
           ) : null}

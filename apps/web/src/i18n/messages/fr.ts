@@ -187,7 +187,8 @@ export const fr: Messages = {
   "limit.next.waiting":
     "La réinitialisation est proche, donc ce fil attend et reprend ici au lieu de changer.",
   "limit.next.resumingNow": "Reprise ici maintenant que la limite est réinitialisée.",
-  "limit.next.continuesAtReset": "Ce fil reprend tout seul à la réinitialisation.",
+  "limit.next.continuesAtReset":
+    "Ce fil reprend tout seul à la réinitialisation, ou plus tôt si la limite se libère avant.",
   "limit.next.continuingNow": "Reprise maintenant que la limite est réinitialisée.",
   "limit.next.byRule": "Reprise avec {label} selon la règle du projet.",
   "limit.title.credits": "Crédits API épuisés",
@@ -221,6 +222,7 @@ export const fr: Messages = {
   "limit.otherModelsAria": "Autres modèles de secours",
   "limit.otherModels": "Autres modèles",
   "limit.chooseModel": "Choisir un modèle",
+  "limit.chooseAnyModel": "Choisir un autre modèle…",
   "limit.device.hint":
     "Démarrer un fil sur {label} ({model}) avec un résumé écrit de cette conversation. Les modifications non poussées depuis cet appareil ne suivent pas.",
   "limit.device.fresh": "Repartir de zéro sur {label} (résumé seulement)",

@@ -43,6 +43,8 @@ import {
   accountChangeMark,
   accountChangeShowsRoom,
   derivedLimitResumeAt,
+  earlyRoomMark,
+  earlyRoomShowsRoom,
   hasFreshLimitPermission,
   hasValidLimitReset,
   isLimitRecoveryCandidate,
@@ -51,6 +53,7 @@ import {
   limitStopMs,
   nextLimitChainAttempt,
   recoverySnoozeBlocks,
+  spentWindowIdsForModel,
 } from "./usageLimitRecovery.ts";
 
 /**
@@ -82,6 +85,13 @@ export function limitRecoveryCommand(
   accountChangedMs: number | null = null,
   /** The stop is on an API-credit detour the rule no longer allows (`apiCreditDetourResumeRefused`). */
   apiCreditDetourRefused = false,
+  /**
+   * When a read of the same subscription showed room for this stop before its
+   * reset (`earlyRoomShowsRoom`), or null. Only a stop waiting on its first
+   * reported reset uses it: one early try per reset, since a stop that comes
+   * back after it continues the chain and waits for the reset.
+   */
+  earlyRoomMs: number | null = null,
 ): OrchestrationV2ServerCommand | null {
   if (!isLimitRecoveryCandidate(thread) || !thread.latestRunId) return null;
   // Neither armed nor resumed: the way back takes the thread home instead.
@@ -123,7 +133,15 @@ export function limitRecoveryCommand(
     accountChangedMs !== null &&
     accountChangedMs > limitStopMs(thread) &&
     accountChangedMs <= nowMs;
-  const early = permitted || accountChanged;
+  const stopMs = limitStopMs(thread);
+  const roomEarly =
+    earlyRoomMs !== null &&
+    derivedAt === null &&
+    validReset &&
+    resetMs > nowMs &&
+    earlyRoomMs > stopMs &&
+    earlyRoomMs <= nowMs;
+  const early = permitted || accountChanged || roomEarly;
   if (
     !recovery.autoResume ||
     (!early && !waited) ||
@@ -140,7 +158,9 @@ export function limitRecoveryCommand(
   const mark =
     !permitted && accountChanged && (!waited || recovery.availability !== undefined)
       ? accountChangeMark(accountChangedMs)
-      : "";
+      : !permitted && !waited && roomEarly
+        ? earlyRoomMark(stopMs)
+        : "";
   const deliveryIdentity = `${identity}${mark}:${recovery.requestId ?? "legacy"}`;
   const base = {
     type: "message.dispatch",
@@ -404,6 +424,45 @@ export const makeSweep = Effect.gen(function* () {
           thread.model,
         ) === "room"
       );
+    });
+  // Per stopped run, the windows seen spent for it: an early-room proof must
+  // see each again with room, so a read that leaves one out proves nothing.
+  const spentForRun = yield* Ref.make<ReadonlyMap<string, ReadonlyArray<string>>>(new Map());
+  /**
+   * When a read of the stopped thread's own subscription, taken after the stop,
+   * shows the limit that stopped it cleared before its reported reset, or
+   * null (see `earlyRoomShowsRoom`). Reads the cached snapshot only; the
+   * subscription watch refreshes it every SUBSCRIPTION_CHECK_INTERVAL_MS while
+   * a thread waits.
+   */
+  const earlyRoom = (thread: ProjectionStore.ProjectionLimitRecoveryCandidate) =>
+    Effect.gen(function* () {
+      if (Option.isNone(registry) || !thread.latestRunId || !hasValidLimitReset(thread))
+        return null;
+      if (derivedLimitResumeAt(thread) !== null) return null;
+      const nowMs = yield* Clock.currentTimeMillis;
+      const stopMs = limitStopMs(thread);
+      const resetMs = Date.parse(thread.usageLimitResetAt ?? "");
+      const provider = (yield* registry.value.getProviders).find(
+        (entry) => entry.instanceId === thread.providerInstanceId,
+      );
+      const runId = String(thread.latestRunId);
+      const seen = spentWindowIdsForModel(provider, stopMs, nowMs, thread.model);
+      const known = (yield* Ref.get(spentForRun)).get(runId) ?? [];
+      const spentIds = [...new Set([...known, ...seen])];
+      if (spentIds.length !== known.length)
+        yield* Ref.update(
+          spentForRun,
+          (previous) => new Map([...[...previous].slice(-255), [runId, spentIds]]),
+        );
+      return earlyRoomShowsRoom({
+        provider,
+        stopMs,
+        resetMs,
+        nowMs,
+        model: thread.model,
+        spentIds,
+      });
     });
   // When each instance was last read for a subscription change.
   const subscriptionCheckedAt = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
@@ -850,6 +909,10 @@ export const makeSweep = Effect.gen(function* () {
         );
         const changedMs =
           nowMs - watchFromMs < LIMIT_REARM_MAX_DELAY_MS ? yield* accountChange(thread) : null;
+        // The same subscription may clear before the reset it reported (a
+        // redeemed reset, a refill). The read above keeps the snapshot fresh
+        // while the thread waits, so no further provider call is made here.
+        const earlyRoomMs = checked.codex ? null : yield* earlyRoom(thread);
         if (checked.observation) {
           yield* send({
             type: "thread.metadata.update",
@@ -926,6 +989,10 @@ export const makeSweep = Effect.gen(function* () {
                     ? subscriptionChangeMs
                     : null,
                   yield* detourRefused(current, currentRule),
+                  current.latestRunId === thread.latestRunId &&
+                    current.providerInstanceId === thread.providerInstanceId
+                    ? earlyRoomMs
+                    : null,
                 );
                 // A stop armed only for a subscription change resumes only
                 // while that change is still proven: with auto-continue off,

@@ -191,7 +191,8 @@ export const de: Messages = {
   "limit.next.waiting":
     "Das Zurücksetzen steht kurz bevor, daher wartet dieser Thread und macht hier weiter, statt zu wechseln.",
   "limit.next.resumingNow": "Das Limit wurde zurückgesetzt, es geht hier weiter.",
-  "limit.next.continuesAtReset": "Dieser Thread macht beim Zurücksetzen von selbst weiter.",
+  "limit.next.continuesAtReset":
+    "Dieser Thread macht beim Zurücksetzen von selbst weiter, oder früher, wenn das Limit vorher frei wird.",
   "limit.next.continuingNow": "Das Limit wurde zurückgesetzt, es geht weiter.",
   "limit.next.byRule": "Weiter mit {label} laut Projektregel.",
   "limit.title.credits": "API-Guthaben aufgebraucht",
@@ -226,6 +227,7 @@ export const de: Messages = {
   "limit.otherModelsAria": "Andere Fallback-Modelle",
   "limit.otherModels": "Andere Modelle",
   "limit.chooseModel": "Modell wählen",
+  "limit.chooseAnyModel": "Beliebiges Modell wählen…",
   "limit.device.hint":
     "Starte einen Thread auf {label} ({model}) mit einer schriftlichen Zusammenfassung dieser Unterhaltung. Änderungen, die nicht von diesem Gerät gepusht wurden, kommen nicht mit.",
   "limit.device.fresh": "Neu starten auf {label} (nur Zusammenfassung)",

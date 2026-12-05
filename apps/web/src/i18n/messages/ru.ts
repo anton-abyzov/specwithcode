@@ -202,7 +202,8 @@ export const ru: Messages = {
   "limit.reset.at": "Сброс в {clock}",
   "limit.next.waiting": "Сброс скоро, поэтому тред подождёт и продолжит здесь, а не переключится.",
   "limit.next.resumingNow": "Лимит сброшен, продолжаем здесь.",
-  "limit.next.continuesAtReset": "Тред продолжит сам после сброса.",
+  "limit.next.continuesAtReset":
+    "Тред продолжит сам после сброса или раньше, если лимит освободится раньше.",
   "limit.next.continuingNow": "Лимит сброшен, продолжаем.",
   "limit.next.byRule": "Продолжаем на {label} по правилу проекта.",
   "limit.title.credits": "Кредиты API закончились",
@@ -234,6 +235,7 @@ export const ru: Messages = {
   "limit.otherModelsAria": "Другие резервные модели",
   "limit.otherModels": "Другие модели",
   "limit.chooseModel": "Выбрать модель",
+  "limit.chooseAnyModel": "Выбрать любую модель…",
   "limit.device.hint":
     "Начать тред на {label} ({model}) с кратким изложением этого разговора. Изменения, не отправленные с этого устройства, не переносятся.",
   "limit.device.fresh": "Начать заново на {label} (только краткое изложение)",

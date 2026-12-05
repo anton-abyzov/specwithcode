@@ -172,7 +172,8 @@ export const ja: Messages = {
   "limit.reset.at": "{clock} にリセット",
   "limit.next.waiting": "リセットが近いため、このスレッドは切り替えずに待機し、ここで再開します。",
   "limit.next.resumingNow": "上限がリセットされたので、ここで再開します。",
-  "limit.next.continuesAtReset": "このスレッドはリセット時に自動で続行します。",
+  "limit.next.continuesAtReset":
+    "このスレッドはリセット時に自動で続行します。制限が早く解除されれば、その時点で続行します。",
   "limit.next.continuingNow": "上限がリセットされたので続行します。",
   "limit.next.byRule": "プロジェクトのルールにより {label} で続行します。",
   "limit.title.credits": "API クレジットを使い切りました",
@@ -204,6 +205,7 @@ export const ja: Messages = {
   "limit.otherModelsAria": "ほかのフォールバックモデル",
   "limit.otherModels": "ほかのモデル",
   "limit.chooseModel": "モデルを選択",
+  "limit.chooseAnyModel": "任意のモデルを選択…",
   "limit.device.hint":
     "この会話の要約を添えて {label}（{model}）でスレッドを開始します。このデバイスからプッシュしていない変更は引き継がれません。",
   "limit.device.fresh": "{label} で新しく始める（要約のみ）",
