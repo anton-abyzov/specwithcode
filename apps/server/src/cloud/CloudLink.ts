@@ -110,6 +110,13 @@ import {
   RELAY_URL_SECRET,
 } from "./config.ts";
 import { getOrCreateEnvironmentKeyPairFromSecretStore } from "./environmentKeys.ts";
+import {
+  brokerRequest,
+  clearLinkBroker,
+  readLinkBroker,
+  type BrokerStep,
+  type LinkBroker,
+} from "./linkBroker.ts";
 import * as MachineHardwareIdentity from "./MachineHardwareIdentity.ts";
 import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
 import { relayUrlConfig } from "./publicConfig.ts";
@@ -1006,10 +1013,16 @@ const make = Effect.gen(function* () {
     readonly payload: unknown;
     readonly schema: Schema.Decoder<A>;
     readonly timeout?: Duration.Input;
+    /** A cloud VM sends the step to the machine that created it instead (1648). */
+    readonly broker?: { readonly value: LinkBroker; readonly step: BrokerStep } | null;
   }) =>
-    HttpClientRequest.post(input.url).pipe(
-      HttpClientRequest.bearerToken(input.token),
-      HttpClientRequest.bodyJson(input.payload),
+    (input.broker
+      ? Effect.succeed(brokerRequest(input.broker.value, input.broker.step, input.payload))
+      : HttpClientRequest.post(input.url).pipe(
+          HttpClientRequest.bearerToken(input.token),
+          HttpClientRequest.bodyJson(input.payload),
+        )
+    ).pipe(
       Effect.flatMap(httpClient.execute),
       Effect.flatMap(filterRelayResponse),
       Effect.flatMap(HttpClientResponse.schemaBodyJson(input.schema)),
@@ -1024,14 +1037,20 @@ const make = Effect.gen(function* () {
         try: () => parseManagedEndpointLocalOrigin(localOrigin),
         catch: () => new CloudLinkOriginInvalidError({ origin: "local" }),
       });
-      const token = yield* cliTokenManager.getExisting.pipe(
-        Effect.flatMap(
-          Option.match({
-            onNone: () => Effect.fail(new CloudLinkAuthorizationMissingError({})),
-            onSome: Effect.succeed,
-          }),
-        ),
-      );
+      const broker = yield* readLinkBroker.pipe(withSecrets);
+      const token =
+        broker !== null
+          ? { accessToken: "" }
+          : yield* cliTokenManager.getExisting.pipe(
+              Effect.flatMap(
+                Option.match({
+                  onNone: () => Effect.fail(new CloudLinkAuthorizationMissingError({})),
+                  onSome: Effect.succeed,
+                }),
+              ),
+            );
+      // The broker waits up to 20 s for the owner's sign-in before it answers.
+      const brokerTimeout = broker === null ? {} : { timeout: "40 seconds" as const };
       const mode = yield* readCliDesiredLinkMode.pipe(withSecrets);
       const managedTunnelsEnabled = mode !== "publish_only";
       const relayUrl = yield* requireRelayUrl;
@@ -1044,6 +1063,8 @@ const make = Effect.gen(function* () {
           managedTunnelsEnabled,
         },
         schema: RelayEnvironmentLinkChallengeResponse,
+        broker: broker === null ? null : { value: broker, step: "challenge" },
+        ...brokerTimeout,
       });
       const proof = yield* makeCloudLinkProof(
         {
@@ -1069,8 +1090,11 @@ const make = Effect.gen(function* () {
         },
         schema: RelayEnvironmentLinkResponse,
         timeout: MANAGED_ENDPOINT_PROVISION_REQUEST_TIMEOUT,
+        broker: broker === null ? null : { value: broker, step: "link" },
       });
       yield* setCliDesiredCloudLink(true, mode).pipe(withSecrets);
+      // The enrolment code is single use; the link now stands on its own.
+      if (broker !== null) yield* clearLinkBroker.pipe(withSecrets);
       yield* applyCloudRelayConfig(
         {
           relayUrl,

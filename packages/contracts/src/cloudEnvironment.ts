@@ -97,6 +97,8 @@ export const CloudEnvironment = Schema.Struct({
   environmentId: Schema.NullOr(bounded(128)),
   /** Its id in this machine's fleet, once paired. */
   fleetMachineId: Schema.NullOr(bounded(128)),
+  /** It still holds one of the account's managed Connect slots. */
+  slotHeld: Schema.Boolean,
   autoSleep: Schema.Boolean,
   idleSleepMinutes: Schema.Number,
   createdAt: bounded(64),
@@ -114,6 +116,8 @@ export const CloudEnvironmentsSnapshot = Schema.Struct({
   brokerAddress: Schema.NullOr(bounded(512)),
   /** This machine's server holds its own Connect sign-in, so it can link VMs with no window open. */
   serverCanLink: Schema.Boolean,
+  /** Slots of slept or destroyed VMs that free at the next Connect sign-in this machine sees. */
+  pendingUnlinks: Schema.Number,
   environments: Schema.Array(CloudEnvironment),
 });
 export type CloudEnvironmentsSnapshot = typeof CloudEnvironmentsSnapshot.Type;

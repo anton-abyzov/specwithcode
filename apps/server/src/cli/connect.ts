@@ -31,6 +31,7 @@ import * as BootService from "../cloud/bootService.ts";
 import * as CliState from "../cloud/CliState.ts";
 import * as CliTokenManager from "../cloud/CliTokenManager.ts";
 import { filterRelayResponse } from "../cloud/relayResponse.ts";
+import { isAllowedBrokerUrl, writeLinkBroker } from "../cloud/linkBroker.ts";
 import {
   CLOUD_LINKED_USER_ID,
   isAgentActivityPublishingEnabledValue,
@@ -664,6 +665,61 @@ const connectLogoutCommand = Command.make("logout", {
   ),
 );
 
+/**
+ * Run by a cloud VM's first-boot script (1648): link through the machine that
+ * created it instead of a Connect sign-in here. The code is read from a file
+ * so it never shows in the process list. With `--wake`, the link this VM had
+ * before it slept is forgotten first (its keys and fleet files stay), so the
+ * server relinks under the same environment id and Connect address.
+ */
+const connectBrokerCommand = Command.make("broker", {
+  ...projectLocationFlags,
+  url: Flag.String("url").pipe(
+    Flag.withDescription("The SpecWithCode Connect address of the machine that created this VM."),
+  ),
+  codeFile: Flag.String("code-file").pipe(
+    Flag.withDescription(
+      "A file holding the single-use enrolment code; it is deleted after reading.",
+    ),
+  ),
+  wake: Flag.Boolean("wake").pipe(
+    Flag.withDescription("Forget the link from before this VM slept, keeping its identity."),
+    Flag.withDefault(false),
+  ),
+}).pipe(
+  Command.withDescription(
+    "For an app-created cloud VM: link through the machine that created it on next start.",
+  ),
+  Command.withHandler((flags) =>
+    runCloudCommand(
+      flags,
+      Effect.gen(function* () {
+        yield* refuseConnectFromCli;
+        if (!isAllowedBrokerUrl(flags.url)) {
+          return yield* Effect.fail(new Error("The broker address must be an https URL."));
+        }
+        const fs = yield* FileSystem.FileSystem;
+        const code = (yield* fs.readFileString(flags.codeFile)).trim();
+        yield* fs.remove(flags.codeFile).pipe(Effect.ignore);
+        if (code.length < 16)
+          return yield* Effect.fail(new Error("The enrolment code is missing."));
+        const relayClient = yield* RelayClient.RelayClient;
+        yield* acquireRelayClientForLink(
+          relayClient,
+          () => Effect.succeed(true),
+          reportRelayClientInstallProgress,
+        );
+        if (flags.wake) yield* CliState.clearPersistedCloudLink;
+        yield* CliState.setCliDesiredCloudLink(true, "managed");
+        yield* writeLinkBroker({ url: flags.url, code });
+        yield* Console.log(
+          "✓ This VM links through its creating machine when SpecWithCode starts.",
+        );
+      }),
+    ),
+  ),
+);
+
 export const connectCommand = Command.make("connect", {
   ...projectLocationFlags,
   headless: headlessFlag,
@@ -710,5 +766,6 @@ export const connectCommand = Command.make("connect", {
     connectStatusCommand,
     connectUnlinkCommand,
     connectLogoutCommand,
+    connectBrokerCommand,
   ]),
 );

@@ -421,6 +421,8 @@ export const makeHetznerProvider = Effect.fnUntraced(function* (options: Hetzner
         return { snapshotId, snapshotGb: snapshot.image.image_size ?? null };
       }),
 
+    deleteServer: (serverId) => del("delete", `/servers/${serverId}`),
+
     wake: (input) => createServer("wake", { ...input, image: input.snapshotId }),
 
     destroy: ({ environmentKey }) =>
