@@ -11,12 +11,19 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
-import * as Effect from "effect/Effect";
-import * as Semaphore from "effect/Semaphore";
+export {
+  RECOVERY_LOCK_SUFFIX,
+  isSqliteLockContentionError,
+  recoveryLockPath,
+  releaseOsRecoveryLockRef,
+  retainOsRecoveryLockRef,
+  withOsRecoveryLock,
+  withOsRecoverySharedLock,
+} from "./DpopReplayStoreOsLock.ts";
 
 export const RECOVERY_SENTINEL_SUFFIX = ".recovery-until";
-export const RECOVERY_LOCK_SUFFIX = ".recovery-lock.sqlite";
 export const GENERATION_POINTER_SUFFIX = ".generation";
+export const GENERATION_POINTER_BACKUP_SUFFIX = ".generation.bak";
 export const GENERATION_POINTER_VERSION = 1;
 export const RECOVERY_SENTINEL_VERSION = 2;
 export const MAX_RETIRED_GENERATION_FILES = 16;
@@ -63,14 +70,26 @@ export type FileIdentityState<T> =
   | { readonly kind: "missing" }
   | { readonly kind: "error" };
 
-export type RecoverySentinelState = "pending" | "quarantined" | "legacy";
+export type RecoverySentinelState = "pending" | "quarantined" | "legacy" | "pointer_corrupt";
 
 export interface ParsedRecoverySentinel {
   readonly untilMs: number;
   readonly state: RecoverySentinelState;
   readonly dbFingerprint: string | null;
+  readonly dbFileId: FileIdentity | null;
   readonly activeFile: string | null;
 }
+
+export class CorruptGenerationPointerError extends Error {
+  constructor(ptrPath: string) {
+    super(`Corrupt DPoP replay generation pointer file ${ptrPath}.`);
+    this.name = "CorruptGenerationPointerError";
+  }
+}
+
+export const isCorruptGenerationPointerError = (
+  cause: unknown,
+): cause is CorruptGenerationPointerError => cause instanceof CorruptGenerationPointerError;
 
 export interface GenerationPointer {
   readonly activeFile: string;
@@ -207,30 +226,6 @@ const isFileLockBusyError = (error: unknown): boolean => {
   return typeof code === "string" && FILE_LOCK_BUSY_CODES.has(code);
 };
 
-export const isSqliteLockContentionError = (cause: unknown): boolean => {
-  if (typeof cause !== "object" || cause === null) {
-    return false;
-  }
-  const record = cause as {
-    readonly errcode?: unknown;
-    readonly errstr?: unknown;
-    readonly message?: unknown;
-  };
-  // SQLite primary result codes: SQLITE_BUSY (5), SQLITE_LOCKED (6).
-  const errcode = typeof record.errcode === "number" ? record.errcode & 0xff : -1;
-  if (errcode === 5 || errcode === 6) {
-    return true;
-  }
-  const errstr = typeof record.errstr === "string" ? record.errstr.toLowerCase() : "";
-  const message = typeof record.message === "string" ? record.message.toLowerCase() : "";
-  return (
-    errstr.includes("database is locked") ||
-    errstr.includes("database is busy") ||
-    message.includes("database is locked") ||
-    message.includes("database is busy")
-  );
-};
-
 export const isSqliteCorruptionError = (cause: unknown): boolean => {
   if (typeof cause !== "object" || cause === null) {
     return false;
@@ -273,6 +268,49 @@ export const verifyDatabaseIntegrity = (db: NodeSqlite.DatabaseSync): void => {
   if (row?.integrity_check !== "ok") {
     throw createSqliteCorruptionError(String(row?.integrity_check ?? "unknown"));
   }
+};
+
+const SQLITE_MAGIC_HEADER = Buffer.from("SQLite format 3\0", "ascii");
+
+const hasSqliteMagicHeader = (filePath: string): boolean => {
+  let fd: number | null = null;
+  try {
+    fd = NodeFS.openSync(filePath, "r");
+    const header = Buffer.allocUnsafe(SQLITE_MAGIC_HEADER.length);
+    const bytesRead = NodeFS.readSync(fd, header, 0, header.length, 0);
+    return bytesRead === SQLITE_MAGIC_HEADER.length && header.equals(SQLITE_MAGIC_HEADER);
+  } catch {
+    return false;
+  } finally {
+    if (fd !== null) {
+      try {
+        NodeFS.closeSync(fd);
+      } catch {
+        // Ignore close errors.
+      }
+    }
+  }
+};
+
+/**
+ * Returns the main DB's file identity only when `dbPath` has a valid SQLite
+ * header and a non-empty `-wal` companion, i.e. the exact case where closing
+ * the last peer handle can auto-checkpoint WAL frames into `dbPath` in place
+ * and mutate its SHA-256 before the recovery TTL expires.
+ */
+export const readWalCheckpointFileIdentity = (dbPath: string): FileIdentity | null => {
+  if (dbPath === ":memory:" || !hasSqliteMagicHeader(dbPath)) {
+    return null;
+  }
+  try {
+    const walStat = NodeFS.statSync(`${dbPath}-wal`);
+    if (walStat.size <= 0) {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+  return readFileIdentity(dbPath);
 };
 
 const hashFileInto = (
@@ -414,6 +452,9 @@ export const writeFileAtomically = (
 export const generationPointerPath = (dbPath: string): string =>
   `${dbPath}${GENERATION_POINTER_SUFFIX}`;
 
+export const generationPointerBackupPath = (dbPath: string): string =>
+  `${dbPath}${GENERATION_POINTER_BACKUP_SUFFIX}`;
+
 const isValidGenerationFileName = (dbPath: string, candidate: unknown): candidate is string => {
   if (typeof candidate !== "string" || candidate.length === 0) {
     return false;
@@ -430,7 +471,31 @@ const isValidGenerationFileName = (dbPath: string, candidate: unknown): candidat
     return false;
   }
   const suffix = candidate.slice(prefix.length);
-  return suffix.length > 0 && SAFE_GENERATION_SUFFIX_RE.test(suffix);
+  if (
+    suffix.length === 0 ||
+    !SAFE_GENERATION_SUFFIX_RE.test(suffix) ||
+    suffix.endsWith("-wal") ||
+    suffix.endsWith("-shm") ||
+    suffix.endsWith("-journal") ||
+    suffix.includes(".corrupt.")
+  ) {
+    return false;
+  }
+  return true;
+};
+
+const listGenerationDbFiles = (dbPath: string): Array<string> => {
+  const dir = NodePath.dirname(dbPath);
+  let entries: Array<string>;
+  try {
+    entries = NodeFS.readdirSync(dir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+      return [];
+    }
+    throw error;
+  }
+  return entries.filter((entry) => isValidGenerationFileName(dbPath, entry));
 };
 
 const parseGenerationPointer = (raw: string, dbPath: string): GenerationPointer | null => {
@@ -498,7 +563,7 @@ export const readGenerationState = (dbPath: string): ResolvedGenerationState => 
   }
   const parsed = parseGenerationPointer(raw, dbPath);
   if (parsed === null) {
-    throw new Error(`Corrupt DPoP replay generation pointer file ${ptrPath}.`);
+    throw new CorruptGenerationPointerError(ptrPath);
   }
   const ptrIdentity = readPointerIdentityState(ptrPath);
   return {
@@ -520,6 +585,53 @@ export const writeGenerationPointer = (
     retiredFiles: pointer.retiredFiles.slice(0, MAX_RETIRED_GENERATION_FILES),
   })}\n`;
   writeFileAtomically(generationPointerPath(dbPath), payload, syncDir);
+  writeFileAtomically(generationPointerBackupPath(dbPath), payload, syncDir);
+};
+
+/**
+ * Reads the current generation state under the exclusive recovery lock. If
+ * `.generation` is malformed, attempts an unambiguous replay-safe repair from
+ * `.generation.bak` (only when `.generation.bak`'s active file exists and no
+ * unaccounted `.gen.*` file is present in the directory). Returns `null` when
+ * the pointer cannot be safely repaired without a fail-closed TTL window.
+ */
+export const tryReadOrHealGenerationStateLocked = (
+  dbPath: string,
+  syncDir: (dirPath: string) => void,
+): ResolvedGenerationState | null => {
+  try {
+    return readGenerationState(dbPath);
+  } catch (error) {
+    if (!isCorruptGenerationPointerError(error)) {
+      throw error;
+    }
+  }
+  const baseName = NodePath.basename(dbPath);
+  const dir = NodePath.dirname(dbPath);
+  const bakPath = generationPointerBackupPath(dbPath);
+  let bakRaw: string;
+  try {
+    bakRaw = NodeFS.readFileSync(bakPath, "utf8");
+  } catch {
+    return null;
+  }
+  const parsedBak = parseGenerationPointer(bakRaw, dbPath);
+  if (parsedBak === null) {
+    return null;
+  }
+  const activePath = NodePath.join(dir, parsedBak.activeFile);
+  if (!NodeFS.existsSync(activePath)) {
+    return null;
+  }
+  const knownFiles = new Set<string>([baseName, parsedBak.activeFile, ...parsedBak.retiredFiles]);
+  const diskGenFiles = listGenerationDbFiles(dbPath);
+  for (const diskFile of diskGenFiles) {
+    if (!knownFiles.has(diskFile)) {
+      return null;
+    }
+  }
+  writeGenerationPointer(dbPath, parsedBak, syncDir);
+  return readGenerationState(dbPath);
 };
 
 export type QuarantineOutcome =
@@ -586,8 +698,8 @@ export const cleanupRetiredGenerationsLocked = (
   if (dbPath === ":memory:") {
     return false;
   }
-  const state = readGenerationState(dbPath);
-  if (state.retiredFiles.length === 0) {
+  const state = tryReadOrHealGenerationStateLocked(dbPath, syncDir);
+  if (state === null || state.retiredFiles.length === 0) {
     return false;
   }
   const dir = NodePath.dirname(dbPath);
@@ -661,8 +773,112 @@ export const switchToFreshGeneration = (
   writeGenerationPointer(dbPath, { activeFile: nextFileName, retiredFiles }, syncDir);
 };
 
+const quarantinePointerFileQuiet = (
+  filePath: string,
+  nowMs: number,
+  fsOps?: QuarantineFsOps,
+): void => {
+  const renameSync = fsOps?.renameSync ?? NodeFS.renameSync;
+  const unlinkSync = fsOps?.unlinkSync ?? NodeFS.unlinkSync;
+  try {
+    renameSync(filePath, `${filePath}.corrupt.${Math.trunc(nowMs)}`);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") {
+      try {
+        unlinkQuiet(filePath, unlinkSync);
+      } catch {
+        // Best-effort cleanup of corrupt pointer metadata.
+      }
+    }
+  }
+};
+
+/**
+ * Completes bounded recovery for an irrecoverably corrupt `.generation` pointer
+ * once the full fail-closed TTL window has elapsed (so every prior replay marker
+ * has expired). Quarantines corrupt pointer files and any existing generation
+ * DBs; if an older generation DB is still locked on Windows, switches cleanly
+ * to a brand-new generation DB and rewrites `.generation` + `.generation.bak`.
+ */
+export const finalizeCorruptPointerRecoveryLocked = (
+  dbPath: string,
+  nowMs: number,
+  syncDir: (dirPath: string) => void,
+  fsOps?: QuarantineFsOps,
+): void => {
+  if (dbPath === ":memory:") {
+    return;
+  }
+  const dir = NodePath.dirname(dbPath);
+  quarantinePointerFileQuiet(generationPointerPath(dbPath), nowMs, fsOps);
+  quarantinePointerFileQuiet(generationPointerBackupPath(dbPath), nowMs, fsOps);
+
+  const existingFiles = listGenerationDbFiles(dbPath);
+  const busyFiles: Array<string> = [];
+  for (const fileName of existingFiles) {
+    const filePath = NodePath.join(dir, fileName);
+    const outcome = quarantineCorruptDatabase(filePath, nowMs, syncDir, fsOps);
+    if (outcome.status === "busy") {
+      busyFiles.push(fileName);
+    }
+  }
+  if (busyFiles.length > 0) {
+    const nextFileName = `${NodePath.basename(dbPath)}.gen.${Math.trunc(nowMs)}-${NodeCrypto.randomUUID().slice(0, 8)}`;
+    initializeFreshDatabaseFile(NodePath.join(dir, nextFileName));
+    syncDir(dir);
+    writeGenerationPointer(
+      dbPath,
+      {
+        activeFile: nextFileName,
+        retiredFiles: busyFiles.slice(0, MAX_RETIRED_GENERATION_FILES),
+      },
+      syncDir,
+    );
+  } else {
+    syncDir(dir);
+  }
+};
+
 export const recoverySentinelPath = (dbPath: string): string =>
   `${dbPath}${RECOVERY_SENTINEL_SUFFIX}`;
+
+const DECIMAL_BIGINT_RE = /^\d+$/;
+
+const serializeFileIdentity = (
+  id: FileIdentity | null,
+): { readonly dev: string; readonly ino: string; readonly birthtimeMs: number } | null =>
+  id === null
+    ? null
+    : {
+        dev: id.dev.toString(),
+        ino: id.ino.toString(),
+        birthtimeMs: id.birthtimeMs,
+      };
+
+const parseFileIdentity = (raw: unknown): FileIdentity | null | undefined => {
+  if (raw === undefined || raw === null) {
+    return null;
+  }
+  if (typeof raw !== "object") {
+    return undefined;
+  }
+  const obj = raw as Record<string, unknown>;
+  if (
+    typeof obj.dev !== "string" ||
+    !DECIMAL_BIGINT_RE.test(obj.dev) ||
+    typeof obj.ino !== "string" ||
+    !DECIMAL_BIGINT_RE.test(obj.ino) ||
+    typeof obj.birthtimeMs !== "number" ||
+    !Number.isFinite(obj.birthtimeMs)
+  ) {
+    return undefined;
+  }
+  return {
+    dev: BigInt(obj.dev),
+    ino: BigInt(obj.ino),
+    birthtimeMs: obj.birthtimeMs,
+  };
+};
 
 export const parseRecoverySentinel = (
   raw: string,
@@ -690,7 +906,7 @@ export const parseRecoverySentinel = (
         return null;
       }
       const state = candidate.state;
-      if (state !== "pending" && state !== "quarantined") {
+      if (state !== "pending" && state !== "quarantined" && state !== "pointer_corrupt") {
         return null;
       }
       const activeFileRaw = candidate.activeFile;
@@ -701,20 +917,42 @@ export const parseRecoverySentinel = (
         }
         activeFile = activeFileRaw;
       }
+      const dbFileId = parseFileIdentity(candidate.dbFileId);
+      if (dbFileId === undefined) {
+        return null;
+      }
       const fpRaw = candidate.dbFingerprint;
-      if (state === "quarantined") {
+      if (state === "quarantined" || state === "pointer_corrupt") {
         if (fpRaw !== undefined && fpRaw !== null) {
           return null;
         }
-        return { untilMs: candidate.untilMs, state, dbFingerprint: null, activeFile };
+        return {
+          untilMs: candidate.untilMs,
+          state,
+          dbFingerprint: null,
+          dbFileId: null,
+          activeFile,
+        };
       }
       if (fpRaw === undefined || fpRaw === null) {
-        return { untilMs: candidate.untilMs, state, dbFingerprint: null, activeFile };
+        return {
+          untilMs: candidate.untilMs,
+          state,
+          dbFingerprint: null,
+          dbFileId,
+          activeFile,
+        };
       }
       if (typeof fpRaw !== "string" || !SHA256_HEX_RE.test(fpRaw)) {
         return null;
       }
-      return { untilMs: candidate.untilMs, state, dbFingerprint: fpRaw, activeFile };
+      return {
+        untilMs: candidate.untilMs,
+        state,
+        dbFingerprint: fpRaw,
+        dbFileId,
+        activeFile,
+      };
     } catch {
       return null;
     }
@@ -734,22 +972,40 @@ export const parseRecoverySentinel = (
     return null;
   }
   if (stateRaw === undefined) {
-    return { untilMs, state: "legacy", dbFingerprint: null, activeFile: null };
+    return { untilMs, state: "legacy", dbFingerprint: null, dbFileId: null, activeFile: null };
   }
   if (stateRaw === "quarantined") {
     if (fingerprintRaw !== undefined) {
       return null;
     }
-    return { untilMs, state: "quarantined", dbFingerprint: null, activeFile: null };
+    return {
+      untilMs,
+      state: "quarantined",
+      dbFingerprint: null,
+      dbFileId: null,
+      activeFile: null,
+    };
   }
   if (stateRaw === "pending") {
     if (fingerprintRaw === undefined) {
-      return { untilMs, state: "pending", dbFingerprint: null, activeFile: null };
+      return {
+        untilMs,
+        state: "pending",
+        dbFingerprint: null,
+        dbFileId: null,
+        activeFile: null,
+      };
     }
     if (!SHA256_HEX_RE.test(fingerprintRaw)) {
       return null;
     }
-    return { untilMs, state: "pending", dbFingerprint: fingerprintRaw, activeFile: null };
+    return {
+      untilMs,
+      state: "pending",
+      dbFingerprint: fingerprintRaw,
+      dbFileId: null,
+      activeFile: null,
+    };
   }
   return null;
 };
@@ -761,6 +1017,7 @@ export const writeRecoverySentinel = (
   syncDir: (dirPath: string) => void,
   dbFingerprint: string | null = null,
   activeFile: string | null = null,
+  dbFileId: FileIdentity | null = null,
 ): void => {
   if (dbPath === ":memory:") {
     return;
@@ -770,7 +1027,8 @@ export const writeRecoverySentinel = (
     untilMs: Math.trunc(failClosedUntilMs),
     state,
     dbFingerprint: state === "pending" ? dbFingerprint : null,
-    activeFile: activeFile ?? NodePath.basename(dbPath),
+    dbFileId: state === "pending" ? serializeFileIdentity(dbFileId) : null,
+    activeFile: state === "pointer_corrupt" ? null : (activeFile ?? NodePath.basename(dbPath)),
   })}\n`;
   writeFileAtomically(recoverySentinelPath(dbPath), payload, syncDir);
 };
@@ -816,13 +1074,13 @@ export const probeDatabaseCorruption = (dbPath: string): "missing" | "healthy" |
 
 /**
  * Completes recovery once the fail-closed deadline has elapsed.
- * Only quarantines `dbPath` when an expired `pending` sentinel carries a
- * database fingerprint matching the file currently on disk. An explicit
- * `quarantined` sentinel, a mismatched fingerprint (e.g., sentinel-unlink
- * rollback alongside a replacement DB), or an unfingerprinted legacy sentinel
- * at expiry never authorizes quarantining the current DB: the stale sentinel is
- * removed so normal open either preserves a healthy DB or opens a fresh
- * fail-closed window for any newly corrupted generation.
+ * Only quarantines `dbPath` when an expired `pending` sentinel matches the
+ * on-disk file (either by SHA-256 fingerprint or, if a last-peer WAL checkpoint
+ * rewrote the main DB file in place, by matching file identity while still
+ * failing SQLite integrity verification), or when `state === "pointer_corrupt"`
+ * requires resetting irrecoverably malformed generation metadata after TTL.
+ * An explicit `quarantined` sentinel, a replacement DB with a different file
+ * identity, or an in-place repaired healthy DB is never quarantined.
  */
 export const finalizeExpiredRecovery = (
   dbPath: string,
@@ -836,7 +1094,19 @@ export const finalizeExpiredRecovery = (
   }
   const sentinelPath = recoverySentinelPath(dbPath);
   const sentinelDir = NodePath.dirname(sentinelPath);
-  const genState = readGenerationState(dbPath);
+  if (parsed.state === "pointer_corrupt") {
+    finalizeCorruptPointerRecoveryLocked(dbPath, nowMs, syncDir, fsOps);
+    unlinkQuiet(sentinelPath);
+    syncDir(sentinelDir);
+    return null;
+  }
+  const genState = tryReadOrHealGenerationStateLocked(dbPath, syncDir);
+  if (genState === null) {
+    finalizeCorruptPointerRecoveryLocked(dbPath, nowMs, syncDir, fsOps);
+    unlinkQuiet(sentinelPath);
+    syncDir(sentinelDir);
+    return null;
+  }
   const targetFile = parsed.activeFile ?? NodePath.basename(dbPath);
   let quarantinePath: string | null = null;
 
@@ -846,12 +1116,24 @@ export const finalizeExpiredRecovery = (
     targetFile === genState.activeFile
   ) {
     const currentFingerprint = fingerprintDatabaseFiles(genState.activePath);
-    if (currentFingerprint === null) {
-      const outcome = quarantineCorruptDatabase(genState.activePath, nowMs, syncDir, fsOps);
-      if (outcome.status === "busy") {
-        switchToFreshGeneration(dbPath, genState, nowMs, syncDir);
+    let shouldQuarantine = false;
+    if (currentFingerprint === null || currentFingerprint === parsed.dbFingerprint) {
+      shouldQuarantine = true;
+    } else if (parsed.dbFileId !== null) {
+      const currentFileId = readFileIdentity(genState.activePath);
+      if (
+        hasSqliteMagicHeader(genState.activePath) &&
+        currentFileId !== null &&
+        !isDifferentFileIdentity(parsed.dbFileId, currentFileId) &&
+        probeDatabaseCorruption(genState.activePath) === "corrupt"
+      ) {
+        // Closing the last peer connection can checkpoint a non-empty WAL into
+        // the main DB file in place, mutating its SHA-256 while preserving file
+        // identity and leaving corruption on unrelated pages intact.
+        shouldQuarantine = true;
       }
-    } else if (currentFingerprint === parsed.dbFingerprint) {
+    }
+    if (shouldQuarantine) {
       const outcome = quarantineCorruptDatabase(genState.activePath, nowMs, syncDir, fsOps);
       if (outcome.status === "busy") {
         // On Windows (where SQLite opens without FILE_SHARE_DELETE), an idle peer
@@ -880,17 +1162,37 @@ export const readRecoverySentinel = (
     return 0;
   }
   const sentinelPath = recoverySentinelPath(dbPath);
-  let raw: string;
+  let raw: string | null = null;
   try {
     raw = NodeFS.readFileSync(sentinelPath, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+    if ((error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") {
+      throw error;
+    }
+  }
+  const genState = tryReadOrHealGenerationStateLocked(dbPath, syncDir);
+  if (genState === null) {
+    const parsed = raw !== null ? parseRecoverySentinel(raw, dbPath) : null;
+    if (parsed !== null && parsed.untilMs <= nowMs) {
+      finalizeCorruptPointerRecoveryLocked(dbPath, nowMs, syncDir, fsOps);
+      unlinkQuiet(sentinelPath);
+      syncDir(NodePath.dirname(sentinelPath));
       return 0;
     }
-    throw error;
+    const untilMs = parsed !== null && parsed.untilMs > nowMs ? parsed.untilMs : nowMs + ttlMs;
+    if (parsed === null || parsed.state !== "pointer_corrupt") {
+      try {
+        writeRecoverySentinel(dbPath, untilMs, "pointer_corrupt", syncDir, null, null, null);
+      } catch {
+        // Keep enforcing the fail-closed deadline even if rewriting fails.
+      }
+    }
+    return untilMs;
+  }
+  if (raw === null) {
+    return 0;
   }
   const parsed = parseRecoverySentinel(raw, dbPath);
-  const genState = readGenerationState(dbPath);
   if (parsed !== null) {
     if (parsed.untilMs <= nowMs) {
       finalizeExpiredRecovery(dbPath, parsed, nowMs, syncDir, fsOps);
@@ -908,6 +1210,7 @@ export const readRecoverySentinel = (
         const status = probeDatabaseCorruption(genState.activePath);
         if (status === "corrupt") {
           const dbFingerprint = fingerprintDatabaseFiles(genState.activePath);
+          const dbFileId = readWalCheckpointFileIdentity(genState.activePath);
           writeRecoverySentinel(
             dbPath,
             parsed.untilMs,
@@ -915,6 +1218,7 @@ export const readRecoverySentinel = (
             syncDir,
             dbFingerprint,
             genState.activeFile,
+            dbFileId,
           );
         } else {
           writeRecoverySentinel(
@@ -924,6 +1228,7 @@ export const readRecoverySentinel = (
             syncDir,
             null,
             genState.activeFile,
+            null,
           );
         }
       } catch {
@@ -940,6 +1245,7 @@ export const readRecoverySentinel = (
     const status = probeDatabaseCorruption(genState.activePath);
     if (status === "corrupt") {
       const dbFingerprint = fingerprintDatabaseFiles(genState.activePath);
+      const dbFileId = readWalCheckpointFileIdentity(genState.activePath);
       writeRecoverySentinel(
         dbPath,
         fallbackUntilMs,
@@ -947,6 +1253,7 @@ export const readRecoverySentinel = (
         syncDir,
         dbFingerprint,
         genState.activeFile,
+        dbFileId,
       );
     } else {
       writeRecoverySentinel(
@@ -956,156 +1263,11 @@ export const readRecoverySentinel = (
         syncDir,
         null,
         genState.activeFile,
+        null,
       );
     }
   } catch {
     // Keep the in-memory fail-closed deadline even if probing or rewriting fails.
   }
   return fallbackUntilMs;
-};
-
-export const recoveryLockPath = (dbPath: string): string => `${dbPath}${RECOVERY_LOCK_SUFFIX}`;
-
-const inProcessRecoveryGates = new Map<
-  string,
-  { readonly gate: Semaphore.Semaphore; pending: number }
->();
-
-const withInProcessRecoveryGate = <A, E>(
-  lockPath: string,
-  use: () => Effect.Effect<A, E>,
-): Effect.Effect<A, E> =>
-  Effect.suspend(() => {
-    const key = NodePath.resolve(lockPath);
-    const existing = inProcessRecoveryGates.get(key);
-    const entry = existing ?? { gate: Semaphore.makeUnsafe(1), pending: 0 };
-    if (existing === undefined) {
-      inProcessRecoveryGates.set(key, entry);
-    }
-    entry.pending += 1;
-    return entry.gate
-      .withPermits(1)(use())
-      .pipe(
-        Effect.ensuring(
-          Effect.sync(() => {
-            entry.pending -= 1;
-            if (entry.pending === 0 && inProcessRecoveryGates.get(key) === entry) {
-              inProcessRecoveryGates.delete(key);
-            }
-          }),
-        ),
-      );
-  });
-
-const openRecoveryLockDb = (lockPath: string): NodeSqlite.DatabaseSync => {
-  NodeFS.mkdirSync(NodePath.dirname(lockPath), { recursive: true, mode: 0o700 });
-  // Ensure the 0-byte lock file exists with 0o600 permissions before SQLite opens it.
-  // Never unlink this file so every OS process contends on the exact same kernel inode.
-  try {
-    const fd = NodeFS.openSync(lockPath, "wx", 0o600);
-    NodeFS.closeSync(fd);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException | undefined)?.code !== "EEXIST") {
-      throw error;
-    }
-  }
-  const lockDb = new NodeSqlite.DatabaseSync(lockPath, { allowExtension: false });
-  try {
-    lockDb.exec("PRAGMA busy_timeout = 0;");
-    return lockDb;
-  } catch (error) {
-    try {
-      lockDb.close();
-    } catch {
-      // Ignore close error on failed lock DB open.
-    }
-    throw error;
-  }
-};
-
-const releaseOsRecoveryLock = (lockDb: NodeSqlite.DatabaseSync): void => {
-  try {
-    lockDb.exec("ROLLBACK;");
-  } catch {
-    // Ignore rollback errors if exclusive lock was never acquired or already ended.
-  }
-  try {
-    lockDb.close();
-  } catch {
-    // Best-effort close; never mask primary operation result.
-  }
-};
-
-const waitWallMillis = (ms: number): Effect.Effect<void> =>
-  Effect.callback<void>((resume) => {
-    // @effect-diagnostics-next-line globalTimersInEffect:off -- lock contention backoff must use wall time, not TestClock.
-    const timer = setTimeout(() => resume(Effect.void), ms);
-    return Effect.sync(() => {
-      clearTimeout(timer);
-    });
-  });
-
-/**
- * Acquires an OS-kernel exclusive lock (`fcntl` on POSIX, `LockFileEx` on
- * Windows) via `BEGIN EXCLUSIVE` on a dedicated 0-byte SQLite lock file,
- * serialized in-process by a per-path `Effect.Semaphore(1)` so closing a handle
- * in one fiber can never drop an active POSIX `fcntl` lock held by another.
- * Because `BEGIN EXCLUSIVE` + `ROLLBACK` writes zero bytes, the lock file never
- * corrupts on crash and is released automatically by the OS kernel upon `SIGKILL`.
- */
-export const withOsRecoveryLock = <A, E>(
-  dbPath: string,
-  timeoutMs: number,
-  pollMs: number,
-  mapError: (cause: unknown) => E,
-  use: () => Effect.Effect<A, E>,
-): Effect.Effect<A, E> => {
-  const lockPath = recoveryLockPath(dbPath);
-  // @effect-diagnostics-next-line globalDate:off -- lock timeout uses wall time, not TestClock.
-  const deadlineMs = Date.now() + timeoutMs;
-
-  return withInProcessRecoveryGate(lockPath, () =>
-    Effect.acquireUseRelease(
-      Effect.try({
-        try: () => openRecoveryLockDb(lockPath),
-        catch: mapError,
-      }),
-      (lockDb) =>
-        Effect.gen(function* () {
-          for (;;) {
-            const acquired = yield* Effect.try({
-              try: () => {
-                try {
-                  lockDb.exec("BEGIN EXCLUSIVE;");
-                  return true;
-                } catch (cause) {
-                  if (isSqliteLockContentionError(cause)) {
-                    return false;
-                  }
-                  throw cause;
-                }
-              },
-              catch: mapError,
-            });
-            if (acquired) {
-              break;
-            }
-            // @effect-diagnostics-next-line globalDateInEffect:off -- lock timeout check uses wall time, not TestClock.
-            const nowWallMs = Date.now();
-            if (nowWallMs >= deadlineMs) {
-              return yield* Effect.fail(
-                mapError(
-                  new Error(
-                    `Timed out after ${timeoutMs}ms waiting for DPoP replay recovery lock ${lockPath}.`,
-                  ),
-                ),
-              );
-            }
-            yield* waitWallMillis(Math.min(pollMs, Math.max(1, deadlineMs - nowWallMs)));
-          }
-          return yield* use();
-        }),
-      (lockDb) => Effect.sync(() => releaseOsRecoveryLock(lockDb)),
-    ),
-  );
 };
