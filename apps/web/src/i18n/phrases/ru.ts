@@ -4398,6 +4398,7 @@ export const ru: PhraseCatalog = {
   "Connect: checking…": "Connect: проверка…",
   "Connect: could not check": "Connect: не удалось проверить",
   "Connect: linked as {account}": "Connect: подключён как {account}",
+  "Connect: linked to another account": "Connect: подключён к другому аккаунту",
   "Connect: not in this build": "Connect: нет в этой сборке",
   "Connect: not signed in": "Connect: вход не выполнен",
   "Connect: off by your team's rules": "Connect: выключен правилами вашей команды",

@@ -1372,6 +1372,87 @@ describe("releaseManagedTunnelOnShutdown", () => {
       );
     });
 
+    describe("a machine linked to another account (1652)", () => {
+      const challengeFor = (sub: string) =>
+        [
+          Buffer.from(JSON.stringify({ alg: "EdDSA" })).toString("base64url"),
+          Buffer.from(JSON.stringify({ sub })).toString("base64url"),
+          "signature",
+        ].join(".");
+      const linkAs = (challenge: string, linkedTo: string | null) => {
+        const { store } = makeMemorySecretStore([
+          [CLOUD_CLI_DESIRED_LINK_SECRET, "managed"],
+          ...(linkedTo === null ? [] : ([[CLOUD_LINKED_USER_ID, linkedTo]] as const)),
+        ]);
+        const requests: Array<HttpClientRequest.HttpClientRequest> = [];
+        const cloudMintPublicKey = mintPublicKey();
+        return {
+          requests,
+          run: <A, E>(effect: Effect.Effect<A, E, CloudLink.CloudLink>) =>
+            effect.pipe(
+              provideReleaseHarness({
+                configuredRelayUrl: "https://relay.spec-weave.com",
+                store,
+                applyConfigCalls: [],
+                requests,
+                respond: () =>
+                  requests.length === 1
+                    ? Response.json({ challenge, expiresAt: "2030-01-01T00:00:00Z" })
+                    : Response.json({
+                        ok: true,
+                        cloudUserId: "user-123",
+                        environmentId: "env_123",
+                        endpoint: endpointFor(ownHost),
+                        endpointRuntime: tunnelConfig,
+                        relayIssuer: "https://relay.spec-weave.com",
+                        environmentCredential: "environment-credential",
+                        cloudMintPublicKey,
+                      }),
+              }),
+              relayEnv,
+            ),
+        };
+      };
+
+      it.effect("signs no proof for a challenge issued to another account", () => {
+        const harness = linkAs(challengeFor("user-b"), "user-123");
+        return harness.run(
+          Effect.gen(function* () {
+            const link = yield* CloudLink.CloudLink;
+            const error = yield* Effect.flip(link.reconcileDesiredLink("http://127.0.0.1:8319"));
+            expect(error._tag).toBe("CloudLinkAccountMismatchError");
+            // The relay never saw a proof, so it moved nothing.
+            expect(harness.requests.map((request) => request.url)).toEqual([
+              "https://relay.spec-weave.com/v1/client/environment-link-challenges",
+            ]);
+          }),
+        );
+      });
+
+      it.effect("signs no proof for a challenge whose account cannot be read", () => {
+        const harness = linkAs("challenge", "user-123");
+        return harness.run(
+          Effect.gen(function* () {
+            const link = yield* CloudLink.CloudLink;
+            const error = yield* Effect.flip(link.reconcileDesiredLink("http://127.0.0.1:8319"));
+            expect(error._tag).toBe("CloudLinkAccountMismatchError");
+            expect(harness.requests).toHaveLength(1);
+          }),
+        );
+      });
+
+      it.effect("still relinks for the account it is linked to", () => {
+        const harness = linkAs(challengeFor("user-123"), "user-123");
+        return harness.run(
+          Effect.gen(function* () {
+            const link = yield* CloudLink.CloudLink;
+            expect(yield* link.reconcileDesiredLink("http://127.0.0.1:8319")).toBe("managed");
+            expect(harness.requests).toHaveLength(2);
+          }),
+        );
+      });
+    });
+
     it.effect("a publish-only CLI link stores no origin", () => {
       const { store, values } = makeMemorySecretStore([
         [CLOUD_CLI_DESIRED_LINK_SECRET, "publish_only"],

@@ -528,6 +528,7 @@ export class CloudLink extends Context.Service<
       httpRequest: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<
       RelayEnvironmentLinkProof,
+      | CloudLinkAccountMismatchError
       | CloudLinkOriginInvalidError
       | CloudLinkInternalError
       | CloudLinkTeamRulesRefusedError
@@ -715,6 +716,23 @@ const make = Effect.gen(function* () {
       }),
     );
 
+  /** As validateLinkedCloudUser, but an unreadable challenge user never passes on a linked machine. */
+  const validateProofCloudUser = (
+    cloudUserId: string | null,
+  ): Effect.Effect<void, EnvironmentAuth.ServerAuthInternalError | CloudLinkAccountMismatchError> =>
+    cloudUserId !== null
+      ? validateLinkedCloudUser(cloudUserId)
+      : secrets.get(CLOUD_LINKED_USER_ID).pipe(
+          Effect.mapError(
+            (cause) => new EnvironmentAuth.ServerAuthLinkedCloudAccountVerificationError({ cause }),
+          ),
+          Effect.flatMap((existing) =>
+            Option.isNone(existing)
+              ? Effect.void
+              : Effect.fail(new CloudLinkAccountMismatchError({})),
+          ),
+        );
+
   const readInstalledCloudUserId: Effect.Effect<string, EnvironmentAuth.ServerAuthInternalError> =
     secrets.get(CLOUD_LINKED_USER_ID).pipe(
       Effect.mapError(
@@ -754,6 +772,10 @@ const make = Effect.gen(function* () {
     ) {
       return yield* new CloudLinkOriginInvalidError({ origin: "endpoint" });
     }
+    // A linked machine signs a proof only for its own account: the relay moves
+    // the machine to whoever presents a proof, and the local check in
+    // applyCloudRelayConfig runs only after that move (1652).
+    yield* validateProofCloudUser(challengeUserId(request.challenge));
     const now = yield* DateTime.now;
     const expiresAt = DateTime.add(now, { minutes: 5 });
     const nowSeconds = Math.floor(now.epochMilliseconds / 1_000);

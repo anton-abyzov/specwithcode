@@ -4438,6 +4438,7 @@ export const fr: PhraseCatalog = {
   "Connect: checking…": "Connect : vérification…",
   "Connect: could not check": "Connect : vérification impossible",
   "Connect: linked as {account}": "Connect : reliée en tant que {account}",
+  "Connect: linked to another account": "Connect : reliée à un autre compte",
   "Connect: not in this build": "Connect : absent de cette version",
   "Connect: not signed in": "Connect : non connecté",
   "Connect: off by your team's rules": "Connect : désactivé par les règles de votre équipe",

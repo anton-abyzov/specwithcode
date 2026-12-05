@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 const testState = vi.hoisted(() => ({
   scopes: new Set<string>(),
+  userId: "account-1" as string | null,
   snapshot: null as EnvironmentCloudLinkStateResult | null,
   renderedSnapshot: null as EnvironmentCloudLinkStateResult | null,
   getToken: vi.fn<() => Promise<string | null>>(),
@@ -23,7 +24,11 @@ const testState = vi.hoisted(() => ({
 }));
 
 vi.mock("@clerk/react", () => ({
-  useAuth: () => ({ getToken: testState.getToken, isSignedIn: true }),
+  useAuth: () => ({
+    getToken: testState.getToken,
+    isSignedIn: testState.userId !== null,
+    userId: testState.userId,
+  }),
 }));
 vi.mock("../components/ui/toast", () => ({ toastManager: { add: testState.toast } }));
 vi.mock("../state/relay", () => ({
@@ -103,6 +108,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   testState.scopes = new Set([AuthRelayReadScope, AuthRelayWriteScope]);
+  testState.userId = "account-1";
   testState.snapshot = linkedState;
   testState.renderedSnapshot = linkedState;
   testState.getToken.mockReset().mockResolvedValue("clerk-token");
@@ -214,7 +220,62 @@ describe("useCloudLinkController", () => {
     expect(testState.preferences).not.toHaveBeenCalled();
   });
 
-  it("unlinks if the link-state read fails while requesting the cloud token", async () => {
+  it.each([
+    ["relink", { managedTunnel: false, publish: true }],
+    ["unlink", { managedTunnel: false, publish: false }],
+  ] as const)(
+    "does not %s a machine linked to another account (1652)",
+    async (_action, desired) => {
+      testState.userId = "account-2";
+      await mountController();
+
+      expect(await reconcile(desired)).toBe(false);
+      expect(testState.getToken).not.toHaveBeenCalled();
+      expectNoMutations();
+      expect(testState.toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: expect.stringContaining("linked to another SpecWithCode Connect account"),
+        }),
+      );
+    },
+  );
+
+  it("stops if the machine turns out to be linked to another account while the token is read", async () => {
+    testState.snapshot = { ...linkedState, linked: false, managedTunnelActive: false };
+    testState.renderedSnapshot = testState.snapshot;
+    testState.userId = "account-2";
+    await mountController();
+    testState.getToken.mockImplementationOnce(async () => {
+      testState.snapshot = linkedState;
+      return "clerk-token";
+    });
+
+    expect(await reconcile({ managedTunnel: true, publish: true })).toBe(false);
+    expectNoMutations();
+  });
+
+  it("lets a signed-out window turn Connect off, as before", async () => {
+    testState.userId = null;
+    testState.getToken.mockResolvedValue(null);
+    await mountController();
+
+    expect(await reconcile({ managedTunnel: false, publish: false })).toBe(true);
+    expect(testState.unlink).toHaveBeenCalledExactlyOnceWith({ target, clerkToken: null });
+  });
+
+  it("does not unlink from a signed-in window that cannot read whose link it is (1652)", async () => {
+    await mountController();
+    testState.getToken.mockImplementationOnce(async () => {
+      testState.snapshot = null;
+      return "clerk-token";
+    });
+
+    expect(await reconcile({ managedTunnel: false, publish: false })).toBe(false);
+    expectNoMutations();
+  });
+
+  it("unlinks from a signed-out window if the link-state read fails while requesting the cloud token", async () => {
+    testState.userId = null;
     await mountController();
     testState.getToken.mockImplementationOnce(async () => {
       testState.snapshot = null;
