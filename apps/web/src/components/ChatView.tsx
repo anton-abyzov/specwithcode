@@ -2200,6 +2200,7 @@ function useChatViewState(props: ChatViewProps) {
       hasMoreHistory: serverThreadHistory.hasMoreHistory,
       loading: serverThreadHistory.loading,
       error: serverThreadHistory.error,
+      slow: serverThreadHistory.slow === true,
       windowTurnStartKey: serverThreadHistory.windowTurnStartKey,
       onLoadEarlier: () => {
         void loadEarlierThreadHistory({
