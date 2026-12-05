@@ -21,6 +21,8 @@ const check = (name, ok, detail = "") => {
 };
 
 const hellos = [];
+const renames = [];
+let activeSocket = null;
 const wss = new WebSocketServer({ host: "127.0.0.1", port: 0 });
 await new Promise((r) => wss.once("listening", r));
 wss.on("connection", (socket) => {
@@ -29,10 +31,17 @@ wss.on("connection", (socket) => {
     if (msg.method === "hello" && msg.params.token.startsWith("bad")) {
       socket.close(4401, "pairing code rejected");
     } else if (msg.method === "hello") {
-      hellos.push(msg.params.label);
+      activeSocket = socket;
+      hellos.push({ label: msg.params.label, sessionId: msg.params.sessionId });
       socket.send(
-        JSON.stringify({ method: "welcome", params: { machine: "Test Mac", heartbeat: true } }),
+        JSON.stringify({
+          method: "welcome",
+          params: { machine: "Test Mac", heartbeat: true, liveRename: true, keptAgentTabs: [] },
+        }),
       );
+    } else if (msg.method === "rename") {
+      renames.push(msg.params.label);
+      socket.send(JSON.stringify({ method: "renamed", params: { label: msg.params.label } }));
     } else if (msg.method === "ping") socket.send(JSON.stringify({ method: "pong" }));
   });
 });
@@ -131,14 +140,18 @@ try {
   const done = (await page.locator("#done-detail").textContent()).trim();
   check(
     "pairs and reports the live phase",
-    hellos.at(-1) === "Agents",
-    `${done}; hello label=${hellos.at(-1)}`,
+    hellos.at(-1)?.label === "Agents",
+    `${done}; hello label=${hellos.at(-1)?.label}`,
   );
   await page.screenshot({ path: path.join(out, "pair-page-paired.png") });
 
-  // The popup of a paired profile says what pairing again replaces.
+  // The popup of a paired profile collapses replace-pairing and shows what pairing again replaces.
   await popup.reload();
   await popup.waitForTimeout(1200);
+  check(
+    "replace-pairing form is collapsed by default when paired",
+    !(await popup.locator("#repair-details").evaluate((el) => el.open)),
+  );
   const replaces = (await popup.locator("#replaces").textContent()).trim();
   check(
     "popup warns what pairing again replaces",
@@ -152,7 +165,7 @@ try {
   await popup.setViewportSize({ width: 372, height: 640 });
   await popup.screenshot({ path: path.join(out, "popup-paired.png") });
 
-  // An old profile named "Chrome" is asked for a name.
+  // An old profile named "Chrome" is asked for a name inline, and saving renames in place.
   await worker.evaluate(() => chrome.storage.local.set({ label: "Chrome" }));
   await popup.evaluate(() => chrome.runtime.sendMessage({ type: "reconnect" }));
   await popup.reload();
@@ -163,9 +176,32 @@ try {
   );
   check(
     "the name field is not prefilled with Chrome",
-    (await popup.locator("#label").inputValue()) === "",
+    (await popup.locator("#rename-input").inputValue()) === "",
   );
   await popup.screenshot({ path: path.join(out, "popup-needs-name.png") });
+
+  const hellosBeforeRename = hellos.length;
+  await popup.locator('[data-rename-suggestion="Work"]').click();
+  await popup.locator("#rename-save").click();
+  await popup.waitForTimeout(600);
+  check(
+    "inline rename updates profile live without disconnecting",
+    renames.at(-1) === "Work" &&
+      hellos.length === hellosBeforeRename &&
+      !(await popup.locator("#name-needed").isVisible()),
+    `renames=${renames.join(",")}, hellos=${hellos.length} (was ${hellosBeforeRename})`,
+  );
+
+  // Transient server drop reconnects with the same sessionId.
+  const sessionBeforeDrop = hellos.at(-1)?.sessionId;
+  const hellosBeforeDrop = hellos.length;
+  activeSocket?.terminate();
+  await popup.waitForTimeout(2500);
+  check(
+    "transient drop reconnects with the same sessionId",
+    hellos.length === hellosBeforeDrop + 1 && hellos.at(-1)?.sessionId === sessionBeforeDrop,
+    `sessionId=${hellos.at(-1)?.sessionId}`,
+  );
 } finally {
   await context.close();
   wss.close();
