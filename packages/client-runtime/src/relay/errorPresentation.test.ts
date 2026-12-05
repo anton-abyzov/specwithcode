@@ -11,6 +11,7 @@ import {
   DPOP_UNKNOWN_HINT,
   deregisterFailureMessage,
   relayProtectedErrorMessage,
+  connectAtLimitChoices,
 } from "./errorPresentation.ts";
 
 describe("relayProtectedErrorMessage", () => {
@@ -73,6 +74,42 @@ describe("relayProtectedErrorMessage", () => {
     });
 
     expect(relayProtectedErrorMessage(error)).toContain(expected);
+  });
+
+  it.each([
+    { detail: "links_disabled" as const, expected: "not taking new machines" },
+    { detail: "free_pool_full" as const, expected: "free SpecWithCode Connect links are in use" },
+    { detail: "email_unverified" as const, expected: "verified email" },
+    { detail: "second_free_account" as const, expected: "under another SpecWithCode account" },
+  ])("names the $detail refusal", ({ detail, expected }) => {
+    const error = new RelayEnvironmentLinkLimitExceededError({
+      code: "environment_link_limit_exceeded",
+      maxTunnels: 0,
+      reason: "service_capacity",
+      detail,
+      traceId: "trace-1",
+    });
+    expect(relayProtectedErrorMessage(error)).toContain(expected);
+  });
+
+  it("offers your own route and unlinking at the limit, and no purchase while checkout is off", () => {
+    const error = new RelayEnvironmentLinkLimitExceededError({
+      code: "environment_link_limit_exceeded",
+      maxTunnels: 3,
+      reason: "account_limit",
+      traceId: "trace-1",
+    });
+    const message = relayProtectedErrorMessage(error);
+    expect(message).toContain("Use your own route");
+    expect(message).toContain("Unlink a machine");
+    expect(message).toContain("non-commercial");
+    expect(message).not.toContain("$8");
+    expect(connectAtLimitChoices().map((choice) => choice.id)).toEqual(["own_route", "unlink"]);
+    expect(connectAtLimitChoices({ checkoutEnabled: true }).map((choice) => choice.id)).toEqual([
+      "own_route",
+      "unlink",
+      "extra_link",
+    ]);
   });
 });
 

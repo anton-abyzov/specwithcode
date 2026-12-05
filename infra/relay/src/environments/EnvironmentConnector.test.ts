@@ -213,6 +213,8 @@ function makeAllocations(
     clearClaimedDns: () => Effect.die("unused"),
     remove: () => Effect.die("unused"),
     removeClaimed: () => Effect.die("unused"),
+    markTunnelDeleted: () => Effect.void,
+    listUnlinked: () => Effect.succeed([]),
   };
 }
 

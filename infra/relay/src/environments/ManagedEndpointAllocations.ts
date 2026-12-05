@@ -33,7 +33,12 @@ export interface ManagedEndpointAllocation {
 
 export interface ManagedEndpointTunnelAllocation extends ManagedEndpointAllocation {
   readonly recoveryEnabled: boolean;
+  /** A live link still uses this allocation. Without one the tunnel is only waiting for teardown. */
+  readonly linked: boolean;
 }
+
+/** The one `relay_tunnel_census` row: the whole Cloudflare account's tunnel count. */
+export const CLOUDFLARE_ACCOUNT_CENSUS_ID = "cloudflare-account";
 
 // D1 allows at most 100 bound parameters per statement.
 export const MANAGED_ENDPOINT_ALLOCATION_LOOKUP_BATCH_SIZE = 100;
@@ -72,6 +77,8 @@ export class ManagedEndpointAllocationPersistenceError extends Schema.TaggedErro
       "remove",
       "remove-claimed",
       "get-by-tunnel-name",
+      "mark-tunnel-deleted",
+      "list-unlinked",
     ]),
     stage: Schema.Literals(["database-request", "resolve-reservation"]),
     userId: Schema.String,
@@ -93,12 +100,34 @@ interface ManagedEndpointAllocationKey {
   readonly environmentId: string;
 }
 
-/** Caps a new allocation must fit under; an existing allocation always resolves. */
+/** The capacity a slot outside the account's free links draws on. */
+export type ManagedEndpointExtraPool = "paid" | "granted";
+
+/**
+ * Caps a new allocation must fit under. An allocation with a live managed
+ * link always resolves, whatever these say: a linked machine whose tunnel was
+ * cleaned up while it slept must always get it back.
+ */
 export interface ManagedEndpointAllocationCapacity {
   /** Managed machines the account may hold; null means no per-account cap. */
   readonly maxTunnels: number | null;
-  /** Managed machines across all accounts; undefined means no global cap. */
+  /**
+   * How many of those draw on the shared free pool. The rest are paid or
+   * granted and never wait on the free pool. Unset: all of a finite limit,
+   * none of an unlimited one.
+   */
+  readonly freeTunnels?: number | undefined;
+  /** What the slots past `freeTunnels` are recorded as. Default "paid". */
+  readonly extraPool?: ManagedEndpointExtraPool | undefined;
+  /**
+   * Tunnels across all accounts, checked against this stage's rows and against
+   * the last Cloudflare count of the whole account; undefined means no cap.
+   */
   readonly globalCap?: number | undefined;
+  /** Free-pool slots across all accounts; undefined means no free-pool cap. */
+  readonly freePoolCap?: number | undefined;
+  /** The kill switch: no new managed link at all. */
+  readonly linksDisabled?: boolean | undefined;
 }
 
 interface ReserveManagedEndpointAllocationInput extends ManagedEndpointAllocationKey {
@@ -147,6 +176,15 @@ interface RemoveClaimedManagedEndpointAllocationInput extends ManagedEndpointAll
 
 interface ClearClaimedManagedEndpointDnsInput extends ManagedEndpointAllocationKey {
   readonly generation: number;
+}
+
+interface MarkManagedEndpointTunnelDeletedInput extends ManagedEndpointAllocationKey {
+  readonly tunnelId: string;
+}
+
+/** An allocation no live managed link uses any more. */
+export interface UnlinkedManagedEndpointAllocation extends ManagedEndpointAllocationKey {
+  readonly tunnelName: string;
 }
 
 export class ManagedEndpointAllocations extends Context.Service<
@@ -226,6 +264,26 @@ export class ManagedEndpointAllocations extends Context.Service<
     readonly clearClaimedDns: (
       input: ClearClaimedManagedEndpointDnsInput,
     ) => Effect.Effect<boolean, ManagedEndpointAllocationPersistenceError>;
+    /**
+     * Records that Cloudflare confirmed the recorded tunnel deleted, so the
+     * allocation stops holding a slot for it. Does nothing once another tunnel
+     * is recorded.
+     */
+    readonly markTunnelDeleted: (
+      input: MarkManagedEndpointTunnelDeletedInput,
+    ) => Effect.Effect<void, ManagedEndpointAllocationPersistenceError>;
+    /**
+     * Allocations without a live managed link that were last provisioned
+     * before `updatedBefore`: left by an unlink whose teardown did not finish,
+     * or by a link that failed part way. Oldest first.
+     */
+    readonly listUnlinked: (input: {
+      readonly updatedBefore: string;
+      readonly limit: number;
+    }) => Effect.Effect<
+      ReadonlyArray<UnlinkedManagedEndpointAllocation>,
+      ManagedEndpointAllocationPersistenceError
+    >;
     readonly remove: (
       input: ManagedEndpointAllocationKey,
     ) => Effect.Effect<void, ManagedEndpointAllocationPersistenceError>;
@@ -268,16 +326,24 @@ const liveManagedLink = sql`exists (
 )`;
 
 /**
- * Allocations that hold one of the account's managed machine slots: a live
- * managed link, or reserved or touched within the in-flight window.
+ * A tunnel is recorded and Cloudflare has not confirmed it deleted. Cloudflare
+ * counts every tunnel that exists, connected or not, so such a tunnel holds
+ * its slots whether or not a link still uses it.
  */
-const occupiesAccountSlot = (inFlightSince: string) =>
-  sql`(${liveManagedLink} or a.updated_at > ${inFlightSince})`;
+const tunnelMayExist = sql`(a.tunnel_id is not null and a.tunnel_deleted_at is null)`;
 
 /**
- * Allocations that count toward the global cap, which protects the DNS zone:
- * every account slot plus any allocation that still holds a DNS record
- * (for example one whose teardown failed), whether or not a link remains.
+ * Allocations that hold one of the account's managed machine slots: a live
+ * managed link, reserved or touched within the in-flight window, or a tunnel
+ * that may still exist (an unlink whose teardown has not finished).
+ */
+const occupiesAccountSlot = (inFlightSince: string) =>
+  sql`(${liveManagedLink} or a.updated_at > ${inFlightSince} or ${tunnelMayExist})`;
+
+/**
+ * Allocations that count toward the global cap, which protects the tunnel
+ * limit and the DNS zone: every account slot plus any allocation that still
+ * holds a DNS record, whether or not a link remains.
  */
 const occupiesGlobalSlot = (inFlightSince: string) =>
   sql`(${occupiesAccountSlot(inFlightSince)} or a.dns_record_id is not null)`;
@@ -289,11 +355,52 @@ const accountSlotCount = (input: ManagedEndpointAllocationKey, inFlightSince: st
     and ${occupiesAccountSlot(inFlightSince)}
 )`;
 
+/** The account's other slots recorded against the free pool. */
+const accountFreeSlotCount = (input: ManagedEndpointAllocationKey, inFlightSince: string) => sql`(
+  select count(*) from relay_managed_endpoint_allocations a
+  where a.user_id = ${input.userId}
+    and a.environment_id <> ${input.environmentId}
+    and a.pool = 'free'
+    and ${occupiesAccountSlot(inFlightSince)}
+)`;
+
 const globalSlotCount = (input: ManagedEndpointAllocationKey, inFlightSince: string) => sql`(
   select count(*) from relay_managed_endpoint_allocations a
   where not (a.user_id = ${input.userId} and a.environment_id = ${input.environmentId})
     and ${occupiesGlobalSlot(inFlightSince)}
 )`;
+
+/** Every account's slots recorded against the free pool, this one excluded. */
+const freePoolSlotCount = (input: ManagedEndpointAllocationKey, inFlightSince: string) => sql`(
+  select count(*) from relay_managed_endpoint_allocations a
+  where not (a.user_id = ${input.userId} and a.environment_id = ${input.environmentId})
+    and a.pool = 'free'
+    and ${occupiesGlobalSlot(inFlightSince)}
+)`;
+
+/**
+ * Cloudflare's last count of every tunnel in the account, plus this stage's
+ * tunnels recorded since that count and its reservations still making one.
+ * The caller's own row is left out. Zero before the first count, so a fresh
+ * stage is not refused.
+ */
+const cloudflareTunnelCount = (
+  input: ManagedEndpointAllocationKey,
+  inFlightSince: string,
+) => sql`coalesce((
+  select c.total_tunnels + (
+    select count(*) from relay_managed_endpoint_allocations n
+    where not (n.user_id = ${input.userId} and n.environment_id = ${input.environmentId})
+      and (
+        (n.tunnel_recorded_at > c.checked_at and n.tunnel_deleted_at is null)
+        or (
+          (n.tunnel_id is null or (n.tunnel_deleted_at is not null and n.updated_at > n.tunnel_deleted_at))
+          and n.updated_at > ${inFlightSince}
+        )
+      )
+  )
+  from relay_tunnel_census c where c.id = ${CLOUDFLARE_ACCOUNT_CENSUS_ID}
+), 0)`;
 
 /** No new allocation once the account's deletion has started. */
 const notDeleting = (input: ManagedEndpointAllocationKey) => sql`not exists (
@@ -402,8 +509,41 @@ export const make = Effect.gen(function* () {
       const inFlightSince = DateTime.formatIso(
         DateTime.subtract(nowDateTime, { minutes: MANAGED_ENDPOINT_IN_FLIGHT_WINDOW_MINUTES }),
       );
-      const fitsCaps = sql`${notDeleting(key)}
+      // The account's free links come first and wait on the shared free pool.
+      // Slots past them are paid or granted: they never wait on the free pool,
+      // so a full pool cannot crowd out what someone paid for.
+      const freeTunnels = Math.max(
+        0,
+        capacity.maxTunnels === null
+          ? (capacity.freeTunnels ?? 0)
+          : Math.min(capacity.freeTunnels ?? capacity.maxTunnels, capacity.maxTunnels),
+      );
+      const extraTunnels = capacity.maxTunnels === null ? null : capacity.maxTunnels - freeTunnels;
+      const extraPool = capacity.extraPool ?? "paid";
+      const accountFree = accountFreeSlotCount(key, inFlightSince);
+      const hasFreeLink = freeTunnels > 0 ? sql`${accountFree} < ${freeTunnels}` : sql`0`;
+      const freePoolHasRoom =
+        capacity.freePoolCap === undefined
+          ? sql`1`
+          : sql`${freePoolSlotCount(key, inFlightSince)} < ${capacity.freePoolCap}`;
+      const takesFreeSlot = sql`(${hasFreeLink} and ${freePoolHasRoom})`;
+      // Counted from the rows, not their labels: a slot the free links do not
+      // cover is an extra one, however it was recorded when it was linked.
+      const takesExtraSlot =
+        extraTunnels === null
+          ? sql`1`
+          : extraTunnels <= 0
+            ? sql`0`
+            : sql`(${accountSlotCount(key, inFlightSince)} - min(${accountFree}, ${freeTunnels})) < ${extraTunnels}`;
+      const slotPool = sql`case when ${takesFreeSlot} then 'free' else ${extraPool} end`;
+      const fitsCaps =
+        capacity.linksDisabled === true
+          ? sql`0`
+          : sql`${notDeleting(key)}
+        and (${takesFreeSlot} or ${takesExtraSlot})
         ${
+          // Leftover paid or granted rows (an ended entitlement, a removed
+          // override) still count toward the account's limit.
           capacity.maxTunnels === null
             ? sql``
             : sql`and ${accountSlotCount(key, inFlightSince)} < ${capacity.maxTunnels}`
@@ -411,12 +551,13 @@ export const make = Effect.gen(function* () {
         ${
           capacity.globalCap === undefined
             ? sql``
-            : sql`and ${globalSlotCount(key, inFlightSince)} < ${capacity.globalCap}`
+            : sql`and ${globalSlotCount(key, inFlightSince)} < ${capacity.globalCap}
+              and ${cloudflareTunnelCount(key, inFlightSince)} < ${capacity.globalCap}`
         }`;
       const results = yield* RelayDb.batch(db, [
         RelayDb.rawQuery(sql`
           update relay_managed_endpoint_allocations as a
-          set updated_at = ${now}
+          set updated_at = ${now}, pool = ${slotPool}, generation = a.generation + 1
           where a.user_id = ${key.userId}
             and a.environment_id = ${key.environmentId}
             and not ${liveManagedLink}
@@ -425,8 +566,8 @@ export const make = Effect.gen(function* () {
         `),
         RelayDb.rawQuery(sql`
           insert into relay_managed_endpoint_allocations
-            (user_id, environment_id, hostname, tunnel_name, created_at, updated_at)
-          select ${key.userId}, ${key.environmentId}, ${key.hostname}, ${key.tunnelName}, ${now}, ${now}
+            (user_id, environment_id, hostname, tunnel_name, pool, created_at, updated_at)
+          select ${key.userId}, ${key.environmentId}, ${key.hostname}, ${key.tunnelName}, ${slotPool}, ${now}, ${now}
           where ${fitsCaps}
           on conflict do nothing
           returning user_id
@@ -461,30 +602,58 @@ export const make = Effect.gen(function* () {
         // only for the error; it never decides whether to write.
         const counted = yield* RelayDb.batch(db, [
           RelayDb.rawQuery(
-            sql`select ${accountSlotCount(key, inFlightSince)} as account_count, ${globalSlotCount(key, inFlightSince)} as global_count`,
+            sql`select ${accountSlotCount(key, inFlightSince)} as account_count,
+              ${accountFree} as account_free_count,
+              ${globalSlotCount(key, inFlightSince)} as global_count,
+              ${freePoolSlotCount(key, inFlightSince)} as free_pool_count,
+              ${cloudflareTunnelCount(key, inFlightSince)} as cloudflare_count`,
           ),
         ]).pipe(Effect.mapError(reserveError));
-        const accountCount = Number(counted[0]?.[0]?.account_count ?? 0);
-        const globalCount = Number(counted[0]?.[0]?.global_count ?? 0);
-        if (capacity.maxTunnels !== null && accountCount >= capacity.maxTunnels) {
-          return yield* new ManagedTunnelLimitExceeded({
+        const count = (column: string) => Number(counted[0]?.[0]?.[column] ?? 0);
+        const accountCount = count("account_count");
+        const accountFreeCount = count("account_free_count");
+        const globalCount = Math.max(count("global_count"), count("cloudflare_count"));
+        const freePoolCount = count("free_pool_count");
+        const refused = (
+          fields: Pick<ManagedTunnelLimitExceeded, "reason"> &
+            Partial<
+              Pick<ManagedTunnelLimitExceeded, "detail" | "globalCap" | "globalActiveTunnels">
+            >,
+        ) =>
+          new ManagedTunnelLimitExceeded({
             userId: key.userId,
             environmentId: key.environmentId,
-            reason: "account_limit",
-            maxTunnels: capacity.maxTunnels,
+            // An unlimited account reports the cap it hit instead.
+            maxTunnels: capacity.maxTunnels ?? fields.globalCap ?? accountCount,
             activeTunnels: accountCount,
+            ...fields,
           });
+        if (capacity.linksDisabled === true) {
+          return yield* refused({ reason: "service_capacity", detail: "links_disabled" });
+        }
+        const accountHasFreeLink = accountFreeCount < freeTunnels;
+        const accountHasExtraLink =
+          extraTunnels === null ||
+          accountCount - Math.min(accountFreeCount, freeTunnels) < extraTunnels;
+        if (
+          capacity.maxTunnels !== null &&
+          ((!accountHasFreeLink && !accountHasExtraLink) || accountCount >= capacity.maxTunnels)
+        ) {
+          return yield* refused({ reason: "account_limit" });
         }
         if (capacity.globalCap !== undefined && globalCount >= capacity.globalCap) {
-          return yield* new ManagedTunnelLimitExceeded({
-            userId: key.userId,
-            environmentId: key.environmentId,
+          return yield* refused({
             reason: "service_capacity",
-            // An unlimited account reports the global cap it hit instead.
-            maxTunnels: capacity.maxTunnels ?? capacity.globalCap,
-            activeTunnels: accountCount,
             globalCap: capacity.globalCap,
             globalActiveTunnels: globalCount,
+          });
+        }
+        if (capacity.freePoolCap !== undefined && freePoolCount >= capacity.freePoolCap) {
+          return yield* refused({
+            reason: "service_capacity",
+            detail: "free_pool_full",
+            globalCap: capacity.freePoolCap,
+            globalActiveTunnels: freePoolCount,
           });
         }
       }
@@ -498,6 +667,7 @@ export const make = Effect.gen(function* () {
     recordTunnel: Effect.fn("relay.managed_endpoint_allocations.record_tunnel")(function* (
       input: RecordManagedEndpointTunnelInput,
     ) {
+      const recordedAt = DateTime.formatIso(yield* DateTime.now);
       return yield* db
         .update(relayManagedEndpointAllocations)
         .set({
@@ -509,7 +679,9 @@ export const make = Effect.gen(function* () {
           recoveryEnabledAt: sql`case when ${relayManagedEndpointAllocations.tunnelId} = ${input.tunnelId} then ${relayManagedEndpointAllocations.recoveryEnabledAt} else null end`,
           recoveryEnvironmentPublicKey: sql`case when ${relayManagedEndpointAllocations.tunnelId} = ${input.tunnelId} then ${relayManagedEndpointAllocations.recoveryEnvironmentPublicKey} else null end`,
           tunnelReleasedAt: null,
-          updatedAt: DateTime.formatIso(yield* DateTime.now),
+          tunnelDeletedAt: null,
+          updatedAt: recordedAt,
+          tunnelRecordedAt: sql`case when ${relayManagedEndpointAllocations.tunnelId} = ${input.tunnelId} then ${relayManagedEndpointAllocations.tunnelRecordedAt} else ${recordedAt} end`,
           generation: sql`${relayManagedEndpointAllocations.generation} + 1`,
         })
         .where(
@@ -698,6 +870,7 @@ export const make = Effect.gen(function* () {
                         recoveryEnabledAt !== null &&
                         recoveryEnvironmentPublicKey !== null &&
                         recoveryEnvironmentPublicKey === linkedEnvironmentPublicKey,
+                      linked: linkedEnvironmentPublicKey !== null,
                     }),
                   ),
                 ),
@@ -840,6 +1013,64 @@ export const make = Effect.gen(function* () {
               }),
           ),
         );
+    }),
+    markTunnelDeleted: Effect.fn("relay.managed_endpoint_allocations.mark_tunnel_deleted")(
+      function* (input: MarkManagedEndpointTunnelDeletedInput) {
+        yield* db
+          .update(relayManagedEndpointAllocations)
+          // Not a provisioning write: updated_at and generation stay as they are.
+          .set({ tunnelDeletedAt: DateTime.formatIso(yield* DateTime.now) })
+          .where(
+            and(
+              whereAllocation(input),
+              eq(relayManagedEndpointAllocations.tunnelId, input.tunnelId),
+            ),
+          )
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new ManagedEndpointAllocationPersistenceError({
+                  operation: "mark-tunnel-deleted",
+                  stage: "database-request",
+                  userId: input.userId,
+                  environmentId: input.environmentId,
+                  tunnelId: input.tunnelId,
+                  cause,
+                }),
+            ),
+          );
+      },
+    ),
+    listUnlinked: Effect.fn("relay.managed_endpoint_allocations.list_unlinked")(function* (input: {
+      readonly updatedBefore: string;
+      readonly limit: number;
+    }) {
+      const rows = yield* RelayDb.batch(db, [
+        RelayDb.rawQuery(sql`
+          select a.user_id, a.environment_id, a.tunnel_name
+          from relay_managed_endpoint_allocations a
+          where not ${liveManagedLink}
+            and a.updated_at <= ${input.updatedBefore}
+          order by a.updated_at
+          limit ${input.limit}
+        `),
+      ]).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ManagedEndpointAllocationPersistenceError({
+              operation: "list-unlinked",
+              stage: "database-request",
+              userId: "*",
+              environmentId: "*",
+              cause,
+            }),
+        ),
+      );
+      return (rows[0] ?? []).map((row) => ({
+        userId: String(row.user_id),
+        environmentId: String(row.environment_id),
+        tunnelName: String(row.tunnel_name),
+      }));
     }),
     remove: Effect.fn("relay.managed_endpoint_allocations.remove")(function* (
       input: ManagedEndpointAllocationKey,

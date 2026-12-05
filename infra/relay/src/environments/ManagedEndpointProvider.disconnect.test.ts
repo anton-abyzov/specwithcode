@@ -101,14 +101,29 @@ const provisionLiveHost = Effect.gen(function* () {
 });
 
 describe("removing a tunnel whose host is still connected", () => {
-  it.effect("an ordinary unlink leaves the tunnel for later", () => {
+  it.effect("an ordinary unlink drops the connectors and deletes the tunnel too", () => {
     const { state, client } = liveTunnel();
+    return Effect.gen(function* () {
+      const provider = yield* provisionLiveHost;
+      expect(yield* provider.deprovision(key)).toBe(true);
+      expect(state).toMatchObject({ disconnects: 1, deleted: true });
+      expect(yield* allocationCount).toBe(0);
+    }).pipe(Effect.provide(layerFor(client)));
+  });
+
+  it.effect("a tunnel that cannot be deleted keeps its allocation and its slot", () => {
+    const { state, client } = liveTunnel();
+    const { disconnect: _disconnect, ...withoutDisconnect } = client;
     return Effect.gen(function* () {
       const provider = yield* provisionLiveHost;
       expect(yield* provider.deprovision(key)).toBe(false);
       expect(state).toMatchObject({ disconnects: 0, deleted: false });
-      expect(yield* allocationCount).toBe(1);
-    }).pipe(Effect.provide(layerFor(client)));
+      const db = yield* RelayDb.RelayDb;
+      const [row] = yield* db.select().from(relayManagedEndpointAllocations);
+      // The tunnel id stays recorded and is not marked deleted, so it counts.
+      expect(row?.tunnelId).toBe("tunnel-1");
+      expect(row?.tunnelDeletedAt).toBeNull();
+    }).pipe(Effect.provide(layerFor(withoutDisconnect)));
   });
 
   it.effect("an account deletion drops the connectors, deletes the tunnel and frees it", () => {
