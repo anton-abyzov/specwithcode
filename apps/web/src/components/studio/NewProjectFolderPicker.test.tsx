@@ -27,6 +27,8 @@ const state = vi.hoisted(() => ({
   unreadable: null as string | null,
   /** What the server says creating the project does, for browses that name one. */
   serverOutcome: null as Record<string, unknown> | null,
+  /** The server's answer when it checks the listed folder for a named project. */
+  previewError: null as string | null,
 }));
 vi.mock("../../state/filesystem", () => ({
   useFilesystemReadAccess: () => ({
@@ -65,6 +67,7 @@ vi.mock("../../state/query", () => ({
       isPending: state.pending,
       error:
         state.error ??
+        (input?.input.projectName && state.previewError ? state.previewError : null) ??
         (asked !== null && !known
           ? `The folder '${parentPath}' does not exist on this machine.`
           : null),
@@ -100,6 +103,7 @@ beforeEach(() => {
     created: [],
     createFailure: null,
     serverOutcome: null,
+    previewError: null,
   });
   delete TREE[`${HOME}/Projects/clients`];
   localStorage.clear();
@@ -467,4 +471,52 @@ it("treats a typed missing folder as not made yet, whatever its words", async ()
   } finally {
     state.error = null;
   }
+});
+
+// 1642: the machine listed a folder but could not check it for the project
+// (the client had trimmed a trailing space). The footer said "Creates" anyway.
+it("says the machine cannot use the folder instead of guessing Creates", async () => {
+  state.previewError = `The folder '${HOME}/Projects/notes' does not exist on this machine.`;
+  const onProblem = vi.fn();
+  const onOutcome = vi.fn();
+  await render({
+    selectedPath: `${HOME}/Projects/notes`,
+    projectName: "quorum",
+    machineLabel: "MacBook Air",
+    onProblem,
+    onOutcome,
+  });
+  await act(async () => new Promise((done) => setTimeout(done, 350)));
+  expect(outcome()).toBe(
+    `MacBook Air cannot use this folder: The folder '${HOME}/Projects/notes' does not exist on MacBook Air.`,
+  );
+  expect(outcome()).not.toContain("Creates");
+  expect(onProblem).toHaveBeenLastCalledWith(expect.stringContaining("cannot use this folder"));
+  expect(onOutcome).toHaveBeenLastCalledWith(null);
+
+  state.previewError = null;
+  await render({
+    selectedPath: `${HOME}/Projects/notes`,
+    projectName: "quorum",
+    machineLabel: "MacBook Air",
+    onProblem,
+    onOutcome,
+  });
+  await act(async () => new Promise((done) => setTimeout(done, 350)));
+  expect(outcome()).toBe("Creates ~/Projects/notes/quorum on MacBook Air.");
+  expect(onProblem).toHaveBeenLastCalledWith(null);
+});
+
+it("refuses to use a folder whose name ends in a space as the project", async () => {
+  state.serverOutcome = null;
+  TREE[`${HOME}/Projects/trip notes `] = [{ name: ".git" }];
+  const onProblem = vi.fn();
+  await render({ selectedPath: `${HOME}/Projects/trip notes `, projectName: "Trip", onProblem });
+  await act(async () => new Promise((done) => setTimeout(done, 350)));
+  expect(outcome()).toContain("begins or ends with a space");
+  expect(outcome()).not.toContain("Uses");
+  expect(onProblem).toHaveBeenLastCalledWith(
+    expect.stringContaining("begins or ends with a space"),
+  );
+  delete TREE[`${HOME}/Projects/trip notes `];
 });

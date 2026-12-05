@@ -112,6 +112,13 @@ export class NamedProjectFolderError extends Schema.TaggedError<NamedProjectFold
   }
 }
 
+/** A name with spaces at either end, which a stored project folder cannot keep. */
+export const hasEdgeWhitespace = (name: string) => name.length > 0 && name !== name.trim();
+
+/** Why such a folder cannot be the project, and what to do instead. */
+export const edgeWhitespaceRefusal = (name: string) =>
+  `The folder name '${name}' begins or ends with a space, so it cannot be a project folder. Rename the folder, or choose the folder that holds it to make a new project inside.`;
+
 export class NamedProjectCreateError extends Schema.TaggedError<NamedProjectCreateError>()(
   "NamedProjectCreateError",
   {
@@ -950,6 +957,15 @@ const make = Effect.gen(function* () {
     // which must never be taken back as the next one.
     if (!sample && input.kind !== "personal" && input.parentPath !== undefined) {
       const existing = yield* existingProjectFolder(input.name, input.parentPath);
+      // A project's folder is stored trimmed, so one whose own name begins or
+      // ends with a space would point at a folder that does not exist. Inside
+      // such a folder a new project is fine; as the project itself it is refused.
+      if (Option.isSome(existing) && hasEdgeWhitespace(path.basename(existing.value))) {
+        return yield* new NamedProjectFolderError({
+          folder: existing.value,
+          cause: edgeWhitespaceRefusal(path.basename(existing.value)),
+        });
+      }
       if (Option.isSome(existing)) {
         // A folder New folder refuses is never bound as a project either, by
         // the path asked for or the real one.
@@ -1111,6 +1127,8 @@ const make = Effect.gen(function* () {
       const existing = yield* existingProjectFolder(input.name, parent);
       if (Option.isSome(existing)) {
         const folder = existing.value;
+        // Create refuses it as the project, so the footer must not promise "Uses".
+        if (hasEdgeWhitespace(path.basename(folder))) return Option.none();
         const marker = (name: string) =>
           fileSystem.exists(path.join(folder, name)).pipe(Effect.orElseSucceed(() => false));
         const because: NonNullable<FilesystemProjectOutcome["because"]> = (yield* marker(".git"))

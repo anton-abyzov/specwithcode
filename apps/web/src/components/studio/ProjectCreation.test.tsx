@@ -192,3 +192,32 @@ describe("machines that cannot be chosen", () => {
     expect(html).toContain('class="sr-only">Offline: it cannot be used right now.</span>');
   });
 });
+
+describe("one machine", () => {
+  it("says where the project goes in one line instead of a one-button chooser", () => {
+    const only = { environmentId: "air", label: "MacBook Air", isPrimary: true, icon: null };
+    const html = renderToStaticMarkup(
+      <ProjectMachineChoice
+        machines={[{ ...only, isConnected: true }]}
+        selectedId="air"
+        busy={false}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(html).toContain('data-slot="project-machine-single"');
+    expect(html).toContain("MacBook Air");
+    expect(html).toContain("(this device)");
+    expect(html).not.toContain('role="radio"');
+    // An offline only machine still says why it cannot be used.
+    const offline = renderToStaticMarkup(
+      <ProjectMachineChoice
+        machines={[{ ...only, isConnected: false }]}
+        selectedId="air"
+        busy={false}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(offline).toContain('role="radio"');
+    expect(offline).toContain("Not connected.");
+  });
+});

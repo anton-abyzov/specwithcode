@@ -21,7 +21,7 @@ import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { FolderPlaces, FolderRows, type FolderListing, type FolderPlace } from "./FolderBrowser";
-import { displayPath, type KnownProject } from "./folderBrowser.logic";
+import { displayPath, projectFolderNameProblem, type KnownProject } from "./folderBrowser.logic";
 import { usePathCompletion } from "./PathField";
 import {
   addFolderKey,
@@ -214,10 +214,12 @@ export function useAddFolder(input: {
         ? errorText(query.error).replace("on this machine", `on ${input.machineLabel}`)
         : errorText(query.error)
       : null);
+  // A folder the machine lists can end in a space, which a project cannot keep (1642).
+  const nameProblem = problem === null && loaded ? projectFolderNameProblem(path) : null;
   const choice = folderChoiceState({
     path: problem === null ? path : value,
     machineLabel: input.machineLabel,
-    problem,
+    problem: problem ?? nameProblem,
     pending,
     found: unreadable
       ? insideListed

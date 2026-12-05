@@ -268,3 +268,13 @@ it("refuses a path of the wrong kind before asking the machine", async () => {
   await key("Enter");
   expect(add).not.toHaveBeenCalled();
 });
+
+// 1642: a listed folder may end in a space; a project's folder cannot keep it.
+it("says why a folder whose name ends in a space cannot be added, and adds nothing", async () => {
+  TREE[`${HOME}/Projects/trip notes `] = [];
+  await render(`${HOME}/Projects/trip notes /`);
+  expect(status()).toContain("begins or ends with a space");
+  await key("Enter");
+  expect(add).not.toHaveBeenCalled();
+  delete TREE[`${HOME}/Projects/trip notes `];
+});

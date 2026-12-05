@@ -152,7 +152,7 @@ import {
 } from "../hooks/useProjectFolderChoice";
 import { folderDropRefusal } from "../lib/folderDrop";
 import { currentPlatform, systemDialogLabel } from "../lib/platformConventions";
-import { useFindFolderCopies, useNewProject } from "../hooks/useNewProject";
+import { type NewProjectFailure, useFindFolderCopies, useNewProject } from "../hooks/useNewProject";
 import {
   FolderLinkSuggestion,
   type FolderLinkSuggestionRequest,
@@ -1142,6 +1142,11 @@ function OpenCommandPaletteDialog(props: {
   const [newProjectPublishesToGitHub, setNewProjectPublishesToGitHub] = useState(false);
   const [newProjectUsesSpecweave, setNewProjectUsesSpecweave] = useState(true);
   const [isCreatingNewProject, setIsCreatingNewProject] = useState(false);
+  // The last failed create, said in the form for the name, folder and machine it was for.
+  const [newProjectFailure, setNewProjectFailure] = useState<{
+    readonly key: string;
+    readonly failure: NewProjectFailure;
+  } | null>(null);
   // State lags a render behind, so a repeated Enter could start a second create.
   const newProjectSubmittingRef = useRef(false);
   const createNewProject = useNewProject();
@@ -3676,10 +3681,19 @@ function OpenCommandPaletteDialog(props: {
   // An assistant has a default name, so its name step can be submitted empty.
   const newProjectName =
     newProjectFlow === null ? query.trim() : resolveNewProjectName(newProjectFlow.kind, query);
+  const newProjectAttemptKey =
+    newProjectFlow === null
+      ? null
+      : `${newProjectFlow.environmentId}\n${newProjectFlow.kind}\n${newProjectName}\n${folderChoice.path ?? ""}`;
+  const shownNewProjectFailure =
+    newProjectFailure !== null && newProjectFailure.key === newProjectAttemptKey
+      ? newProjectFailure.failure
+      : null;
   const canSubmitNewProject =
     newProjectFlow !== null &&
     newProjectName.length > 0 &&
-    (newProjectFlow.kind === "personal" || folderChoice.path !== null) &&
+    (newProjectFlow.kind === "personal" ||
+      (folderChoice.path !== null && folderChoice.problem === null)) &&
     canCreateProject &&
     !isCreatingNewProject &&
     canCreateProjectInEnvironment(browseEnvironment?.connection.phase);
@@ -3719,8 +3733,11 @@ function OpenCommandPaletteDialog(props: {
     }
     newProjectSubmittingRef.current = true;
     setIsCreatingNewProject(true);
+    setNewProjectFailure(null);
+    const attemptKey = newProjectAttemptKey ?? "";
     try {
       const created = await createNewProject({
+        onFailure: (failure) => setNewProjectFailure({ key: attemptKey, failure }),
         environmentId: newProjectFlow.environmentId,
         name: newProjectName,
         kind: newProjectFlow.kind,
@@ -4523,6 +4540,8 @@ function OpenCommandPaletteDialog(props: {
             canCreate={canCreateProject}
             connected={canCreateProjectInEnvironment(browseEnvironment?.connection.phase)}
             busy={isCreatingNewProject}
+            failure={shownNewProjectFailure}
+            folderProblem={folderChoice.problem}
             onCreate={() => void submitNewProject()}
           />
         ) : isAddFolder ? (

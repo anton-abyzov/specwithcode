@@ -8,6 +8,7 @@ import { SourceControlPublishFailureReason } from "./sourceControl.ts";
 import {
   CommandId,
   EnvironmentId,
+  FilesystemPathString,
   ForwardCompatibleUnion,
   isUnknownUnionMember,
   IsoDateTime,
@@ -965,8 +966,8 @@ export type ProjectEnsureScratchResult = typeof ProjectEnsureScratchResult.Type;
  * the chosen folder itself when that is already a project.
  */
 export const ProjectCreateNewInput = Schema.Struct({
-  /** Existing parent on the destination machine; omitted by legacy clients. */
-  parentPath: Schema.optional(TrimmedNonEmptyString),
+  /** Existing parent on the destination machine, spelled exactly; omitted by legacy clients. */
+  parentPath: Schema.optional(FilesystemPathString),
   kind: Schema.optional(Schema.Literals(["code", "personal"])),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
   /**
@@ -1017,7 +1018,7 @@ export type ProjectCreateFailureReason = typeof ProjectCreateFailureReason.Type;
 export const ProjectCreateFailure = Schema.Struct({
   reason: ProjectCreateFailureReason,
   /** The folder the failure is about: the parent, or the project folder. */
-  folder: Schema.optionalKey(TrimmedNonEmptyString),
+  folder: Schema.optionalKey(FilesystemPathString),
   /** The tool's own words, such as git's error line. */
   detail: Schema.optionalKey(TrimmedNonEmptyString),
 });
@@ -1025,7 +1026,7 @@ export type ProjectCreateFailure = typeof ProjectCreateFailure.Type;
 
 export const ProjectCreateNewResult = Schema.Struct({
   projectId: ProjectId,
-  workspaceRoot: TrimmedNonEmptyString,
+  workspaceRoot: FilesystemPathString,
   /** Why the first commit failed. The project and its files exist either way. */
   commitError: Schema.optionalKey(TrimmedNonEmptyString),
   /** The chosen folder was already a project and was used as-is. */

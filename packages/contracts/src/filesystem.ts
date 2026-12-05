@@ -1,11 +1,11 @@
 import * as Schema from "effect/Schema";
-import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { FilesystemPathString, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 const FILESYSTEM_PATH_MAX_LENGTH = 512;
 
 export const FilesystemBrowseInput = Schema.Struct({
-  partialPath: TrimmedNonEmptyString.check(Schema.isMaxLength(FILESYSTEM_PATH_MAX_LENGTH)),
-  cwd: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(FILESYSTEM_PATH_MAX_LENGTH))),
+  partialPath: FilesystemPathString.check(Schema.isMaxLength(FILESYSTEM_PATH_MAX_LENGTH)),
+  cwd: Schema.optional(FilesystemPathString.check(Schema.isMaxLength(FILESYSTEM_PATH_MAX_LENGTH))),
   /**
    * A new project's name: the result then says what creating it in the browsed
    * folder does (`outcome`). Older servers ignore it and answer without one.
@@ -15,8 +15,8 @@ export const FilesystemBrowseInput = Schema.Struct({
 export type FilesystemBrowseInput = typeof FilesystemBrowseInput.Type;
 
 export const FilesystemBrowseEntry = Schema.Struct({
-  name: TrimmedNonEmptyString,
-  fullPath: TrimmedNonEmptyString,
+  name: FilesystemPathString,
+  fullPath: FilesystemPathString,
   /** "git" when the folder holds a repository. Absent from older servers and past the marking limit. */
   kind: Schema.optionalKey(Schema.Literals(["folder", "git"])),
   /** A symbolic link to a folder. Absent from older servers, which leave links out. */
@@ -31,7 +31,7 @@ export type FilesystemBrowseEntry = typeof FilesystemBrowseEntry.Type;
  */
 export const FilesystemProjectOutcome = Schema.Struct({
   kind: Schema.Literals(["creates", "uses"]),
-  path: TrimmedNonEmptyString,
+  path: FilesystemPathString,
   because: Schema.optionalKey(
     Schema.Literals([
       /** It holds `.git` (a folder, or a file for a worktree or submodule). */
@@ -50,10 +50,10 @@ export const FilesystemProjectOutcome = Schema.Struct({
 export type FilesystemProjectOutcome = typeof FilesystemProjectOutcome.Type;
 
 export const FilesystemBrowseResult = Schema.Struct({
-  parentPath: TrimmedNonEmptyString,
+  parentPath: FilesystemPathString,
   entries: Schema.Array(FilesystemBrowseEntry),
   /** The home folder of the account the server runs as, for showing paths under it. */
-  homePath: Schema.optionalKey(TrimmedNonEmptyString),
+  homePath: Schema.optionalKey(FilesystemPathString),
   /**
    * The folder exists but the server's account may not list it (a permission
    * error, not an empty folder). Absent from older servers.
@@ -118,13 +118,13 @@ export const FILESYSTEM_FOLDER_NAME_MAX_BYTES = 255;
 
 export const FilesystemCreateDirectoryInput = Schema.Struct({
   /** An existing absolute folder, or one under `~`. */
-  parentPath: TrimmedNonEmptyString.check(Schema.isMaxLength(FILESYSTEM_PATH_MAX_LENGTH)),
+  parentPath: FilesystemPathString.check(Schema.isMaxLength(FILESYSTEM_PATH_MAX_LENGTH)),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(FILESYSTEM_FOLDER_NAME_MAX_BYTES)),
 });
 export type FilesystemCreateDirectoryInput = typeof FilesystemCreateDirectoryInput.Type;
 
 export const FilesystemCreateDirectoryResult = Schema.Struct({
-  path: TrimmedNonEmptyString,
+  path: FilesystemPathString,
 });
 export type FilesystemCreateDirectoryResult = typeof FilesystemCreateDirectoryResult.Type;
 

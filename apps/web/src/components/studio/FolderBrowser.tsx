@@ -49,7 +49,7 @@ export interface FolderListing {
 }
 
 /** The error's own words; String() of an error object would prefix its class name. */
-function errorText(error: unknown): string {
+export function errorText(error: unknown): string {
   if (
     error instanceof Error ||
     (typeof error === "object" && error !== null && "message" in error)
