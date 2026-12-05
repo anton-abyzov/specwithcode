@@ -873,9 +873,14 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       const environment = yield* enrolled(code);
       if (environment === null) {
-        const host = yield* sshEnrolled(code);
-        if (host !== null) return yield* sshHosts.fleet(host, line);
-        return { status: 401, body: { error: "enrolment_invalid" } } satisfies RelayAnswer;
+        // Under the link lock and read again inside it: a host removed meanwhile is not added.
+        return yield* linkLock.withPermits(1)(
+          Effect.gen(function* () {
+            const host = yield* sshEnrolled(code);
+            if (host !== null) return yield* sshHosts.fleet(host, line);
+            return { status: 401, body: { error: "enrolment_invalid" } } satisfies RelayAnswer;
+          }),
+        );
       }
       if (environment.environmentId === null) {
         return { status: 409, body: { error: "not_linked" } } satisfies RelayAnswer;

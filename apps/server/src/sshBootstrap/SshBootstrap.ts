@@ -103,7 +103,8 @@ export function makeSshBootstrap(deps: SshBootstrapDeps) {
   const audit = (id: string, text: string) =>
     deps.auditDir === null
       ? Effect.void
-      : Effect.promise(async () => {
+      : // A failed write is a failure the run ignores, never a defect that stops it.
+        Effect.tryPromise(async () => {
           await NodeFSP.mkdir(deps.auditDir!, { recursive: true, mode: 0o700 });
           await NodeFSP.appendFile(NodePath.join(deps.auditDir!, `${id}.log`), text, {
             mode: 0o600,
@@ -147,7 +148,7 @@ export function makeSshBootstrap(deps: SshBootstrapDeps) {
         const lines = redactCode(pending.slice(0, end), code);
         pending = pending.slice(end);
         outputs.set(id, ((outputs.get(id) ?? "") + lines).slice(-OUTPUT_MAX));
-        written = written.then(() => Effect.runPromise(audit(id, lines)));
+        written = written.then(() => Effect.runPromise(audit(id, lines))).catch(() => undefined);
       };
       const session = Effect.gen(function* () {
         const { exitCode } = yield* deps.runner.run({ args, stdin: script, onOutput: take });

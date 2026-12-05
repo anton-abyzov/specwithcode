@@ -70,7 +70,7 @@ describe("Connect via SSH plan (1647)", () => {
     expect(sshArguments(parseSshTarget({ host: "[2001:db8::1]" })).at(-2)).toBe("2001:db8::1");
   });
 
-  it("is safe to run again: it skips the install and always joins again", () => {
+  it("is safe to run again: it skips the install and joins again", () => {
     const script = sshBootstrapScript(
       { key: "ssh-1a2b3c4d", label: "VPS", enrolmentCode: "code-0123456789abcdef" },
       context,
@@ -83,9 +83,10 @@ describe("Connect via SSH plan (1647)", () => {
     // It grants no worker access: the only fleet step is the invitation line.
     expect(script).not.toMatch(/allow[- ]?workers|workers? (?:grant|allow|start)/i);
     expect(script).not.toMatch(/password/i);
-    // A second run links again with its own code: the old link is forgotten, the identity kept.
-    expect(script).toContain("RELINK=1");
-    expect(script).toContain('if [ "$WAKE" = "1" ] || [ "$RELINK" = "1" ]; then');
+    // A host already linked keeps its link (it may be another account's): the run stops and says why.
+    expect(script).toContain("SPECWITHCODE_UNSUPPORTED: this host is already linked");
+    expect(script).not.toContain("RELINK");
+    expect(script.indexOf("already linked")).toBeLessThan(script.indexOf("connect broker"));
     // The code never goes in a command line on the host, and the installer sits in a private folder.
     expect(script).toContain("--data-binary @-");
     expect(script).not.toContain('--data "$BODY"');

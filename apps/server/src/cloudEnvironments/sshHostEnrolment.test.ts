@@ -218,7 +218,7 @@ describe("Connect via SSH through the cloud environment broker (1647)", () => {
     }),
   );
 
-  it.effect("a second run on a host that joined before replaces its older record", () =>
+  it.effect("a second run on a host that was unlinked replaces its older record", () =>
     Effect.gen(function* () {
       const t = yield* setup();
       const ssh = t.bootstrap(t.hostRunner("joins"));
@@ -230,6 +230,54 @@ describe("Connect via SSH through the cloud environment broker (1647)", () => {
       // Its slot and fleet entry stay: nothing was unlinked or removed.
       expect(t.unlinks).toEqual([]);
       expect(t.fleetRemoves).toEqual([]);
+    }),
+  );
+
+  it.effect("remove keeps the slot and fleet entry another record of the same machine holds", () =>
+    Effect.gen(function* () {
+      const t = yield* setup();
+      const ssh = t.bootstrap(t.hostRunner("joins"));
+      const host = yield* ssh.sshRun(input);
+      // A later run that linked the same machine but did not finish its fleet step.
+      const retry = yield* t.core.sshOpen({ label: "VPS again", destination: "root@vps" });
+      yield* t.core.brokerLink(retry.enrolmentCode, { host: "vps-env" });
+      yield* ssh.sshRemove(retry.host.id);
+      expect(t.unlinks).toEqual([]);
+      expect(t.fleetRemoves).toEqual([]);
+      expect((yield* ssh.snapshot).sshHosts!.map((entry) => entry.id)).toEqual([host.id]);
+    }),
+  );
+
+  it.effect("a fleet step after remove adds nothing", () =>
+    Effect.gen(function* () {
+      const t = yield* setup();
+      const opened = yield* t.core.sshOpen({ label: "VPS", destination: "root@vps" });
+      yield* t.core.brokerLink(opened.enrolmentCode, { host: "vps-env" });
+      yield* t.core.sshRemove(opened.host.id);
+      const late = yield* t.core.brokerFleet(opened.enrolmentCode, "swc-machine-late");
+      expect(late.status).toBe(401);
+      expect(t.fleetAdds).toEqual([]);
+    }),
+  );
+
+  it.effect("an audit log that cannot be written never stops the run", () =>
+    Effect.gen(function* () {
+      const t = yield* setup();
+      const ssh = makeSshBootstrap({
+        core: t.core,
+        broker: Effect.succeed({
+          address: "https://m5.connect.test",
+          environmentId: "laptop-env",
+          machineLabel: "M5",
+        }),
+        version: "1.1.43",
+        runner: t.hostRunner("joins"),
+        // A path under a file: every write fails.
+        auditDir: "/dev/null/ssh-bootstrap",
+        background: (effect) => Effect.as(effect, null),
+      });
+      yield* ssh.sshRun(input);
+      expect((yield* ssh.snapshot).sshHosts![0]!.state).toBe("running");
     }),
   );
 

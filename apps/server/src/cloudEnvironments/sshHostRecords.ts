@@ -261,8 +261,21 @@ export function makeSshHostRecords(deps: SshHostRecordDeps) {
       const file = yield* ports.store.read;
       const host = hostsOf(file).find((entry) => entry.id === id);
       if (host === undefined) return yield* fail("not_found", "That machine is not listed here.");
-      if (host.fleetMachineId !== null) yield* ports.fleet.remove(host.fleetMachineId);
-      if (host.slotHeld) yield* deps.releaseSlot(host.environmentId);
+      // Another record may name the same machine (a VM, or another run on this host): its
+      // fleet entry and Connect slot stay while that record does.
+      const others = [...hostsOf(file).filter((entry) => entry.id !== id), ...file.environments];
+      if (
+        host.fleetMachineId !== null &&
+        !others.some((entry) => entry.fleetMachineId === host.fleetMachineId)
+      )
+        yield* ports.fleet.remove(host.fleetMachineId);
+      if (
+        host.slotHeld &&
+        !others.some(
+          (entry) => entry.environmentId !== null && entry.environmentId === host.environmentId,
+        )
+      )
+        yield* deps.releaseSlot(host.environmentId);
       yield* mutate((current) => [
         { ...current, sshHosts: hostsOf(current).filter((entry) => entry.id !== id) },
         undefined,

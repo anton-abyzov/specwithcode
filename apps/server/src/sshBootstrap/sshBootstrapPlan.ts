@@ -176,7 +176,7 @@ export function sshBootstrapPlan(
       "No password is asked for or kept: your SSH key, agent or ~/.ssh/config signs in. Connect to the host once in Terminal first if its key is new to this machine.",
       "Allow workers stays off. Turn it on for this machine in Settings > Machines when you want work to run there.",
       "On a rented server, give the agents API keys rather than subscription sign-ins (docs/user/linux-worker.md).",
-      "Running it again on the same host repairs it: the install is skipped and it links and joins again.",
+      "Running it again repairs a setup that stopped before it linked: the install is skipped. A host already linked to SpecWithCode Connect is left as it is, with what to do.",
     ],
   };
 }

@@ -114,7 +114,6 @@ COORDINATOR=${shellQuote(input.coordinatorEnvironmentId)}
 LABEL=${shellQuote(safeLabel(input.label))}
 VERSION=${shellQuote(input.version)}
 WAKE=${input.wake ? "1" : "0"}
-RELINK=${ssh ? "1" : "0"}
 ENROLMENT=${shellQuote(input.enrolmentCode)}
 USER_NAME=swc
 CODE_FILE=/home/$USER_NAME/.specwithcode-enrolment
@@ -141,9 +140,17 @@ fi
 # API keys for the agents land here, readable only by $USER_NAME (docs/user/linux-worker.md).
 as_user 'umask 077; mkdir -p ~/.config/specwithcode && chmod 700 ~/.config/specwithcode'
 
-# Over SSH the host may have linked before (a second run repairs it): forget that link,
-# keeping its identity, so it links again with this run's code and the fleet step finds it.
-if [ "$WAKE" = "1" ] || [ "$RELINK" = "1" ]; then
+${
+  ssh
+    ? `# A host already linked to Connect keeps that link: it may be another account's, and the
+# code cannot prove otherwise. Say what to do rather than replace it.
+if as_user 'specwithcode connect status --json' 2>/dev/null | grep -q '"linked": *true'; then
+  echo "SPECWITHCODE_UNSUPPORTED: this host is already linked to SpecWithCode Connect. If it is not in your fleet, run 'specwithcode connect unlink' on it as $USER_NAME, then Connect via SSH again."
+  exit 3
+fi
+`
+    : ""
+}if [ "$WAKE" = "1" ]; then
   as_user "specwithcode connect broker --url \\"$BROKER\\" --code-file \\"$CODE_FILE\\" --wake"
 else
   as_user "specwithcode connect broker --url \\"$BROKER\\" --code-file \\"$CODE_FILE\\""
