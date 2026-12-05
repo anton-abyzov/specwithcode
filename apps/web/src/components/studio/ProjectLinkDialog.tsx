@@ -18,6 +18,9 @@ import { bestLinkCopy, linkCandidateGroups } from "../../studio/linkCandidateGro
 import {
   defaultKeptSide,
   fingerprintSummary,
+  folderlessAcceptFields,
+  folderlessPrepareFields,
+  previewMatch,
   LINK_REFUSAL_WORDS,
   linkIsResuming,
   looksLikeSameProject,
@@ -275,9 +278,7 @@ export function ProjectLinkDialog({
     [previews, kept],
   );
   const shownRows = rows.filter((row) => row.kind === "copy" || row.kind === "conflict");
-  const match = sides
-    ? fingerprintSummary(sides.joining.fingerprint, sides.kept.fingerprint)
-    : null;
+  const match = sides ? previewMatch(sides.joining, sides.kept) : null;
   const refusal = sides
     ? sides.kept.keepRefusal
       ? tx(LINK_REFUSAL_WORDS[sides.kept.keepRefusal], { machine: sides.keptLabel })
@@ -285,7 +286,13 @@ export function ProjectLinkDialog({
         ? tx(LINK_REFUSAL_WORDS[sides.joining.joinRefusal], { machine: sides.joiningLabel })
         : null
     : null;
-  const machineProblem = hereProblem ?? (target ? machines.problem(target.environmentId) : null);
+  // A project with no folder also needs the other machine to link one (1647).
+  const machineProblem =
+    hereProblem ??
+    (target
+      ? (machines.problem(target.environmentId) ??
+        (project.workspaceRoot === null ? machines.folderlessProblem(target.environmentId) : null))
+      : null);
   const ready =
     sides !== null &&
     refusal === null &&
@@ -391,6 +398,8 @@ export function ProjectLinkDialog({
             joining: sides.joining.member,
             // `ready` holds both machines to the equal-coordinators capability.
             equalCoordinators: true,
+            // And, for a project with no folder, to optionalProjectFolder (1647).
+            ...folderlessPrepareFields(sides.kept),
           },
         });
         if (prepared._tag === "Failure") throw squashAtomCommandFailure(prepared);
@@ -407,6 +416,7 @@ export function ProjectLinkDialog({
             keptFingerprint: prepared.value.fingerprint,
             ...(prepared.value.sharedIcon ? { sharedIcon: prepared.value.sharedIcon } : {}),
             equalCoordinators: true,
+            ...folderlessAcceptFields(prepared.value),
           },
         });
         if (accepted._tag === "Failure") throw squashAtomCommandFailure(accepted);
@@ -787,7 +797,9 @@ function LinkReview({
                   {side === "here" ? hereLabel : thereLabel}
                 </span>
                 <span className="block break-all text-xs text-muted-foreground">
-                  {previews[side].workspaceRoot}
+                  {previews[side].folderless === true
+                    ? tx("No folder")
+                    : previews[side].workspaceRoot}
                 </span>
                 <span className="block text-xs text-muted-foreground">
                   {activity(previews[side].lastCoordinatorActivityAt)}
