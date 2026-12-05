@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Hash the instance key into a file name.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 /**
  * Keeps a GitHub Copilot instance on one GitHub account.
  *
@@ -35,6 +35,7 @@ import type { ServerProvider } from "@specweave-studio/contracts";
 import {
   type CopilotUsageInput,
   readCopilotConfigUser,
+  readGhAccounts,
   readGhToken,
   runGh,
 } from "../copilotUsageLimits.ts";
@@ -158,7 +159,11 @@ export const readCopilotAccountPin = Effect.fn("readCopilotAccountPin")(function
   return Option.isSome(pin) && LOGIN.test(pin.value.login) ? pin.value.login : undefined;
 });
 
-/** Records the pin, written whole through a temporary file. A failed write records nothing. */
+/**
+ * Records the pin when none is recorded: written whole to a temporary file,
+ * then linked into place, which refuses to replace a pin another check wrote
+ * first. A failed write records nothing and leaves no temporary file.
+ */
 export const writeCopilotAccountPin = Effect.fn("writeCopilotAccountPin")(function* (
   key: CopilotAccountPinKey,
   login: string,
@@ -168,13 +173,16 @@ export const writeCopilotAccountPin = Effect.fn("writeCopilotAccountPin")(functi
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const file = copilotAccountPinPath(key, path);
-  const temporary = `${file}.${process.pid}.tmp`;
+  const temporary = `${file}.${randomUUID()}.tmp`;
   return yield* Effect.gen(function* () {
     yield* fs.makeDirectory(path.dirname(file), { recursive: true });
     yield* fs.writeFileString(temporary, `${encodePin({ login, pinnedAt })}\n`);
-    yield* fs.rename(temporary, file);
+    yield* fs.link(temporary, file);
     return true;
-  }).pipe(Effect.orElseSucceed(() => false));
+  }).pipe(
+    Effect.orElseSucceed(() => false),
+    Effect.ensuring(fs.remove(temporary).pipe(Effect.ignore)),
+  );
 });
 
 /**
@@ -217,8 +225,16 @@ export const copilotAccountSpawnEnvironment = Effect.fn("copilotAccountSpawnEnvi
     switch (token._tag) {
       case "token":
         return { ...input.environment, [COPILOT_TOKEN_VARIABLE]: token.token };
-      case "notSignedIn":
-        return yield* new CopilotPinnedAccountMissing({ login });
+      case "notSignedIn": {
+        // Only an account gh confirms it no longer lists is missing. An older gh
+        // without --user, or a locked keychain, also exits non-zero; those fall
+        // back to the CLI's own choice rather than block the session.
+        const held = yield* readGhAccounts(input.environment);
+        if (held.length > 0 && !held.some((account) => sameLogin(account, login))) {
+          return yield* new CopilotPinnedAccountMissing({ login });
+        }
+        return input.environment;
+      }
       default:
         return input.environment;
     }
@@ -258,9 +274,10 @@ export function withCopilotAccountWarning(
 }
 
 /**
- * The environment for an instance's model probe: its process environment with
- * the pinned account's token, as sessions get it. When the token cannot be had
- * the probe runs as before; the session start reports the missing account.
+ * The environment for an instance's model probe and session management: its
+ * process environment with the pinned account's token, as sessions get it.
+ * `missing` names a pinned account gh no longer holds; the probe must not run
+ * as another account then.
  */
 export const readCopilotProbeEnvironment = Effect.fn("readCopilotProbeEnvironment")(function* (
   key: CopilotAccountPinKey,
@@ -268,11 +285,18 @@ export const readCopilotProbeEnvironment = Effect.fn("readCopilotProbeEnvironmen
 ) {
   const configLogin = (yield* readCopilotConfigUser(input))?.login;
   const environment = input.processEnvironment;
-  const pinned = yield* copilotAccountSpawnEnvironment({ key, environment, configLogin }).pipe(
-    Effect.orElseSucceed(() => environment),
+  const result = yield* copilotAccountSpawnEnvironment({ key, environment, configLogin }).pipe(
+    Effect.map((pinned) => ({ pinned, missing: undefined as string | undefined })),
+    Effect.catchTag("CopilotPinnedAccountMissing", (error) =>
+      Effect.succeed({ pinned: environment, missing: error.message }),
+    ),
   );
-  const token = pinned[COPILOT_TOKEN_VARIABLE];
-  return token === undefined || token === environment[COPILOT_TOKEN_VARIABLE]
-    ? input.processEnvironment
-    : { ...input.processEnvironment, [COPILOT_TOKEN_VARIABLE]: token };
+  const token = result.pinned[COPILOT_TOKEN_VARIABLE];
+  return {
+    environment:
+      token === undefined || token === environment[COPILOT_TOKEN_VARIABLE]
+        ? environment
+        : { ...environment, [COPILOT_TOKEN_VARIABLE]: token },
+    missing: result.missing,
+  };
 });

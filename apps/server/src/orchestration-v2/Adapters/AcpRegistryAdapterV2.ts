@@ -282,11 +282,17 @@ const pinCopilotAccount = (
     Effect.provideService(FileSystem.FileSystem, options.fileSystem),
     Effect.provide(Path.layer),
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, options.childProcessSpawner),
+    // Only the person can fix a missing account, so the run settles at once.
     Effect.mapError(
       (cause) =>
         new EffectAcpErrors.AcpSpawnError({
           command: spawn.command,
-          cause: new Error(cause.message),
+          cause: new ProviderSetupError({
+            instanceId: options.instanceId,
+            operation: "session",
+            detail: cause.message,
+            unavailable: { reason: "signed_out" },
+          }),
         }),
     ),
   );
@@ -320,24 +326,25 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
         spawner: options.childProcessSpawner,
       });
       const resolvedSpawn = startupModel?.spawn ?? resolved.spawn;
-      // GitHub access is resolved per spawn, so a copy or removal reaches the next session.
-      const gitHubSpawn =
-        processEnvironment === undefined && agentEnvironment === undefined && !hasGitHubSpawnToken()
+      const sessionSpawn =
+        processEnvironment === undefined && agentEnvironment === undefined
           ? resolvedSpawn
           : {
               ...resolvedSpawn,
-              env: withGitHubSpawnEnvironment({
-                ...resolvedSpawn.env,
-                ...processEnvironment,
-                ...agentEnvironment,
-              }),
+              env: { ...resolvedSpawn.env, ...processEnvironment, ...agentEnvironment },
             };
       // Per-agent exception, next to the startup model above: a Copilot CLI
-      // without its own sign-in keeps the account it was pinned to.
-      const spawn =
+      // without its own sign-in keeps the account it was pinned to. The pin is
+      // read before the app's GitHub token is added, which is for git and gh.
+      const pinnedSpawn =
         options.settings.agentId === COPILOT_USAGE_AGENT_ID
-          ? yield* pinCopilotAccount(options, gitHubSpawn)
-          : gitHubSpawn;
+          ? yield* pinCopilotAccount(options, sessionSpawn)
+          : sessionSpawn;
+      // GitHub access is resolved per spawn, so a copy or removal reaches the next session.
+      const spawn =
+        pinnedSpawn === resolvedSpawn && !hasGitHubSpawnToken()
+          ? resolvedSpawn
+          : { ...pinnedSpawn, env: withGitHubSpawnEnvironment({ ...pinnedSpawn.env }) };
       const context = yield* Layer.build(
         AcpSessionRuntime.layer({
           ...runtimeInput,

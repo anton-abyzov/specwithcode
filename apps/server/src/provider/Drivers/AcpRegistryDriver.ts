@@ -894,17 +894,27 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
             // would follow gh's active account, so it is pinned instead.
             Effect.flatMap((signedIn) =>
               !signedIn.fromEnvironmentToken && signedIn.login === undefined
-                ? refreshCopilotPin
+                ? Effect.asVoid(refreshCopilotPin)
                 : Effect.all([
+                    Effect.sync(() => {
+                      copilotPinnedLogin = undefined;
+                    }),
                     Ref.set(copilotAccountWarning, undefined),
                     Ref.set(copilotConfigLogin, signedIn.login),
                     signedIn.fromEnvironmentToken
                       ? Effect.void
                       : Ref.set(copilotLogin, signedIn.login),
-                  ]),
+                  ]).pipe(Effect.asVoid),
             ),
           )
         : Effect.void;
+      // Applied last: live configuration resets status and message.
+      const withCurrentCopilotAccountWarning = (provider: ServerProvider) =>
+        isCopilotInstance
+          ? Ref.get(copilotAccountWarning).pipe(
+              Effect.map((warning) => withCopilotAccountWarning(provider, warning)),
+            )
+          : Effect.succeed(provider);
       const withLiveRuntimeState = (input: ServerProvider) =>
         Effect.gen(function* () {
           if (input.auth.status === "unauthenticated") yield* confirmedAuthentication.set(false);
@@ -916,10 +926,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
               ? { ...input, auth: { ...input.auth, status: "authenticated" as const } }
               : input;
           const provider = isCopilotInstance
-            ? withCopilotAccountWarning(
-                withCopilotLogin(confirmed, yield* Ref.get(copilotLogin)),
-                yield* Ref.get(copilotAccountWarning),
-              )
+            ? withCopilotLogin(confirmed, yield* Ref.get(copilotLogin))
             : effectiveConfig.agentId === "gemini" && confirmed.auth.status !== "unauthenticated"
               ? withGeminiAuthSource(confirmed, readGeminiAuthSource(processEnvironment))
               : confirmed;
@@ -946,7 +953,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                   return applyAcpRegistryUrlAuthAction(withConfiguration, authAction);
                 }),
               );
-        });
+        }).pipe(Effect.flatMap(withCurrentCopilotAccountWarning));
       const lastProbedAuth = yield* Ref.make<ServerProvider["auth"]["status"] | null>(null);
       const checkProvider = refreshCopilotLogin.pipe(
         Effect.andThen(checkAcpRegistryProviderReadiness(readinessInput)),
@@ -999,29 +1006,37 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
             );
       // The model probe runs as the account sessions run as, so the picker
       // lists that account's models (see CopilotAccountPin).
-      const probeEnvironment = isCopilotInstance
+      const copilotEnvironment = isCopilotInstance
         ? readCopilotProbeEnvironment(copilotPinKey, copilotUsageInput).pipe(
             Effect.provideService(FileSystem.FileSystem, fileSystem),
             Effect.provideService(Path.Path, path),
             Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
           )
-        : Effect.succeed(processEnvironment);
-      const enrichProvider = Effect.all([refreshProviderListedModels, probeEnvironment]).pipe(
-        Effect.flatMap(([listed, environment]) =>
-          checkAcpRegistryProviderStatus(
-            {
-              ...readinessInput,
-              environment,
-              cwd: serverConfig.cwd,
-              providerListedModels: listed,
-            },
-            probeAcpRegistryConfiguration,
+        : Effect.succeed({ environment: processEnvironment, missing: undefined });
+      const enrichProvider = (baseSnapshot: ServerProvider) =>
+        Effect.all([refreshProviderListedModels, copilotEnvironment]).pipe(
+          Effect.flatMap(([listed, { environment, missing }]) =>
+            // Never probe as another account: say which one is missing instead.
+            missing !== undefined
+              ? Effect.succeed<ServerProvider>({
+                  ...baseSnapshot,
+                  status: "error",
+                  message: missing,
+                })
+              : checkAcpRegistryProviderStatus(
+                  {
+                    ...readinessInput,
+                    environment,
+                    cwd: serverConfig.cwd,
+                    providerListedModels: listed,
+                  },
+                  probeAcpRegistryConfiguration,
+                ),
           ),
-        ),
-        Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog),
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Effect.provideService(Crypto.Crypto, crypto),
-      );
+          Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provideService(Crypto.Crypto, crypto),
+        );
       const enrichmentCache = yield* Ref.make<{
         readonly generation: number;
         readonly entry: {
@@ -1049,7 +1064,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
               generation: cacheState.generation,
             };
           }
-          const enriched = yield* enrichProvider;
+          const enriched = yield* enrichProvider(baseSnapshot);
           if (enriched.status === "ready") {
             yield* Ref.update(enrichmentCache, (current) =>
               current.generation === cacheState.generation
@@ -1151,7 +1166,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                 liveSnapshotSemaphore.withPermit(
                   Effect.all({ current: getSnapshot, listed: readProviderListedModels }).pipe(
                     Effect.flatMap(({ current, listed }) =>
-                      publishSnapshot(
+                      withCurrentCopilotAccountWarning(
                         applyAcpRegistryLiveConfiguration(
                           current,
                           configuration,
@@ -1160,6 +1175,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                         ),
                       ),
                     ),
+                    Effect.flatMap(publishSnapshot),
                   ),
                 ),
             );
@@ -1335,24 +1351,32 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         textGeneration: makeUnsupportedTextGeneration(),
         acpSessionManagement: {
           listSessions: ({ cwd, cursor }) =>
-            provideAcpManagementServices(
-              listAcpRegistrySessions({
-                instanceId,
-                settings: effectiveConfig,
-                cwd,
-                environment: processEnvironment,
-                ...(cursor === undefined ? {} : { cursor }),
-              }),
+            copilotEnvironment.pipe(
+              Effect.flatMap(({ environment }) =>
+                provideAcpManagementServices(
+                  listAcpRegistrySessions({
+                    instanceId,
+                    settings: effectiveConfig,
+                    cwd,
+                    environment,
+                    ...(cursor === undefined ? {} : { cursor }),
+                  }),
+                ),
+              ),
             ),
           deleteSession: ({ cwd, sessionId }) =>
-            provideAcpManagementServices(
-              deleteAcpRegistrySession({
-                instanceId,
-                settings: effectiveConfig,
-                cwd,
-                environment: processEnvironment,
-                sessionId,
-              }),
+            copilotEnvironment.pipe(
+              Effect.flatMap(({ environment }) =>
+                provideAcpManagementServices(
+                  deleteAcpRegistrySession({
+                    instanceId,
+                    settings: effectiveConfig,
+                    cwd,
+                    environment,
+                    sessionId,
+                  }),
+                ),
+              ),
             ),
           listProviders: (cwd) =>
             provideAcpManagementServices(
