@@ -56,7 +56,6 @@ on:
       - "apps/desktop/src/preview/ExternalBrowsers.ts"
       - "scripts/studio-verify/first-run-walk.mjs"
       - "scripts/studio-fleet/test-startup.mjs"
-      - "apps/web/src/i18n/messages/en.ts"
   schedule:
     # 06:53 UTC daily on main, beside the daily platform tests.
     - cron: "53 6 * * *"
@@ -85,91 +84,10 @@ env:
   PUBLIC_RELEASES: https://github.com/anton-abyzov/specwithcode/releases/download
 
 jobs:
-  plan:
-    name: Check desktop triggers
-    if: ${{ !startsWith(github.head_ref, 'release/') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      run: ${{ steps.check.outputs.run }}
-    steps:
-      - name: Checkout
-        if: github.event_name == 'pull_request'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 2
-          sparse-checkout: apps/web/src/i18n/messages/en.ts
-          sparse-checkout-cone-mode: false
-
-      - id: check
-        name: Decide whether desktop builds are needed
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT" != pull_request ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          files=$(git diff --no-renames --name-only HEAD^1 HEAD)
-          other=$(grep -vE '^apps/web/src/i18n/messages/en\.ts$' <<< "$files" || true)
-          if grep -qE '^(\.github/workflows/desktop-windows-linux\.yml$|apps/desktop/|scripts/build-desktop-artifact\.ts$|scripts/build-cli-archive\.ts$|scripts/smoke-cli-archive\.ts$|scripts/desktop-e2e/|scripts/release/verify-built-app\.mjs$|apps/web/src/components/onboarding/|apps/web/src/onboarding/|apps/web/src/components/computerUse/|apps/web/src/components/settings/BrowserExtension|apps/server/src/browserExtension/|packages/contracts/src/browserExtension\.ts$|scripts/studio-verify/first-run-walk\.mjs$|scripts/studio-fleet/test-startup\.mjs$)' <<< "$other"; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # Only apps/web/src/i18n/messages/en.ts matched: compare all wizard/onboarding/firstRun
-          # entries across both revisions (handling multiline values). Fail-open to run=true on
-          # any git or parse error.
-          if node <<'NODE'
-          const { execFileSync } = require("node:child_process");
-          const extractOnboardingEntries = (src) => {
-            const entries = new Map();
-            const keyRe = /^\s*"([^"]+)":\s*/gm;
-            const matches = [];
-            let m;
-            while ((m = keyRe.exec(src)) !== null) {
-              matches.push({ key: m[1], start: m.index, valueStart: m.index + m[0].length });
-            }
-            for (let i = 0; i < matches.length; i++) {
-              const cur = matches[i];
-              if (!/^(wizard\.|firstRun|onboarding)/i.test(cur.key)) continue;
-              const end = i + 1 < matches.length ? matches[i + 1].start : src.length;
-              const rawValue = src.slice(cur.valueStart, end).replace(/\/\/[^\n]*/g, "").trim();
-              entries.set(cur.key, rawValue);
-            }
-            return entries;
-          };
-          try {
-            const baseSrc = execFileSync("git", ["show", "HEAD^1:apps/web/src/i18n/messages/en.ts"], { encoding: "utf8" });
-            const headSrc = execFileSync("git", ["show", "HEAD:apps/web/src/i18n/messages/en.ts"], { encoding: "utf8" });
-            const baseMap = extractOnboardingEntries(baseSrc);
-            const headMap = extractOnboardingEntries(headSrc);
-            if (baseMap.size === 0 || headMap.size === 0) {
-              console.log("No wizard/onboarding entries parsed; failing open to run desktop builds.");
-              process.exit(0);
-            }
-            if (baseMap.size !== headMap.size) process.exit(0);
-            for (const [k, v] of baseMap) {
-              if (headMap.get(k) !== v) process.exit(0);
-            }
-            process.exit(1);
-          } catch (err) {
-            console.log(`Could not compare en.ts revisions (${err.message}); failing open to run desktop builds.`);
-            process.exit(0);
-          }
-          NODE
-          then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Only non-onboarding strings changed in en.ts; skipping 3-OS desktop installer builds." >> "$GITHUB_STEP_SUMMARY"
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
-
   linux:
     name: Linux x64 install and launch
-    needs: plan
-    if: needs.plan.outputs.run == 'true'
+    # release.sh opens release PRs after publishing and merges them at once.
+    if: ${{ !startsWith(github.head_ref, 'release/') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -439,8 +357,8 @@ jobs:
 
   macos:
     name: macOS arm64 unpack and launch
-    needs: plan
-    if: needs.plan.outputs.run == 'true'
+    # release.sh opens release PRs after publishing and merges them at once.
+    if: ${{ !startsWith(github.head_ref, 'release/') }}
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -580,8 +498,8 @@ jobs:
 
   windows:
     name: Windows x64 install and launch
-    needs: plan
-    if: needs.plan.outputs.run == 'true'
+    # release.sh opens release PRs after publishing and merges them at once.
+    if: ${{ !startsWith(github.head_ref, 'release/') }}
     runs-on: windows-2025
     timeout-minutes: 75
     steps:
