@@ -141,6 +141,14 @@ describe("filesystem browse model", () => {
     expect(getFilesystemBrowsePath("~/projects/", "", false).isBrowsing).toBe(false);
   });
 
+  // Browse paths are no longer trimmed on the wire (1642), so typed padding must
+  // never reach the request: only a leaf filter may hold it.
+  it("never sends typed padding in the folder it asks for", () => {
+    expect(getFilesystemBrowsePath("  ~/projects/").isBrowsing).toBe(false);
+    expect(getFilesystemBrowsePath("~/projects/studio \n").directoryPath).toBe("~/projects/");
+    expect(getFilesystemBrowsePath("~/trip guide /").directoryPath).toBe("~/trip guide /");
+  });
+
   it("filters names, hidden directories, and exact matches consistently", () => {
     const entries = [
       { name: ".config", fullPath: "/Users/test/.config" },

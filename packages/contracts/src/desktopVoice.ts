@@ -162,4 +162,3 @@ export const DesktopVoiceReplyRecordSchema = Schema.Struct({
   ),
 });
 export type DesktopVoiceReplyRecord = typeof DesktopVoiceReplyRecordSchema.Type;
-

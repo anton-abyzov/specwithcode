@@ -163,6 +163,15 @@ export function addFolderKey(input: {
   return null;
 }
 
+/**
+ * A typed or pasted path as the person meant it: leading blanks and trailing
+ * line breaks or tabs from a paste go, but a trailing space stays, since a
+ * folder's own name can end in one (1642).
+ */
+export function cleanTypedPath(value: string): string {
+  return value.replace(/^\s+/, "").replace(/[\r\n\t]+$/, "");
+}
+
 export const RECENT_FOLDERS_LIMIT = 5;
 
 /** `added` goes first; the same folder is never listed twice. */
@@ -171,8 +180,8 @@ export function withRecentFolder(
   added: string,
   limit = RECENT_FOLDERS_LIMIT,
 ): string[] {
-  const path = added.trim();
-  if (path.length === 0) return [...stored];
+  const path = added;
+  if (path.trim().length === 0) return [...stored];
   return [path, ...stored.filter((entry) => !sameFolder(entry, path))].slice(0, limit);
 }
 
