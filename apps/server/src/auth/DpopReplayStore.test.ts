@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- tests verify on-disk SQLite file permissions and restart persistence.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -10,10 +11,14 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as DpopReplayStore from "./DpopReplayStore.ts";
+
+// @effect-diagnostics-next-line globalDate:off -- lock-file startedAt must match host wall clock for ps lstart checks.
+const wallNowIso = (offsetMs = 0) => DateTime.formatIso(DateTime.makeUnsafe(Date.now() + offsetMs));
 
 const makeTempDir = () =>
   Effect.acquireRelease(
@@ -843,5 +848,279 @@ it.effect(
         ),
       ).toBe(false);
       yield* Scope.close(restartScope, Exit.void);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "serializes concurrent recovery finalizers so a waiting finalizer preserves the healthy replacement DB",
+  () =>
+    Effect.gen(function* () {
+      const start = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T12:00:00Z"));
+      const ttlMs = Duration.toMillis(DpopReplayStore.DPOP_REPLAY_TTL);
+
+      // Scenario A: Deterministic cross-process handoff — a waiting store blocks on the
+      // recovery lock while another process finalizes the expired pending recovery, creates
+      // a healthy replacement DB, records a marker, and releases the lock.
+      const dirHandoff = yield* makeTempDir();
+      const dbPathHandoff = NodePath.join(dirHandoff, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
+      const sentinelHandoff = `${dbPathHandoff}.recovery-until`;
+      const lockHandoff = `${dbPathHandoff}.recovery-lock`;
+      yield* TestClock.setTime(start);
+
+      NodeFS.writeFileSync(dbPathHandoff, "corrupt-handoff-gen1");
+      const detectScope = yield* Scope.make();
+      const detectStore = yield* DpopReplayStore.makeAtPath(dbPathHandoff, {
+        fsyncDir: () => {},
+      }).pipe(Scope.provide(detectScope));
+      assert.isTrue(Exit.isFailure(yield* detectStore.has("probe").pipe(Effect.exit)));
+      yield* Scope.close(detectScope, Exit.void);
+
+      const expiredAt = start + ttlMs;
+      yield* TestClock.setTime(expiredAt);
+
+      // Simulate Process A holding the cross-process recovery lock during finalization.
+      NodeFS.writeFileSync(
+        lockHandoff,
+        JSON.stringify({
+          token: "peer-finalizer-token",
+          pid: process.pid,
+          host: NodeOS.hostname(),
+          startedAt: wallNowIso(),
+        }),
+        { mode: 0o600 },
+      );
+
+      const waitingScope = yield* Scope.make();
+      const waitingStore = yield* DpopReplayStore.makeAtPath(dbPathHandoff, {
+        fsyncDir: () => {},
+        lockTimeoutMs: 2_000,
+        lockPollMs: 5,
+      }).pipe(Scope.provide(waitingScope));
+      const waitingFiber = yield* Effect.forkChild(waitingStore.has("peer-live-marker"));
+
+      // Give the waiting fiber a brief wall-clock turn to observe the held lock.
+      yield* Effect.callback<void>((resume) => {
+        // @effect-diagnostics-next-line globalTimersInEffect:off -- brief wall pause to let the waiting fiber hit lock contention.
+        const timer = setTimeout(() => resume(Effect.void), 25);
+        return Effect.sync(() => clearTimeout(timer));
+      });
+
+      // Process A finishes quarantining gen1, deletes sentinel, creates healthy gen2 DB with
+      // a live replay marker, and releases the recovery lock.
+      NodeFS.renameSync(dbPathHandoff, `${dbPathHandoff}.corrupt.${expiredAt}`);
+      NodeFS.rmSync(sentinelHandoff, { force: true });
+      const replacementDb = new NodeSqlite.DatabaseSync(dbPathHandoff, { allowExtension: false });
+      try {
+        replacementDb.exec("PRAGMA journal_mode = WAL;");
+        replacementDb.exec(`
+          CREATE TABLE IF NOT EXISTS dpop_replay_markers (
+            replay_key TEXT PRIMARY KEY,
+            expires_at_ms INTEGER NOT NULL
+          ) WITHOUT ROWID;
+          CREATE INDEX IF NOT EXISTS idx_dpop_replay_markers_expires_at
+            ON dpop_replay_markers (expires_at_ms);
+        `);
+        replacementDb
+          .prepare("INSERT INTO dpop_replay_markers (replay_key, expires_at_ms) VALUES (?, ?)")
+          .run("peer-live-marker", expiredAt + ttlMs);
+      } finally {
+        replacementDb.close();
+      }
+      NodeFS.rmSync(lockHandoff, { force: true });
+
+      // Process B acquires the lock, sees no sentinel, opens the healthy replacement DB,
+      // and observes Process A's marker instead of quarantining the replacement DB.
+      expect(yield* Fiber.join(waitingFiber)).toBe(true);
+      const corruptFilesHandoff = NodeFS.readdirSync(dirHandoff).filter((name) =>
+        name.startsWith(`${DpopReplayStore.DPOP_REPLAY_DB_FILENAME}.corrupt.`),
+      );
+      expect(corruptFilesHandoff).toHaveLength(1);
+      expect(NodeFS.existsSync(lockHandoff)).toBe(false);
+      expect(NodeFS.existsSync(sentinelHandoff)).toBe(false);
+      yield* Scope.close(waitingScope, Exit.void);
+
+      // Scenario B: Two stores race directly at recovery expiry; both succeed, both markers
+      // survive in the single healthy replacement DB, and only one quarantine file is created.
+      const dirRace = yield* makeTempDir();
+      const dbPathRace = NodePath.join(dirRace, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
+      yield* TestClock.setTime(start);
+
+      NodeFS.writeFileSync(dbPathRace, "corrupt-concurrent-race");
+      const s1Scope = yield* Scope.make();
+      const s2Scope = yield* Scope.make();
+      const store1 = yield* DpopReplayStore.makeAtPath(dbPathRace, { fsyncDir: () => {} }).pipe(
+        Scope.provide(s1Scope),
+      );
+      const store2 = yield* DpopReplayStore.makeAtPath(dbPathRace, { fsyncDir: () => {} }).pipe(
+        Scope.provide(s2Scope),
+      );
+      assert.isTrue(Exit.isFailure(yield* store1.has("init").pipe(Effect.exit)));
+      assert.isTrue(Exit.isFailure(yield* store2.has("init").pipe(Effect.exit)));
+
+      yield* TestClock.setTime(start + ttlMs);
+      yield* Effect.all([store1.record("race-marker-1"), store2.record("race-marker-2")], {
+        concurrency: "unbounded",
+      });
+      expect(yield* store1.has("race-marker-1")).toBe(true);
+      expect(yield* store1.has("race-marker-2")).toBe(true);
+      expect(yield* store2.has("race-marker-1")).toBe(true);
+      expect(yield* store2.has("race-marker-2")).toBe(true);
+      expect(
+        NodeFS.readdirSync(dirRace).filter((name) =>
+          name.startsWith(`${DpopReplayStore.DPOP_REPLAY_DB_FILENAME}.corrupt.`),
+        ),
+      ).toHaveLength(1);
+      expect(NodeFS.existsSync(`${dbPathRace}.recovery-lock`)).toBe(false);
+      yield* Scope.close(s1Scope, Exit.void);
+      yield* Scope.close(s2Scope, Exit.void);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "reaps stale recovery locks from dead processes and fails closed on live-lock timeout",
+  () =>
+    Effect.gen(function* () {
+      const start = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T12:00:00Z"));
+      const ttlMs = Duration.toMillis(DpopReplayStore.DPOP_REPLAY_TTL);
+
+      // Obtain a guaranteed-exited PID for the stale-lock test.
+      const exitedChild = NodeChildProcess.spawnSync(process.execPath, ["-e", ""]);
+      const deadPid = exitedChild.pid;
+      assert.isTrue(typeof deadPid === "number" && deadPid > 0);
+
+      // Scenario A: Dead-PID lock file is reaped so expired recovery can finalize cleanly.
+      const dirStale = yield* makeTempDir();
+      const dbPathStale = NodePath.join(dirStale, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
+      const lockStale = `${dbPathStale}.recovery-lock`;
+      yield* TestClock.setTime(start);
+
+      NodeFS.writeFileSync(dbPathStale, "corrupt-with-dead-lock");
+      const seedScope = yield* Scope.make();
+      const seedStore = yield* DpopReplayStore.makeAtPath(dbPathStale, { fsyncDir: () => {} }).pipe(
+        Scope.provide(seedScope),
+      );
+      assert.isTrue(Exit.isFailure(yield* seedStore.has("probe").pipe(Effect.exit)));
+      yield* Scope.close(seedScope, Exit.void);
+
+      yield* TestClock.setTime(start + ttlMs);
+      NodeFS.writeFileSync(
+        lockStale,
+        JSON.stringify({
+          token: "dead-holder-token",
+          pid: deadPid,
+          host: NodeOS.hostname(),
+          startedAt: wallNowIso(-60_000),
+        }),
+        { mode: 0o600 },
+      );
+
+      const recoverScope = yield* Scope.make();
+      const recoverStore = yield* DpopReplayStore.makeAtPath(dbPathStale, {
+        fsyncDir: () => {},
+        lockTimeoutMs: 2_000,
+        lockPollMs: 5,
+      }).pipe(Scope.provide(recoverScope));
+      yield* recoverStore.record("after-stale-lock-reap");
+      expect(yield* recoverStore.has("after-stale-lock-reap")).toBe(true);
+      expect(NodeFS.existsSync(lockStale)).toBe(false);
+      yield* Scope.close(recoverScope, Exit.void);
+
+      // Scenario B: Live-PID lock file is never stolen; waiting store fails closed on timeout
+      // without modifying the database or deleting the lock.
+      const dirLive = yield* makeTempDir();
+      const dbPathLive = NodePath.join(dirLive, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
+      const lockLive = `${dbPathLive}.recovery-lock`;
+      const liveLockBody = JSON.stringify({
+        token: "live-holder-token",
+        pid: process.pid,
+        host: NodeOS.hostname(),
+        startedAt: wallNowIso(),
+      });
+      NodeFS.writeFileSync(lockLive, liveLockBody, { mode: 0o600 });
+
+      const timeoutScope = yield* Scope.make();
+      const timeoutStore = yield* DpopReplayStore.makeAtPath(dbPathLive, {
+        fsyncDir: () => {},
+        lockTimeoutMs: 50,
+        lockPollMs: 10,
+      }).pipe(Scope.provide(timeoutScope));
+      const exit = yield* timeoutStore.record("blocked-by-live-lock").pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(exit));
+      if (Exit.isFailure(exit)) {
+        const reason = exit.cause.reasons[0];
+        expect(reason?._tag).toBe("Fail");
+        if (reason?._tag === "Fail") {
+          expect(DpopReplayStore.isDpopReplayStoreError(reason.error)).toBe(true);
+        }
+      }
+      expect(NodeFS.existsSync(dbPathLive)).toBe(false);
+      expect(NodeFS.readFileSync(lockLive, "utf8")).toBe(liveLockBody);
+      yield* Scope.close(timeoutScope, Exit.void);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "preserves a healthy replacement DB when a stale handle to an older quarantined file hits corruption",
+  () =>
+    Effect.gen(function* () {
+      const dir = yield* makeTempDir();
+      const dbPath = NodePath.join(dir, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
+      const sentinelPath = `${dbPath}.recovery-until`;
+      const start = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T12:00:00Z"));
+      const ttlMs = Duration.toMillis(DpopReplayStore.DPOP_REPLAY_TTL);
+      yield* TestClock.setTime(start);
+
+      // Seed DB1 and have Store A open it so Store A retains the open file descriptors
+      // (including the mmap'd -shm WAL index) for DB1's inode.
+      const storeAScope = yield* Scope.make();
+      const storeA = yield* DpopReplayStore.makeAtPath(dbPath, { fsyncDir: () => {} }).pipe(
+        Scope.provide(storeAScope),
+      );
+      yield* storeA.record("db1-initial-marker");
+      expect(yield* storeA.has("db1-initial-marker")).toBe(true);
+
+      // Corrupt DB1 and its WAL/SHM files in place (preserving their open inodes so Store A
+      // observes the corruption on its next query even after Store B quarantines them).
+      const corruptInPlace = (filePath: string) => {
+        if (!NodeFS.existsSync(filePath)) return;
+        const size = Math.max(4096, NodeFS.statSync(filePath).size);
+        const fd = NodeFS.openSync(filePath, "r+");
+        try {
+          NodeFS.writeSync(fd, Buffer.alloc(size, 0xff), 0, size, 0);
+        } finally {
+          NodeFS.closeSync(fd);
+        }
+      };
+      corruptInPlace(dbPath);
+      corruptInPlace(`${dbPath}-wal`);
+      corruptInPlace(`${dbPath}-shm`);
+
+      const storeBScope = yield* Scope.make();
+      const storeB = yield* DpopReplayStore.makeAtPath(dbPath, { fsyncDir: () => {} }).pipe(
+        Scope.provide(storeBScope),
+      );
+      assert.isTrue(Exit.isFailure(yield* storeB.has("detect-corruption").pipe(Effect.exit)));
+
+      // Advance past recovery TTL: Store B quarantines DB1, creates healthy DB2, and records a marker.
+      yield* TestClock.setTime(start + ttlMs);
+      yield* storeB.record("healthy-db2-marker");
+      expect(yield* storeB.has("healthy-db2-marker")).toBe(true);
+
+      // Store A's stale open handle still points at quarantined DB1; its next query hits
+      // SQLite corruption. That single query fails closed, closes the stale handle, writes
+      // no sentinel, and leaves healthy DB2 untouched.
+      const staleRead = yield* storeA.has("db1-initial-marker").pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(staleRead));
+      expect(NodeFS.existsSync(sentinelPath)).toBe(false);
+      expect(
+        NodeFS.readdirSync(dir).filter((name) =>
+          name.startsWith(`${DpopReplayStore.DPOP_REPLAY_DB_FILENAME}.corrupt.`),
+        ),
+      ).toHaveLength(1);
+
+      // Store A's next call reopens healthy DB2 and observes Store B's marker.
+      expect(yield* storeA.has("healthy-db2-marker")).toBe(true);
+      yield* Scope.close(storeAScope, Exit.void);
+      yield* Scope.close(storeBScope, Exit.void);
     }).pipe(Effect.scoped),
 );

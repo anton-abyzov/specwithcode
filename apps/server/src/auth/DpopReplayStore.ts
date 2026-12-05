@@ -1,12 +1,15 @@
 // @effect-diagnostics nodeBuiltinImport:off -- node:sqlite holds the dedicated DPoP replay TTL store.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -30,6 +33,12 @@ export const DPOP_REPLAY_TTL = Duration.minutes(10);
 
 const DPOP_REPLAY_TTL_MS = Duration.toMillis(DPOP_REPLAY_TTL);
 const RECOVERY_SENTINEL_SUFFIX = ".recovery-until";
+const RECOVERY_LOCK_SUFFIX = ".recovery-lock";
+const RECOVERY_LOCK_REAP_SUFFIX = ".reap";
+const DEFAULT_RECOVERY_LOCK_TIMEOUT_MS = 5_000;
+const DEFAULT_RECOVERY_LOCK_POLL_MS = 10;
+const UNPARSEABLE_LOCK_STALE_MS = 5_000;
+const REAP_MUTEX_STALE_MS = 10_000;
 const DEFAULT_PRUNE_BATCH_SIZE = 1_000;
 const SQLITE_BUSY_TIMEOUT_MS = 250;
 const SQLITE_WAL_SIZE_LIMIT_BYTES = 8 * 1024 * 1024;
@@ -95,12 +104,36 @@ export class DpopReplayStore extends Context.Service<DpopReplayStore, DpopReplay
   "specweave-studio/auth/DpopReplayStore",
 ) {}
 
+interface FileIdentity {
+  readonly dev: bigint;
+  readonly ino: bigint;
+}
+
 interface OpenedDatabase {
   readonly db: NodeSqlite.DatabaseSync;
   readonly hasStmt: NodeSqlite.StatementSync;
   readonly recordStmt: NodeSqlite.StatementSync;
   readonly pruneStmt: NodeSqlite.StatementSync;
+  readonly fileId: FileIdentity | null;
 }
+
+const readFileIdentity = (filePath: string): FileIdentity | null => {
+  if (filePath === ":memory:") {
+    return null;
+  }
+  try {
+    const stat = NodeFS.statSync(filePath, { bigint: true });
+    if (stat.ino === 0n) {
+      return null;
+    }
+    return { dev: stat.dev, ino: stat.ino };
+  } catch {
+    return null;
+  }
+};
+
+const isDifferentFileIdentity = (a: FileIdentity | null, b: FileIdentity | null): boolean =>
+  a !== null && b !== null && (a.dev !== b.dev || a.ino !== b.ino);
 
 const chmodQuiet = (filePath: string, mode: number) => {
   try {
@@ -218,6 +251,8 @@ const fingerprintDatabaseFiles = (dbPath: string): string | null => {
 
 export interface MakeAtPathOptions {
   readonly fsyncDir?: (dirPath: string) => void;
+  readonly lockTimeoutMs?: number;
+  readonly lockPollMs?: number;
 }
 
 const UNSUPPORTED_POSIX_DIR_FSYNC_CODES = new Set(["EINVAL", "ENOSYS", "ENOTSUP", "EOPNOTSUPP"]);
@@ -420,7 +455,7 @@ const openDatabaseAt = (dbPath: string): OpenedDatabase => {
          LIMIT ?
        )`,
     );
-    return { db, hasStmt, recordStmt, pruneStmt };
+    return { db, hasStmt, recordStmt, pruneStmt, fileId: readFileIdentity(dbPath) };
   } catch (error) {
     try {
       db.close();
@@ -428,6 +463,300 @@ const openDatabaseAt = (dbPath: string): OpenedDatabase => {
       // Best-effort close on failed initialization.
     }
     throw error;
+  }
+};
+
+interface RecoveryLockRecord {
+  readonly token: string;
+  readonly pid: number;
+  readonly host: string;
+  readonly startedAt: string;
+}
+
+const recoveryLockPath = (dbPath: string): string => `${dbPath}${RECOVERY_LOCK_SUFFIX}`;
+
+const parseRecoveryLock = (raw: string): RecoveryLockRecord | null => {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null) {
+      return null;
+    }
+    const candidate = parsed as Record<string, unknown>;
+    if (
+      typeof candidate.token !== "string" ||
+      candidate.token.length === 0 ||
+      typeof candidate.pid !== "number" ||
+      !Number.isInteger(candidate.pid) ||
+      candidate.pid <= 0 ||
+      typeof candidate.host !== "string" ||
+      candidate.host.length === 0 ||
+      typeof candidate.startedAt !== "string" ||
+      !Number.isFinite(Date.parse(candidate.startedAt))
+    ) {
+      return null;
+    }
+    return {
+      token: candidate.token,
+      pid: candidate.pid,
+      host: candidate.host,
+      startedAt: candidate.startedAt,
+    };
+  } catch {
+    return null;
+  }
+};
+
+const inProcessRecoveryLockTokens = new Set<string>();
+
+const tryCreateRecoveryLockFile = (lockPath: string, wallNowMs: number): string | null => {
+  NodeFS.mkdirSync(NodePath.dirname(lockPath), { recursive: true, mode: 0o700 });
+  let fd: number;
+  try {
+    fd = NodeFS.openSync(lockPath, "wx", 0o600);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code === "EEXIST") {
+      return null;
+    }
+    throw error;
+  }
+  const token = NodeCrypto.randomUUID();
+  const payload = JSON.stringify({
+    token,
+    pid: process.pid,
+    host: NodeOS.hostname(),
+    startedAt: DateTime.formatIso(DateTime.makeUnsafe(wallNowMs)),
+  });
+  try {
+    NodeFS.writeFileSync(fd, payload, "utf8");
+    NodeFS.closeSync(fd);
+    inProcessRecoveryLockTokens.add(token);
+    return token;
+  } catch (error) {
+    try {
+      NodeFS.closeSync(fd);
+    } catch {
+      // Ignore close error while cleaning up partial lock file.
+    }
+    try {
+      unlinkQuiet(lockPath);
+    } catch {
+      // Ignore cleanup error on partial lock file.
+    }
+    throw error;
+  }
+};
+
+const releaseRecoveryLockFile = (lockPath: string, token: string): void => {
+  inProcessRecoveryLockTokens.delete(token);
+  try {
+    const raw = NodeFS.readFileSync(lockPath, "utf8");
+    const parsed = parseRecoveryLock(raw);
+    if (parsed?.token !== token) {
+      return;
+    }
+    unlinkQuiet(lockPath);
+  } catch {
+    // Best-effort release; never mask the primary operation result.
+  }
+};
+
+const reapStaleRecoveryLock = (
+  lockPath: string,
+  expectedToken: string | null,
+  wallNowMs: number,
+): boolean => {
+  const reapPath = `${lockPath}${RECOVERY_LOCK_REAP_SUFFIX}`;
+  try {
+    NodeFS.mkdirSync(reapPath, { mode: 0o700 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code === "EEXIST") {
+      try {
+        const stat = NodeFS.statSync(reapPath);
+        if (wallNowMs - stat.mtimeMs >= REAP_MUTEX_STALE_MS) {
+          NodeFS.rmdirSync(reapPath);
+        }
+      } catch {
+        // Another process cleared the reap directory.
+      }
+    }
+    return false;
+  }
+  try {
+    let raw: string;
+    let mtimeMs: number;
+    try {
+      raw = NodeFS.readFileSync(lockPath, "utf8");
+      mtimeMs = NodeFS.statSync(lockPath).mtimeMs;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+        return true;
+      }
+      return false;
+    }
+    const current = parseRecoveryLock(raw);
+    if (expectedToken !== null) {
+      if (current?.token !== expectedToken) {
+        return false;
+      }
+    } else if (current !== null || wallNowMs - mtimeMs < UNPARSEABLE_LOCK_STALE_MS) {
+      return false;
+    }
+    unlinkQuiet(lockPath);
+    return true;
+  } finally {
+    try {
+      NodeFS.rmdirSync(reapPath);
+    } catch {
+      // Ignore cleanup errors on reap directory.
+    }
+  }
+};
+
+const PROCESS_START_SLACK_MS = 2_000;
+const PS_TIMEOUT_MS = 2_000;
+
+const isLockHolderPidAlive = (pid: number): boolean => {
+  if (!Number.isInteger(pid) || pid <= 0) {
+    return false;
+  }
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error instanceof Error && "code" in error && error.code === "EPERM";
+  }
+};
+
+const readProcessStartedAtMs = (pid: number): Effect.Effect<number | null> =>
+  Effect.tryPromise(async () => {
+    const output = await new Promise<string>((resolve, reject) => {
+      NodeChildProcess.execFile(
+        "ps",
+        ["-o", "lstart=", "-p", String(pid)],
+        { timeout: PS_TIMEOUT_MS, env: { ...process.env, LC_ALL: "C", LANG: "C" } },
+        (error, stdout) => (error ? reject(error) : resolve(stdout)),
+      );
+    });
+    const startedAt = Date.parse(output.trim());
+    return Number.isFinite(startedAt) ? startedAt : null;
+  }).pipe(Effect.orElseSucceed(() => null));
+
+const checkRecordedLockProcess = (
+  pid: number,
+  recordedAt: string,
+): Effect.Effect<"running" | "stale" | "gone"> =>
+  Effect.gen(function* () {
+    if (!isLockHolderPidAlive(pid)) {
+      return "gone" as const;
+    }
+    const recordedAtMs = Date.parse(recordedAt);
+    if (!Number.isFinite(recordedAtMs)) {
+      return "running" as const;
+    }
+    const startedAtMs = yield* readProcessStartedAtMs(pid);
+    if (startedAtMs === null) {
+      return "running" as const;
+    }
+    return startedAtMs > recordedAtMs + PROCESS_START_SLACK_MS
+      ? ("stale" as const)
+      : ("running" as const);
+  });
+
+const waitWallMillis = (ms: number): Effect.Effect<void> =>
+  Effect.callback<void>((resume) => {
+    // @effect-diagnostics-next-line globalTimersInEffect:off -- lock contention backoff must use wall time, not TestClock.
+    const timer = setTimeout(() => resume(Effect.void), ms);
+    return Effect.sync(() => {
+      clearTimeout(timer);
+    });
+  });
+
+const acquireRecoveryLock = (
+  dbPath: string,
+  operation: "open" | "has" | "record" | "prune",
+  timeoutMs: number,
+  pollMs: number,
+): Effect.Effect<string, DpopReplayStoreError> =>
+  Effect.gen(function* () {
+    const lockPath = recoveryLockPath(dbPath);
+    const localHost = NodeOS.hostname();
+    // @effect-diagnostics-next-line globalDateInEffect:off -- lock timeout uses wall time, not TestClock.
+    const deadlineMs = Date.now() + timeoutMs;
+
+    for (;;) {
+      // @effect-diagnostics-next-line globalDateInEffect:off -- lock timestamp uses wall time, not TestClock.
+      const wallNowMs = Date.now();
+      const token = yield* Effect.try({
+        try: () => tryCreateRecoveryLockFile(lockPath, wallNowMs),
+        catch: (cause) => new DpopReplayStoreError({ operation, cause }),
+      });
+      if (token !== null) {
+        return token;
+      }
+
+      const inspected = yield* Effect.sync(() => {
+        try {
+          const raw = NodeFS.readFileSync(lockPath, "utf8");
+          const mtimeMs = NodeFS.statSync(lockPath).mtimeMs;
+          return { missing: false as const, raw, mtimeMs };
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+            return { missing: true as const, raw: "", mtimeMs: 0 };
+          }
+          return { missing: false as const, raw: null, mtimeMs: wallNowMs };
+        }
+      });
+
+      if (inspected.missing) {
+        if (wallNowMs < deadlineMs) {
+          continue;
+        }
+      } else if (inspected.raw !== null) {
+        const record = parseRecoveryLock(inspected.raw);
+        if (record !== null) {
+          if (record.host === localHost && !inProcessRecoveryLockTokens.has(record.token)) {
+            const state = yield* checkRecordedLockProcess(record.pid, record.startedAt);
+            if (state === "gone" || state === "stale") {
+              const reaped = yield* Effect.sync(() =>
+                reapStaleRecoveryLock(lockPath, record.token, wallNowMs),
+              );
+              if (reaped && wallNowMs < deadlineMs) {
+                continue;
+              }
+            }
+          }
+        } else if (wallNowMs - inspected.mtimeMs >= UNPARSEABLE_LOCK_STALE_MS) {
+          const reaped = yield* Effect.sync(() => reapStaleRecoveryLock(lockPath, null, wallNowMs));
+          if (reaped && wallNowMs < deadlineMs) {
+            continue;
+          }
+        }
+      }
+
+      // @effect-diagnostics-next-line globalDateInEffect:off -- lock timeout check uses wall time, not TestClock.
+      const nowAfterInspectMs = Date.now();
+      if (nowAfterInspectMs >= deadlineMs) {
+        return yield* new DpopReplayStoreError({
+          operation,
+          cause: new Error(
+            `Timed out after ${timeoutMs}ms waiting for DPoP replay recovery lock ${lockPath}.`,
+          ),
+        });
+      }
+      yield* waitWallMillis(Math.min(pollMs, Math.max(1, deadlineMs - nowAfterInspectMs)));
+    }
+  });
+
+const readExistingActiveSentinelUntilMs = (dbPath: string, nowMs: number): number => {
+  if (dbPath === ":memory:") {
+    return 0;
+  }
+  try {
+    const raw = NodeFS.readFileSync(recoverySentinelPath(dbPath), "utf8");
+    const parsed = parseRecoverySentinel(raw);
+    return parsed !== null && parsed.untilMs > nowMs ? parsed.untilMs : 0;
+  } catch {
+    return 0;
   }
 };
 
@@ -590,6 +919,8 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
     const platform = yield* HostProcessPlatform;
     const syncDir =
       options?.fsyncDir ?? ((dirPath: string) => fsyncDirForDurability(dirPath, platform));
+    const lockTimeoutMs = Math.max(1, options?.lockTimeoutMs ?? DEFAULT_RECOVERY_LOCK_TIMEOUT_MS);
+    const lockPollMs = Math.max(1, options?.lockPollMs ?? DEFAULT_RECOVERY_LOCK_POLL_MS);
     const startedAtMs = yield* Clock.currentTimeMillis;
     let opened: OpenedDatabase | null = null;
     let closed = false;
@@ -607,67 +938,75 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
       }
     };
 
-    const readActiveFailClosedUntilMs = (
+    const withRecoveryLock = <A>(
       operation: "open" | "has" | "record" | "prune",
-      nowMs: number,
-    ): Effect.Effect<number, DpopReplayStoreError> =>
-      Effect.try({
-        try: () => {
-          if (failClosedUntilMs === null || (failClosedUntilMs > 0 && nowMs >= failClosedUntilMs)) {
-            if (failClosedUntilMs !== null && failClosedUntilMs > 0) {
-              closeOpenedQuiet();
-            }
-            failClosedUntilMs = readRecoverySentinel(dbPath, nowMs, syncDir);
-          }
-          return failClosedUntilMs;
-        },
-        catch: (cause) => new DpopReplayStoreError({ operation, cause }),
+      use: () => Effect.Effect<A, DpopReplayStoreError>,
+    ): Effect.Effect<A, DpopReplayStoreError> => {
+      if (isMemory) {
+        return use();
+      }
+      const lockPath = recoveryLockPath(dbPath);
+      return Effect.acquireUseRelease(
+        acquireRecoveryLock(dbPath, operation, lockTimeoutMs, lockPollMs),
+        () => use(),
+        (token) => Effect.sync(() => releaseRecoveryLockFile(lockPath, token)),
+      );
+    };
+
+    const failClosedWindowError = (
+      operation: "open" | "has" | "record" | "prune",
+      untilMs: number,
+    ) =>
+      new DpopReplayStoreError({
+        operation,
+        cause: new Error(
+          `DPoP replay store is in fail-closed corruption recovery window until ${untilMs}.`,
+        ),
       });
 
-    const ensureNotInRecoveryWindow = (
-      operation: "has" | "record",
-      nowMs: number,
-    ): Effect.Effect<void, DpopReplayStoreError> =>
-      Effect.gen(function* () {
-        const activeUntilMs = yield* readActiveFailClosedUntilMs(operation, nowMs);
-        if (activeUntilMs > nowMs) {
-          return yield* new DpopReplayStoreError({
-            operation,
-            cause: new Error(
-              `DPoP replay store is in fail-closed corruption recovery window until ${activeUntilMs}.`,
-            ),
-          });
-        }
-      });
-
-    const recoverFromCorruption = (
+    const recoverFromCorruptionLocked = (
       operation: "open" | "has" | "record" | "prune",
       cause: unknown,
       nowMs: number,
+      staleFileId: FileIdentity | null,
     ): Effect.Effect<void, DpopReplayStoreError> =>
       Effect.gen(function* () {
         closeOpenedQuiet();
-        const untilMs = Math.max(failClosedUntilMs ?? 0, nowMs + DPOP_REPLAY_TTL_MS);
+        const existingUntilMs = readExistingActiveSentinelUntilMs(dbPath, nowMs);
+        const untilMs = Math.max(
+          existingUntilMs,
+          failClosedUntilMs ?? 0,
+          nowMs + DPOP_REPLAY_TTL_MS,
+        );
         failClosedUntilMs = null;
-        // Persist a generation-bound pending fail-closed deadline and retain the
-        // corrupt database in place for the full TTL window. Because the corrupt
-        // file is not moved or replaced until `untilMs` elapses (and `openDatabaseAt`
-        // runs `PRAGMA integrity_check(1)` on every existing database), a crash or
-        // power loss that drops the sentinel directory entry (including on Windows
-        // or filesystems without directory fsync) still re-hits corruption on
-        // restart and stays fail-closed. Binding the deadline to the corrupt DB's
-        // SHA-256 ensures a leftover expired sentinel can never authorize
-        // quarantining a newer replacement database generation.
-        yield* Effect.try({
+
+        // Probe the current on-disk database while holding the recovery lock so
+        // a stale handle to an already-quarantined generation can never bind a
+        // pending quarantine sentinel to a healthy replacement database.
+        const probeOutcome = yield* Effect.try({
           try: () => {
-            const dbFingerprint = fingerprintDatabaseFiles(dbPath);
-            writeRecoverySentinel(
-              dbPath,
-              untilMs,
-              dbFingerprint !== null ? "pending" : "quarantined",
-              syncDir,
-              dbFingerprint,
-            );
+            const status = probeDatabaseCorruption(dbPath);
+            if (status === "healthy") {
+              const currentFileId = readFileIdentity(dbPath);
+              if (isDifferentFileIdentity(staleFileId, currentFileId)) {
+                return { kind: "superseded_healthy" as const };
+              }
+              writeRecoverySentinel(dbPath, untilMs, "quarantined", syncDir, null);
+              return { kind: "recorded" as const };
+            }
+            if (status === "corrupt") {
+              const dbFingerprint = fingerprintDatabaseFiles(dbPath);
+              writeRecoverySentinel(
+                dbPath,
+                untilMs,
+                dbFingerprint !== null ? "pending" : "quarantined",
+                syncDir,
+                dbFingerprint,
+              );
+              return { kind: "recorded" as const };
+            }
+            writeRecoverySentinel(dbPath, untilMs, "quarantined", syncDir, null);
+            return { kind: "recorded" as const };
           },
           catch: (writeError) =>
             new DpopReplayStoreError({
@@ -689,6 +1028,21 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
             ),
           ),
         );
+
+        if (probeOutcome.kind === "superseded_healthy") {
+          failClosedUntilMs = existingUntilMs > nowMs ? existingUntilMs : 0;
+          yield* Effect.logWarning(
+            "Stale DPoP replay database handle hit corruption after replacement; preserving healthy database",
+            {
+              operation,
+              dbPath,
+              failClosedUntilMs,
+              cause,
+            },
+          );
+          return;
+        }
+
         failClosedUntilMs = untilMs;
         yield* Effect.logError(
           "Detected corrupt DPoP replay SQLite database; retaining in place and enforcing fail-closed recovery window",
@@ -702,45 +1056,140 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
         );
       });
 
-    const ensureOpen = (): Effect.Effect<OpenedDatabase, DpopReplayStoreError> =>
+    const openDatabaseLocked = (
+      nowMs: number,
+    ): Effect.Effect<OpenedDatabase, DpopReplayStoreError> =>
+      Effect.try({
+        try: () => {
+          opened = openDatabaseAt(dbPath);
+          return opened;
+        },
+        catch: (cause) => new DpopReplayStoreError({ operation: "open", cause }),
+      }).pipe(
+        Effect.catchIf(
+          (error) => !isMemory && isSqliteCorruptionError(error.cause),
+          (error) =>
+            Effect.gen(function* () {
+              yield* recoverFromCorruptionLocked("open", error.cause, nowMs, null);
+              const activeUntilMs = failClosedUntilMs ?? nowMs + DPOP_REPLAY_TTL_MS;
+              return yield* failClosedWindowError("open", activeUntilMs);
+            }),
+        ),
+      );
+
+    const ensureReadyForOperation = (
+      operation: "has" | "record",
+      nowMs: number,
+    ): Effect.Effect<OpenedDatabase, DpopReplayStoreError> =>
       Effect.gen(function* () {
         if (closed) {
           return yield* new DpopReplayStoreError({
-            operation: "open",
+            operation,
             cause: new Error("DPoP replay store is closed."),
           });
         }
-        if (opened !== null) {
+        if (failClosedUntilMs !== null && failClosedUntilMs > nowMs) {
+          return yield* failClosedWindowError(operation, failClosedUntilMs);
+        }
+        if (failClosedUntilMs === 0 && opened !== null) {
           return opened;
         }
-        const nowMs = yield* Clock.currentTimeMillis;
-        return yield* Effect.try({
-          try: () => {
-            opened = openDatabaseAt(dbPath);
-            return opened;
-          },
-          catch: (cause) => new DpopReplayStoreError({ operation: "open", cause }),
-        }).pipe(
-          Effect.catchIf(
-            (error) => !isMemory && isSqliteCorruptionError(error.cause),
-            (error) =>
-              Effect.gen(function* () {
-                yield* recoverFromCorruption("open", error.cause, nowMs);
-                const activeUntilMs = failClosedUntilMs ?? nowMs + DPOP_REPLAY_TTL_MS;
-                return yield* new DpopReplayStoreError({
-                  operation: "open",
-                  cause: new Error(
-                    `DPoP replay store is in fail-closed corruption recovery window until ${activeUntilMs}.`,
-                  ),
-                });
-              }),
-          ),
+        return yield* withRecoveryLock(operation, () =>
+          Effect.gen(function* () {
+            if (closed) {
+              return yield* new DpopReplayStoreError({
+                operation,
+                cause: new Error("DPoP replay store is closed."),
+              });
+            }
+            if (failClosedUntilMs !== null && failClosedUntilMs > nowMs) {
+              return yield* failClosedWindowError(operation, failClosedUntilMs);
+            }
+            if (failClosedUntilMs === 0 && opened !== null) {
+              return opened;
+            }
+            if (failClosedUntilMs !== null && failClosedUntilMs > 0) {
+              closeOpenedQuiet();
+            }
+            const activeUntilMs = yield* Effect.try({
+              try: () => readRecoverySentinel(dbPath, nowMs, syncDir),
+              catch: (cause) => new DpopReplayStoreError({ operation, cause }),
+            });
+            failClosedUntilMs = activeUntilMs;
+            if (activeUntilMs > nowMs) {
+              return yield* failClosedWindowError(operation, activeUntilMs);
+            }
+            if (opened !== null) {
+              return opened;
+            }
+            return yield* openDatabaseLocked(nowMs);
+          }),
+        );
+      });
+
+    const ensureReadyForPrune = (
+      nowMs: number,
+    ): Effect.Effect<OpenedDatabase | null, DpopReplayStoreError> =>
+      Effect.gen(function* () {
+        if (closed) {
+          return yield* new DpopReplayStoreError({
+            operation: "prune",
+            cause: new Error("DPoP replay store is closed."),
+          });
+        }
+        if (failClosedUntilMs !== null && failClosedUntilMs > nowMs) {
+          return null;
+        }
+        if (failClosedUntilMs === 0 && opened !== null) {
+          return opened;
+        }
+        if (isMemory) {
+          return null;
+        }
+        return yield* withRecoveryLock("prune", () =>
+          Effect.gen(function* () {
+            if (closed) {
+              return yield* new DpopReplayStoreError({
+                operation: "prune",
+                cause: new Error("DPoP replay store is closed."),
+              });
+            }
+            if (failClosedUntilMs !== null && failClosedUntilMs > nowMs) {
+              return null;
+            }
+            if (failClosedUntilMs === 0 && opened !== null) {
+              return opened;
+            }
+            if (failClosedUntilMs !== null && failClosedUntilMs > 0) {
+              closeOpenedQuiet();
+            }
+            const activeUntilMs = yield* Effect.try({
+              try: () => readRecoverySentinel(dbPath, nowMs, syncDir),
+              catch: (cause) => new DpopReplayStoreError({ operation: "prune", cause }),
+            });
+            failClosedUntilMs = activeUntilMs;
+            if (activeUntilMs > nowMs) {
+              return null;
+            }
+            if (opened !== null) {
+              return opened;
+            }
+            const exists = yield* Effect.try({
+              try: () => NodeFS.existsSync(dbPath),
+              catch: (cause) => new DpopReplayStoreError({ operation: "prune", cause }),
+            });
+            if (!exists) {
+              return null;
+            }
+            return yield* openDatabaseLocked(nowMs);
+          }),
         );
       });
 
     const runQuery = <A>(
       operation: "has" | "record" | "prune",
       nowMs: number,
+      handle: OpenedDatabase,
       fn: () => A,
     ): Effect.Effect<A, DpopReplayStoreError> =>
       Effect.try({
@@ -749,7 +1198,9 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
       }).pipe(
         Effect.tapError((error) =>
           !isMemory && isSqliteCorruptionError(error.cause)
-            ? recoverFromCorruption(operation, error.cause, nowMs)
+            ? withRecoveryLock(operation, () =>
+                recoverFromCorruptionLocked(operation, error.cause, nowMs, handle.fileId),
+              )
             : Effect.void,
         ),
       );
@@ -783,15 +1234,14 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
           });
         }
         const nowMs = yield* Clock.currentTimeMillis;
-        yield* ensureNotInRecoveryWindow("has", nowMs);
-        const handle = yield* ensureOpen();
-        yield* ensureNotInRecoveryWindow("has", nowMs);
+        const handle = yield* ensureReadyForOperation("has", nowMs);
         if (yield* checkLegacyWindow(replayKey, nowMs)) {
           return true;
         }
         return yield* runQuery(
           "has",
           nowMs,
+          handle,
           () => handle.hasStmt.get(replayKey, nowMs) !== undefined,
         );
       });
@@ -805,15 +1255,13 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
           });
         }
         const nowMs = yield* Clock.currentTimeMillis;
-        yield* ensureNotInRecoveryWindow("record", nowMs);
-        const handle = yield* ensureOpen();
-        yield* ensureNotInRecoveryWindow("record", nowMs);
+        const handle = yield* ensureReadyForOperation("record", nowMs);
         if (yield* checkLegacyWindow(replayKey, nowMs)) {
           return yield* new DpopReplayAlreadyExistsError({ replayKey });
         }
         const ttlMs = Math.max(1, Duration.toMillis(options?.ttl ?? DPOP_REPLAY_TTL));
         const expiresAtMs = nowMs + ttlMs;
-        const result = yield* runQuery("record", nowMs, () =>
+        const result = yield* runQuery("record", nowMs, handle, () =>
           handle.recordStmt.run(replayKey, expiresAtMs, nowMs),
         );
         if (Number(result.changes) === 0) {
@@ -830,30 +1278,14 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
           });
         }
         const nowMs = yield* Clock.currentTimeMillis;
-        const activeUntilMs = yield* readActiveFailClosedUntilMs("prune", nowMs);
-        if (activeUntilMs > nowMs) {
-          return 0;
-        }
-        if (opened === null) {
-          if (isMemory) {
-            return 0;
-          }
-          const exists = yield* Effect.try({
-            try: () => NodeFS.existsSync(dbPath),
-            catch: (cause) => new DpopReplayStoreError({ operation: "prune", cause }),
-          });
-          if (!exists) {
-            return 0;
-          }
-        }
-        const handle = yield* ensureOpen();
-        if ((yield* readActiveFailClosedUntilMs("prune", nowMs)) > nowMs) {
+        const handle = yield* ensureReadyForPrune(nowMs);
+        if (handle === null) {
           return 0;
         }
         const batchSize = Math.max(1, Math.floor(options?.batchSize ?? DEFAULT_PRUNE_BATCH_SIZE));
         let totalRemoved = 0;
         while (true) {
-          const removed = yield* runQuery("prune", nowMs, () =>
+          const removed = yield* runQuery("prune", nowMs, handle, () =>
             Number(handle.pruneStmt.run(nowMs, batchSize).changes),
           );
           totalRemoved += removed;
@@ -863,7 +1295,7 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
           yield* Effect.yieldNow;
         }
         if (totalRemoved > 0) {
-          yield* runQuery("prune", nowMs, () => {
+          yield* runQuery("prune", nowMs, handle, () => {
             handle.db.exec(`PRAGMA incremental_vacuum(${INCREMENTAL_VACUUM_PAGES});`);
           });
         }
