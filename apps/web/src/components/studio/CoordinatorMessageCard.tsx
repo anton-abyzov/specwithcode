@@ -33,7 +33,9 @@ export type CoordinatorMessageCardProps = {
   /** The peer coordinator's thread on its machine, when the link names one. */
   readonly peerCoordinator?: ((environmentId: string) => ThreadId | null) | undefined;
   /** Renders a message's text; plain paragraphs when not given. */
-  readonly renderText?: ((text: string) => ReactNode) | undefined;
+  readonly renderText?:
+    | ((text: string, sourceEnvironmentId?: EnvironmentId) => ReactNode)
+    | undefined;
   readonly formatTime?: ((epochMs: number) => string) | undefined;
   /** A referenced thread's status now, when this machine sees it; else its status at send. */
   readonly threadStatus?: ((threadId: string, environmentId: string) => string | null) | undefined;
@@ -205,7 +207,7 @@ function IncomingMessage(
         <StateLabel message={message} />
       </summary>
       <div className="sws-coordinator-message-body">
-        {message.text.trim() !== "" ? renderText(message.text) : null}
+        {message.text.trim() !== "" ? renderText(message.text, message.peerEnvironmentId) : null}
         {message.userStep ? (
           <p className="sws-coordinator-message-step" role="note">
             {tx("On {machine}: {step}", {

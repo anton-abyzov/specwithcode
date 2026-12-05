@@ -520,6 +520,7 @@ export function filterCommandPaletteGroups(input: {
   isInSubmenu: boolean;
   projectSearchItems: ReadonlyArray<CommandPaletteActionItem>;
   settingsSearchItems?: ReadonlyArray<CommandPaletteActionItem>;
+  settingsSearchPreFiltered?: boolean;
   threadSearchItems: ReadonlyArray<CommandPaletteActionItem>;
 }): CommandPaletteGroup[] {
   const isActionsFilter = input.query.startsWith(">");
@@ -570,6 +571,23 @@ export function filterCommandPaletteGroups(input: {
   }
 
   return searchableGroups.flatMap((group) => {
+    if (group.value === "settings-search" && input.settingsSearchPreFiltered) {
+      const items = group.items
+        .map((item, index) => ({ item, index }))
+        .toSorted(
+          (left, right) =>
+            Number(left.item.secondary ?? false) - Number(right.item.secondary ?? false) ||
+            left.index - right.index,
+        )
+        .map((entry) => entry.item);
+
+      if (items.length === 0) {
+        return [];
+      }
+
+      return [{ value: group.value, label: group.label, items }];
+    }
+
     const items = Arr.filterMap(group.items, (item, index) => {
       const haystack = normalizeSearchText(item.searchTerms.join(" "));
       if (!queryTokens.every((token) => haystack.includes(token))) {

@@ -3394,6 +3394,10 @@ function OpenCommandPaletteDialog(props: {
         ...(item.secondary ? { secondary: true } : {}),
         icon: <SettingsIcon className={ITEM_ICON_CLASS} />,
         run: async () => {
+          if (item.systemSettingsPane !== undefined) {
+            await readLocalApi()?.shell.openSystemSettings(item.systemSettingsPane);
+            return;
+          }
           await navigate({
             to: item.to,
             hash: item.targetId ?? item.id,
@@ -3490,6 +3494,7 @@ function OpenCommandPaletteDialog(props: {
       isInSubmenu: currentView !== null,
       projectSearchItems: projectSearchItems,
       settingsSearchItems,
+      settingsSearchPreFiltered: true,
       threadSearchItems:
         linkedThreadSearch?.linkedThreads && deferredQuery === linkedThreadSearch.query
           ? buildLinkedThreadActionItems({

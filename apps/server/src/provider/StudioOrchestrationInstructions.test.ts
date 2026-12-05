@@ -69,7 +69,10 @@ describe("SpecWithCode orchestration provider instructions", () => {
     // permitted" into the Full Disk Access card instead of a text blocker.
     // The SpecWeave setup sentence (about 25 tokens) raises the setup card
     // instead of planting an increment where SpecWeave is not set up (1396).
-    assert.isAtMost(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS.length, 3_205);
+    // The no-SSH / Remote Login clause + macOS System Settings deep-link line
+    // (about 95 tokens) stop agents asking users to enable SSH between fleet
+    // machines and give one-click allowlisted System Settings links (1670).
+    assert.isAtMost(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS.length, 3_660);
   });
 
   it("asks for thread titles that name the lasting goal and follow a scope change", () => {
@@ -130,9 +133,11 @@ describe("SpecWithCode orchestration provider instructions", () => {
     for (const phrase of [
       "rebuild it when its sources and toolchain are here",
       "`studio_file_transfer`, never SSH, chat or logs",
+      "never ask to enable SSH, Remote Login, Tailscale, AirDrop",
       "the only route for secrets",
       "ahead of a launch or move",
       "your coordinator sends it",
+      "x-apple.systempreferences:",
     ])
       assert.include(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, phrase);
   });
