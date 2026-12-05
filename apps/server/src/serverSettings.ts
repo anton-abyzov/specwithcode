@@ -74,6 +74,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { writeFileStringAtomically } from "./atomicWrite.ts";
 import { makePendingProjectOverrides } from "./serverSettingsPendingOverrides.ts";
+import { migrateThreadModelMode } from "./threadModelModeMigration.ts";
 import { settingsFileEvents } from "./settingsFileWatcher.ts";
 import * as ServerConfig from "./config.ts";
 import { type DeepPartial, deepMerge } from "@specweave-studio/shared/Struct";
@@ -1639,11 +1640,53 @@ const make = Effect.gen(function* () {
         ? simplifyProjectSettingsOverrides(folded, liveProjectIds)
         : folded;
     // Only rewrite a file that decoded cleanly; an untrusted one stays for the user to repair.
-    const migrated = settingsFileTrusted
+    const tokensMoved = settingsFileTrusted
       ? yield* moveInlineBitbucketTokens(simplified)
       : simplified;
+    const migrated =
+      !settingsFileTrusted || tokensMoved.threadModelModeMigrated
+        ? tokensMoved
+        : migrateThreadModelMode(
+            tokensMoved,
+            (yield* sql<{
+              readonly projectId: string;
+              readonly kind: string | null;
+              readonly defaultModelSelection: string | null;
+            }>`
+              SELECT
+                project_id AS "projectId",
+                json_extract(workspace_settings_json, '$.kind') AS "kind",
+                default_model_selection_json AS "defaultModelSelection"
+              FROM projection_projects
+              WHERE deleted_at IS NULL
+            `.pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ServerSettingsError({
+                    settingsPath,
+                    operation: "read-project-settings",
+                    cause,
+                  }),
+              ),
+            )).map((row) => ({
+              projectId: ProjectId.make(row.projectId),
+              kind: row.kind,
+              defaultModelSelection:
+                row.defaultModelSelection === null
+                  ? null
+                  : Option.getOrNull(decodeModelSelectionJson(row.defaultModelSelection)),
+            })),
+          );
     if (migrated !== loaded) {
-      yield* writeSettingsAtomically(migrated, false);
+      // Best effort: a file this server cannot write back still loads, and the
+      // next load repeats the idempotent migrations.
+      yield* writeSettingsAtomically(migrated, false).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("failed to write migrated settings back to settings.json", {
+            cause: error.cause,
+          }),
+        ),
+      );
     }
     return migrated;
   });

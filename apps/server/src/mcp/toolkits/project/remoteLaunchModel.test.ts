@@ -92,6 +92,8 @@ const pick = (
             Layer.mock(ServerSettings.ServerSettingsService)({
               getSettings: Effect.succeed({
                 ...DEFAULT_SERVER_SETTINGS,
+                // Explicit one-model mode, as the 1653 migration leaves pinned projects.
+                threadModelMode: "model",
                 projectSettingsOverrides: { [projectId]: overrides },
               } as never),
             }),

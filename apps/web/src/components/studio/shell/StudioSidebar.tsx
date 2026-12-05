@@ -187,6 +187,7 @@ import { canRenameChat, checkChatTitle } from "../../../studio/threadTitles";
 import { ModelBadgeMark, useProviderEntriesByEnvironment } from "./ModelBadge";
 import { fallbackReason } from "../../chat/ModelStateTag";
 import { QuotaAlerts } from "../../usage/alerts/QuotaAlertBanner";
+import { TracksMigrationPrompt } from "../../settings/TracksMigrationPrompt";
 import { SidebarChatRow } from "./SidebarChatRow";
 import {
   designsProjectId,
@@ -1072,6 +1073,7 @@ export default function StudioSidebar() {
           </div>
 
           <QuotaAlerts onOpen={closeMobile} projects={boostProjects} />
+          <TracksMigrationPrompt projects={boostProjects} />
 
           <div className="sws-side-section" role="group" aria-labelledby="sws-side-projects">
             <div className="sws-side-heading">

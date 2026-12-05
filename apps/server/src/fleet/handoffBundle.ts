@@ -15,6 +15,7 @@ import {
   type ProjectId,
   type RuntimeMode,
   type ServerSettings,
+  type ThreadModelMode,
 } from "@specweave-studio/contracts";
 import { normalizeMachineNickname } from "@specweave-studio/shared/machineNicknames";
 import { stringifyJson } from "../json.ts";
@@ -162,6 +163,7 @@ export const destinationModelPolicy = (
     ServerSettings,
     | "defaultModelSelection"
     | "defaultRuntimeMode"
+    | "threadModelMode"
     | "providerLimitAction"
     | "providerLimitExcludedModels"
     | "providerLimitSwitchAtPercent"
@@ -169,9 +171,16 @@ export const destinationModelPolicy = (
   >,
   own: ServerSettings["projectSettingsOverrides"][ProjectId] | undefined,
   carriedMode: RuntimeMode | undefined,
+  carriedThreadModelMode?: ThreadModelMode | undefined,
 ) => ({
   defaultModelSelection: resolved.defaultModelSelection,
   defaultRuntimeMode: carriedMode ?? resolved.defaultRuntimeMode,
+  // The mode the project ran in on the source; an older bundle carries none
+  // and the write pins this machine's resolved mode, kept explicit so the
+  // 1653 default flip cannot change it later. A copy moving back keeps its own.
+  ...(own?.threadModelMode !== undefined
+    ? {}
+    : { threadModelMode: carriedThreadModelMode ?? resolved.threadModelMode }),
   ...(own?.providerLimitAction !== undefined
     ? {}
     : {

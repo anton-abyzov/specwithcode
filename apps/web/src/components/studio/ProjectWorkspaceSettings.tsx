@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type ReactNode,
   type RefObject,
 } from "react";
 import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
@@ -75,6 +76,7 @@ import { AdversarialReviewSettings } from "../settings/AdversarialReviewSettings
 import { AdvisorSettings } from "../settings/AdvisorSettings";
 import { RecommendedModelProviders } from "../settings/RecommendedModelProviders";
 import { ThreadModelModeSetting } from "../settings/ThreadModelModeSetting";
+import { useScopedSettings } from "../settings/useScopedSettings";
 import { SettingsScopeProvider } from "../settings/SettingsScopeContext";
 import { SettingsSection } from "../settings/settingsLayout";
 import { ProjectOverrides } from "../settings/ProjectOverrides";
@@ -147,6 +149,12 @@ function useSettingsRowJump(body: RefObject<HTMLElement | null>, tab: ProjectSet
 // The usage limit rows edit this project's overrides only; there is no scope picker here.
 const keepProjectScope = () => {};
 const isEnvironmentEntryRef = Schema.is(ProjectEnvironmentEntryRefSchema);
+
+/** The scoped thread-model mode, read inside the provider so the gate matches the row above. */
+function ScopedUsesTracks({ children }: { children: (usesTracks: boolean) => ReactNode }) {
+  const usesTracks = useScopedSettings((settings) => settings.threadModelMode === "tracks");
+  return <>{children(usesTracks)}</>;
+}
 
 export function ProjectWorkspaceSettings({
   project,
@@ -257,10 +265,6 @@ export function ProjectWorkspaceSettings({
   const effectiveWorker = hostConfig?.settings
     ? projectThreadModel(hostConfig.settings, project.id, project)
     : project.defaultModelSelection;
-  const usesTracks =
-    hostConfig?.settings !== undefined &&
-    resolveProjectSettings(hostConfig.settings, project.id, project).settings.threadModelMode ===
-      "tracks";
   const [workerEdit, setWorker] = useState<ModelSelection | null | undefined>(undefined);
   const worker = workerEdit === undefined ? (effectiveWorker ?? null) : workerEdit;
   // What the coordinator runs on while no override is saved, in the same order as the
@@ -642,68 +646,73 @@ export function ProjectWorkspaceSettings({
                       the chain under it. */}
                   <SettingsScopeProvider search={limitScope} onChange={keepProjectScope}>
                     <ThreadModelModeSetting />
-                    {usesTracks ? (
-                      <>
-                        <p className="project-muted">
-                          {say(
-                            "Threads the coordinator starts, including the ones a routine needs, start on the top model of their track and move down the list when it runs out. Daily is regular work, Complex the hardest work, Review the adversarial reviewer.",
-                          )}
-                        </p>
-                        {/* One place for this project's models: the top of a track is where a
+                    {/* Gated by the scoped value the row above shows, so the two never disagree. */}
+                    <ScopedUsesTracks>
+                      {(usesTracks) =>
+                        usesTracks ? (
+                          <>
+                            <p className="project-muted">
+                              {say(
+                                "Threads the coordinator starts, including the ones a routine needs, start on the top model of their track and move down the list when it runs out. Daily is regular work, Complex the hardest work, Review the adversarial reviewer.",
+                              )}
+                            </p>
+                            {/* One place for this project's models: the top of a track is where a
                             thread starts and the rest are its fallbacks. */}
-                        <ModelTracksSettings sources={false} />
-                        <SettingsSection
-                          id="project-provider-limits"
-                          title="When a limit hits"
-                          className="pt-3"
-                        >
-                          <ProviderLimitSettings part="policy" />
-                        </SettingsSection>
-                        <FoldedSettingsSection
-                          id="project-model-advanced"
-                          title="Advanced"
-                          summary="Custom fallback order, exclusions, spending, review depth"
-                        >
-                          <SettingsGroup>
-                            <ProviderLimitSettings part="advanced" tracks />
-                            <AdversarialReviewSettings part="depth" />
-                          </SettingsGroup>
-                        </FoldedSettingsSection>
-                      </>
-                    ) : (
-                      <>
-                        <ProjectModels
-                          environmentId={project.environmentId}
-                          label={say("Recommended model for threads")}
-                          title={say("Model for new threads")}
-                          value={worker}
-                          onChange={(v) => change(setWorker, v)}
-                          disabled={disabled}
-                        />
-                        <p className="project-muted">
-                          {say(
-                            "Threads the coordinator starts, including the ones a routine needs, run on this model, on whichever provider serving it has room.",
-                          )}
-                        </p>
-                        {/* One chain under the models it guards: the same model elsewhere, then the
+                            <ModelTracksSettings sources={false} />
+                            <SettingsSection
+                              id="project-provider-limits"
+                              title="When a limit hits"
+                              className="pt-3"
+                            >
+                              <ProviderLimitSettings part="policy" />
+                            </SettingsSection>
+                            <FoldedSettingsSection
+                              id="project-model-advanced"
+                              title="Advanced"
+                              summary="Custom fallback order, exclusions, spending, review depth"
+                            >
+                              <SettingsGroup>
+                                <ProviderLimitSettings part="advanced" tracks />
+                                <AdversarialReviewSettings part="depth" />
+                              </SettingsGroup>
+                            </FoldedSettingsSection>
+                          </>
+                        ) : (
+                          <>
+                            <ProjectModels
+                              environmentId={project.environmentId}
+                              label={say("Recommended model for threads")}
+                              title={say("Model for new threads")}
+                              value={worker}
+                              onChange={(v) => change(setWorker, v)}
+                              disabled={disabled}
+                            />
+                            <p className="project-muted">
+                              {say(
+                                "Threads the coordinator starts, including the ones a routine needs, run on this model, on whichever provider serving it has room.",
+                              )}
+                            </p>
+                            {/* One chain under the models it guards: the same model elsewhere, then the
                         rules for another model, then recovery for a thread that stops anyway. */}
-                        <SettingsSection
-                          id="project-provider-limits"
-                          title="When a model runs out"
-                          className="pt-3"
-                        >
-                          <RecommendedModelProviders model={worker} />
-                          <ProviderLimitSettings />
-                        </SettingsSection>
-                        <SettingsSection
-                          id="project-adversarial-review"
-                          title="Adversarial review"
-                          className="pt-3"
-                        >
-                          <AdversarialReviewSettings />
-                        </SettingsSection>
-                      </>
-                    )}
+                            <SettingsSection
+                              id="project-provider-limits"
+                              title="When a model runs out"
+                              className="pt-3"
+                            >
+                              <RecommendedModelProviders model={worker} />
+                              <ProviderLimitSettings />
+                            </SettingsSection>
+                            <SettingsSection
+                              id="project-adversarial-review"
+                              title="Adversarial review"
+                              className="pt-3"
+                            >
+                              <AdversarialReviewSettings />
+                            </SettingsSection>
+                          </>
+                        )
+                      }
+                    </ScopedUsesTracks>
                     <AdvisorSettings id="project-advisor" className="pt-3" />
                   </SettingsScopeProvider>
                   <label className="project-checkbox">

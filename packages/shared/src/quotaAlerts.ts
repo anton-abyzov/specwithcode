@@ -194,6 +194,8 @@ export interface TrackAccountPriorityInput {
   readonly sourceOrder?: ReadonlyArray<ProviderInstanceId> | null | undefined;
   readonly threadModelMode?: "tracks" | "model" | undefined;
   readonly defaultModelSelection?: ModelSelection | null | undefined;
+  /** Models projects pinned: each resolved to `"model"` with its own selection. */
+  readonly pinnedModelSelections?: ReadonlyArray<ModelSelection> | undefined;
   readonly now?: number | undefined;
 }
 
@@ -237,6 +239,11 @@ export function trackAccountPriorities(input: TrackAccountPriorityInput): Map<st
     };
     if (input.threadModelMode === "model" && input.defaultModelSelection != null) {
       record(input.defaultModelSelection, PINNED_MODEL_BAND);
+    }
+    // A project pinned to one model keeps its account in the top band even
+    // when the machine itself runs on tracks.
+    for (const selection of input.pinnedModelSelections ?? []) {
+      record(selection, PINNED_MODEL_BAND);
     }
     const lanes = launchTrackLanes(input.modelLanes, providers, input.sourceOrder, input.now);
     for (const [index, entry] of lanes.routine.entries()) {

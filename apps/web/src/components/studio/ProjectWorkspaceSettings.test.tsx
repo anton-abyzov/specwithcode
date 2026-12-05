@@ -12,6 +12,7 @@ import {
   findProjectSettingsAnchor,
   PROJECT_SETTINGS_SEARCH_ROWS,
 } from "./projectSettingsSearch.logic";
+import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
 const state = vi.hoisted(() => ({
   update: vi.fn(),
   specweaveSetUp: vi.fn(),
@@ -193,6 +194,17 @@ vi.mock("../settings/SettingsScopeContext", () => ({
   }: React.PropsWithChildren<{ search: { project?: string } }>) => (
     <div data-settings-project={search.project}>{children}</div>
   ),
+}));
+// The scope machinery is mocked away above; resolve from the host settings the
+// harness provides, as the live scope would for this project.
+vi.mock("../settings/useScopedSettings", () => ({
+  useScopedSettings: (selector?: (settings: unknown) => unknown) => {
+    const resolved = resolveProjectSettings(
+      (state.hostSettings ?? DEFAULT_SERVER_SETTINGS) as typeof DEFAULT_SERVER_SETTINGS,
+      "project" as Parameters<typeof resolveProjectSettings>[1],
+    ).settings;
+    return selector ? selector(resolved) : resolved;
+  },
 }));
 vi.mock("../settings/settingsLayout", () => ({
   SettingsSection: ({ title, children }: React.PropsWithChildren<{ title: string }>) => (
@@ -551,6 +563,11 @@ describe("project folder placement", () => {
     expect(text.indexOf("Use worktrees")).toBeLessThan(text.indexOf("Goal"));
   });
   it("says topics and Percy for the personal assistant, threads and the coordinator for a project", async () => {
+    // Both carry the explicit "model" the 1653 migration (or seed) writes.
+    state.hostSettings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      projectSettingsOverrides: { project: { threadModelMode: "model" } },
+    };
     await render("general", true, { kind: "personal" });
     const aide = container.textContent ?? "";
     for (const text of [
@@ -582,6 +599,11 @@ describe("project folder placement", () => {
   });
   it("lists the General search rows in the order the tab renders them", async () => {
     state.fleet = twoMachineFleet();
+    // The worker-model row only renders on a one-model project.
+    state.hostSettings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      projectSettingsOverrides: { project: { threadModelMode: "model" } },
+    };
     await render("general", true, { kind: "code" });
     const rows = PROJECT_SETTINGS_SEARCH_ROWS.filter((row) => row.tab === "general");
     const anchors = rows.map((row) => {
@@ -599,6 +621,11 @@ describe("project folder placement", () => {
     expect(rendered.map((index) => rows[index]!.id)).toEqual(rows.map((row) => row.id));
   });
   it("finds Percy's renamed model and auto-continue rows from settings search", async () => {
+    // Percy always runs one model; seed writes it explicitly.
+    state.hostSettings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      projectSettingsOverrides: { project: { threadModelMode: "model" } },
+    };
     await render("general", true, { kind: "personal" });
     for (const id of ["project-coordinator-model", "project-worker-model", "project-auto-resume"]) {
       const row = PROJECT_SETTINGS_SEARCH_ROWS.find((candidate) => candidate.id === id)!;
@@ -737,6 +764,11 @@ describe("project settings and memory", () => {
     expect(container.textContent).toContain("No override saved");
   });
   it("keeps the fallback chain in one card under the model pickers", async () => {
+    // The chain card belongs to the one-model UI.
+    state.hostSettings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      projectSettingsOverrides: { project: { threadModelMode: "model" } },
+    };
     await render("general");
     const scopes = [...container.querySelectorAll("[data-settings-project]")];
     expect(scopes.map((scoped) => scoped.getAttribute("data-settings-project"))).toEqual(["atlas"]);
@@ -764,7 +796,11 @@ describe("project settings and memory", () => {
     state.hostSettings = {
       ...DEFAULT_SERVER_SETTINGS,
       projectSettingsOverrides: {
-        project: { defaultModelSelection: { instanceId: "codex", model: "codex-override" } },
+        // The 1653 migration writes the explicit mode beside the pinned model.
+        project: {
+          threadModelMode: "model",
+          defaultModelSelection: { instanceId: "codex", model: "codex-override" },
+        },
       },
     };
     await render();

@@ -56,6 +56,8 @@ const settingsPreferring = (
   Option.some({
     getSettings: Effect.succeed({
       ...DEFAULT_SERVER_SETTINGS,
+      // Explicit one-model mode, as the 1653 migration leaves pinned projects.
+      threadModelMode: "model",
       projectSettingsOverrides: {
         [projectId]: {
           learnedModelPreferences: [

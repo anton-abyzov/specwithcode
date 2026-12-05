@@ -409,6 +409,7 @@ function LiveQuotaAlerts({
   const defaultModelProviders = usePrimarySettings((settings) => settings.defaultModelProviders);
   const threadModelMode = usePrimarySettings((settings) => settings.threadModelMode);
   const defaultModelSelection = usePrimarySettings((settings) => settings.defaultModelSelection);
+  const projectOverrides = usePrimarySettings((settings) => settings.projectSettingsOverrides);
   const subscriptionTargets = usePrimarySettings((settings) => settings.subscriptionTargets);
   const updateSettings = useUpdatePrimarySettings();
   const here = usePrimaryEnvironmentId();
@@ -480,6 +481,13 @@ function LiveQuotaAlerts({
     sourceOrder: defaultModelProviders,
     threadModelMode,
     defaultModelSelection,
+    // Projects pinned to one model while the machine runs on tracks: their
+    // accounts still rank in the pinned band (1653 AC-07).
+    pinnedModelSelections: Object.values(projectOverrides ?? {}).flatMap((entry) => {
+      const mode = entry.threadModelMode ?? threadModelMode;
+      const selection = entry.defaultModelSelection ?? defaultModelSelection;
+      return mode === "model" && selection != null ? [selection] : [];
+    }),
     now,
   });
   const allAlerts = quotaAlerts(rows, early, now, expected, {
