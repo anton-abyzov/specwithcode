@@ -902,6 +902,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                       copilotPinnedLogin = undefined;
                     }),
                     Ref.set(copilotAccountWarning, undefined),
+                    Ref.set(copilotAccountMissing, undefined),
                     Ref.set(copilotConfigLogin, signedIn.login),
                     signedIn.fromEnvironmentToken
                       ? Effect.void
