@@ -326,15 +326,25 @@ describe("acpProviderOptionDescriptors", () => {
         modeState: undefined,
       });
 
-    for (const descriptors of [
-      copilot("claude-opus-5.5", ["low", "medium", "high", "xhigh", "max"]),
-      copilot("gemini-4-neon", ["low", "medium", "high", "xhigh"]),
-    ]) {
+    for (const [descriptors, expected] of [
+      [
+        copilot("claude-opus-5.5", ["low", "medium", "high", "xhigh", "max"]),
+        ["low", "medium", "high", "xhigh", "max"],
+      ],
+      [
+        copilot("gemini-4-neon", ["low", "medium", "high", "xhigh"]),
+        ["low", "medium", "high", "xhigh"],
+      ],
+    ] as const) {
       expect(descriptors.map((descriptor) => descriptor.id)).toEqual([
         "mode",
         "reasoning_effort",
         "contextTier",
       ]);
+      const effort = descriptors.find((descriptor) => descriptor.id === "reasoning_effort");
+      expect(effort?.type === "select" && effort.options.map((option) => option.id)).toEqual(
+        expected,
+      );
       expect(descriptors.some((descriptor) => descriptor.type === "boolean")).toBe(false);
       expect(missingCommonOptions(descriptors)).toContain("Fast mode");
       expect(missingCommonOptions(descriptors)).not.toContain("Effort");
