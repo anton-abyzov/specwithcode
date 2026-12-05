@@ -114,7 +114,8 @@ export function ProjectPlan({
   const [error, setError] = useState<string | null>(null);
   const [closeWarning, setCloseWarning] = useState(false);
   const [configure, setConfigure] = useState(false);
-  const [root, setRoot] = useState(project.workspaceRoot);
+  // The SpecWeave root field starts empty for a project with no folder; Save waits for a path.
+  const [root, setRoot] = useState(project.workspaceRoot ?? "");
   const [increment, setIncrement] = useState("");
   const [discard, setDiscard] = useState(false);
   const replace = useAtomCommand(projectWorkspace.planReplace, { reportFailure: false });
@@ -466,7 +467,10 @@ export function ProjectPlan({
                   <>
                     {snapshot.native.spec ? (
                       <section className="project-plan-spec">
-                        <ChatMarkdown text={snapshot.native.spec} cwd={project.workspaceRoot} />
+                        <ChatMarkdown
+                          text={snapshot.native.spec}
+                          cwd={project.workspaceRoot ?? undefined}
+                        />
                       </section>
                     ) : (
                       <div className="project-plan-empty">
@@ -606,8 +610,24 @@ export function ProjectPlan({
                               {task.verification && (
                                 <>
                                   <p>
-                                    Runs on this host in <code>{project.workspaceRoot}</code> only
-                                    when you request it.
+                                    {project.workspaceRoot === null ? (
+                                      <>
+                                        This project has no folder: it runs on this host in the
+                                        project&apos;s app folder
+                                        {project.managedWorkspaceRoot ? (
+                                          <>
+                                            {" "}
+                                            <code>{project.managedWorkspaceRoot}</code>
+                                          </>
+                                        ) : null}{" "}
+                                        only when you request it.
+                                      </>
+                                    ) : (
+                                      <>
+                                        Runs on this host in <code>{project.workspaceRoot}</code>{" "}
+                                        only when you request it.
+                                      </>
+                                    )}
                                   </p>
                                   <pre>
                                     {[task.verification.executable, ...task.verification.args]
@@ -700,7 +720,10 @@ export function ProjectPlan({
                         {snapshot.external.specPath}
                       </p>
                       <section className="project-plan-spec">
-                        <ChatMarkdown text={snapshot.external.spec} cwd={project.workspaceRoot} />
+                        <ChatMarkdown
+                          text={snapshot.external.spec}
+                          cwd={project.workspaceRoot ?? undefined}
+                        />
                       </section>
                       <p className="project-notice">
                         External ledger statuses are reported by their owners. SpecWithCode has not

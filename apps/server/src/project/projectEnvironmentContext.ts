@@ -66,7 +66,9 @@ export function repositoryContextLines(discovery: ProjectRepositoryDiscovery | n
  */
 export function projectEnvironmentContext(input: {
   readonly kind: string;
-  readonly workspaceRoot: string;
+  /** Null when the project has no folder; its threads then run in `managedWorkspaceRoot`. */
+  readonly workspaceRoot: string | null;
+  readonly managedWorkspaceRoot?: string | undefined;
   readonly environment: ProjectEnvironmentSettings;
   readonly discovery: ProjectRepositoryDiscovery | null;
   readonly usesWorktrees: boolean | null;
@@ -77,9 +79,14 @@ export function projectEnvironmentContext(input: {
   const locations = stringifyJson({
     kind: input.kind,
     workspaceRoot: input.workspaceRoot,
+    ...(input.workspaceRoot === null && input.managedWorkspaceRoot !== undefined
+      ? {
+          noFolder: `No folder is attached. Threads run in the project's app folder ${input.managedWorkspaceRoot}, without Git, Board or worktrees; files made there stay with the project. Attach a folder or repository for code work.`,
+        }
+      : {}),
     ...input.environment,
     additionalFolders: input.environment.additionalFolders.filter(
-      (folder) => !inside(input.workspaceRoot, folder),
+      (folder) => input.workspaceRoot === null || !inside(input.workspaceRoot, folder),
     ),
     repositories: input.environment.repositories.filter(
       (repository) => !redundant.has(repository.id),

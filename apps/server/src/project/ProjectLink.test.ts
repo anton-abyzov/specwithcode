@@ -116,7 +116,7 @@ describe("ProjectLink", () => {
     });
     pair.m3.projects.set(pair.joining.projectId, {
       ...pair.m3.projects.get(pair.joining.projectId)!,
-      ...joiningIcon(pair.m3.projects.get(pair.joining.projectId)!.workspaceRoot),
+      ...joiningIcon(pair.m3.projects.get(pair.joining.projectId)!.workspaceRoot!),
     });
     const prepared = await pair.m4.run((service) =>
       service.prepare({ operationId, projectId: pair.kept.projectId, joining: pair.joining }),
@@ -588,7 +588,7 @@ describe("ProjectLink", () => {
 
   it("fingerprints a project or a folder, never both", async () => {
     const pair = legacyPair();
-    const root = pair.m4.projects.get(pair.kept.projectId)!.workspaceRoot;
+    const root = pair.m4.projects.get(pair.kept.projectId)!.workspaceRoot!;
     const byProject = await pair.m4.run((service) =>
       service.fingerprint({ projectId: pair.kept.projectId }),
     );
@@ -610,6 +610,25 @@ describe("ProjectLink", () => {
         )
       ).code,
     ).toBe("invalid");
+  });
+
+  it("refuses to fingerprint or prepare a link for a project with no folder", async () => {
+    const pair = legacyPair();
+    pair.m4.projects.set(pair.kept.projectId, {
+      ...pair.m4.projects.get(pair.kept.projectId)!,
+      workspaceRoot: null,
+    });
+    const fingerprinted = await pair.m4.fails(
+      pair.m4.run((service) => service.fingerprint({ projectId: pair.kept.projectId })),
+    );
+    expect(fingerprinted.code).toBe("invalid");
+    expect(fingerprinted.message).toContain("This project has no folder. Attach a folder first.");
+    const prepared = await pair.m4.fails(
+      pair.m4.run((service) =>
+        service.prepare({ operationId, projectId: pair.kept.projectId, joining: pair.joining }),
+      ),
+    );
+    expect(prepared.message).toContain("This project has no folder.");
   });
 
   it("recomputes a digest only when a note, goal or instructions change", async () => {

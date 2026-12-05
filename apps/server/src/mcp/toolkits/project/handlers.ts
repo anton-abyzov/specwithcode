@@ -637,9 +637,19 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           message: "The project was not found.",
         });
       yield* assertProjectInGrant(yield* workGrantOf(context), project);
+      const setupFolder = project.workspaceRoot;
+      if (setupFolder === null)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            "This project has no folder. Attach a folder or repository first; SpecWeave is set up inside it.",
+        });
       const { stateDir } = yield* ServerConfig.ServerConfig;
       return yield* Effect.promise(() =>
-        requestSpecweaveSetup(setupTargetOf(project, context.caller, stateDir), input),
+        requestSpecweaveSetup(
+          setupTargetOf({ ...project, workspaceRoot: setupFolder }, context.caller, stateDir),
+          input,
+        ),
       );
     }),
   ),
@@ -814,9 +824,15 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               message: "The project was not found.",
             });
           const repository = input.workspaceStrategy.repository;
-          let worktreeOwner = { cwd: project.workspaceRoot, label: "the project's" };
+          if (project.workspaceRoot === null)
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "This project has no folder, so it has no worktrees to use.",
+            });
+          const folderProject = { ...project, workspaceRoot: project.workspaceRoot };
+          let worktreeOwner = { cwd: folderProject.workspaceRoot, label: "the project's" };
           if (repository !== undefined) {
-            const resolved = ThreadLaunch.resolveLaunchRepository(project, repository);
+            const resolved = ThreadLaunch.resolveLaunchRepository(folderProject, repository);
             if (!resolved.ok)
               return yield* new OrchestratorMcpFailure({
                 code: "invalid_request",
@@ -850,21 +866,26 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         // worktree, as delegate_task and create_threads do. A bad ref launches nothing.
         const strategy = launchStrategy;
         const { stateDir } = yield* ServerConfig.ServerConfig;
+        // Plans live in an attached folder: a project with no folder launches without one.
+        const planProject =
+          project === undefined || project.workspaceRoot === null
+            ? undefined
+            : { ...project, workspaceRoot: project.workspaceRoot };
         const incrementResolution =
-          project === undefined
+          planProject === undefined
             ? ({ ok: true, value: {} } as const)
             : yield* Effect.promise(async () =>
                 resolveLaunchIncrement({
-                  workspaceRoot: project.workspaceRoot,
+                  workspaceRoot: planProject.workspaceRoot,
                   worktreePath:
                     strategy?.type === "existing_worktree" ? strategy.worktreePath : null,
                   fallbackWorktreePath:
-                    strategy?.type === "worktree" && caller?.projectId === project.id
+                    strategy?.type === "worktree" && caller?.projectId === planProject.id
                       ? (caller.worktreePath ?? null)
                       : null,
                   ref: input.increment,
                   caller:
-                    caller === undefined || caller.projectId !== project.id
+                    caller === undefined || caller.projectId !== planProject.id
                       ? null
                       : {
                           threadId: caller.id,
@@ -874,7 +895,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                         },
                   isCoordinator,
                   specweaveDeclined: await launchPlansWithoutSpecweave(
-                    setupTargetOf(project, caller, stateDir),
+                    setupTargetOf(planProject, caller, stateDir),
                   ),
                 }),
               );
@@ -885,13 +906,13 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           });
         const increment = incrementResolution.value;
         // "new" without SpecWeave: a card for the user instead of a thread (1396).
-        if (project !== undefined && increment.needsSpecweave === true)
+        if (planProject !== undefined && increment.needsSpecweave === true)
           return yield* Effect.promise(() =>
-            specweaveNeededLaunch(setupTargetOf(project, caller, stateDir)),
+            specweaveNeededLaunch(setupTargetOf(planProject, caller, stateDir)),
           );
-        if (project !== undefined && increment.raiseSetupCard === true)
+        if (planProject !== undefined && increment.raiseSetupCard === true)
           yield* Effect.promise(() =>
-            raiseSetupCardBeside(setupTargetOf(project, caller, stateDir)),
+            raiseSetupCardBeside(setupTargetOf(planProject, caller, stateDir)),
           );
         // A provider named without a model gets its tier model; an explicit one wins, with its
         // Tracks row's Ultracode (a launch sent from elsewhere has the sender's); else picks below.
@@ -1063,16 +1084,17 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           input.workspaceStrategy?.type === "worktree" &&
           project !== undefined &&
           scratchProjectId === undefined &&
-          !(yield* projectWantsWorktrees(project));
+          (project.workspaceRoot === null ||
+            !(yield* projectWantsWorktrees({ ...project, workspaceRoot: project.workspaceRoot })));
         // A root launch only records a branch, so naming one there would claim a
         // checkout that never happens; the agent switches branches itself.
         const workspace = declinedWorktree
           ? { strategy: { type: "root" as const }, notice: WORKTREE_OFF_NOTICE }
           : launchStrategy !== undefined
             ? { strategy: launchStrategy }
-            : project === undefined || scratchProjectId !== undefined
+            : planProject === undefined || scratchProjectId !== undefined
               ? { strategy: { type: "root" as const } }
-              : yield* projectLaunchWorkspace(project, increment.increment);
+              : yield* projectLaunchWorkspace(planProject, increment.increment);
         const workspaceStrategy = workspace.strategy;
         const result = yield* ThreadMessageIntake.launchThread({
           commandId,
@@ -1223,10 +1245,13 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               : "capability_denied",
           message: `${PERSONAL_ASSISTANT_PRIVATE_MESSAGE} Another project or machine cannot read the personal assistant.`,
         });
+      const specweaveFolder = result.value.workspaceRoot;
       const specweaveState = yield* Effect.promise(() =>
-        readSpecweaveState(result.value.workspaceRoot, {
-          personal: result.value.workspaceSettings?.kind === "personal",
-        }),
+        specweaveFolder === null
+          ? Promise.resolve("off" as const)
+          : readSpecweaveState(specweaveFolder, {
+              personal: result.value.workspaceSettings?.kind === "personal",
+            }),
       ).pipe(Effect.timeoutOption("3 seconds"));
       return {
         ...(yield* chatSafe(result.value)),
@@ -1391,15 +1416,17 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           });
         const commandId = yield* newCommandId();
         // A folder that is registered keeps its files as they are.
-        const withNote = <A extends { readonly workspaceRoot: string }>(result: A) =>
+        const withNote = <A extends { readonly workspaceRoot: string | null }>(result: A) =>
           Effect.gen(function* () {
+            // A project with no folder has nowhere to set SpecWeave up.
+            if (result.workspaceRoot === null) return result;
             const wanted = input.kind !== "personal" && specweave !== false;
             const note = specweaveCreateNote({
               kind: input.kind,
               asked: specweave,
               skipped: "registered",
               workspaceRoot: result.workspaceRoot,
-              present: wanted ? yield* specweaveIsOn(result.workspaceRoot) : false,
+              present: wanted ? yield* specweaveIsOn(result.workspaceRoot!) : false,
             });
             return note === undefined ? result : { ...result, specweave: note };
           });

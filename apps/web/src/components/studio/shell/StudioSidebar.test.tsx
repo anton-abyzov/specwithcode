@@ -34,12 +34,12 @@ const state = vi.hoisted(() => ({
   groups: [] as Array<{
     projectKey: string;
     displayName: string;
-    workspaceRoot?: string;
+    workspaceRoot?: string | null;
     memberProjects: Array<{
       environmentId: string;
       id: string;
       title?: string;
-      workspaceRoot?: string;
+      workspaceRoot?: string | null;
       createdAt?: string;
       workspaceSettings?:
         | {

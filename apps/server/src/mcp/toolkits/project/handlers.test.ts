@@ -738,7 +738,7 @@ it.effect("starts a project from just a title when workspaceRoot is omitted", ()
       Layer.mock(Project.ProjectService)({
         create: (input) =>
           Effect.sync(() => {
-            registered.push(input.workspaceRoot);
+            registered.push(input.workspaceRoot!);
             return { ...createdProject, id: input.projectId, workspaceRoot: input.workspaceRoot };
           }),
         getById: (projectId) =>

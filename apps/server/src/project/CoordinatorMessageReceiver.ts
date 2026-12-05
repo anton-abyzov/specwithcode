@@ -1410,9 +1410,10 @@ export const make = Effect.gen(function* () {
             names(record),
         )
         .toSorted((a, b) => b.updatedAt - a.updatedAt)[0];
-      if (row === undefined) return yield* denied();
+      const reportRoot = authority.project.workspaceRoot;
+      if (row === undefined || reportRoot === null) return yield* denied();
       const page = yield* Effect.tryPromise({
-        try: () => readReportPage(authority.project.workspaceRoot, request.path, request.offset),
+        try: () => readReportPage(reportRoot, request.path, request.offset),
         catch: () =>
           refuse(
             403,

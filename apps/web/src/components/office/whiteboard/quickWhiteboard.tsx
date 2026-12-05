@@ -341,3 +341,8 @@ export function useWhiteboardDeepLink(input: {
   ]);
   return opener.viewer;
 }
+
+/** The deep link as a component, so a page mounts it only when it has a folder for boards. */
+export function WhiteboardDeepLink(props: Parameters<typeof useWhiteboardDeepLink>[0]): ReactNode {
+  return useWhiteboardDeepLink(props);
+}

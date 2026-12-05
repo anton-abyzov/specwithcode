@@ -513,7 +513,7 @@ describe("environment grouping", () => {
       getId: getProjectOrderKey,
       getPreferenceIds: (project) => [
         getProjectOrderKey(project),
-        legacyProjectCwdPreferenceKey(project.workspaceRoot),
+        legacyProjectCwdPreferenceKey(project.workspaceRoot!),
       ],
     });
 

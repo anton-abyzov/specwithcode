@@ -214,7 +214,7 @@ export const make = Effect.gen(function* () {
         return yield* failed("invalid", WORKTREE_SET_HANDOFF_MESSAGE);
       }
       const repositoryPath = yield* Effect.tryPromise({
-        try: () => repositoryPathFor(project.workspaceRoot, cwd),
+        try: () => repositoryPathFor(project.workspaceRoot!, cwd!),
         catch: (cause) =>
           failed("not_a_repository", cause instanceof Error ? cause.message : String(cause)),
       });
@@ -901,7 +901,7 @@ export const make = Effect.gen(function* () {
           : null;
       const branch = yield* Effect.tryPromise(() =>
         keepFencedChanges({
-          cwd: shell.worktreePath ?? project.workspaceRoot,
+          cwd: shell.worktreePath ?? project.workspaceRoot!,
           threadId: shell.id,
           machineLabel: selfLabel,
           handedOverCommit,
@@ -924,27 +924,27 @@ export const make = Effect.gen(function* () {
   const heard = (peer: EnvironmentId, response: HeartbeatResponse) =>
     Effect.gen(function* () {
       const answer = { value: response };
-    for (const continued of answer.value.continued) {
-      const shell = yield* projections
-        .getThreadShell(continued.sourceThreadId)
-        .pipe(Effect.orElseSucceed(() => null));
-      if (shell === null) continue;
-      yield* interruptRun(shell, `This thread continues on ${answer.value.machineLabel}.`);
-      yield* keepChangesAfterFence(shell, peer);
-      yield* fenceSource(
-        shell,
-        peer,
-        {
-          threadId: continued.threadId,
-          machineLabel: answer.value.machineLabel,
-          modelSelection: null,
-          resumed: false,
-          notice: null,
-        },
-        continued.epoch,
-        "handoff",
-      );
-    }
+      for (const continued of answer.value.continued) {
+        const shell = yield* projections
+          .getThreadShell(continued.sourceThreadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        if (shell === null) continue;
+        yield* interruptRun(shell, `This thread continues on ${answer.value.machineLabel}.`);
+        yield* keepChangesAfterFence(shell, peer);
+        yield* fenceSource(
+          shell,
+          peer,
+          {
+            threadId: continued.threadId,
+            machineLabel: answer.value.machineLabel,
+            modelSelection: null,
+            resumed: false,
+            notice: null,
+          },
+          continued.epoch,
+          "handoff",
+        );
+      }
     });
 
   return {

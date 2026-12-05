@@ -85,7 +85,7 @@ export interface PickableEnvironment {
  */
 export function resolvePickableEnvironments(
   current: { readonly environmentId: EnvironmentId; readonly projectId: ProjectId },
-  projects: ReadonlyArray<AssignableProject & { readonly workspaceRoot: string }>,
+  projects: ReadonlyArray<AssignableProject & { readonly workspaceRoot: string | null }>,
   environments: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly label: string;
@@ -100,16 +100,20 @@ export function resolvePickableEnvironments(
   const ownEnvironment = environments.find(
     (environment) => environment.environmentId === current.environmentId,
   );
-  if (own === undefined || !key || ownEnvironment === undefined) return [];
+  // A project with no folder has nowhere to check a branch out.
+  if (own === undefined || own.workspaceRoot === null || !key || ownEnvironment === undefined)
+    return [];
   const others = environments.flatMap((environment) => {
     if (environment.environmentId === current.environmentId) return [];
     // One entry per server, whichever copy comes first: a server holding two worktrees of the
     // repository is still one place to act, and what is being picked here is the server.
     const copy = projects.find(
       (project) =>
-        project.environmentId === environment.environmentId && repositoryKey(project) === key,
+        project.environmentId === environment.environmentId &&
+        project.workspaceRoot !== null &&
+        repositoryKey(project) === key,
     );
-    return copy === undefined
+    return copy === undefined || copy.workspaceRoot === null
       ? []
       : [
           {

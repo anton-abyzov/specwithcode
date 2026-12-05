@@ -51,11 +51,13 @@ export function isPortableProjectFaviconPath(faviconPath: string): boolean {
 export function hasSavedProjectIcon(project: {
   readonly projectIcon?: unknown;
   readonly faviconPath?: string | null | undefined;
-  readonly workspaceRoot: string;
+  readonly workspaceRoot: string | null;
 }): boolean {
   if (project.projectIcon != null) return true;
   if (project.faviconPath == null) return false;
   if (isPortableProjectFaviconPath(project.faviconPath)) return true;
+  // No folder, so no favicon was found in one: a saved path is the owner's choice.
+  if (project.workspaceRoot === null) return true;
   const root = project.workspaceRoot.replaceAll("\\", "/").replace(/\/+$/, "");
   return !project.faviconPath.replaceAll("\\", "/").startsWith(`${root}/`);
 }

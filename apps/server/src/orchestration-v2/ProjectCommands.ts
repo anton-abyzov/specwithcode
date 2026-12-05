@@ -95,7 +95,8 @@ export interface ProjectCreateCommand {
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
   readonly title: string;
-  readonly workspaceRoot: string;
+  /** The folder to attach; null makes a project with no folder. */
+  readonly workspaceRoot: string | null;
   readonly scripts?: ReadonlyArray<ProjectScript>;
   /** Internal handoff seed; public create payloads cannot supply this field. */
   readonly initialWorkerModelSelection?: ModelSelection | null;
@@ -137,7 +138,8 @@ export interface ProjectMetaUpdateCommand {
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
   readonly title?: string;
-  readonly workspaceRoot?: string;
+  /** A folder to attach, or null to detach the folder; absent leaves it as it is. */
+  readonly workspaceRoot?: string | null;
   readonly defaultModelSelection?: ModelSelection | null;
   /** Internal automatic initialization must not replace a concurrent user choice. */
   readonly onlyIfDefaultModelUnset?: boolean;
@@ -723,8 +725,11 @@ export function planProjectCommand(input: {
       }),
     );
   const activeProject = state.project?.deletedAt === null ? state.project : undefined;
-  const requireWorkspaceAvailable = (workspaceRoot: string) =>
-    state.workspaceOwner === undefined || state.workspaceOwner.projectId === command.projectId
+  // A project with no folder owns no folder, so it never conflicts with another.
+  const requireWorkspaceAvailable = (workspaceRoot: string | null) =>
+    workspaceRoot === null ||
+    state.workspaceOwner === undefined ||
+    state.workspaceOwner.projectId === command.projectId
       ? undefined
       : new ProjectWorkspaceConflictError({
           workspaceRoot,

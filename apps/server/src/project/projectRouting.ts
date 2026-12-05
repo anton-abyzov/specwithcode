@@ -36,7 +36,7 @@ export function isWithinFolder(root: string, path: string): boolean {
 /** The assistant's folders that count as access evidence: its own and its approved ones. */
 export function assistantFolders(assistant: RoutingProject): ReadonlyArray<string> {
   return [
-    assistant.workspaceRoot,
+    ...(assistant.workspaceRoot === null ? [] : [assistant.workspaceRoot]),
     ...(assistant.workspaceSettings?.environment.additionalFolders ?? []),
   ];
 }

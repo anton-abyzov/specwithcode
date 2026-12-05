@@ -234,7 +234,8 @@ export function unloadedMachineRefs(
 export interface OrchestratorCopy {
   readonly key: string;
   readonly machine: string;
-  readonly folder: string;
+  /** Null when the project has no folder attached. */
+  readonly folder: string | null;
   /**
    * coordinator: runs its own coordinator. workers: a linked copy that only runs
    * workers. pending: a coordinator move to it is not confirmed yet.

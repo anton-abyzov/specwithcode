@@ -15,7 +15,7 @@ export function chatsProjectRoute(input: {
     | {
         readonly memberProjects: ReadonlyArray<{
           readonly environmentId: string;
-          readonly workspaceRoot: string;
+          readonly workspaceRoot: string | null;
           readonly scratch?: boolean | undefined;
         }>;
       }
@@ -28,6 +28,8 @@ export function chatsProjectRoute(input: {
   let pending = false;
   for (const member of members) {
     if (member.scratch === true) continue;
+    // A project with no folder is never a machine's "No project" folder.
+    if (member.workspaceRoot === null) return "project";
     const root = input.scratchRootFor(member.environmentId);
     if (root !== undefined) {
       if (!isScratchProject(member, root)) return "project";

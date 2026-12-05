@@ -94,9 +94,10 @@ export function rewriteFolder(text: string, from: string, to: string): string {
 
 /** The routine as the kept machine saves it: this copy's folder becomes the kept copy's. */
 export const adaptToKept =
-  (from: string, to: string | undefined) =>
+  (from: string | null, to: string | undefined) =>
   (copy: CoordinatorRoutineCopy): CoordinatorRoutineCopy => {
-    if (to === undefined) return copy;
+    // A project with no folder here names no folder to rewrite.
+    if (to === undefined || from === null) return copy;
     const move = (text: string) => rewriteFolder(text, from, to);
     return {
       ...copy,

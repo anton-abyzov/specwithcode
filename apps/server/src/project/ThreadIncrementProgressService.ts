@@ -332,6 +332,26 @@ export const make = Effect.gen(function* () {
         ),
       );
 
+  /**
+   * The project with its folder: Plans and the Board live in an attached folder, so a
+   * project with no folder is refused with a plain way forward.
+   */
+  const folderProjectOf = (projectId: ThreadIncrementProgressInput["projectId"]) =>
+    projectOf(projectId).pipe(
+      Effect.flatMap((project) =>
+        project.workspaceRoot === null
+          ? Effect.fail(
+              new ProjectWorkspaceError({
+                code: "invalid",
+                projectId,
+                detail:
+                  "This project has no folder. Attach a folder or repository to use Plans and the Board.",
+              }),
+            )
+          : Effect.succeed({ ...project, workspaceRoot: project.workspaceRoot }),
+      ),
+    );
+
   const threadOf = (
     projectId: ThreadIncrementProgressInput["projectId"],
     threadId: ThreadIncrementLinkInput["threadId"],
@@ -900,6 +920,15 @@ export const make = Effect.gen(function* () {
   const read = (input: ThreadIncrementProgressInput) =>
     Effect.gen(function* () {
       const project = yield* projectOf(input.projectId);
+      // A project with no folder has no Board yet.
+      if (project.workspaceRoot === null)
+        return {
+          projectId: input.projectId,
+          threads: [],
+          specweave: false,
+          specweaveState: "off" as const,
+        };
+      const folder = project.workspaceRoot;
       const ids = [...new Set(input.threadIds)].toSorted();
       const links = yield* linksFor(input.projectId, ids);
       const threads = new Map(
@@ -920,10 +949,9 @@ export const make = Effect.gen(function* () {
           evidence: evidenceOf(threadId, children?.get(threadId) ?? []),
         });
       }
-      const threadsRead =
-        sources.length === 0 ? [] : yield* readProgress(project.workspaceRoot, sources);
+      const threadsRead = sources.length === 0 ? [] : yield* readProgress(folder, sources);
       const specweaveState = yield* Effect.promise(() =>
-        readSpecweaveState(project.workspaceRoot, {
+        readSpecweaveState(folder, {
           personal: project.workspaceSettings?.kind === "personal",
         }),
       );
@@ -937,10 +965,7 @@ export const make = Effect.gen(function* () {
             .filter((source) => source.link === undefined && !bound.has(source.threadId))
             .map((source) => [
               source.threadId,
-              [
-                ...(source.worktreePath === null ? [] : [source.worktreePath]),
-                project.workspaceRoot,
-              ],
+              [...(source.worktreePath === null ? [] : [source.worktreePath]), folder],
             ]),
         ),
       );
@@ -980,7 +1005,7 @@ export const make = Effect.gen(function* () {
 
   const listIncrements = (input: ProjectIncrementsListInput) =>
     Effect.gen(function* () {
-      const project = yield* projectOf(input.projectId);
+      const project = yield* folderProjectOf(input.projectId);
       const thread =
         input.threadId === undefined ? null : yield* threadOf(input.projectId, input.threadId);
       // With a thread, also the increments of the folders it planned in itself.
@@ -1013,7 +1038,7 @@ export const make = Effect.gen(function* () {
   /** The project's increments as a board, read from its planning root. */
   const board = (input: ProjectBoardInput) =>
     Effect.gen(function* () {
-      const project = yield* projectOf(input.projectId);
+      const project = yield* folderProjectOf(input.projectId);
       const now = yield* Clock.currentTimeMillis;
       const result = yield* Effect.promise(() =>
         readProjectBoard(project.workspaceRoot, {
@@ -1034,7 +1059,7 @@ export const make = Effect.gen(function* () {
    */
   const boardIncrement = (input: ProjectBoardIncrementInput) =>
     Effect.gen(function* () {
-      const project = yield* projectOf(input.projectId);
+      const project = yield* folderProjectOf(input.projectId);
       const now = yield* Clock.currentTimeMillis;
       const increment = yield* Effect.promise(() =>
         readProjectBoardIncrement(project.workspaceRoot, {
@@ -1100,7 +1125,7 @@ export const make = Effect.gen(function* () {
   /** Guarded board move (`planned`, `active`, `paused`, `done`) on a local increment copy. */
   const boardMove = (input: ProjectBoardMoveInput) =>
     Effect.gen(function* () {
-      const project = yield* projectOf(input.projectId);
+      const project = yield* folderProjectOf(input.projectId);
       const initialBusy = yield* loadActiveBusyState(
         input.projectId,
         project.workspaceRoot,
@@ -1170,7 +1195,7 @@ export const make = Effect.gen(function* () {
 
   const link = (input: ThreadIncrementLinkInput) =>
     Effect.gen(function* () {
-      const project = yield* projectOf(input.projectId);
+      const project = yield* folderProjectOf(input.projectId);
       const thread = yield* threadOf(input.projectId, input.threadId);
       if (input.link.type === "auto") {
         yield* sql`DELETE FROM thread_increment_links WHERE thread_id = ${input.threadId}`;

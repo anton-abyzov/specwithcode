@@ -10,6 +10,7 @@
  * keeps its own MCP entries and sign-ins, which neither the matrix nor this
  * check shows.
  */
+import { runtimeRootOf } from "../ProjectRuntimeRoot.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
 
@@ -201,8 +202,15 @@ export const layerHandlers = WsMcpSignInRpcGroup.middleware(RpcInstrumentation).
       projectId === undefined
         ? Effect.succeed(NodeOS.homedir())
         : projects.get(projectId).pipe(
-            Effect.map((project) =>
-              Option.isSome(project) ? project.value.workspaceRoot : NodeOS.homedir(),
+            Effect.flatMap((project) =>
+              Option.isNone(project)
+                ? Effect.succeed(NodeOS.homedir())
+                : // A project with no folder checks from its app-managed folder. When that
+                  // cannot be made the check reads as for no project: only sign-ins, no agent.
+                  runtimeRootOf({
+                    id: project.value.projectId,
+                    workspaceRoot: project.value.workspaceRoot,
+                  }).pipe(Effect.map((root) => root ?? NodeOS.homedir())),
             ),
             Effect.orElseSucceed(() => NodeOS.homedir()),
           );

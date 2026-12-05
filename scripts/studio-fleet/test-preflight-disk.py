@@ -24,6 +24,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / 'release'))
 
+import additive_migrations  # noqa: E402
 import disk_room  # noqa: E402
 import kept_lines  # noqa: E402
 import preflight_fleet  # noqa: E402
@@ -76,7 +77,7 @@ class RoomReport(unittest.TestCase):
         backup = state_backup.backup_space_needed(home.own, home.home, state_backup._clonefile())[0]
         fallback = int(disk_room.FULL_READ_LINE_FACTOR * LARGEST) + kept_lines.DISK_FLOOR_MARGIN
         self.assertFalse(report['ok'])
-        self.assertEqual(report['fullReadMigrations'], [69])
+        self.assertEqual(report['fullReadMigrations'], additive_migrations.full_read_pending(68))
         self.assertEqual(report['parts'], {'fallback': fallback, 'backup': backup, 'staged': disk_room.STAGED_RELEASE_BYTES})
         self.assertEqual(report['needBytes'], fallback + backup + disk_room.STAGED_RELEASE_BYTES)
         self.assertGreater(report['needBytes'], 34 * GB)  # About 34 GB, as the receipt's floor found out.
@@ -88,11 +89,11 @@ class RoomReport(unittest.TestCase):
         self.assertTrue(line.endswith('SHORT'))
 
     def test_enough_room_without_pending_migrations_is_ok(self):
-        home = Home(self, migration=72, size=DATABASE)
+        home = Home(self, migration=max(additive_migrations.FULL_READ), size=DATABASE)
         with patch.object(os, 'statvfs', fake_statvfs(60 * GB)):
             report = disk_room.room(home.home, 'm4', VERSION, largest=lambda database: self.fail('walked'))
         self.assertTrue(report['ok'])
-        self.assertEqual((report['installedMigration'], report['fullReadMigrations']), (72, []))
+        self.assertEqual((report['installedMigration'], report['fullReadMigrations']), (max(additive_migrations.FULL_READ), []))
         self.assertEqual(report['parts']['fallback'], 0)
         self.assertEqual(report['needBytes'], report['parts']['backup'] + report['parts']['staged'])
 
@@ -201,7 +202,7 @@ class UpdateRoomCommand(unittest.TestCase):
         self.assertFalse(pathlib.Path(str(home.database) + '-shm').exists())
         with patch.object(self.update.update_apply, 'largest_table_bytes', side_effect=AssertionError('snapshot walk')):
             code, report = self.run_room(home, 80 * GB)
-        self.assertEqual((code, report['ok'], report['installedMigration'], report['fullReadMigrations']), (0, True, 68, [69]))
+        self.assertEqual((code, report['ok'], report['installedMigration'], report['fullReadMigrations']), (0, True, 68, additive_migrations.full_read_pending(68)))
         expected = int(disk_room.FULL_READ_LINE_FACTOR * disk_room.largest_table_bytes(home.database)) + kept_lines.DISK_FLOOR_MARGIN
         self.assertEqual(report['parts']['fallback'], expected)
         self.assertLess(expected, kept_lines.DISK_FLOOR_MARGIN + home.database.stat().st_size * 3)
@@ -224,7 +225,7 @@ class StreamedProbe(unittest.TestCase):
         self.assertEqual(result.returncode, 0 if local['ok'] else 1, result.stderr)
         for key in ('identity', 'needBytes', 'freeBytes', 'parts', 'ok', 'fullReadMigrations', 'volume'):
             self.assertEqual(streamed[key], local[key], key)
-        self.assertEqual(streamed['fullReadMigrations'], [69])
+        self.assertEqual(streamed['fullReadMigrations'], additive_migrations.full_read_pending(68))
 
 
 class FleetPreflight(unittest.TestCase):

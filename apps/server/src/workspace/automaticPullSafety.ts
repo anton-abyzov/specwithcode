@@ -20,7 +20,9 @@ export const refreshProjectUpstreams = Effect.fn("refreshProjectUpstreams")(func
     ...new Set(
       projects
         .filter((project) => resolveProjectSettings(settings, project.id).settings.defaultAutoPull)
-        .map((project) => project.workspaceRoot),
+        .map((project) => project.workspaceRoot)
+        // A project with no folder has nothing to pull.
+        .filter((root): root is string => root !== null),
     ),
   ];
   yield* Effect.forEach(

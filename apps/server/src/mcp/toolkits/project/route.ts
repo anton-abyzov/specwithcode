@@ -106,7 +106,9 @@ const evaluate = (
   project: Project,
 ) =>
   Effect.gen(function* () {
-    const real = yield* realPathOrNull(project.workspaceRoot);
+    // A project with no folder is reached through no folder grant.
+    const real =
+      project.workspaceRoot === null ? null : yield* realPathOrNull(project.workspaceRoot);
     const grantedBy = real === null ? null : grantingFolder(folders, real);
     const refusal =
       routeStateRefusal(assistant, project) ?? (grantedBy === null ? "outside_folders" : null);
@@ -165,7 +167,8 @@ export const routeTargets = Effect.fn("mcp.route.targets")(function* () {
           projectId: project.id,
           title: project.title,
           kind: settings?.kind ?? "code",
-          workspaceRoot: project.workspaceRoot,
+          // A target was granted through its folder, so it has one.
+          workspaceRoot: project.workspaceRoot ?? grantedBy!,
           grantedBy: grantedBy!,
           goal:
             goal.length > GOAL_PREVIEW_CHARS ? `${goal.slice(0, GOAL_PREVIEW_CHARS - 1)}…` : goal,

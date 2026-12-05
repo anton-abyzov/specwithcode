@@ -20,7 +20,7 @@ import {
  */
 function mayBeScratchGroup(group: ProjectListGroup): boolean {
   return group.memberProjects.some(
-    (member) => member.workspaceRoot !== undefined && isAppScratchFolder(member.workspaceRoot),
+    (member) => member.workspaceRoot != null && isAppScratchFolder(member.workspaceRoot),
   );
 }
 

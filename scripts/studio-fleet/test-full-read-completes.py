@@ -38,6 +38,9 @@ updater_base = load('full_read_update_base', 'test-update.py')
 page_base = load('full_read_page_base', 'test-update-page-mode.py')
 update = updater_base.update
 CHECKED = sorted(set(additive_migrations.FULL_READ) | set(additive_migrations.REBUILT))
+# FULL_READ migrations that only add columns (069). 078 drops and renames a projection column,
+# which the full read compares by rows, not by added columns.
+WIDENINGS = {69}
 MIGRATIONS_TABLE = ('CREATE TABLE "effect_sql_migrations" (migration_id integer PRIMARY KEY NOT NULL, '
                     'created_at datetime NOT NULL DEFAULT current_timestamp, name VARCHAR(255) NOT NULL)')
 
@@ -86,6 +89,10 @@ def prepare(path, number):
         for table, rows in additive_migrations.FIXTURES[number].items():
             if table in tables:
                 present = columns(db, table)
+                # A smaller fixture table (test-update.py's) gains the columns the migration reads.
+                for column in [column for column in rows[0] if column not in present]:
+                    steps.append(('ALTER TABLE "%s" ADD COLUMN "%s"' % (table, column), []))
+                    present.append(column)
             else:
                 steps.append((table_sql(number, table), []))
                 memory = sqlite3.connect(':memory:')
@@ -170,11 +177,16 @@ class PageModeCompletes(unittest.TestCase):
                     self.assertEqual(result['databasePageProof']['schemaDelta']['migrations'], [number])
                     self.assertEqual(result['databasePageProof']['schemaDelta']['rebuiltRows'],
                                      sum(len(rows) for rows in additive_migrations.FIXTURES[number].values()))
-                    self.assertNotIn('fullReadMigrations', result)
+                    # It needs no full read itself; a later release migration may.
+                    self.assertNotIn(number, result.get('fullReadMigrations', []))
+                    self.assertEqual(result.get('fullReadMigrations', []),
+                                     additive_migrations.full_read_pending(number - 1))
                 else:
                     # The page proof refuses it; the full read it falls back to completes.
                     self.assertIn('schema', result['pageFallback'])
-                    self.assertEqual(result['fullReadMigrations'], [number])
+                    # It and every later full-read migration of the release, in order.
+                    self.assertEqual(result['fullReadMigrations'], additive_migrations.full_read_pending(number - 1))
+                    self.assertEqual(result['fullReadMigrations'][0], number)
                     self.assertEqual(result['rowPreservation'], 'verified-migration')
 
 
@@ -217,7 +229,7 @@ class FullReadCompletes(updater_base.ApplyRecovery):
                 if number in additive_migrations.REBUILT:
                     self.assertEqual(result['after']['databaseCapture']['rebuilt'],
                                      {table: [number, name(number)] for table in additive_migrations.REBUILT[number][1]})
-                else:
+                elif number in WIDENINGS:
                     # A FULL_READ widening names the columns it added to each fixture table.
                     self.assertEqual(sorted(result['migrationAddedColumns']), sorted(additive_migrations.FIXTURES[number]))
                 self.assertEqual(self.restores, [])

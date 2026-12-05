@@ -11,6 +11,7 @@ import {
   RuntimeMode,
   ProviderInteractionMode,
   Project,
+  ProjectStruct,
   ProjectCreatePayload,
   ProjectCreateToolOptions,
   ProjectCreateToolResultFields,
@@ -104,7 +105,7 @@ const ProjectReadTool = Tool.make("studio_project_read", {
     "Read a registered project in this environment, including its workspace and saved scripts. specweaveState says whether SpecWeave is on, unfinished (plans written before setup) or off; for a plan in a project that is not on, call request_specweave_setup.",
   parameters: Schema.Struct({ projectId: ProjectId }),
   success: Schema.Struct({
-    ...Project.fields,
+    ...ProjectStruct.fields,
     /** 1396: on, unfinished or off; older machines leave it out. */
     specweaveState: Schema.optional(SpecweaveState),
   }),
@@ -136,12 +137,12 @@ const ProjectCreateTool = Tool.make("studio_project_create", {
     "Start a project the way the New project dialog does, or register an existing folder. With just title: a new Git repository with a README, an icon and a first commit, in <parentPath>/<slug> (a -2, -3 suffix when taken; the result has the final workspaceRoot), parentPath defaulting to the machine's projects folder such as ~/Projects. A parentPath that already is a project, or holds a project of that name, is used as it is. github:true (or {account}) then publishes a private GitHub repository with that machine's GitHub sign-in; published, repository, publishFailure and publishError say how it went, and a failed publish keeps the project. commitError says why a commit failed; the project exists either way. machine creates it on another machine in the fleet (id or label from studio_machine_list), under that machine's worker grant covering all its projects (parentPath works there; github does not, because publishing uses that machine's own sign-in and is its user's to do): it lives there only, and the result's next is the studio_thread_launch call that starts work there. With workspaceRoot instead, an existing folder is registered (createWorkspaceRootIfMissing makes it); a folder that is already a project returns that project, and defaultModelSelection there is the model the new project's threads start on (a project started from its title takes none: its threads start from the machine's model tracks). existing:true means nothing was made. A new code project starts with SpecWeave unless specweave:false; an existing folder never gets it here, and the result's specweave says \"SpecWeave set up.\" or why not. Clone separately with studio_project_clone when needed. Create a project only for the user's own work. A check, test, acceptance run or fixture rarely needs one: use studio_thread_launch with scratch:true, or a test server with its own home. When a check must drive a real project, pass origin:\"automated\" with its workspaceRoot; the sidebar then lists it under Automated, never among the user's projects. Delete it with studio_project_request when the check ends.",
   parameters: Schema.Struct({
     ...ProjectCreatePayload.fields,
-    workspaceRoot: Schema.optional(ProjectCreatePayload.fields.workspaceRoot),
+    workspaceRoot: Schema.optional(TrimmedNonEmptyString),
     ...ProjectCreateToolOptions.fields,
     ...ProjectCreateSpecweaveOption,
   }),
   success: Schema.Struct({
-    ...Project.fields,
+    ...ProjectStruct.fields,
     ...ProjectCreateToolResultFields,
     ...ProjectCreateSpecweaveResult,
   }),
@@ -274,7 +275,9 @@ const ProjectAddToMachineTool = Tool.make("studio_project_add_to_machine", {
       description: "The project's id on that machine. Pass it as machineProjectId.",
     }),
     title: Schema.String,
-    workspaceRoot: Schema.String,
+    workspaceRoot: Schema.NullOr(Schema.String).annotate({
+      description: "The project's folder on that machine; null when that project has no folder.",
+    }),
     remoteUrl: Schema.optional(
       Schema.String.annotate({ description: "The URL that machine cloned; absent for a copy." }),
     ),

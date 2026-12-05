@@ -46,6 +46,8 @@ export const makeExistingCopyLocks =
       const found = yield* storage(projects.getById(projectId));
       if (Option.isNone(found)) return ids;
       const root = found.value.workspaceRoot;
+      // A project with no folder shares no folder with another; only its own lock is taken.
+      if (root === null) return ids;
       const folders = yield* Effect.forEach(
         manifest === null
           ? [root]
@@ -60,7 +62,8 @@ export const makeExistingCopyLocks =
             other.startsWith(`${own}${path.sep}`),
         );
       for (const other of (yield* storage(projects.snapshot)).projects)
-        if (overlaps(yield* real(other.workspaceRoot))) ids.add(other.id);
+        if (other.workspaceRoot !== null && overlaps(yield* real(other.workspaceRoot)))
+          ids.add(other.id);
       if (manifest === null) return ids;
       // A thread's worktree may sit outside its project's folder.
       const rows = yield* storage(

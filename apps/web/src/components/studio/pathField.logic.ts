@@ -242,7 +242,9 @@ export function folderChoiceState(input: {
       tone: "problem",
     };
   }
-  const project = input.projects.find((entry) => sameFolder(entry.workspaceRoot, input.path));
+  const project = input.projects.find(
+    (entry) => entry.workspaceRoot !== null && sameFolder(entry.workspaceRoot, input.path),
+  );
   if (project !== undefined) {
     return {
       action: "open",

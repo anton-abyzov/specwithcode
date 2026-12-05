@@ -520,7 +520,7 @@ interface ProviderInstanceCardProps {
     | ReadonlyArray<{
         readonly id: ProjectId;
         readonly title: string;
-        readonly workspaceRoot: string;
+        readonly workspaceRoot: string | null;
       }>
     | undefined;
 }

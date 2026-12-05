@@ -580,7 +580,7 @@ describe("linkCandidates", () => {
       },
     });
     const at = (item: EnvironmentProject, updatedAt: string, key = "github.com/acme/app") =>
-      ({ ...item, updatedAt, ...repo(key, item.workspaceRoot) }) as unknown as EnvironmentProject;
+      ({ ...item, updatedAt, ...repo(key, item.workspaceRoot!) }) as unknown as EnvironmentProject;
     const own = at(copy("m4", "local", undefined), "2026-11-01T00:00:00.000Z");
     const all = [
       own,

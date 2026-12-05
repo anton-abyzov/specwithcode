@@ -116,7 +116,8 @@ const offerCaller = Effect.gen(function* () {
   const roots = yield* io(() =>
     realRoots([
       ...covered.flatMap((shell) => [
-        shell.workspaceRoot,
+        // A project with no folder offers no folder of its own.
+        ...(shell.workspaceRoot === null ? [] : [shell.workspaceRoot]),
         ...(shell.workspaceSettings?.environment?.additionalFolders ?? []),
       ]),
       // These hold every project's checkouts, so they belong to a grant over all of them.
@@ -155,7 +156,7 @@ const localRoots = (thread: {
         ...(project === undefined
           ? []
           : [
-              project.workspaceRoot,
+              ...(project.workspaceRoot === null ? [] : [project.workspaceRoot]),
               ...(project.workspaceSettings?.environment?.additionalFolders ?? []),
             ]),
         ...(thread.worktreePath ? [thread.worktreePath] : []),

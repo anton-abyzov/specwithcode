@@ -652,7 +652,9 @@ export const layer: Layer.Layer<
             Effect.map(Option.getOrUndefined),
             Effect.orElseSucceed(() => undefined),
           );
-          if (project === undefined) return undefined;
+          // A worktree of a project with no folder has no repository to come back from.
+          if (project === undefined || project.workspaceRoot === null) return undefined;
+          const workspaceRoot = project.workspaceRoot;
           recreateAttempted = true;
           yield* Effect.logWarning("provider turn start recreating missing worktree", {
             threadId: projection.thread.id,
@@ -663,7 +665,7 @@ export const layer: Layer.Layer<
             threadId: projection.thread.id,
             worktreePath,
             branch,
-            workspaceRoot: project.workspaceRoot,
+            workspaceRoot,
           }).pipe(Effect.provide(worktreeRestoreContext));
         });
         // The cleanup sweep removes a folder under the lease on its resolved and

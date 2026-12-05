@@ -23,6 +23,7 @@ import {
   RunId,
   type RuntimeMode,
   ThreadId,
+  decodeProjectFolderWire,
 } from "@specweave-studio/contracts";
 import {
   formatStudioThreadHref,
@@ -607,7 +608,18 @@ const make = Effect.gen(function* () {
           readable = false;
           break;
         }
-        listed.push(...(result.projects.filter(isRecord) as unknown as Project[]));
+        // A row may come in the wire form (a placeholder folder plus `folderless`).
+        listed.push(
+          ...(result.projects
+            .filter(isRecord)
+            .map((row) =>
+              typeof row.workspaceRoot === "string" || row.workspaceRoot === null
+                ? decodeProjectFolderWire(
+                    row as { id: string; workspaceRoot: string | null; folderless?: boolean },
+                  )
+                : row,
+            ) as unknown as Project[]),
+        );
         if (typeof result.scratchProjectId === "string")
           scratchProjectIds.add(result.scratchProjectId);
         cursor = typeof result.nextCursor === "number" ? result.nextCursor : null;

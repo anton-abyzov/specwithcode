@@ -141,8 +141,10 @@ export function shellStreamItemFromEnrichmentRefresh(input: {
     kind: "snapshot",
     snapshot: {
       ...input.snapshot,
-      projects: input.snapshot.projects.filter((project) =>
-        resolvedRepositoryIdentityRoots.includes(project.workspaceRoot),
+      projects: input.snapshot.projects.filter(
+        (project) =>
+          project.workspaceRoot !== null &&
+          resolvedRepositoryIdentityRoots.includes(project.workspaceRoot),
       ),
       threads: [],
       archivedThreads: [],
@@ -172,8 +174,10 @@ export function shellStreamItemsFromInitialSnapshot(input: {
       kind: "snapshot" as const,
       snapshot: {
         ...input.snapshot,
-        projects: input.snapshot.projects.filter((project) =>
-          input.resolvedRepositoryIdentityRoots.includes(project.workspaceRoot),
+        projects: input.snapshot.projects.filter(
+          (project) =>
+            project.workspaceRoot !== null &&
+            input.resolvedRepositoryIdentityRoots.includes(project.workspaceRoot),
         ),
         threads: [],
         archivedThreads: [],

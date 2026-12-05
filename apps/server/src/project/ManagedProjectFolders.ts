@@ -514,7 +514,11 @@ const make = Effect.gen(function* () {
   const isScratchProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
       Effect.map(
-        Option.exists((project) => isScratchWorkspaceRoot(config.baseDir, project.workspaceRoot)),
+        Option.exists(
+          (project) =>
+            project.workspaceRoot !== null &&
+            isScratchWorkspaceRoot(config.baseDir, project.workspaceRoot),
+        ),
       ),
       // An unreadable project is not Scratch; the launch reports its own
       // project lookup failure.
@@ -932,7 +936,9 @@ const make = Effect.gen(function* () {
     }
     if (input.kind === "personal") {
       const existing = yield* existingAssistant;
-      if (existing) return { projectId: existing.id, workspaceRoot: existing.workspaceRoot };
+      // An assistant is always made in a folder of its own.
+      if (existing && existing.workspaceRoot !== null)
+        return { projectId: existing.id, workspaceRoot: existing.workspaceRoot };
       // Checked before a folder is claimed, so a refusal leaves nothing behind.
       if (!(yield* ProjectService.personalAssistantEnabled))
         return yield* new PersonalAssistantDisabledError();
@@ -947,7 +953,8 @@ const make = Effect.gen(function* () {
         ),
       );
       const current = FirstFeatureSample.activeFirstFeatureSample(listed.projects);
-      if (current !== undefined) {
+      // The sample is always made in a folder of its own.
+      if (current !== undefined && current.workspaceRoot !== null) {
         return { projectId: current.id, workspaceRoot: current.workspaceRoot, existing: true };
       }
       name = FirstFeatureSample.firstFeatureSampleName(
@@ -1077,7 +1084,7 @@ const make = Effect.gen(function* () {
         ),
       );
     if (project.workspaceRoot !== workspaceRoot)
-      return { projectId: project.id, workspaceRoot: project.workspaceRoot };
+      return { projectId: project.id, workspaceRoot: project.workspaceRoot ?? workspaceRoot };
     // An assistant has no repository to draw an icon from, so it gets one that
     // tells it apart in the sidebar. The owner can change it like any icon.
     if (input.kind === "personal") {

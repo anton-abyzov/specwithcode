@@ -1297,7 +1297,9 @@ function OpenCommandPaletteDialog(props: {
         getId: getProjectOrderKey,
         getPreferenceIds: (project) => [
           getProjectOrderKey(project),
-          legacyProjectCwdPreferenceKey(project.workspaceRoot),
+          ...(project.workspaceRoot !== null
+            ? [legacyProjectCwdPreferenceKey(project.workspaceRoot)]
+            : []),
         ],
       }),
     [projectOrder, projects],
@@ -1514,7 +1516,9 @@ function OpenCommandPaletteDialog(props: {
 
   const projectCwdById = useMemo(
     () =>
-      new Map<ProjectId, string>(projects.map((project) => [project.id, project.workspaceRoot])),
+      new Map<ProjectId, string | null>(
+        projects.map((project) => [project.id, project.workspaceRoot]),
+      ),
     [projects],
   );
   const projectByKey = useMemo(
@@ -1728,8 +1732,9 @@ function OpenCommandPaletteDialog(props: {
           const group = projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
           const location = projectEnvironmentLocationById.get(project.environmentId);
           return [
-            ...(group?.memberProjects.flatMap((member) => [member.title, member.workspaceRoot]) ??
-              []),
+            ...(group?.memberProjects.flatMap((member) =>
+              member.workspaceRoot !== null ? [member.title, member.workspaceRoot] : [member.title],
+            ) ?? []),
             ...(location ? [location.label] : []),
           ];
         },
@@ -1752,7 +1757,7 @@ function OpenCommandPaletteDialog(props: {
                 <span className="truncate">{location.label}</span>
               </span>
               <CommandPaletteMetaDot />
-              <span className="truncate">{project.workspaceRoot}</span>
+              <span className="truncate">{project.workspaceRoot ?? "No folder"}</span>
             </span>
           );
         },
@@ -2636,7 +2641,7 @@ function OpenCommandPaletteDialog(props: {
           environmentId,
           input: {
             instanceId: thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId,
-            cwd: thread.worktreePath ?? project.workspaceRoot,
+            cwd: thread.worktreePath ?? project.workspaceRoot ?? undefined,
             fresh: true,
           },
         });
@@ -4761,7 +4766,7 @@ function ProjectSearchDescription(props: {
     readonly label: string;
     readonly machine: EnvironmentMachineKind;
   };
-  readonly workspaceRoot: string;
+  readonly workspaceRoot: string | null;
 }) {
   if (!props.grouped) {
     return (
@@ -4777,7 +4782,7 @@ function ProjectSearchDescription(props: {
           <span className="truncate">{props.location.label}</span>
         </span>
         <CommandPaletteMetaDot />
-        <span className="truncate">{props.workspaceRoot}</span>
+        <span className="truncate">{props.workspaceRoot ?? "No folder"}</span>
       </span>
     );
   }

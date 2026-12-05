@@ -75,7 +75,7 @@ import { makeFenceSource, makeFollowRepair } from "./handoffFence.ts";
 import * as HandoffFollow from "./handoffFollow.ts";
 import { type HandoffContinueHereOptions, HandoffMode } from "./HandoffMode.ts";
 import { HandoffPeerError, HandoffPeers, layer as HandoffPeersLayer } from "./handoffPeers.ts";
-import { shouldResume } from "./handoffPreflight.ts";
+import { NO_FOLDER_HERE, shouldResume } from "./handoffPreflight.ts";
 import { outgoingReviewLock } from "./handoffReviewLock.ts";
 import * as Resume from "./handoffResume.ts";
 import { HandoffReceiver, type HandoffRefusal, type ReceiverCaller } from "./HandoffReceiver.ts";
@@ -324,6 +324,8 @@ export const make = Effect.gen(function* () {
       if (isPersonalAssistantProject(project.workspaceSettings)) {
         return yield* failed("invalid", PERSONAL_ASSISTANT_PRIVATE_MESSAGE);
       }
+      const projectRoot = project.workspaceRoot;
+      if (projectRoot === null) return yield* failed("invalid", NO_FOLDER_HERE);
       // A worktree set travels whole (HandoffSetMoves); its first member holds the checkpoint.
       const set =
         shell.worktreePath === null
@@ -333,9 +335,9 @@ export const make = Effect.gen(function* () {
               catch: (cause) => failed("failed", cause instanceof Error ? cause.message : ""),
             });
       if (set !== null && !moving) return yield* failed("invalid", SET_COPY_ON_HANDOFF);
-      const cwd = set?.[0]?.path ?? shell.worktreePath ?? project.workspaceRoot;
+      const cwd = set?.[0]?.path ?? shell.worktreePath ?? projectRoot;
       const repositoryPath = yield* Effect.tryPromise({
-        try: () => repositoryPathFor(project.workspaceRoot, cwd),
+        try: () => repositoryPathFor(projectRoot, cwd),
         catch: (cause) =>
           failed("not_a_repository", cause instanceof Error ? cause.message : String(cause)),
       });
@@ -417,7 +419,7 @@ export const make = Effect.gen(function* () {
           ? shipped
           : shipSetTo({ peers, receiver, selfCaller }, destination, {
               destinationLabel: label,
-              projectRoot: project.workspaceRoot,
+              projectRoot,
               members: set,
               meta,
             });
@@ -609,7 +611,8 @@ export const make = Effect.gen(function* () {
         Effect.map(Option.getOrNull),
         Effect.orElseSucceed(() => null),
       );
-      if (project === null) return;
+      const projectRoot = project?.workspaceRoot ?? null;
+      if (projectRoot === null) return;
       const replica = record.replicas.find((entry) => entry.environmentId === peer);
       const handedOverCommit =
         record.checkpoint !== null &&
@@ -619,7 +622,7 @@ export const make = Effect.gen(function* () {
           : null;
       const branch = yield* Effect.tryPromise(() =>
         keepFencedChanges({
-          cwd: shell.worktreePath ?? project.workspaceRoot,
+          cwd: shell.worktreePath ?? projectRoot,
           threadId: shell.id,
           machineLabel: selfLabel,
           handedOverCommit,

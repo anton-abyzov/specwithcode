@@ -11,6 +11,7 @@ import {
   OrchestratorMcpFailure,
   type OrchestratorMcpMachineRef,
   Project,
+  ProjectStruct,
   ProjectCreateToolResultFields,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
@@ -27,7 +28,7 @@ import { ProjectCreateSpecweaveResult } from "./tools.ts";
 const CREATE_TIMEOUT_MS = 3 * 60 * 1_000;
 
 const CreatedThere = Schema.Struct({
-  ...Project.fields,
+  ...ProjectStruct.fields,
   ...ProjectCreateToolResultFields,
   ...ProjectCreateSpecweaveResult,
 });

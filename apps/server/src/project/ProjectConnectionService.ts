@@ -2,6 +2,7 @@ import {
   teamRulesConnectionAllowsAny,
   teamRulesConnectionRefusal,
 } from "@specweave-studio/shared/teamRules";
+import { runtimeRootOf } from "./ProjectRuntimeRoot.ts";
 import { currentTeamRules, teamRulesForFolder } from "../teamRules/TeamRules.ts";
 import { parseJson, stringifyJson } from "../json.ts";
 import * as DateTime from "effect/DateTime";
@@ -134,7 +135,15 @@ const make = Effect.gen(function* () {
         if (Option.isNone(p)) return Effect.fail(error(projectId, "not_found"));
         if (active && (p.value.workspaceSettings?.paused || p.value.workspaceSettings?.archived))
           return Effect.fail(error(projectId, "denied"));
-        return Effect.succeed(p.value);
+        // Connections of a project with no folder start in its app-managed folder.
+        const found = p.value;
+        return runtimeRootOf({ id: found.projectId, workspaceRoot: found.workspaceRoot }).pipe(
+          Effect.flatMap((root) =>
+            root === null
+              ? Effect.fail(error(projectId, "not_found"))
+              : Effect.succeed({ ...found, workspaceRoot: root }),
+          ),
+        );
       }),
     );
   const rows = (projectId: ProjectId) =>
@@ -370,7 +379,7 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError(() => new NativeConnectionsError({ code: "unavailable" })));
       if (Option.isNone(target))
         return yield* new NativeConnectionsError({ code: "project_not_found" });
-      return yield* discovery.read(target.value.workspaceRoot);
+      return yield* discovery.read(target.value.workspaceRoot ?? undefined);
     });
   return ProjectConnectionService.of({
     read,
