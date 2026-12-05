@@ -157,12 +157,65 @@ export function walkTreeSync(
     }
     return stopped !== null;
   };
+  const isFile = (target: string): boolean => {
+    try {
+      return fs.lstatSync(target, { bigint: true }).isFile();
+    } catch {
+      return false;
+    }
+  };
+  const hasSiblingFile = (target: string, names: ReadonlyArray<string>): boolean => {
+    const parent = path.dirname(target);
+    return names.some((name) => isFile(path.join(parent, name)));
+  };
+  const opaqueNames = new Set([
+    "node_modules",
+    ".pnpm-store",
+    ".next",
+    ".nuxt",
+    ".output",
+    ".svelte-kit",
+    ".turbo",
+    ".vite",
+    ".parcel-cache",
+    ".cache",
+    ".gradle",
+    ".venv",
+    ".tox",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    "__pycache__",
+    ".dart_tool",
+    ".angular",
+    ".expo",
+    "DerivedData",
+  ]);
+  const buildManifests = [
+    "package.json",
+    "Cargo.toml",
+    "pyproject.toml",
+    "go.mod",
+    "CMakeLists.txt",
+    "Makefile",
+    "tsconfig.json",
+  ];
   const opaque = (target: string): boolean => {
     const name = path.basename(target);
-    return (
-      name === "node_modules" ||
-      (name === "objects" && path.basename(path.dirname(target)) === ".git")
-    );
+    if (opaqueNames.has(name)) return true;
+    if (name === "objects" && path.basename(path.dirname(target)) === ".git") return true;
+    if (name === "venv") return isFile(path.join(target, "pyvenv.cfg"));
+    if (name === "target")
+      return (
+        isFile(path.join(target, "CACHEDIR.TAG")) ||
+        hasSiblingFile(target, ["Cargo.toml", "pom.xml"])
+      );
+    if (name === "Pods")
+      return isFile(path.join(target, "Manifest.lock")) || hasSiblingFile(target, ["Podfile"]);
+    if (name === ".build") return hasSiblingFile(target, ["Package.swift"]);
+    if (name === "dist" || name === "build" || name === "out")
+      return hasSiblingFile(target, buildManifests);
+    return false;
   };
 
   /**

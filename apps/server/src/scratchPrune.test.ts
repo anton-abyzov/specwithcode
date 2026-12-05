@@ -265,6 +265,62 @@ describe("newestTreeMtime and archiveFolder", () => {
     expect(age.known && age.entries).toBe(4);
   });
 
+  it("treats unambiguous caches and marker-verified build dirs as opaque, but walks plain user folders", () => {
+    const old = NOW - 30 * DAY_MS;
+    const project = NodePath.join(temp(), "app");
+    NodeFS.mkdirSync(project, { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(project, "package.json"), "{}");
+    NodeFS.writeFileSync(NodePath.join(project, "Cargo.toml"), "[package]");
+    NodeFS.writeFileSync(NodePath.join(project, "Package.swift"), "// swift");
+    NodeFS.writeFileSync(NodePath.join(project, "Podfile"), "target");
+    const opaqueDirs = [
+      NodePath.join(project, ".next"),
+      NodePath.join(project, ".turbo"),
+      NodePath.join(project, ".vite"),
+      NodePath.join(project, ".venv"),
+      NodePath.join(project, "DerivedData"),
+      NodePath.join(project, "dist"),
+      NodePath.join(project, "build"),
+      NodePath.join(project, "out"),
+      NodePath.join(project, "target"),
+      NodePath.join(project, "Pods"),
+      NodePath.join(project, ".build"),
+      NodePath.join(project, "venv"),
+    ];
+    for (const dir of opaqueDirs) {
+      NodeFS.mkdirSync(dir, { recursive: true });
+      for (let i = 0; i < 10; i += 1) NodeFS.writeFileSync(NodePath.join(dir, `f-${i}.out`), "x");
+    }
+    NodeFS.writeFileSync(NodePath.join(project, "venv", "pyvenv.cfg"), "home = /usr");
+    for (const target of [
+      ...opaqueDirs,
+      NodePath.join(project, "package.json"),
+      NodePath.join(project, "Cargo.toml"),
+      NodePath.join(project, "Package.swift"),
+      NodePath.join(project, "Podfile"),
+      project,
+    ])
+      setTime(target, old);
+    // 1 root + 4 manifests + 12 opaque dirs = 17 entries (none of the 120+ inner files entered).
+    expect(newestTreeMtime(project, 25, modifiedOnly)).toEqual({
+      known: true,
+      newestMs: old,
+      entries: 17,
+    });
+
+    // Without a real manifest/marker, generic names like build/dist/out/target/venv are walked.
+    const notes = NodePath.join(temp(), "notes");
+    for (const dir of ["build", "dist", "out", "target", "venv"]) {
+      NodeFS.mkdirSync(NodePath.join(notes, dir), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(notes, dir, "draft.md"), "hand-edited");
+      setTime(NodePath.join(notes, dir), old);
+    }
+    setTime(notes, old);
+    const notesAge = newestTreeMtime(notes, undefined, modifiedOnly);
+    expect(notesAge.known && notesAge.newestMs > old).toBe(true);
+    expect(notesAge.known && notesAge.entries).toBe(11);
+  });
+
   it("is unknown past the entry limit or when a folder cannot be listed", () => {
     const root = temp();
     for (const name of ["a", "b", "c"]) NodeFS.writeFileSync(NodePath.join(root, name), "");

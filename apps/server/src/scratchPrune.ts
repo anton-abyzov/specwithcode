@@ -29,19 +29,83 @@ export const SCRATCH_PRUNE_DEFAULT_AGE_MS = 14 * DAY_MS;
 export const SCRATCH_PRUNE_WALK_LIMIT = 20_000;
 
 /**
- * A folder the walk reads but does not enter: `node_modules`, and the
- * `objects` folder of a `.git` folder. Installs and fetches fill them with
- * tens of thousands of entries, which would put every clone past the limit,
- * and their contents' times say when packages arrived, not when anyone last
- * worked there. The folder's own time still counts, so an install in progress
- * keeps the clone, and a commit still shows through the rest of `.git`.
+ * Directory names that belong exclusively to dependency installs, tool caches,
+ * or generated build output and never hold hand-authored work.
+ */
+const UNAMBIGUOUS_OPAQUE_FOLDERS: ReadonlySet<string> = new Set([
+  "node_modules",
+  ".pnpm-store",
+  ".next",
+  ".nuxt",
+  ".output",
+  ".svelte-kit",
+  ".turbo",
+  ".vite",
+  ".parcel-cache",
+  ".cache",
+  ".gradle",
+  ".venv",
+  ".tox",
+  ".mypy_cache",
+  ".pytest_cache",
+  ".ruff_cache",
+  "__pycache__",
+  ".dart_tool",
+  ".angular",
+  ".expo",
+  "DerivedData",
+]);
+
+const PROJECT_MANIFEST_FILES = [
+  "package.json",
+  "Cargo.toml",
+  "pyproject.toml",
+  "go.mod",
+  "CMakeLists.txt",
+  "Makefile",
+  "tsconfig.json",
+] as const;
+
+const isRealFile = (target: string): boolean => {
+  try {
+    return NodeFS.lstatSync(target).isFile();
+  } catch {
+    return false;
+  }
+};
+
+const hasSiblingFile = (dir: string, names: ReadonlyArray<string>): boolean => {
+  const parent = NodePath.dirname(dir);
+  return names.some((name) => isRealFile(NodePath.join(parent, name)));
+};
+
+/**
+ * A folder the walk reads but does not enter: unambiguous dependency/cache/build
+ * folders (`node_modules`, `.git/objects`, `.next`, `.turbo`, `.venv`, etc.) and
+ * marker-verified project build folders (`dist`/`build`/`out` beside a project
+ * manifest, `target` with `CACHEDIR.TAG` or Cargo/Maven manifest, `venv` with
+ * `pyvenv.cfg`, `Pods` with `Podfile`/`Manifest.lock`, `.build` beside
+ * `Package.swift`). Installs, builds and fetches fill these with tens of
+ * thousands of entries that would trip the walk limit, and their contents' times
+ * reflect tooling output rather than edits. The folder's own time still counts,
+ * and plain user folders without a real project marker are still walked.
  */
 export const isOpaqueFolder = (path: string): boolean => {
   const name = NodePath.basename(path);
-  return (
-    name === "node_modules" ||
-    (name === "objects" && NodePath.basename(NodePath.dirname(path)) === ".git")
-  );
+  if (UNAMBIGUOUS_OPAQUE_FOLDERS.has(name)) return true;
+  if (name === "objects" && NodePath.basename(NodePath.dirname(path)) === ".git") return true;
+  if (name === "venv") return isRealFile(NodePath.join(path, "pyvenv.cfg"));
+  if (name === "target")
+    return (
+      isRealFile(NodePath.join(path, "CACHEDIR.TAG")) ||
+      hasSiblingFile(path, ["Cargo.toml", "pom.xml"])
+    );
+  if (name === "Pods")
+    return isRealFile(NodePath.join(path, "Manifest.lock")) || hasSiblingFile(path, ["Podfile"]);
+  if (name === ".build") return hasSiblingFile(path, ["Package.swift"]);
+  if (name === "dist" || name === "build" || name === "out")
+    return hasSiblingFile(path, PROJECT_MANIFEST_FILES);
+  return false;
 };
 
 /** `14d`, `2w` or `336h` in milliseconds; null for anything else. */
