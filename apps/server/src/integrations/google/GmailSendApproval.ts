@@ -9,7 +9,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Redacted from "effect/Redacted";
 import * as GoogleApi from "./GoogleApi.ts";
-import { qualifiedId } from "./googleAccountLogic.ts";
+import { PRIMARY_ACCOUNT_ID, qualifiedId, splitQualifiedId } from "./googleAccountLogic.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 
 const fail = (detail: string) => new GoogleAccountError({ detail });
@@ -53,8 +53,21 @@ const content = ({ expiresAt: _expiresAt, ...value }: Snapshot) => value;
 const key = (snapshot: Snapshot) => digest(content(snapshot));
 const decodeSnapshot = Schema.decodeUnknownSync(Schema.fromJsonString(Snapshot));
 const encode = (value: unknown) => encoder.encode(JSON.stringify(value));
+const SnapshotIndexEntry = Schema.Struct({
+  id: Schema.String,
+  accountId: Schema.String,
+  expiresAt: Schema.Number,
+});
+const SnapshotIndex = Schema.Struct({
+  entries: Schema.Array(SnapshotIndexEntry),
+});
+type SnapshotIndexEntry = typeof SnapshotIndexEntry.Type;
+const decodeSnapshotIndex = Schema.decodeUnknownSync(Schema.fromJsonString(SnapshotIndex));
+const SNAPSHOT_INDEX_NAME = "gmail-approval-index-v1";
 const snapshotName = (id: string) => `gmail-approval-v2-${id}`;
 const attemptName = (snapshot: Snapshot) => `gmail-attempt-v2-${key(snapshot)}`;
+const accountIdOfDraft = (draftId: string) =>
+  splitQualifiedId(draftId).account ?? PRIMARY_ACCOUNT_ID;
 
 function base64(value: string, url = false): Uint8Array {
   if (
@@ -218,6 +231,9 @@ export class GmailSendApproval extends Context.Service<
       current: GmailApprovalSource,
       send: (source: GmailApprovalSource) => Effect.Effect<A, GoogleAccountError>,
     ) => Effect.Effect<A, GoogleAccountError>;
+    readonly discard: (snapshotId: string) => Effect.Effect<void>;
+    readonly purgeExpired: (now?: number) => Effect.Effect<void>;
+    readonly purgeAccount: (accountId: string) => Effect.Effect<void>;
   }
 >()("specweave-studio/integrations/google/GmailSendApproval") {}
 
@@ -228,6 +244,51 @@ export const make = Effect.gen(function* () {
     fail(
       "The durable Gmail approval record could not be verified. Nothing was sent; review the draft in Gmail.",
     );
+  const readIndex = secrets.get(SNAPSHOT_INDEX_NAME).pipe(
+    Effect.map((stored): ReadonlyArray<SnapshotIndexEntry> => {
+      if (Option.isNone(stored)) return [];
+      try {
+        return decodeSnapshotIndex(decoder.decode(stored.value)).entries;
+      } catch {
+        return [];
+      }
+    }),
+    Effect.orElseSucceed((): ReadonlyArray<SnapshotIndexEntry> => []),
+  );
+  const writeIndex = (entries: ReadonlyArray<SnapshotIndexEntry>) =>
+    entries.length === 0
+      ? secrets.remove(SNAPSHOT_INDEX_NAME).pipe(Effect.ignore)
+      : secrets.set(SNAPSHOT_INDEX_NAME, encode({ entries })).pipe(Effect.ignore);
+  const purgeExpired: GmailSendApproval["Service"]["purgeExpired"] = (providedNow) =>
+    Effect.gen(function* () {
+      const now = providedNow ?? (yield* Clock.currentTimeMillis);
+      const entries = yield* readIndex;
+      if (entries.length === 0) return;
+      const expired = entries.filter((entry) => entry.expiresAt <= now);
+      if (expired.length === 0) return;
+      yield* Effect.forEach(expired, (entry) =>
+        secrets.remove(snapshotName(entry.id)).pipe(Effect.ignore),
+      );
+      yield* writeIndex(entries.filter((entry) => entry.expiresAt > now));
+    });
+  const discard: GmailSendApproval["Service"]["discard"] = (snapshotId) =>
+    Effect.gen(function* () {
+      if (!/^[a-f0-9]{64}$/u.test(snapshotId)) return;
+      yield* secrets.remove(snapshotName(snapshotId)).pipe(Effect.ignore);
+      const entries = yield* readIndex;
+      const next = entries.filter((entry) => entry.id !== snapshotId);
+      if (next.length !== entries.length) yield* writeIndex(next);
+    });
+  const purgeAccount: GmailSendApproval["Service"]["purgeAccount"] = (accountId) =>
+    Effect.gen(function* () {
+      const entries = yield* readIndex;
+      const matching = entries.filter((entry) => entry.accountId === accountId);
+      if (matching.length === 0) return;
+      yield* Effect.forEach(matching, (entry) =>
+        secrets.remove(snapshotName(entry.id)).pipe(Effect.ignore),
+      );
+      yield* writeIndex(entries.filter((entry) => entry.accountId !== accountId));
+    });
   const prepare: GmailSendApproval["Service"]["prepare"] = (projectId, chatId, source) =>
     Effect.gen(function* () {
       const preview = yield* Effect.try({
@@ -235,6 +296,7 @@ export const make = Effect.gen(function* () {
         catch: unsupported,
       });
       const now = yield* Clock.currentTimeMillis;
+      yield* purgeExpired(now);
       const snapshot: Snapshot = {
         ...source,
         projectId,
@@ -251,6 +313,17 @@ export const make = Effect.gen(function* () {
       yield* secrets
         .set(snapshotName(snapshotId), encode(snapshot))
         .pipe(Effect.mapError(storeError));
+      const entries = yield* readIndex;
+      if (!entries.some((entry) => entry.id === snapshotId)) {
+        yield* writeIndex([
+          ...entries,
+          {
+            id: snapshotId,
+            accountId: accountIdOfDraft(source.draftId),
+            expiresAt: snapshot.expiresAt,
+          },
+        ]);
+      }
       return { ...preview, snapshotId };
     });
   const consume: GmailSendApproval["Service"]["consume"] = (
@@ -298,7 +371,7 @@ export const make = Effect.gen(function* () {
             ),
           ),
         );
-      yield* secrets.remove(snapshotName(snapshotId)).pipe(Effect.ignore);
+      yield* discard(snapshotId);
       return yield* send(snapshot).pipe(
         Effect.tap(() =>
           secrets
@@ -321,7 +394,7 @@ export const make = Effect.gen(function* () {
         ),
       );
     });
-  return GmailSendApproval.of({ prepare, consume });
+  return GmailSendApproval.of({ prepare, consume, discard, purgeExpired, purgeAccount });
 });
 
 /** The Google account service supplies callbacks under its account mutation lock. */
@@ -425,5 +498,10 @@ export const makeSending = (access: {
           );
         }),
       );
-    return { gmailPrepareSend, gmailSendDraft };
+    return {
+      gmailPrepareSend,
+      gmailSendDraft,
+      gmailDiscardSendApproval: approvals.discard,
+      purgeAccountSendApprovals: approvals.purgeAccount,
+    };
   });

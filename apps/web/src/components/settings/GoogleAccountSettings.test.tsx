@@ -52,7 +52,7 @@ describe("GooglePercyAccessSection", () => {
       />,
     );
 
-    expect(html).toContain("Starts with granted access");
+    expect(html).toContain("Starts with read-only access");
     expect(html).toContain("Use my Percy across machines");
     expect(html).toContain(">On<");
     expect(html).toContain("memory, instructions, name, attached repos, and chat list sync");

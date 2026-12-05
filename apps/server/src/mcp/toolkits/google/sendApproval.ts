@@ -283,7 +283,24 @@ export const sendApproved = Effect.fn("mcp.google.sendApproved")(function* (
     snapshotId,
     requests: records.runtimeRequests,
   });
-  if (refused !== null) return yield* failure(refused, "capability_denied");
+  if (refused !== null) {
+    // Discard the unapproved snapshot when the person declined or dismissed the card.
+    const isPending = records.runtimeRequests.some(
+      (request) =>
+        request.kind === "user_input" &&
+        baseRequestId(request.id) === base &&
+        request.status === "pending",
+    );
+    if (!isPending) {
+      yield* Effect.suspend(
+        () => service.gmailDiscardSendApproval?.(snapshotId) ?? Effect.void,
+      ).pipe(
+        Effect.catchDefect(() => Effect.void),
+        Effect.ignore,
+      );
+    }
+    return yield* failure(refused, "capability_denied");
+  }
   return yield* service
     .gmailSendDraft(projectId, input.draftId, thread.threadId, snapshotId)
     .pipe(Effect.mapError((error) => failure(error.detail)));

@@ -10,8 +10,10 @@ import {
   type GoogleAccountStartSignInInput,
   type GoogleAccountStatus,
   type GoogleService,
+  type PersonalDataSource,
   type ProjectId,
 } from "@specweave-studio/contracts";
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
 import { teamRulesToolRefusal } from "@specweave-studio/shared/teamRules";
 import { currentTeamRules } from "../../teamRules/TeamRules.ts";
@@ -42,6 +44,12 @@ import {
   type GoogleServiceCheck,
 } from "./googleAccountHealth.ts";
 import { BuiltInGoogleClient, type GoogleOAuthClient } from "./googleBuiltInClient.ts";
+import {
+  GoogleKeychainStore,
+  makeGoogleKeychainStore,
+  makeGoogleOAuthSecretStorage,
+  unavailableGoogleKeychain,
+} from "./googleKeychainStore.ts";
 import {
   base64Url,
   buildAuthorizationUrl,
@@ -187,6 +195,7 @@ export class GoogleAccountService extends Context.Service<
     readonly projectAccess: (
       projectId: ProjectId,
       input?: { readonly checkConnection?: boolean | undefined },
+      allowedSources?: ReadonlyArray<PersonalDataSource> | undefined,
     ) => Effect.Effect<GoogleProjectStatus>;
     readonly gmailSearch: (
       projectId: ProjectId,
@@ -225,6 +234,7 @@ export class GoogleAccountService extends Context.Service<
       chatId: string,
       draftId: string,
     ) => Effect.Effect<GmailSendApproval.GmailApprovalPreview, GoogleAccountError>;
+    readonly gmailDiscardSendApproval?: (snapshotId: string) => Effect.Effect<void>;
     /**
      * Sends an immutable approved copy, retaining the source draft. Only the reply card's Send answer may lead here: the
      * caller checks that answer before calling, and nothing else in Studio sends mail.
@@ -307,6 +317,16 @@ const make = Effect.gen(function* () {
   const tokenLock = yield* Semaphore.make(1);
   const textDecoder = new TextDecoder();
   const textEncoder = new TextEncoder();
+  const platform = yield* HostProcessPlatform;
+  const keychain =
+    (yield* GoogleKeychainStore) ??
+    (process.env.VITEST
+      ? unavailableGoogleKeychain
+      : makeGoogleKeychainStore(config.baseDir, platform));
+  const oauthSecrets = makeGoogleOAuthSecretStorage({
+    keychain,
+    secrets,
+  });
 
   const readSecret = (name: string) =>
     secrets.get(name).pipe(
@@ -314,7 +334,7 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => Option.none<string>()),
     );
 
-  const initialClient = yield* readSecret(GOOGLE_CLIENT_SECRET).pipe(
+  const initialClient = yield* oauthSecrets.read(GOOGLE_CLIENT_SECRET).pipe(
     Effect.map(
       Option.flatMap((json): Option.Option<GoogleOAuthClient> => {
         const decoded = decodeClient(json);
@@ -327,7 +347,7 @@ const make = Effect.gen(function* () {
       }),
     ),
   );
-  const primaryRefresh = yield* readSecret(GOOGLE_REFRESH_TOKEN_SECRET);
+  const primaryRefresh = yield* oauthSecrets.read(GOOGLE_REFRESH_TOKEN_SECRET);
   const initialState = readGoogleAccountState(
     Option.getOrNull(yield* readSecret(GOOGLE_STATE_SECRET)),
     Option.isSome(primaryRefresh),
@@ -337,7 +357,7 @@ const make = Effect.gen(function* () {
     const token =
       account.id === PRIMARY_ACCOUNT_ID
         ? primaryRefresh
-        : yield* readSecret(refreshSecretName(account.id));
+        : yield* oauthSecrets.read(refreshSecretName(account.id));
     if (Option.isSome(token)) initialRefresh.set(account.id, Redacted.make(token.value));
   }
 
@@ -408,7 +428,7 @@ const make = Effect.gen(function* () {
       account.clientId != null &&
       (Option.isNone(startupClient) || startupClient.value.clientId !== account.clientId)
     ) {
-      yield* secrets.remove(refreshSecretName(account.id)).pipe(Effect.ignore);
+      yield* oauthSecrets.remove(refreshSecretName(account.id)).pipe(Effect.ignore);
       yield* Ref.update(refreshRef, (tokens) => withEntry(tokens, account.id, undefined));
       startupState = updateAccount(startupState, account.id, (stored) => ({
         ...stored,
@@ -475,10 +495,23 @@ const make = Effect.gen(function* () {
     } satisfies GoogleAccountStatus;
   });
 
+  const GMAIL_METADATA_CACHE_TTL_MS = 45_000;
+  const GMAIL_METADATA_CACHE_MAX = 500;
+  const gmailMetadataCache = new Map<
+    string,
+    { readonly summary: ReturnType<typeof summarizeGmailMessage>; readonly expiresAt: number }
+  >();
+  let purgeAccountSendApprovals: (accountId: string) => Effect.Effect<void> = () => Effect.void;
+
   /** Drops one account's sign-in locally; the caller decides whether to revoke it first. */
   const forgetSignIn = (accountId: string) =>
     Effect.gen(function* () {
-      yield* secrets.remove(refreshSecretName(accountId)).pipe(Effect.ignore);
+      yield* oauthSecrets.remove(refreshSecretName(accountId)).pipe(Effect.ignore);
+      yield* purgeAccountSendApprovals(accountId).pipe(Effect.ignore);
+      const prefix = `${accountId}\0`;
+      for (const key of gmailMetadataCache.keys()) {
+        if (key.startsWith(prefix)) gmailMetadataCache.delete(key);
+      }
       yield* Ref.update(refreshRef, (tokens) => withEntry(tokens, accountId, undefined));
       yield* Ref.update(accessRef, (tokens) => withEntry(tokens, accountId, undefined));
     });
@@ -521,12 +554,10 @@ const make = Effect.gen(function* () {
     writes.withPermits(1)(
       Effect.gen(function* () {
         const previous = effectiveClient(yield* Ref.get(clientRef));
-        yield* secrets
-          .set(
+        yield* oauthSecrets
+          .write(
             GOOGLE_CLIENT_SECRET,
-            textEncoder.encode(
-              encodeClient({ clientId: input.clientId, clientSecret: input.clientSecret }),
-            ),
+            encodeClient({ clientId: input.clientId, clientSecret: input.clientSecret }),
           )
           .pipe(
             Effect.mapError(
@@ -712,8 +743,8 @@ const make = Effect.gen(function* () {
         // Under the token lock, so a refresh of the previous sign-in cannot overwrite this one.
         yield* tokenLock.withPermits(1)(
           Effect.gen(function* () {
-            yield* secrets
-              .set(refreshSecretName(accountId), textEncoder.encode(Redacted.value(refreshToken)))
+            yield* oauthSecrets
+              .write(refreshSecretName(accountId), Redacted.value(refreshToken))
               .pipe(
                 // A new account whose token could not be saved is not kept half-added.
                 Effect.tapError(() =>
@@ -742,12 +773,24 @@ const make = Effect.gen(function* () {
 
   const renderCallback = (callbackUrl: string) =>
     completeSignIn({ callbackUrl }).pipe(
-      Effect.map(({ account }) =>
-        callbackPage({
+      Effect.map(({ account }) => {
+        const readLabels = account.services
+          .filter((s) => s !== "gmailDrafts")
+          .map((s) => SERVICE_LABEL[s]);
+        const draftClause = account.services.includes("gmailDrafts")
+          ? readLabels.length > 0
+            ? " and save Gmail drafts"
+            : "save Gmail drafts"
+          : "";
+        const capability =
+          readLabels.length > 0
+            ? `read ${readLabels.join(", ")}${draftClause}`
+            : draftClause || "read nothing yet";
+        return callbackPage({
           ok: true,
-          message: `SpecWithCode can now read ${account.services.map((s) => SERVICE_LABEL[s]).join(", ") || "nothing yet"}${account.email ? ` for ${account.email}` : ""}. Percy can use it now; turn it on for projects under Settings > Google account. You can close this tab.`,
-        }),
-      ),
+          message: `SpecWithCode can now ${capability}${account.email ? ` for ${account.email}` : ""}. Percy can use it now; turn it on for projects under Settings > Google account. You can close this tab.`,
+        });
+      }),
       Effect.catch((error) => Effect.succeed(callbackPage({ ok: false, message: error.detail }))),
     );
 
@@ -828,7 +871,7 @@ const make = Effect.gen(function* () {
     yield* disconnect();
     yield* writes.withPermits(1)(
       Effect.gen(function* () {
-        yield* secrets.remove(GOOGLE_CLIENT_SECRET).pipe(Effect.ignore);
+        yield* oauthSecrets.remove(GOOGLE_CLIENT_SECRET).pipe(Effect.ignore);
         yield* secrets.remove(GOOGLE_STATE_SECRET).pipe(Effect.ignore);
         yield* Ref.set(clientRef, Option.none());
         yield* Ref.set(stateRef, EMPTY_GOOGLE_ACCOUNT_STATE);
@@ -888,8 +931,8 @@ const make = Effect.gen(function* () {
           );
         if (tokens.refreshToken !== null) {
           const rotated = tokens.refreshToken;
-          yield* secrets
-            .set(refreshSecretName(account.id), textEncoder.encode(Redacted.value(rotated)))
+          yield* oauthSecrets
+            .write(refreshSecretName(account.id), Redacted.value(rotated))
             .pipe(Effect.ignore);
           yield* Ref.update(refreshRef, (saved) => withEntry(saved, account.id, rotated));
         }
@@ -1070,19 +1113,35 @@ const make = Effect.gen(function* () {
           const messages = yield* Effect.forEach(
             ids,
             (id) =>
-              withToken(account, (token) =>
-                api.getJson({
-                  operation: "Gmail message",
-                  url: `${api.endpoints.gmail}/users/me/messages/${id}`,
-                  query: { format: "metadata", metadataHeaders: ["From", "To", "Subject", "Date"] },
-                  accessToken: token,
-                }),
-              ).pipe(
-                Effect.map((message) => {
-                  const summary = summarizeGmailMessage(message as GmailMessage);
-                  return { ...summary, id: qualifiedId(account.id, summary.id) };
-                }),
-              ),
+              Effect.gen(function* () {
+                const now = yield* Clock.currentTimeMillis;
+                const cacheKey = `${account.id}\0${id}`;
+                const cached = gmailMetadataCache.get(cacheKey);
+                if (cached !== undefined && cached.expiresAt > now) {
+                  return { ...cached.summary, id: qualifiedId(account.id, cached.summary.id) };
+                }
+                const message = yield* withToken(account, (token) =>
+                  api.getJson({
+                    operation: "Gmail message",
+                    url: `${api.endpoints.gmail}/users/me/messages/${id}`,
+                    query: {
+                      format: "metadata",
+                      metadataHeaders: ["From", "To", "Subject", "Date"],
+                    },
+                    accessToken: token,
+                  }),
+                );
+                const summary = summarizeGmailMessage(message as GmailMessage);
+                if (gmailMetadataCache.size >= GMAIL_METADATA_CACHE_MAX) {
+                  const oldest = gmailMetadataCache.keys().next().value;
+                  if (oldest !== undefined) gmailMetadataCache.delete(oldest);
+                }
+                gmailMetadataCache.set(cacheKey, {
+                  summary,
+                  expiresAt: now + GMAIL_METADATA_CACHE_TTL_MS,
+                });
+                return { ...summary, id: qualifiedId(account.id, summary.id) };
+              }),
             { concurrency: 5 },
           );
           return { messages, more: list.nextPageToken !== undefined };
@@ -1180,7 +1239,7 @@ const make = Effect.gen(function* () {
       };
     });
 
-  const { gmailPrepareSend, gmailSendDraft } = yield* GmailSendApproval.makeSending({
+  const sending = yield* GmailSendApproval.makeSending({
     exclusive: (effect) => writes.withPermits(1)(effect),
     authorize: (projectId, draftId) =>
       Effect.gen(function* () {
@@ -1212,6 +1271,7 @@ const make = Effect.gen(function* () {
         };
       }),
   });
+  purgeAccountSendApprovals = sending.purgeAccountSendApprovals;
 
   const briefingState = Effect.gen(function* () {
     const state = yield* Ref.get(stateRef);
@@ -1378,13 +1438,21 @@ const make = Effect.gen(function* () {
    * What this project's agents may know: the default account's status and every
    * account it has a granted service on. Accounts it cannot read stay unnamed.
    */
-  const projectStatus = (projectId: ProjectId) =>
+  const projectStatus = (
+    projectId: ProjectId,
+    allowedSources?: ReadonlyArray<PersonalDataSource> | undefined,
+  ) =>
     Effect.gen(function* () {
       const client = yield* currentClient;
       const tokens = yield* Ref.get(refreshRef);
       const state = yield* Ref.get(stateRef);
+      const allowedSet = allowedSources === undefined ? null : new Set<string>(allowedSources);
+      const filterServices = (services: ReadonlyArray<GoogleService>) =>
+        allowedSet === null ? services : services.filter((service) => allowedSet.has(service));
+      const effectiveServices = (accountId: string) =>
+        filterServices(projectServices(state, projectId, accountId));
       const readable = (accountId: string) =>
-        tokens.has(accountId) && projectServices(state, projectId, accountId).length > 0;
+        tokens.has(accountId) && effectiveServices(accountId).length > 0;
       const chosen =
         projectDefaultAccount(state, projectId, readable) ??
         state.accounts.find(
@@ -1396,18 +1464,23 @@ const make = Effect.gen(function* () {
         ) ??
         state.accounts.find((account) => tokens.has(account.id)) ??
         state.accounts[0];
+      const peerRestricted = allowedSet !== null;
+      const chosenReadable = chosen !== undefined && readable(chosen.id);
       const base = projectGoogleStatus({
         assistant: yield* isAssistant(projectId),
         clientConfigured: Option.isSome(client),
-        connected: chosen !== undefined && tokens.has(chosen.id),
-        email: chosen?.email ?? null,
-        grantedServices: chosen?.services ?? [],
+        connected:
+          chosen !== undefined && tokens.has(chosen.id) && (!peerRestricted || chosenReadable),
+        email: !peerRestricted || chosenReadable ? (chosen?.email ?? null) : null,
+        grantedServices: chosen === undefined ? [] : filterServices(chosen.services),
         projectServices:
           chosen === undefined
             ? []
-            : (state.projects.find(
-                (entry) => entry.projectId === projectId && entry.account === chosen.id,
-              )?.services ?? []),
+            : filterServices(
+                state.projects.find(
+                  (entry) => entry.projectId === projectId && entry.account === chosen.id,
+                )?.services ?? [],
+              ),
       });
       const accounts = state.accounts
         .filter((account) => readable(account.id))
@@ -1415,7 +1488,7 @@ const make = Effect.gen(function* () {
           account: account.email ?? account.id,
           label: account.label ?? null,
           default: account.id === chosen?.id,
-          services: projectServices(state, projectId, account.id),
+          services: effectiveServices(account.id),
         }));
       return { status: base, accounts, chosen };
     });
@@ -1423,9 +1496,10 @@ const make = Effect.gen(function* () {
   const projectAccess = (
     projectId: ProjectId,
     input?: { readonly checkConnection?: boolean | undefined },
+    allowedSources?: ReadonlyArray<PersonalDataSource> | undefined,
   ) =>
     Effect.gen(function* () {
-      const { status: initial, accounts, chosen } = yield* projectStatus(projectId);
+      const { status: initial, accounts, chosen } = yield* projectStatus(projectId, allowedSources);
       const withAccounts = (result: GoogleProjectStatus): GoogleProjectStatus =>
         accounts.length > 1 ? { ...result, accounts } : result;
       // Status discovery never refreshes tokens or contacts Google by default.
@@ -1448,7 +1522,7 @@ const make = Effect.gen(function* () {
         ),
       );
       // A failed refresh can have removed the sign-in, or the user may have changed grants.
-      const { status: current } = yield* projectStatus(projectId);
+      const { status: current } = yield* projectStatus(projectId, allowedSources);
       const authorized = new Set(
         current.serviceChecks
           .filter((check) => check.status !== "not_authorized")
@@ -1504,8 +1578,9 @@ const make = Effect.gen(function* () {
     gmailRead,
     gmailCreateDraft,
     gmailDraft,
-    gmailSendDraft,
-    gmailPrepareSend,
+    gmailSendDraft: sending.gmailSendDraft,
+    gmailPrepareSend: sending.gmailPrepareSend,
+    gmailDiscardSendApproval: sending.gmailDiscardSendApproval,
     calendarEvents,
     briefingState,
     markBriefingSetUp,

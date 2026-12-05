@@ -50,7 +50,7 @@ export function partitionGoogleProjects<
 }
 
 /** The services that set up Percy's own briefing routine once the assistant may read one. */
-const BRIEFING_SERVICES: ReadonlyArray<GoogleService> = new Set(["gmail", "calendar"]);
+const BRIEFING_SERVICES: ReadonlySet<GoogleService> = new Set(["gmail", "calendar"]);
 
 /**
  * The briefing a row offers. The machine's assistant gets the Proactive briefing routine on

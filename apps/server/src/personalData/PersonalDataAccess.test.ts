@@ -7,7 +7,12 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as PersonalDataAccess from "./PersonalDataAccess.ts";
-import { actsAsOwner, personalDataSourceOfTool, requirePersonalData } from "./personalDataGate.ts";
+import {
+  actsAsOwner,
+  allowedPersonalDataSources,
+  personalDataSourceOfTool,
+  requirePersonalData,
+} from "./personalDataGate.ts";
 
 const m4 = { environmentId: EnvironmentId.make("env-m4"), label: "m4" };
 const m1 = { environmentId: EnvironmentId.make("env-m1"), label: "m1" };
@@ -179,7 +184,7 @@ it("maps each Google tool to its source", () => {
   assert.equal(personalDataSourceOfTool("studio_google_drive_read"), "drive");
   assert.isUndefined(personalDataSourceOfTool("studio_google_status"));
   assert.isTrue(actsAsOwner({ kind: "own" }));
-  assert.isTrue(actsAsOwner({ kind: "team", legacy: true }));
+  assert.isFalse(actsAsOwner({ kind: "team", legacy: true }));
   assert.isFalse(actsAsOwner({ kind: "team" }));
   assert.isFalse(actsAsOwner({}));
 });
@@ -259,6 +264,33 @@ it.effect("the owner's own machine reads as the owner, and the read is logged", 
         status.log.map((entry) => [entry.label, entry.source, entry.action]),
         [["m1", "drive", "used"]],
       );
+    }).pipe(Effect.provide(PersonalDataAccess.layer)),
+  ),
+);
+
+it.effect("a non-own machine cannot create drafts or send mail even with Gmail read access", () =>
+  withStateDir(
+    Effect.gen(function* () {
+      const service = yield* PersonalDataAccess.PersonalDataAccess;
+      yield* service.set(
+        { environmentId: m4.environmentId, source: "gmail", change: "allow" },
+        "m4",
+      );
+      yield* service.set(
+        { environmentId: m4.environmentId, source: "calendar", change: "allow" },
+        "m4",
+      );
+      for (const tool of [
+        "studio_google_gmail_create_draft",
+        "studio_google_gmail_propose_send",
+        "studio_google_gmail_send_draft",
+      ]) {
+        const refused = yield* requirePersonalData(teamGrant(m4), tool).pipe(Effect.flip);
+        assert.instanceOf(refused, OrchestratorMcpFailure);
+        assert.equal(refused.code, "capability_denied");
+      }
+      assert.deepEqual(yield* allowedPersonalDataSources(teamGrant(m4)), ["gmail", "calendar"]);
+      assert.isUndefined(yield* allowedPersonalDataSources(undefined));
     }).pipe(Effect.provide(PersonalDataAccess.layer)),
   ),
 );

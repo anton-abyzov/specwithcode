@@ -318,7 +318,10 @@ it.effect("replaces the early briefing once, before anything else", () => {
   return Effect.gen(function* () {
     yield* runOnce;
     expect(h.upserts).toEqual([
-      expect.objectContaining({ commandId: "aide-briefing:aide", runtimeMode: "full-access" }),
+      expect.objectContaining({
+        commandId: "aide-briefing:aide",
+        runtimeMode: "auto-accept-edits",
+      }),
     ]);
     // The app's own save: it keeps the early thread, and its run's raise names no one (1550).
     expect(h.upsertOptions).toEqual([{ appOwnSave: true }]);
@@ -375,7 +378,10 @@ it.effect("waits for an update hold to end before replacing or creating anything
     yield* Ref.set(held, false);
     yield* runOnce.pipe(Effect.provide(holdLayer(held)));
     expect(h.upserts).toEqual([
-      expect.objectContaining({ commandId: "aide-briefing:aide", runtimeMode: "full-access" }),
+      expect.objectContaining({
+        commandId: "aide-briefing:aide",
+        runtimeMode: "auto-accept-edits",
+      }),
     ]);
     expect(h.deleted).toEqual(["scheduled-task:assistant-setup:4c5387ce"]);
   }).pipe(Effect.provide(h.layer));

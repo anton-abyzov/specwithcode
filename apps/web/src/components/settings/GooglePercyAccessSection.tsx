@@ -42,11 +42,11 @@ export function GooglePercyAccessSection(props: GooglePercyAccessSectionProps) {
       <div className="flex flex-col gap-0.5 px-3 pt-4 pb-1 sm:px-4">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="font-medium text-foreground text-sm">{tx("Percy")}</h3>
-          <Badge variant="secondary">{tx("Starts with granted access")}</Badge>
+          <Badge variant="secondary">{tx("Starts with read-only access")}</Badge>
         </div>
         <p className="text-muted-foreground text-xs">
           {tx(
-            "Your personal assistant on this machine. Newly connected Google accounts turn on every capability you granted for Percy; regular projects start with no access.",
+            "Your personal assistant on this machine. Newly connected Google accounts turn on granted read-only capabilities for Percy; reply drafts stay opt-in, and regular projects start with no access.",
           )}
         </p>
       </div>

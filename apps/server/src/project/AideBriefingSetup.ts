@@ -27,6 +27,7 @@ import * as Schedule from "effect/Schedule";
 import * as Google from "../integrations/google/GoogleAccountService.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import type { RoutineWithSaver } from "../scheduledTasks/ScheduledTaskOwnThread.ts";
+import { personalRunnerSeat } from "../scheduledTasks/ScheduledTaskPersonalRunner.ts";
 import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -38,6 +39,13 @@ const CHECK_EVERY = Duration.minutes(5);
 
 const BRIEFING_SERVICES = new Set(["gmail", "calendar"]);
 
+/**
+ * Proactive briefings ingest untrusted unread emails and Calendar invites, so
+ * they must never default to unrestricted `full-access` shell execution.
+ */
+export const DEFAULT_BRIEFING_RUNTIME_MODE: ScheduledTaskUpsertInput["runtimeMode"] =
+  "auto-accept-edits";
+
 export interface BriefingSetupInput {
   readonly aideEnabled: boolean;
   readonly projects: ReadonlyArray<{
@@ -46,7 +54,12 @@ export interface BriefingSetupInput {
     readonly deletedAt: string | null;
     readonly defaultModelSelection: ModelSelection | null;
     readonly workspaceSettings?:
-      | { readonly kind?: string | undefined; readonly archived?: boolean | undefined }
+      | {
+          readonly kind?: string | undefined;
+          readonly archived?: boolean | undefined;
+          readonly logicalProject?: unknown;
+          readonly coordinatorBinding?: unknown;
+        }
       | null
       | undefined;
   }>;
@@ -85,6 +98,9 @@ export function briefingSetupStep(input: BriefingSetupInput): BriefingSetupStep 
   if (!input.aideEnabled || input.google.email === null) return null;
   const assistant = machineAssistantOf(input.projects);
   if (assistant === undefined || assistant.workspaceSettings?.archived === true) return null;
+  // When Percy is linked across machines, only the active runner seat creates a briefing
+  // so linked machines do not fire duplicate 08:00 briefings against the same mailbox.
+  if (personalRunnerSeat(assistant.workspaceSettings as never) === "rests") return null;
   const projectId = assistant.projectId;
   if (input.google.briefingSetUp.includes(projectId)) return null;
   const granted = new Set(input.google.services);
@@ -201,8 +217,13 @@ export function earlyBriefingReplacement(
  * disable or save by a session since leaves it as the person left it.
  */
 export function earlyBriefingStillAsRead(read: ScheduledTask, fresh: RoutineWithSaver): boolean {
-  const before = earlyBriefingReplacement(read, [], "full-access", undefined);
-  const now = earlyBriefingReplacement(fresh.task, [], "full-access", fresh.savedBy);
+  const before = earlyBriefingReplacement(read, [], DEFAULT_BRIEFING_RUNTIME_MODE, undefined);
+  const now = earlyBriefingReplacement(
+    fresh.task,
+    [],
+    DEFAULT_BRIEFING_RUNTIME_MODE,
+    fresh.savedBy,
+  );
   return (
     before !== null &&
     now !== null &&
@@ -249,7 +270,7 @@ const replaceEarlyBriefings = Effect.gen(function* () {
   const findWithSaver = scheduledTasks.findWithSaver;
   // A scheduler that cannot say who saved a routine replaces none.
   if (findWithSaver === undefined) return;
-  const runtimeMode = teamRulesClampRoutineMode(rules, "full-access");
+  const runtimeMode = teamRulesClampRoutineMode(rules, DEFAULT_BRIEFING_RUNTIME_MODE);
   for (const task of tasks) {
     if (!task.id.startsWith(EARLY_BRIEFING_ID)) continue;
     // The definition and its saver from one row, so a save between two reads cannot pass (1550).
@@ -303,7 +324,11 @@ export const runOnce = Effect.gen(function* () {
   if (step.kind === "create") {
     const rules = yield* currentTeamRules;
     yield* scheduledTasks.upsert(
-      briefingRoutine(projectId, step.model, teamRulesClampRoutineMode(rules, "full-access")),
+      briefingRoutine(
+        projectId,
+        step.model,
+        teamRulesClampRoutineMode(rules, DEFAULT_BRIEFING_RUNTIME_MODE),
+      ),
     );
     yield* Effect.logInfo("Set up the assistant's proactive briefing", { projectId });
   }

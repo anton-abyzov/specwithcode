@@ -183,9 +183,9 @@ export function PersonalDataAccessView(props: {
         <div className="mt-3">
           <p className="text-xs font-medium text-foreground">{tx("Recent activity")}</p>
           <ul className="mt-1 space-y-0.5" data-testid="personal-data-log">
-            {log.map((entry, index) => (
+            {log.map((entry) => (
               <li
-                key={`${entry.at}:${index}`}
+                key={`${entry.at}:${entry.environmentId}:${entry.source}:${entry.action}`}
                 className="flex min-w-0 gap-2 text-xs text-muted-foreground"
               >
                 <span className="min-w-0 flex-1 truncate">
