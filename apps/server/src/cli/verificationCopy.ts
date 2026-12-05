@@ -18,9 +18,13 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { studioDefaultHome } from "@specweave-studio/shared/studioIdentity";
+
 import { normalizeRemoteUrl } from "../mergedCloneSweep.ts";
+import { pathInside } from "../scratchPrune.ts";
 import { CHECKS_COPY_STALE_PACK_MS, removeStaleGitPacks } from "../staleGitPacks.ts";
 
 /** Replaces the detected install command (tests, unusual repositories). Run through the shell in the copy. */
@@ -303,34 +307,139 @@ export function recordVerificationCopyUse(copy: string, nowMs = Date.now()): boo
   }
 }
 
+export function defaultVerificationHome(env: NodeJS.ProcessEnv = process.env): string {
+  const override = env.STUDIO_HOME?.trim();
+  return override ? NodePath.resolve(override) : studioDefaultHome(NodeOS.homedir());
+}
+
 /**
- * If `cwd` is inside a verification copy (`<home>/verify/<name>` or a
- * subdirectory of one), records active use so read-only `checks run` commands
- * reset the 24-hour idle dependency-prune timer.
+ * Resolves the managed verification copy `<home>/verify/<name>` containing
+ * `cwd` at any nesting depth. Returns null when `cwd` is outside `<home>/verify`,
+ * is `<home>/verify` itself, or when `<copy>` / `<copy>/.git` is missing or a symlink.
  */
-export function recordVerificationCopyUseForCwd(cwd: string, nowMs = Date.now()): boolean {
+export function findManagedVerificationCopyForCwd(
+  cwd: string,
+  home = defaultVerificationHome(),
+  // oxlint-disable-next-line studio/no-global-process-runtime -- plain Node helper outside Effect runtime.
+  foldCase = process.platform === "darwin" || process.platform === "win32",
+): string | null {
   try {
-    let dir = NodeFS.realpathSync(cwd);
-    for (let depth = 0; depth < 16; depth += 1) {
-      const gitDir = NodePath.join(dir, ".git");
-      try {
-        if (NodeFS.lstatSync(gitDir).isDirectory()) {
-          if (NodePath.basename(NodePath.dirname(dir)) === "verify") {
-            return recordVerificationCopyUse(dir, nowMs);
-          }
-          return false;
-        }
-      } catch {
-        // Keep walking up.
-      }
-      const parent = NodePath.dirname(dir);
-      if (parent === dir) return false;
-      dir = parent;
-    }
-    return false;
+    const verifyRoot = NodeFS.realpathSync(NodePath.join(home, "verify"));
+    const realCwd = NodeFS.realpathSync(cwd);
+    if (realCwd === verifyRoot || !pathInside(verifyRoot, realCwd, foldCase)) return null;
+    const rel = NodePath.relative(verifyRoot, realCwd);
+    const [copyName] = rel.split(NodePath.sep);
+    if (!copyName || copyName === "." || copyName === "..") return null;
+    const copy = NodePath.join(verifyRoot, copyName);
+    const copyStat = NodeFS.lstatSync(copy);
+    if (copyStat.isSymbolicLink() || !copyStat.isDirectory()) return null;
+    const gitStat = NodeFS.lstatSync(NodePath.join(copy, ".git"));
+    if (gitStat.isSymbolicLink() || !gitStat.isDirectory()) return null;
+    return copy;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/**
+ * If `cwd` is inside a managed verification copy (`<home>/verify/<name>` at any
+ * depth), records active use so read-only `checks run` commands reset the
+ * 24-hour idle dependency-prune timer.
+ */
+export function recordVerificationCopyUseForCwd(
+  cwd: string,
+  options?: { readonly home?: string; readonly nowMs?: number } | number,
+): boolean {
+  const home =
+    typeof options === "object" && options !== null && options.home !== undefined
+      ? options.home
+      : defaultVerificationHome();
+  const nowMs =
+    typeof options === "number"
+      ? options
+      : typeof options === "object" && options !== null && options.nowMs !== undefined
+        ? options.nowMs
+        : Date.now();
+  const copy = findManagedVerificationCopyForCwd(cwd, home);
+  if (copy === null) return false;
+  return recordVerificationCopyUse(copy, nowMs);
+}
+
+/**
+ * Restores or updates dependencies inside a managed verification copy when its
+ * install state marker is missing (for example after idle dependency pruning),
+ * its lockfile or install command changed, or `node_modules` is missing.
+ */
+export function ensureVerificationCopyDependencies(options: {
+  readonly copy: string;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly exclusive?: <A>(work: () => A) => A;
+  readonly ignoreUnsetCommandMismatch?: boolean;
+  readonly log?: (line: string) => void;
+  readonly now?: () => number;
+}): boolean {
+  const { copy } = options;
+  const env = options.env ?? process.env;
+  const log = options.log ?? (() => {});
+  const exclusive = options.exclusive ?? (<A>(work: () => A) => work());
+  const now = options.now ?? Date.now;
+
+  // Record use before checking installs so a concurrent idle-prune pass sees activity.
+  recordVerificationCopyUse(copy, now());
+
+  const plan = installPlan(copy, env);
+  const installedState = readInstalledState(copy);
+  const hasOverride = Boolean(env[VERIFICATION_INSTALL_COMMAND_ENV]?.trim());
+  const commandChanged =
+    installedState !== null &&
+    plan.command !== null &&
+    installedState.command !== plan.command &&
+    (!options.ignoreUnsetCommandMismatch || hasOverride);
+  const expectsNodeModules = !commandChanged && (installedState?.hasNodeModules ?? !hasOverride);
+  const missingNodeModules =
+    expectsNodeModules && !NodeFS.existsSync(NodePath.join(copy, "node_modules"));
+  let installed = false;
+  if (
+    plan.command !== null &&
+    plan.lockfileHash !== null &&
+    (installedState === null ||
+      installedState.lockfileHash !== plan.lockfileHash ||
+      commandChanged ||
+      missingNodeModules)
+  ) {
+    const command = plan.command;
+    exclusive(() => {
+      log(
+        commandChanged
+          ? `checks: the install command changed, running ${command} in ${copy}`
+          : installedState === null ||
+              (missingNodeModules && installedState.lockfileHash === plan.lockfileHash)
+            ? `checks: dependencies are missing, running ${command} in ${copy}`
+            : `checks: the lockfile changed, running ${command} in ${copy}`,
+      );
+      try {
+        // stdout is the copy's path alone, so the install's output goes to stderr.
+        NodeChildProcess.execSync(command, { cwd: copy, env, stdio: ["ignore", 2, 2] });
+      } catch (cause) {
+        throw new VerificationCopyError(
+          "failed",
+          `${command} failed in ${copy}: ${(cause as Error).message}`,
+        );
+      }
+      NodeFS.writeFileSync(
+        NodePath.join(copy, ".git", STATE_FILE),
+        JSON.stringify({
+          lockfileHash: plan.lockfileHash,
+          command,
+          installedAt: new Date(now()).toISOString(),
+          hasNodeModules: NodeFS.existsSync(NodePath.join(copy, "node_modules")),
+        }),
+      );
+    });
+    installed = true;
+  }
+  recordVerificationCopyUse(copy, now());
+  return installed;
 }
 
 /**
@@ -429,53 +538,6 @@ export function ensureVerificationCopy(options: VerificationCopyOptions): Verifi
   }
 
   const now = options.now ?? Date.now;
-  // Record use before checking installs so a concurrent idle-prune pass sees activity.
-  recordVerificationCopyUse(copy, now());
-
-  const plan = installPlan(copy, env);
-  const installedState = readInstalledState(copy);
-  const hasOverride = Boolean(env[VERIFICATION_INSTALL_COMMAND_ENV]?.trim());
-  const commandChanged =
-    installedState !== null && plan.command !== null && installedState.command !== plan.command;
-  const expectsNodeModules = !commandChanged && (installedState?.hasNodeModules ?? !hasOverride);
-  const missingNodeModules =
-    expectsNodeModules && !NodeFS.existsSync(NodePath.join(copy, "node_modules"));
-  let installed = false;
-  if (
-    plan.command !== null &&
-    plan.lockfileHash !== null &&
-    (installedState?.lockfileHash !== plan.lockfileHash || commandChanged || missingNodeModules)
-  ) {
-    const command = plan.command;
-    exclusive(() => {
-      log(
-        commandChanged
-          ? `checks: the install command changed, running ${command} in ${copy}`
-          : missingNodeModules && installedState?.lockfileHash === plan.lockfileHash
-            ? `checks: node_modules is missing, running ${command} in ${copy}`
-            : `checks: the lockfile changed, running ${command} in ${copy}`,
-      );
-      try {
-        // stdout is the copy's path alone, so the install's output goes to stderr.
-        NodeChildProcess.execSync(command, { cwd: copy, env, stdio: ["ignore", 2, 2] });
-      } catch (cause) {
-        throw new VerificationCopyError(
-          "failed",
-          `${command} failed in ${copy}: ${(cause as Error).message}`,
-        );
-      }
-      NodeFS.writeFileSync(
-        NodePath.join(copy, ".git", STATE_FILE),
-        JSON.stringify({
-          lockfileHash: plan.lockfileHash,
-          command,
-          installedAt: new Date(now()).toISOString(),
-          hasNodeModules: NodeFS.existsSync(NodePath.join(copy, "node_modules")),
-        }),
-      );
-    });
-    installed = true;
-  }
-  recordVerificationCopyUse(copy, now());
+  const installed = ensureVerificationCopyDependencies({ copy, env, exclusive, log, now });
   return { path: copy, commit, created, moved, installed };
 }

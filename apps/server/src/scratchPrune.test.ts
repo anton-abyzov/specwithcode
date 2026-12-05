@@ -355,6 +355,25 @@ describe("newestTreeMtime and archiveFolder", () => {
     const notesAge = newestTreeMtime(notes, undefined, modifiedOnly);
     expect(notesAge.known && notesAge.newestMs > old).toBe(true);
     expect(notesAge.known && notesAge.entries).toBe(11);
+
+    // A symlinked parent directory for a nested marker (e.g. build/.vite -> outside)
+    // must never make build/ opaque or hide a fresh hand-authored edit.
+    const linked = NodePath.join(temp(), "linked-marker");
+    const outside = NodePath.join(temp(), "outside-vite");
+    NodeFS.mkdirSync(NodePath.join(linked, "build"), { recursive: true });
+    NodeFS.mkdirSync(outside, { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(outside, "manifest.json"), "{}");
+    NodeFS.symlinkSync(outside, NodePath.join(linked, "build", ".vite"));
+    NodeFS.writeFileSync(NodePath.join(linked, "build", "hand-authored.md"), "fresh");
+    for (const target of [
+      NodePath.join(linked, "build", ".vite"),
+      NodePath.join(linked, "build"),
+      linked,
+    ])
+      setTime(target, old);
+    const linkedAge = newestTreeMtime(linked, undefined, modifiedOnly);
+    expect(linkedAge.known && linkedAge.newestMs > old).toBe(true);
+    expect(linkedAge.known && linkedAge.entries).toBe(4);
   });
 
   it("is unknown past the entry limit or when a folder cannot be listed", () => {

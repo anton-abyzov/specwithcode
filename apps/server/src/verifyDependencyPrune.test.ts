@@ -412,6 +412,100 @@ describe("verifyDependencyPrune", () => {
     assert.isNull(readHolder(lockPaths));
   });
 
+  it("blocks late queue tickets, malformed startedAt tickets (non-mutating), late live bindings, and replaced node_modules directories", async () => {
+    const { path: copy } = ensureVerificationCopy({ source, home, env });
+    const modules = NodePath.join(copy, "node_modules");
+    const stateFile = NodePath.join(copy, ".git", VERIFY_STATE_FILE);
+    ageTree(copy, 25 * 3_600_000);
+
+    // 1. Malformed ticket with numeric startedAt fails closed and is NEVER unlinked.
+    NodeFS.mkdirSync(lockPaths.queueDir, { recursive: true });
+    const malformedTicket = NodePath.join(lockPaths.queueDir, "0000000000001-malformed.json");
+    NodeFS.writeFileSync(
+      malformedTicket,
+      JSON.stringify({ pid: process.pid, host: NodeOS.hostname(), startedAt: 123 }),
+    );
+    const malformedRes = await pruneVerificationCopyDependencies(copy, baseContext());
+    assert.strictEqual(malformedRes.result, "skipped");
+    assert.include(malformedRes.detail ?? "", "unreadable");
+    assert.isTrue(NodeFS.existsSync(malformedTicket));
+    assert.isTrue(NodeFS.existsSync(modules));
+    NodeFS.rmSync(malformedTicket);
+
+    // 2. Live queue ticket arriving during openFilesIn aborts before any disk mutation.
+    const lateTicket = NodePath.join(lockPaths.queueDir, "0000000000002-late.json");
+    const lateQueueRes = await pruneVerificationCopyDependencies(
+      copy,
+      baseContext({
+        probe: { isRunning: () => true, startTimeOf: () => "started" },
+        openFilesIn: async () => {
+          NodeFS.writeFileSync(
+            lateTicket,
+            JSON.stringify({
+              id: "late",
+              pid: process.pid,
+              host: NodeOS.hostname(),
+              startedAt: "started",
+              enqueuedAt: new Date().toISOString(),
+            }),
+          );
+          return false;
+        },
+      }),
+    );
+    assert.strictEqual(lateQueueRes.result, "skipped");
+    assert.include(lateQueueRes.detail ?? "", "waiting on the heavy-check gate");
+    assert.isTrue(NodeFS.existsSync(modules));
+    assert.isTrue(NodeFS.existsSync(stateFile));
+    NodeFS.rmSync(lateTicket);
+
+    // 3. Thread bound during openFilesIn is caught by the final mutation-boundary refreshContext.
+    let bound = false;
+    let refreshes = 0;
+    const lateBindRes = await pruneVerificationCopyDependencies(
+      copy,
+      baseContext({
+        refreshContext: async () => {
+          refreshes += 1;
+          return {
+            livePaths: bound ? [{ owner: "late thread", paths: [copy] }] : [],
+            processCwds: [],
+            now: Date.now(),
+          };
+        },
+        openFilesIn: async () => {
+          bound = true;
+          return false;
+        },
+      }),
+    );
+    assert.strictEqual(lateBindRes.result, "skipped");
+    assert.include(lateBindRes.detail ?? "", "late thread");
+    assert.isAtLeast(refreshes, 2);
+    assert.isTrue(NodeFS.existsSync(modules));
+    assert.isTrue(NodeFS.existsSync(stateFile));
+
+    // 4. Replacing node_modules with a fresh real directory (even with backdated mtimes) during openFilesIn fails closed on (dev, ino).
+    const movedAside = NodePath.join(root, "old-modules-aside");
+    const swappedDirRes = await pruneVerificationCopyDependencies(
+      copy,
+      baseContext({
+        openFilesIn: async () => {
+          NodeFS.renameSync(modules, movedAside);
+          NodeFS.mkdirSync(modules, { recursive: true });
+          NodeFS.writeFileSync(NodePath.join(modules, "unique.txt"), "keep-me");
+          ageTree(copy, 25 * 3_600_000);
+          return false;
+        },
+      }),
+    );
+    assert.strictEqual(swappedDirRes.result, "failed");
+    assert.include(swappedDirRes.detail ?? "", "changed or became a symlink");
+    assert.isTrue(NodeFS.existsSync(NodePath.join(modules, "unique.txt")));
+    assert.isTrue(NodeFS.existsSync(stateFile));
+    assert.isNull(readHolder(lockPaths));
+  });
+
   it.effect.skipIf(HostProcessPlatform.defaultValue() === "win32")(
     "clones sweep without --root removes stray clones in default and custom worktrees/, protects linked worktrees, and prunes idle verify/ node_modules",
     () =>

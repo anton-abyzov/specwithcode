@@ -8,10 +8,13 @@ import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest";
 
 import {
   ensureVerificationCopy,
+  findManagedVerificationCopyForCwd,
   installPlan,
+  recordVerificationCopyUseForCwd,
   repositoryName,
   VERIFICATION_INSTALL_COMMAND_ENV,
   VerificationCopyError,
+  VERIFY_LAST_USED_FILE,
 } from "./verificationCopy.ts";
 
 let root: string;
@@ -491,5 +494,26 @@ fs.mkdirSync(path.join(process.cwd(), "node_modules", "pkg"), { recursive: true 
     assert.strictEqual(plan.command, "pnpm install --frozen-lockfile");
     assert.match(plan.lockfileHash ?? "", /^[0-9a-f]{64}$/);
     assert.deepStrictEqual(installPlan(root, {}), { lockfileHash: null, command: null });
+  });
+
+  it("resolves managed verification copies at arbitrary nesting depth and ignores unrelated verify/ clones", () => {
+    const { path: copy } = copyOf();
+    const deep = NodePath.join(copy, ...Array.from({ length: 20 }, (_, i) => `d${i}`));
+    NodeFS.mkdirSync(deep, { recursive: true });
+    assert.strictEqual(findManagedVerificationCopyForCwd(deep, home), copy);
+    const stamp = 1_750_000_000_000;
+    assert.isTrue(recordVerificationCopyUseForCwd(deep, { home, nowMs: stamp }));
+    const used = JSON.parse(
+      NodeFS.readFileSync(NodePath.join(copy, ".git", VERIFY_LAST_USED_FILE), "utf8"),
+    ) as { usedAtMs: number };
+    assert.strictEqual(used.usedAtMs, stamp);
+
+    // An ordinary clone outside <home>/verify whose parent happens to be named `verify` is ignored.
+    const ordinary = NodePath.join(root, "ordinary", "verify", "other");
+    NodeFS.mkdirSync(ordinary, { recursive: true });
+    git(root, "clone", "--quiet", source, ordinary);
+    assert.isNull(findManagedVerificationCopyForCwd(ordinary, home));
+    assert.isFalse(recordVerificationCopyUseForCwd(ordinary, { home, nowMs: stamp }));
+    assert.isFalse(NodeFS.existsSync(NodePath.join(ordinary, ".git", VERIFY_LAST_USED_FILE)));
   });
 });

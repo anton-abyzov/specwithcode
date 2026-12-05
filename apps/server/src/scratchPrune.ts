@@ -68,7 +68,8 @@ const GENERATED_BUILD_OUTPUT_MARKERS = [
 
 const isRealFile = (target: string): boolean => {
   try {
-    return NodeFS.lstatSync(target).isFile();
+    const stat = NodeFS.lstatSync(target);
+    return !stat.isSymbolicLink() && stat.isFile();
   } catch {
     return false;
   }
@@ -76,14 +77,27 @@ const isRealFile = (target: string): boolean => {
 
 const isRealDir = (target: string): boolean => {
   try {
-    return NodeFS.lstatSync(target).isDirectory();
+    const stat = NodeFS.lstatSync(target);
+    return !stat.isSymbolicLink() && stat.isDirectory();
   } catch {
     return false;
   }
 };
 
 const hasInnerFile = (dir: string, relPaths: ReadonlyArray<string>): boolean =>
-  relPaths.some((rel) => isRealFile(NodePath.join(dir, rel)));
+  relPaths.some((rel) => {
+    const parts = rel.split("/");
+    let cur = dir;
+    for (let i = 0; i < parts.length; i += 1) {
+      cur = NodePath.join(cur, parts[i]!);
+      if (i < parts.length - 1) {
+        if (!isRealDir(cur)) return false;
+      } else if (!isRealFile(cur)) {
+        return false;
+      }
+    }
+    return true;
+  });
 
 /**
  * A folder the walk reads but does not enter: unambiguous dependency/cache/build

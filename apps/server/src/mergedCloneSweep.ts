@@ -148,6 +148,29 @@ function isInsideAnyRoot(target: string, roots: ReadonlyArray<string>, foldCase:
   return roots.some((root) => pathInside(root, resolved, foldCase));
 }
 
+function overlapsAnyRoot(target: string, roots: ReadonlyArray<string>, foldCase: boolean): boolean {
+  if (roots.length === 0) return false;
+  const resolved = canonicalizeExisting(target);
+  return roots.some(
+    (root) => pathInside(root, resolved, foldCase) || pathInside(resolved, root, foldCase),
+  );
+}
+
+function isDirectWorktreeBucket(
+  target: string,
+  worktreeDirs: ReadonlyArray<string>,
+  foldCase: boolean,
+): boolean {
+  if (worktreeDirs.length === 0) return false;
+  const resolved = canonicalizeExisting(target);
+  const parent = NodePath.dirname(resolved);
+  return worktreeDirs.some(
+    (root) =>
+      (pathInside(root, resolved, foldCase) && pathInside(resolved, root, foldCase)) ||
+      (pathInside(root, parent, foldCase) && pathInside(parent, root, foldCase)),
+  );
+}
+
 /** App-owned directories that must never be walked or modified by the generic clone sweep. */
 export function excludedCloneSweepRoots(home: string): ReadonlyArray<string> {
   return [
@@ -215,10 +238,7 @@ export async function findClones(
   let budget = options.walkLimit ?? MERGED_CLONE_WALK_LIMIT;
   const foldCase = options.foldCase ?? false;
   const names = new Set(options.sourceTreeNames ?? []);
-  const normKey = (value: string) => (foldCase ? value.toLowerCase() : value);
   const worktreeDirs = (options.worktreeRoots ?? []).map(canonicalizeExisting);
-  const worktreeKeys = new Set(worktreeDirs.map(normKey));
-  const bucketNames = new Set((options.protectedBucketNames ?? []).map(normKey));
   const excluded = (options.excludeRoots ?? []).map(canonicalizeExisting);
   const found = new Map<string, CloneCandidate>();
   for (const given of roots) {
@@ -242,11 +262,12 @@ export async function findClones(
       }
       const inWorktrees = isInsideAnyRoot(folder, worktreeDirs, foldCase);
       const rootKind: "scratch" | "worktrees" = inWorktrees ? "worktrees" : "scratch";
+      // Every direct child of a managed worktrees root is a project bucket,
+      // even for a renamed or removed project; descend into it, never delete it.
       const isProtectedBucket =
-        inWorktrees &&
-        worktreeKeys.has(normKey(NodePath.dirname(folder))) &&
-        bucketNames.has(normKey(NodePath.basename(folder)));
-      if (depth > 0 && !isProtectedBucket) {
+        inWorktrees && isDirectWorktreeBucket(folder, worktreeDirs, foldCase);
+      const containsExcluded = overlapsAnyRoot(folder, excluded, foldCase);
+      if (depth > 0 && !isProtectedBucket && !containsExcluded) {
         if (entries.some((entry) => entry.name === ".git")) {
           if (!found.has(folder))
             found.set(folder, { path: folder, root, kind: "clone", rootKind });
@@ -525,6 +546,8 @@ export interface CloneSweepContext {
   readonly changedAt?: (stat: NodeFS.Stats) => number;
   /** App-owned directories (such as `<home>/verify`) that generic clone sweeping must never touch. */
   readonly excludeRoots?: ReadonlyArray<string>;
+  /** Managed worktree roots whose direct children are protected project buckets. */
+  readonly worktreeRoots?: ReadonlyArray<string>;
 }
 
 /** The newest change to the files git rewrites when someone works in a clone; null when unknown. */
@@ -566,8 +589,12 @@ export async function decideClone(
     return decision("report", "source tree without .git: reported only, never removed");
 
   const excluded = (context.excludeRoots ?? []).map(canonicalizeExisting);
-  if (isInsideAnyRoot(clone, excluded, context.foldCase))
-    return keep("inside an excluded app directory (managed separately)");
+  if (overlapsAnyRoot(clone, excluded, context.foldCase))
+    return keep("overlaps an excluded app directory (managed separately)");
+
+  const worktreeDirs = (context.worktreeRoots ?? []).map(canonicalizeExisting);
+  if (isDirectWorktreeBucket(clone, worktreeDirs, context.foldCase))
+    return keep("a managed worktree project bucket");
 
   let dotGit: NodeFS.Stats;
   try {
@@ -585,7 +612,14 @@ export async function decideClone(
     return keep("origin is not a registered project's repository");
 
   const owner = context.livePaths.find((live) =>
-    live.paths.some((path) => pathInside(clone, path, context.foldCase)),
+    live.paths.some(
+      (path) =>
+        pathInside(clone, path, context.foldCase) ||
+        // A thread bound to a worktree set or dated folder around the clone uses it too.
+        (pathInside(path, clone, context.foldCase) &&
+          pathInside(candidate.root, path, context.foldCase) &&
+          !pathInside(path, candidate.root, context.foldCase)),
+    ),
   );
   if (owner !== undefined) return keep(`in use by ${owner.owner}`);
 
@@ -677,14 +711,18 @@ export async function planCloneSweep(
   options: Parameters<typeof findClones>[1] = {},
 ): Promise<ReadonlyArray<CloneDecision>> {
   const excludeRoots = options.excludeRoots ?? context.excludeRoots;
+  const worktreeRoots = options.worktreeRoots ?? context.worktreeRoots;
   const findOptions: Parameters<typeof findClones>[1] = {
     ...options,
     foldCase: options.foldCase ?? context.foldCase,
     ...(excludeRoots === undefined ? {} : { excludeRoots }),
+    ...(worktreeRoots === undefined ? {} : { worktreeRoots }),
   };
+  const decideContext: CloneSweepContext =
+    worktreeRoots === undefined ? context : { ...context, worktreeRoots };
   const decisions: Array<CloneDecision> = [];
   for (const candidate of await findClones(roots, findOptions))
-    decisions.push(await decideClone(candidate, context));
+    decisions.push(await decideClone(candidate, decideContext));
   return decisions;
 }
 
@@ -713,7 +751,13 @@ export async function removeClone(
   try {
     const root = NodeFS.realpathSync(decision.root);
     const real = NodeFS.realpathSync(decision.path);
-    if (real !== decision.path || real === root || !pathInside(root, real, false))
+    const excluded = (context.excludeRoots ?? []).map(canonicalizeExisting);
+    if (
+      real !== decision.path ||
+      real === root ||
+      !pathInside(root, real, false) ||
+      overlapsAnyRoot(real, excluded, context.foldCase)
+    )
       return { result: "skipped", detail: "not a real folder inside its root" };
     NodeFS.rmSync(real, { recursive: true });
     const parent = NodePath.dirname(real);
@@ -948,8 +992,11 @@ export async function decideDependencyPrune(
   });
 
   const excluded = (context.excludeRoots ?? []).map(canonicalizeExisting);
-  if (isInsideAnyRoot(tree, excluded, context.foldCase))
-    return keep("inside an excluded app directory (managed separately)");
+  if (
+    overlapsAnyRoot(tree, excluded, context.foldCase) ||
+    installs.some((install) => overlapsAnyRoot(install, excluded, context.foldCase))
+  )
+    return keep("overlaps an excluded app directory (managed separately)");
 
   const owner = context.livePaths.find((live) =>
     live.paths.some(

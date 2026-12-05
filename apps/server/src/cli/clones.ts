@@ -325,7 +325,11 @@ const sweepCommand = Command.make("sweep", {
           registeredRepositories(firstRows.registered),
         );
         const excludeRoots = excludedCloneSweepRoots(home);
-        const protectedBucketNames = registered.projectRoots.map((root) => path.basename(root));
+        const worktreeRoots = readWorktreeRoots(
+          paths.settingsPath,
+          paths.worktreesDir,
+          path,
+        ).filter((root) => isSafeManagedWorktreeRoot(root, home, foldCase));
         const readContext = Effect.gen(function* () {
           const bindings = yield* decodeWorktreeBindings(yield* readStore(paths.dbPath));
           return {
@@ -337,15 +341,11 @@ const sweepCommand = Command.make("sweep", {
             graceMs,
             foldCase,
             excludeRoots,
+            worktreeRoots,
             mergedPullRequest: flags.noPullRequests ? undefined : ghMergedPullRequest,
           } satisfies CloneSweepContext;
         });
         const context = yield* readContext;
-        const worktreeRoots = readWorktreeRoots(
-          paths.settingsPath,
-          paths.worktreesDir,
-          path,
-        ).filter((root) => isSafeManagedWorktreeRoot(root, home, foldCase));
         const decisions = yield* Effect.promise(() =>
           planCloneSweep(
             Option.match(flags.root, {
@@ -356,7 +356,6 @@ const sweepCommand = Command.make("sweep", {
             {
               sourceTreeNames: registered.sourceTreeNames,
               worktreeRoots,
-              protectedBucketNames,
               excludeRoots,
             },
           ),

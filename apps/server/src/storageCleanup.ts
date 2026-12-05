@@ -938,7 +938,12 @@ export const make = Effect.gen(function* () {
     }>(CLONE_SWEEP_PROJECTS_SQL);
     const registered = yield* Effect.promise(() => registeredRepositories(projects));
     const excludeRoots = excludedCloneSweepRoots(config.baseDir);
-    const protectedBucketNames = registered.projectRoots.map((root) => path.basename(root));
+    const foldCase = casesFoldOn(platform);
+    const worktreeRoots = managedWorktreesDirectories(
+      serverSettings,
+      config.worktreesDir,
+      path,
+    ).filter((root) => isSafeManagedWorktreeRoot(root, config.baseDir, foldCase));
     const canApply = Effect.gen(function* () {
       if (!(yield* settingsService.getSettings).storageCleanup.removeMergedClones) return false;
       return (yield* anotherInstanceDatabase) === null;
@@ -955,17 +960,13 @@ export const make = Effect.gen(function* () {
         livePaths: [...cloneSweepLivePaths(bindings, registered.checkouts), ...terminalPaths],
         processCwds: yield* listProcessCwds(platform),
         now: yield* Clock.currentTimeMillis,
-        foldCase: casesFoldOn(platform),
+        foldCase,
         excludeRoots,
+        worktreeRoots,
         mergedPullRequest: ghMergedPullRequest,
       } satisfies CloneSweepContext;
     });
     const context = yield* readContext;
-    const worktreeRoots = managedWorktreesDirectories(
-      serverSettings,
-      config.worktreesDir,
-      path,
-    ).filter((root) => isSafeManagedWorktreeRoot(root, config.baseDir, context.foldCase));
     const decisions = yield* Effect.promise(() =>
       planCloneSweep(
         cloneSweepRoots(config.baseDir, registered.projectRoots, worktreeRoots),
@@ -973,7 +974,6 @@ export const make = Effect.gen(function* () {
         {
           sourceTreeNames: registered.sourceTreeNames,
           worktreeRoots,
-          protectedBucketNames,
           excludeRoots,
         },
       ),

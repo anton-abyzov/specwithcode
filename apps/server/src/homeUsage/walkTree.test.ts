@@ -184,6 +184,26 @@ describe("walkTreeSync", () => {
     expect(app.bytes).toBeGreaterThanOrEqual(8192 + 4096 + 100);
     expect(notes.newestMs).toBe(Number(newNs));
     expect(hand.newestMs).toBe(Number(newNs));
+
+    // A symlinked parent for a nested marker (build/.vite -> external dir) must NOT hide fresh edits.
+    const realRoot = tempDir();
+    const realScratch = NodePath.join(realRoot, "scratch");
+    const realBuild = NodePath.join(realScratch, "linked", "build");
+    const extVite = NodePath.join(realRoot, "ext-vite");
+    NodeFS.mkdirSync(realBuild, { recursive: true });
+    NodeFS.mkdirSync(extVite, { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(extVite, "manifest.json"), "{}");
+    NodeFS.symlinkSync(extVite, NodePath.join(realBuild, ".vite"));
+    const freshFile = NodePath.join(realBuild, "hand.md");
+    NodeFS.writeFileSync(freshFile, "fresh");
+    const oldAt = 1;
+    for (const t of [realBuild, NodePath.join(realScratch, "linked"), realScratch, realRoot])
+      NodeFS.lutimesSync(t, oldAt, oldAt);
+    const realRes = run(
+      input(realRoot, [{ key: "scratch", paths: [realScratch], children: true }]),
+    );
+    const linkedChild = part(realRes, "scratch").children.find((c) => c.name === "linked")!;
+    expect(linkedChild.newestMs).toBeGreaterThan(oldAt * 1000 + 1000);
   });
 
   // oxlint-disable-next-line studio/no-global-process-runtime -- picks which tests run; no Effect runtime yet.

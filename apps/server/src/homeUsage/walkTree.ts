@@ -159,20 +159,34 @@ export function walkTreeSync(
   };
   const isFile = (target: string): boolean => {
     try {
-      return fs.lstatSync(target, { bigint: true }).isFile();
+      const stat = fs.lstatSync(target, { bigint: true });
+      return !stat.isSymbolicLink() && stat.isFile();
     } catch {
       return false;
     }
   };
   const isDir = (target: string): boolean => {
     try {
-      return fs.lstatSync(target, { bigint: true }).isDirectory();
+      const stat = fs.lstatSync(target, { bigint: true });
+      return !stat.isSymbolicLink() && stat.isDirectory();
     } catch {
       return false;
     }
   };
   const hasInnerFile = (target: string, relPaths: ReadonlyArray<string>): boolean =>
-    relPaths.some((rel) => isFile(path.join(target, rel)));
+    relPaths.some((rel) => {
+      const parts = rel.split("/");
+      let cur = target;
+      for (let i = 0; i < parts.length; i += 1) {
+        cur = path.join(cur, parts[i]!);
+        if (i < parts.length - 1) {
+          if (!isDir(cur)) return false;
+        } else if (!isFile(cur)) {
+          return false;
+        }
+      }
+      return true;
+    });
   const opaqueNames = new Set([
     "node_modules",
     ".pnpm-store",

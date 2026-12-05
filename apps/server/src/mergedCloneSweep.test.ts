@@ -535,6 +535,79 @@ describe("merged clone sweep", () => {
     assert.isTrue(NodeFS.existsSync(bucket));
     assert.isTrue(NodeFS.existsSync(NodePath.join(linkedModules, ".modules.yaml")));
   });
+
+  it("protects unlisted direct worktree buckets, ancestor-bound nested clones, and candidates containing excluded roots", async () => {
+    const worktrees = NodePath.join(root, "managed-worktrees");
+    // 1. Direct project bucket under worktrees root (even if unlisted/renamed/removed) is never removed,
+    //    even if a stray .git directory sits on the bucket itself.
+    const unlistedBucket = NodePath.join(worktrees, "former-project");
+    NodeFS.mkdirSync(worktrees, { recursive: true });
+    git(worktrees, "clone", "--quiet", origin, unlistedBucket);
+    age(unlistedBucket);
+
+    // 2. Nested full clone inside a worktree-set folder bound to an open thread stays kept.
+    const activeSet = NodePath.join(worktrees, "widgets", "active-set");
+    const nestedClone = NodePath.join(activeSet, "full-clone");
+    NodeFS.mkdirSync(activeSet, { recursive: true });
+    git(activeSet, "clone", "--quiet", origin, nestedClone);
+    age(nestedClone);
+
+    // 3. A clone containing an excluded root (e.g. --root parent of <home>/verify) is never selected,
+    //    decided for removal, removed, or dependency-pruned.
+    const containingRoot = NodePath.join(root, "contains-excluded");
+    const containingClone = NodePath.join(containingRoot, "home");
+    const excludedVerify = NodePath.join(containingClone, "verify");
+    NodeFS.mkdirSync(containingRoot, { recursive: true });
+    git(containingRoot, "clone", "--quiet", origin, containingClone);
+    NodeFS.mkdirSync(excludedVerify, { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(excludedVerify, "keep.txt"), "safe");
+    NodeFS.writeFileSync(NodePath.join(containingClone, "yarn.lock"), "");
+    NodeFS.mkdirSync(NodePath.join(containingClone, "node_modules", "pkg"), { recursive: true });
+    NodeFS.writeFileSync(
+      NodePath.join(containingClone, "node_modules", ".modules.yaml"),
+      "layoutVersion: 5\n",
+    );
+    age(containingClone);
+
+    const ctx = context({
+      worktreeRoots: [worktrees],
+      excludeRoots: [excludedVerify],
+      livePaths: [{ owner: "thread active (open)", paths: [activeSet] }],
+      changedAt: (stat) => stat.mtimeMs,
+    });
+
+    const plan = await planCloneSweep([worktrees, containingRoot], ctx);
+    assert.isUndefined(plan.find((d) => d.path === unlistedBucket));
+    assert.isUndefined(plan.find((d) => d.path === containingClone));
+
+    const nestedDecision = plan.find((d) => d.path === nestedClone)!;
+    assert.strictEqual(nestedDecision.action, "keep");
+    assert.include(nestedDecision.reason, "in use by thread active (open)");
+
+    // Even direct decideClone / removeClone / decideDependencyPrune calls reject both protections.
+    const directBucket = await decideClone(
+      { path: unlistedBucket, root: worktrees, kind: "clone" },
+      ctx,
+    );
+    assert.strictEqual(directBucket.action, "keep");
+    assert.include(directBucket.reason, "managed worktree project bucket");
+
+    const directContaining = await decideClone(
+      { path: containingClone, root: containingRoot, kind: "clone" },
+      ctx,
+    );
+    assert.strictEqual(directContaining.action, "keep");
+    assert.include(directContaining.reason, "overlaps an excluded app directory");
+    assert.isNull(await decideDependencyPrune(directContaining, ctx));
+
+    const refusedRemove = await removeClone(
+      { ...directContaining, action: "remove", reason: "forced" },
+      ctx,
+    );
+    assert.strictEqual(refusedRemove.result, "skipped");
+    assert.isTrue(NodeFS.existsSync(NodePath.join(excludedVerify, "keep.txt")));
+    assert.isTrue(NodeFS.existsSync(unlistedBucket));
+  });
   describe("dependency installs of copies that stay", () => {
     const DAY = 24 * 60 * 60_000;
     /** Tests can set mtimes but not ctimes. */

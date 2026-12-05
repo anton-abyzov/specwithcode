@@ -18,6 +18,7 @@
  *
  * @module verifyDependencyPrune
  */
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -97,13 +98,29 @@ const hours = (ms: number) => `${Math.max(0, Math.round(ms / 3_600_000))} h`;
 
 const defaultRemoveDir = (target: string) => NodeFS.promises.rm(target, { recursive: true });
 
-function isValidProcessIdentity(entry: { pid?: unknown; host?: unknown }): boolean {
+function isValidStartedAt(value: unknown): boolean {
+  return value === null || (typeof value === "string" && value.trim().length > 0);
+}
+
+function isValidProcessIdentity(entry: {
+  pid?: unknown;
+  host?: unknown;
+  startedAt?: unknown;
+  childPid?: unknown;
+  childStartedAt?: unknown;
+}): boolean {
   return (
     typeof entry.pid === "number" &&
     Number.isInteger(entry.pid) &&
     entry.pid > 0 &&
     typeof entry.host === "string" &&
-    entry.host.trim().length > 0
+    entry.host.trim().length > 0 &&
+    isValidStartedAt(entry.startedAt) &&
+    (entry.childPid === undefined ||
+      (typeof entry.childPid === "number" &&
+        Number.isInteger(entry.childPid) &&
+        entry.childPid > 0)) &&
+    (entry.childStartedAt === undefined || isValidStartedAt(entry.childStartedAt))
   );
 }
 
@@ -267,18 +284,30 @@ function isRealDirectory(target: string): boolean {
   }
 }
 
+interface PinnedSegment {
+  readonly path: string;
+  readonly dev: bigint;
+  readonly ino: bigint;
+  readonly kind: "file" | "directory";
+}
+
+interface PinnedDescendant {
+  readonly target: string;
+  readonly segments: ReadonlyArray<PinnedSegment>;
+}
+
 /**
- * Re-validates `rootReal` identity `(dev, ino)` and every intermediate path
+ * Pins `rootReal` identity `(dev, ino)` and every intermediate and leaf path
  * segment from `rootReal` to `target` with `lstatSync` + `realpathSync` so a
- * symlink swap on any ancestor or leaf immediately fails closed.
+ * symlink swap OR directory replacement on any ancestor or leaf fails closed.
  */
-function assertSafeDescendant(
+function pinDescendant(
   rootReal: string,
   rootStat: { readonly dev: bigint; readonly ino: bigint },
   target: string,
   expectKind: "file" | "directory",
   foldCase: boolean,
-): string | null {
+): PinnedDescendant | null {
   try {
     const currentRoot = NodeFS.lstatSync(rootReal, { bigint: true });
     if (
@@ -291,27 +320,110 @@ function assertSafeDescendant(
 
     const rel = NodePath.relative(rootReal, target);
     if (!rel || rel === "." || NodePath.isAbsolute(rel)) return null;
-    const segments = rel.split(NodePath.sep);
-    if (segments.some((seg) => seg.length === 0 || seg === "." || seg === "..")) return null;
+    const parts = rel.split(NodePath.sep);
+    if (parts.some((seg) => seg.length === 0 || seg === "." || seg === "..")) return null;
 
+    const segments: Array<PinnedSegment> = [];
     let current = rootReal;
-    for (let i = 0; i < segments.length; i += 1) {
-      current = NodePath.join(current, segments[i]!);
-      const stat = NodeFS.lstatSync(current);
+    for (let i = 0; i < parts.length; i += 1) {
+      current = NodePath.join(current, parts[i]!);
+      const stat = NodeFS.lstatSync(current, { bigint: true });
       if (stat.isSymbolicLink()) return null;
-      const isLast = i === segments.length - 1;
-      if (isLast) {
-        if (expectKind === "file" ? !stat.isFile() : !stat.isDirectory()) return null;
-      } else if (!stat.isDirectory()) {
-        return null;
-      }
+      const isLast = i === parts.length - 1;
+      const kind: "file" | "directory" = isLast ? expectKind : "directory";
+      if (kind === "file" ? !stat.isFile() : !stat.isDirectory()) return null;
+      segments.push({ path: current, dev: stat.dev, ino: stat.ino, kind });
     }
 
     const realTarget = NodeFS.realpathSync(current);
     if (realTarget === rootReal || !pathInside(rootReal, realTarget, foldCase)) return null;
+    return { target: realTarget, segments };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Re-verifies `rootReal` and every pinned `(dev, ino)` segment captured at
+ * qualification time so neither a symlink swap nor an ordinary replacement
+ * directory/file can pass validation.
+ */
+function verifyPinnedDescendant(
+  rootReal: string,
+  rootStat: { readonly dev: bigint; readonly ino: bigint },
+  pinned: PinnedDescendant,
+  foldCase: boolean,
+): string | null {
+  try {
+    const currentRoot = NodeFS.lstatSync(rootReal, { bigint: true });
+    if (
+      currentRoot.isSymbolicLink() ||
+      !currentRoot.isDirectory() ||
+      currentRoot.dev !== rootStat.dev ||
+      currentRoot.ino !== rootStat.ino
+    )
+      return null;
+
+    for (const seg of pinned.segments) {
+      const stat = NodeFS.lstatSync(seg.path, { bigint: true });
+      if (stat.isSymbolicLink()) return null;
+      if (seg.kind === "file" ? !stat.isFile() : !stat.isDirectory()) return null;
+      if (stat.dev !== seg.dev || stat.ino !== seg.ino) return null;
+    }
+
+    const last = pinned.segments[pinned.segments.length - 1];
+    if (!last) return null;
+    const realTarget = NodeFS.realpathSync(last.path);
+    if (realTarget === rootReal || !pathInside(rootReal, realTarget, foldCase)) return null;
     return realTarget;
   } catch {
     return null;
+  }
+}
+
+function ownerBlockingCopy(
+  copy: string,
+  livePaths: ReadonlyArray<ScratchLivePath>,
+  foldCase: boolean,
+): ScratchLivePath | undefined {
+  const verifyRoot = NodePath.dirname(copy);
+  return livePaths.find((live) =>
+    live.paths.some(
+      (livePath) =>
+        pathInside(copy, livePath, foldCase) ||
+        (pathInside(livePath, copy, foldCase) &&
+          pathInside(verifyRoot, livePath, foldCase) &&
+          !pathInside(livePath, verifyRoot, foldCase)),
+    ),
+  );
+}
+
+function liveStateBusyReason(
+  copy: string,
+  livePaths: ReadonlyArray<ScratchLivePath>,
+  processCwds: ReadonlyArray<string> | null,
+  foldCase: boolean,
+): string | null {
+  const owner = ownerBlockingCopy(copy, livePaths, foldCase);
+  if (owner !== undefined) return `in use by ${owner.owner}`;
+  if (processCwds === null) return "cannot list running processes";
+  const cwd = processCwds.find((procCwd) => pathInside(copy, procCwd, foldCase));
+  if (cwd !== undefined) return `a process is working in ${cwd}`;
+  return null;
+}
+
+function quarantinePathFor(target: string, prefix: string): string {
+  return NodePath.join(
+    NodePath.dirname(target),
+    `${prefix}-${process.pid}-${NodeCrypto.randomBytes(6).toString("hex")}`,
+  );
+}
+
+function restoreQuarantined(staged: string, original: string): void {
+  try {
+    if (!NodeFS.existsSync(original)) NodeFS.renameSync(staged, original);
+  } catch {
+    // Best-effort restore when a concurrent actor raced the rename.
   }
 }
 
@@ -339,46 +451,96 @@ function readVerificationCopyLastUsedMs(
   }
 }
 
-/**
- * Decides whether idle `node_modules` inside one `<home>/verify/<name>` copy
- * can be pruned. Returns null when the copy is not a real verification checkout
- * or has no prunable dependency installs. Never modifies anything on disk.
- */
-export async function decideVerificationCopyDependencyPrune(
+interface EvaluatedVerificationCopyPrune {
+  readonly decision: VerifyDependencyPruneDecision;
+  readonly copyStat: { readonly dev: bigint; readonly ino: bigint };
+  readonly pinnedGitDir: PinnedDescendant | null;
+  readonly pinnedStateFile: PinnedDescendant | null;
+  readonly stateFileUnsafe: boolean;
+  readonly pinnedInstalls: ReadonlyArray<PinnedDescendant>;
+}
+
+async function evaluateVerificationCopyDependencyPrune(
   copy: string,
   context: VerifyDependencyPruneContext,
   options: { readonly skipLockCheck?: boolean } = {},
-): Promise<VerifyDependencyPruneDecision | null> {
+): Promise<EvaluatedVerificationCopyPrune | null> {
   if (!isRealDirectory(copy) || !isRealDirectory(NodePath.join(copy, ".git"))) return null;
-  const installs = await findDependencyInstalls(copy, "clone");
+  let realCopy: string;
+  let copyStat: NodeFS.BigIntStats;
+  try {
+    realCopy = NodeFS.realpathSync(copy);
+    copyStat = NodeFS.lstatSync(realCopy, { bigint: true });
+    if (copyStat.isSymbolicLink() || !copyStat.isDirectory()) return null;
+  } catch {
+    return null;
+  }
+
+  const installs = await findDependencyInstalls(realCopy, "clone");
   if (installs.length === 0) return null;
-  const keep = (reason: string): VerifyDependencyPruneDecision => ({
-    copy,
-    action: "keep",
-    reason,
-    installs,
+
+  // Pin every discovered install (plus `.git` and `.git/specwithcode-verify.json`)
+  // immediately upon qualification, BEFORE `openFilesIn` and `changedAfter`, so
+  // any replacement or symlink swap during slow scans fails closed on `(dev, ino)`.
+  const pinnedGitDir = pinDescendant(
+    realCopy,
+    copyStat,
+    NodePath.join(realCopy, ".git"),
+    "directory",
+    context.foldCase,
+  );
+  const stateFile = NodePath.join(realCopy, ".git", VERIFY_STATE_FILE);
+  let pinnedStateFile: PinnedDescendant | null = null;
+  let stateFileMissing = false;
+  try {
+    NodeFS.lstatSync(stateFile);
+    pinnedStateFile = pinDescendant(realCopy, copyStat, stateFile, "file", context.foldCase);
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === "ENOENT") stateFileMissing = true;
+  }
+
+  const pinnedInstalls: Array<PinnedDescendant> = [];
+  let unsafeInstall = false;
+  for (const install of installs) {
+    if (NodePath.basename(install) !== "node_modules") {
+      unsafeInstall = true;
+      break;
+    }
+    const pinned = pinDescendant(realCopy, copyStat, install, "directory", context.foldCase);
+    if (pinned === null) {
+      unsafeInstall = true;
+      break;
+    }
+    pinnedInstalls.push(pinned);
+  }
+
+  const stateFileUnsafe = !stateFileMissing && pinnedStateFile === null;
+  const keep = (reason: string): EvaluatedVerificationCopyPrune => ({
+    decision: { copy, action: "keep", reason, installs },
+    copyStat,
+    pinnedGitDir,
+    pinnedStateFile,
+    stateFileUnsafe,
+    pinnedInstalls,
   });
+
+  if (pinnedGitDir === null) return keep("verification copy .git is not a real directory");
+  if (unsafeInstall || pinnedInstalls.length === 0)
+    return keep("dependency install path is not a safe directory inside the copy");
 
   if (!options.skipLockCheck) {
     const busy = heavyCheckBusyReason(context.heavyCheckPaths, context.probe);
     if (busy !== null) return keep(busy);
   }
 
-  const verifyRoot = NodePath.dirname(copy);
-  const owner = context.livePaths.find((live) =>
-    live.paths.some(
-      (livePath) =>
-        pathInside(copy, livePath, context.foldCase) ||
-        (pathInside(livePath, copy, context.foldCase) &&
-          pathInside(verifyRoot, livePath, context.foldCase) &&
-          !pathInside(livePath, verifyRoot, context.foldCase)),
-    ),
+  const liveBusy = liveStateBusyReason(
+    realCopy,
+    context.livePaths,
+    context.processCwds,
+    context.foldCase,
   );
-  if (owner !== undefined) return keep(`in use by ${owner.owner}`);
-  if (context.processCwds === null) return keep("cannot list running processes");
-  const cwd = context.processCwds.find((procCwd) => pathInside(copy, procCwd, context.foldCase));
-  if (cwd !== undefined) return keep(`a process is working in ${cwd}`);
-  const open = await (context.openFilesIn ?? hasOpenFilesIn)(copy);
+  if (liveBusy !== null) return keep(liveBusy);
+  const open = await (context.openFilesIn ?? hasOpenFilesIn)(realCopy);
   if (open !== false)
     return keep(open === null ? "cannot check for open files" : "a process has a file open in it");
 
@@ -387,7 +549,7 @@ export async function decideVerificationCopyDependencyPrune(
   const recent = (at: number) =>
     keep(`changed ${hours(context.now - at)} ago, inside the ${hours(idleMs)} idle period`);
 
-  const lastUsed = readVerificationCopyLastUsedMs(copy);
+  const lastUsed = readVerificationCopyLastUsedMs(realCopy);
   if (lastUsed.state === "unknown") return keep(`age unknown: ${lastUsed.reason}`);
   if (lastUsed.state === "ok" && lastUsed.usedAtMs > context.now - idleMs)
     return keep(
@@ -406,17 +568,45 @@ export async function decideVerificationCopyDependencyPrune(
     }
   }
 
-  const age = await changedAfter(copy, context.now - idleMs, timeOf);
+  const age = await changedAfter(realCopy, context.now - idleMs, timeOf);
   if (age.state === "unknown") return keep(`age unknown: ${age.reason}`);
   if (age.state === "changed") return recent(age.at);
   const newestMs =
     lastUsed.state === "ok" ? Math.max(age.newestMs, lastUsed.usedAtMs) : age.newestMs;
   return {
-    copy,
-    action: "prune",
-    reason: `unused and unchanged for ${hours(context.now - newestMs)}`,
-    installs,
+    decision: {
+      copy,
+      action: "prune",
+      reason: `unused and unchanged for ${hours(context.now - newestMs)}`,
+      installs,
+    },
+    copyStat,
+    pinnedGitDir,
+    pinnedStateFile,
+    stateFileUnsafe,
+    pinnedInstalls,
   };
+}
+
+/**
+ * Decides whether idle `node_modules` inside one `<home>/verify/<name>` copy
+ * can be pruned. Returns null when the copy is not a real verification checkout
+ * or has no prunable dependency installs. Never modifies anything on disk.
+ */
+export async function decideVerificationCopyDependencyPrune(
+  copy: string,
+  context: VerifyDependencyPruneContext,
+  options: { readonly skipLockCheck?: boolean } = {},
+): Promise<VerifyDependencyPruneDecision | null> {
+  const evaluated = await evaluateVerificationCopyDependencyPrune(copy, context, options);
+  if (evaluated === null) return null;
+  if (evaluated.stateFileUnsafe)
+    return {
+      ...evaluated.decision,
+      action: "keep",
+      reason: `${VERIFY_STATE_FILE} is not a real file inside the copy`,
+    };
+  return evaluated.decision;
 }
 
 /** Plans dependency pruning across every `<home>/verify/<name>` checkout. Never mutates disk. */
@@ -463,6 +653,7 @@ export async function pruneVerificationCopyDependencies(
       label: "storage-cleanup",
       command: ["verify-dependencies", copy],
       cwd: copy,
+      skipQueuePrune: true,
       ...(context.probe ? { probe: context.probe } : {}),
     });
   } catch (cause) {
@@ -496,14 +687,6 @@ export async function pruneVerificationCopyDependencies(
         removed,
         detail: "not a real folder inside verify/",
       };
-    const copyStat = NodeFS.lstatSync(realCopy, { bigint: true });
-    if (copyStat.isSymbolicLink() || !copyStat.isDirectory())
-      return {
-        copy,
-        result: "skipped",
-        removed,
-        detail: "not a real folder inside verify/",
-      };
 
     let activeContext: VerifyDependencyPruneContext = context;
     if (context.refreshContext) {
@@ -518,43 +701,63 @@ export async function pruneVerificationCopyDependencies(
       };
     }
 
-    const again = await decideVerificationCopyDependencyPrune(realCopy, activeContext, {
+    const evaluated = await evaluateVerificationCopyDependencyPrune(realCopy, activeContext, {
       skipLockCheck: true,
     });
-    if (again === null) return { copy, result: "skipped", removed, detail: "nothing to prune" };
-    if (again.action !== "prune")
+    if (evaluated === null) return { copy, result: "skipped", removed, detail: "nothing to prune" };
+    if (evaluated.decision.action !== "prune")
       return {
         copy,
         result: "skipped",
         removed,
-        detail: `changed since the check: ${again.reason}`,
+        detail: `changed since the check: ${evaluated.decision.reason}`,
       };
 
-    const validInstalls: Array<string> = [];
-    for (const install of again.installs) {
-      if (NodePath.basename(install) !== "node_modules") continue;
-      const safeInstall = assertSafeDescendant(
+    // Final mutation boundary: re-check queue tickets, live thread/worktree/process
+    // state, recent-use stamp, and every pinned `(dev, ino)` chain AFTER the slow
+    // `openFilesIn` and `changedAfter` scans finish and BEFORE touching disk.
+    const lateQueueBusy = heavyCheckQueueBusyReason(context.heavyCheckPaths, context.probe);
+    if (lateQueueBusy !== null) return { copy, result: "skipped", removed, detail: lateQueueBusy };
+
+    if (context.refreshContext) {
+      const fresh = await context.refreshContext();
+      if ("abortReason" in fresh)
+        return { copy, result: "skipped", removed, detail: fresh.abortReason };
+      const freshBusy = liveStateBusyReason(
         realCopy,
-        copyStat,
-        install,
-        "directory",
+        fresh.livePaths,
+        fresh.processCwds,
         activeContext.foldCase,
       );
-      if (safeInstall === null) continue;
-      validInstalls.push(safeInstall);
+      if (freshBusy !== null)
+        return {
+          copy,
+          result: "skipped",
+          removed,
+          detail: `changed since the check: ${freshBusy}`,
+        };
+      const idleMs = activeContext.idleMs ?? VERIFY_DEPENDENCY_IDLE_MS;
+      const freshLastUsed = readVerificationCopyLastUsedMs(realCopy);
+      if (freshLastUsed.state === "unknown")
+        return {
+          copy,
+          result: "skipped",
+          removed,
+          detail: `changed since the check: age unknown: ${freshLastUsed.reason}`,
+        };
+      if (freshLastUsed.state === "ok" && freshLastUsed.usedAtMs > fresh.now - idleMs)
+        return {
+          copy,
+          result: "skipped",
+          removed,
+          detail: `changed since the check: used ${hours(fresh.now - freshLastUsed.usedAtMs)} ago, inside the ${hours(idleMs)} idle period`,
+        };
     }
-    if (validInstalls.length === 0)
-      return {
-        copy,
-        result: "skipped",
-        removed,
-        detail: "no install is a real folder inside the copy",
-      };
 
-    // Re-validate `.git` and `.git/specwithcode-verify.json` right before unlinking.
-    const gitDir = NodePath.join(realCopy, ".git");
+    const { copyStat, pinnedGitDir, pinnedStateFile, stateFileUnsafe, pinnedInstalls } = evaluated;
     if (
-      assertSafeDescendant(realCopy, copyStat, gitDir, "directory", activeContext.foldCase) === null
+      pinnedGitDir === null ||
+      verifyPinnedDescendant(realCopy, copyStat, pinnedGitDir, activeContext.foldCase) === null
     )
       return {
         copy,
@@ -563,39 +766,77 @@ export async function pruneVerificationCopyDependencies(
         detail: "verification copy .git changed or became a symlink",
       };
 
-    // Crash-safe order: remove the install state marker BEFORE deleting `node_modules`
-    // so an interrupted prune still forces a clean reinstall on the next `checks copy`.
-    const stateFile = NodePath.join(gitDir, VERIFY_STATE_FILE);
-    let hasStateFile = false;
-    try {
-      NodeFS.lstatSync(stateFile);
-      hasStateFile = true;
-    } catch (cause) {
-      if ((cause as NodeJS.ErrnoException).code !== "ENOENT")
-        return {
-          copy,
-          result: "failed",
-          removed,
-          detail: `cannot inspect ${VERIFY_STATE_FILE}: ${errorText(cause)}`,
-        };
-    }
-    if (hasStateFile) {
-      const safeStateFile = assertSafeDescendant(
-        realCopy,
-        copyStat,
-        stateFile,
-        "file",
-        activeContext.foldCase,
-      );
-      if (safeStateFile === null)
+    const stateFile = NodePath.join(realCopy, ".git", VERIFY_STATE_FILE);
+    if (stateFileUnsafe)
+      return {
+        copy,
+        result: "failed",
+        removed,
+        detail: `${VERIFY_STATE_FILE} changed or became a symlink`,
+      };
+    if (pinnedStateFile !== null) {
+      if (
+        verifyPinnedDescendant(realCopy, copyStat, pinnedStateFile, activeContext.foldCase) === null
+      )
         return {
           copy,
           result: "failed",
           removed,
           detail: `${VERIFY_STATE_FILE} changed or became a symlink`,
         };
+    } else {
       try {
-        NodeFS.unlinkSync(safeStateFile);
+        NodeFS.lstatSync(stateFile);
+        return {
+          copy,
+          result: "skipped",
+          removed,
+          detail: `changed since the check: ${VERIFY_STATE_FILE} appeared`,
+        };
+      } catch (cause) {
+        if ((cause as NodeJS.ErrnoException).code !== "ENOENT")
+          return {
+            copy,
+            result: "failed",
+            removed,
+            detail: `cannot inspect ${VERIFY_STATE_FILE}: ${errorText(cause)}`,
+          };
+      }
+    }
+
+    for (const pinnedInstall of pinnedInstalls) {
+      if (
+        verifyPinnedDescendant(realCopy, copyStat, pinnedInstall, activeContext.foldCase) === null
+      )
+        return {
+          copy,
+          result: "failed",
+          removed,
+          detail: `refused to remove ${pinnedInstall.target}: path changed or became a symlink`,
+        };
+    }
+
+    // Crash-safe order: atomically quarantine, inode-verify, and unlink the install
+    // state marker BEFORE removing `node_modules` so an interrupted prune still
+    // forces a clean reinstall on the next `checks copy` or `checks run`.
+    if (pinnedStateFile !== null) {
+      const safeStateFile = verifyPinnedDescendant(
+        realCopy,
+        copyStat,
+        pinnedStateFile,
+        activeContext.foldCase,
+      );
+      const stateLeaf = pinnedStateFile.segments[pinnedStateFile.segments.length - 1];
+      if (safeStateFile === null || stateLeaf === undefined)
+        return {
+          copy,
+          result: "failed",
+          removed,
+          detail: `${VERIFY_STATE_FILE} changed or became a symlink`,
+        };
+      const stagedState = quarantinePathFor(safeStateFile, ".specwithcode-verify-unlink");
+      try {
+        NodeFS.renameSync(safeStateFile, stagedState);
       } catch (cause) {
         if ((cause as NodeJS.ErrnoException).code !== "ENOENT")
           return {
@@ -605,27 +846,115 @@ export async function pruneVerificationCopyDependencies(
             detail: `cannot clear ${VERIFY_STATE_FILE}: ${errorText(cause)}`,
           };
       }
+      if (NodeFS.existsSync(stagedState)) {
+        let stagedStat: NodeFS.BigIntStats;
+        try {
+          stagedStat = NodeFS.lstatSync(stagedState, { bigint: true });
+        } catch (cause) {
+          restoreQuarantined(stagedState, safeStateFile);
+          return {
+            copy,
+            result: "failed",
+            removed,
+            detail: `cannot verify ${VERIFY_STATE_FILE}: ${errorText(cause)}`,
+          };
+        }
+        if (
+          stagedStat.isSymbolicLink() ||
+          !stagedStat.isFile() ||
+          stagedStat.dev !== stateLeaf.dev ||
+          stagedStat.ino !== stateLeaf.ino
+        ) {
+          restoreQuarantined(stagedState, safeStateFile);
+          return {
+            copy,
+            result: "failed",
+            removed,
+            detail: `${VERIFY_STATE_FILE} changed or became a symlink`,
+          };
+        }
+        try {
+          NodeFS.unlinkSync(stagedState);
+        } catch (cause) {
+          if ((cause as NodeJS.ErrnoException).code !== "ENOENT")
+            return {
+              copy,
+              result: "failed",
+              removed,
+              detail: `cannot clear ${VERIFY_STATE_FILE}: ${errorText(cause)}`,
+            };
+        }
+      }
     }
 
     const removeDir = activeContext.removeDir ?? defaultRemoveDir;
-    for (const install of validInstalls) {
-      // Re-validate every path segment right before each individual removal.
-      if (NodePath.basename(install) !== "node_modules") continue;
-      const safeInstall = assertSafeDescendant(
+    for (const pinnedInstall of pinnedInstalls) {
+      const midQueueBusy = heavyCheckQueueBusyReason(context.heavyCheckPaths, context.probe);
+      if (midQueueBusy !== null)
+        return {
+          copy,
+          result: removed.length === 0 ? "skipped" : "failed",
+          removed,
+          detail: midQueueBusy,
+        };
+
+      // Re-verify every pinned ancestor and leaf `(dev, ino)` right before quarantine.
+      const safeInstall = verifyPinnedDescendant(
         realCopy,
         copyStat,
-        install,
-        "directory",
+        pinnedInstall,
         activeContext.foldCase,
       );
-      if (safeInstall === null)
+      const installLeaf = pinnedInstall.segments[pinnedInstall.segments.length - 1];
+      if (safeInstall === null || installLeaf === undefined)
         return {
           copy,
           result: "failed",
           removed,
-          detail: `refused to remove ${install}: path changed or became a symlink`,
+          detail: `refused to remove ${pinnedInstall.target}: path changed or became a symlink`,
         };
-      await removeDir(safeInstall);
+
+      // Quarantine the verified directory to a sibling temp name inside its pinned
+      // parent and re-verify `(dev, ino)` on the moved entry before recursive delete.
+      const stagedInstall = quarantinePathFor(safeInstall, ".specwithcode-prune");
+      try {
+        NodeFS.renameSync(safeInstall, stagedInstall);
+      } catch (cause) {
+        if ((cause as NodeJS.ErrnoException).code === "ENOENT") continue;
+        return {
+          copy,
+          result: "failed",
+          removed,
+          detail: `cannot quarantine ${pinnedInstall.target}: ${errorText(cause)}`,
+        };
+      }
+      let stagedStat: NodeFS.BigIntStats;
+      try {
+        stagedStat = NodeFS.lstatSync(stagedInstall, { bigint: true });
+      } catch (cause) {
+        restoreQuarantined(stagedInstall, safeInstall);
+        return {
+          copy,
+          result: "failed",
+          removed,
+          detail: `cannot verify ${pinnedInstall.target}: ${errorText(cause)}`,
+        };
+      }
+      if (
+        stagedStat.isSymbolicLink() ||
+        !stagedStat.isDirectory() ||
+        stagedStat.dev !== installLeaf.dev ||
+        stagedStat.ino !== installLeaf.ino
+      ) {
+        restoreQuarantined(stagedInstall, safeInstall);
+        return {
+          copy,
+          result: "failed",
+          removed,
+          detail: `refused to remove ${pinnedInstall.target}: path changed or became a symlink`,
+        };
+      }
+      await removeDir(stagedInstall);
       removed.push(safeInstall);
     }
     return { copy, result: "pruned", removed };
