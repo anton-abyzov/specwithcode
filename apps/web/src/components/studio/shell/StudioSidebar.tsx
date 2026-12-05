@@ -928,6 +928,7 @@ export default function StudioSidebar() {
   const boostProjects = codeProjects.map((group) => ({
     name: displayNameOf(group, displayedCheckouts.get(group.projectKey)),
     ids: [...new Set([group.id, ...(group.memberProjectRefs ?? []).map((ref) => ref.projectId)])],
+    modelSelection: group.defaultModelSelection ?? null,
   }));
   // A row with no copy here names its machine in a colored chip; its hint does not repeat it.
   const nameHints = sameNameHints(

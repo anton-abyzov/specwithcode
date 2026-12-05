@@ -1598,18 +1598,22 @@ const make = Effect.gen(function* () {
               receivedBy,
             );
             const patch = {
-              projectSettingsOverrides: {
-                [projectId]: destinationModelPolicy(
-                  resolved,
-                  settings.projectSettingsOverrides[projectId],
-                  // An older bundle carries no mode, and the write must still fit the rules.
-                  carriedMode ??
-                    teamRulesClampMode(
-                      yield* teamRulesForFolder(current.workspaceRoot),
-                      resolved.defaultRuntimeMode,
-                    ),
-                  input.bundle.context.threadModelMode,
-                ),
+              // Per-key changes, never a whole-entry write: a copy moving back
+              // keeps the mode, lanes and limit policy it already chose here.
+              projectSettingsOverrideChanges: {
+                [projectId]: {
+                  set: destinationModelPolicy(
+                    resolved,
+                    settings.projectSettingsOverrides[projectId],
+                    // An older bundle carries no mode, and the write must still fit the rules.
+                    carriedMode ??
+                      teamRulesClampMode(
+                        yield* teamRulesForFolder(current.workspaceRoot),
+                        resolved.defaultRuntimeMode,
+                      ),
+                    input.bundle.context.threadModelMode,
+                  ),
+                },
               },
             };
             // A carried mode is a project access save: an already configured project's

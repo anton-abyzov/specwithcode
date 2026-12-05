@@ -7,6 +7,7 @@ import { TracksMigrationPrompt } from "./TracksMigrationPrompt";
 
 const state = vi.hoisted(() => ({
   prompt: [] as string[],
+  overrides: {} as Record<string, { defaultModelSelection?: { model: string } }>,
   update: vi.fn(),
 }));
 vi.mock("../../i18n", () => ({
@@ -15,12 +16,16 @@ vi.mock("../../i18n", () => ({
 }));
 vi.mock("../../hooks/useSettings", () => ({
   usePrimarySettings: (selector: (settings: unknown) => unknown) =>
-    selector({ threadModelModePrompt: state.prompt }),
+    selector({ threadModelModePrompt: state.prompt, projectSettingsOverrides: state.overrides }),
   useUpdatePrimarySettings: () => state.update,
 }));
 
 const projects = [
-  { name: "EasyChamp", ids: ["group:easychamp", "project:easychamp"] },
+  {
+    name: "EasyChamp",
+    ids: ["group:easychamp", "project:easychamp"],
+    modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" } as never,
+  },
   { name: "Atlas", ids: ["project:atlas"] },
 ];
 
@@ -28,6 +33,7 @@ let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   state.prompt = [];
+  state.overrides = {};
   state.update.mockReset();
   container = document.createElement("div");
   document.body.append(container);
@@ -56,10 +62,15 @@ describe("the one-time move-to-Tracks card", () => {
     expect(container.querySelector("[data-tracks-migration-prompt]")).toBeNull();
   });
 
-  it("accept moves every prompted project to tracks and empties the prompt", async () => {
-    state.prompt = ["project:easychamp", "project:atlas"];
+  it("accept moves every prompted live project to tracks and empties the prompt", async () => {
+    // A project deleted after the migration is neither counted, listed nor written.
+    state.prompt = ["project:easychamp", "project:atlas", "project:deleted"];
+    state.overrides = {
+      "project:atlas": { defaultModelSelection: { model: "gpt-6.1-sol" } },
+    };
     await render();
-    expect(container.textContent).toContain("EasyChamp, Atlas");
+    // Row-pinned model from the project, override-pinned model from settings.
+    expect(container.textContent).toContain("EasyChamp (claude-opus-5-5), Atlas (gpt-6.1-sol)");
     await click("Move 2 projects to Tracks (Recommended)");
     expect(state.update).toHaveBeenCalledWith({
       threadModelModePrompt: [],
@@ -68,6 +79,12 @@ describe("the one-time move-to-Tracks card", () => {
         "project:atlas": { set: { threadModelMode: "tracks" } },
       },
     });
+  });
+
+  it("renders nothing when no prompted project exists any more", async () => {
+    state.prompt = ["project:deleted"];
+    await render();
+    expect(container.querySelector("[data-tracks-migration-prompt]")).toBeNull();
   });
 
   it("dismiss only empties the prompt; the explicit modes stay", async () => {

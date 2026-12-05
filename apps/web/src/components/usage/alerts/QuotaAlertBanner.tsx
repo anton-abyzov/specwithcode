@@ -1,4 +1,9 @@
-import type { EnvironmentId, QuotaBoost, ServerProvider } from "@specweave-studio/contracts";
+import type {
+  EnvironmentId,
+  ModelSelection,
+  QuotaBoost,
+  ServerProvider,
+} from "@specweave-studio/contracts";
 import { tierModelFor } from "@specweave-studio/shared/modelTiers";
 import {
   isGeminiSpendProvider,
@@ -94,6 +99,8 @@ function earlyWindowTitle(
 export interface QuotaBoostProject {
   readonly name: string;
   readonly ids: readonly string[];
+  /** The model saved on the project row, for pinned-band ranking (1653). */
+  readonly modelSelection?: ModelSelection | null;
 }
 
 /** "6:40 AM", with the weekday when that is not today. */
@@ -482,11 +489,16 @@ function LiveQuotaAlerts({
     threadModelMode,
     defaultModelSelection,
     // Projects pinned to one model while the machine runs on tracks: their
-    // accounts still rank in the pinned band (1653 AC-07).
-    pinnedModelSelections: Object.values(projectOverrides ?? {}).flatMap((entry) => {
+    // accounts still rank in the pinned band (1653 AC-07). The pin lives in the
+    // override or on the project row itself.
+    pinnedModelSelections: Object.entries(projectOverrides ?? {}).flatMap(([projectId, entry]) => {
       const mode = entry.threadModelMode ?? threadModelMode;
-      const selection = entry.defaultModelSelection ?? defaultModelSelection;
-      return mode === "model" && selection != null ? [selection] : [];
+      if (mode !== "model") return [];
+      const row = (projects ?? []).find((project) =>
+        project.ids.includes(projectId),
+      )?.modelSelection;
+      const selection = entry.defaultModelSelection ?? row ?? defaultModelSelection;
+      return selection != null ? [selection] : [];
     }),
     now,
   });

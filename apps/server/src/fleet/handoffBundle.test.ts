@@ -13,6 +13,8 @@ import {
   ProjectWorkspaceError,
   ThreadId,
 } from "@specweave-studio/contracts";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@specweave-studio/contracts";
+import { applyServerSettingsPatch } from "@specweave-studio/shared/serverSettings";
 import { stringifyJson } from "../json.ts";
 import type { LinkedMemorySync } from "../project/LinkedMemorySync.ts";
 import type * as ProjectWorkspaceService from "../project/ProjectWorkspaceService.ts";
@@ -353,6 +355,27 @@ describe("a coordinator moving to a copy that already has its own setup", () => 
     expect(destinationModelPolicy(resolved, own, undefined, "model")).not.toHaveProperty(
       "threadModelMode",
     );
+  });
+
+  it("merges the pinned policy per key, keeping the destination's own override keys", () => {
+    const current = {
+      ...DEFAULT_SERVER_SETTINGS,
+      projectSettingsOverrides: {
+        [ProjectId.make("project")]: { threadModelMode: "tracks", defaultAutoPull: true },
+      },
+    } as unknown as ServerSettings;
+    const merged = applyServerSettingsPatch(current, {
+      projectSettingsOverrideChanges: {
+        [ProjectId.make("project")]: {
+          set: destinationModelPolicy(resolved, undefined, undefined, "model"),
+        },
+      },
+    });
+    expect(merged.projectSettingsOverrides?.[ProjectId.make("project")]).toMatchObject({
+      threadModelMode: "model",
+      defaultAutoPull: true,
+      defaultModelSelection: resolved.defaultModelSelection,
+    });
   });
 
   const notes = [

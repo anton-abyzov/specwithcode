@@ -1,4 +1,4 @@
-import type { ProjectId, ProjectSettingsOverrideChange } from "@specweave-studio/contracts";
+import type { ModelSelection, ProjectSettingsOverrideChange } from "@specweave-studio/contracts";
 import { Rows3Icon, XIcon } from "lucide-react";
 
 import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
@@ -17,20 +17,34 @@ const LINK =
 export function TracksMigrationPrompt({
   projects,
 }: {
-  readonly projects: ReadonlyArray<{ readonly name: string; readonly ids: readonly string[] }>;
+  readonly projects: ReadonlyArray<{
+    readonly name: string;
+    readonly ids: readonly string[];
+    readonly modelSelection?: ModelSelection | null;
+  }>;
 }) {
   const tx = useTx();
   const prompt = usePrimarySettings((settings) => settings.threadModelModePrompt);
+  const overrides = usePrimarySettings((settings) => settings.projectSettingsOverrides);
   const updateSettings = useUpdatePrimarySettings();
   if (prompt === undefined || prompt.length === 0) return null;
-  const nameOf = (projectId: ProjectId) =>
-    projects.find((project) => project.ids.includes(projectId))?.name;
-  const names = prompt.map(nameOf).filter((name): name is string => name !== undefined);
-  const shown = names.slice(0, 4);
+  // Only projects that still exist: a deleted one is neither counted, listed
+  // nor written an orphan override on accept.
+  const live = prompt.flatMap((projectId) => {
+    const project = projects.find((candidate) => candidate.ids.includes(projectId));
+    if (project === undefined) return [];
+    const model =
+      overrides?.[projectId]?.defaultModelSelection?.model ?? project.modelSelection?.model;
+    return [
+      { projectId, label: model === undefined ? project.name : `${project.name} (${model})` },
+    ];
+  });
+  if (live.length === 0) return null;
+  const shown = live.slice(0, 4).map((entry) => entry.label);
   const listed =
     shown.join(", ") +
-    (names.length > shown.length
-      ? " " + tx("and {count} more", { count: names.length - shown.length })
+    (live.length > shown.length
+      ? " " + tx("and {count} more", { count: live.length - shown.length })
       : "");
   const close = () => updateSettings({ threadModelModePrompt: [] });
   return (
@@ -44,11 +58,11 @@ export function TracksMigrationPrompt({
         <Rows3Icon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
         <span className="min-w-0 flex-1 text-foreground">
           {tx(
-            prompt.length === 1
+            live.length === 1
               ? "Tracks is now the recommended way to start new threads. 1 project still starts them on its own pinned model{names}."
               : "Tracks is now the recommended way to start new threads. {count} projects still start them on their own pinned model{names}.",
             {
-              count: prompt.length,
+              count: live.length,
               names: listed === "" ? "" : `: ${listed}`,
             },
           )}
@@ -70,7 +84,7 @@ export function TracksMigrationPrompt({
             updateSettings({
               threadModelModePrompt: [],
               projectSettingsOverrideChanges: Object.fromEntries(
-                prompt.map((projectId) => [
+                live.map(({ projectId }) => [
                   projectId,
                   { set: { threadModelMode: "tracks" } } satisfies ProjectSettingsOverrideChange,
                 ]),
@@ -79,10 +93,10 @@ export function TracksMigrationPrompt({
           }
         >
           {tx(
-            prompt.length === 1
+            live.length === 1
               ? "Move 1 project to Tracks (Recommended)"
               : "Move {count} projects to Tracks (Recommended)",
-            { count: prompt.length },
+            { count: live.length },
           )}
         </button>
         <button type="button" className={`${LINK} text-muted-foreground`} onClick={close}>
