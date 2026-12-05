@@ -8,8 +8,8 @@
 //   b. a folderless project on A with a goal, instructions and a memory note; a new
 //      folderless copy on B; preview, prepare (optionalProjectFolder), accept with the
 //      kept goal and instructions, commit
-//   c. both records: no folder, one logical project, A coordinates; B's goal and
-//      instructions are A's
+//   c. both records: no folder, one logical project, equal coordinators with A keeping
+//      the routines; B's goal and instructions are A's
 //   d. the memory note crosses with the app's memory sync (export on A, merge on B)
 //      and reads back on B through projects.memoryRead
 //   e. a prepare without optionalProjectFolder (an older peer's client) is refused
@@ -226,7 +226,7 @@ try {
   const keptIdentity = keptAfter.settings?.logicalProject;
   const joinIdentity = joiningAfter.settings?.logicalProject;
   scenario(
-    "c. one logical project, no folders, A coordinates, B has A's goal and instructions",
+    "c. one logical project, no folders, both equal coordinators (A keeps routines), B has A's goal and instructions",
     keptIdentity?.id !== undefined &&
       keptIdentity?.id === joinIdentity?.id &&
       keptPreview.workspaceRoot?.startsWith("/.specwithcode-no-folder/") &&
@@ -234,7 +234,9 @@ try {
       joinPreview.goal === GOAL &&
       joinPreview.instructions === INSTRUCTIONS &&
       keptAfter.settings?.coordinatorBinding?.state === "active" &&
-      joiningAfter.settings?.coordinatorBinding?.state !== "active",
+      // Equal coordinators: both copies are active; the kept one keeps the routines.
+      joiningAfter.settings?.coordinatorBinding?.state === "active" &&
+      joiningAfter.settings?.coordinatorBinding?.routineOwner === false,
     {
       logicalProject: keptIdentity?.id ?? null,
       members: keptIdentity?.members?.length ?? null,
