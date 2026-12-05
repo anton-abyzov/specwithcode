@@ -87,6 +87,27 @@ let reconnectLog = [];
 let shownPhase = "not_paired";
 /** Bumped by every teardown; an attempt from an older generation gives up quietly. */
 let generation = 0;
+/** Tracks in-flight tab-group creation/naming across transient teardowns so reconnect pruning waits for it. */
+let pendingGroupWork = Promise.resolve();
+
+function targetTabIdForCommand(method, args) {
+  if (
+    method === "chrome.debugger.attach" ||
+    method === "chrome.debugger.detach" ||
+    method === "chrome.debugger.sendCommand"
+  ) {
+    const id = args[0]?.tabId;
+    return typeof id === "number" ? id : undefined;
+  }
+  if (
+    method === "chrome.tabs.get" ||
+    method === "chrome.tabs.update" ||
+    method === "chrome.tabs.remove"
+  ) {
+    return typeof args[0] === "number" ? args[0] : undefined;
+  }
+  return undefined;
+}
 
 /** A profile name, trimmed and bounded. Empty means the person has not named it yet. */
 function cleanLabel(label) {
@@ -321,12 +342,19 @@ function teardown(reason, { preserveGroups = false } = {}) {
   // do not ungroup tabs we are preserving across a transient reconnect.
   const currentGroups = groups;
   groups = null;
-  currentGroups?.dispose({ ungroup: !preserveGroups });
+  if (currentGroups) {
+    currentGroups.dispose({ ungroup: !preserveGroups });
+    const work = currentGroups.whenIdle();
+    pendingGroupWork = pendingGroupWork.then(
+      () => work,
+      () => work,
+    );
+  }
   if (!preserveGroups) {
     persistedAgentTabs.clear();
     persistAgentTabs();
     // Even if groups was null (e.g. paused/unpaired during backoff), clear any preserved SpecWithCode group.
-    if (!currentGroups) void cleanupStaleGroups(chrome, []);
+    if (!currentGroups) void pendingGroupWork.then(() => cleanupStaleGroups(chrome, []));
   }
   relay?.close(reason);
   relay = null;
@@ -425,6 +453,9 @@ async function connect() {
   state.machine = settings.pairing.machine ?? "";
   setPhase("connecting");
   const currentSessionId = await ensureSessionId();
+  if (run !== generation) return;
+  // Wait for any in-flight tab-group naming from a prior transient disconnect before pruning.
+  await pendingGroupWork;
   if (run !== generation) return;
   // Prune any tab the user closed or dragged out of our SpecWithCode group while disconnected.
   if (persistedAgentTabs.size > 0) {
@@ -531,8 +562,19 @@ async function connect() {
       });
       if (keptAgentTabs.length) groups.adopt(keptAgentTabs);
       // Ungroup any leftover SpecWithCode group tabs the service did not keep (e.g. after server restart).
-      void cleanupStaleGroups(chrome, keptAgentTabs);
+      void pendingGroupWork.then(() => cleanupStaleGroups(chrome, keptAgentTabs));
+      const pendingRestored = new Set(keptAgentTabs);
+      const rejectedRestored = new Set();
+      let reconcileDone = Promise.resolve();
       relay = new RelayConnection(ws, {
+        beforeCommand: async (method, args) => {
+          const tabId = targetTabIdForCommand(method, args);
+          if (tabId === undefined) return;
+          if (pendingRestored.has(tabId)) await reconcileDone;
+          if (rejectedRestored.has(tabId)) {
+            throw new Error("Tab was removed from the SpecWithCode group.");
+          }
+        },
         onTabAttached: (tabId) => {
           state.attachedTabs = relay?.attachedTabs.size ?? 0;
           persistedAgentTabs.add(tabId);
@@ -550,24 +592,31 @@ async function connect() {
         },
       });
       // Reconcile restored tabs after listeners are installed: if the user dragged a tab out or
-      // closed it during the WebSocket handshake, release it on the service immediately.
+      // closed it during the WebSocket handshake, release it on the service immediately and block
+      // any command targeting it while the check is in flight.
       if (keptAgentTabs.length) {
         const currentRelay = relay;
         const currentGroups = groups;
-        void filterTabsInOurGroups(chrome, keptAgentTabs).then((stillInGroup) => {
-          if (socket !== ws || relay !== currentRelay) return;
-          const valid = new Set(stillInGroup);
-          let changed = false;
-          for (const tabId of keptAgentTabs) {
-            if (!valid.has(tabId)) {
-              changed = true;
-              persistedAgentTabs.delete(tabId);
-              currentGroups.remove(tabId);
-              currentRelay.detachTab(tabId);
+        reconcileDone = pendingGroupWork
+          .then(() => filterTabsInOurGroups(chrome, keptAgentTabs))
+          .then((stillInGroup) => {
+            if (socket !== ws || relay !== currentRelay) return;
+            const valid = new Set(stillInGroup);
+            let changed = false;
+            for (const tabId of keptAgentTabs) {
+              if (!valid.has(tabId)) {
+                changed = true;
+                rejectedRestored.add(tabId);
+                persistedAgentTabs.delete(tabId);
+                currentGroups.remove(tabId);
+                currentRelay.detachTab(tabId);
+              }
             }
-          }
-          if (changed) persistAgentTabs();
-        });
+            if (changed) persistAgentTabs();
+          })
+          .finally(() => {
+            pendingRestored.clear();
+          });
       }
       // A live socket with traffic every 15s stays well inside MV3's 30s idle cutoff.
       lastTickAt = Date.now();
@@ -616,7 +665,8 @@ async function connect() {
       return;
     }
     if (message?.method === "reconnect") {
-      recordLog("reconnect_requested");
+      const durationMs = state.connectedAt ? Math.max(0, Date.now() - state.connectedAt) : 0;
+      recordLog("reconnect_requested", { code: 1000, reason: "reconnect_requested", durationMs });
       teardown("reconnect requested", { preserveGroups: true });
       retryIndex = 0;
       void connect();

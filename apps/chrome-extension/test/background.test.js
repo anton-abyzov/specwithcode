@@ -821,4 +821,83 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     expect(pauseLog).toMatchObject({ code: 1000, reason: "paused" });
     expect(typeof pauseLog.durationMs).toBe("number");
   });
+
+  it("gates commands during handshake reconciliation, waits for in-flight grouping before reconnect pruning, and logs server reconnect details", async () => {
+    vi.useFakeTimers();
+    const { chrome } = await startWorker();
+    await tick();
+    const ws1 = FakeWebSocket.opened[0];
+    ws1.open();
+    ws1.welcome({ keptAgentTabs: [] });
+
+    // 1. Hold tabs.group() open while the socket drops transiently, then let automatic retry run.
+    const origGroup = chrome.tabs.group;
+    let releaseGroup;
+    chrome.tabs.group = (opts) =>
+      new Promise((resolve) => {
+        releaseGroup = () => resolve(origGroup(opts));
+      });
+    ws1.emit("message", {
+      data: JSON.stringify({
+        id: 1,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: 60 }, "1.3"],
+      }),
+    });
+    await tick();
+    expect(releaseGroup).toBeTypeOf("function");
+
+    // Socket drops while tab 60 is still being grouped/named; automatic retry timer fires.
+    ws1.serverClose(1006);
+    await tick(1_500);
+    // Reconnect must wait for in-flight grouping/naming instead of pruning tab 60 prematurely.
+    expect(FakeWebSocket.opened).toHaveLength(1);
+    chrome.tabs.group = origGroup;
+    releaseGroup();
+    await tick();
+    const ws2 = FakeWebSocket.opened[1];
+    expect(ws2).toBeDefined();
+    ws2.open();
+    expect(ws2.sent[0].params.agentTabs).toEqual([60]);
+
+    // 2. Drag tab 60 out during handshake and hold tabGroups.query() open while a command arrives.
+    await chrome.tabs.ungroup([60]);
+    const origQuery = chrome.tabGroups.query;
+    let releaseQuery;
+    chrome.tabGroups.query = (filter) =>
+      new Promise((resolve) => {
+        const prev = releaseQuery;
+        releaseQuery = () => {
+          prev?.();
+          resolve(origQuery(filter));
+        };
+      });
+    ws2.welcome({ keptAgentTabs: [60] });
+    // Command arrives immediately before membership reconciliation finishes.
+    ws2.emit("message", {
+      data: JSON.stringify({
+        id: 2,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: 60 }, "1.3"],
+      }),
+    });
+    await tick();
+    // Debugger must not have attached while membership check is pending.
+    expect(ws2.sent.find((m) => m.id === 2)).toBeUndefined();
+    chrome.tabGroups.query = origQuery;
+    releaseQuery();
+    await tick();
+    // Once reconciliation completes, command 2 is rejected and tab_released is sent.
+    const cmdResp = ws2.sent.find((m) => m.id === 2);
+    expect(cmdResp?.error).toMatch(/removed from the SpecWithCode group/i);
+    expect(ws2.sent.some((m) => m.method === "tab_released" && m.params?.tabId === 60)).toBe(true);
+
+    // 3. Server-requested reconnect logs code, reason and durationMs.
+    await tick(400);
+    ws2.emit("message", { data: JSON.stringify({ method: "reconnect" }) });
+    await tick();
+    const reqLog = chrome.session.reconnectLog.find((e) => e.event === "reconnect_requested");
+    expect(reqLog).toMatchObject({ code: 1000, reason: "reconnect_requested" });
+    expect(typeof reqLog.durationMs).toBe("number");
+  });
 });

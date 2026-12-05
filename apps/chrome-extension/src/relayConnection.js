@@ -49,7 +49,7 @@ export function isNonDebuggableUrl(url) {
 export class RelayConnection {
   /**
    * @param {WebSocket} ws an open socket that already passed the pairing handshake
-   * @param {{ chrome?: any, onTabAttached?: (tabId: number) => void, onTabDetached?: (tabId: number) => void }} [options]
+   * @param {{ chrome?: any, onTabAttached?: (tabId: number) => void, onTabDetached?: (tabId: number) => void, beforeCommand?: (method: string, args: unknown[]) => void | Promise<void> }} [options]
    */
   constructor(ws, options = {}) {
     this._ws = ws;
@@ -60,6 +60,7 @@ export class RelayConnection {
     this.onclose = undefined;
     this.ontabattached = options.onTabAttached;
     this.ontabdetached = options.onTabDetached;
+    this._beforeCommand = options.beforeCommand;
     this._installEventForwarders();
     this._ws.addEventListener("message", (event) => this._onMessage(event));
     this._ws.addEventListener("close", () => this._onClose());
@@ -152,6 +153,7 @@ export class RelayConnection {
     if (!ALLOWED_CHROME_COMMANDS.has(message.method))
       throw new Error(`Unknown method: ${message.method}`);
     const args = Array.isArray(message.params) ? message.params : [];
+    if (this._beforeCommand) await this._beforeCommand(message.method, args);
     if (message.method === "chrome.debugger.attach") {
       const tab = await this._chrome.tabs.get(args[0]?.tabId);
       if (isNonDebuggableUrl(tab?.url))

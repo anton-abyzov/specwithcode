@@ -57,6 +57,11 @@ export class AgentTabGroups {
     this._chrome.tabs.onRemoved?.addListener(this._onRemoved);
   }
 
+  /** Resolves once all queued grouping/ungrouping operations have settled. */
+  whenIdle() {
+    return this._queue;
+  }
+
   dispose({ ungroup = true } = {}) {
     this._disposed = true;
     this._ungroupOnDispose = ungroup === true;
