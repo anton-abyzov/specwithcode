@@ -166,7 +166,52 @@ export function effectiveProjectServices(
   enabled: ReadonlyArray<GoogleService>,
 ): GoogleService[] {
   const grantedSet = new Set(granted);
-  return orderGoogleServices(enabled.filter((service) => grantedSet.has(service)));
+  const intersection = new Set(enabled.filter((service) => grantedSet.has(service)));
+  for (const service of intersection) {
+    const reqs = GOOGLE_CAPABILITIES[service].requires;
+    if (reqs !== undefined && reqs.some((required) => !intersection.has(required))) {
+      intersection.delete(service);
+    }
+  }
+  return orderGoogleServices([...intersection]);
+}
+
+/**
+ * Capabilities ticked in the account-level permission checkboxes that Google
+ * has not granted yet on the selected account.
+ */
+export function pendingGoogleGrants(
+  granted: ReadonlyArray<GoogleService>,
+  wanted: ReadonlySet<GoogleService>,
+): GoogleService[] {
+  const grantedSet = new Set(granted);
+  return GOOGLE_SERVICES.filter((service) => wanted.has(service) && !grantedSet.has(service));
+}
+
+export interface DisabledGoogleToggleInfo {
+  readonly reason: string;
+  readonly actionLabel: string | null;
+}
+
+/**
+ * Explains why a per-project or Percy capability switch is disabled and how to
+ * enable it, or returns `null` when the switch can be toggled right away.
+ */
+export function disabledGoogleToggleReason(input: {
+  readonly isGranted: boolean;
+  readonly canWrite: boolean;
+  readonly teamRulesLocked: boolean;
+}): DisabledGoogleToggleInfo | null {
+  if (input.teamRulesLocked) {
+    return { reason: "Blocked by team rules", actionLabel: null };
+  }
+  if (!input.canWrite) {
+    return { reason: "Read-only session", actionLabel: null };
+  }
+  if (!input.isGranted) {
+    return { reason: "Not granted in Google", actionLabel: "Grant in Google" };
+  }
+  return null;
 }
 
 /** Formats a list of capabilities using their short labels. */

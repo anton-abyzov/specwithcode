@@ -5,8 +5,10 @@ import {
   GOOGLE_CAPABILITIES,
   GOOGLE_SECURITY_BOUNDARIES,
   describeEffectiveAccess,
+  disabledGoogleToggleReason,
   effectiveProjectServices,
   formatCapabilityList,
+  pendingGoogleGrants,
   servicesToGrantFor,
   toggleServiceWithDependencies,
   wantedServicesWithDependencies,
@@ -71,6 +73,8 @@ describe("googleAccountCapabilities", () => {
     expect(effectiveProjectServices(["gmail", "calendar"], ["gmail", "gmailDrafts"])).toEqual([
       "gmail",
     ]);
+    expect(effectiveProjectServices(["gmailDrafts"], ["gmailDrafts"])).toEqual([]);
+    expect(effectiveProjectServices(["gmail", "gmailDrafts"], ["gmailDrafts"])).toEqual([]);
     expect(describeEffectiveAccess(["gmail", "calendar"], []).text).toBe("No access");
     expect(describeEffectiveAccess(["gmail", "calendar"], ["gmail", "calendar"]).text).toBe(
       "Read mail, Read calendar",
@@ -82,5 +86,33 @@ describe("googleAccountCapabilities", () => {
       "Read mail (Draft replies not granted in Google)",
     );
     expect(formatCapabilityList(["drive", "gmail"], true)).toBe("Read mail, Read Drive");
+  });
+
+  it("identifies checked capabilities not yet granted in Google and explains disabled toggles", () => {
+    expect(
+      pendingGoogleGrants(
+        ["gmail", "calendar", "drive"],
+        new Set(["gmail", "calendar", "drive", "gmailDrafts"]),
+      ),
+    ).toEqual(["gmailDrafts"]);
+    expect(
+      pendingGoogleGrants(
+        ["gmail", "calendar", "drive", "gmailDrafts"],
+        new Set(["gmail", "calendar", "drive", "gmailDrafts"]),
+      ),
+    ).toEqual([]);
+
+    expect(
+      disabledGoogleToggleReason({ isGranted: false, canWrite: true, teamRulesLocked: false }),
+    ).toEqual({ reason: "Not granted in Google", actionLabel: "Grant in Google" });
+    expect(
+      disabledGoogleToggleReason({ isGranted: true, canWrite: false, teamRulesLocked: false }),
+    ).toEqual({ reason: "Read-only session", actionLabel: null });
+    expect(
+      disabledGoogleToggleReason({ isGranted: false, canWrite: true, teamRulesLocked: true }),
+    ).toEqual({ reason: "Blocked by team rules", actionLabel: null });
+    expect(
+      disabledGoogleToggleReason({ isGranted: true, canWrite: true, teamRulesLocked: false }),
+    ).toBeNull();
   });
 });

@@ -107,10 +107,10 @@ describe("personal data access", () => {
     expect(html).toContain("Dana&#x27;s MacBook asked for Gmail and was refused");
     expect(html).toContain("Dana&#x27;s MacBook read Calendar");
     expect(html).toContain("You allowed Dana&#x27;s MacBook to read Calendar");
+    expect(html).toContain("peer access is always read-only");
     expect(html).toContain(
-      "Other paired machines never see Percy&#x27;s chats, memory, or routines.",
+      "Turning on a peer source never shares Percy&#x27;s chats or routines; Percy&#x27;s saved memory only syncs between your own joined machines when Percy sharing is enabled.",
     );
-    expect(html).toContain("Gmail covers both Read mail and Draft replies");
   });
 
   it("locks every control for a connection that cannot change settings", () => {

@@ -78,7 +78,7 @@ export function PersonalDataAccessView(props: {
       <p className="text-sm font-medium text-foreground">{tx("Other machines")}</p>
       <p className="mt-1 text-xs text-muted-foreground">
         {tx(
-          "Your mail, calendar and files are personal. Linking a machine or letting it run work in a project does not share them. Turn a source on for a machine only if its work should use it here (Gmail covers both Read mail and Draft replies; sending still requires a person to click Send on a reply card). Other paired machines never see Percy's chats, memory, or routines.",
+          "Your mail, calendar and files are personal. Linking a machine or letting it run work in a project does not share them. Turn a source on for another machine only if its work should read it here — peer access is always read-only (Draft replies and sending stay on this machine and your own joined machines). Turning on a peer source never shares Percy's chats or routines; Percy's saved memory only syncs between your own joined machines when Percy sharing is enabled.",
         )}
       </p>
 

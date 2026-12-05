@@ -276,6 +276,33 @@ export const sendApproved = Effect.fn("mcp.google.sendApproved")(function* (
       "Show a new reply card; this card has no immutable message snapshot.",
       "capability_denied",
     );
+  const isPending = records.runtimeRequests.some(
+    (request) =>
+      request.kind === "user_input" &&
+      baseRequestId(request.id) === base &&
+      request.status === "pending",
+  );
+  // Once the card is answered/dismissed, discard any unapproved snapshots on that card.
+  if (!isPending && service.gmailDiscardSendApproval !== undefined) {
+    const unapprovedSnapshots = [
+      ...new Set(
+        records.runtimeRequests
+          .filter((request) => baseRequestId(request.id) === base)
+          .flatMap((request) => Object.entries(request.answers ?? {}))
+          .flatMap(([key, value]) => {
+            const match = /^draft:.+:snapshot:([a-f0-9]{64})$/u.exec(key);
+            if (match === null || value === "Send") return [];
+            return [match[1]!];
+          }),
+      ),
+    ];
+    for (const unapprovedId of unapprovedSnapshots) {
+      yield* service.gmailDiscardSendApproval(unapprovedId).pipe(
+        Effect.catchDefect(() => Effect.void),
+        Effect.ignore,
+      );
+    }
+  }
   const refused = sendRefusal({
     threadId: thread.threadId,
     approvalRequestId: input.approvalRequestId,
@@ -284,13 +311,6 @@ export const sendApproved = Effect.fn("mcp.google.sendApproved")(function* (
     requests: records.runtimeRequests,
   });
   if (refused !== null) {
-    // Discard the unapproved snapshot when the person declined or dismissed the card.
-    const isPending = records.runtimeRequests.some(
-      (request) =>
-        request.kind === "user_input" &&
-        baseRequestId(request.id) === base &&
-        request.status === "pending",
-    );
     if (!isPending) {
       yield* Effect.suspend(
         () => service.gmailDiscardSendApproval?.(snapshotId) ?? Effect.void,

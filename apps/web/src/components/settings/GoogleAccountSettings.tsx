@@ -43,7 +43,9 @@ import { ArchivedDisclosure } from "./ArchivedDisclosure";
 import {
   GOOGLE_CAPABILITIES,
   describeEffectiveAccess,
+  disabledGoogleToggleReason,
   formatCapabilityList,
+  pendingGoogleGrants,
   servicesToGrantFor,
   toggleServiceWithDependencies,
   wantedServicesWithDependencies,
@@ -58,6 +60,7 @@ import {
 } from "./googleAccountSettings.logic";
 import { MORNING_BRIEFING_TEMPLATE } from "./scheduledTasksSettings.logic";
 import { PersonalDataAccessSection } from "./PersonalDataAccessSection";
+import { useOptionalSettingsScope } from "./SettingsScopeContext";
 import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
 import { TeamRulesInert, TeamRulesLockNote } from "./TeamRulesLock";
 
@@ -89,7 +92,9 @@ const accountTitle = (account: GoogleConnectedAccount) =>
 export function GoogleAccountSettingsPanel() {
   const tx = useTx();
   const returnTo = useLocation({ select: (location) => location.href });
-  const environmentId = usePrimaryEnvironmentId();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const settingsScope = useOptionalSettingsScope();
+  const environmentId = settingsScope?.environment?.environmentId ?? primaryEnvironmentId;
   const canRead = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const configs = useServerConfigs();
@@ -188,13 +193,23 @@ export function GoogleAccountSettingsPanel() {
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [replacingClient, setReplacingClient] = useState(false);
+  const [editingPermissions, setEditingPermissions] = useState(false);
   // Only the boxes the person changed; the rest follow what Google already granted,
   // so reconnecting to add Draft replies keeps every capability already approved.
   const [choices, setChoices] = useState<ReadonlyMap<GoogleService, boolean>>(() => new Map());
+  const [prevEnvironmentId, setPrevEnvironmentId] = useState(environmentId);
+  if (environmentId !== prevEnvironmentId) {
+    setPrevEnvironmentId(environmentId);
+    setChoices(new Map());
+    setPickedAccount(null);
+    setEditingPermissions(false);
+  }
   const granted = status?.connected ? status.services : [];
   const wantedFrom = (base: ReadonlyArray<GoogleService>) =>
     wantedServicesWithDependencies(choices, base);
-  const wanted = wantedFrom(granted);
+  const wanted = wantedFrom(scopedServices.length > 0 ? scopedServices : granted);
+  const pendingGrants =
+    status?.connected === true ? pendingGoogleGrants(scopedServices, wanted) : [];
   const untickedGranted =
     status?.connected === true && scopedServices.some((service) => choices.get(service) === false);
   const [pasted, setPasted] = useState("");
@@ -420,11 +435,16 @@ export function GoogleAccountSettingsPanel() {
             {GOOGLE_SERVICES.map((service) => {
               const capability = GOOGLE_CAPABILITIES[service];
               const isGranted = scopedServices.includes(service);
+              const disabledInfo = disabledGoogleToggleReason({
+                isGranted,
+                canWrite,
+                teamRulesLocked: teamRulesLock !== null,
+              });
               return (
-                <div key={service} className="flex items-center gap-1.5">
+                <div key={service} className="flex flex-wrap items-center gap-1.5">
                   <label
                     className={`flex items-center gap-1.5 text-xs ${
-                      isGranted ? "text-foreground" : "text-muted-foreground"
+                      disabledInfo === null ? "text-foreground" : "text-muted-foreground"
                     }`}
                   >
                     <Switch
@@ -439,15 +459,24 @@ export function GoogleAccountSettingsPanel() {
                     />
                     {tx(capability.shortLabel)}
                   </label>
-                  {!isGranted && canWrite && !busy && teamRulesLock === null ? (
+                  {disabledInfo !== null ? (
+                    <span className="text-2xs text-muted-foreground">
+                      {tx(disabledInfo.reason)}
+                    </span>
+                  ) : null}
+                  {disabledInfo?.actionLabel !== null &&
+                  disabledInfo !== null &&
+                  canWrite &&
+                  !busy &&
+                  teamRulesLock === null ? (
                     <button
                       type="button"
-                      className="text-2xs text-muted-foreground underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                      className="text-2xs font-medium text-foreground underline underline-offset-2 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
                       onClick={() =>
                         beginSignIn(selected?.id, servicesToGrantFor(scopedServices, service))
                       }
                     >
-                      {tx("Grant")}
+                      {tx(disabledInfo.actionLabel)}
                     </button>
                   ) : null}
                 </div>
@@ -659,15 +688,31 @@ export function GoogleAccountSettingsPanel() {
                         </span>
                         <div className="flex flex-wrap gap-1">
                           <TeamRulesInert lock={teamRulesLock}>
-                            <Button
-                              size="xs"
-                              variant="outline"
-                              disabled={!canWrite || busy || wanted.size === 0}
-                              aria-label={`${account.connected ? "Reconnect" : "Connect"} ${accountTitle(account)}`}
-                              onClick={() => beginSignIn(account.id)}
-                            >
-                              {account.connected ? tx("Reconnect") : tx("Connect")}
-                            </Button>
+                            {(() => {
+                              const accountPending = account.connected
+                                ? pendingGoogleGrants(
+                                    account.services,
+                                    wantedFrom(account.services),
+                                  )
+                                : [];
+                              return (
+                                <Button
+                                  size="xs"
+                                  variant={accountPending.length > 0 ? "default" : "outline"}
+                                  disabled={!canWrite || busy || wanted.size === 0}
+                                  aria-label={`${account.connected ? "Reconnect" : "Connect"} ${accountTitle(account)}`}
+                                  onClick={() => beginSignIn(account.id)}
+                                >
+                                  {accountPending.length > 0
+                                    ? tx("Grant {value}", {
+                                        value: listServices(accountPending),
+                                      })
+                                    : account.connected
+                                      ? tx("Reconnect")
+                                      : tx("Connect")}
+                                </Button>
+                              );
+                            })()}
                           </TeamRulesInert>
                           {account.connected ? (
                             <Button
@@ -761,63 +806,126 @@ export function GoogleAccountSettingsPanel() {
               </div>
             )}
 
-            <TeamRulesInert lock={teamRulesLock}>
-              <div className="flex flex-col gap-2">
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-                  {GOOGLE_SERVICES.map((service) => {
-                    const capability = GOOGLE_CAPABILITIES[service];
-                    return (
-                      <label key={service} className="flex items-center gap-2 text-sm">
-                        <Checkbox
-                          checked={wanted.has(service)}
-                          disabled={!canWrite || busy}
-                          aria-label={tx("Ask Google for {service}", {
-                            service: tx(capability.label),
-                          })}
-                          onCheckedChange={(checked) => {
-                            const on = checked === true;
-                            setChoices((current) => {
-                              const next = new Map(current).set(service, on);
-                              if (on) {
-                                for (const required of capability.requires ?? []) {
-                                  next.set(required, true);
-                                }
-                              } else {
-                                for (const candidate of GOOGLE_SERVICES) {
-                                  if (GOOGLE_CAPABILITIES[candidate].requires?.includes(service)) {
-                                    next.set(candidate, false);
+            {status.connected &&
+            !editingPermissions &&
+            pendingGrants.length === 0 &&
+            !untickedGranted ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  disabled={!canWrite || busy}
+                  onClick={() => setEditingPermissions(true)}
+                >
+                  {tx("Change Google permissions")}
+                </Button>
+                <span className="text-muted-foreground text-xs">
+                  {tx("Changes take effect only after you confirm them in Google.")}
+                </span>
+              </div>
+            ) : (
+              <TeamRulesInert lock={teamRulesLock}>
+                <div className="flex flex-col gap-2">
+                  {status.connected ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-muted-foreground text-xs">
+                        {tx(
+                          "Choose what to ask Google for. Changes take effect only after you confirm them in Google.",
+                        )}
+                      </span>
+                      {pendingGrants.length === 0 && !untickedGranted ? (
+                        <Button
+                          size="xs"
+                          variant="ghost-muted"
+                          onClick={() => setEditingPermissions(false)}
+                        >
+                          {tx("Hide")}
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                    {GOOGLE_SERVICES.map((service) => {
+                      const capability = GOOGLE_CAPABILITIES[service];
+                      const isPendingGrant =
+                        status.connected &&
+                        wanted.has(service) &&
+                        !scopedServices.includes(service);
+                      return (
+                        <label key={service} className="flex items-center gap-2 text-sm">
+                          <Checkbox
+                            checked={wanted.has(service)}
+                            disabled={!canWrite || busy}
+                            aria-label={tx("Ask Google for {service}", {
+                              service: tx(capability.label),
+                            })}
+                            onCheckedChange={(checked) => {
+                              const on = checked === true;
+                              setChoices((current) => {
+                                const next = new Map(current).set(service, on);
+                                if (on) {
+                                  for (const required of capability.requires ?? []) {
+                                    next.set(required, true);
+                                  }
+                                } else {
+                                  for (const candidate of GOOGLE_SERVICES) {
+                                    if (
+                                      GOOGLE_CAPABILITIES[candidate].requires?.includes(service)
+                                    ) {
+                                      next.set(candidate, false);
+                                    }
                                   }
                                 }
-                              }
-                              return next;
-                            });
-                          }}
-                        />
-                        <span>{tx(capability.label)}</span>
-                      </label>
-                    );
-                  })}
+                                return next;
+                              });
+                            }}
+                          />
+                          <span>{tx(capability.label)}</span>
+                          {isPendingGrant ? (
+                            <Badge variant="warning" size="sm">
+                              {tx("Needs Google sign-in")}
+                            </Badge>
+                          ) : null}
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {pendingGrants.length > 0 ? (
+                    <div
+                      role="status"
+                      className="rounded-lg border border-warning/35 bg-warning/8 px-3 py-2 text-xs text-foreground"
+                    >
+                      {tx(
+                        "Not granted in Google yet: {value}. Approve it in Google below before turning it on for Percy or projects.",
+                        { value: listServices(pendingGrants) },
+                      )}
+                    </div>
+                  ) : null}
+                  {untickedGranted ? (
+                    <span className="text-muted-foreground text-xs">
+                      {tx(
+                        "Unticking a permission asks for fewer permissions next time you reconnect. To revoke a permission you already granted at Google, disconnect this account or remove SpecWithCode in your Google Account settings.",
+                      )}
+                    </span>
+                  ) : null}
                 </div>
-                {untickedGranted ? (
-                  <span className="text-muted-foreground text-xs">
-                    {tx(
-                      "Unticking a permission asks for fewer permissions next time you reconnect. To revoke a permission you already granted at Google, disconnect this account or remove SpecWithCode in your Google Account settings.",
-                    )}
-                  </span>
-                ) : null}
-              </div>
-            </TeamRulesInert>
+              </TeamRulesInert>
+            )}
 
             <div className="flex flex-wrap gap-2">
               {accounts.length <= 1 ? (
                 <TeamRulesInert lock={teamRulesLock}>
                   <Button
                     size="sm"
-                    variant={status.connected ? "outline" : "default"}
+                    variant={!status.connected || pendingGrants.length > 0 ? "default" : "outline"}
                     disabled={!canWrite || busy || wanted.size === 0}
                     onClick={() => beginSignIn(accounts[0]?.id)}
                   >
-                    {status.connected ? tx("Reconnect") : tx("Connect Google")}
+                    {!status.connected
+                      ? tx("Connect Google")
+                      : pendingGrants.length > 0
+                        ? tx("Grant {value} in Google", { value: listServices(pendingGrants) })
+                        : tx("Reconnect")}
                   </Button>
                 </TeamRulesInert>
               ) : null}

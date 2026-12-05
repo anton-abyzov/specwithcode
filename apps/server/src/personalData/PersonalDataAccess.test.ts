@@ -294,3 +294,26 @@ it.effect("a non-own machine cannot create drafts or send mail even with Gmail r
     }).pipe(Effect.provide(PersonalDataAccess.layer)),
   ),
 );
+
+it.effect("a legacy grant never bypasses personal-data checks even if classified as own", () =>
+  withStateDir(
+    Effect.gen(function* () {
+      const legacyOwn = {
+        grant: { coordinatorEnvironmentId: m1.environmentId, kind: "own" as const, legacy: true },
+        coordinatorLabel: "m1",
+      };
+      const refused = yield* requirePersonalData(legacyOwn, "studio_google_gmail_read").pipe(
+        Effect.flip,
+      );
+      assert.instanceOf(refused, OrchestratorMcpFailure);
+      assert.equal(refused.code, "capability_denied");
+      const draftRefused = yield* requirePersonalData(
+        legacyOwn,
+        "studio_google_gmail_create_draft",
+      ).pipe(Effect.flip);
+      assert.instanceOf(draftRefused, OrchestratorMcpFailure);
+      assert.equal(draftRefused.code, "capability_denied");
+      assert.deepEqual(yield* allowedPersonalDataSources(legacyOwn), []);
+    }).pipe(Effect.provide(PersonalDataAccess.layer)),
+  ),
+);

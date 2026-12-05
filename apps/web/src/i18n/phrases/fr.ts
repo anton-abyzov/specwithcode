@@ -1689,12 +1689,8 @@ export const fr: PhraseCatalog = {
   "not connected": "non connecté",
   "Label, such as Work or Personal": "Libellé, comme Travail ou Personnel",
   "Save label": "Enregistrer le libellé",
-  "Signed in as {span}. SpecWithCode can read {value}.":
-    "Connecté en tant que {span}. SpecWithCode peut lire {value}.",
   "your account": "votre compte",
   "Connect your Google account": "Connecter votre compte Google",
-  "Pick what SpecWithCode may read. Gmail drafts lets your assistant save replies and send an exact copy only after you choose Send on its review card. The original draft stays in Gmail. Google asks you to confirm access in your browser.":
-    "Choisissez ce que SpecWithCode peut lire. Les brouillons Gmail permettent à votre assistant d'enregistrer des réponses et d'en envoyer une copie exacte seulement après que vous avez choisi Envoyer sur sa carte de revue. Le brouillon d'origine reste dans Gmail. Google vous demande de confirmer l'accès dans votre navigateur.",
   "Connect Google": "Connecter Google",
   "Add another Google account": "Ajouter un autre compte Google",
   "If Google says it has not verified SpecWithCode yet, choose Advanced, then Go to SpecWithCode.":
@@ -1706,16 +1702,8 @@ export const fr: PhraseCatalog = {
     "Google revient vers {redirectUri}. Si SpecWithCode tourne sur une autre machine, cette page ne se chargera pas : copiez l'adresse depuis le navigateur et collez-la ici.",
   "Address Google sent you to": "Adresse vers laquelle Google vous a envoyé",
   "Finish sign-in": "Terminer la connexion",
-  "Projects that may read each account": "Projets autorisés à lire chaque compte",
-  "Projects that may read it": "Projets autorisés à le lire",
-  "Let Percy and the projects you choose read your Gmail, Calendar and Drive, so Percy can brief you on your day, find a document or check who is coming to a meeting.":
-    "Laissez Percy et les projets de votre choix lire votre Gmail, Calendar et Drive, pour que Percy puisse vous résumer la journée, trouver un document ou vérifier qui vient à une réunion.",
-  "Agents in a project see only the services you turn on for it.":
-    "Les agents d'un projet ne voient que les services que vous activez pour lui.",
   "Agents use the default account unless asked for another, and may read every account turned on here.":
     "Les agents utilisent le compte par défaut sauf si on leur en demande un autre, et peuvent lire tous les comptes activés ici.",
-  "Your personal assistant. It starts with access when you connect an account.":
-    "Votre assistant personnel. Il a accès dès que vous connectez un compte.",
   "Hidden on this machine. You can still turn its access off here.":
     "Masqué sur cette machine. Vous pouvez toujours désactiver son accès ici.",
   "Proactive briefing": "Briefing proactif",
@@ -1730,8 +1718,6 @@ export const fr: PhraseCatalog = {
   "this account": "ce compte",
   "Percy is opened from its own entry, not as a project":
     "Percy s'ouvre depuis sa propre entrée, pas comme un projet",
-  "Agents read. With Gmail drafts on they save reply drafts, and send one only when you choose Send for it on a reply card; they never change or delete anything. SpecWithCode talks Google from this machine, keeps the sign-in in a private file on this machine, and gives a project nothing until you turn it on below. Only Percy starts with access.":
-    "Les agents lisent. Avec les brouillons Gmail activés, ils enregistrent des brouillons de réponse et n'en envoient un que lorsque vous choisissez Envoyer sur une carte de réponse ; ils ne modifient ni ne suppriment jamais rien. SpecWithCode parle à Google depuis cette machine, garde la connexion dans un fichier privé sur cette machine et ne donne rien à un projet tant que vous ne l'activez pas ci-dessous. Seul Percy a accès d'emblée.",
   "Enable for all active projects": "Activer pour tous les projets actifs",
   "Not now": "Pas maintenant",
   "{span} · {onCount} of {length} active": "{span} · {onCount} sur {length} actifs",
@@ -3991,10 +3977,8 @@ export const fr: PhraseCatalog = {
     "Voyez-la d’ici, puis laissez les agents y travailler.",
   "Open Machines": "Ouvrir Machines",
   "Agent device": "Appareil d’agent",
-  Gmail: "Gmail",
   Calendar: "Agenda",
   Drive: "Drive",
-  "Gmail drafts": "Brouillons Gmail",
   "Keybinding for {command}": "Raccourci de {command}",
   "Actions for {command}": "Actions pour {command}",
   "No models reported yet. Refresh provider status after completing setup.":

@@ -19,6 +19,7 @@ import {
   briefingSetupStep,
   EARLY_BRIEFINGS_ENDED_AT,
   earlyBriefingReplacement,
+  fullAccessBriefingDowngrade,
   runOnce,
 } from "./AideBriefingSetup.ts";
 
@@ -386,3 +387,32 @@ it.effect("waits for an update hold to end before replacing or creating anything
     expect(h.deleted).toEqual(["scheduled-task:assistant-setup:4c5387ce"]);
   }).pipe(Effect.provide(h.layer));
 });
+
+it.effect(
+  "downgrades an app-created full-access briefing to auto-accept-edits, never a user-saved one",
+  () => {
+    const existingFullAccess = {
+      ...EARLY,
+      id: "scheduled-task:aide-briefing:aide",
+      runtimeMode: "full-access",
+    } as never as Parameters<typeof fullAccessBriefingDowngrade>[0];
+    expect(
+      fullAccessBriefingDowngrade(existingFullAccess, "auto-accept-edits", undefined),
+    ).toMatchObject({
+      commandId: "aide-briefing:aide",
+      runtimeMode: "auto-accept-edits",
+    });
+    expect(fullAccessBriefingDowngrade(existingFullAccess, "auto-accept-edits", person)).toBeNull();
+    const h = harness([existingFullAccess as never], ["aide"]);
+    return Effect.gen(function* () {
+      yield* runOnce;
+      expect(h.upserts).toEqual([
+        expect.objectContaining({
+          commandId: "aide-briefing:aide",
+          runtimeMode: "auto-accept-edits",
+        }),
+      ]);
+      expect(h.upsertOptions).toEqual([{ appOwnSave: true }]);
+    }).pipe(Effect.provide(h.layer));
+  },
+);

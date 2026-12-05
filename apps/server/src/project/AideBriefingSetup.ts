@@ -147,6 +147,8 @@ export type EarlyBriefingStep =
 
 /** Early setups saved the briefing under this id, in the app's built-in approval mode. */
 const EARLY_BRIEFING_ID = "scheduled-task:assistant-setup:";
+/** Current app-created briefings use this id prefix. */
+const AIDE_BRIEFING_ID = "scheduled-task:aide-briefing:";
 /**
  * Early setups stopped before this: by November 7, 2026 (1260) every setup
  * saved the briefing under `aide-briefing:`. A row's `createdAt` is stamped by
@@ -299,10 +301,98 @@ const replaceEarlyBriefings = Effect.gen(function* () {
   }
 });
 
+/**
+ * Downgrades an existing app-created proactive briefing that still runs in
+ * `full-access` mode to `runtimeMode` (`auto-accept-edits`), preserving its
+ * schedule, thread and model. Only briefings saved by the app itself
+ * (`savedBy === undefined`) are changed; any briefing a person edited stays as
+ * they configured it.
+ */
+export function fullAccessBriefingDowngrade(
+  task: ScheduledTask,
+  runtimeMode: ScheduledTaskUpsertInput["runtimeMode"],
+  savedBy: CardAnswerProvenance | undefined,
+): ScheduledTaskUpsertInput | null {
+  if (
+    !task.id.startsWith(AIDE_BRIEFING_ID) ||
+    !isBriefing(task) ||
+    task.runtimeMode !== "full-access" ||
+    task.schedule.type === "webhook" ||
+    savedBy !== undefined ||
+    runtimeMode === "full-access"
+  ) {
+    return null;
+  }
+  return {
+    commandId: CommandId.make(`aide-briefing:${task.projectId}`),
+    title: task.title,
+    prompt: task.prompt,
+    enabled: task.enabled,
+    schedule: task.schedule as ScheduledTaskUpsertInput["schedule"],
+    projectId: task.projectId,
+    threadId: task.threadId,
+    workspaceStrategy: task.workspaceStrategy,
+    modelSelection: task.modelSelection,
+    runtimeMode,
+    interactionMode: task.interactionMode,
+    createdBy: task.createdBy,
+    creationSource: task.creationSource,
+    ...(task.modelPinned === undefined ? {} : { modelPinned: task.modelPinned }),
+    ...(task.check === undefined ? {} : { check: task.check }),
+    ...(task.brief === undefined ? {} : { brief: task.brief }),
+    ownThread: true,
+  };
+}
+
+const downgradeFullAccessBriefings = Effect.gen(function* () {
+  const scheduledTasks = yield* ScheduledTaskService;
+  const { tasks } = yield* scheduledTasks.list();
+  const findWithSaver = scheduledTasks.findWithSaver;
+  const replaceUnchanged = scheduledTasks.replaceUnchanged;
+  if (findWithSaver === undefined || replaceUnchanged === undefined) return;
+  const rules = yield* currentTeamRules;
+  const runtimeMode = teamRulesClampRoutineMode(rules, DEFAULT_BRIEFING_RUNTIME_MODE);
+  if (runtimeMode === "full-access") return;
+  for (const task of tasks) {
+    if (!task.id.startsWith(AIDE_BRIEFING_ID) || task.runtimeMode !== "full-access") continue;
+    yield* findWithSaver(task.id).pipe(
+      Effect.flatMap((found) => {
+        if (found === null) return Effect.void;
+        const downgraded = fullAccessBriefingDowngrade(found.task, runtimeMode, found.savedBy);
+        if (downgraded === null) return Effect.void;
+        return replaceUnchanged(found.task.id, (fresh) =>
+          Effect.succeed(
+            fresh.task.updatedAt === found.task.updatedAt &&
+              fresh.task.enabled === found.task.enabled &&
+              fullAccessBriefingDowngrade(fresh.task, runtimeMode, fresh.savedBy) !== null
+              ? { kind: "replace" as const, input: downgraded }
+              : null,
+          ),
+        ).pipe(
+          Effect.flatMap((outcome) =>
+            outcome === "left"
+              ? Effect.logInfo("Left a full-access briefing changed since it was read", {
+                  taskId: task.id,
+                })
+              : Effect.logInfo("Downgraded an app-created full-access briefing", {
+                  taskId: task.id,
+                  runtimeMode,
+                }),
+          ),
+        );
+      }),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not downgrade a full-access briefing", { taskId: task.id, cause }),
+      ),
+    );
+  }
+});
+
 export const runOnce = Effect.gen(function* () {
   // An update proves scheduled tasks and their receipts unchanged across its restart,
   // so nothing is saved or replaced while it is held; the next pass does it.
   if (yield* (yield* ServiceUpdateHold.optional).isHeld) return;
+  yield* downgradeFullAccessBriefings;
   const settings = yield* ServerSettings.ServerSettingsService;
   const google = yield* Google.GoogleAccountService;
   const projects = yield* ProjectStore.ProjectStoreV2;

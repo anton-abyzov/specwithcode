@@ -30,11 +30,12 @@ export const GMAIL_WRITE_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Only the owner's own machines act as the owner (`kind === "own"`). Legacy or
- * non-own grants fail closed and require explicit per-source permission.
+ * Only the owner's own machines with a non-legacy grant act as the owner
+ * (`kind === "own" && !legacy`). Legacy or non-own grants fail closed and
+ * require explicit per-source permission.
  */
 export const actsAsOwner = (grant: Pick<EffectiveWorkGrant, "kind" | "legacy">) =>
-  grant.kind === "own";
+  grant.kind === "own" && !grant.legacy;
 
 export interface PersonalDataCaller {
   readonly grant: Pick<EffectiveWorkGrant, "coordinatorEnvironmentId" | "kind" | "legacy">;
