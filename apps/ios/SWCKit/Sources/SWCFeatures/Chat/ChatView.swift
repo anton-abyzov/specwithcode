@@ -1347,6 +1347,7 @@ private struct ChatScreen: View {
     guard choice.id != chosenModelId else { return }
     // Options belong to a model; a different model starts from its own.
     router.optionDrafts[target] = nil
+    router.pickedModels[target] = ModelPicker.remembering(choice, in: router.pickedModels[target] ?? [])
     if let base = baseSelection, choice.matches(base) {
       router.modelDrafts[target] = nil
     } else if let own = threadSummary?.modelSelection, choice.matches(own) {
@@ -1354,7 +1355,6 @@ private struct ChatScreen: View {
       router.modelDrafts[target] = own
     } else {
       router.modelDrafts[target] = choice.selection
-      router.pickedModels[target] = Array(([choice] + (router.pickedModels[target] ?? []).filter { $0.id != choice.id }).prefix(4))
     }
   }
 

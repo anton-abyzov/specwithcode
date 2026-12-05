@@ -180,7 +180,7 @@ final class AppRouter {
   var optionDrafts: [ChatTarget: [ModelOption]] = [:]
   /// A model picked in each chat's composer, sent with its next message.
   var modelDrafts: [ChatTarget: ModelSelection] = [:]
-  /// The models picked in each chat lately, newest first, for their names
+  /// Every model picked in each chat, newest first, for their names
   /// and logos once the machine stops listing them.
   var pickedModels: [ChatTarget: [ModelChoice]] = [:]
   /// A model each chat sent that its thread does not run on yet (a queued
