@@ -98,9 +98,9 @@ export const PROVIDERS: Record<ProviderKind, ProviderDefinition> = {
     dependents: ["Gemini threads", "Antigravity threads"],
   },
   grok: {
-    name: "Grok",
+    name: "Grok Build",
     feed: "xai",
-    dependents: ["Grok threads"],
+    dependents: ["Grok Build threads"],
   },
 };
 

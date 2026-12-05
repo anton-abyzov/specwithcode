@@ -203,6 +203,8 @@ import {
   ModsError,
   ModsListResult,
   ModSpecweaveResult,
+  MOD_SUMMARY_RPC_METHODS,
+  modSummaryRpcs,
 } from "./mods.ts";
 import {
   ComposerDraftError,
@@ -470,6 +472,7 @@ export const WS_METHODS = {
   ...PROJECT_PLAN_LINK_RPC_METHODS,
   ...LIMIT_HANDOFF_RPC_METHODS,
   ...USAGE_LIMIT_HISTORY_RPC_METHODS,
+  ...MOD_SUMMARY_RPC_METHODS,
   ...TEAM_USAGE_RPC_METHODS,
   ...USAGE_MACHINE_REPORT_RPC_METHODS,
   ...USAGE_DELIVERED_RPC_METHODS,
@@ -2471,6 +2474,11 @@ export const WsUsageLimitHistoryRpcGroup = RpcGroup.make(...usageLimitHistoryRpc
   RpcScopeAuthorization,
 );
 
+/** Usage and Git summaries for mods (1626); its own group for the same depth reason. */
+export const WsModSummariesRpcGroup = RpcGroup.make(...modSummaryRpcs).middleware(
+  RpcScopeAuthorization,
+);
+
 /** Team usage opt-in and preview (0898); its own group for the same depth reason. */
 export const WsTeamUsageRpcGroup = RpcGroup.make(...teamUsageRpcs).middleware(
   RpcScopeAuthorization,
@@ -2614,6 +2622,7 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsProjectPlanLinkRpcGroup)
   .merge(WsLimitHandoffRpcGroup)
   .merge(WsUsageLimitHistoryRpcGroup)
+  .merge(WsModSummariesRpcGroup)
   .merge(WsTeamUsageRpcGroup)
   .merge(WsUsageMachineReportRpcGroup)
   .merge(WsUsageDeliveredRpcGroup)

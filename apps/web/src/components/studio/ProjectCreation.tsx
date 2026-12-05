@@ -93,6 +93,25 @@ export function ProjectMachineChoice({
   onSelect: (environmentId: string) => void;
 }) {
   const reasonId = useId();
+  const only = machines.length === 1 ? machines[0] : undefined;
+  // One machine to choose from is no choice: one line says where it goes (1642).
+  if (
+    only !== undefined &&
+    only.environmentId === selectedId &&
+    only.isConnected &&
+    !only.unavailableReason
+  ) {
+    return (
+      <section aria-label="Machine" className="mx-4 mt-2" data-slot="project-machine-single">
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span>On</span>
+          {only.icon}
+          <span className="font-medium text-foreground">{only.label}</span>
+          {only.isPrimary ? <span>(this device)</span> : null}
+        </p>
+      </section>
+    );
+  }
   return (
     <section aria-label="Machine" className="mx-4 mt-2">
       <p className="text-sm font-medium">Machine</p>
@@ -211,7 +230,7 @@ export function ProjectCreationPreview({
                 ? "Type a project name in the field above"
                 : root === null
                   ? "Choose where it goes below"
-                  : "A code project in the location chosen below"}
+                  : "New code project"}
             {machine === null ? "" : ` on ${machine}`}
           </span>
           {kind === "code" && newProjectNameNotice(name) ? (

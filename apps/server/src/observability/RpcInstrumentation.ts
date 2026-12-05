@@ -262,6 +262,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverGetTraceDiagnostics]: "server",
   [WS_METHODS.modsList]: "mods",
   [WS_METHODS.modsSpecweave]: "mods",
+  [WS_METHODS.modsUsage]: "mods",
+  [WS_METHODS.modsGit]: "mods",
   [WS_METHODS.modsApprove]: "mods",
   [WS_METHODS.modsDisable]: "mods",
   [WS_METHODS.composerDraftsGet]: "composerDrafts",

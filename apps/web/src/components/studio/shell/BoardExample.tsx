@@ -15,6 +15,7 @@ import {
   BOARD_GROUPS,
   BOARD_GROUPS_WIDE,
   BOARD_GROUP_LABELS,
+  boardGroupIsShelf,
   boardGroups,
 } from "../../../studio/projectBoardModel";
 import { BOARD_EXAMPLE_LABEL } from "../specweaveSetup.logic";
@@ -114,7 +115,10 @@ export function BoardExample(props: {
 
   const sample = useMemo(() => boardExampleFrame(shownFrame), [shownFrame]);
   const groups = useMemo(() => boardGroups(sample.cards), [sample]);
-  const order = columns ? BOARD_GROUPS_WIDE : BOARD_GROUPS;
+  // The example shows the four columns; its sample holds nothing shelved.
+  const order = columns
+    ? BOARD_GROUPS_WIDE
+    : BOARD_GROUPS.filter((group) => !boardGroupIsShelf(group));
   const viewId = useId();
   return (
     <div

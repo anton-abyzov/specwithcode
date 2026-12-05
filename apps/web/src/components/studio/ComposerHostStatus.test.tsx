@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { setLocalePreference } from "../../i18n";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
+import { setLocalePreference, loadLocaleCatalogs, SUPPORTED_LOCALES } from "../../i18n";
 import { composerHostStatus, type HostAdmissionContext } from "../../studio/projectWorkspaceModel";
 import { ComposerHostStatus, syncedAgoPhrase } from "./ComposerHostStatus";
 
@@ -13,6 +13,9 @@ const remote: HostAdmissionContext = {
   machineLabel: "linux-mini",
 };
 const here: HostAdmissionContext = { isThisDevice: true, graceElapsed: true };
+
+// Languages other than English load on demand; have them all ready for these checks.
+beforeAll(() => Promise.all(SUPPORTED_LOCALES.map(loadLocaleCatalogs)));
 
 describe("composerHostStatus", () => {
   it("says a machine that just dropped is reconnecting, calmly, and keeps the draft", () => {

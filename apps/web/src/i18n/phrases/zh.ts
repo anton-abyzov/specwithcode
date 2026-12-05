@@ -17,6 +17,7 @@ import { deviceStepsZh } from "./deviceSteps/zh";
 import { previewUnreachableZh } from "./previewUnreachable/zh";
 import { guidedAddZh } from "./guidedAdd/zh";
 import { starNoticeZh } from "./starNotice/zh";
+import { featureLoadZh } from "./featureLoad/zh";
 
 /** Simplified Chinese Settings titles and labels. "会话" for thread, as in the message catalog. */
 export const zh: PhraseCatalog = {
@@ -28,6 +29,7 @@ export const zh: PhraseCatalog = {
   ...previewUnreachableZh,
   ...guidedAddZh,
   ...starNoticeZh,
+  ...featureLoadZh,
   ...handoffZh,
   ...iphoneZh,
   ...machineLabelsZh,
@@ -466,8 +468,6 @@ export const zh: PhraseCatalog = {
     "会话运行时阻止空闲休眠，让这台电脑上的轮次继续运行。合上盖子仍会休眠。",
   "Include text and controls when the app makes them available.": "在应用提供时包含文本和控件。",
   "Install and manage Antigravity.": "安装并管理 Antigravity。",
-  "Install or update the official registry agent on this environment. Your provider settings and sign-in are kept.":
-    "在此环境中安装或更新官方注册表中的智能体。你的提供方设置和登录会保留。",
   "Keep branch and worktree controls below the composer after a thread starts.":
     "会话开始后，仍在输入框下方保留分支和工作树控件。",
   "Keep every chat's raw event log (replay detail) this many days. Older activity folds into the chat itself: messages, steps, titles and pull request links stay readable. Chats linked to another machine or still working are never folded. 7 days by default.":
@@ -696,8 +696,8 @@ export const zh: PhraseCatalog = {
   Unavailable: "不可用",
   "Waiting for the server to report installation and authentication details.":
     "正在等待服务器报告安装和登录信息。",
-  "Cursor is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
-    "Cursor 在这台电脑上已关闭，因此不会查找账号模型。启用它并完成设置即可查看可用模型。",
+  "Grok Build (Cursor account) is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
+    "Grok Build (Cursor account) 在这台电脑上已关闭，因此不会查找账号模型。启用它并完成设置即可查看可用模型。",
   "{reach}: favorites, visibility and order. These preferences follow the provider instance ID, including matching default slots on other machines.":
     "{reach}：收藏、可见性和顺序。这些偏好跟随提供方实例 ID，包括其他电脑上对应的默认槽位。",
   "{name} cleared because the server address changed. Enter it again to use it there.":
@@ -985,8 +985,15 @@ export const zh: PhraseCatalog = {
   "Add an account or configure a provider on {environmentLabel}.":
     "在 {environmentLabel} 上添加账户或配置提供方。",
   "Built-in providers": "内置提供方",
-  "Grok runs the grok CLI already on {environmentLabel}. No CLI there? Add Grok Build below instead; it installs Grok as its own registry agent.":
-    "Grok 运行 {environmentLabel} 上已安装的 grok CLI。那里没有 CLI？请在下方添加 Grok Build，它会把 Grok 安装为独立的注册表智能体。",
+  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
+    "Grok Build CLI 运行 {environmentLabel} 上已安装的 grok CLI。那里没有 CLI？请在下方添加注册表智能体 Grok Build，它会安装自己的副本。",
+  "How to connect": "连接方式",
+  "Grok Build CLI": "Grok Build CLI",
+  "Cursor account (SDK)": "Cursor 账号 (SDK)",
+  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
+    "在这台电脑上运行 grok 命令，使用它自己的登录或 xAI API 密钥。",
+  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
+    "适用于 Cursor 套餐或 Cursor API 密钥。使用 Cursor SDK，无需 CLI。",
   "Enter an official registry ID and any local executable or auth override.":
     "输入官方注册表 ID，以及任何本地可执行文件或认证覆盖设置。",
   "Search registry": "搜索注册表",
@@ -1036,8 +1043,8 @@ export const zh: PhraseCatalog = {
     "混合。输入指令以应用到所有选中的目标。",
   "Add project conventions, goals, and verification rules.": "添加项目约定、目标和验证规则。",
   "Add your working preferences and shared rules.": "添加你的工作偏好和共享规则。",
-  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Cursor, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
-    "SpecWithCode 会在这些指令之后加入自己的规则（回复风格、安全和编排）；编辑或清空此文本永远不会移除它们。原生项目指令仍会包含在内。这些指令会传达给 Claude Code、Codex、Cursor、OpenCode 和 ACP 智能体中的每个协调者和工作者，以及 Claude 工作流工作者。新会话和恢复的轮次使用已保存的规则；正在运行的工作者保持其启动上下文。",
+  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Grok Build, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
+    "SpecWithCode 会在这些指令之后加入自己的规则（回复风格、安全和编排）；编辑或清空此文本永远不会移除它们。原生项目指令仍会包含在内。这些指令会传达给 Claude Code、Codex、Grok Build、OpenCode 和 ACP 智能体中的每个协调者和工作者，以及 Claude 工作流工作者。新会话和恢复的轮次使用已保存的规则；正在运行的工作者保持其启动上下文。",
   "Effective instructions preview": "生效指令预览",
   "Global instructions": "全局指令",
   "Global instructions + project additions": "全局指令 + 项目补充",
@@ -2192,8 +2199,8 @@ export const zh: PhraseCatalog = {
   "Reading connected execution environments.": "正在读取已连接的执行环境。",
   "Refresh provider status": "刷新提供方状态",
   "Refreshing providers": "正在刷新提供方",
-  "Configure agents on {environmentLabel}. Add Copilot, Grok, Gemini or another agent, complete setup, then choose its models in chat.":
-    "在 {environmentLabel} 上配置智能体。添加 Copilot、Grok、Gemini 或其他智能体，完成设置，然后在对话中选择其模型。",
+  "Configure agents on {environmentLabel}. Add Copilot, Grok Build, Gemini or another agent, complete setup, then choose its models in chat.":
+    "在 {environmentLabel} 上配置智能体。添加 Copilot、Grok Build、Gemini 或其他智能体，完成设置，然后在对话中选择其模型。",
   "This provider instance is no longer available on this device.":
     "此提供方实例在此设备上已不可用。",
   "No providers configured.": "未配置提供方。",
@@ -3985,7 +3992,8 @@ export const zh: PhraseCatalog = {
     "在 {coordinatorLabel} 上打开 {machineLabel} 后，即可向其添加项目副本。在项目的机器菜单中选择“{addAction}”。新建聊天时，在“{runOn}”下选择 {machineLabel}。",
   "Signed in as {account}": "已登录为 {account}",
   "Loading sign-in…": "正在加载登录…",
-  "One account for all your machines and your phone.": "一个账户，用于你所有的电脑和手机。",
+  "New here? This also creates your account, one for all your machines and your phone.":
+    "第一次使用？这里也会创建你的账户，所有电脑和手机共用一个账户。",
   "On {hereLabel}, open Settings > Machines > Join one of your machines, pick {coordinatorLabel} and copy the line. On {coordinatorLabel}, open Settings > Machines > Add a machine, paste it, then choose Allow on {hereLabel}'s card.":
     "在 {hereLabel} 上打开“设置 > 机器 > 加入你的一台电脑”，选择 {coordinatorLabel} 并复制该行。在 {coordinatorLabel} 上打开“设置 > 机器 > 添加电脑”，粘贴该行，然后在 {hereLabel} 的卡片上选择“允许”。",
   "Join one of your machines": "加入你的一台电脑",
@@ -4979,10 +4987,10 @@ export const zh: PhraseCatalog = {
     "此会话的功能完成后，由另一家族的模型审查其工作。",
   "Remove worktrees whose chats are resolved or archived and have been inactive for this many days. Branches and chat history are kept.":
     "删除其聊天已解决或已归档且已闲置这么多天的工作树。分支和聊天记录会保留。",
-  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed. A chat that is still open loses its folder after 6 quiet hours; a chat that is running or waiting always keeps it. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
-    "删除拉取请求已合并且提交已包含在默认分支中，或未合并即关闭且所有提交都已推送的工作树。仍打开的聊天在 6 小时无活动后会失去其文件夹；正在运行或等待的聊天始终保留。分支会保留，因此重新打开的聊天会找回其文件夹。也会删除代理在没有聊天时创建的、干净且已推送的工作树，前提是其拉取请求已合并或关闭且已闲置一天。",
-  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch.":
-    "删除已解决或已归档聊天中分支没有超出默认分支的提交的工作树。",
+  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed, after 2 quiet days. A chat that is running or waiting always keeps its folder. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
+    "在 2 天无活动后，删除拉取请求已合并且提交已包含在默认分支中，或未合并即关闭且所有提交都已推送的工作树。正在运行或等待的聊天始终保留其文件夹。分支会保留，因此重新打开的聊天会找回其文件夹。也会删除代理在没有聊天时创建的、干净且已推送的工作树，前提是其拉取请求已合并或关闭且已闲置一天。",
+  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch, after 2 quiet days.":
+    "在 2 天无活动后，删除已解决或已归档聊天中分支没有超出默认分支的提交的工作树。",
   "What cleanup would remove": "清理会删除的内容",
   "Chat worktrees and leftover downloads": "聊天工作树和下载残留",
   "Shows what the cleanup would remove and what it keeps, and why. The check asks the Git host about each finished folder, so it runs only when you press Check.":
@@ -5005,8 +5013,8 @@ export const zh: PhraseCatalog = {
   "The check could not finish.": "检查未能完成。",
   "This connection cannot change this machine's storage.": "此连接无法更改这台机器的存储。",
   "Delete worktrees of resolved chats": "删除已解决聊天的工作树",
-  "Removes the worktree of a resolved or archived chat once everything in it is committed and pushed. The branch stays, so a reopened chat gets its folder back.":
-    "当已解决或已归档聊天的工作树中的所有内容都已提交并推送后，将其删除。分支会保留，因此重新打开的聊天会找回其文件夹。",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
+    "在 2 天无活动后，当已解决或已归档聊天的工作树中的所有内容都已提交并推送时，将其删除，包括经验证的 Git 忽略构建产物（dist、dist-electron、.astro、.build、.generated、plugins/*/lib、*.tsbuildinfo）。当项目启用自动工作树清理时，保留的已完成工作树在 2 天无活动后仍会清理闲置的 Git 忽略 node_modules（重新打开时请重新安装依赖）。分支会保留，因此重新打开的聊天会找回其文件夹。",
   "Its pull request merged.": "其拉取请求已合并。",
   "Its pull request closed and every commit is on the remote.":
     "其拉取请求已关闭，且所有提交都在远程。",
@@ -5019,12 +5027,13 @@ export const zh: PhraseCatalog = {
   "Leftover files of stopped downloads.": "中断下载的残留文件。",
   "Work in it has not finished.": "其中的工作尚未完成。",
   "A chat that is still open works in it or near it.": "仍在打开的聊天正在其中或其附近工作。",
-  "It was used less than 6 hours ago.": "它在不到 6 小时前被使用过。",
+  "It was used less than 2 days ago.": "它在不到 2 天前被使用过。",
   "It has uncommitted changes.": "有未提交的更改。",
   "It has files Git does not track.": "有 Git 未跟踪的文件。",
   "It has commits that exist only on this machine.": "有只存在于这台机器上的提交。",
   "A stash was made on its branch.": "其分支上有 stash。",
-  "It has ignored files that may hold data.": "有可能包含数据的被忽略文件。",
+  "It has ignored files outside verified build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) that may hold data.":
+    "存在经验证的构建产物（dist、dist-electron、.astro、.build、.generated、plugins/*/lib、*.tsbuildinfo）之外、可能包含数据的被忽略文件。",
   "It holds more media than is copied automatically.": "其中的媒体超过了自动复制的上限。",
   "Something is working in it, or it is locked.": "有东西正在其中工作，或它已被锁定。",
   "Its Git registration is broken. Check it by hand.": "其 Git 注册已损坏。请手动检查。",

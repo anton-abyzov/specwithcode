@@ -11,7 +11,7 @@ import {
 import { useState } from "react";
 import { fileLinkMetaAtPath } from "../../src/markdown-links";
 import { fileArtifact } from "../../src/threadArtifacts";
-import { ArtifactViewer } from "../../src/components/chat/ThreadArtifacts";
+import { ArtifactViewer } from "../../src/components/chat/ArtifactViewer";
 import { ViewerOverlayHost } from "../../src/components/ViewerOverlayHost";
 import { useViewerOverlayStore } from "../../src/viewerOverlayStore";
 import { AnchoredToastProvider, ToastProvider } from "../../src/components/ui/toast";

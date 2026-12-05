@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-vi.mock("../components/studio/ProjectWorkspace", () => ({ findProjectGroup: vi.fn() }));
+vi.mock("./findProjectGroup", () => ({ findProjectGroup: vi.fn() }));
 vi.mock("../components/settings/useSettingsProjectGroups", () => ({
   useSettingsProjectGroups: () => [],
 }));

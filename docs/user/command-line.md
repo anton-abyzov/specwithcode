@@ -65,4 +65,81 @@ Before it replaces or deletes its own command, the app checks the file is still 
 | Link this machine to Connect                     | `specwithcode connect link`                                               |
 | Pair a phone                                     | `specwithcode pair`                                                       |
 | Check the background service                     | `specwithcode service status`                                             |
+| Start a thread and wait for its answer           | `specwithcode thread start -m "Fix the failing test" --wait`              |
+| See what differs from the checked-in setup file  | `specwithcode plan`                                                       |
 | Full reference                                   | `specwithcode --help`                                                     |
+
+## Threads, worktrees and routines
+
+A shell script, a CI job or an agent outside the app can do what an agent inside a thread does. These commands talk to the app running on this machine and need nothing else set up. Each one calls the same tool an agent in a thread calls, so the same limits and refusals apply.
+
+```bash
+# Start a thread in the project that holds this folder, in its own worktree, and watch it work.
+specwithcode thread start -m "Add a /health route with a test" --worktree add-health-route --follow
+
+# Pick the project and the model.
+specwithcode thread start --project "Shop API" --model claudeAgent/claude-opus-5-5 --effort high -m "Review the open migrations"
+
+# Message a thread. A running thread is steered; an idle one starts a turn.
+specwithcode thread send <thread> "Also cover the empty-cart case"
+specwithcode thread steer <thread> "Use pnpm, not npm"
+git diff | specwithcode thread send <thread> -
+
+# List, read, wait and stop.
+specwithcode thread list --open
+specwithcode thread show <thread>
+specwithcode thread wait <thread-a> <thread-b> --timeout 30m
+specwithcode thread follow <thread>
+specwithcode thread stop <thread>
+```
+
+| Command                                             | What it does                                                                                            |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `project list`                                      | Projects with their ids, titles and folders                                                             |
+| `thread start`                                      | Start a thread: `--project`, `--model <provider>/<model>`, `--effort`, `--mode`, `--plan`, `--machine`  |
+| `thread start --worktree <branch>`                  | Run it in a new worktree: `--base <ref>`, `--from-origin`, `--repository <path>`                        |
+| `thread send`, `thread steer`                       | Send a message: `--mode auto`, `queue`, `steer` or `restart`; `-` reads standard input                  |
+| `thread list`, `thread show`                        | A project's threads; one thread's status, folder and messages (`--activity` adds tool calls)            |
+| `thread wait`, `thread follow`                      | Block until threads settle; print messages as they arrive                                               |
+| `thread stop`                                       | Interrupt the running turn                                                                              |
+| `worktree create --branch <name>`                   | A new branch in its own folder, owned by a new idle thread; prints the folder                           |
+| `worktree list <thread>`, `worktree owners`         | Branches and their folders; which threads use a folder                                                  |
+| `routine list`, `create`, `update`, `run`, `delete` | Routines: `--every 30m`, `--at 09:30 --weekdays mon,fri`, `--once <date-time>`, `--manual`, `--webhook` |
+| `routine create --check "<command>"`                | Run a shell check first and wake the agent only when it exits 0                                         |
+| `mcp tools`, `mcp call <tool> key=value`            | List and call any tool the app offers                                                                   |
+| `agent-context --json`                              | Every command above and every tool with its arguments, for an agent to read                             |
+
+A thread is named by its id or by the `studio://thread/...` link a command printed. A project is named by its id, its title or its folder; left out, it is the project that holds the current directory.
+
+Add `--json` to any of these for the tool's own result. `--follow` prints text, so it is refused together with `--json`; use `--wait`. Exit codes: 0 done, 1 refused or failed, 2 timed out while waiting. A timeout stops the waiting, never the thread.
+
+```bash
+thread=$(specwithcode thread start -m "Bump the patch version" --json | jq -r .threadId)
+specwithcode thread wait "$thread" --timeout 20m && specwithcode thread show "$thread" --limit 1
+```
+
+`worktree create` needs the project's **Use worktrees** setting on. The app owns the worktree: it belongs to the thread the command prints, and the app's cleanup follows that thread. A worktree made with `git worktree add` has no owner the app knows.
+
+Tools that act on the calling thread (the preview browser, desktop control and devices) answer a caller outside a thread with a refusal, which `mcp call` prints as it is. Give that work to a thread: `thread start -m "Open the preview and check the checkout page"`.
+
+### The whole setup as one file
+
+`specwithcode export`, `plan` and `apply` keep a machine's projects, model tracks, routines, connections and skills in a checked-in `.specwithcode/workspace.yaml`. See [config as code](config-as-code.md).
+
+### How it signs in
+
+For the app on this machine there is nothing to set up. The first of these commands asks the running app for an MCP client token named **SpecWithCode CLI**, valid for 7 days, and keeps it in the app's own secrets folder, readable only by you. It is replaced when it expires or is refused. `specwithcode auth mcp-token list` shows it and `auth mcp-token revoke` ends it. By default it may do what you can do in the app; `--access read-only` (or another permission mode) makes one call ask for less.
+
+For another machine, mint a token there and pass it with the machine's address:
+
+```bash
+# On that machine:
+specwithcode auth mcp-token create --label "CI" --access auto
+
+# On this one:
+export SPECWITHCODE_MCP_URL=https://that-machine.example
+export SPECWITHCODE_MCP_TOKEN=<the token>
+specwithcode thread list --project "Shop API"
+```
+
+Prefer the variables to `--token`: a flag is visible in the process list. See [outside agents](outside-agents.md) for what a token may do.

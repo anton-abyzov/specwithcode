@@ -46,6 +46,10 @@ export const IDS = {
   review: "0028-upload-progress",
   done: "0020-passkey-sign-in",
   abandoned: "0019-legacy-report-format",
+  needsFix: "0040-usage-attribution",
+  needsFixAuth: "0041-sign-in-return-page",
+  backlog: "0012-crash-reports",
+  backlogOld: "0009-resizable-columns",
 } as const;
 
 // A reason someone pasted from a log: 400 characters and no space to wrap at.
@@ -116,7 +120,8 @@ function card(
       done: done.length,
       active: tasks.filter((entry) => entry.status === "claimed").length,
     },
-    blocked: paused || blocked.length > 0,
+    // A pause is not a block: a paused card is on a shelf (`shelf`).
+    blocked: !paused && blocked.length > 0,
     paused,
     pausedReason: null,
     blockedTasks: blocked.length,
@@ -214,7 +219,8 @@ const sevenTasks = [
 const FIXTURES: Fixture[] = [
   {
     card: card(IDS.blocked, "Search index rewrite", "active", blockedTasks, {
-      status: "planned",
+      // No status recorded: the ledger's blocked tasks put it in Active.
+      status: "unknown",
       columnReason: "ledger",
       updatedAt: ago(35),
       pullRequests: [pull(812), pull(807)],
@@ -231,9 +237,10 @@ const FIXTURES: Fixture[] = [
       "Search slows down badly in folders with more than 50,000 files, and the index is rebuilt from scratch after every update. People wait for results and see old ones while the rebuild runs.\n\nThe rewrite keeps one index per folder, updates it in place and moves it to a storage format that can grow.",
   },
   {
-    card: card(IDS.pausedBlocked, "Offline message queue", "active", pausedBlockedTasks, {
+    card: card(IDS.pausedBlocked, "Offline message queue", "planned", pausedBlockedTasks, {
       status: "paused",
       paused: true,
+      shelf: "parked",
       pausedReason: "Paused until the design review on Thursday settles the message order",
       updatedAt: ago(500),
     }),
@@ -259,9 +266,10 @@ const FIXTURES: Fixture[] = [
     problem: "Nobody can tell how usage changes from week to week.",
   },
   {
-    card: card(IDS.pausedDone, "Keyboard shortcuts for the panel", "active", doneTasks(6), {
+    card: card(IDS.pausedDone, "Keyboard shortcuts for the panel", "planned", doneTasks(6), {
       status: "paused",
       paused: true,
+      shelf: "parked",
       pausedReason: "Holding the release until the store review clears",
       updatedAt: ago(1500),
     }),
@@ -320,6 +328,68 @@ const FIXTURES: Fixture[] = [
     tasks: [1, 2].map((id) => task(id, `Contrast step ${id}`)),
     criteria: [],
     problem: "Some muted text is hard to read in the dark theme.",
+  },
+  // Paused until a review's findings are fixed: the Needs fix drawer.
+  {
+    card: card(
+      IDS.needsFix,
+      "Usage attribution per account",
+      "planned",
+      [...doneTasks(4), task(5, "Close and verify")],
+      {
+        status: "paused",
+        paused: true,
+        shelf: "needsFix",
+        pausedReason:
+          "Fix first: closing review found 2 highs (UsageReport.ts:164 counts another owner's rows)",
+        updatedAt: ago(180),
+        pullRequests: [pull(815)],
+      },
+    ),
+    tasks: [...doneTasks(4), task(5, "Close and verify")],
+    criteria: [criterion(1, "Usage is counted for the account that spent it", "evidenced")],
+    problem: "Usage on a shared machine is counted for the wrong account.",
+  },
+  {
+    card: card(IDS.needsFixAuth, "Sign-in returns to the page it left", "planned", doneTasks(3), {
+      status: "paused",
+      paused: true,
+      shelf: "needsFix",
+      pausedReason: "Fix first, auth: a crafted return visit can end a pending sign-in",
+      updatedAt: ago(900),
+    }),
+    tasks: doneTasks(3),
+    criteria: [],
+    problem: "Signing in drops the page the person was on.",
+  },
+  // Old backlog, most of it shipped: the Parked drawer.
+  {
+    card: card(
+      IDS.backlog,
+      "Automatic crash reports",
+      "planned",
+      [...doneTasks(5), task(6, "Weekly digest")],
+      { status: "backlog", shelf: "parked", updatedAt: ago(30_000) },
+    ),
+    tasks: [...doneTasks(5), task(6, "Weekly digest")],
+    criteria: [],
+    problem: "Crashes are only known when someone reports them.",
+  },
+  {
+    card: card(
+      IDS.backlogOld,
+      "Resizable library columns",
+      "planned",
+      [task(1, "Drag a divider")],
+      {
+        status: "backlog",
+        shelf: "parked",
+        updatedAt: ago(60_000),
+      },
+    ),
+    tasks: [task(1, "Drag a divider")],
+    criteria: [],
+    problem: "Long names are cut in the library.",
   },
   {
     card: card(IDS.reviewTasks, "Retry a failed sync", "review", doneTasks(5), {
@@ -428,6 +498,7 @@ function oldCard(entry: ProjectBoardCard): ProjectBoardCard {
     blockers: _blockers,
     columnReason,
     source: _source,
+    shelf: _shelf,
     ...rest
   } = entry;
   const { active: _active, ...tasks } = entry.tasks;
@@ -458,12 +529,16 @@ function boardReply(input: BoardRequest): ProjectBoardResult {
     words.every((word) => `${entry.incrementId} ${entry.title}`.toLowerCase().includes(word)),
   );
   const counts = { planned: 0, active: 0, review: 0, done: 0 };
-  for (const entry of matched) counts[entry.column] += 1;
+  const shelved = { parked: 0, needsFix: 0 };
+  for (const entry of matched) {
+    counts[entry.column] += 1;
+    if (entry.shelf !== undefined) shelved[entry.shelf] += 1;
+  }
   let doneLeft = input.doneLimit ?? 30;
   return {
     projectId: input.projectId,
     cards: matched.filter((entry) => entry.column !== "done" || doneLeft-- > 0),
-    counts,
+    counts: OLD_SERVER ? counts : { ...counts, ...shelved },
     ...(OLD_SERVER
       ? {}
       : {

@@ -465,13 +465,17 @@ export async function acquireHeavyCheckLock(options: AcquireOptions): Promise<Ac
 /**
  * Takes the lock only if it is free and nobody waits for it; never waits and
  * never takes over. Null means someone else holds it or is in line.
+ * Pass `skipQueuePrune: true` when the caller already checked the queue in a
+ * strictly non-mutating way and must never delete unreadable or stale tickets.
  */
 export function tryAcquireHeavyCheckLock(
-  options: Pick<AcquireOptions, "paths" | "label" | "command" | "cwd" | "env" | "probe">,
+  options: Pick<AcquireOptions, "paths" | "label" | "command" | "cwd" | "env" | "probe"> & {
+    readonly skipQueuePrune?: boolean;
+  },
 ): HeavyCheckRecord | null {
   const { paths } = options;
   NodeFS.mkdirSync(paths.queueDir, { recursive: true });
-  if (readQueue(paths, options.probe).length > 0) return null;
+  if (!options.skipQueuePrune && readQueue(paths, options.probe).length > 0) return null;
   const identity = machineIdentity();
   const record: HeavyCheckRecord = {
     id: NodeCrypto.randomUUID(),

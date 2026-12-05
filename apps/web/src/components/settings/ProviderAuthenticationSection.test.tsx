@@ -418,6 +418,18 @@ describe("sign-in states on a remote machine", () => {
     visitElements(tree, (element) => "found" in element.props)!.props.found;
   const existing = { vscodeCopilot: false, ghAccounts: [{ host: "github.com", account: "sam" }] };
 
+  it("names the credential a signed-in provider runs on", () => {
+    state.auth = idle({ copilotExistingSignIns: existing });
+    const tree = render({
+      ...remote,
+      provider: {
+        ...provider,
+        auth: { status: "authenticated", label: "Gemini API key (saved in Gemini CLI)" },
+      },
+    });
+    expect(row(tree).description).toBe("Signed in with Gemini API key (saved in Gemini CLI).");
+  });
+
   it("shows a provider already verified on that machine as signed in, with no sign-in to do", () => {
     state.auth = idle({ copilotExistingSignIns: existing });
     const tree = render({
@@ -537,7 +549,11 @@ describe("sign-in states on a remote machine", () => {
   it("names a state it could not read, and a program that is not there", () => {
     state.auth = idle();
     state.queryError = "m3 is not connected.";
-    expect(row(render(remote)).description).toBe("Could not read the sign-in state on m3.");
+    const unread = render(remote);
+    expect(row(unread).description).toBe("Could not read the sign-in state on m3.");
+    // No dead Sign in beside the error: Check status asks again.
+    expect(button(unread, "Sign in")).toBeNull();
+    expect(button(unread, "Check status")?.props.disabled).toBe(false);
     state.queryError = null;
     const missing = render({ ...remote, provider: { ...provider, installed: false } });
     expect(row(missing).description).toBe("Not installed on m3 yet.");

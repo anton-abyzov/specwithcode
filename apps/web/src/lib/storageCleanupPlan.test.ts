@@ -25,12 +25,13 @@ const SENTENCES = {
   "interrupted-downloads": "Leftover files of stopped downloads.",
   running: "Work in it has not finished.",
   open: "A chat that is still open works in it or near it.",
-  recent: "It was used less than 6 hours ago.",
+  recent: "It was used less than 2 days ago.",
   changes: "It has uncommitted changes.",
   untracked: "It has files Git does not track.",
   unpushed: "It has commits that exist only on this machine.",
   stash: "A stash was made on its branch.",
-  "ignored-files": "It has ignored files that may hold data.",
+  "ignored-files":
+    "It has ignored files outside verified build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) that may hold data.",
   media: "It holds more media than is copied automatically.",
   "in-use": "Something is working in it, or it is locked.",
   "broken-registration": "Its Git registration is broken. Check it by hand.",
@@ -115,9 +116,9 @@ describe("storageCleanupReasonSentence", () => {
       "Git could not remove it: fatal: 'app/1370' contains modified or untracked files. Open files: node (4512).";
     expect(describeStorageCleanupReason({ reason: "unknown", detail })).toBe(detail);
     const bracket = (english: string) => `[${english}]`;
-    expect(describeStorageCleanupReason({ reason: "unknown", detail: `  ${detail}\n` }, bracket)).toBe(
-      detail,
-    );
+    expect(
+      describeStorageCleanupReason({ reason: "unknown", detail: `  ${detail}\n` }, bracket),
+    ).toBe(detail);
     // Only for reason "unknown": another reason keeps its sentence.
     expect(describeStorageCleanupReason({ reason: "in-use", detail })).toBe(
       `Something is working in it, or it is locked. (${detail})`,

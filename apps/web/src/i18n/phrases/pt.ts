@@ -17,6 +17,7 @@ import { deviceStepsPt } from "./deviceSteps/pt";
 import { previewUnreachablePt } from "./previewUnreachable/pt";
 import { guidedAddPt } from "./guidedAdd/pt";
 import { starNoticePt } from "./starNotice/pt";
+import { featureLoadPt } from "./featureLoad/pt";
 
 /** Brazilian Portuguese Settings titles and labels, "você", as in the message catalog. */
 export const pt: PhraseCatalog = {
@@ -28,6 +29,7 @@ export const pt: PhraseCatalog = {
   ...previewUnreachablePt,
   ...guidedAddPt,
   ...starNoticePt,
+  ...featureLoadPt,
   ...handoffPt,
   ...iphonePt,
   ...machineLabelsPt,
@@ -480,8 +482,6 @@ export const pt: PhraseCatalog = {
   "Include text and controls when the app makes them available.":
     "Incluir texto e controles quando o app os disponibiliza.",
   "Install and manage Antigravity.": "Instale e gerencie o Antigravity.",
-  "Install or update the official registry agent on this environment. Your provider settings and sign-in are kept.":
-    "Instale ou atualize o agente oficial do registro neste ambiente. Suas configurações de provedor e seu login são mantidos.",
   "Keep branch and worktree controls below the composer after a thread starts.":
     "Manter os controles de branch e worktree abaixo do campo de mensagem depois que uma thread começa.",
   "Keep every chat's raw event log (replay detail) this many days. Older activity folds into the chat itself: messages, steps, titles and pull request links stay readable. Chats linked to another machine or still working are never folded. 7 days by default.":
@@ -722,8 +722,8 @@ export const pt: PhraseCatalog = {
   Unavailable: "Indisponível",
   "Waiting for the server to report installation and authentication details.":
     "Aguardando o servidor informar a instalação e a autenticação.",
-  "Cursor is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
-    "O Cursor está desligado nesta máquina, então a descoberta de modelos da conta não está rodando. Ative-o e conclua a configuração para ver os modelos disponíveis.",
+  "Grok Build (Cursor account) is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
+    "O Grok Build (Cursor account) está desligado nesta máquina, então a descoberta de modelos da conta não está rodando. Ative-o e conclua a configuração para ver os modelos disponíveis.",
   "{reach}: favorites, visibility and order. These preferences follow the provider instance ID, including matching default slots on other machines.":
     "{reach}: favoritos, visibilidade e ordem. Essas preferências seguem o ID da instância do provedor, incluindo os slots padrão correspondentes em outras máquinas.",
   "{name} cleared because the server address changed. Enter it again to use it there.":
@@ -1018,8 +1018,15 @@ export const pt: PhraseCatalog = {
   "Add an account or configure a provider on {environmentLabel}.":
     "Adicione uma conta ou configure um provedor em {environmentLabel}.",
   "Built-in providers": "Provedores integrados",
-  "Grok runs the grok CLI already on {environmentLabel}. No CLI there? Add Grok Build below instead; it installs Grok as its own registry agent.":
-    "O Grok executa a CLI grok que já está em {environmentLabel}. Não tem CLI lá? Adicione o Grok Build abaixo; ele instala o Grok como um agente próprio do registro.",
+  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
+    "O Grok Build CLI executa a CLI grok que já está em {environmentLabel}. Não tem CLI lá? Adicione abaixo o agente do registro Grok Build; ele instala sua própria cópia.",
+  "How to connect": "Como conectar",
+  "Grok Build CLI": "Grok Build CLI",
+  "Cursor account (SDK)": "Conta do Cursor (SDK)",
+  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
+    "Executa o comando grok nesta máquina, com login próprio ou uma chave de API da xAI.",
+  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
+    "Para um plano do Cursor ou uma chave de API do Cursor. Usa o SDK do Cursor; não precisa de CLI.",
   "Enter an official registry ID and any local executable or auth override.":
     "Insira um ID oficial do registro e, se precisar, um executável local ou uma substituição de autenticação.",
   "Search registry": "Pesquisar no registro",
@@ -1072,8 +1079,8 @@ export const pt: PhraseCatalog = {
     "Adicione convenções, objetivos e regras de verificação do projeto.",
   "Add your working preferences and shared rules.":
     "Adicione suas preferências de trabalho e regras compartilhadas.",
-  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Cursor, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
-    "O SpecWithCode adiciona as próprias regras (estilo de resposta, segurança e orquestração) depois destas; editar ou apagar este texto nunca as remove. As instruções nativas do projeto continuam incluídas. Elas chegam a cada coordenador e worker no Claude Code, Codex, Cursor, OpenCode e agentes ACP, e aos workers de workflow do Claude. Novas sessões e turnos retomados usam as regras salvas; workers em execução mantêm o contexto de início.",
+  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Grok Build, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
+    "O SpecWithCode adiciona as próprias regras (estilo de resposta, segurança e orquestração) depois destas; editar ou apagar este texto nunca as remove. As instruções nativas do projeto continuam incluídas. Elas chegam a cada coordenador e worker no Claude Code, Codex, Grok Build, OpenCode e agentes ACP, e aos workers de workflow do Claude. Novas sessões e turnos retomados usam as regras salvas; workers em execução mantêm o contexto de início.",
   "Effective instructions preview": "Prévia das instruções efetivas",
   "Global instructions": "Instruções globais",
   "Global instructions + project additions": "Instruções globais + adições do projeto",
@@ -2277,8 +2284,8 @@ export const pt: PhraseCatalog = {
   "Reading connected execution environments.": "Lendo ambientes de execução conectados.",
   "Refresh provider status": "Atualizar status dos provedores",
   "Refreshing providers": "Atualizando provedores",
-  "Configure agents on {environmentLabel}. Add Copilot, Grok, Gemini or another agent, complete setup, then choose its models in chat.":
-    "Configure agentes em {environmentLabel}. Adicione Copilot, Grok, Gemini ou outro agente, conclua a configuração e escolha os modelos no chat.",
+  "Configure agents on {environmentLabel}. Add Copilot, Grok Build, Gemini or another agent, complete setup, then choose its models in chat.":
+    "Configure agentes em {environmentLabel}. Adicione Copilot, Grok Build, Gemini ou outro agente, conclua a configuração e escolha os modelos no chat.",
   "This provider instance is no longer available on this device.":
     "Esta instância de provedor não está mais disponível neste aparelho.",
   "No providers configured.": "Nenhum provedor configurado.",
@@ -4144,8 +4151,8 @@ export const pt: PhraseCatalog = {
     "Depois de abrir {machineLabel} em {coordinatorLabel}, pode adicionar uma cópia do projeto nessa máquina. No menu de máquinas do projeto, escolha “{addAction}”. Num novo chat, selecione {machineLabel} em “{runOn}”.",
   "Signed in as {account}": "Conectado como {account}",
   "Loading sign-in…": "Carregando o login…",
-  "One account for all your machines and your phone.":
-    "Uma conta para todas as suas máquinas e seu telefone.",
+  "New here? This also creates your account, one for all your machines and your phone.":
+    "Primeira vez? Isto também cria sua conta, uma para todas as suas máquinas e seu telefone.",
   "On {hereLabel}, open Settings > Machines > Join one of your machines, pick {coordinatorLabel} and copy the line. On {coordinatorLabel}, open Settings > Machines > Add a machine, paste it, then choose Allow on {hereLabel}'s card.":
     "Em {hereLabel}, abra Configurações > Máquinas > “Conecte-se a uma das suas máquinas”, escolha {coordinatorLabel} e copie a linha. Em {coordinatorLabel}, abra Configurações > Máquinas > “Adicionar máquina”, cole a linha e escolha “Permitir” no cartão de {hereLabel}.",
   "Join one of your machines": "Conecte-se a uma das suas máquinas",
@@ -5181,10 +5188,10 @@ export const pt: PhraseCatalog = {
     "Faz um modelo de outra família revisar o trabalho desta thread quando a funcionalidade estiver pronta.",
   "Remove worktrees whose chats are resolved or archived and have been inactive for this many days. Branches and chat history are kept.":
     "Excluir worktrees cujos chats estão resolvidos ou arquivados e inativos por esta quantidade de dias. Branches e o histórico do chat são mantidos.",
-  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed. A chat that is still open loses its folder after 6 quiet hours; a chat that is running or waiting always keeps it. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
-    "Excluir worktrees cujo pull request foi mesclado e cujos commits estão na branch padrão, ou fechado sem mesclar com todos os commits enviados. Um chat ainda aberto perde a pasta após 6 horas sem atividade; um chat em execução ou aguardando sempre a mantém. A branch fica, então um chat reaberto recebe a pasta de volta. Também exclui worktrees limpas e enviadas que agentes criaram sem um chat quando o pull request é mesclado ou fechado e elas ficam um dia ociosas.",
-  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch.":
-    "Excluir worktrees de chats resolvidos ou arquivados cuja branch não tem commits além da branch padrão.",
+  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed, after 2 quiet days. A chat that is running or waiting always keeps its folder. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
+    "Excluir worktrees cujo pull request foi mesclado e cujos commits estão na branch padrão, ou fechado sem mesclar com todos os commits enviados, após 2 dias sem atividade. Um chat em execução ou aguardando sempre mantém a pasta. A branch fica, então um chat reaberto recebe a pasta de volta. Também exclui worktrees limpas e enviadas que agentes criaram sem um chat quando o pull request é mesclado ou fechado e elas ficam um dia ociosas.",
+  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch, after 2 quiet days.":
+    "Excluir worktrees de chats resolvidos ou arquivados cuja branch não tem commits além da branch padrão, após 2 dias sem atividade.",
   "What cleanup would remove": "O que a limpeza removeria",
   "Chat worktrees and leftover downloads": "Worktrees de chats e sobras de downloads",
   "Shows what the cleanup would remove and what it keeps, and why. The check asks the Git host about each finished folder, so it runs only when you press Check.":
@@ -5209,8 +5216,8 @@ export const pt: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "Esta conexão não pode alterar o armazenamento desta máquina.",
   "Delete worktrees of resolved chats": "Excluir worktrees de chats resolvidos",
-  "Removes the worktree of a resolved or archived chat once everything in it is committed and pushed. The branch stays, so a reopened chat gets its folder back.":
-    "Remove a worktree de um chat resolvido ou arquivado quando tudo nela estiver commitado e enviado. A branch fica, então um chat reaberto recebe a pasta de volta.",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
+    "Remove a worktree de um chat resolvido ou arquivado após 2 dias sem atividade quando tudo nela estiver commitado e enviado, incluindo saídas de build verificadas ignoradas pelo Git (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). Quando um projeto tem a limpeza automática de worktrees ativada, worktrees concluídas que permanecem ainda limpam node_modules ociosos ignorados pelo Git após 2 dias sem atividade (reinstale as dependências se reabrir). A branch fica, então um chat reaberto recebe a pasta de volta.",
   "Its pull request merged.": "O pull request foi mesclado.",
   "Its pull request closed and every commit is on the remote.":
     "O pull request foi fechado e todos os commits estão no remoto.",
@@ -5224,12 +5231,13 @@ export const pt: PhraseCatalog = {
   "Work in it has not finished.": "O trabalho nela não terminou.",
   "A chat that is still open works in it or near it.":
     "Um chat ainda aberto trabalha nela ou perto dela.",
-  "It was used less than 6 hours ago.": "Foi usada há menos de 6 horas.",
+  "It was used less than 2 days ago.": "Foi usada há menos de 2 dias.",
   "It has uncommitted changes.": "Tem alterações sem commit.",
   "It has files Git does not track.": "Tem arquivos que o Git não rastreia.",
   "It has commits that exist only on this machine.": "Tem commits que existem só nesta máquina.",
   "A stash was made on its branch.": "Um stash foi feito na branch.",
-  "It has ignored files that may hold data.": "Tem arquivos ignorados que podem conter dados.",
+  "It has ignored files outside verified build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) that may hold data.":
+    "Tem arquivos ignorados fora das saídas de build verificadas (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) que podem conter dados.",
   "It holds more media than is copied automatically.":
     "Contém mais mídia do que é copiado automaticamente.",
   "Something is working in it, or it is locked.":

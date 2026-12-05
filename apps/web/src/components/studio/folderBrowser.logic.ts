@@ -19,6 +19,18 @@ export const sameFolder = (left: string, right: string) => trimmedPath(left) ===
 
 const baseName = (path: string) => trimmedPath(path).split(/[\\/]/).pop() ?? path;
 
+/**
+ * Why a folder cannot be a project as it is: a project's folder is stored
+ * trimmed, so a name beginning or ending with a space would point elsewhere
+ * (1642). Null when the name is fine. A folder inside it is fine.
+ */
+export function projectFolderNameProblem(path: string): string | null {
+  const name = baseName(path);
+  return name.length > 0 && name !== name.trim()
+    ? `The folder name '${name}' begins or ends with a space, so it cannot be a project folder. Rename the folder, or choose the folder that holds it to make a new project inside.`
+    : null;
+}
+
 export interface PathCrumb {
   readonly label: string;
   readonly path: string;

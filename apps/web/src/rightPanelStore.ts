@@ -18,6 +18,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import { useClosedViewStore } from "./closedViewStore";
 import { resolveStorage } from "./lib/storage";
+import { pageSurface, restorePageSurface, type PageSurface } from "./pinnedPages";
 import type { ThreadPanelPresentation } from "./rightPanelLayout";
 import type { ChatFileAttachment } from "./types";
 
@@ -30,6 +31,7 @@ const RIGHT_PANEL_KINDS = [
   "terminal",
   "pull-request",
   "pull-requests",
+  "page",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -85,7 +87,9 @@ export type RightPanelSurface =
       url?: string;
     }
   /** The thread's linked pull requests, one singleton tab beside any number of `pull-request` tabs. */
-  | { id: "pull-requests"; kind: "pull-requests" };
+  | { id: "pull-requests"; kind: "pull-requests" }
+  /** A pinned `html_render` page (1626 AC-07); see `pinnedPages.ts`. */
+  | PageSurface;
 
 const RIGHT_PANEL_STORAGE_KEY = "studio:right-panel-state:v2";
 // v9 removed the "plan" surface kind (plans render inline in the transcript).
@@ -138,13 +142,16 @@ interface RightPanelStoreState {
   ) => boolean;
   open: (
     ref: ScopedThreadRef,
-    kind: Exclude<RightPanelKind, "file" | "terminal" | "pull-request">,
+    kind: Exclude<RightPanelKind, "file" | "terminal" | "pull-request" | "page">,
   ) => void;
   openDevice: (ref: ScopedThreadRef, target: DeviceTabTarget, automatic?: boolean) => void;
   renameDevice: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
   openBrowser: (ref: ScopedThreadRef, tabId: string | null) => void;
   openFile: (ref: ScopedThreadRef, relativePath: string, line?: number) => void;
   openAttachment: (ref: ScopedThreadRef, attachment: ChatFileAttachment) => void;
+  /** Pins a page as a tab, or focuses its tab when it is already pinned. */
+  /** The page belongs to `ref`'s own thread; another thread's page is refused. */
+  openPage: (ref: ScopedThreadRef, reference: Parameters<typeof pageSurface>[1]) => void;
   openPullRequest: (
     ref: ScopedThreadRef,
     target: {
@@ -186,7 +193,7 @@ interface RightPanelStoreState {
   toggleVisibility: (ref: ScopedThreadRef) => void;
   toggle: (
     ref: ScopedThreadRef,
-    kind: Exclude<RightPanelKind, "file" | "terminal" | "pull-request">,
+    kind: Exclude<RightPanelKind, "file" | "terminal" | "pull-request" | "page">,
   ) => void;
   /** `inlineOpenByDefault` is the inline state of a thread nobody chose for: true for a draft. */
   setThreadPanelOpen: (
@@ -223,7 +230,7 @@ const threadPanelDefault = (inlineOpenByDefault = false): ThreadPanelVisibility 
   inlineOpenByDefault ? DRAFT_THREAD_PANEL_VISIBILITY : DEFAULT_THREAD_PANEL_VISIBILITY;
 
 const singletonSurface = (
-  kind: Exclude<RightPanelKind, "file" | "preview" | "terminal" | "pull-request">,
+  kind: Exclude<RightPanelKind, "file" | "preview" | "terminal" | "pull-request" | "page">,
 ): RightPanelSurface => {
   switch (kind) {
     case "diff":
@@ -483,7 +490,17 @@ export function closeRestoredPanels(
     Object.entries(byThreadKey).flatMap(([threadKey, threadState]) => {
       if (isPullRequestsPanelKey(threadKey)) return [];
       if (!threadState || typeof threadState !== "object") return [];
-      const surfaces = Array.isArray(threadState.surfaces) ? threadState.surfaces : [];
+      // Saved page tabs are rebuilt field by field; a damaged one, or one saved for another
+      // thread, is dropped.
+      const ownerThreadId = parseScopedThreadKey(threadKey)?.threadId ?? null;
+      const surfaces = (Array.isArray(threadState.surfaces) ? threadState.surfaces : []).flatMap(
+        (surface): RightPanelSurface[] =>
+          (surface as { kind?: unknown })?.kind === "page"
+            ? [ownerThreadId === null ? null : restorePageSurface(surface, ownerThreadId)].filter(
+                (page) => page !== null,
+              )
+            : [surface],
+      );
       const dismissed = Array.isArray(threadState.dismissedDeviceSurfaceIds)
         ? threadState.dismissedDeviceSurfaceIds
         : [];
@@ -813,6 +830,14 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             );
           }),
         ),
+      openPage: (ref, reference) =>
+        set((state) => {
+          const surface = pageSurface(ref.threadId, reference);
+          if (surface === null) return state;
+          return userAction(state, scopedThreadKey(ref), (current) =>
+            upsertSurface(current, surface),
+          );
+        }),
       openTerminal: (ref, terminalId) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) =>

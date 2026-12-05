@@ -6,151 +6,186 @@
 
 <p align="center">English | <a href="README.zh-CN.md">简体中文</a></p>
 
-<p align="center"><b>Get more out of the Claude Code, Codex and Copilot plans you already pay for.</b><br/>One desktop app runs your coding agents side by side on your own machines. A coordinator splits a goal into parallel tasks, and when one plan hits its limit, the thread can continue on another provider you are signed in to.</p>
+<h3 align="center">The app that finishes the job.</h3>
 
-<p align="center">Open source under MIT. No account. Your own subscriptions or API keys; SpecWithCode sells no inference.</p>
-
-<p align="center">
-  <img src="assets/readme/demo.gif" width="800" alt="A real SpecWithCode run. Claude Code reaches its usage limit, the banner shows the reset time, and the thread continues on Codex in the same worktree." />
-  <br/><sub>Real run, 15 s. Claude Code reaches its usage limit and the thread continues on Codex under the project rule.</sub>
-</p>
+<p align="center">Every project gets a coordinator. It hands work to your Claude Code, Codex and Copilot threads, can have a different model family review the result, and, with SpecWeave set up in the project, keeps the plan and the proof of done as files in your repository.</p>
 
 <p align="center">
   <a href="https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-000000?logo=apple&logoColor=white&style=for-the-badge" /></a>
   <a href="https://github.com/anton-abyzov/specwithcode/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-0078D4?logo=windows&logoColor=white&style=for-the-badge" /></a>
   <a href="https://github.com/anton-abyzov/specwithcode/releases/latest"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-FCC624?logo=linux&logoColor=black&style=for-the-badge" /></a>
-  <br/><sub>The Mac app is signed and notarized. Windows and Linux builds are not code-signed yet; check them against <code>SHA256SUMS-windows-linux</code> in the release.</sub>
 </p>
-
-<p align="center">
-  <a href="https://github.com/anton-abyzov/specwithcode/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/anton-abyzov/specwithcode?style=social" /></a>
-  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue" /></a>
-  <a href="https://github.com/anton-abyzov/specwithcode/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/anton-abyzov/specwithcode" /></a>
-  <a href="https://specwithcode.com/?utm_source=github&utm_medium=readme&utm_campaign=stars-dec1"><img alt="Website" src="https://img.shields.io/badge/specwithcode.com-7C3AED" /></a>
-</p>
-
-<p align="center"><sub>Built with itself: 1,393 pull requests merged into this app between October 9 and November 7, 2026, at least 418 of them traced to Claude Code, Codex and Copilot worker threads running in SpecWithCode. <a href="#built-with-itself">See the numbers</a>.</sub></p>
-
-## Try it
-
-**Desktop:** download the [macOS, Windows or Linux app](https://github.com/anton-abyzov/specwithcode/releases/latest), open it, then connect a coding agent you already use.
-
-**One-command server install** on an Apple silicon Mac or Linux (x64 or arm64, glibc and systemd required on Linux):
 
 ```sh
-curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download/install.sh | bash
+curl -fsSL https://specwithcode.com/install.sh | bash
 ```
 
-This installs the local server and starts its background service, not the desktop app. [Read what the installer does](docs/user/install.md#command-line) before running it. Windows users should use the desktop installer. You need an installed, signed-in coding agent to start work.
-
-**First task:** open a project folder, choose your provider and model, and ask for one small change you can review.
-
-If this is useful for your workflow, [star SpecWithCode on GitHub](https://github.com/anton-abyzov/specwithcode) so you can find it again.
+<p align="center"><sub>On an Apple silicon Mac with macOS 13 or later: if the app is already in Applications it is opened; otherwise the line downloads the desktop app from the latest release, checks it against the release's SHA256SUMS and the Apple Developer ID signature, and opens it, and the app offers to install itself into Applications. On Linux it runs the release's server installer (x64 or arm64, with glibc and systemd), not the desktop app. Add <code>-s -- --dry-run</code> after <code>bash</code> to see the plan. <a href="docs/user/install.md">Install details</a>.</sub></p>
 
 <p align="center">
-  <img src="assets/readme/app-window.webp" width="800" alt="The real SpecWithCode desktop app with project navigation and coding-agent conversations." />
-  <br/><sub>Real app, demonstration project. <a href="https://specwithcode.com/?utm_source=github&utm_medium=readme&utm_campaign=stars-dec1">Watch the demo</a>.</sub>
+  <img src="assets/readme/hero.webp" width="880" alt="A real SpecWithCode run. A goal is typed to the project coordinator, it starts a Claude Code worker and a Codex worker, both finish, a Codex review starts and its findings come back." />
+  <br/><sub>Real run on the 1.1.28 build, time-compressed, demonstration project. One goal, two workers on two providers, then a review. <a href="assets/readme/hero.mp4">MP4</a>.</sub>
 </p>
 
-## Why
+<p align="center">
+  <a href="https://github.com/anton-abyzov/specwithcode"><img alt="GitHub stars" src="https://img.shields.io/github/stars/anton-abyzov/specwithcode?style=social" /></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue" /></a>
+  <a href="https://github.com/anton-abyzov/specwithcode/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/anton-abyzov/specwithcode" /></a>
+  <a href="https://apps.apple.com/app/specwithcode/id6824245458"><img alt="iPhone and iPad app on the App Store" src="https://img.shields.io/badge/App%20Store-iPhone%20and%20iPad-0D96F6?logo=apple&logoColor=white" /></a>
+  <a href="https://play.google.com/store/apps/details?id=com.specwithcode.android"><img alt="Android app on Google Play" src="https://img.shields.io/badge/Google%20Play-Android-34A853?logo=googleplay&logoColor=white" /></a>
+  <a href="https://specwithcode.com/?utm_source=github&utm_medium=readme&utm_campaign=stars-dec4"><img alt="Website" src="https://img.shields.io/badge/specwithcode.com-7C3AED" /></a>
+</p>
 
-You already pay for Claude Code, Codex or Copilot. SpecWithCode is one open-source (MIT) window that runs them together:
+<p align="center">Open source under MIT. No account needed on one machine. Your own subscriptions or API keys; SpecWithCode sells no inference.</p>
 
-- **Parallel agents, one conversation.** Give a goal to a coordinator. It splits the work into worker threads, each on its own provider, model and git worktree, and reports back. You review pull requests, not chat logs.
-- **Keep working when a plan hits its limit.** Every account's usage on one screen. When a provider runs out, a per-project rule moves the thread to another provider you are signed in to, with its recent history, waits for the reset, or asks you.
-- **All your machines.** Pair a Linux box or a Windows PC over your network, SSH or Tailscale. Workers run where the code and the sign-ins already are.
-- **The spec lives in git.** What was asked, what counts as done and the proof are files in your repo ([SpecWeave](https://github.com/anton-abyzov/specweave), MIT), so any agent can continue the work.
-
-No account, bring your own subscriptions or API keys. SpecWithCode sells no inference and adds no markup.
-
-## Compared with what you use today
-
-|                                                       | One agent's own app | tmux and worktrees by hand | Cloud agents      | **SpecWithCode**                |
-| ----------------------------------------------------- | ------------------- | -------------------------- | ----------------- | ------------------------------- |
-| Claude Code, Codex, Copilot and more in one window    | One vendor          | Yes, many terminals        | One vendor        | **Yes**                         |
-| A coordinator splits one goal into parallel tasks     | Within one vendor   | You do it                  | Within one vendor | **Yes, across vendors**         |
-| Continues on another provider when one hits its limit | No                  | You re-explain the task    | No                | **Yes, history kept**           |
-| Runs on your own machines and sign-ins                | Yes, one machine    | Yes                        | No, vendor cloud  | **Yes, Mac, Linux and Windows** |
-| Plan and evidence saved in your repo                  | No                  | Only if you write it       | No                | **Yes, spec in git**            |
-| Price                                                 | Your plan           | Free                       | Your plan         | **Free, MIT**                   |
+<p align="center"><b>If it is useful to you, <a href="https://github.com/anton-abyzov/specwithcode">star the repository</a>.</b> It is how other people find it.</p>
 
 ## What it does
 
-| Instead of                              | In SpecWithCode                                                                                                                                                                                                           |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code Projects, Codex cloud tasks | **Projects**: a coordinator splits a goal into tasks and hands them to workers, each on its own provider and model. Memory, a plan and verified tasks per project.                                                        |
-| One app per lab                         | **Every official agent** in one window, each with its own sign-in, approvals and limits. Switch a thread to another provider mid-conversation and the recent conversation carries over.                                   |
-| Waiting for a usage reset               | **Usage limits** for every account on one screen. When a provider runs out, a per-project rule offers another provider, waits for the reset or switches on its own.                                                       |
-| OpenAI Dots, Hermes, OpenClaw           | **Personal projects** with their own folder, memory and scheduled routines; local MCP tools granted one by one; a Telegram channel to the coordinator through your own bot; optional read-only Gmail, Calendar and Drive. |
-| A cloud container                       | **Your machines**. Work runs where your code, skills and folders already are. Pair more machines over your local network, an SSH tunnel or Tailscale.                                                                     |
-| Memory locked in one vendor             | **The record in git**. Specs, task evidence and handoffs are files any tool can continue from with `specweave pickup`.                                                                                                    |
+<table>
+<tr>
+<td width="42%" valign="top">
+<h3>A coordinator for every project</h3>
+<p>Give one goal to the project's coordinator. It starts worker threads on the agents you are signed in to, each with its own provider and model, and reports back in one conversation.</p>
+<p><a href="docs/studio/project-orchestration.md">Docs</a></p>
+</td>
+<td width="58%">
+<img src="assets/readme/coordinator.webp" alt="The coordinator of the shop-web demonstration project reports that a Claude Code worker and a Codex worker are done." />
+<br/><sub>Real run. One worker on Claude Code, one on Codex, both started by the coordinator.</sub>
+</td>
+</tr>
+<tr>
+<td width="42%" valign="top">
+<h3>Review by another model family</h3>
+<p>Start a review from the thread menu, or let one start when an increment finishes (off by default). A reviewer from the author's own model family is refused when the app can tell the family.</p>
+<p><a href="docs/studio/adversarial-review.md">Docs</a></p>
+</td>
+<td width="58%">
+<img src="assets/readme/review.webp" alt="The coordinator relays three defects found by a Codex review of a change written by Claude Code." />
+<br/><sub>Real run. Codex on GPT-6.2-Sol reviewed the change Claude Code wrote and found three defects.</sub>
+</td>
+</tr>
+<tr>
+<td width="42%" valign="top">
+<h3>Keep going when a plan runs out</h3>
+<p>Models sit on Daily, Complex and Review tracks. When a plan hits its limit, the project's rule can continue the thread on another eligible signed-in provider that has room, offer that and wait for you, or wait for the reset. <a href="#the-conditions">Conditions</a>.</p>
+<p><a href="docs/user/usage.md#when-a-provider-runs-out">Docs</a></p>
+</td>
+<td width="58%">
+<img src="assets/readme/tracks.webp" alt="Settings, Models: the Daily, Complex and Review tracks with Claude and Codex models in order." />
+<br/><sub>Settings, Models. Daily is where a limited thread continues, when the project uses tracks and its limit rule allows switching.</sub>
+</td>
+</tr>
+<tr>
+<td width="42%" valign="top">
+<h3>Sheets, whiteboards, forms and designs, built in</h3>
+<p>Agents make them with the app's own tools and they stay on the project's Artifacts shelf: sheets that export to .xlsx and .csv, Excalidraw whiteboards, forms with a responses sheet, designs, documents and HTML reports.</p>
+<p><a href="docs/user/html-renders.md">Docs</a></p>
+</td>
+<td width="58%">
+<img src="assets/readme/artifacts-shelf.webp" alt="The Artifacts panel lists a whiteboard, two sheets, a form and a design beside the coordinator's message." />
+<br/><sub>Real run. The coordinator saved five artifacts and lists them beside the conversation.</sub>
+</td>
+</tr>
+<tr>
+<td colspan="2">
+<h3>The plan and the proof live in git</h3>
+<p>With <a href="https://github.com/anton-abyzov/specweave">SpecWeave</a> set up in the project, the spec, acceptance criteria and task record are files you commit, shown on a Board. Any tool can pick the work up from them. No picture here: the demonstration run did not use a Board.</p>
+<p><a href="docs/user/plans-and-board.md">Docs</a></p>
+</td>
+</tr>
+<tr>
+<td colspan="2">
+<h3>Your machines, your phone</h3>
+<p>Join a Mac, a Linux box or a Windows PC and run a thread where the code already is. Approve a command from the <a href="https://apps.apple.com/app/specwithcode/id6824245458">iPhone and iPad app</a> or the <a href="https://play.google.com/store/apps/details?id=com.specwithcode.android">Android app</a>. An Apple Watch app is in the source as an opt-in build and is not in the App Store build yet. No picture here: the capture rig runs on one machine, with no phone attached.</p>
+<p><a href="docs/user/add-a-machine.md">Docs</a></p>
+</td>
+</tr>
+</table>
 
-SpecWithCode is not a cloud service: work runs on the machine you choose and stops when it sleeps.
+The pictures on this page are headless captures of the released 1.1.28 app running a demonstration project, cropped and scaled and not otherwise edited. The command line has no picture yet; a recording waits for the release that has these commands.
 
-Codex thread options and model tracks show the speeds listed by the model's native Codex sign-in. Managed Codex sign-ins offer the same speeds.
+### More artifacts from the same run
+
+<table>
+<tr>
+<td width="50%"><img src="assets/readme/whiteboard.webp" alt="An Excalidraw whiteboard of a checkout flow from cart to payment, with PNG, SVG and .excalidraw export." /><br/><sub>Whiteboard, a plain <code>.excalidraw</code> file.</sub></td>
+<td width="50%"><img src="assets/readme/sheet.webp" alt="A sheet named Promo codes with code, discount, expiry, status and source columns and export buttons for HTML, .xlsx and .csv." /><br/><sub>Sheet, with <code>.xlsx</code> and <code>.csv</code> export.</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="assets/readme/form.webp" alt="A form named Request a promo code in Fill in mode, with required name, email and code questions." /><br/><sub>Form. Answers go to a responses sheet.</sub></td>
+<td width="50%"><img src="assets/readme/design.webp" alt="A cart page design with a promo code field in the Design editor." /><br/><sub>Design, in the built-in editor.</sub></td>
+</tr>
+</table>
+
+### The command line
+
+The `thread`, `worktree`, `routine` and `agent-context` commands in this section are on `main` and ship in the release after 1.1.28. The 1.1.28 CLI does not have these commands yet.
+
+`specwithcode` starts, messages, reads and waits on threads from a shell, creates app-owned worktrees and manages routines. Each command calls the same tool an agent inside the app calls, so a script, a CI job or an outside agent works under the same limits. It is also the operations tool: safe reads of the live database, one gate for heavy checks per machine, machine joins and team rules. The [SpecWeave](https://github.com/anton-abyzov/specweave) CLI covers the spec-to-ship steps.
+
+```sh
+specwithcode thread start -m "Add a /health route with a test" --worktree add-health-route --follow
+specwithcode thread send <thread> "Also cover the empty-cart case" --wait
+specwithcode routine create -m "Check the nightly build" --at 08:00 --weekdays mon,tue,wed,thu,fri
+specwithcode agent-context --json   # every command and tool, for an agent to read
+```
+
+A machine's setup can also live in the repository. `export` writes `.specwithcode/workspace.yaml` from a machine as it is; `plan` shows what differs and `apply` makes the machine match. The file names models as `<provider>/<model>`, so it holds any mix of providers, and it never holds a secret: it names where `apply` finds one. [Config as code](docs/user/config-as-code.md).
+
+<img src="assets/readme/config-as-code.gif" width="800" alt="A real terminal session. export writes the setup file, an edit adds model tracks and a signed webhook routine, plan lists three changes, apply makes them, a second plan reports no changes, and removing a protected routine from the file is refused." />
+
+```sh
+specwithcode export          # this machine's projects, tracks, routines and connections as a file
+specwithcode plan            # what apply would create, change and delete; exit 2 on drift
+specwithcode apply           # make the machine match the file
+```
+
+[Docs](docs/user/command-line.md)
+
+### The conditions
+
+- **Continuing on another provider** is a project rule ("Switch automatically" is the default; the others are "Offer the fallback" and "Wait for the reset"). It continues on the fallback model you chose, or without one on another eligible signed-in provider that is not full. A Claude sign-in billed per token is never picked that way, and an ACP agent whose billing is unknown takes over only when you named it. A limit that resets within the project's wait window, 30 minutes by default, is waited out on the same provider. The new provider starts a new turn with the recent conversation, not the old turn's reasoning or tool state. [All the rules](docs/user/usage.md#when-a-provider-runs-out).
+- **Review** is started by hand or turned on per project. It needs a signed-in reviewer from another family.
+- **The record in git** needs SpecWeave set up in the project, and you commit the files.
+- **Other machines** are each paired separately. Being reachable is not permission.
+
+## How it compares
+
+Checked December 4, 2026, by reading each project's source and docs: [T3 Code](https://github.com/pingdotgg/t3code) at tag `v0.1.13`, [Orca](https://github.com/stablyai/orca) `main` at commit `a3a55ca` and [bb](https://github.com/get-bb/bb) `main` at commit `a4c237e`. SpecWithCode is 1.1.28. Every cell about another product links to the file it was read from. An empty cell means it was not checked; no cell claims that a product cannot do something. All three move fast.
+
+|                                          | SpecWithCode                                                                                              | T3 Code                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Orca                                                                                                                                                                                                                                                                                               | bb                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| When a plan hits its limit               | The thread can continue on another provider by itself, under [the conditions](#the-conditions)            | The thread is marked limited. With a known reset time you [resume it once the reset has passed, or opt in to "Resume at reset"; without one you retry by hand](https://github.com/pingdotgg/t3code/blob/v0.1.13/apps/web/src/components/chat/UsageLimitRecoveryBanner.tsx). An eligible configured [fallback model](https://github.com/pingdotgg/t3code/blob/v0.1.13/packages/shared/src/usageLimits.ts) can be used for new threads that inherit the exhausted default model | An optional setting [sends "continue" when the limit resets](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/src/renderer/src/components/settings/chat/chat-behavior-search.ts), when the reset time is known                                                       | A plugin [retries after the reported reset](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/provider-retry/PLUGIN_OVERVIEW.md), within its configured wait. An [Experimental](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/docs/configuration.md) [Account Pooler](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/account-pool/PLUGIN_OVERVIEW.md) switches between your accounts of one provider |
+| Review of a change                       | By a different model family, by hand or by itself when an increment finishes (off by default)             | [Review guides](https://github.com/pingdotgg/t3code/blob/v0.1.13/docs/user/source-control.md), on request                                                                                                                                                                                                                                                                                                                                                                     | [Line notes sent to an agent you pick](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/docs/site/content/docs/review/annotate-ai-diff.mdx)                                                                                                                          | ["Review with agent"](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/github/PLUGIN_OVERVIEW.md) on a pull request                                                                                                                                                                                                                                                                                                                                                  |
+| The plan for a piece of work             | Spec, acceptance criteria and task record as files in the repository, with SpecWeave                      | [Plan mode](https://github.com/pingdotgg/t3code/blob/v0.1.13/packages/contracts/src/providerPolicy.ts)                                                                                                                                                                                                                                                                                                                                                                        | [Orchestration tasks carry a spec](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/docs/site/content/docs/cli/orchestration.mdx)                                                                                                                                    | A [Tasks plugin](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/tasks/README.md)                                                                                                                                                                                                                                                                                                                                                                                   |
+| Handing a task to another vendor's agent | From a standing project coordinator                                                                       | [From an agent running in T3 Code](https://github.com/pingdotgg/t3code/blob/v0.1.13/docs/user/outside-agents.md)                                                                                                                                                                                                                                                                                                                                                              | [Orchestration workers](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/docs/site/content/docs/cli/orchestration.mdx), Experimental                                                                                                                                 |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Start and message threads from the shell | After 1.1.28: [`thread start/send/wait/follow`](docs/user/command-line.md#threads-worktrees-and-routines) | [`t3 thread start/send/show/list`](https://github.com/pingdotgg/t3code/blob/v0.1.13/docs/user/outside-agents.md)                                                                                                                                                                                                                                                                                                                                                              | [Orchestration from the `orca` CLI](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/docs/site/content/docs/cli/orchestration.mdx)                                                                                                                                   | [`bb thread spawn` and `tell`](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/bb-guide/skills/bb-cli/references/command-index.md)                                                                                                                                                                                                                                                                                                                                  |
+| **Where the others are ahead**           |                                                                                                           |                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |                                                                                                                                                                                                                                                                                                    |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Issues in the app                        | No issue list; pull requests only                                                                         | [An issues page](https://github.com/pingdotgg/t3code/blob/v0.1.13/docs/user/source-control.md)                                                                                                                                                                                                                                                                                                                                                                                | [A task page for issue trackers](https://github.com/stablyai/orca/tree/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/src/renderer/src/components/task-page), [Linear](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/docs/site/content/docs/review/linear.mdx) included | [Send an agent on a GitHub issue](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/github/PLUGIN_OVERVIEW.md)                                                                                                                                                                                                                                                                                                                                                        |
+| Share links for artifacts                | No                                                                                                        |                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | [`orca artifacts share`](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/src/cli/specs/artifacts.ts) for HTML and Markdown                                                                                                                                          |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Intel Macs                               | No                                                                                                        |                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | [Yes](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/README.md)                                                                                                                                                                                                    | [Through `npx`](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/README.md)                                                                                                                                                                                                                                                                                                                                                                                                  |
+| GitHub stars                             | 29                                                                                                        | [89,120](https://github.com/pingdotgg/t3code)                                                                                                                                                                                                                                                                                                                                                                                                                                 | [155,760](https://github.com/stablyai/orca)                                                                                                                                                                                                                                                        | [6,414](https://github.com/get-bb/bb)                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+
+All four are MIT-licensed. Star counts are from the GitHub API on December 4, 2026. No speed is claimed here for any of them.
 
 ## Built with itself
 
-SpecWithCode is developed in SpecWithCode. A coordinator thread holds each feature's brief, worker threads on Claude Code, Codex and Copilot write the change in their own worktrees and open the pull request, and the spec, acceptance criteria and task evidence are committed as SpecWeave increments. The numbers, from October 9 to November 7, 2026:
-
-|                                                                                           | Count                                                                             | Where to check                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| SpecWithCode increments (spec.md, numbered acceptance criteria, task ledger)              | **302**, 215 completed                                                            | [`.specweave/increments`](https://github.com/anton-abyzov/specweave-umb/tree/main/.specweave/increments) in the public planning repo, e.g. [thread handoff mode](https://github.com/anton-abyzov/specweave-umb/tree/main/.specweave/increments/0967-thread-handoff-mode) and [subscription change recovery](https://github.com/anton-abyzov/specweave-umb/tree/main/.specweave/increments/1071-same-cli-subscription-change-recovery) |
-| Pull requests merged into the app                                                         | **1,393**, including 169 release PRs                                              | the development repository, private until the MIT switch on November 7; new work lands as public pull requests [here](https://github.com/anton-abyzov/specwithcode/pulls)                                                                                                                                                                                                                                                             |
-| Of those, linked in the app's own records to a SpecWithCode worker thread on the main Mac | **at least 418**, from 204 threads: 278 Claude Code, 127 Codex, 13 GitHub Copilot | thread records on that machine                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Machines                                                                                  | a Mac and a Linux server, paired over SpecWithCode Connect                        | [handoff end-to-end test](https://specwithcode.com/?utm_source=github&utm_medium=readme&utm_campaign=stars-nov26#built-with-itself)                                                                                                                                                                                                                                                                                                   |
-
-The 418 is a floor, not the total: PRs from threads on the Linux worker, threads deleted since, and release automation are not in that count, and some changes were made outside the app.
+SpecWithCode is developed in SpecWithCode. Between November 7 and December 4, 2026: 1,171 pull requests merged into this repository and 400 releases, both countable on the [pull requests](https://github.com/anton-abyzov/specwithcode/pulls?q=is%3Apr+is%3Amerged) and [releases](https://github.com/anton-abyzov/specwithcode/releases) pages. The public planning repository holds 1,305 completed increments, each a spec with numbered acceptance criteria and a task record: [`.specweave/increments`](https://github.com/anton-abyzov/specweave-umb/tree/main/.specweave/increments).
 
 ## Install
 
-1. Download [SpecWithCode-arm64.dmg](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg), the latest release (all versions are on [Releases](https://github.com/anton-abyzov/specwithcode/releases)). It runs on Apple silicon Macs with macOS 13 or later. Installers for Windows 10 and 11 (x64 and arm64) and Linux (x64 and arm64, AppImage and .deb) are added to the same release about 20 minutes after the Mac app; take them from the [latest release](https://github.com/anton-abyzov/specwithcode/releases/latest). They are not code-signed yet, so check them against `SHA256SUMS-windows-linux`. Intel Macs are not supported.
-2. Drag **SpecWithCode** to Applications. Releases are signed with an Apple Developer ID and notarized, so the app opens without a security override. An install from before 1.0.0, named SpecWeave Studio (Alpha), renames itself to SpecWithCode when it updates and keeps its settings and sign-ins.
-3. Install and sign in to at least one coding agent (for example Claude Code or Codex). You also need git, which comes with the Xcode Command Line Tools.
+1. **Mac.** Download [SpecWithCode-arm64.dmg](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg) and drag **SpecWithCode** to Applications. Apple silicon, macOS 13 or later. Signed with an Apple Developer ID and notarized. Intel Macs are not supported.
+2. **Windows and Linux.** Take the installer from the [latest release](https://github.com/anton-abyzov/specwithcode/releases/latest). Windows 10 and 11, x64 and arm64, signed by EasyChamp, Inc. Linux x64 and arm64 as AppImage and .deb, each with a detached GPG signature. [How to verify a download](docs/user/install.md).
+3. **An agent.** Install and sign in to at least one coding agent, for example Claude Code or Codex. You also need git.
 
-The app updates itself from this repository's releases. Turn that off in **Settings → About**, or set `SPECWITHCODE_DISABLE_AUTO_UPDATE=true` (the older `STUDIO_DISABLE_AUTO_UPDATE` is still accepted).
+Then open a project folder, pick a provider and a model, and ask for one small change you can review.
 
-More: [install](docs/user/install.md), [first run](docs/user/welcome-wizard.md), [providers](docs/user/providers-claude.md), [remote access](docs/user/remote-access.md), [outside agents over MCP](docs/user/outside-agents.md), [your own VPS](docs/user/linux-worker.md), [updating](docs/user/updating.md).
-
-In **Settings > Providers**, a CLI's update action opens a machine selection plan. Choose only this CLI here, or explicitly include eligible connected machines. The app uses each configured executable's owning installer and reports each outcome; see [provider updates](docs/user/updating.md#provider-clis).
-
-To connect Copilot, Grok or Gemini, use **Add or manage providers** in the model picker. [Provider setup](docs/studio/copilot-and-grok.md) explains installation, sign-in and model discovery; a connected usage source only reports quota.
-
-## Use it
-
-The composer’s access selector also controls a provider’s **Allow All** setting. **Full access** enables it; all other access modes disable it. Agent mode and reasoning remain in the model-options menu. If the provider cannot confirm the permission change, the turn stops with an error.
-
-- **Start a thread**: pick a folder, a provider and a model, and talk to the agent. Plans, approvals, steering, queued turns and git checkpoints work as in the agent's own app.
-- **Start a project** when the work is bigger than one thread: give it a goal and let the coordinator hand tasks to workers. See [project orchestration](docs/studio/project-orchestration.md).
-- **Add a machine**: run SpecWithCode on it, then pair it. Being reachable is not permission; every machine and browser is paired separately. To pair a browser:
-
-  ```sh
-  specwithcode auth pairing create --ttl 5m --label "My laptop" --base-url http://127.0.0.1:8319
-  ```
-
-  The output is a credential. Keep it out of chat and screenshots.
-
-The local service listens on `http://127.0.0.1:8319/` and keeps its data in `~/.specwithcode`; installs that started before that default keep using `~/.specweave-studio`. The command line tool is `specwithcode`, also installed under its original name `specweave-studio`.
-
-Projects keep their coordinator in the main pane, with workers beside it. For short replies, use **Settings → Agents → Response style → Concise**. If the coordinator's model is unavailable, open its model picker to **Check again**, choose another model, or open setup for that machine; checking availability does not resend your message.
-
-The unreleased [project handoff model](docs/studio/logical-projects.md) keeps one named project and coordinator window across explicitly linked machines. Threads retain their execution machine and recorded model; earlier coordinator segments remain readable. Handoffs start a fresh provider session, and unreachable machines can have history that is temporarily unavailable. Existing independent projects require explicit association.
-
-## Details
-
-Automatic fallback requires an explicit configured choice before selecting ACP agents whose billing is unknown. See [when a provider runs out](docs/user/usage.md#when-a-provider-runs-out).
-
-HTML reports open from a compact preview into a focused reader. The conversation stays available through Show thread. See the [report experience](docs/reports/report-experience.md) for behavior and compatibility limits.
-
-Settings > Skills manages versions and agent visibility. Claude plugin skills use the whole-plugin control; disabled plugins stay visible so you can turn them back on or Undo. Version updates require a fresh preview if the registry changes before confirmation.
-
-**Settings → Connections** includes a read-only [MCP connections library](docs/connections-library.md) for Codex and Claude Code on each machine. Project **Environment** adds project declarations and overrides alongside SpecWithCode-managed tool grants. Configuration is shown separately from unverified authentication and session availability.
-
-The model picker distinguishes the coding harness from the model and its billing source. See the [harness integration guide](docs/providers/harnesses.md) for OpenCode, Pi, native adapters and verification limits.
+More: [using the app](docs/user/using-the-app.md), [first run](docs/user/welcome-wizard.md), [providers](docs/user/providers-claude.md), [remote access](docs/user/remote-access.md), [your own VPS](docs/user/linux-worker.md), [updating](docs/user/updating.md), [all docs](docs/README.md).
 
 ## Privacy
 
-Folders, sessions and project data stay on your machine. Telemetry and the hosted relay are off by default. Model calls go to the providers you choose, as they would from your terminal. See [security boundaries](docs/studio/security.md) and [telemetry](docs/user/telemetry.md).
+Folders, sessions and project data stay on your machine. Product usage data and the hosted relay are off by default; crash and error reports are on by default. Model calls go to the providers you choose, as they would from your terminal. See [security boundaries](docs/studio/security.md) and [telemetry](docs/user/telemetry.md).
 
 ## Build from source
 
@@ -162,17 +197,11 @@ pnpm dev            # server and web app
 pnpm dev:desktop    # desktop app
 ```
 
-For app-only work (most lanes), `pnpm run install:lane` installs everything except
-`infra/relay` — it skips the Alchemy/Cloudflare deploy toolchain (≈2 GiB of packages).
-Add the relay later with `pnpm run install:relay`. In an existing full checkout, run
-`pnpm run clean` first: pnpm will not shrink an already-linked tree on a scope switch.
-Release and CI always run the full install.
-
-Contributor notes, architecture and focused checks are in [AGENTS.md](AGENTS.md).
+For app-only work, `pnpm run install:lane` skips the relay's deploy toolchain. Contributor notes, architecture and focused checks are in [AGENTS.md](AGENTS.md).
 
 ## Status
 
-Early access. Projects, providers, usage limits, machines, routines and the Telegram and Google connections are in the current build and in daily use. Live project runs are recorded with Codex and Claude Code; Grok Build and OpenCode have tutorial runs; Cursor and Antigravity workers have no recorded project run yet. See the [changelog](CHANGELOG.md).
+Early access, in daily use. Live project runs are recorded with Codex and Claude Code; Grok Build (Cursor account) and Antigravity workers have no recorded project run yet. SpecWithCode is not a cloud service: work runs on the machine you choose and stops when it sleeps. See the [changelog](CHANGELOG.md).
 
 ## Contributing
 
@@ -180,6 +209,4 @@ Contributions are welcome. Start with an issue labelled [good first issue](https
 
 ## License
 
-SpecWithCode is open source under the [MIT License](LICENSE). Third-party code and assets keep their own licenses and notices in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-For umbrella projects with nested repositories, see [project transfer choices](docs/user/add-a-machine.md#projects-in-an-umbrella-folder).
+SpecWithCode is open source under the [MIT License](LICENSE). Third-party code and assets keep their own licenses and notices in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Provider names and logos belong to their owners; SpecWithCode is an independent project, not affiliated with or endorsed by them.

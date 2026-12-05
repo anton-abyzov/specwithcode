@@ -50,7 +50,8 @@ export function describeProviderRow(
   if (entry) {
     lines.push(subProvider ? `${entry.displayName} · ${subProvider}` : entry.displayName);
     const auth = entry.snapshot.auth;
-    if (auth.status === "authenticated") {
+    // An unverified sign-in still names its credential (Vertex AI, a saved API key).
+    if (auth.status !== "unauthenticated") {
       const account = [auth.label, maskEmail(auth.email) ?? auth.email].filter(Boolean).join(" · ");
       if (account) lines.push(account);
     }
@@ -67,8 +68,8 @@ export function describeProviderRow(
 const HARNESSES: Record<string, { name: string; protocol: string }> = {
   codex: { name: "Codex", protocol: "app-server" },
   claudeAgent: { name: "Claude Code", protocol: "Agent SDK" },
-  cursor: { name: "Cursor", protocol: "Cursor SDK" },
-  grok: { name: "Grok", protocol: "ACP" },
+  cursor: { name: "Grok Build", protocol: "Cursor SDK" },
+  grok: { name: "Grok Build", protocol: "ACP" },
   acpRegistry: { name: "Configured agent", protocol: "ACP" },
   opencode: { name: "OpenCode", protocol: "HTTP API and event stream" },
   pi: { name: "Pi", protocol: "JSONL RPC and app extension" },

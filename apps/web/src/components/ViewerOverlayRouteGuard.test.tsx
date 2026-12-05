@@ -11,8 +11,8 @@ vi.mock("@tanstack/react-router", () => ({
   useLocation: ({ select }: { select: (value: TestLocation) => unknown }) => select(location),
 }));
 
-const { FocusedFileViewer, ViewerOverlayRouteGuard, viewerRouteIdentity } =
-  await import("./ViewerOverlayHost");
+const { FocusedFileViewer } = await import("./ViewerOverlayHost");
+const { ViewerOverlayRouteGuard, viewerRouteIdentity } = await import("./ViewerOverlayRouteGuard");
 const { useFocusedFileStore } = await import("~/lib/openInFront");
 const { useViewerOverlayStore } = await import("~/viewerOverlayStore");
 const { chatNavigationTarget } = await import("../studio/projectPaneThreads");

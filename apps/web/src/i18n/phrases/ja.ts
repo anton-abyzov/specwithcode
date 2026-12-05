@@ -17,6 +17,7 @@ import { deviceStepsJa } from "./deviceSteps/ja";
 import { previewUnreachableJa } from "./previewUnreachable/ja";
 import { guidedAddJa } from "./guidedAdd/ja";
 import { starNoticeJa } from "./starNotice/ja";
+import { featureLoadJa } from "./featureLoad/ja";
 
 /** Japanese Settings titles and labels. "スレッド" for thread, as in the message catalog. */
 export const ja: PhraseCatalog = {
@@ -28,6 +29,7 @@ export const ja: PhraseCatalog = {
   ...previewUnreachableJa,
   ...guidedAddJa,
   ...starNoticeJa,
+  ...featureLoadJa,
   ...handoffJa,
   ...iphoneJa,
   ...machineLabelsJa,
@@ -478,8 +480,6 @@ export const ja: PhraseCatalog = {
   "Include text and controls when the app makes them available.":
     "アプリが提供している場合、テキストとコントロールを含めます。",
   "Install and manage Antigravity.": "Antigravity をインストールして管理します。",
-  "Install or update the official registry agent on this environment. Your provider settings and sign-in are kept.":
-    "この環境に公式レジストリのエージェントをインストールまたは更新します。プロバイダーの設定とサインインは保持されます。",
   "Keep branch and worktree controls below the composer after a thread starts.":
     "スレッドの開始後も、入力欄の下にブランチとワークツリーの操作を表示します。",
   "Keep every chat's raw event log (replay detail) this many days. Older activity folds into the chat itself: messages, steps, titles and pull request links stay readable. Chats linked to another machine or still working are never folded. 7 days by default.":
@@ -717,8 +717,8 @@ export const ja: PhraseCatalog = {
   Unavailable: "利用不可",
   "Waiting for the server to report installation and authentication details.":
     "サーバーからインストールと認証の情報が届くのを待っています。",
-  "Cursor is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
-    "このマシンでは Cursor がオフのため、アカウントのモデル検出は行われていません。有効にしてセットアップを完了すると、利用可能なモデルを確認できます。",
+  "Grok Build (Cursor account) is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
+    "このマシンでは Grok Build (Cursor account) がオフのため、アカウントのモデル検出は行われていません。有効にしてセットアップを完了すると、利用可能なモデルを確認できます。",
   "{reach}: favorites, visibility and order. These preferences follow the provider instance ID, including matching default slots on other machines.":
     "{reach}：お気に入り、表示、並び順。これらの設定はプロバイダーのインスタンス ID に従い、ほかのマシンの対応する既定スロットにも適用されます。",
   "{name} cleared because the server address changed. Enter it again to use it there.":
@@ -1015,8 +1015,15 @@ export const ja: PhraseCatalog = {
   "Add an account or configure a provider on {environmentLabel}.":
     "{environmentLabel} にアカウントを追加するか、プロバイダーを設定します。",
   "Built-in providers": "組み込みプロバイダー",
-  "Grok runs the grok CLI already on {environmentLabel}. No CLI there? Add Grok Build below instead; it installs Grok as its own registry agent.":
-    "Grok は {environmentLabel} にすでにある grok CLI を実行します。CLI がない場合は、下の Grok Build を追加してください。Grok を独立したレジストリ エージェントとしてインストールします。",
+  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
+    "Grok Build CLI は {environmentLabel} にすでにある grok CLI を実行します。CLI がない場合は、下のレジストリ エージェント Grok Build を追加してください。専用のコピーをインストールします。",
+  "How to connect": "接続方法",
+  "Grok Build CLI": "Grok Build CLI",
+  "Cursor account (SDK)": "Cursor アカウント (SDK)",
+  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
+    "このマシンで grok コマンドを実行します。独自のサインインまたは xAI の API キーを使います。",
+  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
+    "Cursor のプランまたは Cursor の API キー向け。Cursor SDK を使うため、CLI は不要です。",
   "Enter an official registry ID and any local executable or auth override.":
     "公式のレジストリ ID と、必要ならローカルの実行ファイルや認証の上書きを入力してください。",
   "Search registry": "レジストリを検索",
@@ -1068,8 +1075,8 @@ export const ja: PhraseCatalog = {
   "Add project conventions, goals, and verification rules.":
     "プロジェクトの規約、目標、検証ルールを追加します。",
   "Add your working preferences and shared rules.": "作業の好みと共通のルールを追加します。",
-  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Cursor, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
-    "SpecWithCode はこれらの後に独自のルール（応答スタイル、安全性、オーケストレーション）を追加します。このテキストを編集・消去しても、それらは削除されません。ネイティブのプロジェクト指示も引き続き含まれます。これらは Claude Code、Codex、Cursor、OpenCode、ACP エージェントのすべてのコーディネーターとワーカー、そして Claude のワークフロー ワーカーに届きます。新しいセッションと再開したターンは保存したルールを使い、実行中のワーカーは起動時のコンテキストを保ちます。",
+  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Grok Build, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
+    "SpecWithCode はこれらの後に独自のルール（応答スタイル、安全性、オーケストレーション）を追加します。このテキストを編集・消去しても、それらは削除されません。ネイティブのプロジェクト指示も引き続き含まれます。これらは Claude Code、Codex、Grok Build、OpenCode、ACP エージェントのすべてのコーディネーターとワーカー、そして Claude のワークフロー ワーカーに届きます。新しいセッションと再開したターンは保存したルールを使い、実行中のワーカーは起動時のコンテキストを保ちます。",
   "Effective instructions preview": "有効な指示のプレビュー",
   "Global instructions": "グローバルな指示",
   "Global instructions + project additions": "グローバルな指示 + プロジェクトの追加分",
@@ -2275,8 +2282,8 @@ export const ja: PhraseCatalog = {
   "Reading connected execution environments.": "接続済みの実行環境を読み込んでいます。",
   "Refresh provider status": "プロバイダーの状態を更新",
   "Refreshing providers": "プロバイダーを更新中",
-  "Configure agents on {environmentLabel}. Add Copilot, Grok, Gemini or another agent, complete setup, then choose its models in chat.":
-    "{environmentLabel} のエージェントを設定します。Copilot、Grok、Gemini などのエージェントを追加し、設定を完了してから、チャットでモデルを選んでください。",
+  "Configure agents on {environmentLabel}. Add Copilot, Grok Build, Gemini or another agent, complete setup, then choose its models in chat.":
+    "{environmentLabel} のエージェントを設定します。Copilot、Grok Build、Gemini などのエージェントを追加し、設定を完了してから、チャットでモデルを選んでください。",
   "This provider instance is no longer available on this device.":
     "このプロバイダーのインスタンスはこのデバイスではもう利用できません。",
   "No providers configured.": "プロバイダーは設定されていません。",
@@ -4133,8 +4140,8 @@ export const ja: PhraseCatalog = {
     "{coordinatorLabel} で {machineLabel} を開くと、プロジェクトのコピーを追加できます。プロジェクトのマシンメニューから「{addAction}」を選びます。新しいチャットの「{runOn}」で {machineLabel} を選んでください。",
   "Signed in as {account}": "{account} としてサインイン済み",
   "Loading sign-in…": "サインインを読み込み中…",
-  "One account for all your machines and your phone.":
-    "すべてのマシンとスマートフォンを 1 つのアカウントで。",
+  "New here? This also creates your account, one for all your machines and your phone.":
+    "初めての方も、ここでアカウントを作成できます。すべてのマシンとスマートフォンで使える1つのアカウントです。",
   "On {hereLabel}, open Settings > Machines > Join one of your machines, pick {coordinatorLabel} and copy the line. On {coordinatorLabel}, open Settings > Machines > Add a machine, paste it, then choose Allow on {hereLabel}'s card.":
     "{hereLabel} で「設定 > マシン > 自分のマシンのいずれかに参加する」を開き、{coordinatorLabel} を選んで行をコピーします。{coordinatorLabel} で「設定 > マシン > マシンを追加」を開いて行を貼り付け、{hereLabel} のカードで「許可」を選びます。",
   "Join one of your machines": "自分のマシンのいずれかに参加する",
@@ -5178,10 +5185,10 @@ export const ja: PhraseCatalog = {
     "このスレッドの機能が完成したら、別系統のモデルに作業をレビューさせます。",
   "Remove worktrees whose chats are resolved or archived and have been inactive for this many days. Branches and chat history are kept.":
     "チャットが解決済みまたはアーカイブ済みで、この日数のあいだ非アクティブなワークツリーを削除します。ブランチとチャットの履歴は残ります。",
-  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed. A chat that is still open loses its folder after 6 quiet hours; a chat that is running or waiting always keeps it. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
-    "プルリクエストがマージされ、コミットが既定のブランチに含まれているか、マージせずにクローズされすべてのコミットがプッシュ済みのワークツリーを削除します。開いたままのチャットは、6 時間動きがなければフォルダーを失います。実行中または待機中のチャットは常にフォルダーを残します。ブランチは残るので、再開したチャットはフォルダーを取り戻せます。エージェントがチャットなしで作った、変更がなくプッシュ済みのワークツリーも、プルリクエストがマージまたはクローズされ 1 日アイドルなら削除します。",
-  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch.":
-    "解決済みまたはアーカイブ済みのチャットのうち、ブランチに既定のブランチより先のコミットがないワークツリーを削除します。",
+  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed, after 2 quiet days. A chat that is running or waiting always keeps its folder. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
+    "プルリクエストがマージされ、コミットが既定のブランチに含まれているか、マージせずにクローズされすべてのコミットがプッシュ済みのワークツリーを、2 日間動きがなければ削除します。実行中または待機中のチャットは常にフォルダーを残します。ブランチは残るので、再開したチャットはフォルダーを取り戻せます。エージェントがチャットなしで作った、変更がなくプッシュ済みのワークツリーも、プルリクエストがマージまたはクローズされ 1 日アイドルなら削除します。",
+  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch, after 2 quiet days.":
+    "解決済みまたはアーカイブ済みのチャットのうち、ブランチに既定のブランチより先のコミットがないワークツリーを、2 日間動きがなければ削除します。",
   "What cleanup would remove": "クリーンアップで削除されるもの",
   "Chat worktrees and leftover downloads": "チャットのワークツリーとダウンロードの残り",
   "Shows what the cleanup would remove and what it keeps, and why. The check asks the Git host about each finished folder, so it runs only when you press Check.":
@@ -5206,8 +5213,8 @@ export const ja: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "この接続では、このマシンのストレージを変更できません。",
   "Delete worktrees of resolved chats": "解決済みチャットのワークツリーを削除",
-  "Removes the worktree of a resolved or archived chat once everything in it is committed and pushed. The branch stays, so a reopened chat gets its folder back.":
-    "解決済みまたはアーカイブ済みのチャットのワークツリーを、中身がすべてコミットされプッシュされたら削除します。ブランチは残るので、再開したチャットはフォルダーを取り戻せます。",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
+    "解決済みまたはアーカイブ済みのチャットのワークツリーを、検証済みの Git 無視ビルド出力（dist、dist-electron、.astro、.build、.generated、plugins/*/lib、*.tsbuildinfo）を含め、中身がすべてコミットされプッシュされていて 2 日間動きがなければ削除します。プロジェクトでワークツリーの自動整理が有効な場合、残された完了済みワークツリーでも 2 日間動きがなければ未使用の Git 無視 node_modules は整理されます（再開時は依存関係を再インストールしてください）。ブランチは残るので、再開したチャットはフォルダーを取り戻せます。",
   "Its pull request merged.": "プルリクエストがマージされました。",
   "Its pull request closed and every commit is on the remote.":
     "プルリクエストがクローズされ、すべてのコミットがリモートにあります。",
@@ -5221,12 +5228,13 @@ export const ja: PhraseCatalog = {
   "Work in it has not finished.": "その中の作業がまだ終わっていません。",
   "A chat that is still open works in it or near it.":
     "まだ開いているチャットが、その中か近くで作業しています。",
-  "It was used less than 6 hours ago.": "最後に使われてから 6 時間たっていません。",
+  "It was used less than 2 days ago.": "最後に使われてから 2 日たっていません。",
   "It has uncommitted changes.": "コミットされていない変更があります。",
   "It has files Git does not track.": "Git が追跡していないファイルがあります。",
   "It has commits that exist only on this machine.": "このマシンにしかないコミットがあります。",
   "A stash was made on its branch.": "ブランチで stash が作成されています。",
-  "It has ignored files that may hold data.": "データを含む可能性のある無視ファイルがあります。",
+  "It has ignored files outside verified build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) that may hold data.":
+    "検証済みのビルド出力（dist、dist-electron、.astro、.build、.generated、plugins/*/lib、*.tsbuildinfo）以外の、データを含む可能性のある無視ファイルがあります。",
   "It holds more media than is copied automatically.":
     "自動でコピーされる量を超えるメディアがあります。",
   "Something is working in it, or it is locked.":

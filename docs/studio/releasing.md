@@ -298,6 +298,24 @@ running for the candidate with retries on is restarted without them (and one run
 the desktop and the merge have side effects, and the rest are deterministic. Releases 1.0.39 and
 1.0.40 lost about 40 minutes to four such flakes, most of it waiting for someone to run `--resume`.
 
+A run that dies with the runner ("The self-hosted runner lost communication with the server") leaves
+its lock in the staging folder, and every later run stops in seconds with `release.sh X.Y.Z has a
+stale lock (pid N); review and remove that lock before resuming`. Nothing reaps that lock on its
+own. To free it without a shell on the release Mac, dispatch **Release unstick**
+(`.github/workflows/release-unstick.yml`) with that version and that pid:
+
+```sh
+gh workflow run release-unstick.yml -R anton-abyzov/specwithcode -f version=X.Y.Z -f pid=N
+```
+
+It waits its turn in the release queue, then runs `scripts/release/release_unstick.py` on the
+release Mac, which removes the lock only when it names exactly that pid, that process is gone and no
+`release.sh` for the version is running; otherwise it refuses and changes nothing. It gets no
+release secret. Then ask for the release again with `scripts/release/request-release.sh`: when
+`main` moved since the lost attempt and that attempt holds no fix of its own, the version starts
+over from `main`; an attempt that would continue unchanged a second time needs the version and
+`resume`, as its refusal says.
+
 Fix the cause in the build tree and commit there; the commit is the new candidate. Then run
 `--resume`. The candidate stages run again for it: stage 1 runs the jobs that failed last time
 first, then the rest; the signed build runs again; the server suite runs only the files vitest ties

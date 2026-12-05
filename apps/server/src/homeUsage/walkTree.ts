@@ -157,12 +157,84 @@ export function walkTreeSync(
     }
     return stopped !== null;
   };
+  const isFile = (target: string): boolean => {
+    try {
+      const stat = fs.lstatSync(target, { bigint: true });
+      return !stat.isSymbolicLink() && stat.isFile();
+    } catch {
+      return false;
+    }
+  };
+  const isDir = (target: string): boolean => {
+    try {
+      const stat = fs.lstatSync(target, { bigint: true });
+      return !stat.isSymbolicLink() && stat.isDirectory();
+    } catch {
+      return false;
+    }
+  };
+  const hasInnerFile = (target: string, relPaths: ReadonlyArray<string>): boolean =>
+    relPaths.some((rel) => {
+      const parts = rel.split("/");
+      let cur = target;
+      for (let i = 0; i < parts.length; i += 1) {
+        cur = path.join(cur, parts[i]!);
+        if (i < parts.length - 1) {
+          if (!isDir(cur)) return false;
+        } else if (!isFile(cur)) {
+          return false;
+        }
+      }
+      return true;
+    });
+  const opaqueNames = new Set([
+    "node_modules",
+    ".pnpm-store",
+    ".next",
+    ".nuxt",
+    ".output",
+    ".svelte-kit",
+    ".turbo",
+    ".vite",
+    ".parcel-cache",
+    ".cache",
+    ".gradle",
+    ".venv",
+    ".tox",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    "__pycache__",
+    ".dart_tool",
+    ".angular",
+    ".expo",
+    "DerivedData",
+  ]);
+  const generatedBuildMarkers = [
+    "CACHEDIR.TAG",
+    "CMakeCache.txt",
+    "build.ninja",
+    "asset-manifest.json",
+    ".vite/manifest.json",
+    "tsconfig.tsbuildinfo",
+    ".tsbuildinfo",
+  ];
   const opaque = (target: string): boolean => {
     const name = path.basename(target);
-    return (
-      name === "node_modules" ||
-      (name === "objects" && path.basename(path.dirname(target)) === ".git")
-    );
+    if (opaqueNames.has(name)) return true;
+    if (name === "objects" && path.basename(path.dirname(target)) === ".git") return true;
+    if (name === "venv") return isFile(path.join(target, "pyvenv.cfg"));
+    if (name === "target")
+      return (
+        hasInnerFile(target, ["CACHEDIR.TAG", ".rustc_info.json"]) ||
+        (isFile(path.join(path.dirname(target), "pom.xml")) &&
+          isDir(path.join(target, "maven-status")))
+      );
+    if (name === "Pods") return isFile(path.join(target, "Manifest.lock"));
+    if (name === ".build") return hasInnerFile(target, ["workspace-state.json", "build.db"]);
+    if (name === "dist" || name === "build" || name === "out")
+      return hasInnerFile(target, generatedBuildMarkers);
+    return false;
   };
 
   /**

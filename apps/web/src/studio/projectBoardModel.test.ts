@@ -9,15 +9,16 @@ import {
   BOARD_CARD_REASONS,
   BOARD_GROUPS,
   BOARD_GROUPS_WIDE,
+  BOARD_SHELVES,
   BOARD_HEALTH_FILTERS,
   BOARD_NO_THREAD,
   BOARD_STALLED_DAYS,
   NO_BOARD_PROMOTIONS,
   boardAsk,
-  boardBlockedChip,
   boardCardBlocked,
   boardCardCanDemoteToPlanned,
   boardCardGroup,
+  boardCardShelf,
   boardCardMachines,
   boardCardMatchesHealth,
   boardCardMoveOptions,
@@ -39,6 +40,7 @@ import {
   boardPullRequestChip,
   boardPullRequestStates,
   boardReasons,
+  boardStuckChip,
   boardRestCanContinue,
   boardThreadEvidence,
   boardThreadOrder,
@@ -202,12 +204,19 @@ describe("the blocked state of a card", () => {
     expect(boardCardPaused({})).toBe(false);
   });
 
-  it("keeps paused cards and cards with blocked tasks, never a finished one", () => {
+  it("keeps cards with blocked tasks, never a paused or a finished one", () => {
     expect(boardCardBlocked(blockedCard())).toBe(false);
-    expect(boardCardBlocked(blockedCard({ paused: true }))).toBe(true);
     expect(boardCardBlocked(blockedCard({ blockedTasks: 1 }))).toBe(true);
     expect(boardCardBlocked(blockedCard({ blocked: true }))).toBe(true);
-    expect(boardCardBlocked(blockedCard({ status: "paused" }))).toBe(true);
+    // A pause is not a block, also from an older server that still says `blocked`.
+    expect(boardCardBlocked(blockedCard({ status: "paused", paused: true }))).toBe(false);
+    expect(
+      boardCardBlocked(
+        blockedCard({ status: "paused", paused: true, blocked: true, blockedTasks: 2 }),
+      ),
+    ).toBe(false);
+    expect(boardCardBlocked(blockedCard({ status: "paused" }))).toBe(false);
+    expect(boardCardBlocked(blockedCard({ status: "backlog", blocked: true }))).toBe(false);
     expect(
       boardCardBlocked(
         blockedCard({ column: "done", paused: true, blocked: true, blockedTasks: 2 }),
@@ -215,25 +224,37 @@ describe("the blocked state of a card", () => {
     ).toBe(false);
   });
 
-  it("words the chip by what is stuck, the pause first", () => {
-    expect(boardBlockedChip(blockedCard({ blocked: true, paused: true, blockedTasks: 2 }))).toBe(
-      "Paused + 2 tasks blocked",
-    );
-    expect(boardBlockedChip(blockedCard({ blocked: true, paused: true, blockedTasks: 1 }))).toBe(
-      "Paused + 1 task blocked",
-    );
-    expect(boardBlockedChip(blockedCard({ blocked: true, paused: true, blockedTasks: 0 }))).toBe(
-      "Paused",
-    );
-    expect(boardBlockedChip(blockedCard({ blocked: true, blockedTasks: 1 }))).toBe(
-      "1 task blocked",
-    );
-    expect(boardBlockedChip(blockedCard({ blocked: true, blockedTasks: 3 }))).toBe(
+  it("words the chip by what holds the card: blocked tasks, a fix, or a pause", () => {
+    const paused = (overrides: Partial<ProjectBoardCard> = {}) =>
+      blockedCard({ column: "planned", status: "paused", paused: true, ...overrides });
+    expect(boardStuckChip(paused({ blockedTasks: 2 }))).toEqual({
+      kind: "paused",
+      label: "Paused + 2 tasks blocked",
+    });
+    expect(boardStuckChip(paused())).toEqual({ kind: "paused", label: "Paused" });
+    expect(boardStuckChip(paused({ pausedReason: "Fix first: review high" }))).toEqual({
+      kind: "needsFix",
+      label: "Needs fix",
+    });
+    expect(boardStuckChip(paused({ shelf: "needsFix", blockedTasks: 1 }))).toEqual({
+      kind: "needsFix",
+      label: "Needs fix + 1 task blocked",
+    });
+    // The server's word wins over the reason's wording.
+    expect(
+      boardStuckChip(paused({ shelf: "parked", pausedReason: "Fix first: settled since" })),
+    ).toEqual({ kind: "paused", label: "Paused" });
+    expect(boardStuckChip(blockedCard({ blocked: true, blockedTasks: 1 }))).toEqual({
+      kind: "blocked",
+      label: "1 task blocked",
+    });
+    expect(boardStuckChip(blockedCard({ blocked: true, blockedTasks: 3 }))?.label).toBe(
       "3 tasks blocked",
     );
-    expect(boardBlockedChip(blockedCard({ blocked: true }))).toBe("Blocked");
-    expect(boardBlockedChip(blockedCard())).toBeNull();
-    expect(boardBlockedChip(blockedCard({ column: "done", blocked: true, blockedTasks: 1 }))).toBe(
+    expect(boardStuckChip(blockedCard({ blocked: true }))?.label).toBe("Blocked");
+    expect(boardStuckChip(blockedCard())).toBeNull();
+    expect(boardStuckChip(blockedCard({ status: "backlog", column: "planned" }))).toBeNull();
+    expect(boardStuckChip(blockedCard({ column: "done", blocked: true, blockedTasks: 1 }))).toBe(
       null,
     );
   });
@@ -270,14 +291,25 @@ describe("the blocked state of a card", () => {
       }),
     );
     expect(reasons).toEqual([
-      { taskId: null, text: "waiting for the design" },
-      { taskId: "T-02", text: "needs a key" },
-      { taskId: "T-04", text: "blocked, no reason given" },
-      { taskId: "T-05", text: "blocked, no reason given" },
+      { taskId: null, label: "Paused:", text: "waiting for the design" },
+      { taskId: "T-02", label: "T-02", text: "needs a key" },
+      { taskId: "T-04", label: "T-04", text: "blocked, no reason given" },
+      { taskId: "T-05", label: "T-05", text: "blocked, no reason given" },
     ]);
+    // A fix-first pause keeps the review's words, said once.
+    expect(
+      boardReasons(
+        blockedCard({
+          column: "planned",
+          status: "paused",
+          paused: true,
+          pausedReason: "Fix first: review high at a.ts:12",
+        }),
+      ),
+    ).toEqual([{ taskId: null, label: "Fix first:", text: "review high at a.ts:12" }]);
     expect(reasons.length).toBeGreaterThan(BOARD_CARD_REASONS);
     expect(boardReasons(blockedCard({ paused: true, pausedReason: null }))).toEqual([
-      { taskId: null, text: "no reason given" },
+      { taskId: null, label: "Paused:", text: "no reason given" },
     ]);
     expect(boardReasons(blockedCard())).toEqual([]);
     expect(
@@ -304,22 +336,41 @@ describe("the blocked state of a card", () => {
 
 describe("board groups", () => {
   const cards = [
-    blockedCard({ incrementId: "0001-a", column: "planned", paused: true }),
-    blockedCard({ incrementId: "0002-b", blocked: true, paused: true, blockedTasks: 2 }),
+    blockedCard({ incrementId: "0001-a", column: "planned", status: "planned" }),
+    blockedCard({ incrementId: "0002-b", blocked: true, blockedTasks: 2 }),
     blockedCard({ incrementId: "0003-c", blocked: true, blockedTasks: 1 }),
     blockedCard({ incrementId: "0004-d" }),
     blockedCard({ incrementId: "0005-e", column: "review", blocked: true, blockedTasks: 1 }),
     blockedCard({ incrementId: "0006-f", column: "done", blocked: true, blockedTasks: 1 }),
+    blockedCard({ incrementId: "0007-g", column: "planned", status: "backlog" }),
+    blockedCard({
+      incrementId: "0008-h",
+      column: "planned",
+      status: "paused",
+      paused: true,
+      pausedReason: "Long-horizon",
+    }),
+    blockedCard({
+      incrementId: "0009-i",
+      column: "planned",
+      status: "paused",
+      paused: true,
+      pausedReason: "Fix first: review high",
+    }),
+    blockedCard({ incrementId: "0010-j", column: "planned", status: "paused", shelf: "needsFix" }),
   ];
 
-  it("uses the 4 lifecycle columns in stacked and wide orders", () => {
-    expect(BOARD_GROUPS).toEqual(["active", "review", "planned", "done"]);
+  it("lists the columns with the two drawers beside Planned, and four columns side by side", () => {
+    expect(BOARD_GROUPS).toEqual(["active", "review", "needsFix", "planned", "parked", "done"]);
     expect(BOARD_GROUPS_WIDE).toEqual(["planned", "active", "review", "done"]);
+    expect(BOARD_SHELVES).toEqual(["needsFix", "parked"]);
   });
 
-  it("keeps blocked and paused cards in their lifecycle columns", () => {
+  it("keeps Planned for what is next: backlog and paused cards go to their drawer", () => {
     const groups = boardGroups(cards);
     expect(groups.planned.map((entry) => entry.incrementId)).toEqual(["0001-a"]);
+    expect(groups.parked.map((entry) => entry.incrementId)).toEqual(["0007-g", "0008-h"]);
+    expect(groups.needsFix.map((entry) => entry.incrementId)).toEqual(["0009-i", "0010-j"]);
     expect(groups.active.map((entry) => entry.incrementId)).toEqual(["0002-b", "0003-c", "0004-d"]);
     expect(groups.review.map((entry) => entry.incrementId)).toEqual(["0005-e"]);
     expect(groups.done.map((entry) => entry.incrementId)).toEqual(["0006-f"]);
@@ -329,10 +380,47 @@ describe("board groups", () => {
     expect(boardCardGroup(cards[5]!)).toBe("done");
   });
 
-  it("reports the server's four lifecycle column counts directly", () => {
-    const counts = boardGroupCounts({ planned: 1, active: 3, review: 1, done: 40 });
-    expect(counts).toEqual({ planned: 1, active: 3, review: 1, done: 40 });
-    expect(Object.values(counts).reduce((sum, value) => sum + value, 0)).toBe(45);
+  it("reads the shelf from the server, else from the status and the pause reason", () => {
+    const shelved = (overrides: Partial<ProjectBoardCard>) =>
+      boardCardShelf(blockedCard({ column: "planned", ...overrides }));
+    expect(shelved({ status: "planned" })).toBeNull();
+    expect(shelved({ status: "backlog" })).toBe("parked");
+    expect(shelved({ status: "paused" })).toBe("parked");
+    expect(shelved({ status: "paused", pausedReason: "Fix first, auth: crafted" })).toBe(
+      "needsFix",
+    );
+    // `pauseKind` is only known to the server: its word wins.
+    expect(shelved({ status: "paused", shelf: "needsFix" })).toBe("needsFix");
+    expect(shelved({ status: "paused", shelf: "parked", pausedReason: "Fix first: x" })).toBe(
+      "parked",
+    );
+    // A shelf is beside Planned only: finished or running work has none.
+    expect(boardCardShelf(blockedCard({ column: "done", status: "paused" }))).toBeNull();
+    expect(boardCardShelf(blockedCard({ column: "active", status: "active" }))).toBeNull();
+  });
+
+  it("takes the shelved cards out of the Planned count, with or without the server's counts", () => {
+    const columns = { planned: 5, active: 3, review: 1, done: 40 };
+    expect(boardGroupCounts({ ...columns, parked: 2, needsFix: 2 })).toEqual({
+      planned: 1,
+      active: 3,
+      review: 1,
+      done: 40,
+      parked: 2,
+      needsFix: 2,
+    });
+    // An older server counts no shelves: the cards at hand do.
+    const counts = boardGroupCounts(columns, cards);
+    expect(counts).toEqual({ planned: 1, active: 3, review: 1, done: 40, parked: 2, needsFix: 2 });
+    expect(Object.values(counts).reduce((sum, value) => sum + value, 0)).toBe(49);
+    expect(boardGroupCounts({ planned: 0, active: 0, review: 0, done: 0 })).toEqual({
+      planned: 0,
+      active: 0,
+      review: 0,
+      done: 0,
+      parked: 0,
+      needsFix: 0,
+    });
   });
 });
 
@@ -375,9 +463,59 @@ describe("board health strip", () => {
     const threads = new Map<string, ReadonlyArray<{ readonly tone: string }>>([
       ["0001-live", [{ tone: "working" }]],
     ]);
-    const all = [liveCard, reviewCard, blockedOnly, stalledCard, notStartedCard, doneCard];
+    const parkedCard = blockedCard({
+      incrementId: "0007-parked",
+      column: "planned",
+      status: "backlog",
+      updatedAt: old,
+    });
+    const deferredCard = blockedCard({
+      incrementId: "0008-deferred",
+      column: "planned",
+      status: "paused",
+      paused: true,
+      // An older server still says a pause is a block.
+      blocked: true,
+      pausedReason: "Long-horizon",
+      updatedAt: old,
+    });
+    const needsFixCard = blockedCard({
+      incrementId: "0009-needs-fix",
+      column: "planned",
+      status: "paused",
+      paused: true,
+      blocked: true,
+      pausedReason: "Fix first: review high",
+      updatedAt: recent,
+    });
+    const all = [
+      liveCard,
+      reviewCard,
+      blockedOnly,
+      stalledCard,
+      notStartedCard,
+      doneCard,
+      parkedCard,
+      deferredCard,
+      needsFixCard,
+    ];
 
-    expect(BOARD_HEALTH_FILTERS).toEqual(["live", "ready", "blocked", "stalled", "unstarted"]);
+    expect(BOARD_HEALTH_FILTERS).toEqual([
+      "live",
+      "ready",
+      "blocked",
+      "needsFix",
+      "stalled",
+      "unstarted",
+    ]);
+    expect(boardCardMatchesHealth(needsFixCard, [], "needsFix", now)).toBe(true);
+    expect(boardCardMatchesHealth(deferredCard, [], "needsFix", now)).toBe(false);
+    // Shelved work is neither blocked nor waiting to be started.
+    for (const shelved of [parkedCard, deferredCard, needsFixCard]) {
+      expect(boardCardMatchesHealth(shelved, [], "blocked", now)).toBe(false);
+      expect(boardCardMatchesHealth(shelved, [], "unstarted", now)).toBe(false);
+      expect(boardCardMatchesHealth(shelved, [], "stalled", now)).toBe(false);
+    }
     expect(boardCardMatchesHealth(liveCard, [{ tone: "working" }], "live", now)).toBe(true);
     // Live thread prevents a card with an old mtime from being marked stalled.
     expect(boardCardMatchesHealth(liveCard, [{ tone: "working" }], "stalled", now)).toBe(false);
@@ -394,6 +532,7 @@ describe("board health strip", () => {
       { id: "live", label: "Live", count: 1 },
       { id: "ready", label: "Ready to close", count: 1 },
       { id: "blocked", label: "Blocked", count: 1 },
+      { id: "needsFix", label: "Needs fix", count: 1 },
       { id: "stalled", label: "Stalled", count: 1 },
       { id: "unstarted", label: "Not started", count: 1 },
     ]);
@@ -401,6 +540,59 @@ describe("board health strip", () => {
 });
 
 describe("board move and drag guards", () => {
+  it("parks a running card dropped on Parked, and takes nothing on Needs fix", () => {
+    const running = blockedCard({ column: "active", status: "active" });
+    const next = blockedCard({ column: "planned", status: "planned" });
+    const backlog = blockedCard({
+      column: "planned",
+      status: "backlog",
+      tasks: { total: 2, done: 0 },
+      hasTaskEvents: false,
+    });
+    const deferred = blockedCard({ column: "planned", status: "paused", paused: true });
+    const needsFix = blockedCard({
+      column: "planned",
+      status: "paused",
+      paused: true,
+      pausedReason: "Fix first: review high",
+    });
+    expect(boardDropTargetAllowed(running, "parked")).toBe("paused");
+    expect(boardDropTargetAllowed(next, "parked")).toBe("paused");
+    expect(boardDropTargetAllowed(backlog, "parked")).toBeNull();
+    expect(boardDropRefusalReason(backlog, "parked")).toBeNull();
+    expect(boardDropTargetAllowed(needsFix, "parked")).toBeNull();
+    expect(boardDropRefusalReason(needsFix, "parked")).toContain("already paused");
+    expect(boardDropTargetAllowed(running, "needsFix")).toBeNull();
+    expect(boardDropRefusalReason(running, "needsFix")).toContain("Fix first");
+    // Out of a drawer: resumed or started in Active, and an untouched backlog card back to Planned.
+    expect(boardDropTargetAllowed(deferred, "active")).toBe("active");
+    expect(boardDropTargetAllowed(needsFix, "active")).toBe("active");
+    expect(boardDropTargetAllowed(backlog, "active")).toBe("active");
+    expect(boardDropTargetAllowed(backlog, "planned")).toBe("planned");
+    expect(boardDropTargetAllowed(next, "planned")).toBeNull();
+    expect(boardDropRefusalReason(next, "planned")).toBeNull();
+    expect(
+      boardDropTargetAllowed(blockedCard({ column: "done", status: "completed" }), "parked"),
+    ).toBeNull();
+  });
+
+  it("asks for the fixes, not a plain resume, on a fix-first pause", () => {
+    const ask = boardAsk(
+      blockedCard({
+        incrementId: "0040-search",
+        column: "planned",
+        status: "paused",
+        paused: true,
+        pausedReason: "Fix first: review high at a.ts:12",
+      }),
+    );
+    expect(ask?.label).toBe("Fix it");
+    expect(ask?.prompt).toContain("Fix first: review high at a.ts:12");
+    expect(
+      boardAsk(blockedCard({ column: "planned", status: "paused", paused: true }))?.label,
+    ).toBe("Resume");
+  });
+
   it("allows demoting zero-work active or paused cards to planned, and blocks started ones", () => {
     const zeroWork = blockedCard({
       column: "active",

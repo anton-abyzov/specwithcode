@@ -32,3 +32,17 @@ export const clerkAppearance = {
     otpCodeFieldSuccessText: { color: "var(--success-foreground)" },
   },
 } satisfies NonNullable<ClerkProviderProps["appearance"]>;
+
+/**
+ * The desktop app's modal. Its sign-up step's "Already have an account? Sign
+ * in" link points at Clerk's hosted sign-in page, which the window hands to
+ * the system browser, out of the app. The step's own email field and the
+ * modal's close button are the way back, so the link is hidden.
+ */
+export const desktopClerkAppearance = {
+  ...clerkAppearance,
+  elements: {
+    ...clerkAppearance.elements,
+    footerAction__signUp: { display: "none" },
+  },
+} satisfies NonNullable<ClerkProviderProps["appearance"]>;

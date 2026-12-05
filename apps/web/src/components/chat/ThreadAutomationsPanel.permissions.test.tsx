@@ -22,9 +22,11 @@ vi.mock("@tanstack/react-router", () => ({
   useLocation: ({ select }: { select: (location: { href: string }) => string }) =>
     select({ href: "/chat/thread" }),
 }));
-vi.mock("../settings/ScheduledTasksSettings", () => ({
+vi.mock("../settings/scheduledTasksSettings.logic", () => ({
   relativeLabel: () => "later",
-  scheduleLabel: () => "daily",
+}));
+vi.mock("@specweave-studio/shared/routineBrief", () => ({
+  routineCadenceLabel: () => "daily",
 }));
 vi.mock("../../state/server", () => ({
   serverEnvironment: {

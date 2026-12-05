@@ -30,9 +30,35 @@ export function formatEnvironmentQueryError(cause: Cause.Cause<unknown>): string
   if (isRpcTransportError(error)) {
     return null;
   }
-  return error instanceof Error && error.message.trim().length > 0
-    ? error.message
-    : "The environment request failed.";
+  const message = errorText(error);
+  if (message !== null && isUnreadableAnswer(error, message)) return UNREADABLE_ANSWER;
+  return message ?? UNEXPLAINED_FAILURE;
+}
+
+/** A reply this build could not decode: a version difference or a server bug, never the person's doing. */
+export const UNREADABLE_ANSWER =
+  "SpecWithCode could not read the machine's answer. Try again; if it repeats, update SpecWithCode on that machine.";
+/** Said only when a failure carries no text at all. */
+export const UNEXPLAINED_FAILURE = "The machine refused the request without saying why. Try again.";
+
+function errorText(error: unknown): string | null {
+  if (error instanceof Error && error.message.trim().length > 0) return error.message;
+  if (typeof error === "object" && error !== null) {
+    const record = error as { readonly message?: unknown; readonly detail?: unknown };
+    for (const value of [record.message, record.detail])
+      if (typeof value === "string" && value.trim().length > 0) return value;
+  }
+  return typeof error === "string" && error.trim().length > 0 ? error : null;
+}
+
+function isUnreadableAnswer(error: unknown, message: string): boolean {
+  const name =
+    typeof error === "object" && error !== null
+      ? String((error as { readonly _tag?: unknown; readonly name?: unknown })._tag ?? "") +
+        String((error as { readonly name?: unknown }).name ?? "")
+      : "";
+  // Schema decode failures read "Expected <type>\n  at [path]".
+  return /Schema|Parse/u.test(name) || /^Expected [^\n]+\n\s*at \[/u.test(message);
 }
 
 export function useEnvironmentQuery<A, E>(

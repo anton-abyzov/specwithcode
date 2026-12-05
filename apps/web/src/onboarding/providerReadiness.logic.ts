@@ -87,8 +87,8 @@ const AGENT_INSTALL_COMMANDS: Readonly<
 > = {
   ...NATIVE_INSTALL_COMMANDS,
   grok: {
-    windows: "irm https://x.ai/cli/install.ps1 | iex",
-    posix: "curl -fsSL https://x.ai/cli/install.sh | bash",
+    windows: "irm https://x.ai/cli/unified/install.ps1 | iex",
+    posix: "curl -fsSL https://x.ai/cli/unified/install.sh | bash",
   },
   muse: {
     windows: "irm https://dev.meta.ai/install.ps1 | iex",

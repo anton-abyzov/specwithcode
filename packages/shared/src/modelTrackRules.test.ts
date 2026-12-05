@@ -17,7 +17,9 @@ import {
   moveSource,
   singleReviewFamily,
   sourceStatus,
+  sourceHold,
   trackEntryRefusal,
+  trackEntrySource,
 } from "./modelTrackRules.ts";
 
 const now = Date.parse("2026-11-14T18:00:00.000Z");
@@ -272,7 +274,8 @@ describe("moves that cannot work", () => {
       trackEntryRefusal({
         track: "daily",
         model: { slug: "claude-opus-5-5" },
-        providers: all,
+        // Nothing else here lists the model: a track would have to start on the key.
+        providers: [apiKey, codex, muse],
         existing: [],
         instanceId: apiKey.instanceId,
       }),
@@ -479,5 +482,167 @@ describe("usage unknown in Review", () => {
         }),
       ),
     ).toEqual({ kind: "no-model-window" });
+  });
+});
+
+describe("adding a model picked on a source a track never starts on (1629)", () => {
+  const neon = "gemini-4-neon";
+  const enterprise = provider("copilot-enterprise", "acpRegistry", [neon], null, copilotIcon);
+  const personal = provider("copilot", "acpRegistry", [neon], null, copilotIcon);
+  const geminiCli = provider("acpRegistry_gemini", "acpRegistry", [neon], null, {
+    displayName: "Gemini CLI",
+    auth: { status: "authenticated", type: "gemini-api-key" },
+  });
+  const antigravity = provider("antigravity", "antigravity", [neon], null, {
+    auth: { status: "authenticated", type: "gemini-api-key" },
+  });
+  const here = [geminiCli, antigravity, enterprise, personal, claude, codex];
+  const picked = sel("acpRegistry_gemini", neon);
+  const codexAuto = provider("codex", "codex", ["auto"], 10);
+
+  it.each(["daily", "complex", "review"] as const)(
+    "adds it to %s on the subscription that lists it, per-use sources kept as never automatic",
+    (track) => {
+      expect(
+        trackEntryRefusal({
+          track,
+          model: { slug: neon },
+          existing: [],
+          providers: here,
+          instanceId: geminiCli.instanceId,
+        }),
+      ).toBeNull();
+      const entry = trackEntrySource({ entry: picked, providers: here });
+      expect(entry).toEqual(sel("copilot-enterprise", neon));
+      const saved = addTrackEntry({ track, entries: [], providers: here, entry: entry! });
+      const [row] = describeTrack({ track, saved, providers: here, nowMs: now });
+      expect(
+        row?.sources.map((source) => [source.provider.instanceId, source.hold, source.used]),
+      ).toEqual([
+        ["copilot-enterprise", null, true],
+        ["copilot", null, true],
+        ["acpRegistry_gemini", "per-token", false],
+        ["antigravity", "per-token", false],
+      ]);
+    },
+  );
+
+  it("follows the Sources order when choosing the subscription", () => {
+    expect(
+      trackEntrySource({ entry: picked, providers: here, sourceOrder: [personal.instanceId] }),
+    ).toEqual(sel("copilot", neon));
+  });
+
+  it("saves the source's own spelling of the model", () => {
+    const dotted = provider("copilot", "acpRegistry", ["claude-opus-5.5"], null, copilotIcon);
+    expect(
+      trackEntrySource({
+        entry: sel("claude-api", "claude-opus-5-5"),
+        providers: [apiKey, dotted],
+      }),
+    ).toEqual(sel("copilot", "claude-opus-5.5"));
+  });
+
+  it("keeps a pick on a source that is not held, and skips a source that is off", () => {
+    const direct = sel("copilot", neon);
+    expect(trackEntrySource({ entry: direct, providers: here })).toBe(direct);
+    const off = [geminiCli, { ...enterprise, enabled: false }, personal];
+    expect(trackEntrySource({ entry: picked, providers: off })).toEqual(sel("copilot", neon));
+  });
+
+  it("still refuses a model only held sources list, and names why", () => {
+    const only = [geminiCli, antigravity, claude];
+    expect(trackEntrySource({ entry: picked, providers: only })).toBeNull();
+    expect(
+      trackEntryRefusal({
+        track: "complex",
+        model: { slug: neon },
+        existing: [],
+        providers: only,
+        instanceId: geminiCli.instanceId,
+      }),
+    ).toBe("per-token");
+  });
+
+  it("judges a duplicate before the source", () => {
+    expect(
+      trackEntryRefusal({
+        track: "complex",
+        model: { slug: neon },
+        existing: [sel("copilot", neon)],
+        providers: here,
+        instanceId: geminiCli.instanceId,
+      }),
+    ).toBe("duplicate");
+  });
+
+  it("calls a Gemini CLI on a Google login unknown billing, not per use, and still holds it", () => {
+    const google = (type: string, over: Partial<ServerProvider["auth"]> = {}) =>
+      provider("acpRegistry_gemini", "acpRegistry", [neon], null, {
+        displayName: "Gemini CLI",
+        auth: { status: "authenticated", type, ...over },
+      });
+    expect(sourceHold(google("oauth-personal"), neon)).toBe("unknown-billing");
+    expect(sourceHold(google("oauth-business"), neon)).toBe("unknown-billing");
+    expect(sourceHold(google("gemini-api-key"), neon)).toBe("per-token");
+    expect(sourceHold(google("vertex-ai"), neon)).toBe("per-token");
+    expect(sourceHold(google("oauth-personal", { apiKeyBilling: true }), neon)).toBe("per-token");
+    const unset = provider("acpRegistry_gemini", "acpRegistry", [neon], null);
+    expect(sourceHold(unset, neon)).toBe("per-token");
+    // Held either way: an add picked on it still lands on the subscription.
+    expect(
+      trackEntrySource({ entry: picked, providers: [google("oauth-personal"), enterprise] }),
+    ).toEqual(sel("copilot-enterprise", neon));
+  });
+
+  it("never moves the pick onto a route whose billing is not proven", () => {
+    const pi = provider("pi", "pi", [], null, {
+      models: [
+        {
+          slug: "openrouter/google/gemini-4-neon",
+          name: "Gemini 4 Neon",
+          isCustom: true,
+          capabilities: null,
+        },
+      ],
+    });
+    expect(trackEntrySource({ entry: picked, providers: [geminiCli, pi] })).toBeNull();
+    expect(trackEntrySource({ entry: picked, providers: [geminiCli, pi, personal] })).toEqual(
+      sel("copilot", neon),
+    );
+    // Not every source is billed per use, so the refusal does not say so.
+    expect(
+      trackEntryRefusal({
+        track: "daily",
+        model: { slug: neon },
+        existing: [],
+        providers: [geminiCli, pi],
+        instanceId: geminiCli.instanceId,
+      }),
+    ).toBe("unknown-billing");
+  });
+
+  it("never moves a selector without a version onto another source's selector", () => {
+    const geminiAuto = { ...geminiCli, models: [...geminiCli.models, ...codexAuto.models] };
+    expect(
+      trackEntrySource({
+        entry: sel("acpRegistry_gemini", "auto"),
+        providers: [geminiAuto, codexAuto],
+      }),
+    ).toBeNull();
+  });
+
+  it("moves a free model onto a free plan before a paid one", () => {
+    const luna = "gpt-6-luna";
+    const plan = (id: string, auth: ServerProvider["auth"]) =>
+      provider(id, "codex", [luna], null, { auth });
+    const here = [
+      plan("codex-paid", { status: "authenticated", label: "Plus" }),
+      plan("codex-free", { status: "authenticated", label: "Free" }),
+      plan("codex-api", { status: "authenticated", type: "apiKey" }),
+    ];
+    expect(trackEntrySource({ entry: sel("codex-api", luna), providers: here })).toEqual(
+      sel("codex-free", luna),
+    );
   });
 });

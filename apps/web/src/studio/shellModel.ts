@@ -7,7 +7,11 @@ import type { ProjectAttention } from "@specweave-studio/client-runtime/state/pr
  */
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import { threadRuntimeIsActive } from "@specweave-studio/client-runtime/state/shell";
-import { PROVIDER_DISPLAY_NAMES } from "@specweave-studio/contracts";
+import {
+  GROK_BUILD_CURSOR_ACCOUNT_NAME,
+  GROK_BUILD_PROVIDER_NAME,
+  PROVIDER_DISPLAY_NAMES,
+} from "@specweave-studio/contracts";
 import { isSidebarSubagentThread, resolveSidebarThreadStatus } from "../components/Sidebar.logic";
 import { isOrchestratorThreadId } from "./projectCoordinatorThreads";
 import {
@@ -34,8 +38,8 @@ const BRAND_BY_HINT: ReadonlyArray<readonly [RegExp, string]> = [
   [/copilot/i, "Copilot"],
   [/claude/i, "Claude"],
   [/codex|openai|chatgpt/i, "Codex"],
-  [/grok|xai/i, "Grok"],
-  [/cursor/i, "Cursor"],
+  // Cursor became Grok Build; either connection is the one harness in a thread label.
+  [/grok|xai|cursor/i, GROK_BUILD_PROVIDER_NAME],
   [/gemini|antigravity/i, "Gemini"],
   [/opencode/i, "OpenCode"],
   [/^pi\b/i, "Pi"],
@@ -55,6 +59,8 @@ function providerBrand(entry: ProviderNameSource | null, instanceId: string): st
         brandFromHint(entry.displayName) ??
         entry.displayName
       );
+    // One thread shows one connection, so the "(Cursor account)" qualifier is left to lists.
+    if (entry.driverKind === "cursor") return GROK_BUILD_PROVIDER_NAME;
     const known = (PROVIDER_DISPLAY_NAMES as Record<string, string | undefined>)[entry.driverKind];
     if (known) return known;
     return brandFromHint(entry.displayName) ?? entry.displayName;
@@ -73,6 +79,16 @@ const HARNESS_BY_BRAND: Readonly<Record<string, string>> = { Claude: "Claude Cod
 export function providerShortLabel(entry: ProviderNameSource | null, instanceId: string): string {
   const brand = providerBrand(entry, instanceId);
   return HARNESS_BY_BRAND[brand] ?? brand;
+}
+
+/**
+ * The harness where several can be named together (a list, a "switched between"
+ * summary): Grok Build's Cursor-account connection keeps its qualifier there, so
+ * its two connections never merge into one name.
+ */
+export function providerListLabel(entry: ProviderNameSource | null, instanceId: string): string {
+  const cursor = entry ? entry.driverKind === "cursor" : instanceId === "cursor";
+  return cursor ? GROK_BUILD_CURSOR_ACCOUNT_NAME : providerShortLabel(entry, instanceId);
 }
 
 const UPPERCASE_WORDS = new Set(["gpt", "xl", "ai", "oss"]);
@@ -116,8 +132,11 @@ export function shortModelName(slug: string): string {
   return merged.map(titleWord).join(" ");
 }
 
+/** What a model named exactly like its harness is called beside it. */
+const SAME_NAME_MODEL = "Default";
+
 export type ModelLabel = {
-  /** The harness that runs it: Claude Code, Codex, Copilot, Grok. */
+  /** The harness that runs it: Claude Code, Codex, Copilot, Grok Build. */
   readonly provider: string;
   /** Which model, without repeating the provider. */
   readonly model: string;
@@ -152,6 +171,9 @@ export function modelLabel(
   // "Grok 5" keeps its name: a bare "5" is a version, not a model.
   if (prefix.test(model) && /[a-z]/i.test(model.replace(prefix, "")))
     model = model.replace(prefix, "");
+  // A model named exactly like its harness ("Grok Build" on Grok Build, as older
+  // hosts and the grok CLI still report it) would read as the same words twice.
+  if (model.trim().toLowerCase() === brand.toLowerCase()) model = SAME_NAME_MODEL;
   const full = model.toLowerCase().startsWith(brand.toLowerCase())
     ? model
     : `${provider} · ${model}`;

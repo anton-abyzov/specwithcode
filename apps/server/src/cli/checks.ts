@@ -48,7 +48,13 @@ import {
   runUnderHeavyCheckGate,
   tryAcquireHeavyCheckLock,
 } from "./heavyCheckLock.ts";
-import { ensureVerificationCopy, VerificationCopyError } from "./verificationCopy.ts";
+import {
+  ensureVerificationCopy,
+  ensureVerificationCopyDependencies,
+  findManagedVerificationCopyForCwd,
+  recordVerificationCopyUse,
+  VerificationCopyError,
+} from "./verificationCopy.ts";
 
 /** A flag was wrong; nothing ran. */
 export const CHECKS_EXIT_USAGE = 2;
@@ -385,6 +391,7 @@ const fail = (code: number, message: string) =>
   );
 
 const runCommand = Command.make("run", {
+  baseDir: baseDirFlag,
   label: Flag.String("label").pipe(
     Flag.withDescription("A short name for this run, shown to callers that wait."),
     Flag.optional,
@@ -429,35 +436,57 @@ const runCommand = Command.make("run", {
           );
         waitTimeoutMs = parsed;
       }
+      const { home } = yield* resolveHome(flags.baseDir);
       const argv = flags.command.map(String);
       const runCwd = process.cwd();
+      let managedCopy: string | null = null;
       let beforeSnapshot: GitReceiptSnapshot | null = null;
       // Uninterruptible: on Ctrl-C the signal goes to the command, and the gate is released when it exits.
-      const result = yield* Effect.uninterruptible(
-        Effect.promise(() =>
-          runUnderHeavyCheckGate({
-            paths: machineHeavyCheckPaths(),
-            command: argv,
-            cwd: runCwd,
-            label: Option.getOrNull(flags.label),
-            ...(expectedRef === undefined ? {} : { expectedRef }),
-            waitTimeoutMs,
-            log: (line) => process.stderr.write(`${line}\n`),
-            beforeSpawn: () => {
-              beforeSnapshot = snapshotGitStateForReceipt(runCwd);
-            },
-            afterExit: (runResult) => {
-              recordChecksRunReceipt({
-                cwd: runCwd,
-                command: argv,
-                exitCode: runResult.exitCode,
-                beforeSnapshot,
-              });
-            },
-          }),
-        ),
+      const outcome = yield* Effect.uninterruptible(
+        Effect.promise(async () => {
+          try {
+            const result = await runUnderHeavyCheckGate({
+              paths: machineHeavyCheckPaths(),
+              command: argv,
+              cwd: runCwd,
+              label: Option.getOrNull(flags.label),
+              ...(expectedRef === undefined ? {} : { expectedRef }),
+              waitTimeoutMs,
+              log: (line) => process.stderr.write(`${line}\n`),
+              beforeSpawn: () => {
+                managedCopy = findManagedVerificationCopyForCwd(runCwd, home);
+                if (managedCopy !== null) {
+                  recordVerificationCopyUse(managedCopy);
+                  ensureVerificationCopyDependencies({
+                    copy: managedCopy,
+                    env: process.env,
+                    ignoreUnsetCommandMismatch: true,
+                    log: (line) => process.stderr.write(`${line}\n`),
+                  });
+                }
+                beforeSnapshot = snapshotGitStateForReceipt(runCwd);
+              },
+              afterExit: (runResult) => {
+                if (managedCopy !== null) recordVerificationCopyUse(managedCopy);
+                recordChecksRunReceipt({
+                  cwd: runCwd,
+                  command: argv,
+                  exitCode: runResult.exitCode,
+                  beforeSnapshot,
+                });
+              },
+            });
+            return { ok: true as const, exitCode: result.exitCode };
+          } catch (cause) {
+            if (cause instanceof VerificationCopyError) {
+              return { ok: false as const, message: cause.message };
+            }
+            throw cause;
+          }
+        }),
       );
-      process.exitCode = result.exitCode;
+      if (!outcome.ok) return yield* fail(1, outcome.message);
+      process.exitCode = outcome.exitCode;
     }),
   ),
 );

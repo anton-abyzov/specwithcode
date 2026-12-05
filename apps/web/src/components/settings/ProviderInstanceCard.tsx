@@ -22,6 +22,7 @@ import {
   localAcpAgentIdForCommand,
   isProviderDriverKind,
   resolveProviderInstanceEnabled,
+  savedProviderDisplayName,
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
   type ProviderInstanceId,
@@ -597,6 +598,7 @@ export function ProviderInstanceCard({
     enabled,
   );
   const updateCommand = versionAdvisory?.updateCommand ?? null;
+  const [advisoryOpen, setAdvisoryOpen] = useState(false);
   const hasCompatibilityWarning =
     compatibility !== undefined &&
     compatibility.status !== "supported" &&
@@ -612,7 +614,9 @@ export function ProviderInstanceCard({
       ? onInstallRecommended
       : onRunUpdate;
   const displayName =
-    instance.displayName?.trim() || driverOption?.label || String(instance.driver);
+    savedProviderDisplayName(String(instance.driver), instance.displayName) ||
+    driverOption?.label ||
+    String(instance.driver);
   const accentColor = normalizeProviderAccentColor(instance.accentColor);
   const { copyToClipboard } = useCopyToClipboard<{ providerName: string }>({
     onCopy: ({ providerName }) => {
@@ -769,103 +773,146 @@ export function ProviderInstanceCard({
         ? "Unsupported"
         : "Limited support"
     : summary.detail;
-  const versionAdvisoryNode = versionAdvisory ? (
-    <Popover>
+  // With a one-click update the badge opens the Update dialog itself (the manual
+  // command sits there behind a disclosure), so no popover can float above it.
+  const versionAdvisoryNode =
+    versionAdvisory && onRunVersionAction ? (
       <Tooltip>
         <TooltipTrigger
           render={
-            <PopoverTrigger
-              render={
-                <Button
-                  type="button"
-                  size={mode === "list" ? "icon-micro" : "icon-xs"}
-                  variant="ghost-muted"
-                  className={mode === "list" ? "pointer-events-auto relative shrink-0" : undefined}
-                  aria-label={`${versionAdvisory.title} — view details`}
-                >
-                  <VersionAdvisoryIcon
-                    className={cn(
-                      mode === "list" && "size-3.5",
-                      hasCompatibilityWarning && "text-warning-foreground",
-                    )}
-                  />
-                </Button>
-              }
-            />
-          }
-        />
-        <TooltipPopup side="top">{versionAdvisory.title}</TooltipPopup>
-      </Tooltip>
-      <PopoverPopup side="bottom" align="end" width="md" aria-label={versionAdvisory.title}>
-        <div className="grid min-w-0 gap-3">
-          <div className="grid gap-0.5">
-            <p className="text-sm font-semibold leading-tight text-foreground">
-              {versionAdvisory.title}
-            </p>
-            <p
-              className={cn(
-                "text-xs leading-snug",
-                versionAdvisory.emphasis === "strong"
-                  ? "text-warning-foreground"
-                  : "text-muted-foreground",
-              )}
-            >
-              {versionAdvisory.detail}
-            </p>
-          </div>
-          {onRunVersionAction ? (
             <Button
               type="button"
-              size="xs"
-              variant="outline"
-              className="w-full"
+              size={mode === "list" ? "icon-micro" : "icon-xs"}
+              variant="ghost-muted"
+              className={mode === "list" ? "pointer-events-auto relative shrink-0" : undefined}
+              aria-label={`${versionAdvisory.title} — open update`}
               disabled={isUpdating}
               onClick={onRunVersionAction}
             >
-              {isUpdating ? <Spinner /> : <DownloadIcon />}
-              {isUpdating
-                ? tx("Updating")
-                : versionAdvisory.targetVersion
-                  ? `Install ${getProviderVersionLabel(versionAdvisory.targetVersion)}`
-                  : tx("Update now")}
-            </Button>
-          ) : null}
-          {onRunVersionAction && updateCommand ? (
-            <div className="flex items-center gap-2 text-3xs font-medium uppercase tracking-wider text-muted-foreground">
-              {renderRich(tx("{span}or, update manually using{span2}"), {
-                span: <span aria-hidden className="h-px flex-1 bg-border" />,
-                span2: <span aria-hidden className="h-px flex-1 bg-border" />,
-              })}
-            </div>
-          ) : null}
-          {updateCommand ? (
-            <div className="flex min-w-0 items-center gap-1 rounded-md border border-border/70 bg-muted/40 py-0.5 pr-0.5 pl-2">
-              <code className="min-w-0 flex-1 truncate font-mono text-2xs text-foreground">
-                {updateCommand}
-              </code>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      type="button"
-                      size="icon-xs"
-                      variant="ghost-muted"
-                      className="shrink-0"
-                      onClick={() => copyToClipboard(updateCommand, { providerName: displayName })}
-                      aria-label={tx("Copy update command")}
-                    >
-                      <CopyIcon className="size-3" />
-                    </Button>
-                  }
+              {isUpdating ? (
+                <Spinner />
+              ) : (
+                <VersionAdvisoryIcon
+                  className={cn(
+                    mode === "list" && "size-3.5",
+                    hasCompatibilityWarning && "text-warning-foreground",
+                  )}
                 />
-                <TooltipPopup side="top">{tx("Copy command")}</TooltipPopup>
-              </Tooltip>
+              )}
+            </Button>
+          }
+        />
+        <TooltipPopup side="top">
+          {isUpdating
+            ? tx("Updating")
+            : `${versionAdvisory.title}. ${versionAdvisory.detail ?? ""}`}
+        </TooltipPopup>
+      </Tooltip>
+    ) : versionAdvisory ? (
+      <Popover open={advisoryOpen} onOpenChange={setAdvisoryOpen}>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <PopoverTrigger
+                render={
+                  <Button
+                    type="button"
+                    size={mode === "list" ? "icon-micro" : "icon-xs"}
+                    variant="ghost-muted"
+                    className={
+                      mode === "list" ? "pointer-events-auto relative shrink-0" : undefined
+                    }
+                    aria-label={`${versionAdvisory.title} — view details`}
+                  >
+                    <VersionAdvisoryIcon
+                      className={cn(
+                        mode === "list" && "size-3.5",
+                        hasCompatibilityWarning && "text-warning-foreground",
+                      )}
+                    />
+                  </Button>
+                }
+              />
+            }
+          />
+          <TooltipPopup side="top">{versionAdvisory.title}</TooltipPopup>
+        </Tooltip>
+        <PopoverPopup side="bottom" align="end" width="md" aria-label={versionAdvisory.title}>
+          <div className="grid min-w-0 gap-3">
+            <div className="grid gap-0.5">
+              <p className="text-sm font-semibold leading-tight text-foreground">
+                {versionAdvisory.title}
+              </p>
+              <p
+                className={cn(
+                  "text-xs leading-snug",
+                  versionAdvisory.emphasis === "strong"
+                    ? "text-warning-foreground"
+                    : "text-muted-foreground",
+                )}
+              >
+                {versionAdvisory.detail}
+              </p>
             </div>
-          ) : null}
-        </div>
-      </PopoverPopup>
-    </Popover>
-  ) : null;
+            {onRunVersionAction ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                className="w-full"
+                disabled={isUpdating}
+                onClick={() => {
+                  // The update dialog opens next; this popover must not sit over it.
+                  setAdvisoryOpen(false);
+                  onRunVersionAction();
+                }}
+              >
+                {isUpdating ? <Spinner /> : <DownloadIcon />}
+                {isUpdating
+                  ? tx("Updating")
+                  : versionAdvisory.targetVersion
+                    ? `Install ${getProviderVersionLabel(versionAdvisory.targetVersion)}`
+                    : tx("Update now")}
+              </Button>
+            ) : null}
+            {onRunVersionAction && updateCommand ? (
+              <div className="flex items-center gap-2 text-3xs font-medium uppercase tracking-wider text-muted-foreground">
+                {renderRich(tx("{span}or, update manually using{span2}"), {
+                  span: <span aria-hidden className="h-px flex-1 bg-border" />,
+                  span2: <span aria-hidden className="h-px flex-1 bg-border" />,
+                })}
+              </div>
+            ) : null}
+            {updateCommand ? (
+              <div className="flex min-w-0 items-center gap-1 rounded-md border border-border/70 bg-muted/40 py-0.5 pr-0.5 pl-2">
+                <code className="min-w-0 flex-1 truncate font-mono text-2xs text-foreground">
+                  {updateCommand}
+                </code>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        size="icon-xs"
+                        variant="ghost-muted"
+                        className="shrink-0"
+                        onClick={() =>
+                          copyToClipboard(updateCommand, { providerName: displayName })
+                        }
+                        aria-label={tx("Copy update command")}
+                      >
+                        <CopyIcon className="size-3" />
+                      </Button>
+                    }
+                  />
+                  <TooltipPopup side="top">{tx("Copy command")}</TooltipPopup>
+                </Tooltip>
+              </div>
+            ) : null}
+          </div>
+        </PopoverPopup>
+      </Popover>
+    ) : null;
 
   const autoEnabledNotice =
     autoEnabled && enabled ? (
@@ -1063,7 +1110,7 @@ export function ProviderInstanceCard({
               {instance.driver === "cursor" && !enabled ? (
                 <p className="mt-2">
                   {tx(
-                    "Cursor is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.",
+                    "Grok Build (Cursor account) is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.",
                   )}
                 </p>
               ) : null}

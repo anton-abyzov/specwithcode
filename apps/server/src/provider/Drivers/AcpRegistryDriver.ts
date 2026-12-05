@@ -57,6 +57,9 @@ import {
   type ProviderInstance,
 } from "../ProviderDriver.ts";
 import { providerModelsFromSettings } from "../providerSnapshot.ts";
+import { withRegistryAvailableVersion } from "../acp/AcpRegistryAvailableVersion.ts";
+import { mergeSessionModelsIntoCatalog } from "../acp/AcpSessionModelMerge.ts";
+import { readGeminiAuthSource, withGeminiAuthSource } from "../acp/GeminiAuthSource.ts";
 import { makeManualOnlyProviderMaintenanceCapabilities } from "../providerMaintenance.ts";
 import {
   haveProviderSnapshotSettingsChanged,
@@ -473,19 +476,22 @@ export function applyAcpRegistryLiveConfiguration(
   providerListed: ReadonlyArray<GeminiApiListedModel> = [],
 ): ServerProvider {
   const { message: _staleProbeMessage, noModelsReason: _staleReason, ...snapshot } = provider;
+  const models = mergeSessionModelsIntoCatalog(
+    modelsFromDiscovery(configuration, settings.customModels, settings.agentId, providerListed),
+    configuration.models.length > 0,
+    provider.models,
+  );
+  const listsModels = models.some((model) => !model.isCustom && model.name !== "Default");
   return {
     ...snapshot,
     status: provider.enabled ? "ready" : provider.status,
     ...(settings.agentId === "gemini" && configuration.models.length > 0
       ? { message: GEMINI_CATALOG_ACCESS_NOTE }
       : {}),
-    ...(readsCopilotUsage(settings) && configuration.models.length === 0
+    ...(readsCopilotUsage(settings) && !listsModels
       ? { noModelsReason: COPILOT_NO_MODELS_MESSAGE }
       : {}),
-    models: withProviderListedFacts(
-      modelsFromDiscovery(configuration, settings.customModels, settings.agentId, providerListed),
-      providerListed,
-    ),
+    models: withProviderListedFacts(models, providerListed),
   };
 }
 
@@ -567,44 +573,47 @@ export function buildCheckedAcpRegistrySnapshot(
             ? `Set ${advertisedAuthMethod.envVarNames!.join(", ")} under this instance's environment variables in provider settings. SpecWithCode will detect it on the next provider refresh.`
             : `Sign in in provider settings using "${advertisedAuthMethod.name}".`
       : undefined;
-  return baseSnapshot({
-    ...input,
-    ...(input.inspection.status === "ready" && input.inspection.documentationUrl
-      ? { documentationUrl: input.inspection.documentationUrl }
-      : {}),
-    installed: readiness.installed,
-    version: readiness.version,
-    // A failed discovery probe on a ready installation is a warning, not an
-    // outage: the agent binary is present and a real turn may still work
-    // (for example after the user completes authentication).
-    status: probeFailed ? "warning" : readiness.status,
-    auth: input.probe
-      ? {
-          // Discovery sessions and an empty auth-method list do not prove sign-in.
-          status: "unknown",
-          canLogout: input.probe.probe.sessionManagement.canLogout,
-          // The configured sign-in says how turns are billed: Gemini's
-          // "vertex-ai" bills a Google Cloud project per token.
-          ...(input.settings.authMethodId ? { type: input.settings.authMethodId } : {}),
-        }
-      : input.probeError?.reason === "authentication_failed"
-        ? {
-            status: "unauthenticated",
-            ...(advertisedAuthMethod
-              ? { type: advertisedAuthMethod.type, label: advertisedAuthMethod.name }
-              : {}),
-            ...(input.probeError.authAction === undefined
-              ? {}
-              : { action: input.probeError.authAction }),
-            ...(refusal === undefined ? {} : { refusal }),
-          }
-        : { status: "unknown" },
-    ...(input.probeError
-      ? { message: authenticationMessage ?? input.probeError.message }
-      : readiness.message
-        ? { message: readiness.message }
+  return withRegistryAvailableVersion(
+    input.inspection,
+    baseSnapshot({
+      ...input,
+      ...(input.inspection.status === "ready" && input.inspection.documentationUrl
+        ? { documentationUrl: input.inspection.documentationUrl }
         : {}),
-  });
+      installed: readiness.installed,
+      version: readiness.version,
+      // A failed discovery probe on a ready installation is a warning, not an
+      // outage: the agent binary is present and a real turn may still work
+      // (for example after the user completes authentication).
+      status: probeFailed ? "warning" : readiness.status,
+      auth: input.probe
+        ? {
+            // Discovery sessions and an empty auth-method list do not prove sign-in.
+            status: "unknown",
+            canLogout: input.probe.probe.sessionManagement.canLogout,
+            // The configured sign-in says how turns are billed: Gemini's
+            // "vertex-ai" bills a Google Cloud project per token.
+            ...(input.settings.authMethodId ? { type: input.settings.authMethodId } : {}),
+          }
+        : input.probeError?.reason === "authentication_failed"
+          ? {
+              status: "unauthenticated",
+              ...(advertisedAuthMethod
+                ? { type: advertisedAuthMethod.type, label: advertisedAuthMethod.name }
+                : {}),
+              ...(input.probeError.authAction === undefined
+                ? {}
+                : { action: input.probeError.authAction }),
+              ...(refusal === undefined ? {} : { refusal }),
+            }
+          : { status: "unknown" },
+      ...(input.probeError
+        ? { message: authenticationMessage ?? input.probeError.message }
+        : readiness.message
+          ? { message: readiness.message }
+          : {}),
+    }),
+  );
 }
 
 export const checkAcpRegistryProviderStatus = Effect.fn("AcpRegistryDriver.checkProviderStatus")(
@@ -976,7 +985,9 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
               : input;
           const provider = isCopilotInstance
             ? withCopilotLogin(confirmed, yield* Ref.get(copilotLogin))
-            : confirmed;
+            : effectiveConfig.agentId === "gemini" && confirmed.auth.status !== "unauthenticated"
+              ? withGeminiAuthSource(confirmed, readGeminiAuthSource(processEnvironment))
+              : confirmed;
           return yield* Option.isNone(runtimeCoordinator)
             ? Effect.succeed(provider)
             : Effect.all({

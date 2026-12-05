@@ -717,7 +717,7 @@ describe("the selected agent's status row", () => {
       "After it installs, choose Check again.",
     );
     expect(step.querySelector("code")?.textContent).toBe(
-      "curl -fsSL https://x.ai/cli/install.sh | bash",
+      "curl -fsSL https://x.ai/cli/unified/install.sh | bash",
     );
   });
 

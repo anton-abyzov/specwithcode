@@ -130,6 +130,14 @@ describe("boardColumn", () => {
       column: "active",
       reason: "ledger",
     });
+    expect(boardPlacement("unknown", { total: 3, done: 1 }, { ...none, finished: 1 })).toEqual({
+      column: "planned",
+      reason: "status",
+    });
+    expect(boardPlacement("unknown", { total: 3, done: 0 }, { ...none, blocked: 1 })).toEqual({
+      column: "active",
+      reason: "ledger",
+    });
     expect(boardPlacement("planned", { total: 3, done: 1 }, none)).toEqual({
       column: "planned",
       reason: "status",
@@ -212,7 +220,14 @@ describe("readProjectBoard", () => {
     const board = await readProjectBoard(root, { now: NOW });
     const card = (id: string) => board.cards.find((entry) => entry.incrementId === id);
 
-    expect(board.counts).toEqual({ planned: 2, active: 1, review: 1, done: 1 });
+    expect(board.counts).toEqual({
+      planned: 2,
+      active: 1,
+      review: 1,
+      done: 1,
+      parked: 1,
+      needsFix: 0,
+    });
     expect(board.cards.map((entry) => entry.incrementId).toSorted()).toEqual([
       "0001-planned",
       "0002-active",
@@ -238,7 +253,9 @@ describe("readProjectBoard", () => {
     expect(card("0004-done")).toMatchObject({ column: "done", blocked: false });
     expect(card("0006-paused")).toMatchObject({
       column: "planned",
-      blocked: true,
+      blocked: false,
+      paused: true,
+      shelf: "parked",
       tasks: { total: 0, done: 0 },
       specPath: null,
     });
@@ -274,7 +291,14 @@ describe("readProjectBoard", () => {
 
     const board = await readProjectBoard(root, { now: NOW, query: "LOGIN 0001" });
     expect(board.cards.map((entry) => entry.incrementId)).toEqual(["0001-login-form"]);
-    expect(board.counts).toEqual({ planned: 0, active: 1, review: 0, done: 0 });
+    expect(board.counts).toEqual({
+      planned: 0,
+      active: 1,
+      review: 0,
+      done: 0,
+      parked: 0,
+      needsFix: 0,
+    });
     expect((await readProjectBoard(root, { now: NOW, query: "billing form" })).cards).toEqual([]);
   });
 
@@ -308,7 +332,7 @@ describe("readProjectBoard", () => {
     roots.push(root);
     expect(await readProjectBoard(root, { now: NOW })).toEqual({
       cards: [],
-      counts: { planned: 0, active: 0, review: 0, done: 0 },
+      counts: { planned: 0, active: 0, review: 0, done: 0, parked: 0, needsFix: 0 },
       detail: true,
       notDone: 0,
     });
@@ -338,7 +362,14 @@ describe("readProjectBoard", () => {
     const warm = await readProjectBoard(root, { now: NOW });
     const warmMs = performance.now() - startedWarm;
 
-    expect(cold.counts).toEqual({ planned: 0, active: 150, review: 0, done: 1_350 });
+    expect(cold.counts).toEqual({
+      planned: 0,
+      active: 150,
+      review: 0,
+      done: 1_350,
+      parked: 0,
+      needsFix: 0,
+    });
     expect(cold.cards).toHaveLength(180);
     expect(warm).toEqual(cold);
     expect(coldMs).toBeLessThan(COLD_MS);
@@ -385,7 +416,14 @@ describe("readProjectBoard", () => {
     const warm = await readProjectBoard(root, { now: NOW, cacheDir });
     const warmMs = performance.now() - startedWarm;
 
-    expect(cold.counts).toEqual({ planned: 0, active: 150, review: 0, done: 1_350 });
+    expect(cold.counts).toEqual({
+      planned: 0,
+      active: 150,
+      review: 0,
+      done: 1_350,
+      parked: 0,
+      needsFix: 0,
+    });
     expect(cold.notDone).toBe(150);
     expect(cold.cards).toHaveLength(180);
     expect(cold.cards.filter((card) => card.source !== undefined)).toMatchObject([
@@ -456,6 +494,98 @@ describe("readProjectBoard", () => {
     });
   });
 
+  it("shelves backlog and paused increments, and a fix-first pause under Needs fix", async () => {
+    const root = await project();
+    await increment(root, "0001-next", { status: "planned", tasks: 2 });
+    await increment(root, "0002-old", {
+      status: "backlog",
+      tasks: 2,
+      ledger: [event("T-01", "done", { evidence: "abc1234" })],
+    });
+    await increment(root, "0003-deferred", {
+      status: "paused",
+      tasks: 2,
+      metadata: { pausedReason: "Long-horizon: idle since November" },
+    });
+    await increment(root, "0004-review-high", {
+      status: "paused",
+      tasks: 2,
+      metadata: { pausedReason: "Fix first: closing review high at a.ts:12" },
+      ledger: [event("T-01", "block", { note: "needs the fix" })],
+    });
+    await increment(root, "0005-kind", {
+      status: "paused",
+      metadata: { pauseKind: "fix-first", pausedReason: "see the review" },
+    });
+    await increment(root, "0006-kind-wins", {
+      status: "paused",
+      metadata: { pauseKind: "deferred", pausedReason: "Fix first: settled since" },
+    });
+    await increment(root, "0007-closed", {
+      status: "completed",
+      metadata: { pausedReason: "Fix first: long fixed" },
+    });
+    await increment(root, "0008-stuck", {
+      status: "active",
+      tasks: 2,
+      ledger: [event("T-01", "block", { note: "waiting" })],
+    });
+
+    const board = await readProjectBoard(root, { now: NOW });
+    const shelf = (id: string) => board.cards.find((entry) => entry.incrementId === id)?.shelf;
+    expect(shelf("0001-next")).toBeUndefined();
+    expect(shelf("0002-old")).toBe("parked");
+    expect(shelf("0003-deferred")).toBe("parked");
+    expect(shelf("0004-review-high")).toBe("needsFix");
+    expect(shelf("0005-kind")).toBe("needsFix");
+    expect(shelf("0006-kind-wins")).toBe("parked");
+    expect(shelf("0007-closed")).toBeUndefined();
+    expect(shelf("0008-stuck")).toBeUndefined();
+    // Shelved cards stay inside `planned`, where an older client lists them.
+    expect(board.counts).toEqual({
+      planned: 6,
+      active: 1,
+      review: 0,
+      done: 1,
+      parked: 3,
+      needsFix: 2,
+    });
+    // Blocked is a blocked task on work that is not parked, and nothing else.
+    expect(board.cards.filter((entry) => entry.blocked).map((entry) => entry.incrementId)).toEqual([
+      "0008-stuck",
+    ]);
+    expect(board.cards.find((entry) => entry.incrementId === "0004-review-high")).toMatchObject({
+      column: "planned",
+      paused: true,
+      blocked: false,
+      blockedTasks: 1,
+    });
+  });
+
+  it("moves an increment to Active by its ledger only while work is live", async () => {
+    const root = await project();
+    await increment(root, "0001-history", {
+      status: "unknown",
+      tasks: 3,
+      ledger: [event("T-01", "done", { evidence: "abc1234" })],
+    });
+    await increment(root, "0002-blocked", {
+      status: "unknown",
+      tasks: 3,
+      ledger: [event("T-01", "block", { note: "waiting" })],
+    });
+    expect(await cardOf(root, "0001-history")).toMatchObject({
+      column: "planned",
+      columnReason: "status",
+      tasks: { done: 1, finished: 1 },
+    });
+    expect(await cardOf(root, "0002-blocked")).toMatchObject({
+      column: "active",
+      columnReason: "ledger",
+      blocked: true,
+    });
+  });
+
   it("drops a claim from Active once its lease ends, with no file change", async () => {
     const root = await project();
     await increment(root, "0001-claimed", {
@@ -509,7 +639,9 @@ describe("readProjectBoard", () => {
       column: "planned",
       columnReason: "status",
       paused: true,
-      blocked: true,
+      // A pause is not a block: the card is parked, off the Blocked count.
+      blocked: false,
+      shelf: "parked",
       blockedTasks: 0,
       tasks: { total: 2, done: 2 },
     });
@@ -534,7 +666,8 @@ describe("readProjectBoard", () => {
     });
     expect(await cardOf(root, "0001-stuck")).toMatchObject({
       column: "planned",
-      blocked: true,
+      blocked: false,
+      shelf: "parked",
       paused: true,
       pausedReason: "Waiting on keys",
       blockedTasks: 2,

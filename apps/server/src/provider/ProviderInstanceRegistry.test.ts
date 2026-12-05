@@ -676,8 +676,11 @@ describe("ProviderInstanceRegistry — all drivers slice", () => {
       expect(openCode?.driverKind).toBe(openCodeDriverKind);
       expect(codex?.displayName).toBe("Codex");
       expect(claude?.displayName).toBe("Claude");
-      expect(cursor?.displayName).toBe("Cursor");
-      expect(grok?.displayName).toBe("Grok");
+      // "Cursor" and "Grok" are those drivers' former default names, as an older
+      // Add provider dialog saved them: they read as unset, so the instance takes
+      // the current name, Grok Build (1639).
+      expect(cursor?.displayName).toBeUndefined();
+      expect(grok?.displayName).toBeUndefined();
       expect(openCode?.displayName).toBe("OpenCode");
 
       // Every instance owns its own set of closures — no sharing across

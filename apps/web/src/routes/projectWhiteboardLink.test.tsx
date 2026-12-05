@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 // The real project route, page, panel and viewer guard, with the URL moving.
 import { container, root, shell, state } from "../components/studio/ProjectWorkspace.test-fixtures";
-import { ViewerOverlayRouteGuard } from "../components/ViewerOverlayHost";
+import { ViewerOverlayRouteGuard } from "../components/ViewerOverlayRouteGuard";
 import { useViewerOverlayStore } from "../viewerOverlayStore";
 import { Route } from "./projects.$projectKey";
 

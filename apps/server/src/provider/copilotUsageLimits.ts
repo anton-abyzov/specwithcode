@@ -58,8 +58,13 @@ const GH_ENVIRONMENT_TOKEN_KEYS = [
 ] as const;
 const HTTP_TIMEOUT = "10 seconds";
 const GH_TIMEOUT_MS = 5_000;
-/** How long one read is reused before GitHub is asked again. */
-export const COPILOT_USAGE_CACHE_TTL_MS = 5 * 60 * 1_000;
+/**
+ * How long one read is reused before GitHub is asked again. Well under
+ * FALLBACK_USAGE_MAX_AGE_MS (five minutes): with both at five a reused reading
+ * turned "usage unknown" the moment its reuse ended, before any check could
+ * replace it, and Copilot reviewers were passed over.
+ */
+export const COPILOT_USAGE_CACHE_TTL_MS = 2 * 60 * 1_000;
 
 const OptionalNumber = Schema.optional(Schema.NullOr(Schema.Number));
 const OptionalBoolean = Schema.optional(Schema.NullOr(Schema.Boolean));

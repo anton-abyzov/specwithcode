@@ -5,7 +5,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import { MODEL_TRACK_LABELS } from "@specweave-studio/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { FULL_DISK_ACCESS_UNLOCKS, fullDiskAccessRiskLine } from "@specweave-studio/contracts";
 
@@ -20,7 +20,15 @@ import { onboardingAgentUses } from "../onboarding/providerReadiness.logic";
 import { CHAT_OPTION_LABELS, DATE_BUCKETS, THREAD_TONE_LABELS } from "../studio/shellModel";
 import { MACHINE_LABEL_PHRASES } from "../studio/machineLabels";
 import { MACHINE_ROW_REASONS } from "../studio/machineRowState";
-import { matchLocale, resolveLocale, resolveSystemLocale, SUPPORTED_LOCALES, translate } from ".";
+import {
+  loadLocaleCatalogs,
+  LOCALE_STORAGE_KEY,
+  matchLocale,
+  resolveLocale,
+  resolveSystemLocale,
+  SUPPORTED_LOCALES,
+  translate,
+} from ".";
 import { de } from "./messages/de";
 import { en, type MessageKey } from "./messages/en";
 import { es } from "./messages/es";
@@ -60,6 +68,9 @@ const placeholders = (message: string | Readonly<Record<string, string>>) => {
   const texts = typeof message === "string" ? [message] : Object.values(message);
   return new Set(texts.flatMap((text) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1])));
 };
+
+// Languages other than English load on demand; have them all ready for these checks.
+beforeAll(() => Promise.all(SUPPORTED_LOCALES.map(loadLocaleCatalogs)));
 
 describe("locale matching", () => {
   it("maps browser tags to supported languages", () => {
@@ -248,6 +259,66 @@ describe("language preference", () => {
     expect(t("wizard.title")).toBe("Настройка SpecWithCode");
     setLocalePreference("system");
     expect(t("wizard.title")).toBe(translate(getLocale(), "wizard.title"));
+  });
+});
+
+describe("language loading", () => {
+  // Each check imports a fresh copy, so no language starts out loaded.
+  const freshI18n = async () => {
+    vi.resetModules();
+    return import(".");
+  };
+
+  afterEach(() => {
+    window.localStorage.removeItem(LOCALE_STORAGE_KEY);
+    vi.resetModules();
+  });
+
+  it("keeps English in the startup bundle and fetches the language on screen", async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, "fr");
+    const i18n = await freshI18n();
+    expect(i18n.isLocaleCatalogLoaded("en")).toBe(true);
+    // English shows until French has loaded.
+    expect(i18n.getLocalePreference()).toBe("fr");
+    expect(i18n.getLocale()).toBe("en");
+    expect(i18n.isLocaleCatalogLoaded("fr")).toBe(false);
+    expect(i18n.isLocaleCatalogLoaded("de")).toBe(false);
+    await i18n.whenLocaleReady();
+    expect(i18n.getLocale()).toBe("fr");
+    expect(i18n.isLocaleCatalogLoaded("fr")).toBe(true);
+    expect(i18n.t("wizard.title")).toBe(fr["wizard.title"]);
+    expect(i18n.txNow("Settings")).toBe(frPhrases["Settings"]);
+    expect(i18n.isLocaleCatalogLoaded("de")).toBe(false);
+  });
+
+  it("switches language only once its text has loaded", async () => {
+    const i18n = await freshI18n();
+    expect(i18n.getLocale()).toBe("en");
+    const seen: string[] = [];
+    const unsubscribe = i18n.subscribeLocale(() => seen.push(i18n.getLocale()));
+    i18n.setLocalePreference("de");
+    expect(i18n.getLocalePreference()).toBe("de");
+    expect(i18n.getLocale()).toBe("en");
+    expect(document.documentElement.lang).toBe("en");
+    await i18n.whenLocaleReady();
+    unsubscribe();
+    expect(i18n.getLocale()).toBe("de");
+    expect(document.documentElement.lang).toBe("de");
+    expect(i18n.t("wizard.title")).toBe(de["wizard.title"]);
+    expect(i18n.txNow("Settings")).toBe("Einstellungen");
+    expect(seen.at(-1)).toBe("de");
+    i18n.setLocalePreference("en");
+    expect(i18n.getLocale()).toBe("en");
+  });
+
+  it("applies the last of several quick switches", async () => {
+    const i18n = await freshI18n();
+    i18n.setLocalePreference("ja");
+    i18n.setLocalePreference("ko");
+    await i18n.whenLocaleReady();
+    expect(i18n.getLocale()).toBe("ko");
+    expect(i18n.t("wizard.title")).toBe(ko["wizard.title"]);
+    i18n.setLocalePreference("en");
   });
 });
 

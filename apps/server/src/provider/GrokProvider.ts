@@ -1,6 +1,7 @@
 import { teamRulesHoldRefusal } from "@specweave-studio/shared/teamRules";
 import { currentTeamRules } from "../teamRules/TeamRules.ts";
 import {
+  GROK_BUILD_PROVIDER_NAME,
   type CustomModelSetting,
   type GrokSettings,
   type ModelCapabilities,
@@ -45,10 +46,12 @@ import {
   resolveGrokAcpBaseModelId,
 } from "./acp/GrokAcpSupport.ts";
 import { sessionModelStateFromInitialize } from "./acp/AcpRuntimeModel.ts";
+import { grokUsageResponseToLimits } from "./grokUsageLimits.ts";
+import { makeUnavailableUsageLimits } from "./providerUsageLimits.ts";
 import { discoverGrokSkills } from "./Drivers/GrokSkills.ts";
 
 const GROK_PRESENTATION = {
-  displayName: "Grok",
+  displayName: GROK_BUILD_PROVIDER_NAME,
   supportsConversationRollback: false,
   showInteractionModeToggle: false,
   supportedRuntimeModes: GROK_SUPPORTED_RUNTIME_MODES,
@@ -62,10 +65,25 @@ const VERSION_PROBE_TIMEOUT_MS = 4_000;
 const GROK_ACP_INITIALIZE_TIMEOUT_MS = 8_000;
 const GROK_API_KEY_ENV = "XAI_API_KEY";
 
+/**
+ * What people read for a Grok model. The CLI's own default model carries the
+ * provider's name (`grok-build`, "Grok Build"), and beside a provider that is
+ * now called Grok Build a thread would read "Grok Build · Grok Build". It is
+ * shown as "Default" wherever the list comes from; the slug never changes.
+ */
+export function grokModelDisplayName(slug: string, reported: string): string {
+  const sameAsProvider = (value: string) =>
+    value
+      .trim()
+      .replace(/[-_\s]+/g, " ")
+      .toLowerCase() === GROK_BUILD_PROVIDER_NAME.toLowerCase();
+  return slug === GROK_DEFAULT_MODEL_SLUG || sameAsProvider(reported) ? "Default" : reported;
+}
+
 const GROK_BUILT_IN_MODELS: ReadonlyArray<ServerProviderModel> = [
   {
     slug: GROK_DEFAULT_MODEL_SLUG,
-    name: "Grok Build",
+    name: grokModelDisplayName(GROK_DEFAULT_MODEL_SLUG, GROK_DEFAULT_MODEL_SLUG),
     isCustom: false,
     capabilities: EMPTY_CAPABILITIES,
   },
@@ -233,7 +251,7 @@ export function buildGrokModelsFromSessionModelState(
     return [
       {
         slug,
-        name: model.name.trim() || slug,
+        name: grokModelDisplayName(slug, model.name.trim() || slug),
         isCustom: false,
         ...(model.modelId.trim() === currentModelId ? { isDefault: true } : {}),
         capabilities: buildGrokModelCapabilities(model),
@@ -279,7 +297,7 @@ export function parseGrokModelsCliOutput(output: string): GrokModelsCliOutput {
     seen.add(slug);
     models.push({
       slug,
-      name: displayNameFromGrokModelSlug(slug),
+      name: grokModelDisplayName(slug, displayNameFromGrokModelSlug(slug)),
       isCustom: false,
       ...(/\(default\)/i.test(bullet[2] ?? "") ? { isDefault: true } : {}),
       capabilities: EMPTY_CAPABILITIES,
@@ -311,6 +329,66 @@ const runGrokCliCommand = (
       }),
     );
   });
+
+const decodeUnifiedUsage = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      status: Schema.Literal("ok"),
+      usedPercent: Schema.Finite,
+      period: Schema.String,
+      resetsAt: Schema.optional(Schema.NullOr(Schema.String)),
+    }),
+  ),
+);
+const decodeUnifiedIdentity = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      isAuthenticated: Schema.Literal(true),
+      userInfo: Schema.Struct({ email: Schema.String }),
+    }),
+  ),
+);
+
+export const readUnifiedGrokAccount = Effect.fn("readUnifiedGrokAccount")(function* (
+  settings: GrokSettings,
+  environment: NodeJS.ProcessEnv,
+) {
+  const checkedAt = DateTime.formatIso(yield* DateTime.now);
+  const output = (args: string[]) =>
+    runGrokCliCommand(settings, args, environment).pipe(
+      Effect.timeout("10 seconds"),
+      Effect.map((result) => (result.code === 0 ? result.stdout : "")),
+      Effect.orElseSucceed(() => ""),
+    );
+  const [usage, identity] = yield* Effect.all(
+    [
+      output(["usage", "--json"]).pipe(Effect.map(decodeUnifiedUsage)),
+      output(["whoami", "--format", "json"]).pipe(Effect.map(decodeUnifiedIdentity)),
+    ],
+    { concurrency: 2 },
+  );
+  return {
+    email: Option.getOrUndefined(identity)?.userInfo.email,
+    usageLimits: Option.isSome(usage)
+      ? grokUsageResponseToLimits(
+          {
+            config: {
+              creditUsagePercent: usage.value.usedPercent,
+              currentPeriod: {
+                type: usage.value.period.toUpperCase(),
+                end: usage.value.resetsAt ?? undefined,
+              },
+            },
+          },
+          checkedAt,
+        )
+      : makeUnavailableUsageLimits({
+          checkedAt,
+          reason: "probeFailed",
+          message: "Grok could not read usage limits.",
+        }),
+  };
+});
 
 const decodeAvailableCommands = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown));
 const decodeAvailableCommand = Schema.decodeUnknownOption(

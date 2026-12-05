@@ -231,7 +231,10 @@ it.effect.skipIf(CLI === null)(
         const events = NodeFS.readFileSync(NodePath.join(repo.increment, "ledger.jsonl"), "utf8")
           .trim()
           .split("\n")
-          .map((line) => JSON.parse(line) as { t: string; e: string; by: string; note?: string });
+          .map((line) => JSON.parse(line) as { t: string; e: string; by: string; note?: string })
+          // SpecWeave 3.2 starts a planned increment on its first claim and
+          // records that as an increment-wide status event; older CLIs write none.
+          .filter((event) => event.t !== "*");
         expect(events.map((event) => [event.t, event.e, event.by])).toEqual([
           ["T-01", "claim", agent],
           ["T-01", "block", agent],

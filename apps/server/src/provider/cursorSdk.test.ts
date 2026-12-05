@@ -19,7 +19,7 @@ const dir = mkdtempSync(join(tmpdir(), "cursor-sdk-stub-"));
 const stub = join(dir, "stub.cjs");
 writeFileSync(
   stub,
-  "module.exports = { Agent: {}, AuthenticationError: class {}, createAgentPlatform: () => ({}), Cursor: {}, CursorSdkError: class {}, InMemoryCredentialStore: class {} };",
+  "globalThis.__cursorSdkStubLoads = (globalThis.__cursorSdkStubLoads ?? 0) + 1; module.exports = { Agent: {}, AuthenticationError: class {}, createAgentPlatform: () => ({}), Cursor: {}, CursorSdkError: class {}, InMemoryCredentialStore: class {} };",
 );
 registerHooks({
   resolve(specifier, context, next) {
@@ -30,8 +30,22 @@ registerHooks({
   },
 });
 
-const { isCursorShellSpawnFailure } = await import(${JSON.stringify(cursorSdkUrl)});
+const { cursorSdk, isCursorShellSpawnFailure } = await import(${JSON.stringify(cursorSdkUrl)});
 const mode = process.argv[1];
+
+if (mode === "lazy") {
+  const beforeFirstUse = globalThis.__cursorSdkStubLoads ?? 0;
+  const first = cursorSdk();
+  const second = cursorSdk();
+  console.log(
+    JSON.stringify({
+      beforeFirstUse,
+      afterUse: globalThis.__cursorSdkStubLoads,
+      sameModule: first === second,
+    }),
+  );
+  process.exit(0);
+}
 const missingCwd = join(tmpdir(), "studio-missing-cwd-" + process.pid);
 
 if (mode === "predicate") {
@@ -145,6 +159,18 @@ function runProbe(mode: string): Promise<{ code: number | null; stdout: string; 
     });
   });
 }
+
+describe("cursorSdk", () => {
+  it("loads the SDK on first use, once", async () => {
+    const result = await runProbe("lazy");
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({
+      beforeFirstUse: 0,
+      afterUse: 1,
+      sameModule: true,
+    });
+  });
+});
 
 describe("isCursorShellSpawnFailure", () => {
   it("matches only Cursor's shell wrapper", async () => {

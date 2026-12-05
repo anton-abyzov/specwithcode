@@ -223,6 +223,9 @@ describe("recent folders", () => {
     const stored = ["/a", "/b", "/c", "/d", "/e"];
     expect(withRecentFolder(stored, "/c/")).toEqual(["/c/", "/a", "/b", "/d", "/e"]);
     expect(withRecentFolder(stored, "/f")).toEqual(["/f", "/a", "/b", "/c", "/d"]);
+    // A folder named with a trailing space is remembered as it is (1642).
+    expect(withRecentFolder([], "/Users/me/trip notes ")).toEqual(["/Users/me/trip notes "]);
+    expect(withRecentFolder(stored, "  ")).toEqual(stored);
     expect(withRecentFolder(stored, "  ")).toEqual(stored);
   });
 });

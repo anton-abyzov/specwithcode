@@ -51,6 +51,7 @@ import {
   type FinishedFolderFacts,
   type FinishedWorktreeDecision,
   type FinishedWorktreeNeed,
+  isChatWorktreeDependenciesPrunable,
 } from "./finishedWorktrees.ts";
 import * as GitManager from "./git/GitManager.ts";
 import {
@@ -573,6 +574,7 @@ export const makeWorktreeCleanupSweep = Effect.fn("WorktreeCleanupSweep.make")(f
         ? null
         : {
             heads: heads.map((chat) => ({ title: chat.title, state: stateOf(chat) })),
+            anyOpen: group.chats.some((chat) => stateOf(chat) === "open"),
             notQuiet:
               group.chats.find((chat) => !storageCleanupThreadIdle(chat, ctx.now))?.title ?? null,
             newestActivityAt: activity.includes(null) ? null : newestFinite(activity),
@@ -636,6 +638,7 @@ export const makeWorktreeCleanupSweep = Effect.fn("WorktreeCleanupSweep.make")(f
     return {
       group,
       decision,
+      dependenciesPrunable: isChatWorktreeDependenciesPrunable(facts(), rules, ctx.now),
       members,
       liveness: live.key,
       chatBranch,
@@ -657,7 +660,13 @@ export const makeWorktreeCleanupSweep = Effect.fn("WorktreeCleanupSweep.make")(f
   });
 
   const failures = new WorktreeRemovalFailures(config.stateDir);
-  const { copyMedia, discardEvidence, removeMembers } = makeRemoval({
+  const {
+    copyMedia,
+    discardEvidence,
+    removeMembers,
+    hasPrunableDependencies,
+    pruneIdleDependencies,
+  } = makeRemoval({
     git,
     gitManager,
     fs,
@@ -742,27 +751,31 @@ export const makeWorktreeCleanupSweep = Effect.fn("WorktreeCleanupSweep.make")(f
       }
       last = afterCopy;
     }
-    const liveness = last.liveness;
-    const stillFree = Effect.gen(function* () {
-      if (
-        options.sharedWithAnotherInstance !== undefined &&
-        (yield* options.sharedWithAnotherInstance)
-      )
-        return false;
-      const snapshot = yield* readThreads();
-      const groups = yield* readGroups(snapshot.threads, yield* settingsService.getSettings);
-      const group = groups.find((entry) => entry.key === first.group.key);
-      if (group === undefined) return false;
-      const live = yield* readLive(group, {
-        ...ctx,
-        bindings: yield* readBindings,
-        projects: snapshot.projects,
-        processCwds: yield* readProcessCwds,
-      });
-      return live.key === liveness;
-      // Anything unreadable counts as changed.
-    }).pipe(Effect.orElseSucceed(() => false));
-    const removal = yield* removeMembers(last, stillFree, evidence);
+    const makeStillFree = (key: string, liveness: string, sweepCtx: SweepContext) =>
+      Effect.gen(function* () {
+        if (
+          options.sharedWithAnotherInstance !== undefined &&
+          (yield* options.sharedWithAnotherInstance)
+        )
+          return false;
+        const snapshot = yield* readThreads();
+        const groups = yield* readGroups(snapshot.threads, yield* settingsService.getSettings);
+        const group = groups.find((entry) => entry.key === key);
+        if (group === undefined) return false;
+        const live = yield* readLive(group, {
+          ...sweepCtx,
+          bindings: yield* readBindings,
+          projects: snapshot.projects,
+          processCwds: yield* readProcessCwds,
+        });
+        return live.key === liveness;
+        // Anything unreadable counts as changed.
+      }).pipe(Effect.orElseSucceed(() => false));
+    const removal = yield* removeMembers(
+      last,
+      makeStillFree(first.group.key, last.liveness, ctx),
+      evidence,
+    );
     if (removal.stopped !== null) {
       // Nothing went and Git was never asked, so the copies made for this
       // removal are not needed. After any attempt they stay: Git may have
@@ -796,6 +809,85 @@ export const makeWorktreeCleanupSweep = Effect.fn("WorktreeCleanupSweep.make")(f
       threadIds: [...last.group.chats, ...last.group.deleted].map((chat) => chat.id),
     });
     return last.decision;
+  });
+
+  /**
+   * Re-checks a kept finished chat worktree under the workspace lease and
+   * prunes only its verified gitignored `node_modules` directories.
+   */
+  const applyDependencyPrune = Effect.fn("WorktreeCleanupSweep.applyDependencyPrune")(function* (
+    first: Assessment,
+    ctx: SweepContext,
+  ) {
+    if (
+      options.sharedWithAnotherInstance !== undefined &&
+      (yield* options.sharedWithAnotherInstance)
+    )
+      return 0;
+    const settings = yield* settingsService.getSettings;
+    const snapshot = yield* readThreads();
+    const groups = yield* readGroups(snapshot.threads, settings);
+    const group = groups.find((entry) => entry.key === first.group.key);
+    if (group === undefined) return 0;
+    const freshCtx: SweepContext = {
+      ...ctx,
+      settings,
+      bindings: yield* readBindings,
+      projects: snapshot.projects,
+      processCwds: yield* readProcessCwds,
+    };
+    const again = yield* assess(group, freshCtx, first);
+    if (
+      again === null ||
+      again.decision.action !== "keep" ||
+      !again.dependenciesPrunable ||
+      again.liveness !== first.liveness
+    )
+      return 0;
+    const stillFree = Effect.gen(function* () {
+      if (
+        options.sharedWithAnotherInstance !== undefined &&
+        (yield* options.sharedWithAnotherInstance)
+      )
+        return false;
+      const latestSettings = yield* settingsService.getSettings;
+      const latestSnapshot = yield* readThreads();
+      const latestGroups = yield* readGroups(latestSnapshot.threads, latestSettings);
+      const latestGroup = latestGroups.find((entry) => entry.key === first.group.key);
+      if (
+        latestGroup === undefined ||
+        latestGroup.chats.length === 0 ||
+        latestGroup.deleted.length > 0
+      )
+        return false;
+      const latestProjectIds = new Set<ProjectId>(latestGroup.chats.map((chat) => chat.projectId));
+      const latestRules = folderRules(latestSettings, latestProjectIds);
+      if (
+        !latestRules.worktreeOnMerge &&
+        !latestRules.removeResolvedWorktrees &&
+        !latestRules.worktreeOnDelete &&
+        !latestRules.worktreeUnchanged &&
+        latestRules.worktreeAfterDays === null
+      )
+        return false;
+      const live = yield* readLive(latestGroup, {
+        ...freshCtx,
+        settings: latestSettings,
+        bindings: yield* readBindings,
+        projects: latestSnapshot.projects,
+        processCwds: yield* readProcessCwds,
+      });
+      if (latestGroup.chats.some((chat) => live.stateOf(chat) === "open")) return false;
+      return live.key === again.liveness;
+    }).pipe(Effect.orElseSucceed(() => false));
+    const pruned = yield* pruneIdleDependencies(again, stillFree);
+    if (pruned > 0)
+      yield* Effect.logInfo("storage cleanup pruned idle chat worktree dependencies", {
+        folder: first.group.folder,
+        pruned,
+        threadIds: [...again.group.chats, ...again.group.deleted].map((chat) => chat.id),
+      });
+    return pruned;
   });
 
   const runSweep = Effect.fn("WorktreeCleanupSweep.run")(function* (
@@ -868,15 +960,17 @@ export const makeWorktreeCleanupSweep = Effect.fn("WorktreeCleanupSweep.make")(f
         }
         // A folder Git could not remove says so until it is gone; it is not
         // tried again while Git has no registration to remove it by.
+        let failureStands = false;
         const failure = failures.get(group.key);
         if (failure !== undefined) {
           const stands = removalFailureStands(failure, {
             registrationBroken: assessment.members.some((state) => state.registration !== null),
             now,
           });
-          if (stands)
+          if (stands) {
+            failureStands = true;
             decision = { action: "keep", reason: "unknown", detail: removalFailureDetail(failure) };
-          else if (mode === "apply") failures.clear(group.key);
+          } else if (mode === "apply") failures.clear(group.key);
         }
         if (mode === "apply" && decision.action === "remove") {
           const leasePaths = [...new Set([group.folder, group.key])].sort();
@@ -885,6 +979,18 @@ export const makeWorktreeCleanupSweep = Effect.fn("WorktreeCleanupSweep.make")(f
             applyRemoval(assessment, ctx),
           );
           if (decision.action === "remove") removed.push({ path: group.folder, bytes });
+        } else if (
+          mode === "apply" &&
+          decision.action === "keep" &&
+          !failureStands &&
+          assessment.dependenciesPrunable &&
+          (yield* hasPrunableDependencies(assessment))
+        ) {
+          const leasePaths = [...new Set([group.folder, group.key])].sort();
+          yield* leasePaths.reduceRight(
+            (effect, leasePath) => withWorkspaceLease(leasePath, effect),
+            applyDependencyPrune(assessment, ctx),
+          );
         }
         return { assessment, decision, bytes };
       }).pipe(

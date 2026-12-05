@@ -1,4 +1,9 @@
-import { GrokSettings, ProviderDriverKind } from "@specweave-studio/contracts";
+import {
+  GROK_BUILD_PROVIDER_NAME,
+  GrokSettings,
+  ProviderDriverKind,
+  savedProviderDisplayName,
+} from "@specweave-studio/contracts";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -21,6 +26,7 @@ import {
   buildInitialGrokProviderSnapshot,
   checkGrokProviderStatus,
   enrichGrokSnapshot,
+  readUnifiedGrokAccount,
 } from "../GrokProvider.ts";
 import { readGrokAccount } from "../grokUsageLimits.ts";
 import { makeManagedServerProvider } from "../makeManagedServerProvider.ts";
@@ -44,12 +50,10 @@ import {
   makeProviderSnapshotSettingsSource,
   type ProviderSnapshotSettings,
 } from "../providerUpdateSettings.ts";
+import { preferredGrokBinaryPath } from "../grokBinaryPreference.ts";
 const decodeGrokSettings = Schema.decodeSync(GrokSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("grok");
-// npm's `latest` tracks Grok's stable channel, the one `grok update` installs
-// by default, so the registry stays the source for "latest".
-const GROK_NPM_PACKAGE = "@xai-official/grok";
 // `grok update` finds the installer that owns the binary itself, so the
 // resolved executable is its own updater. It installs under `GROK_HOME`, so it
 // runs with the instance's environment. No executable means nothing to update,
@@ -60,16 +64,16 @@ const UPDATE: ProviderMaintenanceCapabilitiesResolver = {
       context
         ? makeProviderMaintenanceCapabilities({
             provider: DRIVER_KIND,
-            packageName: GROK_NPM_PACKAGE,
+            packageName: null,
             updateExecutable: context.resolvedCommandPath,
-            updateArgs: ["update"],
+            updateArgs: ["update", "--channel", "unified"],
             updateLockKey: "grok",
             platform: context.platform,
             env: context.env,
           })
         : makeManualOnlyProviderMaintenanceCapabilities({
             provider: DRIVER_KIND,
-            packageName: GROK_NPM_PACKAGE,
+            packageName: null,
           }),
     ),
 };
@@ -89,13 +93,22 @@ export type GrokDriverEnv =
 export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv> = {
   driverKind: DRIVER_KIND,
   metadata: {
-    displayName: "Grok",
+    displayName: GROK_BUILD_PROVIDER_NAME,
     supportsMultipleInstances: true,
   },
   configSchema: GrokSettings,
   defaultConfig: (): GrokSettings => decodeGrokSettings({}),
-  create: ({ instanceId, displayName, accentColor, environment, enabled, config }) =>
+  create: ({
+    instanceId,
+    displayName: savedName,
+    accentColor,
+    environment,
+    enabled,
+    config: configured,
+  }) =>
     Effect.gen(function* () {
+      // "Grok" saved by an older Add provider dialog is the former default, not a chosen name.
+      const displayName = savedProviderDisplayName(DRIVER_KIND, savedName);
       const crypto = yield* Crypto.Crypto;
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const httpClient = yield* HttpClient.HttpClient;
@@ -104,6 +117,15 @@ export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv> = {
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const { cwd } = yield* ServerConfig.ServerConfig;
       const processEnv = mergeProviderInstanceEnvironment(environment);
+      // A plain `grok` that resolves to an app-pinned agent copy runs Grok's own install,
+      // the one `grok update` keeps current (see grokBinaryPreference.ts).
+      const config: GrokSettings = {
+        ...configured,
+        binaryPath: yield* preferredGrokBinaryPath(configured.binaryPath, processEnv).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+        ),
+      };
       const continuationIdentity = defaultProviderContinuationIdentity({
         driverKind: DRIVER_KIND,
         instanceId,
@@ -148,15 +170,24 @@ export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv> = {
 
       const checkProvider = checkGrokProviderStatus(effectiveConfig, processEnv, cwd).pipe(
         Effect.flatMap((snapshot) =>
-          effectiveConfig.enabled && snapshot.installed && snapshot.auth.status === "authenticated"
-            ? readGrokAccount(processEnv).pipe(
-                Effect.map(({ email, usageLimits }) => ({
-                  ...snapshot,
-                  auth: email ? { ...snapshot.auth, email } : snapshot.auth,
-                  usageLimits,
-                })),
-              )
-            : Effect.succeed(snapshot),
+          Effect.gen(function* () {
+            if (
+              !effectiveConfig.enabled ||
+              !snapshot.installed ||
+              snapshot.auth.status !== "authenticated"
+            ) {
+              return snapshot;
+            }
+            const { email, usageLimits } =
+              snapshot.version?.startsWith("2.") && !processEnv.XAI_API_KEY?.trim()
+                ? yield* readUnifiedGrokAccount(effectiveConfig, processEnv)
+                : yield* readGrokAccount(processEnv);
+            return {
+              ...snapshot,
+              auth: email ? { ...snapshot.auth, email } : snapshot.auth,
+              usageLimits,
+            };
+          }),
         ),
         Effect.map(stampIdentity),
         Effect.provideService(HttpClient.HttpClient, httpClient),

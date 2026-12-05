@@ -7,7 +7,7 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
-import { AuthenticationError, Cursor, CursorSdkError } from "./cursorSdk.ts";
+import { cursorSdk } from "./cursorSdk.ts";
 
 export interface CursorSdkCatalogSnapshot {
   readonly user: SDKUser;
@@ -38,8 +38,8 @@ export class CursorSdkCatalog extends Context.Service<CursorSdkCatalog, CursorSd
 
 function isAuthenticationFailure(cause: unknown): boolean {
   return (
-    cause instanceof AuthenticationError ||
-    (cause instanceof CursorSdkError && cause.status === 401)
+    cause instanceof cursorSdk().AuthenticationError ||
+    (cause instanceof cursorSdk().CursorSdkError && cause.status === 401)
   );
 }
 
@@ -61,8 +61,8 @@ const sdkRequest = <A>(tryRequest: () => Promise<A>) =>
   });
 
 const liveProbes: CursorSdkCatalogProbes = {
-  readUser: (apiKey) => sdkRequest(() => Cursor.me({ apiKey })),
-  readModels: (apiKey) => sdkRequest(() => Cursor.models.list({ apiKey })),
+  readUser: (apiKey) => sdkRequest(() => cursorSdk().Cursor.me({ apiKey })),
+  readModels: (apiKey) => sdkRequest(() => cursorSdk().Cursor.models.list({ apiKey })),
 };
 
 export const makeCursorSdkCatalog = Effect.fn("CursorSdkCatalog.make")(function* (

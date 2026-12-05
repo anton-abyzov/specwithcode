@@ -7,6 +7,7 @@ With worktrees off, agents clone a project's repository to review or verify a pu
 Git clones at most three folders below these roots, whose `origin` is a registered project's repository (remote spellings are compared normalized):
 
 - `<home>/scratch`
+- Managed worktree folders, for stray full clones beside linked worktrees
 - `<project root>/scratch` and `<project root>/.artifacts` of every registered project
 
 Symlinks are not entered, `node_modules` is skipped and a clone's inside is not searched.
