@@ -5258,7 +5258,11 @@ function useChatViewState(props: ChatViewProps) {
       rememberCheckoutIsRepo(environmentId, gitStatusCwd, liveIsGitRepo);
     }
   }, [environmentId, gitStatusCwd, liveIsGitRepo]);
-  const isGitRepo = liveIsGitRepo ?? recallCheckoutIsRepo(environmentId, gitStatusCwd) ?? true;
+  // A project with no folder has no checkout: no Git, branch or worktree controls.
+  const folderlessProject = activeProject?.workspaceRoot === null && gitStatusCwd === null;
+  const isGitRepo = folderlessProject
+    ? false
+    : (liveIsGitRepo ?? recallCheckoutIsRepo(environmentId, gitStatusCwd) ?? true);
   // When context is enabled, keep a hidden, off-flow strip mounted so the composer
   // can measure whether its relocated controls fit. The visible chrome remains
   // content-driven: Git/environment context or controls that actually fit.
@@ -5502,6 +5506,7 @@ function useChatViewState(props: ChatViewProps) {
     isConnecting,
     isDraftHeroState,
     isGitRepo,
+    folderlessProject,
     isLocalDraftThread,
     isPhoneKeyboard,
     isPreparingWorktree,
@@ -10129,6 +10134,7 @@ export default function ChatView(props: ChatViewProps) {
     isConnecting,
     isDraftHeroState,
     isGitRepo,
+    folderlessProject,
     isLocalDraftThread,
     isPreparingWorktree,
     isResuming,
@@ -15609,7 +15615,7 @@ export default function ChatView(props: ChatViewProps) {
     threadId: activeThread.id,
     ...(draftId ? { draftId } : {}),
     activeProjectName: activeProject?.title,
-    activeProjectScripts: activeProject ? activeProjectScripts : undefined,
+    activeProjectScripts: activeProject && !folderlessProject ? activeProjectScripts : undefined,
     chatFolder:
       activeProject &&
       isScratchProject(
@@ -16832,8 +16838,9 @@ export default function ChatView(props: ChatViewProps) {
           onAddDevice={addDeviceSurface}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
-          diffAvailable={isServerThread && isGitRepo}
-          filesAvailable={activeProject !== null}
+          // Source control stays reachable: it offers to attach a folder.
+          diffAvailable={isServerThread && (isGitRepo || folderlessProject)}
+          filesAvailable={activeProject !== null && !folderlessProject}
           pullRequestAvailable={pullRequestSurfaceAvailable}
           pullRequestsAvailable={pullRequestsSurfaceAvailable}
           deviceAvailable={activeThreadTarget !== null}
@@ -16890,8 +16897,8 @@ export default function ChatView(props: ChatViewProps) {
             onAddDevice={addDeviceSurface}
             browserAvailable={canOperatePreview && browserAvailable}
             terminalAvailable={activeProject !== null && canOperateTerminal}
-            diffAvailable={isServerThread && isGitRepo}
-            filesAvailable={activeProject !== null}
+            diffAvailable={isServerThread && (isGitRepo || folderlessProject)}
+            filesAvailable={activeProject !== null && !folderlessProject}
             pullRequestAvailable={pullRequestSurfaceAvailable}
             pullRequestsAvailable={pullRequestsSurfaceAvailable}
             deviceAvailable={activeThreadTarget !== null}

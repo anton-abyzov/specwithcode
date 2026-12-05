@@ -509,6 +509,23 @@ describe("Detach folder (1646)", () => {
   });
 });
 
+describe("project with no folder (1646)", () => {
+  afterEach(() => {
+    (project as { workspaceRoot: string | null }).workspaceRoot = "/scratch/atlas";
+  });
+  it("offers no worktrees or SpecWeave setup until a folder is attached", async () => {
+    await render("general", true, { kind: "code" });
+    expect(container.querySelector("[data-use-worktrees]")).not.toBeNull();
+    const withFolder = container.textContent ?? "";
+    (project as { workspaceRoot: string | null }).workspaceRoot = null;
+    await render("general", true, { kind: "code" });
+    expect(container.querySelector("[data-use-worktrees]")).toBeNull();
+    const text = container.textContent ?? "";
+    expect(withFolder).toContain("SpecWeave");
+    expect(text).not.toContain("SpecWeave");
+  });
+});
+
 describe("project folder placement", () => {
   it("puts Project folder right under Name and icon, before Goal and Machines for workers", async () => {
     state.fleet = twoMachineFleet();

@@ -3004,9 +3004,16 @@ const layerWsRpc = (
               (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
             ),
           ),
-        [WS_METHODS.projectsCreateNew]: (input) =>
-          (
-            (input.noFolder === true && input.kind !== "personal" && input.sample === undefined
+        [WS_METHODS.projectsCreateNew]: (input) => {
+          // No folder: options that need one are refused, never dropped (1646).
+          const refusal =
+            input.noFolder === true
+              ? ManagedProjectFolders.folderlessCreateRefusal(input)
+              : undefined;
+          if (refusal !== undefined)
+            return Effect.fail(new OrchestrationDispatchCommandError({ message: refusal }));
+          return (
+            (input.noFolder === true
               ? managedFolders.createFolderlessProject({ name: input.name })
               : managedFolders.createNamedProject(input)) as Effect.Effect<
               ProjectCreateNewResult,
@@ -3021,7 +3028,8 @@ const layerWsRpc = (
                   cause,
                 }),
             ),
-          ),
+          );
+        },
         [WS_METHODS.projectCloneCancel]: (input) =>
           projectCloneTracker.cancel(input.projectId).pipe(Effect.map((applied) => ({ applied }))),
         [WS_METHODS.projectCloneRetry]: (input) =>

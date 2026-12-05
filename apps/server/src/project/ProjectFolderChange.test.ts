@@ -356,6 +356,8 @@ it.layer(NodeServices.layer)("ProjectFolderService", (it) => {
           targetRoot: parent,
           unchanged: false,
           currentRepository: null,
+          // Attaching asks no "different repository" confirmation.
+          sameRepository: true,
           activeThreads: [],
         });
         // A check reads only: the app folder is named, never made.
@@ -373,7 +375,6 @@ it.layer(NodeServices.layer)("ProjectFolderService", (it) => {
             commandId,
             projectId,
             workspaceRoot: parent,
-            confirmDifferentRepository: true,
             confirmPlanningImpact: true,
           }),
         );
@@ -388,21 +389,28 @@ it.layer(NodeServices.layer)("ProjectFolderService", (it) => {
     Effect.scoped(
       Effect.gen(function* () {
         const { scenario, stub } = yield* makeScenario;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = path.join(scenario.root, "data");
+        yield* fs.makeDirectory(baseDir);
+        const config = ServerConfig.ServerConfig.of({ baseDir } as never);
+        const detach = () =>
+          withFolders(scenario, (folders) => folders.detach({ commandId, projectId })).pipe(
+            Effect.provideService(ServerConfig.ServerConfig, config),
+          );
         // A running thread keeps the folder.
         scenario.threads[1] = shell("worker", {
           status: "running",
           activeRunId: RunId.make("run:detach"),
         });
-        const busy = yield* withFolders(scenario, (folders) =>
-          folders.detach({ commandId, projectId }),
-        ).pipe(Effect.flip);
+        const busy = yield* detach().pipe(Effect.flip);
         expect(busy).toMatchObject({ reason: "active_work" });
         expect(scenario.updates).toHaveLength(0);
         scenario.threads[1] = shell("worker");
 
         // Extra folders are approved relative to the folder, so they go first.
         const withExtra = projectFixture(projectId, {
-          title: "easychamp",
+          title: "sample-project",
           workspaceRoot: stub,
           workspaceSettings: {
             ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
@@ -413,26 +421,37 @@ it.layer(NodeServices.layer)("ProjectFolderService", (it) => {
           } as never,
         });
         scenario.projects.set(projectId, withExtra);
-        const extra = yield* withFolders(scenario, (folders) =>
-          folders.detach({ commandId, projectId }),
-        ).pipe(Effect.flip);
+        const extra = yield* detach().pipe(Effect.flip);
         expect(extra).toMatchObject({ reason: "environment_invalid" });
+        expect(scenario.updates).toHaveLength(0);
+
+        // The personal assistant keeps its folder.
+        scenario.projects.set(
+          projectId,
+          projectFixture(projectId, {
+            title: "Percy",
+            workspaceRoot: stub,
+            workspaceSettings: { ...DEFAULT_PROJECT_WORKSPACE_SETTINGS, kind: "personal" } as never,
+          }),
+        );
+        const personal = yield* detach().pipe(Effect.flip);
+        expect(personal).toMatchObject({ reason: "folder_protected" });
         expect(scenario.updates).toHaveLength(0);
 
         scenario.projects.set(
           projectId,
-          projectFixture(projectId, { title: "easychamp", workspaceRoot: stub }),
+          projectFixture(projectId, { title: "sample-project", workspaceRoot: stub }),
         );
-        const detached = yield* withFolders(scenario, (folders) =>
-          folders.detach({ commandId, projectId }),
-        );
+        // A thread that ran in the folder has its cached agent released.
+        scenario.claudeSessions.set(scenario.threads[1]!.id, { sessionId: "s-1", cwd: stub });
+        const detached = yield* detach();
         expect(detached.workspaceRoot).toBeNull();
         expect(scenario.updates).toEqual([{ commandId, projectId, workspaceRoot: null }]);
+        expect(scenario.released).toContain(`session-${scenario.threads[1]!.id}`);
         // Nothing on disk is touched.
-        const fs = yield* FileSystem.FileSystem;
         expect(yield* fs.exists(stub)).toBe(true);
         // Detaching again changes nothing.
-        yield* withFolders(scenario, (folders) => folders.detach({ commandId, projectId }));
+        yield* detach();
         expect(scenario.updates).toHaveLength(1);
       }),
     ),

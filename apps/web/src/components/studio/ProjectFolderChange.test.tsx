@@ -184,6 +184,9 @@ describe("ProjectFolderChange", () => {
       input: { projectId: "sample-project", workspaceRoot: parent },
     });
     expect(onChanged).toHaveBeenCalledOnce();
+    // The app folder is internal: undo points at Detach, never at that path.
+    expect(container.textContent).toContain("To undo, detach the folder in Project settings.");
+    expect(container.textContent).not.toContain(appFolder);
   });
 
   it("names the project that owns the folder and keeps the change disabled", async () => {

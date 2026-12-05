@@ -298,6 +298,7 @@ export function changedSummary(
     ProjectFolderCheck,
     "currentRoot" | "targetRoot" | "threadCount" | "keptInPlaceCount" | "reboundWorktreeCount"
   >,
+  attached = false,
 ): string {
   const parts = [`The project now uses ${check.targetRoot}.`];
   if (check.keptInPlaceCount > 0) {
@@ -316,7 +317,12 @@ export function changedSummary(
       `${plural(check.reboundWorktreeCount, "thread checkout")} inside the old folder now ${check.reboundWorktreeCount === 1 ? "points" : "point"} at the same place in the new one.`,
     );
   }
-  parts.push(`To undo, change the folder back to ${check.currentRoot}.`);
+  // An attach has no earlier folder to go back to: the app folder is internal.
+  parts.push(
+    attached
+      ? "To undo, detach the folder in Project settings."
+      : `To undo, change the folder back to ${check.currentRoot}.`,
+  );
   if (check.keptInPlaceCount > 0) parts.push("Changing it back does not move the kept threads.");
   return parts.join(" ");
 }
@@ -603,7 +609,7 @@ export function ProjectFolderChange({
     }
     if (alsoSwitch && switchDiffers !== null) onUseWorktreesChange?.(switchDiffers.recommendedOn);
     setDone(
-      changedSummary(applied) +
+      changedSummary(applied, project.workspaceRoot === null) +
         (alsoSwitch && switchDiffers !== null
           ? ` Use worktrees is now ${switchDiffers.recommendedOn ? "on" : "off"}.`
           : ""),

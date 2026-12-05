@@ -675,7 +675,10 @@ export const make = Effect.gen(function* () {
         currentRepository,
         targetRepository,
         sameRepository:
-          unchanged || (currentRepository !== null && currentRepository === targetRepository),
+          // Attaching: the app folder has no repository to tell apart from the new one.
+          unchanged ||
+          noFolder ||
+          (currentRepository !== null && currentRepository === targetRepository),
         conflictingProject:
           conflictingProject === null
             ? null
@@ -1177,6 +1180,17 @@ export const make = Effect.gen(function* () {
     ) => new ProjectService.ProjectFolderChangeError({ projectId: project.id, reason, detail });
     if (Option.isSome(serverConfig) && isScratchWorkspaceRoot(serverConfig.value.baseDir, root))
       return yield* refuse("folder_protected", CHAT_FOLDER_REFUSAL);
+    if (project.workspaceSettings?.kind === "personal")
+      return yield* refuse(
+        "folder_protected",
+        "The personal assistant keeps its folder, so it cannot be detached.",
+      );
+    if (Option.isNone(serverConfig))
+      return yield* refuse(
+        "folder_protected",
+        "The app cannot tell where this project's threads would run without a folder, so the folder stays.",
+      );
+    const managedRoot = managedProjectWorkspace(serverConfig.value.baseDir, project.id);
     const environment = project.workspaceSettings?.environment;
     if (
       (environment?.additionalFolders.length ?? 0) > 0 ||
@@ -1202,11 +1216,25 @@ export const make = Effect.gen(function* () {
         "active_work",
         `${running.length === 1 ? "A thread is" : `${running.length} threads are`} still working in this project's folder. Stop ${running.length === 1 ? "it" : "them"} or wait, then detach the folder.`,
       );
-    return yield* projects.update({
+    const detached = yield* projects.update({
       commandId: input.commandId,
       projectId: project.id,
       workspaceRoot: null,
     });
+    // Threads that ran in the folder now run in the project's app folder: release
+    // their cached agent processes and move Claude transcripts, as a folder change does.
+    // Threads in their own worktree keep it.
+    const relocatedSessions = yield* relocateSessions(
+      threads
+        .filter((thread) => thread.worktreePath === null)
+        .map((thread) => ({ threadId: thread.id, cwd: managedRoot })),
+    );
+    yield* Effect.logInfo("project.folder.detached", {
+      projectId: project.id,
+      from: root,
+      relocatedSessions,
+    });
+    return detached;
   });
 
   return ProjectFolderService.of({ check, stop, change, detach });

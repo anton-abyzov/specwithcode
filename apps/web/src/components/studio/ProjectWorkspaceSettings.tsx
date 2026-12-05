@@ -591,8 +591,9 @@ export function ProjectWorkspaceSettings({
                       onDetached={onSaved}
                     />
                   ) : null}
-                  {/* Where threads run, next to the folder; the same setting as Settings > Projects. */}
-                  {snapshot.settings.kind !== "personal" ? (
+                  {/* Where threads run, next to the folder; the same setting as Settings > Projects.
+                      A project with no folder has no checkout to make worktrees of. */}
+                  {snapshot.settings.kind !== "personal" && project.workspaceRoot !== null ? (
                     <SettingsScopeProvider search={limitScope} onChange={keepProjectScope}>
                       <SettingsSection
                         id="project-use-worktrees"
@@ -727,7 +728,8 @@ export function ProjectWorkspaceSettings({
                     disabled={disabled}
                     onChange={(list) => change(setWorkerMachines, list)}
                   />
-                  {snapshot.settings.kind !== "personal" ? (
+                  {/* SpecWeave lives in the folder: offered once one is attached. */}
+                  {snapshot.settings.kind !== "personal" && project.workspaceRoot !== null ? (
                     <ProjectSpecweaveSetting
                       project={project}
                       specweave={snapshot.specweave}

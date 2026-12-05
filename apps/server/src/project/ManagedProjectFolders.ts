@@ -146,6 +146,27 @@ export type NamedProjectError =
   | NamedProjectCreateError
   | PersonalAssistantDisabledError;
 
+/**
+ * Why `projects.createNew` refuses `noFolder` with options that need a folder,
+ * instead of dropping them or making a folder after all (1646). Undefined: allowed.
+ */
+export function folderlessCreateRefusal(input: {
+  readonly parentPath?: string | undefined;
+  readonly kind?: "code" | "personal" | undefined;
+  readonly specweave?: boolean | undefined;
+  readonly sample?: string | undefined;
+}): string | undefined {
+  const needsFolder = [
+    input.parentPath === undefined ? null : "a parent folder",
+    input.kind === "personal" ? "a personal assistant" : null,
+    input.specweave === true ? "SpecWeave" : null,
+    input.sample === undefined ? null : "the sample project",
+  ].filter((part): part is string => part !== null);
+  return needsFolder.length === 0
+    ? undefined
+    : `A project with no folder cannot have ${needsFolder.join(", ")}. Create it with no folder and attach one later, or create it with a folder.`;
+}
+
 /** The typed reason a create failure carries to the client, when there is one. */
 export function projectCreateFailureOf(error: NamedProjectError): {
   readonly projectCreateFailure?: ProjectCreateFailure;
