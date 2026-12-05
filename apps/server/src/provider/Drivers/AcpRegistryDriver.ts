@@ -56,7 +56,11 @@ import { providerModelsFromSettings } from "../providerSnapshot.ts";
 import { withRegistryAvailableVersion } from "../acp/AcpRegistryAvailableVersion.ts";
 import { mergeSessionModelsIntoCatalog } from "../acp/AcpSessionModelMerge.ts";
 import { readGeminiAuthSource, withGeminiAuthSource } from "../acp/GeminiAuthSource.ts";
-import { readCopilotAccountPinState, withCopilotAccountWarning } from "../acp/CopilotAccountPin.ts";
+import {
+  readCopilotAccountPinState,
+  readCopilotProbeEnvironment,
+  withCopilotAccountWarning,
+} from "../acp/CopilotAccountPin.ts";
 import { makeManualOnlyProviderMaintenanceCapabilities } from "../providerMaintenance.ts";
 import {
   haveProviderSnapshotSettingsChanged,
@@ -993,11 +997,21 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                 baseUrl: processEnvironment.GOOGLE_GEMINI_BASE_URL,
               }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient)),
             );
-      const enrichProvider = refreshProviderListedModels.pipe(
-        Effect.flatMap((listed) =>
+      // The model probe runs as the account sessions run as, so the picker
+      // lists that account's models (see CopilotAccountPin).
+      const probeEnvironment = isCopilotInstance
+        ? readCopilotProbeEnvironment(copilotPinKey, copilotUsageInput).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          )
+        : Effect.succeed(processEnvironment);
+      const enrichProvider = Effect.all([refreshProviderListedModels, probeEnvironment]).pipe(
+        Effect.flatMap(([listed, environment]) =>
           checkAcpRegistryProviderStatus(
             {
               ...readinessInput,
+              environment,
               cwd: serverConfig.cwd,
               providerListedModels: listed,
             },

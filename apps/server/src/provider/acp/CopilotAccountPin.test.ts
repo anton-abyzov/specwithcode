@@ -15,6 +15,7 @@ import {
   parseGhActiveAccount,
   readCopilotAccountPin,
   readCopilotAccountPinState,
+  readCopilotProbeEnvironment,
   withCopilotAccountWarning,
 } from "./CopilotAccountPin.ts";
 
@@ -179,6 +180,22 @@ describe.skipIf(process.platform === "win32")("Copilot account pin", () => {
         );
         assert.strictEqual(state.pinned, "octo-work");
         assert.include(state.warning ?? "", "now octocat");
+      }),
+    ),
+  );
+
+  it.effect("gives the model probe the pinned account's token", () =>
+    withFakeGh(({ stateDir, environment }) =>
+      Effect.gen(function* () {
+        yield* ensureCopilotAccountPin(
+          key(stateDir),
+          environment("octo-work", "octocat octo-work"),
+        );
+        const probe = yield* readCopilotProbeEnvironment(key(stateDir), {
+          instanceEnvironment: {},
+          processEnvironment: environment("octocat", "octocat octo-work"),
+        });
+        assert.strictEqual(probe[COPILOT_TOKEN_VARIABLE], "token-for-octo-work");
       }),
     ),
   );

@@ -32,7 +32,12 @@ import * as Schema from "effect/Schema";
 import type { ChildProcessSpawner } from "effect/process";
 import type { ServerProvider } from "@specweave-studio/contracts";
 
-import { readGhToken, runGh } from "../copilotUsageLimits.ts";
+import {
+  type CopilotUsageInput,
+  readCopilotConfigUser,
+  readGhToken,
+  runGh,
+} from "../copilotUsageLimits.ts";
 
 const GITHUB_HOST = "github.com";
 const GH_TIMEOUT_MS = 5_000;
@@ -251,3 +256,23 @@ export function withCopilotAccountWarning(
   }
   return { ...provider, status: "warning", message: warning };
 }
+
+/**
+ * The environment for an instance's model probe: its process environment with
+ * the pinned account's token, as sessions get it. When the token cannot be had
+ * the probe runs as before; the session start reports the missing account.
+ */
+export const readCopilotProbeEnvironment = Effect.fn("readCopilotProbeEnvironment")(function* (
+  key: CopilotAccountPinKey,
+  input: CopilotUsageInput,
+) {
+  const configLogin = (yield* readCopilotConfigUser(input))?.login;
+  const environment = input.processEnvironment;
+  const pinned = yield* copilotAccountSpawnEnvironment({ key, environment, configLogin }).pipe(
+    Effect.orElseSucceed(() => environment),
+  );
+  const token = pinned[COPILOT_TOKEN_VARIABLE];
+  return token === undefined || token === environment[COPILOT_TOKEN_VARIABLE]
+    ? input.processEnvironment
+    : { ...input.processEnvironment, [COPILOT_TOKEN_VARIABLE]: token };
+});
