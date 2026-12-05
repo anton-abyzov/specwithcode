@@ -2,6 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 // @effect-diagnostics-next-line nodeBuiltinImport:off - enrolment codes and keys come from node:crypto.
 import * as NodeCrypto from "node:crypto";
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -31,6 +32,7 @@ import {
   type RelayAnswer,
 } from "./cloudEnvironmentPorts.ts";
 import { makeHetznerProvider } from "./hetzner/HetznerCloudProvider.ts";
+import { makeKeychainToken } from "./keychainToken.ts";
 import { registerLaunchWake } from "./launchWake.ts";
 
 /**
@@ -118,21 +120,32 @@ export const layer = Layer.effect(
         ),
       );
 
+    const keychain = makeKeychainToken(config.stateDir, yield* HostProcessPlatform);
+    const fileToken = {
+      get: secrets.get(HETZNER_TOKEN_SECRET).pipe(
+        Effect.map(
+          Option.match({ onNone: () => null, onSome: (bytes) => new TextDecoder().decode(bytes) }),
+        ),
+        Effect.orElseSucceed(() => null),
+      ),
+      set: (token: string) =>
+        secrets.set(HETZNER_TOKEN_SECRET, new TextEncoder().encode(token)).pipe(Effect.orDie),
+      clear: secrets.remove(HETZNER_TOKEN_SECRET).pipe(Effect.ignore),
+    };
+
     const ports: CloudEnvironmentPorts = {
       store: { read: readStore(storePath), write: (file) => writeStore(storePath, file) },
+      // The macOS login Keychain first (the owner's choice); the private secret
+      // store on Linux, or when the Keychain refuses (locked, no login session).
       token: {
-        get: secrets.get(HETZNER_TOKEN_SECRET).pipe(
-          Effect.map(
-            Option.match({
-              onNone: () => null,
-              onSome: (bytes) => new TextDecoder().decode(bytes),
-            }),
-          ),
-          Effect.orElseSucceed(() => null),
+        get: Effect.flatMap(keychain.get, (fromKeychain) =>
+          fromKeychain !== null ? Effect.succeed(fromKeychain) : fileToken.get,
         ),
         set: (token) =>
-          secrets.set(HETZNER_TOKEN_SECRET, new TextEncoder().encode(token)).pipe(Effect.orDie),
-        clear: secrets.remove(HETZNER_TOKEN_SECRET).pipe(Effect.ignore),
+          Effect.flatMap(keychain.set(token), (inKeychain) =>
+            inKeychain ? fileToken.clear : fileToken.set(token),
+          ),
+        clear: Effect.andThen(keychain.clear, fileToken.clear),
       },
       provider: (token) =>
         makeHetznerProvider({ token }).pipe(
@@ -279,7 +292,14 @@ export const layer = Layer.effect(
     };
     const core = yield* makeCloudEnvironmentCore(ports);
     yield* registerLaunchWake({
-      wake: (id) => core.wakeForLaunch(id).pipe(Effect.orElseSucceed(() => null)),
+      // A refusal (link limit, no token) is the launch's answer, never a silent go-ahead.
+      wake: (id) =>
+        core.wakeForLaunch(id).pipe(
+          Effect.map((progress) => (progress === null ? null : { progress })),
+          Effect.catchTags({
+            CloudEnvironmentError: (error) => Effect.succeed({ refused: error.reason }),
+          }),
+        ),
       isRunning: core.isRunning,
     });
     yield* Effect.addFinalizer(() => registerLaunchWake(null));

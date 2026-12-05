@@ -10,7 +10,7 @@ Open **Settings → Machines → Cloud environments** on the machine that should
 2. In that project, open **Security → API tokens → Generate API token** and choose **Read & Write**.
 3. Paste the token into **Hetzner API token** and press **Save token**. The app checks it with Hetzner first.
 
-The token stays in this machine's secret store. It is never sent to SpecWithCode servers, written to logs, or shown to agents, and no call returns it. **Remove token** deletes it.
+On a Mac the token is kept in your login Keychain; on Linux, or when the Keychain is locked, in the server's private secret store (a folder only your user can read). It is never sent to SpecWithCode servers, written to logs, or shown to agents, and no call returns it. **Remove token** deletes it.
 
 ## 2. Create an environment
 
@@ -38,7 +38,7 @@ Hetzner bills a server even when it is powered off, so **Sleep** takes a snapsho
 
 Idle sleep is on by default after 30 minutes with no threads, routines or transfers running there. Change the minutes on the card, or turn it off. Idle sleep runs on the machine that owns the VM, and only while that machine is on: there is no hosted scheduler.
 
-Sending work to a sleeping environment wakes it. The launch waits up to 4 minutes; if the VM is not up by then, the launch says it is still waking, and you can retry.
+Sending work to a sleeping environment wakes it. The launch waits up to 50 seconds; if the VM is not up by then, it answers that the VM is still waking (or why it cannot wake, such as a full link limit), and you send the work again a minute or two later.
 
 ## 5. Destroy
 

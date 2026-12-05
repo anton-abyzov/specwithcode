@@ -1,4 +1,3 @@
-import { useAuth } from "@clerk/react";
 import {
   AuthSettingsWriteScope,
   type CloudEnvironment,
@@ -7,10 +6,10 @@ import {
   type EnvironmentId,
 } from "@specweave-studio/contracts";
 import * as Cause from "effect/Cause";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useTx } from "../../i18n";
-import { resolveRelayClerkTokenOptions } from "../../cloud/publicConfig";
+import { useCloudLinkDriver } from "../../cloud/useCloudLinkDriver";
 import {
   HETZNER_TOKEN_GUIDE,
   OWN_ROUTE_HINT,
@@ -19,12 +18,12 @@ import {
   createBlockedReason,
   isCloudStateMoving,
   isSlotLimitReached,
-  needsWindowToken,
   routeText,
   sizeOptionLabel,
   slotUseText,
 } from "../../cloud/cloudEnvironments.logic";
 import { cloudEnvironments } from "../../state/cloudEnvironments";
+import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -32,8 +31,6 @@ import { Button } from "../ui/button";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 
-/** How often the window hands the server a fresh Connect token while a VM waits. */
-const LINK_STEP_EVERY_MS = 40_000;
 const MOVING_REFRESH_MS = 5_000;
 const fieldClass =
   "h-8 rounded-md border border-input bg-background px-2 text-sm text-foreground disabled:opacity-50";
@@ -44,14 +41,18 @@ const failureText = (result: CommandResult): string | null =>
 
 /**
  * Settings > Machines > Cloud environments (1648): Linux VMs this machine
- * creates in the user's own Hetzner account. Only machines whose server answers
- * `cloudEnvironments.*` get a row.
+ * creates in the user's own Hetzner account. Only this window's own machine
+ * gets a row, and only when its server answers `cloudEnvironments.*`: the Hetzner
+ * token and the Connect sign-in are never handed to another machine.
  */
 export function CloudEnvironmentsSection() {
   const tx = useTx();
   const { connectedEnvironments } = useSettingsScope();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
   const machines = connectedEnvironments.filter(
-    (environment) => environment.serverConfig?.environment.capabilities.cloudEnvironments === true,
+    (environment) =>
+      environment.environmentId === primaryEnvironmentId &&
+      environment.serverConfig?.environment.capabilities.cloudEnvironments === true,
   );
   if (machines.length === 0) return null;
   return (
@@ -83,7 +84,7 @@ export function CloudEnvironmentsMachine({
   const snapshot = list.data;
   const [slots, setSlots] = useState<CloudSlotUse | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  useWindowLinkDriver(environmentId, snapshot, setSlots, list.refresh);
+  useCloudLinkDriver(environmentId, snapshot, setSlots, list.refresh);
 
   const moving = snapshot?.environments.some((entry) => isCloudStateMoving(entry.state)) ?? false;
   const refresh = list.refresh;
@@ -173,57 +174,6 @@ export function CloudEnvironmentsMachine({
       </div>
     </SettingsRow>
   );
-}
-
-/**
- * The server holds no Connect sign-in of its own on most desktops: while a VM
- * waits to link or slots wait to be freed, the window hands it a fresh token
- * every 40 seconds. Every visit also reads the slot count.
- */
-function useWindowLinkDriver(
-  environmentId: EnvironmentId,
-  snapshot: CloudEnvironmentsSnapshot | null,
-  setSlots: (slots: CloudSlotUse | null) => void,
-  refresh: () => void,
-) {
-  const { getToken, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
-  const linkStep = useAtomCommand(cloudEnvironments.linkStep, { reportFailure: false });
-  // Clerk replaces getToken as the session refreshes; the loop reads the latest.
-  const getTokenRef = useRef(getToken);
-  useEffect(() => {
-    getTokenRef.current = getToken;
-  }, [getToken]);
-  const waiting = snapshot !== null && needsWindowToken(snapshot);
-  const waitingId =
-    snapshot?.environments.find(
-      (entry) =>
-        entry.state === "linking" || entry.state === "creating" || entry.state === "waking",
-    )?.id ?? null;
-  const ready = snapshot !== null && snapshot.tokenStored;
-  useEffect(() => {
-    if (!ready || isSignedIn !== true) return;
-    let cancelled = false;
-    const step = async () => {
-      const clerkToken = await getTokenRef
-        .current(resolveRelayClerkTokenOptions())
-        .catch(() => null);
-      if (cancelled || !clerkToken) return;
-      const result = await linkStep({
-        environmentId,
-        input: waitingId === null ? { clerkToken } : { id: waitingId, clerkToken },
-      });
-      if (cancelled || result._tag === "Failure") return;
-      setSlots(result.value.slots ?? null);
-      if (result.value.outcome === "linked") refresh();
-    };
-    void step();
-    if (!waiting) return () => void (cancelled = true);
-    const timer = setInterval(() => void step(), LINK_STEP_EVERY_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [environmentId, ready, isSignedIn, waiting, waitingId, linkStep, setSlots, refresh]);
 }
 
 function TokenPanel({

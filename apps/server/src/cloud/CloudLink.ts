@@ -1037,7 +1037,10 @@ const make = Effect.gen(function* () {
         try: () => parseManagedEndpointLocalOrigin(localOrigin),
         catch: () => new CloudLinkOriginInvalidError({ origin: "local" }),
       });
-      const broker = yield* readLinkBroker.pipe(withSecrets);
+      const broker = yield* readLinkBroker.pipe(
+        withSecrets,
+        Effect.orElseSucceed(() => null),
+      );
       const token =
         broker !== null
           ? { accessToken: "" }

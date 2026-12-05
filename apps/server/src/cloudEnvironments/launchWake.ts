@@ -8,8 +8,13 @@ import * as Effect from "effect/Effect";
  * (that service itself reaches machines through the fleet).
  */
 export interface LaunchWakeHook {
-  /** A progress line when the machine is a cloud environment that is not running yet. */
-  readonly wake: (fleetMachineId: string) => Effect.Effect<string | null>;
+  /**
+   * Null when the machine is not a cloud environment or already runs; a progress
+   * line while it wakes; the reason when it cannot wake (link limit, no token).
+   */
+  readonly wake: (
+    fleetMachineId: string,
+  ) => Effect.Effect<{ readonly progress: string } | { readonly refused: string } | null>;
   readonly isRunning: (fleetMachineId: string) => Effect.Effect<boolean>;
 }
 
@@ -20,7 +25,11 @@ export const registerLaunchWake = (next: LaunchWakeHook | null) =>
     hook = next;
   });
 
-export const DEFAULT_LAUNCH_WAKE_WAIT_MS = 4 * 60_000;
+/**
+ * Some agent clients end a tool call after 60 seconds (Codex's default), so the
+ * launch waits less than that and otherwise answers with the wake progress.
+ */
+export const DEFAULT_LAUNCH_WAKE_WAIT_MS = 50_000;
 
 /**
  * Wakes the machine if it is a sleeping cloud environment and waits up to
@@ -33,13 +42,18 @@ export const wakeBeforeLaunch = (
   Effect.gen(function* () {
     const current = hook;
     if (current === null) return { ready: true, progress: null };
-    const progress = yield* current.wake(fleetMachineId);
-    if (progress === null) return { ready: true, progress: null };
+    const woken = yield* current.wake(fleetMachineId);
+    if (woken === null) return { ready: true, progress: null };
+    if ("refused" in woken) return { ready: false, progress: woken.refused };
+    const progress = woken.progress;
     const deadline =
       (yield* Clock.currentTimeMillis) + (options.waitMs ?? DEFAULT_LAUNCH_WAKE_WAIT_MS);
     while ((yield* Clock.currentTimeMillis) < deadline) {
       if (yield* current.isRunning(fleetMachineId)) return { ready: true, progress };
       yield* Effect.sleep(options.pollMs ?? 5_000);
     }
-    return { ready: false, progress };
+    return {
+      ready: false,
+      progress: `${progress} It is still starting; send the work again in a minute or two.`,
+    };
   }).pipe(Effect.catchCause(() => Effect.succeed({ ready: true, progress: null })));

@@ -29,6 +29,10 @@ export const shellQuote = (value: string): string => `'${value.replaceAll("'", `
 const SAFE_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const SAFE_KEY = /^[a-z0-9-]{1,63}$/;
 
+/** The label goes into a `su -c` string; only plain characters survive it. */
+const safeLabel = (label: string): string =>
+  label.replace(/[^A-Za-z0-9 ._-]/g, "-").slice(0, 80) || "cloud environment";
+
 export function buildCloudInit(input: CloudInitInput): string {
   if (!SAFE_VERSION.test(input.version)) throw new Error("Unexpected version string.");
   if (!SAFE_KEY.test(input.environmentKey)) throw new Error("Unexpected environment key.");
@@ -46,7 +50,7 @@ echo "== $(date -u +%FT%TZ) first boot (${input.wake ? "wake" : "create"})"
 BROKER=${shellQuote(input.brokerAddress)}
 BROKER_STEP_URL=${shellQuote(brokerUrl)}
 COORDINATOR=${shellQuote(input.coordinatorEnvironmentId)}
-LABEL=${shellQuote(input.label)}
+LABEL=${shellQuote(safeLabel(input.label))}
 VERSION=${shellQuote(input.version)}
 WAKE=${input.wake ? "1" : "0"}
 ENROLMENT=${shellQuote(input.enrolmentCode)}

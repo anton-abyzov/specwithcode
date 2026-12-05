@@ -13,7 +13,7 @@ import type {
  */
 
 export const HETZNER_TOKEN_GUIDE =
-  "In the Hetzner Cloud Console, create a project only for SpecWithCode, then open Security > API tokens and generate a Read & Write token. The token stays in this machine's secret store. It is never sent to SpecWithCode servers, logs or agents.";
+  "In the Hetzner Cloud Console, create a project only for SpecWithCode, then open Security > API tokens and generate a Read & Write token. The token stays on this machine, in the macOS Keychain or, on Linux, the server's private secret store. It is never sent to SpecWithCode servers, logs or agents.";
 
 export const OWN_ROUTE_HINT =
   "Your Connect machine limit is reached. Free a slot (sleep or unlink another machine), or give the VM your own route: Tailscale or your own Cloudflare tunnel.";

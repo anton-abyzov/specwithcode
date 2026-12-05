@@ -105,6 +105,11 @@ describe("cloud-init user data (1648)", () => {
     expect(script).toContain('if [ "$WAKE" = "0" ] && [ ! -f "$MARKER" ]');
   });
 
+  it("keeps a label with quotes or $ out of the inner shell", () => {
+    const script = buildCloudInit({ ...base, wake: false, label: 'box "$(id)"' });
+    expect(script).toContain("LABEL='box ---id--'");
+  });
+
   it("refuses values that could break out of the script", () => {
     expect(() => buildCloudInit({ ...base, wake: false, version: "1.0.0; rm -rf /" })).toThrow();
     expect(() => buildCloudInit({ ...base, wake: false, environmentKey: "a b" })).toThrow();

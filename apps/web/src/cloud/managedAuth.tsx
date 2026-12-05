@@ -25,6 +25,7 @@ import { ConnectRenewResume } from "./ConnectRenewResume";
 import { ConnectMachineOwnersSync } from "./ConnectMachineOwnersSync";
 import { ConnectRouteReconciler } from "./ConnectRouteReconciler";
 import { ConnectSessionGuard } from "./ConnectSessionGuard";
+import { CloudEnvironmentLinkDriver } from "./CloudEnvironmentLinkDriver";
 import { resolveRelayClerkTokenOptions } from "./publicConfig";
 import { ManagedTunnelPolicyContext } from "./managedTunnelPolicy";
 
@@ -203,6 +204,9 @@ export function ManagedRelayAuthProvider({ children }: { readonly children: Reac
       />
       {isLoaded && isSignedIn && userId ? <ConnectRouteReconciler key={userId} /> : null}
       {isLoaded && isSignedIn && userId ? <ConnectSessionGuard key={`guard-${userId}`} /> : null}
+      {isLoaded && isSignedIn && userId ? (
+        <CloudEnvironmentLinkDriver key={`cloud-${userId}`} />
+      ) : null}
       {isLoaded && !isSignedIn ? <ConnectRenewResume /> : null}
     </ManagedTunnelPolicyContext>
   );

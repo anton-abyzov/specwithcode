@@ -67,6 +67,7 @@ vi.mock("../../state/query", () => ({
   }),
 }));
 vi.mock("../../state/session", () => ({ useEnvironmentScope: () => state.canWrite }));
+vi.mock("../../state/environments", () => ({ usePrimaryEnvironmentId: () => "env-m5" }));
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (atom: symbol) => {
     const name = Object.entries(atoms.commands).find(([, value]) => value === atom)?.[0] ?? "?";

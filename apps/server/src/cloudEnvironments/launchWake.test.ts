@@ -16,7 +16,8 @@ describe("wake on launch (1648)", () => {
       let polls = 0;
       const woken: Array<string> = [];
       yield* registerLaunchWake({
-        wake: (id) => Effect.sync(() => (woken.push(id), "Waking build-box from its snapshot.")),
+        wake: (id) =>
+          Effect.sync(() => (woken.push(id), { progress: "Waking build-box from its snapshot." })),
         isRunning: () => Effect.sync(() => ++polls >= 3),
       });
       const result = yield* wakeBeforeLaunch("fleet-vm", { waitMs: 5_000, pollMs: 1 });
@@ -29,11 +30,26 @@ describe("wake on launch (1648)", () => {
   it.live("reports wake progress when the environment is not up in time", () =>
     Effect.gen(function* () {
       yield* registerLaunchWake({
-        wake: () => Effect.succeed("Waking build-box from its snapshot."),
+        wake: () => Effect.succeed({ progress: "Waking build-box from its snapshot." }),
         isRunning: () => Effect.succeed(false),
       });
       const result = yield* wakeBeforeLaunch("fleet-vm", { waitMs: 20, pollMs: 5 });
-      expect(result).toEqual({ ready: false, progress: "Waking build-box from its snapshot." });
+      expect(result.ready).toBe(false);
+      expect(result.progress).toMatch(/^Waking build-box from its snapshot\. It is still starting/);
+      yield* registerLaunchWake(null);
+    }),
+  );
+
+  it.effect("fails the launch with the reason when the environment cannot wake", () =>
+    Effect.gen(function* () {
+      yield* registerLaunchWake({
+        wake: () => Effect.succeed({ refused: "Your Connect machine limit is reached." }),
+        isRunning: () => Effect.succeed(false),
+      });
+      expect(yield* wakeBeforeLaunch("fleet-vm")).toEqual({
+        ready: false,
+        progress: "Your Connect machine limit is reached.",
+      });
       yield* registerLaunchWake(null);
     }),
   );
