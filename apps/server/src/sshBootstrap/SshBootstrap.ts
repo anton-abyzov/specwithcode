@@ -213,6 +213,7 @@ export const nodeSshRunner: SshRunner = {
         },
         detached: false,
       });
+      // @effect-diagnostics-next-line globalTimersInEffect:off - the child process's own deadline.
       const timer = setTimeout(() => child.kill("SIGTERM"), SSH_RUN_TIMEOUT_MS);
       child.stdout.setEncoding("utf8").on("data", onOutput);
       child.stderr.setEncoding("utf8").on("data", onOutput);
