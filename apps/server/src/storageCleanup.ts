@@ -100,8 +100,14 @@ import {
 import {
   isFilesystemRoot,
   legacyStudioPathAlias,
+  managedWorktreesDirectories,
   resolveWorktreesDirectory,
 } from "./worktreesDirectory.ts";
+import { machineHeavyCheckPaths } from "./cli/checks.ts";
+import {
+  planVerificationCopyDependencyPrunes,
+  pruneVerificationCopyDependencies,
+} from "./verifyDependencyPrune.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import { withWorkspaceLease } from "./workspace/workspaceLease.ts";
 import { hiddenTrackedChangeReason, nestedRepositoryReason } from "./worktreeHiddenWork.ts";
@@ -957,10 +963,15 @@ export const make = Effect.gen(function* () {
       } satisfies CloneSweepContext;
     });
     const context = yield* readContext;
+    const worktreeRoots = managedWorktreesDirectories(serverSettings, config.worktreesDir, path);
     const decisions = yield* Effect.promise(() =>
-      planCloneSweep(cloneSweepRoots(config.baseDir, registered.projectRoots), context, {
-        sourceTreeNames: registered.sourceTreeNames,
-      }),
+      planCloneSweep(
+        cloneSweepRoots(config.baseDir, registered.projectRoots, worktreeRoots),
+        context,
+        {
+          sourceTreeNames: registered.sourceTreeNames,
+        },
+      ),
     );
     for (const decision of decisions) {
       if (decision.action !== "remove") {
@@ -990,6 +1001,42 @@ export const make = Effect.gen(function* () {
         path: decision.path,
         reason: decision.reason,
         ...(removal.detail === undefined ? {} : { detail: removal.detail }),
+      });
+    }
+    const heavyCheckPaths = machineHeavyCheckPaths();
+    const verifyPrunes = yield* Effect.promise(() =>
+      planVerificationCopyDependencyPrunes(config.baseDir, {
+        livePaths: context.livePaths,
+        processCwds: context.processCwds,
+        now: context.now,
+        foldCase: context.foldCase,
+        heavyCheckPaths,
+      }),
+    );
+    for (const verifyPrune of verifyPrunes) {
+      if (verifyPrune.action !== "prune") {
+        yield* Effect.logInfo("verify copy dependency prune kept", {
+          path: verifyPrune.copy,
+          reason: verifyPrune.reason,
+        });
+        continue;
+      }
+      if (!(yield* settingsService.getSettings).storageCleanup.removeMergedClones) return;
+      const current = yield* readContext;
+      const pruned = yield* Effect.promise(() =>
+        pruneVerificationCopyDependencies(verifyPrune.copy, {
+          livePaths: current.livePaths,
+          processCwds: current.processCwds,
+          now: current.now,
+          foldCase: current.foldCase,
+          heavyCheckPaths,
+        }),
+      );
+      yield* Effect.logInfo(`verify copy dependencies ${pruned.result}`, {
+        path: verifyPrune.copy,
+        reason: verifyPrune.reason,
+        installs: pruned.removed.length,
+        ...(pruned.detail === undefined ? {} : { detail: pruned.detail }),
       });
     }
   });

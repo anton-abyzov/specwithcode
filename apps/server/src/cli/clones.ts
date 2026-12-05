@@ -20,6 +20,7 @@ import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { Command, Flag } from "effect/cli";
 
@@ -50,6 +51,14 @@ import {
 } from "../mergedCloneSweep.ts";
 import { openLiveDatabaseReadOnly } from "../persistence/liveDatabaseSnapshot.ts";
 import { casesFoldOn, errorText } from "../scratchPrune.ts";
+import {
+  planVerificationCopyDependencyPrunes,
+  pruneVerificationCopyDependencies,
+  type VerifyDependencyPruneDecision,
+  type VerifyDependencyPruneResult,
+} from "../verifyDependencyPrune.ts";
+import { managedWorktreesDirectories } from "../worktreesDirectory.ts";
+import { machineHeavyCheckPaths } from "./checks.ts";
 import { baseDirFlag } from "./config.ts";
 import { resolveHome } from "./db.ts";
 import { parseWaitTimeout } from "./heavyCheckLock.ts";
@@ -160,6 +169,76 @@ function dependencyLine(
   return `${label.padEnd(9)}   ${count} in it: ${prune.reason}${detail}`;
 }
 
+function verifyDependencyLine(
+  prune: VerifyDependencyPruneDecision,
+  result: VerifyDependencyPruneResult | null,
+  apply: boolean,
+  json: boolean,
+): string {
+  const installs = result?.result === "pruned" ? result.removed : prune.installs;
+  if (json)
+    return JSON.stringify({
+      kind: "dependencies",
+      path: prune.copy,
+      action: prune.action,
+      reason: prune.reason,
+      installs,
+      ...(result === null ? {} : { result: result.result }),
+      ...(result?.detail === undefined ? {} : { detail: result.detail }),
+    });
+  const label =
+    result !== null
+      ? result.result
+      : prune.action === "prune"
+        ? apply
+          ? "prune"
+          : "would go"
+        : "keep";
+  const detail = result?.detail === undefined ? "" : ` -> ${result.detail}`;
+  const count = `${installs.length} dependency install${installs.length === 1 ? "" : "s"}`;
+  return `${label.padEnd(9)} ${prune.copy}  ${count}: ${prune.reason}${detail}`;
+}
+
+function readWorktreeRoots(settingsPath: string, defaultDir: string, path: Path.Path) {
+  try {
+    const raw = JSON.parse(NodeFS.readFileSync(settingsPath, "utf8")) as unknown;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [defaultDir];
+    const obj = raw as Record<string, unknown>;
+    const overrides: Record<string, { readonly worktreesDirectory?: string }> = {};
+    if (obj.projectSettingsOverrides && typeof obj.projectSettingsOverrides === "object") {
+      for (const [key, value] of Object.entries(
+        obj.projectSettingsOverrides as Record<string, unknown>,
+      )) {
+        if (
+          value &&
+          typeof value === "object" &&
+          typeof (value as Record<string, unknown>).worktreesDirectory === "string"
+        ) {
+          overrides[key] = {
+            worktreesDirectory: (value as Record<string, unknown>).worktreesDirectory as string,
+          };
+        }
+      }
+    }
+    return managedWorktreesDirectories(
+      {
+        worktreesDirectory:
+          typeof obj.worktreesDirectory === "string" ? obj.worktreesDirectory : "",
+        previousWorktreesDirectories: Array.isArray(obj.previousWorktreesDirectories)
+          ? obj.previousWorktreesDirectories.filter(
+              (entry): entry is string => typeof entry === "string",
+            )
+          : [],
+        projectSettingsOverrides: overrides,
+      },
+      defaultDir,
+      path,
+    );
+  } catch {
+    return [defaultDir];
+  }
+}
+
 /** Reasons without their per-clone details, for the summary. */
 const reasonKind = (reason: string) =>
   reason
@@ -185,7 +264,7 @@ const sweepCommand = Command.make("sweep", {
   ),
   root: Flag.String("root").pipe(
     Flag.withDescription(
-      "Look only under this folder instead of the app's scratch folder, the system temp folders and each project's scratch and .artifacts.",
+      "Look only under this folder instead of the app's scratch and worktrees folders, the system temp folders, each project's scratch and .artifacts, and idle verify/ copies.",
     ),
     Flag.optional,
   ),
@@ -216,6 +295,7 @@ const sweepCommand = Command.make("sweep", {
           return yield* refuse("--grace must be at least 10m.");
 
         const { home, paths } = yield* resolveHome(flags.baseDir);
+        const path = yield* Path.Path;
         const firstRows = yield* readStore(paths.dbPath);
         const platform = yield* HostProcessPlatform;
         const foldCase = casesFoldOn(platform);
@@ -236,10 +316,11 @@ const sweepCommand = Command.make("sweep", {
           } satisfies CloneSweepContext;
         });
         const context = yield* readContext;
+        const worktreeRoots = readWorktreeRoots(paths.settingsPath, paths.worktreesDir, path);
         const decisions = yield* Effect.promise(() =>
           planCloneSweep(
             Option.match(flags.root, {
-              onNone: () => cloneSweepRoots(home, registered.projectRoots),
+              onNone: () => cloneSweepRoots(home, registered.projectRoots, worktreeRoots),
               onSome: (root) => [root],
             }),
             context,
@@ -273,6 +354,40 @@ const sweepCommand = Command.make("sweep", {
             }
           }
           yield* Console.log(dependencyLine(prune, pruned, flags.apply, flags.json));
+        }
+
+        if (Option.isNone(flags.root)) {
+          const heavyCheckPaths = machineHeavyCheckPaths();
+          const verifyPrunes = yield* Effect.promise(() =>
+            planVerificationCopyDependencyPrunes(home, {
+              livePaths: context.livePaths,
+              processCwds: context.processCwds,
+              now: context.now,
+              foldCase: context.foldCase,
+              heavyCheckPaths,
+            }),
+          );
+          for (const verifyPrune of verifyPrunes) {
+            let pruned: VerifyDependencyPruneResult | null = null;
+            if (verifyPrune.action === "prune") {
+              dependencies.prunable += 1;
+              if (flags.apply) {
+                const fresh = yield* readContext;
+                pruned = yield* Effect.promise(() =>
+                  pruneVerificationCopyDependencies(verifyPrune.copy, {
+                    livePaths: fresh.livePaths,
+                    processCwds: fresh.processCwds,
+                    now: fresh.now,
+                    foldCase: fresh.foldCase,
+                    heavyCheckPaths,
+                  }),
+                );
+                dependencies[pruned.result] += 1;
+                if (pruned.result === "failed") run.failed += 1;
+              }
+            }
+            yield* Console.log(verifyDependencyLine(verifyPrune, pruned, flags.apply, flags.json));
+          }
         }
 
         const removable = run.decisions.filter((decision) => decision.action === "remove").length;

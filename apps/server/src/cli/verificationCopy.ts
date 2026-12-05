@@ -154,11 +154,7 @@ function originIdentity(url: string): string {
   // apart from any URL's two. Only `file://` is local: Git reads `file:/x` as
   // SSH to a host named `file`.
   if (/^file:\/\//i.test(trimmed) || /^(?:[\\/]|[A-Za-z]:[\\/]|\.\.?[\\/])/.test(trimmed))
-    return JSON.stringify([
-      "path",
-      trimmed.replace(/^file:\/\//i, "").replace(/[\\/]+$/, ""),
-      "",
-    ]);
+    return JSON.stringify(["path", trimmed.replace(/^file:\/\//i, "").replace(/[\\/]+$/, ""), ""]);
   const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):\/\//.exec(trimmed)?.[1]?.toLowerCase() ?? "";
   const authority = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/]*)/.exec(trimmed)?.[1] ?? "";
   const host = authority.slice(authority.lastIndexOf("@") + 1);
@@ -249,10 +245,21 @@ export function installPlan(copy: string, env: NodeJS.ProcessEnv = process.env):
   return { lockfileHash: hash, command: override || match[2] };
 }
 
-function readInstalledHash(copy: string): string | null {
+interface InstalledState {
+  readonly lockfileHash: string;
+  readonly hasNodeModules?: boolean;
+}
+
+function readInstalledState(copy: string): InstalledState | null {
   try {
     const state = JSON.parse(NodeFS.readFileSync(NodePath.join(copy, ".git", STATE_FILE), "utf8"));
-    return typeof state.lockfileHash === "string" ? state.lockfileHash : null;
+    if (typeof state.lockfileHash !== "string") return null;
+    return {
+      lockfileHash: state.lockfileHash,
+      ...(typeof state.hasNodeModules === "boolean"
+        ? { hasNodeModules: state.hasNodeModules }
+        : {}),
+    };
   } catch {
     return null;
   }
@@ -354,15 +361,24 @@ export function ensureVerificationCopy(options: VerificationCopyOptions): Verifi
   }
 
   const plan = installPlan(copy, env);
+  const installedState = readInstalledState(copy);
+  const hasOverride = Boolean(env[VERIFICATION_INSTALL_COMMAND_ENV]?.trim());
+  const expectsNodeModules = installedState?.hasNodeModules ?? !hasOverride;
+  const missingNodeModules =
+    expectsNodeModules && !NodeFS.existsSync(NodePath.join(copy, "node_modules"));
   let installed = false;
   if (
     plan.command !== null &&
     plan.lockfileHash !== null &&
-    readInstalledHash(copy) !== plan.lockfileHash
+    (installedState?.lockfileHash !== plan.lockfileHash || missingNodeModules)
   ) {
     const command = plan.command;
     exclusive(() => {
-      log(`checks: the lockfile changed, running ${command} in ${copy}`);
+      log(
+        missingNodeModules && installedState?.lockfileHash === plan.lockfileHash
+          ? `checks: node_modules is missing, running ${command} in ${copy}`
+          : `checks: the lockfile changed, running ${command} in ${copy}`,
+      );
       try {
         // stdout is the copy's path alone, so the install's output goes to stderr.
         NodeChildProcess.execSync(command, { cwd: copy, env, stdio: ["ignore", 2, 2] });
@@ -378,6 +394,7 @@ export function ensureVerificationCopy(options: VerificationCopyOptions): Verifi
           lockfileHash: plan.lockfileHash,
           command,
           installedAt: new Date().toISOString(),
+          hasNodeModules: NodeFS.existsSync(NodePath.join(copy, "node_modules")),
         }),
       );
     });

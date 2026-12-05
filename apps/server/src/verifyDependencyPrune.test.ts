@@ -1,0 +1,399 @@
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off -- real git verification copies, lock files and filesystem timestamps.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NetService from "@specweave-studio/shared/Net";
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
+import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
+import * as TestConsole from "effect/testing/TestConsole";
+import { Command } from "effect/cli";
+
+import { cli } from "./binCli.ts";
+
+import {
+  heavyCheckPaths,
+  readHolder,
+  releaseHeavyCheckLock,
+  tryAcquireHeavyCheckLock,
+  type HeavyCheckPaths,
+} from "./cli/heavyCheckLock.ts";
+import {
+  ensureVerificationCopy,
+  VERIFICATION_INSTALL_COMMAND_ENV,
+} from "./cli/verificationCopy.ts";
+import {
+  decideVerificationCopyDependencyPrune,
+  heavyCheckBusyReason,
+  planVerificationCopyDependencyPrunes,
+  pruneVerificationCopyDependencies,
+  VERIFY_STATE_FILE,
+  type VerifyDependencyPruneContext,
+} from "./verifyDependencyPrune.ts";
+
+let root: string;
+let source: string;
+let home: string;
+let lockPaths: HeavyCheckPaths;
+let installLog: string;
+let env: NodeJS.ProcessEnv;
+
+const git = (cwd: string, ...args: ReadonlyArray<string>) =>
+  NodeChildProcess.execFileSync(
+    "git",
+    ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", ...args],
+    { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+  ).trim();
+
+const ageTree = (target: string, msAgo: number) => {
+  const seconds = (Date.now() - msAgo) / 1000;
+  const walk = (entry: string) => {
+    const stat = NodeFS.lstatSync(entry);
+    if (stat.isDirectory()) {
+      for (const name of NodeFS.readdirSync(entry)) walk(NodePath.join(entry, name));
+    }
+    NodeFS.lutimesSync(entry, seconds, seconds);
+  };
+  walk(target);
+};
+
+const baseContext = (
+  overrides: Partial<VerifyDependencyPruneContext> = {},
+): VerifyDependencyPruneContext => ({
+  livePaths: [],
+  processCwds: [],
+  now: Date.now(),
+  foldCase: false,
+  heavyCheckPaths: lockPaths,
+  changedAt: (stat) => stat.mtimeMs,
+  openFilesIn: async () => false,
+  ...overrides,
+});
+
+beforeEach(() => {
+  root = NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "verify-prune-")));
+  source = NodePath.join(root, "source");
+  home = NodePath.join(root, "home");
+  lockPaths = heavyCheckPaths(NodePath.join(root, "locks"));
+  installLog = NodePath.join(root, "installs.log");
+  NodeFS.mkdirSync(source, { recursive: true });
+  git(source, "init", "--quiet", "--initial-branch=main");
+  git(source, "remote", "add", "origin", "https://example.com/acme/widgets.git");
+  NodeFS.writeFileSync(
+    NodePath.join(source, "package.json"),
+    JSON.stringify({ name: "widgets", packageManager: "pnpm@11.10.0" }),
+  );
+  NodeFS.writeFileSync(NodePath.join(source, "pnpm-lock.yaml"), "lockfileVersion: 1\n");
+  NodeFS.writeFileSync(NodePath.join(source, ".gitignore"), "node_modules\n");
+  NodeFS.writeFileSync(NodePath.join(source, "index.ts"), "export const v = 1;\n");
+  git(source, "add", "-A");
+  git(source, "commit", "--quiet", "-m", "initial");
+
+  const installScript = NodePath.join(root, "install.cjs");
+  NodeFS.writeFileSync(
+    installScript,
+    `const fs = require("node:fs");
+const path = require("node:path");
+fs.appendFileSync(${JSON.stringify(installLog)}, process.cwd() + "\\n");
+fs.mkdirSync(path.join(process.cwd(), "node_modules", "left-pad"), { recursive: true });
+fs.writeFileSync(path.join(process.cwd(), "node_modules", ".modules.yaml"), "layoutVersion: 5\\n");
+`,
+  );
+  env = {
+    ...process.env,
+    [VERIFICATION_INSTALL_COMMAND_ENV]: `"${process.execPath}" "${installScript}"`,
+  };
+});
+
+afterEach(() => {
+  NodeFS.rmSync(root, { recursive: true, force: true });
+});
+
+describe("verifyDependencyPrune", () => {
+  it("prunes idle verify/ node_modules, clears verify state first, keeps checkout, and reinstalls cleanly", async () => {
+    const { path: copy } = ensureVerificationCopy({ source, home, env });
+    const modules = NodePath.join(copy, "node_modules");
+    const stateFile = NodePath.join(copy, ".git", VERIFY_STATE_FILE);
+    assert.isTrue(NodeFS.existsSync(modules));
+    assert.isTrue(NodeFS.existsSync(stateFile));
+
+    // Recent copy stays untouched.
+    const freshPlan = await planVerificationCopyDependencyPrunes(home, baseContext());
+    assert.strictEqual(freshPlan.length, 1);
+    assert.strictEqual(freshPlan[0]!.action, "keep");
+    assert.include(freshPlan[0]!.reason, "idle period");
+
+    // After 25 hours idle, plan marks it prunable and prune removes state + node_modules while keeping checkout.
+    ageTree(copy, 25 * 3_600_000);
+    const idlePlan = await planVerificationCopyDependencyPrunes(home, baseContext());
+    assert.strictEqual(idlePlan.length, 1);
+    assert.strictEqual(idlePlan[0]!.action, "prune");
+    assert.deepStrictEqual(idlePlan[0]!.installs, [modules]);
+
+    const result = await pruneVerificationCopyDependencies(copy, baseContext());
+    assert.strictEqual(result.result, "pruned");
+    assert.deepStrictEqual(result.removed, [modules]);
+    assert.isFalse(NodeFS.existsSync(modules));
+    assert.isFalse(NodeFS.existsSync(stateFile));
+    // Checkout itself and heavy-check lock state remain intact and free.
+    assert.isTrue(NodeFS.existsSync(NodePath.join(copy, ".git")));
+    assert.isTrue(NodeFS.existsSync(NodePath.join(copy, "index.ts")));
+    assert.isNull(readHolder(lockPaths));
+
+    // Next ensureVerificationCopy cleanly reinstalls node_modules.
+    const second = ensureVerificationCopy({ source, home, env });
+    assert.isTrue(second.installed);
+    assert.isTrue(NodeFS.existsSync(modules));
+    assert.isTrue(NodeFS.existsSync(stateFile));
+    assert.strictEqual(
+      NodeFS.readFileSync(installLog, "utf8").split("\n").filter(Boolean).length,
+      2,
+    );
+  });
+
+  it("refuses to prune while heavy-check lock is held or a live/unreadable ticket is queued", async () => {
+    const { path: copy } = ensureVerificationCopy({ source, home, env });
+    const modules = NodePath.join(copy, "node_modules");
+    const stateFile = NodePath.join(copy, ".git", VERIFY_STATE_FILE);
+    ageTree(copy, 25 * 3_600_000);
+
+    // 1. Live holder holds heavy-checks.lock.
+    const held = tryAcquireHeavyCheckLock({ paths: lockPaths, command: ["checks", "run"] });
+    assert.isNotNull(held);
+    try {
+      assert.isNotNull(heavyCheckBusyReason(lockPaths));
+      const planned = await decideVerificationCopyDependencyPrune(copy, baseContext());
+      assert.strictEqual(planned?.action, "keep");
+      assert.include(planned?.reason ?? "", "heavy-check");
+
+      // Apply fails fast without waiting and leaves both state file and node_modules untouched.
+      const pruned = await pruneVerificationCopyDependencies(copy, baseContext());
+      assert.strictEqual(pruned.result, "skipped");
+      assert.include(pruned.detail ?? "", "heavy-check gate is busy");
+      assert.isTrue(NodeFS.existsSync(modules));
+      assert.isTrue(NodeFS.existsSync(stateFile));
+    } finally {
+      releaseHeavyCheckLock(lockPaths, held!.id);
+    }
+
+    // 2. A live queued waiter blocks both planning and pruning.
+    NodeFS.mkdirSync(lockPaths.queueDir, { recursive: true });
+    const liveTicket = NodePath.join(lockPaths.queueDir, "000000000000001-live.json");
+    NodeFS.writeFileSync(
+      liveTicket,
+      JSON.stringify({
+        pid: process.pid,
+        startedAt: null,
+        host: NodeOS.hostname(),
+        label: "checks",
+        cwd: copy,
+        threadId: null,
+        enqueuedAt: new Date().toISOString(),
+      }),
+    );
+    try {
+      const planned = await decideVerificationCopyDependencyPrune(copy, baseContext());
+      assert.strictEqual(planned?.action, "keep");
+      assert.include(planned?.reason ?? "", "waiting on the heavy-check gate");
+      const pruned = await pruneVerificationCopyDependencies(copy, baseContext());
+      assert.strictEqual(pruned.result, "skipped");
+      assert.isTrue(NodeFS.existsSync(modules));
+    } finally {
+      NodeFS.rmSync(liveTicket, { force: true });
+    }
+
+    // 3. An unreadable/malformed ticket fails closed during planning.
+    const badTicket = NodePath.join(lockPaths.queueDir, "000000000000002-bad.json");
+    NodeFS.writeFileSync(badTicket, "{not json");
+    try {
+      assert.include(heavyCheckBusyReason(lockPaths) ?? "", "unreadable ticket");
+    } finally {
+      NodeFS.rmSync(badTicket, { force: true });
+    }
+  });
+
+  it("keeps node_modules when live owner, process cwd, open files, or unknown processes guard it", async () => {
+    const { path: copy } = ensureVerificationCopy({ source, home, env });
+    ageTree(copy, 25 * 3_600_000);
+
+    const byOwner = await decideVerificationCopyDependencyPrune(
+      copy,
+      baseContext({ livePaths: [{ paths: [copy], owner: "thread t-1" }] }),
+    );
+    assert.strictEqual(byOwner?.action, "keep");
+    assert.include(byOwner?.reason ?? "", "thread t-1");
+
+    const byCwd = await decideVerificationCopyDependencyPrune(
+      copy,
+      baseContext({ processCwds: [NodePath.join(copy, "packages")] }),
+    );
+    assert.strictEqual(byCwd?.action, "keep");
+    assert.include(byCwd?.reason ?? "", "process is working");
+
+    const byUnknownProcs = await decideVerificationCopyDependencyPrune(
+      copy,
+      baseContext({ processCwds: null }),
+    );
+    assert.strictEqual(byUnknownProcs?.action, "keep");
+    assert.include(byUnknownProcs?.reason ?? "", "cannot list running processes");
+
+    const byOpenFile = await decideVerificationCopyDependencyPrune(
+      copy,
+      baseContext({ openFilesIn: async () => true }),
+    );
+    assert.strictEqual(byOpenFile?.action, "keep");
+    assert.include(byOpenFile?.reason ?? "", "file open");
+
+    const byUnknownOpen = await decideVerificationCopyDependencyPrune(
+      copy,
+      baseContext({ openFilesIn: async () => null }),
+    );
+    assert.strictEqual(byUnknownOpen?.action, "keep");
+    assert.include(byUnknownOpen?.reason ?? "", "cannot check for open files");
+  });
+
+  it("keeps node_modules when state file cannot be cleared before deletion", async () => {
+    const { path: copy } = ensureVerificationCopy({ source, home, env });
+    const modules = NodePath.join(copy, "node_modules");
+    const stateFile = NodePath.join(copy, ".git", VERIFY_STATE_FILE);
+    // Replace state file with a non-empty directory so unlinkSync fails (EISDIR/EPERM).
+    NodeFS.rmSync(stateFile);
+    NodeFS.mkdirSync(stateFile);
+    NodeFS.writeFileSync(NodePath.join(stateFile, "blocker"), "x");
+    ageTree(copy, 25 * 3_600_000);
+
+    const result = await pruneVerificationCopyDependencies(copy, baseContext());
+    assert.strictEqual(result.result, "failed");
+    assert.include(result.detail ?? "", VERIFY_STATE_FILE);
+    assert.isTrue(NodeFS.existsSync(modules));
+    assert.isNull(readHolder(lockPaths));
+  });
+
+  it.effect.skipIf(HostProcessPlatform.defaultValue() === "win32")(
+    "clones sweep without --root removes stray clones in default and custom worktrees/, protects linked worktrees, and prunes idle verify/ node_modules",
+    () =>
+      Effect.acquireUseRelease(
+        Effect.sync(() => {
+          const prevExit = process.exitCode;
+          const prevLocks = process.env.STUDIO_HEAVY_CHECKS_DIR;
+          const prevTmp = process.env.TMPDIR;
+          process.exitCode = undefined;
+          process.env.STUDIO_HEAVY_CHECKS_DIR = lockPaths.dir;
+          const isolatedTmp = NodePath.join(root, "isolated-tmp");
+          NodeFS.mkdirSync(isolatedTmp, { recursive: true });
+          process.env.TMPDIR = isolatedTmp;
+          return { prevExit, prevLocks, prevTmp };
+        }),
+        () =>
+          Effect.gen(function* () {
+            const bareOrigin = NodePath.join(root, "bare-origin.git");
+            git(root, "init", "--quiet", "--bare", "--initial-branch=main", bareOrigin);
+            git(source, "remote", "set-url", "origin", bareOrigin);
+            git(source, "push", "--quiet", "origin", "HEAD:main");
+
+            // 1. Default <home>/worktrees/ has a stray full clone AND a linked worktree.
+            const projectBucket = NodePath.join(home, "worktrees", "widgets");
+            const strayDefault = NodePath.join(projectBucket, "stray-clone");
+            const linkedWorktree = NodePath.join(projectBucket, "linked-wt");
+            NodeFS.mkdirSync(projectBucket, { recursive: true });
+            git(root, "clone", "--quiet", bareOrigin, strayDefault);
+            git(source, "worktree", "add", "--quiet", "-b", "linked-wt", linkedWorktree);
+            ageTree(strayDefault, 3 * 3_600_000);
+            ageTree(linkedWorktree, 3 * 3_600_000);
+
+            // 2. Custom worktreesDirectory configured in settings.json also has a stray full clone.
+            const customWorktrees = NodePath.join(root, "custom-worktrees");
+            const strayCustom = NodePath.join(customWorktrees, "widgets", "stray-custom");
+            NodeFS.mkdirSync(NodePath.dirname(strayCustom), { recursive: true });
+            git(root, "clone", "--quiet", bareOrigin, strayCustom);
+            ageTree(strayCustom, 3 * 3_600_000);
+
+            // 3. Idle <home>/verify/widgets copy has node_modules older than 24h.
+            const { path: verifyCopy } = ensureVerificationCopy({ source, home, env });
+            const verifyModules = NodePath.join(verifyCopy, "node_modules");
+            const verifyState = NodePath.join(verifyCopy, ".git", VERIFY_STATE_FILE);
+            assert.isTrue(NodeFS.existsSync(verifyModules));
+            assert.isTrue(NodeFS.existsSync(verifyState));
+            ageTree(verifyCopy, 25 * 3_600_000);
+
+            // 4. Write userdata/statev2.sqlite and userdata/settings.json.
+            const userdata = NodePath.join(home, "userdata");
+            NodeFS.mkdirSync(userdata, { recursive: true });
+            NodeFS.writeFileSync(
+              NodePath.join(userdata, "settings.json"),
+              JSON.stringify({ worktreesDirectory: customWorktrees }),
+            );
+            const db = new NodeSqlite.DatabaseSync(NodePath.join(userdata, "statev2.sqlite"));
+            try {
+              db.exec(`
+                PRAGMA journal_mode=WAL;
+                CREATE TABLE projection_projects (workspace_root TEXT, deleted_at TEXT, workspace_settings_json TEXT);
+                CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, payload_json TEXT, deleted_at TEXT, archived_at TEXT);
+                CREATE TABLE orchestration_v2_effect_outbox (thread_id TEXT, status TEXT);
+                CREATE TABLE orchestration_v2_projection_provider_sessions (payload_json TEXT, status TEXT, thread_id TEXT);
+              `);
+              db.prepare("INSERT INTO projection_projects VALUES (?, ?, ?)").run(
+                source,
+                null,
+                JSON.stringify({ environment: { repositories: [] } }),
+              );
+            } finally {
+              db.close();
+            }
+
+            // Advance TestClock past the 24 h idle threshold so real filesystem ctimes
+            // (which POSIX resets to wall-clock now on utimes/writes) look >24 h old.
+            // @effect-diagnostics-next-line globalDateInEffect:off -- setting TestClock relative to real wall clock after creating files.
+            yield* TestClock.setTime(Date.now() + 25 * 3_600_000);
+            yield* Command.runWith(cli, { version: "0.0.0" })([
+              "clones",
+              "sweep",
+              "--base-dir",
+              home,
+              "--no-pull-requests",
+              "--apply",
+              "--json",
+            ]).pipe(
+              Effect.provide(
+                Layer.mergeAll(NodeServices.layer, NetService.layer, TestConsole.layer),
+              ),
+            );
+            const logs = (yield* TestConsole.logLines).map(String);
+            const errs = (yield* TestConsole.errorLines).map(String);
+            assert.strictEqual(
+              process.exitCode ?? 0,
+              0,
+              JSON.stringify({ exitCode: process.exitCode, logs, errs }),
+            );
+            const rows = logs.map((line) => JSON.parse(line) as Record<string, unknown>);
+            const summary = rows.at(-1);
+            assert.strictEqual(summary?.kind, "summary");
+            assert.strictEqual(summary?.removed, 2);
+            assert.strictEqual(summary?.dependenciesPruned, 1);
+
+            // Stray clones removed; project bucket and linked worktree stay; verify checkout stays without node_modules/state.
+            assert.isFalse(NodeFS.existsSync(strayDefault));
+            assert.isFalse(NodeFS.existsSync(strayCustom));
+            assert.isTrue(NodeFS.existsSync(projectBucket));
+            assert.isTrue(NodeFS.existsSync(linkedWorktree));
+            assert.isTrue(NodeFS.existsSync(NodePath.join(verifyCopy, ".git")));
+            assert.isFalse(NodeFS.existsSync(verifyModules));
+            assert.isFalse(NodeFS.existsSync(verifyState));
+          }),
+        ({ prevExit, prevLocks, prevTmp }) =>
+          Effect.sync(() => {
+            process.exitCode = prevExit;
+            if (prevLocks === undefined) delete process.env.STUDIO_HEAVY_CHECKS_DIR;
+            else process.env.STUDIO_HEAVY_CHECKS_DIR = prevLocks;
+            if (prevTmp === undefined) delete process.env.TMPDIR;
+            else process.env.TMPDIR = prevTmp;
+          }),
+      ),
+  );
+});

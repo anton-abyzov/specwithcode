@@ -203,10 +203,7 @@ describe("verification copy", () => {
     const local = copyOf();
     git(source, "remote", "set-url", "origin", "file:/work/widgets");
     assert.notStrictEqual(copyOf().path, local.path);
-    assert.strictEqual(
-      git(local.path, "remote", "get-url", "origin"),
-      "file://file:/work/widgets",
-    );
+    assert.strictEqual(git(local.path, "remote", "get-url", "origin"), "file://file:/work/widgets");
   });
 
   it("gives a written SSH port its own copy, since ssh_config may set another", () => {
@@ -386,6 +383,48 @@ describe("verification copy", () => {
     for (const name of realPacks) assert.isTrue(NodeFS.existsSync(NodePath.join(packDir, name)));
     assert.include(lines, `checks: removed 2 leftover download files (3 MB) from ${path}`);
     git(path, "fsck", "--no-progress");
+  });
+
+  it("reinstalls when node_modules is pruned with or without the verify state file", () => {
+    const installScript = NodePath.join(root, "install-with-modules.cjs");
+    NodeFS.writeFileSync(
+      installScript,
+      `const fs = require("node:fs");
+const path = require("node:path");
+fs.appendFileSync(${JSON.stringify(installLog)}, process.cwd() + "\\n");
+fs.mkdirSync(path.join(process.cwd(), "node_modules", "pkg"), { recursive: true });
+`,
+    );
+    const withModulesEnv = {
+      ...process.env,
+      [VERIFICATION_INSTALL_COMMAND_ENV]: `"${process.execPath}" "${installScript}"`,
+    };
+    const first = ensureVerificationCopy({ source, home, env: withModulesEnv });
+    assert.isTrue(first.installed);
+    const modules = NodePath.join(first.path, "node_modules");
+    const stateFile = NodePath.join(first.path, ".git", "specwithcode-verify.json");
+    assert.isTrue(NodeFS.existsSync(modules));
+    assert.isTrue(NodeFS.existsSync(stateFile));
+
+    // Steady state does not reinstall.
+    const steady = ensureVerificationCopy({ source, home, env: withModulesEnv });
+    assert.isFalse(steady.installed);
+    assert.strictEqual(installs(), 1);
+
+    // Self-healing: removing node_modules while state file remains still triggers reinstall.
+    NodeFS.rmSync(modules, { recursive: true, force: true });
+    const healed = ensureVerificationCopy({ source, home, env: withModulesEnv });
+    assert.isTrue(healed.installed);
+    assert.isTrue(NodeFS.existsSync(modules));
+    assert.strictEqual(installs(), 2);
+
+    // Removing both state file and node_modules (the normal prune path) also reinstalls cleanly.
+    NodeFS.rmSync(stateFile, { force: true });
+    NodeFS.rmSync(modules, { recursive: true, force: true });
+    const pruned = ensureVerificationCopy({ source, home, env: withModulesEnv });
+    assert.isTrue(pruned.installed);
+    assert.isTrue(NodeFS.existsSync(modules));
+    assert.strictEqual(installs(), 3);
   });
 
   it("names the copy after the repository and picks the install command from packageManager", () => {
