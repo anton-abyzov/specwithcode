@@ -82,8 +82,16 @@ export class ClaudeOwnerStore extends Context.Service<
   }
 >()("specweave-studio/fleet/ClaudeOwnerSync/ClaudeOwnerStore") {}
 
-/** The store over `<stateDir>`: the report's owner file is read, never written, here. */
-export const storeLayer = Layer.effect(
+/**
+ * The store over `<stateDir>`: the report's owner file is read, never written, here.
+ * Typed in full, so the server layer that provides it never depends on the checker
+ * having inferred it first.
+ */
+export const storeLayer: Layer.Layer<
+  ClaudeOwnerStore,
+  never,
+  ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path
+> = Layer.effect(
   ClaudeOwnerStore,
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
