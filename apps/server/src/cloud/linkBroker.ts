@@ -24,6 +24,17 @@ export const LinkBroker = Schema.Struct({
 export type LinkBroker = typeof LinkBroker.Type;
 
 const decodeBroker = Schema.decodeUnknownOption(Schema.fromJsonString(LinkBroker));
+const encodeBroker = Schema.encodeSync(Schema.fromJsonString(LinkBroker));
+
+/** Setting a VM up to link through its broker failed. */
+export class LinkBrokerSetupError extends Schema.TaggedError<LinkBrokerSetupError>()(
+  "LinkBrokerSetupError",
+  { reason: Schema.String },
+) {
+  override get message(): string {
+    return this.reason;
+  }
+}
 
 export const BrokerStep = Schema.Literals(["challenge", "link", "fleet"]);
 export type BrokerStep = typeof BrokerStep.Type;
@@ -63,7 +74,7 @@ export const writeLinkBroker = (broker: LinkBroker) =>
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     yield* secrets.set(
       CLOUD_LINK_BROKER_SECRET,
-      new TextEncoder().encode(JSON.stringify({ url: broker.url, code: broker.code })),
+      new TextEncoder().encode(encodeBroker({ url: broker.url, code: broker.code })),
     );
   });
 

@@ -11,6 +11,9 @@ import * as Random from "effect/Random";
 import * as Semaphore from "effect/Semaphore";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as StorageCleanupRpc from "./storageCleanupRpc.ts";
+import * as CloudEnvironments from "./cloudEnvironments/CloudEnvironments.ts";
+import * as CloudEnvironmentsRpc from "./cloudEnvironments/rpc.ts";
+import * as CloudEnvironmentsBroker from "./cloudEnvironments/brokerRoute.ts";
 import * as StorageMaintenance from "./persistence/StorageMaintenance.ts";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchReactor.ts";
@@ -930,6 +933,11 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provideMerge(StorageCleanup.layerStart),
     Layer.provide(ProjectionStoreV2.layer),
   ),
+  // Cloud environments (1648): Settings > Machines, the VM broker's service, idle sleep.
+  Layer.mergeAll(CloudEnvironmentsRpc.layerRpcHandlers, CloudEnvironments.layerIdleSweep).pipe(
+    Layer.provideMerge(CloudEnvironments.layer),
+    Layer.provide(RemoteWorkers.layerFleetWorkers),
+  ),
   // After an app update, installs missing machine tools once the machine is quiet.
   ReadinessSweep.layerStart,
   // Deletes superseded event history every six hours, never during an update.
@@ -1199,6 +1207,7 @@ const layerMakeRoutes = Layer.mergeAll(
     FolderTransferRoute.layer,
     HandoffRoute.layer,
     AwayAccessRoute.layer,
+    CloudEnvironmentsBroker.routeLayer,
     AwayIntentRoute.layer,
     AwayHandoverRoute.layer,
     AwayRoutinesRoute.layer,

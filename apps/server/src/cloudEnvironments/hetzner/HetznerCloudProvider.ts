@@ -5,6 +5,7 @@ import {
   type CloudCatalog,
   type CloudSize,
 } from "@specweave-studio/contracts";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -208,18 +209,18 @@ export const makeHetznerProvider = Effect.fnUntraced(function* (options: Hetzner
   const pollUntil = <A>(
     operation: string,
     read: Effect.Effect<A, CloudProviderError>,
-    done: (value: A) => boolean | CloudProviderError,
+    done: (value: A) => boolean | { readonly failed: CloudProviderError },
     limit: Duration.Duration,
     timeoutDetail: string,
   ): Effect.Effect<A, CloudProviderError> =>
     Effect.gen(function* () {
-      const startedAt = Date.now();
+      const startedAt = yield* Clock.currentTimeMillis;
       while (true) {
         const value = yield* read;
         const verdict = done(value);
-        if (verdict instanceof CloudProviderError) return yield* verdict;
+        if (typeof verdict === "object") return yield* verdict.failed;
         if (verdict) return value;
-        if (Date.now() - startedAt > Duration.toMillis(limit)) {
+        if ((yield* Clock.currentTimeMillis) - startedAt > Duration.toMillis(limit)) {
           return yield* new CloudProviderError({ operation, detail: timeoutDetail });
         }
         yield* Effect.sleep(pollInterval);
@@ -234,11 +235,13 @@ export const makeHetznerProvider = Effect.fnUntraced(function* (options: Hetzner
         action.status === "success"
           ? true
           : action.status === "error"
-            ? new CloudProviderError({
-                operation,
-                ...(action.error ? { code: action.error.code } : {}),
-                detail: action.error?.message ?? "Hetzner reported the step failed.",
-              })
+            ? {
+                failed: new CloudProviderError({
+                  operation,
+                  ...(action.error ? { code: action.error.code } : {}),
+                  detail: action.error?.message ?? "Hetzner reported the step failed.",
+                }),
+              }
             : false,
       limit,
       "Hetzner did not finish the step in time.",
@@ -398,10 +401,12 @@ export const makeHetznerProvider = Effect.fnUntraced(function* (options: Hetzner
             image.status === "available"
               ? true
               : image.status === "unavailable"
-                ? new CloudProviderError({
-                    operation: "sleep",
-                    detail: "Hetzner marked the snapshot unavailable; the server was kept.",
-                  })
+                ? {
+                    failed: new CloudProviderError({
+                      operation: "sleep",
+                      detail: "Hetzner marked the snapshot unavailable; the server was kept.",
+                    }),
+                  }
                 : false,
           snapshotTimeout,
           "The snapshot did not become available in time; the server was kept.",

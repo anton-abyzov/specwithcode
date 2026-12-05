@@ -9,6 +9,8 @@ import {
   type CloudEnvironmentsSnapshot,
   type CloudLinkStepResult,
 } from "@specweave-studio/contracts";
+import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Semaphore from "effect/Semaphore";
@@ -63,8 +65,10 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
   ports: CloudEnvironmentPorts,
   options: CloudEnvironmentCoreOptions = {},
 ) {
-  const now = options.now ?? (() => Date.now());
-  const iso = () => new Date(now()).toISOString();
+  const clock = yield* Clock.Clock;
+  const now = options.now ?? (() => clock.currentTimeMillisUnsafe());
+  const isoAt = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
+  const iso = () => isoAt(now());
   const lock = yield* Semaphore.make(1);
   const background = new Set<Fiber.Fiber<unknown, unknown>>();
   /** A Connect token a window handed over, by nothing but time: used for every waiting VM. */
@@ -129,18 +133,18 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
     return yield* ports.provider(token);
   });
 
-  const run = <A, E>(
+  const run = <A>(
     operation: string,
-    effect: Effect.Effect<A, E | CloudProviderError>,
-  ): Effect.Effect<A, CloudEnvironmentError | E> =>
+    effect: Effect.Effect<A, CloudProviderError>,
+  ): Effect.Effect<A, CloudEnvironmentError> =>
     effect.pipe(
       Effect.catchTag("CloudProviderError", (error) =>
-        fail("provider", `${operation}: ${providerReason(error as CloudProviderError)}`),
+        fail("provider", `${operation}: ${providerReason(error)}`),
       ),
-    ) as Effect.Effect<A, CloudEnvironmentError | E>;
+    );
 
   /** Runs a long step after the call returns; its outcome lands in the stored state. */
-  const inBackground = (effect: Effect.Effect<unknown, unknown>) =>
+  const inBackground = <A, E>(effect: Effect.Effect<A, E>) =>
     Effect.gen(function* () {
       const fiber = yield* Effect.forkDetach(effect.pipe(Effect.ignore));
       background.add(fiber);
@@ -235,7 +239,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
     return {
       code,
       hash: hashEnrolmentCode(code),
-      expiresAt: new Date(now() + ENROLMENT_TTL_MS).toISOString(),
+      expiresAt: isoAt(now() + ENROLMENT_TTL_MS),
     };
   });
 
@@ -785,10 +789,13 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
       return `${environment.label} is ${environment.state.replaceAll("_", " ")}; work starts there once it is running.`;
     });
 
+  const isRunning = (fleetMachineId: string) =>
+    Effect.map(forFleetMachine(fleetMachineId), (environment) => environment?.state === "running");
+
   /** Waits for every background step; for tests and shutdown. */
   const settle = Effect.gen(function* () {
     while (background.size > 0) {
-      yield* Fiber.join([...background][0]!).pipe(Effect.ignore);
+      yield* Fiber.await([...background][0]!);
     }
   });
 
@@ -808,6 +815,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
     brokerFleet,
     idleSweep,
     wakeForLaunch,
+    isRunning,
     settle,
   };
 });

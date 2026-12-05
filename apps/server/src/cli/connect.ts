@@ -31,7 +31,7 @@ import * as BootService from "../cloud/bootService.ts";
 import * as CliState from "../cloud/CliState.ts";
 import * as CliTokenManager from "../cloud/CliTokenManager.ts";
 import { filterRelayResponse } from "../cloud/relayResponse.ts";
-import { isAllowedBrokerUrl, writeLinkBroker } from "../cloud/linkBroker.ts";
+import { isAllowedBrokerUrl, LinkBrokerSetupError, writeLinkBroker } from "../cloud/linkBroker.ts";
 import {
   CLOUD_LINKED_USER_ID,
   isAgentActivityPublishingEnabledValue,
@@ -696,13 +696,15 @@ const connectBrokerCommand = Command.make("broker", {
       Effect.gen(function* () {
         yield* refuseConnectFromCli;
         if (!isAllowedBrokerUrl(flags.url)) {
-          return yield* Effect.fail(new Error("The broker address must be an https URL."));
+          return yield* new LinkBrokerSetupError({
+            reason: "The broker address must be an https URL.",
+          });
         }
         const fs = yield* FileSystem.FileSystem;
         const code = (yield* fs.readFileString(flags.codeFile)).trim();
         yield* fs.remove(flags.codeFile).pipe(Effect.ignore);
         if (code.length < 16)
-          return yield* Effect.fail(new Error("The enrolment code is missing."));
+          return yield* new LinkBrokerSetupError({ reason: "The enrolment code is missing." });
         const relayClient = yield* RelayClient.RelayClient;
         yield* acquireRelayClientForLink(
           relayClient,

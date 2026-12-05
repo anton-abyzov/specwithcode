@@ -1,4 +1,5 @@
 import { teamRulesHoldRefusal, teamRulesStricterMode } from "@specweave-studio/shared/teamRules";
+import { wakeBeforeLaunch } from "../cloudEnvironments/launchWake.ts";
 import { currentTeamRules } from "../teamRules/TeamRules.ts";
 import * as DateTime from "effect/DateTime";
 import {
@@ -900,6 +901,10 @@ const make = Effect.gen(function* () {
       // Work leaves only under readable rules; a broken file could be hiding `none`.
       const held = teamRulesHoldRefusal(yield* currentTeamRules);
       if (held !== null) return yield* failure("capability_denied", held.message);
+      // A sleeping cloud environment wakes first (1648); it says so when it is not up in time.
+      const woken = yield* wakeBeforeLaunch(machine.id);
+      if (!woken.ready && woken.progress !== null)
+        return yield* failure("machine_unreachable", woken.progress);
       const credential = yield* grants
         .credential(machine.id)
         .pipe(Effect.catch((error) => failWith((name) => grantFailure(machine, error, name))));
