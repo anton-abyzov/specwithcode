@@ -75,11 +75,13 @@ async function link(kept, keptId, joining, joiningId) {
     operationId,
     projectId: keptId,
     joining: joiningView.member,
+    equalCoordinators: true,
     optionalProjectFolder: true,
   });
   const accepted = await joining.rpc.call("projectLink.accept", {
     operationId,
     projectId: joiningId,
+    equalCoordinators: true,
     kept: prepared.kept,
     logicalProject: prepared.logicalProject,
     coordinatorBinding: prepared.coordinatorBinding,
@@ -192,12 +194,14 @@ try {
       operationId: randomUUID(),
       projectId: keptId,
       joining: probe.member,
+      equalCoordinators: true,
     }),
   );
   const after = await projectOf(A, keptId);
   scenario(
     "e. a prepare without optionalProjectFolder is refused with needs_update, nothing written",
-    /needs_update|has no folder/.test(JSON.stringify(refused)) &&
+    /needs_update/.test(JSON.stringify(refused)) &&
+      /has no folder/.test(JSON.stringify(refused)) &&
       JSON.stringify(before.settings?.logicalProject ?? null) ===
         JSON.stringify(after.settings?.logicalProject ?? null),
     { refused: JSON.stringify(refused).slice(0, 600) },
@@ -266,11 +270,13 @@ try {
         operationId,
         projectId: keptId,
         joining: withFolderView.member,
+        equalCoordinators: true,
         optionalProjectFolder: true,
       });
       return B.rpc.call("projectLink.accept", {
         operationId,
         projectId: withFolder,
+        equalCoordinators: true,
         kept: prepared.kept,
         logicalProject: prepared.logicalProject,
         coordinatorBinding: prepared.coordinatorBinding,
