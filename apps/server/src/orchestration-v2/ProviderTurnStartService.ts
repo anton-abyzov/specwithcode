@@ -1293,6 +1293,7 @@ export const layer: Layer.Layer<
           (source) =>
             source.ordinal < run.ordinal &&
             source.startedAt !== null &&
+            source.status !== "rolled_back" &&
             source.providerThreadId === providerThread.id,
         )?.modelSelection;
       const sameSelection =

@@ -16,6 +16,15 @@
 
 export type ClaudePromptCacheTtl = "1h" | "5m" | "off";
 
+export const CLAUDE_PROMPT_CACHE_1H_TTL_MS = 60 * 60_000;
+export const CLAUDE_PROMPT_CACHE_5M_TTL_MS = 5 * 60_000;
+
+export function claudePromptCacheTtlMs(ttl: ClaudePromptCacheTtl): number {
+  if (ttl === "1h") return CLAUDE_PROMPT_CACHE_1H_TTL_MS;
+  if (ttl === "5m") return CLAUDE_PROMPT_CACHE_5M_TTL_MS;
+  return 0;
+}
+
 const TTL_VARIABLES = [
   "CLAUDE_CODE_PROMPT_CACHE_TTL",
   "CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL",
@@ -56,14 +65,17 @@ export function claudeMainThreadPromptCacheTtl(
 }
 
 /**
- * Asks for the 1-hour cache on the main conversation unless the environment
- * already decides the TTL. A subscription gets it anyway; for an API key it
- * replaces the 5-minute default. Subagents keep their 5-minute cache: their
- * requests run back to back, so the cheaper write wins there.
+ * Asks for the chosen prompt cache TTL (default 1 hour) on the main
+ * conversation unless the environment already decides the TTL. Regular threads
+ * ask for 1h so follow-ups after a few minutes stay cached; ephemeral
+ * single-purpose sessions such as advisor consults ask for 5m so they do not
+ * pay the 2x 1h write surcharge for a cache that will not be reused later.
+ * Subagents keep their 5-minute cache: their requests run back to back.
  */
 export function withMainThreadPromptCache<T extends Record<string, string | undefined>>(
   environment: T,
+  ttl: Exclude<ClaudePromptCacheTtl, "off"> = "1h",
 ): T {
   if (TTL_VARIABLES.some((name) => environment[name] !== undefined)) return environment;
-  return { ...environment, CLAUDE_CODE_PROMPT_CACHE_TTL: "1h" };
+  return { ...environment, CLAUDE_CODE_PROMPT_CACHE_TTL: ttl };
 }
