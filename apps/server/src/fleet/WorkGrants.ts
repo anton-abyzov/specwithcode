@@ -300,6 +300,39 @@ export const withOwnRoutines = (
       }
     : record;
 
+/**
+ * A coordinator that holds this machine's management pairing is a machine of
+ * the same owner, even if an older join or a corrected policy left it marked
+ * as "other". Normalize it to the owner's full, renewable grant.
+ */
+export const withOwnIdentity = (
+  record: WorkGrantPolicyRecord,
+  managers: ReadonlySet<string>,
+  now: string,
+): WorkGrantPolicyRecord =>
+  !record.legacy &&
+  managers.has(record.coordinatorEnvironmentId) &&
+  (record.owner !== "self" ||
+    record.projects.kind !== "all" ||
+    record.accounts.kind !== "all" ||
+    record.revokedAt !== null ||
+    record.endsAt !== undefined && record.endsAt !== null ||
+    record.interruptAt !== null ||
+    record.interruptedAt !== null)
+    ? {
+        ...record,
+        owner: "self",
+        projects: { kind: "all" },
+        accounts: { kind: "all" },
+        revokedAt: null,
+        endsAt: null,
+        interruptAt: null,
+        interruptedAt: null,
+        principalPending: true,
+        updatedAt: now,
+      }
+    : record;
+
 const isoOf = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
 
 export const make = Effect.gen(function* () {
@@ -504,8 +537,9 @@ export const make = Effect.gen(function* () {
           (current) => {
             at = now;
             const changed = change(current);
-            const next = withOwnRoutines(changed, managing, isoOf(now));
-            upgraded = next !== changed;
+            const normalized = withOwnIdentity(changed, managing, isoOf(now));
+            const next = withOwnRoutines(normalized, managing, isoOf(now));
+            upgraded = next !== normalized;
             return next;
           },
           managing,
