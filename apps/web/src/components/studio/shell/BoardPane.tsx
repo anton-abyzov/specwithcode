@@ -430,43 +430,71 @@ function BoardCards({
     }
     return map;
   }, [threads]);
-  const incrementThreadIds = useMemo(() => {
-    const ids = new Set<string>();
-    const visibleReviewIds = new Set(
-      (board?.cards ?? []).filter((c) => c.column === "review").map((c) => c.incrementId),
-    );
-    for (const [incrementId, list] of working.byIncrement) {
-      if (!visibleReviewIds.has(incrementId)) continue;
-      for (const entry of list) {
-        ids.add(`${entry.thread.environmentId}\u0000${entry.thread.id}`);
+  const reviewThreadIdsFor = useCallback(
+    (cards: ReadonlyArray<ProjectBoardCard>) => {
+      const ids = new Set<string>();
+      for (const card of cards) {
+        const list = working.byIncrement.get(card.incrementId);
+        if (!list) continue;
+        for (const entry of list) {
+          ids.add(`${entry.thread.environmentId}\u0000${entry.thread.id}`);
+        }
       }
-    }
-    return ids;
-  }, [board?.cards, working.byIncrement]);
+      return ids;
+    },
+    [working.byIncrement],
+  );
+  const allReviewThreadIds = useMemo(
+    () => reviewThreadIdsFor((board?.cards ?? []).filter((c) => c.column === "review")),
+    [board?.cards, reviewThreadIdsFor],
+  );
   const exceptionRoutines = useMemo(
-    () => boardExceptionRoutines(routineTasks, null, threadsById, incrementThreadIds),
-    [incrementThreadIds, routineTasks, threadsById],
+    () => boardExceptionRoutines(routineTasks, null, threadsById, allReviewThreadIds),
+    [allReviewThreadIds, routineTasks, threadsById],
   );
   const kindCounts = useMemo(() => {
     let openIncrements = 0;
     let engineering = 0;
     let marketing = 0;
+    const engReviewCards: ProjectBoardCard[] = [];
+    const mktReviewCards: ProjectBoardCard[] = [];
     for (const card of board?.cards ?? []) {
       if (card.column === "done") continue;
       openIncrements += 1;
-      if (boardCardKind(card) === "marketing") marketing += 1;
-      else engineering += 1;
+      if (boardCardKind(card) === "marketing") {
+        marketing += 1;
+        if (card.column === "review") mktReviewCards.push(card);
+      } else {
+        engineering += 1;
+        if (card.column === "review") engReviewCards.push(card);
+      }
     }
-    for (const routine of exceptionRoutines) {
-      if (routine.kind === "marketing") marketing += 1;
+    const engRoutines = boardExceptionRoutines(
+      routineTasks,
+      null,
+      threadsById,
+      reviewThreadIdsFor(engReviewCards),
+    );
+    const mktRoutines = boardExceptionRoutines(
+      routineTasks,
+      null,
+      threadsById,
+      reviewThreadIdsFor(mktReviewCards),
+    );
+    const allRoutines = boardExceptionRoutines(routineTasks, null, threadsById, new Set());
+    for (const routine of engRoutines) {
+      if (boardRoutineMatchesKind(routine, "engineering")) engineering += 1;
+    }
+    for (const routine of mktRoutines) {
+      if (boardRoutineMatchesKind(routine, "marketing")) marketing += 1;
     }
     return {
       all: openIncrements + exceptionRoutines.length,
       engineering,
       marketing,
-      routines: exceptionRoutines.length,
+      routines: allRoutines.length,
     };
-  }, [board, exceptionRoutines]);
+  }, [board, exceptionRoutines.length, reviewThreadIdsFor, routineTasks, threadsById]);
   const groups = useMemo(() => boardGroups(board?.cards ?? []), [board]);
   const counts = useMemo(
     () => (board ? boardGroupCounts(board.counts, board.cards) : null),
@@ -606,20 +634,6 @@ function BoardCards({
           });
     return result;
   }, [filtered, groups, healthChoice, kindChoice, machine, now, working.byIncrement]);
-  const visibleRoutines = useMemo(() => {
-    if (machine !== null) return [];
-    if (healthChoice !== null && healthChoice !== "ready") return [];
-    const needle = searched.toLowerCase();
-    return exceptionRoutines.filter((routine) => {
-      if (!boardRoutineMatchesKind(routine, kindChoice)) return false;
-      if (needle === "") return true;
-      return (
-        routine.title.toLowerCase().includes(needle) ||
-        routine.reason.toLowerCase().includes(needle) ||
-        routine.statusLabel.toLowerCase().includes(needle)
-      );
-    });
-  }, [exceptionRoutines, healthChoice, kindChoice, machine, searched]);
   // A health filter opens a drawer that holds a match, as a search opens every
   // group: "Needs fix 20" over a folded drawer would show nothing.
   const forcedOpen = useCallback(
@@ -639,6 +653,34 @@ function BoardCards({
         : held[group].slice(0, shown[group] ?? BOARD_COLUMN_PAGE);
     return result;
   }, [held, isFolded, shown]);
+  const listedReviewThreadIds = useMemo(
+    () => reviewThreadIdsFor(listed.review),
+    [listed.review, reviewThreadIdsFor],
+  );
+  const visibleRoutines = useMemo(() => {
+    if (machine !== null) return [];
+    if (healthChoice !== null && healthChoice !== "ready") return [];
+    const needle = searched.toLowerCase();
+    return boardExceptionRoutines(routineTasks, null, threadsById, listedReviewThreadIds).filter(
+      (routine) => {
+        if (!boardRoutineMatchesKind(routine, kindChoice)) return false;
+        if (needle === "") return true;
+        return (
+          routine.title.toLowerCase().includes(needle) ||
+          routine.reason.toLowerCase().includes(needle) ||
+          routine.statusLabel.toLowerCase().includes(needle)
+        );
+      },
+    );
+  }, [
+    healthChoice,
+    kindChoice,
+    listedReviewThreadIds,
+    machine,
+    routineTasks,
+    searched,
+    threadsById,
+  ]);
   const pullRequestStates = useMemo(() => boardPullRequestStates(threads), [threads]);
 
   // The open increment: the page's navigation state when it gives one, else our own.
@@ -996,11 +1038,11 @@ function BoardCards({
           {board !== null ? (
             <BoardSummary notDone={boardNotDone(board)} behind={board.behind} now={now} />
           ) : null}
-          {board !== null &&
-          (!boardIsEmpty(board) || exceptionRoutines.length > 0 || kindChoice !== "all") ? (
+          {board !== null ? (
             <BoardKindStrip counts={kindCounts} pick={kindChoice} onPick={setKindChoice} />
           ) : null}
-          {board !== null && !boardIsEmpty(board) ? (
+          {board !== null &&
+          (!boardIsEmpty(board) || exceptionRoutines.length > 0 || healthChoice !== null) ? (
             <BoardHealthStrip
               options={healthOptions}
               pick={healthChoice}

@@ -143,6 +143,8 @@ const threadShell = (id: string, title: string, pendingApproval = false): Enviro
     latestTurn: null,
     runtime: { status: "idle" },
     session: { status: "ready", updatedAt: "2026-11-14T11:30:00.000Z" },
+    hasPendingApprovals: pendingApproval,
+    hasPendingUserInput: false,
     pendingApprovals: pendingApproval ? [{ requestId: "req-1" }] : [],
     pendingUserInputs: [],
     archivedAt: null,
@@ -515,5 +517,104 @@ describe("BoardPane Needs you, Kind filter, and routine exceptions", () => {
     );
     expect(menuItems).not.toContain("Close (run gate)");
     expect(menuItems).not.toContain("Complete");
+  });
+
+  it("shows a waiting routine under Routines even when it shares a thread with a review increment", async () => {
+    const sharedThread = threadShell("t-shared", "Shared approval thread", true);
+    runtime.reply = board([card("0901-eng-review", "review", { kind: "engineering" })]);
+    runtime.working.byIncrement.set("0901-eng-review", [
+      {
+        thread: sharedThread,
+        tone: "waiting",
+        needsYou: true,
+        status: "Waiting for approval",
+        updatedAt: "2026-11-14T11:30:00.000Z",
+        machine: { label: "M5", remote: false, state: "online", executionMachineId: environmentId },
+        color: "blue",
+        binding: "claim",
+        boundTaskId: "T-01",
+        boundAt: "2026-11-14T11:30:00.000Z",
+      },
+    ]);
+    runtime.routines = [
+      {
+        id: "r-shared-wait",
+        projectId,
+        title: "Shared waiting routine",
+        enabled: true,
+        threadId: "t-shared",
+        lastRunStatus: "succeeded",
+        lastRunAt: "2026-11-14T11:25:00.000Z",
+        updatedAt: "2026-11-14T11:30:00.000Z",
+      },
+    ];
+    await render([sharedThread]);
+    expect(groupCards("review")).toEqual(["0901-eng-review"]);
+    expect(routineIds()).toEqual([]);
+
+    const routinesPill = container.querySelector('[data-kind="routines"]') as HTMLButtonElement;
+    expect(routinesPill.textContent).toContain("1");
+    await act(async () => routinesPill.click());
+    expect(groupCards("review")).toEqual([]);
+    expect(routineIds()).toEqual(["r-shared-wait"]);
+  });
+
+  it("shows the Needs you health pill on a routine-only board", async () => {
+    runtime.reply = board([]);
+    runtime.routines = [
+      {
+        id: "r-only-fail",
+        projectId,
+        title: "Standalone failed routine",
+        enabled: true,
+        threadId: null,
+        lastRunStatus: "failed",
+        lastRunError: "Auth expired",
+        lastRunAt: "2026-11-14T11:50:00.000Z",
+        updatedAt: "2026-11-14T11:50:00.000Z",
+      },
+    ];
+    await render();
+    expect(routineIds()).toEqual(["r-only-fail"]);
+    const needsYouPill = container.querySelector(
+      '[data-health="ready"]',
+    ) as HTMLButtonElement | null;
+    expect(needsYouPill).not.toBeNull();
+    expect(needsYouPill?.textContent).toContain("Needs you");
+    expect(needsYouPill?.textContent).toContain("1");
+  });
+
+  it("counts engineering routine exceptions in the Engineering kind pill", async () => {
+    runtime.reply = board([card("0902-eng", "active", { kind: "engineering" })]);
+    runtime.routines = [
+      {
+        id: "r-eng-fail",
+        projectId,
+        title: "CI monitor",
+        enabled: true,
+        threadId: null,
+        lastRunStatus: "failed",
+        lastRunError: "Timeout",
+        lastRunAt: "2026-11-14T11:50:00.000Z",
+        updatedAt: "2026-11-14T11:50:00.000Z",
+      },
+    ];
+    await render();
+    const engPill = container.querySelector('[data-kind="engineering"]') as HTMLButtonElement;
+    expect(engPill.textContent).toContain("2");
+    await act(async () => engPill.click());
+    expect(groupCards("active")).toEqual(["0902-eng"]);
+    expect(routineIds()).toEqual(["r-eng-fail"]);
+  });
+
+  it("renders all four Kind pills with zero counts on a loaded empty board", async () => {
+    runtime.reply = board([]);
+    runtime.routines = [];
+    await render();
+    for (const kind of ["all", "engineering", "marketing", "routines"]) {
+      const pill = container.querySelector(`[data-kind="${kind}"]`) as HTMLButtonElement | null;
+      expect(pill).not.toBeNull();
+      expect(pill?.textContent).toContain("0");
+    }
   });
 });
