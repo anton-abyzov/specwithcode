@@ -18,6 +18,7 @@ import {
   grokModelDisplayName,
   grokSlashCommandsFromInitialize,
   parseGrokModelsCliOutput,
+  readUnifiedGrokAccount,
 } from "./GrokProvider.ts";
 import { execScriptSource, writeFakeCli } from "../testUtils/fakeCli.ts";
 import { grokUsageResponseToLimits, readGrokAccount } from "./grokUsageLimits.ts";
@@ -682,6 +683,30 @@ describe("Grok usage limits", () => {
 });
 
 it.layer(NodeServices.layer)("readGrokAccount", (it) => {
+  it.effect("reads the unified account and weekly quota from the configured CLI", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped();
+      const binaryPath = writeFakeCli({
+        directory,
+        name: "grok",
+        source: `switch (process.argv.slice(2).join(" ")) {
+          case "usage --json": console.log(JSON.stringify({ status: "ok", period: "weekly", usedPercent: 1.75, resetsAt: "2026-12-08T22:25:19Z" })); break;
+          case "whoami --format json": console.log(JSON.stringify({ isAuthenticated: true, userInfo: {email: "user@example.com"} })); break;
+          default: process.exit(1);
+        }`,
+      });
+      const account = yield* readUnifiedGrokAccount(decodeGrokSettings({ binaryPath }), {
+        ...process.env,
+        GROK_HOME: directory,
+      });
+      expect(account.email).toBe("user@example.com");
+      expect(account.usageLimits.windows).toMatchObject([
+        { kind: "weekly", usedPercent: 1.75, resetsAt: "2026-12-08T22:25:19.000Z" },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("reads the configured Grok home and prefers the current login scope to legacy", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

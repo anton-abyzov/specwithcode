@@ -26,6 +26,7 @@ import {
   buildInitialGrokProviderSnapshot,
   checkGrokProviderStatus,
   enrichGrokSnapshot,
+  readUnifiedGrokAccount,
 } from "../GrokProvider.ts";
 import { readGrokAccount } from "../grokUsageLimits.ts";
 import { makeManagedServerProvider } from "../makeManagedServerProvider.ts";
@@ -170,7 +171,10 @@ export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv> = {
       const checkProvider = checkGrokProviderStatus(effectiveConfig, processEnv, cwd).pipe(
         Effect.flatMap((snapshot) =>
           effectiveConfig.enabled && snapshot.installed && snapshot.auth.status === "authenticated"
-            ? readGrokAccount(processEnv).pipe(
+            ? (snapshot.version?.startsWith("2.") && !processEnv.XAI_API_KEY?.trim()
+                ? readUnifiedGrokAccount(effectiveConfig, processEnv)
+                : readGrokAccount(processEnv)
+              ).pipe(
                 Effect.map(({ email, usageLimits }) => ({
                   ...snapshot,
                   auth: email ? { ...snapshot.auth, email } : snapshot.auth,
