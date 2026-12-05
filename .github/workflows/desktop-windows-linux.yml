@@ -85,10 +85,51 @@ env:
   PUBLIC_RELEASES: https://github.com/anton-abyzov/specwithcode/releases/download
 
 jobs:
+  plan:
+    name: Check desktop triggers
+    if: ${{ !startsWith(github.head_ref, 'release/') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - name: Checkout
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          sparse-checkout: apps/web/src/i18n/messages/en.ts
+          sparse-checkout-cone-mode: false
+
+      - id: check
+        name: Decide whether desktop builds are needed
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != pull_request ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(git diff --no-renames --name-only HEAD^1 HEAD)
+          other=$(grep -vE '^apps/web/src/i18n/messages/en\.ts$' <<< "$files" || true)
+          if grep -qE '^(\.github/workflows/desktop-windows-linux\.yml$|apps/desktop/|scripts/build-desktop-artifact\.ts$|scripts/build-cli-archive\.ts$|scripts/smoke-cli-archive\.ts$|scripts/desktop-e2e/|scripts/release/verify-built-app\.mjs$|apps/web/src/components/onboarding/|apps/web/src/onboarding/|apps/web/src/components/computerUse/|apps/web/src/components/settings/BrowserExtension|apps/server/src/browserExtension/|packages/contracts/src/browserExtension\.ts$|scripts/studio-verify/first-run-walk\.mjs$|scripts/studio-fleet/test-startup\.mjs$)' <<< "$other"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Only apps/web/src/i18n/messages/en.ts matched: run only when onboarding/firstRun keys changed.
+          if git diff -U0 HEAD^1 HEAD -- apps/web/src/i18n/messages/en.ts | grep -qE '^[+-].*(firstRun|onboarding)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only non-onboarding strings changed in en.ts; skipping 3-OS desktop installer builds." >> "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
   linux:
     name: Linux x64 install and launch
-    # release.sh opens release PRs after publishing and merges them at once.
-    if: ${{ !startsWith(github.head_ref, 'release/') }}
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -358,8 +399,8 @@ jobs:
 
   macos:
     name: macOS arm64 unpack and launch
-    # release.sh opens release PRs after publishing and merges them at once.
-    if: ${{ !startsWith(github.head_ref, 'release/') }}
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -499,8 +540,8 @@ jobs:
 
   windows:
     name: Windows x64 install and launch
-    # release.sh opens release PRs after publishing and merges them at once.
-    if: ${{ !startsWith(github.head_ref, 'release/') }}
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
     runs-on: windows-2025
     timeout-minutes: 75
     steps:

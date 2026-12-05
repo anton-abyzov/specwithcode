@@ -52,9 +52,13 @@ jobs:
         with:
           node-version-file: package.json
           cache: true
-          # The whole workspace, as the release installs it: some scripts tests read other
-          # packages' installed files (apps/mobile's @legendapp/list).
-          run-install: true
+          # Install only the scripts package, root devDependencies (vite-plus/vitest), and
+          # apps/mobile (whose @legendapp/list bundle is read by legend-list-*.test.ts).
+          run-install: |
+            args:
+              - --filter=@specweave-studio/scripts...
+              - --filter=@specweave-studio/mobile...
+              - --filter=.
 
       - name: Show the runner shell
         run: |
