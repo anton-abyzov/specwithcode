@@ -45,7 +45,8 @@ export const ApplicationProjectCreatedPayload = Schema.Struct({
   projectId: ProjectId,
   workspaceSettings: Schema.optional(ProjectWorkspaceSettings),
   title: TrimmedNonEmptyString,
-  workspaceRoot: TrimmedNonEmptyString,
+  // Null for a project with no folder.
+  workspaceRoot: Schema.NullOr(TrimmedNonEmptyString),
   repositoryIdentity: Schema.optional(Schema.NullOr(RepositoryIdentity)),
   defaultModelSelection: Schema.NullOr(ModelSelection),
   // Per-project override for where new threads start; optional so persisted
@@ -64,7 +65,8 @@ export const ApplicationProjectMetaUpdatedPayload = Schema.Struct({
   projectId: ProjectId,
   workspaceSettings: Schema.optional(ProjectWorkspaceSettings),
   title: Schema.optional(TrimmedNonEmptyString),
-  workspaceRoot: Schema.optional(TrimmedNonEmptyString),
+  // Absent = unchanged; null = the folder was detached.
+  workspaceRoot: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   repositoryIdentity: Schema.optional(Schema.NullOr(RepositoryIdentity)),
   defaultModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   // Absent = leave unchanged; null = clear the override.

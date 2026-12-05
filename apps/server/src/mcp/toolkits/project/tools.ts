@@ -11,6 +11,7 @@ import {
   RuntimeMode,
   ProviderInteractionMode,
   Project,
+  ProjectStruct,
   ProjectCreatePayload,
   ProjectCreateToolOptions,
   ProjectCreateToolResultFields,
@@ -104,7 +105,7 @@ const ProjectReadTool = Tool.make("studio_project_read", {
     "Read a registered project in this environment, including its workspace and saved scripts. specweaveState says whether SpecWeave is on, unfinished (plans written before setup) or off; for a plan in a project that is not on, call request_specweave_setup.",
   parameters: Schema.Struct({ projectId: ProjectId }),
   success: Schema.Struct({
-    ...Project.fields,
+    ...ProjectStruct.fields,
     /** 1396: on, unfinished or off; older machines leave it out. */
     specweaveState: Schema.optional(SpecweaveState),
   }),
@@ -141,7 +142,7 @@ const ProjectCreateTool = Tool.make("studio_project_create", {
     ...ProjectCreateSpecweaveOption,
   }),
   success: Schema.Struct({
-    ...Project.fields,
+    ...ProjectStruct.fields,
     ...ProjectCreateToolResultFields,
     ...ProjectCreateSpecweaveResult,
   }),
