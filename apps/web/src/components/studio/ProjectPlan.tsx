@@ -611,7 +611,17 @@ export function ProjectPlan({
                                 <>
                                   <p>
                                     {project.workspaceRoot === null ? (
-                                      "This project has no folder, so this command cannot run here."
+                                      <>
+                                        This project has no folder: it runs on this host in the
+                                        project&apos;s app folder
+                                        {project.managedWorkspaceRoot ? (
+                                          <>
+                                            {" "}
+                                            <code>{project.managedWorkspaceRoot}</code>
+                                          </>
+                                        ) : null}{" "}
+                                        only when you request it.
+                                      </>
                                     ) : (
                                       <>
                                         Runs on this host in <code>{project.workspaceRoot}</code>{" "}

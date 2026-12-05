@@ -46,13 +46,13 @@ export default Effect.gen(function* () {
   `;
   if (duplicates.length === 0) {
     yield* sql`
-      CREATE UNIQUE INDEX idx_projection_projects_workspace_root_deleted_at
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_projection_projects_workspace_root_deleted_at
       ON projection_projects(workspace_root)
       WHERE workspace_root IS NOT NULL AND deleted_at IS NULL
     `;
   } else {
     yield* sql`
-      CREATE INDEX idx_projection_projects_workspace_root_deleted_at
+      CREATE INDEX IF NOT EXISTS idx_projection_projects_workspace_root_deleted_at
       ON projection_projects(workspace_root)
       WHERE workspace_root IS NOT NULL AND deleted_at IS NULL
     `;

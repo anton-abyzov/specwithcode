@@ -554,11 +554,15 @@ export const make = Effect.gen(function* () {
         !noFolder &&
         (normalized.root === currentRoot ||
           (normalized.exists && realTarget === (yield* realPath(currentRoot))));
-      const appFolder =
-        Option.isSome(serverConfig) &&
+      // Checked against the data folder as named and as it really is (a link, another case).
+      const bases = Option.isSome(serverConfig)
+        ? [serverConfig.value.baseDir, yield* realPath(serverConfig.value.baseDir)]
+        : [];
+      const appFolder = bases.some((base) =>
         [normalized.root, realTarget].some((folder) =>
-          isInsideManagedProjectWorkspaces(serverConfig.value.baseDir, folder),
-        );
+          isInsideManagedProjectWorkspaces(base, folder),
+        ),
+      );
       let refusal: ProjectFolderCheck["refusal"] = appFolder
         ? {
             reason: "folder_protected",
