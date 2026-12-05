@@ -884,6 +884,7 @@ export const switchToFreshGeneration = (
   genState: ResolvedGenerationState,
   nowMs: number,
   syncDir: (dirPath: string) => void,
+  options?: { readonly retirePreviousActive?: boolean },
 ): void => {
   const dir = NodePath.dirname(dbPath);
   const genDir = generationsDirPath(dbPath);
@@ -893,12 +894,13 @@ export const switchToFreshGeneration = (
   chmodQuiet(genDir, 0o700);
   syncDir(genDir);
   syncDir(dir);
-  const retiredFiles = [
-    genState.activeFile,
-    ...genState.retiredFiles.filter(
-      (entry) => entry !== genState.activeFile && entry !== nextFileName,
-    ),
-  ].slice(0, MAX_RETIRED_GENERATION_FILES);
+  const retirePreviousActive = options?.retirePreviousActive ?? true;
+  const previousRetired = genState.retiredFiles.filter(
+    (entry) => entry !== genState.activeFile && entry !== nextFileName,
+  );
+  const retiredFiles = (
+    retirePreviousActive ? [genState.activeFile, ...previousRetired] : previousRetired
+  ).slice(0, MAX_RETIRED_GENERATION_FILES);
   writeGenerationPointer(dbPath, { activeFile: nextFileName, retiredFiles }, syncDir);
 };
 
@@ -1274,6 +1276,16 @@ export const finalizeExpiredRecovery = (
         switchToFreshGeneration(dbPath, genState, nowMs, syncDir);
       } else {
         quarantinePath = outcome.quarantinePath;
+        if (genState.pointerFileId !== null) {
+          // A generation pointer is active, so leaving `.generation` and
+          // `.generation.bak` aimed at the quarantined file would trip
+          // `MissingGenerationDatabaseError` on the immediate reopen and start
+          // a second full fail-closed window. Publish a fresh generation DB
+          // atomically before clearing the expired sentinel.
+          switchToFreshGeneration(dbPath, genState, nowMs, syncDir, {
+            retirePreviousActive: false,
+          });
+        }
       }
     }
   }

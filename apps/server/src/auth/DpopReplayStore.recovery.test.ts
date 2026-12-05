@@ -1208,3 +1208,119 @@ it.effect(
       yield* Scope.close(cachedScope, Exit.void);
     }).pipe(Effect.scoped),
 );
+
+it.effect(
+  "publishes a fresh generation immediately when quarantining an active switched generation DB",
+  () =>
+    Effect.gen(function* () {
+      const start = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T14:00:00Z"));
+      const ttlMs = Duration.toMillis(DpopReplayStore.DPOP_REPLAY_TTL);
+      const dir = yield* makeTempDir();
+      const dbPath = NodePath.join(dir, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
+      const ptrPath = `${dbPath}.generation`;
+      const bakPath = `${dbPath}.generation.bak`;
+      const sentinelPath = `${dbPath}.recovery-until`;
+      yield* TestClock.setTime(start);
+
+      // First force a switch from the base DB to a switched `.gen.*` database via busy quarantine.
+      NodeFS.writeFileSync(dbPath, "corrupt base generation");
+      let blockBaseQuarantine = true;
+      const busyError = Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+      const primaryScope = yield* Scope.make();
+      const primaryStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+        fsyncDir: () => {},
+        fsOps: {
+          renameSync: (oldPath, newPath) => {
+            if (blockBaseQuarantine && String(oldPath) === dbPath) {
+              throw busyError;
+            }
+            NodeFS.renameSync(oldPath, newPath);
+          },
+          unlinkSync: (targetPath) => {
+            if (blockBaseQuarantine && String(targetPath) === dbPath) {
+              throw busyError;
+            }
+            NodeFS.unlinkSync(targetPath);
+          },
+        },
+      }).pipe(Scope.provide(primaryScope));
+
+      assert.isTrue(Exit.isFailure(yield* primaryStore.has("trigger-gen1").pipe(Effect.exit)));
+      yield* TestClock.setTime(start + ttlMs);
+      yield* primaryStore.record("gen1-marker");
+      expect(yield* primaryStore.has("gen1-marker")).toBe(true);
+
+      const peerScope = yield* Scope.make();
+      const peerStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+        fsyncDir: () => {},
+      }).pipe(Scope.provide(peerScope));
+      expect(yield* peerStore.has("gen1-marker")).toBe(true);
+
+      const gen1Ptr = JSON.parse(NodeFS.readFileSync(ptrPath, "utf8")) as {
+        readonly activeFile: string;
+        readonly retiredFiles: ReadonlyArray<string>;
+      };
+      const gen1Path = resolveGenerationFilePath(dbPath, gen1Ptr.activeFile);
+      expect(gen1Ptr.activeFile).not.toBe(DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
+      expect(NodeFS.existsSync(gen1Path)).toBe(true);
+
+      // Now corrupt the active switched generation DB and release the old base lock so
+      // quarantine of gen1 succeeds at expiry.
+      blockBaseQuarantine = false;
+      const tCorrupt = start + ttlMs + 5_000;
+      yield* TestClock.setTime(tCorrupt);
+      NodeFS.writeFileSync(gen1Path, "corrupt switched generation");
+
+      const probeScope = yield* Scope.make();
+      const probeStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+        fsyncDir: () => {},
+      }).pipe(Scope.provide(probeScope));
+      assert.isTrue(Exit.isFailure(yield* probeStore.has("gen1-corrupt").pipe(Effect.exit)));
+      expect(NodeFS.existsSync(sentinelPath)).toBe(true);
+      const sentinel = JSON.parse(NodeFS.readFileSync(sentinelPath, "utf8")) as {
+        readonly state: string;
+        readonly untilMs: number;
+        readonly activeFile: string;
+      };
+      expect(sentinel.state).toBe("pending");
+      expect(sentinel.untilMs).toBe(tCorrupt + ttlMs);
+      expect(sentinel.activeFile).toBe(gen1Ptr.activeFile);
+
+      // Still fail-closed 1 ms before the original deadline.
+      yield* TestClock.setTime(tCorrupt + ttlMs - 1);
+      assert.isTrue(Exit.isFailure(yield* probeStore.has("before-expiry").pipe(Effect.exit)));
+      assert.isTrue(Exit.isFailure(yield* peerStore.has("before-expiry").pipe(Effect.exit)));
+
+      // At the exact original deadline, quarantine succeeds and transitions cleanly to a fresh
+      // generation DB with NO second 10-minute fail-closed window.
+      yield* TestClock.setTime(tCorrupt + ttlMs);
+      expect(yield* probeStore.has("gen2-marker")).toBe(false);
+      yield* probeStore.record("gen2-marker");
+      expect(yield* probeStore.has("gen2-marker")).toBe(true);
+      expect(yield* peerStore.has("gen2-marker")).toBe(true);
+      expect(yield* primaryStore.has("gen2-marker")).toBe(true);
+
+      expect(NodeFS.existsSync(sentinelPath)).toBe(false);
+      expect(NodeFS.existsSync(gen1Path)).toBe(false);
+      const gen2Ptr = JSON.parse(NodeFS.readFileSync(ptrPath, "utf8")) as {
+        readonly activeFile: string;
+        readonly retiredFiles: ReadonlyArray<string>;
+      };
+      const gen2Bak = JSON.parse(NodeFS.readFileSync(bakPath, "utf8")) as {
+        readonly activeFile: string;
+        readonly retiredFiles: ReadonlyArray<string>;
+      };
+      expect(gen2Ptr.activeFile).not.toBe(gen1Ptr.activeFile);
+      expect(gen2Bak.activeFile).toBe(gen2Ptr.activeFile);
+      expect(gen2Ptr.retiredFiles).toEqual([]);
+      expect(NodeFS.existsSync(resolveGenerationFilePath(dbPath, gen2Ptr.activeFile))).toBe(true);
+      const genDirEntries = NodeFS.readdirSync(generationsDirPath(dbPath));
+      expect(
+        genDirEntries.some((entry) => entry.startsWith(`${gen1Ptr.activeFile}.corrupt.`)),
+      ).toBe(true);
+
+      yield* Scope.close(probeScope, Exit.void);
+      yield* Scope.close(peerScope, Exit.void);
+      yield* Scope.close(primaryScope, Exit.void);
+    }).pipe(Effect.scoped),
+);
