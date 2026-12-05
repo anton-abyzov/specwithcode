@@ -8,7 +8,6 @@ import {
 import { afterEach, describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Layer from "effect/Layer";
 
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
 import { machine, removeCheckouts } from "../../../project/ProjectLink.testkit.ts";
@@ -58,8 +57,8 @@ const setup = (features: Record<string, unknown>) => {
   } as unknown as RemoteWorkers.RemoteWorkersShape;
   const run = () =>
     Effect.runPromiseExit(
-      addFolderlessProjectToMachine({ project, machine: M3 }).pipe(
-        Effect.provide(Layer.merge(m4.layer, Layer.succeed(RemoteWorkers.RemoteWorkers, remote))),
+      addFolderlessProjectToMachine({ remote, project, machine: M3 }).pipe(
+        Effect.provide(m4.layer),
       ),
     );
   return { m4, m3, project, tools, remote, run };

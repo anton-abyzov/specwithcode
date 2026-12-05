@@ -170,6 +170,7 @@ export const addProjectToMachine = Effect.fn("mcp.addProjectToMachine")(function
         "This project has no folder, so there is nothing to clone or copy: omit destinationPath, branch and protocol.",
       );
     return yield* addFolderlessProjectToMachine({
+      remote: yield* RemoteWorkers.RemoteWorkers,
       project: folderless,
       machine,
       title: input.title,
