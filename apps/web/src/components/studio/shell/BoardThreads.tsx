@@ -399,13 +399,20 @@ export function BoardThreadLines({
   return (
     <ul className="sws-board-threads" aria-label="Threads on this increment">
       {shown.map((entry) => {
-        const fullAsk = threadAttentionNote(entry.thread)?.trim() || null;
-        const statusDetail =
-          fullAsk && entry.status
-            ? entry.status.includes(" · ")
-              ? `${entry.status.slice(0, entry.status.indexOf(" · "))} · ${fullAsk}`
-              : `${entry.status} · ${fullAsk}`
-            : (entry.status ?? THREAD_TONE_LABELS[entry.tone]);
+        const statusDetail = (() => {
+          if (!entry.status) return THREAD_TONE_LABELS[entry.tone];
+          if (entry.status.startsWith("Answer needed")) {
+            const prompt = entry.thread.source?.pendingRuntimeRequest?.prompt
+              ?.replace(/\s+/gu, " ")
+              .trim();
+            return prompt ? `Answer needed · ${prompt}` : entry.status;
+          }
+          if (entry.status.startsWith("Reply needed")) {
+            const note = threadAttentionNote(entry.thread)?.trim();
+            return note ? `Reply needed · ${note}` : entry.status;
+          }
+          return entry.status;
+        })();
         const tooltipParts = [entry.thread.title, statusDetail];
         if (entry.boundTaskId) tooltipParts.push(`Task ${entry.boundTaskId}`);
         tooltipParts.push(entry.machine.description);

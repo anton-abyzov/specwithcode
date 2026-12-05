@@ -23,8 +23,21 @@ function check(condition, message) {
 }
 
 const server = NodeHttp.createServer(async (req, res) => {
-  const clean = (req.url ?? "/").split("?")[0];
-  const filePath = NodePath.join(SITE, clean === "/" ? "index.html" : clean);
+  let pathname = "/";
+  try {
+    pathname = decodeURIComponent(new URL(req.url ?? "/", "http://127.0.0.1").pathname);
+  } catch {
+    res.writeHead(400);
+    res.end();
+    return;
+  }
+  const rel = pathname === "/" ? "index.html" : pathname.replace(/^\/+/u, "");
+  const filePath = NodePath.resolve(SITE, rel);
+  if (filePath !== SITE && !filePath.startsWith(`${SITE}${NodePath.sep}`)) {
+    res.writeHead(403);
+    res.end();
+    return;
+  }
   try {
     const data = await NodeFSP.readFile(filePath);
     res.writeHead(200, {
@@ -55,6 +68,14 @@ try {
       await page.waitForSelector(".sws-board-card");
       await page.waitForTimeout(200);
 
+      // Expand hidden thread rows so long attention statuses (Answer needed / Reply needed) are visible and audited.
+      const moreButtons = page.locator(".sws-board-thread-more");
+      while ((await moreButtons.count()) > 0) {
+        await moreButtons.first().click();
+        await page.waitForTimeout(40);
+      }
+      await page.waitForTimeout(100);
+
       const report = await page.evaluate(() => {
         const problems = [];
         const doc = document.documentElement;
@@ -64,6 +85,8 @@ try {
         const cards = [...document.querySelectorAll(".sws-board-card")];
         let checkedControls = 0;
         let checkedThreads = 0;
+        let answerNeededCount = 0;
+        let replyNeededCount = 0;
 
         for (const card of cards) {
           const cardRect = card.getBoundingClientRect();
@@ -109,6 +132,11 @@ try {
             const head = item.querySelector(".sws-board-thread");
             const status = item.querySelector(".sws-board-thread-status");
             const chip = item.querySelector(".sws-board-machine");
+            if (status) {
+              const text = status.textContent ?? "";
+              if (text.startsWith("Answer needed ·")) answerNeededCount++;
+              if (text.startsWith("Reply needed ·")) replyNeededCount++;
+            }
             if (head && chip) {
               const hr = head.getBoundingClientRect();
               const cr = chip.getBoundingClientRect();
@@ -125,10 +153,39 @@ try {
             }
           }
         }
+
+        // AC-07: Verify header "N not done" and column badge counts match rendered cards.
+        const notDoneText =
+          document.querySelector(".sws-board-not-done")?.textContent?.trim() ?? "";
+        const notDoneMatch = /^(\d+) not done$/u.exec(notDoneText);
+        const notDoneDeclared = notDoneMatch ? Number(notDoneMatch[1]) : -1;
+        const columnMismatches = [];
+        let openCardTotal = 0;
+        for (const group of document.querySelectorAll("[data-group]")) {
+          const name = group.getAttribute("data-group");
+          const countEl = group.querySelector(".sws-group-count");
+          const declared = countEl ? Number(countEl.firstChild?.textContent?.trim()) : -1;
+          const rendered = group.querySelectorAll(".sws-board-card").length;
+          if (name !== "done") {
+            openCardTotal += declared >= 0 ? declared : 0;
+          }
+          const expanded = group
+            .querySelector("button[aria-expanded]")
+            ?.getAttribute("aria-expanded");
+          if (expanded === "true" && declared !== rendered) {
+            columnMismatches.push(`${name}: badge ${declared} != rendered ${rendered}`);
+          }
+        }
+
         return {
           cardCount: cards.length,
           checkedControls,
           checkedThreads,
+          answerNeededCount,
+          replyNeededCount,
+          notDoneDeclared,
+          openCardTotal,
+          columnMismatches,
           problems: problems.slice(0, 10),
         };
       });
@@ -136,6 +193,22 @@ try {
       check(report.cardCount > 0, `${label}: rendered 0 cards`);
       check(report.checkedControls > 0, `${label}: found no multi-control cards`);
       check(report.checkedThreads > 0, `${label}: found no thread rows`);
+      check(
+        report.answerNeededCount > 0,
+        `${label}: expected at least one visible "Answer needed · …" thread row`,
+      );
+      check(
+        report.replyNeededCount > 0,
+        `${label}: expected at least one visible "Reply needed · …" thread row`,
+      );
+      check(
+        report.notDoneDeclared === report.openCardTotal && report.notDoneDeclared > 0,
+        `${label}: header "${report.notDoneDeclared} not done" != sum of open groups ${report.openCardTotal}`,
+      );
+      check(
+        report.columnMismatches.length === 0,
+        `${label}: column count mismatches: ${report.columnMismatches.join("; ")}`,
+      );
       check(report.problems.length === 0, `${label}: ${report.problems.join("; ")}`);
 
       // AC-05: Machine chip on an open card toggles filter, while Done-card chip stays provenance-only.

@@ -361,4 +361,52 @@ describe("BoardPane polish and provenance", () => {
     await act(async () => statusBtn.click());
     expect(openedThreads).toEqual(["t1", "t1"]);
   });
+
+  it("keeps the active question prompt in tooltips when an earlier report blocker also exists", async () => {
+    const activeQuestion = "Use the blue or green environment for the canary rollout?";
+    const earlierBlocker = "Should deployment wait for the rehearsal?";
+    runtime.reply = board([card("0001-plan", "active")]);
+    runtime.working = {
+      byIncrement: new Map([
+        [
+          "0001-plan",
+          [
+            makeThread("t2", "waiting", "desk", "Desk", {
+              status: "Answer needed · Use the blue or green environment...",
+              thread: {
+                id: "t2",
+                title: "Thread t2",
+                archivedAt: null,
+                reportedBlocker: earlierBlocker,
+                runtime: null,
+                source: {
+                  pendingRuntimeRequest: { prompt: activeQuestion },
+                },
+              },
+            }),
+          ],
+        ],
+      ]),
+      multiMachine: false,
+      answered: true,
+      cut: false,
+      loaders: null,
+    };
+    await renderPane();
+
+    const headBtn =
+      article("0001-plan").querySelector<HTMLButtonElement>("button.sws-board-thread")!;
+    const statusBtn = article("0001-plan").querySelector<HTMLButtonElement>(
+      "button.sws-board-thread-status",
+    )!;
+    const headTooltip =
+      headBtn.closest("[data-tooltip-root]")?.querySelector('[role="tooltip"]')?.textContent ?? "";
+    const statusTooltip =
+      statusBtn.closest("[data-tooltip-root]")?.querySelector('[role="tooltip"]')?.textContent ??
+      "";
+    expect(headTooltip).toContain(`Answer needed · ${activeQuestion}`);
+    expect(headTooltip).not.toContain(earlierBlocker);
+    expect(statusTooltip).toContain(`Answer needed · ${activeQuestion}`);
+    expect(statusTooltip).not.toContain(earlierBlocker);
+  });
 });

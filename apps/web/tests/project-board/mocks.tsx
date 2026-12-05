@@ -743,7 +743,9 @@ export const FIXTURE_THREADS: EnvironmentThreadShell[] = [
   thread(IDS.seven, "Chart colors in both themes", "laptop", 5, running),
   thread(IDS.seven, "Week picker", "desk", 8, asks),
   thread(IDS.seven, "Export as image", "laptop", 14, running),
-  thread(IDS.seven, "Compare two weeks", "desk", 30),
+  thread(IDS.seven, "Compare two weeks", "desk", 30, {
+    reportedBlocker: "Should deployment wait for the canary rehearsal or roll out immediately?",
+  }),
   thread(IDS.seven, "Empty state copy", "laptop", 45),
   thread(IDS.seven, "Usage numbers check", "desk", 80, movedTo("spare")),
   // A planned card a working thread moves to Active, and one whose thread is idle.
