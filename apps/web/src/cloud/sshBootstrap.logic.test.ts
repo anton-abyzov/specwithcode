@@ -1,3 +1,4 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off - bash checks the commands parse.
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vite-plus/test";
 
