@@ -12,6 +12,8 @@ import { TestClock } from "effect/testing";
 import * as DpopReplayStore from "./DpopReplayStore.ts";
 import {
   captureCorruptDatabaseBinding,
+  generationsDirPath,
+  resolveGenerationFilePath,
   withOsRecoverySharedLock,
   writeRecoverySentinel,
 } from "./DpopReplayStoreRecovery.ts";
@@ -999,5 +1001,210 @@ it.effect(
       expect(yield* store.has("post-contention-recovered")).toBe(false);
 
       yield* Scope.close(storeScope, Exit.void);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "does not scan secretsDir during steady-state base operations or generation-switch detection",
+  () =>
+    Effect.gen(function* () {
+      const start = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T12:00:00Z"));
+      const ttlMs = Duration.toMillis(DpopReplayStore.DPOP_REPLAY_TTL);
+      const dir = yield* makeTempDir();
+      const dbPath = NodePath.join(dir, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
+      const ptrPath = `${dbPath}.generation`;
+      const bakPath = `${dbPath}.generation.bak`;
+      const genDir = generationsDirPath(dbPath);
+      yield* TestClock.setTime(start);
+
+      // Seed legacy per-proof marker files in secretsDir to emulate a large legacy backlog.
+      for (let i = 0; i < 64; i += 1) {
+        NodeFS.writeFileSync(
+          NodePath.join(dir, `${DpopReplayStore.LEGACY_DPOP_REPLAY_MARKER_PREFIX}legacy-${i}.bin`),
+          "1",
+          { mode: 0o600 },
+        );
+      }
+
+      // On POSIX (non-root), mode 0o300 (write + traverse, NO read bit) allows direct path lookup
+      // while causing any `readdirSync(secretsDir)` call to fail immediately with EACCES.
+      const isNonRootPosix = typeof process.getuid === "function" && process.getuid() !== 0;
+      if (isNonRootPosix) {
+        NodeFS.chmodSync(dir, 0o300);
+        expect(() => NodeFS.readdirSync(dir)).toThrow(/EACCES|EPERM/);
+      }
+
+      try {
+        const storeScope = yield* Scope.make();
+        const store = yield* DpopReplayStore.makeAtPath(dbPath, {
+          fsyncDir: () => {},
+        }).pipe(Scope.provide(storeScope));
+
+        // Cold open, cached writes, cached reads, legacy lookup, and prune must succeed without
+        // ever calling `readdirSync(secretsDir)`.
+        yield* store.record("steady-key-1");
+        expect(yield* store.has("steady-key-1")).toBe(true);
+        expect(yield* store.has("steady-miss")).toBe(false);
+        expect(yield* store.has("legacy-0")).toBe(true);
+        yield* store.pruneExpired();
+        expect(NodeFS.existsSync(genDir)).toBe(false);
+        yield* Scope.close(storeScope, Exit.void);
+
+        // Even after a generation switch and dual pointer deletion, switch evidence lives inside
+        // `${dbPath}.generations` and is detected without scanning `secretsDir`.
+        corruptDbFilesInPlace(dbPath);
+        const busyError = Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+        const switchScope = yield* Scope.make();
+        const switchStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+          fsyncDir: () => {},
+          fsOps: {
+            renameSync: () => {
+              throw busyError;
+            },
+            unlinkSync: () => {
+              throw busyError;
+            },
+          },
+        }).pipe(Scope.provide(switchScope));
+
+        assert.isTrue(Exit.isFailure(yield* switchStore.has("trigger").pipe(Effect.exit)));
+        yield* TestClock.setTime(start + ttlMs);
+        yield* switchStore.record("switched-gen-marker");
+        expect(NodeFS.existsSync(genDir)).toBe(true);
+        const ptr = JSON.parse(NodeFS.readFileSync(ptrPath, "utf8")) as {
+          readonly activeFile: string;
+        };
+        expect(NodeFS.existsSync(resolveGenerationFilePath(dbPath, ptr.activeFile))).toBe(true);
+        expect(NodeFS.existsSync(NodePath.join(dir, ptr.activeFile))).toBe(false);
+        yield* Scope.close(switchScope, Exit.void);
+
+        NodeFS.unlinkSync(ptrPath);
+        NodeFS.unlinkSync(bakPath);
+
+        const detectScope = yield* Scope.make();
+        const detectStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+          fsyncDir: () => {},
+        }).pipe(Scope.provide(detectScope));
+        assert.isTrue(
+          Exit.isFailure(yield* detectStore.has("switched-gen-marker").pipe(Effect.exit)),
+        );
+        yield* Scope.close(detectScope, Exit.void);
+      } finally {
+        if (isNonRootPosix) {
+          NodeFS.chmodSync(dir, 0o700);
+        }
+      }
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "fails closed for a full TTL when a valid .generation pointer targets a missing database file",
+  () =>
+    Effect.gen(function* () {
+      const start = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T12:00:00Z"));
+      const ttlMs = Duration.toMillis(DpopReplayStore.DPOP_REPLAY_TTL);
+      const dir = yield* makeTempDir();
+      const dbPath = NodePath.join(dir, DpopReplayStore.DPOP_REPLAY_DB_FILENAME);
+      const ptrPath = `${dbPath}.generation`;
+      const bakPath = `${dbPath}.generation.bak`;
+      const sentinelPath = `${dbPath}.recovery-until`;
+      yield* TestClock.setTime(start);
+
+      // Switch to a published generation DB inside `${dbPath}.generations`.
+      NodeFS.writeFileSync(dbPath, "corrupt base generation");
+      let blockBaseQuarantine = true;
+      const busyError = Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+      const cachedScope = yield* Scope.make();
+      const cachedStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+        fsyncDir: () => {},
+        fsOps: {
+          renameSync: (oldPath, newPath) => {
+            if (blockBaseQuarantine && String(oldPath) === dbPath) {
+              throw busyError;
+            }
+            NodeFS.renameSync(oldPath, newPath);
+          },
+          unlinkSync: (targetPath) => {
+            if (blockBaseQuarantine && String(targetPath) === dbPath) {
+              throw busyError;
+            }
+            NodeFS.unlinkSync(targetPath);
+          },
+        },
+      }).pipe(Scope.provide(cachedScope));
+
+      assert.isTrue(Exit.isFailure(yield* cachedStore.has("trigger").pipe(Effect.exit)));
+      yield* TestClock.setTime(start + ttlMs);
+      yield* cachedStore.record("live-gen2-marker");
+      expect(yield* cachedStore.has("live-gen2-marker")).toBe(true);
+
+      const ptr = JSON.parse(NodeFS.readFileSync(ptrPath, "utf8")) as {
+        readonly activeFile: string;
+        readonly retiredFiles: ReadonlyArray<string>;
+      };
+      const activeGenPath = resolveGenerationFilePath(dbPath, ptr.activeFile);
+      expect(NodeFS.existsSync(activeGenPath)).toBe(true);
+
+      // Even if `.generation.bak` still points to an older existing file on disk, deleting the
+      // valid active `.gen.*` file must fail closed rather than recreating an empty DB or rolling
+      // back to `.generation.bak`.
+      NodeFS.writeFileSync(
+        bakPath,
+        `${JSON.stringify({
+          version: 1,
+          activeFile: DpopReplayStore.DPOP_REPLAY_DB_FILENAME,
+          retiredFiles: [],
+        })}\n`,
+        { mode: 0o600 },
+      );
+      const tDelete = start + ttlMs + 5_000;
+      yield* TestClock.setTime(tDelete);
+      for (const candidate of [activeGenPath, `${activeGenPath}-wal`, `${activeGenPath}-shm`]) {
+        if (NodeFS.existsSync(candidate)) {
+          NodeFS.unlinkSync(candidate);
+        }
+      }
+      expect(NodeFS.existsSync(activeGenPath)).toBe(false);
+
+      // Cold store must fail closed and NOT silently recreate the deleted `.gen.*` database.
+      const coldScope = yield* Scope.make();
+      const coldStore = yield* DpopReplayStore.makeAtPath(dbPath, {
+        fsyncDir: () => {},
+      }).pipe(Scope.provide(coldScope));
+      assert.isTrue(Exit.isFailure(yield* coldStore.has("live-gen2-marker").pipe(Effect.exit)));
+      expect(NodeFS.existsSync(activeGenPath)).toBe(false);
+      expect(NodeFS.existsSync(sentinelPath)).toBe(true);
+      const sentinel = JSON.parse(NodeFS.readFileSync(sentinelPath, "utf8")) as {
+        readonly state: string;
+        readonly untilMs: number;
+      };
+      expect(sentinel.state).toBe("pointer_corrupt");
+      expect(sentinel.untilMs).toBe(tDelete + ttlMs);
+
+      // Cached peer holding the old handle must also fail closed immediately.
+      assert.isTrue(Exit.isFailure(yield* cachedStore.has("live-gen2-marker").pipe(Effect.exit)));
+      assert.isTrue(
+        Exit.isFailure(yield* cachedStore.record("during-missing-target").pipe(Effect.exit)),
+      );
+      expect(NodeFS.existsSync(activeGenPath)).toBe(false);
+
+      // Still fail-closed 1 ms before TTL expiry.
+      yield* TestClock.setTime(tDelete + ttlMs - 1);
+      assert.isTrue(Exit.isFailure(yield* coldStore.has("before-expiry").pipe(Effect.exit)));
+      expect(NodeFS.existsSync(activeGenPath)).toBe(false);
+
+      // Once TTL expires (with the old base lock cleared), bounded recovery quarantines the
+      // orphaned pointers and cleanly restores service.
+      blockBaseQuarantine = false;
+      yield* TestClock.setTime(tDelete + ttlMs);
+      expect(yield* coldStore.has("after-missing-target-recovery")).toBe(false);
+      yield* coldStore.record("after-missing-target-recovery");
+      expect(yield* cachedStore.has("after-missing-target-recovery")).toBe(true);
+      expect(NodeFS.existsSync(sentinelPath)).toBe(false);
+      expect(NodeFS.existsSync(ptrPath)).toBe(false);
+      expect(NodeFS.existsSync(bakPath)).toBe(false);
+
+      yield* Scope.close(coldScope, Exit.void);
+      yield* Scope.close(cachedScope, Exit.void);
     }).pipe(Effect.scoped),
 );

@@ -24,6 +24,7 @@ export {
 export const RECOVERY_SENTINEL_SUFFIX = ".recovery-until";
 export const GENERATION_POINTER_SUFFIX = ".generation";
 export const GENERATION_POINTER_BACKUP_SUFFIX = ".generation.bak";
+const GENERATIONS_DIR_SUFFIX = ".generations";
 export const GENERATION_POINTER_VERSION = 1;
 export const RECOVERY_SENTINEL_VERSION = 2;
 export const MAX_RETIRED_GENERATION_FILES = 16;
@@ -90,6 +91,19 @@ export class CorruptGenerationPointerError extends Error {
 export const isCorruptGenerationPointerError = (
   cause: unknown,
 ): cause is CorruptGenerationPointerError => cause instanceof CorruptGenerationPointerError;
+
+export class MissingGenerationDatabaseError extends Error {
+  constructor(ptrPath: string, activePath: string) {
+    super(
+      `DPoP replay generation pointer ${ptrPath} references missing database file ${activePath}.`,
+    );
+    this.name = "MissingGenerationDatabaseError";
+  }
+}
+
+export const isMissingGenerationDatabaseError = (
+  cause: unknown,
+): cause is MissingGenerationDatabaseError => cause instanceof MissingGenerationDatabaseError;
 
 export interface GenerationPointer {
   readonly activeFile: string;
@@ -518,6 +532,17 @@ export const generationPointerPath = (dbPath: string): string =>
 export const generationPointerBackupPath = (dbPath: string): string =>
   `${dbPath}${GENERATION_POINTER_BACKUP_SUFFIX}`;
 
+export const generationsDirPath = (dbPath: string): string => `${dbPath}${GENERATIONS_DIR_SUFFIX}`;
+
+export const resolveGenerationFilePath = (dbPath: string, fileName: string): string => {
+  if (dbPath === ":memory:") {
+    return ":memory:";
+  }
+  return fileName === NodePath.basename(dbPath)
+    ? dbPath
+    : NodePath.join(generationsDirPath(dbPath), fileName);
+};
+
 const isValidGenerationFileName = (dbPath: string, candidate: unknown): candidate is string => {
   if (typeof candidate !== "string" || candidate.length === 0) {
     return false;
@@ -547,18 +572,33 @@ const isValidGenerationFileName = (dbPath: string, candidate: unknown): candidat
   return true;
 };
 
-const listGenerationDbFiles = (dbPath: string): Array<string> => {
-  const dir = NodePath.dirname(dbPath);
+const listSwitchedGenerationDbFiles = (dbPath: string): Array<string> => {
+  if (dbPath === ":memory:") {
+    return [];
+  }
+  const baseName = NodePath.basename(dbPath);
   let entries: Array<string>;
   try {
-    entries = NodeFS.readdirSync(dir);
+    entries = NodeFS.readdirSync(generationsDirPath(dbPath));
   } catch (error) {
     if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
       return [];
     }
     throw error;
   }
-  return entries.filter((entry) => isValidGenerationFileName(dbPath, entry));
+  return entries.filter((entry) => entry !== baseName && isValidGenerationFileName(dbPath, entry));
+};
+
+const listGenerationDbFiles = (dbPath: string): Array<string> => {
+  if (dbPath === ":memory:") {
+    return [];
+  }
+  const files: Array<string> = [];
+  if (NodeFS.existsSync(dbPath)) {
+    files.push(NodePath.basename(dbPath));
+  }
+  files.push(...listSwitchedGenerationDbFiles(dbPath));
+  return files;
 };
 
 const parseGenerationPointer = (raw: string, dbPath: string): GenerationPointer | null => {
@@ -605,8 +645,7 @@ export const hasGenerationSwitchEvidence = (dbPath: string): boolean => {
   if (pathExistsOrErrorFast(generationPointerBackupPath(dbPath))) {
     return true;
   }
-  const baseName = NodePath.basename(dbPath);
-  return listGenerationDbFiles(dbPath).some((entry) => entry !== baseName);
+  return listSwitchedGenerationDbFiles(dbPath).length > 0;
 };
 
 export const readGenerationState = (dbPath: string): ResolvedGenerationState => {
@@ -619,7 +658,6 @@ export const readGenerationState = (dbPath: string): ResolvedGenerationState => 
     };
   }
   const baseName = NodePath.basename(dbPath);
-  const dir = NodePath.dirname(dbPath);
   const ptrPath = generationPointerPath(dbPath);
   let raw: string;
   try {
@@ -642,10 +680,19 @@ export const readGenerationState = (dbPath: string): ResolvedGenerationState => 
   if (parsed === null) {
     throw new CorruptGenerationPointerError(ptrPath);
   }
+  const activePath = resolveGenerationFilePath(dbPath, parsed.activeFile);
+  try {
+    NodeFS.statSync(activePath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+      throw new MissingGenerationDatabaseError(ptrPath, activePath);
+    }
+    throw error;
+  }
   const ptrIdentity = readPointerIdentityState(ptrPath);
   return {
     activeFile: parsed.activeFile,
-    activePath: NodePath.join(dir, parsed.activeFile),
+    activePath,
     retiredFiles: parsed.retiredFiles,
     pointerFileId: ptrIdentity.kind === "present" ? ptrIdentity.id : null,
   };
@@ -669,8 +716,9 @@ export const writeGenerationPointer = (
  * Reads the current generation state under the exclusive recovery lock. If
  * `.generation` is malformed, attempts an unambiguous replay-safe repair from
  * `.generation.bak` (only when `.generation.bak`'s active file exists and no
- * unaccounted `.gen.*` file is present in the directory). Returns `null` when
- * the pointer cannot be safely repaired without a fail-closed TTL window.
+ * unaccounted `.gen.*` file is present in `${dbPath}.generations`). Returns
+ * `null` when the pointer cannot be safely repaired or its published target DB
+ * is missing, forcing a bounded fail-closed TTL window.
  */
 export const tryReadOrHealGenerationStateLocked = (
   dbPath: string,
@@ -679,12 +727,14 @@ export const tryReadOrHealGenerationStateLocked = (
   try {
     return readGenerationState(dbPath);
   } catch (error) {
+    if (isMissingGenerationDatabaseError(error)) {
+      return null;
+    }
     if (!isCorruptGenerationPointerError(error)) {
       throw error;
     }
   }
   const baseName = NodePath.basename(dbPath);
-  const dir = NodePath.dirname(dbPath);
   const bakPath = generationPointerBackupPath(dbPath);
   let bakRaw: string;
   try {
@@ -696,7 +746,7 @@ export const tryReadOrHealGenerationStateLocked = (
   if (parsedBak === null) {
     return null;
   }
-  const activePath = NodePath.join(dir, parsedBak.activeFile);
+  const activePath = resolveGenerationFilePath(dbPath, parsedBak.activeFile);
   if (!NodeFS.existsSync(activePath)) {
     return null;
   }
@@ -779,13 +829,12 @@ export const cleanupRetiredGenerationsLocked = (
   if (state === null || state.retiredFiles.length === 0) {
     return false;
   }
-  const dir = NodePath.dirname(dbPath);
   const remaining: Array<string> = [];
   for (const fileName of state.retiredFiles) {
     if (fileName === state.activeFile) {
       continue;
     }
-    const retiredPath = NodePath.join(dir, fileName);
+    const retiredPath = resolveGenerationFilePath(dbPath, fileName);
     const anyExists =
       NodeFS.existsSync(retiredPath) ||
       NodeFS.existsSync(`${retiredPath}-wal`) ||
@@ -837,9 +886,12 @@ export const switchToFreshGeneration = (
   syncDir: (dirPath: string) => void,
 ): void => {
   const dir = NodePath.dirname(dbPath);
+  const genDir = generationsDirPath(dbPath);
   const nextFileName = `${NodePath.basename(dbPath)}.gen.${Math.trunc(nowMs)}-${NodeCrypto.randomUUID().slice(0, 8)}`;
-  const nextPath = NodePath.join(dir, nextFileName);
+  const nextPath = resolveGenerationFilePath(dbPath, nextFileName);
   initializeFreshDatabaseFile(nextPath);
+  chmodQuiet(genDir, 0o700);
+  syncDir(genDir);
   syncDir(dir);
   const retiredFiles = [
     genState.activeFile,
@@ -893,15 +945,18 @@ export const finalizeCorruptPointerRecoveryLocked = (
   const existingFiles = listGenerationDbFiles(dbPath);
   const busyFiles: Array<string> = [];
   for (const fileName of existingFiles) {
-    const filePath = NodePath.join(dir, fileName);
+    const filePath = resolveGenerationFilePath(dbPath, fileName);
     const outcome = quarantineCorruptDatabase(filePath, nowMs, syncDir, fsOps);
     if (outcome.status === "busy") {
       busyFiles.push(fileName);
     }
   }
   if (busyFiles.length > 0) {
+    const genDir = generationsDirPath(dbPath);
     const nextFileName = `${NodePath.basename(dbPath)}.gen.${Math.trunc(nowMs)}-${NodeCrypto.randomUUID().slice(0, 8)}`;
-    initializeFreshDatabaseFile(NodePath.join(dir, nextFileName));
+    initializeFreshDatabaseFile(resolveGenerationFilePath(dbPath, nextFileName));
+    chmodQuiet(genDir, 0o700);
+    syncDir(genDir);
     syncDir(dir);
     writeGenerationPointer(
       dbPath,

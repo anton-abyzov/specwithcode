@@ -24,8 +24,10 @@ import {
   hasGenerationSwitchEvidence,
   isCorruptGenerationPointerError,
   isDifferentFileIdentity,
+  isMissingGenerationDatabaseError,
   isSamePointerIdentityState,
   isSqliteCorruptionError,
+  MissingGenerationDatabaseError,
   pathExistsOrErrorFast,
   probeDatabaseCorruption,
   readExistingActiveSentinelUntilMs,
@@ -133,12 +135,16 @@ interface OpenedDatabase {
 }
 
 const openDatabaseAt = (
+  dbPath: string,
   activePath: string,
   generationFileId: PointerFileIdentity | null = null,
   hasPendingRetiredFiles = false,
 ): OpenedDatabase => {
   const isMemory = activePath === ":memory:";
   const existed = !isMemory && NodeFS.existsSync(activePath);
+  if (!isMemory && generationFileId !== null && !existed) {
+    throw new MissingGenerationDatabaseError(generationPointerPath(dbPath), activePath);
+  }
   if (!isMemory) {
     NodeFS.mkdirSync(NodePath.dirname(activePath), { recursive: true, mode: 0o700 });
   }
@@ -441,6 +447,7 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
         try: () => {
           const genState = readGenerationState(dbPath);
           opened = openDatabaseAt(
+            dbPath,
             genState.activePath,
             genState.pointerFileId,
             genState.retiredFiles.length > 0,
@@ -452,7 +459,9 @@ export const makeAtPath = (dbPath: string, options?: MakeAtPathOptions) =>
         Effect.catchIf(
           (error) =>
             !isMemory &&
-            (isSqliteCorruptionError(error.cause) || isCorruptGenerationPointerError(error.cause)),
+            (isSqliteCorruptionError(error.cause) ||
+              isCorruptGenerationPointerError(error.cause) ||
+              isMissingGenerationDatabaseError(error.cause)),
           (error) =>
             Effect.gen(function* () {
               yield* recoverFromCorruptionLocked("open", error.cause, null, null);
