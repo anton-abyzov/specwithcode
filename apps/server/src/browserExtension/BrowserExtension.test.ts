@@ -592,4 +592,49 @@ describe("reconnect tab state, live rename and lifecycle events", () => {
     expect(dup.label.length).toBeLessThanOrEqual(60);
     expect(dup.label.endsWith(" (2)")).toBe(true);
   });
+
+  it("does not release a tab now owned by another thread when stopping an old thread, and avoids legacy rename-back cycles", async () => {
+    let now = 1_000_000;
+    const hub = new BrowserRelayHub({
+      verifyToken: (t) => t === "secret-tok",
+      machineName: () => "M5",
+      now: () => now,
+    });
+
+    const c1 = openProfile(hub, { sessionId: "sess-own", agentTabs: [] });
+    const p1 = hub.profiles()[0]!;
+    p1.agentTabs.add(42);
+    hub.claimTab(p1, "thread-a", 42);
+    now += 3 * 60_000;
+    hub.claimTab(p1, "thread-b", 42);
+
+    // Stopping thread-a must not release tab 42 owned by thread-b.
+    await hub.stop(p1.id, "thread-a");
+    expect(hub.tabOwner(p1, 42)).toBe("thread-b");
+    expect(p1.agentTabs.has(42)).toBe(true);
+    expect(c1.sent.some((m) => m.method === "release_tabs")).toBe(false);
+
+    // Disconnected stopThreadsWithPrefix for thread-a must also preserve tab 42 for thread-b.
+    now += 3 * 60_000;
+    hub.claimTab(p1, "old-a", 42);
+    now += 3 * 60_000;
+    hub.claimTab(p1, "keep-b", 42);
+    c1.session.closed("network", 1006);
+    await hub.stopThreadsWithPrefix("old-");
+    const c2 = openProfile(hub, { sessionId: "sess-own", agentTabs: [42] });
+    const welcome2 = c2.sent.find((m) => m.method === "welcome") as {
+      params: { keptAgentTabs: number[] };
+    };
+    expect(welcome2.params.keptAgentTabs).toEqual([42]);
+
+    // Legacy rename A -> B -> A must not create an alias cycle or rename to A (2).
+    const legacy = openProfile(hub, { instanceId: "", label: "A", agentTabs: [] });
+    const lp = hub.profiles().find((p) => p.label === "A")!;
+    hub.holdForPerson(lp, 99, "view-1");
+    legacy.session.receive(JSON.stringify({ method: "rename", params: { label: "B" } }));
+    const keyB = lp.personKey;
+    legacy.session.receive(JSON.stringify({ method: "rename", params: { label: "A" } }));
+    expect(lp.label).toBe("A");
+    expect(hub.profileByPersonKey(keyB)).toBe(lp);
+  });
 });

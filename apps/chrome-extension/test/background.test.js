@@ -742,4 +742,83 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     await tick();
     expect(chrome.action.badge.title).toMatch(/duplicate connections/i);
   });
+
+  it("preserves in-flight tab grouping on transient dispose, reconciles handshake drag-out, releases removed adopted tabs, and logs local disconnect details", async () => {
+    vi.useFakeTimers();
+    const { AgentTabGroups } = await import("../src/tabGroup.js");
+    // 1. In-flight tabs.group() during transient dispose({ ungroup: false }) must not ungroup and must still title the group.
+    let resolveGroup;
+    let markGroupStarted;
+    const groupStarted = new Promise((r) => (markGroupStarted = r));
+    const ungrouped = [];
+    const updated = [];
+    const mockChrome = {
+      tabs: {
+        onUpdated: { addListener: () => {}, removeListener: () => {} },
+        onRemoved: { addListener: () => {}, removeListener: () => {} },
+        get: async () => ({ id: 42, windowId: 1 }),
+        group: () =>
+          new Promise((r) => {
+            resolveGroup = r;
+            markGroupStarted();
+          }),
+        ungroup: async (ids) => ungrouped.push(...ids),
+      },
+      tabGroups: {
+        query: async () => [],
+        update: async (id, props) => updated.push({ id, props }),
+      },
+    };
+    const tg = new AgentTabGroups({ chrome: mockChrome, label: "Work" });
+    const addPromise = tg.add(42);
+    await groupStarted;
+    tg.dispose({ ungroup: false });
+    resolveGroup(7);
+    await addPromise;
+    expect(ungrouped).toEqual([]);
+    expect(updated).toEqual([{ id: 7, props: { title: "SpecWithCode · Work", color: "blue" } }]);
+
+    // 2. Handshake drag-out reconciliation, removed adopted tab release, and local pause close log details.
+    const { chrome, ask } = await startWorker();
+    await tick();
+    const ws1 = FakeWebSocket.opened[0];
+    ws1.open();
+    ws1.welcome({ keptAgentTabs: [] });
+    ws1.emit("message", {
+      data: JSON.stringify({
+        id: 1,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: 50 }, "1.3"],
+      }),
+    });
+    ws1.emit("message", {
+      data: JSON.stringify({
+        id: 2,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: 51 }, "1.3"],
+      }),
+    });
+    await tick();
+    ws1.serverClose(1006);
+    await tick(1_500);
+    const ws2 = FakeWebSocket.opened[1];
+    ws2.open();
+    // Simulate user dragging tab 50 out of the SpecWithCode group during the handshake (after hello, before welcome).
+    await chrome.tabs.ungroup([50]);
+    ws2.welcome({ keptAgentTabs: [50, 51] });
+    await tick();
+    expect(ws2.sent.some((m) => m.method === "tab_released" && m.params?.tabId === 50)).toBe(true);
+    // Closing adopted tab 51 before debugger reattach also sends tab_released.
+    chrome.tabs.onRemoved.fire(51);
+    await tick();
+    expect(ws2.sent.some((m) => m.method === "tab_released" && m.params?.tabId === 51)).toBe(true);
+
+    // Pausing records code, reason and durationMs on the local disconnect log entry.
+    await tick(500);
+    await ask({ type: "pause", paused: true });
+    await tick();
+    const pauseLog = chrome.session.reconnectLog.find((e) => e.event === "paused");
+    expect(pauseLog).toMatchObject({ code: 1000, reason: "paused" });
+    expect(typeof pauseLog.durationMs).toBe("number");
+  });
 });

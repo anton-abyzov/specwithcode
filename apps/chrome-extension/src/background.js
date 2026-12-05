@@ -384,7 +384,13 @@ function scheduleRetry() {
 
 /** The service stopped answering pings: drop the socket now instead of waiting for TCP. */
 function dropSilentSocket() {
-  recordLog("heartbeat_timeout", { missedPongs: MISSED_PONGS_LIMIT });
+  const durationMs = state.connectedAt ? Math.max(0, Date.now() - state.connectedAt) : 0;
+  recordLog("heartbeat_timeout", {
+    code: 1000,
+    reason: "no heartbeat",
+    durationMs,
+    missedPongs: MISSED_PONGS_LIMIT,
+  });
   teardown("no heartbeat", { preserveGroups: true });
   setPhase("reconnecting", "SpecWithCode stopped answering. Reconnecting…");
   scheduleRetry();
@@ -543,6 +549,26 @@ async function connect() {
           }
         },
       });
+      // Reconcile restored tabs after listeners are installed: if the user dragged a tab out or
+      // closed it during the WebSocket handshake, release it on the service immediately.
+      if (keptAgentTabs.length) {
+        const currentRelay = relay;
+        const currentGroups = groups;
+        void filterTabsInOurGroups(chrome, keptAgentTabs).then((stillInGroup) => {
+          if (socket !== ws || relay !== currentRelay) return;
+          const valid = new Set(stillInGroup);
+          let changed = false;
+          for (const tabId of keptAgentTabs) {
+            if (!valid.has(tabId)) {
+              changed = true;
+              persistedAgentTabs.delete(tabId);
+              currentGroups.remove(tabId);
+              currentRelay.detachTab(tabId);
+            }
+          }
+          if (changed) persistAgentTabs();
+        });
+      }
       // A live socket with traffic every 15s stays well inside MV3's 30s idle cutoff.
       lastTickAt = Date.now();
       keepalive = setInterval(() => {
@@ -804,7 +830,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         (async () => {
           await chrome.storage.local.set({ paused: message.paused === true });
           if (message.paused === true) {
-            recordLog("paused");
+            const durationMs = state.connectedAt ? Math.max(0, Date.now() - state.connectedAt) : 0;
+            recordLog("paused", { code: 1000, reason: "paused", durationMs });
             clearRetry();
             teardown("paused", { preserveGroups: false });
             setPhase("paused", "Paused. Agents cannot use this profile.");
@@ -818,7 +845,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case "unpair":
       return respond(
         (async () => {
-          recordLog("unpaired");
+          const durationMs = state.connectedAt ? Math.max(0, Date.now() - state.connectedAt) : 0;
+          recordLog("unpaired", { code: 1000, reason: "unpaired", durationMs });
           await chrome.storage.local.remove(["pairing"]);
           clearRetry();
           replacedTimestamps = [];
@@ -828,9 +856,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           return {};
         })(),
       );
-    case "reconnect":
-      recordLog("manual_reconnect");
+    case "reconnect": {
+      const durationMs = state.connectedAt ? Math.max(0, Date.now() - state.connectedAt) : 0;
+      recordLog("manual_reconnect", { code: 1000, reason: "reconnecting", durationMs });
       return respond(reconnectNow().then(() => ({})));
+    }
     case "pairPageOpened":
       return respond(keepOnePairingTab(sender?.tab?.id).then(() => ({})));
   }

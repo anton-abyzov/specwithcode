@@ -43,17 +43,25 @@ export class AgentTabGroups {
     /** Adds run one at a time, so tabs opened together share one group per window. */
     this._queue = Promise.resolve();
     this._disposed = false;
+    this._ungroupOnDispose = false;
     this._onUpdated = (tabId, changeInfo) => {
       if (this._disposed || !this._tabs.has(tabId) || changeInfo.groupId === undefined) return;
       if (this._adding.has(tabId)) return;
       void this._checkStillGrouped(tabId, changeInfo.groupId);
     };
+    this._onRemoved = (tabId) => {
+      if (this._disposed || !this._tabs.delete(tabId)) return;
+      this._onTabReleased?.(tabId);
+    };
     this._chrome.tabs.onUpdated.addListener(this._onUpdated);
+    this._chrome.tabs.onRemoved?.addListener(this._onRemoved);
   }
 
   dispose({ ungroup = true } = {}) {
     this._disposed = true;
+    this._ungroupOnDispose = ungroup === true;
     this._chrome.tabs.onUpdated.removeListener(this._onUpdated);
+    this._chrome.tabs.onRemoved?.removeListener(this._onRemoved);
     const tabs = [...this._tabs];
     this._tabs.clear();
     if (ungroup && tabs.length) {
@@ -110,7 +118,21 @@ export class AgentTabGroups {
           ? { tabIds: [tabId], groupId: existing[0].id }
           : { tabIds: [tabId], createProperties: { windowId: tab.windowId } },
       );
-      if (this._disposed || !this._tabs.has(tabId)) {
+      if (this._disposed) {
+        if (this._ungroupOnDispose) {
+          Promise.resolve(this._chrome.tabs.ungroup([tabId])).catch(() => {});
+          return;
+        }
+        // Transient disconnect preserving groups: finish naming the newly created group.
+        if (!existing[0]) {
+          await this._chrome.tabGroups.update(groupId, {
+            title: groupTitle(this._label),
+            color: "blue",
+          });
+        }
+        return;
+      }
+      if (!this._tabs.has(tabId)) {
         Promise.resolve(this._chrome.tabs.ungroup([tabId])).catch(() => {});
         return;
       }

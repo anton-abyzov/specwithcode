@@ -220,13 +220,17 @@ try {
   const groupBeforeDrop = agentTabId
     ? await worker.evaluate(async (tabId) => {
         const tab = await chrome.tabs.get(tabId);
-        return tab.groupId;
+        const group = tab.groupId > 0 ? await chrome.tabGroups.get(tab.groupId) : null;
+        return { groupId: tab.groupId, title: group?.title ?? null, color: group?.color ?? null };
       }, agentTabId)
-    : -1;
+    : { groupId: -1, title: null, color: null };
   check(
-    "agent tab is placed in a SpecWithCode tab group",
-    groupBeforeDrop > 0,
-    `groupId=${groupBeforeDrop}`,
+    "agent tab is placed in a SpecWithCode blue tab group",
+    groupBeforeDrop.groupId > 0 &&
+      typeof groupBeforeDrop.title === "string" &&
+      groupBeforeDrop.title.startsWith("SpecWithCode") &&
+      groupBeforeDrop.color === "blue",
+    JSON.stringify(groupBeforeDrop),
   );
 
   // Transient server drop reconnects with the same sessionId and preserves the grouped agent tab.
@@ -237,16 +241,65 @@ try {
   const groupAfterDrop = agentTabId
     ? await worker.evaluate(async (tabId) => {
         const tab = await chrome.tabs.get(tabId);
-        return tab.groupId;
+        const group = tab.groupId > 0 ? await chrome.tabGroups.get(tab.groupId) : null;
+        return { groupId: tab.groupId, title: group?.title ?? null, color: group?.color ?? null };
       }, agentTabId)
-    : -1;
+    : { groupId: -1, title: null, color: null };
   check(
     "transient drop reconnects with the same sessionId and preserves agent tab group",
     hellos.length === hellosBeforeDrop + 1 &&
       hellos.at(-1)?.sessionId === sessionBeforeDrop &&
-      groupAfterDrop === groupBeforeDrop &&
+      groupAfterDrop.groupId === groupBeforeDrop.groupId &&
+      groupAfterDrop.title === groupBeforeDrop.title &&
+      groupAfterDrop.color === "blue" &&
       hellos.at(-1)?.agentTabs?.includes(agentTabId),
-    `sessionId=${hellos.at(-1)?.sessionId}, groupId=${groupAfterDrop}, agentTabs=${JSON.stringify(hellos.at(-1)?.agentTabs)}`,
+    `sessionId=${hellos.at(-1)?.sessionId}, group=${JSON.stringify(groupAfterDrop)}, agentTabs=${JSON.stringify(hellos.at(-1)?.agentTabs)}`,
+  );
+
+  // MV3 service worker restart: stop the worker via CDP ServiceWorker.stopWorker
+  // (preserving chrome.storage.session), wake a fresh worker via a popup message, and confirm
+  // sessionId, agentTabs and the SpecWithCode tab group survive across the restart.
+  const hellosBeforeWorkerRestart = hellos.length;
+  const cdp = await context.newCDPSession(popup);
+  let swVersionId = null;
+  let sawStopped = false;
+  cdp.on("ServiceWorker.workerVersionUpdated", ({ versions }) => {
+    for (const v of versions) {
+      if (v.scriptURL === worker.url()) {
+        if (v.runningStatus === "running") swVersionId = v.versionId;
+        if (v.runningStatus === "stopped") sawStopped = true;
+      }
+    }
+  });
+  await cdp.send("ServiceWorker.enable");
+  await popup.waitForTimeout(300);
+  if (!swVersionId) throw new Error("service worker versionId not reported by CDP");
+  await cdp.send("ServiceWorker.stopWorker", { versionId: swVersionId });
+  for (let i = 0; i < 30 && !sawStopped; i++) await popup.waitForTimeout(100);
+  await popup
+    .evaluate(() => chrome.runtime.sendMessage({ type: "status" }).catch(() => null))
+    .catch(() => {});
+  for (let i = 0; i < 40 && hellos.length <= hellosBeforeWorkerRestart; i++) {
+    await popup.waitForTimeout(150);
+  }
+  const restartedWorker = context.serviceWorkers()[0] ?? worker;
+  const groupAfterRestart = agentTabId
+    ? await restartedWorker.evaluate(async (tabId) => {
+        const tab = await chrome.tabs.get(tabId);
+        const group = tab.groupId > 0 ? await chrome.tabGroups.get(tab.groupId) : null;
+        return { groupId: tab.groupId, title: group?.title ?? null, color: group?.color ?? null };
+      }, agentTabId)
+    : { groupId: -1, title: null, color: null };
+  check(
+    "MV3 worker restart reconnects with the same sessionId and preserves agent tab group",
+    sawStopped &&
+      hellos.length >= hellosBeforeWorkerRestart + 1 &&
+      hellos.at(-1)?.sessionId === sessionBeforeDrop &&
+      groupAfterRestart.groupId === groupBeforeDrop.groupId &&
+      groupAfterRestart.title === groupBeforeDrop.title &&
+      groupAfterRestart.color === "blue" &&
+      hellos.at(-1)?.agentTabs?.includes(agentTabId),
+    `sawStopped=${sawStopped}, hellos=${hellos.length} (was ${hellosBeforeWorkerRestart}), sessionId=${hellos.at(-1)?.sessionId}, group=${JSON.stringify(groupAfterRestart)}, agentTabs=${JSON.stringify(hellos.at(-1)?.agentTabs)}`,
   );
 } finally {
   await context.close();

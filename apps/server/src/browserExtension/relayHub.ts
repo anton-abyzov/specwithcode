@@ -744,6 +744,7 @@ export class BrowserRelayHub {
       raw,
       profile.id,
       !profile.instanceId ? profile.extensionId : undefined,
+      !profile.instanceId ? profile.personKey : undefined,
     );
     if (nextLabel !== prevLabel) {
       // Legacy installs without instanceId key holds and tab state by extensionId + label.
@@ -771,6 +772,14 @@ export class BrowserRelayHub {
             this.personCreates.delete(oldKey);
             this.personCreates.set(newKey, (this.personCreates.get(newKey) ?? 0) + creating);
           }
+          // Keep aliases flat and cycle-free when a legacy profile renames back to a prior label.
+          this.personKeyMoved.delete(newKey);
+          for (const [alias, target] of this.personKeyMoved) {
+            if (target === oldKey) {
+              if (alias === newKey) this.personKeyMoved.delete(alias);
+              else this.personKeyMoved.set(alias, newKey);
+            }
+          }
           this.personKeyMoved.set(oldKey, newKey);
           profile.personKey = newKey;
         }
@@ -787,7 +796,12 @@ export class BrowserRelayHub {
     this.send(connection, { method: "renamed", params: { label: profile.label } });
   }
 
-  private uniqueLabel(label: string, excludeProfileId?: string, legacyExtensionId?: string) {
+  private uniqueLabel(
+    label: string,
+    excludeProfileId?: string,
+    legacyExtensionId?: string,
+    excludePersonKey?: string,
+  ) {
     const taken = new Set(
       [...this.connections].flatMap((c) =>
         c.profile && c.profile.id !== excludeProfileId ? [c.profile.label] : [],
@@ -797,10 +811,10 @@ export class BrowserRelayHub {
     if (legacyExtensionId) {
       const prefix = `${legacyExtensionId}\u0000`;
       for (const key of this.personHolds.keys()) {
-        if (key.startsWith(prefix)) taken.add(key.slice(prefix.length));
+        if (key !== excludePersonKey && key.startsWith(prefix)) taken.add(key.slice(prefix.length));
       }
       for (const key of this.savedTabStates.keys()) {
-        if (key.startsWith(prefix)) taken.add(key.slice(prefix.length));
+        if (key !== excludePersonKey && key.startsWith(prefix)) taken.add(key.slice(prefix.length));
       }
     }
     const base = label.slice(0, 60);
@@ -1166,7 +1180,9 @@ export class BrowserRelayHub {
       for (const [tabId, owner] of profile.tabOwners)
         if (owner.threadId === threadId && !profile.personTabs.has(tabId)) tabSet.add(tabId);
       const last = profile.lastTabByThread.get(threadId);
-      if (last !== undefined && !profile.personTabs.has(last)) tabSet.add(last);
+      if (last !== undefined && !profile.personTabs.has(last) && !profile.tabOwners.has(last)) {
+        tabSet.add(last);
+      }
       for (const tabId of tabSet) {
         profile.tabOwners.delete(tabId);
         profile.agentTabs.delete(tabId);
@@ -1218,7 +1234,7 @@ export class BrowserRelayHub {
       for (const [threadId, tabId] of saved.lastTabByThread) {
         if (threadId.startsWith(prefix)) {
           saved.lastTabByThread.delete(threadId);
-          removedTabs.add(tabId);
+          if (!saved.tabOwners.has(tabId)) removedTabs.add(tabId);
         }
       }
       for (const tabId of removedTabs) saved.agentTabs.delete(tabId);
