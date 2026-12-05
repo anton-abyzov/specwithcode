@@ -3,8 +3,8 @@ import { assert, describe, it } from "vite-plus/test";
 
 import acTraceLint from "../../../../examples/mods/ac-trace-lint/register.js?raw";
 import incrementStandup from "../../../../examples/mods/increment-standup/register.js?raw";
+import needsMe from "../../../../examples/mods/needs-me/register.js?raw";
 import readyToClose from "../../../../examples/mods/ready-to-close/register.js?raw";
-import reviewQueue from "../../../../examples/mods/review-queue/register.js?raw";
 import { buildModScript } from "./sandbox";
 import { parseFrameMessage, parseModTree } from "./protocol";
 
@@ -209,7 +209,7 @@ describe("example mods draw every stat's list", () => {
     assert.include(tree, "40 more not shown.");
   });
 
-  it("review-queue with a thousand long titles", async () => {
+  it("needs-me with a thousand long titles", async () => {
     const threads = Array.from({ length: 1000 }, (_, index) => ({
       id: `thread-${index}`,
       title: longText,
@@ -219,7 +219,7 @@ describe("example mods draw every stat's list", () => {
       working: false,
       updatedAt: null,
     }));
-    const tree = await openStat(reviewQueue, "threads.changed", { threads }, "Needs you");
+    const tree = await openStat(needsMe, "threads.changed", { threads }, "Needs you");
     assert.include(tree, "960 more waiting.");
   });
 });

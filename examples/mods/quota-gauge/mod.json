@@ -1,0 +1,7 @@
+{
+  "name": "quota-gauge",
+  "version": "1.0.0",
+  "description": "How full each provider's usage limits are and when they reset, in a pane and in the sidebar",
+  "main": "./register.js",
+  "permissions": ["usage:read"]
+}
