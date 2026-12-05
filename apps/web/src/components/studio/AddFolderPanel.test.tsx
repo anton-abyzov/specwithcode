@@ -278,3 +278,10 @@ it("says why a folder whose name ends in a space cannot be added, and adds nothi
   expect(add).not.toHaveBeenCalled();
   delete TREE[`${HOME}/Projects/trip notes `];
 });
+
+it("refuses to make and add a new folder whose name ends in a space", async () => {
+  await render(`${HOME}/Projects/missing parent/new folder `);
+  expect(status()).toContain("begins or ends with a space");
+  await key("Enter");
+  expect(add).not.toHaveBeenCalled();
+});

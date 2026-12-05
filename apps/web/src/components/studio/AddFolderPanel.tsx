@@ -216,7 +216,7 @@ export function useAddFolder(input: {
         : errorText(query.error)
       : null);
   // A folder the machine lists can end in a space, which a project cannot keep (1642).
-  const nameProblem = problem === null && loaded ? projectFolderNameProblem(path) : null;
+  const nameProblem = problem === null ? projectFolderNameProblem(path) : null;
   const choice = folderChoiceState({
     path: problem === null ? path : value,
     machineLabel: input.machineLabel,
