@@ -31,3 +31,25 @@ html[data-quick-ask-glass="false"] .quick-ask-shell {
     background: var(--background);
   }
 }
+
+/*
+ * The conversation view is the app's own. In the pop-up its title bar, panel toggles,
+ * thread details line, and the draft's headline and machine pickers are replaced by the
+ * bar above it.
+ */
+html[data-quick-ask="true"] [data-chat-header="true"],
+html[data-quick-ask="true"] [data-draft-machine-picker],
+html[data-quick-ask="true"] [data-thread-header-line="true"],
+html[data-quick-ask="true"] [data-composer-shortcut="composer.host"],
+html[data-quick-ask="true"] [data-chat-composer-stack="true"] h1 {
+  display: none !important;
+}
+html[data-quick-ask="true"] .quick-ask-body .bg-background,
+html[data-quick-ask="true"] .quick-ask-body [data-slot="sidebar-inset"] {
+  background: transparent;
+}
+
+/* The bar names the machine; the pane's coloured edge would read as a stray line here. */
+html[data-quick-ask="true"] .machine-pane[data-machine-color]::after {
+  display: none;
+}

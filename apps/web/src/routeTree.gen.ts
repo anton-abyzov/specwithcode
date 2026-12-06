@@ -26,6 +26,7 @@ import { Route as SettingsSourceControlRouteImport } from './routes/settings.sou
 import { Route as SettingsSnapShotRouteImport } from './routes/settings.snap-shot'
 import { Route as SettingsSkillsRouteImport } from './routes/settings.skills'
 import { Route as SettingsScheduledTasksRouteImport } from './routes/settings.scheduled-tasks'
+import { Route as SettingsQuickAskRouteImport } from './routes/settings.quick-ask'
 import { Route as SettingsProvidersRouteImport } from './routes/settings.providers'
 import { Route as SettingsProjectsRouteImport } from './routes/settings.projects'
 import { Route as SettingsPrivacyRouteImport } from './routes/settings.privacy'
@@ -142,6 +143,11 @@ const SettingsSkillsRoute = SettingsSkillsRouteImport.update({
 const SettingsScheduledTasksRoute = SettingsScheduledTasksRouteImport.update({
   id: '/scheduled-tasks',
   path: '/scheduled-tasks',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsQuickAskRoute = SettingsQuickAskRouteImport.update({
+  id: '/quick-ask',
+  path: '/quick-ask',
   getParentRoute: () => SettingsRoute,
 } as any)
 const SettingsProvidersRoute = SettingsProvidersRouteImport.update({
@@ -353,6 +359,7 @@ export interface FileRoutesByFullPath {
   '/settings/privacy': typeof SettingsPrivacyRoute
   '/settings/projects': typeof SettingsProjectsRoute
   '/settings/providers': typeof SettingsProvidersRoute
+  '/settings/quick-ask': typeof SettingsQuickAskRoute
   '/settings/scheduled-tasks': typeof SettingsScheduledTasksRoute
   '/settings/skills': typeof SettingsSkillsRoute
   '/settings/snap-shot': typeof SettingsSnapShotRoute
@@ -402,6 +409,7 @@ export interface FileRoutesByTo {
   '/settings/privacy': typeof SettingsPrivacyRoute
   '/settings/projects': typeof SettingsProjectsRoute
   '/settings/providers': typeof SettingsProvidersRoute
+  '/settings/quick-ask': typeof SettingsQuickAskRoute
   '/settings/scheduled-tasks': typeof SettingsScheduledTasksRoute
   '/settings/skills': typeof SettingsSkillsRoute
   '/settings/snap-shot': typeof SettingsSnapShotRoute
@@ -455,6 +463,7 @@ export interface FileRoutesById {
   '/settings/privacy': typeof SettingsPrivacyRoute
   '/settings/projects': typeof SettingsProjectsRoute
   '/settings/providers': typeof SettingsProvidersRoute
+  '/settings/quick-ask': typeof SettingsQuickAskRoute
   '/settings/scheduled-tasks': typeof SettingsScheduledTasksRoute
   '/settings/skills': typeof SettingsSkillsRoute
   '/settings/snap-shot': typeof SettingsSnapShotRoute
@@ -509,6 +518,7 @@ export interface FileRouteTypes {
     | '/settings/privacy'
     | '/settings/projects'
     | '/settings/providers'
+    | '/settings/quick-ask'
     | '/settings/scheduled-tasks'
     | '/settings/skills'
     | '/settings/snap-shot'
@@ -558,6 +568,7 @@ export interface FileRouteTypes {
     | '/settings/privacy'
     | '/settings/projects'
     | '/settings/providers'
+    | '/settings/quick-ask'
     | '/settings/scheduled-tasks'
     | '/settings/skills'
     | '/settings/snap-shot'
@@ -610,6 +621,7 @@ export interface FileRouteTypes {
     | '/settings/privacy'
     | '/settings/projects'
     | '/settings/providers'
+    | '/settings/quick-ask'
     | '/settings/scheduled-tasks'
     | '/settings/skills'
     | '/settings/snap-shot'
@@ -762,6 +774,13 @@ declare module '@tanstack/react-router' {
       path: '/scheduled-tasks'
       fullPath: '/settings/scheduled-tasks'
       preLoaderRoute: typeof SettingsScheduledTasksRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/quick-ask': {
+      id: '/settings/quick-ask'
+      path: '/quick-ask'
+      fullPath: '/settings/quick-ask'
+      preLoaderRoute: typeof SettingsQuickAskRouteImport
       parentRoute: typeof SettingsRoute
     }
     '/settings/providers': {
@@ -1067,6 +1086,7 @@ interface SettingsRouteChildren {
   SettingsPrivacyRoute: typeof SettingsPrivacyRoute
   SettingsProjectsRoute: typeof SettingsProjectsRoute
   SettingsProvidersRoute: typeof SettingsProvidersRoute
+  SettingsQuickAskRoute: typeof SettingsQuickAskRoute
   SettingsScheduledTasksRoute: typeof SettingsScheduledTasksRoute
   SettingsSkillsRoute: typeof SettingsSkillsRoute
   SettingsSnapShotRoute: typeof SettingsSnapShotRoute
@@ -1095,6 +1115,7 @@ const SettingsRouteChildren: SettingsRouteChildren = {
   SettingsPrivacyRoute: SettingsPrivacyRoute,
   SettingsProjectsRoute: SettingsProjectsRoute,
   SettingsProvidersRoute: SettingsProvidersRoute,
+  SettingsQuickAskRoute: SettingsQuickAskRoute,
   SettingsScheduledTasksRoute: SettingsScheduledTasksRoute,
   SettingsSkillsRoute: SettingsSkillsRoute,
   SettingsSnapShotRoute: SettingsSnapShotRoute,

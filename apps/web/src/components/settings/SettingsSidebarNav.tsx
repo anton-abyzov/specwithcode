@@ -32,6 +32,7 @@ import {
   SwatchBookIcon,
   UsersIcon,
   XIcon,
+  ZapIcon,
 } from "lucide-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 
@@ -87,6 +88,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/skills": SparklesIcon,
   "/settings/keybindings": KeyboardIcon,
   "/settings/snap-shot": SnapShotIcon,
+  "/settings/quick-ask": ZapIcon,
   "/settings/providers": BotIcon,
   "/settings/models": LayersIcon,
   "/settings/integrations": BlocksIcon,

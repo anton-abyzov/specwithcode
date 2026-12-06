@@ -1,4 +1,5 @@
 import { scopeProjectRef } from "@specweave-studio/client-runtime/environment";
+import { availableScratchWorkspaceRoot } from "@specweave-studio/client-runtime/operations/projects";
 import type { EnvironmentId, ProjectId, QuickAskTarget } from "@specweave-studio/contracts";
 import { useCallback, useMemo } from "react";
 
@@ -16,16 +17,19 @@ import { type QuickAskMachine, type QuickAskStart, resolveQuickAskStart } from "
 export function useQuickAskMachines(): ReadonlyArray<QuickAskMachine> {
   const { environments } = useEnvironments();
   const projects = useProjects();
-  const { scratchWorkspaceRootFor } = useScratchProject();
   return useMemo(
     () =>
       environments.map((environment) => ({
         environmentId: environment.environmentId,
         label: machineNickname(environment.environmentId, environment.label),
         assistantProjectId: findMachineAssistant(projects, environment.environmentId)?.id ?? null,
-        chatAvailable: scratchWorkspaceRootFor(environment.environmentId) !== null,
+        // Permission is not read here: it is loaded on demand, and starting the chat waits
+        // for it and says so when it is refused.
+        chatAvailable:
+          availableScratchWorkspaceRoot(environment.connection.phase, environment.serverConfig) !==
+          null,
       })),
-    [environments, projects, scratchWorkspaceRootFor],
+    [environments, projects],
   );
 }
 
@@ -38,7 +42,7 @@ export function useQuickAskStarter() {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const assistantEnabled = useAideEnabled();
   const handleNewThread = useNewThreadHandler();
-  const { startScratchThread } = useScratchProject();
+  const { startNewChat } = useScratchProject();
 
   const resolve = useCallback(
     (target: QuickAskTarget, machine: string | null): QuickAskStart =>
@@ -56,10 +60,10 @@ export function useQuickAskStarter() {
               envMode: "local",
               replace: true,
             })
-          : await startScratchThread(environmentId);
+          : await startNewChat(environmentId);
       return opened !== null;
     },
-    [handleNewThread, startScratchThread],
+    [handleNewThread, startNewChat],
   );
 
   return { machines, resolve, start };

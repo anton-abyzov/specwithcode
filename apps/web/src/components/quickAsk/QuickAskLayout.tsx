@@ -206,7 +206,7 @@ export function QuickAskLayout({ children }: { readonly children: ReactNode }) {
     "inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40";
 
   return (
-    <div className="quick-ask-shell flex h-dvh min-h-0 flex-col overflow-hidden">
+    <div className="quick-ask-shell flex h-dvh min-h-0 w-full min-w-0 flex-col overflow-hidden">
       <div
         className="quick-ask-bar flex h-11 shrink-0 items-center gap-1.5 px-3"
         data-quick-ask-bar="true"

@@ -48,6 +48,7 @@ import { cn } from "../../lib/utils";
 export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
   "/settings/appearance",
   "/settings/snap-shot",
+  "/settings/quick-ask",
   "/settings/connections",
   "/settings/machines",
   "/settings/chrome",

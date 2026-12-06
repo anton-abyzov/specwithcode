@@ -27,6 +27,7 @@ export type SettingsPath =
   | "/settings/design-systems"
   | "/settings/keybindings"
   | "/settings/snap-shot"
+  | "/settings/quick-ask"
   | "/settings/providers"
   | "/settings/models"
   | "/settings/integrations"
@@ -119,6 +120,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/design-systems": "Design systems",
   "/settings/keybindings": "Keybindings",
   "/settings/snap-shot": "SnapShots",
+  "/settings/quick-ask": "Quick ask",
   "/settings/privacy": "Data & privacy",
   "/settings/archived": "Archive",
   "/settings/agents": "Agents",
@@ -157,6 +159,7 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<{
       ...(DESIGN_FEATURES.designSystems ? (["/settings/design-systems"] as const) : []),
       "/settings/keybindings",
       "/settings/snap-shot",
+      "/settings/quick-ask",
       "/settings/privacy",
       "/settings/archived",
     ],
@@ -868,6 +871,54 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   ...KEYBINDING_SEARCH_ITEMS,
   {
+    id: "quick-ask-enabled",
+    title: "Quick ask",
+    searchTerms: ["pop-up popup quick entry ask anywhere global shortcut hotkey spotlight percy"],
+    to: "/settings/quick-ask",
+  },
+  {
+    id: "quick-ask-shortcut",
+    title: "Quick ask shortcut",
+    to: "/settings/quick-ask",
+    targetId: "quick-ask-enabled",
+    searchTerms: ["global hotkey keyboard open pop-up"],
+  },
+  {
+    id: "quick-ask-target",
+    title: "Send to",
+    to: "/settings/quick-ask",
+    targetId: "quick-ask-enabled",
+    searchTerms: ["quick ask default percy personal assistant plain chat"],
+  },
+  {
+    id: "quick-ask-machine",
+    title: "Quick ask machine",
+    to: "/settings/quick-ask",
+    targetId: "quick-ask-enabled",
+    searchTerms: ["default machine run on"],
+  },
+  {
+    id: "quick-ask-position",
+    title: "Quick ask position",
+    to: "/settings/quick-ask",
+    targetId: "quick-ask-enabled",
+    searchTerms: ["where pop-up opens upper third center last place"],
+  },
+  {
+    id: "quick-ask-size",
+    title: "Quick ask size",
+    to: "/settings/quick-ask",
+    targetId: "quick-ask-enabled",
+    searchTerms: ["width compact regular large"],
+  },
+  {
+    id: "quick-ask-glass",
+    title: "Quick ask glass",
+    to: "/settings/quick-ask",
+    targetId: "quick-ask-enabled",
+    searchTerms: ["translucent blur vibrancy acrylic transparency background"],
+  },
+  {
     id: "snap-shot-enabled",
     title: "SnapShots",
     searchTerms: ["window capture screenshot"],
@@ -1460,6 +1511,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/appearance": null,
   "/settings/design-systems": null,
   "/settings/snap-shot": null,
+  "/settings/quick-ask": null,
   // Keybindings fan out to the selection; Providers shows the representative
   // environment at any selection. Neither needs a particular scope to render.
   "/settings/keybindings": null,
