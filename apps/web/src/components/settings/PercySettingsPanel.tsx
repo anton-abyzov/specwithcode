@@ -15,11 +15,11 @@ import {
 import { keybindingSearchAnchorId } from "./settingsSearch";
 
 /*
- * Voice follows the groups of the voice design (thread report
- * 2026-12-06-voice-percy-live-conversation-car), in this order: Talk to,
- * Engine, Reply voice, Listening, Hands-free. Listening holds the rows built
- * today; the others arrive with the voice increment and take their place in
- * the Voice section without moving a row.
+ * Voice follows the voice design (thread report
+ * 2026-12-06-voice-percy-live-conversation-car, engine list settled by the Mac
+ * tests of December 6, 2026). Built today: voice calls and dictation language
+ * and mode. The rest arrives with the voice increment and takes its place in
+ * the Voice section without moving a row; until then one line names it.
  */
 
 function DictationShortcutLink() {
@@ -61,10 +61,16 @@ export function PercySettingsPanel() {
           {/* Listening: the rows built today. */}
           <PercyVoiceRows />
           {canHostVoiceCall() ? <DictationShortcutLink /> : null}
-          {/* Room for Talk to, Engine, Reply voice and Hands-free. */}
+          {/*
+           * Room for, in this order: Talk to (Percy or a coordinator), Engine
+           * (Built-in, GPT-Live, Gemini Live), its API key (kept on the machine,
+           * never shown again), monthly spend limit ($10 default), Speak replies
+           * (Short or Full) and Locked iPhone (off by default). Approvals stay a
+           * tap, so no voice-approval switch.
+           */}
           <SettingsRow
             title="More voice settings"
-            description="Who you talk to, the voice engine and its key, the reply voice and hands-free will be set here."
+            description="Who you talk to, the voice engine (Built-in, GPT-Live or Gemini Live) with its key and monthly spend limit, how replies are spoken, and voice on a locked iPhone will be set here."
           />
         </SettingsSection>
 

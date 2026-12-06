@@ -15,8 +15,8 @@ export const settingsAreasFr: PhraseCatalog = {
   "Whether photos you send Percy need your approval will be set here.":
     "C’est ici que vous choisirez si les photos envoyées à Percy demandent votre approbation.",
   "More voice settings": "Autres réglages de voix",
-  "Who you talk to, the voice engine and its key, the reply voice and hands-free will be set here.":
-    "C’est ici que vous choisirez à qui vous parlez, le moteur vocal et sa clé, la voix des réponses et le mode mains libres.",
+  "Who you talk to, the voice engine (Built-in, GPT-Live or Gemini Live) with its key and monthly spend limit, how replies are spoken, and voice on a locked iPhone will be set here.":
+    "C’est ici que vous choisirez à qui vous parlez, le moteur vocal (Built-in, GPT-Live ou Gemini Live) avec sa clé et sa limite de dépense mensuelle, la lecture des réponses et la voix sur iPhone verrouillé.",
   "Dictation keyboard shortcut": "Raccourci clavier de dictée",
   "Set with the other shortcuts on the Keybindings page.":
     "Se règle avec les autres raccourcis sur la page Keybindings.",

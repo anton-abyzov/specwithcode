@@ -15,8 +15,8 @@ export const settingsAreasZh: PhraseCatalog = {
   "Whether photos you send Percy need your approval will be set here.":
     "之后在这里设置：你发给 Percy 的照片是否需要你批准。",
   "More voice settings": "更多语音设置",
-  "Who you talk to, the voice engine and its key, the reply voice and hands-free will be set here.":
-    "之后在这里设置：与谁对话、语音引擎及其密钥、回复语音和免提。",
+  "Who you talk to, the voice engine (Built-in, GPT-Live or Gemini Live) with its key and monthly spend limit, how replies are spoken, and voice on a locked iPhone will be set here.":
+    "之后在这里设置：与谁对话、语音引擎（Built-in、GPT-Live 或 Gemini Live）及其密钥和每月支出上限、回复的朗读方式，以及 iPhone 锁定时的语音。",
   "Dictation keyboard shortcut": "听写快捷键",
   "Set with the other shortcuts on the Keybindings page.":
     "与其他快捷键一起在 Keybindings 页面设置。",

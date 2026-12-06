@@ -15,8 +15,8 @@ export const settingsAreasKo: PhraseCatalog = {
   "Whether photos you send Percy need your approval will be set here.":
     "Percy에게 보내는 사진에 승인이 필요한지 여기에서 설정하게 됩니다.",
   "More voice settings": "추가 음성 설정",
-  "Who you talk to, the voice engine and its key, the reply voice and hands-free will be set here.":
-    "대화 상대, 음성 엔진과 키, 답변 음성, 핸즈프리를 여기에서 설정하게 됩니다.",
+  "Who you talk to, the voice engine (Built-in, GPT-Live or Gemini Live) with its key and monthly spend limit, how replies are spoken, and voice on a locked iPhone will be set here.":
+    "대화 상대, 음성 엔진(Built-in, GPT-Live 또는 Gemini Live)과 키 및 월 지출 한도, 답변을 읽는 방식, 잠긴 iPhone에서의 음성을 여기에서 설정하게 됩니다.",
   "Dictation keyboard shortcut": "받아쓰기 단축키",
   "Set with the other shortcuts on the Keybindings page.":
     "다른 단축키와 함께 Keybindings 페이지에서 설정합니다.",

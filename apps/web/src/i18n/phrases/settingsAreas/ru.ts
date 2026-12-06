@@ -15,8 +15,8 @@ export const settingsAreasRu: PhraseCatalog = {
   "Whether photos you send Percy need your approval will be set here.":
     "Здесь будет настройка: нужно ли ваше одобрение для фото, которые вы отправляете Percy.",
   "More voice settings": "Другие настройки голоса",
-  "Who you talk to, the voice engine and its key, the reply voice and hands-free will be set here.":
-    "Здесь будут настройки: с кем вы говорите, голосовой движок и его ключ, голос ответов и режим без рук.",
+  "Who you talk to, the voice engine (Built-in, GPT-Live or Gemini Live) with its key and monthly spend limit, how replies are spoken, and voice on a locked iPhone will be set here.":
+    "Здесь будут настройки: с кем вы говорите, голосовой движок (Built-in, GPT-Live или Gemini Live) с ключом и месячным лимитом расходов, как озвучиваются ответы и голос на заблокированном iPhone.",
   "Dictation keyboard shortcut": "Сочетание клавиш для диктовки",
   "Set with the other shortcuts on the Keybindings page.":
     "Задаётся вместе с другими сочетаниями на странице Keybindings.",
