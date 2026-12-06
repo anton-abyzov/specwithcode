@@ -90,7 +90,7 @@ describe("nextNeedsYouKey", () => {
 const shell = (id: string, props: Record<string, unknown> = {}) =>
   ({
     id,
-    environmentId: "m4",
+    environmentId: "host-a",
     projectId: "p",
     title: id,
     createdAt: "2026-12-06T00:00:00Z",
@@ -139,16 +139,16 @@ const build = (
     threads,
     hiddenMemberKeys: new Set(options.hidden ?? []),
     unreachable: new Set(options.unreachable ?? []),
-    coordinators: new Map([["m4:p", options.coordinator ?? "project-coordinator:p"]]),
+    coordinators: new Map([["host-a:p", options.coordinator ?? "project-coordinator:p"]]),
   });
 const keys = (...args: Parameters<typeof build>) => build(...args).map((entry) => entry.key);
 
 describe("needsYouThreads (review findings on #1356)", () => {
   it("leaves out an unreachable machine's stale question", () => {
     const local = asking("local", "10:00:00");
-    const stale = asking("stale", "09:00:00", { environmentId: "m5" });
-    expect(keys([local, stale]).toSorted()).toEqual(["m4:local", "m5:stale"]);
-    expect(keys([local, stale], { unreachable: ["m5"] })).toEqual(["m4:local"]);
+    const stale = asking("stale", "09:00:00", { environmentId: "host-b" });
+    expect(keys([local, stale]).toSorted()).toEqual(["host-a:local", "host-b:stale"]);
+    expect(keys([local, stale], { unreachable: ["host-b"] })).toEqual(["host-a:local"]);
     expect(needsYouWaitingSince(stale, { hostOffline: true })).toEqual({
       waiting: false,
       since: null,
@@ -159,8 +159,8 @@ describe("needsYouThreads (review findings on #1356)", () => {
     const active = asking("active", "10:00:00");
     const archived = asking("archived", "08:00:00", { projectId: "old" });
     const automated = asking("check", "07:00:00", { projectId: "auto" });
-    expect(keys([active, archived, automated], { hidden: ["m4:old", "m4:auto"] })).toEqual([
-      "m4:active",
+    expect(keys([active, archived, automated], { hidden: ["host-a:old", "host-a:auto"] })).toEqual([
+      "host-a:active",
     ]);
   });
 
@@ -180,7 +180,7 @@ describe("needsYouThreads (review findings on #1356)", () => {
       ...ran("08:00:00", "08:30:00"),
       ...subagentOf("project-coordinator:p"),
     });
-    expect(keys([coordinator, idleLead, asker])).toEqual(["m4:asker"]);
+    expect(keys([coordinator, idleLead, asker])).toEqual(["host-a:asker"]);
   });
 
   it("still opens a question a coordinator's own worker asks the person", () => {
@@ -189,14 +189,44 @@ describe("needsYouThreads (review findings on #1356)", () => {
       ...subagentOf("project-coordinator:p"),
       ...ran("09:01:00", "09:05:00"),
     });
-    expect(keys([coordinator, worker])).toEqual(["m4:worker"]);
+    expect(keys([coordinator, worker])).toEqual(["host-a:worker"]);
+  });
+
+  it("reads a coordinator's worker as a root, loaded coordinator or not", () => {
+    const worker = asking("worker", "09:05:00", {
+      ...subagentOf("project-coordinator:p"),
+      ...ran("09:01:00", "09:05:00"),
+    });
+    expect(keys([worker])).toEqual(["host-a:worker"]);
+    // Its own subagent asks through it when the worker has not run since.
+    const lane = shell("lane", { ...ran("09:00:00", "09:10:00"), ...subagentOf("worker") });
+    const review = asking("review", "09:20:00", {
+      ...subagentOf("lane"),
+      ...ran("09:15:00", "09:20:00"),
+    });
+    const idleWorker = shell("worker", {
+      ...ran("08:00:00", "08:30:00"),
+      ...subagentOf("project-coordinator:p"),
+    });
+    expect(keys([idleWorker, lane, review])).toEqual(["host-a:review"]);
+  });
+
+  it("settles a nested ask by the worker it folds into, not by the coordinator", () => {
+    const coordinator = shell("project-coordinator:p", ran("09:00:00", null));
+    const worker = shell("worker", {
+      ...subagentOf("project-coordinator:p"),
+      settledOverride: "settled",
+      settledAt: at("12:00:00"),
+    });
+    const nested = asking("nested", "11:00:00", subagentOf("worker"));
+    expect(keys([coordinator, worker, nested])).toEqual([]);
   });
 
   it("settles a subagent's older ask when its conversation is resolved", () => {
     const root = shell("root", { settledOverride: "settled", settledAt: at("12:00:00") });
     const before = asking("before", "11:00:00", subagentOf("root"));
     const after = asking("after", "13:00:00", subagentOf("root"));
-    expect(keys([root, before, after])).toEqual(["m4:after"]);
+    expect(keys([root, before, after])).toEqual(["host-a:after"]);
   });
 
   it("drops a subagent whose conversation is archived", () => {
@@ -208,35 +238,35 @@ describe("needsYouThreads (review findings on #1356)", () => {
     const plan = shell("plan", { hasActionableProposedPlan: true });
     const waiting = build([plan, asking("late", "10:00:00"), asking("early", "09:00:00")]);
     expect(orderNeedsYou(waiting).map((entry) => entry.key)).toEqual([
-      "m4:early",
-      "m4:late",
-      "m4:plan",
+      "host-a:early",
+      "host-a:late",
+      "host-a:plan",
     ]);
   });
 });
 
 describe("markRaised", () => {
   const waiting = build([
-    asking("worker", "09:00:00", { environmentId: "m5" }),
+    asking("worker", "09:00:00", { environmentId: "host-b" }),
     asking("own", "10:00:00"),
   ]);
-  // This window is m4; another machine's app raises what that machine owns.
-  const raises = (_thread: EnvironmentThreadShell, owner: string) => owner === "m4";
+  // This window is host-a; another machine's app raises what that machine owns.
+  const raises = (_thread: EnvironmentThreadShell, owner: string) => owner === "host-a";
 
   it("gives a remote worker to the coordinator machine that launched it", () => {
-    const launchers = new Map([[JSON.stringify(["m5", "worker"]), "m4"]]);
-    expect(nextNeedsYouKey(markRaised(waiting, raises, launchers), null)).toBe("m5:worker");
+    const launchers = new Map([[JSON.stringify(["host-b", "worker"]), "host-a"]]);
+    expect(nextNeedsYouKey(markRaised(waiting, raises, launchers), null)).toBe("host-b:worker");
   });
 
   it("skips a worker another machine owns when no coordinator here launched it", () => {
     const marked = markRaised(waiting, raises, new Map());
-    expect(nextNeedsYouKey(marked, null)).toBe("m4:own");
-    expect(nextNeedsYouKey(marked, "m4:own")).toBeNull();
+    expect(nextNeedsYouKey(marked, null)).toBe("host-a:own");
+    expect(nextNeedsYouKey(marked, "host-a:own")).toBeNull();
   });
 
   it("skips this machine's thread that another machine's coordinator launched", () => {
     const local = build([asking("w", "09:00:00")]);
-    const launchers = new Map([[JSON.stringify(["m4", "w"]), "m5"]]);
+    const launchers = new Map([[JSON.stringify(["host-a", "w"]), "host-b"]]);
     expect(nextNeedsYouKey(markRaised(local, raises, launchers), null)).toBeNull();
   });
 });
@@ -251,46 +281,60 @@ describe("currentNeedsYouKey", () => {
   };
 
   it("reads a waiting coordinator shown on its project page, with no thread in the link", () => {
-    const displayedCheckout = { environmentId: "m5", coordinatorThreadId: "project-coordinator:p" };
+    const displayedCheckout = {
+      environmentId: "host-b",
+      coordinatorThreadId: "project-coordinator:p",
+    };
     const current = currentNeedsYouKey({ ...base, displayedCheckout });
-    expect(current).toBe("m5:project-coordinator:p");
+    expect(current).toBe("host-b:project-coordinator:p");
     // So the next press moves on instead of opening the same coordinator again.
     const waiting = [
-      { key: "m5:project-coordinator:p", since: 1 },
-      { key: "m4:other", since: 2 },
+      { key: "host-b:project-coordinator:p", since: 1 },
+      { key: "host-a:other", since: 2 },
     ];
-    expect(nextNeedsYouKey(waiting, current)).toBe("m4:other");
-    expect(nextNeedsYouKey([{ key: "m5:project-coordinator:p", since: 1 }], current)).toBeNull();
+    expect(nextNeedsYouKey(waiting, current)).toBe("host-a:other");
+    expect(
+      nextNeedsYouKey([{ key: "host-b:project-coordinator:p", since: 1 }], current),
+    ).toBeNull();
   });
 
   it("names the pane thread's machine from threadEnvironment", () => {
-    const displayedCheckout = { environmentId: "m4", coordinatorThreadId: "c" };
+    const displayedCheckout = { environmentId: "host-a", coordinatorThreadId: "c" };
     expect(
       currentNeedsYouKey({
         ...base,
         paneThreadId: "t",
-        paneThreadEnvironment: "m5",
+        paneThreadEnvironment: "host-b",
         displayedCheckout,
-        waitingKeys: ["m4:t", "m5:t"],
+        waitingKeys: ["host-a:t", "host-b:t"],
       }),
-    ).toBe("m5:t");
+    ).toBe("host-b:t");
     expect(
       currentNeedsYouKey({
         ...base,
         paneThreadId: "t",
         displayedCheckout,
-        waitingKeys: ["m5:t", "m4:t"],
+        waitingKeys: ["host-b:t", "host-a:t"],
       }),
-    ).toBe("m4:t");
+    ).toBe("host-a:t");
+    // A pane thread that is not waiting on the displayed machine falls back to the waiting one.
+    expect(
+      currentNeedsYouKey({
+        ...base,
+        paneThreadId: "t",
+        displayedCheckout: { environmentId: "host-c", coordinatorThreadId: "c" },
+        waitingKeys: ["host-b:t"],
+      }),
+    ).toBe("host-b:t");
   });
 
   it("prefers the thread route", () => {
     expect(
       currentNeedsYouKey({
         ...base,
-        routeThread: { environmentId: "m4", threadId: "r" },
+        routeThread: { environmentId: "host-a", threadId: "r" },
         paneThreadId: "t",
       }),
-    ).toBe("m4:r");
+    ).toBe("host-a:r");
   });
 });

@@ -9,6 +9,7 @@ import {
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 
 import { compareByActivity } from "./shellModel";
+import { isNestedSubagentThread } from "./threadSubagents";
 
 /** A thread under Needs you, given in the sidebar's own order. */
 export interface NeedsYouCandidate {
@@ -67,16 +68,19 @@ export function needsYouWaitingSince(
 }
 
 /**
- * The lead and root of a thread as aggregateProjectAttention walks them: up
- * the lineage on the same machine while the thread is a subagent, stopping at
- * the first conversation that is not one. A subagent whose chain breaks (a
- * parent that is archived, deleted, missing, ambiguous or a cycle) is orphaned:
- * the project list has no row for it.
+ * The lead and root of a thread as aggregateProjectAttention walks them. A
+ * thread that is not a nested subagent is a root itself: a conversation, or a
+ * coordinator's own worker (projectAttentionRoots). A nested subagent folds
+ * into its nearest ancestor that is a root, on the same machine. One whose
+ * chain breaks first (a parent that is archived, deleted, missing, ambiguous
+ * or a cycle) is orphaned: the project list has no row for it.
  */
 export function threadLineageContext(
   thread: EnvironmentThreadShell,
   byEnvironmentThread: ReadonlyMap<string, readonly EnvironmentThreadShell[]>,
+  coordinatorThreadId: string | null = null,
 ): Pick<NeedsYouContext, "lead" | "root" | "orphaned"> {
+  const coordinators = new Set(coordinatorThreadId ? [coordinatorThreadId] : []);
   const parentOf = (child: EnvironmentThreadShell) => {
     const parentId = attentionLeadThreadId(child);
     if (parentId === null) return undefined;
@@ -84,12 +88,12 @@ export function threadLineageContext(
     return candidates.length === 1 ? candidates[0] : undefined;
   };
   const lead = parentOf(thread);
-  if (thread.lineage?.relationshipToParent !== "subagent") return { lead };
+  if (!isNestedSubagentThread(thread, coordinators)) return { lead };
   const seen = new Set<string>([thread.id]);
   let current: EnvironmentThreadShell | undefined = lead;
   while (current !== undefined) {
     if (current.archivedAt != null || current.deletedAt != null || seen.has(current.id)) break;
-    if (current.lineage?.relationshipToParent !== "subagent") return { lead, root: current };
+    if (!isNestedSubagentThread(current, coordinators)) return { lead, root: current };
     seen.add(current.id);
     current = parentOf(current);
   }
@@ -118,9 +122,11 @@ export function currentNeedsYouKey(input: {
   if (input.routeThread) return `${input.routeThread.environmentId}:${input.routeThread.threadId}`;
   if (input.paneThreadId) {
     if (input.paneThreadEnvironment) return `${input.paneThreadEnvironment}:${input.paneThreadId}`;
-    if (input.displayedCheckout)
-      return `${input.displayedCheckout.environmentId}:${input.paneThreadId}`;
-    return input.waitingKeys.find((key) => key.endsWith(`:${input.paneThreadId}`)) ?? null;
+    const shown = input.displayedCheckout
+      ? `${input.displayedCheckout.environmentId}:${input.paneThreadId}`
+      : null;
+    if (shown !== null && input.waitingKeys.includes(shown)) return shown;
+    return input.waitingKeys.find((key) => key.endsWith(`:${input.paneThreadId}`)) ?? shown;
   }
   if (input.displayedCheckout)
     return `${input.displayedCheckout.environmentId}:${input.displayedCheckout.coordinatorThreadId}`;
@@ -159,11 +165,12 @@ export function needsYouThreads(input: {
     .filter((thread) => !input.hiddenMemberKeys.has(`${thread.environmentId}:${thread.projectId}`))
     .toSorted(compareByActivity)
     .flatMap((thread) => {
+      const coordinatorThreadId =
+        input.coordinators.get(`${thread.environmentId}:${thread.projectId}`) ?? null;
       const { waiting, since } = needsYouWaitingSince(thread, {
-        ...threadLineageContext(thread, byEnvironmentThread),
+        ...threadLineageContext(thread, byEnvironmentThread, coordinatorThreadId),
         hostOffline: input.unreachable.has(thread.environmentId),
-        coordinatorThreadId:
-          input.coordinators.get(`${thread.environmentId}:${thread.projectId}`) ?? null,
+        coordinatorThreadId,
       });
       return waiting ? [{ key: threadKey(thread), since, thread }] : [];
     });
