@@ -14,11 +14,9 @@
  *   result for a superseded request is dropped, never spoken. A genuinely
  *   parallel second question also supersedes the first; that is the accepted
  *   price.
- * - `session.commentary.appended` comes when the model starts saying the
- *   words, not when it finishes (2 ms after the first word in that test), and
- *   the primary WebSocket has no "speech done" event. So the limit notice is
- *   closed on once the model's own transcript has been quiet for 1.5 s; the
- *   longest pause inside one spoken answer there was 0.86 s.
+ * - At a time or spend limit the machine drops the WebSocket at once and the
+ *   phone says the notice with its built-in voice (`liveSession.ts`), so no
+ *   notice is ever billed as GPT-Live time.
  */
 import type { GptLiveClientEvent, GptLiveServerEvent, GptLiveUsage } from "./gptLivePort.ts";
 
@@ -26,12 +24,6 @@ import type { GptLiveClientEvent, GptLiveServerEvent, GptLiveUsage } from "./gpt
 const SETTLE_QUIET_MS = 500;
 /** A request is sent at most this long after its delegation, words or not. */
 export const SETTLE_CAP_MS = 4_000;
-/** After the limit notice, close at the latest this long after it was sent. */
-export const NOTICE_GRACE_MS = 20_000;
-/** The notice is said once the model's transcript has been quiet for this long. */
-const NOTICE_QUIET_MS = 1_500;
-/** Confirmed, but no word of it heard yet: close after this long anyway. */
-const NOTICE_START_MS = 3_000;
 const SEEN_LIMIT = 512;
 const DELEGATION_LIMIT = 32;
 
@@ -54,14 +46,7 @@ interface Delegation {
 export interface LiveConversationState {
   readonly open: boolean;
   /** Set once the session is being ended; nothing more is said after it. */
-  readonly closing: {
-    readonly noticeEventId: string | null;
-    readonly closeSent: boolean;
-    /** When OpenAI confirmed the notice; closing waits for its words to stop. */
-    readonly noticeConfirmedAt: number | null;
-    /** The last word the model said after the notice was sent. */
-    readonly lastSpokeAt: number | null;
-  } | null;
+  readonly closing: { readonly closeSent: boolean } | null;
   readonly seen: ReadonlySet<string>;
   /** The driver's words since the last request or model reply. */
   readonly heard: string;
@@ -100,11 +85,7 @@ export type LiveConversationInput =
       readonly outcome: PercyOutcome;
       readonly at: number;
     }
-  /** A session or spend limit: say `notice`, then close. */
-  | { readonly type: "limit"; readonly notice: string; readonly at: number }
-  /** Whether the confirmed notice has been said, by the quiet after it. */
-  | { readonly type: "notice-check"; readonly at: number }
-  /** The notice was not said in time, or the phone hung up: close now. */
+  /** The phone hung up or went idle: close now. */
   | { readonly type: "close"; readonly at: number };
 
 export type LiveConversationCommand =
@@ -113,8 +94,6 @@ export type LiveConversationCommand =
   /** Stop waiting for Percy on this request; Percy's own turn is never interrupted. */
   | { readonly type: "stop-waiting"; readonly delegationId: string }
   | { readonly type: "send"; readonly event: GptLiveClientEvent }
-  | { readonly type: "close-later"; readonly afterMs: number }
-  | { readonly type: "notice-check-later"; readonly afterMs: number }
   | {
       readonly type: "dropped";
       readonly delegationId: string;
@@ -169,36 +148,9 @@ const closeNow = (state: LiveConversationState): LiveConversationStep => {
   if (!state.open || state.closing?.closeSent === true) return { state, commands: [] };
   const sequence = state.sequence + 1;
   return {
-    state: {
-      ...state,
-      sequence,
-      closing: {
-        noticeEventId: state.closing?.noticeEventId ?? null,
-        closeSent: true,
-        noticeConfirmedAt: state.closing?.noticeConfirmedAt ?? null,
-        lastSpokeAt: state.closing?.lastSpokeAt ?? null,
-      },
-    },
+    state: { ...state, sequence, closing: { closeSent: true } },
     commands: [{ type: "send", event: { type: "session.close", event_id: `close_${sequence}` } }],
   };
-};
-
-/**
- * After the notice is confirmed: close once the model's words have been quiet
- * for `NOTICE_QUIET_MS` (or none came for `NOTICE_START_MS`), else look again
- * when that could first be true. `NOTICE_GRACE_MS` still caps the wait.
- */
-const noticeCheck = (state: LiveConversationState, at: number): LiveConversationStep => {
-  const closing = state.closing;
-  if (closing === null || closing.closeSent || closing.noticeConfirmedAt === null) {
-    return { state, commands: [] };
-  }
-  const since = closing.lastSpokeAt ?? closing.noticeConfirmedAt;
-  const quietNeeded = closing.lastSpokeAt === null ? NOTICE_START_MS : NOTICE_QUIET_MS;
-  const left = since + quietNeeded - at;
-  return left <= 0
-    ? closeNow(state)
-    : { state, commands: [{ type: "notice-check-later", afterMs: left }] };
 };
 
 const withDelegation = (
@@ -248,9 +200,6 @@ const onEvent = (
       };
     }
     case "session.output_transcript.delta": {
-      if (state.closing !== null && !state.closing.closeSent) {
-        state = { ...state, closing: { ...state.closing, lastSpokeAt: at } };
-      }
       return state.heard.trim() === ""
         ? { state, commands: [] }
         : { state: { ...state, modelSpokeSinceHeard: true }, commands: [] };
@@ -285,15 +234,6 @@ const onEvent = (
         commands,
       };
     }
-    case "session.commentary.appended":
-      // Confirmed is not said: the words follow in real time (see the top).
-      return state.closing !== null &&
-        !state.closing.closeSent &&
-        state.closing.noticeConfirmedAt === null &&
-        state.closing.noticeEventId !== null &&
-        event.client_event_id === state.closing.noticeEventId
-        ? noticeCheck({ ...state, closing: { ...state.closing, noticeConfirmedAt: at } }, at)
-        : { state, commands: [] };
     case "session.usage.updated":
       return event.usage === undefined
         ? { state, commands: [] }
@@ -401,22 +341,6 @@ const onPercy = (
   };
 };
 
-const onLimit = (state: LiveConversationState, notice: string): LiveConversationStep => {
-  if (!state.open || state.closing !== null) return { state, commands: [] };
-  const said = say(state, null, notice);
-  const noticeEventId =
-    said.command.type === "send" && "event_id" in said.command.event
-      ? said.command.event.event_id
-      : null;
-  return {
-    state: {
-      ...said.state,
-      closing: { noticeEventId, closeSent: false, noticeConfirmedAt: null, lastSpokeAt: null },
-    },
-    commands: [said.command, { type: "close-later", afterMs: NOTICE_GRACE_MS }],
-  };
-};
-
 export const stepLiveConversation = (
   state: LiveConversationState,
   input: LiveConversationInput,
@@ -428,10 +352,6 @@ export const stepLiveConversation = (
       return onSettle(state, input.delegationId, input.at);
     case "percy":
       return onPercy(state, input.delegationId, input.outcome);
-    case "limit":
-      return onLimit(state, input.notice);
-    case "notice-check":
-      return noticeCheck(state, input.at);
     case "close":
       return closeNow(state);
   }

@@ -43,6 +43,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import { VoiceOnlyCaller } from "../../auth/voiceOnlyCaller.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ServiceUpdateHold from "../../serviceUpdate/ServiceUpdateHold.ts";
@@ -56,6 +57,7 @@ import {
   makeLiveSession,
   receiveUplink,
   runLiveSession,
+  stopLiveSession,
   subscribeDownlink,
   type LiveSession,
 } from "./liveSession.ts";
@@ -241,6 +243,7 @@ const make = Effect.gen(function* () {
           const previous = live.get(device);
           // A retried start for the same turn gets the session already open.
           if (previous !== undefined && previous.turnId === input.turnId) {
+            yield* markLockedPhone(previous);
             return startResult(previous, yield* Clock.currentTimeMillis);
           }
           if (previous !== undefined) yield* endLiveSession(previous, "phone");
@@ -270,7 +273,7 @@ const make = Effect.gen(function* () {
                     Effect.andThen(
                       Scope.close(scope, Exit.void),
                       // Nothing started, so nothing was billed.
-                      budget.commit(reservation.id, { usage: null, wallSeconds: 0 }),
+                      budget.commit(reservation.id, { usage: null, final: true, wallSeconds: 0 }),
                     ),
                   ),
                   Effect.mapError(() => voiceRefusal("upstream")),
@@ -285,6 +288,7 @@ const make = Effect.gen(function* () {
                 connection,
               });
               live.set(device, session);
+              yield* markLockedPhone(session);
               yield* runLiveSession(session, {
                 surface,
                 percy,
@@ -308,6 +312,15 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  /**
+   * Notes that a locked phone's voice login (1690 AC-02) reached this session,
+   * so turning locked-phone voice off ends it at once.
+   */
+  const markLockedPhone = (session: LiveSession) =>
+    Effect.map(VoiceOnlyCaller, (voiceOnly) => {
+      if (voiceOnly) session.relay.lockedPhone = true;
+    });
+
   /** This phone's open session with that id, if any. */
   const ownSession = (device: string, sessionId: string) => {
     const session = live.get(device);
@@ -318,7 +331,9 @@ const make = Effect.gen(function* () {
     Stream.unwrap(
       Effect.suspend(() => {
         const session = ownSession(device, sessionId);
-        if (session !== undefined) return subscribeDownlink(session);
+        if (session !== undefined) {
+          return Effect.andThen(markLockedPhone(session), subscribeDownlink(session));
+        }
         // A phone coming back after the end still learns how it ended.
         const done = ended.get(sessionId);
         if (done !== undefined && done.device === device) {
@@ -333,7 +348,7 @@ const make = Effect.gen(function* () {
       const session = ownSession(device, input.sessionId);
       return session === undefined
         ? Effect.fail(voiceRefusal("not-found"))
-        : receiveUplink(session, input.messages);
+        : Effect.andThen(markLockedPhone(session), receiveUplink(session, input.messages));
     });
 
   const liveEnd: VoiceBridgeShape["liveEnd"] = (device, sessionId) =>
@@ -354,8 +369,25 @@ const make = Effect.gen(function* () {
 
   const clearLiveKey: VoiceBridgeShape["clearLiveKey"] = Effect.andThen(keys.clear, status);
 
+  /**
+   * Turning locked-phone voice off (1690 AC-02, D-09) ends every live session
+   * a locked phone reached, now: the WebSocket is dropped and the phone's
+   * stream gets `ended`. New calls from those logins are refused in `rpc.ts`.
+   */
+  const endLockedPhoneSessions = Effect.suspend(() =>
+    Effect.forEach(
+      [...live.values()].filter((session) => session.relay.lockedPhone),
+      (session) => stopLiveSession(session, "locked-phone-off"),
+      { discard: true, concurrency: "unbounded" },
+    ),
+  );
+
   const updatePreferences: VoiceBridgeShape["updatePreferences"] = (patch) =>
-    Effect.andThen(budget.updatePreferences(patch), status);
+    Effect.gen(function* () {
+      const saved = yield* budget.updatePreferences(patch);
+      if (!saved.lockedPhoneVoice) yield* endLockedPhoneSessions;
+      return yield* status;
+    });
 
   return VoiceBridge.of({
     ask,

@@ -34,16 +34,17 @@ export const LOCKED_PHONE_VOICE_OFF_MESSAGE =
 export const layerRpcHandlers = WsVoiceTalkRpcGroup.middleware(RpcInstrumentation).toLayer(
   Effect.gen(function* () {
     const bridge = yield* VoiceBridge;
-    /** The calling device, once a voice-only caller is cleared by the switch. */
-    const talkingDevice = Effect.gen(function* () {
+    /** Refuses a voice-only caller while the owner's locked-phone switch is off, on every call. */
+    const lockedPhoneAllowed = Effect.gen(function* () {
       if ((yield* VoiceOnlyCaller) && !(yield* bridge.lockedPhoneVoice)) {
         return yield* new EnvironmentAuthorizationError({
           message: LOCKED_PHONE_VOICE_OFF_MESSAGE,
           ...authScopeRequiredResponse(AuthVoiceConverseScope),
         });
       }
-      return yield* callerDevice;
     });
+    /** The calling device, once a voice-only caller is cleared by the switch. */
+    const talkingDevice = Effect.andThen(lockedPhoneAllowed, callerDevice);
     return {
       [M.ask]: (input) => Effect.flatMap(talkingDevice, (device) => bridge.ask(device, input)),
       [M.reply]: (input) => Effect.flatMap(talkingDevice, (device) => bridge.reply(device, input)),
@@ -54,8 +55,8 @@ export const layerRpcHandlers = WsVoiceTalkRpcGroup.middleware(RpcInstrumentatio
       [M.liveSend]: (input) =>
         Effect.flatMap(talkingDevice, (device) => bridge.liveSend(device, input)),
       [M.liveEnd]: ({ sessionId }) =>
-        Effect.flatMap(callerDevice, (device) => bridge.liveEnd(device, sessionId)),
-      [M.status]: () => bridge.status,
+        Effect.flatMap(talkingDevice, (device) => bridge.liveEnd(device, sessionId)),
+      [M.status]: () => Effect.andThen(lockedPhoneAllowed, bridge.status),
       [M.setLiveKey]: ({ key }) => bridge.setLiveKey(key),
       [M.clearLiveKey]: () => bridge.clearLiveKey,
       [M.updatePreferences]: (patch) => bridge.updatePreferences(patch),

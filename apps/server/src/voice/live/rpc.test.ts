@@ -12,6 +12,7 @@ import * as RpcTest from "effect/rpc/RpcTest";
 import * as Stream from "effect/Stream";
 
 import * as RpcAuthorization from "../../auth/RpcAuthorization.ts";
+import * as ConnectDeviceTrust from "../../fleet/ConnectDeviceTrust.ts";
 import {
   RpcInstrumentation,
   rpcInstrumentationLayer,
@@ -57,13 +58,20 @@ const fakeBridge = (switchOn: { value: boolean }) => {
   return { bridge, reached };
 };
 
+/** The approved phone behind these connections. */
+const PHONE = ConnectDeviceTrust.deviceKeyOfThumbprint("phone-key");
+const approvedPhone = {
+  isApproved: (key: string) => Effect.succeed(key === PHONE),
+} as unknown as ConnectDeviceTrust.ConnectDeviceTrustShape;
+
 const clientFor = (scopes: ReadonlyArray<AuthEnvironmentScope>, bridge: VoiceBridgeShape) =>
   RpcTest.makeClient(WsVoiceTalkRpcGroup.middleware(RpcInstrumentation)).pipe(
     Effect.provide(
       layerRpcHandlers.pipe(
         Layer.provideMerge(Layer.succeed(VoiceBridge)(bridge)),
-        Layer.provideMerge(RpcAuthorization.layer(scopes)),
+        Layer.provideMerge(RpcAuthorization.layer(scopes, undefined, PHONE)),
         Layer.provideMerge(rpcInstrumentationLayer),
+        Layer.provideMerge(Layer.succeed(ConnectDeviceTrust.ConnectDeviceTrust, approvedPhone)),
       ),
     ),
   );
@@ -90,6 +98,9 @@ describe("the locked-phone switch on each call (1690 AC-02, D-09)", () => {
         yield* client[M.liveStart]({ turnId: "turn-000002" }).pipe(Effect.flip),
         yield* client[M.liveSend](send).pipe(Effect.flip),
         yield* Stream.runDrain(client[M.liveStream]({ sessionId: "live_1" })).pipe(Effect.flip),
+        // Every call of a voice-only login, ending and status included.
+        yield* client[M.liveEnd]({ sessionId: "live_1" }).pipe(Effect.flip),
+        yield* client[M.status]({}).pipe(Effect.flip),
       ];
       for (const error of refused)
         expect(error).toMatchObject({
@@ -97,10 +108,8 @@ describe("the locked-phone switch on each call (1690 AC-02, D-09)", () => {
           message: LOCKED_PHONE_VOICE_OFF_MESSAGE,
         });
       expect(LOCKED_PHONE_VOICE_OFF_MESSAGE).toContain("Persi");
-      // Ending the session and reading the status still work.
-      expect(yield* client[M.liveEnd]({ sessionId: "live_1" })).toMatchObject({ endedBy: "phone" });
-      expect((yield* client[M.status]({})).lockedPhoneVoice).toBe(false);
-      expect(reached).toEqual(["ask", "liveStart", "liveEnd", "status"]);
+      // The Mac ends the session itself when the switch goes off (VoiceBridge).
+      expect(reached).toEqual(["ask", "liveStart"]);
 
       // On again: the same login talks again.
       switchOn.value = true;
@@ -115,7 +124,9 @@ describe("the locked-phone switch on each call (1690 AC-02, D-09)", () => {
       yield* client[M.ask](ask);
       yield* client[M.liveStart]({ turnId: "turn-000001" });
       yield* client[M.liveSend](send);
-      expect(reached).toEqual(["ask", "liveStart", "liveSend"]);
+      yield* client[M.liveEnd]({ sessionId: "live_1" });
+      yield* client[M.status]({});
+      expect(reached).toEqual(["ask", "liveStart", "liveSend", "liveEnd", "status"]);
     }).pipe(Effect.scoped),
   );
 });

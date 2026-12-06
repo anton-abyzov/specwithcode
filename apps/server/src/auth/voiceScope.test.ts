@@ -228,7 +228,7 @@ describe("a voice:converse session", () => {
               [VOICE_RPC_METHODS.clearLiveKey]: () => Effect.die("unused"),
               [VOICE_RPC_METHODS.updatePreferences]: () => Effect.die("unused"),
             }),
-            RpcAuthorization.layer(voiceOnly),
+            RpcAuthorization.layer(voiceOnly, undefined, PHONE_DEVICE, approvedPhoneOnly),
           ),
         ),
       );

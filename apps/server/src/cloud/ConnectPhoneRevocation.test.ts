@@ -6,6 +6,7 @@ import {
   RELAY_MINT_REQUEST_TYP,
   signRelayJwt,
 } from "@specweave-studio/shared/relayJwt";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -18,8 +19,15 @@ import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/h
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
+import {
+  EMPTY_VOICE_SPEND,
+  encodeVoiceSpend,
+  nodeVoiceSpendFile,
+  voiceSpendPath,
+} from "../voice/live/VoiceSpend.ts";
 import {
   CLOUD_LINKED_USER_ID,
   CLOUD_MINT_PUBLIC_KEY,
@@ -370,6 +378,45 @@ describe("ConnectPhoneRevocation relay calls", () => {
       expect(checks()).toBe(3);
       expect(harness.revokedKeys).toEqual([["phone-key-3"], ["phone-key-3"], ["phone-key-3"]]);
     }).pipe(Effect.provide(harness.layer), Effect.scoped);
+  });
+
+  it.effect("checks every 2 minutes while locked-phone voice is on (1690)", () => {
+    const harness = makeHarness({
+      respond: () => Response.json({ proofKeyThumbprints: ["phone-key-3"] }),
+    });
+    const checks = () =>
+      harness.requests.filter((request) => request.url.endsWith("/client-keys/removed")).length;
+    return Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const spendFile = nodeVoiceSpendFile(voiceSpendPath(config.stateDir));
+      yield* spendFile.write(
+        encodeVoiceSpend({
+          ...EMPTY_VOICE_SPEND,
+          preferences: { ...EMPTY_VOICE_SPEND.preferences, lockedPhoneVoice: true },
+        }),
+      );
+      yield* Layer.build(ConnectPhoneRevocation.layerStartupSync);
+      yield* TestClock.adjust("1 second");
+      expect(checks()).toBe(1);
+      // The switch is read from the real file: let that read finish before counting.
+      const fileRead = Effect.sleep("200 millis").pipe(TestClock.withLive);
+      yield* TestClock.adjust(ConnectPhoneRevocation.VOICE_REMOVED_CLIENT_KEYS_CATCH_UP_INTERVAL);
+      yield* fileRead;
+      expect(checks()).toBe(2);
+      yield* TestClock.adjust(ConnectPhoneRevocation.VOICE_REMOVED_CLIENT_KEYS_CATCH_UP_INTERVAL);
+      yield* fileRead;
+      expect(checks()).toBe(3);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          harness.layer,
+          ServerConfig.layerTest(process.cwd(), { prefix: "studio-revoke-voice-" }).pipe(
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+      ),
+      Effect.scoped,
+    );
   });
 
   it.effect("keeps checking after a check fails", () => {

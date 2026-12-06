@@ -602,9 +602,13 @@ export const VOICE_PHONE_NOT_APPROVED_MESSAGE =
  * (1690): a removed phone's voice login is refused on its next call, even if
  * its session row outlived the removal.
  */
-const voiceOnlyCall = <A, E, R>(effect: Effect.Effect<A, E, R>, deviceKey: string | undefined) =>
+const voiceOnlyCall = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  deviceKey: string | undefined,
+  deviceTrust: ConnectDeviceTrust.ConnectDeviceTrustShape | undefined,
+) =>
   Effect.gen(function* () {
-    const trust = yield* ConnectDeviceTrust.ConnectDeviceTrust;
+    const trust = deviceTrust ?? (yield* ConnectDeviceTrust.ConnectDeviceTrust);
     if (deviceKey === undefined || !(yield* trust.isApproved(deviceKey))) {
       return yield* new EnvironmentAuthorizationError({
         message: VOICE_PHONE_NOT_APPROVED_MESSAGE,
@@ -620,6 +624,11 @@ export const layer = (
   principal?: AuthPrincipal | undefined,
   /** The approved device behind this connection (1327); what its calls mint is bound to it. */
   deviceKey?: string | undefined,
+  /**
+   * This machine's device list, for the voice-only check (1690). The socket
+   * passes the one it was built with; without it the context's is read.
+   */
+  deviceTrust?: ConnectDeviceTrust.ConnectDeviceTrustShape,
 ) =>
   Layer.succeed(RpcScopeAuthorization)((call, { rpc, payload }) => {
     const effect =
@@ -647,7 +656,11 @@ export const layer = (
       // A voice-only session: its handlers apply the locked-phone switch.
       return scopes.includes(AuthOrchestrationReadScope)
         ? effect
-        : voiceOnlyCall(effect.pipe(Effect.provideService(VoiceOnlyCaller, true)), deviceKey);
+        : voiceOnlyCall(
+            effect.pipe(Effect.provideService(VoiceOnlyCaller, true)),
+            deviceKey,
+            deviceTrust,
+          );
     }
     if (voice === "refuse") return Effect.fail(rpcAuthorizationError(AuthOrchestrationReadScope));
     const requiredScopes = requiredScopesForRpcCall(rpc._tag, payload);

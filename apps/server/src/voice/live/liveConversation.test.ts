@@ -8,7 +8,6 @@ import {
   type LiveConversationState,
   NEEDS_YOU_LINE,
   NOT_HEARD_LINE,
-  NOTICE_GRACE_MS,
   SETTLE_CAP_MS,
   stepLiveConversation,
 } from "./liveConversation.ts";
@@ -258,76 +257,20 @@ describe("needs you, limits and closing", () => {
     expect(run.commands).toContainEqual({ type: "dropped", delegationId: "dlg_1", why: "closed" });
   });
 
-  it("says the limit notice, and closes only once its words stop", () => {
-    const run = drive([{ type: "limit", at: 0, notice: "Time is up." }]);
-    expect(spoken(run.commands).map((e) => e.content)).toEqual(["Time is up."]);
-    expect(run.commands).toContainEqual({ type: "close-later", afterMs: NOTICE_GRACE_MS });
-    // As in the December 6 test: the confirmation comes with the first word.
-    const speaking = drive(
-      [
-        said(590, " Time"),
-        event(600, { type: "session.commentary.appended", client_event_id: "say_1" }),
-        said(800, " is"),
-        said(1_600, " up."),
-        // The first look finds words 0.49 s ago: look again when 1.5 s have passed.
-        { type: "notice-check", at: 2_090 },
-      ],
-      run.state,
-    );
-    expect(speaking.commands).toEqual([
-      { type: "notice-check-later", afterMs: 1_490 },
-      { type: "notice-check-later", afterMs: 1_010 },
-    ]);
-    // 1.5 s after the last word: said, so close.
-    const quiet = drive([{ type: "notice-check", at: 3_100 }], speaking.state);
-    expect(quiet.commands).toEqual([
-      { type: "send", event: { type: "session.close", event_id: "close_2" } },
-    ]);
-    // A second confirmation, a late check or the grace close sends nothing more.
-    const after = drive(
-      [
-        event(3_200, { type: "session.commentary.appended", client_event_id: "say_1" }),
-        { type: "notice-check", at: 4_000 },
-        { type: "close", at: NOTICE_GRACE_MS },
-      ],
-      quiet.state,
-    );
-    expect(after.commands).toEqual([]);
-  });
-
-  it("closes a confirmed notice the model never voices after 3 s", () => {
-    const run = drive([
-      { type: "limit", at: 0, notice: "Time is up." },
-      event(600, { type: "session.commentary.appended", client_event_id: "say_1" }),
-    ]);
-    expect(run.commands.at(-1)).toEqual({ type: "notice-check-later", afterMs: 3_000 });
-    const closed = drive([{ type: "notice-check", at: 3_600 }], run.state);
-    expect(closed.commands).toEqual([
-      { type: "send", event: { type: "session.close", event_id: "close_2" } },
-    ]);
-  });
-
-  it("closes at the grace limit when the words never stop or never come", () => {
-    const run = drive([
-      { type: "limit", at: 0, notice: "Time is up." },
-      said(500, " Time"),
-      { type: "close", at: NOTICE_GRACE_MS },
-    ]);
-    expect(run.commands.at(-1)).toEqual({
-      type: "send",
-      event: { type: "session.close", event_id: "close_2" },
-    });
-  });
-
-  it("drops results that arrive after the limit notice", () => {
+  it("closes once on a hang-up and says nothing more after it", () => {
     const run = drive([
       heard(0, "What needs me?"),
       delegated(300, "dlg_1"),
       settle(800, "dlg_1"),
-      { type: "limit", at: 900, notice: "Time is up." },
+      { type: "close", at: 900 },
       answer(1_000, "dlg_1", "One approval waits."),
+      { type: "close", at: 1_100 },
     ]);
-    expect(spoken(run.commands).map((e) => e.content)).toEqual(["Time is up."]);
+    expect(spoken(run.commands)).toEqual([]);
+    expect(run.commands.filter((command) => command.type === "send")).toEqual([
+      { type: "send", event: { type: "session.close", event_id: "close_1" } },
+    ]);
+    expect(run.commands).toContainEqual({ type: "dropped", delegationId: "dlg_1", why: "closed" });
   });
 
   it("passes usage on without adding it up", () => {

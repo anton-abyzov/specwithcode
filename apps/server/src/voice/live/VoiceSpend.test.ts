@@ -12,6 +12,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { DEFAULT_VOICE_LIVE_PREFERENCES, type VoiceLiveBudgetShape } from "./liveBudget.ts";
 import {
   costOf,
+  finalCostOf,
   encodeVoiceSpend,
   EMPTY_VOICE_SPEND,
   makeVoiceSpend,
@@ -82,6 +83,22 @@ describe("VoiceSpend pure rules", () => {
     // Paused seconds without active ones: the rest of the wall clock was active.
     expect(costOf({ usage: { paused_seconds: 60 }, wallSeconds: 120 })).toBeCloseTo(0.05 + 0.02, 6);
     expect(costOf({ usage: null, wallSeconds: 0 })).toBe(0);
+  });
+
+  it("charges at least the wall clock when the closing usage report is missing", () => {
+    // A 60 s report, then the socket drops at 120 s with no closing report.
+    const dropped = { usage: { seconds: 60 }, final: false, wallSeconds: 120 };
+    expect(finalCostOf(dropped).usd).toBeCloseTo(0.1, 6);
+    expect(finalCostOf(dropped).seconds).toBe(120);
+    // A later sample larger than the clock still wins.
+    expect(
+      finalCostOf({ usage: { seconds: 150 }, final: false, wallSeconds: 120 }).usd,
+    ).toBeCloseTo(0.125, 6);
+    // OpenAI's closing report is what is billed, even under the clock.
+    expect(finalCostOf({ usage: { seconds: 60 }, final: true, wallSeconds: 120 }).usd).toBeCloseTo(
+      0.05,
+      6,
+    );
   });
 
   it("keys months by the local calendar", () => {
@@ -220,17 +237,24 @@ describe("VoiceSpend store", () => {
       yield* budget.opened(first.id, "sess_a");
       const firstUsd = yield* budget.commit(first.id, {
         usage: { active_seconds: 63 },
+        final: true,
         wallSeconds: 900,
       });
       expect(firstUsd).toBeCloseTo(0.0525, 6);
 
       const second = yield* budget.reserve;
       yield* budget.opened(second.id, "sess_b");
-      const secondUsd = yield* budget.commit(second.id, { usage: null, wallSeconds: 120 });
+      const secondUsd = yield* budget.commit(second.id, {
+        usage: null,
+        final: true,
+        wallSeconds: 120,
+      });
       expect(secondUsd).toBeCloseTo(0.1, 6);
 
       // Committing twice never counts a session twice.
-      expect(yield* budget.commit(second.id, { usage: null, wallSeconds: 120 })).toBe(0);
+      expect(yield* budget.commit(second.id, { usage: null, final: true, wallSeconds: 120 })).toBe(
+        0,
+      );
 
       const snapshot = yield* budget.snapshot;
       expect(snapshot.monthlySpentUsd).toBeCloseTo(0.1525, 6);
@@ -245,7 +269,9 @@ describe("VoiceSpend store", () => {
       const disk = memoryFile();
       const budget = yield* store(disk.file);
       const reservation = yield* budget.reserve;
-      expect(yield* budget.commit(reservation.id, { usage: null, wallSeconds: 0 })).toBe(0);
+      expect(
+        yield* budget.commit(reservation.id, { usage: null, final: true, wallSeconds: 0 }),
+      ).toBe(0);
       expect(disk.state()?.months["2026-12"]).toEqual({ usd: 0, seconds: 0, sessions: 0 });
       expect(disk.state()?.open).toEqual([]);
     }),
@@ -261,7 +287,11 @@ describe("VoiceSpend store", () => {
       expect(reservation.grantedSeconds).toBe(600);
       expect(yield* budget.meter(reservation.id, { active_seconds: 120 })).toBe("continue");
       expect(yield* budget.meter(reservation.id, { active_seconds: 600 })).toBe("stop");
-      yield* budget.commit(reservation.id, { usage: { active_seconds: 600 }, wallSeconds: 600 });
+      yield* budget.commit(reservation.id, {
+        usage: { active_seconds: 600 },
+        final: true,
+        wallSeconds: 600,
+      });
       // A committed session no longer meters; nothing more is billed through it.
       expect(yield* budget.meter(reservation.id, { active_seconds: 1 })).toBe("stop");
       // And the next start is refused.
@@ -296,7 +326,11 @@ describe("VoiceSpend store", () => {
       const budget = yield* store(disk.file);
       const november = yield* budget.reserve;
       yield* budget.opened(november.id, "sess_nov");
-      yield* budget.commit(november.id, { usage: { active_seconds: 600 }, wallSeconds: 600 });
+      yield* budget.commit(november.id, {
+        usage: { active_seconds: 600 },
+        final: true,
+        wallSeconds: 600,
+      });
       expect((yield* budget.snapshot).monthlySpentUsd).toBeCloseTo(0.5, 6);
 
       yield* TestClock.setTime(DEC_15);
@@ -322,7 +356,9 @@ describe("VoiceSpend store", () => {
       expect(disk.state()?.open).toEqual([]);
       expect(disk.state()?.months["2026-12"]).toEqual({ usd: 1, seconds: 1200, sessions: 1 });
       // The dead process's commit, if it ever came, changes nothing.
-      expect(yield* after.commit(reservation.id, { usage: null, wallSeconds: 5 })).toBe(0);
+      expect(
+        yield* after.commit(reservation.id, { usage: null, final: true, wallSeconds: 5 }),
+      ).toBe(0);
       expect((yield* after.snapshot).monthlySpentUsd).toBeCloseTo(1, 6);
     }),
   );

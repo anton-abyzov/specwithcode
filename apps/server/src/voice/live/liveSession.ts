@@ -12,8 +12,11 @@
  * - `idle`: nothing heard, said or waited on for `IDLE_CLOSE_MS`. The
  *   WebSocket session has no idle timeout of its own, so the machine closes
  *   it; the next turn opens a new one with the text history.
- * - `session-limit` / `monthly-cap`: the spoken notice, then close once its
- *   words stop (at most 20 s after it was sent), then `ended` (T-06).
+ * - `session-limit` / `monthly-cap`: the WebSocket is dropped at the limit,
+ *   with nothing more billed, and the phone gets `ended` with the reason and
+ *   says the notice with its built-in voice (T-06).
+ * - `locked-phone-off`: the owner turned locked-phone voice off while a
+ *   locked phone was talking; dropped at once the same way.
  * - `openai` / `error`: OpenAI closed it, or the socket dropped. A dropped
  *   primary WebSocket cannot be resumed (a new connection is a new session).
  */
@@ -83,11 +86,12 @@ const PERCY_LIVE_WAIT_MS = 10 * 60_000;
 const PERCY_POLL_MS = 5_000;
 /** After `session.close`, how long to wait for OpenAI's `session.closed`. */
 const CLOSE_CONFIRM_MS = 15_000;
-
-export const SESSION_LIMIT_NOTICE =
-  "This voice session has reached its time limit. Persi is switching to the built-in voice.";
-export const MONTHLY_CAP_NOTICE =
-  "Persi's live voice has reached this month's spend limit. Switching to the built-in voice.";
+/**
+ * The time limit drops the WebSocket this long before the granted time runs
+ * out, so the wall-clock charge of a session cut at its limit stays inside
+ * what the spend store granted.
+ */
+export const LIMIT_MARGIN_MS = 1_000;
 const PERCY_UNREACHABLE_LINE = "Persi could not take that request. Try again on your phone.";
 const PERCY_NO_ANSWER_LINE = "Persi finished without an answer.";
 
@@ -109,6 +113,10 @@ interface Relay {
   grace: Fiber.Fiber<void> | null;
   lastActivityAt: number;
   finished: boolean;
+  /** A locked phone's voice login (1690 AC-02) started or used this session. */
+  lockedPhone: boolean;
+  /** Ends the session now, socket dropped, without waiting for OpenAI; set once it runs. */
+  stop: ((by: EndedBy) => Effect.Effect<void>) | null;
 }
 
 export interface LiveSession {
@@ -172,6 +180,8 @@ export const makeLiveSession = (input: {
         grace: null,
         lastActivityAt: input.startedAt,
         finished: false,
+        lockedPhone: false,
+        stop: null,
       },
       scope: input.scope,
       connection: input.connection,
@@ -181,7 +191,7 @@ export const makeLiveSession = (input: {
 const endAs = (session: LiveSession, by: EndedBy) =>
   Ref.update(session.endedBy, (current) => current ?? by);
 
-/** Asks the session to end (said notice first, if any) and waits for its result. */
+/** Asks OpenAI to end the session and waits for its result. */
 export const endLiveSession = (session: LiveSession, by: EndedBy) =>
   Effect.gen(function* () {
     yield* endAs(session, by);
@@ -189,10 +199,23 @@ export const endLiveSession = (session: LiveSession, by: EndedBy) =>
     return yield* Deferred.await(session.done);
   });
 
+/**
+ * Ends the session at once: the WebSocket is dropped and nothing more is
+ * billed or sent to the phone but `ended`. For a limit and for the owner's
+ * locked-phone switch, where waiting on OpenAI would bill past it.
+ */
+export const stopLiveSession = (session: LiveSession, by: EndedBy) =>
+  Effect.gen(function* () {
+    const stop = session.relay.stop;
+    if (stop !== null) yield* stop(by);
+    return yield* Deferred.await(session.done);
+  });
+
 /** Answer audio for the phone. Dropped while nobody listens or a slow phone is far behind. */
 const offerAnswerAudio = (session: LiveSession, base64: string) =>
   Effect.gen(function* () {
     const relay = session.relay;
+    if (relay.finished) return;
     for (const piece of downlinkPieces(base64)) {
       const at = yield* Clock.currentTimeMillis;
       const step = onAnswerAudio(relay.downlink, piece.length, at);
@@ -308,14 +331,20 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
     const offer = (next: LoopInput) => Queue.offer(session.input, next).pipe(Effect.asVoid);
     const now = Clock.currentTimeMillis;
 
-    const finish = (usage: GptLiveUsage | null) =>
+    /**
+     * `finalUsage` is OpenAI's closing report. Without one, the last periodic
+     * report is only a lower bound, and the store charges at least the wall
+     * clock (`VoiceSpend.ts`).
+     */
+    const finish = (finalUsage: GptLiveUsage | null) =>
       Effect.gen(function* () {
         if (relay.finished) return;
         relay.finished = true;
         const at = yield* now;
         const wallSeconds = Math.max(0, (at - session.startedAt) / 1000);
         const spentUsd = yield* deps.budget.commit(deps.reservation.id, {
-          usage: usage ?? lastUsage,
+          usage: finalUsage ?? lastUsage,
+          final: finalUsage !== null,
           wallSeconds,
         });
         const endedBy = (yield* Ref.get(session.endedBy)) ?? "openai";
@@ -323,7 +352,7 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
         deps.onFinished(result);
         yield* Deferred.succeed(session.done, result);
         yield* Effect.logInfo("voice.live.ended", { endedBy, spentUsd });
-        // The phone hears the last words (the limit notice) before `ended`.
+        // The phone hears the last words it was sent before `ended`.
         const wait = Math.min(ENDED_PLAYOUT_CAP_MS, Math.max(0, relay.downlink.playoutEndsAt - at));
         yield* Effect.forkDetach(
           Effect.sleep(wait).pipe(
@@ -334,6 +363,19 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
         // Ends every timer and Percy wait, and closes the socket.
         yield* Effect.forkDetach(Scope.close(scope, Exit.void));
       });
+
+    /** Drops the socket now: a limit or the locked-phone switch, never waiting on OpenAI. */
+    const stop = (by: EndedBy) =>
+      Effect.gen(function* () {
+        if (relay.finished) return;
+        yield* endAs(session, by);
+        // Best effort: asks OpenAI to end too; the socket closes with the scope anyway.
+        yield* session.connection
+          .send({ type: "session.close", event_id: `stop_${session.sessionId}` })
+          .pipe(Effect.ignore);
+        yield* finish(null);
+      });
+    relay.stop = stop;
 
     const percyResult = (delegationId: string, outcome: PercyOutcome) =>
       Effect.flatMap(now, (at) => offer({ type: "percy", delegationId, outcome, at }));
@@ -412,36 +454,15 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
             fork(Effect.sleep(CLOSE_CONFIRM_MS).pipe(Effect.andThen(finish(null)))),
           );
         }
-        case "close-later":
-          return fork(
-            Effect.sleep(command.afterMs).pipe(
-              Effect.andThen(now),
-              Effect.flatMap((at) => offer({ type: "close", at })),
-            ),
-          );
-        case "notice-check-later":
-          return fork(
-            Effect.sleep(command.afterMs).pipe(
-              Effect.andThen(now),
-              Effect.flatMap((at) => offer({ type: "notice-check", at })),
-            ),
-          );
         case "dropped":
           return Effect.logInfo("voice.result.dropped", { why: command.why });
         case "usage":
           lastUsage = command.usage;
-          return deps.budget.meter(deps.reservation.id, command.usage).pipe(
-            Effect.flatMap((verdict) =>
-              verdict === "stop"
-                ? Effect.andThen(
-                    endAs(session, "monthly-cap"),
-                    Effect.flatMap(now, (at) =>
-                      offer({ type: "limit", notice: MONTHLY_CAP_NOTICE, at }),
-                    ),
-                  )
-                : Effect.void,
-            ),
-          );
+          return deps.budget
+            .meter(deps.reservation.id, command.usage)
+            .pipe(
+              Effect.flatMap((verdict) => (verdict === "stop" ? stop("monthly-cap") : Effect.void)),
+            );
         case "closed":
           return Effect.andThen(endAs(session, "openai"), finish(command.usage));
         case "history":
@@ -495,12 +516,10 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
       ),
     );
 
-    // The hard limit: independent of usage events.
+    // The hard limit: independent of usage events, and never billed past.
     yield* fork(
-      Effect.sleep(session.grantedSeconds * 1000).pipe(
-        Effect.andThen(endAs(session, "session-limit")),
-        Effect.andThen(now),
-        Effect.flatMap((at) => offer({ type: "limit", notice: SESSION_LIMIT_NOTICE, at })),
+      Effect.sleep(Math.max(0, session.grantedSeconds * 1000 - LIMIT_MARGIN_MS)).pipe(
+        Effect.andThen(stop("session-limit")),
       ),
     );
 

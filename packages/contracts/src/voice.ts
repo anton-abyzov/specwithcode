@@ -186,7 +186,16 @@ export const VoiceLiveEndInput = Schema.Struct({ sessionId: bounded(1, 200) });
 export type VoiceLiveEndInput = typeof VoiceLiveEndInput.Type;
 export const VoiceLiveEndResult = Schema.Struct({
   spentUsd: Schema.Number,
-  endedBy: Schema.Literals(["phone", "idle", "session-limit", "monthly-cap", "openai", "error"]),
+  endedBy: Schema.Literals([
+    "phone",
+    "idle",
+    "session-limit",
+    "monthly-cap",
+    // The owner turned locked-phone voice off while a locked phone was talking (1690).
+    "locked-phone-off",
+    "openai",
+    "error",
+  ]),
 });
 export type VoiceLiveEndResult = typeof VoiceLiveEndResult.Type;
 

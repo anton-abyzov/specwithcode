@@ -11,7 +11,10 @@
  *   `monthly-cap`, which carries `fallback: "builtin"`.
  * - `meter` prices each `session.usage.updated` (cumulative, never summed) and
  *   says "stop" once this month's spend plus the session reaches the limit.
- * - `commit` records the session's cost from OpenAI's usage, else the clock.
+ * - `commit` records the session's cost from OpenAI's closing usage report.
+ *   Without one (the socket dropped, or the machine cut it at a limit) the
+ *   last periodic report is only a lower bound, so the wall clock at the
+ *   active rate is charged when it is more.
  * - A reservation still open when the server starts belongs to a process that
  *   died; it is counted at its worst case.
  *
@@ -38,6 +41,7 @@ import {
   VoiceLiveBudget,
   type VoiceLiveBudgetShape,
   type VoiceLivePreferences,
+  type VoiceLiveSpend,
 } from "./liveBudget.ts";
 import { voiceRefusal } from "./voiceRefusal.ts";
 
@@ -191,17 +195,36 @@ export const shouldStop = (
   return total >= state.preferences.monthlyCapUsd - 1e-9;
 };
 
+/**
+ * What a finished session is charged: OpenAI's closing report when there is
+ * one, else the larger of the last periodic report and the wall clock at the
+ * active rate.
+ */
+export const finalCostOf = (
+  spend: VoiceLiveSpend,
+): { readonly usd: number; readonly seconds: number } => {
+  const reported = billedSeconds(spend);
+  const reportedUsd = costOf(spend);
+  if (spend.final && spend.usage !== null) {
+    return { usd: reportedUsd, seconds: reported.active + reported.paused };
+  }
+  const wall = { usage: null, wallSeconds: spend.wallSeconds };
+  const wallUsd = costOf(wall);
+  return wallUsd > reportedUsd
+    ? { usd: wallUsd, seconds: billedSeconds(wall).active }
+    : { usd: reportedUsd, seconds: reported.active + reported.paused };
+};
+
 /** Moves an open reservation into its month's total. Unknown or already committed: no change. */
 const commit = (
   state: VoiceSpendState,
   reservationId: string,
-  spend: { readonly usage: GptLiveUsage | null; readonly wallSeconds: number },
+  spend: VoiceLiveSpend,
 ): { readonly state: VoiceSpendState; readonly usd: number } => {
   const row = state.open.find((open) => open.id === reservationId);
   if (row === undefined) return { state, usd: 0 };
-  const cost = costOf(spend);
-  const { active, paused } = billedSeconds(spend);
-  return { state: chargeMonth(state, row, cost, active + paused), usd: cost };
+  const cost = finalCostOf(spend);
+  return { state: chargeMonth(state, row, cost.usd, cost.seconds), usd: cost.usd };
 };
 
 const chargeMonth = (

@@ -22,6 +22,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import type * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
+import { VoiceOnlyCaller } from "../../auth/voiceOnlyCaller.ts";
 import { makeKeychainToken } from "../../cloudEnvironments/keychainToken.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
@@ -36,7 +37,7 @@ import {
 } from "./gptLivePort.ts";
 import * as LiveBudget from "./liveBudget.ts";
 import { NEEDS_YOU_LINE } from "./liveConversation.ts";
-import { GRACE_MS, MONTHLY_CAP_NOTICE, SESSION_LIMIT_NOTICE } from "./liveSession.ts";
+import { GRACE_MS, LIMIT_MARGIN_MS } from "./liveSession.ts";
 import { layer as voiceBridgeLayer, VoiceBridge, type VoiceBridgeShape } from "./VoiceBridge.ts";
 import { makeVoiceKeyStore, VoiceKeyStore, type VoiceKeyStoreShape } from "./VoiceKeyStore.ts";
 import { makeVoiceSpend, type VoiceSpendFile } from "./VoiceSpend.ts";
@@ -958,62 +959,65 @@ describe("GPT-Live: Percy behind the voice", () => {
 });
 
 describe("GPT-Live: how a session ends", () => {
-  it.effect("at the session limit: the notice, the close, then ended for the phone", () =>
+  it.effect("at the session limit: the socket is dropped at once and the phone told why", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ grantedSeconds: 20 });
       yield* Effect.gen(function* () {
         const bridge = yield* VoiceBridge;
         const started = yield* bridge.liveStart(PHONE, START);
         const phone = yield* listen(bridge, started.sessionId);
-        yield* tick(20_000);
-        expect(said(harness)).toEqual([
-          {
-            type: "session.commentary.append",
-            event_id: "say_1",
-            delegation_id: null,
-            content: SESSION_LIMIT_NOTICE,
-            socket: 1,
-          },
-        ]);
-        expect(SESSION_LIMIT_NOTICE).toContain("Persi");
-        // OpenAI confirms the notice as the model starts saying it (December 6 test).
-        const speaks = (word: string) =>
-          Effect.andThen(
-            Queue.offerAll(harness.openAi(), [
-              event({ type: "session.output_transcript.delta", delta: word }),
-              event({ type: "session.output_audio.delta", delta: base64(tone()) }),
-            ]),
-            tick(0),
-          );
-        yield* speaks(" This");
-        yield* Queue.offer(
-          harness.openAi(),
-          event({ type: "session.commentary.appended", client_event_id: "say_1" }),
-        );
-        yield* tick(0);
-        // Confirmed is not said: the words are still coming, so no close yet.
-        yield* tick(1_000);
-        yield* speaks(" voice session has reached its time limit.");
-        yield* tick(1_000);
-        expect(harness.toOpenAi.filter((sent) => sent.type === "session.close")).toEqual([]);
-        // Quiet for 1.5 s after the last word (one look later): said, so close.
-        yield* tick(1_500);
+        yield* tick(20_000 - LIMIT_MARGIN_MS - 1);
+        expect(harness.closedSockets).toEqual([]);
+        yield* tick(1);
+        // No notice is billed as GPT-Live time: the phone says it with its built-in voice.
+        expect(said(harness)).toEqual([]);
         expect(harness.toOpenAi.at(-1)).toMatchObject({ type: "session.close" });
-        yield* openAiCloses(harness, { seconds: 20 });
+        expect(harness.closedSockets).toEqual([1]);
         yield* Fiber.join(phone.fiber);
-        // The phone got the notice's audio, then `ended`.
-        expect(phone.heard.filter((item) => "audio" in item)).toHaveLength(2);
         expect(phone.heard.at(-1)).toEqual({ ended: { reason: "sessionLimit" } });
         expect(yield* bridge.liveEnd(PHONE, started.sessionId)).toEqual({
           spentUsd: 0.05,
           endedBy: "session-limit",
         });
-        // The notice runs past the limit and is charged too.
-        expect(harness.commits).toEqual([{ id: "reservation-1", wallSeconds: 23.5 }]);
-        expect(harness.closedSockets).toEqual([1]);
+        // Charged up to the drop, inside the granted 20 s.
+        expect(harness.commits).toEqual([{ id: "reservation-1", wallSeconds: 19 }]);
+        // Audio OpenAI still sends after the drop never reaches the phone.
+        yield* Queue.offer(
+          harness.openAi(),
+          event({ type: "session.output_audio.delta", delta: base64(tone()) }),
+        ).pipe(Effect.ignore);
         // A phone that reconnects after the end still learns how it ended.
         const late = yield* Stream.runCollect(bridge.liveStream(PHONE, started.sessionId));
         expect(Array.from(late)).toEqual([{ ended: { reason: "sessionLimit" } }]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("turning locked-phone voice off ends a locked phone's session at once", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({});
+      yield* Effect.gen(function* () {
+        const bridge = yield* VoiceBridge;
+        const lockedPhone = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          Effect.provideService(effect, VoiceOnlyCaller, true);
+        // A locked phone's voice login talks; an unlocked phone's full session too.
+        const locked = yield* lockedPhone(bridge.liveStart(PHONE, START));
+        const lockedListens = yield* listen(bridge, locked.sessionId);
+        const unlocked = yield* bridge.liveStart(OTHER_PHONE, START);
+        const unlockedListens = yield* listen(bridge, unlocked.sessionId, OTHER_PHONE);
+
+        // The owner turns the switch off (the stand-in store saves it off).
+        expect(
+          (yield* bridge.updatePreferences({ lockedPhoneVoice: false })).lockedPhoneVoice,
+        ).toBe(false);
+        yield* tick(0);
+        expect(harness.closedSockets).toEqual([1]);
+        yield* Fiber.join(lockedListens.fiber);
+        expect(lockedListens.heard.at(-1)).toEqual({ ended: { reason: "notSetUp" } });
+        expect((yield* bridge.liveEnd(PHONE, locked.sessionId)).endedBy).toBe("locked-phone-off");
+        // The unlocked phone's session goes on.
+        expect(unlockedListens.fiber.pollUnsafe()).toBeUndefined();
+        yield* Fiber.interrupt(unlockedListens.fiber);
       }).pipe(Effect.provide(harness.layer));
     }),
   );
@@ -1034,7 +1038,7 @@ describe("GPT-Live: how a session ends", () => {
         const started = yield* bridge.liveStart(PHONE, START);
         const phone = yield* listen(bridge, started.sessionId);
         expect(started.monthlyCapUsd).toBe(10);
-        // The owner lowers the limit mid-drive; the next usage report passes it.
+        // The owner lowers the limit mid-drive; the next usage report reaches it.
         yield* bridge.updatePreferences({ monthlyCapUsd: 0.1 });
         const usage = (seconds: number) =>
           Queue.offer(
@@ -1043,33 +1047,26 @@ describe("GPT-Live: how a session ends", () => {
           );
         yield* usage(30);
         yield* tick(0);
-        expect(said(harness)).toEqual([]);
+        expect(harness.closedSockets).toEqual([]);
         yield* usage(120);
         yield* tick(0);
-        expect(said(harness)).toMatchObject([{ delegation_id: null, content: MONTHLY_CAP_NOTICE }]);
-        expect(MONTHLY_CAP_NOTICE).toContain("Persi");
-        yield* Queue.offer(
-          harness.openAi(),
-          event({ type: "session.commentary.appended", client_event_id: "say_1" }),
-        );
-        yield* tick(0);
-        expect(harness.toOpenAi.at(-1)).not.toMatchObject({ type: "session.close" });
-        // No word of it came back: closed 3 s after the confirmation.
-        yield* tick(3_000);
-        expect(harness.toOpenAi.at(-1)).toMatchObject({ type: "session.close" });
-        yield* openAiCloses(harness, { seconds: 125 });
+        // Dropped at the report that reached the limit: nothing said, nothing more billed.
+        expect(said(harness)).toEqual([]);
+        expect(harness.closedSockets).toEqual([1]);
         yield* Fiber.join(phone.fiber);
         expect(phone.heard.at(-1)).toEqual({ ended: { reason: "spendLimit" } });
         const ended = yield* bridge.liveEnd(PHONE, started.sessionId);
         expect(ended.endedBy).toBe("monthly-cap");
-        expect(ended.spentUsd).toBeCloseTo(0.104167, 5);
+        // No closing report: the last report (120 s) is charged, never more than the limit.
+        expect(ended.spentUsd).toBeCloseTo(0.1, 6);
+        expect(ended.spentUsd).toBeLessThanOrEqual(0.1);
         // Nothing more starts this month: the phone stays on the built-in engine.
         const again = yield* Effect.exit(
           bridge.liveStart(PHONE, { ...START, turnId: "turn-000002" }),
         );
         expect(refusal(again)).toMatchObject({ reason: "monthly-cap", fallback: "builtin" });
         expect(harness.connects).toHaveLength(1);
-        expect((yield* bridge.status).monthlySpentUsd).toBeCloseTo(0.104167, 5);
+        expect((yield* bridge.status).monthlySpentUsd).toBeCloseTo(0.1, 6);
       }).pipe(Effect.provide(harness.layer));
     }),
   );

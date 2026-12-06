@@ -37,6 +37,13 @@ export interface VoiceLiveReservation {
   readonly monthlyCapUsd: number;
 }
 
+export interface VoiceLiveSpend {
+  readonly usage: GptLiveUsage | null;
+  /** True when `usage` is OpenAI's closing report, not a periodic sample. */
+  readonly final: boolean;
+  readonly wallSeconds: number;
+}
+
 export interface VoiceLiveBudgetShape {
   /** False while no spend store is installed; live voice is then refused. */
   readonly available: boolean;
@@ -52,11 +59,12 @@ export interface VoiceLiveBudgetShape {
     reservationId: string,
     usage: GptLiveUsage,
   ) => Effect.Effect<"continue" | "stop">;
-  /** The session's cost, from OpenAI's final usage or else the wall clock. */
-  readonly commit: (
-    reservationId: string,
-    spend: { readonly usage: GptLiveUsage | null; readonly wallSeconds: number },
-  ) => Effect.Effect<number>;
+  /**
+   * The session's cost. `final` says `usage` is OpenAI's closing report; a
+   * periodic report alone is a lower bound, so the wall clock at the active
+   * rate is charged when it is more.
+   */
+  readonly commit: (reservationId: string, spend: VoiceLiveSpend) => Effect.Effect<number>;
   readonly updatePreferences: (
     patch: VoiceUpdatePreferencesInput,
   ) => Effect.Effect<VoiceLivePreferences, VoiceConverseError>;

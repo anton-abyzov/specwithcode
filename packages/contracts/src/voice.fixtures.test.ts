@@ -27,11 +27,13 @@ import askRequest from "./voice.fixtures/ask.request.json" with { type: "json" }
 import askResult from "./voice.fixtures/ask.result.json" with { type: "json" };
 import downlinkAudio from "./voice.fixtures/downlink.audio.json" with { type: "json" };
 import downlinkEnded from "./voice.fixtures/downlink.ended.json" with { type: "json" };
+import downlinkEndedLockedPhoneOff from "./voice.fixtures/downlink.ended.locked-phone-off.json" with { type: "json" };
 import downlinkEndedSpendLimit from "./voice.fixtures/downlink.ended.spend-limit.json" with { type: "json" };
 import downlinkHeard from "./voice.fixtures/downlink.heard.json" with { type: "json" };
 import downlinkSpeechStarted from "./voice.fixtures/downlink.speech-started.json" with { type: "json" };
 import liveEndRequest from "./voice.fixtures/live-end.request.json" with { type: "json" };
 import liveEndResult from "./voice.fixtures/live-end.result.json" with { type: "json" };
+import liveEndResultLockedPhoneOff from "./voice.fixtures/live-end.result.locked-phone-off.json" with { type: "json" };
 import liveSendRequest from "./voice.fixtures/live-send.request.json" with { type: "json" };
 import liveSendResult from "./voice.fixtures/live-send.result.json" with { type: "json" };
 import liveStartErrorMonthlyCap from "./voice.fixtures/live-start.error.monthly-cap.json" with { type: "json" };
@@ -51,11 +53,13 @@ const fixtures: ReadonlyArray<readonly [string, Schema.Top, unknown]> = [
   ["ask.result.json", VoiceAskResult, askResult],
   ["downlink.audio.json", VoiceLiveDownlink, downlinkAudio],
   ["downlink.ended.json", VoiceLiveDownlink, downlinkEnded],
+  ["downlink.ended.locked-phone-off.json", VoiceLiveDownlink, downlinkEndedLockedPhoneOff],
   ["downlink.ended.spend-limit.json", VoiceLiveDownlink, downlinkEndedSpendLimit],
   ["downlink.heard.json", VoiceLiveDownlink, downlinkHeard],
   ["downlink.speech-started.json", VoiceLiveDownlink, downlinkSpeechStarted],
   ["live-end.request.json", VoiceLiveEndInput, liveEndRequest],
   ["live-end.result.json", VoiceLiveEndResult, liveEndResult],
+  ["live-end.result.locked-phone-off.json", VoiceLiveEndResult, liveEndResultLockedPhoneOff],
   ["live-send.request.json", VoiceLiveSendInput, liveSendRequest],
   ["live-send.result.json", VoiceLiveSendResult, liveSendResult],
   ["live-start.error.monthly-cap.json", VoiceConverseError, liveStartErrorMonthlyCap],

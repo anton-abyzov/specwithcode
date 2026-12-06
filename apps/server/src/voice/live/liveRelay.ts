@@ -177,6 +177,9 @@ export const endReasonOf = (
       return "sessionLimit";
     case "monthly-cap":
       return "spendLimit";
+    // Locked-phone voice is no longer set up on the Mac; unlocked, the phone talks as before.
+    case "locked-phone-off":
+      return "notSetUp";
     case "openai":
     case "error":
       return "unreachable";
