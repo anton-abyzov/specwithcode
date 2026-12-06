@@ -6,6 +6,7 @@ import {
   createHeldSendRegistry,
   HELD_SEND_MAX_WAIT_MS,
   HELD_SEND_READY_GRACE_MS,
+  heldSendBlockedTime,
   heldSendFingerprint,
   heldSendStep,
   type HeldSend,
@@ -137,42 +138,45 @@ describe("coordinator held send", () => {
   });
 
   it("stops waiting for a composer that stays blocked once the machine is back", () => {
-    const back = {
-      ...now,
-      phase: "connected",
-      composerReady: false,
-      connectedSinceMs: 20_000,
-    } as const;
-    expect(connectedHeldSendStep(held, { ...back, nowMs: 20_000 + HELD_SEND_READY_GRACE_MS })).toBe(
+    const back = { ...now, phase: "connected", composerReady: false } as const;
+    expect(connectedHeldSendStep(held, back)).toBe("wait");
+    expect(connectedHeldSendStep(held, { ...back, blockedMs: HELD_SEND_READY_GRACE_MS })).toBe(
       "wait",
     );
-    expect(connectedHeldSendStep(held, { ...back, nowMs: 20_001 + HELD_SEND_READY_GRACE_MS })).toBe(
+    expect(connectedHeldSendStep(held, { ...back, blockedMs: HELD_SEND_READY_GRACE_MS + 1 })).toBe(
       "not-ready",
     );
-    // Ready in time: it is sent, however long the connection has been back.
-    expect(
-      connectedHeldSendStep(held, {
-        ...back,
-        composerReady: true,
-        nowMs: 20_001 + HELD_SEND_READY_GRACE_MS,
-      }),
-    ).toBe("send");
-    // Still out: the time since an earlier connection does not count.
-    expect(
-      connectedHeldSendStep(held, {
-        ...back,
-        phase: "reconnecting",
-        nowMs: 20_001 + HELD_SEND_READY_GRACE_MS,
-      }),
-    ).toBe("wait");
+    const long = { ...back, blockedMs: HELD_SEND_READY_GRACE_MS + 1 } as const;
+    // Ready in time: it is sent, however long it was blocked before.
+    expect(connectedHeldSendStep(held, { ...long, composerReady: true })).toBe("send");
+    // Still out: time counted during an earlier connection does not end the wait.
+    expect(connectedHeldSendStep(held, { ...long, phase: "reconnecting" })).toBe("wait");
     // An edit is still what it says first.
-    expect(
-      connectedHeldSendStep(held, {
-        ...back,
-        fingerprint: "other",
-        nowMs: 20_001 + HELD_SEND_READY_GRACE_MS,
-      }),
-    ).toBe("edited");
+    expect(connectedHeldSendStep(held, { ...long, fingerprint: "other" })).toBe("edited");
+  });
+
+  it("counts blocked time only while the machine is back with nothing left to load", () => {
+    const back = { connected: true, loading: false };
+    let time = heldSendBlockedTime({ ms: 0, at: null }, { ...back, nowMs: 1_000 });
+    // The first look starts the count; it has measured nothing yet.
+    expect(time).toEqual({ ms: 0, at: 1_000 });
+    time = heldSendBlockedTime(time, { ...back, nowMs: 21_000 });
+    expect(time).toEqual({ ms: 20_000, at: 21_000 });
+    // Loading pauses the count and keeps what was counted.
+    time = heldSendBlockedTime(time, { ...back, loading: true, nowMs: 25_000 });
+    time = heldSendBlockedTime(time, { ...back, loading: true, nowMs: 40_000 });
+    expect(time).toEqual({ ms: 20_000, at: null });
+    // Back from loading: the count goes on from where it was, without the gap.
+    time = heldSendBlockedTime(time, { ...back, nowMs: 41_000 });
+    time = heldSendBlockedTime(time, { ...back, nowMs: 52_000 });
+    expect(time).toEqual({ ms: 31_000, at: 52_000 });
+    // A clock that moved back adds nothing.
+    expect(heldSendBlockedTime(time, { ...back, nowMs: 50_000 }).ms).toBe(31_000);
+    // A lost connection starts it over.
+    expect(heldSendBlockedTime(time, { connected: false, loading: false, nowMs: 53_000 })).toEqual({
+      ms: 0,
+      at: null,
+    });
   });
 
   it("keeps a hold while its composer is mounted again, and gives it up when it leaves", () => {

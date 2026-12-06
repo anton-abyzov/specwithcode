@@ -20,6 +20,7 @@ import {
   connectedHeldSendStep,
   coordinatorDraftFingerprint,
   createHeldSendRegistry,
+  heldSendBlockedTime,
   type ComposerSubmitOutcome,
 } from "../../lib/heldSend";
 import { HELD_SEND_TOAST, heldSendStoppedToast } from "../../lib/machineStatus";
@@ -42,8 +43,8 @@ export function useCoordinatorHeldSend(input: {
   readonly ready: boolean;
   /**
    * Connected, and the composer still waits for the host's first reads (the
-   * access check, the project's settings). They clear by themselves, so the
-   * wait for a composer that stays blocked starts only after them.
+   * access check, the project's settings). They clear by themselves, so that
+   * time is left out of the wait for a composer that stays blocked.
    */
   readonly loading?: boolean;
   /** The composer's own send, which reports how it ended. */
@@ -82,12 +83,15 @@ export function useCoordinatorHeldSend(input: {
     });
   }, [composer]);
 
-  // When the machine was seen to be back with nothing left to load. A form
+  // How long the machine has been back with nothing left to load. A form
   // mounted again starts over.
-  const backSince = useRef<number | null>(null);
+  const blocked = useRef<{ readonly ms: number; readonly at: number | null }>({ ms: 0, at: null });
   useEffect(() => {
-    if (held === null || phase !== "connected" || loading) backSince.current = null;
-    else backSince.current ??= Date.now();
+    blocked.current = heldSendBlockedTime(blocked.current, {
+      connected: held !== null && phase === "connected",
+      loading,
+      nowMs: Date.now(),
+    });
     if (held === null) return;
     const step = connectedHeldSendStep(held, {
       threadKey: held.threadKey,
@@ -95,7 +99,7 @@ export function useCoordinatorHeldSend(input: {
       phase,
       composerReady: ready,
       nowMs,
-      connectedSinceMs: backSince.current,
+      blockedMs: blocked.current.ms,
     });
     if (step === "wait") return;
     // Another run of this effect already ended the hold (a form mounted twice).

@@ -115,9 +115,10 @@ export function coordinatorDraftFingerprint(draft: {
 export type ComposerSubmitOutcome = "sent" | "handled" | "failed" | "skipped";
 
 /**
- * Once the machine is back and its first reads are in, how long a composer
- * that still cannot send is waited for. Past it the block is something that
- * does not clear by itself, and the notice must stop promising a send.
+ * How long a composer that still cannot send is waited for, counted over the
+ * time its machine is back with nothing left to load. Past it the block is
+ * something that does not clear by itself, and the notice must stop promising
+ * a send.
  */
 export const HELD_SEND_READY_GRACE_MS = 30_000;
 
@@ -125,25 +126,42 @@ export const HELD_SEND_READY_GRACE_MS = 30_000;
  * The step for a composer that can stay blocked while connected (no model,
  * a project that changed hands). Then the machine did catch up, so the wait
  * ends as "not ready", never as "this machine did not catch up", and it ends
- * {@link HELD_SEND_READY_GRACE_MS} after the connection came back.
+ * once the composer has been blocked for {@link HELD_SEND_READY_GRACE_MS}.
  */
 export function connectedHeldSendStep(
   held: HeldSend,
   now: Parameters<typeof heldSendStep>[1] & {
     /**
-     * When the machine was seen to be back with nothing left to load, or null
-     * while it is out or still loading. The grace runs from here.
+     * How long, in all, the machine has been back with nothing left to load
+     * and the composer still not ready. Time spent loading is left out; a lost
+     * connection starts it over.
      */
-    readonly connectedSinceMs?: number | null;
+    readonly blockedMs?: number;
   },
 ): HeldSendStep | "not-ready" {
   const step = heldSendStep(held, now);
   if (now.phase !== "connected") return step;
   if (step === "timed-out") return "not-ready";
-  const since = now.connectedSinceMs ?? null;
-  return step === "wait" && since !== null && now.nowMs - since > HELD_SEND_READY_GRACE_MS
-    ? "not-ready"
-    : step;
+  return step === "wait" && (now.blockedMs ?? 0) > HELD_SEND_READY_GRACE_MS ? "not-ready" : step;
+}
+
+/**
+ * The next reading of {@link connectedHeldSendStep}'s `blockedMs`: it grows
+ * while the machine is back with nothing left to load, stands still while
+ * something is loading, and starts over when the connection is lost. Loading
+ * only pauses it, because a read that fails is read again on a timer, and a
+ * count that started over each time would never end.
+ */
+export function heldSendBlockedTime(
+  before: { readonly ms: number; readonly at: number | null },
+  now: { readonly connected: boolean; readonly loading: boolean; readonly nowMs: number },
+): { readonly ms: number; readonly at: number | null } {
+  if (!now.connected) return { ms: 0, at: null };
+  if (now.loading) return { ms: before.ms, at: null };
+  return {
+    ms: before.ms + (before.at === null ? 0 : Math.max(0, now.nowMs - before.at)),
+    at: now.nowMs,
+  };
 }
 
 /**

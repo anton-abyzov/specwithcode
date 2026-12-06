@@ -195,6 +195,26 @@ it("waits as long as it takes for the host's first reads, then counts", async ()
   expect(send).not.toHaveBeenCalled();
 });
 
+it("a read that fails and is read again on a timer does not start the wait over", async () => {
+  await render("reconnecting", false);
+  await hold();
+  // The session read failed: nothing is loading, and the composer stays blocked.
+  await render("connected", false);
+  await pass(20_000);
+  // It is read again, fails again, and so on.
+  await render("connected", false, false, true);
+  await pass(15_000);
+  expect(current.held).toBe(true);
+  await render("connected", false);
+  await pass(9_000);
+  expect(current.held).toBe(true);
+  expect(notices("warning")).toEqual([]);
+  await pass(3_000);
+  expect(current.held).toBe(false);
+  expect(notices("warning")).toEqual([heldSendStoppedToast("not-ready", "project").title]);
+  expect(send).not.toHaveBeenCalled();
+});
+
 it("sends as soon as the host's first reads are in", async () => {
   await render("reconnecting", false);
   await hold();

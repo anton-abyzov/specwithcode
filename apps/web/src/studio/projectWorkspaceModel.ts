@@ -443,18 +443,25 @@ export function coordinatorHoldsWhileOut(input: {
  * Connected, and what {@link projectAdmissionReason} waits for is still on its
  * way: the access check or the project's settings. Both are reads from a
  * server that may only just be back, and both clear by themselves, unlike
- * every other reason it gives. A read that failed is not on its way.
+ * every other reason it gives. A read that failed is not on its way, unless it
+ * is being read again.
  */
 export function projectAdmissionLoading(input: {
   readonly connected: boolean;
   readonly canOperate: boolean;
-  /** The access check has not answered and has not failed. */
-  readonly accessPending: boolean;
-  /** The settings are not read yet and their read has not failed. */
-  readonly settingsPending: boolean;
+  /** The access check has no answer: not granted, not denied, not signed out. */
+  readonly accessUnknown: boolean;
+  /** The session read ended in a failure and is not being read again. */
+  readonly accessReadFailed: boolean;
+  readonly settingsLoaded: boolean;
+  /** The settings read ended in a failure. */
+  readonly settingsReadFailed: boolean;
+  /** A settings read is in flight. */
+  readonly settingsReading: boolean;
 }): boolean {
   if (!input.connected) return false;
-  return input.canOperate ? input.settingsPending : input.accessPending;
+  if (!input.canOperate) return input.accessUnknown && !input.accessReadFailed;
+  return !input.settingsLoaded && (!input.settingsReadFailed || input.settingsReading);
 }
 
 export function projectAdmissionReason(

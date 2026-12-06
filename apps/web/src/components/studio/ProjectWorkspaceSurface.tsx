@@ -2124,9 +2124,11 @@ export function ProjectWorkspaceSurface({
                 hostLoading={projectAdmissionLoading({
                   connected,
                   canOperate,
-                  accessPending: operateAccess === "unknown" && !sessionReadFailed,
-                  // A failed read that is being read again is on its way again.
-                  settingsPending: !snapshot?.settings && (query.error === null || query.isPending),
+                  accessUnknown: operateAccess === "unknown",
+                  accessReadFailed: sessionReadFailed,
+                  settingsLoaded: Boolean(snapshot?.settings),
+                  settingsReadFailed: query.error !== null,
+                  settingsReading: query.isPending,
                 })}
                 missingModel={
                   !blocked && !model && !coordinatorId
