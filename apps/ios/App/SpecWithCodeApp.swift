@@ -16,24 +16,18 @@ struct SpecWithCodeApp: App {
       let account = ProcessInfo.processInfo.arguments.contains("-SWCDirectOnly") ? nil : ClerkConnectAccount(config: ConnectConfig.main())
       return LiveEngine(clientLabel: { DeviceLabel.current() }, account: account)
     }
-    _model = State(initialValue: AppBootstrap.makeModel())
+    let model = AppBootstrap.makeModel()
+    _model = State(initialValue: model)
+    AppLaunch.start(model: model)
   }
 
   var body: some Scene {
     WindowGroup {
       RootView(model: model)
         .onOpenURL { AppBootstrap.handle(url: $0, model: model) }
-        #if SWC_WATCH
-        .task { WatchLink.shared.start(model: model) }
-        #endif
-        .task(id: model.connect?.isSignedIn == true) {
-          if model.connect?.isSignedIn == true { await PushRegistration.enable(engine: model.engine) }
-        }
     }
     .onChange(of: scenePhase) { _, phase in
-      if let active = EngineActivity.isActive(in: phase) {
-        model.engine.setActive(active)
-      }
+      EngineHolds.shared.scene(phase)
     }
   }
 }
