@@ -19,6 +19,7 @@ import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as Google from "../../../integrations/google/GoogleAccountService.ts";
+import { isLocalDraftId } from "../../../integrations/google/googleAccountLogic.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -70,7 +71,8 @@ function sendHeader(draft: CardDraft): string {
   const from = draft.from ? ` from ${draft.from}` : "";
   const room = Math.max(HEADER_LIMIT - "Reply to ".length - from.length, 12);
   const to = draft.to ?? "unknown recipient";
-  return `Reply to ${to.length > room ? `${to.slice(0, room - 1)}…` : to}${from}`;
+  const verb = isLocalDraftId(draft.draftId) ? "Email to" : "Reply to";
+  return `${verb} ${to.length > room ? `${to.slice(0, room - 1)}…` : to}${from}`;
 }
 
 export function sendQuestions(
@@ -85,6 +87,25 @@ export function sendQuestions(
         ),
       ),
     );
+    // A message drafted in SpecWithCode (the shared client's gmail.send) has no Gmail draft.
+    if (isLocalDraftId(draft.draftId)) {
+      return {
+        id: draftQuestionId(draft.draftId, draft.snapshotId),
+        header: sendHeader(draft),
+        question: `Send this exact message from ${draft.from}? It is kept in SpecWithCode, not in your Gmail drafts.\n\n${fence}text\n${draft.headers}\n\n${draft.body}\n${fence}`,
+        options: [
+          {
+            label: SEND_LABEL,
+            description: `Send this exact message from ${draft.from}.`,
+          },
+          {
+            label: SKIP_LABEL,
+            description: "Do not send it. To change it, reply in chat instead.",
+          },
+        ],
+        allowCustomAnswer: true,
+      };
+    }
     return {
       id: draftQuestionId(draft.draftId, draft.snapshotId),
       header: sendHeader(draft),
@@ -425,7 +446,9 @@ export function sendRefusal(input: {
   // A card family holds at most one answer: an update reopens only a card left unanswered.
   return answered.some((card) => answeredSend(card.answers?.[questionId]))
     ? null
-    : "The person did not choose Send for that draft. Nothing was sent; it stays in Gmail as a draft.";
+    : isLocalDraftId(input.draftId)
+      ? "The person did not choose Send for that message. Nothing was sent."
+      : "The person did not choose Send for that draft. Nothing was sent; it stays in Gmail as a draft.";
 }
 
 const failure = (

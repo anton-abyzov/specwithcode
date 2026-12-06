@@ -152,20 +152,6 @@ export function servicesFromScope(scope: string | undefined): GoogleService[] {
   );
 }
 
-/**
- * `shared` when the granted scopes are the shared client's narrow ones: Drive
- * limited to picked files, or Gmail send-only without drafts in the mailbox.
- */
-export function scopeSetFromScope(scope: string | undefined): GoogleScopeSet {
-  const granted = new Set((scope ?? "").split(/\s+/u));
-  const narrow =
-    (granted.has(GOOGLE_SHARED_CLIENT_SCOPES.drive!) &&
-      !granted.has(GOOGLE_SERVICE_SCOPES.drive)) ||
-    (granted.has(GOOGLE_SHARED_CLIENT_SCOPES.gmailDrafts!) &&
-      !granted.has(GOOGLE_SERVICE_SCOPES.gmailDrafts));
-  return narrow ? "shared" : "full";
-}
-
 export type CallbackParams =
   | { readonly type: "code"; readonly code: string; readonly state: string }
   | { readonly type: "error"; readonly error: string; readonly state: string | null }
@@ -522,6 +508,13 @@ export function splitQualifiedId(value: string): { readonly account: string; rea
     ? { account: PRIMARY_ACCOUNT_ID, id: value }
     : { account: value.slice(0, at), id: value.slice(at + 1) };
 }
+
+/** Messages drafted inside SpecWithCode carry this prefix; Gmail ids never do. */
+export const LOCAL_DRAFT_PREFIX = "swc-";
+
+/** A draft kept inside SpecWithCode rather than in the Gmail mailbox. */
+export const isLocalDraftId = (value: string): boolean =>
+  splitQualifiedId(value).id.startsWith(LOCAL_DRAFT_PREFIX);
 
 export const ACCOUNT_ID_PATTERN = /^(primary|[0-9a-f]{12})$/u;
 export const MAX_GOOGLE_ACCOUNTS = 10;

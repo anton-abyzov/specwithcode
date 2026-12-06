@@ -8,7 +8,6 @@ import {
   drivePickerPage,
   parseRecipientList,
   projectNumberOfClient,
-  scopeSetFromScope,
   driveQuery,
   emailFromIdToken,
   EMPTY_GOOGLE_ACCOUNT_STATE,
@@ -343,16 +342,8 @@ describe("reply drafts", () => {
 describe("shared client scopes", () => {
   const shared =
     "openid https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.send";
-  it("reads services and the scope set from what Google granted", () => {
+  it("reads services from either scope set", () => {
     expect(servicesFromScope(shared)).toEqual(["calendar", "drive", "gmailDrafts"]);
-    expect(scopeSetFromScope(shared)).toBe("shared");
-    expect(
-      scopeSetFromScope(
-        "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.readonly",
-      ),
-    ).toBe("full");
-    // Only calendar granted: nothing narrow, so the full set's meaning holds.
-    expect(scopeSetFromScope("https://www.googleapis.com/auth/calendar.readonly")).toBe("full");
   });
 
   it("keeps send without read only on the shared scopes", () => {
