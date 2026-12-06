@@ -252,7 +252,11 @@ export function QuickAskLayout({ children }: { readonly children: ReactNode }) {
         </Menu>
         {machineLabel !== null && machineChoices.length > 1 ? (
           <Menu>
-            <MenuTrigger className={chip} aria-label={tx("Machine")}>
+            <MenuTrigger
+              className={chip}
+              aria-label={tx("Machine")}
+              data-quick-ask-machine={machineLabel}
+            >
               <MonitorIcon className="size-3.5" aria-hidden="true" />
               <span className="max-w-36 truncate">{machineLabel}</span>
               <ChevronDownIcon className="size-3 opacity-50" aria-hidden="true" />
@@ -278,7 +282,10 @@ export function QuickAskLayout({ children }: { readonly children: ReactNode }) {
             </MenuPopup>
           </Menu>
         ) : machineLabel !== null ? (
-          <span className="inline-flex h-7 items-center gap-1.5 px-1.5 text-muted-foreground text-xs">
+          <span
+            className="inline-flex h-7 items-center gap-1.5 px-1.5 text-muted-foreground text-xs"
+            data-quick-ask-machine={machineLabel}
+          >
             <MonitorIcon className="size-3.5" aria-hidden="true" />
             <span className="max-w-36 truncate">{machineLabel}</span>
           </span>

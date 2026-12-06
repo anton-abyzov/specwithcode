@@ -117,9 +117,15 @@ process.on("exit", stop);
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => (stop(), process.exit(1)));
 
 const result = { headless: true, offscreen: true, checks: {}, screenshots: [] };
+// This computer's name is on every screen; the pictures cover it so they can be shared.
+let machineName = null;
 const shot = async (page, name) => {
   const file = path.join(out, `${name}.png`);
-  await page.screenshot({ path: file, animations: "disabled" });
+  const named =
+    machineName === null
+      ? []
+      : [page.locator(`xpath=//*[text()[contains(., ${JSON.stringify(machineName)})]]`)];
+  await page.screenshot({ path: file, animations: "disabled", mask: named, maskColor: "#8c8c8c" });
   result.screenshots.push(file);
 };
 let side;
@@ -245,6 +251,15 @@ try {
   result.checks.initialState = first;
   assert.equal(first.enabled, true, "on by default");
 
+  // Glass off through the settings page: an offscreen window has no desktop behind it,
+  // so a clear page would photograph as grey. The pop-up reads the saved value.
+  await main.evaluate(() => (location.hash = "#/settings/quick-ask"));
+  await main.getByRole("switch", { name: "Glass background" }).waitFor({ timeout: 30_000 });
+  await main.addStyleTag({ content: '[data-slot="toast-portal"]{display:none!important}' });
+  await main.getByRole("switch", { name: "Glass background" }).click();
+  await waitFor("glass to turn off", async () => (await state()).glass === false, 15_000);
+  await main.evaluate(() => (location.hash = "#/"));
+
   // 1. Open it as the app menu and the tray do.
   await main.evaluate(() => window.desktopBridge.showQuickAsk());
   const quick = await waitFor("the pop-up's page", () => pageWithRole("quick-ask"), 30_000);
@@ -258,6 +273,11 @@ try {
   // A new home asks once how much the agent may do; the main app asks the same.
   const keepSupervised = quick.getByRole("button", { name: "Keep Supervised" });
   if (await keepSupervised.isVisible().catch(() => false)) await keepSupervised.click();
+  machineName = await quick
+    .locator("[data-quick-ask-machine]")
+    .getAttribute("data-quick-ask-machine")
+    .catch(() => null);
+  result.checks.machineShown = machineName !== null;
   const size = () => quick.evaluate(() => ({ width: innerWidth, height: innerHeight }));
   result.checks.composeSize = await size();
   assert.deepEqual(result.checks.composeSize, { width: 680, height: 196 }, "input-only size");
@@ -304,6 +324,11 @@ try {
   await quick.locator("[data-quick-ask-open]").click();
   await main.getByText(`E2E fake agent reply ${TOKEN}`).first().waitFor({ timeout: 30_000 });
   result.checks.openedInApp = main.url();
+  await main
+    .getByText(`What is the capital of France? ${TOKEN}`)
+    .last()
+    .waitFor({ timeout: 15_000 });
+  await sleep(1_000);
   await shot(main, "05-opened-in-app");
 
   // 4. Shortcut rules, as the settings page asks them.
