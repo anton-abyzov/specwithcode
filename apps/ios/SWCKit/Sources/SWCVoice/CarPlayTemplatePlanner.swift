@@ -31,6 +31,27 @@ public indirect enum CarPlayTemplateNode: Codable, Hashable, Sendable {
     case .voiceControl: "CPVoiceControlTemplate"
     }
   }
+
+  // Encoded flat, with the CarPlay class name: {"template": "CPListTemplate", "title": ..., "items": [...]}.
+  private enum Key: String, CodingKey { case template }
+
+  public init(from decoder: any Decoder) throws {
+    let kind = try decoder.container(keyedBy: Key.self).decode(String.self, forKey: .template)
+    switch kind {
+    case "CPListTemplate": self = .list(try CarPlayList(from: decoder))
+    case "CPVoiceControlTemplate": self = .voiceControl(try CarPlayVoiceControl(from: decoder))
+    default: throw DecodingError.dataCorruptedError(forKey: .template, in: try decoder.container(keyedBy: Key.self), debugDescription: "Unknown template \(kind)")
+    }
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: Key.self)
+    try container.encode(kind, forKey: .template)
+    switch self {
+    case let .list(list): try list.encode(to: encoder)
+    case let .voiceControl(control): try control.encode(to: encoder)
+    }
+  }
 }
 
 public struct CarPlayList: Codable, Hashable, Sendable {
