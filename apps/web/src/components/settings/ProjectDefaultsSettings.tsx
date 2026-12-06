@@ -74,6 +74,7 @@ import {
 import { useFolderTeamRulesSummary } from "../../teamRules/useFolderTeamRules";
 import { TeamRulesInert } from "./TeamRulesLock";
 import { useMemo, useRef } from "react";
+import { useMixedSwitch } from "./useMixedSwitch";
 import {
   useScopedSettings,
   useScopedSettingsMixed,
@@ -160,6 +161,11 @@ export function ProjectDefaultsSettings({
   const mixedMergeMethod = useScopedSettingsMixed(["pullRequestMergeMethod"]);
   const mixedFinishAction = useScopedSettingsMixed(["threadFinishAction"]);
   const mixedStartFromOrigin = useScopedSettingsMixed(["newWorktreesStartFromOrigin"]);
+  const startFromOriginWords = useMixedSwitch((c) => c.newWorktreesStartFromOrigin);
+  const autoPullWords = useMixedSwitch((c) => c.defaultAutoPull);
+  const agentCreditsWords = useMixedSwitch((c) => c.removeAgentCreditsOnMerge);
+  const browserWords = useMixedSwitch((c) => c.enableAgentBrowserAccess);
+  const computerWords = useMixedSwitch((c) => c.enableAgentComputerAccess);
   const modelSource = useScopedSettingSource(["defaultModelSelection"]);
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
   const unavailable = connectedEnvironments.length === 0;
@@ -417,6 +423,7 @@ export function ProjectDefaultsSettings({
         <Switch
           aria-label={tx("Start new worktrees from origin by default")}
           mixed={mixedStartFromOrigin}
+          mixedWords={startFromOriginWords}
           checked={mixedStartFromOrigin ? false : settings.newWorktreesStartFromOrigin}
           onCheckedChange={(checked) =>
             updateSettings({ newWorktreesStartFromOrigin: Boolean(checked) })
@@ -617,6 +624,7 @@ export function ProjectDefaultsSettings({
               <Switch
                 aria-label={tx("Refresh upstreams at startup")}
                 mixed={mixedAutoPull}
+                mixedWords={autoPullWords}
                 checked={mixedAutoPull ? false : settings.defaultAutoPull}
                 onCheckedChange={(enabled) => updateSettings({ defaultAutoPull: enabled })}
               />
@@ -641,6 +649,7 @@ export function ProjectDefaultsSettings({
               <Switch
                 aria-label={tx("Remove agent credits when merging")}
                 mixed={mixedAgentCredits}
+                mixedWords={agentCreditsWords}
                 checked={mixedAgentCredits ? false : settings.removeAgentCreditsOnMerge}
                 onCheckedChange={(enabled) =>
                   updateSettings({ removeAgentCreditsOnMerge: enabled })
@@ -774,6 +783,7 @@ export function ProjectDefaultsSettings({
               <Switch
                 aria-label={tx("Agent browser access")}
                 mixed={mixedBrowser}
+                mixedWords={browserWords}
                 checked={mixedBrowser ? false : settings.enableAgentBrowserAccess}
                 onCheckedChange={(enabled) => updateSettings({ enableAgentBrowserAccess: enabled })}
               />
@@ -818,6 +828,7 @@ export function ProjectDefaultsSettings({
                   <Switch
                     aria-label={tx("Agent computer access")}
                     mixed={mixedComputer}
+                    mixedWords={computerWords}
                     checked={
                       mixedComputer || computerUseLock ? false : settings.enableAgentComputerAccess
                     }
@@ -917,6 +928,7 @@ export function NewProjectWorktreesSetting() {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const mixed = useScopedSettingsMixed(["newProjectThreadEnvMode"]);
+  const mixedWords = useMixedSwitch((c) => c.newProjectThreadEnvMode === "worktree");
   const groups = useSettingsProjectGroups();
   const { environments } = useNamedEnvironments();
   const summary = useMemo(
@@ -966,6 +978,7 @@ export function NewProjectWorktreesSetting() {
           <Switch
             aria-label={tx("Use worktrees for new projects")}
             mixed={mixed}
+            mixedWords={mixedWords}
             checked={mixed ? false : settings.newProjectThreadEnvMode === "worktree"}
             onCheckedChange={(checked) =>
               updateSettings({ newProjectThreadEnvMode: checked ? "worktree" : "local" })

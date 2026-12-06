@@ -14,6 +14,8 @@ import {
   useScopedSettingsMixed,
   useUpdateScopedSettings,
 } from "./useScopedSettings";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { ManagedUpdatesSection } from "./ManagedUpdatesSection";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { Button } from "../ui/button";
 import {
@@ -383,6 +385,7 @@ export function UpdatesSettingsPanel() {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const { scope, environment, connectedEnvironments } = useSettingsScope();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
   // The representative environment supplies the provider list for pickers;
   // a fanned-out model choice is validated against every target before it
   // is written. Per-machine tuning (background activity overrides) still
@@ -415,7 +418,19 @@ export function UpdatesSettingsPanel() {
     <SettingsCompactDescriptions>
       <SettingsPageContainer>
         <SettingsSection id="updates" title="Updates">
-          {isElectron ? <UpdatePreferencesSection /> : null}
+          {/*
+           * This app's own update controls describe the machine it runs on;
+           * another picked machine shows its own service updates instead.
+           */}
+          {environment && environment.environmentId !== primaryEnvironmentId ? (
+            <ManagedUpdatesSection
+              environmentId={environment.environmentId}
+              label={environment.label}
+              reachable={environment.connection.phase === "connected"}
+            />
+          ) : isElectron ? (
+            <UpdatePreferencesSection />
+          ) : null}
           <SettingsRow
             serverScoped
             settingKeys={["enableProviderUpdateChecks"]}
@@ -660,7 +675,7 @@ export function UpdatesSettingsPanel() {
           />
         </SettingsSection>
 
-        <SettingsSection id="machine-tools" title="Tools">
+        <SettingsSection id="diagnostics-section" title="Tools">
           {/* Hidden only when every connected machine runs Windows, which has no block. */}
           {!(
             connectedEnvironments.length > 0 &&

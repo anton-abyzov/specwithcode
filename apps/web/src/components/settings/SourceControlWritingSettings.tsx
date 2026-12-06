@@ -86,6 +86,9 @@ export function SourceControlWritingSettingsSection() {
   const modeMixed = styleFieldMixed("mode");
   const instructionsMixed = styleFieldMixed("customInstructions");
   const templatesMixed = styleFieldMixed("followChangeRequestTemplates");
+  const templatesWords = useMixedSwitch(
+    (c) => c.sourceControlWritingStyle.followChangeRequestTemplates,
+  );
   const writingStyleMixed = modeMixed || instructionsMixed;
   const mixedWriterModel = useScopedSettingsMixed(["sourceControlWriterModelSelection"]);
   const customInstructionsRef = useRef<HTMLTextAreaElement>(null);
@@ -277,6 +280,7 @@ export function SourceControlWritingSettingsSection() {
         control={
           <Switch
             mixed={templatesMixed}
+            mixedWords={templatesWords}
             checked={templatesMixed ? false : style.followChangeRequestTemplates}
             onCheckedChange={(checked) =>
               updateSettings({

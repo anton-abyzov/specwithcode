@@ -156,14 +156,17 @@ function SettingsContentLayout() {
           </>
         }
       >
-        <div
-          key={`${JSON.stringify(search)}:${restoreSignal}`}
-          className="min-h-0 flex flex-1 flex-col"
-        >
+        <div className="min-h-0 flex flex-1 flex-col">
+          {/* Outside the keyed page so a tab change keeps the tab row and its focus. */}
           <SettingsAreaTabs pathname={location.pathname} />
-          <SettingsScopeBoundary pathname={location.pathname}>
-            <Outlet />
-          </SettingsScopeBoundary>
+          <div
+            key={`${JSON.stringify(search)}:${restoreSignal}`}
+            className="min-h-0 flex flex-1 flex-col"
+          >
+            <SettingsScopeBoundary pathname={location.pathname}>
+              <Outlet />
+            </SettingsScopeBoundary>
+          </div>
         </div>
       </SettingsDialog>
     </>
