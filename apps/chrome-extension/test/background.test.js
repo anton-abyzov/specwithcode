@@ -1189,4 +1189,60 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     expect(intercepted).toBe(true);
     expect(hello?.params?.agentTabs).toEqual([90]);
   });
+
+  it("preserves a tab in hello when tabs.group resolves during tabGroups.query", async () => {
+    vi.useFakeTimers();
+    const { chrome } = await startWorker();
+    await tick();
+    const ws1 = FakeWebSocket.opened[0];
+    ws1.open();
+    ws1.welcome({ keptAgentTabs: [] });
+
+    // Hold tabs.group() so pendingNamingByTab is empty when tabGroups.query() starts, then release
+    // tabs.group() during tabGroups.query() while tabGroups.update() stays pending.
+    const origGroup = chrome.tabs.group;
+    const origUpdate = chrome.tabGroups.update;
+    let releaseGroup;
+    chrome.tabs.group = (opts) =>
+      new Promise((resolve) => {
+        releaseGroup = () => resolve(origGroup(opts));
+      });
+    chrome.tabGroups.update = () => new Promise(() => {});
+
+    chrome.tabs.open.push({ id: 91, url: "https://example.com/91", windowId: 1 });
+    ws1.emit("message", {
+      data: JSON.stringify({
+        id: 1,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: 91 }, "1.3"],
+      }),
+    });
+    await tick();
+    expect(typeof releaseGroup).toBe("function");
+
+    ws1.serverClose(1006);
+    const origQuery = chrome.tabGroups.query;
+    let releasedDuringQuery = false;
+    chrome.tabGroups.query = async (filter) => {
+      if (!releasedDuringQuery) {
+        releasedDuringQuery = true;
+        chrome.tabs.group = origGroup;
+        releaseGroup();
+        await Promise.resolve();
+        await Promise.resolve();
+      }
+      return origQuery(filter);
+    };
+    await tick(1_500);
+    await tick(2_100);
+    chrome.tabGroups.query = origQuery;
+    chrome.tabGroups.update = origUpdate;
+
+    const ws2 = FakeWebSocket.opened[1];
+    expect(ws2).toBeDefined();
+    ws2.open();
+    const hello = ws2.sent.find((m) => m.method === "hello");
+    expect(releasedDuringQuery).toBe(true);
+    expect(hello?.params?.agentTabs).toEqual([91]);
+  });
 });
