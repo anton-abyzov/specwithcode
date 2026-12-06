@@ -36,8 +36,8 @@ public final class PercyVoiceController {
 
   /// Read-aloud length, as the desktop's `speakableText` (VOICE_CALL_SPOKEN_CHARACTER_LIMIT).
   public static let spokenLimit = 700
-  public static let needsYouLine = "Percy needs you on the phone."
-  public static let noPercyLine = "Percy is not set up on this phone."
+  public static let needsYouLine = "Persi needs you on the phone."
+  public static let noPercyLine = "Persi is not set up on this phone."
   public static let timeoutLine = "No answer yet. It will be on your phone."
 
   public init(

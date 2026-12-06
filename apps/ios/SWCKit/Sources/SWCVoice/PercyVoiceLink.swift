@@ -55,7 +55,7 @@ public final class BridgePercyLink: PercyVoiceLink {
   }
 
   public func say(_ words: String, utterance: String) async -> WatchReply {
-    guard let target else { return .refused("Turn on Percy in SpecWithCode first.") }
+    guard let target else { return .refused("Turn on Persi in SpecWithCode first.") }
     let trimmed = words.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return .refused("Nothing to send.") }
     let text = trimmed + "\n\n" + PhoneVoiceNote.note(for: trimmed)
