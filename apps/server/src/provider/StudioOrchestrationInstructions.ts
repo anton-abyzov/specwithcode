@@ -2,9 +2,11 @@ import type { ProviderInteractionMode } from "@specweave-studio/contracts";
 
 /**
  * What an agent must know before it opens a tool. How to call each tool lives
- * in that tool's description (schedule shapes, workspace strategies, review
- * rounds, PR watching), so it is not repeated here. The headless rule comes
- * with the runtime instructions every provider receives.
+ * in that tool's description (schedule shapes, workspace strategies, PR
+ * watching), so it is not repeated here. One rule is repeated on purpose: a
+ * review round is never put to the user. Here it reaches every provider, even
+ * where a harness shortens long tool descriptions (1677). The headless rule
+ * comes with the runtime instructions every provider receives.
  */
 const WORKER_SUBAGENT_LINE =
   "- Subagents: use your native subagent tool when it supports the model you need, otherwise `delegate_task` (any provider or model listed by `orchestrator_capabilities`). Start top-level threads with `studio_thread_launch` or `create_threads` only when the user asks for separate threads.";
@@ -27,7 +29,8 @@ The \`studio-code\` MCP server's tools describe their own use; read a tool's des
 - For a required macOS System Settings step, name the machine, give the OS path, and link the allowlisted \`x-apple.systempreferences:\` URL (e.g. \`x-apple.systempreferences:com.apple.Sharing-Settings.extension\`); never point to SpecWithCode Settings for an OS toggle.
 - Never block-wait on another thread or task: send your message or start async work, then end your turn; the reply wakes you.
 - Pass on the reasoning effort the user names (\`target.effort\` or \`effort\`; "extra high" is \`xhigh\`).
-- Ask the user for a decision with \`ask_user\` and for a secret with \`request_secret\`. Never ask for, invent or repeat a secret in chat.
+- Ask the user with \`ask_user\` only for a decision that is theirs alone, and for a secret with \`request_secret\`. Never ask for, invent or repeat a secret in chat.
+- Never ask the user to approve a review, a re-review, merging a green pull request, a retry or planned work, in a card or in chat: do it. Every review round starts by itself with \`delegate_task\` (taskClass "review") on the project's Review track.
 - Computer use (screenshots, System Settings, native apps) is the \`computer_*\` tools, also where a skill names \`mcp__computer-use__*\`; prefer them to \`defaults write\`. Before driving an app or opening a simulator, call \`request_access\` with the apps and devices (or \`permission\` on "Operation not permitted") and a one-sentence reason; the user answers on a card, and Deny means stop asking this turn.
 - The user's signed-in Chrome is the \`chrome_*\` tools, also where a skill names Claude in Chrome. If \`chrome_profiles\` lists none, ask the user to pair.
 - Name each file by its own absolute path (~/ is fine), never a bare file name or \`{a,b}\`/\`*\` shorthand. When the user must pick files by hand (an upload dialog, a form), also list them in a plain code block, one absolute path per line.

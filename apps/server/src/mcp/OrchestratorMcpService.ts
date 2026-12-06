@@ -15,10 +15,10 @@ import { readBranchReviewRounds } from "../review/reviewBranch.ts";
 import { refreshReviewerUsage } from "../review/reviewerUsageRefresh.ts";
 import {
   effectiveReviewRounds,
-  isReviewDelegation,
   messageFromCoordinator,
   messageFromPerson,
   priorReviewRoundsByTitle,
+  reviewsStartedInRun,
   reviewDeltaLines,
   reviewRoundRefusal,
 } from "../review/reviewRounds.ts";
@@ -3889,7 +3889,12 @@ const make = Effect.gen(function* () {
                     tier: reviewRounds.tier,
                     headReviewed: reviewRounds.headReviewed,
                     unlocked: false,
-                    reviewsThisRun: 0,
+                    lead: isProjectCoordinatorThreadId(parent.thread.id, project),
+                    reviewsThisRun: reviewsStartedInRun(
+                      parent.subagents,
+                      parentRun.id,
+                      input.title,
+                    ),
                   }) === null,
               })
             : null;
@@ -4119,9 +4124,10 @@ const make = Effect.gen(function* () {
             tier: reviewRounds?.tier,
             headReviewed: reviewRounds?.headReviewed,
             unlocked,
-            reviewsThisRun: subagents.filter(
-              (task) => task.runId === parentRun.id && isReviewDelegation(task),
-            ).length,
+            // The coordinator is the lead a worker's stop reports to: its own
+            // delegation is the lead's word, whoever woke it.
+            lead: isProjectCoordinatorThreadId(parent.thread.id, project),
+            reviewsThisRun: reviewsStartedInRun(subagents, parentRun.id, input.title),
           });
           if (refusal !== null) return yield* failure("invalid_request", refusal);
         });

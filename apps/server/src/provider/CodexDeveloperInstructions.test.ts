@@ -124,6 +124,19 @@ describe("Studio browser developer instructions", () => {
     );
   });
 
+  it("tells Codex workers and coordinators never to put a review round to the user (1677)", () => {
+    // The EasyChamp coordinator that asked the owner to approve a re-review ran on Codex.
+    for (const isCoordinator of [false, true]) {
+      const orchestration = buildCodexAdditionalContext({
+        model: "gpt-6.2-sol",
+        reasoningEffort: "high",
+        isCoordinator,
+      }).studio_code_orchestration!.value;
+      NodeAssert.match(orchestration, /Never ask the user to approve a review, a re-review/);
+      NodeAssert.match(orchestration, /Every review round starts by itself with `delegate_task`/);
+    }
+  });
+
   it("tracks the turn's MCP configuration rather than defaulting to on", () => {
     NodeAssert.match(toolInstructions(runtime, true), /preview_open/);
     NodeAssert.doesNotMatch(toolInstructions(runtime, false), /preview_open/);

@@ -1254,8 +1254,8 @@ describe("OrchestratorMcpService review rounds", () => {
     ),
   );
 
-  it.effect("stops by itself at the loop ceiling, without naming the owner", () =>
-    run({ parent: cardAnswer("code", 6) }, (service, dispatched) =>
+  it.effect("stops a worker by itself at the loop ceiling, without naming the owner", () =>
+    run({ parent: cardAnswer("code", 6), coordinator: false }, (service, dispatched) =>
       Effect.gen(function* () {
         const result = yield* delegateRound4(service);
         assert.isTrue(Result.isFailure(result));
@@ -1269,8 +1269,72 @@ describe("OrchestratorMcpService review rounds", () => {
     ),
   );
 
+  // m1, December 5, 2026: a worker's message woke the EasyChamp coordinator,
+  // which delegated the re-review of Console PR #605 itself, was refused and
+  // put "Approve the final re-review" to the owner.
+  const wokenByWorker = (earlier: number, thisRun = 0) => {
+    const wakeId = "message:worker-asks-for-re-review";
+    return {
+      subagents: [
+        ...Array.from({ length: earlier }, (_, index) => earlierRound(index + 1)),
+        ...Array.from({ length: thisRun }, (_, index) => ({
+          ...earlierRound(earlier + index + 1),
+          runId: parentRunId,
+        })),
+      ],
+      userMessageId: wakeId,
+      messages: [
+        {
+          id: wakeId,
+          threadId: parentThreadId,
+          role: "user",
+          createdBy: "agent",
+          creationSource: "mcp",
+          senderThreadId: ThreadId.make("thread:worker-console-pr-605"),
+          text: "Please route required re-review on final head when admitted.",
+        },
+      ],
+    };
+  };
+
+  it.effect("starts a coordinator's own round past the ceiling, whoever woke it (1677)", () =>
+    run({ parent: wokenByWorker(6) }, (service, dispatched) =>
+      Effect.gen(function* () {
+        const result = yield* delegateRound4(service);
+        assert.isTrue(Result.isSuccess(result));
+        assert.equal((yield* delegated(dispatched)).type, "delegated_task.request");
+      }),
+    ),
+  );
+
+  it.effect("gives a coordinator one such round in a run and words the stop for a lead", () =>
+    run({ parent: wokenByWorker(6, 1) }, (service, dispatched) =>
+      Effect.gen(function* () {
+        const result = yield* delegateRound4(service);
+        assert.isTrue(Result.isFailure(result));
+        const text = JSON.stringify(result);
+        assert.include(text, "You lead this work");
+        assert.notInclude(text, "the project coordinator reads it");
+        assert.notMatch(text, /owner|ask_user|approv|the user|a card/iu);
+        assert.isUndefined(
+          (yield* Ref.get(dispatched)).find((command) => command.type === "delegated_task.request"),
+        );
+      }),
+    ),
+  );
+
+  it.effect("still stops a worker that a worker's message woke", () =>
+    run({ parent: wokenByWorker(6), coordinator: false }, (service) =>
+      Effect.gen(function* () {
+        const result = yield* delegateRound4(service);
+        assert.isTrue(Result.isFailure(result));
+        assert.include(JSON.stringify(result), "the project coordinator reads it");
+      }),
+    ),
+  );
+
   it.effect("runs one round past the ceiling when a person's own message started the run", () =>
-    run({ parent: cardAnswer("person", 6) }, (service, dispatched) =>
+    run({ parent: cardAnswer("person", 6), coordinator: false }, (service, dispatched) =>
       Effect.gen(function* () {
         const result = yield* delegateRound4(service);
         assert.isTrue(Result.isSuccess(result));
