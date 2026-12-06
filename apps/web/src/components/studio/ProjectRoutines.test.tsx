@@ -14,7 +14,13 @@ const state = vi.hoisted(() => ({
   runnerState: "ready" as "ready" | "offline",
   navigate: vi.fn(),
   routineProviders: undefined as unknown[] | undefined,
+  listeners: new Set<() => void>(),
 }));
+/** A new list from the host, as the live query delivers it: after and apart from a response. */
+function publish(tasks: typeof state.tasks) {
+  state.tasks = tasks;
+  for (const listener of state.listeners) listener();
+}
 vi.mock("../../state/entities", () => ({ useProjects: () => state.projects }));
 vi.mock("./useLinkMachines", () => ({
   useLinkMachines: () => ({
@@ -48,12 +54,19 @@ vi.mock("./useRoutineModel", async () => {
       ),
   };
 });
-vi.mock("../../state/query", () => ({
-  useEnvironmentQuery: () => ({
-    data: { tasks: state.tasks },
-    refresh: state.refresh,
-  }),
-}));
+vi.mock("../../state/query", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const subscribe = (listener: () => void) => {
+    state.listeners.add(listener);
+    return () => state.listeners.delete(listener);
+  };
+  return {
+    useEnvironmentQuery: () => ({
+      data: { tasks: useSyncExternalStore(subscribe, () => state.tasks) },
+      refresh: state.refresh,
+    }),
+  };
+});
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (name: "run" | "toggle" | "upsert") => state[name],
 }));
@@ -552,6 +565,12 @@ describe("the personal assistant's Agenda (1682)", () => {
     [...row(id).querySelectorAll("button")].find(
       (b) => b.textContent === text || b.getAttribute("aria-label") === text,
     )!;
+  // jsdom keeps focus on a disabled button and ignores its blur(); send focus to the page.
+  const dropFocus = () => {
+    document.body.tabIndex = -1;
+    document.body.focus();
+    document.body.removeAttribute("tabindex");
+  };
   const groupOf = (id: string) =>
     row(id).closest<HTMLElement>("[data-agenda-group]")?.dataset.agendaGroup;
   beforeEach(() => {
@@ -722,6 +741,106 @@ describe("the personal assistant's Agenda (1682)", () => {
     await act(async () => rowButton("week", "Enable").click());
     expect(groupOf("week")).toBe("week");
     expect(document.activeElement).toBe(rowButton("week", "Pause"));
+  });
+  it("keeps focus through a response that arrives before the list update (AC-06)", async () => {
+    let respond!: (value: { _tag: string }) => void;
+    state.toggle.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          respond = resolve;
+        }),
+    );
+    await render(true, false, true);
+    const pause = rowButton("week", "Pause");
+    pause.focus();
+    await act(async () => pause.click());
+    // A browser drops focus from a button that turns disabled while the action runs.
+    expect(pause.disabled).toBe(true);
+    await act(async () => dropFocus());
+    expect(document.activeElement).toBe(document.body);
+    // Step 1, the response: the row has not moved yet and its button takes focus back.
+    await act(async () => respond({ _tag: "Success" }));
+    expect(groupOf("week")).toBe("week");
+    expect(pause.isConnected).toBe(true);
+    expect(document.activeElement).toBe(pause);
+    // Step 2, the refreshed list: the row moves, the old button is gone, focus follows.
+    await act(async () =>
+      publish(state.tasks.map((task) => (task.id === "week" ? { ...task, enabled: false } : task))),
+    );
+    expect(groupOf("week")).toBe("later");
+    expect(pause.isConnected).toBe(false);
+    expect(document.activeElement).toBe(rowButton("week", "Enable"));
+    // The move used the note up: a later update leaves focus where the person put it.
+    dropFocus();
+    await act(async () => publish(state.tasks.map((task) => ({ ...task }))));
+    expect(document.activeElement).toBe(document.body);
+  });
+  it("never gives focus to a button that did not have it (AC-06)", async () => {
+    state.toggle.mockImplementation(
+      async ({ input }: { input: { id: string; enabled: boolean } }) => {
+        publish(
+          state.tasks.map((task) =>
+            task.id === input.id ? { ...task, enabled: input.enabled } : task,
+          ),
+        );
+        return { _tag: "Success" };
+      },
+    );
+    await render(true, false, true);
+    // A click that leaves focus on the page, as a pointer click does in some browsers.
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => rowButton("today", "Run now").click());
+    expect(state.run).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => rowButton("week", "Pause").click());
+    expect(groupOf("week")).toBe("later");
+    expect(document.activeElement).toBe(document.body);
+  });
+  it("drops the focus note as soon as the person does something else (AC-06)", async () => {
+    await render(true, false, true);
+    const pause = rowButton("week", "Pause");
+    pause.focus();
+    await act(async () => pause.click());
+    expect(groupOf("week")).toBe("week");
+    // They press a key or the pointer, and focus ends up on the page.
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    dropFocus();
+    await act(async () =>
+      publish(state.tasks.map((task) => (task.id === "week" ? { ...task, enabled: false } : task))),
+    );
+    expect(groupOf("week")).toBe("later");
+    expect(document.activeElement).toBe(document.body);
+  });
+  it("regroups at local midnight and when the tab is shown again (AC-01)", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(NOW);
+    state.tasks = [routine("slot", "Evening digest", { nextRunAt: at(10) })];
+    await render(true, false, true);
+    expect(groupOf("slot")).toBe("today");
+    // No list arrives overnight. 25 hours on, the slot that never started needs a look.
+    await act(async () => {
+      vi.advanceTimersByTime(25 * 60 * 60_000);
+    });
+    expect(groupOf("slot")).toBe("check");
+    // The timer is set again for the following midnight, and cleared with the pane.
+    expect(vi.getTimerCount()).toBe(1);
+    await act(async () => root.unmount());
+    expect(vi.getTimerCount()).toBe(0);
+    // A tab that slept through midnight (its timer never fired) regroups when shown.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    root = createRoot(container);
+    await render(true, false, true);
+    expect(groupOf("slot")).toBe("today");
+    vi.setSystemTime(NOW + 25 * 60 * 60_000);
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    expect(groupOf("slot")).toBe("check");
+  });
+  it("keeps no midnight timer outside the personal assistant (AC-04)", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(NOW);
+    await render();
+    expect(vi.getTimerCount()).toBe(0);
   });
   it("does not pull focus back once the person has moved on (AC-06)", async () => {
     let finish!: (value: { _tag: string; error: Error }) => void;

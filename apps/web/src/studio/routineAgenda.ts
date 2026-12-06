@@ -21,7 +21,10 @@ export interface RoutineAgendaTask {
   readonly id: string;
   readonly title: string;
   readonly enabled: boolean;
-  readonly schedule: Pick<ScheduledTask["schedule"], "type">;
+  /** `at` is a one-time routine's slot. */
+  readonly schedule: Pick<ScheduledTask["schedule"], "type"> & {
+    readonly at?: string | undefined;
+  };
   readonly lastRunStatus?: ScheduledTask["lastRunStatus"] | undefined;
   readonly nextRunAt?: string | null | undefined;
   readonly lastRunAt?: string | null | undefined;
@@ -84,9 +87,15 @@ export function routineAgenda<T extends RoutineAgendaTask>(
       lastRunAt: task.lastRunAt ?? null,
       schedule: task.schedule,
     });
+    // A one-time routine turns itself off when its slot fires, at or after `at`. One that is
+    // off with a last run before its slot was paused by the person (a Run now failed, then
+    // Pause): the list has no other mark for it, and a paused routine never asks for a look.
+    const slot = task.schedule.type === "once" ? instant(task.schedule.at) : null;
+    const pausedBeforeSlot = !task.enabled && slot !== null && last !== null && last < slot;
+    const failed = state.tone === "failed" && !pausedBeforeSlot;
     const toRun = nextDay !== null && (nextDay === today || (overdue && running));
     const group: RoutineAgendaGroupId =
-      task.id === unknownTaskId || state.tone === "failed" || (overdue && !running)
+      task.id === unknownTaskId || failed || (overdue && !running)
         ? "check"
         : toRun || dayOf(last) === today
           ? "today"

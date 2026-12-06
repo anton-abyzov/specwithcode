@@ -49,7 +49,10 @@ const household = [
    and a failed run, the way a busy project's Routines tab looks. As the host reports
    them, each has a thread of its own (started or not yet), except one that continues
    the worker thread it was set up from; none runs in the coordinator. */
-const soon = new Date(Date.now() + 3 * 3_600_000).toISOString();
+// Three hours ahead, but never past the end of today here, so the row reads "Next Today"
+// at any hour the check runs.
+const endOfToday = new Date().setHours(23, 59, 0, 0);
+const soon = new Date(Math.min(Date.now() + 3 * 3_600_000, endOfToday)).toISOString();
 const watch = { type: "interval", everyMs: 30 * 60_000 };
 const coordinatorRoutines = [
   {

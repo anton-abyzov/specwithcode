@@ -148,6 +148,43 @@ describe("routineAgenda groups (AC-01)", () => {
     // A routine listed without a run status reads as never run.
     expect(groupOf({ id: "bare", title: "Bare", enabled: true, schedule: daily })).toBe("later");
   });
+  it("tells a one-time routine the person paused from one its slot finished", () => {
+    const once = { type: "once", at: "2026-12-20T14:00:00Z" } as const;
+    const failedRun = { lastRunStatus: "failed", lastRunAt: "2026-12-04T15:00:00Z" } as const;
+    // Run now failed two days ago, the slot is still ahead, then Pause: silenced, not To check.
+    expect(groupOf(task({ schedule: once, enabled: false, nextRunAt: null, ...failedRun }))).toBe(
+      "later",
+    );
+    // The same routine paused on the day of the failed run stays under Today for that day.
+    expect(
+      groupOf(
+        task({
+          schedule: once,
+          enabled: false,
+          lastRunStatus: "failed",
+          lastRunAt: "2026-12-06T15:00:00Z",
+        }),
+      ),
+    ).toBe("today");
+    // Still on: the failed run needs a look.
+    expect(groupOf(task({ schedule: once, nextRunAt: "2026-12-20T14:00:00Z", ...failedRun }))).toBe(
+      "check",
+    );
+    // The slot fired, failed and turned the routine off: To check, as before.
+    expect(
+      groupOf(
+        task({
+          schedule: { type: "once", at: "2026-12-04T14:00:00Z" },
+          enabled: false,
+          ...failedRun,
+        }),
+      ),
+    ).toBe("check");
+    // No readable slot: nothing says it was paused, so it keeps asking for a look.
+    expect(
+      groupOf(task({ schedule: { type: "once", at: "soon" }, enabled: false, ...failedRun })),
+    ).toBe("check");
+  });
   it("places every routine in exactly one group", () => {
     const tasks = [
       task({ lastRunStatus: "failed", nextRunAt: "2026-12-06T23:00:00Z" }),
