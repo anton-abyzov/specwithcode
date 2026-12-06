@@ -103,13 +103,48 @@ export const refuseNarrowWorkerTools = Effect.fn("project.refuseNarrowWorkerTool
     | (Parameters<typeof threadIsConversation>[0] & { readonly projectId: ProjectId })
     | undefined,
 ) {
+  yield* refuseNarrowWorker(thread, NARROW_WORKER_TOOLS_MESSAGE);
+});
+
+/**
+ * Message a Percy worker gets instead of the thread-starting and
+ * thread-steering tools: a fork, launch or send would make or drive a
+ * conversation thread that holds the tools the narrow mode keeps from
+ * workers.
+ */
+export const NARROW_WORKER_THREADS_MESSAGE =
+  "This worker runs for the personal assistant, whose narrow mode keeps workers out of other threads: a forked, launched or messaged thread would hold the conversation's tools. Finish the work and report to the conversation.";
+
+/**
+ * Refuses the thread-starting and thread-steering tools (fork, launch,
+ * create_threads, send, and writes to another thread) to a narrow-mode
+ * worker, closing the escape where a worker spawns or drives a
+ * conversation-classified thread to regain the refused tools. Same
+ * fail-closed read as `refuseNarrowWorkerTools`.
+ */
+export const refuseNarrowWorkerThreadControl = Effect.fn("project.refuseNarrowWorkerThreadControl")(
+  function* (
+    thread:
+      | (Parameters<typeof threadIsConversation>[0] & { readonly projectId: ProjectId })
+      | undefined,
+  ) {
+    yield* refuseNarrowWorker(thread, NARROW_WORKER_THREADS_MESSAGE);
+  },
+);
+
+const refuseNarrowWorker = Effect.fn("project.refuseNarrowWorker")(function* (
+  thread:
+    | (Parameters<typeof threadIsConversation>[0] & { readonly projectId: ProjectId })
+    | undefined,
+  message: string,
+) {
   if (thread === undefined || threadIsConversation(thread)) return;
   const project = yield* readProject(thread.projectId);
   // A failed read (null) refuses; a deleted project (undefined) has no settings to honour.
   if (project === null || (project !== undefined && narrowWorkerToolsRefused({ project, thread })))
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
-      message: NARROW_WORKER_TOOLS_MESSAGE,
+      message,
     });
 });
 

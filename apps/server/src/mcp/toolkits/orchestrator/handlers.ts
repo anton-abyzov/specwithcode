@@ -46,6 +46,7 @@ import {
   refusePrivateCallerRemote,
   workGrantOf,
 } from "../../workGrantAccess.ts";
+import { refuseNarrowWorkerThreadControl } from "../../../project/assistantAccess.ts";
 /** Another project's thread or a remote coordinator cannot read a personal assistant's threads. */
 const assertPersonalAssistantProjectAccess = (caller: Caller, targetProjectId: ProjectId) =>
   assertPersonalThreadReadable(
@@ -191,6 +192,8 @@ const handlers = {
     () => ({}),
     (input) =>
       Effect.gen(function* () {
+        // A routine's runs are conversation-classified threads (1687 AC-05).
+        yield* refuseNarrowWorkerThreadControl((yield* loadCaller()).caller);
         const scope = yield* McpInvocationContext.McpInvocationContext;
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
         return yield* service.scheduleTask(scope, input);
@@ -239,6 +242,8 @@ const handlers = {
   ),
   create_threads: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
+      // A narrow-mode worker starts no conversation-classified threads (1687 AC-05).
+      yield* refuseNarrowWorkerThreadControl((yield* loadCaller()).caller);
       yield* guardTargets(input.threads.map((thread) => thread.target));
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -285,49 +290,53 @@ const handlers = {
   studio_thread_send: McpToolAccess.writesThreads(
     (input) => [localThreadIdOf(input.threadId)],
     (input) =>
-      routeThread(
-        input,
-        (local) =>
-          Effect.gen(function* () {
-            yield* guardThread(local.threadId, "send");
-            const scope = yield* McpInvocationContext.McpInvocationContext;
-            const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-            return yield* service.sendToThread(scope, local);
-          }),
-        // The other machine cannot read this thread, so it receives the user's words.
-        (machine, remote) =>
-          Effect.gen(function* () {
-            yield* refusePrivateCallerRemote(yield* loadCaller());
-            if (remote.forwardMessageId === undefined) {
-              const squashed = findSquashedText(remote.message ?? "");
-              if (squashed !== null)
+      Effect.gen(function* () {
+        // A narrow-mode worker steers no other thread, local or remote (1687 AC-05).
+        yield* refuseNarrowWorkerThreadControl((yield* loadCaller()).caller);
+        return yield* routeThread(
+          input,
+          (local) =>
+            Effect.gen(function* () {
+              yield* guardThread(local.threadId, "send");
+              const scope = yield* McpInvocationContext.McpInvocationContext;
+              const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+              return yield* service.sendToThread(scope, local);
+            }),
+          // The other machine cannot read this thread, so it receives the user's words.
+          (machine, remote) =>
+            Effect.gen(function* () {
+              yield* refusePrivateCallerRemote(yield* loadCaller());
+              if (remote.forwardMessageId === undefined) {
+                const squashed = findSquashedText(remote.message ?? "");
+                if (squashed !== null)
+                  return yield* Effect.fail(
+                    new OrchestratorMcpFailure({
+                      code: "invalid_request",
+                      message: squashedTextMessage(squashed),
+                    }),
+                  );
+                return yield* sendRemote(machine, remote);
+              }
+              if (remote.message !== undefined)
                 return yield* Effect.fail(
                   new OrchestratorMcpFailure({
                     code: "invalid_request",
-                    message: squashedTextMessage(squashed),
+                    message: "Pass either message or forwardMessageId to studio_thread_send.",
                   }),
                 );
-              return yield* sendRemote(machine, remote);
-            }
-            if (remote.message !== undefined)
-              return yield* Effect.fail(
-                new OrchestratorMcpFailure({
-                  code: "invalid_request",
-                  message: "Pass either message or forwardMessageId to studio_thread_send.",
-                }),
-              );
-            const scope = yield* McpInvocationContext.McpInvocationContext;
-            const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-            const { forwardMessageId, ...rest } = remote;
-            return yield* sendRemote(machine, {
-              ...rest,
-              message: yield* service.forwardedMessageText(scope, forwardMessageId),
-              clientRequestId:
-                rest.clientRequestId ??
-                `forward:${forwardMessageId}:${rest.threadId}`.slice(0, 256),
-            });
-          }),
-      ),
+              const scope = yield* McpInvocationContext.McpInvocationContext;
+              const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+              const { forwardMessageId, ...rest } = remote;
+              return yield* sendRemote(machine, {
+                ...rest,
+                message: yield* service.forwardedMessageText(scope, forwardMessageId),
+                clientRequestId:
+                  rest.clientRequestId ??
+                  `forward:${forwardMessageId}:${rest.threadId}`.slice(0, 256),
+              });
+            }),
+        );
+      }),
   ),
   // A wait runs up to an hour, so a client whose sign-in is revoked meanwhile stops waiting.
   studio_thread_wait: McpToolAccess.reads((input) =>

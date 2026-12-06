@@ -98,6 +98,10 @@ describe("Claude no-shell hooks", () => {
     const alias = `${real}-alias`;
     NodeFS.symlinkSync(real, alias);
     NodeFS.symlinkSync(outsideDir, NodePath.join(real, "leak"));
+    // Dangling: targets outside files that do not exist yet; the write would create them.
+    NodeFS.symlinkSync(NodePath.join(outsideDir, "not-yet.txt"), NodePath.join(real, "dangling"));
+    NodeFS.symlinkSync(NodePath.join(real, "loop-b"), NodePath.join(real, "loop-a"));
+    NodeFS.symlinkSync(NodePath.join(real, "loop-a"), NodePath.join(real, "loop-b"));
     try {
       const { call } = (function () {
         const hooks = makeNoShellHooks(alias).install(undefined);
@@ -116,6 +120,10 @@ describe("Claude no-shell hooks", () => {
       expect(denied(await call(preToolUse("Write", { file_path: `${alias}/leak/x.md` })))).toBe(
         true,
       );
+      // A dangling symlink to a not-yet-existing outside file is followed and denied.
+      expect(denied(await call(preToolUse("Write", { file_path: `${real}/dangling` })))).toBe(true);
+      // A symlink loop fails closed.
+      expect(denied(await call(preToolUse("Write", { file_path: `${real}/loop-a` })))).toBe(true);
     } finally {
       NodeFS.rmSync(alias, { force: true });
       NodeFS.rmSync(real, { recursive: true, force: true });

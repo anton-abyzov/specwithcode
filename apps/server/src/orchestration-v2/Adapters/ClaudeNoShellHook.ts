@@ -35,18 +35,30 @@ const deny = (reason: string): HookOutput => ({
 
 /**
  * Resolves symlinks in the deepest existing ancestor of `absolute` and keeps
- * the not-yet-existing tail as-is. Keeps the comparison honest when the root
- * or the target sits behind a symlink (macOS `/var` -> `/private/var`, the
- * tool reporting realpath'd targets) and stops a symlink inside the root
- * from reaching outside it.
+ * the not-yet-existing tail as-is; a dangling symlink is followed to its
+ * (not-yet-existing) target, so a link inside the root cannot name a file
+ * the next write would create outside it. Throws on a symlink chain longer
+ * than plausible (a loop); the caller treats that as outside.
  */
-function canonicalize(absolute: string): string {
+function canonicalize(absolute: string, hops: number = 0): string {
+  if (hops > 40) throw new Error("symlink chain too long");
   let base = absolute;
   const tail: Array<string> = [];
   for (;;) {
     try {
       return nodePath.join(nodeFS.realpathSync.native(base), ...tail);
     } catch {
+      let linkTarget: string | null = null;
+      try {
+        if (nodeFS.lstatSync(base).isSymbolicLink()) linkTarget = nodeFS.readlinkSync(base);
+      } catch {
+        // Not present at all: keep walking to the parent.
+      }
+      if (linkTarget !== null)
+        return canonicalize(
+          nodePath.join(nodePath.resolve(nodePath.dirname(base), linkTarget), ...tail),
+          hops + 1,
+        );
       const parent = nodePath.dirname(base);
       if (parent === base) return nodePath.join(base, ...tail);
       tail.unshift(nodePath.basename(base));
@@ -57,10 +69,14 @@ function canonicalize(absolute: string): string {
 
 /** Whether `candidate`, resolved against `root`, stays at or below `root`. */
 function staysInside(root: string, candidate: string): boolean {
-  const canonicalRoot = canonicalize(nodePath.resolve(root));
-  const resolved = canonicalize(nodePath.resolve(root, candidate));
-  const relative = nodePath.relative(canonicalRoot, resolved);
-  return relative === "" || (!relative.startsWith("..") && !nodePath.isAbsolute(relative));
+  try {
+    const canonicalRoot = canonicalize(nodePath.resolve(root));
+    const resolved = canonicalize(nodePath.resolve(root, candidate));
+    const relative = nodePath.relative(canonicalRoot, resolved);
+    return relative === "" || (!relative.startsWith("..") && !nodePath.isAbsolute(relative));
+  } catch {
+    return false;
+  }
 }
 
 /** The path a write tool would touch; null when the input names none. */

@@ -9,7 +9,9 @@ import {
   ASSISTANT_ACCESS_OFF_MESSAGE,
   assertAssistantMayReadId,
   assistantMayReach,
+  NARROW_WORKER_THREADS_MESSAGE,
   NARROW_WORKER_TOOLS_MESSAGE,
+  refuseNarrowWorkerThreadControl,
   refuseNarrowWorkerTools,
 } from "./assistantAccess.ts";
 import * as ProjectService from "./ProjectService.ts";
@@ -101,5 +103,22 @@ describe("refuseNarrowWorkerTools", () => {
   it("fails closed for a worker whose project cannot be read", () => {
     const exit = Effect.runSyncExit(refuseNarrowWorkerTools(thread(narrow, true)));
     expect(Exit.isFailure(exit)).toBe(true);
+  });
+
+  it("refuses thread control to the same worker, with the thread message", () => {
+    const exit = Effect.runSyncExit(
+      refuseNarrowWorkerThreadControl(thread(narrow, true)).pipe(Effect.provide(projectsLayer)),
+    );
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(String(exit)).toContain(NARROW_WORKER_THREADS_MESSAGE);
+    expect(
+      Exit.isSuccess(
+        Effect.runSyncExit(
+          refuseNarrowWorkerThreadControl(thread(narrow, false)).pipe(
+            Effect.provide(projectsLayer),
+          ),
+        ),
+      ),
+    ).toBe(true);
   });
 });

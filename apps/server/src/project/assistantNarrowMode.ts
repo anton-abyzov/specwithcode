@@ -10,7 +10,7 @@ import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAss
 
 type NarrowModeThread = {
   readonly creationSource: string;
-  readonly lineage: { readonly relationshipToParent: "fork" | "subagent" | null };
+  readonly lineage?: { readonly relationshipToParent: "fork" | "subagent" | null } | undefined;
 };
 
 type NarrowModeProject = {
@@ -29,7 +29,7 @@ type NarrowModeProject = {
  * approved folders.
  */
 export function threadIsConversation(thread: NarrowModeThread): boolean {
-  return !(thread.lineage.relationshipToParent === "subagent" && thread.creationSource === "mcp");
+  return !(thread.lineage?.relationshipToParent === "subagent" && thread.creationSource === "mcp");
 }
 
 /**
