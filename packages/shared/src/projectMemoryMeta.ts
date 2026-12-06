@@ -110,9 +110,12 @@ export function memoryKindFromName(name: string): ProjectMemoryKind {
 export function memoryDay(value: string): string | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$/.exec(value.trim());
   if (!match) return null;
-  const day = `${match[1]}-${match[2]}-${match[3]}`;
-  const parsed = new Date(`${day}T00:00:00Z`);
-  return Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== day ? null : day;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1] ?? 0;
+  const dayOfMonth = Number(match[3]);
+  return dayOfMonth >= 1 && dayOfMonth <= days ? `${match[1]}-${match[2]}-${match[3]}` : null;
 }
 
 /** What a memory file says about itself. Never throws: a field it cannot read counts as absent. */

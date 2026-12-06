@@ -1,21 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { type KnowledgeDocument, openKnowledgeIndex } from "./knowledgeIndex.ts";
 
-const folders: string[] = [];
-afterEach(() => {
-  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
-});
-
-function open() {
-  const folder = mkdtempSync(join(tmpdir(), "knowledge-index-"));
-  folders.push(folder);
-  return openKnowledgeIndex(join(folder, "index.sqlite"), "project");
-}
+// A private in-memory database per test.
+const open = () => openKnowledgeIndex(":memory:", "project");
 
 const memory = (
   name: string,
