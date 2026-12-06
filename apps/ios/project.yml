@@ -63,8 +63,8 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         INFOPLIST_KEY_NSCameraUsageDescription: Scan the pairing QR code shown by SpecWithCode on your computer, and take photos you choose to attach to a message.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Connect to SpecWithCode on computers in your home or office network.
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: Dictate messages and talk to Percy by voice, also from Siri and CarPlay. With Built-in voice, audio stays on this iPhone when on-device recognition supports your language. With GPT-Live, it goes to OpenAI on your own key.
-        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Turns what you say into message text and voice turns with Percy, with Apple's speech recognition, on this iPhone when your language allows.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Dictate messages and talk to Persi by voice, also from Siri and CarPlay. With Built-in voice, audio stays on this iPhone when on-device recognition supports your language. With GPT-Live, it goes to OpenAI on your own key.
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Turns what you say into message text and voice turns with Persi, with Apple's speech recognition, on this iPhone when your language allows.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
         # SpecWithCode Connect. Public values, read from the environment when
@@ -111,7 +111,7 @@ targets:
         # Non-empty only in builds signed with Config/Connect.entitlements; turns push on.
         SWCCodeSignEntitlements: $(CODE_SIGN_ENTITLEMENTS)
         UIAppFonts: []
-  # The Live Activity of a voice turn with Percy (1690). Reads nothing shared yet.
+  # The Live Activity of a voice turn with Persi (1690). Reads nothing shared yet.
   SpecWithCodeVoiceActivity:
     type: app-extension
     platform: iOS
