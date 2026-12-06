@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  carriedKeys,
   createUnconfirmedSends,
   draftSendFingerprint,
   outgoingText,
@@ -49,8 +50,11 @@ describe("the ids of a send", () => {
   const setup = () => {
     const sends = createUnconfirmedSends<string>();
     let next = 0;
-    const identity = (text: string, carriesMore = false, key = "m5:thread-1") =>
-      sendIdentityFor({ sends, key, text, carriesMore, allocate: () => `id-${++next}` });
+    const identity = (
+      text: string,
+      carried: ReadonlyArray<string> | null = [],
+      key = "m5:thread-1",
+    ) => sendIdentityFor({ sends, key, text, carried, allocate: () => `id-${++next}` });
     return { identity };
   };
 
@@ -101,17 +105,64 @@ describe("the ids of a send", () => {
     expect(identity("Deploy it").ids).toBe("id-2");
   });
 
-  it("are new for a message with files, whose uploads are staged again", () => {
+  it("stay the same for an unanswered message sent again with the same files", () => {
     const { identity } = setup();
-    const first = identity("See the file", true);
+    const files = carriedKeys([{ id: "image-1" }, { id: "file-1" }]);
+    const first = identity("See the file", files);
     first.settle("unconfirmed");
-    expect(identity("See the file", true).ids).toBe("id-2");
+    // The restored draft holds the same attachments, and a space was typed.
+    const again = identity("See the file ", carriedKeys([{ id: "image-1" }, { id: "file-1" }]));
+    expect(again.ids).toBe(first.ids);
+    expect(again.reused).toBe(true);
+  });
+
+  it("are new when a file was added, removed or replaced before sending again", () => {
+    for (const next of [
+      [{ id: "image-1" }, { id: "file-2" }],
+      [{ id: "image-1" }],
+      [{ id: "image-2" }],
+      [],
+    ]) {
+      const { identity } = setup();
+      const first = identity("See the file", carriedKeys([{ id: "image-1" }]));
+      first.settle("unconfirmed");
+      const again = identity("See the file", carriedKeys(next));
+      expect(again.reused, JSON.stringify(next)).toBe(
+        next.length === 1 && next[0]!.id === "image-1",
+      );
+    }
+  });
+
+  it("stay the same with the same context cards and are new when a card changed", () => {
+    const { identity } = setup();
+    const card = { kind: "review", path: "src/a.ts", line: 4, text: "Rename this" };
+    const first = identity("Fix these", carriedKeys([card]));
+    first.settle("unconfirmed");
+    expect(identity("Fix these", carriedKeys([{ ...card }])).ids).toBe(first.ids);
+    // A card edited under the same id is another message.
+    const withId = { id: "card-1", ...card };
+    const second = identity("Fix those", carriedKeys([withId]));
+    second.settle("unconfirmed");
+    expect(identity("Fix those", carriedKeys([{ ...withId, text: "Rename that" }])).reused).toBe(
+      false,
+    );
+  });
+
+  it("are always new when what the message carries cannot be identified", () => {
+    const { identity } = setup();
+    const loop: Record<string, unknown> = {};
+    loop.self = loop;
+    expect(carriedKeys([loop])).toBeNull();
+    expect(carriedKeys([undefined])).toBeNull();
+    const first = identity("See this", null);
+    first.settle("unconfirmed");
+    expect(identity("See this", null).ids).toBe("id-2");
   });
 
   it("belong to one thread", () => {
     const { identity } = setup();
     identity("Deploy it").settle("unconfirmed");
-    expect(identity("Deploy it", false, "m5:thread-2").ids).toBe("id-2");
+    expect(identity("Deploy it", [], "m5:thread-2").ids).toBe("id-2");
   });
 
   it("keeps a bounded number of unanswered sends", () => {
