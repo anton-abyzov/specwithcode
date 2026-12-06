@@ -357,6 +357,17 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
       const conversation = makeThread({ now, worktreePath: null, projectId: personalProjectId });
       assert.deepEqual((yield* resolve(conversation)).noShell, { writableRoot: "/project-root" });
 
+      // A conversation bound to another checkout still writes only in the
+      // assistant's own folder; the checkout cannot widen the boundary.
+      const bound = makeThread({
+        now,
+        worktreePath: "/elsewhere/checkout",
+        projectId: personalProjectId,
+      });
+      const resolvedBound = yield* resolve(bound);
+      assert.equal(resolvedBound.cwd, "/elsewhere/checkout");
+      assert.deepEqual(resolvedBound.noShell, { writableRoot: "/project-root" });
+
       // A delegated worker keeps its shell and files.
       const worker = makeThread({
         now,

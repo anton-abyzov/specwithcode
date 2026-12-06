@@ -594,6 +594,32 @@ it.effect("refuses an agent launch of a narrow conversation on a non-enforcing p
       const launches = yield* ThreadLaunch.ThreadLaunchService;
       yield* launches.launch(agentLaunch("thread:launch:narrow-agent-kept"));
     }).pipe(Effect.provide(enforcing.layer));
+    // Even on the enforcing provider an agent's launch may not bind another
+    // checkout or make a worktree: the thread's folder would become the
+    // conversation's write boundary (1687 AC-05, round 8).
+    const boundCheckout = makeHarness({
+      project: narrowProject,
+      providers: [narrowProvider("claudeAgent")],
+    });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const error = yield* launches
+        .launch({
+          ...agentLaunch("thread:launch:narrow-agent-worktree"),
+          workspaceStrategy: {
+            type: "existing_worktree" as const,
+            worktreePath: "/elsewhere/checkout",
+          },
+        })
+        .pipe(Effect.flip);
+      assert.equal(error.operation, "resolve-project");
+      assert.include(String(error.cause), "cannot bind another checkout");
+      assert.equal(
+        yield* threads.getThreadShell(ThreadId.make("thread:launch:narrow-agent-worktree")),
+        null,
+      );
+    }).pipe(Effect.provide(boundCheckout.layer));
   }),
 );
 

@@ -354,7 +354,11 @@ export const layerFromProjectStore: Layer.Layer<
           responseStyle: projectOverrides?.responseStyle ?? settings.responseStyle,
           preferSpecWithCodeBrowser: settings.preferSpecWithCodeBrowser,
           manualWorktreesBlocked,
-          ...(narrow ? { noShell: { writableRoot: cwd } } : {}),
+          // The boundary is the assistant's own folder even when the thread
+          // carries another checkout, so a bound worktree never widens it.
+          ...(narrow
+            ? { noShell: { writableRoot: coordinatorProject?.workspaceRoot ?? cwd } }
+            : {}),
         });
       }),
     });

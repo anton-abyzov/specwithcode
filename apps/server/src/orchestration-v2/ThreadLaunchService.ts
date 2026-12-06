@@ -1248,6 +1248,16 @@ const make = Effect.gen(function* () {
           )(
             "This personal assistant's narrow mode holds only on providers that enforce it, so an agent's launch cannot start a conversation elsewhere. Leave the model choice out and keep the project's enforcing default, or ask the user to pick one.",
           );
+        // The write boundary of a narrow conversation is the assistant's own
+        // folder, so an agent's launch may not bind another checkout to the
+        // thread or make a worktree that would become that boundary.
+        if (input.workspaceStrategy.type !== "root")
+          return yield* mapError(
+            input,
+            "resolve-project",
+          )(
+            "This personal assistant writes files only inside its own folder, so an agent's launch cannot bind another checkout or make a worktree for a conversation. Leave the workspace choice out.",
+          );
       }
       // Reject an unknown repository before the thread exists, so the caller
       // sees why instead of a thread that fails during preparation.

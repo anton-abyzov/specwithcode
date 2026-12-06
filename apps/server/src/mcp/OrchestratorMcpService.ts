@@ -108,6 +108,7 @@ import {
   type ScheduledTask,
   type ScheduledTaskUpsertInput,
   type ServerProvider,
+  providerEnforcesNoShell,
   type ModelLane,
   type ProviderModelTiers,
   type TaskClass,
@@ -153,7 +154,11 @@ import * as ServerConfig from "../config.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import type { ProjectionRecordField } from "../orchestration-v2/ProjectionStore.ts";
 import { answeredCardByPerson } from "../orchestration-v2/messageSenderNote.ts";
-import { assistantMayReach } from "../project/assistantAccess.ts";
+import {
+  assistantMayReach,
+  NARROW_CONVERSATION_PROVIDER_MESSAGE,
+} from "../project/assistantAccess.ts";
+import { projectKeepsConversationsNarrow } from "../project/assistantNarrowMode.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import {
@@ -4533,6 +4538,13 @@ const make = Effect.gen(function* () {
                 hostDefault,
                 launch?.selection,
               );
+              // Threads this path creates are top-level conversations, not
+              // delegate_task workers: in a narrow project routing stays on
+              // providers that enforce the no-shell mode (1687 AC-05).
+              const narrowConversations = projectKeepsConversationsNarrow(latest);
+              const routingProviders = narrowConversations
+                ? providers.filter((provider) => providerEnforcesNoShell(provider.driver))
+                : providers;
               const { target: chosenTarget, routing } = yield* routeResolvedTarget({
                 project: latest,
                 parent,
@@ -4540,7 +4552,7 @@ const make = Effect.gen(function* () {
                 taskClass: request.taskClass,
                 taskLane: request.taskLane,
                 task: { text: request.prompt ?? "", title: request.title },
-                providers,
+                providers: routingProviders,
                 options: projectModelOptions(
                   workerProject,
                   request.target,
@@ -4550,7 +4562,7 @@ const make = Effect.gen(function* () {
                 baseline: yield* resolveTargetRechecking({
                   parent,
                   target: delegationTarget,
-                  providers,
+                  providers: routingProviders,
                   taskLane: request.taskLane,
                   modelTiers: yield* projectModelTiers(latest),
                 }),
@@ -4560,6 +4572,17 @@ const make = Effect.gen(function* () {
                 providers,
                 request.taskClass === "review",
               );
+              // Routing keeps a requested or preferred provider even when it
+              // is not in the list, so the final pick is held here too.
+              if (
+                narrowConversations &&
+                !providerEnforcesNoShell(
+                  providers.find(
+                    (provider) => provider.instanceId === target.modelSelection.instanceId,
+                  )?.driver,
+                )
+              )
+                return yield* failure("invalid_request", NARROW_CONVERSATION_PROVIDER_MESSAGE);
               const launchFallbackFrom = workerLaunchFallbackFrom(
                 launch,
                 delegationTarget !== request.target,
