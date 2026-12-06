@@ -49,6 +49,7 @@ import {
 } from "./BrowserExtensionSetup";
 import { SettingsSection, useRelativeTimeTick } from "./settingsLayout";
 import { isDefaultProfileName } from "../../onboarding/chromeRowState.logic";
+import { useMachineIdentities } from "../../studio/machineIdentity";
 
 /** Anchor for settings search. */
 export const BROWSER_EXTENSION_SECTION_ID = "chrome-browser-extension";
@@ -226,6 +227,8 @@ export function BrowserExtensionCard({
 
   const status = query.data;
   const profiles = status?.profiles ?? [];
+  const pendingPeerCount =
+    status?.peers?.filter((peer) => peer.state === "pending").length ?? 0;
   const storeUrl = status?.storeUrl ?? BROWSER_EXTENSION_STORE_URL;
   const pill =
     profiles.length > 0
@@ -334,6 +337,15 @@ export function BrowserExtensionCard({
                   <CircleAlertIcon className="size-3" />
                 )}
                 {pill.label}
+              </Badge>
+            )}
+            {pendingPeerCount > 0 && (
+              <Badge
+                variant="warning"
+                data-testid="browser-extension-pending-peers"
+                aria-label={`${pendingPeerCount} Chrome access requests need an answer`}
+              >
+                {pendingPeerCount} needs answer
               </Badge>
             )}
             <p className="text-sm text-muted-foreground">
@@ -445,6 +457,7 @@ function OtherMachines({
   onAnswer: (id: string, allow: boolean) => void;
 }) {
   const tx = useTx();
+  const identityOf = useMachineIdentities();
   if (peers.length === 0) return null;
   const answerButton = (peer: BrowserExtensionPeer, allow: boolean, label: string) => (
     <Button
@@ -468,7 +481,11 @@ function OtherMachines({
             className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
           >
             <span className="min-w-0">
-              <span className="font-medium">{peer.machine}</span>{" "}
+              <span className="font-medium">
+                {peer.environmentId
+                  ? identityOf(peer.environmentId, peer.machine).name
+                  : peer.machine}
+              </span>{" "}
               <span className="text-muted-foreground">
                 {peer.state === "pending"
                   ? `wants its threads to use Chrome on ${machine} · asked ${formatRelativeTimeLabel(peer.requestedAt)}`
@@ -476,7 +493,6 @@ function OtherMachines({
                     ? `can use Chrome on ${machine}`
                     : tx("was declined")}
               </span>
-              <span className="block text-xs text-muted-foreground">{`Signed in as ${peer.label}`}</span>
             </span>
             <span className="flex gap-2">
               {peer.state !== "allowed" && answerButton(peer, true, "Allow")}

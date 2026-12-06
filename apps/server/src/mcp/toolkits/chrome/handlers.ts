@@ -532,12 +532,13 @@ const requirePeer = (caller: ChromePeerInput["caller"]) =>
     });
     if (state === "allowed") return client;
     const here = extension.hub.machineName();
+    const where = `Settings \u203a Chrome on ${here}`;
     return yield* new BrowserExtensionToolError({
       code: "needs_approval",
       reason:
         state === "declined"
-          ? `The owner declined Chrome on ${here} for this machine. They can allow it in Settings › Chrome on ${here}.`
-          : `Chrome on ${here} waits for the owner to allow this machine: ask them to click Allow in Settings › Chrome on ${here}, then try again.`,
+          ? `The owner declined Chrome on ${here} for this machine. It is not allowed yet; ask the owner to Allow it in ${where}, then retry.`
+          : `Waiting for approval: Chrome on ${here} needs the owner to allow this machine in ${where}. The request is still pending; retry after Allow.`,
     });
   });
 
