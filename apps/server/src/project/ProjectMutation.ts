@@ -52,8 +52,8 @@ export const projectMutationOperation = Effect.fn("projectMutationOperation")(fu
       });
 
     case "project.update": {
-      // Which list a project sits in, how loudly it alerts and which files a copy
-      // treats as secrets are the person's choices; a temporary agent token cannot
+      // Which list a project sits in, how loudly it alerts, which files a copy treats
+      // as secrets and whether the personal assistant reaches it are the person's choices; a temporary agent token cannot
       // change them.
       const workspaceSettings =
         temporarySessionId === undefined || mutation.workspaceSettings === undefined
@@ -62,6 +62,8 @@ export const projectMutationOperation = Effect.fn("projectMutationOperation")(fu
               origin: _origin,
               notifications: _notifications,
               secretFiles: _secretFiles,
+              assistantAccess: _assistantAccess,
+              sharedOrWork: _sharedOrWork,
               ...rest
             }) => rest)(mutation.workspaceSettings);
       // Moving the folder keeps threads in place, confirms a different repository or

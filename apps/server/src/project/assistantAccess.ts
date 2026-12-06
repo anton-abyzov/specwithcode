@@ -1,0 +1,104 @@
+import {
+  OrchestratorMcpFailure,
+  type Project,
+  projectAssistantAccess,
+  type ProjectId,
+} from "@specweave-studio/contracts";
+import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+
+import * as ProjectService from "./ProjectService.ts";
+
+/**
+ * The per-project switch "Percy can read and send work here" (1687). Off, the
+ * personal assistant neither lists the project, reads its threads, routines or
+ * pull requests, nor routes to it. The person sets it in that project's
+ * settings; a project they marked shared or work starts off.
+ */
+type AccessProject = Pick<Project, "workspaceSettings">;
+
+export const assistantMayReach = (project: AccessProject): boolean =>
+  projectAssistantAccess(project.workspaceSettings);
+
+/** Never names the project: a switched-off project is not shown to the assistant at all. */
+export const ASSISTANT_ACCESS_OFF_MESSAGE =
+  'That project is switched off for the personal assistant: the user turned off "Percy can read and send work here" in its settings, or marked it a shared or work project. Only they can turn it on; tell them, and do not read it or start its work another way.';
+
+export const ASSISTANT_OTHER_PROJECT_MESSAGE =
+  "The personal assistant cannot change another project's settings, name or model rules. Route the user's request to that project with studio_project_route, or tell the user to change it in that project's settings.";
+
+/**
+ * Refuses when a personal assistant's thread reaches for a project that is
+ * switched off for it. Any other caller passes. Fails closed: when the
+ * caller's project cannot be read, a switched-off project stays closed.
+ */
+export const assertAssistantMayRead = Effect.fn("project.assertAssistantMayRead")(function* (
+  callerProjectId: ProjectId | undefined,
+  target: (AccessProject & Pick<Project, "id">) | undefined,
+) {
+  if (callerProjectId === undefined || target === undefined) return;
+  if (callerProjectId === target.id || assistantMayReach(target)) return;
+  const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
+  const caller = Option.isNone(projects)
+    ? null
+    : yield* projects.value.getById(callerProjectId).pipe(
+        Effect.map(Option.getOrUndefined),
+        Effect.orElseSucceed(() => null),
+      );
+  if (caller === null || (caller !== undefined && isPersonalAssistantProject(caller)))
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: ASSISTANT_ACCESS_OFF_MESSAGE,
+    });
+});
+
+const readProject = (projectId: ProjectId) =>
+  Effect.serviceOption(ProjectService.ProjectService).pipe(
+    Effect.flatMap((projects) =>
+      Option.isNone(projects)
+        ? Effect.succeed(null)
+        : projects.value.getById(projectId).pipe(
+            Effect.map(Option.getOrUndefined),
+            Effect.orElseSucceed(() => null),
+          ),
+    ),
+  );
+
+/**
+ * `assertAssistantMayRead` for a project known only by id. Fails closed: when
+ * the target cannot be read, an assistant caller is refused all the same.
+ */
+export const assertAssistantMayReadId = Effect.fn("project.assertAssistantMayReadId")(function* (
+  callerProjectId: ProjectId | undefined,
+  projectId: ProjectId | undefined,
+) {
+  if (callerProjectId === undefined || projectId === undefined || callerProjectId === projectId)
+    return;
+  const target = yield* readProject(projectId);
+  if (target != null) return yield* assertAssistantMayRead(callerProjectId, target);
+  const caller = yield* readProject(callerProjectId);
+  if (caller === null || isPersonalAssistantProject(caller))
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: ASSISTANT_ACCESS_OFF_MESSAGE,
+    });
+});
+
+/**
+ * Refuses a personal assistant's thread that changes another project. Its
+ * route trusts project titles and settings as the person's (1687), so the
+ * assistant, which reads mail and pages, must not be able to rewrite them.
+ * Fails closed when the caller's project cannot be read.
+ */
+export const refuseAssistantChangingOtherProject = Effect.fn(
+  "project.refuseAssistantChangingOtherProject",
+)(function* (callerProjectId: ProjectId | undefined, projectId: ProjectId) {
+  if (callerProjectId === undefined || callerProjectId === projectId) return;
+  const caller = yield* readProject(callerProjectId);
+  if (caller === null || (caller !== undefined && isPersonalAssistantProject(caller)))
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: ASSISTANT_OTHER_PROJECT_MESSAGE,
+    });
+});

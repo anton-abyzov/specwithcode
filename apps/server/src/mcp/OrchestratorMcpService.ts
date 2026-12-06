@@ -153,6 +153,7 @@ import * as ServerConfig from "../config.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import type { ProjectionRecordField } from "../orchestration-v2/ProjectionStore.ts";
 import { answeredCardByPerson } from "../orchestration-v2/messageSenderNote.ts";
+import { assistantMayReach } from "../project/assistantAccess.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import {
@@ -3390,8 +3391,30 @@ const make = Effect.gen(function* () {
               Effect.provideService(ProjectService.ProjectService, projects),
             ),
         );
+        // A personal assistant lists no routines of a project switched off for it (1687).
+        const callerProject =
+          parent === undefined || listed.length === 0
+            ? undefined
+            : Option.getOrUndefined(
+                yield* projects
+                  .getById(parent.thread.projectId)
+                  .pipe(Effect.orElseSucceed(() => Option.none())),
+              );
+        const visible =
+          callerProject === undefined || !isPersonalAssistantProject(callerProject)
+            ? listed
+            : yield* Effect.filter(listed, (task) =>
+                task.projectId === callerProject.id
+                  ? Effect.succeed(true)
+                  : projects.getById(task.projectId).pipe(
+                      Effect.map((found) =>
+                        Option.isSome(found) ? assistantMayReach(found.value) : false,
+                      ),
+                      Effect.orElseSucceed(() => false),
+                    ),
+              );
         return {
-          tasks: yield* Effect.forEach(listed, (task) =>
+          tasks: yield* Effect.forEach(visible, (task) =>
             summarizeScheduledTask(
               scope,
               // A legacy grant (the owner's own machines) keeps webhook URLs as before.

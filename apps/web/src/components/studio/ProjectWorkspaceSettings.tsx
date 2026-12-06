@@ -20,6 +20,7 @@ import type {
 import {
   PERSONAL_ASSISTANT_LABEL,
   ProjectEnvironmentEntryRef as ProjectEnvironmentEntryRefSchema,
+  projectAssistantAccess,
   projectWorkerMachineOrder,
   PROJECT_GOAL_MAX_LENGTH,
   PROJECT_INSTRUCTIONS_MAX_LENGTH,
@@ -213,6 +214,8 @@ export function ProjectWorkspaceSettings({
     snapshot.settings.environment ?? { additionalFolders: [], repositories: [] },
   );
   const [autoResume, setAutoResume] = useState(snapshot.settings.autoResume);
+  const [assistantAccess, setAssistantAccess] = useState(projectAssistantAccess(snapshot.settings));
+  const [sharedOrWork, setSharedOrWork] = useState(snapshot.settings.sharedOrWork === true);
   const [workerMachines, setWorkerMachines] = useState<ReadonlyArray<ProjectWorkerMachine>>(() =>
     projectWorkerMachineOrder(snapshot.settings, project.environmentId),
   );
@@ -346,6 +349,11 @@ export function ProjectWorkspaceSettings({
           instructions,
           coordinatorModelSelection: coordinator,
           autoResume,
+          // Sent only when changed, so a project keeps following the default until then.
+          ...(assistantAccess === projectAssistantAccess(snapshot.settings) &&
+          sharedOrWork === (snapshot.settings.sharedOrWork === true)
+            ? {}
+            : { assistantAccess, sharedOrWork }),
           ...(environmentEdited ? { environment } : {}),
           ...workerMachinesPatch(workerMachines),
         },
@@ -722,6 +730,43 @@ export function ProjectWorkspaceSettings({
                       "Threads stopped on a usage limit continue by themselves at the reset, including threads already waiting, unless you turned a thread's own auto-continue off. This never changes accounts or enables paid overage.",
                     )}
                   </p>
+                  {personal ? null : (
+                    <>
+                      <label className="project-checkbox">
+                        <input
+                          type="checkbox"
+                          checked={assistantAccess}
+                          disabled={disabled}
+                          onChange={(e) => change(setAssistantAccess, e.target.checked)}
+                        />
+                        Percy can read and send work here
+                      </label>
+                      <p className="project-muted">
+                        Your personal assistant may list this project, read its threads to report
+                        status and pass your requests to its coordinator. Off, it does neither. It
+                        never gets this project's files, and work here runs under this project's own
+                        permissions.
+                      </p>
+                      <label className="project-checkbox">
+                        <input
+                          type="checkbox"
+                          checked={sharedOrWork}
+                          disabled={disabled}
+                          onChange={(e) => {
+                            change(setSharedOrWork, e.target.checked);
+                            // Other people's text lives in a shared project: Percy stays out
+                            // until you turn it back on above.
+                            if (e.target.checked) setAssistantAccess(false);
+                          }}
+                        />
+                        Shared or work project
+                      </label>
+                      <p className="project-muted">
+                        Mark a project you share with other people or that belongs to your employer.
+                        Marking it turns Percy off here until you turn it on again.
+                      </p>
+                    </>
+                  )}
                   <ProjectWorkerMachines
                     choices={machineChoices}
                     list={workerMachines}
@@ -953,6 +998,8 @@ export function ProjectWorkspaceSettings({
                   setCoordinator(snapshot.settings.coordinatorModelSelection);
                   setWorker(undefined);
                   setAutoResume(snapshot.settings.autoResume);
+                  setAssistantAccess(projectAssistantAccess(snapshot.settings));
+                  setSharedOrWork(snapshot.settings.sharedOrWork === true);
                   setEnvironment(
                     snapshot.settings.environment ?? { additionalFolders: [], repositories: [] },
                   );

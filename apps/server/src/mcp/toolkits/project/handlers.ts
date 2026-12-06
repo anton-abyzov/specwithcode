@@ -61,6 +61,12 @@ import {
   routedSelection,
   withStartEffort,
 } from "../../../project/TaskRouting.ts";
+import {
+  assertAssistantMayRead,
+  assertAssistantMayReadId,
+  assistantMayReach,
+  refuseAssistantChangingOtherProject,
+} from "../../../project/assistantAccess.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import { confirmScratchHelper } from "./scratchHelper.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
@@ -159,6 +165,10 @@ const requestProjectAction = Effect.fn("mcp.requestProjectAction")(function* (in
   // Another machine's work asks only about projects its grant covers, as when it
   // reads or updates one; this does nothing for this machine's own threads.
   yield* assertProjectReadable(context, projectId);
+  // A personal assistant neither probes a switched-off project nor raises
+  // approval cards that change another project (1687).
+  yield* assertAssistantMayReadId(context.caller?.projectId, projectId);
+  yield* refuseAssistantChangingOtherProject(context.caller?.projectId, projectId);
   // The card names models the way this machine lists them, and a model it does
   // not list is refused before the user is asked. Another machine's work asks
   // only for a sign-in its grant allows, as when it sets a thread's model.
@@ -636,6 +646,10 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           code: "invalid_request",
           message: "The project was not found.",
         });
+      // A personal assistant neither reads a switched-off project's disk state
+      // nor opens a setup card in another project's coordinator thread (1687).
+      yield* assertAssistantMayRead(context.caller?.projectId, project);
+      yield* refuseAssistantChangingOtherProject(context.caller?.projectId, projectId);
       yield* assertProjectInGrant(yield* workGrantOf(context), project);
       const setupFolder = project.workspaceRoot;
       if (setupFolder === null)
@@ -1199,10 +1213,15 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       // The assistant is not a project: only its own threads see it, as themselves. A
       // project's threads and a caller with no project never list it.
       const ownProjectId = context.caller?.projectId;
+      // A project switched off for the assistant is not listed to its threads (1687).
+      const assistantCaller = snapshot.projects.some(
+        (project) => project.id === ownProjectId && isPersonalAssistantProject(project),
+      );
       const rows = snapshot.projects.filter(
         (project) =>
           project.deletedAt === null &&
           (!isPersonalAssistantProject(project) || project.id === ownProjectId) &&
+          (!assistantCaller || project.id === ownProjectId || assistantMayReach(project)) &&
           (work === undefined ||
             projectInGrant(work.grant.projects, work.grant.coordinatorEnvironmentId, project)),
       );
@@ -1245,6 +1264,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               : "capability_denied",
           message: `${PERSONAL_ASSISTANT_PRIVATE_MESSAGE} Another project or machine cannot read the personal assistant.`,
         });
+      yield* assertAssistantMayRead(context.caller?.projectId, result.value);
       const specweaveFolder = result.value.workspaceRoot;
       const specweaveState = yield* Effect.promise(() =>
         specweaveFolder === null
@@ -1288,7 +1308,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             });
         }
         const projects = yield* Project.ProjectService;
-        const work = yield* workGrantOf(yield* readCaller());
+        const createContext = yield* readCaller();
+        const work = yield* workGrantOf(createContext);
         // A named personal create can return private existing state. Refuse remote
         // work before either create path reaches a service or changes the machine.
         if (input.kind === "personal" && work !== undefined)
@@ -1419,6 +1440,10 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                 Option.match({ onNone: () => Effect.fail(unavailable()), onSome: Effect.succeed }),
               ),
             );
+          // The name bound an existing project's folder: a personal assistant
+          // reads it only when its switch is on (1687).
+          if (created.existing === true)
+            yield* assertAssistantMayRead(createContext.caller?.projectId, project);
           // A folder used as it is keeps its own remotes; only a new repository is published.
           const published =
             github === undefined || github === false || created.existing === true
@@ -1496,7 +1521,13 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                         existing,
                       )))
                     ? Effect.fail(projectFailure(error))
-                    : chatSafe({ ...existing, existing: true as const }),
+                    : // A project switched off for the assistant is not handed to it either.
+                      readCaller().pipe(
+                        Effect.flatMap((context) =>
+                          assertAssistantMayRead(context.caller?.projectId, existing),
+                        ),
+                        Effect.andThen(chatSafe({ ...existing, existing: true as const })),
+                      ),
                 ),
               ),
             ),

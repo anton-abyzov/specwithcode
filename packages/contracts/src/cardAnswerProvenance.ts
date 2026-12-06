@@ -75,6 +75,10 @@ const GMAIL_SEND_PREFIX = "gmail-send:";
 const PROJECT_ACTION_PREFIX = "project-action:";
 /** Cloud-delete confirm card ids (`chrome/cloudDeleteApproval.ts`, 1679). */
 const CLOUD_DELETE_PREFIX = "cloud-delete:";
+/** Route confirm card ids (`project/routeApproval.ts` in the server, 1687). */
+const PROJECT_ROUTE_PREFIX = "project-route:";
+/** The route confirm card's decline (`DECLINE_LABEL` in `project/routeApproval.ts`). */
+export const PROJECT_ROUTE_DECLINE = "Don't send";
 /** The cloud-delete card's decline (`DECLINE_LABEL` in `chrome/cloudDeleteApproval.ts`). */
 export const CLOUD_DELETE_DECLINE = "Don't";
 /** The Gmail-send card's decline (`SKIP_LABEL` in `google/sendApproval.ts`). */
@@ -103,13 +107,20 @@ export const isProjectActionCard = (requestId: string): boolean =>
 export const isCloudDeleteCard = (requestId: string): boolean =>
   baseCardRequestId(requestId).startsWith(CLOUD_DELETE_PREFIX);
 
+/** A personal assistant's route confirm card (1687), also as an update reopened it. */
+export const isProjectRouteCard = (requestId: string): boolean =>
+  baseCardRequestId(requestId).startsWith(PROJECT_ROUTE_PREFIX);
+
 /**
  * A question card only a person may accept (1550 AC-03): any answer other
  * than its decline needs the person. The server's gate and the web card use
  * this same rule.
  */
 export const isPersonOnlyQuestionCard = (requestId: string): boolean =>
-  isProjectActionCard(requestId) || isGmailSendCard(requestId) || isCloudDeleteCard(requestId);
+  isProjectActionCard(requestId) ||
+  isGmailSendCard(requestId) ||
+  isCloudDeleteCard(requestId) ||
+  isProjectRouteCard(requestId);
 
 /** Whether one answer value is a person-only question card's decline. */
 export const isPersonOnlyQuestionDecline = (requestId: string, value: unknown): boolean =>
@@ -117,4 +128,6 @@ export const isPersonOnlyQuestionDecline = (requestId: string, value: unknown): 
     ? value === GMAIL_SEND_DECLINE
     : isCloudDeleteCard(requestId)
       ? value === CLOUD_DELETE_DECLINE
-      : typeof value === "string" && value.startsWith(PROJECT_ACTION_DECLINE);
+      : isProjectRouteCard(requestId)
+        ? value === PROJECT_ROUTE_DECLINE
+        : typeof value === "string" && value.startsWith(PROJECT_ACTION_DECLINE);

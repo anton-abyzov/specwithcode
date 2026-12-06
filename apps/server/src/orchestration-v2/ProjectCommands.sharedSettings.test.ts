@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
   DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+  projectAssistantAccess,
   EnvironmentId,
   EventId,
   ThreadId,
@@ -461,5 +462,36 @@ describe("personal link bindings pass the ownership rules", () => {
         },
       }),
     );
+  });
+});
+
+describe("shared or work project (1687 AC-04)", () => {
+  const settingsAfter = (fields: Partial<ProjectWorkspacePatch>, before: object) => {
+    const result = plan(
+      update({ workspaceSettings: patch(fields) }),
+      row(personalSettings({ kind: "code", ...before })),
+    );
+    if (Result.isFailure(result)) assert.fail(`rejected: ${String(result.failure.message)}`);
+    return (Result.getOrThrow(result).payload as { workspaceSettings: ProjectWorkspaceSettings })
+      .workspaceSettings;
+  };
+
+  it("drops an earlier 'on' when the project is marked shared or work", () => {
+    const after = settingsAfter({ sharedOrWork: true }, { assistantAccess: true });
+    assert.equal(after.sharedOrWork, true);
+    assert.isFalse("assistantAccess" in after);
+    assert.isFalse(projectAssistantAccess(after));
+  });
+
+  it("keeps the person's own choice sent with the mark, and one made after it", () => {
+    assert.isTrue(
+      projectAssistantAccess(settingsAfter({ sharedOrWork: true, assistantAccess: true }, {})),
+    );
+    assert.isTrue(
+      projectAssistantAccess(
+        settingsAfter({ sharedOrWork: true }, { sharedOrWork: true, assistantAccess: true }),
+      ),
+    );
+    assert.isTrue(projectAssistantAccess(settingsAfter({ goal: "x" }, { assistantAccess: true })));
   });
 });

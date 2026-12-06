@@ -136,6 +136,20 @@ export const PROJECT_SETTINGS_SEARCH_ROWS: readonly ProjectSettingsSearchRow[] =
     searchTerms: ["resume quota limit stop auto-continue recovery"],
   },
   {
+    id: "project-assistant-access",
+    title: "Percy can read and send work here",
+    tab: "general",
+    anchors: ["Percy can read and send work here"],
+    searchTerms: ["personal assistant percy access route status reach project switch"],
+  },
+  {
+    id: "project-shared-or-work",
+    title: "Shared or work project",
+    tab: "general",
+    anchors: ["Shared or work project"],
+    searchTerms: ["shared work employer team personal assistant percy access"],
+  },
+  {
     id: "project-worker-machine",
     title: "Machines for workers",
     tab: "general",
