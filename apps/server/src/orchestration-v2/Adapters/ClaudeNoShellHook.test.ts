@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off
 import type { HookInput } from "@anthropic-ai/claude-agent-sdk";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
