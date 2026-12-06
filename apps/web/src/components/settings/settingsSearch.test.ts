@@ -443,8 +443,8 @@ describe("searchSettings", () => {
   });
 
   it.each([
-    ["default model", "default-model", "/settings/general"],
-    ["new threads", "new-threads", "/settings/general"],
+    ["default model", "default-model", "/settings/agents"],
+    ["new threads", "new-threads", "/settings/threads"],
     ["agent browser access", "agent-browser-access", "/settings/integrations"],
     ["automatically pull", "automatic-pull", "/settings/source-control"],
     ["automatic pull", "automatic-pull", "/settings/source-control"],
@@ -648,9 +648,9 @@ describe("settings sidebar scope", () => {
   });
 
   it("opens project-overridable rows on the Project page while a project is picked", () => {
-    const model = { id: "default-model", to: "/settings/general" } as const;
-    expect(settingsSearchDestination(model, {})).toBe("/settings/general");
-    expect(settingsSearchDestination(model, { machine: "m1" })).toBe("/settings/general");
+    const model = { id: "default-model", to: "/settings/agents" } as const;
+    expect(settingsSearchDestination(model, {})).toBe("/settings/agents");
+    expect(settingsSearchDestination(model, { machine: "m1" })).toBe("/settings/agents");
     expect(settingsSearchDestination(model, { project: "p" })).toBe("/settings/projects");
     expect(
       settingsSearchDestination({ id: "word-wrap", to: "/settings/appearance" }, { project: "p" }),

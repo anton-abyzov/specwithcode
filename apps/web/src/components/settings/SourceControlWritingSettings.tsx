@@ -1,3 +1,4 @@
+import { useMixedSwitch } from "./useMixedSwitch";
 import { useTx } from "../../i18n";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
@@ -85,6 +86,9 @@ export function SourceControlWritingSettingsSection() {
   const modeMixed = styleFieldMixed("mode");
   const instructionsMixed = styleFieldMixed("customInstructions");
   const templatesMixed = styleFieldMixed("followChangeRequestTemplates");
+  const templatesWords = useMixedSwitch(
+    (c) => c.sourceControlWritingStyle.followChangeRequestTemplates,
+  );
   const writingStyleMixed = modeMixed || instructionsMixed;
   const mixedWriterModel = useScopedSettingsMixed(["sourceControlWriterModelSelection"]);
   const customInstructionsRef = useRef<HTMLTextAreaElement>(null);
@@ -102,6 +106,9 @@ export function SourceControlWritingSettingsSection() {
   );
   const defaultModelSelection = resolveAppModelSelectionState(settings, textGenerationProviders);
   const usesDedicatedModel = settings.sourceControlWriterModelSelection !== null;
+  const writerWords = useMixedSwitch(
+    (candidate) => candidate.sourceControlWriterModelSelection !== null,
+  );
   const activeSelection = resolveAppModelSelectionState(
     {
       ...settings,
@@ -273,6 +280,7 @@ export function SourceControlWritingSettingsSection() {
         control={
           <Switch
             mixed={templatesMixed}
+            mixedWords={templatesWords}
             checked={templatesMixed ? false : style.followChangeRequestTemplates}
             onCheckedChange={(checked) =>
               updateSettings({
@@ -341,7 +349,9 @@ export function SourceControlWritingSettingsSection() {
                 />
               ) : null}
               <Switch
-                checked={usesDedicatedModel}
+                mixed={writerWords !== null}
+                mixedWords={writerWords}
+                checked={writerWords !== null ? false : usesDedicatedModel}
                 disabled={!usesDedicatedModel && !canEnableDedicatedModel}
                 onCheckedChange={(checked) =>
                   updateSettings({

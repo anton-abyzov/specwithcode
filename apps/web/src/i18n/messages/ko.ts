@@ -113,7 +113,7 @@ export const ko: Messages = {
   "wizard.access.keepSupervised": "감독 유지",
   "wizard.access.keepCurrent": "현재 권한 유지",
   "wizard.access.saving": "저장 중…",
-  "wizard.access.askedOnce": "한 번만 묻습니다. 설정 > 일반에서 바꿀 수 있습니다.",
+  "wizard.access.askedOnce": "한 번만 묻습니다. 설정 > 프로젝트 > 스레드에서 바꿀 수 있습니다.",
   "wizard.access.saveFailed": "전체 권한이 저장되지 않았습니다. 연결을 확인하고 다시 시도하세요.",
   "wizard.access.calloutTitle": "추천: 전체 권한",
   "wizard.access.calloutIntroSupervised":
@@ -126,9 +126,9 @@ export const ko: Messages = {
   "wizard.access.close": "닫기",
   "wizard.access.onTitle": "전체 권한이 켜졌습니다",
   "wizard.access.onDescription":
-    "이 채팅과 새 채팅에 적용됩니다. 메시지 입력란이나 설정 > 일반에서 바꿀 수 있습니다.",
+    "이 채팅과 새 채팅에 적용됩니다. 메시지 입력란이나 설정 > 프로젝트 > 스레드에서 바꿀 수 있습니다.",
   "wizard.access.undo": "실행 취소",
-  "wizard.access.undoFailed": "실행 취소하지 못했습니다. 설정 > 일반에서 바꾸세요.",
+  "wizard.access.undoFailed": "실행 취소하지 못했습니다. 설정 > 프로젝트 > 스레드에서 바꾸세요.",
 
   "update.downloadFailed": "업데이트를 다운로드하지 못했습니다",
   "update.startFailed": "업데이트 다운로드를 시작하지 못했습니다",

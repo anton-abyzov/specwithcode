@@ -78,7 +78,7 @@ export function GooglePercyAccessSection(props: GooglePercyAccessSectionProps) {
             <Button
               size="xs"
               variant="outline"
-              render={<Link to="/settings/general" hash="percy-shared" />}
+              render={<Link to="/settings/percy" hash="percy-shared" />}
             >
               {tx("Manage Percy sharing")}
             </Button>

@@ -12,7 +12,7 @@ import type {
   PersonalShareStatus,
 } from "@specweave-studio/contracts";
 
-/** The switch's anchor in Settings > General; the sidebar offer links to it. */
+/** The switch's anchor in Settings > Percy; the sidebar offer links to it. */
 export const PERCY_SHARED_SETTING_ID = "percy-shared";
 
 /** What the switch does, shown under it. */
@@ -92,7 +92,7 @@ export function shareAccessBlockedText(
       };
     case "no-machine":
       return {
-        text: "This window has no machine of its own. Open SpecWithCode on a machine and turn it on in Settings > General there.",
+        text: "This window has no machine of its own. Open SpecWithCode on a machine and turn it on in Settings > Percy there.",
       };
   }
 }
