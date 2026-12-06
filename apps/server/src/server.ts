@@ -1009,7 +1009,12 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Effect.all([AideBriefingSetup.start, GoogleSendApproval.startSendApprovalCleanup], {
       discard: true,
     }),
-  ).pipe(Layer.provideMerge(GoogleAccountService.layer.pipe(Layer.provide(GoogleApi.layer)))),
+  ).pipe(
+    Layer.provideMerge(GoogleAccountService.layer.pipe(Layer.provide(GoogleApi.layer))),
+    Layer.provide(ThreadManagementService.layer),
+    Layer.provide(ProjectionStoreV2.layer),
+    Layer.provide(RuntimeLayer.layerEventSink),
+  ),
   // Subscribes to `account.rate-limits.updated` so usage bars track live
   // telemetry instead of waiting for the next status probe.
   ProviderUsageLimitsIngestion.layer,
