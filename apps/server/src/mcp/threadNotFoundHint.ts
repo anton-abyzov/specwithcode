@@ -22,7 +22,7 @@ const COPY_EXACTLY =
 const FOREIGN_SESSION_ID = /^(session|cmsg)_[0-9A-Za-z]{10,}$/;
 
 const foreignSessionMessage = (threadId: string) =>
-  `${threadId} is a Claude projects or Claude Code session or message ID, not a SpecWithCode thread. SpecWithCode has no transport to those sessions, and signing in to Claude in a browser will not connect one. Get what you need from the work's own record instead (the pull request, commits, CI or a saved receipt), or ask the user once to relay it. Do not open a browser or start another worker to reach it.`;
+  `${threadId} is a Claude projects or Claude Code session or message ID, not a SpecWithCode thread. SpecWithCode has no transport to those sessions, and signing in to Claude in a browser will not connect one. Get what you need from the work's own record instead (the pull request, commits, CI or a saved receipt). If it is not there, go on without it and say so in your result. Do not open a browser or start another worker to reach it.`;
 
 /**
  * A project lists `project-coordinator:<project>` for each linked copy before

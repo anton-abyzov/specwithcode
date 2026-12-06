@@ -45,6 +45,23 @@ describe("orchestrator MCP tool guidance", () => {
     }
   });
 
+  it("never sends a review round or another process step to the user (1672)", () => {
+    const delegate = DelegateTaskTool.description ?? "";
+    const ask = OrchestratorToolkit.tools.ask_user.description ?? "";
+    assert.include(delegate, "never ask the user to approve a review");
+    assert.notMatch(delegate, /owner's call|ask them with ask_user|person's own message/iu);
+    assert.include(ask, "Never ask them to approve a process step you can take yourself");
+    assert.include(ask, "another review round");
+    assert.include(ask, "merging a green pull request");
+    assert.include(ask, "discarding work that exists nowhere else");
+    // No tool description pairs a review round with asking a person for it.
+    for (const tool of Object.values(OrchestratorToolkit.tools)) {
+      const text = (tool as { description?: string }).description ?? "";
+      assert.notMatch(text, /round[^.]*\bis the (owner|user)'s call/iu, tool.name);
+      assert.notMatch(text, /ask (the owner|the user|them)[^.]*\b(review|round)[^.]*approv/iu);
+    }
+  });
+
   it("directs subagent requests to delegation instead of ordinary threads", () => {
     assert.include(DelegateTaskTool.description ?? "", "a coordinator's child is a worker");
     assert.include(DelegateTaskTool.description ?? "", "cross-provider");

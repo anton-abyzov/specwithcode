@@ -1209,8 +1209,8 @@ describe("OrchestratorMcpService review rounds", () => {
   });
   const requestId = RuntimeRequestId.make("ask-user:round-4");
   const answerMessageId = questionAnswerMessageId(requestId);
-  const cardAnswer = (presence: "person" | "code") => ({
-    subagents: [earlierRound(1), earlierRound(2), earlierRound(3)],
+  const cardAnswer = (presence: "person" | "code", earlier = 3) => ({
+    subagents: Array.from({ length: earlier }, (_, index) => earlierRound(index + 1)),
     userMessageId: answerMessageId,
     messages: [
       {
@@ -1244,12 +1244,24 @@ describe("OrchestratorMcpService review rounds", () => {
       })
       .pipe(Effect.result);
 
-  it.effect("refuses round 4 when an agent answered the owner's card", () =>
+  it.effect("runs round 4 with no person involved (1672)", () =>
     run({ parent: cardAnswer("code") }, (service, dispatched) =>
       Effect.gen(function* () {
         const result = yield* delegateRound4(service);
+        assert.isTrue(Result.isSuccess(result));
+        assert.equal((yield* delegated(dispatched)).type, "delegated_task.request");
+      }),
+    ),
+  );
+
+  it.effect("stops by itself at the loop ceiling, without naming the owner", () =>
+    run({ parent: cardAnswer("code", 6) }, (service, dispatched) =>
+      Effect.gen(function* () {
+        const result = yield* delegateRound4(service);
         assert.isTrue(Result.isFailure(result));
-        assert.include(JSON.stringify(result), "round 4 is the owner's call");
+        const text = JSON.stringify(result);
+        assert.include(text, "already ran 6 rounds on a standard change");
+        assert.notMatch(text, /owner|ask_user|approv/iu);
         assert.isUndefined(
           (yield* Ref.get(dispatched)).find((command) => command.type === "delegated_task.request"),
         );
@@ -1257,8 +1269,8 @@ describe("OrchestratorMcpService review rounds", () => {
     ),
   );
 
-  it.effect("runs round 4 when the owner answered the card", () =>
-    run({ parent: cardAnswer("person") }, (service, dispatched) =>
+  it.effect("runs one round past the ceiling when a person's own message started the run", () =>
+    run({ parent: cardAnswer("person", 6) }, (service, dispatched) =>
       Effect.gen(function* () {
         const result = yield* delegateRound4(service);
         assert.isTrue(Result.isSuccess(result));

@@ -1,8 +1,9 @@
 /**
  * How risky a change under review is, from its changed files, and how many
- * review rounds an agent may start on its own for each tier. Most work ships
- * in one or two rounds; later rounds pay off on auth, security, fleet sync
- * and migrations, and almost never on documentation.
+ * review rounds a branch gets for each tier. Most work ships in one or two
+ * rounds; later rounds pay off on auth, security, fleet sync and migrations,
+ * and almost never on documentation. Every round below the ceiling starts
+ * with no person involved; the ceiling only stops a loop (reviewRounds.ts).
  *
  * @module reviewRisk
  */
@@ -10,17 +11,17 @@
 export type ReviewRiskTier = "docs" | "standard" | "high";
 
 export interface ReviewRoundCap {
-  /** Rounds that start with no condition. */
-  readonly soft: number;
-  /** Rounds an agent may start at all; the next one is the owner's call. */
-  readonly hard: number;
+  /** Rounds such a change usually needs. Guidance in briefs; nothing is refused at it. */
+  readonly usual: number;
+  /** Rounds after which the branch's review stops by itself: a loop guard, never a question for a person. */
+  readonly ceiling: number;
 }
 
-/** Automatic rounds per tier. Between `soft` and `hard` a round needs a reason (reviewRounds.ts). */
+/** Rounds per tier. Every round below `ceiling` starts automatically (reviewRounds.ts). */
 export const REVIEW_ROUND_CAPS: Record<ReviewRiskTier, ReviewRoundCap> = {
-  docs: { soft: 1, hard: 2 },
-  standard: { soft: 2, hard: 3 },
-  high: { soft: 4, hard: 4 },
+  docs: { usual: 1, ceiling: 4 },
+  standard: { usual: 2, ceiling: 6 },
+  high: { usual: 4, ceiling: 8 },
 };
 
 export const REVIEW_RISK_LABELS: Record<ReviewRiskTier, string> = {

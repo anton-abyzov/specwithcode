@@ -327,18 +327,22 @@ conversations; it does not reopen a completed task. There is no task-level follo
 API for preserving the same reviewer session.
 
 Review rounds are counted per branch: a recorded review counts when its commit is on the
-branch under review, so the pull requests of one increment each have their own count. The
-number of rounds an agent may start on its own follows the changed files:
+branch under review, so the pull requests of one increment each have their own count. Every
+round starts automatically; no agent asks a person to approve a review, a re-review or
+another round. The changed files set how many rounds a change usually needs and where a
+review that does not converge stops by itself:
 
-| Change                                                   | Automatic rounds                                                    |
-| -------------------------------------------------------- | ------------------------------------------------------------------- |
-| Documentation, copy and increment files only             | 1; a second only after a `fix first` verdict                        |
-| A standard change                                        | 2; a third only when the last report has a critical or high finding |
-| Auth, security, crypto, fleet sync, grants or migrations | 4                                                                   |
+| Change                                                   | Usual rounds | Stops by itself after |
+| -------------------------------------------------------- | ------------ | --------------------- |
+| Documentation, copy and increment files only             | 1            | 4                     |
+| A standard change                                        | 2            | 6                     |
+| Auth, security, crypto, fleet sync, grants or migrations | 4            | 8                     |
 
-A commit that already has a recorded review is not reviewed again. Past these limits
-`delegate_task` refuses the round unless a person's own message started the turn. Rounds
-after the first read only the change since the last reviewed commit.
+A commit that already has a recorded review is not reviewed again: commit the fixes first.
+At the stop `delegate_task` refuses and tells the agent to settle the findings itself or end
+its turn with them in its result for its coordinator. A run started by the project
+coordinator's message, or by a person's own, may start one more round. Rounds after the
+first read only the change since the last reviewed commit.
 
 Before a reviewer is picked, usage is read again for reviewer-order entries whose reading is
 stale or failed, waiting at most 4 seconds. An entry whose stale reading showed room (under
