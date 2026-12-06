@@ -68,8 +68,11 @@ export interface CoordinatorAttention {
   readonly reason: "approval" | "input" | "plan" | "held" | "failed";
   /** What the page says about it. */
   readonly message: string;
-  /** The button that opens the coordinator's own page. */
-  readonly action: string;
+  /**
+   * The button that opens the coordinator's own page; null while there is
+   * nothing behind it to open (a question that has not loaded yet).
+   */
+  readonly action: string | null;
 }
 
 const ACTIVE_RUNTIME_STATUSES: ReadonlySet<string> = new Set([
@@ -83,6 +86,11 @@ export function coordinatorAttention(
   coordinator: {
     readonly hasPendingApprovals: boolean;
     readonly hasPendingUserInput: boolean;
+    /**
+     * The thread's summary reports a question whose card this page does not
+     * hold yet. A button would open an empty list, so none is offered.
+     */
+    readonly questionLoading?: boolean;
     readonly hasActionableProposedPlan: boolean;
     readonly runtime: { readonly status: string } | null;
     /** Messages waiting in the coordinator's held queue; absent when none. */
@@ -95,6 +103,12 @@ export function coordinatorAttention(
       reason: "approval",
       message: "The coordinator is waiting for your approval.",
       action: "Review the request",
+    };
+  if (coordinator.hasPendingUserInput && coordinator.questionLoading === true)
+    return {
+      reason: "input",
+      message: "The coordinator asked you a question. Loading it…",
+      action: null,
     };
   if (coordinator.hasPendingUserInput)
     return {

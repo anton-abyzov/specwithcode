@@ -954,9 +954,11 @@ export function CoordinatorConversation({
             <p>
               <strong>{attention.message}</strong>
             </p>
-            <Button variant="outline" size="sm" className="mt-2" onClick={onOpenCoordinatorPage}>
-              {attention.action}
-            </Button>
+            {attention.action !== null && (
+              <Button variant="outline" size="sm" className="mt-2" onClick={onOpenCoordinatorPage}>
+                {attention.action}
+              </Button>
+            )}
           </div>
         )}
         {failure && (

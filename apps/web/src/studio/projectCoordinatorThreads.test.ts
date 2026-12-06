@@ -61,6 +61,21 @@ describe("coordinatorAttention", () => {
       "failed",
     );
   });
+  it("offers no button for a question that has not loaded", () => {
+    expect(
+      coordinatorAttention(coordinator({ hasPendingUserInput: true, questionLoading: true })),
+    ).toEqual({
+      reason: "input",
+      message: "The coordinator asked you a question. Loading it…",
+      action: null,
+    });
+    expect(
+      coordinatorAttention(coordinator({ hasPendingUserInput: true, questionLoading: false }))
+        ?.action,
+    ).toBe("Answer the coordinator");
+    // Nothing is asked: a missing card alone raises no notice.
+    expect(coordinatorAttention(coordinator({ questionLoading: true }))).toBeNull();
+  });
   it("says when messages to the coordinator wait in a held queue", () => {
     expect(coordinatorAttention(coordinator({ heldQueuedCount: 2 }))).toEqual({
       reason: "held",

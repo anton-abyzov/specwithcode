@@ -40,6 +40,7 @@ public enum ThreadReducer {
       next.runtimeRequests = upsert(next.runtimeRequests, request)
     case let .turnItem(item):
       if partialTimeline, !projection.turnItems.contains(where: { $0.id == item.id }),
+         !isOpenRequestCard(projection, item),
          shouldDropMissingPartialItem(projection, item, latestLocalTurnOrdinal: latestLocalTurnOrdinal) {
         return projection
       }
@@ -90,6 +91,23 @@ public enum ThreadReducer {
 
   static func oldestLocalOrdinal(_ rows: [ProjectedTurnItem]) -> Int? {
     rows.filter { $0.visibility == .local }.map(\.item.ordinal).min()
+  }
+
+  /// A question or approval card that still waits on the person: its request says so, and a card
+  /// that arrives before its request is judged by its own status. Such a card can be recorded on
+  /// an earlier turn than the newest one (a card an update closed is asked again on the turn that
+  /// asked), so a partial timeline must not take it for history outside its window.
+  static func isOpenRequestCard(_ projection: ThreadProjection, _ item: TurnItem) -> Bool {
+    let requestId: String
+    switch item.content {
+    case let .userInputRequest(card): requestId = card.requestId
+    case let .approvalRequest(card): requestId = card.requestId
+    default: return false
+    }
+    if let request = projection.runtimeRequests.first(where: { $0.id == requestId }) {
+      return request.status.rawValue == "pending"
+    }
+    return ["idle", "pending", "running", "waiting"].contains(item.status.rawValue)
   }
 
   static func shouldDropMissingPartialItem(_ projection: ThreadProjection, _ item: TurnItem, latestLocalTurnOrdinal: Int?) -> Bool {

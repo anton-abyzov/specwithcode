@@ -1586,6 +1586,9 @@ export function ProjectWorkspaceSurface({
       ? {
           ...coordinator,
           hasPendingUserInput: obsoleteQuestionAttention ? false : coordinator.hasPendingUserInput,
+          // The summary runs ahead of the detail: say so instead of offering a
+          // button that opens a list with nothing in it (1676).
+          questionLoading: coordinatorQuestion === null,
         }
       : null,
   );
@@ -1598,7 +1601,7 @@ export function ProjectWorkspaceSurface({
   const chipOpens =
     attention?.reason === "input" && answersInChat
       ? "answer"
-      : attention && attention.reason !== "failed"
+      : attention && attention.reason !== "failed" && attention.action !== null
         ? "coordinator-review"
         : "conversation";
   const openCoordinatorPage = useCallback(() => {
@@ -2309,7 +2312,7 @@ export function ProjectWorkspaceSurface({
                                   ? ", answer Percy's question in the message box"
                                   : ", answer the coordinator's question in the message box"
                                 : attention && chipOpens === "coordinator-review"
-                                  ? `, ${attention.action.toLowerCase()} here`
+                                  ? `, ${(attention.action ?? "").toLowerCase()} here`
                                   : machinePrivate
                                     ? ", show Percy's latest message"
                                     : ", show the coordinator's latest message"}

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
+  type OrchestrationV2RuntimeRequest,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   MessageId,
@@ -11,12 +12,14 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   TurnItemId,
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { applyOrchestrationV2ProjectionEvent } from "./orchestrationV2Projection.ts";
+import { derivePendingThreadRequests, pendingQuestionsNeedHydration } from "./threadRequests.ts";
 
 const now = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
 const threadId = ThreadId.make("thread-reducer");
@@ -370,4 +373,139 @@ it("does not scan every row against every run for a streaming item update", () =
   expect(next?.visibleTurnItems.at(-1)?.item).toBe(payload);
   expect(next?.visibleTurnItems[0]).toBe(projection.visibleTurnItems[0]);
   expect(runReads).toBeLessThanOrEqual(100);
+});
+
+// A long thread's window holds only its recent turns. A card a service update
+// closed is asked again on the turn that first asked, which can be an earlier
+// one (1676): run 808's card arrives while run 809's items are loaded.
+describe("open request cards in a partial timeline", () => {
+  const partial = { partialTimeline: true, latestLocalTurnOrdinal: 809_000_004 } as const;
+  const requestId = RuntimeRequestId.make("update-reopen:ask-user:thread-reducer:approval");
+  const loaded = [
+    commandItem("run-809-a", "done", 809_000_001),
+    commandItem("run-809-b", "done", 809_000_004),
+  ];
+  const windowed = {
+    ...emptyProjection,
+    runs: [run],
+    turnItems: loaded,
+    visibleTurnItems: loaded.map((item, position) => ({
+      item,
+      position,
+      visibility: "local" as const,
+      sourceThreadId: threadId,
+      sourceItemId: item.id,
+    })),
+  } as OrchestrationV2ThreadProjection;
+  const request = (
+    status: OrchestrationV2RuntimeRequest["status"],
+  ): OrchestrationV2RuntimeRequest => ({
+    id: requestId,
+    nodeId: NodeId.make("node:update-reopen"),
+    providerTurnId: null,
+    nativeRequestRef: null,
+    kind: "user_input",
+    status,
+    responseCapability: { type: "message" },
+    createdAt: now,
+    resolvedAt: status === "pending" ? null : now,
+    ...(status === "resolved" ? { answers: { q1: "Approve final review" } } : {}),
+  });
+  const card = (
+    status: OrchestrationV2TurnItem["status"] = "waiting",
+  ): OrchestrationV2TurnItem => ({
+    ...commandItem("turn-item:update-reopen", "", 808_000_027),
+    status,
+    completedAt: null,
+    type: "user_input_request",
+    requestId,
+    responseMode: "message",
+    questions: [
+      {
+        id: "q1",
+        header: "Short pay page",
+        question: "Approve the final re-review?",
+        options: [{ label: "Approve final review", description: "Proceed." }],
+      },
+    ],
+  });
+  const apply = (
+    projection: OrchestrationV2ThreadProjection | null,
+    type: "runtime-request.updated" | "turn-item.updated",
+    payload: unknown,
+  ) =>
+    applyOrchestrationV2ProjectionEvent(
+      projection,
+      {
+        id: `event-${type}`,
+        type,
+        threadId,
+        occurredAt: now,
+        payload,
+      } as OrchestrationV2DomainEvent,
+      partial,
+    )!;
+
+  it("keeps the card of a pending request recorded on an earlier turn", () => {
+    const next = apply(
+      apply(windowed, "runtime-request.updated", request("pending")),
+      "turn-item.updated",
+      card(),
+    );
+    expect(next.turnItems.map((item) => String(item.id))).toContain("turn-item:update-reopen");
+    // The window still shows only its own turns.
+    expect(next.visibleTurnItems.map((row) => String(row.sourceItemId))).toEqual([
+      "run-809-a",
+      "run-809-b",
+    ]);
+    const pending = derivePendingThreadRequests(next).userInputs;
+    expect(pending.map((entry) => entry.requestId)).toEqual([requestId]);
+    expect(pending[0]?.questions[0]?.question).toBe("Approve the final re-review?");
+    expect(pendingQuestionsNeedHydration(next)).toBe(false);
+  });
+
+  it("keeps an open card that arrives before its request", () => {
+    const withCard = apply(windowed, "turn-item.updated", card());
+    expect(withCard.turnItems).toHaveLength(3);
+    const next = apply(withCard, "runtime-request.updated", request("pending"));
+    expect(derivePendingThreadRequests(next).userInputs).toHaveLength(1);
+  });
+
+  it("keeps an open approval card of an earlier turn", () => {
+    const approval = {
+      ...commandItem("approval-card", "", 808_000_030),
+      status: "waiting",
+      type: "approval_request",
+      requestId,
+      requestKind: "command",
+    } as OrchestrationV2TurnItem;
+    expect(apply(windowed, "turn-item.updated", approval).turnItems).toHaveLength(3);
+  });
+
+  it("still drops history outside the window", () => {
+    // Any other item of an earlier turn.
+    expect(apply(windowed, "turn-item.updated", commandItem("run-808", "done", 808_000_003))).toBe(
+      windowed,
+    );
+    // A settled card with no request beside it.
+    expect(apply(windowed, "turn-item.updated", card("completed"))).toBe(windowed);
+    // A card whose request the projection knows as answered, whatever the card says.
+    const answered = apply(windowed, "runtime-request.updated", request("resolved"));
+    expect(apply(answered, "turn-item.updated", card())).toBe(answered);
+  });
+
+  it("applies the answer to a kept card", () => {
+    const open = apply(
+      apply(windowed, "runtime-request.updated", request("pending")),
+      "turn-item.updated",
+      card(),
+    );
+    const settled = apply(
+      apply(open, "runtime-request.updated", request("resolved")),
+      "turn-item.updated",
+      card("completed"),
+    );
+    expect(settled.turnItems.find((item) => item.id === card().id)?.status).toBe("completed");
+    expect(derivePendingThreadRequests(settled).userInputs).toEqual([]);
+  });
 });
