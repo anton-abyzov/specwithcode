@@ -14,6 +14,7 @@ const shortcut = (key: string) => ({
 const state = vi.hoisted(() => ({
   startNewChat: vi.fn(),
   activeThread: null as { environmentId: string } | null,
+  routeThreadRef: null as { environmentId: string; threadId: string } | null,
   legacySidebar: false,
   contextStart: vi.fn(),
 }));
@@ -39,7 +40,7 @@ vi.mock("../hooks/useHandleNewThread", () => ({
     activeThread: state.activeThread,
     defaultProjectRef: null,
     handleNewThread: vi.fn(),
-    routeThreadRef: null,
+    routeThreadRef: state.routeThreadRef,
   }),
 }));
 vi.mock("../lib/chatThreadActions", async (importOriginal) => ({
@@ -85,6 +86,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   vi.clearAllMocks();
   state.activeThread = null;
+  state.routeThreadRef = null;
   state.legacySidebar = false;
   root = createRoot(document.createElement("div"));
 });
@@ -101,6 +103,17 @@ it("hands the New chat shortcut to the one function, with the machine the page b
   expect(event.defaultPrevented).toBe(true);
   expect(state.startNewChat).toHaveBeenCalledExactlyOnceWith("worker");
 });
+
+it.each(["n", "k"])(
+  "keeps the page's machine for shortcut %s while that machine is away and its thread is not loaded",
+  async (key) => {
+    // The address names the machine; the thread itself has not reached this window.
+    state.routeThreadRef = { environmentId: "worker", threadId: "thread-1" };
+    await mount();
+    press(key);
+    expect(state.startNewChat).toHaveBeenCalledExactlyOnceWith("worker");
+  },
+);
 
 it("falls back to this window's own machine when the page belongs to none", async () => {
   await mount();

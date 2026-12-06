@@ -191,6 +191,113 @@ describe("New chat", () => {
     expect(fixture.toast).not.toHaveBeenCalled();
   });
 
+  it("keeps the first press's clock when the control is pressed again and again", async () => {
+    fixture.machines = [fakeMachine({ connection: { phase: "reconnecting", error: null } })];
+    const { startNewChat } = useScratchProject();
+    const presses = [startNewChat(here)];
+    for (let press = 0; press < 3; press += 1) {
+      await vi.advanceTimersByTimeAsync(1_800);
+      presses.push(startNewChat(here));
+    }
+    // 5.4 s after the first press: the reason is due at 6 s, not 6 s after the last press.
+    expect(fixture.toast).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(Promise.all(presses)).resolves.toEqual([null, null, null, null]);
+    expect(toasts().map((toast) => toast.title)).toEqual(["SpecWithCode on this machine is busy"]);
+    // The next press starts a wait of its own.
+    const again = startNewChat(here);
+    await vi.advanceTimersByTimeAsync(NEW_CHAT_WAIT_MS - 500);
+    expect(fixture.toast).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(again).resolves.toBeNull();
+    expect(fixture.toast).toHaveBeenCalledTimes(2);
+  });
+
+  it("never waits longer than the one wait, even when the permission is asked for late", async () => {
+    const machine = fakeMachine({ connection: { phase: "connecting", error: null } });
+    fixture.machines = [machine];
+    fixture.access = new Map();
+    // The machine connects late and then never answers the permission request.
+    fixture.awaitScope.mockReturnValue(new Promise(() => {}));
+    const pending = useScratchProject().startNewChat(here);
+    await vi.advanceTimersByTimeAsync(5_500);
+    setPhase(machine, "connected");
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(pending).resolves.toBeNull();
+    expect(fixture.awaitScope).toHaveBeenCalledTimes(1);
+    expect(toasts().map((toast) => toast.title)).toEqual(["SpecWithCode on this machine is busy"]);
+  });
+
+  it("with no current machine, asks every connected machine at once and does not wait for one that is connecting", async () => {
+    const third = EnvironmentId.make("third");
+    fixture.machines = [
+      fakeMachine({
+        environmentId: third,
+        label: "Third",
+        entry: { thisMachine: false },
+        connection: { phase: "connecting", error: null },
+      }),
+      // Never answers: it must not hold up the machine listed after it.
+      fakeMachine({ environmentId: here, label: "Silent", entry: { thisMachine: false } }),
+      fakeMachine({ environmentId: worker, label: "Worker", entry: { thisMachine: false } }),
+    ];
+    fixture.access = new Map();
+    fixture.awaitScope.mockImplementation((id: string) =>
+      id === worker ? Promise.resolve(true) : new Promise(() => {}),
+    );
+    const pending = useScratchProject().startNewChat(null);
+    await vi.advanceTimersByTimeAsync(NEW_CHAT_WAIT_MS + 100);
+    await expect(pending).resolves.toEqual({ draftId: "draft-1" });
+    expect(fixture.awaitScope.mock.calls.map(([id]) => id)).toEqual([here, worker]);
+    expect(fixture.openScratch).toHaveBeenCalledExactlyOnceWith({
+      environmentId: worker,
+      input: {},
+    });
+    expect(fixture.toast).not.toHaveBeenCalled();
+  });
+
+  it("starts nothing when the person leaves and comes back to the same address during the wait", async () => {
+    const machine = fakeMachine({ connection: { phase: "reconnecting", error: null } });
+    fixture.machines = [machine];
+    const pending = useScratchProject().startNewChat(here);
+    await vi.advanceTimersByTimeAsync(500);
+    // Away and back: a new location with the same address.
+    fixture.router.state.location = { href: "/" };
+    setPhase(machine, "connected");
+    await vi.advanceTimersByTimeAsync(NEW_CHAT_WAIT_MS);
+    await expect(pending).resolves.toBeNull();
+    expect(fixture.openScratch).not.toHaveBeenCalled();
+    expect(fixture.toast).not.toHaveBeenCalled();
+  });
+
+  it("says nothing about a request the person left before the machine failed it", async () => {
+    let fail: (value: unknown) => void = () => {};
+    fixture.openScratch.mockReturnValue(new Promise((resolve) => (fail = resolve)));
+    const pending = useScratchProject().startNewChat(here);
+    await vi.advanceTimersByTimeAsync(100);
+    fixture.router.state.location = { href: "/settings" };
+    fail({ _tag: "Failure", error: new Error("SocketReadError: An error occurred during Read") });
+    await expect(pending).resolves.toBeNull();
+    expect(fixture.toast).not.toHaveBeenCalled();
+  });
+
+  it("shows one reason when the control was pressed twice and the machine fails both requests", async () => {
+    const answers: Array<(value: unknown) => void> = [];
+    fixture.openScratch.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    const { startNewChat } = useScratchProject();
+    const first = startNewChat(here);
+    await vi.advanceTimersByTimeAsync(100);
+    const second = startNewChat(here);
+    await vi.advanceTimersByTimeAsync(100);
+    for (const answer of answers)
+      answer({
+        _tag: "Failure",
+        error: new Error("SocketReadError: An error occurred during Read"),
+      });
+    await expect(Promise.all([first, second])).resolves.toEqual([null, null]);
+    expect(toasts().map((toast) => toast.title)).toEqual(["SpecWithCode on this machine is busy"]);
+  });
+
   it("reads a request the machine never answered as the machine being busy", async () => {
     // The socket still read as connected when the chat was asked for, then dropped.
     fixture.openScratch.mockResolvedValue({

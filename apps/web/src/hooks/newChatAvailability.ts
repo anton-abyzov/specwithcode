@@ -44,6 +44,8 @@ export type NewChatDecision =
       readonly environmentId: EnvironmentId;
       /** What is not known yet: the machine's connection, or this window's permission there. */
       readonly for: "connection" | "permission";
+      /** With no current machine: the other machines whose permission is loaded in the same step. */
+      readonly alongside?: ReadonlyArray<EnvironmentId>;
     }
   | { readonly kind: "blocked"; readonly block: NewChatBlock };
 
@@ -166,14 +168,29 @@ export function newChatDecision(input: NewChatDecisionInput): NewChatDecision {
     machine,
     decision: machineNewChatDecision(machine, permissionChecked, giveUp),
   }));
-  // Settle every machine first: one that is a moment from ready would otherwise be skipped.
-  const waiting = decisions.find((entry) => entry.decision.kind === "wait");
-  if (waiting) return waiting.decision;
+  // Permissions first, all in one step: loading them is quick, and until they are
+  // known nobody can say which machines are able. A machine that is still
+  // connecting must never keep a connected one from being asked.
+  const unconfirmed = decisions.filter(
+    (entry) => entry.decision.kind === "wait" && entry.decision.for === "permission",
+  );
+  if (unconfirmed.length > 0) {
+    const [first, ...rest] = unconfirmed.map((entry) => entry.machine.environmentId);
+    return {
+      kind: "wait",
+      environmentId: first!,
+      for: "permission",
+      ...(rest.length > 0 ? { alongside: rest } : {}),
+    };
+  }
   const able = decisions.filter((entry) => entry.decision.kind === "start");
   if (able.length === 1) return able[0]!.decision;
   if (able.length > 1) {
     return blocked({ reason: "choose-machine", labels: able.map((entry) => entry.machine.label) });
   }
+  // None can start yet: one that is connecting may be a moment from ready.
+  const connecting = decisions.find((entry) => entry.decision.kind === "wait");
+  if (connecting) return connecting.decision;
   const own = decisions.find((entry) => entry.machine.isThisMachine) ?? decisions[0];
   if (own && (own.machine.isThisMachine || decisions.length === 1)) return own.decision;
   return blocked({

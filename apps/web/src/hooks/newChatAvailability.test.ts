@@ -229,6 +229,45 @@ describe("where a new chat starts", () => {
     });
   });
 
+  it("with no current machine, loads every unknown permission in one step", () => {
+    const first = remote({ access: "unknown" });
+    const second = remote({ environmentId: other, label: "Other", access: "unknown" });
+    expect(newChatDecision({ current: null, machines: [first, second] })).toEqual({
+      kind: "wait",
+      environmentId: worker,
+      for: "permission",
+      alongside: [other],
+    });
+  });
+
+  it("with no current machine, a machine that is connecting never keeps a connected one from being asked", () => {
+    const connecting = remote({ connection: { phase: "connecting", error: null } });
+    const unloaded = remote({ environmentId: other, label: "Other", access: "unknown" });
+    // Listed first, and still not the one that is waited for.
+    expect(newChatDecision({ current: null, machines: [connecting, unloaded] })).toEqual({
+      kind: "wait",
+      environmentId: other,
+      for: "permission",
+    });
+    // Once the connected machine is known to be able, the chat starts there at once.
+    expect(
+      newChatDecision({
+        current: null,
+        machines: [connecting, remote({ environmentId: other, label: "Other" })],
+      }),
+    ).toEqual({ kind: "start", environmentId: other });
+  });
+
+  it("with no current machine and none able yet, waits for one that is connecting", () => {
+    const connecting = remote({ connection: { phase: "reconnecting", error: null } });
+    const refused = remote({ environmentId: other, label: "Other", access: "denied" });
+    expect(newChatDecision({ current: null, machines: [refused, connecting] })).toEqual({
+      kind: "wait",
+      environmentId: worker,
+      for: "connection",
+    });
+  });
+
   it("with no current machine and several that can, asks which instead of claiming none can", () => {
     const decision = newChatDecision({
       current: null,

@@ -40,6 +40,13 @@ function ChatRouteGlobalShortcuts() {
   const legacySidebarEnabled = useLegacySidebarEnabled();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { startNewChat } = useScratchProject();
+  // The machine the page belongs to. The route names it even while that machine is
+  // away and its thread is not loaded, so the chat never moves to another machine.
+  const newChatMachine =
+    routeThreadRef?.environmentId ??
+    activeThread?.environmentId ??
+    activeDraftThread?.environmentId ??
+    primaryEnvironmentId;
   const terminalOpen = useTerminalUiStateStore((state) =>
     routeThreadRef
       ? selectThreadTerminalUiState(state.terminalUiStateByThreadKey, routeThreadRef).terminalOpen
@@ -101,9 +108,7 @@ function ChatRouteGlobalShortcuts() {
       if (command === "chat.newWithoutProject") {
         event.preventDefault();
         event.stopPropagation();
-        void startNewChat(
-          activeThread?.environmentId ?? activeDraftThread?.environmentId ?? primaryEnvironmentId,
-        );
+        void startNewChat(newChatMachine);
         return;
       }
 
@@ -111,9 +116,7 @@ function ChatRouteGlobalShortcuts() {
         event.preventDefault();
         event.stopPropagation();
         if (!legacySidebarEnabled) {
-          void startNewChat(
-            activeThread?.environmentId ?? activeDraftThread?.environmentId ?? primaryEnvironmentId,
-          );
+          void startNewChat(newChatMachine);
           return;
         }
         void startNewThreadFromContext({
@@ -183,7 +186,7 @@ function ChatRouteGlobalShortcuts() {
     keybindings,
     defaultProjectRef,
     previewOpen,
-    primaryEnvironmentId,
+    newChatMachine,
     routeThreadRef,
     selectedThreadKeysSize,
     startNewChat,
