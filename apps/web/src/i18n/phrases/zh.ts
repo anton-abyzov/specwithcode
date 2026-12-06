@@ -3385,6 +3385,7 @@ export const zh: PhraseCatalog = {
   "Merge this conversation back into its source": "将此对话合并回其源对话",
   "Stop {childNoun}": "停止{childNoun}",
   "Agent replies in this project": "此项目中的智能体回复",
+  "This project's checkouts use different styles": "此项目的各个检出使用不同的风格",
   "This connection cannot change project settings.": "此连接无法更改项目设置。",
   "Conversation shows": "会话显示",
   "Applies to": "应用于",

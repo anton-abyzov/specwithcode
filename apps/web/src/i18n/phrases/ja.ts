@@ -3502,6 +3502,8 @@ export const ja: PhraseCatalog = {
   "Merge this conversation back into its source": "この会話を元の会話にマージして戻す",
   "Stop {childNoun}": "{childNoun}を停止",
   "Agent replies in this project": "このプロジェクトでのエージェントの返信",
+  "This project's checkouts use different styles":
+    "このプロジェクトのチェックアウトごとにスタイルが異なります",
   "This connection cannot change project settings.":
     "この接続ではプロジェクト設定を変更できません。",
   "Conversation shows": "会話に表示する内容",

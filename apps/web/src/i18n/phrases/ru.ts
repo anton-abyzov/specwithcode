@@ -3496,6 +3496,7 @@ export const ru: PhraseCatalog = {
   "Merge this conversation back into its source": "Слить этот разговор обратно в исходный",
   "Stop {childNoun}": "Остановить: {childNoun}",
   "Agent replies in this project": "Ответы агентов в этом проекте",
+  "This project's checkouts use different styles": "В копиях этого проекта заданы разные стили",
   "This connection cannot change project settings.":
     "Это подключение не может менять настройки проекта.",
   "Conversation shows": "В разговоре показывать",

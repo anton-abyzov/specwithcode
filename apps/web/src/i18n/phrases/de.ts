@@ -3518,6 +3518,8 @@ export const de: PhraseCatalog = {
     "Diese Unterhaltung zurück in ihre Ausgangsunterhaltung mergen",
   "Stop {childNoun}": "{childNoun} stoppen",
   "Agent replies in this project": "Agent-Antworten in diesem Projekt",
+  "This project's checkouts use different styles":
+    "Die Checkouts dieses Projekts verwenden unterschiedliche Stile",
   "This connection cannot change project settings.":
     "Diese Verbindung kann die Projekteinstellungen nicht ändern.",
   "Conversation shows": "Unterhaltung zeigt",

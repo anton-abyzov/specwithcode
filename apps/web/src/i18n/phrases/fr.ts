@@ -3528,6 +3528,8 @@ export const fr: PhraseCatalog = {
     "Fusionner cette conversation dans sa conversation d’origine",
   "Stop {childNoun}": "Arrêter {childNoun}",
   "Agent replies in this project": "Réponses des agents dans ce projet",
+  "This project's checkouts use different styles":
+    "Les copies de ce projet utilisent des styles différents",
   "This connection cannot change project settings.":
     "Cette connexion ne peut pas modifier les paramètres du projet.",
   "Conversation shows": "La conversation affiche",

@@ -3508,6 +3508,8 @@ export const pt: PhraseCatalog = {
   "Merge this conversation back into its source": "Fazer merge desta conversa de volta na origem",
   "Stop {childNoun}": "Parar {childNoun}",
   "Agent replies in this project": "Respostas de agentes neste projeto",
+  "This project's checkouts use different styles":
+    "As cópias deste projeto usam estilos diferentes",
   "This connection cannot change project settings.":
     "Esta conexão não pode alterar as configurações do projeto.",
   "Conversation shows": "A conversa mostra",

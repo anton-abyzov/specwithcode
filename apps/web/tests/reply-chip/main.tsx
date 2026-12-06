@@ -1,6 +1,6 @@
 /*
- * Synthetic data only: the project top bar from Anton's November 19 screenshot, with the
- * real TimelineDetailMenu between the workers button and project settings.
+ * Synthetic data only: the project top bar, with the real TimelineDetailMenu (an icon
+ * with a tooltip) between the workers button and project settings.
  * `?theme=dark` the theme, `?style=detailed|mixed` the reply style.
  */
 import { createRoot } from "react-dom/client";
