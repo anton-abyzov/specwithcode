@@ -1,6 +1,6 @@
 /**
- * How voice reaches this machine's Percy (1690), the way the Telegram channel
- * reaches a coordinator: find Percy's chat, queue the words as the owner's
+ * How voice reaches this machine's Persi (1690), the way the Telegram channel
+ * reaches a coordinator: find Persi's chat, queue the words as the owner's
  * message (never steering or interrupting work), and read the answer from the
  * run that message started. Cards are never answered by voice (D-04); a card
  * that waits is reported as "needs you".
@@ -72,7 +72,7 @@ const lookup: Effect.Effect<PercyLookup, never, ProjectStore.ProjectStoreV2> = E
     const rows = yield* projects.list().pipe(Effect.orElseSucceed(() => []));
     const percy = machineAssistantOf(rows);
     if (percy === undefined) return { state: "missing" } as const;
-    // Percy is never created from the car: it must have started on the Mac once.
+    // Persi is never created from the car: it must have started on the Mac once.
     const threadId = percy.workspaceSettings?.coordinatorThreadId ?? null;
     if (threadId === null) return { state: "not-started" } as const;
     return { state: "ready", target: { projectId: percy.projectId, threadId } } as const;
@@ -93,7 +93,7 @@ export const findPercy = Effect.flatMap(lookup, (found) =>
     : Effect.fail<VoiceConverseError>(voiceRefusal(REFUSAL_OF[found.state])),
 );
 
-/** Queues the words in Percy's chat as the owner's own message from a phone. */
+/** Queues the words in Persi's chat as the owner's own message from a phone. */
 export const sendToPercy = (
   target: PercyTarget,
   input: { readonly key: string; readonly text: string; readonly surface: VoiceSurface },
@@ -110,7 +110,7 @@ export const sendToPercy = (
         attachments: [],
         // Voice never interrupts work in progress.
         mode: "queue",
-        // The owner's own words, from a phone: Percy routes them as the owner's.
+        // The owner's own words, from a phone: Persi routes them as the owner's.
         createdBy: "user",
         creationSource: "mobile",
       })

@@ -1,5 +1,5 @@
 /**
- * Voice for Percy from the phone, CarPlay and Siri (1690), as one layer for
+ * Voice for Persi from the phone, CarPlay and Siri (1690), as one layer for
  * `server.ts`. Nothing runs until a call arrives; live voice needs a saved
  * voice key and stays within the spend store's monthly and per-session limits.
  */

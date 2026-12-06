@@ -75,7 +75,7 @@ const memoryKeys = (
   };
 };
 
-/** Fakes for the GPT-Live WebSocket, Percy's chat, the project list, the key and the spend store. */
+/** Fakes for the GPT-Live WebSocket, Persi's chat, the project list, the key and the spend store. */
 const makeHarness = (options: {
   readonly key?: string | null;
   readonly keys?: VoiceKeyStoreShape;
@@ -265,7 +265,7 @@ const makeHarness = (options: {
     );
     const layer = voiceBridgeLayer.pipe(Layer.provideMerge(services));
 
-    /** Percy's run behind `messageId` waits on an approval card. */
+    /** Persi's run behind `messageId` waits on an approval card. */
     const percyAsksCard = (messageId: string) => {
       const runId = messages.find((candidate) => candidate.id === messageId)?.runId;
       assert.isDefined(runId);
@@ -273,7 +273,7 @@ const makeHarness = (options: {
       runtimeRequests.push({ id: "request-1", status: "pending" });
     };
 
-    /** Percy finishes the run behind `messageId` with `text`. */
+    /** Persi finishes the run behind `messageId` with `text`. */
     const percyAnswers = (
       messageId: string,
       text: string,
@@ -385,7 +385,7 @@ const openAiCloses = (harness: Harness, usage?: Record<string, number>) =>
   );
 
 describe("built-in engine: ask and reply", () => {
-  it.effect("queues the words in Percy's chat as the owner's own message from a phone", () =>
+  it.effect("queues the words in Persi's chat as the owner's own message from a phone", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({});
       yield* Effect.gen(function* () {
@@ -448,7 +448,7 @@ describe("built-in engine: ask and reply", () => {
       }),
   );
 
-  it.effect("says Percy needs a tap on the phone and never answers the card", () =>
+  it.effect("says Persi needs a tap on the phone and never answers the card", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({});
       yield* Effect.gen(function* () {
@@ -470,7 +470,7 @@ describe("built-in engine: ask and reply", () => {
     }),
   );
 
-  it.effect("refuses when Percy is off, missing or never started", () =>
+  it.effect("refuses when Persi is off, missing or never started", () =>
     Effect.gen(function* () {
       const ask = { utteranceId: "utterance-004", text: "Hello", surface: "phone" } as const;
       const cases = [
@@ -855,8 +855,8 @@ describe("GPT-Live: what the phone hears", () => {
   );
 });
 
-describe("GPT-Live: Percy behind the voice", () => {
-  it.effect("sends a delegated request to Percy and speaks the answer into the session", () =>
+describe("GPT-Live: Persi behind the voice", () => {
+  it.effect("sends a delegated request to Persi and speaks the answer into the session", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({});
       yield* Effect.gen(function* () {
@@ -896,7 +896,7 @@ describe("GPT-Live: Percy behind the voice", () => {
     }),
   );
 
-  it.effect("drops Percy's answer to a request the driver corrected (AC-03)", () =>
+  it.effect("drops Persi's answer to a request the driver corrected (AC-03)", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({});
       yield* Effect.gen(function* () {
@@ -933,7 +933,7 @@ describe("GPT-Live: Percy behind the voice", () => {
     }),
   );
 
-  it.effect("says Persi needs an OK on the phone when Percy waits on a card", () =>
+  it.effect("says Persi needs an OK on the phone when Persi waits on a card", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({});
       yield* Effect.gen(function* () {

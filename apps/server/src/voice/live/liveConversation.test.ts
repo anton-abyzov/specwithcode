@@ -52,7 +52,7 @@ const spoken = (commands: ReadonlyArray<LiveConversationCommand>) =>
   );
 
 describe("rebuilding the request from the transcript", () => {
-  it("waits for 500 ms without new words, then asks Percy with what was heard", () => {
+  it("waits for 500 ms without new words, then asks Persi with what was heard", () => {
     const run = drive([
       heard(0, "Is the release "),
       delegated(900, "dlg_1"),
@@ -97,7 +97,7 @@ describe("rebuilding the request from the transcript", () => {
     ]);
   });
 
-  it("says it did not catch anything instead of asking Percy an empty question", () => {
+  it("says it did not catch anything instead of asking Persi an empty question", () => {
     const run = drive([delegated(0, "dlg_1"), settle(600, "dlg_1")]);
     expect(asks(run.commands)).toEqual([]);
     expect(spoken(run.commands).map((e) => e.content)).toEqual([NOT_HEARD_LINE]);
@@ -119,7 +119,7 @@ describe("replays after attaching again", () => {
     ]);
   });
 
-  it("never asks Percy twice for one delegation, even under a new event id", () => {
+  it("never asks Persi twice for one delegation, even under a new event id", () => {
     const run = drive([
       heard(0, "Check CI"),
       delegated(300, "dlg_1"),
@@ -172,7 +172,7 @@ describe("a correction (AC-03)", () => {
         content: "The watch build passed.",
       },
     ]);
-    // Percy hears what the correction replaced.
+    // Persi hears what the correction replaced.
     expect(asks(run.commands).at(-1)).toEqual({
       type: "ask-percy",
       delegationId: "dlg_2",
@@ -188,7 +188,7 @@ describe("a correction (AC-03)", () => {
       said(900, "Checking."),
       heard(1_500, "Wait, "),
       delegated(1_600, "dlg_2"),
-      // Percy answers the old question before the new one is sent.
+      // Persi answers the old question before the new one is sent.
       answer(1_700, "dlg_1", "CI is green."),
       heard(1_800, "the watch build."),
       settle(2_400, "dlg_2"),
@@ -222,7 +222,7 @@ describe("a correction (AC-03)", () => {
 });
 
 describe("needs you, limits and closing", () => {
-  it("says once that Percy needs a tap on the phone", () => {
+  it("says once that Persi needs a tap on the phone", () => {
     const needsYou = (at: number) =>
       ({ type: "percy", at, delegationId: "dlg_1", outcome: { kind: "needs-you" } }) as const;
     const run = drive([
@@ -235,7 +235,7 @@ describe("needs you, limits and closing", () => {
     expect(spoken(run.commands).map((e) => e.content)).toEqual([NEEDS_YOU_LINE]);
   });
 
-  it("says nothing after the session closed and stops waiting for Percy", () => {
+  it("says nothing after the session closed and stops waiting for Persi", () => {
     const run = drive([
       heard(0, "What needs me?"),
       delegated(300, "dlg_1"),

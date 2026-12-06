@@ -1,5 +1,5 @@
 /**
- * The voice-for-Percy handlers (1690): decode, call one bridge method, return.
+ * The voice-for-Persi handlers (1690): decode, call one bridge method, return.
  * Scopes are checked by the group middleware (`VOICE_RPC_SCOPES`, and the
  * `voice:converse` rule in `auth/RpcAuthorization.ts`). The key is write-only,
  * so no handler returns it. Registered apart from ws.ts (see

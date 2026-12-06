@@ -1,13 +1,13 @@
 /**
- * Voice for Percy on this machine (1690 AC-02, AC-03): the service behind the
+ * Voice for Persi on this machine (1690 AC-02, AC-03): the service behind the
  * `voice.*` conversation calls.
  *
  * - Built-in engine (the phone hears and speaks): `ask` queues the words in
- *   Percy's chat, `reply` reads the answer back.
+ *   Persi's chat, `reply` reads the answer back.
  * - GPT-Live (D-08): `liveStart` opens the GPT-Live WebSocket on the owner's
  *   own voice key; the phone streams its microphone up with `liveSend` and
  *   hears the model on `liveStream`. Each request the voice model delegates
- *   goes to Percy and the result is spoken into the session; results for a
+ *   goes to Persi and the result is spoken into the session; results for a
  *   request the person corrected are dropped (`liveConversation.ts`). One
  *   session runs per phone (`liveSession.ts`).
  *

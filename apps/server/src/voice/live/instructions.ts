@@ -1,8 +1,8 @@
 /**
- * The voice model's instructions for a live session with Percy (1690). Adapted
+ * The voice model's instructions for a live session with Persi (1690). Adapted
  * from the December 6, 2026 Mac test, where GPT-Live kept 14 of 15 facts and
  * delegated every request that needed the backend. The model only talks;
- * Percy, reached by delegation, does the work.
+ * Persi, reached by delegation, does the work.
  */
 import type { VoiceSurface } from "@specweave-studio/contracts";
 

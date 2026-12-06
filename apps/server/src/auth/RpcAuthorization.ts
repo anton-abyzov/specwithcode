@@ -53,7 +53,7 @@ type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
  */
 export const RPC_REQUIRED_SCOPES = {
   ...CLIENT_GUARDED_RPC_SCOPES,
-  // Voice for Percy (1690); a voice:converse session is allowed its five calls separately.
+  // Voice for Persi (1690); a voice:converse session is allowed its five calls separately.
   ...VOICE_RPC_SCOPES,
   // Hosting computer use answers agents' desktop actions on this machine.
   [WS_METHODS.computerUseHost]: AuthTerminalOperateScope,
@@ -452,7 +452,7 @@ export const SIGN_IN_VIEW_RPC_METHODS: ReadonlyArray<string> = [
 ];
 
 /**
- * Voice for Percy (1690): talking to this machine's Percy and its voice key
+ * Voice for Persi (1690): talking to this machine's Persi and its voice key
  * and limits. Another machine's coordinator key never speaks for the owner
  * here, and never spends the owner's OpenAI key.
  */

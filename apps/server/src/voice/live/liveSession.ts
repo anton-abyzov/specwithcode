@@ -2,7 +2,7 @@
  * One live GPT-Live session on this machine (1690 AC-03, AC-04, D-08): the
  * phone's audio goes up the WebSocket the machine holds, the model's audio
  * comes back down `voice.liveStream`, and the conversation logic
- * (`liveConversation.ts`) sends each delegated request to Percy and speaks
+ * (`liveConversation.ts`) sends each delegated request to Persi and speaks
  * the result. The bridge (`VoiceBridge.ts`) opens it and keeps the per-phone
  * maps; everything a session does after that is here.
  *
@@ -81,7 +81,7 @@ const IDLE_CHECK_MS = 5_000;
 const MAX_QUEUED_AUDIO_MS = 8_000;
 /** `ended` waits for the phone to play what it was sent, at most this long. */
 const ENDED_PLAYOUT_CAP_MS = 15_000;
-/** How long a live request may wait for Percy before it is reported as failed. */
+/** How long a live request may wait for Persi before it is reported as failed. */
 const PERCY_LIVE_WAIT_MS = 10 * 60_000;
 const PERCY_POLL_MS = 5_000;
 /** After `session.close`, how long to wait for OpenAI's `session.closed`. */
@@ -360,7 +360,7 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
             Effect.andThen(Queue.end(session.downlink)),
           ),
         );
-        // Ends every timer and Percy wait, and closes the socket.
+        // Ends every timer and Persi wait, and closes the socket.
         yield* Effect.forkDetach(Scope.close(scope, Exit.void));
       });
 

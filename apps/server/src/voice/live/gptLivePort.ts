@@ -1,5 +1,5 @@
 /**
- * The OpenAI side of GPT-Live voice for Percy (1690 AC-03, D-08), behind one
+ * The OpenAI side of GPT-Live voice for Persi (1690 AC-03, D-08), behind one
  * port so tests never reach OpenAI. The machine opens the primary GPT-Live
  * WebSocket itself with the owner's own voice key (never the Codex or ChatGPT
  * sign-in), streams the phone's microphone up and the model's audio down, and

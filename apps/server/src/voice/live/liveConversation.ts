@@ -1,6 +1,6 @@
 /**
  * The Mac voice bridge's conversation logic (1690 AC-03), with no I/O: each
- * sideband event, timer or Percy result goes in with the time it happened, and
+ * sideband event, timer or Persi result goes in with the time it happened, and
  * the commands to carry out come back. `VoiceBridge.ts` runs it.
  *
  * What the December 6, 2026 test taught:
@@ -8,7 +8,7 @@
  *   rebuilt from the driver's transcript, waiting until no new words arrive for
  *   500 ms (never more than 4 s after the delegation).
  * - Attaching again replays the last ~3 s, delegations included, so events and
- *   delegations already seen are ignored and a replay never asks Percy twice.
+ *   delegations already seen are ignored and a replay never asks Persi twice.
  * - Both engines spoke a stale result after a correction. Here a new
  *   delegation supersedes every older one the moment it is created, and a
  *   result for a superseded request is dropped, never spoken. A genuinely
@@ -36,7 +36,7 @@ interface Delegation {
   readonly id: string;
   readonly createdAt: number;
   readonly status: DelegationStatus;
-  /** What was sent to Percy. */
+  /** What was sent to Persi. */
   readonly request: string | null;
   /** The request this one replaced, while that one had not been answered. */
   readonly corrects: string | null;
@@ -91,7 +91,7 @@ export type LiveConversationInput =
 export type LiveConversationCommand =
   | { readonly type: "settle-later"; readonly delegationId: string; readonly afterMs: number }
   | { readonly type: "ask-percy"; readonly delegationId: string; readonly text: string }
-  /** Stop waiting for Percy on this request; Percy's own turn is never interrupted. */
+  /** Stop waiting for Persi on this request; Persi's own turn is never interrupted. */
   | { readonly type: "stop-waiting"; readonly delegationId: string }
   | { readonly type: "send"; readonly event: GptLiveClientEvent }
   | {

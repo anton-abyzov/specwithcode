@@ -118,7 +118,7 @@ export const TEAM_RULES_KNOWN_PROVIDERS: ReadonlyArray<string> = [
   "openrouter",
   "typesafe",
   "elevenLabs",
-  // GPT-Live voice for Percy (1690), on the owner's own OpenAI key.
+  // GPT-Live voice for Persi (1690), on the owner's own OpenAI key.
   "openaiLive",
 ];
 

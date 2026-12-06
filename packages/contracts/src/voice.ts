@@ -4,8 +4,8 @@ import { EnvironmentAuthorizationError } from "./auth.ts";
 import { VOICE_RPC_METHODS } from "./voiceMethods.ts";
 
 /**
- * Voice for Percy (1690): a phone, CarPlay or Siri sends what the person said
- * to this machine's Percy and hears the answer, on the built-in engine
+ * Voice for Persi (1690): a phone, CarPlay or Siri sends what the person said
+ * to this machine's Persi and hears the answer, on the built-in engine
  * (`ask`, `reply`) or a GPT-Live session the machine opens on the owner's own
  * OpenAI key (D-08): `liveStart`, then audio both ways over `liveStream`
  * (machine to phone) and `liveSend` (phone to machine), then `liveEnd`. The
@@ -62,7 +62,7 @@ export const VoiceReplyInput = Schema.Struct({
 export type VoiceReplyInput = typeof VoiceReplyInput.Type;
 
 /**
- * `spoken` is already shortened for reading aloud. `needs-you`: Percy waits
+ * `spoken` is already shortened for reading aloud. `needs-you`: Persi waits
  * for an answer on the phone, which voice never gives.
  */
 export const VoiceReplyResult = Schema.Struct({
