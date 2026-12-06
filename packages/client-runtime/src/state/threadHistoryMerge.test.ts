@@ -183,6 +183,33 @@ describe("threadHistoryMerge", () => {
     ]);
   });
 
+  it("shows a retained open question card when its history page arrives", () => {
+    const recent = [row(2), row(3)];
+    const page = row(1);
+    // Held outside the window, as a bounded snapshot and the live reducer keep it.
+    const card = {
+      ...page.item,
+      type: "user_input_request",
+      status: "waiting",
+      requestId: "request-1",
+      questions: [],
+    } as never as OrchestrationV2ProjectedTurnItem["item"];
+    const projection = {
+      ...v2Projection,
+      turnItems: [card, ...recent.map((entry) => entry.item)],
+      visibleTurnItems: recent.map((entry, position) => ({ ...entry, position })),
+    };
+    const merged = mergeOlderHistoryIntoProjection(projection, [row(0), page]);
+    expect(merged.visibleTurnItems.map((entry) => entry.sourceItemId)).toEqual([
+      "item-0",
+      "item-1",
+      "item-2",
+      "item-3",
+    ]);
+    // The held copy wins over the page's.
+    expect(merged.visibleTurnItems[1]?.item).toBe(card);
+  });
+
   it("puts an older page's messages ahead of the held ones without duplicates", () => {
     const message = (id: string) =>
       ({

@@ -414,9 +414,20 @@ describe("open request cards in a partial timeline", () => {
   const card = (
     status: OrchestrationV2TurnItem["status"] = "waiting",
   ): OrchestrationV2TurnItem => ({
-    ...commandItem("turn-item:update-reopen", "", 808_000_027),
+    id: TurnItemId.make("turn-item:update-reopen"),
+    threadId,
+    runId,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 808_000_027,
     status,
+    title: null,
+    startedAt: now,
     completedAt: null,
+    updatedAt: now,
     type: "user_input_request",
     requestId,
     responseMode: "message",
@@ -472,13 +483,17 @@ describe("open request cards in a partial timeline", () => {
   });
 
   it("keeps an open approval card of an earlier turn", () => {
-    const approval = {
-      ...commandItem("approval-card", "", 808_000_030),
-      status: "waiting",
+    const {
+      questions: _questions,
+      responseMode: _responseMode,
+      ...base
+    } = card() as Extract<OrchestrationV2TurnItem, { type: "user_input_request" }>;
+    const approval: OrchestrationV2TurnItem = {
+      ...base,
+      id: TurnItemId.make("approval-card"),
       type: "approval_request",
-      requestId,
       requestKind: "command",
-    } as OrchestrationV2TurnItem;
+    };
     expect(apply(windowed, "turn-item.updated", approval).turnItems).toHaveLength(3);
   });
 

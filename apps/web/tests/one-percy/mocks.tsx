@@ -448,3 +448,6 @@ export const useProjectThreadIncrementProgress = () => ({
   unplanned: new Set<string>(),
   answered: true,
 });
+
+/** state/threads: the page reloads a thread whose pending question has no card (1676). */
+export const useReloadEnvironmentThread = () => () => {};

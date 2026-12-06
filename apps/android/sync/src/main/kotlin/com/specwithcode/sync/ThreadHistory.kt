@@ -60,6 +60,9 @@ object ThreadHistory {
         ) to key
     }
 
+    /** Item types a bounded window keeps in `turnItems` without showing them until their page loads. */
+    private val RETAINED_OUTSIDE_WINDOW = setOf("run_interrupt_request", "user_input_request", "approval_request")
+
     /**
      * Merges an older page into the live projection: deduplicated by source thread and item,
      * older first, newer live rows kept. A live item hidden while the page was on its way is not
@@ -86,7 +89,8 @@ object ThreadHistory {
             if (isLocal(projection, row)) {
                 val current = items[row.sourceItemId]
                 if (current != null) {
-                    if (current.type != "run_interrupt_request") continue
+                    // Retained outside the window on purpose: interrupt requests and open cards.
+                    if (current.type !in RETAINED_OUTSIDE_WINDOW) continue
                     if (!ThreadReducer.isVisible(current, projection.runs)) continue
                     row = row.copy(item = current)
                 } else if (!ThreadReducer.isVisible(row.item, projection.runs)) {
