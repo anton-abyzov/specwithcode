@@ -81,7 +81,11 @@ import {
   useThreadShellsForProjectRefs,
 } from "../../state/entities";
 import { useEnvironment, usePrimaryEnvironmentId } from "../../state/environments";
-import { useEnvironmentScope, useEnvironmentScopeAccess } from "../../state/session";
+import {
+  useEnvironmentScope,
+  useEnvironmentScopeAccess,
+  useEnvironmentSessionReadFailed,
+} from "../../state/session";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
@@ -336,6 +340,7 @@ export function ProjectWorkspaceSurface({
     project.environmentId,
     AuthOrchestrationOperateScope,
   );
+  const sessionReadFailed = useEnvironmentSessionReadFailed(project.environmentId);
   const headerProject = useMemo(
     () => ({ environmentId: project.environmentId, projectId: project.id }),
     [project.environmentId, project.id],
@@ -2117,10 +2122,11 @@ export function ProjectWorkspaceSurface({
                   sending,
                 })}
                 hostLoading={projectAdmissionLoading({
-                  settingsLoaded: Boolean(snapshot?.settings),
                   connected,
                   canOperate,
-                  accessPending: operateAccess === "unknown",
+                  accessPending: operateAccess === "unknown" && !sessionReadFailed,
+                  // A failed read that is being read again is on its way again.
+                  settingsPending: !snapshot?.settings && (query.error === null || query.isPending),
                 })}
                 missingModel={
                   !blocked && !model && !coordinatorId

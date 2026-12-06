@@ -546,26 +546,34 @@ describe("Project admission and retry", () => {
           accessPending,
         }),
       ).toBe(reason);
+      // Every read in flight: loading is exactly the two answers that clear by themselves.
       expect(
-        projectAdmissionLoading({ settingsLoaded: loaded, connected, canOperate, accessPending }),
+        projectAdmissionLoading({
+          connected,
+          canOperate,
+          accessPending,
+          settingsPending: !loaded,
+        }),
       ).toBe(reason !== null && !reason.includes("read-only"));
     }
-    // A paused project is loaded and blocked: that does not clear by itself.
+    const waiting = { connected: true, canOperate: true, accessPending: false } as const;
+    // A read that failed is not on its way: the composer says the same words, and nothing will change them.
+    expect(projectAdmissionLoading({ ...waiting, settingsPending: false })).toBe(false);
     expect(
       projectAdmissionLoading({
-        settingsLoaded: true,
-        connected: true,
-        canOperate: true,
+        ...waiting,
+        canOperate: false,
         accessPending: false,
+        settingsPending: true,
       }),
     ).toBe(false);
     // Not connected is the hold's own wait, never "loading".
     expect(
       projectAdmissionLoading({
-        settingsLoaded: false,
         connected: false,
         canOperate: false,
         accessPending: true,
+        settingsPending: true,
       }),
     ).toBe(false);
   });
