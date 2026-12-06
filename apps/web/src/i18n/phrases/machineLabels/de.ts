@@ -3,6 +3,7 @@ import type { PhraseCatalog } from "../../phrases";
 /** Which machine the window, the coordinator and its messages are on (1427). */
 export const machineLabelsDe: PhraseCatalog = {
   "Window on {machine}": "Fenster auf {machine}",
+  "This window runs on {machine}": "Dieses Fenster läuft auf {machine}",
   "{machine}'s coordinator": "Koordinator von {machine}",
   "Showing {machine}'s coordinator. This window runs on {window}.":
     "Zeigt den Koordinator von {machine}. Dieses Fenster läuft auf {window}.",

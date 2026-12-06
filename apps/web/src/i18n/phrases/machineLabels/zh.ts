@@ -3,6 +3,7 @@ import type { PhraseCatalog } from "../../phrases";
 /** Which machine the window, the coordinator and its messages are on (1427). */
 export const machineLabelsZh: PhraseCatalog = {
   "Window on {machine}": "窗口在 {machine}",
+  "This window runs on {machine}": "此窗口运行在 {machine} 上",
   "{machine}'s coordinator": "{machine} 的协调器",
   "Showing {machine}'s coordinator. This window runs on {window}.":
     "正在显示 {machine} 的协调器。此窗口运行在 {window}。",
