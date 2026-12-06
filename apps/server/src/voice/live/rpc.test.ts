@@ -1,0 +1,121 @@
+import {
+  AuthStandardClientScopes,
+  AuthVoiceConverseScope,
+  type AuthEnvironmentScope,
+  VOICE_RPC_METHODS as M,
+  WsVoiceTalkRpcGroup,
+} from "@specweave-studio/contracts";
+import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as RpcTest from "effect/rpc/RpcTest";
+import * as Stream from "effect/Stream";
+
+import * as RpcAuthorization from "../../auth/RpcAuthorization.ts";
+import {
+  RpcInstrumentation,
+  rpcInstrumentationLayer,
+} from "../../observability/RpcInstrumentation.ts";
+import { layerRpcHandlers, LOCKED_PHONE_VOICE_OFF_MESSAGE } from "./rpc.ts";
+import { VoiceBridge, type VoiceBridgeShape } from "./VoiceBridge.ts";
+
+const status = {
+  liveKeySaved: true,
+  liveAvailable: true,
+  monthlySpentUsd: 0,
+  monthlyCapUsd: 10,
+  sessionLimitMinutes: 20,
+  lockedPhoneVoice: false,
+  percy: "ready" as const,
+};
+
+/** A bridge that records what reached it; the switch is the owner's, as the spend store holds it. */
+const fakeBridge = (switchOn: { value: boolean }) => {
+  const reached: Array<string> = [];
+  const hit = <A>(name: string, value: A) => Effect.sync(() => (reached.push(name), value));
+  const bridge: VoiceBridgeShape = {
+    ask: () => hit("ask", { requestId: "voice:abc:utterance-1", delivery: "started" as const }),
+    reply: () => hit("reply", { state: "done" as const, spoken: "Done.", more: false }),
+    liveStart: () =>
+      hit("liveStart", {
+        sessionId: "live_1",
+        secondsLeft: 1200,
+        nextSeq: 0,
+        endsAt: "2026-12-06T00:20:00.000Z",
+        monthlySpentUsd: 0,
+        monthlyCapUsd: 10,
+      }),
+    liveStream: () => Stream.unwrap(hit("liveStream", Stream.make({ ended: {} } as const))),
+    liveSend: () => hit("liveSend", { nextSeq: 1 }),
+    liveEnd: () => hit("liveEnd", { spentUsd: 0, endedBy: "phone" as const }),
+    status: hit("status", status),
+    lockedPhoneVoice: Effect.sync(() => switchOn.value),
+    setLiveKey: () => hit("setLiveKey", status),
+    clearLiveKey: hit("clearLiveKey", status),
+    updatePreferences: () => hit("updatePreferences", status),
+  };
+  return { bridge, reached };
+};
+
+const clientFor = (scopes: ReadonlyArray<AuthEnvironmentScope>, bridge: VoiceBridgeShape) =>
+  RpcTest.makeClient(WsVoiceTalkRpcGroup.middleware(RpcInstrumentation)).pipe(
+    Effect.provide(
+      layerRpcHandlers.pipe(
+        Layer.provideMerge(Layer.succeed(VoiceBridge)(bridge)),
+        Layer.provideMerge(RpcAuthorization.layer(scopes)),
+        Layer.provideMerge(rpcInstrumentationLayer),
+      ),
+    ),
+  );
+
+const ask = { utteranceId: "utterance-1", text: "What needs me?", surface: "carplay" } as const;
+const send = { sessionId: "live_1", messages: [{ interrupt: {} }] } as const;
+
+describe("the locked-phone switch on each call (1690 AC-02, D-09)", () => {
+  it.effect("stops a voice login minted while it was on, as soon as it goes off", () =>
+    Effect.gen(function* () {
+      const switchOn = { value: true };
+      const { bridge, reached } = fakeBridge(switchOn);
+      const client = yield* clientFor([AuthVoiceConverseScope], bridge);
+
+      expect(yield* client[M.ask](ask)).toMatchObject({ delivery: "started" });
+      expect(yield* client[M.liveStart]({ turnId: "turn-000001" })).toMatchObject({
+        sessionId: "live_1",
+      });
+
+      switchOn.value = false;
+      const refused = [
+        yield* client[M.ask](ask).pipe(Effect.flip),
+        yield* client[M.reply]({ requestId: "voice:abc:utterance-1", waitMs: 0 }).pipe(Effect.flip),
+        yield* client[M.liveStart]({ turnId: "turn-000002" }).pipe(Effect.flip),
+        yield* client[M.liveSend](send).pipe(Effect.flip),
+        yield* Stream.runDrain(client[M.liveStream]({ sessionId: "live_1" })).pipe(Effect.flip),
+      ];
+      for (const error of refused)
+        expect(error).toMatchObject({
+          _tag: "EnvironmentAuthorizationError",
+          message: LOCKED_PHONE_VOICE_OFF_MESSAGE,
+        });
+      expect(LOCKED_PHONE_VOICE_OFF_MESSAGE).toContain("Persi");
+      // Ending the session and reading the status still work.
+      expect(yield* client[M.liveEnd]({ sessionId: "live_1" })).toMatchObject({ endedBy: "phone" });
+      expect((yield* client[M.status]({})).lockedPhoneVoice).toBe(false);
+      expect(reached).toEqual(["ask", "liveStart", "liveEnd", "status"]);
+
+      // On again: the same login talks again.
+      switchOn.value = true;
+      expect(yield* client[M.ask](ask)).toMatchObject({ delivery: "started" });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("never applies to the phone's full session", () =>
+    Effect.gen(function* () {
+      const { bridge, reached } = fakeBridge({ value: false });
+      const client = yield* clientFor(AuthStandardClientScopes, bridge);
+      yield* client[M.ask](ask);
+      yield* client[M.liveStart]({ turnId: "turn-000001" });
+      yield* client[M.liveSend](send);
+      expect(reached).toEqual(["ask", "liveStart", "liveSend"]);
+    }).pipe(Effect.scoped),
+  );
+});

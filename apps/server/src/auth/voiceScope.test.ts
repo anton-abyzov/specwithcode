@@ -14,14 +14,20 @@ import {
   VOICE_RPC_METHODS,
   VOICE_RPC_SCOPES,
   WS_METHODS,
+  voiceRpcs,
 } from "@specweave-studio/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Duration from "effect/Duration";
+import * as FileSystem from "effect/FileSystem";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as RpcGroup from "effect/rpc/RpcGroup";
+import * as RpcTest from "effect/rpc/RpcTest";
+import * as Stream from "effect/Stream";
 
 import { lockedPhoneVoiceAt, mintAllowed, mintGrantOf, mintPairingOf } from "../cloud/voiceMint.ts";
+import { EMPTY_VOICE_SPEND, encodeVoiceSpend } from "../voice/live/VoiceSpend.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -162,6 +168,60 @@ describe("a voice:converse session", () => {
         expect(yield* attempt(voiceOnly, method)).toBe(missing(AuthOrchestrationReadScope).message);
     }),
   );
+
+  it.effect("reaches the handler over a real RPC client, and nothing past the allowlist", () =>
+    Effect.gen(function* () {
+      const group = RpcGroup.make(...voiceRpcs).middleware(RpcScopeAuthorization);
+      const handled: Array<string> = [];
+      const status = {
+        liveKeySaved: false,
+        liveAvailable: false,
+        monthlySpentUsd: 0,
+        monthlyCapUsd: 10,
+        sessionLimitMinutes: 20,
+        lockedPhoneVoice: true,
+        percy: "ready" as const,
+      };
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayer({
+              [VOICE_RPC_METHODS.ask]: () =>
+                Effect.sync(() => handled.push("ask")).pipe(
+                  Effect.as({ requestId: "voice:abc:utterance-1", delivery: "started" as const }),
+                ),
+              [VOICE_RPC_METHODS.reply]: () =>
+                Effect.succeed({ state: "done" as const, spoken: "Done.", more: false }),
+              [VOICE_RPC_METHODS.liveStart]: () => Effect.die("unused"),
+              [VOICE_RPC_METHODS.liveStream]: () => Stream.die("unused"),
+              [VOICE_RPC_METHODS.liveSend]: () => Effect.die("unused"),
+              [VOICE_RPC_METHODS.liveEnd]: () => Effect.die("unused"),
+              [VOICE_RPC_METHODS.status]: () => Effect.succeed(status),
+              [VOICE_RPC_METHODS.setLiveKey]: () =>
+                Effect.sync(() => handled.push("setLiveKey")).pipe(Effect.as(status)),
+              [VOICE_RPC_METHODS.clearLiveKey]: () => Effect.die("unused"),
+              [VOICE_RPC_METHODS.updatePreferences]: () => Effect.die("unused"),
+            }),
+            RpcAuthorization.layer(voiceOnly),
+          ),
+        ),
+      );
+
+      expect(
+        yield* client[VOICE_RPC_METHODS.ask]({
+          utteranceId: "utterance-1",
+          text: "What needs me?",
+          surface: "carplay",
+        }),
+      ).toEqual({ requestId: "voice:abc:utterance-1", delivery: "started" });
+      expect(
+        yield* client[VOICE_RPC_METHODS.setLiveKey]({ key: "sk-test-0000000000000000000000" }).pipe(
+          Effect.flip,
+        ),
+      ).toMatchObject({ _tag: "EnvironmentAuthorizationError" });
+      expect(handled).toEqual(["ask"]);
+    }).pipe(Effect.scoped),
+  );
 });
 
 describe("the voice calls for other sessions", () => {
@@ -193,6 +253,26 @@ describe("the voice calls for other sessions", () => {
       );
       expect(yield* attempt([], VOICE_RPC_METHODS.reply)).toBe(
         missing(AuthOrchestrationReadScope).message,
+      );
+    }),
+  );
+
+  it.effect("another machine's coordinator key cannot talk to Persi or change the voice key", () =>
+    Effect.gen(function* () {
+      const coordinator = { kind: "coordinator", environmentId: "env-other" } as AuthPrincipal;
+      const ownerOnly = [
+        VOICE_RPC_METHODS.ask,
+        VOICE_RPC_METHODS.liveStart,
+        VOICE_RPC_METHODS.liveStream,
+        VOICE_RPC_METHODS.liveSend,
+        VOICE_RPC_METHODS.setLiveKey,
+        VOICE_RPC_METHODS.clearLiveKey,
+        VOICE_RPC_METHODS.updatePreferences,
+      ];
+      for (const method of ownerOnly)
+        expect(RpcAuthorization.refusesOwnerOnlyRpc(method, coordinator)).toBe(true);
+      expect(yield* attempt(AuthAdministrativeScopes, VOICE_RPC_METHODS.ask, {}, coordinator)).toBe(
+        "Only this machine's owner can talk to its Persi by voice or change its voice settings.",
       );
     }),
   );
@@ -263,16 +343,35 @@ describe("minting a voice credential", () => {
   );
 });
 
-describe("the locked-phone switch at mint", () => {
-  it.effect("is off until the voice settings land, so a voice proof is refused", () =>
+it.layer(NodeServices.layer)("the locked-phone switch at mint (switch off refuses)", (it) => {
+  it.effect("refuses a voice proof until the owner saves the switch on, and again after off", () =>
     Effect.gen(function* () {
-      expect(yield* mintAllowed([AuthVoiceConverseScope], lockedPhoneVoiceAt("/nowhere"))).toBe(
-        false,
-      );
-      expect(yield* mintAllowed(["environment:connect"], lockedPhoneVoiceAt("/nowhere"))).toBe(
-        true,
-      );
-    }),
+      const fs = yield* FileSystem.FileSystem;
+      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "studio-voice-mint-" });
+      const file = `${stateDir}/voice-live.json`;
+      const voiceProof = [AuthVoiceConverseScope];
+      const save = (lockedPhoneVoice: boolean) =>
+        fs.writeFileString(
+          file,
+          encodeVoiceSpend({
+            ...EMPTY_VOICE_SPEND,
+            preferences: { ...EMPTY_VOICE_SPEND.preferences, lockedPhoneVoice },
+          }),
+        );
+
+      // A fresh machine has no voice file: off, so the relay's mint is refused
+      // (CloudLink answers CloudLinkProofRejectedError, HTTP 401).
+      expect(yield* mintAllowed(voiceProof, lockedPhoneVoiceAt(stateDir))).toBe(false);
+      yield* save(true);
+      expect(yield* mintAllowed(voiceProof, lockedPhoneVoiceAt(stateDir))).toBe(true);
+      yield* save(false);
+      expect(yield* mintAllowed(voiceProof, lockedPhoneVoiceAt(stateDir))).toBe(false);
+      // A broken file reads as off, never as on.
+      yield* fs.writeFileString(file, "{ not json");
+      expect(yield* mintAllowed(voiceProof, lockedPhoneVoiceAt(stateDir))).toBe(false);
+      // The standard Connect mint never depends on it.
+      expect(yield* mintAllowed(["environment:connect"], lockedPhoneVoiceAt(stateDir))).toBe(true);
+    }).pipe(Effect.scoped),
   );
 });
 

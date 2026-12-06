@@ -780,6 +780,10 @@
       "types": "./src/personalAssistant.ts",
       "import": "./src/personalAssistant.ts"
     },
+    "./speakableText": {
+      "types": "./src/speakableText.ts",
+      "import": "./src/speakableText.ts"
+    },
     "./personalAssistantMigration": {
       "types": "./src/personalAssistantMigration.ts",
       "import": "./src/personalAssistantMigration.ts"

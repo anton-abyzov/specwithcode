@@ -27,6 +27,7 @@ import { RESET_ANNOUNCEMENT_RPC_METHODS, resetAnnouncementRpcs } from "./resetAn
 import { provisionRpcs } from "./provision.ts";
 import { machineToolsRpcs } from "./machineTools.ts";
 import { cloudEnvironmentRpcs } from "./cloudEnvironment.ts";
+import { voiceRpcs } from "./voice.ts";
 import { projectCredentialsRpcs } from "./projectCredentials.ts";
 import { GITHUB_SIGN_IN_RPC_METHODS, gitHubSignInRpcs } from "./gitHubSignIn.ts";
 import { MCP_SIGN_IN_RPC_METHODS, mcpSignInRpcs } from "./mcpSignIn.ts";
@@ -2587,6 +2588,7 @@ export const WsCloudEnvironmentsRpcGroup = RpcGroup.make(...cloudEnvironmentRpcs
   RpcScopeAuthorization,
 );
 
+export const WsVoiceTalkRpcGroup = RpcGroup.make(...voiceRpcs).middleware(RpcScopeAuthorization);
 /** The sign-ins a project uses and whether a machine has them; its own group for the same depth reason. */
 export const WsProjectCredentialsRpcGroup = RpcGroup.make(...projectCredentialsRpcs).middleware(
   RpcScopeAuthorization,
@@ -2655,6 +2657,7 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsProvisionRpcGroup)
   .merge(WsMachineToolsRpcGroup)
   .merge(WsCloudEnvironmentsRpcGroup)
+  .merge(WsVoiceTalkRpcGroup)
   .merge(WsProjectCredentialsRpcGroup)
   .merge(WsGitHubSignInRpcGroup)
   .merge(WsMcpSignInRpcGroup)

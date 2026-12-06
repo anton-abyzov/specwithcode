@@ -118,6 +118,8 @@ export const TEAM_RULES_KNOWN_PROVIDERS: ReadonlyArray<string> = [
   "openrouter",
   "typesafe",
   "elevenLabs",
+  // GPT-Live voice for Percy (1690), on the owner's own OpenAI key.
+  "openaiLive",
 ];
 
 const CREDENTIAL_NAME = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|COOKIE/i;

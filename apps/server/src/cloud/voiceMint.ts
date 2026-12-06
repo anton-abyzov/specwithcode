@@ -1,6 +1,11 @@
 import { AuthStandardClientScopes, AuthVoiceConverseScope } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 
+import {
+  nodeVoiceSpendFile,
+  readLockedPhoneVoice,
+  voiceSpendPath,
+} from "../voice/live/VoiceSpend.ts";
 import { hasExactScope } from "./linkChecks.ts";
 
 type MintGrant = "standard" | "voice";
@@ -20,12 +25,12 @@ export const mintGrantOf = (
 };
 
 /**
- * The owner's locked-phone switch (1690 AC-02, AC-08), read on every mint.
- * Off until the voice settings land with the Mac voice bridge, so a relay that
- * asks for a voice credential is refused.
+ * The owner's locked-phone switch (1690 AC-02, AC-08), read from the voice
+ * spend file on every mint. Missing or unreadable means off, so a relay that
+ * asks for a voice credential is refused by default.
  */
-export const lockedPhoneVoiceAt = (_stateDir: string): Effect.Effect<boolean> =>
-  Effect.succeed(false);
+export const lockedPhoneVoiceAt = (stateDir: string): Effect.Effect<boolean> =>
+  readLockedPhoneVoice(nodeVoiceSpendFile(voiceSpendPath(stateDir)));
 
 /** Whether to answer a mint proof at all; the switch is read only for a voice proof. */
 export const mintAllowed = (

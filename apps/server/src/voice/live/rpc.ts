@@ -1,0 +1,64 @@
+/**
+ * The voice-for-Percy handlers (1690): decode, call one bridge method, return.
+ * Scopes are checked by the group middleware (`VOICE_RPC_SCOPES`, and the
+ * `voice:converse` rule in `auth/RpcAuthorization.ts`). The key is write-only,
+ * so no handler returns it. Registered apart from ws.ts (see
+ * `WsVoiceTalkRpcGroup`).
+ *
+ * A locked phone's voice login may talk only while the owner's locked-phone
+ * switch is on, checked on each call: turning it off stops a login minted
+ * earlier at once, not when its 7 days run out. Ending a session and reading
+ * the status still work, so the phone can stop cleanly and learn why.
+ */
+import {
+  authScopeRequiredResponse,
+  AuthVoiceConverseScope,
+  EnvironmentAuthorizationError,
+  VOICE_RPC_METHODS as M,
+  WsVoiceTalkRpcGroup,
+} from "@specweave-studio/contracts";
+import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+
+import { VoiceOnlyCaller } from "../../auth/voiceOnlyCaller.ts";
+import * as ConnectDeviceTrust from "../../fleet/ConnectDeviceTrust.ts";
+import { RpcInstrumentation } from "../../observability/RpcInstrumentation.ts";
+import { VoiceBridge } from "./VoiceBridge.ts";
+
+/** The approved device behind the call; a window on this machine has none. */
+const callerDevice = Effect.map(ConnectDeviceTrust.RequestDevice, (key) => key ?? "local");
+
+export const LOCKED_PHONE_VOICE_OFF_MESSAGE =
+  "Locked-phone voice is turned off on this machine. Unlock your phone to talk to Persi.";
+
+export const layerRpcHandlers = WsVoiceTalkRpcGroup.middleware(RpcInstrumentation).toLayer(
+  Effect.gen(function* () {
+    const bridge = yield* VoiceBridge;
+    /** The calling device, once a voice-only caller is cleared by the switch. */
+    const talkingDevice = Effect.gen(function* () {
+      if ((yield* VoiceOnlyCaller) && !(yield* bridge.lockedPhoneVoice)) {
+        return yield* new EnvironmentAuthorizationError({
+          message: LOCKED_PHONE_VOICE_OFF_MESSAGE,
+          ...authScopeRequiredResponse(AuthVoiceConverseScope),
+        });
+      }
+      return yield* callerDevice;
+    });
+    return {
+      [M.ask]: (input) => Effect.flatMap(talkingDevice, (device) => bridge.ask(device, input)),
+      [M.reply]: (input) => Effect.flatMap(talkingDevice, (device) => bridge.reply(device, input)),
+      [M.liveStart]: (input) =>
+        Effect.flatMap(talkingDevice, (device) => bridge.liveStart(device, input)),
+      [M.liveStream]: ({ sessionId }) =>
+        Stream.unwrap(Effect.map(talkingDevice, (device) => bridge.liveStream(device, sessionId))),
+      [M.liveSend]: (input) =>
+        Effect.flatMap(talkingDevice, (device) => bridge.liveSend(device, input)),
+      [M.liveEnd]: ({ sessionId }) =>
+        Effect.flatMap(callerDevice, (device) => bridge.liveEnd(device, sessionId)),
+      [M.status]: () => bridge.status,
+      [M.setLiveKey]: ({ key }) => bridge.setLiveKey(key),
+      [M.clearLiveKey]: () => bridge.clearLiveKey,
+      [M.updatePreferences]: (patch) => bridge.updatePreferences(patch),
+    };
+  }),
+);

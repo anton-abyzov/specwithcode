@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
  * another process could list. Elsewhere, or when the Keychain refuses (locked,
  * no login session), the caller falls back to the server's private secret store.
  */
-const SERVICE = "SpecWithCode Hetzner token";
+const HETZNER_SERVICE = "SpecWithCode Hetzner token";
 const SECURITY = "/usr/bin/security";
 /** Hetzner tokens are 64 letters and digits; anything else never reaches `security -i`. */
 const KEYCHAIN_SAFE = /^[A-Za-z0-9_-]{20,512}$/;
@@ -41,8 +41,15 @@ const run = (args: ReadonlyArray<string>, input?: string) =>
     Effect.orElseSucceed(() => ({ code: -1, stdout: "" })),
   );
 
-/** `account` keeps two servers on one Mac apart: their state folders differ. */
-export const makeKeychainToken = (account: string, platform: string): KeychainToken => {
+/**
+ * `account` keeps two servers on one Mac apart: their state folders differ.
+ * `service` names the item; the voice OpenAI key (1690) keeps its own.
+ */
+export const makeKeychainToken = (
+  account: string,
+  platform: string,
+  service: string = HETZNER_SERVICE,
+): KeychainToken => {
   // The account goes into a `security -i` line: a control character there keeps the file store.
   if (platform !== "darwin" || /[\u0000-\u001f"\\]/.test(account)) {
     return {
@@ -53,7 +60,7 @@ export const makeKeychainToken = (account: string, platform: string): KeychainTo
     };
   }
   const quotedAccount = `"${account.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
-  const get = run(["find-generic-password", "-s", SERVICE, "-a", account, "-w"]).pipe(
+  const get = run(["find-generic-password", "-s", service, "-a", account, "-w"]).pipe(
     Effect.map(({ code, stdout }) => (code === 0 && stdout.trim() !== "" ? stdout.trim() : null)),
   );
   return {
@@ -64,14 +71,14 @@ export const makeKeychainToken = (account: string, platform: string): KeychainTo
       KEYCHAIN_SAFE.test(token)
         ? run(
             ["-i"],
-            `add-generic-password -U -s "${SERVICE}" -a ${quotedAccount} -w ${token}\n`,
+            `add-generic-password -U -s "${service}" -a ${quotedAccount} -w ${token}\n`,
           ).pipe(
             Effect.andThen(get),
             Effect.map((stored) => stored === token),
           )
         : Effect.succeed(false),
     // 44 is errSecItemNotFound.
-    clear: run(["delete-generic-password", "-s", SERVICE, "-a", account]).pipe(
+    clear: run(["delete-generic-password", "-s", service, "-a", account]).pipe(
       Effect.map(({ code }) => code === 0 || code === 44),
     ),
   };

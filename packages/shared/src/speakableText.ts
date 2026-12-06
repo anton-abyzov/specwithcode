@@ -1,15 +1,28 @@
 /** Replies longer than this are cut at a sentence boundary when read aloud. */
 export const VOICE_CALL_SPOKEN_CHARACTER_LIMIT = 700;
 
-const MORE_IN_CHAT = "The rest is in the chat.";
+/** What is said when part of a reply was left out, and when all of it was. */
+export interface SpeakableTextOmittedLines {
+  readonly more: string;
+  readonly none: string;
+}
+
+/** A desktop call: the reply is in the chat beside it. */
+const SPOKEN_IN_CHAT: SpeakableTextOmittedLines = {
+  more: "The rest is in the chat.",
+  none: "My answer is in the chat.",
+};
 
 /**
  * Turns a markdown reply into something worth hearing: code, tables and URLs are
- * dropped, links keep their label, list markers and emphasis disappear.
+ * dropped, links keep their label, list markers and emphasis disappear. Shared by
+ * the desktop call and the phone's voice for Percy (1690), which says where the
+ * rest is with `omitted`.
  */
 export function speakableText(
   markdown: string,
   limit: number = VOICE_CALL_SPOKEN_CHARACTER_LIMIT,
+  omittedLines: SpeakableTextOmittedLines = SPOKEN_IN_CHAT,
 ): string {
   let omitted = false;
   let text = markdown.replace(/\r\n?/g, "\n");
@@ -60,6 +73,6 @@ export function speakableText(
     text = boundary > limit / 3 ? slice.slice(0, boundary + 1) : `${slice.trimEnd()}…`;
     omitted = true;
   }
-  if (text.length === 0) return omitted ? MORE_IN_CHAT.replace("The rest", "My answer") : "";
-  return omitted ? `${text} ${MORE_IN_CHAT}` : text;
+  if (text.length === 0) return omitted ? omittedLines.none : "";
+  return omitted ? `${text} ${omittedLines.more}` : text;
 }
