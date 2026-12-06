@@ -14,11 +14,13 @@ import {
 import {
   effectiveReviewRounds,
   isReviewDelegation,
+  messageFromCoordinator,
   messageFromPerson,
   priorReviewRoundsByTitle,
   reviewDeltaLines,
   reviewRoundRefusal,
 } from "./reviewRounds.ts";
+import { REVIEW_ROUND_CAPS } from "./reviewRisk.ts";
 
 let folder: string;
 
@@ -179,94 +181,81 @@ describe("reviewDeltaLines", () => {
 });
 
 describe("reviewRoundRefusal", () => {
-  const agent = { startedByPerson: false, reviewsThisRun: 0 };
-  const SHIPPED = (rounds: number): IncrementReviewRounds => ({
-    rounds,
-    latest: { ...ROUNDS(rounds).latest!, verdict: "ship" },
+  const agent = { unlocked: false, reviewsThisRun: 0 };
+  const TIERS = ["docs", "standard", "high"] as const;
+  const headReviewed = {
+    head: HEAD(1),
+    repo: "repositories/app",
+    verdict: "fix first" as const,
+    reportPath: "/reports/reviews/review-1.md",
+  };
+
+  it("starts every round below the ceiling with no person involved", () => {
+    for (const tier of TIERS)
+      for (let rounds = 0; rounds < REVIEW_ROUND_CAPS[tier].ceiling; rounds += 1)
+        expect(reviewRoundRefusal({ rounds: ROUNDS(rounds), tier, ...agent })).toBeNull();
+    // The rounds the owner was asked to approve on December 5, 2026.
+    expect(reviewRoundRefusal({ rounds: ROUNDS(3), ...agent })).toBeNull();
+    expect(reviewRoundRefusal({ rounds: ROUNDS(2), tier: "docs", ...agent })).toBeNull();
+    expect(reviewRoundRefusal({ rounds: { rounds: 3, latest: null }, ...agent })).toBeNull();
   });
 
-  it("gives a standard change two rounds, and a third only for a critical or high finding", () => {
-    expect(reviewRoundRefusal({ rounds: ROUNDS(0), ...agent })).toBeNull();
-    expect(reviewRoundRefusal({ rounds: ROUNDS(1), ...agent, reviewsThisRun: 2 })).toBeNull();
-    const refusal = reviewRoundRefusal({ rounds: ROUNDS(2), ...agent });
-    expect(refusal).toContain("already ran 2 rounds on a standard change");
-    expect(refusal).toContain("round 3 runs only when the last report has a critical or high");
-    expect(refusal).toContain("Fix what that report found and ship");
-    expect(
-      reviewRoundRefusal({ rounds: ROUNDS(2), latestHasHighFinding: true, ...agent }),
-    ).toBeNull();
-    // A shipped round needs no third one, whatever its report holds.
-    expect(
-      reviewRoundRefusal({ rounds: SHIPPED(2), latestHasHighFinding: true, ...agent }),
-    ).not.toBeNull();
-  });
-
-  it("sends round 4 of a standard change to the owner unless a person started this run", () => {
-    const refusal = reviewRoundRefusal({
-      rounds: ROUNDS(3),
-      latestHasHighFinding: true,
-      ...agent,
-    });
-    expect(refusal).toContain("round 4 is the owner's call");
-    expect(refusal).toContain("ask_user");
-    expect(
-      reviewRoundRefusal({ rounds: ROUNDS(3), startedByPerson: true, reviewsThisRun: 0 }),
-    ).toBeNull();
-  });
-
-  it("gives documentation one round, a second only after fix first, never a third", () => {
-    const docs = { tier: "docs" as const, ...agent };
-    expect(reviewRoundRefusal({ rounds: ROUNDS(0), ...docs })).toBeNull();
-    expect(reviewRoundRefusal({ rounds: ROUNDS(1), ...docs })).toBeNull();
-    const shipped = reviewRoundRefusal({ rounds: SHIPPED(1), ...docs });
-    expect(shipped).toContain("documentation and copy");
-    expect(shipped).toContain(`a second round runs only after a "fix first" verdict`);
-    expect(
-      reviewRoundRefusal({ rounds: ROUNDS(2), latestHasHighFinding: true, ...docs }),
-    ).toContain("round 3 is the owner's call");
-  });
-
-  it("gives high-risk work four rounds with no condition", () => {
-    const high = { tier: "high" as const, ...agent };
-    for (let rounds = 0; rounds < 4; rounds += 1)
-      expect(reviewRoundRefusal({ rounds: ROUNDS(rounds), ...high })).toBeNull();
-    expect(reviewRoundRefusal({ rounds: ROUNDS(4), ...high })).toContain(
-      "round 5 is the owner's call",
+  it("stops by itself at the ceiling", () => {
+    const refusal = reviewRoundRefusal({ rounds: ROUNDS(6), ...agent });
+    expect(refusal).toContain("already ran 6 rounds on a standard change");
+    expect(refusal).toContain("Decide it yourself");
+    expect(refusal).toContain("end your turn with the open findings in your result");
+    expect(reviewRoundRefusal({ rounds: ROUNDS(4), tier: "docs", ...agent })).toContain(
+      "documentation and copy",
+    );
+    expect(reviewRoundRefusal({ rounds: ROUNDS(8), tier: "high", ...agent })).toContain(
+      "8 rounds on high-risk work",
     );
   });
 
   it("does not review a commit twice", () => {
-    const headReviewed = {
-      head: HEAD(1),
-      repo: "repositories/app",
-      verdict: "fix first" as const,
-      reportPath: "/reports/reviews/review-1.md",
-    };
     const refusal = reviewRoundRefusal({ rounds: ROUNDS(1), headReviewed, ...agent });
     expect(refusal).toContain(`Commit \`${HEAD(1)}\` was already reviewed (verdict "fix first")`);
     expect(refusal).toContain("/reports/reviews/review-1.md");
     expect(refusal).toContain("Nothing was started");
-    // The owner may still ask for it.
-    expect(
-      reviewRoundRefusal({
-        rounds: ROUNDS(1),
-        headReviewed,
-        startedByPerson: true,
-        reviewsThisRun: 0,
-      }),
-    ).toBeNull();
+    expect(refusal).toContain("commit the fixes");
   });
 
-  it("lets a person's go-ahead cover one round, not a loop", () => {
+  it("lets the lead's word cover one round past a stop, not a loop", () => {
+    const unlocked = { unlocked: true, reviewsThisRun: 0 };
+    expect(reviewRoundRefusal({ rounds: ROUNDS(6), ...unlocked })).toBeNull();
+    expect(reviewRoundRefusal({ rounds: ROUNDS(1), headReviewed, ...unlocked })).toBeNull();
     expect(
-      reviewRoundRefusal({ rounds: ROUNDS(4), startedByPerson: true, reviewsThisRun: 1 }),
-    ).toContain("round 5");
+      reviewRoundRefusal({ rounds: ROUNDS(6), unlocked: true, reviewsThisRun: 1 }),
+    ).not.toBeNull();
   });
 
-  it("lets a round with no record of the last one run up to the hard cap", () => {
-    expect(reviewRoundRefusal({ rounds: { rounds: 2, latest: null }, ...agent })).toBeNull();
-    expect(reviewRoundRefusal({ rounds: { rounds: 3, latest: null }, ...agent })).toContain(
-      "round 4 is the owner's call",
+  it("never sends a review round to a person (1672)", () => {
+    const refusals = [
+      ...TIERS.map((tier) =>
+        reviewRoundRefusal({ rounds: ROUNDS(REVIEW_ROUND_CAPS[tier].ceiling), tier, ...agent }),
+      ),
+      reviewRoundRefusal({ rounds: { rounds: 9, latest: null }, ...agent }),
+      reviewRoundRefusal({ rounds: ROUNDS(1), headReviewed, ...agent }),
+    ];
+    for (const refusal of refusals) {
+      expect(refusal).not.toBeNull();
+      expect(refusal).not.toMatch(/owner|ask_user|approv|the user|a card/iu);
+    }
+  });
+});
+
+describe("messageFromCoordinator", () => {
+  const coordinator = ThreadId.make("project-coordinator:p1");
+  const is = (id: string) => id === coordinator;
+  it("accepts only a message the project coordinator's thread sent", () => {
+    expect(messageFromCoordinator({ role: "user", senderThreadId: coordinator }, is)).toBe(true);
+    expect(
+      messageFromCoordinator({ role: "user", senderThreadId: ThreadId.make("thread:other") }, is),
+    ).toBe(false);
+    expect(messageFromCoordinator({ role: "user" }, is)).toBe(false);
+    expect(messageFromCoordinator({ role: "assistant", senderThreadId: coordinator }, is)).toBe(
+      false,
     );
   });
 });
@@ -327,12 +316,17 @@ describe("rounds of a pull request review without an increment", () => {
     expect(priorReviewRoundsByTitle(tasks, undefined)).toBe(0);
   });
 
-  it("refuses the fourth round of #1099 the way the recorded cap does", () => {
+  it("counts toward the ceiling the way recorded rounds do", () => {
     const rounds = effectiveReviewRounds(null, 3);
     expect(rounds).toEqual({ rounds: 3, latest: null });
-    expect(reviewRoundRefusal({ rounds, startedByPerson: false, reviewsThisRun: 0 })).toContain(
-      "round 4 is the owner's call",
-    );
+    expect(reviewRoundRefusal({ rounds, unlocked: false, reviewsThisRun: 0 })).toBeNull();
+    expect(
+      reviewRoundRefusal({
+        rounds: effectiveReviewRounds(null, 6),
+        unlocked: false,
+        reviewsThisRun: 0,
+      }),
+    ).toContain("already ran 6 rounds");
     // Recorded rounds still win when there are more of them.
     expect(effectiveReviewRounds(ROUNDS(5), 2).rounds).toBe(5);
     expect(effectiveReviewRounds(ROUNDS(1), 3)).toEqual({ ...ROUNDS(1), rounds: 3 });

@@ -16,6 +16,7 @@ import { refreshReviewerUsage } from "../review/reviewerUsageRefresh.ts";
 import {
   effectiveReviewRounds,
   isReviewDelegation,
+  messageFromCoordinator,
   messageFromPerson,
   priorReviewRoundsByTitle,
   reviewDeltaLines,
@@ -3848,8 +3849,8 @@ const make = Effect.gen(function* () {
                 readIncrementReviewPolicy(reviewIncrement.increment!.specPath),
               );
         // A re-review reads only the change since the last recorded round of
-        // this branch, and a round past the limit is the owner's call
-        // (reviewBranch.ts, reviewRounds.ts).
+        // this branch; rounds start automatically up to a ceiling that stops
+        // a loop by itself (reviewBranch.ts, reviewRounds.ts).
         // A project with no folder has no branch to count rounds on.
         const reviewRoot = parent.thread.worktreePath ?? project.workspaceRoot;
         const reviewRounds =
@@ -3870,22 +3871,24 @@ const make = Effect.gen(function* () {
                 providers,
                 policy: reviewPolicy,
                 named: null,
-                // A round the limit will refuse reads no usage. A run a
-                // person's message started may be let through by the gate
-                // below, so it reads usage like any round that runs.
+                // A round the gate below will refuse reads no usage. A run
+                // its lead unlocked may be let through, so it reads usage
+                // like any round that runs.
                 refreshUsage:
                   reviewRounds === null ||
-                  (parentRun.workStartedAt === undefined &&
-                    parent.messages?.some(
-                      (message) =>
-                        message.id === parentRun.userMessageId && messageFromPerson(message),
-                    ) === true) ||
+                  parent.messages?.some(
+                    (message) =>
+                      message.id === parentRun.userMessageId &&
+                      (messageFromPerson(message) ||
+                        messageFromCoordinator(message, (id) =>
+                          isProjectCoordinatorThreadId(id, project),
+                        )),
+                  ) === true ||
                   reviewRoundRefusal({
                     rounds: reviewRounds,
                     tier: reviewRounds.tier,
-                    latestHasHighFinding: reviewRounds.latestHasHighFinding,
                     headReviewed: reviewRounds.headReviewed,
-                    startedByPerson: false,
+                    unlocked: false,
                     reviewsThisRun: 0,
                   }) === null,
               })
@@ -4072,8 +4075,9 @@ const make = Effect.gen(function* () {
                     : reviewDeltaLines(reviewRounds, reviewRounds.tier),
               }),
         );
-        // A round past the limit is the owner's call (reviewRounds.ts). Checked
-        // under the thread's lock right before the child is created, on the
+        // Rounds start automatically; only an already-reviewed commit and the
+        // loop ceiling stop one, never by asking a person (reviewRounds.ts).
+        // Checked under the thread's lock right before the child is created, on the
         // thread's current tasks, so parallel calls cannot share one slot; a
         // retry of a round that already created its child is not a new round.
         const reviewRoundGate = Effect.gen(function* () {
@@ -4095,22 +4099,26 @@ const make = Effect.gen(function* () {
           const startMessage = parent.messages?.find(
             (message) => message.id === parentRun.userMessageId,
           );
-          // An answer to an ask_user card arrives as the person's message even
-          // when an agent answered it; the card records who did.
-          const startedByPerson =
-            parentRun.workStartedAt === undefined &&
+          // The lead's word covers one round past a stop: the project
+          // coordinator's message, or a person's own. An answer to an ask_user
+          // card arrives as the person's message even when an agent answered
+          // it; the card records who did.
+          const unlocked =
             startMessage !== undefined &&
-            messageFromPerson(startMessage) &&
-            (yield* answeredCardByPerson(cardAnswers, startMessage));
+            (messageFromCoordinator(startMessage, (id) =>
+              isProjectCoordinatorThreadId(id, project),
+            ) ||
+              (parentRun.workStartedAt === undefined &&
+                messageFromPerson(startMessage) &&
+                (yield* answeredCardByPerson(cardAnswers, startMessage))));
           const refusal = reviewRoundRefusal({
             rounds: effectiveReviewRounds(
               reviewRounds,
               priorReviewRoundsByTitle(subagents, input.title),
             ),
             tier: reviewRounds?.tier,
-            latestHasHighFinding: reviewRounds?.latestHasHighFinding,
             headReviewed: reviewRounds?.headReviewed,
-            startedByPerson,
+            unlocked,
             reviewsThisRun: subagents.filter(
               (task) => task.runId === parentRun.id && isReviewDelegation(task),
             ).length,

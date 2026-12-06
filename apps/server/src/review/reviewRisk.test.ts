@@ -63,9 +63,9 @@ describe("reviewRiskTier", () => {
 
   it("caps automatic rounds at 2, 3 and 4", () => {
     expect(REVIEW_ROUND_CAPS).toEqual({
-      docs: { soft: 1, hard: 2 },
-      standard: { soft: 2, hard: 3 },
-      high: { soft: 4, hard: 4 },
+      docs: { usual: 1, ceiling: 4 },
+      standard: { usual: 2, ceiling: 6 },
+      high: { usual: 4, ceiling: 8 },
     });
   });
 });
