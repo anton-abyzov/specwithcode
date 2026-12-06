@@ -78,7 +78,7 @@ import SWCWire
   @Test func threadSummaryCarriesItsChoicesAndModel() throws {
     var thread = try TestData.thread()
     thread.modelSelection = ModelSelection(instanceId: "grok", model: "grok-4.7")
-    let summary = ShellSummaries.threadSummary(thread, environmentId: "env", projectTitle: "Percy", machineLabel: "M1", machineOnline: true, providers: try Self.providers())
+    let summary = ShellSummaries.threadSummary(thread, environmentId: "env", projectTitle: "Persi", machineLabel: "M1", machineOnline: true, providers: try Self.providers())
     #expect(summary.modelChoices.count == 3)
     #expect(summary.modelSelection == thread.modelSelection)
     #expect(summary.modelSelectionIdentity?.model == "Grok 4.7")

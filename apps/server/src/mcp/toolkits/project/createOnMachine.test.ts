@@ -425,7 +425,7 @@ describe("studio_project_create's specweave (1396 AC-17)", () => {
   it.effect("a personal assistant is never given SpecWeave", () => {
     const { create, localInputs } = setup();
     return Effect.gen(function* () {
-      const result = yield* create({ title: "Percy", kind: "personal" });
+      const result = yield* create({ title: "Persi", kind: "personal" });
       expect(localInputs[0]!.specweave).toBeUndefined();
       expect(result.specweave).toBeUndefined();
     });

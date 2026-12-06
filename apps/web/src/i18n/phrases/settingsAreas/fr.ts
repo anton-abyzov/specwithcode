@@ -12,8 +12,8 @@ export const settingsAreasFr: PhraseCatalog = {
   Tools: "Outils",
   Composer: "Zone de saisie",
   "Photo approval": "Approbation des photos",
-  "Whether photos you send Percy need your approval will be set here.":
-    "C’est ici que vous choisirez si les photos envoyées à Percy demandent votre approbation.",
+  "Whether photos you send Persi need your approval will be set here.":
+    "C’est ici que vous choisirez si les photos envoyées à Persi demandent votre approbation.",
   "More voice settings": "Autres réglages de voix",
   "Who you talk to, the voice engine (Built-in, GPT-Live or Gemini Live) with its key and monthly spend limit, how replies are spoken, and voice on a locked iPhone will be set here.":
     "C’est ici que vous choisirez à qui vous parlez, le moteur vocal (Built-in, GPT-Live ou Gemini Live) avec sa clé et sa limite de dépense mensuelle, la lecture des réponses et la voix sur iPhone verrouillé.",

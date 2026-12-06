@@ -10,7 +10,7 @@ data class AppState(
     val machines: List<MachineSummary> = emptyList(),
     /** The personal assistant project, if one exists on any machine. */
     val aide: ProjectSummary? = null,
-    /** Whether Percy is shown. While false, [aide] is null and Percy's chats are left out of every list. */
+    /** Whether Persi is shown. While false, [aide] is null and Persi's chats are left out of every list. */
     val aideEnabled: Boolean = false,
     /** Code projects across machines, pinned first, then by title. */
     val projects: List<ProjectSummary> = emptyList(),
@@ -192,7 +192,7 @@ data class ChatState(
     val loadingEarlier: Boolean = false,
     /** The last older page could not be read; asking again retries it. */
     val earlierError: String? = null,
-    /** A project coordinator's or Percy's model, by its name on the machine. */
+    /** A project coordinator's or Persi's model, by its name on the machine. */
     val coordinatorModel: String? = null,
     /** The coordinator's model may be changed from this phone: its machine is online and may be operated. */
     val canEditCoordinatorModel: Boolean = false,
@@ -223,7 +223,7 @@ class ChatSession(val id: ChatTarget, title: String, subtitle: String, machineLa
     val sendBlockedReason: String? get() = value.sendBlockedReason
 
     companion object {
-        /** The line under a thread's title. Each machine has its own Percy, so a Percy thread names its machine. */
+        /** The line under a thread's title. Each machine has its own Persi, so a Persi thread names its machine. */
         fun threadSubtitle(projectTitle: String, machine: String, isPersonal: Boolean): String =
             if (isPersonal && machine.isNotEmpty()) "$projectTitle · $machine" else projectTitle
     }

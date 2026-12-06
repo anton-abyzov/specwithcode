@@ -4,7 +4,7 @@ import Foundation
 // WatchConnectivity. The watch holds no session of its own: every command
 // runs in the iPhone app, which answers with these plain values.
 
-/// A chat the watch can open: Percy, a project's coordinator or one thread.
+/// A chat the watch can open: Persi, a project's coordinator or one thread.
 public struct WatchTarget: Codable, Hashable, Sendable, Identifiable {
   public enum Kind: String, Codable, Sendable { case aide, project, thread }
   public var kind: Kind
@@ -21,7 +21,7 @@ public struct WatchTarget: Codable, Hashable, Sendable, Identifiable {
   public var id: String { "\(kind.rawValue):\(environmentId):\(itemId)" }
 }
 
-/// Someone "Talk to" can reach: Percy or a project's coordinator.
+/// Someone "Talk to" can reach: Persi or a project's coordinator.
 public struct WatchCoordinator: Codable, Hashable, Sendable, Identifiable {
   public var target: WatchTarget
   public var title: String

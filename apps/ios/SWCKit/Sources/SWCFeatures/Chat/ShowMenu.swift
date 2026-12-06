@@ -61,7 +61,7 @@ struct ChatDetailMenuSections: View {
   }
 }
 
-/// The Show menu in a coordinator's or Percy's header, which has no thread
+/// The Show menu in a coordinator's or Persi's header, which has no thread
 /// menu: the same sections as a thread's menu.
 struct ChatShowMenuButton: View {
   let target: ChatTarget

@@ -12,8 +12,8 @@ export const settingsAreasZh: PhraseCatalog = {
   Tools: "工具",
   Composer: "输入框",
   "Photo approval": "照片审批",
-  "Whether photos you send Percy need your approval will be set here.":
-    "之后在这里设置：你发给 Percy 的照片是否需要你批准。",
+  "Whether photos you send Persi need your approval will be set here.":
+    "之后在这里设置：你发给 Persi 的照片是否需要你批准。",
   "More voice settings": "更多语音设置",
   "Who you talk to, the voice engine (Built-in, GPT-Live or Gemini Live) with its key and monthly spend limit, how replies are spoken, and voice on a locked iPhone will be set here.":
     "之后在这里设置：与谁对话、语音引擎（Built-in、GPT-Live 或 Gemini Live）及其密钥和每月支出上限、回复的朗读方式，以及 iPhone 锁定时的语音。",

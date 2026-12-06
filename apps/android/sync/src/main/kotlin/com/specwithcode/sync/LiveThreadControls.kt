@@ -30,7 +30,7 @@ import kotlin.coroutines.cancellation.CancellationException
 // increment read (`IncrementProgress.swift`) and withheld tool output (`orchestration.getTurnItem`).
 
 internal const val HANDED_OFF_REASON = "This copy was handed off. Open the continued thread on its machine to send messages."
-internal const val AIDE_STAYS_ON_MACHINE = "Percy's chats stay on their machine. Each machine has its own Percy."
+internal const val AIDE_STAYS_ON_MACHINE = "Persi's chats stay on their machine. Each machine has its own Persi."
 
 @Serializable
 internal data class PhoneHandoffSnapshot(val threads: List<State> = emptyList(), val incoming: List<Incoming> = emptyList()) {
@@ -89,7 +89,7 @@ internal fun handoffBlock(thread: com.specwithcode.wire.ThreadShell?): String? {
 private fun LiveEngine.displayName(entry: LiveEngine.MachineEntry): String =
     model.machine(entry.environmentId)?.displayName ?: MachineNickname.shortName(entry.label)
 
-/** A Percy chat stays on its machine. */
+/** A Persi chat stays on its machine. */
 private fun LiveEngine.isAideThread(thread: ThreadRef): Boolean {
     val summary = model.thread(thread)
     val project = summary?.projectRef?.let { model.project(it) }

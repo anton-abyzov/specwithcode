@@ -108,7 +108,7 @@ try {
         unnamed.length === 0,
         unnamed.join(" | "),
       );
-      // Percy is its own section after Projects and before Machines, out of the project cards.
+      // Persi is its own section after Projects and before Machines, out of the project cards.
       const rail = await page.evaluate(() => {
         const entry = document.querySelector('[aria-labelledby="studio-assistant-title"]');
         const projects = document.querySelector('[aria-labelledby="studio-projects-title"]');
@@ -131,31 +131,31 @@ try {
         };
       });
       check(
-        `${label}: Percy has its own section between Projects and Machines`,
-        JSON.stringify(rail.entryRows) === '["Percy"]' && rail.entryPlaced,
+        `${label}: Persi has its own section between Projects and Machines`,
+        JSON.stringify(rail.entryRows) === '["Persi"]' && rail.entryPlaced,
         JSON.stringify(rail),
       );
       check(
-        `${label}: Percy is not a project card or counted`,
-        !rail.projectTitles.includes("Percy") && rail.projectCount === "5",
+        `${label}: Persi is not a project card or counted`,
+        !rail.projectTitles.includes("Persi") && rail.projectCount === "5",
         JSON.stringify(rail),
       );
-      // Its "+" starts a new topic aimed at Percy, and its waiting pill names topics.
+      // Its "+" starts a new topic aimed at Persi, and its waiting pill names topics.
       const aideRow = page.locator('[aria-labelledby="studio-assistant-title"] .studio-project');
       check(
-        `${label}: Percy's pill shows only its topics`,
+        `${label}: Persi's pill shows only its topics`,
         (await aideRow
-          .getByRole("button", { name: "Show only topics that need you in Percy" })
+          .getByRole("button", { name: "Show only topics that need you in Persi" })
           .count()) === 1,
       );
-      const newTopic = aideRow.getByRole("button", { name: "New topic in Percy", exact: true });
-      check(`${label}: Percy row offers a new topic`, (await newTopic.isEnabled()) === true);
+      const newTopic = aideRow.getByRole("button", { name: "New topic in Persi", exact: true });
+      check(`${label}: Persi row offers a new topic`, (await newTopic.isEnabled()) === true);
       // Clicked once, where no keyboard check follows on the same page.
       if (theme === "dark" && width === 1440) {
         await newTopic.click();
         const started = await page.evaluate(() => window.__newThreads ?? []);
         check(
-          `${label}: a new topic is a draft aimed at Percy`,
+          `${label}: a new topic is a draft aimed at Persi`,
           JSON.stringify(started) ===
             JSON.stringify([
               {
@@ -245,7 +245,7 @@ try {
       await page.close();
     }
   }
-  // The rail with Percy's own section, at 1280x900 in both themes.
+  // The rail with Persi's own section, at 1280x900 in both themes.
   for (const theme of ["light", "dark"]) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await page.goto(`${origin}/?theme=${theme}`);

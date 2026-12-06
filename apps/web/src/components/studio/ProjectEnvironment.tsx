@@ -78,7 +78,7 @@ export function ProjectEnvironment({
   onOpenGeneral?: () => void;
   /**
    * The project's Use worktrees switch as General shows it and launches use it
-   * (`useProjectWorktreesSwitch`); null for Percy or while checkouts disagree.
+   * (`useProjectWorktreesSwitch`); null for Persi or while checkouts disagree.
    */
   useWorktrees: boolean | null;
 }) {

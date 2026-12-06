@@ -13,7 +13,7 @@ import { findMachineAssistant } from "~/studio/personalAssistant";
 
 import { type QuickAskMachine, type QuickAskStart, resolveQuickAskStart } from "./quickAsk.logic";
 
-// Whether the conversation on screen is a plain chat opened because Percy was asked for
+// Whether the conversation on screen is a plain chat opened because Persi was asked for
 // and is not on the machine. One pop-up, one conversation: a module value is enough.
 let fellBack = false;
 const fellBackListeners = new Set<() => void>();

@@ -98,7 +98,7 @@ export function briefingSetupStep(input: BriefingSetupInput): BriefingSetupStep 
   if (!input.aideEnabled || input.google.email === null) return null;
   const assistant = machineAssistantOf(input.projects);
   if (assistant === undefined || assistant.workspaceSettings?.archived === true) return null;
-  // When Percy is linked across machines, only the active runner seat creates a briefing
+  // When Persi is linked across machines, only the active runner seat creates a briefing
   // so linked machines do not fire duplicate 08:00 briefings against the same mailbox.
   if (personalRunnerSeat(assistant.workspaceSettings as never) === "rests") return null;
   const projectId = assistant.projectId;

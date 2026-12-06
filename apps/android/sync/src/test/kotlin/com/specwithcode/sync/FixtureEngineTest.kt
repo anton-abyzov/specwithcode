@@ -422,6 +422,6 @@ class ContractTest {
         assertEquals("That computer is offline. Try again when it reconnects.", SyncError.MachineOffline("").message)
         assertEquals(SyncError.UnreadableAnswer, SyncError.wrap(kotlinx.serialization.SerializationException("bad")))
         assertEquals("ok", ChatSession.threadSubtitle("ok", "M4", isPersonal = false))
-        assertEquals("Percy · M4", ChatSession.threadSubtitle("Percy", "M4", isPersonal = true))
+        assertEquals("Persi · M4", ChatSession.threadSubtitle("Persi", "M4", isPersonal = true))
     }
 }

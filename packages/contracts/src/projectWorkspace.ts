@@ -210,7 +210,7 @@ export const ProjectWorkspaceSettings = Schema.Struct({
    */
   sharedSettingsUpdatedAt: Schema.optionalKey(Schema.String),
   /**
-   * "Percy can read and send work here" (1687): whether the personal assistant
+   * "Persi can read and send work here" (1687): whether the personal assistant
    * may list this project, read its threads and route the person's requests to
    * it. Absent: on, unless `sharedOrWork` is set. Only a person changes it.
    */

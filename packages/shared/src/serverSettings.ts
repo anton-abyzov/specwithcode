@@ -371,7 +371,7 @@ function translateLegacyProjectOverridePatch(
 }
 
 /**
- * `patch` without the owner's Percy switch (1448 AC-15). The key is not part
+ * `patch` without the owner's Persi switch (1448 AC-15). The key is not part
  * of `ServerSettingsPatch`, so a decoded request never carries it; a patch
  * built another way (an agent's tool, a peer's settings, an untyped caller)
  * loses it here, before any merge. Only the server's own

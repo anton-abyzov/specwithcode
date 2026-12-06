@@ -186,8 +186,8 @@ function coordinatorProblem<T extends EnvironmentProject>(
 
 /**
  * The checkout a project page must reach before it shows anything: the one the
- * route names, else this window's own seat of a linked Percy, else the last
- * machine viewed. The own seat comes before the saved choice, so a Percy last
+ * route names, else this window's own seat of a linked Persi, else the last
+ * machine viewed. The own seat comes before the saved choice, so a Persi last
  * viewed on a machine this window no longer reaches still opens here (1448
  * AC-20) instead of saying that machine cannot be opened.
  */
@@ -368,7 +368,7 @@ export function resolveProjectPageCheckout<T extends EnvironmentProject>(input: 
   /** The saved choice's machine has sent its projects since it last connected. */
   readonly savedProjectsLive: boolean;
   readonly primaryEnvironmentId: string | null;
-  /** This window's own seat of a linked Percy: it opens there (1448 AC-20). */
+  /** This window's own seat of a linked Persi: it opens there (1448 AC-20). */
   readonly ownSeat: CoordinatorMachineMember | null | undefined;
   /** A checkout an open move dialog holds on screen. */
   readonly held?: HeldCheckout | null;

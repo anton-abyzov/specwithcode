@@ -30,12 +30,12 @@ describe("assistant icon at setup", () => {
       <AssistantIconChoice
         value={value}
         onChange={() => {}}
-        others={[{ icon: bell, label: "Percy · m4" }]}
+        others={[{ icon: bell, label: "Persi · m4" }]}
         seed="env-m4"
       />,
     );
     expect(html.match(/role="radio"/g)?.length).toBe(12 + 18);
-    expect(html).toContain("Concierge bell, used by Percy · m4");
+    expect(html).toContain("Concierge bell, used by Persi · m4");
     expect(html).toContain("Suggested so it differs from your other assistants.");
     // One icon and one colour are selected: the suggested pair.
     expect(html.match(/aria-checked="true"/g)).toHaveLength(2);
@@ -46,7 +46,7 @@ describe("assistant icon at setup", () => {
     const html = renderToStaticMarkup(
       <ProjectCreationPreview
         kind="personal"
-        name="Percy"
+        name="Persi"
         path={null}
         root={null}
         machine={null}
