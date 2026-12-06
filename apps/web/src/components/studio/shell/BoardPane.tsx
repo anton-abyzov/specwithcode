@@ -559,22 +559,28 @@ function BoardCards({
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", card.incrementId);
   }, []);
+  // The refused group the card was last over. A refused group sets dropEffect
+  // "none", so the browser never fires its drop: the reason is given at
+  // dragend instead. A ref, not state: dragleave and dragend can land before a
+  // render, and a handled drop clears it so the reason is said once.
+  const refusedOver = useRef<BoardGroupId | null>(null);
   const onCardDragEnd = useCallback(() => {
-    // A refused group sets dropEffect "none", so the browser never fires its
-    // drop: the reason is given here, when the card is let go over it.
-    if (draggedCard && dragOverGroup !== null) {
-      const refusal = boardDropRefusalReason(draggedCard, dragOverGroup, waitingIds);
+    const group = refusedOver.current;
+    refusedOver.current = null;
+    if (draggedCard && group !== null) {
+      const refusal = boardDropRefusalReason(draggedCard, group, waitingIds);
       if (refusal) setMoveNotice(refusal);
     }
     setDraggedId(null);
     setDragOverGroup(null);
-  }, [dragOverGroup, draggedCard, waitingIds]);
+  }, [draggedCard, waitingIds]);
   const onGroupDragOver = useCallback(
     (group: BoardGroupId, event: DragEvent<HTMLElement>) => {
       if (!draggedCard) return;
       event.preventDefault();
       const allowed = boardDropTargetAllowed(draggedCard, group) !== null;
       event.dataTransfer.dropEffect = allowed ? "move" : "none";
+      refusedOver.current = allowed ? null : group;
       if (dragOverGroup !== group) setDragOverGroup(group);
     },
     [dragOverGroup, draggedCard],
@@ -584,6 +590,8 @@ function BoardCards({
       if (dragOverGroup !== group) return;
       const related = event.relatedTarget as Node | null;
       if (related && event.currentTarget.contains(related)) return;
+      // Moved onto something else on the page: letting go there is no refused drop.
+      if (related !== null && refusedOver.current === group) refusedOver.current = null;
       setDragOverGroup(null);
     },
     [dragOverGroup],
@@ -591,6 +599,7 @@ function BoardCards({
   const onGroupDrop = useCallback(
     (group: BoardGroupId, event: DragEvent<HTMLElement>) => {
       event.preventDefault();
+      refusedOver.current = null;
       const card = draggedCard;
       setDraggedId(null);
       setDragOverGroup(null);

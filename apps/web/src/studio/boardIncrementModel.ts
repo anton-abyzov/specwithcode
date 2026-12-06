@@ -189,10 +189,18 @@ export function columnWhy(input: {
   return { column: BOARD_COLUMN_LABELS.active, because: sentenceList(parts), status };
 }
 
-/** Threads that hold the work now: working, waiting on the person, or with a held queue. Idle and failed ones do not. */
-export function threadsBusy(threads: ReadonlyArray<{ readonly tone: string }>): number {
+/**
+ * Threads that hold the work now: working, waiting on the person (a failed
+ * run whose report still asks something included), or with a held queue.
+ * Idle and plainly failed ones do not.
+ */
+export function threadsBusy(
+  threads: ReadonlyArray<{ readonly tone: string; readonly needsYou?: boolean | undefined }>,
+): number {
   return threads.filter(
-    (thread) => threadIsLive(thread.tone) && thread.tone !== "idle" && thread.tone !== "failed",
+    (thread) =>
+      threadIsLive(thread.tone) &&
+      (thread.needsYou === true || (thread.tone !== "idle" && thread.tone !== "failed")),
   ).length;
 }
 

@@ -504,6 +504,8 @@ describe("Ready to close with no thread holding it", () => {
     };
     expect(threadsBusy([{ tone: "idle" }, { tone: "failed" }, { tone: "resolved" }])).toBe(0);
     expect(threadsBusy([{ tone: "working" }, { tone: "waiting" }])).toBe(2);
+    // A failed run whose report still asks the owner something holds the work.
+    expect(threadsBusy([{ tone: "failed", needsYou: true }])).toBe(1);
     expect(
       primaryFor({ card: ready, abandoned: false, liveThreads: 2, busyThreads: 0 }),
     ).toMatchObject({ kind: "ask", label: "Review and close" });
