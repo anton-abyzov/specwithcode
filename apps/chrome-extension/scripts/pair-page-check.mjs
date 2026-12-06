@@ -21,6 +21,9 @@ const check = (name, ok, detail = "") => {
 };
 
 const hellos = [];
+const renames = [];
+let activeSocket = null;
+let expectedKeptTabs = [];
 const wss = new WebSocketServer({ host: "127.0.0.1", port: 0 });
 await new Promise((r) => wss.once("listening", r));
 wss.on("connection", (socket) => {
@@ -29,10 +32,23 @@ wss.on("connection", (socket) => {
     if (msg.method === "hello" && msg.params.token.startsWith("bad")) {
       socket.close(4401, "pairing code rejected");
     } else if (msg.method === "hello") {
-      hellos.push(msg.params.label);
+      activeSocket = socket;
+      const reported = Array.isArray(msg.params.agentTabs) ? msg.params.agentTabs : [];
+      hellos.push({
+        label: msg.params.label,
+        sessionId: msg.params.sessionId,
+        agentTabs: reported,
+      });
+      const kept = reported.filter((id) => expectedKeptTabs.includes(id));
       socket.send(
-        JSON.stringify({ method: "welcome", params: { machine: "Test Mac", heartbeat: true } }),
+        JSON.stringify({
+          method: "welcome",
+          params: { machine: "Test Mac", heartbeat: true, liveRename: true, keptAgentTabs: kept },
+        }),
       );
+    } else if (msg.method === "rename") {
+      renames.push(msg.params.label);
+      socket.send(JSON.stringify({ method: "renamed", params: { label: msg.params.label } }));
     } else if (msg.method === "ping") socket.send(JSON.stringify({ method: "pong" }));
   });
 });
@@ -131,14 +147,18 @@ try {
   const done = (await page.locator("#done-detail").textContent()).trim();
   check(
     "pairs and reports the live phase",
-    hellos.at(-1) === "Agents",
-    `${done}; hello label=${hellos.at(-1)}`,
+    hellos.at(-1)?.label === "Agents",
+    `${done}; hello label=${hellos.at(-1)?.label}`,
   );
   await page.screenshot({ path: path.join(out, "pair-page-paired.png") });
 
-  // The popup of a paired profile says what pairing again replaces.
+  // The popup of a paired profile collapses replace-pairing and shows what pairing again replaces.
   await popup.reload();
   await popup.waitForTimeout(1200);
+  check(
+    "replace-pairing form is collapsed by default when paired",
+    !(await popup.locator("#repair-details").evaluate((el) => el.open)),
+  );
   const replaces = (await popup.locator("#replaces").textContent()).trim();
   check(
     "popup warns what pairing again replaces",
@@ -152,7 +172,7 @@ try {
   await popup.setViewportSize({ width: 372, height: 640 });
   await popup.screenshot({ path: path.join(out, "popup-paired.png") });
 
-  // An old profile named "Chrome" is asked for a name.
+  // An old profile named "Chrome" is asked for a name inline, and saving renames in place.
   await worker.evaluate(() => chrome.storage.local.set({ label: "Chrome" }));
   await popup.evaluate(() => chrome.runtime.sendMessage({ type: "reconnect" }));
   await popup.reload();
@@ -163,9 +183,124 @@ try {
   );
   check(
     "the name field is not prefilled with Chrome",
-    (await popup.locator("#label").inputValue()) === "",
+    (await popup.locator("#rename-input").inputValue()) === "",
   );
   await popup.screenshot({ path: path.join(out, "popup-needs-name.png") });
+
+  const hellosBeforeRename = hellos.length;
+  await popup.locator('[data-rename-suggestion="Work"]').click();
+  await popup.locator("#rename-save").click();
+  await popup.waitForTimeout(600);
+  check(
+    "inline rename updates profile live without disconnecting",
+    renames.at(-1) === "Work" &&
+      hellos.length === hellosBeforeRename &&
+      !(await popup.locator("#name-needed").isVisible()),
+    `renames=${renames.join(",")}, hellos=${hellos.length} (was ${hellosBeforeRename})`,
+  );
+
+  // Open a real agent tab, attach/group it via the relay, drop the socket, and verify the group survives reconnect.
+  const agentPage = await context.newPage();
+  await agentPage.goto("about:blank");
+  const agentTabId = await worker.evaluate(async () => {
+    const tabs = await chrome.tabs.query({});
+    return tabs.find((t) => t.url === "about:blank")?.id ?? null;
+  });
+  expectedKeptTabs = agentTabId ? [agentTabId] : [];
+  if (agentTabId) {
+    activeSocket?.send(
+      JSON.stringify({
+        id: 901,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: agentTabId }, "1.3"],
+      }),
+    );
+    await popup.waitForTimeout(600);
+  }
+  const groupBeforeDrop = agentTabId
+    ? await worker.evaluate(async (tabId) => {
+        const tab = await chrome.tabs.get(tabId);
+        const group = tab.groupId > 0 ? await chrome.tabGroups.get(tab.groupId) : null;
+        return { groupId: tab.groupId, title: group?.title ?? null, color: group?.color ?? null };
+      }, agentTabId)
+    : { groupId: -1, title: null, color: null };
+  check(
+    "agent tab is placed in a SpecWithCode blue tab group",
+    groupBeforeDrop.groupId > 0 &&
+      typeof groupBeforeDrop.title === "string" &&
+      groupBeforeDrop.title.startsWith("SpecWithCode") &&
+      groupBeforeDrop.color === "blue",
+    JSON.stringify(groupBeforeDrop),
+  );
+
+  // Transient server drop reconnects with the same sessionId and preserves the grouped agent tab.
+  const sessionBeforeDrop = hellos.at(-1)?.sessionId;
+  const hellosBeforeDrop = hellos.length;
+  activeSocket?.terminate();
+  await popup.waitForTimeout(2500);
+  const groupAfterDrop = agentTabId
+    ? await worker.evaluate(async (tabId) => {
+        const tab = await chrome.tabs.get(tabId);
+        const group = tab.groupId > 0 ? await chrome.tabGroups.get(tab.groupId) : null;
+        return { groupId: tab.groupId, title: group?.title ?? null, color: group?.color ?? null };
+      }, agentTabId)
+    : { groupId: -1, title: null, color: null };
+  check(
+    "transient drop reconnects with the same sessionId and preserves agent tab group",
+    hellos.length === hellosBeforeDrop + 1 &&
+      hellos.at(-1)?.sessionId === sessionBeforeDrop &&
+      groupAfterDrop.groupId === groupBeforeDrop.groupId &&
+      groupAfterDrop.title === groupBeforeDrop.title &&
+      groupAfterDrop.color === "blue" &&
+      hellos.at(-1)?.agentTabs?.includes(agentTabId),
+    `sessionId=${hellos.at(-1)?.sessionId}, group=${JSON.stringify(groupAfterDrop)}, agentTabs=${JSON.stringify(hellos.at(-1)?.agentTabs)}`,
+  );
+
+  // MV3 service worker restart: stop the worker via CDP ServiceWorker.stopWorker
+  // (preserving chrome.storage.session), wake a fresh worker via a popup message, and confirm
+  // sessionId, agentTabs and the SpecWithCode tab group survive across the restart.
+  const hellosBeforeWorkerRestart = hellos.length;
+  const cdp = await context.newCDPSession(popup);
+  let swVersionId = null;
+  let sawStopped = false;
+  cdp.on("ServiceWorker.workerVersionUpdated", ({ versions }) => {
+    for (const v of versions) {
+      if (v.scriptURL === worker.url()) {
+        if (v.runningStatus === "running") swVersionId = v.versionId;
+        if (v.runningStatus === "stopped") sawStopped = true;
+      }
+    }
+  });
+  await cdp.send("ServiceWorker.enable");
+  await popup.waitForTimeout(300);
+  if (!swVersionId) throw new Error("service worker versionId not reported by CDP");
+  await cdp.send("ServiceWorker.stopWorker", { versionId: swVersionId });
+  for (let i = 0; i < 30 && !sawStopped; i++) await popup.waitForTimeout(100);
+  await popup
+    .evaluate(() => chrome.runtime.sendMessage({ type: "status" }).catch(() => null))
+    .catch(() => {});
+  for (let i = 0; i < 40 && hellos.length <= hellosBeforeWorkerRestart; i++) {
+    await popup.waitForTimeout(150);
+  }
+  const restartedWorker = context.serviceWorkers()[0] ?? worker;
+  const groupAfterRestart = agentTabId
+    ? await restartedWorker.evaluate(async (tabId) => {
+        const tab = await chrome.tabs.get(tabId);
+        const group = tab.groupId > 0 ? await chrome.tabGroups.get(tab.groupId) : null;
+        return { groupId: tab.groupId, title: group?.title ?? null, color: group?.color ?? null };
+      }, agentTabId)
+    : { groupId: -1, title: null, color: null };
+  check(
+    "MV3 worker restart reconnects with the same sessionId and preserves agent tab group",
+    sawStopped &&
+      hellos.length >= hellosBeforeWorkerRestart + 1 &&
+      hellos.at(-1)?.sessionId === sessionBeforeDrop &&
+      groupAfterRestart.groupId === groupBeforeDrop.groupId &&
+      groupAfterRestart.title === groupBeforeDrop.title &&
+      groupAfterRestart.color === "blue" &&
+      hellos.at(-1)?.agentTabs?.includes(agentTabId),
+    `sawStopped=${sawStopped}, hellos=${hellos.length} (was ${hellosBeforeWorkerRestart}), sessionId=${hellos.at(-1)?.sessionId}, group=${JSON.stringify(groupAfterRestart)}, agentTabs=${JSON.stringify(hellos.at(-1)?.agentTabs)}`,
+  );
 } finally {
   await context.close();
   wss.close();

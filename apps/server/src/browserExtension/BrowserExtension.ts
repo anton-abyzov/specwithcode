@@ -40,7 +40,12 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
 import { EXTENSION_VERSION } from "./extensionVersion.generated.ts";
 import { chromeInstalled } from "../browserBridge/chromeBridgeFacts.ts";
-import { BrowserRelayError, BrowserRelayHub, type RelaySocket } from "./relayHub.ts";
+import {
+  BrowserRelayError,
+  BrowserRelayHub,
+  type RelayLifecycleEvent,
+  type RelaySocket,
+} from "./relayHub.ts";
 import { SignInRequests } from "./signInRequests.ts";
 import {
   BROWSER_EXTENSION_DIR,
@@ -290,6 +295,8 @@ export function makeBrowserExtension(options: {
   readonly allowHandLoaded?: () => boolean;
   /** Whether Google Chrome is installed; undefined where it is not checked, the default. */
   readonly chromeInstalled?: () => boolean | undefined;
+  /** Structured lifecycle hook for relay connection diagnostics. */
+  readonly onLifecycleEvent?: (event: RelayLifecycleEvent) => void;
 }): BrowserExtensionShape {
   const readChromeInstalled = options.chromeInstalled ?? (() => undefined);
   const dir = NodePath.join(options.stateDir, BROWSER_EXTENSION_DIR);
@@ -313,6 +320,9 @@ export function makeBrowserExtension(options: {
     },
     machineName: () => machine,
     onUnpaired: () => store.markUnpaired(),
+    ...(options.onLifecycleEvent === undefined
+      ? {}
+      : { onLifecycleEvent: options.onLifecycleEvent }),
     ...(options.allowHandLoaded === undefined
       ? {}
       : {
@@ -439,6 +449,14 @@ export const layer = Layer.effect(
     );
     // Chrome is looked for on macOS only; elsewhere the row does not claim it is missing.
     const platform = yield* HostProcessPlatform;
+    const runLogSync = Effect.runSyncWith(yield* Effect.context<never>());
+    const logLifecycleEvent = (event: RelayLifecycleEvent) => {
+      if (event.kind === "rejected" || event.kind === "replaced") {
+        runLogSync(Effect.logWarning("browser relay lifecycle", event));
+      } else {
+        runLogSync(Effect.logInfo("browser relay lifecycle", event));
+      }
+    };
     const extension = makeBrowserExtension({
       stateDir: config.stateDir,
       port: config.port,
@@ -446,6 +464,7 @@ export const layer = Layer.effect(
       allowHandLoaded: () => allowHandLoaded,
       chromeInstalled: () =>
         platform === "darwin" ? chromeInstalled(NodeOS.homedir()) : undefined,
+      onLifecycleEvent: logLifecycleEvent,
     });
     // Turning the switch off closes hand-loaded copies at once; the relay refuses their return.
     yield* changes.pipe(
@@ -527,6 +546,7 @@ const relayHandler = (
         });
         // The extension says why it closed ("unpaired" from its popup) in the close frame.
         let closeReason: string | undefined;
+        let closeCode: number | undefined;
         const decoder = new TextDecoder();
         const send = Effect.forever(
           Queue.take(outgoing).pipe(
@@ -551,12 +571,15 @@ const relayHandler = (
         ).pipe(
           Effect.tapError((error) =>
             Effect.sync(() => {
-              if (error.reason._tag === "SocketCloseError") closeReason = error.reason.closeReason;
+              if (error.reason._tag === "SocketCloseError") {
+                closeReason = error.reason.closeReason;
+                closeCode = error.reason.code;
+              }
             }),
           ),
         );
         return yield* Effect.raceFirst(send, receive).pipe(
-          Effect.ensuring(Effect.sync(() => session.closed(closeReason))),
+          Effect.ensuring(Effect.sync(() => session.closed(closeReason, closeCode))),
         );
       }),
     ).pipe(Effect.orElseSucceed(() => HttpServerResponse.empty()));

@@ -42,22 +42,64 @@ export class AgentTabGroups {
     this._adding = new Set();
     /** Adds run one at a time, so tabs opened together share one group per window. */
     this._queue = Promise.resolve();
+    this._disposed = false;
+    this._ungroupOnDispose = false;
     this._onUpdated = (tabId, changeInfo) => {
-      if (!this._tabs.has(tabId) || changeInfo.groupId === undefined) return;
+      if (this._disposed || !this._tabs.has(tabId) || changeInfo.groupId === undefined) return;
       if (this._adding.has(tabId)) return;
       void this._checkStillGrouped(tabId, changeInfo.groupId);
     };
+    this._onRemoved = (tabId) => {
+      if (this._disposed || !this._tabs.delete(tabId)) return;
+      this._onTabReleased?.(tabId);
+    };
     this._chrome.tabs.onUpdated.addListener(this._onUpdated);
+    this._chrome.tabs.onRemoved?.addListener(this._onRemoved);
   }
 
-  dispose() {
+  /** Resolves once all queued grouping/ungrouping operations have settled. */
+  whenIdle() {
+    return this._queue;
+  }
+
+  dispose({ ungroup = true } = {}) {
+    this._disposed = true;
+    this._ungroupOnDispose = ungroup === true;
     this._chrome.tabs.onUpdated.removeListener(this._onUpdated);
+    this._chrome.tabs.onRemoved?.removeListener(this._onRemoved);
     const tabs = [...this._tabs];
     this._tabs.clear();
-    if (tabs.length) Promise.resolve(this._chrome.tabs.ungroup(tabs)).catch(() => {});
+    if (ungroup && tabs.length) {
+      // Wait for any in-flight _group() call before ungrouping so a late add() cannot re-group a tab.
+      const run = () => Promise.resolve(this._chrome.tabs.ungroup(tabs)).catch(() => {});
+      this._queue = this._queue.then(run, run);
+    }
+  }
+
+  /** Adopt agent tabs restored by the service on reconnect without re-creating their group. */
+  adopt(tabIds) {
+    if (this._disposed) return;
+    for (const tabId of tabIds) this._tabs.add(tabId);
+  }
+
+  /** Update the visible group title in place when the profile is renamed live. */
+  async setLabel(label) {
+    if (this._disposed) return;
+    const prevTitle = groupTitle(this._label);
+    this._label = label;
+    const nextTitle = groupTitle(label);
+    if (prevTitle === nextTitle) return;
+    try {
+      const all = await this._chrome.tabGroups.query({});
+      const ours = all.filter((g) => g.title === prevTitle || isOurTitle(g.title));
+      await Promise.all(ours.map((g) => this._chrome.tabGroups.update(g.id, { title: nextTitle })));
+    } catch {
+      // Updating group titles is best-effort.
+    }
   }
 
   add(tabId) {
+    if (this._disposed) return Promise.resolve();
     this._tabs.add(tabId);
     this._adding.add(tabId);
     const run = () => this._group(tabId).finally(() => this._adding.delete(tabId));
@@ -67,17 +109,38 @@ export class AgentTabGroups {
   }
 
   async _group(tabId) {
+    if (this._disposed || !this._tabs.has(tabId)) return;
     try {
       const tab = await this._chrome.tabs.get(tabId);
+      if (this._disposed || !this._tabs.has(tabId)) return;
       const existing = await this._chrome.tabGroups.query({
         windowId: tab.windowId,
         title: groupTitle(this._label),
       });
+      if (this._disposed || !this._tabs.has(tabId)) return;
       const groupId = await this._chrome.tabs.group(
         existing[0]
           ? { tabIds: [tabId], groupId: existing[0].id }
           : { tabIds: [tabId], createProperties: { windowId: tab.windowId } },
       );
+      if (this._disposed) {
+        if (this._ungroupOnDispose) {
+          Promise.resolve(this._chrome.tabs.ungroup([tabId])).catch(() => {});
+          return;
+        }
+        // Transient disconnect preserving groups: finish naming the newly created group.
+        if (!existing[0]) {
+          await this._chrome.tabGroups.update(groupId, {
+            title: groupTitle(this._label),
+            color: "blue",
+          });
+        }
+        return;
+      }
+      if (!this._tabs.has(tabId)) {
+        Promise.resolve(this._chrome.tabs.ungroup([tabId])).catch(() => {});
+        return;
+      }
       if (!existing[0])
         await this._chrome.tabGroups.update(groupId, {
           title: groupTitle(this._label),
@@ -94,6 +157,7 @@ export class AgentTabGroups {
   }
 
   async _checkStillGrouped(tabId, groupId) {
+    if (this._disposed) return;
     if (groupId !== -1) {
       try {
         const group = await this._chrome.tabGroups.get(groupId);
@@ -102,14 +166,38 @@ export class AgentTabGroups {
         return;
       }
     }
+    if (this._disposed || !this._tabs.has(tabId)) return;
     this._tabs.delete(tabId);
     this._onTabReleased?.(tabId);
   }
 }
 
-/** Ungroup agent groups a previous service worker left behind. */
-export async function cleanupStaleGroups(chromeApi = globalThis.chrome) {
+/** Keep only tab ids that still exist and still belong to a SpecWithCode tab group. */
+export async function filterTabsInOurGroups(chromeApi = globalThis.chrome, tabIds = []) {
+  if (!tabIds.length) return [];
   try {
+    const groups = await chromeApi.tabGroups.query({});
+    const ourGroupIds = new Set(groups.filter((g) => isOurTitle(g.title)).map((g) => g.id));
+    if (!ourGroupIds.size) return [];
+    const kept = [];
+    for (const tabId of tabIds) {
+      try {
+        const tab = await chromeApi.tabs.get(tabId);
+        if (tab && ourGroupIds.has(tab.groupId)) kept.push(tabId);
+      } catch {
+        // Tab no longer exists.
+      }
+    }
+    return kept;
+  } catch {
+    return [];
+  }
+}
+
+/** Ungroup agent groups a previous service worker left behind, keeping any ids in `keepTabIds`. */
+export async function cleanupStaleGroups(chromeApi = globalThis.chrome, keepTabIds = []) {
+  try {
+    const keep = new Set(keepTabIds);
     const groups = await chromeApi.tabGroups.query({});
     const stale = groups.filter((group) => isOurTitle(group.title));
     const tabs = (
@@ -117,7 +205,7 @@ export async function cleanupStaleGroups(chromeApi = globalThis.chrome) {
     )
       .flat()
       .map((tab) => tab.id)
-      .filter((id) => id !== undefined);
+      .filter((id) => id !== undefined && !keep.has(id));
     if (tabs.length) await chromeApi.tabs.ungroup(tabs);
   } catch {
     // Nothing to clean.
