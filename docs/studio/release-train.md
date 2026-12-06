@@ -70,12 +70,15 @@ every machine another update. Merged work is now released together.
 - **Every 6 hours.** [`.github/workflows/release-daily.yml`](../../.github/workflows/release-daily.yml)
   (Release scheduled) runs at 05:07, 11:07, 17:07 and 23:07 UTC: midnight, 6 AM, noon and 6 PM
   Eastern standard time, one hour later in local time during daylight saving. It requests a
-  release of `main` when `main` holds commits that are not released yet and no Release macOS run
-  is queued or running. Otherwise it ends green, so a quiet window makes no release. The
-  midnight Eastern window is the nightly one: it carries the evening's work.
+  release of `main` when `main` holds commits that are not released yet. Otherwise it ends
+  green, so a quiet window makes no release. When a release is still running at a window (an
+  urgent one, or a slow one), the request queues one more run behind it, which releases what
+  was merged since that run started, or ends green in seconds when nothing was. The midnight
+  Eastern window is the nightly one: it carries the evening's work.
 - **After a merge, do nothing.** The next window releases it. A plain
   `bash scripts/release/request-release.sh --by "<session or thread>"` dispatches nothing: it
-  prints the next window and exits 0 (with `--wait`, 2). Check that a change shipped with
+  prints the next window and exits 0 (with `--wait`, 2). Only `main` is scheduled: a branch
+  ships after it is merged. Check that a change shipped with
   `--released <commit>`.
 - **Urgent.** `bash scripts/release/request-release.sh --by "<session or thread>" --urgent "<reason>"`
   releases now, with no approval step. The reason is shown in the run's title. Urgent means a

@@ -701,6 +701,17 @@ class RequestHelper(unittest.TestCase):
                             ('23:30', '05:07 UTC tomorrow, in 5 h 37 min'), ('08:09', '11:07 UTC today, in 2 h 58 min')):
             self.assertIn(f'Next window: {window}.', self.run_helper(now_utc=now)[1])
 
+    def test_a_plain_request_for_a_branch_says_only_main_is_scheduled(self):
+        code, said, calls = self.run_helper('--ref', 'feature')
+        self.assertEqual((code, calls), (0, []), said)
+        self.assertIn('only main is released on a schedule', said)
+        self.assertNotIn('Next window', said)
+        self.assertEqual(self.run_helper('--ref', 'feature', '--wait')[0], 2)
+
+    def test_the_schedule_never_skips_a_window_for_a_running_release(self):
+        workflow = (HERE.parent.parent / '.github' / 'workflows' / 'release-daily.yml').read_text()
+        self.assertNotIn('gh run list', workflow)
+
     def test_waiting_without_urgent_says_not_released_yet(self):
         code, said, calls = self.run_helper('--wait', '--by', 'x', waiting=WAITING)
         self.assertEqual((code, calls), (2, []), said)
@@ -721,7 +732,9 @@ class RequestHelper(unittest.TestCase):
         self.assertIn('Joined run 321', self.run_helper('--scheduled', waiting=urgent)[1])
 
     def test_urgent_needs_a_reason(self):
-        for args in (('--urgent',), ('--urgent', ''), ('--urgent', ' $;" ')):
+        # An option where the reason belongs is a missing reason, never a dispatch.
+        for args in (('--urgent',), ('--urgent', ''), ('--urgent', ' $;" '), ('--urgent', '--wait'),
+                     ('--urgent', '--dry-run'), ('--by', 'x', '--urgent', '--scheduled'), ('--urgent', '-x')):
             code, said, calls = self.run_helper(*args)
             self.assertEqual((code, calls), (1, []), said)
             self.assertIn('--urgent needs a reason', said)

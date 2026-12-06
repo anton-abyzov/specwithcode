@@ -6,6 +6,7 @@
 #       Dispatches nothing. main is released on a schedule, four times a day
 #       (.github/workflows/release-daily.yml: 05:07, 11:07, 17:07 and 23:07 UTC), whenever it holds
 #       commits that are not released yet, so merged work goes out together at the next window.
+#       A release still running at a window is followed by one more for what was merged since.
 #       Prints that window and exits 0. With --wait it exits 2: nothing was released yet.
 #   bash scripts/release/request-release.sh [--by NAME] --urgent "REASON" [--wait]
 #       Asks for a release now. Only for what cannot wait for the next window: a broken install or
@@ -56,6 +57,8 @@ while [ $# -gt 0 ]; do
     --wait) WAIT=1 ;;
     --urgent)
       [ $# -ge 2 ] || die "--urgent needs a reason"
+      # An option in the reason's place means the reason was left out: never dispatch on that.
+      case "$2" in -*) die "--urgent needs a reason in plain words before '$2'" ;; esac
       REASON="$(printf '%s' "$2" | tr -cd 'A-Za-z0-9 ._@:/-' | sed 's/^ *//; s/ *$//' | cut -c1-60)"
       [ -n "$REASON" ] || die "--urgent needs a reason in plain words, shown in the run's title"
       NOW=urgent
@@ -119,9 +122,10 @@ fi
 
 # The next scheduled window, as "HH:MM UTC" plus "today" or "tomorrow", and the minutes until it.
 next_window() {
-  local now_h now_m now hour at
-  now_h="$((10#$(date -u +%H)))" now_m="$((10#$(date -u +%M)))"
-  [ -z "${REQUEST_NOW_UTC:-}" ] || { now_h="$((10#${REQUEST_NOW_UTC%%:*}))"; now_m="$((10#${REQUEST_NOW_UTC##*:}))"; }
+  local clock now_h now_m now hour at
+  # One reading of the clock, so the hour and the minute belong to the same moment.
+  clock="${REQUEST_NOW_UTC:-$(date -u +%H:%M)}"
+  now_h="$((10#${clock%%:*}))" now_m="$((10#${clock##*:}))"
   now=$((now_h * 60 + now_m))
   for hour in $RELEASE_WINDOW_HOURS_UTC; do
     at=$((hour * 60 + RELEASE_WINDOW_MINUTE))
@@ -136,6 +140,12 @@ next_window() {
 }
 
 if [ -z "$NOW" ]; then
+  if [ "$REF" != main ]; then
+    echo "No release was started: only main is released on a schedule, so $REF ships after it is merged into main."
+    echo "To release $REF itself now: bash scripts/release/request-release.sh --ref $REF --urgent \"<reason>\""
+    [ "$WAIT" -eq 0 ] || exit 2
+    exit 0
+  fi
   echo "No release was started: $REF is released on a schedule, and yours goes out with everything else merged by then."
   echo "Next window: $(next_window). Windows: $(for hour in $RELEASE_WINDOW_HOURS_UTC; do printf '%02d:%02d ' "$hour" "$RELEASE_WINDOW_MINUTE"; done)UTC, skipped when $REF is already released."
   echo "Cannot wait (broken install or update, data loss, security, a crash or a blocker, or the owner asks)? bash scripts/release/request-release.sh --by \"<who>\" --urgent \"<reason>\""

@@ -3,8 +3,10 @@ run-name: Release scheduled${{ inputs.dry_run && ' (dry run)' || '' }}
 
 # The release cadence (docs/studio/release-train.md): four times a day this asks for a release of
 # main (scripts/release/request-release.sh --scheduled), when main holds commits that are not
-# released yet and no Release macOS run is queued or running. Work merged between two windows
-# goes out together in one release. What cannot wait for the next window is
+# released yet. Work merged between two windows goes out together in one release. The request
+# joins a Release macOS run that waits for its turn; behind a run that is going it queues one
+# more, which releases what was merged after that run read main, or ends green in seconds when
+# nothing was. So a window is never lost to a release that happens to be running. What cannot wait for the next window is
 # request-release.sh --urgent "<reason>"; a plain request-release.sh dispatches nothing and
 # names the next window.
 #
@@ -67,14 +69,6 @@ jobs:
           action="$(jq -r .action <<< "$plan")"
           if [ "$action" != release ]; then
             say "Release scheduled: nothing to release. $(jq -r .reason <<< "$plan")."
-            exit 0
-          fi
-          # A run that is queued or going releases what main holds, or is followed by a request
-          # of its own session; a second one here would only wait behind it.
-          busy="$(gh run list -R "$RELEASE_REPO" --workflow release-macos.yml --limit 30 --json status \
-            --jq '[.[] | select(.status != "completed")] | length')"
-          if [ "$busy" != 0 ]; then
-            say "Release scheduled: a Release macOS run is queued or running; not asking for another."
             exit 0
           fi
           if [ "${INPUT_DRY_RUN:-false}" = true ]; then
