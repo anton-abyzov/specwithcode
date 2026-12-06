@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import * as ProjectService from "./ProjectService.ts";
+import { narrowWorkerToolsRefused, threadIsConversation } from "./assistantNarrowMode.ts";
 
 /**
  * The per-project switch "Percy can read and send work here" (1687). Off, the
@@ -82,6 +83,33 @@ export const assertAssistantMayReadId = Effect.fn("project.assertAssistantMayRea
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
       message: ASSISTANT_ACCESS_OFF_MESSAGE,
+    });
+});
+
+/**
+ * Message a Percy worker gets instead of the Google and connection tools while
+ * the narrow mode is on: the conversation holds the personal data.
+ */
+export const NARROW_WORKER_TOOLS_MESSAGE =
+  "This worker runs for the personal assistant, whose narrow mode keeps Google and project connections in the conversation. Finish the file or repository work and report; the assistant reads mail, calendar and Drive itself.";
+
+/**
+ * Refuses the Google and connection tools to a `delegate_task` worker of a
+ * personal project whose narrow mode is on (1687 AC-05). Fails closed: a
+ * worker whose project cannot be read is refused all the same.
+ */
+export const refuseNarrowWorkerTools = Effect.fn("project.refuseNarrowWorkerTools")(function* (
+  thread:
+    | (Parameters<typeof threadIsConversation>[0] & { readonly projectId: ProjectId })
+    | undefined,
+) {
+  if (thread === undefined || threadIsConversation(thread)) return;
+  const project = yield* readProject(thread.projectId);
+  // A failed read (null) refuses; a deleted project (undefined) has no settings to honour.
+  if (project === null || (project !== undefined && narrowWorkerToolsRefused({ project, thread })))
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: NARROW_WORKER_TOOLS_MESSAGE,
     });
 });
 

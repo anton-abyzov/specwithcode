@@ -1,0 +1,138 @@
+import type { HookInput } from "@anthropic-ai/claude-agent-sdk";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  CLAUDE_SHELL_TOOLS,
+  makeNoShellHooks,
+  NO_SHELL_DENY_REASON,
+  noShellWriteDenyReason,
+} from "./ClaudeNoShellHook.ts";
+
+// The adapter suite installs these hooks; like the subagent launch hook they
+// are tested on their own because the adapter module cannot load here.
+const ROOT = "/home/user/.studio/percy";
+
+const preToolUse = (toolName: string, toolInput: unknown) =>
+  ({
+    hook_event_name: "PreToolUse",
+    session_id: "session",
+    transcript_path: "/dev/null",
+    cwd: ROOT,
+    tool_name: toolName,
+    tool_input: toolInput,
+    tool_use_id: "tool-1",
+  }) as unknown as HookInput;
+
+function installed() {
+  const hooks = makeNoShellHooks(ROOT).install({
+    PreToolUse: [{ matcher: "Task", hooks: [async () => ({ continue: true })] }],
+  });
+  const matchers = hooks.PreToolUse!;
+  const call = (input: HookInput) => {
+    const named = (input as { tool_name: string }).tool_name;
+    const matcher = matchers.slice(1).find((entry) => entry.matcher!.split("|").includes(named))!;
+    return matcher.hooks[0]!(input, "tool-1", { signal: new AbortController().signal });
+  };
+  return { hooks, matchers, call };
+}
+
+const denied = (output: Awaited<ReturnType<ReturnType<typeof installed>["call"]>>) =>
+  (output as { hookSpecificOutput?: { permissionDecision?: string } }).hookSpecificOutput
+    ?.permissionDecision === "deny";
+
+describe("Claude no-shell hooks", () => {
+  it("keeps the existing matchers and appends its own", () => {
+    const { hooks, matchers } = installed();
+    expect(matchers[0]!.matcher).toBe("Task");
+    expect(matchers).toHaveLength(3);
+    expect(hooks.PreToolUse).toBe(matchers);
+  });
+
+  it("denies every shell tool with the routing reason", async () => {
+    const { call } = installed();
+    for (const tool of CLAUDE_SHELL_TOOLS) {
+      const output = await call(preToolUse(tool, { command: "ls" }));
+      expect(denied(output)).toBe(true);
+      expect(
+        (output as { hookSpecificOutput?: { permissionDecisionReason?: string } })
+          .hookSpecificOutput?.permissionDecisionReason,
+      ).toBe(NO_SHELL_DENY_REASON);
+    }
+  });
+
+  it("allows writes inside the assistant's folder, including relative paths", async () => {
+    const { call } = installed();
+    expect(denied(await call(preToolUse("Write", { file_path: `${ROOT}/notes.md` })))).toBe(false);
+    expect(denied(await call(preToolUse("Edit", { file_path: "memory/people.md" })))).toBe(false);
+    expect(
+      denied(await call(preToolUse("NotebookEdit", { notebook_path: `${ROOT}/a.ipynb` }))),
+    ).toBe(false);
+  });
+
+  it("denies writes outside the folder, traversal and missing paths included", async () => {
+    const { call } = installed();
+    const reason = noShellWriteDenyReason(ROOT);
+    for (const toolInput of [
+      { file_path: "/etc/passwd" },
+      { file_path: `${ROOT}/../other/file` },
+      { file_path: "../escape.md" },
+      {},
+      null,
+    ]) {
+      const output = await call(preToolUse("Write", toolInput));
+      expect(denied(output)).toBe(true);
+      expect(
+        (output as { hookSpecificOutput?: { permissionDecisionReason?: string } })
+          .hookSpecificOutput?.permissionDecisionReason,
+      ).toBe(reason);
+    }
+  });
+
+  it("resolves symlinks on both sides before comparing", async () => {
+    const real = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "noshell-real-"));
+    const outsideDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "noshell-out-"));
+    const alias = `${real}-alias`;
+    NodeFS.symlinkSync(real, alias);
+    NodeFS.symlinkSync(outsideDir, NodePath.join(real, "leak"));
+    try {
+      const { call } = (function () {
+        const hooks = makeNoShellHooks(alias).install(undefined);
+        return {
+          call: (input: HookInput) =>
+            hooks.PreToolUse![1]!.hooks[0]!(input, "tool-1", {
+              signal: new AbortController().signal,
+            }),
+        };
+      })();
+      // The tool reports the realpath'd target while the root is the alias.
+      expect(denied(await call(preToolUse("Write", { file_path: `${real}/notes.md` })))).toBe(
+        false,
+      );
+      // A symlink inside the root cannot reach outside it.
+      expect(denied(await call(preToolUse("Write", { file_path: `${alias}/leak/x.md` })))).toBe(
+        true,
+      );
+    } finally {
+      NodeFS.rmSync(alias, { force: true });
+      NodeFS.rmSync(real, { recursive: true, force: true });
+      NodeFS.rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
+
+  it("decides nothing for other tools that reach the callback", async () => {
+    const { matchers } = installed();
+    const shellMatcher = matchers[1]!;
+    const output = await shellMatcher.hooks[0]!(
+      preToolUse("Read", { file_path: "/etc/hosts" }),
+      "tool-1",
+      {
+        signal: new AbortController().signal,
+      },
+    );
+    expect(output).toEqual({});
+  });
+});

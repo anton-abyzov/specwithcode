@@ -87,6 +87,7 @@ import {
 import type { ProviderContinuationRequest } from "../ProviderContinuationRequests.ts";
 import type { PromptSuggestionOffer } from "../PromptSuggestions.ts";
 import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
+import { CLAUDE_SHELL_TOOLS } from "./ClaudeNoShellHook.ts";
 import type { AdvisorRoute } from "@specweave-studio/shared/advisor";
 import {
   CLAUDE_DISABLE_ADVISOR_ENV,
@@ -835,6 +836,31 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
       permissionMode: "bypassPermissions",
       allowDangerouslySkipPermissions: true,
       installPermissionCallback: false,
+    });
+  });
+
+  it("removes the shell tools from a narrow conversation in every permission mode", () => {
+    const policyFor = (runtimeMode: "full-access" | "approval-required") =>
+      ClaudeAdapterV2.claudeRuntimeQueryPolicyForRuntimePolicy(
+        ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode,
+          interactionMode: "default",
+          cwd: "/assistant",
+          noShell: { writableRoot: "/assistant" },
+        }),
+      );
+
+    // Full access still bypasses prompts, yet the shell tools are gone.
+    assert.deepEqual(policyFor("full-access"), {
+      permissionMode: "bypassPermissions",
+      disallowedTools: CLAUDE_SHELL_TOOLS,
+      allowDangerouslySkipPermissions: true,
+      installPermissionCallback: false,
+    });
+    assert.deepEqual(policyFor("approval-required"), {
+      permissionMode: "default",
+      disallowedTools: CLAUDE_SHELL_TOOLS,
+      installPermissionCallback: true,
     });
   });
 

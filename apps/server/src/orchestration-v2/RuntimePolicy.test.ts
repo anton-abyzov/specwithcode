@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  DEFAULT_PROJECT_WORKSPACE_SETTINGS,
   LIVE_DATABASE_INSTRUCTIONS,
   type ModelSelection,
   type OrchestrationV2AppThread,
@@ -28,6 +29,8 @@ import {
 } from "@specweave-studio/shared/teamRules";
 
 const projectId = ProjectId.make("project:runtime-policy");
+const personalProjectId = ProjectId.make("project:runtime-policy-personal");
+const claudeInstanceId = ProviderInstanceId.make("claudeAgent");
 const providerInstanceId = ProviderInstanceId.make("codex");
 const modelSelection = {
   instanceId: providerInstanceId,
@@ -38,13 +41,16 @@ function makeThread(input: {
   readonly now: DateTime.Utc;
   readonly worktreePath: string | null;
   readonly runtimeMode?: RuntimeMode;
+  readonly projectId?: ProjectId;
+  readonly creationSource?: OrchestrationV2AppThread["creationSource"];
+  readonly relationshipToParent?: OrchestrationV2AppThread["lineage"]["relationshipToParent"];
 }): OrchestrationV2AppThread {
   const threadId = ThreadId.make("thread:runtime-policy");
   return {
     createdBy: "user",
-    creationSource: "web",
+    creationSource: input.creationSource ?? "web",
     id: threadId,
-    projectId,
+    projectId: input.projectId ?? projectId,
     title: "Runtime policy",
     providerInstanceId,
     modelSelection,
@@ -55,7 +61,7 @@ function makeThread(input: {
     activeProviderThreadId: null,
     lineage: {
       parentThreadId: null,
-      relationshipToParent: null,
+      relationshipToParent: input.relationshipToParent ?? null,
       rootThreadId: threadId,
     },
     forkedFrom: null,
@@ -105,10 +111,10 @@ const layerTest = RuntimePolicy.layerFromProjectStore.pipe(
   ),
   Layer.provide(
     Layer.mock(ProjectStore.ProjectStoreV2)({
-      get: () =>
+      get: (id) =>
         Effect.succeed(
           Option.some({
-            projectId,
+            projectId: id,
             title: "Project",
             workspaceRoot: "/project-root",
             defaultModelSelection: null,
@@ -117,6 +123,15 @@ const layerTest = RuntimePolicy.layerFromProjectStore.pipe(
             faviconPath: null,
             projectIcon: null,
             scripts: [],
+            ...(id === personalProjectId
+              ? {
+                  workspaceSettings: {
+                    ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+                    kind: "personal" as const,
+                    narrowConversations: true,
+                  },
+                }
+              : {}),
             createdAt: "2026-06-21T00:00:00.000Z",
             updatedAt: "2026-06-21T00:00:00.000Z",
             deletedAt: null,
@@ -329,6 +344,35 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
       // No worktree guard; its git refuses commits in the project folder's clones instead.
       assert.equal(resolved.manualWorktreesBlocked, "/project-root");
       assert.match(resolved.agentInstructions ?? "", /Environment rule[\s\S]*Project rule/);
+    }),
+  );
+
+  it.effect("narrows a personal-assistant conversation on Claude to no shell", () =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const now = yield* DateTime.now;
+      const resolve = (thread: OrchestrationV2AppThread, instanceId = claudeInstanceId) =>
+        policy.resolve({ thread, modelSelection: { instanceId, model: "claude-test" } });
+
+      const conversation = makeThread({ now, worktreePath: null, projectId: personalProjectId });
+      assert.deepEqual((yield* resolve(conversation)).noShell, { writableRoot: "/project-root" });
+
+      // A delegated worker keeps its shell and files.
+      const worker = makeThread({
+        now,
+        worktreePath: null,
+        projectId: personalProjectId,
+        creationSource: "mcp",
+        relationshipToParent: "subagent",
+      });
+      assert.isUndefined((yield* resolve(worker)).noShell);
+
+      // A provider that cannot enforce the mode stays open; the setting says so.
+      assert.isUndefined((yield* resolve(conversation, providerInstanceId)).noShell);
+
+      // An ordinary code project is never narrowed.
+      const codeThread = makeThread({ now, worktreePath: null });
+      assert.isUndefined((yield* resolve(codeThread)).noShell);
     }),
   );
 
