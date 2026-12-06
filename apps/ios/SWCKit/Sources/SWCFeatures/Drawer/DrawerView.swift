@@ -128,8 +128,11 @@ struct DrawerView: View {
     let target = ChatTarget.aide(seat.ref)
     return HStack(spacing: 0) {
       aideSeatLink(seat, target: target)
-      // The Talk button sits beside the row, never inside its button.
-      talkButton.padding(.trailing, WeaveSpacing.s2)
+      // The Talk button sits beside the row, never inside its button, and
+      // only on the Percy that voice talks to (the phone's own Percy).
+      if seat.ref == model.aide?.ref {
+        talkButton.padding(.trailing, WeaveSpacing.s2)
+      }
     }
   }
 
