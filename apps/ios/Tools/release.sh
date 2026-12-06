@@ -32,7 +32,7 @@ fi
 OUT=build/release/$V-$B
 rm -rf "$OUT"; mkdir -p "$OUT"
 node Tools/generate-device-stream.mjs
-xcodegen generate
+xcodegen generate --spec project-watch.yml
 
 echo "Archiving $V ($B)..."
 xcodebuild -project SpecWithCode.xcodeproj -scheme SpecWithCode -configuration Release \

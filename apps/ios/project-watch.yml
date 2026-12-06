@@ -1,6 +1,6 @@
 # The iPhone app with its Apple Watch app and complication.
-# `make project WATCH=1` generates from this file; plain `make project` and the
-# release build use project.yml alone, so the watch app ships only when asked.
+# TestFlight and `make project WATCH=1` use this spec. Plain `make project`
+# uses project.yml for iPhone-only development.
 include:
   - project.yml
 targets:

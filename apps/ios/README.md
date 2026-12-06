@@ -86,7 +86,7 @@ What the simulator covers: every screen on fixture data, long chats and scrollin
 
 The watch app (`Watch/`, complication in `WatchWidgets/`) talks to Percy or a project coordinator and answers approvals. It holds no sign-in: every command goes over WatchConnectivity to the iPhone app, where `WatchBridge` (`SWCKit/Sources/SWCSync`) runs it with the phone's own session. What both sides share is the `SWCWatchCore` module.
 
-It is not in the default build. `make project WATCH=1` generates the project from `project-watch.yml`, which adds the two watch targets and embeds them in the iPhone app; plain `make project` and `make testflight` leave them out.
+Every `make testflight` build embeds the watch app and its complication using `project-watch.yml`. Plain `make project` generates an iPhone-only project. Use `make project WATCH=1` for local watch development.
 
 ```sh
 make watch-build       # generate with the watch app and build it for the watch simulator
