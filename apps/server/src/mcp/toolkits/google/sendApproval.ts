@@ -14,13 +14,16 @@ import {
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as Google from "../../../integrations/google/GoogleAccountService.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import { forkParked } from "../../../serverActivation.ts";
+import * as ServiceUpdateClosedQuestions from "../../../serviceUpdate/ServiceUpdateClosedQuestions.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 /**
@@ -145,10 +148,46 @@ const questionIdsByBaseRequest = (turnItems: ReadonlyArray<UserInputTurnItemSlic
   return byBase;
 };
 
-/** Snapshot ids on closed reply cards that are not retained by any pending or approved card. */
+interface ThreadLockEntry {
+  readonly lock: Semaphore.Semaphore;
+  waiters: number;
+}
+
+const threadSendApprovalLocks = new Map<ThreadId, ThreadLockEntry>();
+
+/**
+ * Serializes card cleanup, proposal publication, and send consumption per thread
+ * so background cleanup cannot delete a snapshot prepared for a new card.
+ */
+const withThreadSendApprovalLock = <A, E, R>(
+  threadId: ThreadId,
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      let entry = threadSendApprovalLocks.get(threadId);
+      if (entry === undefined) {
+        entry = { lock: Semaphore.makeUnsafe(1), waiters: 0 };
+        threadSendApprovalLocks.set(threadId, entry);
+      }
+      entry.waiters += 1;
+      return entry;
+    }),
+    (entry) => entry.lock.withPermits(1)(effect),
+    (entry) =>
+      Effect.sync(() => {
+        entry.waiters -= 1;
+        if (entry.waiters === 0 && threadSendApprovalLocks.get(threadId) === entry) {
+          threadSendApprovalLocks.delete(threadId);
+        }
+      }),
+  );
+
+/** Snapshot ids on closed reply cards that are not retained by any pending, restorable, or approved card. */
 export function unapprovedSnapshotsOnClosedCards(
   requests: ReadonlyArray<RuntimeRequestSlice>,
   turnItems: ReadonlyArray<UserInputTurnItemSlice> = [],
+  preservedBaseRequestIds: ReadonlySet<string> = new Set(),
 ): ReadonlyArray<string> {
   const families = new Map<string, Array<RuntimeRequestSlice>>();
   for (const request of requests) {
@@ -162,7 +201,8 @@ export function unapprovedSnapshotsOnClosedCards(
   const retained = new Set<string>();
   const closedCandidates = new Set<string>();
   for (const [base, group] of families.entries()) {
-    const isPending = group.some((card) => card.status === "pending");
+    const isPendingOrPreserved =
+      group.some((card) => card.status === "pending") || preservedBaseRequestIds.has(base);
     const familySnapshots = new Set<string>();
     for (const questionId of questionsByBase.get(base) ?? []) {
       const match = SNAPSHOT_QUESTION_PATTERN.exec(questionId);
@@ -176,7 +216,7 @@ export function unapprovedSnapshotsOnClosedCards(
         if (card.status === "resolved" && answeredSend(value)) retained.add(match[1]!);
       }
     }
-    if (isPending) {
+    if (isPendingOrPreserved) {
       for (const id of familySnapshots) retained.add(id);
     } else {
       for (const id of familySnapshots) closedCandidates.add(id);
@@ -185,14 +225,42 @@ export function unapprovedSnapshotsOnClosedCards(
   return [...closedCandidates].filter((id) => !retained.has(id));
 }
 
+const preservedBaseRequestIdsForThread = (threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const closedQuestions = yield* Effect.serviceOption(
+      ServiceUpdateClosedQuestions.ServiceUpdateClosedQuestions,
+    );
+    if (Option.isNone(closedQuestions)) return Option.some<ReadonlySet<string>>(new Set());
+    return yield* closedQuestions.value.pending.pipe(
+      Effect.map((entries) => {
+        const preserved = new Set<string>();
+        for (const entry of entries) {
+          if (entry.threadId === threadId && isGmailSendRequestId(entry.requestId)) {
+            preserved.add(baseRequestId(entry.requestId));
+          }
+        }
+        return Option.some<ReadonlySet<string>>(preserved);
+      }),
+      // Fail safe: if the restoration store cannot be read, keep snapshots until expiry.
+      Effect.catchDefect(() => Effect.succeed(Option.none<ReadonlySet<string>>())),
+    );
+  });
+
 const discardClosedUnapprovedSnapshots = (
   service: Google.GoogleAccountService["Service"],
+  threadId: ThreadId,
   requests: ReadonlyArray<RuntimeRequestSlice>,
   turnItems: ReadonlyArray<UserInputTurnItemSlice>,
 ) =>
   Effect.gen(function* () {
     if (service.gmailDiscardSendApproval === undefined) return;
-    for (const snapshotId of unapprovedSnapshotsOnClosedCards(requests, turnItems)) {
+    const preserved = yield* preservedBaseRequestIdsForThread(threadId);
+    if (Option.isNone(preserved)) return;
+    for (const snapshotId of unapprovedSnapshotsOnClosedCards(
+      requests,
+      turnItems,
+      preserved.value,
+    )) {
       yield* service.gmailDiscardSendApproval(snapshotId).pipe(
         Effect.catchDefect(() => Effect.void),
         Effect.ignore,
@@ -210,6 +278,7 @@ export const startSendApprovalCleanup = Effect.gen(function* () {
   const google = yield* Google.GoogleAccountService;
   const eventSink = yield* EventSink.EventSinkV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  yield* ServiceUpdateClosedQuestions.ServiceUpdateClosedQuestions;
   const afterSequence = yield* eventSink.latestSequence().pipe(Effect.orElseSucceed(() => 0));
   yield* forkParked(
     eventSink.stream({ afterSequence, eventType: "runtime-request.updated" }).pipe(
@@ -223,17 +292,25 @@ export const startSendApprovalCleanup = Effect.gen(function* () {
         ) {
           return Effect.void;
         }
-        return projections
-          .getThreadRecords(event.threadId, ["runtimeRequests", "turnItems"], {
-            turnItemTypes: ["user_input_request"],
-            messageRoles: [],
-          })
-          .pipe(
-            Effect.flatMap((records) =>
-              discardClosedUnapprovedSnapshots(google, records.runtimeRequests, records.turnItems),
+        return withThreadSendApprovalLock(
+          event.threadId,
+          projections
+            .getThreadRecords(event.threadId, ["runtimeRequests", "turnItems"], {
+              turnItemTypes: ["user_input_request"],
+              messageRoles: [],
+            })
+            .pipe(
+              Effect.flatMap((records) =>
+                discardClosedUnapprovedSnapshots(
+                  google,
+                  event.threadId,
+                  records.runtimeRequests,
+                  records.turnItems,
+                ),
+              ),
+              Effect.catchCause(() => Effect.void),
             ),
-            Effect.catchCause(() => Effect.void),
-          );
+        );
       }),
       Effect.catchCause((cause) =>
         Cause.hasInterruptsOnly(cause)
@@ -294,7 +371,7 @@ const failure = (
   code: "invalid_request" | "capability_denied" = "invalid_request",
 ) => new OrchestratorMcpFailure({ code, message });
 
-const callerRecords = Effect.fn("mcp.google.sendCallerRecords")(function* (operation: string) {
+const callerThread = Effect.fn("mcp.google.sendCallerThread")(function* (operation: string) {
   const scope = yield* McpInvocationContext.McpInvocationContext;
   const thread = scope.thread;
   if (thread === undefined) {
@@ -304,14 +381,19 @@ const callerRecords = Effect.fn("mcp.google.sendCallerRecords")(function* (opera
     );
   }
   const threads = yield* ThreadManagement.ThreadManagementService;
-  const records = yield* threads
-    .getThreadRecords(thread.threadId, ["runs", "runtimeRequests", "turnItems"], {
+  return { scope, thread, threads };
+});
+
+const readCallerRecords = (
+  threads: ThreadManagement.ThreadManagementService["Service"],
+  threadId: ThreadId,
+) =>
+  threads
+    .getThreadRecords(threadId, ["runs", "runtimeRequests", "turnItems"], {
       turnItemTypes: ["user_input_request"],
       messageRoles: [],
     })
     .pipe(Effect.mapError(() => failure("The calling thread could not be read.")));
-  return { scope, thread, threads, records };
-});
 
 /** Reads each draft from Gmail and shows the card in the calling thread. */
 export const proposeSend = Effect.fn("mcp.google.proposeSend")(function* (
@@ -324,73 +406,84 @@ export const proposeSend = Effect.fn("mcp.google.proposeSend")(function* (
   if (unique.length > MAX_DRAFTS_PER_CARD) {
     return yield* failure(`One card holds at most ${MAX_DRAFTS_PER_CARD} drafts.`);
   }
-  const { scope, thread, threads, records } = yield* callerRecords("Proposing a reply");
-  yield* discardClosedUnapprovedSnapshots(service, records.runtimeRequests, records.turnItems);
+  const { scope, thread, threads } = yield* callerThread("Proposing a reply");
   const threadId: ThreadId = thread.threadId;
-  const drafts = yield* Effect.forEach(unique, (draftId) =>
-    service
-      .gmailPrepareSend(projectId, threadId, draftId)
-      .pipe(Effect.mapError((error) => failure(`Draft ${draftId}: ${error.detail}`))),
-  );
-  const requestId = sendRequestId(
+  return yield* withThreadSendApprovalLock(
     threadId,
-    drafts.map((draft) => draft.snapshotId),
+    Effect.gen(function* () {
+      const records = yield* readCallerRecords(threads, threadId);
+      yield* discardClosedUnapprovedSnapshots(
+        service,
+        threadId,
+        records.runtimeRequests,
+        records.turnItems,
+      );
+      const drafts = yield* Effect.forEach(unique, (draftId) =>
+        service
+          .gmailPrepareSend(projectId, threadId, draftId)
+          .pipe(Effect.mapError((error) => failure(`Draft ${draftId}: ${error.detail}`))),
+      );
+      const requestId = sendRequestId(
+        threadId,
+        drafts.map((draft) => draft.snapshotId),
+      );
+      // A card an update reopened is the one still waiting; prefer it to the closed original.
+      const family = records.runtimeRequests.filter(
+        (request) => baseRequestId(request.id) === requestId,
+      );
+      const existing =
+        family.find((request) => request.status === "pending") ??
+        family.find((request) => request.status === "resolved") ??
+        family.at(-1);
+      if (existing !== undefined) {
+        return {
+          approvalRequestId: existing.id,
+          status:
+            existing.status === "pending"
+              ? ("asked" as const)
+              : existing.status === "resolved"
+                ? ("answered" as const)
+                : ("dismissed" as const),
+        };
+      }
+      const run = ThreadManagement.latestActiveRun(records);
+      if (
+        run === undefined ||
+        run.rootNodeId === null ||
+        run.providerInstanceId !== thread.providerInstanceId
+      ) {
+        return yield* failure(
+          "Showing the reply card needs a live turn of this thread. List the drafts in your reply instead.",
+        );
+      }
+      const suffix = requestId.slice("gmail-send:".length);
+      yield* threads
+        .dispatch({
+          type: "user_input_request.record",
+          commandId: CommandId.make(
+            `command:mcp:${part(scope.requestNamespace)}:gmail-propose-send:${part(suffix)}`,
+          ),
+          threadId,
+          runId: run.id,
+          nodeId: run.rootNodeId,
+          requestNodeId: NodeId.make(`node:gmail-send:${suffix}`),
+          requestId,
+          turnItemId: TurnItemId.make(`turn-item:gmail-send:${suffix}`),
+          questions: sendQuestions(drafts),
+        })
+        .pipe(Effect.mapError(() => failure("Could not show the reply card.")));
+      return {
+        approvalRequestId: requestId,
+        status: "asked" as const,
+        drafts: drafts.map((draft) => ({
+          draftId: draft.draftId,
+          from: draft.from,
+          to: draft.to,
+          subject: draft.subject,
+        })),
+      };
+    }),
   );
-  // A card an update reopened is the one still waiting; prefer it to the closed original.
-  const family = records.runtimeRequests.filter(
-    (request) => baseRequestId(request.id) === requestId,
-  );
-  const existing =
-    family.find((request) => request.status === "pending") ??
-    family.find((request) => request.status === "resolved") ??
-    family.at(-1);
-  if (existing !== undefined) {
-    return {
-      approvalRequestId: existing.id,
-      status:
-        existing.status === "pending"
-          ? ("asked" as const)
-          : existing.status === "resolved"
-            ? ("answered" as const)
-            : ("dismissed" as const),
-    };
-  }
-  const run = ThreadManagement.latestActiveRun(records);
-  if (
-    run === undefined ||
-    run.rootNodeId === null ||
-    run.providerInstanceId !== thread.providerInstanceId
-  ) {
-    return yield* failure(
-      "Showing the reply card needs a live turn of this thread. List the drafts in your reply instead.",
-    );
-  }
-  const suffix = requestId.slice("gmail-send:".length);
-  yield* threads
-    .dispatch({
-      type: "user_input_request.record",
-      commandId: CommandId.make(
-        `command:mcp:${part(scope.requestNamespace)}:gmail-propose-send:${part(suffix)}`,
-      ),
-      threadId,
-      runId: run.id,
-      nodeId: run.rootNodeId,
-      requestNodeId: NodeId.make(`node:gmail-send:${suffix}`),
-      requestId,
-      turnItemId: TurnItemId.make(`turn-item:gmail-send:${suffix}`),
-      questions: sendQuestions(drafts),
-    })
-    .pipe(Effect.mapError(() => failure("Could not show the reply card.")));
-  return {
-    approvalRequestId: requestId,
-    status: "asked" as const,
-    drafts: drafts.map((draft) => ({
-      draftId: draft.draftId,
-      from: draft.from,
-      to: draft.to,
-      subject: draft.subject,
-    })),
-  };
 });
 
 /** Sends one draft the person answered Send for on this thread's card. */
@@ -399,39 +492,50 @@ export const sendApproved = Effect.fn("mcp.google.sendApproved")(function* (
   projectId: ProjectId,
   input: { readonly draftId: string; readonly approvalRequestId: string },
 ) {
-  const { thread, records } = yield* callerRecords("Sending a reply");
-  yield* discardClosedUnapprovedSnapshots(service, records.runtimeRequests, records.turnItems);
-  const base = baseRequestId(input.approvalRequestId);
-  const prefix = `draft:${input.draftId}:snapshot:`;
-  const snapshotIds = [
-    ...new Set(
-      [
-        ...records.runtimeRequests
-          .filter((request) => baseRequestId(request.id) === base)
-          .flatMap((request) => Object.keys(request.answers ?? {})),
-        ...(questionIdsByBaseRequest(records.turnItems).get(base) ?? []),
-      ]
-        .filter((id) => id.startsWith(prefix))
-        .map((id) => id.slice(prefix.length)),
-    ),
-  ];
-  const snapshotId = snapshotIds[0];
-  if (snapshotIds.length !== 1 || !snapshotId || !/^[a-f0-9]{64}$/u.test(snapshotId))
-    return yield* failure(
-      "Show a new reply card; this card has no immutable message snapshot.",
-      "capability_denied",
-    );
-  const refused = sendRefusal({
-    threadId: thread.threadId,
-    approvalRequestId: input.approvalRequestId,
-    draftId: input.draftId,
-    snapshotId,
-    requests: records.runtimeRequests,
-  });
-  if (refused !== null) {
-    return yield* failure(refused, "capability_denied");
-  }
-  return yield* service
-    .gmailSendDraft(projectId, input.draftId, thread.threadId, snapshotId)
-    .pipe(Effect.mapError((error) => failure(error.detail)));
+  const { thread, threads } = yield* callerThread("Sending a reply");
+  return yield* withThreadSendApprovalLock(
+    thread.threadId,
+    Effect.gen(function* () {
+      const records = yield* readCallerRecords(threads, thread.threadId);
+      yield* discardClosedUnapprovedSnapshots(
+        service,
+        thread.threadId,
+        records.runtimeRequests,
+        records.turnItems,
+      );
+      const base = baseRequestId(input.approvalRequestId);
+      const prefix = `draft:${input.draftId}:snapshot:`;
+      const snapshotIds = [
+        ...new Set(
+          [
+            ...records.runtimeRequests
+              .filter((request) => baseRequestId(request.id) === base)
+              .flatMap((request) => Object.keys(request.answers ?? {})),
+            ...(questionIdsByBaseRequest(records.turnItems).get(base) ?? []),
+          ]
+            .filter((id) => id.startsWith(prefix))
+            .map((id) => id.slice(prefix.length)),
+        ),
+      ];
+      const snapshotId = snapshotIds[0];
+      if (snapshotIds.length !== 1 || !snapshotId || !/^[a-f0-9]{64}$/u.test(snapshotId))
+        return yield* failure(
+          "Show a new reply card; this card has no immutable message snapshot.",
+          "capability_denied",
+        );
+      const refused = sendRefusal({
+        threadId: thread.threadId,
+        approvalRequestId: input.approvalRequestId,
+        draftId: input.draftId,
+        snapshotId,
+        requests: records.runtimeRequests,
+      });
+      if (refused !== null) {
+        return yield* failure(refused, "capability_denied");
+      }
+      return yield* service
+        .gmailSendDraft(projectId, input.draftId, thread.threadId, snapshotId)
+        .pipe(Effect.mapError((error) => failure(error.detail)));
+    }),
+  );
 });
