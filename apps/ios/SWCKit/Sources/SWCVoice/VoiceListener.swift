@@ -4,7 +4,7 @@ import Foundation
 @MainActor
 public protocol VoiceListening: AnyObject {
   func listen(locale: Locale, hints: [String]) async throws -> String
-  /// Stops listening; a pending `listen` returns what it heard so far.
+  /// Stops listening; a pending `listen` returns nothing, so nothing is sent.
   func cancel()
 }
 
@@ -25,10 +25,12 @@ import AVFoundation
 import Speech
 
 /// Apple's recognizer, on the phone when the language allows. A phrase ends
-/// after `silence` without new words, or at `limit`.
+/// after `silence` without new words, or at `limit`. Before the first word
+/// it waits `firstWords`, so a slow start is not taken for silence.
 @MainActor
 public final class AppleVoiceListener: VoiceListening {
   public var silence: Duration = .milliseconds(1500)
+  public var firstWords: Duration = .seconds(6)
   public var limit: Duration = .seconds(30)
   private let audio = AVAudioEngine()
   private var finish: CheckedContinuation<String, Never>?
@@ -67,12 +69,16 @@ public final class AppleVoiceListener: VoiceListening {
     return await withCheckedContinuation { finish = $0 }
   }
 
-  public func cancel() { done() }
+  public func cancel() {
+    heard = ""
+    done()
+  }
 
   private func restartQuiet() {
     quiet?.cancel()
-    quiet = Task { [weak self, silence] in
-      try? await Task.sleep(for: silence)
+    let wait = heard.isEmpty ? firstWords : silence
+    quiet = Task { [weak self] in
+      try? await Task.sleep(for: wait)
       if !Task.isCancelled { self?.done() }
     }
   }
