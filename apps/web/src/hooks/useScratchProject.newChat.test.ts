@@ -213,6 +213,31 @@ describe("New chat", () => {
     expect(fixture.toast).toHaveBeenCalledTimes(2);
   });
 
+  it("gives a later press its own wait after another way of starting a chat replaced the first", async () => {
+    const machine = fakeMachine({ connection: { phase: "reconnecting", error: null } });
+    fixture.machines = [machine];
+    fixture.openScratch.mockResolvedValue({
+      _tag: "Failure",
+      error: new Error("The chat folder is read-only."),
+    });
+    const { startNewChat, startScratchThread } = useScratchProject();
+    const first = startNewChat(here);
+    await vi.advanceTimersByTimeAsync(1_000);
+    // The command palette's "start without a project", say: it fails and the page stays.
+    await expect(startScratchThread(here)).resolves.toBeNull();
+    await vi.advanceTimersByTimeAsync(500);
+    await expect(first).resolves.toBeNull();
+    fixture.toast.mockClear();
+    // Much later, on the same page: the first press's clock must be gone.
+    await vi.advanceTimersByTimeAsync(60_000);
+    const later = startNewChat(here);
+    await vi.advanceTimersByTimeAsync(NEW_CHAT_WAIT_MS - 500);
+    expect(fixture.toast).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(later).resolves.toBeNull();
+    expect(toasts().map((toast) => toast.title)).toEqual(["SpecWithCode on this machine is busy"]);
+  });
+
   it("never waits longer than the one wait, even when the permission is asked for late", async () => {
     const machine = fakeMachine({ connection: { phase: "connecting", error: null } });
     fixture.machines = [machine];

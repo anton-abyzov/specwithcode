@@ -36,6 +36,12 @@ import {
 // Different new-thread surfaces share one router and must respect the latest host intent.
 const latestScratchRequestByRouter = new WeakMap<object, symbol>();
 
+/** The wait a New chat press began, kept so that pressing again does not start the clock over. */
+const newChatWaitByRouter = new WeakMap<
+  object,
+  { readonly current: EnvironmentId | null; readonly location: object; readonly deadline: number }
+>();
+
 interface RequestRouter {
   readonly state: { readonly location: { readonly href: string } };
 }
@@ -48,6 +54,9 @@ interface RequestRouter {
 function beginScratchRequest(router: RequestRouter) {
   const request = Symbol();
   latestScratchRequestByRouter.set(router, request);
+  // Whatever replaces a waiting New chat also ends its wait; a repeat press reads
+  // the wait before it begins and writes it back.
+  newChatWaitByRouter.delete(router);
   const location = router.state.location;
   const href = location.href;
   const superseded = () => latestScratchRequestByRouter.get(router) !== request;
@@ -57,12 +66,6 @@ function beginScratchRequest(router: RequestRouter) {
       superseded() || router.state.location !== location || router.state.location.href !== href,
   };
 }
-
-/** The wait a New chat press began, kept so that pressing again does not start the clock over. */
-const newChatWaitByRouter = new WeakMap<
-  object,
-  { readonly current: EnvironmentId | null; readonly location: object; readonly deadline: number }
->();
 
 /** Resolves to false when the answer does not come within `ms`. */
 function answeredWithin(answer: Promise<boolean>, ms: number): Promise<boolean> {
@@ -246,53 +249,48 @@ export function useScratchProject() {
           : Date.now() + NEW_CHAT_WAIT_MS;
       const request = beginScratchRequest(router);
       newChatWaitByRouter.set(router, { current, location, deadline });
-      const endWait = () => {
-        if (!request.superseded()) newChatWaitByRouter.delete(router);
-      };
       const confirmed = new Set<EnvironmentId>();
       const checked = new Set<EnvironmentId>();
-      for (;;) {
-        const decision = newChatDecision({
-          current,
-          machines: readNewChatMachines(confirmed),
-          permissionChecked: checked,
-          giveUp: Date.now() >= deadline,
-        });
-        if (decision.kind === "start") {
-          endWait();
-          return await startScratchThread(decision.environmentId);
+      try {
+        for (;;) {
+          const decision = newChatDecision({
+            current,
+            machines: readNewChatMachines(confirmed),
+            permissionChecked: checked,
+            giveUp: Date.now() >= deadline,
+          });
+          if (decision.kind === "start") return await startScratchThread(decision.environmentId);
+          if (decision.kind === "blocked") {
+            toastManager.add(
+              stackedThreadToast({ type: "error", ...newChatBlockToast(decision.block) }),
+            );
+            return null;
+          }
+          if (decision.for === "permission") {
+            // The grant is dropped after five idle minutes; load it before reading it as a
+            // refusal. Asked together and inside the same wait, so a machine that does not
+            // answer neither holds another one up nor makes the wait longer.
+            const remaining = Math.max(0, deadline - Date.now());
+            await Promise.all(
+              [decision.environmentId, ...(decision.alongside ?? [])].map(async (environmentId) => {
+                const granted = await answeredWithin(
+                  awaitEnvironmentScope(environmentId, AuthOrchestrationOperateScope).catch(
+                    () => false,
+                  ),
+                  remaining,
+                );
+                (granted ? confirmed : checked).add(environmentId);
+              }),
+            );
+          } else {
+            await new Promise((resolve) => setTimeout(resolve, NEW_CHAT_POLL_MS));
+          }
+          // Leaving the page, or asking again, ends this request without a word.
+          if (request.abandoned()) return null;
         }
-        if (decision.kind === "blocked") {
-          endWait();
-          toastManager.add(
-            stackedThreadToast({ type: "error", ...newChatBlockToast(decision.block) }),
-          );
-          return null;
-        }
-        if (decision.for === "permission") {
-          // The grant is dropped after five idle minutes; load it before reading it as a
-          // refusal. Asked together and inside the same wait, so a machine that does not
-          // answer neither holds another one up nor makes the wait longer.
-          const remaining = Math.max(0, deadline - Date.now());
-          await Promise.all(
-            [decision.environmentId, ...(decision.alongside ?? [])].map(async (environmentId) => {
-              const granted = await answeredWithin(
-                awaitEnvironmentScope(environmentId, AuthOrchestrationOperateScope).catch(
-                  () => false,
-                ),
-                remaining,
-              );
-              (granted ? confirmed : checked).add(environmentId);
-            }),
-          );
-        } else {
-          await new Promise((resolve) => setTimeout(resolve, NEW_CHAT_POLL_MS));
-        }
-        // Leaving the page, or asking again, ends this request without a word.
-        if (request.abandoned()) {
-          endWait();
-          return null;
-        }
+      } finally {
+        // The wait ends with the request, unless a repeat press has taken it over.
+        if (!request.superseded()) newChatWaitByRouter.delete(router);
       }
     },
     [router, startScratchThread],
