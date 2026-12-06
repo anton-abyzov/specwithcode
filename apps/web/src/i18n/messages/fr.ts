@@ -129,7 +129,7 @@ export const fr: Messages = {
   "wizard.access.keepSupervised": "Rester supervisé",
   "wizard.access.keepCurrent": "Garder l'accès actuel",
   "wizard.access.saving": "Enregistrement…",
-  "wizard.access.askedOnce": "Demandé une seule fois. Modifiable dans Réglages > Général.",
+  "wizard.access.askedOnce": "Demandé une seule fois. Modifiable dans Réglages > Projets > Fils.",
   "wizard.access.saveFailed":
     "L'accès complet n'a pas été enregistré. Vérifiez la connexion et réessayez.",
   "wizard.access.calloutTitle": "Recommandé : accès complet",
@@ -143,9 +143,9 @@ export const fr: Messages = {
   "wizard.access.close": "Fermer",
   "wizard.access.onTitle": "L'accès complet est activé",
   "wizard.access.onDescription":
-    "Pour ce chat et les nouveaux. Modifiable depuis la zone de message ou dans Réglages > Général.",
+    "Pour ce chat et les nouveaux. Modifiable depuis la zone de message ou dans Réglages > Projets > Fils.",
   "wizard.access.undo": "Annuler",
-  "wizard.access.undoFailed": "Impossible d'annuler. Modifiez-le dans Réglages > Général.",
+  "wizard.access.undoFailed": "Impossible d'annuler. Modifiez-le dans Réglages > Projets > Fils.",
 
   "update.downloadFailed": "Impossible de télécharger la mise à jour",
   "update.startFailed": "Impossible de lancer le téléchargement de la mise à jour",

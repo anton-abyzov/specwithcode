@@ -93,7 +93,7 @@ export function createdOrigin(input: Pick<ProjectCreateInput, "origin" | "tempor
 
 /** Why a new personal assistant is refused while Settings keeps Percy off. */
 export const PERSONAL_ASSISTANT_DISABLED_MESSAGE =
-  "The personal assistant is turned off. Turn it on in Settings > General.";
+  "The personal assistant is turned off. Turn it on in Settings > Percy.";
 
 /**
  * Whether a new personal assistant may be created: only while Settings turns

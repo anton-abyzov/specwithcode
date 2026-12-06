@@ -150,7 +150,7 @@ const machineLine = (machine: PersonalShareMachine, timeZone: string | undefined
 
 const REFUSAL_WORDS = {
   not_connected: "this machine is not linked to SpecWithCode Connect",
-  assistant_off: "the personal assistant is turned off in Settings > General",
+  assistant_off: "the personal assistant is turned off in Settings > Percy",
 } as const;
 
 /** What `percy status` prints: plain sentences, or the service's answer as one JSON line. */

@@ -1072,7 +1072,7 @@ describe("projects and chats sidebar", () => {
     await render();
     const offer = container.querySelector<HTMLAnchorElement>('[data-assistant-offer="share"]')!;
     expect(offer.textContent).toBe("Use my Percy on Studio");
-    expect(offer.getAttribute("href")).toBe("/settings/general");
+    expect(offer.getAttribute("href")).toBe("/settings/percy");
     expect(offer.getAttribute("hash")).toBe("percy-shared");
     expect(container.querySelector('[data-assistant-offer="create"]')).toBeNull();
     // On: the offer goes; this machine's seat is the server's to make.

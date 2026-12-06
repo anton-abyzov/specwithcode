@@ -173,7 +173,7 @@ it.effect("refuses a new assistant while Percy is off and keeps an existing one"
     assert.equal(reasonOf(refused), "assistant_disabled");
     assert.equal(
       ProjectService.projectMutationErrorMessage(refused),
-      "The personal assistant is turned off. Turn it on in Settings > General.",
+      "The personal assistant is turned off. Turn it on in Settings > Percy.",
     );
     assert.isTrue(Option.isNone(yield* service.getById(ProjectId.make("project:aide-off"))));
 
