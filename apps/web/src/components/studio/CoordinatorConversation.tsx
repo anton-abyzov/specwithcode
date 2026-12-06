@@ -231,6 +231,7 @@ export function CoordinatorConversation({
   onOpenPullRequest,
   attention,
   onOpenCoordinatorPage,
+  onAttentionAction,
   onOpenCoordinatorActivity,
   failure,
   onRetry,
@@ -258,6 +259,8 @@ export function CoordinatorConversation({
   attention: CoordinatorAttention | null;
   /** Opens the coordinator's native review controls inside the main pane. */
   onOpenCoordinatorPage: () => void;
+  /** What the notice button does; the coordinator page when not given. */
+  onAttentionAction?: () => void;
   onOpenCoordinatorActivity: (runId: string) => void;
   /** The coordinator's latest run failed; the host keeps that on the run, not as a message. */
   failure: CoordinatorTurnFailure | null;
@@ -955,7 +958,12 @@ export function CoordinatorConversation({
               <strong>{attention.message}</strong>
             </p>
             {attention.action !== null && (
-              <Button variant="outline" size="sm" className="mt-2" onClick={onOpenCoordinatorPage}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                onClick={onAttentionAction ?? onOpenCoordinatorPage}
+              >
                 {attention.action}
               </Button>
             )}

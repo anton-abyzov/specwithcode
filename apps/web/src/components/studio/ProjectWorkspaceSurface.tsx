@@ -2093,7 +2093,8 @@ export function ProjectWorkspaceSurface({
                   onCreatePullRequest={createPullRequest}
                   onOpenPullRequest={(url) => void openLink(url).catch(() => undefined)}
                   attention={attention?.reason === "input" && answersInChat ? null : attention}
-                  onOpenCoordinatorPage={
+                  onOpenCoordinatorPage={openCoordinatorPage}
+                  onAttentionAction={
                     attention?.opens === "reload" ? reloadCoordinatorDetail : openCoordinatorPage
                   }
                   onOpenCoordinatorActivity={openCoordinatorActivity}
