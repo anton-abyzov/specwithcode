@@ -71,6 +71,7 @@ import type { UsageUnknownReason } from "@specweave-studio/shared/providerFallba
 import { Code2Icon, GripVerticalIcon, XIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
+import { useMixedSwitch } from "./useMixedSwitch";
 import { useTx } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
@@ -992,6 +993,9 @@ export function ModelTracksSettings(
   const nowMs = useRelativeTimeTick(60_000);
   const mixedLanes = useScopedSettingsMixed(["modelLanes"]);
   const mixedReview = useScopedSettingsMixed(["adversarialReview"]);
+  const reviewAutoWords = useMixedSwitch(
+    (candidate) => candidate.adversarialReview?.autoOnFeatureComplete === true,
+  );
 
   const review = settings.adversarialReview;
   const sourceOrder = settings.defaultModelProviders ?? [];
@@ -1141,8 +1145,9 @@ export function ModelTracksSettings(
                   {tx("Review each finished increment")}
                   <Switch
                     size="sm"
-                    mixed={mixedReview}
-                    checked={review.autoOnFeatureComplete}
+                    mixed={reviewAutoWords !== null}
+                    mixedWords={reviewAutoWords}
+                    checked={reviewAutoWords !== null ? false : review.autoOnFeatureComplete}
                     aria-label={tx("Review each finished increment automatically")}
                     onCheckedChange={(checked) =>
                       updateSettings({ adversarialReview: { autoOnFeatureComplete: checked } })

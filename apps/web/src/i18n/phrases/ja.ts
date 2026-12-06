@@ -1,4 +1,5 @@
 import type { PhraseCatalog } from "../phrases";
+import { settingsAreasJa } from "./settingsAreas/ja";
 import { syncJa } from "./sync/ja";
 import { handoffJa } from "./handoff/ja";
 import { iphoneJa } from "./iphone/ja";
@@ -21,6 +22,7 @@ import { featureLoadJa } from "./featureLoad/ja";
 
 /** Japanese Settings titles and labels. "スレッド" for thread, as in the message catalog. */
 export const ja: PhraseCatalog = {
+  ...settingsAreasJa,
   ...syncJa,
   ...skillInstallScopeJa,
   ...accountConnectorsJa,
@@ -44,7 +46,6 @@ export const ja: PhraseCatalog = {
   "Accent color": "アクセントカラー",
   Account: "アカウント",
   "Account name": "アカウント名",
-  "Accounts & integrations": "アカウントと連携",
   Actions: "アクション",
   "Add a device with a code": "コードでデバイスを追加",
   "Add this project on another machine. Every machine runs its own coordinator.":
@@ -124,7 +125,6 @@ export const ja: PhraseCatalog = {
   "Claude in Chrome (optional)": "Chrome の Claude（任意）",
   "Claude workflow mode": "Claude ワークフローモード",
   "Claude workflows": "Claude ワークフロー",
-  "Code & machines": "コードとマシン",
   "Code font": "コードのフォント",
   "Codex runtime": "Codex ランタイム",
   "Collapse composer on scroll": "スクロール時に入力欄を折りたたむ",
@@ -4105,8 +4105,6 @@ export const ja: PhraseCatalog = {
     "更新は {machine} で実行中の作業がなくなるまで最大 30 分待ちます。それでも作業中なら、{machine} は次の更新まで今のバージョンのままです。「今すぐ更新」は引き続きすぐにインストールします。",
   "An update waits for {machine} to have no running work. A Mac keeps waiting as long as that takes; a Linux machine waits up to 30 minutes and, if still busy, stays on its version until the next update. Update now still installs right away.":
     "更新は {machine} で実行中の作業がなくなるまで待ちます。Mac は必要なだけ待ち、Linux マシンは最大 30 分待って、それでも作業中なら次の更新まで今のバージョンのままです。「今すぐ更新」は引き続きすぐにインストールします。",
-  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > General.":
-    "{machine} で「再起動後にスレッドを続行」がオフの間は効果がありません。一時停止したターンが再開しないため、更新は作業がなくなるまで待ちます。設定 > 一般 でオンにしてください。",
   "{machine} is unreachable, so this setting cannot be changed now.":
     "{machine} に接続できないため、今はこの設定を変更できません。",
   "This connection cannot change settings on {machine}.":
@@ -5634,7 +5632,6 @@ export const ja: PhraseCatalog = {
   "New chats start with Full access.": "新しいチャットはフルアクセスで始まります。",
   "New chats stay Supervised.": "新しいチャットは監督付きのままです。",
   "New chats keep their current access.": "新しいチャットは現在のアクセスのままです。",
-  "Change it in Settings > General.": "設定 > 一般 で変更できます。",
   "Files and commands": "ファイルとコマンド",
   "Not changed": "変更なし",
   Change: "変更",
@@ -5735,8 +5732,6 @@ export const ja: PhraseCatalog = {
   "Already allowed on this Mac.": "この Mac ではすでに許可されています。",
   "You can skip this. It is also in Settings › Machines, and agents ask when a task needs it.":
     "スキップしてもかまいません。設定 › マシン にもあり、作業で必要になるとエージェントが確認します。",
-  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > General.":
-    "ターミナルでも claude、codex、specweave を使えます。シェルの起動ファイルに目印付きのブロックを 1 つ追加します。設定 > 一般 でいつでもオフにできます。",
   "Your Connect sign-in ends at {time}": "Connect のサインインは {time} に終了します",
   "Sign in again to keep reaching {machines} from this window.":
     "このウィンドウから {machines} に引き続きアクセスするには、もう一度サインインしてください。",
@@ -6105,4 +6100,9 @@ export const ja: PhraseCatalog = {
   "On the source machine, open Hand off with /away. Choose the destination and review the threads before confirming. Follow their progress in the handoff view.":
     "移動元で /away を使って引き継ぎを開きます。移動先と対象スレッドを確認して確定します。進捗は引き継ぎ画面で追えます。",
   "Quick guides": "クイックガイド",
+  "Change it in Settings > Projects > Threads.": "設定 > プロジェクト > スレッド で変更できます。",
+  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > Machines > Updates.":
+    "{machine} で「再起動後にスレッドを続行」がオフの間は効果がありません。一時停止したターンが再開しないため、更新は作業がなくなるまで待ちます。設定 > マシン > アップデート でオンにしてください。",
+  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > Machines > Updates.":
+    "ターミナルでも claude、codex、specweave を使えます。シェルの起動ファイルに目印付きのブロックを 1 つ追加します。設定 > マシン > アップデート でいつでもオフにできます。",
 };

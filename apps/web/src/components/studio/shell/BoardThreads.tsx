@@ -19,6 +19,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 import { useEnvironments } from "../../../state/environments";
 import { useMachineIdentities } from "../../../studio/machineIdentity";
 import { useMachineNicknames } from "../../../studio/machineNickname";
+import { boardThreadWait, type BoardWait } from "../../../studio/boardNeedsYou";
 import { BOARD_CARD_THREADS, boardThreadOrder } from "../../../studio/projectBoardModel";
 import { projectThreadGroup, threadAttentionNote } from "../../../studio/projectWorkspaceModel";
 import {
@@ -44,6 +45,8 @@ export interface BoardThread {
   readonly tone: ThreadTone;
   /** True when the Threads pane groups this thread in "Needs you". */
   readonly needsYou?: boolean;
+  /** What it waits on the person for and how to resolve it; null when it waits for nothing. */
+  readonly wait?: BoardWait | null;
   /** "Working", "Needs you"…; null once resolved. */
   readonly status: string | null;
   readonly updatedAt: string;
@@ -293,6 +296,7 @@ export function useBoardThreads(input: {
         thread,
         tone: threadTone(thread, offline),
         needsYou: projectThreadGroup(thread, offline) === "Needs you",
+        wait: boardThreadWait(thread, offline),
         status: threadStatusWord(
           thread,
           offline,

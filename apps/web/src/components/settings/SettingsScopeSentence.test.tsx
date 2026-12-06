@@ -272,7 +272,11 @@ describe("SettingsScopeSentence", () => {
   });
 
   it("keeps All environments on the other settings pages", () => {
-    const view = render({ pathname: "/settings/storage", search: {}, singleEnvironment: false });
+    const view = render({
+      pathname: "/settings/source-control",
+      search: {},
+      singleEnvironment: false,
+    });
     expect(view.textContent).toContain("Applying settings");
     expect(view.textContent).not.toContain("Each machine keeps its own");
     expect(choices(view)).toContain("All environments");

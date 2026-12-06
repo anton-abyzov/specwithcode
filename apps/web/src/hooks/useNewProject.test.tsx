@@ -101,7 +101,7 @@ it("asks each machine for fingerprints, reporting which ones can link", async ()
 it("names the machine that refused a personal assistant because Percy is off there", async () => {
   // The server's own refusal, as an older client would show it.
   const refusal = Object.assign(
-    new Error("The personal assistant is turned off. Turn it on in Settings > General."),
+    new Error("The personal assistant is turned off. Turn it on in Settings > Percy."),
     { reason: "project_assistant_disabled" },
   );
   state.fingerprint.mockResolvedValueOnce({ _tag: "Failure", cause: Cause.fail(refusal) });
@@ -111,7 +111,7 @@ it("names the machine that refused a personal assistant because Percy is off the
   expect(state.toast).toHaveBeenCalledWith(
     expect.objectContaining({
       description:
-        "The personal assistant is turned off on M4MAX. Turn it on in Settings > General while M4MAX is connected.",
+        "The personal assistant is turned off on M4MAX. Turn it on in Settings > Percy while M4MAX is connected.",
     }),
   );
 });

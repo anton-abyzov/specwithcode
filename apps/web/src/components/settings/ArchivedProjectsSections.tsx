@@ -87,7 +87,9 @@ export function ArchivedProjectsSections() {
   const machinesOf = (group: SidebarProjectSnapshot) =>
     [
       ...new Set(
-        group.memberProjects.map((member) => nicknames(member.environmentId) ?? member.environmentId),
+        group.memberProjects.map(
+          (member) => nicknames(member.environmentId) ?? member.environmentId,
+        ),
       ),
     ].join(", ");
 

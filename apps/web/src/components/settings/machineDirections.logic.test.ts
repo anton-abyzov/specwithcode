@@ -174,9 +174,10 @@ describe("outgoingLine", () => {
       facts: ["Not set up"],
       action: "set-up",
     });
-    expect(
-      line(workers("not-allowed", { status: "not_allowed" }), false),
-    ).toMatchObject({ note: "m4 has not allowed it yet.", action: null });
+    expect(line(workers("not-allowed", { status: "not_allowed" }), false)).toMatchObject({
+      note: "m4 has not allowed it yet.",
+      action: null,
+    });
     expect(line(workers("not-allowed", { status: "revoked" }), false)).toMatchObject({
       note: "m4 stopped it.",
       action: null,

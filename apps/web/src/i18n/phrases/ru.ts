@@ -1,4 +1,5 @@
 import type { PhraseCatalog } from "../phrases";
+import { settingsAreasRu } from "./settingsAreas/ru";
 import { syncRu } from "./sync/ru";
 import { handoffRu } from "./handoff/ru";
 import { iphoneRu } from "./iphone/ru";
@@ -21,6 +22,7 @@ import { featureLoadRu } from "./featureLoad/ru";
 
 /** Russian Settings titles and labels. "тред" for thread, as in the message catalog. */
 export const ru: PhraseCatalog = {
+  ...settingsAreasRu,
   ...syncRu,
   ...skillInstallScopeRu,
   ...accountConnectorsRu,
@@ -44,7 +46,6 @@ export const ru: PhraseCatalog = {
   "Accent color": "Акцентный цвет",
   Account: "Аккаунт",
   "Account name": "Имя аккаунта",
-  "Accounts & integrations": "Аккаунты и интеграции",
   Actions: "Действия",
   "Add a device with a code": "Добавить устройство по коду",
   "Add this project on another machine. Every machine runs its own coordinator.":
@@ -124,7 +125,6 @@ export const ru: PhraseCatalog = {
   "Claude in Chrome (optional)": "Claude в Chrome (необязательно)",
   "Claude workflow mode": "Режим процессов Claude",
   "Claude workflows": "Процессы Claude",
-  "Code & machines": "Код и машины",
   "Code font": "Шрифт кода",
   "Codex runtime": "Среда выполнения Codex",
   "Collapse composer on scroll": "Сворачивать поле ввода при прокрутке",
@@ -4100,8 +4100,6 @@ export const ru: PhraseCatalog = {
     "Обновление ждёт до 30 минут, пока на {machine} не останется идущей работы. Если {machine} всё ещё занят, он остаётся на своей версии до следующего обновления. «Обновить сейчас» по-прежнему устанавливает сразу.",
   "An update waits for {machine} to have no running work. A Mac keeps waiting as long as that takes; a Linux machine waits up to 30 minutes and, if still busy, stays on its version until the next update. Update now still installs right away.":
     "Обновление ждёт, пока на {machine} не останется идущей работы. Mac ждёт сколько потребуется; машина с Linux ждёт до 30 минут и, если всё ещё занята, остаётся на своей версии до следующего обновления. «Обновить сейчас» по-прежнему устанавливает сразу.",
-  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > General.":
-    "Не действует на {machine}, пока там выключено «Продолжать треды после перезапуска»: приостановленные ходы не продолжились бы, поэтому обновления ждут затишья. Включите его в Настройки > Общие.",
   "{machine} is unreachable, so this setting cannot be changed now.":
     "{machine} недоступна, поэтому сейчас эту настройку не изменить.",
   "This connection cannot change settings on {machine}.":
@@ -5627,7 +5625,6 @@ export const ru: PhraseCatalog = {
   "New chats start with Full access.": "Новые чаты начинаются с полным доступом.",
   "New chats stay Supervised.": "Новые чаты остаются под присмотром.",
   "New chats keep their current access.": "Новые чаты сохраняют текущий доступ.",
-  "Change it in Settings > General.": "Изменить можно в Настройки > Общие.",
   "Files and commands": "Файлы и команды",
   "Not changed": "Без изменений",
   Change: "Изменить",
@@ -5727,8 +5724,6 @@ export const ru: PhraseCatalog = {
   "Already allowed on this Mac.": "На этом Mac уже разрешено.",
   "You can skip this. It is also in Settings › Machines, and agents ask when a task needs it.":
     "Это можно пропустить. Это есть и в Настройки › Машины, а агенты спросят, когда задаче это понадобится.",
-  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > General.":
-    "Используйте claude, codex и specweave и в Терминале. Добавляет один помеченный блок в файл запуска оболочки; выключить можно в любой момент в Настройки > Общие.",
   "Your Connect sign-in ends at {time}": "Вход в Connect закончится в {time}",
   "Sign in again to keep reaching {machines} from this window.":
     "Войдите снова, чтобы и дальше открывать {machines} из этого окна.",
@@ -6092,4 +6087,9 @@ export const ru: PhraseCatalog = {
   "On the source machine, open Hand off with /away. Choose the destination and review the threads before confirming. Follow their progress in the handoff view.":
     "На исходной машине откройте передачу командой /away. Выберите целевую машину, проверьте треды и подтвердите. Следите за ходом передачи в её окне.",
   "Quick guides": "Краткие руководства",
+  "Change it in Settings > Projects > Threads.": "Изменить можно в Настройки > Проекты > Треды.",
+  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > Machines > Updates.":
+    "Не действует на {machine}, пока там выключено «Продолжать треды после перезапуска»: приостановленные ходы не продолжились бы, поэтому обновления ждут затишья. Включите его в Настройки > Машины > Обновления.",
+  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > Machines > Updates.":
+    "Используйте claude, codex и specweave и в Терминале. Добавляет один помеченный блок в файл запуска оболочки; выключить можно в любой момент в Настройки > Машины > Обновления.",
 };

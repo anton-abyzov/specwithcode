@@ -108,7 +108,7 @@ export const zh: Messages = {
   "wizard.access.keepSupervised": "保持受监督",
   "wizard.access.keepCurrent": "保持当前权限",
   "wizard.access.saving": "正在保存…",
-  "wizard.access.askedOnce": "只询问一次。可在 设置 > 通用 中更改。",
+  "wizard.access.askedOnce": "只询问一次。可在 设置 > 项目 > 会话 中更改。",
   "wizard.access.saveFailed": "完全访问未保存。请检查连接后重试。",
   "wizard.access.calloutTitle": "推荐：完全访问",
   "wizard.access.calloutIntroSupervised":
@@ -119,9 +119,9 @@ export const zh: Messages = {
   "wizard.access.calloutNote": "适用于此聊天和新聊天。只询问一次；可随时在这里更改。",
   "wizard.access.close": "关闭",
   "wizard.access.onTitle": "完全访问已开启",
-  "wizard.access.onDescription": "适用于此聊天和新聊天。可在消息框或 设置 > 通用 中更改。",
+  "wizard.access.onDescription": "适用于此聊天和新聊天。可在消息框或 设置 > 项目 > 会话 中更改。",
   "wizard.access.undo": "撤销",
-  "wizard.access.undoFailed": "无法撤销。请在 设置 > 通用 中更改。",
+  "wizard.access.undoFailed": "无法撤销。请在 设置 > 项目 > 会话 中更改。",
 
   "update.downloadFailed": "无法下载更新",
   "update.startFailed": "无法开始下载更新",

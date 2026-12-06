@@ -41,6 +41,7 @@ import {
   type SettingsReach,
 } from "./settingsLayout";
 import { ADVISOR_TIME_NOTE, SLOWER_WORK_NOTE_LABEL } from "./slowerWorkNotes";
+import { useMixedSwitch } from "./useMixedSwitch";
 import { useRunScopedPlan, useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
 /** What an unset advisor model resolves to: the built-in order. */
@@ -177,6 +178,8 @@ export function AdvisorSettings(props: {
     maxConsultsPerRun: mixedField("maxConsultsPerRun"),
     briefTokenBudget: mixedField("briefTokenBudget"),
   } satisfies Record<AdvisorField, boolean>;
+  const enabledWords = useMixedSwitch((c) => (c.advisor ?? DEFAULT_ADVISOR_SETTINGS).enabled);
+  const builtInWords = useMixedSwitch((c) => (c.advisor ?? DEFAULT_ADVISOR_SETTINGS).claudeBuiltIn);
   // Rows other than the switch wait for it; a mixed selection keeps them usable.
   const off = !mixed.enabled && !advisor.enabled;
   const builtInOff = off || (!mixed.claudeBuiltIn && !advisor.claudeBuiltIn);
@@ -219,6 +222,7 @@ export function AdvisorSettings(props: {
           <Switch
             aria-label={tx("Let threads ask a stronger model")}
             mixed={mixed.enabled}
+            mixedWords={enabledWords}
             checked={mixed.enabled ? false : advisor.enabled}
             onCheckedChange={(checked) => save({ enabled: Boolean(checked) })}
           />
@@ -292,6 +296,7 @@ export function AdvisorSettings(props: {
           <Switch
             aria-label={tx("Claude's own advisor")}
             mixed={mixed.claudeBuiltIn}
+            mixedWords={builtInWords}
             disabled={off}
             checked={mixed.claudeBuiltIn ? false : advisor.claudeBuiltIn}
             onCheckedChange={(checked) => save({ claudeBuiltIn: Boolean(checked) })}

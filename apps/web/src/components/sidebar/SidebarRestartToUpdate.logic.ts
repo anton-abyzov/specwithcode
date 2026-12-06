@@ -424,7 +424,7 @@ function describeServiceBehind(state: DesktopUpdateActionResult["state"]): strin
   const status = gate?.serviceStatus ?? null;
   const next =
     (status === "error" || status === "manual-required") && message !== null
-      ? `It cannot update yet: ${failedInstallText(serviceRefusalText(message)).replace(/\.?$/, ".")} Settings > General shows what it needs.`
+      ? `It cannot update yet: ${failedInstallText(serviceRefusalText(message)).replace(/\.?$/, ".")} Settings > App > General shows what it needs.`
       : status === "waiting-for-quiet"
         ? "It installs once running work finishes."
         : status === "installing"
