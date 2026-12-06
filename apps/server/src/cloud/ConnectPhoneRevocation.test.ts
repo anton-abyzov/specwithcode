@@ -19,6 +19,7 @@ import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/h
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
 import {
   CLOUD_LINKED_USER_ID,
   CLOUD_MINT_PUBLIC_KEY,
@@ -140,6 +141,69 @@ const signRevokeOrder = (
       },
     });
   });
+
+/** A device list that records which approvals were forgotten (1690). */
+const recordingTrust = () => {
+  const removed: Array<string> = [];
+  const trust = {
+    remove: (key: string) =>
+      Effect.sync(() => {
+        removed.push(key);
+        return null;
+      }),
+  } as unknown as ConnectDeviceTrust.ConnectDeviceTrustShape;
+  return { trust, removed };
+};
+
+describe("a removed phone's approval (1690)", () => {
+  it.effect("is forgotten with its sessions when the relay orders the removal", () => {
+    const harness = makeHarness();
+    const { trust, removed } = recordingTrust();
+    return Effect.gen(function* () {
+      const revocation = yield* ConnectPhoneRevocation.ConnectPhoneRevocation;
+      yield* revocation.revokeClientKeys({ proof: yield* signRevokeOrder() });
+      expect(removed).toEqual([
+        ConnectDeviceTrust.deviceKeyOfThumbprint("phone-key-1"),
+        ConnectDeviceTrust.deviceKeyOfThumbprint("phone-key-2"),
+      ]);
+    }).pipe(
+      Effect.provide(harness.layer),
+      Effect.provideService(ConnectDeviceTrust.ConnectDeviceTrust, trust),
+    );
+  });
+
+  it.effect("is forgotten by the catch-up when the relay's order was missed", () => {
+    const harness = makeHarness({
+      respond: () => Response.json({ proofKeyThumbprints: ["phone-key-3"] }),
+    });
+    const { trust, removed } = recordingTrust();
+    return Effect.gen(function* () {
+      const revocation = yield* ConnectPhoneRevocation.ConnectPhoneRevocation;
+      expect(yield* revocation.syncRemovedClientKeys()).toBe(1);
+      expect(harness.revokedKeys).toEqual([["phone-key-3"]]);
+      expect(removed).toEqual([ConnectDeviceTrust.deviceKeyOfThumbprint("phone-key-3")]);
+    }).pipe(
+      Effect.provide(harness.layer),
+      Effect.provideService(ConnectDeviceTrust.ConnectDeviceTrust, trust),
+    );
+  });
+
+  it.effect("still ends the sessions when the device list cannot be written", () => {
+    const harness = makeHarness();
+    const failing = {
+      remove: () => Effect.fail(new ConnectDeviceTrust.DeviceTrustError({ reason: "damaged" })),
+    } as unknown as ConnectDeviceTrust.ConnectDeviceTrustShape;
+    return Effect.gen(function* () {
+      const revocation = yield* ConnectPhoneRevocation.ConnectPhoneRevocation;
+      expect(yield* revocation.revokeClientKeys({ proof: yield* signRevokeOrder() })).toEqual({
+        revoked: 2,
+      });
+    }).pipe(
+      Effect.provide(harness.layer),
+      Effect.provideService(ConnectDeviceTrust.ConnectDeviceTrust, failing),
+    );
+  });
+});
 
 describe("ConnectPhoneRevocation.revokeClientKeys", () => {
   it.effect("ends every session bound to the ordered keys", () => {

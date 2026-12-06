@@ -51,6 +51,7 @@ import * as SessionStore from "./SessionStore.ts";
 import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
 import { traceAuthenticatedRelayRequest, traceRelayRequest } from "../cloud/traceRelayRequest.ts";
 import * as ConnectPhoneRevocation from "../cloud/ConnectPhoneRevocation.ts";
+import { isVoiceOnlyScopes } from "./EnvironmentAuthPolicy.ts";
 import { deriveAuthClientMetadata } from "./utils.ts";
 import { checkRequestDpopProof } from "./dpop.ts";
 import { deviceApprover, desktopOwnerProofOf } from "./deviceApprover.ts";
@@ -288,7 +289,8 @@ const SESSION_ENDED_CLOSE_GRACE = Duration.seconds(1);
 type WatchedSession = Pick<
   EnvironmentAuth.AuthenticatedSession,
   "sessionId" | "method" | "expiresAt" | "subject" | "principal" | "clientDeviceType"
->;
+> &
+  Partial<Pick<EnvironmentAuth.AuthenticatedSession, "scopes">>;
 
 /**
  * Sends the 4401 close frame, then drops the TCP connection if the peer has
@@ -670,6 +672,11 @@ export const layer = HttpApiBuilder.group(
             yield* annotateEnvironmentRequest(args.endpoint.name);
             const session = yield* EnvironmentAuthenticatedPrincipal;
             yield* appendCredentialResponseHeaders;
+            // A ticket is a bearer credential the upgrade accepts without the phone's
+            // key. A voice-only login (1690) gets none: it opens /ws with DPoP itself.
+            if (isVoiceOnlyScopes([...session.scopes])) {
+              return yield* failEnvironmentScopeRequired(AuthOrchestrationReadScope);
+            }
             return yield* serverAuth.issueWebSocketTicket(session);
           },
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
