@@ -1449,7 +1449,7 @@ export const start = Effect.gen(function* () {
   const outbox = yield* CoordinatorMessageOutbox;
   const sync = yield* LinkedPeerSync;
   const state = yield* LinkedPeerSyncState;
-  // The one Percy links itself on the same tick (1448 T-14), before its pairs sync.
+  // The one Persi links itself on the same tick (1448 T-14), before its pairs sync.
   const percy = yield* PersonalShareReconciler;
   const loop = Effect.gen(function* () {
     let seen = yield* sync.signature;

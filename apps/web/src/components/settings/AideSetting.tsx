@@ -1,5 +1,5 @@
 /**
- * "Personal assistant": shows or hides Percy, the personal assistant, on
+ * "Personal assistant": shows or hides Persi, the personal assistant, on
  * every surface of this machine. Saved in this machine's server settings and on
  * by default. Off hides it and stops new setups; nothing is deleted.
  *
@@ -25,7 +25,7 @@ export function AideSetting() {
   return (
     <SettingsRow
       {...searchableSetting("aide-enabled")}
-      description="Show Percy, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats."
+      description="Show Persi, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats."
       control={
         <Switch
           checked={aideEnabled}

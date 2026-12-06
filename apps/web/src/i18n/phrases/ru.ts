@@ -575,8 +575,8 @@ export const ru: PhraseCatalog = {
   "Set whether the diff panel ignores whitespace-only edits by default.":
     "Задайте, скрывает ли панель диффа по умолчанию изменения только в пробелах.",
   "Shared Codex config, sessions, and state.": "Общие конфигурация, сессии и состояние Codex.",
-  "Show Percy, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
-    "Показывать Percy, вашего личного ассистента, на боковой панели и в палитре команд. «Выключено» скрывает его, не удаляя чаты.",
+  "Show Persi, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
+    "Показывать Persi, вашего личного ассистента, на боковой панели и в палитре команд. «Выключено» скрывает его, не удаляя чаты.",
   "Show a gentle cue on the captured window.": "Показывать мягкую подсказку на захваченном окне.",
   "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.":
     "Показывать всплывающее уведомление, когда другой тред завершается, падает или ждёт ввода либо одобрения, пока приложение в фокусе.",
@@ -1114,8 +1114,8 @@ export const ru: PhraseCatalog = {
   "You are on {b}. This sets up Chrome on {b2}, a different computer; its pairing code does not work in Chrome here.":
     "Вы на {b}. Здесь настраивается Chrome на {b2}, другом компьютере; его код связывания не работает в Chrome здесь.",
   "Set up Chrome on {thisComputer}": "Настроить Chrome на {thisComputer}",
-  "Every chat, project thread and Percy on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
-    "Все чаты, треды проектов и Percy на {machine}, с любым провайдером, одновременно используют связанный профиль Chrome. Каждый работает в своих вкладках, в синей группе вкладок SpecWithCode. Треды на других ваших подключённых машинах тоже могут его использовать, когда вы разрешите это здесь для той машины.",
+  "Every chat, project thread and Persi on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
+    "Все чаты, треды проектов и Persi на {machine}, с любым провайдером, одновременно используют связанный профиль Chrome. Каждый работает в своих вкладках, в синей группе вкладок SpecWithCode. Треды на других ваших подключённых машинах тоже могут его использовать, когда вы разрешите это здесь для той машины.",
   "Test connection": "Проверить подключение",
   Reconnect: "Переподключить",
   "This device can view {machine}'s Chrome but not pair or test it.":
@@ -1693,8 +1693,8 @@ export const ru: PhraseCatalog = {
   "Hidden on this machine. You can still turn its access off here.":
     "Скрыт на этой машине. Здесь всё ещё можно отключить его доступ.",
   "Proactive briefing": "Проактивная сводка",
-  "No projects yet. Percy above can already use this account.":
-    "Проектов пока нет. Percy выше уже может пользоваться этим аккаунтом.",
+  "No projects yet. Persi above can already use this account.":
+    "Проектов пока нет. Persi выше уже может пользоваться этим аккаунтом.",
   "No projects yet. Add one to let its agents read this account.":
     "Проектов пока нет. Добавьте проект, чтобы его агенты могли читать этот аккаунт.",
   "Enable {service} for all active projects": "Включить {service} для всех активных проектов",
@@ -1702,8 +1702,8 @@ export const ru: PhraseCatalog = {
   "{service} for {title}": "{service} для {title}",
   "Make {account} the default for {title}": "Сделать {account} основным для {title}",
   "this account": "этот аккаунт",
-  "Percy is opened from its own entry, not as a project":
-    "Percy открывается из своего раздела, а не как проект",
+  "Persi is opened from its own entry, not as a project":
+    "Persi открывается из своего раздела, а не как проект",
   "Enable for all active projects": "Включить для всех активных проектов",
   "Not now": "Не сейчас",
   "{span} · {onCount} of {length} active": "{span} · {onCount} из {length} активных",
@@ -3982,8 +3982,8 @@ export const ru: PhraseCatalog = {
   "Signed in": "Вход выполнен",
   "Not reported": "Не сообщается",
   "Set up here": "Настроить здесь",
-  "Percy is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
-    "Percy один и тот же на каждой машине, где вы его включили. Чат остаётся на машине, где он был начат.",
+  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
+    "Persi один и тот же на каждой машине, где вы его включили. Чат остаётся на машине, где он был начат.",
   "This assistant lives on {name}.": "Этот ассистент находится на {name}.",
   "Open this machine's assistant": "Открыть ассистента этой машины",
   "Optional. Reach this computer from your phone and other machines.":
@@ -4576,11 +4576,11 @@ export const ru: PhraseCatalog = {
   "{machine} offline": "{machine} не в сети",
   coordinator: "координатор",
   "Link them below to make one project.": "Свяжите их ниже, чтобы получился один проект.",
-  "{value}Messages go to Percy. {value2}": "{value}Сообщения идут в Percy. {value2}",
+  "{value}Messages go to Persi. {value2}": "{value}Сообщения идут в Persi. {value2}",
   "Show only topics that need you in {project}":
     "Показать только темы, которые ждут вас в {project}",
   "New topic in {title}": "Новая тема в {title}",
-  Percy: "Percy",
+  Persi: "Persi",
   "Ask again": "Спросить снова",
   "Asking macOS to install its developer tools, which carry Git. This is its log.":
     "macOS просят установить инструменты разработчика, в которые входит Git. Это лог установки.",

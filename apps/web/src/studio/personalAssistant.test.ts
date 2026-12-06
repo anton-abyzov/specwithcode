@@ -123,9 +123,9 @@ describe("Set up", () => {
   });
 
   it("names each machine's assistant once more than one machine is connected", () => {
-    expect(assistantDisplayTitle("Percy", "Anna's MacBook", 2)).toBe("Percy · Anna's MacBook");
-    expect(assistantDisplayTitle("Percy", "Anna's MacBook", 1)).toBe("Percy");
-    expect(assistantDisplayTitle("Percy", null, 3)).toBe("Percy");
+    expect(assistantDisplayTitle("Persi", "Anna's MacBook", 2)).toBe("Persi · Anna's MacBook");
+    expect(assistantDisplayTitle("Persi", "Anna's MacBook", 1)).toBe("Persi");
+    expect(assistantDisplayTitle("Persi", null, 3)).toBe("Persi");
   });
 });
 
@@ -166,13 +166,13 @@ describe("hiding the personal assistant from a picker with a saved choice", () =
   });
 });
 
-describe("machines that disagree on the Percy switch", () => {
+describe("machines that disagree on the Persi switch", () => {
   const aideOnM1 = { id: "a1", environmentId: "m1", workspaceSettings: { kind: "personal" } };
-  it("offers Set up only where the machine's own settings turn Percy on", () => {
+  it("offers Set up only where the machine's own settings turn Persi on", () => {
     expect(
       machineOffersAssistant({ environmentId: "m4", aideEnabledOnMachine: true, projects: [] }),
     ).toBe(true);
-    // This device shows Percy on, but M3 still has it off: no setup there.
+    // This device shows Persi on, but M3 still has it off: no setup there.
     expect(
       machineOffersAssistant({ environmentId: "m3", aideEnabledOnMachine: false, projects: [] }),
     ).toBe(false);
@@ -190,7 +190,7 @@ describe("machines that disagree on the Percy switch", () => {
 
   it("names the machine that refused", () => {
     expect(personalAssistantDisabledMessage("M3")).toBe(
-      "The personal assistant is turned off on M3. Turn it on in Settings > Percy while M3 is connected.",
+      "The personal assistant is turned off on M3. Turn it on in Settings > Persi while M3 is connected.",
     );
     expect(personalAssistantDisabledMessage(undefined)).toContain("on this machine");
   });
@@ -200,7 +200,7 @@ describe("machines that disagree on the Percy switch", () => {
     expect(isPersonalAssistantDisabledError({ reason: "assistant_disabled" })).toBe(true);
     expect(
       isPersonalAssistantDisabledError(
-        new Error("The personal assistant is turned off. Turn it on in Settings > Percy."),
+        new Error("The personal assistant is turned off. Turn it on in Settings > Persi."),
       ),
     ).toBe(true);
     expect(isPersonalAssistantDisabledError(new Error("name taken"))).toBe(false);

@@ -1,10 +1,10 @@
 /**
- * Dedicated Percy access section and cross-machine Percy sharing disclosure
+ * Dedicated Persi access section and cross-machine Persi sharing disclosure
  * inside Settings > Google account.
  *
- * Explains why Percy starts with access on newly connected accounts, renders
- * Percy's capability switches, and accurately distinguishes what stays local
- * (Google sign-in tokens and switches) from what syncs when "Use my Percy
+ * Explains why Persi starts with access on newly connected accounts, renders
+ * Persi's capability switches, and accurately distinguishes what stays local
+ * (Google sign-in tokens and switches) from what syncs when "Use my Persi
  * across machines" is turned on.
  *
  * @module GooglePercyAccessSection
@@ -35,18 +35,18 @@ export function GooglePercyAccessSection(props: GooglePercyAccessSectionProps) {
 
   return (
     <section
-      aria-label={tx("Percy")}
+      aria-label={tx("Persi")}
       className="flex flex-col border-t"
       data-testid="google-percy-access"
     >
       <div className="flex flex-col gap-0.5 px-3 pt-4 pb-1 sm:px-4">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="font-medium text-foreground text-sm">{tx("Percy")}</h3>
+          <h3 className="font-medium text-foreground text-sm">{tx("Persi")}</h3>
           <Badge variant="secondary">{tx("Starts with read-only access")}</Badge>
         </div>
         <p className="text-muted-foreground text-xs">
           {tx(
-            "Your personal assistant on this machine. Newly connected Google accounts turn on granted read-only capabilities for Percy; reply drafts stay opt-in, and regular projects start with no access.",
+            "Your personal assistant on this machine. Newly connected Google accounts turn on granted read-only capabilities for Persi; reply drafts stay opt-in, and regular projects start with no access.",
           )}
         </p>
       </div>
@@ -61,7 +61,7 @@ export function GooglePercyAccessSection(props: GooglePercyAccessSectionProps) {
           <div className="flex flex-wrap items-center gap-2">
             <Share2Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
             <span className="font-medium text-foreground">
-              {tx("Use my Percy across machines")}
+              {tx("Use my Persi across machines")}
             </span>
             <Badge variant={percyShared ? "info" : "secondary"}>
               {percyShared ? tx("On") : tx("Off")}
@@ -72,7 +72,7 @@ export function GooglePercyAccessSection(props: GooglePercyAccessSectionProps) {
               href={props.settingsHref}
               className="font-medium text-foreground text-xs underline underline-offset-2"
             >
-              {tx("Manage Percy sharing")}
+              {tx("Manage Persi sharing")}
             </a>
           ) : (
             <Button
@@ -80,17 +80,17 @@ export function GooglePercyAccessSection(props: GooglePercyAccessSectionProps) {
               variant="outline"
               render={<Link to="/settings/percy" hash="percy-shared" />}
             >
-              {tx("Manage Percy sharing")}
+              {tx("Manage Persi sharing")}
             </Button>
           )}
         </div>
         <p className="text-muted-foreground leading-relaxed">
           {percyShared
             ? tx(
-                "Percy's memory, instructions, name, attached repos, and chat list sync across your joined machines, so facts Percy saves into memory or chats can appear there unless a memory file is marked Keep on this machine. Your Google sign-in token and these access switches stay on this machine and never sync.",
+                "Persi's memory, instructions, name, attached repos, and chat list sync across your joined machines, so facts Persi saves into memory or chats can appear there unless a memory file is marked Keep on this machine. Your Google sign-in token and these access switches stay on this machine and never sync.",
               )
             : tx(
-                "Percy stays only on this machine. Your Google sign-in token, these access switches, and Percy's chats and memory are not synced to other machines.",
+                "Persi stays only on this machine. Your Google sign-in token, these access switches, and Persi's chats and memory are not synced to other machines.",
               )}
         </p>
       </div>

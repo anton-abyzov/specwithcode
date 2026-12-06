@@ -403,7 +403,7 @@ export const PERSONAL_DATA_RPC_METHODS: ReadonlyArray<string> = [
   WS_METHODS.personalLinkPreview,
   WS_METHODS.personalLinkLeave,
   WS_METHODS.personalLinkSetRoutineOwner,
-  // The switch that lets this machine join the account's Percy, and its undo.
+  // The switch that lets this machine join the account's Persi, and its undo.
   WS_METHODS.personalLinkSetShared,
   WS_METHODS.personalLinkShareStatus,
   WS_METHODS.personalLinkUndo,

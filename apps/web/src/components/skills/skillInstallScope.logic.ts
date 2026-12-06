@@ -2,7 +2,7 @@
  * Where a skill installed on one machine goes (1440): "You, in every project"
  * (vskill `--global`, from the home folder) or "This project". The default is
  * resolved in this order: the project's own setting, then the personal
- * assistant (Percy installs for you), then the machine's default. The machine
+ * assistant (Persi installs for you), then the machine's default. The machine
  * view has no project folder, so it always installs for you.
  *
  * Every phrase is looked up by its English text.
@@ -53,7 +53,7 @@ export const SCOPE_WHERE: Readonly<Record<SkillInstallScope, string>> = {
 export const SOURCE_PHRASES: Readonly<Record<SkillInstallScopeSource, string>> = {
   "machine-view": "No project is open, so skills install for you in every project.",
   project: "This project's default.",
-  assistant: "Percy installs skills for you in every project by default.",
+  assistant: "Persi installs skills for you in every project by default.",
   machine: "{machine}'s default for projects.",
 };
 

@@ -52,7 +52,7 @@ const CASES = [
     query: "view=project&projectOwn=user",
     expect: ["This project's default."],
   },
-  { name: "percy", query: "view=project&percy=1", expect: ["Percy installs skills for you"] },
+  { name: "percy", query: "view=project&percy=1", expect: ["Persi installs skills for you"] },
   { name: "machine-view", query: "view=machine", expect: ["When a project is open, install for"] },
   { name: "older-server", query: "view=project&older=1", expect: ["runs an older SpecWithCode"] },
   {

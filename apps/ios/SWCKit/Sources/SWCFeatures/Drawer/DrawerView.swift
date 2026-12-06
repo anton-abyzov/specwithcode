@@ -2,7 +2,7 @@ import SwiftUI
 import SWCSync
 import Weave
 
-/// The side drawer: Percy, projects, recent threads, machines, settings and a
+/// The side drawer: Persi, projects, recent threads, machines, settings and a
 /// new chat button.
 struct DrawerView: View {
   @Environment(AppModel.self) private var model
@@ -78,21 +78,21 @@ struct DrawerView: View {
     .padding(.bottom, WeaveSpacing.s2)
   }
 
-  // MARK: Percy
+  // MARK: Persi
 
   @ViewBuilder private var aideRow: some View {
-    // Percy stays hidden, set-up offer included, until its switch is on.
+    // Persi stays hidden, set-up offer included, until its switch is on.
     if !model.aideEnabled {
       EmptyView()
     } else if let aide = model.aide, !aide.archived {
-      // One row for the Percy machines linked, then one per assistant that is not linked.
+      // One row for the Persi machines linked, then one per assistant that is not linked.
       ForEach(model.aideSeats.isEmpty ? [aide] : model.aideSeats, id: \.ref) { seat in
         aideSeatRow(seat)
       }
     } else if model.allMachinesLoaded {
-      // Only once every machine has answered: an offline one may hold Percy.
-      WeaveRow("Set up Percy", subtitle: "Your personal assistant", action: setUpAide) {
-        ProjectAvatar(icon: .lucide(name: "concierge-bell", tint: "violet"), title: "Percy", size: 24, style: .plain)
+      // Only once every machine has answered: an offline one may hold Persi.
+      WeaveRow("Set up Persi", subtitle: "Your personal assistant", action: setUpAide) {
+        ProjectAvatar(icon: .lucide(name: "concierge-bell", tint: "violet"), title: "Persi", size: 24, style: .plain)
           .frame(width: 28)
           .accessibilityHidden(true)
       } trailing: {
@@ -108,11 +108,11 @@ struct DrawerView: View {
       .disabled(settingUpAide)
     } else if !model.machines.isEmpty, !model.isLoading, model.aide == nil {
       HStack(spacing: WeaveSpacing.s3) {
-        ProjectAvatar(icon: .lucide(name: "concierge-bell", tint: "violet"), title: "Percy", size: 24, style: .plain)
+        ProjectAvatar(icon: .lucide(name: "concierge-bell", tint: "violet"), title: "Persi", size: 24, style: .plain)
           .frame(width: 28)
           .opacity(0.5)
           .accessibilityHidden(true)
-        Text("Percy appears when your machines reconnect")
+        Text("Persi appears when your machines reconnect")
           .weaveFont(.callout)
           .foregroundStyle(Color.weave.muted)
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -430,7 +430,7 @@ struct ProjectStatusGlyphs: View {
     if project.hasUnread { parts.append("Unread") }
     if project.paused { parts.append("Paused") }
     if project.showsMachineOffline { parts.append("\(project.machineLabel) offline") }
-    // A linked Percy's row names no machine, so speech says which seats are away.
+    // A linked Persi's row names no machine, so speech says which seats are away.
     parts += project.aideOfflineLines.isEmpty || project.showsMachineOffline ? [] : project.members.filter(\.showsMachineOffline).map { "\($0.machineLabel) offline" }
     return parts.joined(separator: ", ")
   }

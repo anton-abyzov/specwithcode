@@ -2465,7 +2465,7 @@ export const WsPersonalLinkRpcGroup = RpcGroup.make(...personalLinkRpcs).middlew
   RpcScopeAuthorization,
 );
 
-/** The owner's "Use my Percy on this machine" switch; its own group for the same depth reason. */
+/** The owner's "Use my Persi on this machine" switch; its own group for the same depth reason. */
 export const WsPersonalShareRpcGroup = RpcGroup.make(...personalShareRpcs).middleware(
   RpcScopeAuthorization,
 );

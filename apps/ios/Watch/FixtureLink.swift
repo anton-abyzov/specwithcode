@@ -66,12 +66,12 @@ final class FixtureLink: PhoneLinking {
     return WatchSnapshot(
       machinesOnline: 2, machinesTotal: 3,
       coordinators: [
-        WatchCoordinator(target: Self.percy, title: "Percy", machine: "Mac mini", online: true),
+        WatchCoordinator(target: Self.percy, title: "Persi", machine: "Mac mini", online: true),
         WatchCoordinator(target: Self.project, title: "Field Notes app", machine: "Mac mini", online: true),
       ],
       needsYou: [
         WatchThread(target: Self.release, title: "Release 3.1", subtitle: "Field Notes app · Mac mini", needsYou: true, working: false, updatedAt: now.addingTimeInterval(-180)),
-        WatchThread(target: Self.access, title: "Calendar import", subtitle: "Percy · Laptop", needsYou: true, working: false, updatedAt: now.addingTimeInterval(-1_500)),
+        WatchThread(target: Self.access, title: "Calendar import", subtitle: "Persi · Laptop", needsYou: true, working: false, updatedAt: now.addingTimeInterval(-1_500)),
       ],
       recent: [
         WatchThread(target: Self.tests, title: "Fix flaky sync tests", subtitle: "Field Notes app · Mac mini", needsYou: false, working: true, updatedAt: now.addingTimeInterval(-2_400)),
@@ -99,7 +99,7 @@ final class FixtureLink: PhoneLinking {
         choices: [WatchChoice(decision: "approve", label: "Approve"), WatchChoice(decision: "approveForSession", label: "For session"), WatchChoice(decision: "deny", label: "Deny")]
       )
     case Self.access:
-      chat.approval = WatchApproval(requestId: "req-access", title: "Access request", summary: "Percy asks to use Calendar on Laptop", details: "Percy wants to read your calendars to import next week's events.", choices: [])
+      chat.approval = WatchApproval(requestId: "req-access", title: "Access request", summary: "Persi asks to use Calendar on Laptop", details: "Persi wants to read your calendars to import next week's events.", choices: [])
     case Self.tests:
       chat.isRunning = true
       chat.replyId = "a-tests"

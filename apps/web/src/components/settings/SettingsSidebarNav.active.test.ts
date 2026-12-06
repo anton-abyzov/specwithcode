@@ -4,8 +4,8 @@ import { isSettingsAreaActive } from "./SettingsSidebarNav";
 
 describe("isSettingsAreaActive", () => {
   it("selects the clicked area before the route settles", () => {
-    expect(isSettingsAreaActive("Percy", "/settings/general", "Percy")).toBe(true);
-    expect(isSettingsAreaActive("App", "/settings/general", "Percy")).toBe(false);
+    expect(isSettingsAreaActive("Persi", "/settings/general", "Persi")).toBe(true);
+    expect(isSettingsAreaActive("App", "/settings/general", "Persi")).toBe(false);
   });
 
   it("keeps advanced machine setup under Machines", () => {
@@ -22,7 +22,7 @@ describe("isSettingsAreaActive", () => {
     expect(isSettingsAreaActive("App", "/settings/general", null)).toBe(true);
     expect(isSettingsAreaActive("Agents", "/settings/providers/claude", null)).toBe(true);
     expect(isSettingsAreaActive("App", "/settings/open-source-licenses", null)).toBe(true);
-    expect(isSettingsAreaActive("Percy", "/settings/general", null)).toBe(false);
+    expect(isSettingsAreaActive("Persi", "/settings/general", null)).toBe(false);
     expect(isSettingsAreaActive("Projects", "/settings/threads", null)).toBe(true);
   });
 });

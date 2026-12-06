@@ -18,7 +18,7 @@ const state = vi.hoisted(() => ({
   retryNow: vi.fn(async (_environmentId: string) => ({ _tag: "Success" })),
   refreshAtom: vi.fn(),
   workerArchived: false,
-  /** The worker project is a personal assistant, and whether Settings shows Percy. */
+  /** The worker project is a personal assistant, and whether Settings shows Persi. */
   workerPersonal: false,
   aideEnabled: true,
   /** Every machine has reported or had its tries; and whether this machine's chats are in. */
@@ -792,7 +792,7 @@ describe("deliberate native session entry", () => {
     expect(
       rows[0]!.querySelector('[aria-label="Show only topics that need you in Worker project"]'),
     ).not.toBeNull();
-    // Its "+" starts a new topic aimed at Percy, not the chooser of projects.
+    // Its "+" starts a new topic aimed at Persi, not the chooser of projects.
     state.newThread.mockClear();
     const newTopic = rows[0]!.querySelector<HTMLButtonElement>(
       '[aria-label="New topic in Worker project"]',
@@ -825,7 +825,7 @@ describe("deliberate native session entry", () => {
         ?.disabled,
     ).toBe(true);
   });
-  it("shows no assistant entry while Percy is off or none exists", async () => {
+  it("shows no assistant entry while Persi is off or none exists", async () => {
     await render();
     expect(container.querySelector("#studio-assistant-title")).toBeNull();
     state.workerPersonal = true;
