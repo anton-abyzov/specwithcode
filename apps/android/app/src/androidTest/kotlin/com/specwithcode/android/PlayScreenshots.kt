@@ -66,8 +66,14 @@ class PlayScreenshots {
             shot("3-progress")
             scenario.back()
 
-            compose.waitUntilExactlyOneExists(hasTestTag("home.drawer"), timeoutMillis = 10_000)
-            compose.onNodeWithTag("home.drawer").performClick()
+            // Phones open the projects drawer; wide screens show it beside the list already.
+            compose.waitUntil(timeoutMillis = 10_000) {
+                compose.onAllNodes(hasTestTag("home.drawer")).fetchSemanticsNodes().isNotEmpty() ||
+                    compose.onAllNodes(hasTestTag("drawer.projects")).fetchSemanticsNodes().isNotEmpty()
+            }
+            if (compose.onAllNodes(hasTestTag("home.drawer")).fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithTag("home.drawer").performClick()
+            }
             compose.onNodeWithTag("drawer.projects").performScrollToNode(hasTestTag("drawer.project.verified-skill"))
             compose.onNodeWithTag("drawer.project.verified-skill").performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("chat.coordinatorModel"), timeoutMillis = 15_000)
