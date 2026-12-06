@@ -147,14 +147,14 @@ when the server starts and when it adds a line itself). It stays on the machine.
 written without secrets, emails or the home folder. Read it with `specweave-studio doctor`, which
 lists the lines in its window and fails when there are any.
 
-| `kind`            | Written when                                                                        | Written by                 |
-| ----------------- | ----------------------------------------------------------------------------------- | -------------------------- |
-| `fatal`           | An uncaught error, or a failure of the server program, is about to end the process. | The process, synchronously |
-| `exit-unexpected` | The process exits with a non-zero code and nobody asked it to stop.                 | The process, synchronously |
-| `forced-exit`     | The process began to exit, or was asked to stop, and did not finish.                | The exit deadline helper   |
-| `stall`           | The event loop has not run for 10 s. Written while it is still stalled.             | The stall watchdog thread  |
-| `stall-recovered` | A recorded stall ended. `stalledMs` is how long it lasted.                          | The stall watchdog thread  |
-| `stall-exit`      | The event loop has not run for 60 s. The process then ends itself.                  | The stall watchdog thread  |
+| `kind`            | Written when                                                                                          | Written by                 |
+| ----------------- | ----------------------------------------------------------------------------------------------------- | -------------------------- |
+| `fatal`           | An uncaught error, or a failure of the server program, is about to end the process.                   | The process, synchronously |
+| `exit-unexpected` | The process exits with a non-zero code and nobody asked it to stop.                                   | The process, synchronously |
+| `forced-exit`     | The process began to exit, or was asked to stop, and did not finish.                                  | The exit deadline helper   |
+| `stall`           | The event loop has not run for 10 s. Written while it is still stalled.                               | The stall watchdog thread  |
+| `stall-recovered` | A recorded stall ended. `stalledMs` is how long it lasted.                                            | The stall watchdog thread  |
+| `stall-exit`      | Only with `STUDIO_STALL_EXIT_MS` set: no event-loop turn for that long. The process then ends itself. | The stall watchdog thread  |
 
 Two guards write those lines and end a process that can no longer do work, so that whatever
 supervises it (the desktop app, launchd, systemd) starts a new one:
@@ -173,27 +173,33 @@ supervises it (the desktop app, launchd, systemd) starts a new one:
   it writes the `stall` line and, on macOS, a 2 s process sample to
   `<logsDir>/stalls/<time>-stall-<pid>.sample.txt` (newest 10 kept). The sample shows the native and
   JavaScript frames the main thread is stuck in. On Linux the line carries the main thread's state
-  from `/proc`. After 60 s it ends the process with `SIGKILL`. It starts counting once the server
-  is ready, so startup work does not count. When the watchdog thread did not run either (the
+  from `/proc`. By default it only records: a silent event loop is also what long synchronous work
+  looks like, and the records are what will show whether ending the process can be the default.
+  With `STUDIO_STALL_EXIT_MS` set it ends the process with `SIGKILL` after that long. It starts
+  counting once the server is ready, so startup work does not count. When the watchdog thread did not run either (the
   computer slept, the process was paused) or the clock moved, the count starts over, so a server
-  gets the full 60 s again after a wake. A heap snapshot write and an attached debugger do not
+  gets the full time again after a wake. A heap snapshot write and an attached debugger do not
   count. The debugger is noticed within a second of attaching; to pause on a breakpoint sooner than
   that, start the server with `STUDIO_STALL_EXIT_MS=0`.
 
 Neither guard runs on Windows. There the desktop app's check below is the only one.
 
 - `STUDIO_STALL_RECORD_MS`: stall time before the `stall` line and sample, default `10000`
-- `STUDIO_STALL_EXIT_MS`: stall time before the process ends itself, default `60000`; `0` turns the
-  watchdog off
+- `STUDIO_STALL_EXIT_MS`: unset, the watchdog only records; a number of milliseconds (`60000`) ends
+  the process after a stall that long; `0` turns the watchdog off
 
 The desktop app has its own check from outside
 (`apps/desktop/src/backend/backendLiveness.ts`): once its backend is ready it asks for
-`/.well-known/studio/environment` every 10 s with a 5 s timeout, and ends and restarts a backend
-that misses 9 checks in a row. That covers a process that is alive and cannot run its own guards.
-The restart is logged in `server-child.log` with the reason `unresponsive` and the backend's last
-output. Misses do not add up across a gap in the checks (the computer slept), and not during a heap
-snapshot write. `STUDIO_BACKEND_LIVENESS=0` in the app's environment turns the check off, for a
-debugger session on the backend.
+`/.well-known/studio/environment` every 10 s with a 5 s timeout. A backend that misses 9 checks in
+a row is reported in the desktop log ("backend stopped answering"), once per outage. By default it
+is left running, for the same reason the watchdog only records. `STUDIO_BACKEND_LIVENESS=restart`
+in the app's environment makes the app end and restart it; the restart is then logged in
+`server-child.log` with the reason `unresponsive` and the backend's last output. Misses do not add
+up across a gap in the checks (the computer slept), and not during a heap snapshot write.
+`STUDIO_BACKEND_LIVENESS=0` turns the check off, for a debugger session on the backend.
+
+What always acts is the exit deadline: a process that began to exit is past saving, so ending it
+costs nothing.
 
 ### Related Artifacts
 

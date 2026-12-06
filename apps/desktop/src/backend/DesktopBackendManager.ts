@@ -257,7 +257,8 @@ interface RunBackendProcessOptions extends DesktopBackendStartConfig {
   /** Whether the backend with this pid says it blocks on purpose right now. */
   readonly isBackendHeld?: (pid: number) => Effect.Effect<boolean>;
   /** Runs just before an unresponsive backend is ended. */
-  readonly onUnresponsive?: (info: BackendUnresponsive) => Effect.Effect<void>;
+  /** `ending` says whether the backend is being ended for it, or only reported. */
+  readonly onUnresponsive?: (info: BackendUnresponsive, ending: boolean) => Effect.Effect<void>;
   readonly onOutput?: (
     streamName: BackendProcessOutputStream,
     chunk: Uint8Array,
@@ -322,6 +323,8 @@ export interface BackendInstanceSpec {
   // between "fired onReady" and "currentConfig already advanced".
   readonly onReady?: (httpBaseUrl: URL) => Effect.Effect<void>;
   readonly onShutdown?: () => Effect.Effect<void>;
+  /** Where the liveness setting is read from; the app's own environment when left out. */
+  readonly livenessEnv?: Readonly<Record<string, string | undefined>>;
   // Fired once when a fatal or bounded preflight failure has exhausted its
   // retries. Returns true when the callback changed configuration and the
   // manager should resolve once more; false stops the failed instance.
@@ -660,24 +663,32 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
   const watchLiveness =
     liveness === undefined
       ? Effect.void
-      : watchBackendLiveness({
-          settings: liveness,
-          check: probeBackendOnce(
+      : Effect.gen(function* () {
+          const check = probeBackendOnce(
             new URL(BACKEND_READINESS_PATH, options.httpBaseUrl),
             liveness.requestTimeout,
-          ),
-          isHeld: options.isBackendHeld?.(Number(handle.pid)),
-        }).pipe(
-          Effect.flatMap((info) =>
-            Effect.gen(function* () {
+          );
+          while (true) {
+            const info = yield* watchBackendLiveness({
+              settings: liveness,
+              check,
+              isHeld: options.isBackendHeld?.(Number(handle.pid)),
+            });
+            yield* options.onUnresponsive?.(info, liveness.restart) ?? Effect.void;
+            if (liveness.restart) {
               unresponsive = info;
-              yield* options.onUnresponsive?.(info) ?? Effect.void;
               yield* handle
                 .kill({ killSignal: "SIGTERM", forceKillAfter: DEFAULT_BACKEND_TERMINATE_GRACE })
                 .pipe(Effect.ignore);
-            }),
-          ),
-        );
+              return;
+            }
+            // Reported once per outage: watching starts again when the backend answers.
+            yield* check.pipe(
+              Effect.delay(liveness.interval),
+              Effect.repeat({ while: (answered) => !answered }),
+            );
+          }
+        });
 
   yield* probeReadiness().pipe(
     Effect.repeat({ while: (ready) => !ready }),
@@ -1090,13 +1101,15 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
               });
             },
           ),
-          liveness: backendLivenessFromEnv(process.env),
+          liveness: backendLivenessFromEnv(spec.livenessEnv ?? process.env),
           isBackendHeld: (pid) => isBackendHeld(config.value.bootstrap.studioHome, pid),
-          onUnresponsive: (info) =>
-            logInstanceError("backend stopped answering; ending it so it restarts", {
-              misses: info.misses,
-              silentMs: info.silentMs,
-            }),
+          onUnresponsive: (info, ending) =>
+            logInstanceError(
+              ending
+                ? "backend stopped answering; ending it so it restarts"
+                : "backend stopped answering; left running (STUDIO_BACKEND_LIVENESS=restart ends and restarts it)",
+              { misses: info.misses, silentMs: info.silentMs },
+            ),
           onOutput: (streamName, chunk) => backendOutputLog.writeOutputChunk(streamName, chunk),
         }).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),

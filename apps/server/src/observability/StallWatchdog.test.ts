@@ -66,6 +66,23 @@ describe("stall watchdog step", () => {
     expect(actions).toEqual(["record@10:10000", "exit@60:60000"]);
   });
 
+  it("only records, however long the stall, when no exit threshold is set", () => {
+    let state = start;
+    const actions: Array<string> = [];
+    for (let second = 1; second <= 900; second += 1) {
+      const step = stallWatchdogStep(state, {
+        ...limits,
+        exitMs: Number.POSITIVE_INFINITY,
+        now: second * 1_000,
+        beat: 5,
+        watching: true,
+      });
+      state = step.state;
+      if (step.action !== "none") actions.push(`${step.action}@${second}`);
+    }
+    expect(actions).toEqual(["record@10"]);
+  });
+
   it("reports a recorded stall that ended, with how long it lasted", () => {
     const beats = [...Array.from({ length: 14 }, () => 5), 6, 7];
     expect(run(beats, {})).toEqual(["record@10:10000", "recovered@15:14000"]);
@@ -161,8 +178,16 @@ describe("stall watchdog step", () => {
 });
 
 describe("stall thresholds", () => {
-  it("defaults to 10 s and 60 s", () => {
-    expect(stallThresholdsFromEnv({})).toEqual({ recordMs: 10_000, exitMs: 60_000 });
+  it("records at 10 s and never ends the process unless asked to", () => {
+    expect(stallThresholdsFromEnv({})).toEqual({ recordMs: 10_000, exitMs: null });
+    expect(stallThresholdsFromEnv({ STUDIO_STALL_RECORD_MS: "3000" })).toEqual({
+      recordMs: 3_000,
+      exitMs: null,
+    });
+    expect(stallThresholdsFromEnv({ STUDIO_STALL_EXIT_MS: "60000" })).toEqual({
+      recordMs: 10_000,
+      exitMs: 60_000,
+    });
   });
 
   it("takes drill values, keeps the record threshold under the exit one, and can be turned off", () => {
@@ -176,7 +201,7 @@ describe("stall thresholds", () => {
     expect(stallThresholdsFromEnv({ STUDIO_STALL_EXIT_MS: "0" })).toBeNull();
     expect(stallThresholdsFromEnv({ STUDIO_STALL_EXIT_MS: "soon" })).toEqual({
       recordMs: 10_000,
-      exitMs: 60_000,
+      exitMs: null,
     });
   });
 });

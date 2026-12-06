@@ -5,8 +5,13 @@
  * is alive and does no work never exits: on December 5, 2026 one sat like
  * that for 24.5 minutes while the window showed "busy" (increment 1668). So
  * once a backend is ready, the app keeps asking it for the readiness document
- * and ends one that stops answering; the normal restart path then starts a new
- * one.
+ * and reports one that stops answering.
+ *
+ * By default it only reports. A backend busy with long synchronous work is
+ * silent in the same way, and ending it would interrupt that work, so ending
+ * and restarting is a setting (`STUDIO_BACKEND_LIVENESS=restart`) until the
+ * reports show it is safe as the default. The server ends itself when it
+ * began to exit and did not finish, which is the case that was seen.
  *
  * Any HTTP answer counts as alive, whatever its status: the question is
  * whether the backend's event loop still runs. Misses do not add up across a
@@ -33,22 +38,32 @@ export interface BackendLivenessSettings {
   readonly interval: Duration.Duration;
   readonly requestTimeout: Duration.Duration;
   readonly missLimit: number;
+  /** Whether a backend that stops answering is ended so it restarts, or only reported. */
+  readonly restart: boolean;
 }
 
 export const DEFAULT_BACKEND_LIVENESS: BackendLivenessSettings = {
   interval: BACKEND_LIVENESS_INTERVAL,
   requestTimeout: BACKEND_LIVENESS_REQUEST_TIMEOUT,
   missLimit: BACKEND_LIVENESS_MISS_LIMIT,
+  restart: false,
 };
 
-/** `STUDIO_BACKEND_LIVENESS=0` turns the check off, for a debugger session on the backend. */
+const RESTARTING_BACKEND_LIVENESS: BackendLivenessSettings = {
+  ...DEFAULT_BACKEND_LIVENESS,
+  restart: true,
+};
+
+/**
+ * `STUDIO_BACKEND_LIVENESS=restart` also ends and restarts a silent backend.
+ * `0` turns the check off, for a debugger session on the backend.
+ */
 export function backendLivenessFromEnv(
   env: Readonly<Record<string, string | undefined>>,
 ): BackendLivenessSettings | undefined {
   const value = env.STUDIO_BACKEND_LIVENESS?.trim().toLowerCase();
-  return value === "0" || value === "false" || value === "off"
-    ? undefined
-    : DEFAULT_BACKEND_LIVENESS;
+  if (value === "0" || value === "false" || value === "off") return undefined;
+  return value === "restart" ? RESTARTING_BACKEND_LIVENESS : DEFAULT_BACKEND_LIVENESS;
 }
 
 export interface BackendLivenessState {

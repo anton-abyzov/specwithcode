@@ -11,16 +11,23 @@
  *   record while the stall is still happening, and on macOS a process sample
  *   under `<logsDir>/stalls/` (the newest {@link STALL_KEEP_SAMPLES} are kept).
  * - The loop comes back: a `stall-recovered` line with the duration.
- * - Stalled for {@link STALL_EXIT_MS}: a `stall-exit` line, then the process
- *   ends itself with SIGKILL so its supervisor starts a new one. Interrupted
- *   turns continue after a restart; a frozen server never does.
+ * - Only when `STUDIO_STALL_EXIT_MS` is set: stalled for that long, a
+ *   `stall-exit` line, then the process ends itself with SIGKILL so its
+ *   supervisor starts a new one.
+ *
+ * By default the watchdog only records. Ending a process on the strength of a
+ * silent event loop is right for a loop that never comes back and wrong for
+ * one busy with long synchronous work, and nothing here can tell them apart.
+ * The records and samples are what will show whether the exit can be the
+ * default. A process that began to exit is another matter: `ProcessExitGuard`
+ * ends that one always.
  *
  * Not counted: time the whole process was held (machine sleep, a paused
  * process), a synchronous heap snapshot ({@link pauseStallWatchdog}), an
  * attached debugger, startup before activation, and shutdown.
  *
- * `STUDIO_STALL_RECORD_MS` and `STUDIO_STALL_EXIT_MS` change the thresholds for
- * drills and tests; `STUDIO_STALL_EXIT_MS=0` turns the watchdog off.
+ * `STUDIO_STALL_RECORD_MS` changes the record threshold. `STUDIO_STALL_EXIT_MS`
+ * turns the exit on at that many milliseconds; `0` turns the watchdog off.
  *
  * See "Server lifecycle record" in docs/operations/observability.md.
  *
@@ -54,13 +61,12 @@ import {
 const STALL_TICK_MS = 1_000;
 /** A stall this long is recorded while it is still happening. */
 const STALL_RECORD_MS = 10_000;
-/** A stall this long ends the process. The worst loop delay measured under load was under 2 s. */
-const STALL_EXIT_MS = 60_000;
 const STALL_KEEP_SAMPLES = 10;
 
 export interface StallThresholds {
   readonly recordMs: number;
-  readonly exitMs: number;
+  /** `null`: the watchdog records and never ends the process (the default). */
+  readonly exitMs: number | null;
 }
 
 const positiveMs = (raw: string | undefined): number | undefined => {
@@ -71,10 +77,13 @@ const positiveMs = (raw: string | undefined): number | undefined => {
 
 /** The thresholds for this environment, or `null` when the watchdog is turned off. */
 export function stallThresholdsFromEnv(env: NodeJS.ProcessEnv): StallThresholds | null {
-  const exitMs = positiveMs(env.STUDIO_STALL_EXIT_MS) ?? STALL_EXIT_MS;
+  const exitMs = positiveMs(env.STUDIO_STALL_EXIT_MS) ?? null;
   if (exitMs === 0) return null;
-  const recordMs = Math.min(positiveMs(env.STUDIO_STALL_RECORD_MS) ?? STALL_RECORD_MS, exitMs);
-  return { recordMs: Math.max(1, recordMs), exitMs };
+  const recordMs = positiveMs(env.STUDIO_STALL_RECORD_MS) ?? STALL_RECORD_MS;
+  return {
+    recordMs: Math.max(1, exitMs === null ? recordMs : Math.min(recordMs, exitMs)),
+    exitMs,
+  };
 }
 
 /** Whether a debugger is attached to the main thread. A breakpoint is not a stall. */
@@ -135,7 +144,7 @@ export function startStallWatchdog(input: StartStallWatchdogInput): StallWatchdo
     platform: input.platform,
     tickMs,
     recordMs: input.thresholds.recordMs,
-    exitMs: input.thresholds.exitMs,
+    exitMs: input.thresholds.exitMs ?? Number.POSITIVE_INFINITY,
     keepSamples: STALL_KEEP_SAMPLES,
     maxBytes: SERVER_LIFECYCLE_MAX_BYTES,
   };

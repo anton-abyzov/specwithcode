@@ -92,6 +92,14 @@ describe("backend liveness step", () => {
 });
 
 describe("backend liveness settings", () => {
+  it("reports by default, restarts only when asked to", () => {
+    assert.strictEqual(DEFAULT_BACKEND_LIVENESS.restart, false);
+    assert.deepEqual(backendLivenessFromEnv({ STUDIO_BACKEND_LIVENESS: " Restart " }), {
+      ...DEFAULT_BACKEND_LIVENESS,
+      restart: true,
+    });
+  });
+
   it("is on unless turned off", () => {
     assert.strictEqual(backendLivenessFromEnv({}), DEFAULT_BACKEND_LIVENESS);
     assert.strictEqual(
@@ -270,8 +278,8 @@ describe("backend process liveness", () => {
       const fiber = yield* DesktopBackendManager.runBackendProcess({
         ...baseConfig,
         desktopTelemetryStream: Stream.empty,
-        liveness: DEFAULT_BACKEND_LIVENESS,
-        onUnresponsive: (info) => Effect.sync(() => void (reported = info)),
+        liveness: { ...DEFAULT_BACKEND_LIVENESS, restart: true },
+        onUnresponsive: (info, ending) => Effect.sync(() => void (reported = { ...info, ending })),
       }).pipe(
         Effect.scoped,
         Effect.provide(
@@ -297,12 +305,57 @@ describe("backend process liveness", () => {
         Duration.toMillis(Duration.fromInputUnsafe(kills[0]?.forceKillAfter ?? 0)),
         2_000,
       );
-      assert.deepEqual(reported, { misses: 9, silentMs: 95_000 });
+      assert.deepEqual(reported, { misses: 9, silentMs: 95_000, ending: true });
       assert.isTrue(Option.isNone(exit.code));
       assert.strictEqual(
         exit.reason,
         "unresponsive: no answer for 95 s (9 checks in a row); ended by the app",
       );
+    }),
+  );
+
+  it.effect("by default reports a silent backend once per outage and leaves it running", () =>
+    Effect.gen(function* () {
+      const kills: Array<ChildProcess.KillOptions | undefined> = [];
+      let silent = false;
+      const reports: Array<boolean> = [];
+      const layerSpawner = Layer.succeed(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make(() => makeHungProcess(123, kills)),
+      );
+
+      const fiber = yield* DesktopBackendManager.runBackendProcess({
+        ...baseConfig,
+        desktopTelemetryStream: Stream.empty,
+        liveness: DEFAULT_BACKEND_LIVENESS,
+        onUnresponsive: (_info, ending) => Effect.sync(() => void reports.push(ending)),
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.merge(
+            layerSpawner,
+            layerHttpClient(() => silent),
+          ),
+        ),
+        Effect.forkChild,
+      );
+
+      yield* advance(30);
+      silent = true;
+      yield* advance(100);
+      assert.deepEqual(reports, [false]);
+      // Still silent ten minutes later: the same outage, no second report, no kill.
+      yield* advance(600);
+      assert.deepEqual(reports, [false]);
+      assert.deepEqual(kills, []);
+      // It answers again, then goes silent again: a new outage.
+      silent = false;
+      yield* advance(30);
+      silent = true;
+      yield* advance(110);
+      assert.deepEqual(reports, [false, false]);
+      assert.deepEqual(kills, []);
+      yield* Fiber.interrupt(fiber);
     }),
   );
 
@@ -389,6 +442,7 @@ describe("backend process liveness", () => {
           configResolve: Effect.succeed(baseConfig),
           onReady: () => Effect.sync(() => void (readyCount += 1)),
           onShutdown: () => Effect.sync(() => void (shutdownCount += 1)),
+          livenessEnv: { STUDIO_BACKEND_LIVENESS: "restart" },
         }).pipe(Effect.provide(layerServices));
 
         yield* instance.start;
