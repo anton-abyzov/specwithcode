@@ -70,7 +70,6 @@ import { toastManager } from "./ui/toast";
 import { createAlertToastRegistry, type AlertToastRegistry } from "../alertToasts";
 import { HandoffNotices } from "./handoff/HandoffNotices";
 import { CoordinatorStepNotifications } from "./CoordinatorStepNotifications";
-import { ChromePeerNotifications } from "./ChromePeerNotifications";
 import { isAccessWait } from "../studio/accessWait";
 import { paneWords } from "../studio/assistantTerms";
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
@@ -225,28 +224,22 @@ export function ThreadNotificationCoordinator() {
     };
   }, [mode]);
 
-  if (mode === "off" && !inAppNotificationsEnabled && !inputNeededAlertsEnabled)
-    return <ChromePeerNotifications />;
+  if (mode === "off" && !inAppNotificationsEnabled && !inputNeededAlertsEnabled) return null;
 
-  return (
-    <>
-      {environmentIds.map((environmentId) => (
-        <Fragment key={environmentId}>
-          <EnvironmentNotifications
-            environmentId={environmentId}
-            onNotification={onNotification}
-            onWithdraw={onWithdraw}
-            alertToasts={alertToasts}
-          />
-          {/* An automatic hand off, on the source and the destination (1390 AC-28). */}
-          <HandoffNotices environmentId={environmentId} />
-          {/* A step another machine's coordinator asks the person to take (1427 AC-19). */}
-          <CoordinatorStepNotifications environmentId={environmentId} />
-        </Fragment>
-      ))}
-      <ChromePeerNotifications />
-    </>
-  );
+  return environmentIds.map((environmentId) => (
+    <Fragment key={environmentId}>
+      <EnvironmentNotifications
+        environmentId={environmentId}
+        onNotification={onNotification}
+        onWithdraw={onWithdraw}
+        alertToasts={alertToasts}
+      />
+      {/* An automatic hand off, on the source and the destination (1390 AC-28). */}
+      <HandoffNotices environmentId={environmentId} />
+      {/* A step another machine's coordinator asks the person to take (1427 AC-19). */}
+      <CoordinatorStepNotifications environmentId={environmentId} />
+    </Fragment>
+  ));
 }
 
 interface NotificationState {

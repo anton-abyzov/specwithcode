@@ -538,7 +538,7 @@ const requirePeer = (caller: ChromePeerInput["caller"]) =>
       reason:
         state === "declined"
           ? `The owner declined Chrome on ${here} for this machine. It is not allowed yet; ask the owner to Allow it in ${where}, then retry.`
-          : `Waiting for approval: Chrome on ${here} needs the owner to allow this machine in ${where}. The request is still pending; retry after Allow.`,
+          : `Waiting for approval: Chrome on ${here} ${WAITS_FOR_OWNER}. Choose Allow in the popup or in ${where}, then retry.`,
     });
   });
 

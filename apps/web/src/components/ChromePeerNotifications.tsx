@@ -7,7 +7,7 @@ import {
 import { ChromeIcon } from "lucide-react";
 
 import { useClientSettings } from "../hooks/useSettings";
-import { useEnvironment, useEnvironmentIds } from "../state/environments";
+import { useEnvironment, usePrimaryEnvironmentId } from "../state/environments";
 import { useEnvironmentQuery } from "../state/query";
 import { useEnvironmentScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -52,13 +52,10 @@ export function usePendingChromePeerCount(): number {
 }
 
 export function ChromePeerNotifications() {
-  const environmentIds = useEnvironmentIds();
-  return environmentIds.map((environmentId) => (
-    <ChromePeerNotificationsEnvironment
-      key={environmentId}
-      environmentId={environmentId}
-    />
-  ));
+  const environmentId = usePrimaryEnvironmentId();
+  return environmentId ? (
+    <ChromePeerNotificationsEnvironment key={environmentId} environmentId={environmentId} />
+  ) : null;
 }
 
 function ChromePeerNotificationsEnvironment({
@@ -116,9 +113,10 @@ function ChromePeerNotificationsEnvironment({
 
   useEffect(() => {
     const active = new Set(pending.map((peer) => peer.id));
-    for (const [id, toastId] of toastIds.current) {
+    for (const id of raised.current) {
       if (active.has(id)) continue;
-      toastManager.close(toastId);
+      const toastId = toastIds.current.get(id);
+      if (toastId !== undefined) toastManager.close(toastId);
       toastIds.current.delete(id);
       raised.current.delete(id);
       browserNotifications.current.get(id)?.close();
@@ -218,6 +216,8 @@ function ChromePeerNotificationsEnvironment({
   useEffect(
     () => () => {
       setCount(environmentId, 0);
+      for (const toastId of toastIds.current.values()) toastManager.close(toastId);
+      toastIds.current.clear();
       for (const notification of browserNotifications.current.values()) notification.close();
       browserNotifications.current.clear();
     },
