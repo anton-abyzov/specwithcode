@@ -111,7 +111,7 @@ export interface StallWatchdogThreadData {
   readonly exitMs: number;
   /** How many process samples to keep. */
   readonly keepSamples: number;
-  /** Size past which the lifecycle file loses its older half. */
+  /** A line that would take the lifecycle file past this drops the older half first. */
   readonly maxBytes: number;
 }
 
@@ -133,9 +133,9 @@ const { pid, logsDir, platform, tickMs, recordMs, exitMs, keepSamples, maxBytes 
 const samplesDir = path.join(logsDir, ${JSON.stringify(STALL_SAMPLES_DIR)});
 
 // This thread writes most of the file's lines while the server runs, so it keeps the cap too.
-const trim = (file) => {
+const trim = (file, adding) => {
   try {
-    if (!(maxBytes > 0) || fs.statSync(file).size <= maxBytes) return;
+    if (!(maxBytes > 0) || fs.statSync(file).size + adding <= maxBytes) return;
     const text = fs.readFileSync(file, "utf8");
     const cut = text.indexOf("\\n", Math.floor(text.length / 2));
     const temporary = file + "." + pid + ".thread.tmp";
@@ -146,13 +146,11 @@ const trim = (file) => {
 
 const append = (record) => {
   try {
+    const file = path.join(logsDir, ${JSON.stringify(LIFECYCLE_FILE)});
+    const text = JSON.stringify({ time: new Date().toISOString(), pid, role: "server", ...record }) + "\\n";
     fs.mkdirSync(logsDir, { recursive: true });
-    trim(path.join(logsDir, ${JSON.stringify(LIFECYCLE_FILE)}));
-    fs.appendFileSync(
-      path.join(logsDir, ${JSON.stringify(LIFECYCLE_FILE)}),
-      JSON.stringify({ time: new Date().toISOString(), pid, role: "server", ...record }) + "\\n",
-      { mode: 0o600 },
-    );
+    trim(file, Buffer.byteLength(text));
+    fs.appendFileSync(file, text, { mode: 0o600 });
   } catch {}
 };
 
@@ -167,14 +165,16 @@ const takeSample = () => {
     }
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     // The time comes first, so sorting by name is sorting by age.
-    const file = path.join(samplesDir, stamp + "-stall-" + pid + ".sample.txt");
+    const name = stamp + "-stall-" + pid + ".sample.txt";
+    const file = path.join(samplesDir, name);
     const child = spawn("/usr/bin/sample", [String(pid), "2", "-mayDie", "-file", file], {
       detached: true,
       stdio: "ignore",
     });
     child.on("error", () => {});
     child.unref();
-    return file;
+    // Relative to the logs folder: the line is pasted, and a full path names the home folder.
+    return path.basename(samplesDir) + "/" + name;
   } catch {
     return undefined;
   }

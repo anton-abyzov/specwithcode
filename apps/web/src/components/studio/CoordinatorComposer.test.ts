@@ -165,3 +165,52 @@ describe("submitCoordinatorDraft and a lost connection", () => {
     );
   });
 });
+
+// A send that was held goes out with nobody watching: only `skipped` showed nothing.
+describe("submitCoordinatorDraft says how it ended", () => {
+  const attached = () =>
+    ({
+      dismissProblem: vi.fn(),
+      prepare: vi.fn(async () => []),
+      hold: vi.fn(() => () => {}),
+      clearSent: vi.fn(),
+    }) as never;
+  const end = (
+    prompt: string,
+    extra: Partial<Parameters<typeof submitCoordinatorDraft>[0]> = {},
+    snapshot: object = {},
+  ) => {
+    const { composer } = composerWith(prompt);
+    const base = (composer as { getSnapshot: () => object }).getSnapshot();
+    return submitCoordinatorDraft({
+      composer: {
+        ...(composer as object),
+        getSnapshot: () => ({ ...base, ...snapshot }),
+        clearSentPrompt: vi.fn(),
+      } as never,
+      attached: attached(),
+      onAppCommand: null,
+      onSend: async () => {},
+      onError: vi.fn(),
+      ...extra,
+    });
+  };
+
+  it("sent, handled, failed or skipped", async () => {
+    expect(await end("Deploy it")).toBe("sent");
+    closeHandOffMachine();
+    expect(await end("/away")).toBe("handled");
+    closeHandOffMachine();
+    expect(
+      await end("Deploy it", {
+        onSend: async () => {
+          throw new Error("Choose a model for the coordinator.");
+        },
+      }),
+    ).toBe("failed");
+    expect(await end("Deploy it", { sentElsewhere: async () => true })).toBe("failed");
+    // Nothing to send, or a send already on its way: nothing was shown.
+    expect(await end("   ")).toBe("skipped");
+    expect(await end("Deploy it", {}, { submitting: true })).toBe("skipped");
+  });
+});

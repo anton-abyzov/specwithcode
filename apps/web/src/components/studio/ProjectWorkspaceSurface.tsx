@@ -81,7 +81,11 @@ import {
   useThreadShellsForProjectRefs,
 } from "../../state/entities";
 import { useEnvironment, usePrimaryEnvironmentId } from "../../state/environments";
-import { useEnvironmentScope, useEnvironmentScopeAccess } from "../../state/session";
+import {
+  useEnvironmentScope,
+  useEnvironmentScopeAccess,
+  useEnvironmentSessionReadFailed,
+} from "../../state/session";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
@@ -106,8 +110,10 @@ import {
 } from "../../studio/useProjectPaneSelection";
 import {
   composerHostStatus,
+  coordinatorHoldsWhileOut,
   createScopedProjectSendReceipt,
   hostDisconnectedLabel,
+  projectAdmissionLoading,
   projectAdmissionReason,
 } from "../../studio/projectWorkspaceModel";
 import {
@@ -334,6 +340,7 @@ export function ProjectWorkspaceSurface({
     project.environmentId,
     AuthOrchestrationOperateScope,
   );
+  const sessionReadFailed = useEnvironmentSessionReadFailed(project.environmentId);
   const headerProject = useMemo(
     () => ({ environmentId: project.environmentId, projectId: project.id }),
     [project.environmentId, project.id],
@@ -2104,6 +2111,25 @@ export function ProjectWorkspaceSurface({
                   savingModel ||
                   sending
                 }
+                // Busy, not signed out or stopped, and nothing else in the way.
+                holdWhileOut={coordinatorHoldsWhileOut({
+                  hostIsThisDevice,
+                  hostTone: hostStatus?.tone,
+                  ownershipProblem: Boolean(ownershipProblem),
+                  modelIncompatible: Boolean(modelCompatibility),
+                  canStart: Boolean(model || coordinatorId),
+                  savingModel,
+                  sending,
+                })}
+                hostLoading={projectAdmissionLoading({
+                  connected,
+                  canOperate,
+                  accessUnknown: operateAccess === "unknown",
+                  accessReadFailed: sessionReadFailed,
+                  settingsLoaded: Boolean(snapshot?.settings),
+                  settingsReadFailed: query.error !== null,
+                  settingsReading: query.isPending,
+                })}
                 missingModel={
                   !blocked && !model && !coordinatorId
                     ? missingModelMessage(modelsLoading, machinePrivate)

@@ -310,6 +310,18 @@ describe("a send held while this machine catches up", () => {
     );
     expect(heldSendStoppedToast("timed-out").title).toContain("10 minutes");
   });
+
+  it("names the project when the coordinator's composer held it", () => {
+    expect(heldSendStoppedToast("left", "project")).toEqual({
+      title: "Not sent: you left the project first",
+      description: "Your message is still in that project's composer.",
+    });
+    expect(heldSendStoppedToast("not-ready", "project").description).toBe(
+      "Your message is still in the composer. Check the project, then press Send.",
+    );
+    expect(heldSendStoppedToast("not-ready").description).toContain("Check the thread");
+    expect(heldSendStoppedToast("edited", "project")).toEqual(heldSendStoppedToast("edited"));
+  });
 });
 
 describe("isUnansweredEnvironmentRequest", () => {

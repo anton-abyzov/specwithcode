@@ -580,9 +580,13 @@ export const HELD_SEND_TOAST = {
     "Your message stays in the composer and is sent once this machine catches up. Edit it or press Cancel to stop.",
 } as const;
 
-/** What a held send that did not go out says, so nobody waits for it. */
+/**
+ * What a held send that did not go out says, so nobody waits for it. `place`
+ * is where the composer is: a thread, or a project's coordinator.
+ */
 export function heldSendStoppedToast(
   reason: "edited" | "left" | "timed-out" | "stopped" | "not-ready",
+  place: "thread" | "project" = "thread",
 ): {
   readonly title: string;
   readonly description: string;
@@ -595,8 +599,8 @@ export function heldSendStoppedToast(
       };
     case "left":
       return {
-        title: "Not sent: you left the thread first",
-        description: "Your message is still in that thread's composer.",
+        title: `Not sent: you left the ${place} first`,
+        description: `Your message is still in that ${place}'s composer.`,
       };
     case "timed-out":
       return {
@@ -612,7 +616,7 @@ export function heldSendStoppedToast(
     case "not-ready":
       return {
         title: "Not sent automatically",
-        description: "Your message is still in the composer. Check the thread, then press Send.",
+        description: `Your message is still in the composer. Check the ${place}, then press Send.`,
       };
   }
 }

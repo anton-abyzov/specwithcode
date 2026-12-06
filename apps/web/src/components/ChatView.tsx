@@ -584,8 +584,8 @@ import {
   isThisMachineCatchingUp,
 } from "../lib/machineStatus";
 import {
+  connectedHeldSendStep,
   heldSendFingerprint,
-  heldSendStep,
   heldSendWentNowhere,
   type HeldSend,
 } from "../lib/heldSend";
@@ -12764,6 +12764,12 @@ export default function ChatView(props: ChatViewProps) {
     updateHeldSend(null);
     toastManager.close(HELD_SEND_TOAST_ID);
   }, [updateHeldSend]);
+  // A send that goes ahead replaces a held one: the person pressed Send
+  // themselves once this machine was back. Left in place, the hold would find
+  // the draft gone a second later and say the message was not sent.
+  const supersedeHeldSend = () => {
+    if (heldSendRef.current !== null) cancelHeldSend();
+  };
   const onSend = async (
     e?: { preventDefault: () => void },
     dispatchMode: ComposerDispatchMode = "auto",
@@ -12993,6 +12999,7 @@ export default function ChatView(props: ChatViewProps) {
         notifyDirectAnnotationAttached();
         return;
       }
+      supersedeHeldSend();
       // Whatever is in the composer answers the question in chat.
       const reply = planQuestionChatReply({
         draft: useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
@@ -13021,6 +13028,7 @@ export default function ChatView(props: ChatViewProps) {
       notifyDirectAnnotationAttached();
       return;
     }
+    supersedeHeldSend();
     const multipleModelSelections = sendCtx.multipleModelSelections;
     if (
       multipleModelSelections !== null &&
@@ -15368,7 +15376,8 @@ export default function ChatView(props: ChatViewProps) {
     !feedbackUploading;
   useEffect(() => {
     if (heldSend === null) return;
-    const step = heldSendStep(heldSend, {
+    // Connected and still not ready after the full wait is not a machine that did not catch up.
+    const step = connectedHeldSendStep(heldSend, {
       threadKey: routeThreadKey,
       fingerprint: heldSendFingerprint(
         useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
@@ -15388,7 +15397,8 @@ export default function ChatView(props: ChatViewProps) {
         readEnvironmentScope(environmentId, AuthOrchestrationOperateScope),
       nowMs: heldSendNowMs,
     });
-    if (step === "wait") return;
+    // Another run of this effect already ended the hold.
+    if (step === "wait" || heldSendRef.current === null) return;
     updateHeldSend(null);
     toastManager.close(HELD_SEND_TOAST_ID);
     if (step === "send") {

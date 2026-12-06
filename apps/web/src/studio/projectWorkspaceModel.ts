@@ -411,6 +411,59 @@ export function composerHostStatus(
   };
 }
 
+/**
+ * Whether the coordinator's composer holds a send pressed now: the only thing
+ * in the way is this machine's own server being busy. Signed out or stopped is
+ * not busy, and a send that something else would refuse once the server is
+ * back is not held, so Send is never live for a message that cannot go out.
+ */
+export function coordinatorHoldsWhileOut(input: {
+  readonly hostIsThisDevice: boolean;
+  /** The tone of the status line above the box, or none when nothing is in the way. */
+  readonly hostTone: ComposerHostStatus["tone"] | null | undefined;
+  readonly ownershipProblem: boolean;
+  readonly modelIncompatible: boolean;
+  /** A model is chosen, or the project already has a coordinator. */
+  readonly canStart: boolean;
+  readonly savingModel: boolean;
+  readonly sending: boolean;
+}): boolean {
+  return (
+    input.hostIsThisDevice &&
+    input.hostTone === "busy" &&
+    !input.ownershipProblem &&
+    !input.modelIncompatible &&
+    input.canStart &&
+    !input.savingModel &&
+    !input.sending
+  );
+}
+
+/**
+ * Connected, and what {@link projectAdmissionReason} waits for is still on its
+ * way: the access check or the project's settings. Both are reads from a
+ * server that may only just be back, and both clear by themselves, unlike
+ * every other reason it gives. A read that failed is not on its way, unless it
+ * is being read again.
+ */
+export function projectAdmissionLoading(input: {
+  readonly connected: boolean;
+  readonly canOperate: boolean;
+  /** The access check has no answer: not granted, not denied, not signed out. */
+  readonly accessUnknown: boolean;
+  /** The session read ended in a failure and is not being read again. */
+  readonly accessReadFailed: boolean;
+  readonly settingsLoaded: boolean;
+  /** The settings read ended in a failure. */
+  readonly settingsReadFailed: boolean;
+  /** A settings read is in flight. */
+  readonly settingsReading: boolean;
+}): boolean {
+  if (!input.connected) return false;
+  if (!input.canOperate) return input.accessUnknown && !input.accessReadFailed;
+  return !input.settingsLoaded && (!input.settingsReadFailed || input.settingsReading);
+}
+
 export function projectAdmissionReason(
   settings: { paused: boolean; archived: boolean } | null,
   connected: boolean,

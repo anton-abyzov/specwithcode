@@ -29,7 +29,9 @@ import { Tip } from "./shell/Tip";
 import { useEnvironment, usePrimaryEnvironmentId } from "../../state/environments";
 import { machineColorProps, useMachineIdentity } from "../../studio/machineIdentity";
 import { DRAFT_SENT_ELSEWHERE_MESSAGE } from "../../lib/durableComposerDraftBindings";
+import type { ComposerSubmitOutcome } from "../../lib/heldSend";
 import { composerFailureText } from "../../lib/transientSendRetry";
+import { useCoordinatorHeldSend } from "./useCoordinatorHeldSend";
 
 type Attached = ReturnType<typeof useCoordinatorAttachments>;
 
@@ -43,7 +45,8 @@ export type CoordinatorDraftSend = (
  * Sends the draft the composer holds. Outside the component: the React Compiler
  * cannot compile a `try` with a `finally`, and one would leave the composer, and
  * every keystroke in it, unoptimized. On failure the text and files stay and the
- * reason shows beside the box.
+ * reason shows beside the box. The result says how it ended, for a send that was
+ * held and goes out by itself: `skipped` is the one end that showed nothing.
  */
 export async function submitCoordinatorDraft(input: {
   readonly composer: ProjectCoordinatorComposer;
@@ -55,24 +58,24 @@ export async function submitCoordinatorDraft(input: {
   readonly resolveText?: (text: string) => string;
   /** True when another window already sent (or changed) the copy this composer shows. */
   readonly sentElsewhere?: () => Promise<boolean>;
-}): Promise<void> {
+}): Promise<ComposerSubmitOutcome> {
   const { composer, attached, onAppCommand, onSend, onError } = input;
   const { prompt: text, promptRevision, attachments: images, submitting } = composer.getSnapshot();
-  if (submitting || (!text.trim() && images.length === 0)) return;
+  if (submitting || (!text.trim() && images.length === 0)) return "skipped";
   const appCommand =
     images.length === 0 && onAppCommand !== null ? parseComposerAppCommand(text) : null;
   if (appCommand !== null && onAppCommand !== null) {
     // The app runs it; nothing goes to the coordinator.
     composer.setPrompt("");
     void onAppCommand(appCommand);
-    return;
+    return "handled";
   }
   // `/away` and `/back` act on the machine, so they open Hand off (or Bring back) from any composer.
   const awayCommand = images.length === 0 ? parseAwayAppCommand(text) : null;
   if (awayCommand !== null) {
     composer.setPrompt("");
     openComposerAppDialog(awayCommand, null);
-    return;
+    return "handled";
   }
   composer.setSubmitting(true);
   onError(null);
@@ -83,12 +86,12 @@ export async function submitCoordinatorDraft(input: {
     // the composer now shows the host's state (empty after that send).
     if (await input.sentElsewhere?.()) {
       onError(DRAFT_SENT_ELSEWHERE_MESSAGE);
-      return;
+      return "failed";
     }
     // The composer changed while the host answered (typed here, or cleared by a restore):
     // what was captured above is no longer what the box holds, so it is not sent.
     const after = composer.getSnapshot();
-    if (after.promptRevision !== promptRevision || after.attachments !== images) return;
+    if (after.promptRevision !== promptRevision || after.attachments !== images) return "skipped";
     const attachments = await attached.prepare(images);
     release = attached.hold(images);
     const sent = await onSend(
@@ -98,9 +101,11 @@ export async function submitCoordinatorDraft(input: {
     release();
     composer.clearSentPrompt(promptRevision);
     attached.clearSent(images, { keepUploads: sent?.keepUploads === true });
+    return "sent";
   } catch (e) {
     // Never a transport error's own words ("SocketReadError: ..."): the text and files stay.
     onError(composerFailureText(e, "Message not sent."));
+    return "failed";
   } finally {
     release();
     composer.setSubmitting(false);
@@ -135,6 +140,17 @@ function CoordinatorComposerForm(props: {
   readonly cwd: string | null;
   /** Nothing can be sent for a reason the parent shows: a blocked host, no model, a send or save in flight. */
   readonly sendBlocked: boolean;
+  /**
+   * The only thing in the way is this machine's own server, which is busy or
+   * restarting and comes back by itself. Send then holds the message and sends
+   * it once the server is back, instead of refusing it.
+   */
+  readonly holdWhileOut?: boolean;
+  /**
+   * The host is connected and its first reads (access, project settings) are
+   * not in yet. A held send waits for them without counting the time.
+   */
+  readonly hostLoading?: boolean;
   /** Said when the send key is pressed and only a model is missing. */
   readonly missingModel: string | null;
   /** This window may attach and upload files to the host right now. */
@@ -237,25 +253,42 @@ function CoordinatorComposerForm(props: {
     preparing ||
     attached.preparing.length > 0 ||
     (!prompt.trim() && attached.attachments.length === 0);
-  const submit = () =>
-    primary?.run
-      ? Promise.resolve(primary.run())
-      : submitCoordinatorDraft({
-          composer,
-          attached,
-          onAppCommand,
-          onSend,
-          onError,
-          resolveText: (text) =>
-            resolveLeadingSkillCommand(text, props.provider?.snapshot, props.cwd),
-          ...(props.draftSentElsewhere ? { sentElsewhere: props.draftSentElsewhere } : {}),
-        });
+  const sendDraft = () =>
+    submitCoordinatorDraft({
+      composer,
+      attached,
+      onAppCommand,
+      onSend,
+      onError,
+      resolveText: (text) => resolveLeadingSkillCommand(text, props.provider?.snapshot, props.cwd),
+      ...(props.draftSentElsewhere ? { sentElsewhere: props.draftSentElsewhere } : {}),
+    });
+  const heldSend = useCoordinatorHeldSend({
+    composer,
+    phase: hostEnvironment?.connection.phase,
+    ready: !sendDisabled,
+    loading: props.hostLoading === true,
+    send: sendDraft,
+  });
+  // The box has something to send and only this machine's server is in the way.
+  const holdable =
+    props.holdWhileOut === true &&
+    !primary?.run &&
+    !preparing &&
+    attached.preparing.length === 0 &&
+    Boolean(prompt.trim() || attached.attachments.length > 0);
+  const submit = () => {
+    if (primary?.run) primary.run();
+    else if (sendDisabled && holdable) heldSend.hold();
+    else void sendDraft();
+  };
   return (
     <form
       className="project-composer sws-composer"
+      data-send-held={heldSend.held ? "" : undefined}
       onSubmit={(e) => {
         e.preventDefault();
-        void submit();
+        submit();
       }}
     >
       {props.status}
@@ -326,13 +359,13 @@ function CoordinatorComposerForm(props: {
             // button could: images still preparing, a blocked host or a send in
             // flight are all visible beside it.
             e.preventDefault();
-            if (sendDisabled) {
+            if (sendDisabled && !holdable) {
               // The only reason not shown beside the composer: say it, as a send would.
               if (missingModel !== null && (prompt.trim() || attached.attachments.length > 0))
                 onError(missingModel);
               return;
             }
-            void submit();
+            submit();
           }}
         />
         <Tip label={primary?.text ?? props.sendTo?.tip ?? sendLabel}>
@@ -357,7 +390,7 @@ function CoordinatorComposerForm(props: {
                   ? `Send to the coordinator on ${machine.name}`
                   : "Send to coordinator")
             }
-            disabled={sendDisabled && !primary?.run}
+            disabled={sendDisabled && !primary?.run && !holdable}
           >
             <ArrowUpIcon aria-hidden />
             <span className="sr-only">{sending || preparing ? "Sending…" : "Send"}</span>

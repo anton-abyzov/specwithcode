@@ -21,6 +21,12 @@ const firstFrame = (stack: string | undefined): string | undefined =>
     .map((line) => line.trim())
     .find((line) => line.startsWith("at "));
 
+/**
+ * The sample as `stalls/<name>`, under the logs folder. Doctor output is
+ * pasted, and older lines hold the full path with the home folder in it.
+ */
+const sampleName = (sample: string): string => sample.split(/[\\/]/).slice(-2).join("/");
+
 function describe(record: ServerLifecycleRecord): string {
   switch (record.kind) {
     case "fatal": {
@@ -34,7 +40,7 @@ function describe(record: ServerLifecycleRecord): string {
         ? "did not finish stopping and was ended from outside"
         : "began to exit, did not finish, and was ended from outside";
     case "stall":
-      return `event loop stalled for ${seconds(record.stalledMs)} and counting${record.sample === undefined ? "" : `; process sample: ${record.sample}`}`;
+      return `event loop stalled for ${seconds(record.stalledMs)} and counting${record.sample === undefined ? "" : `; process sample: ${sampleName(record.sample)} in the logs folder`}`;
     case "stall-recovered":
       return `the stall ended after ${seconds(record.stalledMs)}`;
     case "stall-exit":
@@ -58,11 +64,24 @@ const TITLE_ORDER = [
   "stall",
 ] as const satisfies ReadonlyArray<ServerLifecycleRecord["kind"]>;
 
-/** Fails when the server died, had to be ended or stalled in the window. */
+/** The window `doctor` looks at when `--since` is not given. */
+export const LIFECYCLE_DEFAULT_WINDOW_MS = 24 * 60 * 60_000;
+export const LIFECYCLE_DEFAULT_WINDOW_LABEL = "last 24 hours";
+
+/**
+ * Fails when the server died, had to be ended or stalled in the window.
+ * `window` names that window in the title ("last 24 hours").
+ */
 export function checkServerLifecycle(
   text: string,
-  options: { readonly sinceMs?: number | undefined; readonly timeZone?: string } = {},
+  options: {
+    readonly sinceMs?: number | undefined;
+    readonly window?: string | undefined;
+    readonly timeZone?: string;
+  } = {},
 ): DoctorCheck {
+  const subject =
+    options.window === undefined ? "Server process" : `Server process, ${options.window}`;
   const records = parseServerLifecycle(text).filter(
     (record) =>
       record.role !== "cli" &&
@@ -71,12 +90,17 @@ export function checkServerLifecycle(
   if (records.length === 0) {
     return {
       level: "ok",
-      title: "Server process: no fatal errors, stalls or forced exits",
+      title: `${subject}: no fatal errors, stalls or forced exits`,
       details: [],
     };
   }
+  // A fatal error also leaves the unexpected exit it caused: one crash, counted once.
+  const crashed = new Set(records.filter((record) => record.kind === "fatal").map((r) => r.pid));
   const counts = new Map<ServerLifecycleRecord["kind"], number>();
-  for (const record of records) counts.set(record.kind, (counts.get(record.kind) ?? 0) + 1);
+  for (const record of records) {
+    if (record.kind === "exit-unexpected" && crashed.has(record.pid)) continue;
+    counts.set(record.kind, (counts.get(record.kind) ?? 0) + 1);
+  }
   const parts = TITLE_ORDER.flatMap((kind) => {
     const count = counts.get(kind) ?? 0;
     return count === 0 ? [] : [`${count} ${LABELS[kind][count === 1 ? 0 : 1]}`];
@@ -99,7 +123,7 @@ export function checkServerLifecycle(
   return {
     // A stall that ended still held every send for at least ten seconds.
     level: "fail",
-    title: `Server process: ${parts.join(", ")}`,
+    title: `${subject}: ${parts.join(", ")}`,
     details: [
       ...(records.length > shown.length
         ? [`Showing the last ${shown.length} of ${records.length} records.`]

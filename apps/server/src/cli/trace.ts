@@ -28,7 +28,11 @@ import {
   formatDoctorReport,
   makeSessionDoctor,
 } from "../diagnostics/SessionDoctor.ts";
-import { checkServerLifecycle } from "../diagnostics/lifecycleCheck.ts";
+import {
+  checkServerLifecycle,
+  LIFECYCLE_DEFAULT_WINDOW_LABEL,
+  LIFECYCLE_DEFAULT_WINDOW_MS,
+} from "../diagnostics/lifecycleCheck.ts";
 import { streamTraceFileLines, toRotatedTracePaths } from "../diagnostics/TraceDiagnostics.ts";
 import { serverLifecyclePath } from "../observability/serverLifecycleLog.ts";
 import { resolveBaseDir } from "../os-jank.ts";
@@ -272,12 +276,17 @@ export const doctorCommand = Command.make("doctor", {
       const lifecycleText = yield* fs
         .readFileString(serverLifecyclePath(paths.logsDir))
         .pipe(Effect.orElseSucceed(() => ""));
+      // The file keeps months of lines, so without --since only the last day counts.
       report.checks.push(
-        checkServerLifecycle(lifecycleText, {
-          sinceMs: Option.isSome(flags.since)
-            ? nowMs - Duration.toMillis(flags.since.value)
-            : undefined,
-        }),
+        checkServerLifecycle(
+          lifecycleText,
+          Option.isSome(flags.since)
+            ? { sinceMs: nowMs - Duration.toMillis(flags.since.value) }
+            : {
+                sinceMs: nowMs - LIFECYCLE_DEFAULT_WINDOW_MS,
+                window: LIFECYCLE_DEFAULT_WINDOW_LABEL,
+              },
+        ),
       );
       report.checks.unshift(
         checkMachineLoad({

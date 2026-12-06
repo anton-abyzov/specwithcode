@@ -7,8 +7,20 @@ import * as NodePath from "node:path";
 
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { exitDeadlineCommand, installExitGuard, startExitDeadline } from "./ProcessExitGuard.ts";
-import { readServerLifecycleSync, serverLifecyclePath } from "./serverLifecycleLog.ts";
+import {
+  exitDeadlineCommand,
+  installExitGuard,
+  KEEP_SAMPLES,
+  PARENT_OF_FUNCTION,
+  startExitDeadline,
+  tidyServerLifecycleFilesSync,
+} from "./ProcessExitGuard.ts";
+import {
+  readServerLifecycleSync,
+  SERVER_LIFECYCLE_MAX_BYTES,
+  serverLifecyclePath,
+} from "./serverLifecycleLog.ts";
+import { STALL_SAMPLES_DIR } from "./stallWatchdogThread.ts";
 
 const posix = process.platform !== "win32";
 const dirs: Array<string> = [];
@@ -21,7 +33,14 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) NodeFS.rmSync(dir, { recursive: true, force: true });
 });
 
-const fakeProcess = (pid: number) => Object.assign(new EventEmitter(), { pid });
+const fakeProcess = (pid: number) => {
+  const killed: Array<string> = [];
+  return Object.assign(new EventEmitter(), {
+    pid,
+    killed,
+    kill: (target: number, signal: string) => killed.push(`${String(target)}:${signal}`),
+  });
+};
 
 interface Started {
   readonly file: string;
@@ -36,6 +55,69 @@ const helperOf = (start: Started | undefined) => ({
   pid: start?.args[3],
   seconds: start?.args[4],
   reason: start?.args[6],
+});
+
+describe.runIf(posix)("the helper's parent check", () => {
+  const parentOf = (...args: ReadonlyArray<string>) =>
+    NodeChildProcess.execFileSync(
+      "/bin/sh",
+      ["-c", `${PARENT_OF_FUNCTION}\nparent_of "$@"`, "parent-of", ...args],
+      { encoding: "utf8" },
+    );
+
+  it("reads the parent from a proc folder, whatever the process is called", () => {
+    const proc = scratch();
+    NodeFS.mkdirSync(NodePath.join(proc, "4242"));
+    NodeFS.writeFileSync(
+      NodePath.join(proc, "4242", "stat"),
+      "4242 (sh (odd) name) S 777 4242 4242 0 -1 4194304 100 0 0 0\n",
+    );
+
+    expect(parentOf("4242", proc)).toBe("777");
+  });
+
+  it("asks ps where there is no proc entry", () => {
+    // The shell's own parent is this test process.
+    const script = `${PARENT_OF_FUNCTION}\nparent_of $$ "$1"`;
+    const answer = NodeChildProcess.execFileSync(
+      "/bin/sh",
+      ["-c", script, "parent-of", NodePath.join(scratch(), "absent")],
+      { encoding: "utf8" },
+    );
+
+    expect(answer.trim()).toBe(String(process.pid));
+  });
+});
+
+describe("start-up tidy", () => {
+  it("cuts back what the exit helper wrote, with no watchdog running", () => {
+    const logsDir = scratch();
+    const samplesDir = NodePath.join(logsDir, STALL_SAMPLES_DIR);
+    NodeFS.mkdirSync(samplesDir, { recursive: true });
+    for (let index = 0; index < KEEP_SAMPLES + 3; index += 1) {
+      const minute = String(index).padStart(2, "0");
+      NodeFS.writeFileSync(
+        NodePath.join(samplesDir, `2026-12-05T20-${minute}-00Z-exit-${String(index)}.sample.txt`),
+        "x",
+      );
+    }
+    const line = `${JSON.stringify({ time: "2026-12-05T20:00:00.000Z", pid: 1, kind: "forced-exit" })}\n`;
+    NodeFS.writeFileSync(
+      serverLifecyclePath(logsDir),
+      line.repeat(Math.ceil((SERVER_LIFECYCLE_MAX_BYTES + 1) / line.length)),
+    );
+
+    tidyServerLifecycleFilesSync(logsDir);
+    tidyServerLifecycleFilesSync(NodePath.join(logsDir, "absent"));
+
+    const kept = NodeFS.readdirSync(samplesDir).sort();
+    expect(kept).toHaveLength(KEEP_SAMPLES);
+    expect(kept[0]).toBe("2026-12-05T20-03-00Z-exit-3.sample.txt");
+    const size = NodeFS.statSync(serverLifecyclePath(logsDir)).size;
+    expect(size).toBeGreaterThan(0);
+    expect(size).toBeLessThan(SERVER_LIFECYCLE_MAX_BYTES);
+    expect(readServerLifecycleSync(logsDir).at(-1)).toMatchObject({ kind: "forced-exit" });
+  });
 });
 
 describe("exit guard listeners", () => {
@@ -110,6 +192,22 @@ describe("exit guard listeners", () => {
 
     expect(proc.listenerCount("SIGTERM")).toBe(0);
     expect(proc.listenerCount("SIGINT")).toBe(0);
+  });
+
+  it("passes a stop request on when nothing else is left to act on it", () => {
+    const alone = fakeProcess(783);
+    installExitGuard({ logsDir: scratch(), proc: alone, spawn: fakeSpawn([]) });
+    alone.emit("SIGTERM");
+    // The guard has left, so the system's default now ends the process.
+    expect(alone.listenerCount("SIGTERM")).toBe(0);
+    expect(alone.killed).toEqual(["783:SIGTERM"]);
+
+    const supervised = fakeProcess(784);
+    supervised.on("SIGINT", () => {});
+    installExitGuard({ logsDir: scratch(), proc: supervised, spawn: fakeSpawn([]) });
+    supervised.emit("SIGINT");
+    // The main program is still listening and ends the process itself.
+    expect(supervised.killed).toEqual([]);
   });
 
   it("removes its listeners", () => {

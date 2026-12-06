@@ -23,8 +23,14 @@ import { redactDiagnosticText } from "@specweave-studio/shared/crashReport";
 import { startsServer } from "../loginShellPathPrefetch.ts";
 
 const SERVER_LIFECYCLE_FILE = "server-lifecycle.ndjson";
-/** Past this size the older half is dropped before the next line is added. */
+/** The file never grows past this. */
 export const SERVER_LIFECYCLE_MAX_BYTES = 1024 * 1024;
+/**
+ * A line that would take the file past this drops the older half first. The
+ * room left under the cap is for the lines nobody checks: the exit helper's
+ * one line, and a line the other thread adds in the same moment.
+ */
+export const SERVER_LIFECYCLE_TRIM_BYTES = SERVER_LIFECYCLE_MAX_BYTES - 64 * 1024;
 
 const SERVER_LIFECYCLE_KINDS = [
   /** An uncaught error or unhandled rejection that is about to end the process. */
@@ -58,7 +64,7 @@ export interface ServerLifecycleRecord {
   readonly reason?: string;
   /** How long the event loop had been stalled, in ms. */
   readonly stalledMs?: number;
-  /** Path of the process sample taken during the stall. */
+  /** The process sample taken during the stall, as `stalls/<name>` under the logs folder. */
   readonly sample?: string;
   /** State of the main thread during the stall, where the system reports it. */
   readonly mainThreadState?: string;
@@ -124,14 +130,14 @@ function dropOlderHalf(path: string): void {
 }
 
 /**
- * Trims a file that passed the cap. The exit helper adds lines without
+ * Trims a file that has no room left. The exit helper adds its line without
  * checking the size, so the server calls this once at start. The watchdog
  * thread trims before its own lines. Never throws.
  */
-export function trimServerLifecycleSync(logsDir: string): void {
+export function trimServerLifecycleSync(logsDir: string, adding = 0): void {
   try {
     const path = serverLifecyclePath(logsDir);
-    if (NodeFS.statSync(path).size > SERVER_LIFECYCLE_MAX_BYTES) dropOlderHalf(path);
+    if (NodeFS.statSync(path).size + adding > SERVER_LIFECYCLE_TRIM_BYTES) dropOlderHalf(path);
   } catch {
     // No file yet, or it could not be trimmed.
   }
@@ -146,19 +152,16 @@ export function appendServerLifecycleSync(
   },
 ): boolean {
   try {
-    const path = serverLifecyclePath(logsDir);
-    NodeFS.mkdirSync(logsDir, { recursive: true });
-    try {
-      if (NodeFS.statSync(path).size > SERVER_LIFECYCLE_MAX_BYTES) dropOlderHalf(path);
-    } catch {
-      // No file yet, or it could not be trimmed: appending still works.
-    }
     const line: ServerLifecycleRecord = {
       ...record,
       time: record.time ?? new Date().toISOString(),
       pid: record.pid ?? process.pid,
     };
-    NodeFS.appendFileSync(path, `${JSON.stringify(line)}\n`, { mode: 0o600 });
+    const text = `${JSON.stringify(line)}\n`;
+    NodeFS.mkdirSync(logsDir, { recursive: true });
+    // Before the line, counting it: the file with the line stays under the cap.
+    trimServerLifecycleSync(logsDir, Buffer.byteLength(text));
+    NodeFS.appendFileSync(serverLifecyclePath(logsDir), text, { mode: 0o600 });
     return true;
   } catch {
     return false;

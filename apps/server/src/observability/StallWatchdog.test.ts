@@ -9,9 +9,11 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import {
   readServerLifecycleSync,
   SERVER_LIFECYCLE_MAX_BYTES,
+  SERVER_LIFECYCLE_TRIM_BYTES,
   serverLifecyclePath,
 } from "./serverLifecycleLog.ts";
-import { pruneSamplesSync, stallThresholdsFromEnv, startStallWatchdog } from "./StallWatchdog.ts";
+import { pruneSamplesSync } from "./ProcessExitGuard.ts";
+import { stallThresholdsFromEnv, startStallWatchdog } from "./StallWatchdog.ts";
 import {
   stallWatchdogStep,
   stallWatchdogThreadSource,
@@ -214,6 +216,22 @@ describe("stall thresholds", () => {
       exitMs: null,
     });
   });
+
+  it("never goes below two looks, where one late beat would read as a stall", () => {
+    for (const value of ["0", "1", "500", "1999"]) {
+      expect(stallThresholdsFromEnv({ STUDIO_STALL_RECORD_MS: value })).toEqual({
+        recordMs: 2_000,
+        exitMs: null,
+      });
+    }
+    expect(stallThresholdsFromEnv({ STUDIO_STALL_EXIT_MS: "500" })).toEqual({
+      recordMs: 2_000,
+      exitMs: 2_000,
+    });
+    expect(
+      stallThresholdsFromEnv({ STUDIO_STALL_RECORD_MS: "0", STUDIO_STALL_EXIT_MS: "60000" }),
+    ).toEqual({ recordMs: 2_000, exitMs: 60_000 });
+  });
 });
 
 const blockFor = (ms: number) => {
@@ -248,23 +266,53 @@ describe("stall watchdog thread, in this process", () => {
     }
   });
 
-  it("keeps the file under its cap while it adds lines", async () => {
+  it.runIf(process.platform === "darwin")(
+    "stores the sample without the folders above the logs folder",
+    async () => {
+      const logsDir = scratch();
+      const watchdog = startStallWatchdog({
+        logsDir,
+        platform: "darwin",
+        thresholds,
+        tickMs: 50,
+      });
+      try {
+        await watchdog.online;
+        watchdog.arm();
+        await settle(200);
+        blockFor(900);
+        const sample = readServerLifecycleSync(logsDir)[0]?.sample;
+        expect(sample).toMatch(/^stalls\/[^/]+-stall-\d+\.sample\.txt$/);
+        expect(sample).not.toContain(logsDir);
+      } finally {
+        watchdog.stop();
+      }
+    },
+  );
+
+  it.each([
+    {
+      state: "grown past the cap after the start-time trim",
+      bytes: SERVER_LIFECYCLE_MAX_BYTES + 50_000,
+    },
+    { state: "with no room left for one more line", bytes: SERVER_LIFECYCLE_TRIM_BYTES },
+  ])("keeps the file under its cap while it adds lines: $state", async ({ bytes }) => {
     const logsDir = scratch();
     const watchdog = startStallWatchdog({ logsDir, platform: "test", thresholds, tickMs: 50 });
     try {
       await watchdog.online;
-      // Grown past the cap after the start-time trim, as a long run of stalls would.
       const line = `${JSON.stringify({ time: "2026-12-05T20:37:29.820Z", pid: 1, kind: "stall", stalledMs: 1 })}\n`;
       NodeFS.writeFileSync(
         serverLifecyclePath(logsDir),
-        line.repeat(Math.ceil((SERVER_LIFECYCLE_MAX_BYTES + 50_000) / line.length)),
+        line.repeat(Math.floor(bytes / line.length)),
       );
       watchdog.arm();
       await settle(200);
       blockFor(900);
 
+      // The older half went before the new line, so the file is far under the mark.
       expect(NodeFS.statSync(serverLifecyclePath(logsDir)).size).toBeLessThan(
-        SERVER_LIFECYCLE_MAX_BYTES,
+        SERVER_LIFECYCLE_TRIM_BYTES * 0.6,
       );
       expect(readServerLifecycleSync(logsDir).at(-1)).toMatchObject({
         kind: "stall",

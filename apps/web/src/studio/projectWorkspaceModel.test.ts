@@ -4,7 +4,9 @@ import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/st
 import {
   createProjectSendReceipt,
   prepareProjectMarkdown,
+  coordinatorHoldsWhileOut,
   hostDisconnectedLabel,
+  projectAdmissionLoading,
   projectAdmissionReason,
   projectThreadGroup,
   projectThreadReference,
@@ -496,6 +498,88 @@ describe("Project admission and retry", () => {
       "durable-retry-command",
     );
     expect(rpc).toHaveBeenCalledExactlyOnceWith("durable-retry-command");
+  });
+
+  it("holds a coordinator send only when this machine's busy server is all that is in the way", () => {
+    const busy = {
+      hostIsThisDevice: true,
+      hostTone: "busy",
+      ownershipProblem: false,
+      modelIncompatible: false,
+      canStart: true,
+      savingModel: false,
+      sending: false,
+    } as const;
+    expect(coordinatorHoldsWhileOut(busy)).toBe(true);
+    const changes = [
+      { hostIsThisDevice: false },
+      { hostTone: "offline" },
+      { hostTone: "connecting" },
+      { hostTone: "signed-out" },
+      { hostTone: undefined },
+      { ownershipProblem: true },
+      { modelIncompatible: true },
+      { canStart: false },
+      { savingModel: true },
+      { sending: true },
+    ] as const;
+    for (const change of changes) {
+      expect(coordinatorHoldsWhileOut({ ...busy, ...change })).toBe(false);
+    }
+  });
+
+  it("calls a connected project loading exactly while its admission reason will clear by itself", () => {
+    const settings = { paused: false, archived: false };
+    const pending = { isThisDevice: true, graceElapsed: true, accessPending: true };
+    const inFlight = { accessReadFailed: false, settingsReadFailed: false, settingsReading: true };
+    const cases = [
+      // connected, canOperate, access unknown, settings loaded
+      [true, false, true, true, "Checking this connection's access…"],
+      [true, true, false, false, "Project settings are still loading."],
+      [true, false, false, true, "This connection has read-only access."],
+      [true, false, false, false, "This connection has read-only access."],
+      [true, true, false, true, null],
+    ] as const;
+    for (const [connected, canOperate, accessUnknown, settingsLoaded, reason] of cases) {
+      expect(
+        projectAdmissionReason(settingsLoaded ? settings : null, connected, canOperate, null, {
+          ...pending,
+          accessPending: accessUnknown,
+        }),
+      ).toBe(reason);
+      // Every read in flight: loading is exactly the two answers that clear by themselves.
+      expect(
+        projectAdmissionLoading({
+          ...inFlight,
+          connected,
+          canOperate,
+          accessUnknown,
+          settingsLoaded,
+        }),
+      ).toBe(reason !== null && !reason.includes("read-only"));
+    }
+
+    const noSettings = {
+      ...inFlight,
+      connected: true,
+      canOperate: true,
+      accessUnknown: false,
+      settingsLoaded: false,
+    };
+    // Not asked yet (the read starts a moment later) is still on its way.
+    expect(projectAdmissionLoading({ ...noSettings, settingsReading: false })).toBe(true);
+    // A read that failed is not on its way: the composer says the same words, and nothing will change them.
+    expect(
+      projectAdmissionLoading({ ...noSettings, settingsReadFailed: true, settingsReading: false }),
+    ).toBe(false);
+    // Unless it is being read again.
+    expect(projectAdmissionLoading({ ...noSettings, settingsReadFailed: true })).toBe(true);
+
+    const noAccess = { ...noSettings, canOperate: false, accessUnknown: true };
+    expect(projectAdmissionLoading(noAccess)).toBe(true);
+    expect(projectAdmissionLoading({ ...noAccess, accessReadFailed: true })).toBe(false);
+    // Not connected is the hold's own wait, never "loading".
+    expect(projectAdmissionLoading({ ...noAccess, connected: false })).toBe(false);
   });
 
   it("requires a connected authorized active project", () => {

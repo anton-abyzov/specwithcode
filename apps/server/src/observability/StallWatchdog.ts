@@ -9,7 +9,7 @@
  *
  * - Stalled for {@link STALL_RECORD_MS}: one `stall` line in the lifecycle
  *   record while the stall is still happening, and on macOS a process sample
- *   under `<logsDir>/stalls/` (the newest {@link STALL_KEEP_SAMPLES} are kept).
+ *   under `<logsDir>/stalls/` (the newest {@link KEEP_SAMPLES} are kept).
  * - The loop comes back: a `stall-recovered` line with the duration.
  * - Only when `STUDIO_STALL_EXIT_MS` is set: stalled for that long, a
  *   `stall-exit` line, then the process ends itself with SIGKILL so its
@@ -28,13 +28,12 @@
  *
  * `STUDIO_STALL_RECORD_MS` changes the record threshold. `STUDIO_STALL_EXIT_MS`
  * turns the exit on at that many milliseconds; `0` turns the watchdog off.
+ * Both are at least two seconds.
  *
  * See "Server lifecycle record" in docs/operations/observability.md.
  *
  * @module StallWatchdog
  */
-import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
 import * as NodeWorkerThreads from "node:worker_threads";
 
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
@@ -43,7 +42,8 @@ import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
 import { forkParked } from "../serverActivation.ts";
-import { SERVER_LIFECYCLE_MAX_BYTES, trimServerLifecycleSync } from "./serverLifecycleLog.ts";
+import { KEEP_SAMPLES } from "./ProcessExitGuard.ts";
+import { SERVER_LIFECYCLE_TRIM_BYTES } from "./serverLifecycleLog.ts";
 import {
   STALL_CELL_BEAT,
   STALL_CELL_INSPECTOR,
@@ -52,7 +52,6 @@ import {
   STALL_MODE_ARMED,
   STALL_MODE_OFF,
   STALL_MODE_PAUSED,
-  STALL_SAMPLES_DIR,
   stallWatchdogStep,
   stallWatchdogThreadSource,
   type StallWatchdogThreadData,
@@ -61,7 +60,11 @@ import {
 const STALL_TICK_MS = 1_000;
 /** A stall this long is recorded while it is still happening. */
 const STALL_RECORD_MS = 10_000;
-const STALL_KEEP_SAMPLES = 10;
+/**
+ * Two looks. The thread sees a stall at its first look without a new beat,
+ * which is also what one beat that came a moment late looks like.
+ */
+const STALL_MIN_MS = 2 * STALL_TICK_MS;
 
 export interface StallThresholds {
   readonly recordMs: number;
@@ -75,15 +78,19 @@ const positiveMs = (raw: string | undefined): number | undefined => {
   return Number.isFinite(value) && value >= 0 ? Math.trunc(value) : undefined;
 };
 
-/** The thresholds for this environment, or `null` when the watchdog is turned off. */
+/**
+ * The thresholds for this environment, or `null` when the watchdog is turned
+ * off. Neither goes below {@link STALL_MIN_MS}, whatever the environment says.
+ */
 export function stallThresholdsFromEnv(env: NodeJS.ProcessEnv): StallThresholds | null {
-  const exitMs = positiveMs(env.STUDIO_STALL_EXIT_MS) ?? null;
-  if (exitMs === 0) return null;
-  const recordMs = positiveMs(env.STUDIO_STALL_RECORD_MS) ?? STALL_RECORD_MS;
-  return {
-    recordMs: Math.max(1, exitMs === null ? recordMs : Math.min(recordMs, exitMs)),
-    exitMs,
-  };
+  const asked = positiveMs(env.STUDIO_STALL_EXIT_MS) ?? null;
+  if (asked === 0) return null;
+  const exitMs = asked === null ? null : Math.max(STALL_MIN_MS, asked);
+  const recordMs = Math.max(
+    STALL_MIN_MS,
+    positiveMs(env.STUDIO_STALL_RECORD_MS) ?? STALL_RECORD_MS,
+  );
+  return { recordMs: exitMs === null ? recordMs : Math.min(recordMs, exitMs), exitMs };
 }
 
 /** Whether a debugger is attached to the main thread. A breakpoint is not a stall. */
@@ -115,26 +122,9 @@ export interface StartStallWatchdogInput {
   readonly tickMs?: number;
 }
 
-/** Keeps the newest samples. Their names start with the time, so name order is age order. */
-export function pruneSamplesSync(samplesDir: string, keep: number): void {
-  try {
-    const names = NodeFS.readdirSync(samplesDir)
-      .filter((name) => name.endsWith(".sample.txt"))
-      .sort();
-    for (const name of names.slice(0, Math.max(0, names.length - keep))) {
-      NodeFS.rmSync(NodePath.join(samplesDir, name), { force: true });
-    }
-  } catch {
-    // No folder yet.
-  }
-}
-
 /** Starts the beat and the thread. Throws when the worker cannot be created. */
 export function startStallWatchdog(input: StartStallWatchdogInput): StallWatchdogHandle {
   const tickMs = input.tickMs ?? STALL_TICK_MS;
-  // The exit helper adds lines and samples without looking at what is there.
-  trimServerLifecycleSync(input.logsDir);
-  pruneSamplesSync(NodePath.join(input.logsDir, STALL_SAMPLES_DIR), STALL_KEEP_SAMPLES);
   const buffer = new SharedArrayBuffer(STALL_CELLS * Int32Array.BYTES_PER_ELEMENT);
   const cells = new Int32Array(buffer);
   const workerData: StallWatchdogThreadData = {
@@ -145,8 +135,8 @@ export function startStallWatchdog(input: StartStallWatchdogInput): StallWatchdo
     tickMs,
     recordMs: input.thresholds.recordMs,
     exitMs: input.thresholds.exitMs ?? Number.POSITIVE_INFINITY,
-    keepSamples: STALL_KEEP_SAMPLES,
-    maxBytes: SERVER_LIFECYCLE_MAX_BYTES,
+    keepSamples: KEEP_SAMPLES,
+    maxBytes: SERVER_LIFECYCLE_TRIM_BYTES,
   };
   const worker = new NodeWorkerThreads.Worker(
     stallWatchdogThreadSource(stallWatchdogStep.toString()),
