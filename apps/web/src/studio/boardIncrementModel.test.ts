@@ -250,7 +250,7 @@ describe("columnWhy", () => {
     ).toBeNull();
   });
 
-  it("explains Needs you by the tasks", () => {
+  it("explains Ready to close by the tasks, and says an agent closes it", () => {
     expect(
       columnWhy({
         card: card({ column: "review", status: "active", columnReason: "tasks" }),
@@ -258,9 +258,10 @@ describe("columnWhy", () => {
         threadsAtWork: 0,
       }),
     ).toEqual({
-      column: "Needs you",
+      column: "Ready to close",
       because: "every task is done or skipped",
       status: "active",
+      next: "Nothing here waits on you: an agent verifies the criteria and closes it with specweave complete.",
     });
   });
 

@@ -279,11 +279,11 @@ describe("BoardPane", () => {
       { done: 558 },
     );
     await render();
-    // Stacked: Active, Needs you, Planned, Done.
+    // Stacked: Active, Ready to close, Planned, Done; Needs you only while something waits.
     expect(groupOrder()).toEqual(["active", "review", "planned", "done"]);
     expect(headings()).toEqual([
       "Active1 increment",
-      "Needs you1 increment",
+      "Ready to close1 increment",
       "Planned1 increment",
       "Done558 increments",
     ]);
@@ -561,9 +561,11 @@ describe("BoardPane", () => {
     expect(asked[0]).not.toContain("Check first");
     asked.length = 0;
     expect(action("0005-unplanned")).toEqual(["Plan the tasks"]);
-    // The first thread that can be opened, not the first in the list.
+    // A thread that waits on the person: the card's Needs you block opens it,
+    // with no second "Open thread" beside it.
     expect(action("0004-two")).toEqual(["Open thread"]);
-    await act(async () => button("Open thread Thread t5 on 0004")!.click());
+    expect(article("0004-two").querySelector(".sws-board-needs-you")).not.toBeNull();
+    await act(async () => button("Open thread Thread t5")!.click());
     expect(opened).toEqual(["t5"]);
     expect(asked).toEqual([]);
   });
@@ -702,14 +704,22 @@ describe("BoardPane", () => {
       ]);
       await render();
       // Backlog and paused work is in the Parked drawer, folded, and a thread never moves it.
-      // A waiting thread surfaces its open increment in Needs you (`review`).
+      // A waiting thread surfaces its open increment in Needs you.
       expect(cardIds("planned")).toEqual(["0005-e"]);
       expect(cardIds("parked")).toEqual([]);
-      expect(cardIds("review")).toEqual(["0002-b"]);
+      expect(cardIds("needsYou")).toEqual(["0002-b"]);
       expect(cardIds("active").toSorted()).toEqual(["0001-a", "0003-c", "0004-d", "0006-f"]);
-      expect([heading("planned"), heading("parked"), heading("active"), heading("review")]).toEqual(
-        ["Planned1 increment", "Parked2 increments", "Active4 increments", "Needs you1 increment"],
-      );
+      expect([
+        heading("planned"),
+        heading("parked"),
+        heading("active"),
+        heading("needsYou"),
+      ]).toEqual([
+        "Planned1 increment",
+        "Parked2 increments",
+        "Active4 increments",
+        "Needs you1 increment",
+      ]);
     });
 
     it("never moves a card for an idle, resolved or unknown thread", async () => {
@@ -925,7 +935,7 @@ describe("BoardPane", () => {
       // Folded until opened: the count is on the bar, the cards are not in the document.
       expect(headings()).toEqual([
         "Active2 increments",
-        "Needs you1 increment",
+        "Ready to close1 increment",
         "Needs fix1 increment",
         "Planned1 increment",
         "Parked2 increments",
@@ -941,7 +951,9 @@ describe("BoardPane", () => {
       expect(pill("blocked").textContent).toBe("Blocked1");
       expect(pill("needsFix").textContent).toBe("Needs fix1");
       expect(pill("unstarted").textContent).toBe("Not started2");
-      expect(pill("ready").textContent).toContain("Needs you");
+      expect(pill("ready").textContent).toContain("Ready to close");
+      // Nothing waits on the person here: no Needs you pill (an empty pill is not drawn).
+      expect(container.querySelector('[data-health="needsYou"]')).toBeNull();
       expect(pill("stalled").textContent).toContain("Stalled");
 
       await act(async () => pill("blocked").click());
@@ -1246,7 +1258,7 @@ describe("BoardPane", () => {
       expect(shown()).toEqual(["0001-a", "0002-b"]);
       expect(headings()).toEqual([
         "Active2 increments",
-        "Needs you0 increments",
+        "Ready to close0 increments",
         "Planned0 increments",
         "Done1 increment",
       ]);

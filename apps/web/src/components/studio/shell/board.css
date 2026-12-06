@@ -942,3 +942,105 @@ button.sws-board-machine[aria-pressed="true"] {
 .sws-board-reasons[data-kind="paused"] .sws-board-reason-text strong {
   color: var(--muted-foreground);
 }
+/* Needs you (1691): work a thread holds for the person. Side by side it is a
+   band above the drawers and the four columns; stacked it is the first group.
+   Its cards carry one block that says what they wait for and opens the thread. */
+.sws-board-group[data-group="needsYou"] {
+  margin: 0 0 10px;
+  padding: 4px 8px 8px;
+  border: 1px solid color-mix(in srgb, var(--primary) 50%, var(--border));
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--primary) 6%, transparent);
+}
+.sws-board-group[data-group="needsYou"] .sws-board-group-bar {
+  padding: 0 4px;
+  background: transparent;
+  color: var(--foreground);
+}
+.sws-board-group[data-group="needsYou"] .sws-group-count {
+  color: var(--primary);
+  font-weight: 600;
+}
+.sws-board-attention .sws-board-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 6px;
+  align-items: start;
+}
+.sws-board-card[data-needs-you] {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 25%, transparent);
+}
+.sws-board-needs-you {
+  margin: 6px 0 2px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--primary);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--primary) 8%, var(--background));
+  font-size: var(--text-xs);
+}
+.sws-board-needs-you-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--primary);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 10px;
+}
+.sws-board-needs-you-title svg {
+  width: 12px;
+  height: 12px;
+}
+.sws-board-needs-you-list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sws-board-needs-you-list > li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+.sws-board-needs-you-what {
+  margin: 0;
+  color: var(--foreground);
+}
+.sws-board-needs-you-detail {
+  margin: 0;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+.sws-board-needs-you[data-place="card"] .sws-board-needs-you-detail {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.sws-board-needs-you-how,
+.sws-board-needs-you-more {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+.sws-board-needs-you-more {
+  margin-top: 6px;
+}
+.sws-board-needs-you-action {
+  margin-top: 2px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+}
+.sws-board-needs-you-action:hover {
+  background: color-mix(in srgb, var(--primary) 85%, black);
+}
+.sws-board-needs-you[data-place="view"] {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  font-size: var(--text-sm);
+}

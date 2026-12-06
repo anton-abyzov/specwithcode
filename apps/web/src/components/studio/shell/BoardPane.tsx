@@ -44,6 +44,7 @@ import {
   BOARD_DONE_STEP,
   BOARD_GROUPS,
   BOARD_GROUPS_WIDE,
+  BOARD_NEEDS_YOU_NOTE,
   BOARD_KIND_LABELS,
   BOARD_SHELF_NOTES,
   BOARD_SHELVES,
@@ -342,13 +343,15 @@ function BoardCards({
     [openLink],
   );
   const now = nowFromMinute(useNowMinute());
-  const waitingIds = useMemo(
-    () => boardWaitingEvidence(data?.cards ?? [], working.byIncrement),
-    [data, working.byIncrement],
-  );
   const board = useMemo(
-    () => (data ? boardWithPromotions(data, promotions.ids, waitingIds) : null),
-    [data, promotions.ids, waitingIds],
+    () => (data ? boardWithPromotions(data, promotions.ids) : null),
+    [data, promotions.ids],
+  );
+  // Cards whose thread waits on the person, read from the live thread list on
+  // every render: Needs you lists them, and lets go as soon as they are answered.
+  const waitingIds = useMemo(
+    () => boardWaitingEvidence(board?.cards ?? [], working.byIncrement),
+    [board, working.byIncrement],
   );
   const projects = useProjects();
   const { environments } = useEnvironments();
@@ -445,8 +448,8 @@ function BoardCards({
     [working.byIncrement],
   );
   const allReviewThreadIds = useMemo(
-    () => reviewThreadIdsFor((board?.cards ?? []).filter((c) => c.column === "review")),
-    [board?.cards, reviewThreadIdsFor],
+    () => reviewThreadIdsFor((board?.cards ?? []).filter((c) => waitingIds.has(c.incrementId))),
+    [board?.cards, reviewThreadIdsFor, waitingIds],
   );
   const exceptionRoutines = useMemo(
     () => boardExceptionRoutines(routineTasks, null, threadsById, allReviewThreadIds),
@@ -463,10 +466,10 @@ function BoardCards({
       openIncrements += 1;
       if (boardCardKind(card) === "marketing") {
         marketing += 1;
-        if (card.column === "review") mktReviewCards.push(card);
+        if (waitingIds.has(card.incrementId)) mktReviewCards.push(card);
       } else {
         engineering += 1;
-        if (card.column === "review") engReviewCards.push(card);
+        if (waitingIds.has(card.incrementId)) engReviewCards.push(card);
       }
     }
     const engRoutines = boardExceptionRoutines(
@@ -494,11 +497,11 @@ function BoardCards({
       marketing,
       routines: allRoutines.length,
     };
-  }, [board, exceptionRoutines.length, reviewThreadIdsFor, routineTasks, threadsById]);
-  const groups = useMemo(() => boardGroups(board?.cards ?? []), [board]);
+  }, [board, exceptionRoutines.length, reviewThreadIdsFor, routineTasks, threadsById, waitingIds]);
+  const groups = useMemo(() => boardGroups(board?.cards ?? [], waitingIds), [board, waitingIds]);
   const counts = useMemo(
-    () => (board ? boardGroupCounts(board.counts, board.cards) : null),
-    [board],
+    () => (board ? boardGroupCounts(board.counts, board.cards, waitingIds) : null),
+    [board, waitingIds],
   );
   const healthOptions = useMemo(
     () =>
@@ -582,10 +585,10 @@ function BoardCards({
         void moveCard(card.incrementId, target);
         return;
       }
-      const refusal = boardDropRefusalReason(card, group);
+      const refusal = boardDropRefusalReason(card, group, waitingIds);
       if (refusal) setMoveNotice(refusal);
     },
-    [draggedCard, moveCard],
+    [draggedCard, moveCard, waitingIds],
   );
   // The legend: shown whenever a card can carry a machine's color on its edge.
   const showMachines = useMemo(() => {
@@ -654,12 +657,12 @@ function BoardCards({
     return result;
   }, [held, isFolded, shown]);
   const listedReviewThreadIds = useMemo(
-    () => reviewThreadIdsFor(listed.review),
-    [listed.review, reviewThreadIdsFor],
+    () => reviewThreadIdsFor(listed.needsYou),
+    [listed.needsYou, reviewThreadIdsFor],
   );
   const visibleRoutines = useMemo(() => {
     if (machine !== null) return [];
-    if (healthChoice !== null && healthChoice !== "ready") return [];
+    if (healthChoice !== null && healthChoice !== "needsYou") return [];
     const needle = searched.toLowerCase();
     return boardExceptionRoutines(routineTasks, null, threadsById, listedReviewThreadIds).filter(
       (routine) => {
@@ -703,7 +706,7 @@ function BoardCards({
   const viewId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const openedCard = openId === null ? null : board?.cards.find((c) => c.incrementId === openId);
-  const openedGroup = openedCard ? boardCardGroup(openedCard) : null;
+  const openedGroup = openedCard ? boardCardGroup(openedCard, waitingIds) : null;
 
   // An increment opened by a link or by going back, in a folded group: the
   // group opens at once, so it never waits on a machine that does not answer.
@@ -862,11 +865,14 @@ function BoardCards({
     if (board === null) return null;
     const shelf = boardGroupIsShelf(group);
     if (shelf && !shelfShown(group)) return null;
+    const groupRoutines = group === "needsYou" ? visibleRoutines : NO_ROUTINES;
+    // Needs you is drawn only while something waits on the person.
+    if (group === "needsYou" && held.needsYou.length === 0 && groupRoutines.length === 0)
+      return null;
 
     const total = counts?.[group] ?? 0;
     const folded = isFolded(group);
     const limit = shown[group] ?? BOARD_COLUMN_PAGE;
-    const groupRoutines = group === "review" ? visibleRoutines : NO_ROUTINES;
     // Finished work is not narrowed by open-work filters (machine, health, or kind).
     // Its count stays the whole count.
     const unsorted = group === "done" && filtered;
@@ -887,7 +893,7 @@ function BoardCards({
       draggedCard && dragOverGroup === group
         ? boardDropTargetAllowed(draggedCard, group) !== null
           ? "allowed"
-          : group !== boardCardGroup(draggedCard)
+          : group !== boardCardGroup(draggedCard, waitingIds)
             ? "refused"
             : undefined
         : undefined;
@@ -899,7 +905,9 @@ function BoardCards({
         count={displayedCount}
         folded={folded}
         locked={searching || forcedOpen(group)}
-        note={shelf ? BOARD_SHELF_NOTES[group] : undefined}
+        note={
+          shelf ? BOARD_SHELF_NOTES[group] : group === "needsYou" ? BOARD_NEEDS_YOU_NOTE : undefined
+        }
         dropState={dropState}
         onDragOver={(event) => onGroupDragOver(group, event)}
         onDragLeave={(event) => onGroupDragLeave(group, event)}
@@ -1089,6 +1097,7 @@ function BoardCards({
             )
           ) : sideBySide ? (
             <>
+              <div className="sws-board-attention">{renderGroup("needsYou")}</div>
               {BOARD_SHELVES.some((group) => shelfShown(group)) ? (
                 <div className="sws-board-shelves">{BOARD_SHELVES.map(renderGroup)}</div>
               ) : null}

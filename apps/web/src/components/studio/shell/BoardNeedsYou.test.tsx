@@ -243,12 +243,20 @@ describe("BoardPane Needs you, Kind filter, and routine exceptions", () => {
 
     await render();
 
-    expect(groupCards("review")).toEqual(["0101-waiting", "0102-ready"]);
+    // Needs you holds only what waits on the person; finished tasks are Ready to close.
+    expect(groupCards("needsYou")).toEqual(["0101-waiting"]);
+    expect(groupCards("review")).toEqual(["0102-ready"]);
     expect(groupCards("active")).toEqual([]);
     const waitingEl = container.querySelector('[data-increment="0101-waiting"]')!;
     const readyEl = container.querySelector('[data-increment="0102-ready"]')!;
     expect(waitingEl.textContent).not.toContain("Ready to close");
     expect(waitingEl.textContent).not.toContain("Review and close");
+    expect(waitingEl.hasAttribute("data-needs-you")).toBe(true);
+    expect(waitingEl.querySelector(".sws-board-needs-you")?.textContent).toContain(
+      "Needs approval",
+    );
+    expect(readyEl.hasAttribute("data-needs-you")).toBe(false);
+    expect(readyEl.querySelector(".sws-board-needs-you")).toBeNull();
     expect(readyEl.textContent).toContain("Ready to close");
     expect(readyEl.textContent).toContain("Review and close");
 
@@ -268,6 +276,7 @@ describe("BoardPane Needs you, Kind filter, and routine exceptions", () => {
       ],
     ]);
     await render();
+    expect(container.querySelector('[data-group="needsYou"]')).toBeNull();
     expect(groupCards("review")).toEqual(["0102-ready"]);
     expect(groupCards("active")).toEqual(["0101-waiting"]);
   });
@@ -373,7 +382,7 @@ describe("BoardPane Needs you, Kind filter, and routine exceptions", () => {
     await render();
     expect(container.querySelector("[data-not-done]")?.getAttribute("data-not-done")).toBe("1");
     const needsYouPill = container.querySelector(
-      '[data-health="ready"]',
+      '[data-health="needsYou"]',
     ) as HTMLButtonElement | null;
     expect(needsYouPill).not.toBeNull();
     expect(needsYouPill?.textContent).toContain("Needs you");
@@ -493,7 +502,7 @@ describe("BoardPane Needs you, Kind filter, and routine exceptions", () => {
       },
     ]);
     await render([blockerThread]);
-    expect(groupCards("review")).toEqual(["0701-blocker"]);
+    expect(groupCards("needsYou")).toEqual(["0701-blocker"]);
     expect(groupCards("active")).toEqual([]);
   });
 
@@ -549,13 +558,14 @@ describe("BoardPane Needs you, Kind filter, and routine exceptions", () => {
       },
     ];
     await render([sharedThread]);
-    expect(groupCards("review")).toEqual(["0901-eng-review"]);
+    expect(groupCards("needsYou")).toEqual(["0901-eng-review"]);
+    expect(groupCards("review")).toEqual([]);
     expect(routineIds()).toEqual([]);
 
     const routinesPill = container.querySelector('[data-kind="routines"]') as HTMLButtonElement;
     expect(routinesPill.textContent).toContain("1");
     await act(async () => routinesPill.click());
-    expect(groupCards("review")).toEqual([]);
+    expect(groupCards("needsYou")).toEqual([]);
     expect(routineIds()).toEqual(["r-shared-wait"]);
   });
 
@@ -577,7 +587,7 @@ describe("BoardPane Needs you, Kind filter, and routine exceptions", () => {
     await render();
     expect(routineIds()).toEqual(["r-only-fail"]);
     const needsYouPill = container.querySelector(
-      '[data-health="ready"]',
+      '[data-health="needsYou"]',
     ) as HTMLButtonElement | null;
     expect(needsYouPill).not.toBeNull();
     expect(needsYouPill?.textContent).toContain("Needs you");
