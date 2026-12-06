@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import SWCWatchCore
 
-/// One voice conversation with Percy on the phone, for the Talk button, the
+/// One voice conversation with Persi on the phone, for the Talk button, the
 /// App Shortcuts and CarPlay alike: listen, send under an idempotent id, read
 /// the reply aloud once. Holds no view and no audio hardware of its own; the
 /// listener, speaker, link and audio session are handed in.
@@ -36,8 +36,8 @@ public final class PercyVoiceController {
 
   /// Read-aloud length, as the desktop's `speakableText` (VOICE_CALL_SPOKEN_CHARACTER_LIMIT).
   public static let spokenLimit = 700
-  public static let needsYouLine = "Percy needs you on the phone."
-  public static let noPercyLine = "Percy is not set up on this phone."
+  public static let needsYouLine = "Persi needs you on the phone."
+  public static let noPercyLine = "Persi is not set up on this phone."
   public static let timeoutLine = "No answer yet. It will be on your phone."
 
   public init(
@@ -59,10 +59,10 @@ public final class PercyVoiceController {
     speaker.onStop = { [weak self] in self?.spokenToTheEnd() }
   }
 
-  /// A turn is running: listening, waiting for Percy or reading his reply.
+  /// A turn is running: listening, waiting for Persi or reading his reply.
   public var isBusy: Bool { audioUse != .idle || state.awaitingRun }
 
-  /// One turn: open Percy's chat, hear a phrase, send it. The reply is read
+  /// One turn: open Persi's chat, hear a phrase, send it. The reply is read
   /// aloud when it comes. Returns the words heard, empty when none.
   @discardableResult
   public func talk() async -> String {
@@ -130,7 +130,7 @@ public final class PercyVoiceController {
     use(.idle)
   }
 
-  /// A new picture of Percy's chat.
+  /// A new picture of Persi's chat.
   public func receive(_ chat: WatchConversation) {
     let effect = state.apply(chat, speaks: true)
     if let approval = chat.approval, approval.requestId != announcedRequest {
@@ -178,7 +178,7 @@ public final class PercyVoiceController {
 
   private func spokenToTheEnd() {
     state.speechFinished()
-    // Still waiting for Percy (a "needs you" line or a refusal was read): keep the session.
+    // Still waiting for Persi (a "needs you" line or a refusal was read): keep the session.
     if audioUse == .speaking { use(state.awaitingRun ? .waiting : .idle) }
     changed()
   }
