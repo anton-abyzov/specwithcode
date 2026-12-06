@@ -1451,32 +1451,42 @@ class LiveEngineTest {
         model.closeSession(session)
     }
 
+    /** [firstRow] under another id, placed [position] rows before it. */
+    private fun olderCopy(id: String, position: Int): JsonObject = JsonObject(firstRow.jsonObject.mapValues { (key, value) ->
+        when (key) {
+            "sourceItemId" -> JsonPrimitive(id)
+            "position" -> JsonPrimitive(position)
+            "item" -> JsonObject(value.jsonObject + mapOf("id" to JsonPrimitive(id), "ordinal" to JsonPrimitive(position)))
+            else -> value
+        }
+    })
+
     @Test
     fun successiveHistoryPagesFollowTheMachinesCursors() = runBlocking {
-        boundedThread = boundedWithoutFirstRow()
-        // The older row comes in two pages: c1 holds a copy of it under another id and points on to c2.
-        val olderCopy = JsonObject(firstRow.jsonObject.mapValues { (key, value) ->
-            when (key) {
-                "sourceItemId" -> JsonPrimitive("ti_0")
-                "position" -> JsonPrimitive(-1)
-                "item" -> JsonObject(value.jsonObject + mapOf("id" to JsonPrimitive("ti_0"), "ordinal" to JsonPrimitive(-1)))
-                else -> value
-            }
-        })
-        historyPages["c1"] = """{"snapshotSequence":99,"items":[$firstRow],"nextCursor":"c2","hasMoreHistory":true}"""
-        historyPages["c2"] = """{"snapshotSequence":99,"items":[$olderCopy],"nextCursor":null,"hasMoreHistory":false}"""
+        // The window already holds ti_1; two older pages follow, c1 then c2.
+        boundedThread = JsonObject(
+            mapOf(
+                "snapshotSequence" to JsonPrimitive(99),
+                "projection" to threadFixture.getValue("projection"),
+                "historyCursor" to JsonPrimitive("c1"),
+                "hasMoreHistory" to JsonPrimitive(true),
+                "latestLocalTurnOrdinal" to kotlinx.serialization.json.JsonNull,
+            ),
+        ).toString()
+        historyPages["c1"] = """{"snapshotSequence":99,"items":[${olderCopy("ti_0", -1)}],"nextCursor":"c2","hasMoreHistory":true}"""
+        historyPages["c2"] = """{"snapshotSequence":99,"items":[${olderCopy("ti_m1", -2)}],"nextCursor":null,"hasMoreHistory":false}"""
         val (live, model) = start()
         eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
         val session = model.session(ChatTarget.Thread(ThreadRef("env-1", "thr_1")))
         model.openSession(session)
-        eventually { session.value.takeIf { it.hasMoreHistory && it.rows.map { r -> r.id } == listOf("thr_1/ti_asst") } }
+        eventually { session.value.takeIf { it.hasMoreHistory && it.rows.map { r -> r.id } == listOf("thr_1/ti_1", "thr_1/ti_asst") } }
 
         live.loadEarlier(session)
-        val first = eventually { session.value.takeIf { it.rows.map { r -> r.id } == listOf("thr_1/ti_1", "thr_1/ti_asst") && !it.loadingEarlier } }
+        val first = eventually { session.value.takeIf { it.rows.map { r -> r.id } == listOf("thr_1/ti_0", "thr_1/ti_1", "thr_1/ti_asst") && !it.loadingEarlier } }
         assertTrue(first.hasMoreHistory)
 
         live.loadEarlier(session)
-        val all = eventually { session.value.takeIf { it.rows.map { r -> r.id } == listOf("thr_1/ti_0", "thr_1/ti_1", "thr_1/ti_asst") } }
+        val all = eventually { session.value.takeIf { it.rows.map { r -> r.id } == listOf("thr_1/ti_m1", "thr_1/ti_0", "thr_1/ti_1", "thr_1/ti_asst") } }
         assertFalse(all.hasMoreHistory)
         assertEquals(listOf("history c1", "history c2"), requests.filter { it.startsWith("history") })
         model.closeSession(session)
@@ -1627,14 +1637,15 @@ class LiveEngineTest {
     }
 
     @Test
-    fun anArchivedLookupWaitsWhileAMachineIsStillLoading() = runBlocking {
+    fun anArchivedThreadOpensWhileAnotherMachineIsUnreachable() = runBlocking {
         values["orchestration.getArchivedShellSnapshot"] = """{"schemaVersion":2,"snapshotSequence":43,"projects":[],"threads":[$archivedThread]}"""
         val (_, model) = start(silentSecondMachine = true)
         eventually { model.value.takeIf { it.recentThreads.isNotEmpty() && it.machines.size == 2 } }
-        // A bare link the live lists cannot place yet: env-2 has not loaded, so nothing is missing yet.
-        val error = runCatching { model.openThreadLink("thr_old", null, origin = "env-1") }.exceptionOrNull()
+        // env-2 never loads; env-1 has loaded, its live list misses the thread and its archive holds it.
+        assertEquals(ThreadRef("env-1", "thr_old"), model.openThreadLink("thr_old", null, origin = "env-1"))
+        // A thread in no list still waits for env-2 rather than calling itself missing.
+        val error = runCatching { model.openThreadLink("thr_none", null, origin = "env-1") }.exceptionOrNull()
         assertEquals(ThreadLinkResolver.message(ThreadLinkResolver.Resolution.StillLoading), error?.message)
-        assertTrue(payloads("orchestration.getArchivedShellSnapshot").isEmpty())
     }
 
     @Test

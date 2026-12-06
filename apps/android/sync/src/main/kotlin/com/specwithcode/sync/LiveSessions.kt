@@ -291,7 +291,8 @@ internal class SessionHub(private val engine: LiveEngine) {
 
     /** Each online machine's archived threads, for links the live lists do not hold. */
     suspend fun archivedThreadLinkMachines(): List<ThreadLinkResolver.Machine> {
-        val online = withContext(engine.engineDispatcher) { engine.machines.values.filter { it.online }.map { it.environmentId } }
+        // Only machines whose live shell has loaded, so their live list has already said missing.
+        val online = withContext(engine.engineDispatcher) { engine.machines.values.filter { it.online && it.snapshot != null }.map { it.environmentId } }
         val result = mutableListOf<ThreadLinkResolver.Machine>()
         for (environmentId in online) {
             val archived = try {
