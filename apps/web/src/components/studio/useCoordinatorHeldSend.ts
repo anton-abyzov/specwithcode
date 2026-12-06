@@ -40,10 +40,17 @@ export function useCoordinatorHeldSend(input: {
   readonly phase: EnvironmentConnectionPresentation["phase"] | undefined;
   /** The Send button could send right now. */
   readonly ready: boolean;
+  /**
+   * Connected, and the composer still waits for the host's first reads (the
+   * access check, the project's settings). They clear by themselves, so the
+   * wait for a composer that stays blocked starts only after them.
+   */
+  readonly loading?: boolean;
   /** The composer's own send, which reports how it ended. */
   readonly send: () => Promise<ComposerSubmitOutcome>;
 }): { readonly held: boolean; readonly hold: () => void } {
   const { composer, ready } = input;
+  const loading = input.loading === true;
   const phase = input.phase ?? "offline";
   const held = useSyncExternalStore(holds.subscribe, () => holds.get(composer), none);
   // Every second: it notices an edited draft, and the ten minutes.
@@ -75,10 +82,11 @@ export function useCoordinatorHeldSend(input: {
     });
   }, [composer]);
 
-  // When the connection was seen to be back. A form mounted again starts over.
+  // When the machine was seen to be back with nothing left to load. A form
+  // mounted again starts over.
   const backSince = useRef<number | null>(null);
   useEffect(() => {
-    if (held === null || phase !== "connected") backSince.current = null;
+    if (held === null || phase !== "connected" || loading) backSince.current = null;
     else backSince.current ??= Date.now();
     if (held === null) return;
     const step = connectedHeldSendStep(held, {
@@ -102,7 +110,7 @@ export function useCoordinatorHeldSend(input: {
     void send.current().then((outcome) => {
       if (outcome === "skipped") stopped("not-ready");
     });
-  }, [composer, held, nowMs, phase, ready, send]);
+  }, [composer, held, loading, nowMs, phase, ready, send]);
 
   // Leaving the project with a send still held: say it was not sent.
   useEffect(

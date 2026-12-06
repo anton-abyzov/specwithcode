@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   connectedHeldSendStep,
   coordinatorDraftFingerprint,
-  coordinatorHoldsWhileOut,
   createHeldSendRegistry,
   HELD_SEND_MAX_WAIT_MS,
   HELD_SEND_READY_GRACE_MS,
@@ -174,32 +173,6 @@ describe("coordinator held send", () => {
         nowMs: 20_001 + HELD_SEND_READY_GRACE_MS,
       }),
     ).toBe("edited");
-  });
-
-  it("holds only when this machine's busy server is all that is in the way", () => {
-    const busy = {
-      hostIsThisDevice: true,
-      hostTone: "busy",
-      ownershipProblem: false,
-      modelIncompatible: false,
-      canStart: true,
-      savingModel: false,
-      sending: false,
-    };
-    expect(coordinatorHoldsWhileOut(busy)).toBe(true);
-    for (const change of [
-      { hostIsThisDevice: false },
-      { hostTone: "offline" },
-      { hostTone: "signed-out" },
-      { hostTone: undefined },
-      { ownershipProblem: true },
-      { modelIncompatible: true },
-      { canStart: false },
-      { savingModel: true },
-      { sending: true },
-    ]) {
-      expect(coordinatorHoldsWhileOut({ ...busy, ...change })).toBe(false);
-    }
   });
 
   it("keeps a hold while its composer is mounted again, and gives it up when it leaves", () => {

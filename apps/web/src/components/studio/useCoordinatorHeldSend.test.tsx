@@ -19,19 +19,25 @@ let composer: ReturnType<typeof getProjectCoordinatorComposer>;
 let current: ReturnType<typeof useCoordinatorHeldSend>;
 const send = vi.fn<() => Promise<ComposerSubmitOutcome>>();
 
-function Probe(props: { phase: Phase; ready: boolean }) {
-  current = useCoordinatorHeldSend({ composer, phase: props.phase, ready: props.ready, send });
+function Probe(props: { phase: Phase; ready: boolean; loading?: boolean }) {
+  current = useCoordinatorHeldSend({
+    composer,
+    phase: props.phase,
+    ready: props.ready,
+    loading: props.loading === true,
+    send,
+  });
   return null;
 }
-const render = (phase: Phase, ready: boolean, strict = false) =>
+const render = (phase: Phase, ready: boolean, strict = false, loading = false) =>
   act(async () =>
     root.render(
       strict ? (
         <StrictMode>
-          <Probe phase={phase} ready={ready} />
+          <Probe phase={phase} ready={ready} loading={loading} />
         </StrictMode>
       ) : (
-        <Probe phase={phase} ready={ready} />
+        <Probe phase={phase} ready={ready} loading={loading} />
       ),
     ),
   );
@@ -168,6 +174,35 @@ it("stops waiting when the machine is back and something else blocks the send", 
   expect(notices("warning")).toEqual([heldSendStoppedToast("not-ready", "project").title]);
   await render("connected", true);
   expect(send).not.toHaveBeenCalled();
+});
+
+it("waits as long as it takes for the host's first reads, then counts", async () => {
+  await render("reconnecting", false);
+  await hold();
+  // Back, and the access check and settings are still on their way.
+  await render("connected", false, false, true);
+  await pass(HELD_SEND_READY_GRACE_MS * 3);
+  expect(current.held).toBe(true);
+  expect(notices("warning")).toEqual([]);
+
+  // They are in, and something else still blocks the send: the wait starts here.
+  await render("connected", false);
+  await pass(HELD_SEND_READY_GRACE_MS - 1_000);
+  expect(current.held).toBe(true);
+  await pass(2_000);
+  expect(current.held).toBe(false);
+  expect(notices("warning")).toEqual([heldSendStoppedToast("not-ready", "project").title]);
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("sends as soon as the host's first reads are in", async () => {
+  await render("reconnecting", false);
+  await hold();
+  await render("connected", false, false, true);
+  await pass(HELD_SEND_READY_GRACE_MS * 2);
+  await render("connected", true);
+  expect(send).toHaveBeenCalledOnce();
+  expect(notices("warning")).toEqual([]);
 });
 
 it("a connection that drops again gets the full wait after it is back", async () => {

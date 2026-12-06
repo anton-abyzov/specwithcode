@@ -95,7 +95,6 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { usePhoneKeyboard } from "../../hooks/usePhoneKeyboard";
 import { useClientSettings } from "../../hooks/useSettings";
 import { isEditableFocused } from "../../lib/editableFocus";
-import { coordinatorHoldsWhileOut } from "../../lib/heldSend";
 import { isUnansweredEnvironmentRequest, readableConnectionReason } from "../../lib/machineStatus";
 import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { primaryServerKeybindingsAtom } from "../../state/server";
@@ -107,8 +106,10 @@ import {
 } from "../../studio/useProjectPaneSelection";
 import {
   composerHostStatus,
+  coordinatorHoldsWhileOut,
   createScopedProjectSendReceipt,
   hostDisconnectedLabel,
+  projectAdmissionLoading,
   projectAdmissionReason,
 } from "../../studio/projectWorkspaceModel";
 import {
@@ -2114,6 +2115,12 @@ export function ProjectWorkspaceSurface({
                   canStart: Boolean(model || coordinatorId),
                   savingModel,
                   sending,
+                })}
+                hostLoading={projectAdmissionLoading({
+                  settingsLoaded: Boolean(snapshot?.settings),
+                  connected,
+                  canOperate,
+                  accessPending: operateAccess === "unknown",
                 })}
                 missingModel={
                   !blocked && !model && !coordinatorId

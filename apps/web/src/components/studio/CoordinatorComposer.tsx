@@ -146,6 +146,11 @@ function CoordinatorComposerForm(props: {
    * it once the server is back, instead of refusing it.
    */
   readonly holdWhileOut?: boolean;
+  /**
+   * The host is connected and its first reads (access, project settings) are
+   * not in yet. A held send waits for them without counting the time.
+   */
+  readonly hostLoading?: boolean;
   /** Said when the send key is pressed and only a model is missing. */
   readonly missingModel: string | null;
   /** This window may attach and upload files to the host right now. */
@@ -262,6 +267,7 @@ function CoordinatorComposerForm(props: {
     composer,
     phase: hostEnvironment?.connection.phase,
     ready: !sendDisabled,
+    loading: props.hostLoading === true,
     send: sendDraft,
   });
   // The box has something to send and only this machine's server is in the way.

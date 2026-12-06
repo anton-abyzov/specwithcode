@@ -115,9 +115,9 @@ export function coordinatorDraftFingerprint(draft: {
 export type ComposerSubmitOutcome = "sent" | "handled" | "failed" | "skipped";
 
 /**
- * Once the machine is back, how long a composer that still cannot send is
- * waited for. Long enough for a loaded server's first snapshot; past it the
- * block is something else, and the notice must stop promising a send.
+ * Once the machine is back and its first reads are in, how long a composer
+ * that still cannot send is waited for. Past it the block is something that
+ * does not clear by itself, and the notice must stop promising a send.
  */
 export const HELD_SEND_READY_GRACE_MS = 30_000;
 
@@ -130,7 +130,10 @@ export const HELD_SEND_READY_GRACE_MS = 30_000;
 export function connectedHeldSendStep(
   held: HeldSend,
   now: Parameters<typeof heldSendStep>[1] & {
-    /** When the connection was seen to be back, or null while it is out. */
+    /**
+     * When the machine was seen to be back with nothing left to load, or null
+     * while it is out or still loading. The grace runs from here.
+     */
     readonly connectedSinceMs?: number | null;
   },
 ): HeldSendStep | "not-ready" {
@@ -141,34 +144,6 @@ export function connectedHeldSendStep(
   return step === "wait" && since !== null && now.nowMs - since > HELD_SEND_READY_GRACE_MS
     ? "not-ready"
     : step;
-}
-
-/**
- * Whether the coordinator's composer holds a send pressed now: the only thing
- * in the way is this machine's own server being busy. Signed out or stopped is
- * not busy, and a send that something else would refuse once the server is
- * back is not held, so Send is never live for a message that cannot go out.
- */
-export function coordinatorHoldsWhileOut(input: {
-  readonly hostIsThisDevice: boolean;
-  /** The tone of the status line above the box, or none when nothing is in the way. */
-  readonly hostTone: string | null | undefined;
-  readonly ownershipProblem: boolean;
-  readonly modelIncompatible: boolean;
-  /** A model is chosen, or the project already has a coordinator. */
-  readonly canStart: boolean;
-  readonly savingModel: boolean;
-  readonly sending: boolean;
-}): boolean {
-  return (
-    input.hostIsThisDevice &&
-    input.hostTone === "busy" &&
-    !input.ownershipProblem &&
-    !input.modelIncompatible &&
-    input.canStart &&
-    !input.savingModel &&
-    !input.sending
-  );
 }
 
 /**
