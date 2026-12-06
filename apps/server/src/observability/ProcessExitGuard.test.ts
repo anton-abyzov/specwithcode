@@ -249,11 +249,16 @@ const runChild = (script: string, env: Record<string, string>) =>
     child.once("exit", (code, signal) => resolve({ code, signal, ms: Date.now() - startedAt }));
   });
 
-/** The files in a folder once it has any, or none after `limitMs`. */
+/**
+ * The files in a folder once it has any and each has content, or what is there
+ * after `limitMs`. A file exists a moment before its first bytes do.
+ */
 const filesWithin = async (dir: string, limitMs: number): Promise<ReadonlyArray<string>> => {
   for (const from = Date.now(); ;) {
     const names = NodeFS.existsSync(dir) ? NodeFS.readdirSync(dir) : [];
-    if (names.length > 0 || Date.now() - from > limitMs) return names;
+    const written =
+      names.length > 0 && names.every((name) => NodeFS.statSync(NodePath.join(dir, name)).size > 0);
+    if (written || Date.now() - from > limitMs) return names;
     await new Promise((done) => setTimeout(done, 100));
   }
 };
@@ -305,15 +310,17 @@ describe.skipIf(!posix)("exit deadline helper", () => {
     const logsDir = scratch();
     const samplesDir = NodePath.join(logsDir, "stalls");
     // A sampler that needs longer than the three seconds the process waits for it,
-    // as the real one does on a loaded machine. Its report goes to the path after `-file`.
+    // as the real one does on a loaded machine. Its report goes to the path after `-file`,
+    // moved there whole: the test below reads the file as soon as the folder has one.
     const sampler = NodePath.join(logsDir, "slow-sampler.sh");
     NodeFS.writeFileSync(
       sampler,
       [
         "#!/bin/sh",
         'while [ "$#" -gt 1 ]; do [ "$1" = "-file" ] && out=$2; shift; done',
-        "sleep 6",
-        'printf "sampled late\\n" > "$out"',
+        "sleep 9",
+        'printf "sampled late\\n" > "$0.report"',
+        'mv "$0.report" "$out"',
       ].join("\n"),
       { mode: 0o755 },
     );
@@ -332,12 +339,13 @@ describe.skipIf(!posix)("exit deadline helper", () => {
       HANG: "1",
     });
 
-    // Ended after the deadline and the three seconds, not after the sampler's six.
+    // Ended after the deadline and the three seconds (about 4.5 s), not after the
+    // sampler's nine (10 s or more). The limit leaves a loaded runner three seconds.
     expect(result.signal).toBe("SIGKILL");
-    expect(result.ms).toBeLessThan(5_900);
+    expect(result.ms).toBeLessThan(7_500);
     expect(readServerLifecycleSync(logsDir)).toMatchObject([{ kind: "forced-exit" }]);
     expect(NodeFS.readdirSync(samplesDir)).toEqual([]);
-    const samples = await filesWithin(samplesDir, 10_000);
+    const samples = await filesWithin(samplesDir, 15_000);
     expect(samples).toHaveLength(1);
     expect(NodeFS.readFileSync(NodePath.join(samplesDir, samples[0] ?? ""), "utf8")).toBe(
       "sampled late\n",
