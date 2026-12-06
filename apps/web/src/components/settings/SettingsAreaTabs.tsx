@@ -3,6 +3,7 @@ import { useMemo, useRef, type KeyboardEvent } from "react";
 
 import { useIsConnectAdmin } from "~/cloud/connectAdminState";
 import { cn } from "~/lib/utils";
+import { usePendingChromePeerCount } from "../chromePeerCount";
 import { useTx } from "../../i18n";
 import { settingsAreaForPath, settingsAreaTabs, settingsTabForPath } from "./settingsAreas";
 import {
@@ -43,6 +44,7 @@ export function settingsAreaTabAfterKey(
  */
 export function SettingsAreaTabs({ pathname }: { readonly pathname: string }) {
   const tx = useTx();
+  const pending = usePendingChromePeerCount();
   const navigate = useNavigate();
   const listRef = useRef<HTMLDivElement>(null);
   const isConnectAdmin = useIsConnectAdmin();
@@ -94,6 +96,14 @@ export function SettingsAreaTabs({ pathname }: { readonly pathname: string }) {
               onClick={() => void open(to)}
             >
               {tx(SETTINGS_SECTION_LABELS[to])}
+              {to === "/settings/chrome" && pending > 0 && (
+                <span
+                  className="ml-1.5 rounded-full bg-warning/15 px-1.5 text-xs"
+                  aria-label={`${pending} pending Chrome access requests`}
+                >
+                  {pending}
+                </span>
+              )}
             </button>
           );
         })}

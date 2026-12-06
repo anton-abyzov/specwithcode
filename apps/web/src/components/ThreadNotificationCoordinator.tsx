@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { useNavigate } from "@tanstack/react-router";
 import { useOpenChat } from "../hooks/useOpenChat";
 import { getClientSettings, useClientSettings } from "../hooks/useSettings";
 import {
@@ -137,6 +138,7 @@ export function ThreadNotificationCoordinator() {
   );
   // A project workspace's thread opens in that project's right panel.
   const openChat = useOpenChat();
+  const navigate = useNavigate();
   const pending = useRef(new Map<string, ShownNotification>());
   const onNotification = useCallback<OnNotification>((tag, shown, posted = true) => {
     const previous = pending.current.get(tag);
@@ -184,13 +186,17 @@ export function ThreadNotificationCoordinator() {
     () =>
       window.desktopBridge?.onThreadNotificationOpen?.(({ environmentId, threadId, projectId }) => {
         if (environmentId === "notification-test" && threadId === "notification-test") return;
+        if (environmentId === "chrome-peer-settings" && threadId === "chrome-peer-settings") {
+          void navigate({ to: "/settings/chrome" });
+          return;
+        }
         void openChat({
           environmentId: environmentId as EnvironmentId,
           threadId: threadId as ThreadId,
           ...(projectId ? { projectId: projectId as ProjectId } : {}),
         });
       }),
-    [openChat],
+    [navigate, openChat],
   );
 
   const systemAlerts = connected && (hasDesktopNotifications(mode) || inputNeededAlertsEnabled);

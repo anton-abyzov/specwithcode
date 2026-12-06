@@ -403,6 +403,7 @@ export function makeBrowserExtension(options: {
         id,
         machine: record.machine,
         label: record.label,
+        environmentId: record.environmentId,
         state: record.state,
         requestedAt: record.requestedAt,
       })),
