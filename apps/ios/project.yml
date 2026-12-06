@@ -91,6 +91,9 @@ targets:
             CFBundleURLSchemes: [specwithcode]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        # A voice turn keeps listening and speaking with the phone locked or
+        # the app in the background (1690).
+        UIBackgroundModes: [audio]
         SWCClerkPublishableKey: $(SWC_CLERK_PUBLISHABLE_KEY)
         SWCClerkJWTTemplate: $(SWC_CLERK_JWT_TEMPLATE)
         SWCRelayURL: $(SWC_RELAY_URL)
