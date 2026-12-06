@@ -1246,7 +1246,10 @@ export function ProjectWorkspaceSurface({
       setNotice(null);
       // Whitespace after the message is not part of its identity: an unconfirmed send
       // pressed again with one more space is the same command, never a second message.
-      const keyParts = [project.id, outgoingText(text), sourceThreadId ?? null, attachments ?? []];
+      // The key and the words sent are the same text: a host given an old command id
+      // with other words refuses it as a conflict.
+      const body = outgoingText(text);
+      const keyParts = [project.id, body, sourceThreadId ?? null, attachments ?? []];
       const lastOrdinalAtSend = latestOrdinal(latestCoordinatorRuns.current);
       const failedRunIdAtSend = latestFailedRunId.current;
       await settleAfter(
@@ -1265,7 +1268,7 @@ export function ProjectWorkspaceSurface({
                   input: {
                     projectId: project.id,
                     commandId: CommandId.make(commandId),
-                    prompt: text,
+                    prompt: body,
                     ...(attachments?.length ? { attachments } : {}),
                     ...(sourceThreadId ? { sourceThreadId } : {}),
                     // A retry reads sign-in and usage afresh before the host picks a model.

@@ -56,6 +56,22 @@ export function isUnsentHostFailure(error: unknown): boolean {
   return matchesFailure(error, UNSENT_TAGS);
 }
 
+const UNCONFIRMED_TAGS = new Set(["EnvironmentSendUnconfirmedError"]);
+
+/**
+ * Whether a send ended without an answer from the host: it never answered, the
+ * connection stayed lost, or the transport itself failed. The message may have
+ * landed, so the same message sent again keeps its ids and the host answers a
+ * repeat with the first result. A host that said no is not one of these.
+ * `EnvironmentSendUnconfirmedError` is not retried by {@link retryTransientSend}:
+ * that send already retried itself.
+ */
+export function isUnconfirmedSendFailure(error: unknown): boolean {
+  if (matchesFailure(error, UNCONFIRMED_TAGS) || isTransientSendFailure(error)) return true;
+  const message = error instanceof Error ? error.message : "";
+  return isRawTransportFailure(error, message);
+}
+
 /** What a send this machine never received says: it is busy, never "not connected". */
 export const THIS_MACHINE_NOT_SENT = `${THIS_MACHINE_BUSY_TITLE}, so this was not sent. Try again once it catches up.`;
 

@@ -169,7 +169,8 @@ export async function sendProjectComposerDraft(input: {
   promptRef: { current: string };
   supportsAttachmentUploads: boolean;
   hasDirectAnnotation: boolean;
-  resetCursor: () => void;
+  /** Puts the caret after what stays in the box (nothing, or what was typed after the sent text). */
+  resetCursor: (rest: string) => void;
   reportError: (message: string) => void;
 }): Promise<void> {
   const prompt = input.promptRef.current;
@@ -185,7 +186,9 @@ export async function sendProjectComposerDraft(input: {
   const attachments = draft ? [...draft.images, ...draft.files] : [];
   const receipt = draftUploadReceipt(
     JSON.stringify([input.environmentId, input.draftTarget]),
-    JSON.stringify([prompt, attachments.map((attachment) => attachment.id)]),
+    // By the words as they go out: a space typed before a retry must find the same uploads,
+    // or they are staged again under new ids and the retry becomes a new command.
+    JSON.stringify([outgoingText(prompt), attachments.map((attachment) => attachment.id)]),
   );
   const hasContext = (value: typeof draft) =>
     Boolean(
@@ -237,7 +240,7 @@ export async function sendProjectComposerDraft(input: {
       useComposerDraftStore.getState().clearComposerContent(input.draftTarget);
       if (rest) useComposerDraftStore.getState().setPrompt(input.draftTarget, rest);
       releaseDraftAttachments(attachments);
-      input.resetCursor();
+      input.resetCursor(rest);
     },
     reportError: input.reportError,
   });

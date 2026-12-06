@@ -495,7 +495,7 @@ import {
 } from "~/lib/durableComposerDraftBindings";
 import { createUnconfirmedSends, sendIdentityFor } from "~/lib/sendIdentity";
 import {
-  isTransientSendFailure,
+  isUnconfirmedSendFailure,
   isUnsentHostFailure,
   retryTransientSend,
 } from "~/lib/transientSendRetry";
@@ -12905,7 +12905,12 @@ export default function ChatView(props: ChatViewProps) {
             promptRef,
             supportsAttachmentUploads,
             hasDirectAnnotation: Boolean(directAnnotation),
-            resetCursor: () => composerRef.current?.resetCursorState(),
+            resetCursor: (rest) =>
+              composerRef.current?.resetCursorState({
+                cursor: collapseExpandedComposerCursor(rest, rest.length),
+                prompt: rest,
+                detectTrigger: false,
+              }),
             reportError: (description) =>
               toastManager.add({ type: "error", title: "Project message not sent", description }),
           });
@@ -14377,7 +14382,7 @@ export default function ChatView(props: ChatViewProps) {
       sendIdentity.settle(
         startResult._tag === "Success"
           ? "confirmed"
-          : isTransientSendFailure(squashAtomCommandFailure(startResult))
+          : isUnconfirmedSendFailure(squashAtomCommandFailure(startResult))
             ? "unconfirmed"
             : "refused",
       );

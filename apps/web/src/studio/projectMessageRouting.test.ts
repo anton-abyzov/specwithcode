@@ -13,6 +13,7 @@ describe("sendProjectComposerDraft", () => {
     const draftTarget = scopeThreadRef(environmentId, ThreadId.make(`routed-${++thread}`));
     useComposerDraftStore.getState().setPrompt(draftTarget, text);
     const promptRef = { current: text };
+    const resetCursor = vi.fn<(rest: string) => void>();
     const sent: string[] = [];
     let answer: () => void = () => {};
     const send = vi.fn(
@@ -34,7 +35,7 @@ describe("sendProjectComposerDraft", () => {
         promptRef,
         supportsAttachmentUploads: true,
         hasDirectAnnotation: false,
-        resetCursor: vi.fn(),
+        resetCursor,
         reportError: vi.fn(),
       });
     const underWay = async (count = 1) => {
@@ -44,7 +45,7 @@ describe("sendProjectComposerDraft", () => {
       });
     };
     const box = () => useComposerDraftStore.getState().getComposerDraft(draftTarget)?.prompt ?? "";
-    return { sent, press, type, underWay, box, promptRef, answer: () => answer() };
+    return { sent, press, type, underWay, box, promptRef, resetCursor, answer: () => answer() };
   };
 
   it("clears the sent text when a space was typed during a slow send", async () => {
@@ -62,7 +63,8 @@ describe("sendProjectComposerDraft", () => {
   });
 
   it("keeps only what was typed after the sent text", async () => {
-    const { sent, press, type, underWay, box, promptRef, answer } = setup("Install it.");
+    const { sent, press, type, underWay, box, promptRef, resetCursor, answer } =
+      setup("Install it.");
     const first = press();
     await underWay();
     type("Install it. Then test it.");
@@ -70,6 +72,8 @@ describe("sendProjectComposerDraft", () => {
     await first;
     expect(promptRef.current).toBe("Then test it.");
     expect(box()).toBe("Then test it.");
+    // The caret goes after the kept text, not to the start of it.
+    expect(resetCursor).toHaveBeenCalledWith("Then test it.");
     expect(sent).toEqual(["Install it."]);
   });
 
