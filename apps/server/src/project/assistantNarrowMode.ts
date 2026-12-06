@@ -32,6 +32,17 @@ export function threadIsConversation(thread: NarrowModeThread): boolean {
   return !(thread.lineage?.relationshipToParent === "subagent" && thread.creationSource === "mcp");
 }
 
+/** Whether this is a personal project whose narrow-conversation mode is on. */
+export function projectKeepsConversationsNarrow(
+  project: NarrowModeProject | null | undefined,
+): boolean {
+  return (
+    project != null &&
+    isPersonalAssistantProject(project) &&
+    project.workspaceSettings?.narrowConversations === true
+  );
+}
+
 /**
  * Whether this thread runs as a narrow assistant conversation: a conversation
  * in a personal project whose narrow mode is on, on a provider that can
@@ -45,9 +56,7 @@ export function conversationIsNarrow(input: {
 }): boolean {
   return (
     threadIsConversation(input.thread) &&
-    input.project != null &&
-    isPersonalAssistantProject(input.project) &&
-    input.project.workspaceSettings?.narrowConversations === true &&
+    projectKeepsConversationsNarrow(input.project) &&
     providerEnforcesNoShell(input.driver)
   );
 }
@@ -62,10 +71,5 @@ export function narrowWorkerToolsRefused(input: {
   readonly project: NarrowModeProject | null | undefined;
   readonly thread: NarrowModeThread;
 }): boolean {
-  return (
-    !threadIsConversation(input.thread) &&
-    input.project != null &&
-    isPersonalAssistantProject(input.project) &&
-    input.project.workspaceSettings?.narrowConversations === true
-  );
+  return !threadIsConversation(input.thread) && projectKeepsConversationsNarrow(input.project);
 }

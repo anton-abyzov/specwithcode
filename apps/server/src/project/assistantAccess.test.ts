@@ -11,6 +11,12 @@ import {
   assistantMayReach,
   NARROW_WORKER_THREADS_MESSAGE,
   NARROW_WORKER_TOOLS_MESSAGE,
+  NARROW_CONVERSATION_CHECK_MESSAGE,
+  NARROW_CONVERSATION_PROVIDER_MESSAGE,
+  NARROW_CONVERSATION_PROJECT_WRITE_MESSAGE,
+  refuseNarrowConversationProviderPick,
+  refuseNarrowProjectEnvironmentWrite,
+  refuseNarrowProjectRoutineCheck,
   refuseNarrowWorkerThreadControl,
   refuseNarrowWorkerTools,
 } from "./assistantAccess.ts";
@@ -120,5 +126,50 @@ describe("refuseNarrowWorkerTools", () => {
         ),
       ),
     ).toBe(true);
+  });
+});
+
+describe("narrow project guards (routine check, provider pick, project write)", () => {
+  const narrow = "narrow" as ProjectId;
+  const open = "open" as ProjectId;
+  const projects = new Map([
+    [narrow, { id: narrow, workspaceSettings: { kind: "personal", narrowConversations: true } }],
+    [open, { id: open, workspaceSettings: { kind: "personal" } }],
+  ]);
+  const projectsLayer = Layer.succeed(ProjectService.ProjectService, {
+    getById: (projectId: ProjectId) =>
+      Effect.sync(() => Option.fromNullishOr(projects.get(projectId))),
+  } as unknown as ProjectService.ProjectService["Service"]);
+  const run = <E>(effect: Effect.Effect<void, E>) =>
+    Effect.runSyncExit(effect.pipe(Effect.provide(projectsLayer)));
+
+  it("refuses a routine check from a narrow project, passes without one or elsewhere", () => {
+    const exit = run(refuseNarrowProjectRoutineCheck(narrow, true));
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(String(exit)).toContain(NARROW_CONVERSATION_CHECK_MESSAGE);
+    expect(Exit.isSuccess(run(refuseNarrowProjectRoutineCheck(narrow, false)))).toBe(true);
+    expect(Exit.isSuccess(run(refuseNarrowProjectRoutineCheck(open, true)))).toBe(true);
+    expect(Exit.isSuccess(run(refuseNarrowProjectRoutineCheck(undefined, true)))).toBe(true);
+  });
+
+  it("refuses a provider pick from a narrow project, passes without one or elsewhere", () => {
+    const exit = run(refuseNarrowConversationProviderPick(narrow, true));
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(String(exit)).toContain(NARROW_CONVERSATION_PROVIDER_MESSAGE);
+    expect(Exit.isSuccess(run(refuseNarrowConversationProviderPick(narrow, false)))).toBe(true);
+    expect(Exit.isSuccess(run(refuseNarrowConversationProviderPick(open, true)))).toBe(true);
+  });
+
+  it("refuses project creation from a narrow project, passes elsewhere", () => {
+    const exit = run(refuseNarrowProjectEnvironmentWrite(narrow));
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(String(exit)).toContain(NARROW_CONVERSATION_PROJECT_WRITE_MESSAGE);
+    expect(Exit.isSuccess(run(refuseNarrowProjectEnvironmentWrite(open)))).toBe(true);
+    expect(Exit.isSuccess(run(refuseNarrowProjectEnvironmentWrite(undefined)))).toBe(true);
+  });
+
+  it("fails closed when the project cannot be read", () => {
+    const exit = Effect.runSyncExit(refuseNarrowProjectRoutineCheck(narrow, true));
+    expect(Exit.isFailure(exit)).toBe(true);
   });
 });

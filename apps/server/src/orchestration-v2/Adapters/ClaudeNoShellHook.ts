@@ -12,7 +12,15 @@ import * as nodePath from "node:path";
  * which run in the same session and share its hooks.
  */
 
-export const CLAUDE_SHELL_TOOLS = ["Bash", "BashOutput", "KillShell"] as const;
+export const CLAUDE_SHELL_TOOLS = [
+  "Bash",
+  "BashOutput",
+  "KillShell",
+  // Monitor runs an arbitrary shell command and streams its stdout; PowerShell
+  // is its Windows sibling. Both execute code outside the Bash tool.
+  "Monitor",
+  "PowerShell",
+] as const;
 
 const WRITE_TOOLS = ["Write", "Edit", "MultiEdit", "NotebookEdit"] as const;
 
@@ -160,9 +168,27 @@ export function makeNoShellHooks(writableRoot: string): {
     )
       return Promise.resolve({});
     const targets = writeToolPaths(input.tool_input);
+    // A relative target resolves against the session's current directory,
+    // which EnterWorktree and the like can move: against the hook's reported
+    // cwd when it is absolute, denied when it is not. Resolving against
+    // writableRoot instead would pass a write that really lands elsewhere.
+    const cwd = typeof input.cwd === "string" && nodePath.isAbsolute(input.cwd) ? input.cwd : null;
+    const absoluteTargets =
+      targets === null
+        ? null
+        : targets.map((target) =>
+            nodePath.isAbsolute(target)
+              ? target
+              : cwd === null
+                ? null
+                : nodePath.join(cwd, target),
+          );
     // A write whose target the hook cannot read is denied, never guessed.
     return Promise.resolve(
-      targets !== null && targets.every((target) => staysInside(writableRoot, target))
+      absoluteTargets !== null &&
+        absoluteTargets.every(
+          (target) => target !== null && staysInside(writableRoot, target),
+        )
         ? {}
         : deny(noShellWriteDenyReason(writableRoot)),
     );

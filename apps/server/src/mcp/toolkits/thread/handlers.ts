@@ -51,7 +51,11 @@ import {
   workGrantOf,
 } from "../../workGrantAccess.ts";
 import { refuseOthersRoutine } from "../../routineOwnership.ts";
-import { refuseNarrowWorkerThreadControl } from "../../../project/assistantAccess.ts";
+import {
+  refuseNarrowConversationProviderPick,
+  refuseNarrowWorkerThreadControl,
+} from "../../../project/assistantAccess.ts";
+import { threadIsConversation } from "../../../project/assistantNarrowMode.ts";
 import { ThreadToolkit } from "./tools.ts";
 
 function queueEntry(
@@ -298,6 +302,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       Effect.gen(function* () {
         const context = yield* readThread(input.targetThreadId);
         const source = yield* readThread(input.sourceThreadId);
+        // Merging context into another thread is thread control (1687 AC-05).
+        yield* refuseNarrowWorkerThreadControl(context.caller);
         yield* assertPersonalChatBoundary(
           context.caller?.projectId,
           context.projection.thread.projectId,
@@ -355,6 +361,14 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         threads,
         projection: { thread },
       } = yield* readThread(input.threadId);
+      // An agent changing a conversation's provider would move it off the one
+      // that enforces the narrow mode (1687 AC-05). Same-provider model
+      // changes stay allowed; the user switches providers in the model picker.
+      if (
+        input.modelSelection.instanceId !== thread.providerInstanceId &&
+        threadIsConversation(thread)
+      )
+        yield* refuseNarrowConversationProviderPick(thread.projectId, true);
       // Another machine's work moves a thread only onto a sign-in its grant allows.
       yield* assertAccountInGrant(
         yield* workGrantOf(yield* readCaller()),

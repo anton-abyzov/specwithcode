@@ -9,7 +9,11 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import * as ProjectService from "./ProjectService.ts";
-import { narrowWorkerToolsRefused, threadIsConversation } from "./assistantNarrowMode.ts";
+import {
+  narrowWorkerToolsRefused,
+  projectKeepsConversationsNarrow,
+  threadIsConversation,
+} from "./assistantNarrowMode.ts";
 
 /**
  * The per-project switch "Percy can read and send work here" (1687). Off, the
@@ -165,3 +169,53 @@ export const refuseAssistantChangingOtherProject = Effect.fn(
       message: ASSISTANT_OTHER_PROJECT_MESSAGE,
     });
 });
+
+/**
+ * Server-side escapes from the narrow mode's no-shell, own-folder promise
+ * (1687 AC-05): a routine's check command runs on this machine's shell, an
+ * agent's provider pick would move a conversation onto a provider that does
+ * not enforce the mode, and creating or cloning a project writes outside the
+ * assistant's folder. Each is refused for every thread of a personal project
+ * whose narrow mode is on, failing closed when the project cannot be read.
+ */
+export const NARROW_CONVERSATION_CHECK_MESSAGE =
+  "This personal assistant runs without a shell, and a routine's check command runs on this machine's shell. Schedule the routine without check, or route the watch to a project with studio_project_route.";
+
+export const NARROW_CONVERSATION_PROVIDER_MESSAGE =
+  "This personal assistant's narrow mode holds only on providers that enforce it, so an agent may not pick or change the provider of its conversations. Leave the model choice out; the user picks a provider in the thread's model picker.";
+
+export const NARROW_CONVERSATION_PROJECT_WRITE_MESSAGE =
+  "This personal assistant writes files only inside its own folder, and creating or cloning a project writes elsewhere. Ask the user to create it, or route the request to a project with studio_project_route.";
+
+const refuseNarrowProject = Effect.fn("project.refuseNarrowProject")(function* (
+  projectId: ProjectId | undefined,
+  message: string,
+) {
+  if (projectId === undefined) return;
+  const project = yield* readProject(projectId);
+  // A failed read (null) refuses; a deleted project (undefined) has no settings to honour.
+  if (project === null || (project !== undefined && projectKeepsConversationsNarrow(project)))
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message,
+    });
+});
+
+/** Refuses a routine check command scheduled from a narrow personal project's thread. */
+export const refuseNarrowProjectRoutineCheck = (
+  projectId: ProjectId | undefined,
+  hasCheck: boolean,
+) => (hasCheck ? refuseNarrowProject(projectId, NARROW_CONVERSATION_CHECK_MESSAGE) : Effect.void);
+
+/**
+ * Refuses an agent picking or changing the provider or model of a
+ * conversation-classified thread of a narrow personal project.
+ */
+export const refuseNarrowConversationProviderPick = (
+  projectId: ProjectId | undefined,
+  picked: boolean,
+) => (picked ? refuseNarrowProject(projectId, NARROW_CONVERSATION_PROVIDER_MESSAGE) : Effect.void);
+
+/** Refuses project creation and cloning from a narrow personal project's thread. */
+export const refuseNarrowProjectEnvironmentWrite = (projectId: ProjectId | undefined) =>
+  refuseNarrowProject(projectId, NARROW_CONVERSATION_PROJECT_WRITE_MESSAGE);

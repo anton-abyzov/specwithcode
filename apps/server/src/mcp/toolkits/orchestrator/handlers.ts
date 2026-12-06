@@ -46,7 +46,11 @@ import {
   refusePrivateCallerRemote,
   workGrantOf,
 } from "../../workGrantAccess.ts";
-import { refuseNarrowWorkerThreadControl } from "../../../project/assistantAccess.ts";
+import {
+  refuseNarrowConversationProviderPick,
+  refuseNarrowProjectRoutineCheck,
+  refuseNarrowWorkerThreadControl,
+} from "../../../project/assistantAccess.ts";
 /** Another project's thread or a remote coordinator cannot read a personal assistant's threads. */
 const assertPersonalAssistantProjectAccess = (caller: Caller, targetProjectId: ProjectId) =>
   assertPersonalThreadReadable(
@@ -193,7 +197,15 @@ const handlers = {
     (input) =>
       Effect.gen(function* () {
         // A routine's runs are conversation-classified threads (1687 AC-05).
-        yield* refuseNarrowWorkerThreadControl((yield* loadCaller()).caller);
+        const { caller } = yield* loadCaller();
+        yield* refuseNarrowWorkerThreadControl(caller);
+        // A routine's check runs on this machine's shell, and a pinned model
+        // could move the runs off the enforcing provider (1687 AC-05).
+        yield* refuseNarrowProjectRoutineCheck(caller?.projectId, input.check !== undefined);
+        yield* refuseNarrowConversationProviderPick(
+          caller?.projectId,
+          input.modelSelection !== undefined,
+        );
         const scope = yield* McpInvocationContext.McpInvocationContext;
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
         return yield* service.scheduleTask(scope, input);
@@ -209,7 +221,14 @@ const handlers = {
   update_scheduled_task: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
       // A routine's runs are conversation-classified threads (1687 AC-05).
-      yield* refuseNarrowWorkerThreadControl((yield* loadCaller()).caller);
+      const { caller } = yield* loadCaller();
+      yield* refuseNarrowWorkerThreadControl(caller);
+      // Clearing check or modelSelection (null) narrows; setting one does not.
+      yield* refuseNarrowProjectRoutineCheck(caller?.projectId, input.check != null);
+      yield* refuseNarrowConversationProviderPick(
+        caller?.projectId,
+        input.modelSelection != null,
+      );
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       return yield* service.updateScheduledTask(scope, input);
@@ -247,7 +266,15 @@ const handlers = {
   create_threads: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       // A narrow-mode worker starts no conversation-classified threads (1687 AC-05).
-      yield* refuseNarrowWorkerThreadControl((yield* loadCaller()).caller);
+      const { caller } = yield* loadCaller();
+      yield* refuseNarrowWorkerThreadControl(caller);
+      // The threads land in the caller's project as conversations: a named
+      // target could put one on a provider that does not enforce the narrow
+      // mode (1687 AC-05). Omitted, they keep the project's own model.
+      yield* refuseNarrowConversationProviderPick(
+        caller?.projectId,
+        input.threads.some((thread) => thread.target !== undefined),
+      );
       yield* guardTargets(input.threads.map((thread) => thread.target));
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -396,20 +423,28 @@ const handlers = {
   studio_thread_interrupt: McpToolAccess.writesThreads(
     (input) => [localThreadIdOf(input.threadId)],
     (input) =>
-      routeThread(
-        input,
-        (local) =>
-          Effect.gen(function* () {
-            yield* guardThread(local.threadId, "write");
-            const scope = yield* McpInvocationContext.McpInvocationContext;
-            const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-            return yield* service.interruptThread(scope, local);
-          }),
-        interruptRemote,
-      ),
+      Effect.gen(function* () {
+        // A narrow-mode worker stops no thread but its own (1687 AC-05).
+        const { caller } = yield* loadCaller();
+        if (caller !== undefined && localThreadIdOf(input.threadId) !== caller.id)
+          yield* refuseNarrowWorkerThreadControl(caller);
+        return yield* routeThread(
+          input,
+          (local) =>
+            Effect.gen(function* () {
+              yield* guardThread(local.threadId, "write");
+              const scope = yield* McpInvocationContext.McpInvocationContext;
+              const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+              return yield* service.interruptThread(scope, local);
+            }),
+          interruptRemote,
+        );
+      }),
   ),
   studio_threads_stop_all: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
+      // Stopping other threads is thread control (1687 AC-05).
+      yield* refuseNarrowWorkerThreadControl((yield* loadCaller()).caller);
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       return yield* service.stopAllThreads(scope, input);

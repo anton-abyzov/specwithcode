@@ -93,6 +93,27 @@ describe("Claude no-shell hooks", () => {
     }
   });
 
+  it("covers Claude's event-monitor and Windows shell tools", () => {
+    expect(CLAUDE_SHELL_TOOLS).toContain("Monitor");
+    expect(CLAUDE_SHELL_TOOLS).toContain("PowerShell");
+  });
+
+  it("resolves relative writes against the session cwd, not the root", async () => {
+    const { call } = installed();
+    const withCwd = (cwd: unknown, toolInput: unknown) =>
+      ({ ...(preToolUse("Write", toolInput) as object), cwd }) as HookInput;
+    // Relative target, cwd moved outside the folder: resolves outside, denied.
+    expect(denied(await call(withCwd("/tmp/elsewhere", { file_path: "notes.md" })))).toBe(true);
+    // Relative target, cwd in a subfolder: resolves inside, allowed.
+    expect(denied(await call(withCwd(`${ROOT}/memory`, { file_path: "people.md" })))).toBe(false);
+    // Missing or non-absolute cwd fails closed for relative targets only.
+    expect(denied(await call(withCwd(undefined, { file_path: "notes.md" })))).toBe(true);
+    expect(denied(await call(withCwd("relative-cwd", { file_path: "notes.md" })))).toBe(true);
+    // Absolute targets are unaffected by the cwd.
+    expect(denied(await call(withCwd(undefined, { file_path: `${ROOT}/notes.md` })))).toBe(false);
+    expect(denied(await call(withCwd("/tmp/elsewhere", { file_path: "/etc/passwd" })))).toBe(true);
+  });
+
   it("resolves symlinks on both sides before comparing", async () => {
     const real = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "noshell-real-"));
     const outsideDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "noshell-out-"));

@@ -32,6 +32,7 @@ import {
   unavailable,
 } from "../../threadAccess.ts";
 import { mayReturnToOrigin } from "../../../fleet/workGrantPolicy.ts";
+import { refuseNarrowWorkerThreadControl } from "../../../project/assistantAccess.ts";
 import { assertThreadInGrant, assertThreadWritable, workGrantOf } from "../../workGrantAccess.ts";
 
 type FailureCode = OrchestratorMcpFailure["code"];
@@ -70,6 +71,8 @@ export function migrateSummary(
 /** Only this project's coordinator, or a caller in full-access/default mode, moves its threads. */
 export const assertMayMigrate = (context: Caller, caller: OrchestrationV2ThreadShell) =>
   Effect.gen(function* () {
+    // Moving or continuing threads is thread control (1687 AC-05).
+    yield* refuseNarrowWorkerThreadControl(caller);
     if (
       context.limits.runtimeMode === "full-access" &&
       context.limits.interactionMode === "default"
