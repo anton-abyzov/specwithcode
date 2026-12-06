@@ -18,11 +18,13 @@ import {
   ChatAttachmentId,
   ChatFileAttachment,
   ChatImageAttachment,
+  CheckpointId,
   ClaudeSettings,
   EnvironmentId,
   MessageId,
   type ModelSelection,
   NodeId,
+  NonNegativeInt,
   type OrchestrationV2AppThread,
   type OrchestrationV2ProviderThread,
   ProjectId,
@@ -660,20 +662,24 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.deepEqual(options.supportedDialogKinds, ["resume_return"]);
   });
 
-  it("asks for the 1-hour prompt cache unless the environment picks a TTL", () => {
-    const open = (environment: NodeJS.ProcessEnv) =>
+  it("asks for the 1-hour prompt cache by default and 5-minute for ephemeral sessions unless the environment picks a TTL", () => {
+    const open = (environment: NodeJS.ProcessEnv, promptCacheTtl?: "1h" | "5m") =>
       ClaudeAdapterV2.makeClaudeQueryOptions({
         modelSelection: CLAUDE_TEST_MODEL_SELECTION,
         nativeThreadId: "native-thread-cache-ttl",
         resume: false,
         cwd: "/workspace",
         environment,
+        ...(promptCacheTtl === undefined ? {} : { promptCacheTtl }),
       }).env;
 
     assert.equal(open({ PATH: "/bin" })?.CLAUDE_CODE_PROMPT_CACHE_TTL, "1h");
+    assert.equal(open({ PATH: "/bin" }, "5m")?.CLAUDE_CODE_PROMPT_CACHE_TTL, "5m");
     const forced = open({ PATH: "/bin", FORCE_PROMPT_CACHING_5M: "1" });
     assert.equal(forced?.CLAUDE_CODE_PROMPT_CACHE_TTL, undefined);
     assert.equal(forced?.FORCE_PROMPT_CACHING_5M, "1");
+    const explicit1h = open({ PATH: "/bin", CLAUDE_CODE_PROMPT_CACHE_TTL: "1h" }, "5m");
+    assert.equal(explicit1h?.CLAUDE_CODE_PROMPT_CACHE_TTL, "1h");
   });
 
   it.each([
@@ -3446,6 +3452,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     readonly uuid: string;
     readonly content?: unknown;
     readonly inputTokens?: number;
+    readonly cacheCreationInputTokens?: number;
+    readonly cacheReadInputTokens?: number;
     /** The model Claude reports in `usage.iterations` for the advisor's answer. */
     readonly answeredBy?: string;
   }) =>
@@ -3480,8 +3488,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         usage: {
           input_tokens: input.inputTokens ?? 1,
           output_tokens: 1,
-          cache_creation_input_tokens: 0,
-          cache_read_input_tokens: 0,
+          cache_creation_input_tokens: input.cacheCreationInputTokens ?? 0,
+          cache_read_input_tokens: input.cacheReadInputTokens ?? 0,
           ...(input.answeredBy === undefined
             ? {}
             : {
@@ -3609,58 +3617,246 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
   );
 
-  it.effect("moves Claude's advisor by context size at the next turn, never mid-turn", () =>
+  it.effect(
+    "keeps Claude's advisor while the prompt cache is warm and moves it once the cache expires",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* makeWakeHarness;
+          const turn = (ordinal: number) =>
+            Effect.gen(function* () {
+              return makeClaudeTestTurnInput({
+                threadId: harness.threadId,
+                providerThread: harness.providerThread,
+                now: yield* DateTime.now,
+                attemptId: RunAttemptId.make(`claude-advisor-route:${ordinal}`),
+                text: `Request ${ordinal}`,
+                attachments: [],
+                providerTurnOrdinal: ordinal,
+                runtimePolicy: advisorPolicy(1_000),
+              });
+            });
+          const finish = (
+            ordinal: number,
+            tokens: {
+              readonly inputTokens?: number;
+              readonly cacheCreationInputTokens?: number;
+              readonly cacheReadInputTokens?: number;
+            },
+          ) =>
+            Effect.gen(function* () {
+              yield* harness.offerAndWait(
+                advisorFrame({ uuid: `advisor-route-${ordinal}`, ...tokens }),
+              );
+              yield* Queue.offer(
+                harness.sdkMessages,
+                makeResultFrame({ uuid: `advisor-route-result-${ordinal}`, result: "ok" }),
+              );
+              yield* Queue.take(harness.terminalReceipts);
+            });
+          const builtIn = (options: ReturnType<typeof harness.getOpenedOptions>) => {
+            assert.include(options?.settings, { advisorModel: "claude-fable-5-2" });
+            assert.notProperty(options?.env, CLAUDE_DISABLE_ADVISOR_ENV);
+          };
+          const studio = (options: ReturnType<typeof harness.getOpenedOptions>) => {
+            assert.notProperty(options?.settings, "advisorModel");
+            assert.equal(options?.env?.[CLAUDE_DISABLE_ADVISOR_ENV], "1");
+          };
+
+          yield* harness.runtime.startTurn(yield* turn(1));
+          const first = harness.getOpenedOptions();
+          builtIn(first);
+          yield* finish(1, { inputTokens: 100, cacheCreationInputTokens: 200 });
+          // An unchanged value keeps the process.
+          yield* harness.runtime.startTurn(yield* turn(2));
+          assert.strictEqual(harness.getOpenedOptions(), first);
+          // The context passes the limit during the turn with real prompt cache reads; the process keeps its advisor.
+          yield* finish(2, { inputTokens: 200, cacheReadInputTokens: 1_000 });
+          assert.strictEqual(harness.getOpenedOptions(), first);
+
+          // While the 1-hour prompt cache is still warm, the next turn keeps the
+          // live process and its built-in advisor so the tool list does not bust cache.
+          yield* TestClock.adjust("20 minutes");
+          yield* harness.runtime.startTurn(yield* turn(3));
+          assert.strictEqual(harness.getOpenedOptions(), first);
+          builtIn(harness.getOpenedOptions());
+          yield* finish(3, { inputTokens: 200, cacheReadInputTokens: 1_100 });
+
+          // Once the 1-hour prompt cache expires, the next turn opens on the app's advisor.
+          yield* TestClock.adjust("61 minutes");
+          yield* harness.runtime.startTurn(yield* turn(4));
+          const fourth = harness.getOpenedOptions();
+          assert.notStrictEqual(fourth, first);
+          studio(fourth);
+        }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
+      ),
+  );
+
+  it.effect(
+    "moves Claude's advisor immediately when prior turns had zero prompt cache activity",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* makeWakeHarness;
+          const turn = (ordinal: number) =>
+            Effect.gen(function* () {
+              return makeClaudeTestTurnInput({
+                threadId: harness.threadId,
+                providerThread: harness.providerThread,
+                now: yield* DateTime.now,
+                attemptId: RunAttemptId.make(`claude-advisor-uncached:${ordinal}`),
+                text: `Request ${ordinal}`,
+                attachments: [],
+                providerTurnOrdinal: ordinal,
+                runtimePolicy: advisorPolicy(1_000),
+              });
+            });
+
+          yield* harness.runtime.startTurn(yield* turn(1));
+          const first = harness.getOpenedOptions();
+          assert.include(first?.settings, { advisorModel: "claude-fable-5-2" });
+          // Uncached response above the context limit (zero cache read and write tokens).
+          yield* harness.offerAndWait(
+            advisorFrame({
+              uuid: "advisor-uncached-1",
+              inputTokens: 1_200,
+              cacheCreationInputTokens: 0,
+              cacheReadInputTokens: 0,
+            }),
+          );
+          yield* Queue.offer(
+            harness.sdkMessages,
+            makeResultFrame({ uuid: "advisor-uncached-result-1", result: "ok" }),
+          );
+          yield* Queue.take(harness.terminalReceipts);
+
+          // Even 1 minute later, with no warm cache to protect, the next turn switches to Studio.
+          yield* TestClock.adjust("1 minute");
+          yield* harness.runtime.startTurn(yield* turn(2));
+          const second = harness.getOpenedOptions();
+          assert.notStrictEqual(second, first);
+          assert.notProperty(second?.settings, "advisorModel");
+          assert.equal(second?.env?.[CLAUDE_DISABLE_ADVISOR_ENV], "1");
+        }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
+      ),
+  );
+
+  it.effect(
+    "clears warm advisor route and cache state when a checkpoint rollback rewinds the thread",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* makeWakeHarnessWithOptions({
+            close: (sdkMessages) => Queue.shutdown(sdkMessages),
+          });
+          const now = yield* DateTime.now;
+          const turn = (ordinal: number, providerThread = harness.providerThread) =>
+            Effect.gen(function* () {
+              return makeClaudeTestTurnInput({
+                threadId: harness.threadId,
+                providerThread,
+                now: yield* DateTime.now,
+                attemptId: RunAttemptId.make(`claude-advisor-rollback:${ordinal}`),
+                text: `Request ${ordinal}`,
+                attachments: [],
+                providerTurnOrdinal: ordinal,
+                runtimePolicy: advisorPolicy(1_000),
+              });
+            });
+
+          // Turn 1 starts below the limit -> built-in, warms the prompt cache and ends above the limit.
+          yield* harness.runtime.startTurn(yield* turn(1));
+          const first = harness.getOpenedOptions();
+          assert.include(first?.settings, { advisorModel: "claude-fable-5-2" });
+          yield* harness.offerAndWait(
+            advisorFrame({
+              uuid: "advisor-rollback-1",
+              inputTokens: 200,
+              cacheCreationInputTokens: 1_500,
+            }),
+          );
+          yield* Queue.offer(
+            harness.sdkMessages,
+            makeResultFrame({ uuid: "advisor-rollback-result-1", result: "ok" }),
+          );
+          yield* Queue.take(harness.terminalReceipts);
+
+          // Roll back to turn 1 on the same nativeThreadId.
+          const rollbackTurn = {
+            id: ProviderTurnId.make("provider-turn-advisor-rollback"),
+            providerThreadId: harness.providerThread.id,
+            nodeId: NodeId.make("node-advisor-rollback"),
+            runAttemptId: RunAttemptId.make("run-attempt-advisor-rollback"),
+            nativeTurnRef: {
+              driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+              nativeId: "advisor-rollback-1",
+              strength: "weak" as const,
+            },
+            ordinal: 1,
+            status: "completed" as const,
+            startedAt: now,
+            completedAt: now,
+          };
+          const rolledBack = yield* harness.runtime.rollbackThread({
+            providerThread: harness.providerThread,
+            providerThreadTurns: [rollbackTurn],
+            target: {
+              type: "provider_turn",
+              checkpointId: CheckpointId.make("checkpoint-advisor-rollback"),
+              appRunOrdinal: 1,
+              providerTurn: rollbackTurn,
+            },
+          });
+
+          // Even 1 minute later, rollback cleared the warm built-in route and cache
+          // timestamp, so a turn whose context is above the limit opens on Studio
+          // instead of latching onto the discarded tail's warm built-in route.
+          yield* TestClock.adjust("1 minute");
+          yield* harness.runtime.startTurn(
+            yield* turn(2, {
+              ...rolledBack.providerThread,
+              contextUsage: { usedTokens: NonNegativeInt.make(1_500) },
+            }),
+          );
+          const afterRollback = harness.getOpenedOptions();
+          assert.notProperty(afterRollback?.settings, "advisorModel");
+          assert.equal(afterRollback?.env?.[CLAUDE_DISABLE_ADVISOR_ENV], "1");
+        }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
+      ),
+  );
+
+  it.effect("uses the 5-minute prompt cache TTL on advisor-purpose threads", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const harness = yield* makeWakeHarness;
-        const now = yield* DateTime.now;
-        const turn = (ordinal: number) =>
-          makeClaudeTestTurnInput({
-            threadId: harness.threadId,
-            providerThread: harness.providerThread,
-            now,
-            attemptId: RunAttemptId.make(`claude-advisor-route:${ordinal}`),
-            text: `Request ${ordinal}`,
-            attachments: [],
-            providerTurnOrdinal: ordinal,
-            runtimePolicy: advisorPolicy(1_000),
-          });
-        const finish = (ordinal: number, inputTokens: number) =>
-          Effect.gen(function* () {
-            yield* harness.offerAndWait(
-              advisorFrame({ uuid: `advisor-route-${ordinal}`, inputTokens }),
-            );
-            yield* Queue.offer(
-              harness.sdkMessages,
-              makeResultFrame({ uuid: `advisor-route-result-${ordinal}`, result: "ok" }),
-            );
-            yield* Queue.take(harness.terminalReceipts);
-          });
-        const builtIn = (options: ReturnType<typeof harness.getOpenedOptions>) => {
-          assert.include(options?.settings, { advisorModel: "claude-fable-5-2" });
-          assert.notProperty(options?.env, CLAUDE_DISABLE_ADVISOR_ENV);
-        };
-        const studio = (options: ReturnType<typeof harness.getOpenedOptions>) => {
-          assert.notProperty(options?.settings, "advisorModel");
-          assert.equal(options?.env?.[CLAUDE_DISABLE_ADVISOR_ENV], "1");
-        };
-
-        yield* harness.runtime.startTurn(turn(1));
-        const first = harness.getOpenedOptions();
-        builtIn(first);
-        yield* finish(1, 300);
-        // An unchanged value keeps the process.
-        yield* harness.runtime.startTurn(turn(2));
-        assert.strictEqual(harness.getOpenedOptions(), first);
-        // The context passes the limit during the turn; the process keeps its advisor.
-        yield* finish(2, 1_200);
-        assert.strictEqual(harness.getOpenedOptions(), first);
-
-        // The next turn opens a process on the app's advisor.
-        yield* harness.runtime.startTurn(turn(3));
-        const third = harness.getOpenedOptions();
-        assert.notStrictEqual(third, first);
-        studio(third);
+        const base = makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("claude-advisor-ttl"),
+          text: "Review this design",
+          attachments: [],
+          runtimePolicy: ProviderAdapterV2RuntimePolicy.make({
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            cwd: "/workspace",
+            approvalPolicy: "never",
+            sandboxPolicy: {
+              type: "readOnly",
+              access: { type: "fullAccess" },
+              networkAccess: false,
+            },
+            claudeAdvisor: { kind: "disable" },
+          }),
+        });
+        yield* harness.runtime.startTurn({
+          ...base,
+          appThread: { ...base.appThread, purpose: "advisor" },
+        });
+        const opened = harness.getOpenedOptions();
+        assert.equal(opened?.env?.CLAUDE_CODE_PROMPT_CACHE_TTL, "5m");
+        assert.equal(opened?.env?.ENABLE_CLAUDEAI_MCP_SERVERS, "false");
+        assert.include(opened?.tools as ReadonlyArray<string>, "ToolSearch");
       }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
     ),
   );

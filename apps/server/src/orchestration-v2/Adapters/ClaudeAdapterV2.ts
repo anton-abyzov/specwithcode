@@ -26,7 +26,12 @@ import {
   type SubscriptionRead,
 } from "../../provider/subscriptionIdentity.ts";
 import { normalizeClaudeTurnTokenUsage } from "../../provider/ClaudeTurnTokenUsage.ts";
-import { withMainThreadPromptCache } from "../../provider/ClaudePromptCache.ts";
+import {
+  claudeMainThreadPromptCacheTtl,
+  claudePromptCacheTtlMs,
+  type ClaudePromptCacheTtl,
+  withMainThreadPromptCache,
+} from "../../provider/ClaudePromptCache.ts";
 import {
   type ClaudeMcpElicitations,
   type ClaudeQueryForms,
@@ -453,14 +458,15 @@ export interface ClaudeAgentSdkQueryPresetTools {
 }
 export type ClaudeAgentSdkQueryTools = ClaudeAgentSdkQueryToolList | ClaudeAgentSdkQueryPresetTools;
 
-export const CLAUDE_READ_ONLY_ALLOWED_TOOLS = ["Read", "Glob", "Grep"] as const;
+export const CLAUDE_READ_ONLY_ALLOWED_TOOLS = ["Read", "Glob", "Grep", "ToolSearch"] as const;
 
 /**
  * A session with an explicit tool list (read-only threads, advisor consults)
- * has no ToolSearch, so Claude Code cannot defer the claude.ai connectors and
- * sends every connector's full definition with each request. Such a session
- * may only use the tools it lists, so it starts without them, as the
- * capability probe does. Applied last, so nothing else turns them back on.
+ * may only use the tools it lists, so it starts without claude.ai connectors,
+ * as the capability probe does. Applied last, so nothing else turns them back
+ * on. ToolSearch stays in CLAUDE_READ_ONLY_ALLOWED_TOOLS so Claude Code can
+ * still defer the attached studio-code MCP tools instead of sending every
+ * definition eagerly on each request.
  */
 export function claudeAiConnectorEnvironment(
   tools: ClaudeAgentSdkQueryTools,
@@ -1221,6 +1227,12 @@ export function makeClaudeQueryOptions(input: {
   readonly claudeAdvisor?: ClaudeSessionAdvisorOutcome | undefined;
   /** When to consult the advisor (`runtimePolicy.advisorGuidance`). */
   readonly advisorGuidance?: string | undefined;
+  /**
+   * Default prompt cache TTL for the main conversation when the environment
+   * does not explicitly pick one. Ephemeral advisor consults use "5m"; regular
+   * threads keep "1h".
+   */
+  readonly promptCacheTtl?: Exclude<ClaudePromptCacheTtl, "off">;
 }): ClaudeAgentSdkQueryOptions {
   const compiledSelection = compileClaudeModelSelection(
     input.modelSelection,
@@ -1352,6 +1364,7 @@ export function makeClaudeQueryOptions(input: {
       ...withHeadlessBrowserEnvironment(
         withMainThreadPromptCache(
           withInheritedSubagentModel(workflowPolicy.environment, compiledSelection.apiModelId),
+          input.promptCacheTtl,
         ),
       ),
       ...compiledSelection.environment,
@@ -3709,6 +3722,7 @@ interface ClaudeLiveQueryContext {
   readonly queryCoreBaseKey: string;
   readonly projectAdditionalDirectories: ReadonlyArray<string>;
   readonly selectionKey: string;
+  readonly openedApiModelId: string;
   // The effort keyword this process's prompts carry (see promptEffort). A
   // selection that waits for the next process keeps this one until then.
   readonly openedPromptEffort: string | undefined;
@@ -3990,10 +4004,15 @@ export function makeClaudeAdapterV2(
   const subagentLaunchHooks = makeSubagentLaunchHooks(
     adapterOptions.launchCheckpoints?.checkpoint ?? (() => Effect.void),
   );
-  // Claude's own advisor: the route each thread's live process took, and the
-  // latest context size each provider thread reported. Both start unknown
+  // Claude's own advisor: the route each native session's live process took,
+  // the last time that native session wrote or read its main prompt cache, and
+  // the latest context size each provider thread reported. All start unknown
   // after a restart, and an unknown size keeps the previous route.
   const advisorRoutes = new Map<string, AdvisorRoute>();
+  const lastPromptCacheActivity = new Map<
+    string,
+    { readonly atMs: number; readonly apiModelId: string }
+  >();
   const latestContextTokens = new Map<string, number>();
 
   // Re-scan on every send: skills are added and switched off mid-session, and
@@ -7200,6 +7219,18 @@ export function makeClaudeAdapterV2(
                 adapterOptions,
               );
               latestContextTokens.set(context.input.providerThread.id, tokenUsage.usedTokens);
+              const rawUsage = message.message.usage;
+              const hasPromptCacheActivity =
+                (typeof rawUsage.cache_read_input_tokens === "number" &&
+                  rawUsage.cache_read_input_tokens > 0) ||
+                (typeof rawUsage.cache_creation_input_tokens === "number" &&
+                  rawUsage.cache_creation_input_tokens > 0);
+              if (hasPromptCacheActivity) {
+                lastPromptCacheActivity.set(liveQuery.nativeThreadId, {
+                  atMs: DateTime.toEpochMillis(now),
+                  apiModelId: liveQuery.openedApiModelId,
+                });
+              }
               yield* emitProviderEvent({
                 type: "provider_turn.updated",
                 driver: CLAUDE_PROVIDER,
@@ -8628,6 +8659,24 @@ export function makeClaudeAdapterV2(
                   .pipe(Effect.orElseSucceed(() => null)),
               ));
           const catalog = adapterOptions.modelCatalog?.() ?? BUNDLED_CLAUDE_MODEL_CATALOG;
+          const promptCacheTtl: Exclude<ClaudePromptCacheTtl, "off"> =
+            turnInput.appThread.purpose === "advisor" ? "5m" : "1h";
+          const effectivePromptCacheTtl = claudeMainThreadPromptCacheTtl(
+            withMainThreadPromptCache(adapterOptions.environment, promptCacheTtl),
+          );
+          const cacheTtlMs = claudePromptCacheTtlMs(effectivePromptCacheTtl);
+          const requestedApiModelId = compileClaudeModelSelection(
+            turnInput.modelSelection,
+            catalog,
+          ).apiModelId;
+          const lastCacheActivity = lastPromptCacheActivity.get(nativeThreadId);
+          const nowMs = yield* Clock.currentTimeMillis;
+          const promptCacheWarm =
+            cacheTtlMs > 0 &&
+            lastCacheActivity !== undefined &&
+            lastCacheActivity.apiModelId === requestedApiModelId &&
+            nowMs >= lastCacheActivity.atMs &&
+            nowMs - lastCacheActivity.atMs < cacheTtlMs;
           // Resolved once per open: the same outcome keys the process and
           // reaches the CLI, so an unchanged value never restarts it.
           const advisorContextTokens =
@@ -8637,7 +8686,8 @@ export function makeClaudeAdapterV2(
           const sessionAdvisor = resolveClaudeSessionAdvisor({
             claudeAdvisor: turnInput.runtimePolicy.claudeAdvisor,
             contextTokens: advisorContextTokens,
-            previousRoute: advisorRoutes.get(turnInput.threadId) ?? null,
+            previousRoute: advisorRoutes.get(nativeThreadId) ?? null,
+            preserveWarmRoute: promptCacheWarm,
           });
           const compiledSelection = compileClaudeModelSelection(
             turnInput.modelSelection,
@@ -8664,6 +8714,7 @@ export function makeClaudeAdapterV2(
             claudeInChromeDefault,
             hideClaudeInChrome,
             claudeInChromeRefused,
+            promptCacheTtl,
           ]);
           const projectAdditionalDirectories = turnInput.projectAdditionalDirectories ?? [];
           // The coordinator role is a tool change, not launch context: a
@@ -8894,6 +8945,7 @@ export function makeClaudeAdapterV2(
             supportedDialogKinds: ["resume_return"],
             claudeAdvisor: sessionAdvisor.outcome,
             advisorGuidance: turnInput.runtimePolicy.advisorGuidance,
+            promptCacheTtl,
           });
           const querySession = yield* queryRunner
             .open({
@@ -8937,8 +8989,8 @@ export function makeClaudeAdapterV2(
           // leave the runtime believing the native session exists, or the
           // retry would resume a session that was never created.
           // The route is the live process's: recorded only once it opened.
-          if (sessionAdvisor.route === null) advisorRoutes.delete(turnInput.threadId);
-          else advisorRoutes.set(turnInput.threadId, sessionAdvisor.route);
+          if (sessionAdvisor.route === null) advisorRoutes.delete(nativeThreadId);
+          else advisorRoutes.set(nativeThreadId, sessionAdvisor.route);
           liveAdvisorModel =
             sessionAdvisor.outcome?.kind === "model" ? sessionAdvisor.outcome.model : undefined;
           answeredAdvisorModel = undefined;
@@ -8981,6 +9033,7 @@ export function makeClaudeAdapterV2(
             queryCoreBaseKey,
             projectAdditionalDirectories,
             selectionKey: compiledSelection.queryIdentity,
+            openedApiModelId: compiledSelection.apiModelId,
             openedPromptEffort: compiledSelection.promptEffort,
             deferredSelectionKey: null,
             deferredSelectionNotice: null,
@@ -9900,6 +9953,9 @@ export function makeClaudeAdapterV2(
 
               const nativeThreadId = yield* getNativeThreadId(rollbackInput.providerThread);
               yield* closeLiveQueryForNativeThread(nativeThreadId);
+              advisorRoutes.delete(nativeThreadId);
+              lastPromptCacheActivity.delete(nativeThreadId);
+              latestContextTokens.delete(rollbackInput.providerThread.id);
               const now = yield* DateTime.now;
 
               if (rollbackInput.target.type === "thread_start") {
