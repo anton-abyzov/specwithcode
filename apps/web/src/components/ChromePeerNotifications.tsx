@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AuthAccessWriteScope,
   type BrowserExtensionPeer,
@@ -6,6 +6,8 @@ import {
 } from "@specweave-studio/contracts";
 import { ChromeIcon } from "lucide-react";
 
+import { useNavigate } from "@tanstack/react-router";
+import { setPendingChromePeerCount } from "./chromePeerCount";
 import { isThisMachineTarget } from "../connection/desktopLocal";
 import { useClientSettings } from "../hooks/useSettings";
 import { useEnvironment, usePrimaryEnvironmentId } from "../state/environments";
@@ -19,8 +21,6 @@ import { hasDesktopNotifications, isNotificationOwner } from "../threadNotificat
 import { toastManager } from "./ui/toast";
 
 const POLL_MS = 3_000;
-const counts = new Map<EnvironmentId, number>();
-const listeners = new Set<() => void>();
 
 export function pendingChromePeers(peers: readonly BrowserExtensionPeer[] | undefined) {
   return peers?.filter((peer) => peer.state === "pending") ?? [];
@@ -28,28 +28,6 @@ export function pendingChromePeers(peers: readonly BrowserExtensionPeer[] | unde
 
 export function chromePeerNotificationText(machine: string, owner: string) {
   return `${machine} wants to use Chrome on ${owner}.`;
-}
-
-function setCount(environmentId: EnvironmentId, count: number) {
-  if ((counts.get(environmentId) ?? 0) === count) return;
-  if (count === 0) counts.delete(environmentId);
-  else counts.set(environmentId, count);
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-function snapshot() {
-  let total = 0;
-  for (const count of counts.values()) total += count;
-  return total;
-}
-
-export function usePendingChromePeerCount(): number {
-  return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
 export function ChromePeerNotifications() {
@@ -76,7 +54,8 @@ function ChromePeerNotificationsEnvironment({
   );
   const answerPeer = useAtomCommand(projectWorkspace.browserExtensionPeer);
   const identityOf = useMachineIdentities();
-  const ownerName = environment?.label ?? "this computer";
+  const ownerName = identityOf(environmentId, environment?.label ?? "this computer").name;
+  const navigate = useNavigate();
   const pending = pendingChromePeers(query.data?.peers);
   const raised = useRef(new Set<string>());
   const toastIds = useRef(new Map<string, ReturnType<typeof toastManager.add>>());
@@ -113,7 +92,7 @@ function ChromePeerNotificationsEnvironment({
   }, [environmentId, notificationOwner]);
 
   useEffect(() => {
-    setCount(environmentId, pending.length);
+    setPendingChromePeerCount(environmentId, pending.length);
   }, [environmentId, pending.length]);
 
   useEffect(() => {
@@ -149,17 +128,23 @@ function ChromePeerNotificationsEnvironment({
         : peer.machine;
       const title = "Input needed for Chrome access";
       const body = chromePeerNotificationText(machine, ownerName);
-      const answer = (allow: boolean) => {
-        if (!permitted) return;
-        void answerPeer({ environmentId, input: { id: peer.id, allow } }).then((result) => {
-          if (result._tag !== "Success") return;
-          const toastId = toastIds.current.get(peer.id);
-          if (toastId !== undefined) toastManager.close(toastId);
-          toastIds.current.delete(peer.id);
-          browserNotifications.current.get(peer.id)?.close();
-          browserNotifications.current.delete(peer.id);
-          void query.refresh();
-        });
+      let submitting = false;
+      const answer = async (allow: boolean) => {
+        const toastId = toastIds.current.get(peer.id);
+        if (!permitted || submitting || toastId === undefined) return;
+        submitting = true;
+        try {
+          const result = await answerPeer({ environmentId, input: { id: peer.id, allow } });
+          if (result._tag !== "Success") throw new Error("Answer was not saved");
+          toastManager.close(toastId);
+          if (toastIds.current.get(peer.id) === toastId) toastIds.current.delete(peer.id);
+          query.refresh();
+        } catch {
+          submitting = false;
+          toastManager.update(toastId, {
+            description: body + " Could not save your answer. Try again.",
+          });
+        }
       };
       if (raiseToast) {
         const toastId = toastManager.add({
@@ -203,6 +188,7 @@ function ChromePeerNotificationsEnvironment({
           .catch(() => false);
         continue;
       }
+      if (raiseToast && document.visibilityState === "visible" && document.hasFocus()) continue;
       if (typeof Notification !== "undefined" && Notification.permission === "granted") {
         try {
           const notification = new Notification(title, { body, tag });
@@ -210,6 +196,7 @@ function ChromePeerNotificationsEnvironment({
           notification.onclick = () => {
             notification.close();
             window.focus();
+            void navigate({ to: "/settings/chrome" });
           };
         } catch {}
       }
@@ -220,6 +207,7 @@ function ChromePeerNotificationsEnvironment({
     identityOf,
     inAppNotificationsEnabled,
     inputNeededAlertsEnabled,
+    navigate,
     notificationMode,
     notificationOwner,
     ownerName,
@@ -228,7 +216,7 @@ function ChromePeerNotificationsEnvironment({
     query.refresh,
   ]);
 
-  useEffect(() => () => setCount(environmentId, 0), [environmentId]);
+  useEffect(() => () => setPendingChromePeerCount(environmentId, 0), [environmentId]);
 
   return null;
 }

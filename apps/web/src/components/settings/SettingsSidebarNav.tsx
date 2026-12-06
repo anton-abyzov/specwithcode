@@ -64,7 +64,7 @@ import { useAvailableSettingsSearchItems } from "./useAvailableSettingsSearchIte
 import { validateSettingsScopeSearch } from "./settingsScope";
 import { useTx } from "../../i18n";
 import { Badge } from "../ui/badge";
-import { usePendingChromePeerCount } from "../ChromePeerNotifications";
+import { usePendingChromePeerCount } from "../chromePeerCount";
 import { settingsAreaEntry, settingsAreaForPath, settingsSearchablePages } from "./settingsAreas";
 
 const SnapShotIcon = createLucideIcon("snap-shot", [

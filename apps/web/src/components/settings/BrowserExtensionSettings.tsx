@@ -227,8 +227,7 @@ export function BrowserExtensionCard({
 
   const status = query.data;
   const profiles = status?.profiles ?? [];
-  const pendingPeerCount =
-    status?.peers?.filter((peer) => peer.state === "pending").length ?? 0;
+  const pendingPeerCount = status?.peers?.filter((peer) => peer.state === "pending").length ?? 0;
   const storeUrl = status?.storeUrl ?? BROWSER_EXTENSION_STORE_URL;
   const pill =
     profiles.length > 0
@@ -399,6 +398,15 @@ export function BrowserExtensionCard({
         )}
         {check && <CheckResult check={check} />}
 
+        {status && (
+          <OtherMachines
+            machine={machine}
+            peers={status.peers ?? []}
+            canGrant={canGrant}
+            busy={busy}
+            onAnswer={(id, allow) => void answer(id, allow)}
+          />
+        )}
         {query.isPending && !status ? (
           <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
             <Spinner /> {renderRich(tx("Reading Chrome on {machine}…"), { machine: machine })}
@@ -408,13 +416,6 @@ export function BrowserExtensionCard({
             setup
           ) : (
             <>
-              <OtherMachines
-                machine={machine}
-                peers={status.peers ?? []}
-                canGrant={canGrant}
-                busy={busy}
-                onAnswer={(id, allow) => void answer(id, allow)}
-              />
               <ConnectedProfiles
                 environmentId={environmentId}
                 profiles={profiles}
