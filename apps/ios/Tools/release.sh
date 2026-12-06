@@ -1,5 +1,5 @@
 #!/bin/bash
-# Archive, export and upload the iPhone app to TestFlight (Internal group).
+# Archive, export and upload the iPhone app and its watch companion to TestFlight (Internal group).
 # It never submits for App Store review; that stays a separate, guarded
 # `asc review submit` after a real-device launch (see docs/app-store.md).
 #

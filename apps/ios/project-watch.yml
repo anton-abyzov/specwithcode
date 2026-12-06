@@ -18,6 +18,7 @@ targets:
     sources:
       - path: Watch
       - path: App/AppIcon.icon
+      - path: App/PrivacyInfo.xcprivacy
     dependencies:
       - package: SWCKit
         product: SWCWatchCore
