@@ -24,8 +24,8 @@ import { isElectron } from "../../../env";
 import { cn } from "../../../lib/utils";
 
 import {
-  PROJECT_PANE_TAB_LABELS,
   PROJECT_PANE_TABS,
+  projectPaneTabLabel,
   type ProjectPaneTab,
 } from "../../../studio/projectPaneModel";
 import { paneWords } from "../../../studio/assistantTerms";
@@ -115,7 +115,9 @@ export function ProjectPaneBar({ tools, ...props }: ProjectPaneBarProps & { tool
               onClick={() => props.onTabChange(tab)}
             >
               <Icon aria-hidden />
-              <span className="sws-pane-tab-label">{say(PROJECT_PANE_TAB_LABELS[tab])}</span>
+              <span className="sws-pane-tab-label">
+                {say(projectPaneTabLabel(tab, props.personal))}
+              </span>
               {count && count.value > 0 ? (
                 <span
                   className={`sws-count${count.tone === "waiting" ? " sws-count-waiting" : ""}`}

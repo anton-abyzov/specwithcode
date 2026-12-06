@@ -9,6 +9,9 @@ import {
   libraryKindLabel,
   libraryMatchesType,
   openPullRequestCount,
+  PROJECT_PANE_TAB_LABELS,
+  PROJECT_PANE_TABS,
+  projectPaneTabLabel,
   projectPaneTabOf,
   pullRequestGroup,
 } from "./projectPaneModel";
@@ -190,6 +193,17 @@ describe("project pull requests", () => {
 });
 
 describe("project pane tabs", () => {
+  it("names the personal assistant's routines tab Agenda and no other tab (1682 AC-03)", () => {
+    expect(projectPaneTabLabel("scheduled", true)).toBe("Agenda");
+    expect(projectPaneTabLabel("scheduled")).toBe("Routines");
+    expect(projectPaneTabLabel("scheduled", false)).toBe("Routines");
+    for (const tab of PROJECT_PANE_TABS) {
+      expect(projectPaneTabLabel(tab)).toBe(PROJECT_PANE_TAB_LABELS[tab]);
+      if (tab !== "scheduled")
+        expect(projectPaneTabLabel(tab, true)).toBe(PROJECT_PANE_TAB_LABELS[tab]);
+    }
+    expect(PROJECT_PANE_TAB_LABELS.scheduled).toBe("Routines");
+  });
   it("reads the retired Designs tab as Artifacts", () => {
     expect(projectPaneTabOf("designs")).toBe("artifacts");
     expect(projectPaneTabOf("artifacts")).toBe("artifacts");

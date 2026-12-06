@@ -1,5 +1,5 @@
 /* The project's Routines tab with a busy code project's routines (`?routines=coordinator`),
-   an empty one (`?routines=none`) and a personal assistant's (`?personal&routines`),
+   an empty one (`?routines=none`) and a personal assistant's Agenda (`?personal&routines`),
    at 1440 px, 900 px and 390 px, light and dark. Rows must stay compact, actions must
    be real buttons lined up on the row, dates short and local, and nothing may spill.
    `ROUTINES_MEASURE_ONLY=1` saves screenshots and measurements without asserting,
@@ -54,7 +54,7 @@ async function openPane(page, search) {
   if ((page.viewportSize()?.width ?? 1440) < 700 && (await overview.count())) {
     await overview.click();
   }
-  await page.getByRole("tab", { name: /Routines|Scheduled/ }).click();
+  await page.getByRole("tab", { name: /Routines|Scheduled|Agenda/ }).click();
   const pane = page.locator("#sws-pane-scheduled");
   await pane.waitFor();
   return pane;
@@ -207,7 +207,19 @@ try {
   pane = await openPane(page, "personal&routines");
   await pane.getByRole("heading", { name: "Monthly tax prep" }).waitFor();
   measurements.personal = await measure(page, pane);
+  measurements.personalGroups = await pane
+    .locator("[data-agenda-group] > .sws-routines-summary")
+    .allInnerTexts();
   await shot(page, "personal-1440");
+  if (!measureOnly) {
+    // The personal assistant's tab is the Agenda: grouped rows, same compact row layout.
+    NodeAssert.equal(await page.getByRole("tab", { name: /Agenda/ }).count(), 1);
+    NodeAssert.equal(await pane.getByRole("heading", { name: "Agenda", exact: true }).count(), 1);
+    NodeAssert.deepEqual(measurements.personalGroups, ["This week", "Later and repeats"]);
+    NodeAssert.equal(measurements.personal.overflow, false);
+    for (const row of measurements.personal.rows)
+      NodeAssert.ok(row.right <= measurements.personal.paneRight + 1, `${row.title} spills`);
+  }
   await page.close();
   check(() => NodeAssert.deepEqual(errors, []));
   await NodeFSP.writeFile(

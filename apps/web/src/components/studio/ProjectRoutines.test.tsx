@@ -506,3 +506,268 @@ describe("a linked copy whose routines run on another machine", () => {
     );
   });
 });
+
+// The clock is pinned and only Date is faked; offsets of minutes, +3 days and +30 days
+// keep each row in its group in any time zone the tests run in.
+describe("the personal assistant's Agenda (1682)", () => {
+  const NOW = Date.parse("2026-12-06T18:00:00Z");
+  const at = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString();
+  const DAY = 24 * 60;
+  const daily = { type: "fixed_time", timeOfDay: "09:00" };
+  const routine = (id: string, title: string, rest: Record<string, unknown> = {}) => ({
+    id,
+    projectId: "project",
+    title,
+    enabled: true,
+    schedule: daily,
+    lastRunStatus: "never",
+    nextRunAt: null,
+    lastRunAt: null,
+    ...rest,
+  });
+  const agendaTasks = () => [
+    routine("later", "Quarterly review", { nextRunAt: at(30 * DAY) }),
+    routine("manual", "Research brief", { schedule: { type: "manual" } }),
+    routine("week", "Weekly brief", { nextRunAt: at(3 * DAY), threadId: "week-thread" }),
+    routine("today", "Morning briefing", {
+      nextRunAt: at(10),
+      lastRunAt: at(0),
+      lastRunStatus: "succeeded",
+    }),
+    routine("failed", "Email triage", {
+      nextRunAt: at(3 * DAY),
+      lastRunAt: at(-3 * DAY),
+      lastRunStatus: "failed",
+      lastRunError: "The mailbox did not answer.",
+    }),
+  ];
+  const groups = (scope: ParentNode = container) =>
+    [...scope.querySelectorAll<HTMLElement>("[data-agenda-group]")].map((group) => [
+      group.dataset.agendaGroup,
+      group.querySelector(".sws-routines-summary")?.textContent,
+      [...group.querySelectorAll("li.sws-routine h3")].map((title) => title.textContent),
+    ]);
+  const row = (id: string) => container.querySelector<HTMLElement>(`li[data-routine-id="${id}"]`)!;
+  const rowButton = (id: string, text: string) =>
+    [...row(id).querySelectorAll("button")].find(
+      (b) => b.textContent === text || b.getAttribute("aria-label") === text,
+    )!;
+  const groupOf = (id: string) =>
+    row(id).closest<HTMLElement>("[data-agenda-group]")?.dataset.agendaGroup;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    state.tasks = agendaTasks();
+    openThread.mockClear();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("groups rows as To check, Today, This week and Later, with no block for an empty group (AC-04)", async () => {
+    await render(true, false, true);
+    expect(container.querySelector("h2")?.textContent).toBe("Agenda");
+    expect(groups()).toEqual([
+      ["check", "To check", ["Email triage"]],
+      ["today", "Today", ["Morning briefing"]],
+      ["week", "This week", ["Weekly brief"]],
+      ["later", "Later and repeats", ["Quarterly review", "Research brief"]],
+    ]);
+    // Each list is named by its group.
+    for (const group of container.querySelectorAll("[data-agenda-group]")) {
+      const list = group.querySelector("ul.sws-routines-list")!;
+      expect(document.getElementById(list.getAttribute("aria-labelledby")!)?.textContent).toBe(
+        group.querySelector(".sws-routines-summary")?.textContent,
+      );
+    }
+    state.tasks = agendaTasks().filter((task) => task.id === "week" || task.id === "manual");
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render(true, false, true);
+    expect(groups().map(([id]) => id)).toEqual(["week", "later"]);
+  });
+  it("keeps one flat list named Routines outside the personal assistant (AC-04)", async () => {
+    await render();
+    expect(container.querySelector("h2")?.textContent).toBe("Routines");
+    expect(container.querySelector("[data-agenda-group]")).toBeNull();
+    expect(container.querySelectorAll("ul.sws-routines-list")).toHaveLength(1);
+    expect(
+      [...container.querySelectorAll("li.sws-routine h3")].map((title) => title.textContent),
+    ).toEqual([
+      "Quarterly review",
+      "Research brief",
+      "Weekly brief",
+      "Morning briefing",
+      "Email triage",
+    ]);
+    expect(container.textContent).not.toContain("Agenda");
+    expect(container.textContent).not.toContain("To check");
+  });
+  it("groups a linked copy's own list the same way and acts on this machine (AC-04)", async () => {
+    const linked = (environmentId: string, projectId: string, active: boolean) => ({
+      environmentId,
+      id: projectId,
+      workspaceSettings: {
+        logicalProject: { id: "percy", title: "Persi", coordinatorId: "c", members: [] },
+        coordinatorBinding: { epoch: 3, state: active ? "active" : "transferred" },
+      },
+    });
+    state.projects = [linked("host", "project", false), linked("ministorm", "remote", true)];
+    state.tasks = [
+      routine("briefing", "Morning briefing", {
+        projectId: "remote",
+        ownThread: true,
+        nextRunAt: at(10),
+      }),
+      routine("hook", "Deploy hook", { ownThread: true, schedule: { type: "webhook" } }),
+      routine("ci", "CI wake", {
+        threadId: "worker-thread",
+        nextRunAt: at(3 * DAY),
+        lastRunStatus: "failed",
+      }),
+    ];
+    await render(true, false, true);
+    const here = container.querySelector<HTMLElement>('[data-routine-group="here"]')!;
+    expect(groups(here)).toEqual([
+      ["check", "To check", ["CI wake"]],
+      ["later", "Later and repeats", ["Deploy hook"]],
+    ]);
+    const main = [...container.querySelectorAll<HTMLElement>("[data-agenda-group]")].filter(
+      (group) => !here.contains(group),
+    );
+    expect(main.map((group) => group.dataset.agendaGroup)).toEqual(["today"]);
+    await act(async () => rowButton("ci", "Run now").click());
+    await act(async () => rowButton("briefing", "Run now").click());
+    await act(async () => rowButton("ci", "Pause").click());
+    expect(state.run.mock.calls.map(([call]) => [call.environmentId, call.input.id])).toEqual([
+      ["host", "ci"],
+      ["ministorm", "briefing"],
+    ]);
+    expect(state.toggle.mock.calls[0]![0]).toMatchObject({
+      environmentId: "host",
+      input: { id: "ci", enabled: false },
+    });
+    await act(async () => rowButton("ci", "Open thread").click());
+    expect(openThread).toHaveBeenCalledWith("worker-thread", "host");
+  });
+  it("runs, pauses, enables and opens the thread of the row it sits on (AC-05)", async () => {
+    state.tasks = [...agendaTasks(), routine("paused", "Paused digest", { enabled: false })];
+    await render(true, false, true);
+    await act(async () => rowButton("week", "Run now").click());
+    await act(async () => rowButton("today", "Pause").click());
+    await act(async () => rowButton("paused", "Enable").click());
+    await act(async () => rowButton("week", "Open thread").click());
+    expect(state.run.mock.calls.map(([call]) => [call.environmentId, call.input.id])).toEqual([
+      ["host", "week"],
+    ]);
+    expect(
+      state.toggle.mock.calls.map(([call]) => [
+        call.environmentId,
+        call.input.id,
+        call.input.enabled,
+      ]),
+    ).toEqual([
+      ["host", "today", false],
+      ["host", "paused", true],
+    ]);
+    expect(openThread.mock.calls).toEqual([["week-thread", "host"]]);
+    // Only the routine with a thread offers it; one run by hand has nothing to pause.
+    expect(container.querySelectorAll("[data-routine-thread]")).toHaveLength(1);
+    expect(rowButton("today", "Open thread")).toBeUndefined();
+    expect(rowButton("manual", "Pause")).toBeUndefined();
+    expect(container.textContent).toContain("Start from a template");
+  });
+  it("moves a run with an unknown outcome to To check and keeps focus on its button (AC-06)", async () => {
+    state.run.mockResolvedValueOnce({
+      _tag: "Failure",
+      error: Object.assign(new Error("Check its thread first"), { reason: "run_outcome_unknown" }),
+    });
+    await render(true, false, true);
+    expect(groupOf("week")).toBe("week");
+    const run = rowButton("week", "Run now");
+    run.focus();
+    await act(async () => run.click());
+    expect(groupOf("week")).toBe("check");
+    // The unknown-outcome row leads the group, with its notice.
+    expect(groups()[0]).toEqual(["check", "To check", ["Weekly brief", "Email triage"]]);
+    expect(row("week").textContent).toContain("previous run may still be working");
+    expect(rowButton("week", "I checked the previous run; start a new run")).toBeDefined();
+    expect(run.isConnected).toBe(false);
+    expect(document.activeElement).toBe(rowButton("week", "Run now"));
+    // Confirming starts a new run; the row goes back to This week and keeps focus.
+    const confirm = rowButton("week", "I checked the previous run; start a new run");
+    confirm.focus();
+    await act(async () => confirm.click());
+    expect(state.run).toHaveBeenCalledTimes(2);
+    expect(groupOf("week")).toBe("week");
+    expect(document.activeElement).toBe(rowButton("week", "Run now"));
+  });
+  it("keeps focus on the row's button when Pause moves it to another group (AC-06)", async () => {
+    state.toggle.mockImplementation(
+      async ({ input }: { input: { id: string; enabled: boolean } }) => {
+        state.tasks = state.tasks.map((task) =>
+          task.id === input.id ? { ...task, enabled: input.enabled } : task,
+        );
+        return { _tag: "Success" };
+      },
+    );
+    await render(true, false, true);
+    const pause = rowButton("week", "Pause");
+    pause.focus();
+    await act(async () => pause.click());
+    expect(groupOf("week")).toBe("later");
+    expect(pause.isConnected).toBe(false);
+    expect(document.activeElement).toBe(rowButton("week", "Enable"));
+    // Enabling moves it back, and focus follows again.
+    await act(async () => rowButton("week", "Enable").click());
+    expect(groupOf("week")).toBe("week");
+    expect(document.activeElement).toBe(rowButton("week", "Pause"));
+  });
+  it("does not pull focus back once the person has moved on (AC-06)", async () => {
+    let finish!: (value: { _tag: string; error: Error }) => void;
+    state.run.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await render(true, false, true);
+    const run = rowButton("week", "Run now");
+    run.focus();
+    await act(async () => run.click());
+    const elsewhere = container.querySelector<HTMLButtonElement>("button.sws-routine-template")!;
+    elsewhere.focus();
+    await act(async () =>
+      finish({
+        _tag: "Failure",
+        error: Object.assign(new Error("Check its thread first"), {
+          reason: "run_outcome_unknown",
+        }),
+      }),
+    );
+    expect(groupOf("week")).toBe("check");
+    expect(document.activeElement).toBe(elsewhere);
+  });
+  it("shows Next and Last ran together on the agenda, Next only elsewhere (AC-07)", async () => {
+    await render(true, false, true);
+    const times = (id: string) =>
+      [...row(id).querySelectorAll(".sws-routine-meta span")]
+        .map((span) => span.textContent ?? "")
+        .filter((text) => /^(Next|Last ran) /.test(text))
+        .map((text) =>
+          text
+            .split(" ")
+            .slice(0, text.startsWith("Last") ? 2 : 1)
+            .join(" "),
+        );
+    expect(times("today")).toEqual(["Next", "Last ran"]);
+    expect(times("failed")).toEqual(["Next", "Last ran"]);
+    expect(times("week")).toEqual(["Next"]);
+    expect(row("today").querySelectorAll("time")).toHaveLength(2);
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render();
+    expect(times("today")).toEqual(["Next"]);
+    expect(times("failed")).toEqual(["Next"]);
+  });
+});
