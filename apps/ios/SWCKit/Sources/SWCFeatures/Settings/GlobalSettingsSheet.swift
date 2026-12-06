@@ -316,7 +316,7 @@ struct VoiceSettingsCard: View {
   var spend: VoiceSpend?
 
   var body: some View {
-    GroupedCard(label: "Voice", footer: VoiceSettings.consentLine) {
+    GroupedCard(label: "Voice", footer: VoiceSettings.gptLiveReady ? VoiceSettings.consentLine : "\(VoiceSettings.consentLine) \(VoiceSettings.notYetLine)") {
       WeaveRow("Engine", stacksTrailing: true) {
         WeaveRowSymbol("waveform")
       } trailing: {
@@ -336,13 +336,20 @@ struct VoiceSettingsCard: View {
           .frame(minHeight: WeaveSize.minTap)
           .contentShape(Rectangle())
         }
+        .disabled(!VoiceSettings.gptLiveReady)
         .accessibilityLabel("Voice engine, \(settings.engine.label)")
         .accessibilityIdentifier("settings.voice.engine")
       }
       WeaveRow("GPT-Live spend", subtitle: spend?.label ?? VoiceSettings.noSpend, symbol: "dollarsign.circle")
         .accessibilityIdentifier("settings.voice.spend")
-      WeaveToggleRow("Talk while locked", subtitle: VoiceSettings.lockedSubtitle, symbol: "lock", isOn: $settings.worksWhenLocked)
-        .accessibilityIdentifier("settings.voice.locked")
+      WeaveToggleRow(
+        "Talk while locked",
+        subtitle: VoiceSettings.lockedSubtitle,
+        symbol: "lock",
+        isOn: VoiceSettings.lockedPhoneReady ? $settings.worksWhenLocked : .constant(false)
+      )
+      .disabled(!VoiceSettings.lockedPhoneReady)
+      .accessibilityIdentifier("settings.voice.locked")
     }
   }
 }
