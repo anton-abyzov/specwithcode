@@ -249,6 +249,15 @@ const runChild = (script: string, env: Record<string, string>) =>
     child.once("exit", (code, signal) => resolve({ code, signal, ms: Date.now() - startedAt }));
   });
 
+/** The files in a folder once it has any, or none after `limitMs`. */
+const filesWithin = async (dir: string, limitMs: number): Promise<ReadonlyArray<string>> => {
+  for (const from = Date.now(); ;) {
+    const names = NodeFS.existsSync(dir) ? NodeFS.readdirSync(dir) : [];
+    if (names.length > 0 || Date.now() - from > limitMs) return names;
+    await new Promise((done) => setTimeout(done, 100));
+  }
+};
+
 const CHILD = `
 const { spawn } = require("node:child_process");
 const command = JSON.parse(process.env.DEADLINE_COMMAND);
@@ -282,14 +291,58 @@ describe.skipIf(!posix)("exit deadline helper", () => {
     expect(result.ms).toBeLessThan(10_000);
     const records = readServerLifecycleSync(logsDir);
     expect(records).toMatchObject([{ kind: "forced-exit", role: "server", reason: "exit" }]);
-    // macOS: the stacks of the process that would not exit were written first.
+    // macOS: the stacks of the process that would not exit are written, before
+    // it is ended or (on a loaded machine) a moment after.
     if (NodeFS.existsSync("/usr/bin/sample")) {
-      const samples = NodeFS.readdirSync(samplesDir);
+      const samples = await filesWithin(samplesDir, 15_000);
       expect(samples).toHaveLength(1);
       expect(samples[0]).toMatch(/^\d{4}-\d{2}-\d{2}T[\d-]+Z-exit-\d+\.sample\.txt$/);
       expect(NodeFS.statSync(NodePath.join(samplesDir, samples[0] ?? "")).size).toBeGreaterThan(0);
     }
-  }, 20_000);
+  }, 30_000);
+
+  it("ends the process on time when the sampler is slow, and still keeps its sample", async () => {
+    const logsDir = scratch();
+    const samplesDir = NodePath.join(logsDir, "stalls");
+    // A sampler that needs longer than the three seconds the process waits for it,
+    // as the real one does on a loaded machine. Its report goes to the path after `-file`.
+    const sampler = NodePath.join(logsDir, "slow-sampler.sh");
+    NodeFS.writeFileSync(
+      sampler,
+      [
+        "#!/bin/sh",
+        'while [ "$#" -gt 1 ]; do [ "$1" = "-file" ] && out=$2; shift; done',
+        "sleep 6",
+        'printf "sampled late\\n" > "$out"',
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    const command = exitDeadlineCommand({
+      pid: 0,
+      seconds: 1,
+      lifecyclePath: serverLifecyclePath(logsDir),
+      reason: "exit",
+      samplesDir,
+      sampler,
+    });
+    const args = command.args.map((arg, index) => (index === 3 ? "__PID__" : arg));
+
+    const result = await runChild(CHILD, {
+      DEADLINE_COMMAND: JSON.stringify({ file: command.file, args }),
+      HANG: "1",
+    });
+
+    // Ended after the deadline and the three seconds, not after the sampler's six.
+    expect(result.signal).toBe("SIGKILL");
+    expect(result.ms).toBeLessThan(5_900);
+    expect(readServerLifecycleSync(logsDir)).toMatchObject([{ kind: "forced-exit" }]);
+    expect(NodeFS.readdirSync(samplesDir)).toEqual([]);
+    const samples = await filesWithin(samplesDir, 10_000);
+    expect(samples).toHaveLength(1);
+    expect(NodeFS.readFileSync(NodePath.join(samplesDir, samples[0] ?? ""), "utf8")).toBe(
+      "sampled late\n",
+    );
+  }, 30_000);
 
   it("leaves a process that exits by itself alone", async () => {
     const logsDir = scratch();
