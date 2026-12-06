@@ -537,6 +537,21 @@ export function StorageSettingsPanel() {
           <AppFolderUsage />
           <RoomierVolumeAdvice />
           <SettingsRow
+            title={tx("Delete merged scratch clones")}
+            status={ruleStatus("removeMergedClones")}
+            mixed={ruleMixed("removeMergedClones")}
+            description="Remove unused scratch clones whose commits are already on the default branch or in a merged pull request."
+            serverScoped
+            control={
+              <Switch
+                aria-label={tx("Delete merged scratch clones")}
+                mixed={ruleMixed("removeMergedClones")}
+                checked={!ruleMixed("removeMergedClones") && settings.removeMergedClones}
+                onCheckedChange={(removeMergedClones) => update({ removeMergedClones })}
+              />
+            }
+          />
+          <SettingsRow
             title={tx("Warn when the app folder is large")}
             status={ruleStatus("homeSizeWarningGb")}
             mixed={ruleMixed("homeSizeWarningGb")}

@@ -30,7 +30,10 @@ import {
   formatStudioThreadLink,
   parseStudioThreadTarget,
 } from "@specweave-studio/shared/studioThreadLinks";
-import type { StudioFleetRemoteWorker } from "@specweave-studio/contracts/studioFleet";
+import type {
+  StudioFleetProjectRemoteWorkers,
+  StudioFleetRemoteWorker,
+} from "@specweave-studio/contracts/studioFleet";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -77,7 +80,8 @@ export { readProviderUsage } from "./remoteWorkerProbe.ts";
 import { remoteRepositoryBrief } from "./remoteRepositories.ts";
 import * as ProjectWorkspaceService from "../project/ProjectWorkspaceService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
-import { afterHandoffRunEnded, owesResult } from "./handoffDelivery.ts";
+import { afterHandoffRunEnded } from "./handoffDelivery.ts";
+import { describeRemoteWorker } from "./remoteWorkerDescription.ts";
 import * as RemoteWorkerStore from "./RemoteWorkerStore.ts";
 import * as WorkerEpochStore from "./WorkerEpochStore.ts";
 import {
@@ -316,6 +320,10 @@ export interface RemoteWorkersShape {
   readonly workersForProject: (
     projectId: ProjectId,
   ) => Effect.Effect<ReadonlyArray<StudioFleetRemoteWorker>>;
+  readonly workersForProjects: (
+    projectIds: ReadonlyArray<ProjectId>,
+  ) => Effect.Effect<ReadonlyArray<StudioFleetProjectRemoteWorkers>>;
+  /** Configured machines' names by environment id, for naming a delegation path. */
   readonly machineLabels: Effect.Effect<ReadonlyMap<string, string>>;
   readonly cachedMachineFacts?: Effect.Effect<ReadonlyMap<string, CachedMachineFacts>>;
   readonly localMachineFacts?: Effect.Effect<CachedMachineFacts>;
@@ -362,6 +370,8 @@ const disabled: RemoteWorkersShape = {
   launchedBy: () => Effect.succeed(false),
   coordinatorWorkerMachine: () => Effect.succeed(null),
   workersForProject: () => Effect.succeed([]),
+  workersForProjects: (projectIds) =>
+    Effect.succeed(projectIds.map((projectId) => ({ projectId, workers: [] }))),
   machineLabels: Effect.succeed(new Map()),
   cachedMachineFacts: Effect.succeed(new Map()),
   localMachineFacts: Effect.succeed({}),
@@ -1401,56 +1411,46 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => null),
     );
 
-  const workersForProject: RemoteWorkersShape["workersForProject"] = (projectId) =>
+  const workersForProjects: RemoteWorkersShape["workersForProjects"] = (projectIds) =>
     Effect.gen(function* () {
       const rows = yield* store.list.pipe(Effect.orElseSucceed(() => []));
       const configured = yield* machines.pipe(Effect.orElseSucceed(() => []));
       // A handed-off thread that came back runs on this machine.
       const here = yield* environment.getDescriptor;
-      const relevant = rows
+      const byProject = new Map<string, Array<RemoteWorkerStore.RemoteWorkerRecord>>();
+      for (const projectId of projectIds) byProject.set(projectId, []);
+      for (const row of rows) {
+        const relevant = byProject.get(row.projectId);
         // A project's list names the thread that started each worker; a client's have none.
-        .filter(
-          (row) =>
-            row.projectId === projectId &&
-            row.state !== "disposed" &&
-            RemoteWorkerStore.launcherOf(row).kind === "thread",
+        if (
+          relevant &&
+          row.state !== "disposed" &&
+          RemoteWorkerStore.launcherOf(row).kind === "thread"
         )
-        .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt))
-        .slice(0, 50);
-      return yield* Effect.forEach(relevant, (row) =>
-        Effect.map(follower.reachable(row.machineId), (reachable) => ({
-          id: row.id,
-          machineId: row.machineId,
-          machineLabel:
+          relevant.push(row);
+      }
+      const describeWorker = (row: RemoteWorkerStore.RemoteWorkerRecord) =>
+        Effect.map(follower.reachable(row.machineId), (reachable) => {
+          const machineLabel =
             configured.find((machine) => machine.id === row.machineId)?.label ??
-            (row.machineId === here.environmentId ? here.label : row.machineId),
-          environmentId: EnvironmentId.make(row.environmentId),
-          callerThreadId: ThreadId.make(row.callerThreadId),
-          remoteThreadId: row.remoteThreadId === null ? null : ThreadId.make(row.remoteThreadId),
-          threadRef:
-            row.remoteThreadId === null
-              ? null
-              : formatStudioThreadHref(row.remoteThreadId, row.environmentId),
-          title: row.title,
-          state: row.state,
-          lastStatus: row.lastStatus,
-          reachable,
-          updatedAt: row.updatedAt as StudioFleetRemoteWorker["updatedAt"],
-          // An adopted worker started in the replaced coordinator's conversation, not this one.
-          ...(row.adoptedFrom
-            ? {}
-            : { launchedAt: row.launchStartedAt as StudioFleetRemoteWorker["updatedAt"] }),
-          ...(row.runtimeMode === undefined ? {} : { runtimeMode: row.runtimeMode }),
-          ...(row.loweredFrom === undefined ? {} : { loweredFrom: row.loweredFrom }),
-          ...(owesResult(row) && row.handoff.awaiting !== undefined
-            ? {
-                awaiting:
-                  row.handoff.awaiting === "continuation" ? ("handoff" as const) : ("run" as const),
-              }
-            : {}),
-        })),
+            (row.machineId === here.environmentId ? here.label : row.machineId);
+          return describeRemoteWorker(row, machineLabel, reachable);
+        });
+      return yield* Effect.forEach(projectIds, (projectId) =>
+        Effect.map(
+          Effect.forEach(
+            (byProject.get(projectId) ?? [])
+              .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+              .slice(0, 50),
+            describeWorker,
+          ),
+          (workers) => ({ projectId, workers }),
+        ),
       );
     });
+
+  const workersForProject: RemoteWorkersShape["workersForProject"] = (projectId) =>
+    Effect.map(workersForProjects([projectId]), ([project]) => project?.workers ?? []);
 
   const machineLabels: RemoteWorkersShape["machineLabels"] = machines.pipe(
     Effect.map(
@@ -1487,6 +1487,7 @@ const make = Effect.gen(function* () {
     launchedBy,
     coordinatorWorkerMachine,
     workersForProject,
+    workersForProjects,
   } satisfies RemoteWorkersShape;
 });
 

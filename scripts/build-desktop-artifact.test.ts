@@ -1656,10 +1656,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         assert.include(primaryProbe.args[3], "FileFinder.create");
         assert.equal(
           primaryProbe.args[4],
-          path.join(
-            fixture.packagedAppDir,
-            "resources/server.asar/node_modules/@ff-labs/fff-node/dist/src/index.js",
-          ),
+          path.join(fixture.packagedAppDir, "resources/server.asar"),
         );
         assert.equal(primaryProbe.options.cwd, fixture.packagedAppDir);
         assert.equal(primaryProbe.options.env?.NODE_PATH, "");
