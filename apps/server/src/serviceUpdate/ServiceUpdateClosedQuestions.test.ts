@@ -379,3 +379,33 @@ it.effect("pendingIfReadable distinguishes a missing file from corrupt or unread
     }),
   ),
 );
+
+it.effect(
+  "snapshotIfReadable changes fingerprint across a full record and markReopened cycle",
+  () =>
+    withStore(({ recordPath, store }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const before = Option.getOrThrow(yield* store.snapshotIfReadable!);
+        assert.deepEqual(before.pending, []);
+
+        assert.isTrue(yield* store.record([entry("q1")]));
+        const recorded = Option.getOrThrow(yield* store.snapshotIfReadable!);
+        assert.deepEqual(
+          recorded.pending.map((pending) => pending.requestId),
+          ["q1"],
+        );
+        assert.notEqual(recorded.fingerprint, before.fingerprint);
+
+        assert.isTrue(yield* store.markReopened([{ requestId: "q1", by: "card" }]));
+        const after = Option.getOrThrow(yield* store.snapshotIfReadable!);
+        assert.deepEqual(after.pending, []);
+        assert.notEqual(after.fingerprint, before.fingerprint);
+        assert.notEqual(after.fingerprint, recorded.fingerprint);
+
+        // Unreadable file returns Option.none().
+        yield* fs.writeFileString(recordPath, "{not json");
+        assert.isTrue(Option.isNone(yield* store.snapshotIfReadable!));
+      }),
+    ),
+);
