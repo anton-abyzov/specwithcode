@@ -960,7 +960,10 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     ws1.open();
     ws1.welcome({ keptAgentTabs: [] });
 
-    // 1. Late group title finishing after the 2s bounded wait gets ungrouped on welcome.
+    // 1. Late group title finishing after the 2s bounded wait: tab 80 stays in its own pending
+    //    group (preserved in hello), while tab 84 moved into a separate unnamed user group during
+    //    disconnect is pruned from hello and never ungrouped from the user's group.
+    chrome.tabs.open.push({ id: 84, url: "https://example.com/84", windowId: 1 });
     const origUpdate = chrome.tabGroups.update;
     let finishLateTitle;
     chrome.tabGroups.update = (id, props) =>
@@ -974,17 +977,32 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
         params: [{ tabId: 80 }, "1.3"],
       }),
     });
+    ws1.emit("message", {
+      data: JSON.stringify({
+        id: 11,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: 84 }, "1.3"],
+      }),
+    });
     await tick();
     expect(finishLateTitle).toBeTypeOf("function");
     ws1.serverClose(1006);
+    // While disconnected and tab 80's group title is pending, the user moves tab 84 into a
+    // separate unnamed user group.
+    const userGroupId = await chrome.tabs.group({
+      tabIds: [84],
+      createProperties: { windowId: 1 },
+    });
     await tick(1_500);
     await tick(2_100);
     const ws2 = FakeWebSocket.opened[1];
     expect(ws2).toBeDefined();
     ws2.open();
-    // Tab 80's group naming is still in flight, so hello preserves tab 80 instead of dropping it.
+    // Tab 80's group naming is still in flight, so hello preserves tab 80, while tab 84 (in a
+    // separate unnamed user group) is pruned and stays in its user group.
     const hello2 = ws2.sent.find((m) => m.method === "hello");
     expect(hello2?.params?.agentTabs).toEqual([80]);
+    expect((await chrome.tabs.get(84)).groupId).toBe(userGroupId);
     // Server chooses not to keep tab 80 (e.g. restarted). While delayed cleanup is querying group
     // membership, attach a new tab 83: tab 80 must be ungrouped, but tab 83 must NOT be ungrouped
     // or emit tab_released.

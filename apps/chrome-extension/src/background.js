@@ -482,7 +482,7 @@ async function connect() {
   // group so hello preserves ownership while still pruning closed/ungrouped/moved tabs.
   if (persistedAgentTabs.size > 0) {
     const valid = await filterTabsInOurGroups(chrome, [...persistedAgentTabs], {
-      allowUnnamedGroups: !groupWorkSettled,
+      allowPendingUnnamed: !groupWorkSettled,
     });
     if (run !== generation) return;
     if (valid.length !== persistedAgentTabs.size) {
@@ -634,7 +634,9 @@ async function connect() {
             changed = true;
             rejectedRestored.add(tabId);
             persistedAgentTabs.delete(tabId);
-            currentGroups.remove(tabId);
+            // Tab is no longer in our SpecWithCode group; release ownership without ungrouping
+            // so we never pull a tab out of a user's own tab group.
+            currentGroups.remove(tabId, { ungroup: false });
             currentRelay.detachTab(tabId);
           }
         }
@@ -643,7 +645,7 @@ async function connect() {
       if (keptAgentTabs.length) {
         reconcileDone = waitForPendingGroupWork()
           .then((settled) =>
-            filterTabsInOurGroups(chrome, keptAgentTabs, { allowUnnamedGroups: !settled }),
+            filterTabsInOurGroups(chrome, keptAgentTabs, { allowPendingUnnamed: !settled }),
           )
           .then((stillInGroup) => releaseInvalid(new Set(stillInGroup)))
           .catch(() => releaseInvalid(new Set()))
