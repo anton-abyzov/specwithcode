@@ -1612,9 +1612,6 @@ export const zh: PhraseCatalog = {
   "The SpecWithCode service this app is connected to (version {serverVersion}) is older than Google account support. Update that service to use it.":
     "此应用连接的 SpecWithCode 服务（版本 {serverVersion}）早于 Google 账户支持。请更新该服务以使用此功能。",
   "Your own OAuth client": "你自己的 OAuth 客户端",
-  "{value}In Google Cloud Console, enable the Gmail, Google Calendar and Google Drive APIs, set up the consent screen, then create credentials of type {span} and application type {span2}. Paste its ID and secret here.":
-    "{value}在 Google Cloud Console 中启用 Gmail、Google Calendar 和 Google Drive API，设置同意屏幕，然后创建类型为 {span}、应用类型为 {span2} 的凭据。将其 ID 和密钥粘贴到这里。",
-  "OAuth client ID": "OAuth 客户端 ID",
   "Desktop app": "桌面应用",
   "Google OAuth client ID": "Google OAuth 客户端 ID",
   "Google OAuth client secret": "Google OAuth 客户端密钥",

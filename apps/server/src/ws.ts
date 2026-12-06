@@ -2811,6 +2811,7 @@ const layerWsRpc = (
         [WS_METHODS.googleAccountDisconnect]: (input) => googleAccount.disconnect(input),
         [WS_METHODS.googleAccountRemove]: (_input) => googleAccount.remove,
         [WS_METHODS.googleAccountSetLabel]: (input) => googleAccount.setLabel(input),
+        [WS_METHODS.googleAccountDrivePicker]: (input) => googleAccount.drivePicker(input),
         [WS_METHODS.serverGetTraceDiagnostics]: (_input) =>
           TraceDiagnostics.readTraceDiagnostics({
             traceFilePath: config.serverTracePath,

@@ -1267,6 +1267,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:google-account:set-label",
       tag: WS_METHODS.googleAccountSetLabel,
     }),
+    openGoogleDrivePicker: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:google-account:drive-picker",
+      tag: WS_METHODS.googleAccountDrivePicker,
+    }),
     updateProvider: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:update-provider",
       tag: WS_METHODS.serverUpdateProvider,

@@ -35,6 +35,14 @@ export interface GmailCreateDraftInput {
   readonly messageId: string;
   readonly body: string;
 }
+/** A new message drafted inside SpecWithCode, sent only after the person clicks Send. */
+export interface GmailComposeDraftInput extends AccountChoice {
+  /** Plain addresses, comma separated. */
+  readonly to: string;
+  readonly cc?: string | undefined;
+  readonly subject: string;
+  readonly body: string;
+}
 export interface DriveSearchInput extends AccountChoice {
   readonly text?: string | undefined;
   readonly modifiedAfter?: string | undefined;
@@ -60,6 +68,12 @@ export interface GoogleAccountServiceShape {
   }) => Effect.Effect<GoogleAccountStatus, GoogleAccountError>;
   /** The loopback callback route: finishes sign-in and returns the page to show. */
   readonly callbackPage: (callbackUrl: string) => Effect.Effect<string>;
+  /** A single-use path of the Google Picker page for one account. */
+  readonly drivePicker: (input: {
+    readonly account: string;
+  }) => Effect.Effect<{ readonly path: string }, GoogleAccountError>;
+  /** The Google Picker page for the query of a path drivePicker returned. */
+  readonly drivePickerPage: (query: string) => Effect.Effect<string>;
   readonly setProjectAccess: (
     input: GoogleAccountSetProjectAccessInput,
   ) => Effect.Effect<GoogleAccountStatus, GoogleAccountError>;
@@ -105,6 +119,22 @@ export interface GoogleAccountServiceShape {
       readonly to: string;
       readonly subject: string;
       readonly link: string | null;
+      readonly sent: false;
+    },
+    GoogleAccountError
+  >;
+  /** Drafts a new message inside SpecWithCode; nothing is saved in the mailbox or sent. */
+  readonly gmailComposeDraft: (
+    projectId: ProjectId,
+    input: GmailComposeDraftInput,
+  ) => Effect.Effect<
+    {
+      readonly draftId: string;
+      readonly from: string | null;
+      readonly to: string;
+      readonly cc?: string;
+      readonly subject: string;
+      readonly keptIn: "SpecWithCode";
       readonly sent: false;
     },
     GoogleAccountError

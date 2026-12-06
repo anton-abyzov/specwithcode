@@ -1653,9 +1653,6 @@ export const ko: PhraseCatalog = {
   "The SpecWithCode service this app is connected to (version {serverVersion}) is older than Google account support. Update that service to use it.":
     "이 앱이 연결된 SpecWithCode 서비스(버전 {serverVersion})는 Google 계정 지원 이전 버전입니다. 사용하려면 해당 서비스를 업데이트하세요.",
   "Your own OAuth client": "자체 OAuth 클라이언트",
-  "{value}In Google Cloud Console, enable the Gmail, Google Calendar and Google Drive APIs, set up the consent screen, then create credentials of type {span} and application type {span2}. Paste its ID and secret here.":
-    "{value}Google Cloud Console에서 Gmail, Google Calendar, Google Drive API를 사용 설정하고 동의 화면을 설정한 뒤, 유형이 {span}이고 애플리케이션 유형이 {span2}인 사용자 인증 정보를 만드세요. 그 ID와 비밀번호를 여기에 붙여 넣으세요.",
-  "OAuth client ID": "OAuth 클라이언트 ID",
   "Desktop app": "데스크톱 앱",
   "Google OAuth client ID": "Google OAuth 클라이언트 ID",
   "Google OAuth client secret": "Google OAuth 클라이언트 비밀번호",

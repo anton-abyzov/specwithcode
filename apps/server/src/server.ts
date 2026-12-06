@@ -1243,6 +1243,7 @@ const layerMakeRoutes = Layer.mergeAll(
     WindowVouchHttp.routeLayer,
     GitHubCredentialRoute.routeLayer,
     GoogleOAuthRoute.layer,
+    GoogleOAuthRoute.pickerLayer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     ScreenShareHttp.routeLayer,
