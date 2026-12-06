@@ -1,6 +1,6 @@
 # SpecWithCode for Android
 
-Native Android app, written in Kotlin with Jetpack Compose (Material 3). It replaces the Expo app in `apps/mobile` on Android: package `com.specwithcode.android`, versionCode 4, versionName 0.2.2, minSdk 26, target and compile SDK 36.
+Native Android app, written in Kotlin with Jetpack Compose (Material 3). It replaces the Expo app in `apps/mobile` on Android: package `com.specwithcode.android`, versionCode 4 and versionName 0.2.2 by default (`-PswcVersionCode`, `-PswcVersionName`), minSdk 26, target and compile SDK 36.
 
 The protocol is described in [docs/PROTOCOL.md](docs/PROTOCOL.md). The module layout follows the iOS app in `apps/ios/SWCKit`.
 
@@ -56,7 +56,7 @@ Nothing in the build starts or stops a server. To try the live engine end to end
 
 ```sh
 ./gradlew :app:bundleRelease                         # app/build/outputs/bundle/release/app-release.aab
-./gradlew :app:bundleRelease -PswcVersionCode=5      # override versionCode (default 4)
+./gradlew :app:bundleRelease -PswcVersionName=1.0.0 -PswcVersionCode=5   # release version (defaults 0.2.2 and 4)
 ```
 
 Release builds are minified with R8 and shrink resources; the keep rules are in `app/proguard-rules.pro` and the mapping file lands in `app/build/outputs/mapping/release/mapping.txt`.
@@ -69,7 +69,7 @@ Instrumented tests run through the AndroidX Test Orchestrator with `clearPackage
 
 ### CI and Play listing
 
-`.github/workflows/android.yml` runs `test`, `:app:lintDebug`, `:app:assembleDebug` and an unsigned `:app:bundleRelease` on Ubuntu with JDK 21, then the smoke UI test on API 34 and 35 x86_64 emulators. Play Store text lives in `play/listing/en-US/` (title, short and full description, release notes per version); paste it into Play Console.
+`.github/workflows/android.yml` runs `test`, `:app:lintDebug`, `:app:assembleDebug` and `:app:bundleRelease` on Ubuntu with JDK 21, then the smoke UI test on API 34 and 35 x86_64 emulators. That bundle is unsigned; a signed one comes only from a manual run on `main` in the protected `android-release` environment, and nothing is uploaded. The Play listing (text, screenshots, feature graphic), the data safety answers and the release steps only the owner can take are in `play/` and `docs/RELEASE.md`.
 
 ## Layout
 

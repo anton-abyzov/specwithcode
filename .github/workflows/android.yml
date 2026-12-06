@@ -11,6 +11,16 @@ on:
     paths:
       - apps/android/**
       - .github/workflows/android.yml
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: versionName for the signed release bundle (blank keeps the build default)
+        required: false
+        default: ""
+      version_code:
+        description: versionCode for the signed release bundle (blank keeps the build default)
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -24,7 +34,7 @@ defaults:
     working-directory: apps/android
 
 env:
-  # CI never has the upload key, so release builds are unsigned.
+  # Builds are unsigned; only the release-bundle job signs, with the android-release environment.
   SWC_ANDROID_SIGNING_PROPERTIES: /nonexistent/specwithcode-android-upload.properties
   GRADLE_OPTS: -Dorg.gradle.daemon=false
 
@@ -57,6 +67,7 @@ jobs:
       - name: Debug APK
         run: ./gradlew --console=plain :app:assembleDebug
 
+      # Always unsigned here; the signed bundle comes only from the release-bundle job below.
       - name: Release bundle (unsigned)
         run: ./gradlew --console=plain :app:bundleRelease
 
@@ -81,6 +92,72 @@ jobs:
             apps/android/app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
           retention-days: 14
+
+
+  # A signed bundle for Google Play, only from a manual run on main. The upload key lives in the
+  # android-release environment's secrets, not the repository's, so a workflow changed on a branch
+  # never reaches it; restrict that environment to main (and add required reviewers) in the
+  # repository settings. Nothing is uploaded; apps/android/docs/RELEASE.md has the steps.
+  release-bundle:
+    name: Signed release bundle
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: android-release
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Java
+        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
+
+      - name: Signed bundle
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          SWC_VERSION_NAME: ${{ inputs.version_name }}
+          SWC_VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          if [ -z "$UPLOAD_KEYSTORE_BASE64" ] || [ -z "$UPLOAD_STORE_PASSWORD" ] || [ -z "$UPLOAD_KEY_ALIAS" ] || [ -z "$UPLOAD_KEY_PASSWORD" ]; then
+            echo "::error::The android-release environment needs all four ANDROID_UPLOAD_* secrets."
+            exit 1
+          fi
+          key_dir="$RUNNER_TEMP/specwithcode-upload-key"
+          mkdir -p "$key_dir"
+          chmod 700 "$key_dir"
+          trap 'rm -rf "$key_dir"' EXIT
+          printf '%s' "$UPLOAD_KEYSTORE_BASE64" | base64 -d > "$key_dir/upload.jks"
+          chmod 600 "$key_dir/upload.jks"
+          # Escaped as java.util.Properties reads them; the passwords come from the environment.
+          python3 scripts/write-signing-properties.py "$key_dir/upload.jks" "$key_dir/upload.properties"
+          SWC_ANDROID_SIGNING_PROPERTIES="$key_dir/upload.properties" ./gradlew --console=plain :app:bundleRelease
+          if ! jarsigner -verify app/build/outputs/bundle/release/app-release.aab | grep -q "jar verified"; then
+            echo "::error::The release bundle is not signed."
+            exit 1
+          fi
+
+      - name: Upload signed bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-release-bundle
+          path: |
+            apps/android/app/build/outputs/bundle/release/app-release.aab
+            apps/android/app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 30
 
   smoke:
     name: Smoke test on emulator (API ${{ matrix.api-level }})
