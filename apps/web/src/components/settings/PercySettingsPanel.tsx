@@ -47,7 +47,7 @@ function DictationShortcutLink() {
   );
 }
 
-/** Percy: what the assistant can do, hear and reach on this account and machine. */
+/** Persi: what the assistant can do, hear and reach on this account and machine. */
 export function PercySettingsPanel() {
   return (
     <SettingsCompactDescriptions>
@@ -62,7 +62,7 @@ export function PercySettingsPanel() {
           <PercyVoiceRows />
           {canHostVoiceCall() ? <DictationShortcutLink /> : null}
           {/*
-           * Room for, in this order: Talk to (Percy or a coordinator), Engine
+           * Room for, in this order: Talk to (Persi or a coordinator), Engine
            * (Built-in, GPT-Live, Gemini Live), its API key (kept on the machine,
            * never shown again), monthly spend limit ($10 default), Speak replies
            * (Short or Full) and Locked iPhone (off by default). Approvals stay a
@@ -78,7 +78,7 @@ export function PercySettingsPanel() {
           {/* Room for the photo-approval setting (decision_percy_front_door). */}
           <SettingsRow
             title="Photo approval"
-            description="Whether photos you send Percy need your approval will be set here."
+            description="Whether photos you send Persi need your approval will be set here."
           />
         </SettingsSection>
       </SettingsPageContainer>

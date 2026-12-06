@@ -27,7 +27,7 @@ extension LiveEngine {
     }
   }
 
-  /// Saves the machine's Percy switch and its machine names when they change,
+  /// Saves the machine's Persi switch and its machine names when they change,
   /// for the next cold start.
   func rememberSettings(_ entry: MachineEntry) {
     guard let settings = entry.settings else { return }

@@ -45,7 +45,7 @@ const assistants = [
     id: "p-m4",
     environmentId: "env-m4",
     createdAt: "2026-10-20T00:00:00.000Z",
-    title: "Percy",
+    title: "Persi",
     machine: "m4",
     waiting: 2,
   },
@@ -88,7 +88,7 @@ function Setup() {
       data-icon={after ? icon.name : bell.name}
       data-color={after ? icon.color : bell.color}
     >
-      <div className="border-b px-4 py-3 text-sm text-muted-foreground">Percy</div>
+      <div className="border-b px-4 py-3 text-sm text-muted-foreground">Persi</div>
       <ProjectCreationPreview
         kind="personal"
         name=""

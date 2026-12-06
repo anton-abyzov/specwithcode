@@ -544,13 +544,13 @@ describe("linked personal assistant seat selection", () => {
   };
   const logical = {
     id: "personal:percy",
-    title: "Percy",
+    title: "Persi",
     coordinatorId: "coordinator:percy",
     members: [m4Ref, m5Ref],
   };
   const m4Seat = makeProject("percy-m4", "/m4/percy", {
     environmentId: EnvironmentId.make("env-m4"),
-    title: "Percy",
+    title: "Persi",
     createdAt: "2026-11-01T00:00:00.000Z",
     workspaceSettings: {
       ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
@@ -561,7 +561,7 @@ describe("linked personal assistant seat selection", () => {
   });
   const m5Seat = makeProject("percy-m5", "/m5/percy", {
     environmentId: EnvironmentId.make("env-m5"),
-    title: "Percy",
+    title: "Persi",
     createdAt: "2026-11-02T00:00:00.000Z",
     workspaceSettings: {
       ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,

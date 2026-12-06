@@ -265,7 +265,7 @@ private fun RowScope.ComposerControls(ui: ChatUi, onSheet: (ChatSheet) -> Unit) 
     ui.increment?.let { progress ->
         IncrementPill(progress.settledCount, progress.tasks.size, onClick = { onSheet(ChatSheet.Increment) })
     }
-    // A coordinator or Percy chat shows its model; changing it saves the project's coordinator model.
+    // A coordinator or Persi chat shows its model; changing it saves the project's coordinator model.
     ui.chat.coordinatorModel?.takeIf { ui.composer == null }?.let { name ->
         CoordinatorModelChip(name, canChoose = ui.chat.canEditCoordinatorModel && ui.chat.machineOnline) { onSheet(ChatSheet.CoordinatorModel) }
     }

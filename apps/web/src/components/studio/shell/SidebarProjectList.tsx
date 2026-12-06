@@ -554,7 +554,7 @@ export function ProjectRow(props: {
   attentionComplete?: boolean | undefined;
   current: boolean;
   hint?: string | undefined;
-  /** Shown in place of the name, such as "Percy on Laptop"; renaming still edits the real name. */
+  /** Shown in place of the name, such as "Persi on Laptop"; renaming still edits the real name. */
   label?: string | undefined;
   linkSuggestion?: ProjectLinkSuggestion | undefined;
   onOpen: () => void;
@@ -618,7 +618,7 @@ export function ProjectRow(props: {
       ? coordinatorMachineKey(props.displayedProject)
       : undefined,
   );
-  // A linked Percy never returns to a machine this window has not loaded.
+  // A linked Persi never returns to a machine this window has not loaded.
   const returnSearch = assistantReturnSearch(
     rememberedSearch,
     group.memberProjects,
@@ -628,7 +628,7 @@ export function ProjectRow(props: {
   const displayName = displayNameOf(group, props.displayedProject);
   const personal = isPersonalGroup(group);
   const nickname = useMachineNicknames();
-  // The linked Percy is one assistant: its row names no machine (1448 AC-11).
+  // The linked Persi is one assistant: its row names no machine (1448 AC-11).
   const copiesText = personal
     ? null
     : copyRolesSummary(

@@ -203,7 +203,7 @@ export function ProjectWorkspaceSettings({
     !project.workspaceSettings?.logicalProject ||
     project.workspaceSettings.coordinatorBinding?.state === "active";
   const personal = snapshot.settings.kind === "personal";
-  // Percy calls its threads topics, and itself Percy where a project says the coordinator.
+  // Persi calls its threads topics, and itself Persi where a project says the coordinator.
   const say = paneWords(personal);
   const [goal, setGoal] = useState(snapshot.settings.goal);
   const [instructions, setInstructions] = useState(snapshot.settings.instructions);
@@ -327,7 +327,7 @@ export function ProjectWorkspaceSettings({
     if (titleEdited && title.trim() !== projectTitle && !ownsName) {
       setError(
         personal
-          ? "Rename Percy from the machine it runs on."
+          ? "Rename Persi from the machine it runs on."
           : "Open the active coordinator to rename this project. This checkout does not own its name.",
       );
       return false;
@@ -418,7 +418,7 @@ export function ProjectWorkspaceSettings({
   const tabs = projectSettingsTabs(personal);
   // A remembered or linked tab this project does not have.
   if (!tabs.includes(tab)) setTab("general");
-  // Percy has no Use worktrees switch, so its Environment names none.
+  // Persi has no Use worktrees switch, so its Environment names none.
   const environmentPanel = (useWorktrees: boolean | null) => (
     <ProjectEnvironment
       useWorktrees={useWorktrees}
@@ -631,8 +631,8 @@ export function ProjectWorkspaceSettings({
                   </label>
                   <ProjectModels
                     environmentId={project.environmentId}
-                    label={personal ? "Percy's model" : "Coordinator model"}
-                    title={personal ? "Percy's model" : "Coordinator model"}
+                    label={personal ? "Persi's model" : "Coordinator model"}
+                    title={personal ? "Persi's model" : "Coordinator model"}
                     coordinator
                     recommendedTraits={COORDINATOR_RECOMMENDED_TRAITS}
                     value={coordinator ?? inheritedCoordinator}
@@ -643,7 +643,7 @@ export function ProjectWorkspaceSettings({
                     {coordinator
                       ? say("The coordinator runs on this model.")
                       : personal
-                        ? "No override saved: Percy keeps the model it runs on now, and a new Percy starts on the recommended model for topics, then the Settings > Defaults model or, without either, this host's default (Opus 5.5 on a Claude subscription when it is signed in). Pick a model to pin it."
+                        ? "No override saved: Persi keeps the model it runs on now, and a new Persi starts on the recommended model for topics, then the Settings > Defaults model or, without either, this host's default (Opus 5.5 on a Claude subscription when it is signed in). Pick a model to pin it."
                         : "No override saved: an existing coordinator keeps its thread model, and a new one starts on the recommended model for threads, then the Settings > Defaults model or, without either, this host's default (Opus 5.5 on a Claude subscription when it is signed in). Pick a model to pin it."}
                   </p>
                   {/* One scope for the project's model rules: what new threads start on, then
@@ -722,7 +722,7 @@ export function ProjectWorkspaceSettings({
                       onChange={(e) => change(setAutoResume, e.target.checked)}
                     />
                     {personal
-                      ? "Auto-continue Percy's topics when limits reset"
+                      ? "Auto-continue Persi's topics when limits reset"
                       : "Auto-continue this project's threads when limits reset"}
                   </label>
                   <p className="project-muted">
@@ -739,7 +739,7 @@ export function ProjectWorkspaceSettings({
                           disabled={disabled}
                           onChange={(e) => change(setAssistantAccess, e.target.checked)}
                         />
-                        Percy can read and send work here
+                        Persi can read and send work here
                       </label>
                       <p className="project-muted">
                         Your personal assistant may list this project, read its threads to report
@@ -754,7 +754,7 @@ export function ProjectWorkspaceSettings({
                           disabled={disabled}
                           onChange={(e) => {
                             change(setSharedOrWork, e.target.checked);
-                            // Other people's text lives in a shared project: Percy stays out
+                            // Other people's text lives in a shared project: Persi stays out
                             // until you turn it back on above.
                             if (e.target.checked) setAssistantAccess(false);
                           }}
@@ -763,7 +763,7 @@ export function ProjectWorkspaceSettings({
                       </label>
                       <p className="project-muted">
                         Mark a project you share with other people or that belongs to your employer.
-                        Marking it turns Percy off here until you turn it on again.
+                        Marking it turns Persi off here until you turn it on again.
                       </p>
                     </>
                   )}
@@ -788,7 +788,7 @@ export function ProjectWorkspaceSettings({
                       <h3>{snapshot.settings.paused ? "Resume project" : "Pause new work"}</h3>
                       <p className="project-muted">
                         {personal
-                          ? "Blocks new work from Percy and its routines. Running native turns retain their existing controls."
+                          ? "Blocks new work from Persi and its routines. Running native turns retain their existing controls."
                           : "Blocks new coordinator and routine dispatch. Running native turns retain their existing controls."}
                       </p>
                     </div>
@@ -828,7 +828,7 @@ export function ProjectWorkspaceSettings({
                     <h4>Delete project</h4>
                     <p>
                       {personal
-                        ? "Permanently delete Percy and all of its topics. This cannot be undone."
+                        ? "Permanently delete Persi and all of its topics. This cannot be undone."
                         : "Permanently delete this project and all of its threads. This cannot be undone."}
                     </p>
                     <p className="project-muted">
@@ -858,7 +858,7 @@ export function ProjectWorkspaceSettings({
                       }
                       onClick={() => void deleteProject()}
                     >
-                      {personal ? "Delete Percy and topics" : "Delete project and threads"}
+                      {personal ? "Delete Persi and topics" : "Delete project and threads"}
                     </button>
                   </section>
                 </section>
@@ -868,7 +868,7 @@ export function ProjectWorkspaceSettings({
                   <h2>Project instructions</h2>
                   <p className="project-muted">
                     {personal
-                      ? "Standing context supplied to Percy. Native topic histories and compaction stay with each provider."
+                      ? "Standing context supplied to Persi. Native topic histories and compaction stay with each provider."
                       : "Standing context supplied to coordinator turns. Native thread histories and compaction stay with each provider."}
                   </p>
                   <textarea

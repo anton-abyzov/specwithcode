@@ -99,15 +99,15 @@ describe("routeCardQuestions", () => {
     const words = "Run this:\n```sh\nrm -rf build\n```";
     const [question] = routeCardQuestions(
       { ...content, words, note: "Yours: the cleanup.", attachmentNames: ["log.txt"] },
-      "Percy",
+      "Persi",
     );
     expect(question!.header).toBe("Send to EasyChamp?");
     expect(question!.question).toContain(`\`\`\`\`text\n${words}\n\`\`\`\``);
     expect(question!.question).toContain("Files: log.txt");
-    expect(question!.question).toContain("Percy's own note, sent ahead of your words");
+    expect(question!.question).toContain("Persi's own note, sent ahead of your words");
     expect(question!.options.map((option) => option.label)).toEqual([SEND_LABEL, DECLINE_LABEL]);
     expect(question!.allowCustomAnswer).toBe(false);
-    const [plain] = routeCardQuestions(content, "Percy");
+    const [plain] = routeCardQuestions(content, "Persi");
     expect(plain!.question).not.toContain("own note");
   });
 });

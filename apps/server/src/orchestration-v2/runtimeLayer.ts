@@ -542,7 +542,7 @@ const layerPersonalLinkProvided = PersonalLinkService.layer.pipe(
 );
 
 /**
- * The one Percy per Connect account (1448 T-14): its restore points, the
+ * The one Persi per Connect account (1448 T-14): its restore points, the
  * share engine, the peer states and the reconciler. The server uses this one
  * constant wherever it needs them, so the peer route, the linked-sync loop
  * and `PersonalShare` share one engine and one set of states. The server

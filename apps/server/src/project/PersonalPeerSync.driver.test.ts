@@ -35,11 +35,11 @@ const [a, b, c] = [member("a"), member("b"), member("c")];
 const personalOn = (self: LogicalProjectMember, listed: ReadonlyArray<LogicalProjectMember>) =>
   ({
     id: self.projectId,
-    title: "Percy",
+    title: "Persi",
     deletedAt: null,
     workspaceSettings: {
       kind: "personal",
-      logicalProject: { id: "logical:percy", title: "Percy", members: listed },
+      logicalProject: { id: "logical:percy", title: "Persi", members: listed },
     },
   }) as unknown as Project;
 
@@ -53,7 +53,7 @@ const described = (self: LogicalProjectMember, memoryDigest: string): LinkedDige
   planDigest: null,
   personalSettings: {
     updatedAt: "2026-11-22T11:00:00.000Z",
-    title: "Percy",
+    title: "Persi",
     instructions: "",
     icon: null,
     repositoryUrls: [],

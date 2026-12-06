@@ -205,8 +205,8 @@ export function QuickAskSettings() {
                 {...searchableSetting("quick-ask-target")}
                 description={
                   assistantEnabled
-                    ? "Percy remembers you and your work. A plain chat has no memory."
-                    : "Percy is turned off on this machine, so messages go to a plain chat."
+                    ? "Persi remembers you and your work. A plain chat has no memory."
+                    : "Persi is turned off on this machine, so messages go to a plain chat."
                 }
                 control={
                   <Choice<QuickAskTarget>
@@ -214,7 +214,7 @@ export function QuickAskSettings() {
                     value={assistantEnabled ? settings.quickAskTarget : "chat"}
                     disabled={!assistantEnabled}
                     options={[
-                      { value: "assistant", label: "Percy" },
+                      { value: "assistant", label: "Persi" },
                       { value: "chat", label: tx("Plain chat") },
                     ]}
                     onChange={(quickAskTarget) => save({ quickAskTarget })}

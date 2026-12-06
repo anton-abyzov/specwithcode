@@ -323,7 +323,7 @@ describe("project coordinator surface", () => {
       await render();
       const notice = container.querySelector("[data-other-machine-assistant]");
       expect(notice?.textContent).toContain(
-        "Percy is the same on each machine where you turned it on. A chat stays on the machine it was started on.",
+        "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.",
       );
       const opened = vi.fn();
       window.addEventListener("studio:open-command-palette", opened, { once: true });
@@ -334,13 +334,13 @@ describe("project coordinator surface", () => {
       Object.assign(state.project, { workspaceSettings: undefined });
     }
   });
-  it("shows no other-machine notice on a linked seat: its chats are in Percy's one list", async () => {
+  it("shows no other-machine notice on a linked seat: its chats are in Persi's one list", async () => {
     Object.assign(state.project, {
       workspaceSettings: {
         kind: "personal",
         logicalProject: {
           id: "logical:percy:fixture",
-          title: "Percy",
+          title: "Persi",
           coordinatorId: "coord",
           members: [
             { environmentId: state.project.environmentId, projectId: state.project.id },
@@ -356,14 +356,14 @@ describe("project coordinator surface", () => {
       Object.assign(state.project, { workspaceSettings: undefined });
     }
   });
-  it("lists no chats of a seat that left the linked Percy, though this seat still names it", async () => {
-    // Laptop ran undo: its own Percy has a fresh identity; this seat has not heard yet.
+  it("lists no chats of a seat that left the linked Persi, though this seat still names it", async () => {
+    // Laptop ran undo: its own Persi has a fresh identity; this seat has not heard yet.
     Object.assign(state.project, {
       workspaceSettings: {
         kind: "personal",
         logicalProject: {
           id: "logical:percy:fixture",
-          title: "Percy",
+          title: "Persi",
           coordinatorId: "coord",
           members: [
             { environmentId: state.project.environmentId, projectId: state.project.id },
@@ -381,7 +381,7 @@ describe("project coordinator surface", () => {
           kind: "personal",
           logicalProject: {
             id: "logical:fresh",
-            title: "Percy",
+            title: "Persi",
             coordinatorId: "laptop-coord",
             members: [{ environmentId: "laptop", projectId: "percy-laptop" }],
           },

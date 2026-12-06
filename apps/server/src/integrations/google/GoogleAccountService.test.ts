@@ -196,7 +196,7 @@ const makeHarness = (
                 : projectId === AIDE_PROJECT
                   ? Option.some({
                       projectId,
-                      title: "Percy",
+                      title: "Persi",
                       deletedAt: null,
                       workspaceSettings: { kind: "personal" },
                     })
@@ -549,7 +549,7 @@ it.effect(
     }),
 );
 
-it.effect("names Percy, not a project, when the assistant lacks a service", () =>
+it.effect("names Persi, not a project, when the assistant lacks a service", () =>
   Effect.gen(function* () {
     const harness = makeHarness();
     yield* Effect.gen(function* () {
@@ -561,11 +561,11 @@ it.effect("names Percy, not a project, when the assistant lacks a service", () =
       yield* google.completeSignIn({ callbackUrl: `?code=good-code&state=${state}` });
       assert.include(
         failureDetail(yield* Effect.exit(google.gmailSearch(AIDE_PROJECT, { query: "x" }))),
-        "Gmail is not turned on for Percy. The user can turn it on under Settings > Google account.",
+        "Gmail is not turned on for Persi. The user can turn it on under Settings > Google account.",
       );
       assert.include(
         (yield* google.projectAccess(AIDE_PROJECT)).guidance,
-        "enable the needed services for Percy.",
+        "enable the needed services for Persi.",
       );
       assert.include(
         failureDetail(yield* Effect.exit(google.gmailSearch(PROJECT, { query: "x" }))),

@@ -170,9 +170,9 @@ extension ThreadSummary {
 }
 
 extension AppModel {
-  /// Every paired machine is online and has answered, so a missing Percy really
-  /// is missing. An offline machine may hold Percy; until it is back, offering
-  /// to set Percy up could create a second one.
+  /// Every paired machine is online and has answered, so a missing Persi really
+  /// is missing. An offline machine may hold Persi; until it is back, offering
+  /// to set Persi up could create a second one.
   var allMachinesLoaded: Bool {
     !isLoading && allShellsLoaded && !machines.isEmpty && machines.allSatisfy { $0.status.isOnline }
   }

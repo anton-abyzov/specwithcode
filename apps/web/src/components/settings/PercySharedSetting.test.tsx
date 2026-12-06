@@ -231,7 +231,7 @@ const statusOf = (overrides: Record<string, unknown> = {}) => ({
   connectLinked: true,
   linkId: "logical:percy:fixture",
   projectId: "percy-studio",
-  assistantName: "Percy",
+  assistantName: "Persi",
   linked: false,
   members: [],
   routineOwner: false,
@@ -343,7 +343,7 @@ describe("PercySharedSetting", () => {
 
   it("names the window's own machine, says what the switch does, and anchors the sidebar's link", async () => {
     await render();
-    expect(text(one({ "data-title": true }))).toBe("Use my Percy on Studio");
+    expect(text(one({ "data-title": true }))).toBe("Use my Persi on Studio");
     expect(one({ id: PERCY_SHARED_SETTING_ID })).toBeTruthy();
     const description = text(one({ "data-description": true }));
     expect(description).toContain(
@@ -548,8 +548,8 @@ describe("PercySharedSetting", () => {
     ]);
   });
 
-  it("offers Start from with the most memory files leading, and Percy as the name when names differ", async () => {
-    mocks.projects = [assistant("studio", "Percy"), assistant("laptop", "PercyLaptop")];
+  it("offers Start from with the most memory files leading, and Persi as the name when names differ", async () => {
+    mocks.projects = [assistant("studio", "Persi"), assistant("laptop", "PercyLaptop")];
     mocks.preview.mockImplementation(async ({ environmentId }: { environmentId: string }) =>
       success({ memoryFileCount: environmentId === "laptop" ? 21 : 4 }),
     );
@@ -565,7 +565,7 @@ describe("PercySharedSetting", () => {
       ["laptop", true],
     ]);
     expect(pageText()).toContain("21 memory files");
-    expect(renderer.root.findByType("input").props.value).toBe("Percy");
+    expect(renderer.root.findByType("input").props.value).toBe("Persi");
     await click(one({ "data-share-confirm": true }));
     expect(mocks.set.mock.calls.map(([call]) => call)).toEqual([
       {
@@ -574,13 +574,13 @@ describe("PercySharedSetting", () => {
       },
       {
         environmentId: "laptop",
-        input: { enabled: true, machines: ["studio", "tower"], start: true, name: "Percy" },
+        input: { enabled: true, machines: ["studio", "tower"], start: true, name: "Persi" },
       },
     ]);
   });
 
   it("follows the owner's Start from choice and name", async () => {
-    mocks.projects = [assistant("studio", "Percy"), assistant("laptop", "Percy")];
+    mocks.projects = [assistant("studio", "Persi"), assistant("laptop", "Persi")];
     await render();
     await click(toggle());
     await click(one({ role: "radio", value: "laptop" }));
@@ -608,9 +608,9 @@ describe("PercySharedSetting", () => {
       environment("tower", "Tower"),
     ];
     mocks.projects = [
-      assistant("studio", "Percy"),
-      assistant("laptop", "Percy"),
-      assistant("tower", "Percy"),
+      assistant("studio", "Persi"),
+      assistant("laptop", "Persi"),
+      assistant("tower", "Persi"),
     ];
     mocks.preview.mockImplementation(async ({ environmentId }: { environmentId: string }) =>
       success({ memoryFileCount: { studio: 2, laptop: 5, tower: 30 }[environmentId] ?? 0 }),
@@ -633,12 +633,12 @@ describe("PercySharedSetting", () => {
       mocks.set.mock.calls.map(([call]) => [call.environmentId, call.input.start, call.input.name]),
     ).toEqual([
       ["studio", false, undefined],
-      ["laptop", true, "Percy"],
+      ["laptop", true, "Persi"],
     ]);
   });
 
   it("asks nothing about a start when a link already exists", async () => {
-    mocks.projects = [assistant("laptop", "Percy", 2), assistant("tower", "Percy", 2)];
+    mocks.projects = [assistant("laptop", "Persi", 2), assistant("tower", "Persi", 2)];
     await render();
     await click(toggle());
     expect(all({ role: "radio" })).toHaveLength(0);
@@ -701,16 +701,16 @@ describe("PercySharedSetting", () => {
     ]);
     mocks.projects = [
       {
-        ...assistant("studio", "Percy", 2),
+        ...assistant("studio", "Persi", 2),
         workspaceSettings: {
-          ...assistant("studio", "Percy", 2).workspaceSettings,
+          ...assistant("studio", "Persi", 2).workspaceSettings,
           coordinatorBinding: { routineOwner: false },
         },
       },
       {
-        ...assistant("laptop", "Percy", 2),
+        ...assistant("laptop", "Persi", 2),
         workspaceSettings: {
-          ...assistant("laptop", "Percy", 2).workspaceSettings,
+          ...assistant("laptop", "Persi", 2).workspaceSettings,
           coordinatorBinding: { routineOwner: true },
         },
       },
@@ -1038,7 +1038,7 @@ describe("PercySharedSetting", () => {
     });
     await click(retry);
     expect(text(one({ "data-share-allow-result": "ok" }))).toBe(
-      "Allowed: Studio holds access on m4. The row turns On after their next Percy check.",
+      "Allowed: Studio holds access on m4. The row turns On after their next Persi check.",
     );
     expect(mocks.set).toHaveBeenCalledWith({
       environmentId: "studio",
@@ -1066,12 +1066,12 @@ describe("PercySharedSetting", () => {
     expect(fleet.readStudioFleetMachines).not.toHaveBeenCalled();
   });
 
-  it("says the way out when the machine is not signed in to Connect or Percy is off", async () => {
+  it("says the way out when the machine is not signed in to Connect or Persi is off", async () => {
     mocks.status.mockResolvedValue(success(statusOf({ refusal: "not_connected" })));
     await render();
     expect(toggle().props.disabled).toBe(true);
     expect(text(one({ "data-percy-shared-note": true }))).toBe(
-      "Sign in to SpecWithCode Connect on Studio first: Percy belongs to your Connect account.",
+      "Sign in to SpecWithCode Connect on Studio first: Persi belongs to your Connect account.",
     );
     mocks.status.mockResolvedValue(success(statusOf({ refusal: "assistant_off" })));
     await render();

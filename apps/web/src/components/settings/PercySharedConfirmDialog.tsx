@@ -1,5 +1,5 @@
 /**
- * The confirmation behind "Use my Percy on <machine>" (1448 D-12, D-15): which
+ * The confirmation behind "Use my Persi on <machine>" (1448 D-12, D-15): which
  * of the account's machines join, and, while two or more separate assistants
  * exist and none is linked, which one the link starts from and its name.
  *
@@ -41,7 +41,7 @@ export interface ShareCandidate {
   /**
    * The relay lists it under this window's Connect account, or this machine's
    * server reports it joined. Only such a machine is ticked by default: a
-   * tick shares Percy's memory, and a connected machine may be a team
+   * tick shares Persi's memory, and a connected machine may be a team
    * member's, a LAN or an SSH pairing.
    */
   readonly account: boolean;
@@ -124,7 +124,7 @@ export function PercySharedConfirmDialog(props: {
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {tx(
-              "Percy's memory, instructions, name and attached repositories become the same on the machines you tick. Each machine saves a copy first, so you can undo it there. No chat is moved.",
+              "Persi's memory, instructions, name and attached repositories become the same on the machines you tick. Each machine saves a copy first, so you can undo it there. No chat is moved.",
             )}
           </DialogDescription>
         </DialogHeader>
