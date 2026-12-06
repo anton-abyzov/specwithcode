@@ -543,6 +543,8 @@ export const makeSweep = Effect.gen(function* () {
   const signIns = yield* Ref.make<ReadonlyMap<string, SignInObservation>>(new Map());
   // Per thread, when its sign-in retries went out: the cap (see `signInRetryAllowed`).
   const signInRetries = yield* Ref.make<ReadonlyMap<ThreadId, ReadonlyArray<number>>>(new Map());
+  // The resumes already counted there, by id.
+  const signInCounted = yield* Ref.make<ReadonlySet<string>>(new Set());
   // Per instance, the sign-in its usage was last read afresh for.
   const signInReadFor = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
   /**
@@ -565,12 +567,11 @@ export const makeSweep = Effect.gen(function* () {
         return null;
       const own = (providers: ReadonlyArray<ServerProvider>) =>
         providers.find((provider) => provider.instanceId === thread.providerInstanceId);
-      const cached = limitReadShowsRoom(
-        own(yield* registry.value.getProviders),
-        stopMs,
-        nowMs,
-        thread.model,
-      );
+      const known = own(yield* registry.value.getProviders);
+      // A Codex stop keeps to its own availability check, which binds the
+      // account that stopped: a policy arm could never resume it.
+      if (known?.driver === "codex") return null;
+      const cached = limitReadShowsRoom(known, stopMs, nowMs, thread.model);
       if (cached !== "check") return cached === "room" ? at : null;
       if ((yield* Ref.get(signInReadFor)).get(instance) === at) return null;
       yield* Ref.update(signInReadFor, (previous) => new Map([...previous, [instance, at]]));
@@ -1200,7 +1201,19 @@ export const makeSweep = Effect.gen(function* () {
             // lock across continuation admission or provider work.
             const sent = yield* send(command);
             // Each sign-in retry counts toward the thread's cap, started or refused.
-            if (sent && command.commandId.includes(":signin:")) {
+            // A resume of a stop armed for a sign-in counts as well, whichever
+            // id it carries once its wait is over, and each id counts once: a
+            // refused resume replays as sent on later sweeps.
+            if (
+              sent &&
+              (command.commandId.includes(":signin:") ||
+                command.commandId.includes(":onsignin:")) &&
+              !(yield* Ref.get(signInCounted)).has(command.commandId)
+            ) {
+              yield* Ref.update(
+                signInCounted,
+                (previous) => new Set([...[...previous].slice(-255), command.commandId]),
+              );
               const at = yield* Clock.currentTimeMillis;
               yield* Ref.update(
                 signInRetries,

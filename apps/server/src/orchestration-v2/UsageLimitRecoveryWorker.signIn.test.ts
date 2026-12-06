@@ -214,4 +214,50 @@ describe("usage-limit recovery when the stopped instance is signed in again (168
       assert.lengthOf(resumes(h.state.commands), 3);
     }),
   );
+
+  it.effect("counts a re-armed stop's resume once its wait is over, and a replay once", () =>
+    Effect.gen(function* () {
+      // Stopped six hours ago: the re-armed stop resumes on the plain id.
+      const ctx = yield* armedStop({ thread: spentChain });
+      const { h, tick } = ctx;
+      yield* tick(360);
+      yield* reconnect(ctx);
+      const sent = resumes(h.state.commands);
+      assert.lengthOf(sent, 1);
+      assert.isNull(signInOf(sent[0]!));
+      assert.include(sent[0], ":onsignin:");
+      // The limit is back at once; a sign-in two minutes on is too soon.
+      const at = yield* tick(0);
+      ctx.world.room = false;
+      h.state.current = {
+        ...h.state.current,
+        latestRunId: RunId.make("failed-2"),
+        latestRunCompletedAt: DateTime.makeUnsafe(at),
+        updatedAt: DateTime.makeUnsafe(at),
+      };
+      yield* reconnect(ctx);
+      assert.deepEqual([...new Set(resumes(h.state.commands))], sent);
+    }),
+  );
+
+  it.effect("leaves a Codex stop to its own availability check", () =>
+    Effect.gen(function* () {
+      const world = { status: "authenticated" };
+      const codexRead = (at: number) =>
+        ({ ...read(at, true, world.status), driver: "codex" }) as ServerProvider;
+      const h = claudeSweepHarness({
+        thread: spentChain,
+        globalAutoResume: true,
+        provider: codexRead,
+      });
+      const running = yield* h.running;
+      for (const status of ["authenticated", "unauthenticated", "authenticated", "authenticated"]) {
+        world.status = status;
+        yield* TestClock.adjust("1 minute");
+        h.state.snapshot = codexRead(DateTime.toEpochMillis(yield* DateTime.now));
+        yield* running;
+      }
+      assert.deepEqual(h.state.commands, []);
+    }),
+  );
 });
