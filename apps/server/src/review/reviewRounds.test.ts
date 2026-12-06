@@ -19,6 +19,7 @@ import {
   priorReviewRoundsByTitle,
   reviewDeltaLines,
   reviewRoundRefusal,
+  reviewsStartedInRun,
 } from "./reviewRounds.ts";
 import { REVIEW_ROUND_CAPS } from "./reviewRisk.ts";
 
@@ -303,6 +304,33 @@ describe("reviewRoundRefusal", () => {
       expect(refusal).not.toBeNull();
       expect(refusal).not.toMatch(/owner|ask_user|approv|the user|a card/iu);
     }
+  });
+});
+
+describe("reviewsStartedInRun", () => {
+  const review = (runId: string, title: string, status = "completed") =>
+    ({
+      origin: "app_owned",
+      title,
+      routing: { taskClass: "review" },
+      runId,
+      status,
+    }) as unknown as Parameters<typeof reviewsStartedInRun>[0][number];
+
+  it("counts this run's reviews of the same subject only (1677)", () => {
+    const tasks = [
+      review("run:1", "PR A review"),
+      review("run:1", "pr a review "),
+      review("run:1", "PR B review"),
+      review("run:0", "PR A review"),
+      review("run:1", "PR A review", "failed"),
+      review("run:1", "PR A review", "cancelled"),
+    ];
+    expect(reviewsStartedInRun(tasks, "run:1", "PR A review")).toBe(2);
+    // Another pull request's review in the same run leaves this one its round.
+    expect(reviewsStartedInRun(tasks, "run:1", "PR C review")).toBe(0);
+    // No title: every review of the run that read something.
+    expect(reviewsStartedInRun(tasks, "run:1", undefined)).toBe(3);
   });
 });
 

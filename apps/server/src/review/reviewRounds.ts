@@ -169,6 +169,31 @@ export function priorReviewRoundsByTitle(
   ).length;
 }
 
+/**
+ * Review delegations of one subject that a run already started: what the one
+ * round past a stop is counted against. A review of another subject (a
+ * coordinator leads several pull requests in one run) and one that failed or
+ * was cancelled, which read nothing, do not use that round up. Without a
+ * title every review of the run counts.
+ */
+export function reviewsStartedInRun(
+  subagents: ReadonlyArray<ReviewSubagent & Pick<OrchestrationV2Subagent, "runId">>,
+  runId: string,
+  title: string | undefined,
+): number {
+  const subject = title?.trim().toLowerCase();
+  return subagents.filter(
+    (task) =>
+      task.runId === runId &&
+      isReviewDelegation(task) &&
+      task.status !== "failed" &&
+      task.status !== "cancelled" &&
+      (subject === undefined ||
+        subject.length === 0 ||
+        task.title?.trim().toLowerCase() === subject),
+  ).length;
+}
+
 /** The rounds that count: the branch's recorded rounds or same-title delegations, whichever is more. */
 export function effectiveReviewRounds(
   recorded: IncrementReviewRounds | null,
