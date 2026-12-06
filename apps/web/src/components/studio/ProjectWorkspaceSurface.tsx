@@ -111,6 +111,7 @@ import {
 import {
   composerHostStatus,
   coordinatorHoldsWhileOut,
+  coordinatorSendKnownRefused,
   createScopedProjectSendReceipt,
   hostDisconnectedLabel,
   projectAdmissionLoading,
@@ -652,8 +653,15 @@ export function ProjectWorkspaceSurface({
     graceElapsed:
       waitingEnvironmentId === null || graceElapsedEnvironmentId === waitingEnvironmentId,
   };
+  // Known before the machine went quiet, and still true once it is back.
+  const sendKnownRefused = coordinatorSendKnownRefused({
+    liveSettings: project.workspaceSettings,
+    snapshotSettings: snapshot?.settings,
+    operateAccess,
+  });
   const admissionContext = {
     ...hostAdmission,
+    ...(sendKnownRefused ? { sendKnownRefused: true } : {}),
     ...(hostReach === undefined ? {} : { reach: hostReach }),
     ...(hostIdentityMismatch ? { identityMismatch: true } : {}),
     accessPending: operateAccess === "unknown",
@@ -2118,10 +2126,7 @@ export function ProjectWorkspaceSurface({
                   ownershipProblem: Boolean(ownershipProblem),
                   modelIncompatible: Boolean(modelCompatibility),
                   canStart: Boolean(model || coordinatorId),
-                  projectBlocked:
-                    Boolean(snapshot?.settings.paused || snapshot?.settings.archived) ||
-                    operateAccess === "denied" ||
-                    operateAccess === "signed-out",
+                  projectBlocked: sendKnownRefused,
                   savingModel,
                   sending,
                 })}

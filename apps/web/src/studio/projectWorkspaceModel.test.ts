@@ -4,7 +4,9 @@ import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/st
 import {
   createProjectSendReceipt,
   prepareProjectMarkdown,
+  composerHostStatus,
   coordinatorHoldsWhileOut,
+  coordinatorSendKnownRefused,
   hostDisconnectedLabel,
   projectAdmissionLoading,
   projectAdmissionReason,
@@ -529,6 +531,55 @@ describe("Project admission and retry", () => {
     for (const change of changes) {
       expect(coordinatorHoldsWhileOut({ ...busy, ...change })).toBe(false);
     }
+  });
+
+  it("knows a send will be refused from either copy of the settings or the cached grant", () => {
+    const open = { paused: false, archived: false };
+    const known = {
+      liveSettings: open,
+      snapshotSettings: open,
+      operateAccess: "granted",
+    } as const;
+    expect(coordinatorSendKnownRefused(known)).toBe(false);
+    // Not known yet is not a refusal: the hold's own 30 s limit covers what comes back.
+    expect(
+      coordinatorSendKnownRefused({
+        liveSettings: undefined,
+        snapshotSettings: null,
+        operateAccess: "unknown",
+      }),
+    ).toBe(false);
+    const refused = [
+      // Paused or archived in another window: only the shell's copy has it.
+      { liveSettings: { paused: true, archived: false } },
+      { liveSettings: { paused: false, archived: true } },
+      // The snapshot is what the admission check reads once the machine is back.
+      { snapshotSettings: { paused: true, archived: false } },
+      { snapshotSettings: { paused: false, archived: true } },
+      // A project opened while its machine is out has no snapshot yet.
+      { liveSettings: { paused: true, archived: false }, snapshotSettings: undefined },
+      { operateAccess: "denied" },
+      { operateAccess: "signed-out" },
+    ] as const;
+    for (const change of refused) {
+      expect(coordinatorSendKnownRefused({ ...known, ...change })).toBe(true);
+    }
+  });
+
+  it("does not promise a send on a busy machine when the project refuses it anyway", () => {
+    const busy = { isThisDevice: true, graceElapsed: true };
+    expect(composerHostStatus({ phase: "reconnecting" }, busy).detail).toEqual([
+      "You can send once it catches up. Your draft stays here.",
+    ]);
+    const refused = composerHostStatus(
+      { phase: "reconnecting" },
+      { ...busy, sendKnownRefused: true },
+    );
+    expect(refused).toMatchObject({
+      tone: "busy",
+      headline: "SpecWithCode on this machine is busy",
+      detail: [],
+    });
   });
 
   it("calls a connected project loading exactly while its admission reason will clear by itself", () => {
