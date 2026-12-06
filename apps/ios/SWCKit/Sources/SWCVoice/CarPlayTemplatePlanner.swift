@@ -86,18 +86,18 @@ public enum CarPlayChange: Hashable, Sendable {
 /// import, so `swift test` covers every rule.
 public enum CarPlayTemplatePlanner {
   public static let maxDepth = 3
-  public static let title = "Percy"
+  public static let title = "Persi"
   public static let talkItemId = "talk"
-  public static let talkText = "Talk to Percy"
-  public static let needsYouText = "Percy needs you on the phone"
+  public static let talkText = "Talk to Persi"
+  public static let needsYouText = "Persi needs you on the phone"
   public static let offlineText = "Your computer is offline"
-  public static let setUpText = "Set up Percy on your iPhone"
+  public static let setUpText = "Set up Persi on your iPhone"
 
   /// The voice control template's states, one per phase that shows it.
   public static let voiceStates: [CarPlayVoiceControl.State] = [
     .init(id: "listening", titles: ["Listening", "Listening…"], symbol: "mic.fill", repeats: true),
     .init(id: "thinking", titles: ["Thinking", "Thinking…"], symbol: "ellipsis", repeats: true),
-    .init(id: "talking", titles: ["Talking", "Percy is talking"], symbol: "waveform", repeats: true),
+    .init(id: "talking", titles: ["Talking", "Persi is talking"], symbol: "waveform", repeats: true),
   ]
 
   public static func plan(_ input: CarPlayVoiceInput) -> CarPlayPlan {
