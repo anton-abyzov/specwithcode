@@ -320,10 +320,13 @@ class LiveEngineTest {
         fleetCache: FleetCache? = null,
         route: MachineRoute? = null,
         journal: HandoffJournal = InMemoryHandoffJournal(),
+        /** A second paired machine that never answers, so the fleet is only partly loaded. */
+        silentSecondMachine: Boolean = false,
     ): Pair<LiveEngine, AppModel> = runBlocking {
         registry = MachineRegistry(File(dir, "machines.json"))
         val route = route ?: directRoute
         if (direct) registry.recordPairing("env-1", "M4", route)
+        if (silentSecondMachine) registry.recordPairing("env-2", "Mini", MachineRoute("http://127.0.0.1:9/", "ws://127.0.0.1:9/"))
         if (viaConnect) registry.recordConnect("env-1", "M4", connectRoute)
         credentials = InMemoryCredentialStore().apply {
             save(MachineCredential("tok-1", Instant.now().plusSeconds(86_400), tokenPermissions), "env-1", route.address)
@@ -1449,6 +1452,37 @@ class LiveEngineTest {
     }
 
     @Test
+    fun successiveHistoryPagesFollowTheMachinesCursors() = runBlocking {
+        boundedThread = boundedWithoutFirstRow()
+        // The older row comes in two pages: c1 holds a copy of it under another id and points on to c2.
+        val olderCopy = JsonObject(firstRow.jsonObject.mapValues { (key, value) ->
+            when (key) {
+                "sourceItemId" -> JsonPrimitive("ti_0")
+                "position" -> JsonPrimitive(-1)
+                "item" -> JsonObject(value.jsonObject + mapOf("id" to JsonPrimitive("ti_0"), "ordinal" to JsonPrimitive(-1)))
+                else -> value
+            }
+        })
+        historyPages["c1"] = """{"snapshotSequence":99,"items":[$firstRow],"nextCursor":"c2","hasMoreHistory":true}"""
+        historyPages["c2"] = """{"snapshotSequence":99,"items":[$olderCopy],"nextCursor":null,"hasMoreHistory":false}"""
+        val (live, model) = start()
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() } }
+        val session = model.session(ChatTarget.Thread(ThreadRef("env-1", "thr_1")))
+        model.openSession(session)
+        eventually { session.value.takeIf { it.hasMoreHistory && it.rows.map { r -> r.id } == listOf("thr_1/ti_asst") } }
+
+        live.loadEarlier(session)
+        val first = eventually { session.value.takeIf { it.rows.map { r -> r.id } == listOf("thr_1/ti_1", "thr_1/ti_asst") && !it.loadingEarlier } }
+        assertTrue(first.hasMoreHistory)
+
+        live.loadEarlier(session)
+        val all = eventually { session.value.takeIf { it.rows.map { r -> r.id } == listOf("thr_1/ti_0", "thr_1/ti_1", "thr_1/ti_asst") } }
+        assertFalse(all.hasMoreHistory)
+        assertEquals(listOf("history c1", "history c2"), requests.filter { it.startsWith("history") })
+        model.closeSession(session)
+    }
+
+    @Test
     fun aFailedHistoryPageCanBeAskedForAgain() = runBlocking {
         boundedThread = boundedWithoutFirstRow()
         val (live, model) = start()
@@ -1578,6 +1612,29 @@ class LiveEngineTest {
         val input = payloads("projects.createNew").single()
         assertEquals("Persi", input["name"]?.jsonPrimitive?.content)
         assertEquals("personal", input["kind"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun percyIsNotSetUpWhileAnotherMachineHasNotAnswered() = runBlocking {
+        configExtra = ""","settings":{"aideEnabled":true}"""
+        values["projects.createNew"] = """{"projectId":"proj_percy","workspaceRoot":"/tmp/percy"}"""
+        // env-1 is online with its projects; env-2 is paired but never answers and may hold Persi.
+        val (live, model) = start(silentSecondMachine = true)
+        eventually { model.value.takeIf { it.projects.isNotEmpty() && it.machines.size == 2 } }
+        val error = runCatching { live.setupAide() }.exceptionOrNull()
+        assertIs<SyncError.MachinesNotLoaded>(error)
+        assertTrue(payloads("projects.createNew").isEmpty())
+    }
+
+    @Test
+    fun anArchivedLookupWaitsWhileAMachineIsStillLoading() = runBlocking {
+        values["orchestration.getArchivedShellSnapshot"] = """{"schemaVersion":2,"snapshotSequence":43,"projects":[],"threads":[$archivedThread]}"""
+        val (_, model) = start(silentSecondMachine = true)
+        eventually { model.value.takeIf { it.recentThreads.isNotEmpty() && it.machines.size == 2 } }
+        // A bare link the live lists cannot place yet: env-2 has not loaded, so nothing is missing yet.
+        val error = runCatching { model.openThreadLink("thr_old", null, origin = "env-1") }.exceptionOrNull()
+        assertEquals(ThreadLinkResolver.message(ThreadLinkResolver.Resolution.StillLoading), error?.message)
+        assertTrue(payloads("orchestration.getArchivedShellSnapshot").isEmpty())
     }
 
     @Test

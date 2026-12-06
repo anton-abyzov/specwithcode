@@ -130,10 +130,11 @@ suspend fun AppModel.openThreadLink(
         ThreadLinkResolver.Machine(machine.id, listed.distinctBy { it.ref }.map { ThreadLinkResolver.Thread(it.ref.threadId, it.title, isDeleted = false) })
     }
     val candidates = threadIds.ifEmpty { listOf(threadId) }
-    // The live lists by ID first; only a link they cannot place asks each machine for its
+    // The live lists by ID first; only a link they say is missing asks each machine for its
     // archived threads, then titles count too.
     val live = ThreadLinkResolver.resolve(candidates, environmentId, emptyList(), origin, machines, openUnloadedOrigin = false)
-    if (live !is ThreadLinkResolver.Resolution.Missing && live !is ThreadLinkResolver.Resolution.StillLoading) {
+    // A machine still loading may list the thread, so the archive is not asked yet.
+    if (live !is ThreadLinkResolver.Resolution.Missing) {
         if (live is ThreadLinkResolver.Resolution.Found) return live.ref
         throw SyncError.SendBlocked(ThreadLinkResolver.message(live) ?: "This thread link is invalid.")
     }

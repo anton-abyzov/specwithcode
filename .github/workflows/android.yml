@@ -122,7 +122,23 @@ jobs:
         with:
           cache-read-only: true
 
+      - name: Check signing secrets
+        id: secrets
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          if [ -z "$UPLOAD_KEYSTORE_BASE64" ] || [ -z "$UPLOAD_STORE_PASSWORD" ] || [ -z "$UPLOAD_KEY_ALIAS" ] || [ -z "$UPLOAD_KEY_PASSWORD" ]; then
+            echo "::warning::No signed bundle: the android-release environment lacks one of the four ANDROID_UPLOAD_* secrets. The build job's unsigned bundle is the only output."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Signed bundle
+        if: steps.secrets.outputs.present == 'true'
         env:
           UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
           UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
@@ -131,10 +147,6 @@ jobs:
           SWC_VERSION_NAME: ${{ inputs.version_name }}
           SWC_VERSION_CODE: ${{ inputs.version_code }}
         run: |
-          if [ -z "$UPLOAD_KEYSTORE_BASE64" ] || [ -z "$UPLOAD_STORE_PASSWORD" ] || [ -z "$UPLOAD_KEY_ALIAS" ] || [ -z "$UPLOAD_KEY_PASSWORD" ]; then
-            echo "::error::The android-release environment needs all four ANDROID_UPLOAD_* secrets."
-            exit 1
-          fi
           key_dir="$RUNNER_TEMP/specwithcode-upload-key"
           mkdir -p "$key_dir"
           chmod 700 "$key_dir"
@@ -150,6 +162,7 @@ jobs:
           fi
 
       - name: Upload signed bundle
+        if: steps.secrets.outputs.present == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-release-bundle
