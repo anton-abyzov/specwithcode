@@ -11,7 +11,8 @@ import {
   SERVER_LIFECYCLE_MAX_BYTES,
   serverLifecyclePath,
 } from "./serverLifecycleLog.ts";
-import { pruneSamplesSync, stallThresholdsFromEnv, startStallWatchdog } from "./StallWatchdog.ts";
+import { pruneSamplesSync } from "./ProcessExitGuard.ts";
+import { stallThresholdsFromEnv, startStallWatchdog } from "./StallWatchdog.ts";
 import {
   stallWatchdogStep,
   stallWatchdogThreadSource,
@@ -247,6 +248,30 @@ describe("stall watchdog thread, in this process", () => {
       watchdog.stop();
     }
   });
+
+  it.runIf(process.platform === "darwin")(
+    "stores the sample without the folders above the logs folder",
+    async () => {
+      const logsDir = scratch();
+      const watchdog = startStallWatchdog({
+        logsDir,
+        platform: "darwin",
+        thresholds,
+        tickMs: 50,
+      });
+      try {
+        await watchdog.online;
+        watchdog.arm();
+        await settle(200);
+        blockFor(900);
+        const sample = readServerLifecycleSync(logsDir)[0]?.sample;
+        expect(sample).toMatch(/^stalls\/[^/]+-stall-\d+\.sample\.txt$/);
+        expect(sample).not.toContain(logsDir);
+      } finally {
+        watchdog.stop();
+      }
+    },
+  );
 
   it("keeps the file under its cap while it adds lines", async () => {
     const logsDir = scratch();

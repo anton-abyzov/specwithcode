@@ -28,12 +28,12 @@ import {
 } from "../../lib/machineStatus";
 
 /**
- * What the calm banner for the app's own machine says under its title. Sends
- * are refused until it catches up (nothing queues them), so it says that and
- * that the draft is kept.
+ * What the calm banner for the app's own machine says under its title. A send
+ * pressed now is held and goes out once the machine catches up
+ * (`lib/heldSend.ts`), so it says that and that the draft is kept.
  */
 export const THIS_MACHINE_BUSY_DESCRIPTION =
-  "You can send once it catches up; your draft stays in the composer.";
+  "A message sent now goes out once it catches up; your draft stays in the composer.";
 
 /**
  * The chat banner for a machine that is not connected. Another machine reads

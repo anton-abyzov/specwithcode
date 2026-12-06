@@ -11,6 +11,9 @@
  *
  * The hold lives in the window's memory only. A reload forgets it and the
  * draft is still in the composer.
+ *
+ * The project coordinator's composer holds a send the same way
+ * (`components/studio/useCoordinatorHeldSend.ts`), with the registry below.
  */
 import type { EnvironmentConnectionPresentation } from "@specweave-studio/client-runtime/connection";
 
@@ -95,4 +98,85 @@ export function heldSendWentNowhere(input: {
   readonly heldAgain: boolean;
 }): boolean {
   return !input.heldAgain && !input.sendInFlight && input.fingerprintNow === input.fingerprintHeld;
+}
+
+/** What the coordinator's draft holds: the text and which files are attached. */
+export function coordinatorDraftFingerprint(draft: {
+  readonly prompt: string;
+  readonly attachments: ReadonlyArray<{ readonly id: string }>;
+}): string {
+  return JSON.stringify([draft.prompt, draft.attachments.map((attachment) => attachment.id)]);
+}
+
+/**
+ * How a composer's own send ended. `skipped` is the only end that says
+ * nothing: the draft was empty, already on its way, or changed under the send.
+ */
+export type ComposerSubmitOutcome = "sent" | "handled" | "failed" | "skipped";
+
+/**
+ * The step for a composer that can stay blocked while connected (no model,
+ * a project that changed hands). Then the machine did catch up, so the wait
+ * ends as "not ready", never as "this machine did not catch up".
+ */
+export function connectedHeldSendStep(
+  held: HeldSend,
+  now: Parameters<typeof heldSendStep>[1],
+): HeldSendStep | "not-ready" {
+  const step = heldSendStep(held, now);
+  return step === "timed-out" && now.phase === "connected" ? "not-ready" : step;
+}
+
+/**
+ * Held sends by the composer they belong to, kept outside any component: a
+ * composer that is mounted again (the viewer borrows the coordinator's box)
+ * keeps its hold. A composer that leaves and is not back a moment later gives
+ * its hold up, and `onAbandoned` says so.
+ */
+export function createHeldSendRegistry<Key extends object>(
+  defer: (run: () => void) => void = (run) => {
+    setTimeout(run, 0);
+  },
+) {
+  const holds = new Map<Key, HeldSend>();
+  const mounts = new Map<Key, number>();
+  const listeners = new Set<() => void>();
+  const emit = () => {
+    for (const listener of listeners) listener();
+  };
+  const take = (key: Key): HeldSend | null => {
+    const held = holds.get(key) ?? null;
+    if (held !== null) {
+      holds.delete(key);
+      emit();
+    }
+    return held;
+  };
+  return {
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    get: (key: Key): HeldSend | null => holds.get(key) ?? null,
+    hold: (key: Key, held: HeldSend) => {
+      holds.set(key, held);
+      emit();
+    },
+    /** Ends the hold and returns it, or null when there was none. */
+    take,
+    /** A composer for `key` is on screen; call the result when it leaves. */
+    mount: (key: Key, onAbandoned: () => void) => {
+      mounts.set(key, (mounts.get(key) ?? 0) + 1);
+      return () => {
+        mounts.set(key, Math.max(0, (mounts.get(key) ?? 1) - 1));
+        defer(() => {
+          if ((mounts.get(key) ?? 0) > 0) return;
+          mounts.delete(key);
+          if (take(key) !== null) onAbandoned();
+        });
+      };
+    },
+  };
 }

@@ -167,14 +167,16 @@ const takeSample = () => {
     }
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     // The time comes first, so sorting by name is sorting by age.
-    const file = path.join(samplesDir, stamp + "-stall-" + pid + ".sample.txt");
+    const name = stamp + "-stall-" + pid + ".sample.txt";
+    const file = path.join(samplesDir, name);
     const child = spawn("/usr/bin/sample", [String(pid), "2", "-mayDie", "-file", file], {
       detached: true,
       stdio: "ignore",
     });
     child.on("error", () => {});
     child.unref();
-    return file;
+    // Relative to the logs folder: the line is pasted, and a full path names the home folder.
+    return path.basename(samplesDir) + "/" + name;
   } catch {
     return undefined;
   }

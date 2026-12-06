@@ -2104,6 +2104,16 @@ export function ProjectWorkspaceSurface({
                   savingModel ||
                   sending
                 }
+                // Busy, not signed out or stopped, and nothing else in the way.
+                holdWhileOut={
+                  hostIsThisDevice &&
+                  hostStatus?.tone === "busy" &&
+                  !ownershipProblem &&
+                  !modelCompatibility &&
+                  Boolean(model || coordinatorId) &&
+                  !savingModel &&
+                  !sending
+                }
                 missingModel={
                   !blocked && !model && !coordinatorId
                     ? missingModelMessage(modelsLoading, machinePrivate)

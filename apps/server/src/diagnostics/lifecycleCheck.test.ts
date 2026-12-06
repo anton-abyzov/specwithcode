@@ -33,7 +33,8 @@ describe("doctor: server process", () => {
     const check = checkServerLifecycle(text, options);
 
     expect(check.level).toBe("fail");
-    expect(check.title).toBe("Server process: 1 fatal error, 1 unexpected exit, 1 forced exit");
+    // The fatal error and the exit it caused are one crash.
+    expect(check.title).toBe("Server process: 1 fatal error, 1 forced exit");
     expect(check.details).toEqual([
       "Dec 5, 3:37:29 PM (pid 82293): ended by Error: read ECONNRESET (at Pipe.onStreamRead (node:internal/stream_base_commons:216:20))",
       "Dec 5, 3:37:29 PM (pid 82293): exited with code 1 without being asked to stop",
@@ -66,7 +67,7 @@ describe("doctor: server process", () => {
     expect(ended.level).toBe("fail");
     expect(ended.title).toBe("Server process: 1 stall");
     expect(ended.details).toEqual([
-      "Dec 5, 3:00:10 PM (pid 7): event loop stalled for 10 s and counting; process sample: /home/logs/stalls/stall-7.sample.txt",
+      "Dec 5, 3:00:10 PM (pid 7): event loop stalled for 10 s and counting; process sample: stalls/stall-7.sample.txt in the logs folder",
       "Dec 5, 3:00:14 PM (pid 7): the stall ended after 14 s",
     ]);
 
@@ -113,6 +114,31 @@ describe("doctor: server process", () => {
     expect(checkServerLifecycle(text, options).details).toEqual([
       "Dec 5, 5:00:00 AM (pid 1): did not finish stopping and was ended from outside",
     ]);
+  });
+
+  it("names its window, and counts an exit with no error behind it", () => {
+    const text = [
+      line({ time: "2026-12-04T10:00:00Z", pid: 1, kind: "forced-exit", reason: "stop" }),
+      line({ time: "2026-12-05T20:30:00Z", pid: 2, kind: "exit-unexpected", code: 1 }),
+      line({
+        time: "2026-12-05T20:31:00Z",
+        pid: 3,
+        kind: "stall",
+        stalledMs: 10_000,
+        sample: "stalls/2026-12-05T20-31-00-000Z-stall-3.sample.txt",
+      }),
+    ].join("\n");
+    const window = { sinceMs: Date.parse("2026-12-05T00:00:00Z"), window: "last 24 hours" };
+
+    const check = checkServerLifecycle(text, { ...options, ...window });
+
+    expect(check.title).toBe("Server process, last 24 hours: 1 unexpected exit, 1 stall");
+    expect(check.details.at(-1)).toContain(
+      "process sample: stalls/2026-12-05T20-31-00-000Z-stall-3.sample.txt in the logs folder",
+    );
+    expect(checkServerLifecycle("", window).title).toBe(
+      "Server process, last 24 hours: no fatal errors, stalls or forced exits",
+    );
   });
 
   it("shows the newest eight records", () => {

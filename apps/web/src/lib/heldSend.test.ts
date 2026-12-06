@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  connectedHeldSendStep,
+  coordinatorDraftFingerprint,
+  createHeldSendRegistry,
   HELD_SEND_MAX_WAIT_MS,
   heldSendFingerprint,
   heldSendStep,
@@ -103,5 +106,79 @@ describe("heldSendWentNowhere", () => {
     expect(heldSendWentNowhere({ ...same, sendInFlight: true })).toBe(false);
     // This machine dropped again and the send is held once more.
     expect(heldSendWentNowhere({ ...same, heldAgain: true })).toBe(false);
+  });
+});
+
+describe("coordinator held send", () => {
+  it("is for the draft it was pressed on: its text and its files", () => {
+    const base = { prompt: "Ship it", attachments: [{ id: "file-1" }] };
+    const print = coordinatorDraftFingerprint(base);
+
+    expect(coordinatorDraftFingerprint({ ...base })).toBe(print);
+    expect(coordinatorDraftFingerprint({ ...base, prompt: "Ship it." })).not.toBe(print);
+    expect(coordinatorDraftFingerprint({ ...base, attachments: [] })).not.toBe(print);
+    expect(coordinatorDraftFingerprint({ ...base, attachments: [{ id: "file-2" }] })).not.toBe(
+      print,
+    );
+  });
+
+  it("ends as not ready, never as a machine that did not catch up, once connected", () => {
+    const late = { ...now, nowMs: held.heldAtMs + HELD_SEND_MAX_WAIT_MS + 1 };
+
+    expect(connectedHeldSendStep(held, { ...late, phase: "connected", composerReady: false })).toBe(
+      "not-ready",
+    );
+    expect(connectedHeldSendStep(held, late)).toBe("timed-out");
+    expect(connectedHeldSendStep(held, { ...now, phase: "connected", composerReady: true })).toBe(
+      "send",
+    );
+    expect(connectedHeldSendStep(held, now)).toBe("wait");
+  });
+
+  it("keeps a hold while its composer is mounted again, and gives it up when it leaves", () => {
+    const deferred: Array<() => void> = [];
+    const registry = createHeldSendRegistry<object>((run) => deferred.push(run));
+    const flush = () => {
+      for (const run of deferred.splice(0)) run();
+    };
+    const composer = {};
+    const abandoned: Array<string> = [];
+    let changes = 0;
+    registry.subscribe(() => {
+      changes += 1;
+    });
+
+    // The viewer borrows the box: the form leaves and is back in the same pass.
+    const leaveFirst = registry.mount(composer, () => abandoned.push("first"));
+    registry.hold(composer, held);
+    leaveFirst();
+    const leaveSecond = registry.mount(composer, () => abandoned.push("second"));
+    flush();
+    expect(registry.get(composer)).toBe(held);
+    expect(abandoned).toEqual([]);
+
+    // The person leaves the project: nothing is left to send it.
+    leaveSecond();
+    flush();
+    expect(registry.get(composer)).toBeNull();
+    expect(abandoned).toEqual(["second"]);
+    expect(changes).toBe(2);
+  });
+
+  it("says nothing when a composer leaves with nothing held, and ends a hold once", () => {
+    const deferred: Array<() => void> = [];
+    const registry = createHeldSendRegistry<object>((run) => deferred.push(run));
+    const composer = {};
+    const other = {};
+    const abandoned: Array<string> = [];
+
+    registry.mount(composer, () => abandoned.push("empty"))();
+    for (const run of deferred.splice(0)) run();
+    expect(abandoned).toEqual([]);
+
+    registry.hold(composer, held);
+    expect(registry.get(other)).toBeNull();
+    expect(registry.take(composer)).toBe(held);
+    expect(registry.take(composer)).toBeNull();
   });
 });

@@ -145,11 +145,13 @@ comes back, and a span cannot record the process dying. Those events go to a pla
 `<logsDir>/server-lifecycle.ndjson`, one JSON line each, capped at 1 MiB (the older half is dropped
 when the server starts and when it adds a line itself). It stays on the machine. Error text is
 written without secrets, emails or the home folder. Read it with `specweave-studio doctor`, which
-lists the lines in its window and fails when there are any.
+lists the lines in its window and fails when there are any. Without `--since` that window is the
+last 24 hours, so an old line does not fail every later run. The file and the samples folder are
+cut back at every server start, whether or not the watchdog runs.
 
 | `kind`            | Written when                                                                                          | Written by                 |
 | ----------------- | ----------------------------------------------------------------------------------------------------- | -------------------------- |
-| `fatal`           | An uncaught error, or a failure of the server program, is about to end the process.                   | The process, synchronously |
+| `fatal`           | An uncaught error, an unhandled rejection or a failure of the server program is about to end it.      | The process, synchronously |
 | `exit-unexpected` | The process exits with a non-zero code and nobody asked it to stop.                                   | The process, synchronously |
 | `forced-exit`     | The process began to exit, or was asked to stop, and did not finish.                                  | The exit deadline helper   |
 | `stall`           | The event loop has not run for 10 s. Written while it is still stalled.                               | The stall watchdog thread  |

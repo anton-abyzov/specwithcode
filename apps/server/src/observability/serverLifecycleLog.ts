@@ -58,7 +58,7 @@ export interface ServerLifecycleRecord {
   readonly reason?: string;
   /** How long the event loop had been stalled, in ms. */
   readonly stalledMs?: number;
-  /** Path of the process sample taken during the stall. */
+  /** The process sample taken during the stall, as `stalls/<name>` under the logs folder. */
   readonly sample?: string;
   /** State of the main thread during the stall, where the system reports it. */
   readonly mainThreadState?: string;

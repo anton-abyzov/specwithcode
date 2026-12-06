@@ -12764,6 +12764,12 @@ export default function ChatView(props: ChatViewProps) {
     updateHeldSend(null);
     toastManager.close(HELD_SEND_TOAST_ID);
   }, [updateHeldSend]);
+  // A send that goes ahead replaces a held one: the person pressed Send
+  // themselves once this machine was back. Left in place, the hold would find
+  // the draft gone a second later and say the message was not sent.
+  const supersedeHeldSend = () => {
+    if (heldSendRef.current !== null) cancelHeldSend();
+  };
   const onSend = async (
     e?: { preventDefault: () => void },
     dispatchMode: ComposerDispatchMode = "auto",
@@ -12993,6 +12999,7 @@ export default function ChatView(props: ChatViewProps) {
         notifyDirectAnnotationAttached();
         return;
       }
+      supersedeHeldSend();
       // Whatever is in the composer answers the question in chat.
       const reply = planQuestionChatReply({
         draft: useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
@@ -13021,6 +13028,7 @@ export default function ChatView(props: ChatViewProps) {
       notifyDirectAnnotationAttached();
       return;
     }
+    supersedeHeldSend();
     const multipleModelSelections = sendCtx.multipleModelSelections;
     if (
       multipleModelSelections !== null &&

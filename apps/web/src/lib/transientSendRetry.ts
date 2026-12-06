@@ -19,6 +19,8 @@ const TRANSIENT_TAGS = new Set([
   "EnvironmentRpcUnavailableError",
   "RpcClientError",
   "ServiceUpdateInProgressError",
+  // The socket's own failure, when it arrives without the RPC client's wrapper.
+  "SocketError",
 ]);
 // A lost socket (RpcClientError) may have carried the request; these never left the window.
 const UNSENT_TAGS = new Set(["EnvironmentRpcUnavailableError", "ServiceUpdateInProgressError"]);
@@ -67,12 +69,37 @@ export const CONNECTION_DROPPED_MAYBE_SENT =
 // A transport error's own words name a library class ("SocketReadError: An
 // error occurred during Read"), not what happened to the message. A sentence
 // such as "<machine> is not connected." is not one of these and is kept.
+// The socket library's fixed messages are listed too: a socket error that
+// arrives without a wrapper carries only those ("An error occurred during Read").
 const RAW_TRANSPORT_TEXT =
-  /\b(?:Socket(?:Read|Write|Close|Open)Error|RpcClientError|ClientProtocolError|ping timeout|Socket is not connected)\b/i;
+  /\b(?:Socket(?:Read|Write|Close|Open|Upgrade)?Error|RpcClient(?:Error|Defect)|ClientProtocolError|ping timeout|Socket is not connected|Socket does not support TLS upgrade|An error occurred during (?:Read|Write|Open|TLS upgrade)|timeout waiting for "open")(?![\w-])/i;
 
 /** Whether a failure's text is a transport error's own words, which no composer shows. */
 export function isRawTransportText(message: string): boolean {
   return RAW_TRANSPORT_TEXT.test(message);
+}
+
+// A close reports only its code ("1006"), so the text alone cannot give it away.
+const RAW_TRANSPORT_TAGS =
+  /^(?:Socket(?:Read|Write|Close|Open|Upgrade)?Error|RpcClient(?:Error|Defect))$/;
+
+/**
+ * Whether a failure is the transport's own: by its text, or by the tag of the
+ * error or of anything it wraps (`cause`, or the `reason` a socket error holds).
+ */
+export function isRawTransportFailure(error: unknown, message: string): boolean {
+  if (isRawTransportText(message)) return true;
+  const seen = new Set<unknown>();
+  const queue: Array<unknown> = [error];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (current === null || typeof current !== "object" || seen.has(current)) continue;
+    seen.add(current);
+    const tag = (current as { _tag?: unknown })._tag;
+    if (typeof tag === "string" && RAW_TRANSPORT_TAGS.test(tag)) return true;
+    queue.push((current as { cause?: unknown }).cause, (current as { reason?: unknown }).reason);
+  }
+  return false;
 }
 
 /**
@@ -89,7 +116,7 @@ export function hostSendFailureText(
   if (input.isThisMachine && isUnsentHostFailure(error)) return THIS_MACHINE_NOT_SENT;
   if (input.isThisMachine && isTransientSendFailure(error)) return THIS_MACHINE_MAYBE_SENT;
   const message = error instanceof Error && error.message ? error.message : input.fallback;
-  if (!isRawTransportText(message)) return message;
+  if (!isRawTransportFailure(error, message)) return message;
   return input.isThisMachine ? THIS_MACHINE_MAYBE_SENT : CONNECTION_DROPPED_MAYBE_SENT;
 }
 
@@ -99,7 +126,7 @@ export function hostSendFailureText(
  */
 export function composerFailureText(error: unknown, fallback: string): string {
   const message = error instanceof Error && error.message ? error.message : fallback;
-  return isRawTransportText(message) ? CONNECTION_DROPPED_MAYBE_SENT : message;
+  return isRawTransportFailure(error, message) ? CONNECTION_DROPPED_MAYBE_SENT : message;
 }
 
 export interface TransientRetryOptions {

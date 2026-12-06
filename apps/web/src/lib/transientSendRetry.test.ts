@@ -189,6 +189,37 @@ describe("hostSendFailureText", () => {
     }
   });
 
+  it("never shows a socket error's own message, which names no class", () => {
+    // effect 4: a SocketError's message is its reason's, without the tag.
+    for (const words of [
+      "An error occurred during Read",
+      "An error occurred during Write",
+      "An error occurred during Open",
+      'timeout waiting for "open"',
+      "SocketError: An error occurred during Read",
+    ]) {
+      expect(composerFailureText(new Error(words), "Message not sent.")).toBe(
+        CONNECTION_DROPPED_MAYBE_SENT,
+      );
+      expect(hostSendFailureText(new Error(words), { isThisMachine: false, fallback: "x" })).toBe(
+        CONNECTION_DROPPED_MAYBE_SENT,
+      );
+    }
+    // A close says only its code, so the tag gives it away, however deep it sits.
+    const close = Object.assign(new Error("1006"), { _tag: "SocketCloseError" });
+    const socket = Object.assign(new Error("1006"), { _tag: "SocketError", reason: close });
+    const wrapped = new Error("1006", { cause: socket });
+    for (const error of [close, socket, wrapped]) {
+      expect(composerFailureText(error, "Message not sent.")).toBe(CONNECTION_DROPPED_MAYBE_SENT);
+    }
+    expect(hostSendFailureText(socket, { isThisMachine: true, fallback: "x" })).toBe(
+      THIS_MACHINE_MAYBE_SENT,
+    );
+    // A bare socket error is "the host was not there", so the send is tried again.
+    expect(isTransientSendFailure(socket)).toBe(true);
+    expect(isUnsentHostFailure(socket)).toBe(false);
+  });
+
   it("keeps any other failure as it is in a composer", () => {
     expect(composerFailureText(new Error("Thread is archived"), "Message not sent.")).toBe(
       "Thread is archived",
