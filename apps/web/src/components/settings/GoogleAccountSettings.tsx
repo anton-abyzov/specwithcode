@@ -632,6 +632,7 @@ export function GoogleAccountSettingsPanel() {
         <GoogleAccountCapabilitiesOverview
           connected={status?.connected === true}
           grantedServices={scopedServices}
+          scopeSet={accountScopeSet}
         />
 
         {config !== undefined && !supported ? (

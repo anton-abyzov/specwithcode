@@ -13,9 +13,9 @@ The shared client that ships in the app asks only for scopes Google reviews with
 | `gmailDrafts`             | `gmail.send` (sensitive): drafts kept in the app            | `gmail.compose` (restricted)  |
 | `gmail`                   | not offered                                                 | `gmail.readonly` (restricted) |
 
-Each saved account records the set it signed in with (`scopeSet`, from the scopes Google granted). On the shared set, `gmailDrafts` stands alone: agents write a message with `studio_google_gmail_compose`, SpecWithCode keeps it in memory for two days, and `messages.send` runs only for the immutable copy the person chose **Send** for on the reply card. Nothing is saved in the mailbox. The own-client path is unchanged: drafts live in Gmail and Gmail read is required.
+Each saved account records the set it signed in with (`scopeSet`): an own client always signs in with the full set, the built-in client with the shared set. On the shared set, `gmailDrafts` stands alone: agents write a message with `studio_google_gmail_compose`, SpecWithCode keeps it in memory for two days, and `messages.send` runs only for the immutable copy the person chose **Send** for on the reply card. Nothing is saved in the mailbox. The own-client path is unchanged: drafts live in Gmail and Gmail read is required.
 
-Accounts that connected through the shared client before this change keep their old grants until they reconnect. After the consent screen drops the restricted scopes, a reconnect gets the shared set.
+Accounts that connected through the built-in client before this change are narrowed when the service starts: they keep Calendar and sending approved mail, and Gmail read and Drive search show a note pointing to the own-client setup.
 
 ## How the flow works
 

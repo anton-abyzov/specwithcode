@@ -131,11 +131,6 @@ export function capabilityOf(
 const requiresOf = (service: GoogleService, scopeSet: GoogleScopeSet) =>
   capabilityOf(service, scopeSet).requires ?? [];
 
-/** Ordered list of capabilities for display. */
-export const GOOGLE_CAPABILITY_LIST: ReadonlyArray<GoogleCapabilityInfo> = GOOGLE_SERVICES.map(
-  (service) => GOOGLE_CAPABILITIES[service],
-);
-
 /** Two-part security boundary: what Google does not grant vs what SpecWithCode blocks. */
 export const GOOGLE_SECURITY_BOUNDARIES = {
   notGrantedByGoogle:
@@ -145,6 +140,10 @@ export const GOOGLE_SECURITY_BOUNDARIES = {
   staysLocal:
     "Your Google sign-in token and these access switches stay on this machine and are never synced.",
 } as const;
+
+/** What SpecWithCode blocks on the shared client, in place of the gmail.compose note. */
+export const GOOGLE_SHARED_SECURITY_NOTE =
+  "With Send mail you approve (gmail.send), SpecWithCode keeps each draft and sends nothing without a person clicking Send on a reply card (agent or automated answers are refused). gmail.send cannot read, list or delete mail.";
 
 /** Canonical ordering helper. */
 export function orderGoogleServices(services: Iterable<GoogleService>): GoogleService[] {
