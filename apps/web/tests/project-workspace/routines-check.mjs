@@ -24,12 +24,31 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   // A personal assistant for a fictional household, with two routines.
   await page.goto(`http://127.0.0.1:${process.env.PROJECT_UI_PORT ?? 5788}/?personal&routines`);
-  await page.getByRole("tab", { name: /Routines/ }).waitFor({ timeout: 90_000 });
-  await page.getByRole("tab", { name: /Routines/ }).click();
+  // On the personal assistant the routines tab is the Agenda; no tab says Routines.
+  const agendaTab = page.getByRole("tab", { name: /Agenda/ });
+  await agendaTab.waitFor({ timeout: 90_000 });
+  assert.equal(await agendaTab.getAttribute("id"), "sws-pane-tab-scheduled");
+  assert.equal(await page.getByRole("tab", { name: /Routines/ }).count(), 0);
+  await agendaTab.click();
   const pane = page.locator("#sws-pane-scheduled");
   await pane.getByRole("heading", { name: "Monthly tax prep" }).waitFor();
+  assert.equal(await pane.getByRole("heading", { name: "Agenda", exact: true }).count(), 1);
+  // The monthly routine runs in three days, the hand-run one last ran a month ago.
+  const groups = pane.locator("[data-agenda-group]");
+  assert.deepEqual(
+    await groups.evaluateAll((nodes) => nodes.map((node) => node.dataset.agendaGroup)),
+    ["week", "later"],
+  );
+  assert.deepEqual(await groups.locator("> .sws-routines-summary").allInnerTexts(), [
+    "This week",
+    "Later and repeats",
+  ]);
+  assert.deepEqual(await groups.nth(0).getByRole("heading").allInnerTexts(), [
+    "Monthly profit and loss",
+  ]);
+  assert.deepEqual(await groups.nth(1).getByRole("heading").allInnerTexts(), ["Monthly tax prep"]);
   const cadences = await pane.locator("[data-routine-cadence]").allInnerTexts();
-  assert.deepEqual(cadences, ["When you ask", "Monthly on the 3rd at 09:00"]);
+  assert.deepEqual(cadences, ["Monthly on the 3rd at 09:00", "When you ask"]);
   assert.equal(await pane.getByText("Foreign routine").count(), 0);
   const tax = pane.locator("li.sws-routine").filter({
     has: page.getByRole("heading", { name: "Monthly tax prep" }),
@@ -60,6 +79,7 @@ try {
       "Monthly profit and loss",
       "Research brief",
       "Email triage and draft replies",
+      "Reset announcement watch",
     ],
   );
 
@@ -70,8 +90,12 @@ try {
   assert(await briefing.getByLabel("Every day").isChecked());
   assert.equal(await briefing.getByLabel("Time", { exact: true }).inputValue(), "08:00");
   assert.equal(await briefing.getByRole("combobox", { name: "Day" }).count(), 0);
-  assert.match(await briefing.getByLabel("What it does").inputValue(), /Nothing was sent\./);
-  assert(await briefing.getByText(/uses your plan's limits/).isVisible());
+  assert.match(
+    await briefing.getByLabel("What it does").inputValue(),
+    /Nothing is sent until you choose Send\./,
+  );
+  // How a scheduled run is billed comes from the host's provider list, which this fixture
+  // does not load; ProjectRoutines.test.tsx covers that line.
   await shot(page, "routines-briefing-form");
   await briefing.getByLabel("Time", { exact: true }).fill("07:30");
   await briefing.getByRole("button", { name: "Save routine" }).click();
@@ -124,8 +148,12 @@ try {
   await page.reload();
   await page.getByRole("button", { name: /^Overview/ }).waitFor({ timeout: 90_000 });
   await page.getByRole("button", { name: /^Overview/ }).click();
-  await page.getByRole("tab", { name: /Routines/ }).click();
+  await page.getByRole("tab", { name: /Agenda/ }).click();
   await pane.getByRole("heading", { name: "Monthly tax prep" }).waitFor();
+  assert.deepEqual(await groups.locator("> .sws-routines-summary").allInnerTexts(), [
+    "This week",
+    "Later and repeats",
+  ]);
   assert(await fitsWidth(page));
   await shot(page, "routines-mobile");
   await templates.filter({ hasText: "Monthly profit and loss" }).click();
@@ -150,11 +178,13 @@ try {
           "Isolated UI fixture with a fictional household; host, provider and threads are mocked",
         viewports: ["1440x1000", "390x844"],
         checks: [
+          "the tab and the pane heading read Agenda",
+          "groups This week then Later and repeats, each with its routine",
           "cadence in words for manual and monthly routines",
           "inputs and result shown on the card; only this project's routines",
           "no Pause for a routine run by hand",
           "Run now sends one request for that routine",
-          "five templates, proactive briefing first; a template opens a form and saves nothing until Save",
+          "six templates, proactive briefing first; a template opens a form and saves nothing until Save",
           "proactive briefing: Every day at 08:00 preselected, saved as a fixed_time schedule at the chosen time",
           "template defaults: When you ask, prepare and draft only, own thread",
           "saved routine payload: manual schedule, ownThread, brief",

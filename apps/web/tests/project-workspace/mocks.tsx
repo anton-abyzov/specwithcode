@@ -593,6 +593,10 @@ export const useEnvironmentShellLive = (environmentId) => environmentId !== null
 export const waitForThreadMoveOutcome = async () => null;
 export const useEnvironmentScopeAccess = () => "granted";
 export const readEnvironmentScopeAccess = () => "granted";
+// The fixture session records no person-or-code presence for card answers.
+export const useEnvironmentCardAnswerPresence = () => null;
+// Every fixture machine answered its session read.
+export const useEnvironmentSessionReadFailed = () => false;
 export const environmentScopeAccess = () => "granted";
 export const providerManageBlockedText = () => null;
 export const useEnvironmentAcceptsBrowserSignIn = () => true;
@@ -1576,6 +1580,8 @@ export const environmentShell = {
   stateAtom: () => attentionShellAtom,
 };
 export const allEnvironmentProjectSnapshotsReadyAtom = Atom.make(true);
+// The real entities module, reached through the "~" alias, reads what each machine sent.
+export const environmentShellReportsAtom = Atom.make(new Map());
 export const allEnvironmentShellsBootstrappedAtom = Atom.make(true);
 export const attentionFixtureProject = {
   ...project,

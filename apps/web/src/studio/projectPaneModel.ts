@@ -32,6 +32,13 @@ export const PROJECT_PANE_TAB_LABELS: Record<ProjectPaneTab, string> = {
   // The tab keeps its id; routines also run only when asked, so it is not "Scheduled".
   scheduled: "Routines",
 };
+/**
+ * A tab's name. The personal assistant's routines read as an agenda (due today, this
+ * week, later), so its tab says Agenda; the tab id stays `scheduled`.
+ */
+export function projectPaneTabLabel(tab: ProjectPaneTab, personal?: boolean | undefined): string {
+  return personal && tab === "scheduled" ? "Agenda" : PROJECT_PANE_TAB_LABELS[tab];
+}
 
 /* Library ------------------------------------------------------------------ */
 

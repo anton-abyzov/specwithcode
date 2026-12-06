@@ -67,13 +67,22 @@ export function routineState(task: RoutineStateInput): {
 }
 
 /** Year, month and day of an instant in a time zone, for "Today" and "Tomorrow". */
-function calendarDay(date: Date, timeZone: string | undefined): string {
+export function calendarDay(date: Date, timeZone: string | undefined): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
   }).format(date);
+}
+
+/**
+ * A calendar day (`YYYY-MM-DD`) some days before or after another. Steps calendar days,
+ * not 24-hour spans, so a daylight-saving change never skips a day.
+ */
+export function calendarDayOffset(day: string, days: number): string {
+  const [year, month, dayOfMonth] = day.split("-").map(Number);
+  return new Date(Date.UTC(year!, month! - 1, dayOfMonth! + days)).toISOString().slice(0, 10);
 }
 
 /**
@@ -96,15 +105,10 @@ export function routineRunTimeLabel(
     timeZoneName: "short",
   }).format(date);
   const day = calendarDay(date, timeZone);
-  // Step calendar days, not 24-hour spans, so a daylight-saving change never skips a day.
   const today = calendarDay(now, timeZone);
-  const offset = (days: number) => {
-    const [year, month, dayOfMonth] = today.split("-").map(Number);
-    return new Date(Date.UTC(year!, month! - 1, dayOfMonth! + days)).toISOString().slice(0, 10);
-  };
   if (day === today) return `Today ${time}`;
-  if (day === offset(1)) return `Tomorrow ${time}`;
-  if (day === offset(-1)) return `Yesterday ${time}`;
+  if (day === calendarDayOffset(today, 1)) return `Tomorrow ${time}`;
+  if (day === calendarDayOffset(today, -1)) return `Yesterday ${time}`;
   const sameYear = day.slice(0, 4) === today.slice(0, 4);
   const dayLabel = new Intl.DateTimeFormat(locale, {
     timeZone,

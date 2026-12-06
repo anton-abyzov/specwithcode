@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowUpRightIcon,
@@ -24,6 +24,7 @@ import { serverEnvironment } from "../../state/server";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { createScopedProjectSendReceipt } from "../../studio/projectWorkspaceModel";
+import { routineAgenda } from "../../studio/routineAgenda";
 import {
   routineCountsLabel,
   routineDestinationLabel,
@@ -109,6 +110,35 @@ export function ProjectRoutines({
     [viewedEnvironmentId, viewedProjectId],
   );
   const headingId = useId();
+  const sectionRef = useRef<HTMLElement>(null);
+  // The agenda moves a row to another group after an action, which unmounts the button
+  // that held focus. Remember the row and action so focus can return to it; the move can
+  // arrive with a later refresh, so the note lasts a few seconds, not one render.
+  const refocus = useRef<{ taskId: string; kind: "toggle" | "run"; at: number } | null>(null);
+  useLayoutEffect(() => {
+    const wanted = refocus.current;
+    const section = sectionRef.current;
+    if (!wanted || !section) return;
+    if (Date.now() - wanted.at > REFOCUS_WINDOW_MS) {
+      refocus.current = null;
+      return;
+    }
+    const row = [...section.querySelectorAll<HTMLElement>("li[data-routine-id]")].find(
+      (item) => item.dataset.routineId === wanted.taskId,
+    );
+    const active = document.activeElement;
+    // Focus is still in the row, or the person moved it elsewhere: nothing to restore.
+    if (active && active !== document.body) {
+      if (!row?.contains(active)) refocus.current = null;
+      return;
+    }
+    const target =
+      row?.querySelector<HTMLButtonElement>(`button[data-routine-action="${wanted.kind}"]`) ??
+      row?.querySelector<HTMLButtonElement>('button[data-routine-action="run"]');
+    // A disabled button (an action still in flight) takes no focus: try again next render.
+    target?.focus();
+    if (target && document.activeElement === target) refocus.current = null;
+  });
   const listed = query.data?.tasks.filter((t) => t.projectId === projectId) ?? [];
   const tasks = runner ? listed.filter(routineFollowsCoordinator) : listed;
   const hereTasks = runner
@@ -132,6 +162,7 @@ export function ProjectRoutines({
   ) {
     if (inFlight.current || !canOperate || (admissionBlocked && (kind === "run" || !task.enabled)))
       return;
+    refocus.current = personal ? { taskId: task.id, kind, at: Date.now() } : null;
     inFlight.current = true;
     setBusy(task.id);
     setError(null);
@@ -206,8 +237,8 @@ export function ProjectRoutines({
       New routine
     </Link>
   );
-  const rows = (list: readonly ScheduledTask[], target: RoutineTarget) => (
-    <ul className="sws-routines-list">
+  const rows = (list: readonly ScheduledTask[], target: RoutineTarget, groupLabelId?: string) => (
+    <ul className="sws-routines-list" aria-labelledby={groupLabelId}>
       {list.map((task) => (
         <RoutineRow
           key={task.id}
@@ -216,6 +247,7 @@ export function ProjectRoutines({
           canOperate={target.canOperate}
           admissionBlocked={admissionBlocked}
           unknownRun={unknownRun?.taskId === task.id}
+          showLastRun={personal}
           onAct={(kind) => void act(task, kind, target)}
           onConfirmRetry={() => {
             if (inFlight.current || !target.canOperate || admissionBlocked || !unknownRun) return;
@@ -230,11 +262,30 @@ export function ProjectRoutines({
       ))}
     </ul>
   );
+  // The personal assistant's agenda: one labelled block per group, each list on its own machine.
+  const grouped = (all: readonly ScheduledTask[], target: RoutineTarget, scope: string) =>
+    personal
+      ? routineAgenda(all, { unknownTaskId: unknownRun?.taskId }).map((group) => {
+          const labelId = `${headingId}-${scope}-${group.id}`;
+          return (
+            <div key={group.id} className="sws-routines-group" data-agenda-group={group.id}>
+              <p id={labelId} className="sws-routines-summary">
+                {group.label}
+              </p>
+              {rows(group.tasks, target, labelId)}
+            </div>
+          );
+        })
+      : rows(all, target);
   return (
-    <section className="project-settings-section sws-routines" aria-labelledby={headingId}>
+    <section
+      ref={sectionRef}
+      className="project-settings-section sws-routines"
+      aria-labelledby={headingId}
+    >
       <header className="sws-routines-head">
         <div className="sws-routines-heading">
-          <h2 id={headingId}>Routines</h2>
+          <h2 id={headingId}>{personal ? "Agenda" : "Routines"}</h2>
           {summary ? <p className="sws-routines-summary">{summary}</p> : null}
         </div>
         <div className="sws-routines-head-actions">
@@ -312,7 +363,7 @@ export function ProjectRoutines({
           </div>
         )
       ) : (
-        rows(tasks, main)
+        grouped(tasks, main, "main")
       )}
       {hereTasks.length > 0 ? (
         <div className="sws-routines-group" data-routine-group="here">
@@ -320,7 +371,7 @@ export function ProjectRoutines({
             Runs on {machineLabel ?? machines.label(viewedEnvironmentId)}: worker thread and webhook
             routines stay with this machine.
           </p>
-          {rows(hereTasks, here)}
+          {grouped(hereTasks, here, "here")}
         </div>
       ) : null}
       {personal && canOperate ? (
@@ -361,6 +412,9 @@ export function ProjectRoutines({
   );
 }
 
+/** How long after an action a row that moved groups still takes focus back. */
+const REFOCUS_WINDOW_MS = 10_000;
+
 /** The machine a routine is changed on, and whether this page may change it there. */
 interface RoutineTarget {
   readonly environmentId: EnvironmentId;
@@ -375,6 +429,7 @@ function RoutineRow({
   canOperate,
   admissionBlocked,
   unknownRun,
+  showLastRun,
   onAct,
   onConfirmRetry,
   onOpenThread,
@@ -384,6 +439,8 @@ function RoutineRow({
   canOperate: boolean;
   admissionBlocked: boolean;
   unknownRun: boolean;
+  /** The agenda shows the last run beside the next one; a plain list shows one of them. */
+  showLastRun: boolean;
   onAct: (kind: "toggle" | "run") => void;
   onConfirmRetry: () => void;
   onOpenThread: ((threadId: ThreadId) => void) | undefined;
@@ -393,7 +450,12 @@ function RoutineRow({
   const showNext = task.nextRunAt && state.tone !== "paused";
   const destination = routineDestinationLabel(task);
   return (
-    <li className="sws-routine" data-state={state.tone} aria-labelledby={titleId}>
+    <li
+      className="sws-routine"
+      data-state={state.tone}
+      data-routine-id={task.id}
+      aria-labelledby={titleId}
+    >
       <div className="sws-routine-main">
         <div className="sws-routine-title">
           <span className="sws-dot" data-tone={state.dotTone} aria-hidden />
@@ -409,7 +471,7 @@ function RoutineRow({
               Next <time dateTime={task.nextRunAt!}>{routineRunTimeLabel(task.nextRunAt!)}</time>
             </span>
           ) : null}
-          {task.lastRunAt && !showNext ? (
+          {task.lastRunAt && (showLastRun || !showNext) ? (
             <span>
               Last ran <time dateTime={task.lastRunAt}>{routineRunTimeLabel(task.lastRunAt)}</time>
             </span>
@@ -442,6 +504,7 @@ function RoutineRow({
           type="button"
           className="sws-routines-button"
           aria-describedby={titleId}
+          data-routine-action="run"
           disabled={!canOperate || admissionBlocked || busy}
           onClick={() => onAct("run")}
         >
@@ -453,6 +516,7 @@ function RoutineRow({
             type="button"
             className="sws-routines-button"
             aria-describedby={titleId}
+            data-routine-action="toggle"
             disabled={busy || !canOperate || (admissionBlocked && !task.enabled)}
             onClick={() => onAct("toggle")}
           >
