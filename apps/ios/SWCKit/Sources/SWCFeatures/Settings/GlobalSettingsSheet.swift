@@ -40,7 +40,7 @@ private struct GlobalSettingsRoot: View {
         appearance
         conversations
         dictationSection
-        VoiceSettingsCard()
+        VoiceSettingsCard(source: VoiceTalk.machineRoute(model).map { RpcVoiceStatusSource(rpc: $0) })
         deviceName
         about
       }
@@ -351,6 +351,6 @@ struct VoiceSettingsCard: View {
       .disabled(!settings.lockedPhoneReady)
       .accessibilityIdentifier("settings.voice.locked")
     }
-    .task { await settings.refresh(from: source) }
+    .task { if let source { await settings.refresh(from: source) } }
   }
 }

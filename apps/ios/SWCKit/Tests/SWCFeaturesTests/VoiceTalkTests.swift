@@ -4,6 +4,7 @@ import SWCVoice
 import SWCWatchCore
 @testable import SWCFeatures
 @testable import SWCSync
+import SWCWire
 
 /// The phone's voice turns (1690 T-03): the hooks that drive the Live Activity
 /// and the engine hold run once per turn, around it.
@@ -87,5 +88,98 @@ import SWCWatchCore
     _ = await talk.talk(model: model)
     #expect(start.duration(to: .now) < .seconds(5))
     talk.stop()
+  }
+}
+
+/// A GPT-Live turn through Persi's machine (1690 AC-03, D-08).
+@MainActor final class ScriptedVoiceRpc: VoiceRpc {
+  var methods: [String] = []
+  var live = true
+  var streams: [AsyncThrowingStream<JSONValue, Error>.Continuation] = []
+
+  func call(_ method: String, _ payload: JSONValue) async throws -> JSONValue {
+    methods.append(method)
+    switch method {
+    case VoiceMethod.status:
+      return try .from(VoiceStatus(liveKeySaved: true, liveAvailable: live, monthlySpentUsd: 1, monthlyCapUsd: 10, sessionLimitMinutes: 20, lockedPhoneVoice: true))
+    case VoiceMethod.liveStart: return try .from(LiveSessionInfo(sessionId: "live-1", secondsLeft: 1200))
+    case VoiceMethod.liveSend: return .object(["nextSeq": .number(0)])
+    default: return .object([:])
+    }
+  }
+
+  func stream(_ method: String, _ payload: JSONValue) async throws -> AsyncThrowingStream<JSONValue, Error> {
+    methods.append(method)
+    let (stream, continuation) = AsyncThrowingStream.makeStream(of: JSONValue.self)
+    streams.append(continuation)
+    return stream
+  }
+}
+
+@MainActor final class SilentLiveAudio: LiveMicrophone, LivePlayback {
+  var isPlaying: Bool { false }
+  var listening = false
+  func start(_ onSamples: @escaping @MainActor ([Int16]) -> Void) throws { listening = true }
+  func stop() { listening = false }
+  func play(_ pcm: Data) {}
+  func flush() {}
+}
+
+@MainActor @Suite struct VoiceTalkLiveTests {
+  func model() async -> AppModel {
+    let engine = FixtureEngine(scenario: .default)
+    engine.latency = .milliseconds(5)
+    engine.streamDelay = .zero
+    let model = AppModel(engine: engine, defaults: UserDefaults(suiteName: "voice-live-\(UUID().uuidString)")!)
+    for _ in 0..<200 where model.isLoading { try? await Task.sleep(for: .milliseconds(5)) }
+    return model
+  }
+
+  func talk(_ rpc: ScriptedVoiceRpc, audio: SilentLiveAudio) -> VoiceTalk {
+    let talk = VoiceTalk()
+    talk.settings = VoiceSettings(defaults: UserDefaults(suiteName: "voice-live-settings-\(UUID().uuidString)")!)
+    talk.settings.engine = .gptLive
+    talk.liveRoute = { _ in rpc }
+    talk.liveAudio = { audio }
+    return talk
+  }
+
+  @Test func aReadyMachineRunsTheTurnLiveUntilItEnds() async throws {
+    let rpc = ScriptedVoiceRpc()
+    let audio = SilentLiveAudio()
+    let talk = talk(rpc, audio: audio)
+    var ended = 0
+    talk.hooks.ended = { ended += 1 }
+    let words = await talk.talk(model: await model())
+    #expect(words.isEmpty, "Live turns are heard on the machine")
+    #expect(Array(rpc.methods.prefix(2)) == [VoiceMethod.status, VoiceMethod.liveStart])
+    #expect(talk.isRunning && talk.phase == .listening && audio.listening)
+    for _ in 0..<1000 where rpc.streams.isEmpty { await Task.yield() }
+    rpc.streams[0].yield(try .from(LiveDownlink.ended(reason: nil)))
+    for _ in 0..<1000 where talk.isRunning { await Task.yield() }
+    #expect(!talk.isRunning && !audio.listening && ended == 1)
+  }
+
+  @Test func tappingAgainHangsUp() async throws {
+    let rpc = ScriptedVoiceRpc()
+    let audio = SilentLiveAudio()
+    let talk = talk(rpc, audio: audio)
+    let model = await model()
+    _ = await talk.talk(model: model)
+    #expect(talk.isRunning)
+    _ = await talk.talk(model: model)
+    #expect(!talk.isRunning && !audio.listening)
+    for _ in 0..<1000 where !rpc.methods.contains(VoiceMethod.liveSend) { await Task.yield() }
+    #expect(rpc.methods.contains(VoiceMethod.liveSend), "close goes up on the uplink")
+  }
+
+  @Test func aMachineWithoutLiveFallsBackToBuiltIn() async {
+    let rpc = ScriptedVoiceRpc()
+    rpc.live = false
+    let talk = talk(rpc, audio: SilentLiveAudio())
+    let words = await talk.talk(model: await model())
+    #expect(words == VoiceTalk.fixtureWords)
+    #expect(!rpc.methods.contains(VoiceMethod.liveStart))
+    await talk.waitUntilDone()
   }
 }

@@ -4,7 +4,7 @@ import SWCSync
 import SWCVoice
 import SWCWatchCore
 
-/// Talking to Percy on this phone: the Talk button, the App Shortcuts and the
+/// Talking to Persi on this phone: the Talk button, the App Shortcuts and the
 /// `specwithcode://talk` link all start a turn here (1690). One controller per
 /// model; the app hooks in the Live Activity and the engine hold.
 @MainActor
@@ -22,8 +22,12 @@ public final class VoiceTalk {
   }
 
   @ObservationIgnored public var hooks = Hooks()
-  /// How GPT-Live turns reach the computer. The stub until its voice RPC lands.
-  @ObservationIgnored public var liveTransport: any LiveVoiceTransport = UnavailableLiveTransport()
+  /// The voice calls on Persi's machine, for GPT-Live turns through it
+  /// (1690 D-08). Nil for sample data or with no Persi.
+  @ObservationIgnored public var liveRoute: @MainActor (AppModel) -> (any VoiceRpc)? = VoiceTalk.machineRoute
+  /// The microphone and speaker for a GPT-Live turn; nil where there is none.
+  @ObservationIgnored public var liveAudio: @MainActor () -> (any LiveMicrophone & LivePlayback)? = VoiceTalk.deviceAudio
+  @ObservationIgnored private var liveTurn: LiveTurn?
   @ObservationIgnored public var settings = VoiceSettings.shared
   public private(set) var phase: SessionPhase = .ready
   public private(set) var isRunning = false
@@ -41,14 +45,17 @@ public final class VoiceTalk {
   public func talk(model: AppModel) async -> String {
     // A second tap while the microphone is open ends the turn; during a
     // reply it speaks over it and starts a new one.
-    if isRunning, phase == .listening { stop(); return "" }
+    if isRunning, phase == .listening || liveTurn != nil { stop(); return "" }
     let voice = controller(for: model)
     let wasRunning = isRunning
     isRunning = true
     settle?.cancel()
     if !wasRunning { hooks.began() }
     await waitForModel(model)
-    if let notice = await engineNotice() { await voice.announce(notice) }
+    switch await startLive(model) {
+    case .running: return ""
+    case let .builtIn(notice): if let notice { await voice.announce(notice) }
+    }
     let words = await voice.talk()
     if words.isEmpty, !voice.isBusy { finish() } else { finishWhenQuiet(voice) }
     return words
@@ -68,26 +75,64 @@ public final class VoiceTalk {
     finishWhenQuiet(voice)
   }
 
-  /// With GPT-Live chosen, tries to open it; when it cannot run, the turn
-  /// falls back to built-in and this is what is said first (1690 AC-04).
-  private func engineNotice() async -> String? {
-    guard settings.engine == .gptLive else { return nil }
+  enum LiveStart { case running, builtIn(notice: String?) }
+
+  /// With GPT-Live chosen and ready on Persi's machine, runs the turn there;
+  /// otherwise built-in runs it, with what is said first (1690 AC-04).
+  private func startLive(_ model: AppModel) async -> LiveStart {
+    guard settings.engine == .gptLive else { return .builtIn(notice: nil) }
+    let rpc = liveRoute(model)
+    if let rpc { await settings.refresh(from: RpcVoiceStatusSource(rpc: rpc)) }
     // The computer said GPT-Live is not ready: say why without trying it.
     guard settings.gptLiveReady else {
-      return VoiceEngineResolver.resolve(chosen: .gptLive, liveProblem: settings.status.gptLiveProblem ?? .unsupported).notice
+      return .builtIn(notice: Self.notice(settings.status.gptLiveProblem ?? .unsupported))
     }
-    var problem: LiveUnavailable?
+    guard let rpc, let audio = liveAudio() else { return .builtIn(notice: Self.notice(.unsupported)) }
+    let turn = LiveTurn(transport: RelayLiveTransport(channel: RpcLiveRelayChannel(rpc: rpc)), microphone: audio, playback: audio)
+    turn.onEnd = { [weak self, weak turn] _ in
+      guard let self, self.liveTurn === turn else { return }
+      self.liveTurn = nil
+      self.setPhase(.ready)
+      self.finish()
+      #if os(iOS)
+      try? VoiceAudioPolicy.apply(.idle)
+      #endif
+    }
     do {
-      _ = try await liveTransport.start(LiveSessionRequest(turnId: UUID().uuidString.lowercased(), locale: Locale.current.identifier))
-      // The live engine itself lands with the computer's bridge (T-05); until
-      // then a session that opens is closed again and built-in runs the turn.
-      liveTransport.stop()
+      _ = try await turn.start(LiveSessionRequest(turnId: UUID().uuidString.lowercased(), locale: Locale.current.identifier, surface: .phone))
     } catch let reason as LiveUnavailable {
-      problem = reason
+      return .builtIn(notice: Self.notice(reason))
     } catch {
-      problem = .unreachable
+      return .builtIn(notice: Self.notice(.unreachable))
     }
-    return VoiceEngineResolver.resolve(chosen: settings.engine, liveProblem: problem).notice
+    liveTurn = turn
+    setPhase(.listening)
+    return .running
+  }
+
+  static func notice(_ problem: LiveUnavailable) -> String? {
+    VoiceEngineResolver.resolve(chosen: .gptLive, liveProblem: problem).notice
+  }
+
+  private func setPhase(_ next: SessionPhase) {
+    phase = next
+    hooks.phase(next, nil)
+  }
+
+  /// Persi's machine on the live engine.
+  static func machineRoute(_ model: AppModel) -> (any VoiceRpc)? {
+    guard let engine = model.engine as? LiveEngine, let environmentId = model.aide?.ref.environmentId else { return nil }
+    return engine.voiceRpc(environmentId)
+  }
+
+  static func deviceAudio() -> (any LiveMicrophone & LivePlayback)? {
+    #if os(iOS)
+    // Talking and listening at once: the session that does both.
+    guard (try? VoiceAudioPolicy.apply(.listening)) != nil else { return nil }
+    return EngineLiveAudio()
+    #else
+    return nil
+    #endif
   }
 
   /// Returns once the running turn is over: its reply read, Percy needing
@@ -101,6 +146,8 @@ public final class VoiceTalk {
 
   /// Stops listening and speaking now.
   public func stop() {
+    // Ends the live session; its onEnd lets the audio go.
+    liveTurn?.stop()
     controller?.interrupt()
     finish()
   }
