@@ -27,7 +27,7 @@ import SWCWatchCore
     let words = await talk.talk(model: await model())
     #expect(words == VoiceTalk.fixtureWords)
     #expect(talk.isRunning)
-    for _ in 0..<1000 where talk.isRunning { try? await Task.sleep(for: .milliseconds(10)) }
+    await talk.waitUntilDone()
     #expect(!talk.isRunning)
     #expect(events.first == "began")
     #expect(events.last == "ended")

@@ -15,6 +15,7 @@ struct AskPercyIntent: AudioRecordingIntent {
   func perform() async throws -> some IntentResult {
     guard let model = AppLaunch.model else { return .result() }
     await VoiceTalk.shared.talk(model: model)
+    await VoiceTalk.shared.waitUntilDone()
     return .result()
   }
 }
@@ -30,6 +31,7 @@ struct WhatNeedsMeIntent: AudioRecordingIntent {
   func perform() async throws -> some IntentResult {
     guard let model = AppLaunch.model else { return .result() }
     await VoiceTalk.shared.ask(VoiceTalk.whatNeedsMe, model: model)
+    await VoiceTalk.shared.waitUntilDone()
     return .result()
   }
 }

@@ -6,6 +6,10 @@ public enum VoiceAudioUse: String, Hashable, Sendable, CaseIterable {
   case idle
   /// The microphone is open for the driver's words.
   case listening
+  /// The words are sent and Percy is working. The session stays active so
+  /// the reply can play with the phone locked or the app in the background:
+  /// iOS may refuse to activate a session from the background.
+  case waiting
   /// A reply is read aloud; the microphone stays ready for barge-in.
   case speaking
 }
@@ -33,7 +37,7 @@ public enum VoiceAudioPolicy {
     switch use {
     case .idle:
       return .inactive
-    case .listening, .speaking:
+    case .listening, .waiting, .speaking:
       // Car and earbuds over Bluetooth; the loudspeaker rather than the ear
       // piece when nothing is connected; other audio ducks, never stops.
       return VoiceAudioSetup(
