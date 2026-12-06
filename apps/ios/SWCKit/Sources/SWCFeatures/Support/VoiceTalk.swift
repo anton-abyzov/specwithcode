@@ -62,6 +62,15 @@ public final class VoiceTalk {
     finishWhenQuiet(voice)
   }
 
+  /// Returns once the running turn is over: its reply read, Percy needing
+  /// the phone, or the turn stopped. The App Shortcuts wait here, so the
+  /// system keeps the app running for the whole turn.
+  public func waitUntilDone() async {
+    while isRunning, !Task.isCancelled {
+      try? await Task.sleep(for: .milliseconds(200))
+    }
+  }
+
   /// Stops listening and speaking now.
   public func stop() {
     controller?.interrupt()

@@ -92,7 +92,7 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         # A voice turn keeps listening and speaking with the phone locked or
-        # the car's screen in front (1690).
+        # the app in the background, also with CarPlay in front (1690).
         UIBackgroundModes: [audio]
         # The CarPlay voice-based conversation scene (1690). It connects only
         # with the CarPlay entitlement: Config/CarPlay.entitlements.
