@@ -11,7 +11,7 @@ run-name: Release unstick ${{ inputs.version }} (pid ${{ inputs.pid }})
 #
 # It shares the release queue (the concurrency group below), so it never runs beside a release.
 # It gets no secret and no `release` environment, and its inputs reach the script only as
-# environment variables. Then ask for the release again: scripts/release/request-release.sh.
+# environment variables. Then ask for the release again: scripts/release/request-release.sh --urgent "<reason>".
 
 on:
   workflow_dispatch:

@@ -9,6 +9,7 @@ import contextlib
 import io
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -546,7 +547,7 @@ WAITING = '\n'.join((
 class RequestHelper(unittest.TestCase):
     """request-release.sh, with gh replaced by a stub on PATH."""
 
-    def run_helper(self, *args, first=7, broken='', **gh):
+    def run_helper(self, *args, first=7, broken='', now_utc='', **gh):
         with tempfile.TemporaryDirectory() as tmp:
             stub, log = pathlib.Path(tmp, 'gh'), pathlib.Path(tmp, 'log')
             stub.write_text(GH_STUB)
@@ -554,7 +555,8 @@ class RequestHelper(unittest.TestCase):
             log.touch()
             env = dict(os.environ, PATH=f"{tmp}{os.pathsep}{os.environ['PATH']}", GH_LOG=str(log),
                        GH_FIRST=str(first), GH_BROKEN=broken, RELEASE_REPO='o/r',
-                       REQUEST_POLL_SECONDS='0', REQUEST_RETRY_SECONDS='0', **{f'GH_{name.upper()}': value for name, value in gh.items()})
+                       REQUEST_POLL_SECONDS='0', REQUEST_RETRY_SECONDS='0', **({'REQUEST_NOW_UTC': now_utc} if now_utc else {}),
+                       **{f'GH_{name.upper()}': value for name, value in gh.items()})
             done = subprocess.run(['bash', str(HERE / 'request-release.sh'), *args],
                                   capture_output=True, text=True, env=env, check=False)
             return done.returncode, done.stdout + done.stderr, log.read_text().splitlines()
@@ -580,7 +582,7 @@ class RequestHelper(unittest.TestCase):
             self.assertIn(f'cannot compare abc1234 with v1.0.{broken}', said)
 
     def test_a_request_dispatches_without_a_version_and_finds_its_run(self):
-        code, said, calls = self.run_helper('--by', 'thread "x"; $(id) \\')
+        code, said, calls = self.run_helper('--scheduled', '--by', 'thread "x"; $(id) \\')
         self.assertEqual(code, 0, said)
         self.assertIn('run 777', said)
         dispatch = [call for call in calls if call.startswith('workflow run')]
@@ -589,9 +591,10 @@ class RequestHelper(unittest.TestCase):
         self.assertRegex(dispatch[0], r'requested_by=thread x id  \d{6}-\d+$')
 
     def test_hotfix_is_a_plain_request_now(self):
-        code, said, calls = self.run_helper('--hotfix', '123', '--by', 'x')
+        code, said, calls = self.run_helper('--hotfix', '123', '--by', 'x', '--urgent', 'update loop')
         self.assertEqual(code, 0, said)
         self.assertIn('--hotfix does nothing now', said)
+        self.assertIn('Use --urgent', said)
         dispatch = [call for call in calls if call.startswith('workflow run')]
         self.assertEqual(len(dispatch), 1)
         self.assertIn('release-macos.yml', dispatch[0])
@@ -604,7 +607,7 @@ class RequestHelper(unittest.TestCase):
         return [call.split()[2] for call in calls if call.startswith('run watch')]
 
     def test_a_request_joins_the_oldest_waiting_run_this_helper_made(self):
-        code, said, calls = self.run_helper('--by', 'x', waiting=WAITING)
+        code, said, calls = self.run_helper('--scheduled', '--by', 'x', waiting=WAITING)
         self.assertEqual(code, 0, said)
         self.assertIn('Joined run 444', said)
         self.assertEqual(self.dispatched(calls), 0)
@@ -614,7 +617,7 @@ class RequestHelper(unittest.TestCase):
     def test_a_run_made_by_hand_or_for_a_version_is_never_joined(self):
         # Their titles do not show stop_after, and a resume or a named version does not release main.
         by_hand = '\n'.join(line for line in WAITING.splitlines() if line[:3] not in ('555', '444'))
-        code, said, calls = self.run_helper(waiting=by_hand)
+        code, said, calls = self.run_helper('--scheduled', waiting=by_hand)
         self.assertEqual(code, 0, said)
         self.assertIn('Requested a release of main: run 777', said)
         self.assertEqual(self.dispatched(calls), 1)
@@ -623,53 +626,53 @@ class RequestHelper(unittest.TestCase):
         # Listed as waiting, but it has jobs, left the wait, or is a rerun: it may hold an older plan.
         for gh in ({'state': 'in_progress 1 1'}, {'state': 'pending 1 1'}, {'state': 'in_progress 1 0'},
                    {'state': 'queued 1 0'}, {'state': 'pending 2 0'}, {'state': 'broken'}, {'waiting': 'broken'}):
-            code, said, calls = self.run_helper(**{'waiting': WAITING, **gh})
+            code, said, calls = self.run_helper('--scheduled', **{'waiting': WAITING, **gh})
             self.assertEqual(code, 0, said)
             self.assertIn('Requested a release of main: run 777', said, gh)
             self.assertEqual(self.dispatched(calls), 1, gh)
 
     def test_waiting_on_a_joined_run_ends_with_it_when_it_released_the_commit(self):
-        code, said, calls = self.run_helper('--wait', waiting=WAITING)
+        code, said, calls = self.run_helper('--urgent', 'crash on start', '--wait', waiting=WAITING)
         self.assertEqual(code, 0, said)
         self.assertIn('Run 444 finished; sha is released, newest release v1.0.20', said)
         self.assertEqual((self.dispatched(calls), self.watched(calls)), (0, ['444']))
 
     def test_waiting_asks_again_when_a_run_left_the_commit_out(self):
         # The joined run finished without the commit and nothing waits now: a run of its own.
-        code, said, calls = self.run_helper('--wait', waiting=WAITING + '|none', left='3,0')
+        code, said, calls = self.run_helper('--urgent', 'crash on start', '--wait', waiting=WAITING + '|none', left='3,0')
         self.assertEqual(code, 0, said)
         self.assertIn('Run 444 finished as v1.0.20 without sha; asking once more.', said)
         self.assertIn('Run 777 finished; sha is released', said)
         self.assertEqual((self.dispatched(calls), self.watched(calls)), (1, ['444', '777']))
         # Its own run finished an older release first: the same, and it may join the next one.
-        code, said, calls = self.run_helper('--wait', waiting='none|' + WAITING, left='3,0')
+        code, said, calls = self.run_helper('--urgent', 'crash on start', '--wait', waiting='none|' + WAITING, left='3,0')
         self.assertEqual(code, 0, said)
         self.assertEqual((self.dispatched(calls), self.watched(calls)), (1, ['777', '444']))
 
     def test_waiting_gives_up_after_three_runs_without_the_commit(self):
-        code, said, calls = self.run_helper('--wait', left='3')
+        code, said, calls = self.run_helper('--urgent', 'crash on start', '--wait', left='3')
         self.assertEqual(code, 1)
         self.assertIn('sha is still not released after 3 runs', said)
         self.assertEqual((self.dispatched(calls), len(self.watched(calls))), (3, 3))
 
     def test_waiting_takes_a_release_with_the_same_tree_as_holding_the_commit(self):
         # A squashed release pull request: the tag is no ancestor of main, the content is equal.
-        code, said, calls = self.run_helper('--wait', left='2', trees='same')
+        code, said, calls = self.run_helper('--urgent', 'crash on start', '--wait', left='2', trees='same')
         self.assertEqual(code, 0, said)
         self.assertEqual((self.dispatched(calls), len(self.watched(calls))), (1, 1))
 
     def test_waiting_reports_a_run_that_failed_or_a_check_github_did_not_answer(self):
-        code, said, _ = self.run_helper('--wait', waiting=WAITING, watch='1')
+        code, said, _ = self.run_helper('--urgent', 'crash on start', '--wait', waiting=WAITING, watch='1')
         self.assertEqual(code, 1)
         self.assertIn('run 444 did not succeed', said)
-        code, said, _ = self.run_helper('--wait', watch='1')
+        code, said, _ = self.run_helper('--urgent', 'crash on start', '--wait', watch='1')
         self.assertEqual(code, 1)
         self.assertIn('run 777 did not succeed', said)
         for gh in ({'left': 'broken'}, {'left': '2', 'trees': 'broken'}):
-            code, said, calls = self.run_helper('--wait', **gh)
+            code, said, calls = self.run_helper('--urgent', 'crash on start', '--wait', **gh)
             self.assertEqual((code, self.dispatched(calls)), (1, 1), said)
             self.assertIn('could not be compared with v1.0.20; check with --released', said)
-        code, said, calls = self.run_helper('--wait', tags='broken')
+        code, said, calls = self.run_helper('--urgent', 'crash on start', '--wait', tags='broken')
         self.assertEqual((code, self.dispatched(calls)), (1, 1), said)
         self.assertIn('run 777 finished, but the v1.x.y tags of o/r could not be read', said)
 
@@ -677,13 +680,103 @@ class RequestHelper(unittest.TestCase):
         # The watch failed, the run goes on: watch again. It ended green meanwhile: done.
         for gh in ({'watch': '1,0', 'result': 'in_progress '}, {'watch': '1', 'result': 'completed success'},
                    {'watch': '1,1,0', 'result': 'broken'}):
-            code, said, calls = self.run_helper('--wait', **gh)
+            code, said, calls = self.run_helper('--urgent', 'crash on start', '--wait', **gh)
             self.assertEqual(code, 0, said)
             self.assertIn('Run 777 finished; sha is released', said)
             self.assertEqual((self.dispatched(calls), len(self.watched(calls))), (1, gh['watch'].count(',') + 1), gh)
-        code, said, calls = self.run_helper('--wait', watch='1', result='in_progress ')
+        code, said, calls = self.run_helper('--urgent', 'crash on start', '--wait', watch='1', result='in_progress ')
         self.assertEqual((code, len(self.watched(calls))), (1, 20), said)
         self.assertIn('run 777 could not be watched and may still be running', said)
+
+    def test_a_plain_request_dispatches_nothing_and_names_the_next_window(self):
+        for args in ((), ('--by', 'thread a'), ('--hotfix', '12')):
+            code, said, calls = self.run_helper(*args, now_utc='04:00')
+            self.assertEqual((code, calls), (0, []), said)
+            self.assertIn('No release was started', said)
+            self.assertIn('Next window: 05:07 UTC today, in 1 h 7 min.', said)
+            self.assertIn('Windows: 05:07 11:07 17:07 23:07 UTC', said)
+            self.assertIn('--urgent "<reason>"', said)
+        # A window that has just begun is not the next one, and the last one wraps to tomorrow.
+        for now, window in (('05:07', '11:07 UTC today, in 6 h 0 min'), ('23:06', '23:07 UTC today, in 0 h 1 min'),
+                            ('23:30', '05:07 UTC tomorrow, in 5 h 37 min'), ('08:09', '11:07 UTC today, in 2 h 58 min')):
+            self.assertIn(f'Next window: {window}.', self.run_helper(now_utc=now)[1])
+
+    def test_a_plain_request_for_a_branch_says_only_main_is_scheduled(self):
+        code, said, calls = self.run_helper('--ref', 'feature')
+        self.assertEqual((code, calls), (0, []), said)
+        self.assertIn('only main is released on a schedule', said)
+        self.assertNotIn('Next window', said)
+        self.assertEqual(self.run_helper('--ref', 'feature', '--wait')[0], 2)
+
+    def test_an_option_is_never_taken_as_another_option_s_value(self):
+        # "--by --dry-run --urgent x" once read --dry-run as the name and released for real.
+        for args in (('--by', '--dry-run', '--urgent', 'startup crash'), ('--hotfix', '--dry-run', '--urgent', 'x'),
+                     ('--urgent', 'x', '--by', '--wait'), ('--ref', '--scheduled'), ('--released', '--dry-run'),
+                     ('--scheduled', '--by', '--dry-run'), ('--scheduled', '--hotfix')):
+            code, said, calls = self.run_helper(*args)
+            self.assertEqual((code, calls), (1, []), (args, said))
+            self.assertIn(' needs ', said)
+
+    def test_the_schedule_asks_only_for_unreleased_work_and_keeps_a_refusal_s_reason(self):
+        workflow = (HERE.parent.parent / '.github' / 'workflows' / 'release-daily.yml').read_text()
+        step = workflow[workflow.index('Decide and request'):]
+        # Caught up: it stops before the request. A dry run too.
+        nothing, dry, ask = (step.index(text) for text in ('nothing to release', '(dry run): would request', 'request-release.sh --scheduled'))
+        self.assertLess(nothing, dry)
+        self.assertLess(dry, ask)
+        self.assertIn("'.reason // empty'", step)
+        self.assertIn('printf \'%s\\n\' "$planned"', step)
+
+    def test_the_schedule_never_skips_a_window_for_a_running_release(self):
+        workflow = (HERE.parent.parent / '.github' / 'workflows' / 'release-daily.yml').read_text()
+        self.assertNotIn('gh run list', workflow)
+
+    def test_waiting_without_urgent_says_not_released_yet(self):
+        code, said, calls = self.run_helper('--wait', '--by', 'x', waiting=WAITING)
+        self.assertEqual((code, calls), (2, []), said)
+        self.assertIn('not released yet', said)
+
+    def test_an_urgent_request_dispatches_with_its_reason_in_the_title(self):
+        code, said, calls = self.run_helper('--by', 'thread a', '--urgent', 'update loop; $(id) on Windows')
+        self.assertEqual(code, 0, said)
+        self.assertIn('Requested a release of main: run 777', said)
+        dispatch = [call for call in calls if call.startswith('workflow run')]
+        self.assertEqual(len(dispatch), 1)
+        self.assertRegex(dispatch[0], r'requested_by=thread a urgent: update loop id on Windows \d{6}-\d+$')
+        # It joins a run that waits, like every request, and a run it made can be joined in turn.
+        code, said, calls = self.run_helper('--urgent', 'x', waiting=WAITING)
+        self.assertIn('Joined run 444', said)
+        self.assertEqual(self.dispatched(calls), 0)
+        urgent = '321 Release macOS next · thread a urgent: update loop 101010-9'
+        self.assertIn('Joined run 321', self.run_helper('--scheduled', waiting=urgent)[1])
+
+    def test_urgent_needs_a_reason(self):
+        # An option where the reason belongs is a missing reason, never a dispatch.
+        for args in (('--urgent',), ('--urgent', ''), ('--urgent', ' $;" '), ('--urgent', '--wait'),
+                     ('--urgent', '--dry-run'), ('--by', 'x', '--urgent', '--scheduled'), ('--urgent', '-x')):
+            code, said, calls = self.run_helper(*args)
+            self.assertEqual((code, calls), (1, []), said)
+            self.assertIn('--urgent needs a reason', said)
+
+    def test_the_schedule_asks_as_scheduled(self):
+        code, said, calls = self.run_helper('--scheduled')
+        self.assertEqual(code, 0, said)
+        dispatch = [call for call in calls if call.startswith('workflow run')]
+        self.assertRegex(dispatch[0], r'requested_by=scheduled \d{6}-\d+$')
+
+    def test_the_helper_and_the_workflow_name_the_same_windows(self):
+        helper = (HERE / 'request-release.sh').read_text()
+        workflow = (HERE.parent.parent / '.github' / 'workflows' / 'release-daily.yml').read_text()
+        hours = re.search(r'^RELEASE_WINDOW_HOURS_UTC="([0-9 ]+)"$', helper, re.M).group(1).split()
+        minute = re.search(r'^RELEASE_WINDOW_MINUTE=(\d+)$', helper, re.M).group(1)
+        crons = re.findall(r'^\s*- cron: "([^"]+)"$', workflow, re.M)
+        self.assertEqual(crons, [f"{minute} {','.join(hours)} * * *"])
+        self.assertEqual(hours, sorted(hours, key=int))
+        self.assertIn('request-release.sh --scheduled', workflow)
+        # Every window is in the helper's own --help.
+        said = self.run_helper('--help')[1]
+        for hour in hours:
+            self.assertIn(f'{int(hour):02d}:{int(minute):02d}', said)
 
     def test_help_prints_only_the_header(self):
         code, said, calls = self.run_helper('--help')
