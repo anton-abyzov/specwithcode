@@ -21,7 +21,7 @@ enum VoiceTurnActivity {
     EngineHolds.shared.hold("voice")
     guard activity == nil, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
     let state = VoiceTurnAttributes.ContentState(phase: SessionPhase.listening.label, listening: true)
-    activity = try? Activity.request(attributes: VoiceTurnAttributes(title: "Percy"), content: .init(state: state, staleDate: nil))
+    activity = try? Activity.request(attributes: VoiceTurnAttributes(title: "Persi"), content: .init(state: state, staleDate: nil))
   }
 
   private static func update(_ phase: SessionPhase) {
