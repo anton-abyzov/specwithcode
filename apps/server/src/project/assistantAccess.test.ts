@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { projectAssistantAccess } from "@specweave-studio/contracts";
 
-import { assistantAccessOffMessage, assistantMayReach } from "./assistantAccess.ts";
+import { ASSISTANT_ACCESS_OFF_MESSAGE, assistantMayReach } from "./assistantAccess.ts";
 
 describe("assistant access switch", () => {
   it("is on by default, off for a shared or work project until the person turns it on", () => {
@@ -16,6 +16,6 @@ describe("assistant access switch", () => {
   });
 
   it("tells the assistant who controls it", () => {
-    expect(assistantAccessOffMessage("Acme")).toContain("Only they can turn it on");
+    expect(ASSISTANT_ACCESS_OFF_MESSAGE).toContain("Only they can turn it on");
   });
 });

@@ -1503,7 +1503,13 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                         existing,
                       )))
                     ? Effect.fail(projectFailure(error))
-                    : chatSafe({ ...existing, existing: true as const }),
+                    : // A project switched off for the assistant is not handed to it either.
+                      readCaller().pipe(
+                        Effect.flatMap((context) =>
+                          assertAssistantMayRead(context.caller?.projectId, existing),
+                        ),
+                        Effect.andThen(chatSafe({ ...existing, existing: true as const })),
+                      ),
                 ),
               ),
             ),

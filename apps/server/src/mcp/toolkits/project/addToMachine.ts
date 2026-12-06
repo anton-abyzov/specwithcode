@@ -1,3 +1,4 @@
+import { assertAssistantMayReadId } from "../../../project/assistantAccess.ts";
 import {
   OrchestratorMcpFailure,
   type OrchestratorMcpMachineRef,
@@ -142,6 +143,8 @@ export const addProjectToMachine = Effect.fn("mcp.addProjectToMachine")(function
 ) {
   const context = yield* readCaller();
   yield* fleetPrincipalOf(context, "act");
+  // A project switched off for the personal assistant is not copied by it either (1687).
+  yield* assertAssistantMayReadId(context.caller?.projectId, input.projectId);
   if ((yield* workGrantOf(context)) !== undefined)
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",

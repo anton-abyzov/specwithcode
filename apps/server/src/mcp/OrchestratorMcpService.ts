@@ -3393,7 +3393,7 @@ const make = Effect.gen(function* () {
         );
         // A personal assistant lists no routines of a project switched off for it (1687).
         const callerProject =
-          parent === undefined
+          parent === undefined || listed.length === 0
             ? undefined
             : Option.getOrUndefined(
                 yield* projects

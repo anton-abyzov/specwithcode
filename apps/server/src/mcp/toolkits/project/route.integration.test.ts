@@ -855,12 +855,35 @@ it.effect("never lists, routes to or names a project switched off for Percy", ()
       expect((again.targets as unknown as Array<{ title: string }>).map((t) => t.title)).toEqual([
         "specweave",
       ]);
-      // Neither switch is an agent's to change.
+      expect(String(read.message)).not.toContain("EasyChamp");
+      // Percy changes no other project: not the switch, and not a title its route trusts.
       const flipped = yield* w.call("studio_project_update", {
         projectId: "easychamp",
         workspaceSettings: { expectedRevision: 0, assistantAccess: true },
       });
-      expect(String(flipped.message)).toContain("the user's to change");
+      expect(flipped).toMatchObject({ code: "capability_denied" });
+      const renamed = yield* w.call("studio_project_update", {
+        projectId: "outside",
+        title: "Audit",
+      });
+      expect(renamed).toMatchObject({ code: "capability_denied" });
+      expect(w.projects.get("outside")!.title).toBe("Hackathon");
+      const rules = yield* w.call("studio_model_preference", {
+        action: "list",
+        projectId: "easychamp",
+      });
+      expect(rules).toMatchObject({ code: "capability_denied" });
+      // Nor is either switch any agent's to change, in its own project.
+      const aide = w.projects.get("aide")!;
+      w.projects.set("aide", {
+        ...aide,
+        workspaceSettings: { ...aide.workspaceSettings!, kind: "code" },
+      });
+      const own = yield* w.call("studio_project_update", {
+        projectId: "aide",
+        workspaceSettings: { expectedRevision: 0, sharedOrWork: false },
+      });
+      expect(String(own.message)).toContain("the user's to change");
       expect(w.sends).toHaveLength(0);
     }),
   );
@@ -1015,7 +1038,13 @@ it.effect("never lets an agent widen the folders, repositories or kind routing t
         projectId: "specweave",
         workspaceSettings: { expectedRevision: 0, kind: "personal" },
       });
-      expect(String(promoted.message)).toContain("A project's kind is fixed when it is created");
+      // Percy changes nothing in another project, its kind included.
+      expect(promoted).toMatchObject({ code: "capability_denied" });
+      const ownKind = yield* w.call("studio_project_update", {
+        projectId: "aide",
+        workspaceSettings: { expectedRevision: 0, kind: "code" },
+      });
+      expect(String(ownKind.message)).toContain("A project's kind is fixed when it is created");
     }),
   );
 });

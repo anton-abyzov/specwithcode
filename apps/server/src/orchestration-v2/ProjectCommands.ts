@@ -955,6 +955,15 @@ export function planProjectCommand(input: {
               revision: previousSettings.revision + 1,
             }
           : undefined;
+      // Marking a project shared or work turns the assistant off there until the
+      // person turns it on again (1687): an earlier "on" does not survive the mark.
+      if (
+        workspaceSettings !== undefined &&
+        settingsPatch.sharedOrWork === true &&
+        previousSettings.sharedOrWork !== true &&
+        settingsPatch.assistantAccess === undefined
+      )
+        delete (workspaceSettings as { assistantAccess?: boolean }).assistantAccess;
       if (command.scripts !== undefined) {
         // Persisted IDs predate shortcut validation. Let users edit or remove them
         // without allowing another invalid ID to enter the project.
