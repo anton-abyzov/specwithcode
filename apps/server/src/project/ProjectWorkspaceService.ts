@@ -143,6 +143,11 @@ export class ProjectWorkspaceService extends Context.Service<
     readonly readMemoryFiles: (input: {
       projectId: ProjectId;
     }) => Effect.Effect<ReadonlyArray<ProjectMemoryFile>, ProjectWorkspaceError>;
+    /**
+     * Counts an agent's read of a memory file on this machine, which ranks
+     * knowledge search. Never fails and never syncs.
+     */
+    readonly noteMemoryRead: (input: { projectId: ProjectId; name: string }) => Effect.Effect<void>;
     readonly writeMemory: (
       input: ProjectMemoryWriteInput,
     ) => Effect.Effect<ProjectMemoryFile, ProjectWorkspaceError>;
@@ -616,6 +621,19 @@ const make = Effect.gen(function* () {
         ...(containsMemorySecret(found.content) ? { secretDetected: true } : {}),
       };
     }).pipe(mapProjectFailure(projectId, "memory.read"));
+  const noteMemoryRead = ({ projectId, name }: { projectId: ProjectId; name: string }) =>
+    Effect.gen(function* () {
+      if (!validName(name)) return;
+      const at = DateTime.formatIso(DateTime.nowUnsafe());
+      // Only a file that exists is counted, so a mistyped name leaves no row.
+      yield* sql`INSERT INTO project_memory_stats (project_id, name, read_count, last_read_at)
+        SELECT ${projectId}, ${name}, 1, ${at} WHERE EXISTS (SELECT 1 FROM project_memory WHERE project_id = ${projectId} AND name = ${name})
+        ON CONFLICT(project_id, name) DO UPDATE SET read_count = read_count + 1, last_read_at = excluded.last_read_at`;
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not count a project memory read", { projectId, cause }),
+      ),
+    );
   const readMemoryFiles = ({ projectId }: { projectId: ProjectId }) =>
     Effect.gen(function* () {
       if (isChatProject(yield* requireProject(projectId)))
@@ -1067,6 +1085,7 @@ const make = Effect.gen(function* () {
     readLibrary,
     addLibraryArtifact,
     readMemory,
+    noteMemoryRead,
     readMemoryFiles,
     writeMemory: (input) =>
       admission

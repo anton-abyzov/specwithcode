@@ -15,7 +15,8 @@ import type { ProjectKnowledgeSourceKind } from "@specweave-studio/contracts";
 
 import type { KnowledgeChunk } from "./knowledgeChunker.ts";
 
-export const KNOWLEDGE_SCHEMA_VERSION = 1;
+/** 2 adds what a memory file says about itself (1683); an older file is rebuilt. */
+export const KNOWLEDGE_SCHEMA_VERSION = 2;
 
 /** A document whose chunks are being replaced; a refresh cut short re-indexes it. */
 export const PENDING_REVISION = "pending";
@@ -34,7 +35,27 @@ export type KnowledgeDocumentFields = {
 
 export type KnowledgeDocumentRow = KnowledgeDocumentFields & { readonly chunks: number };
 
-export type KnowledgeDocument = KnowledgeDocumentFields & { readonly content: string };
+/**
+ * What a memory file's frontmatter says about it; absent for Library
+ * documents. Lists are stored as one comma-separated string.
+ */
+export type KnowledgeMemoryFields = {
+  readonly status: string;
+  readonly memoryKind: string;
+  /** The last day the note holds as YYYY-MM-DD, or empty. */
+  readonly expiresAt: string;
+  readonly supersedes: string;
+  readonly supersededBy: string;
+};
+
+export type KnowledgeDocument = KnowledgeDocumentFields & {
+  readonly content: string;
+  readonly memory?: KnowledgeMemoryFields | undefined;
+};
+
+/** A stored document with its memory fields, as search results report them. */
+export type KnowledgeStoredDocument = KnowledgeDocumentFields &
+  KnowledgeMemoryFields & { readonly content: string };
 
 /** One step of a refresh; a batch of them is one transaction. */
 export type KnowledgeWrite =
@@ -62,7 +83,12 @@ export type KnowledgeMatch = {
   readonly heading: string;
   readonly start: number;
   readonly end: number;
+  /** bm25, halved for archived increments; ranking finishes in knowledgeRanking. */
   readonly score: number;
+  readonly modifiedAt: string;
+  readonly memoryKind: string;
+  /** The memory file's name; empty for Library documents. */
+  readonly memoryName: string;
 };
 
 class KnowledgeIndexMismatch extends Error {
@@ -97,7 +123,12 @@ CREATE TABLE IF NOT EXISTS documents (
   sha256 TEXT NOT NULL,
   characters INTEGER NOT NULL,
   modified_at TEXT NOT NULL,
-  content TEXT NOT NULL
+  content TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  memory_kind TEXT NOT NULL DEFAULT '',
+  expires_at TEXT NOT NULL DEFAULT '',
+  supersedes TEXT NOT NULL DEFAULT '',
+  superseded_by TEXT NOT NULL DEFAULT ''
 ) STRICT;
 CREATE TABLE IF NOT EXISTS chunks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -163,10 +194,11 @@ export function openKnowledgeIndex(file: string, projectId: string) {
       'SELECT d.id, d.kind, d.label, d.location, d.title, d.revision, d.sha256, d.characters, d.modified_at AS "modifiedAt", (SELECT COUNT(*) FROM chunks c WHERE c.document_id = d.id) AS chunks FROM documents d',
     ),
     document: db.prepare(
-      'SELECT id, kind, label, location, title, revision, sha256, characters, modified_at AS "modifiedAt", content FROM documents WHERE id = ?',
+      'SELECT id, kind, label, location, title, revision, sha256, characters, modified_at AS "modifiedAt", content, status, memory_kind AS "memoryKind", expires_at AS "expiresAt", supersedes, superseded_by AS "supersededBy" FROM documents WHERE id = ?',
     ),
+    // Replaced and expired notes stay stored and readable but are never sent inline.
     curatedDocuments: db.prepare(
-      `SELECT id, kind, label, location, title, revision, sha256, characters, modified_at AS "modifiedAt", content FROM documents WHERE kind <> 'library' ORDER BY kind, location`,
+      `SELECT id, kind, label, location, title, revision, sha256, characters, modified_at AS "modifiedAt", content FROM documents WHERE kind <> 'library' AND status = 'active' AND (expires_at = '' OR expires_at >= ?) ORDER BY kind, location`,
     ),
     artifactTitles: db.prepare(
       "SELECT title FROM documents WHERE kind = 'artifact' ORDER BY title COLLATE NOCASE",
@@ -176,7 +208,7 @@ export function openKnowledgeIndex(file: string, projectId: string) {
     deleteChunk: db.prepare("DELETE FROM chunks WHERE id = ?"),
     deleteDocument: db.prepare("DELETE FROM documents WHERE id = ?"),
     upsertDocument: db.prepare(
-      "INSERT INTO documents (id, kind, label, location, title, revision, sha256, characters, modified_at, content) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, label = excluded.label, location = excluded.location, title = excluded.title, revision = excluded.revision, sha256 = excluded.sha256, characters = excluded.characters, modified_at = excluded.modified_at, content = excluded.content",
+      "INSERT INTO documents (id, kind, label, location, title, revision, sha256, characters, modified_at, content, status, memory_kind, expires_at, supersedes, superseded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, label = excluded.label, location = excluded.location, title = excluded.title, revision = excluded.revision, sha256 = excluded.sha256, characters = excluded.characters, modified_at = excluded.modified_at, content = excluded.content, status = excluded.status, memory_kind = excluded.memory_kind, expires_at = excluded.expires_at, supersedes = excluded.supersedes, superseded_by = excluded.superseded_by",
     ),
     updateRevision: db.prepare("UPDATE documents SET revision = ?, modified_at = ? WHERE id = ?"),
     insertChunk: db.prepare(
@@ -186,18 +218,18 @@ export function openKnowledgeIndex(file: string, projectId: string) {
       "INSERT INTO chunks_fts (rowid, title, heading, body) VALUES (?, ?, ?, ?)",
     ),
     // FTS5 ranks first and only the best candidates are joined (-1 takes every match). bm25 is
-    // negative, so halving it ranks archived increments below current work. The per-document
-    // cap applies before the limit, so one long document cannot crowd out the rest.
+    // negative, so halving it ranks archived increments below current work. Notes marked
+    // replaced or expired, or past their last day, are left out unless the caller asks for all.
     search: db.prepare(
-      `SELECT "chunkId", "documentId", heading, start, "end", score FROM (
-        SELECT *, ROW_NUMBER() OVER (PARTITION BY "documentId" ORDER BY score, "chunkId") AS place FROM (
-          SELECT c.id AS "chunkId", c.document_id AS "documentId", c.heading AS heading, c.start_offset AS start, c.end_offset AS "end",
-            m.rank * (CASE WHEN d.location LIKE '%/\\_archive/%' ESCAPE '\\' THEN 0.5 ELSE 1.0 END) AS score
-          FROM (SELECT rowid, bm25(chunks_fts, 4.0, 2.0, 1.0) AS rank FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?) m
-          JOIN chunks c ON c.id = m.rowid JOIN documents d ON d.id = c.document_id
-          WHERE d.location LIKE ? ESCAPE '\\'
-        )
-      ) WHERE place <= ? ORDER BY score, "chunkId" LIMIT ?`,
+      `SELECT c.id AS "chunkId", c.document_id AS "documentId", c.heading AS heading, c.start_offset AS start, c.end_offset AS "end",
+          m.rank * (CASE WHEN d.location LIKE '%/\\_archive/%' ESCAPE '\\' THEN 0.5 ELSE 1.0 END) AS score,
+          d.modified_at AS "modifiedAt", d.memory_kind AS "memoryKind",
+          (CASE WHEN d.kind = 'memory' THEN d.location ELSE '' END) AS "memoryName"
+        FROM (SELECT rowid, bm25(chunks_fts, 4.0, 2.0, 1.0) AS rank FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?) m
+        JOIN chunks c ON c.id = m.rowid JOIN documents d ON d.id = c.document_id
+        WHERE d.location LIKE ? ESCAPE '\\'
+          AND (? = 1 OR (d.status = 'active' AND (d.expires_at = '' OR d.expires_at >= ?)))
+        ORDER BY score, "chunkId"`,
     ),
     merge: db.prepare("INSERT INTO chunks_fts(chunks_fts, rank) VALUES('merge', ?)"),
     totalChanges: db.prepare("SELECT total_changes() AS changes"),
@@ -222,6 +254,11 @@ export function openKnowledgeIndex(file: string, projectId: string) {
       document.characters,
       document.modifiedAt,
       document.content,
+      document.memory?.status ?? "active",
+      document.memory?.memoryKind ?? "",
+      document.memory?.expiresAt ?? "",
+      document.memory?.supersedes ?? "",
+      document.memory?.supersededBy ?? "",
     );
 
   return {
@@ -242,9 +279,10 @@ export function openKnowledgeIndex(file: string, projectId: string) {
       }
     },
     documents: () => statements.documents.all() as KnowledgeDocumentRow[],
-    document: (id: string) => statements.document.get(id) as KnowledgeDocument | undefined,
-    /** Memory files and hub artifacts with their text: what may go inline. */
-    curatedDocuments: () => statements.curatedDocuments.all() as KnowledgeDocument[],
+    document: (id: string) => statements.document.get(id) as KnowledgeStoredDocument | undefined,
+    /** Memory files and hub artifacts with their text: what may go inline on `today` (YYYY-MM-DD). */
+    curatedDocuments: (today: string) =>
+      statements.curatedDocuments.all(today) as KnowledgeDocument[],
     artifactTitles: () =>
       (statements.artifactTitles.all() as Array<{ title: string }>).map((row) => row.title),
     totals: () =>
@@ -324,24 +362,25 @@ export function openKnowledgeIndex(file: string, projectId: string) {
       db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
     },
     /**
-     * The best passages, at most `perDocument` from any one document, best
-     * first, chosen among the `candidates` best matches (-1 for all of them).
+     * Every passage that matches among the `candidates` best by bm25 (-1 for
+     * all of them), best first. `includeHidden` also returns notes marked
+     * replaced or expired, or past their last day on `today` (YYYY-MM-DD).
      */
     search: (
       match: string,
       within: string,
       options: {
         readonly candidates: number;
-        readonly perDocument: number;
-        readonly limit: number;
+        readonly includeHidden: boolean;
+        readonly today: string;
       },
     ) =>
       statements.search.all(
         match,
         options.candidates,
         within,
-        options.perDocument,
-        options.limit,
+        options.includeHidden ? 1 : 0,
+        options.today,
       ) as KnowledgeMatch[],
   };
 }

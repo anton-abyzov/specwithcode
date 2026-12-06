@@ -274,6 +274,12 @@ export const make = Effect.gen(function* () {
         yield* sql`DELETE FROM project_memory_revisions WHERE project_id = ${row.projectId}`.pipe(
           mapError("apply"),
         );
+        yield* sql`DELETE FROM project_memory_stats WHERE project_id = ${row.projectId}`.pipe(
+          mapError("apply"),
+        );
+        yield* sql`DELETE FROM project_memory_dream WHERE project_id = ${row.projectId}`.pipe(
+          mapError("apply"),
+        );
         yield* sql`DELETE FROM scheduled_task_run_receipts WHERE project_id = ${row.projectId}`.pipe(
           mapError("apply"),
         );
