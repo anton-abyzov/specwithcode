@@ -849,13 +849,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "aide-enabled",
     title: "Personal assistant",
     to: "/settings/percy",
-    searchTerms: ["percy aide assistant private routines briefing show hide"],
+    searchTerms: ["persi percy aide assistant private routines briefing show hide"],
   },
   {
     id: "percy-shared",
     title: "Use my Persi on this machine",
     to: "/settings/percy",
-    searchTerms: ["percy assistant same every machine connect account link join merge undo memory"],
+    searchTerms: [
+      "persi percy assistant same every machine connect account link join merge undo memory",
+    ],
   },
   {
     id: "legacy-plan-mode",
@@ -885,7 +887,9 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "quick-ask-enabled",
     title: "Quick ask",
-    searchTerms: ["pop-up popup quick entry ask anywhere global shortcut hotkey spotlight percy"],
+    searchTerms: [
+      "pop-up popup quick entry ask anywhere global shortcut hotkey spotlight persi percy",
+    ],
     to: "/settings/quick-ask",
   },
   {
@@ -900,7 +904,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "Send to",
     to: "/settings/quick-ask",
     targetId: "quick-ask-enabled",
-    searchTerms: ["quick ask default percy personal assistant plain chat"],
+    searchTerms: ["quick ask default persi percy personal assistant plain chat"],
   },
   {
     id: "quick-ask-machine",
@@ -1487,7 +1491,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "Google account",
     to: "/settings/google",
     searchTerms: [
-      "gmail calendar drive google email percy aide assistant personal agent briefing proactive morning oauth sign in projects access",
+      "gmail calendar drive google email persi percy aide assistant personal agent briefing proactive morning oauth sign in projects access",
     ],
   },
   ...(DESIGN_FEATURES.designSystems

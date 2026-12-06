@@ -4,7 +4,7 @@ import SWCWatchCore
 @testable import SWCSync
 @testable import SWCVoice
 
-/// The phone's link against the fixture engine: Percy's chat, a said phrase and its reply.
+/// The phone's link against the fixture engine: Persi's chat, a said phrase and its reply.
 @MainActor @Suite struct BridgePercyLinkTests {
   func make() async -> (AppModel, BridgePercyLink) {
     let engine = FixtureEngine(scenario: .default)

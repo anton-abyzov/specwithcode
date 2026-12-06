@@ -140,14 +140,14 @@ export const PROJECT_SETTINGS_SEARCH_ROWS: readonly ProjectSettingsSearchRow[] =
     title: "Persi can read and send work here",
     tab: "general",
     anchors: ["Persi can read and send work here"],
-    searchTerms: ["personal assistant percy access route status reach project switch"],
+    searchTerms: ["personal assistant persi percy access route status reach project switch"],
   },
   {
     id: "project-shared-or-work",
     title: "Shared or work project",
     tab: "general",
     anchors: ["Shared or work project"],
-    searchTerms: ["shared work employer team personal assistant percy access"],
+    searchTerms: ["shared work employer team personal assistant persi percy access"],
   },
   {
     id: "project-worker-machine",
