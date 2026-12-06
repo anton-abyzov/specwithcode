@@ -7,6 +7,7 @@ import {
   MACHINE_LABEL_PHRASES,
   restartButtonLabel,
   threadMachineSuffix,
+  windowMachinePillWords,
   windowMachineWords,
 } from "./machineLabels";
 
@@ -17,7 +18,13 @@ const NAMES: Record<string, string> = { m4: "M4", m5: "M5", "linux-mini": "linux
 const name = (environmentId: string) => NAMES[environmentId] ?? environmentId;
 
 describe("the window and the coordinator name their machines (1427 AC-05)", () => {
-  it("names the window's machine for the sidebar header", () => {
+  it("shows only the machine's name in the sidebar pill, with the full sentence as its tip", () => {
+    const words = windowMachinePillWords("M5");
+    expect(words.name).toBe("M5");
+    expect(said(words.tip)).toBe("This window runs on M5");
+  });
+
+  it("keeps the longer words beside another machine's coordinator", () => {
     expect(said(windowMachineWords("M5"))).toBe("Window on M5");
   });
 

@@ -14,6 +14,7 @@ import { threadLocation } from "./threadLocation";
 /** Every phrase below, once; each is in all eight phrase catalogs (`i18n.test.ts`). */
 export const MACHINE_LABEL_PHRASES = {
   window: "Window on {machine}",
+  windowTip: "This window runs on {machine}",
   tag: "{machine}'s coordinator",
   tip: "Showing {machine}'s coordinator. This window runs on {window}.",
   thisWindow: "this window",
@@ -32,9 +33,20 @@ export interface MachineWords {
   readonly values?: Readonly<Record<string, string>>;
 }
 
-/** The sidebar header: the machine this window is served by. */
+/** Beside another machine's coordinator tag: the machine this window is served by. */
 export function windowMachineWords(machine: string): MachineWords {
   return { text: MACHINE_LABEL_PHRASES.window, values: { machine } };
+}
+
+/**
+ * The sidebar header's pill: only the machine's name shows ("M5"); the full sentence is its
+ * tooltip and screen-reader text, so the short name still reads as the window's machine.
+ */
+export function windowMachinePillWords(machine: string) {
+  return {
+    name: machine,
+    tip: { text: MACHINE_LABEL_PHRASES.windowTip, values: { machine } },
+  } satisfies { name: string; tip: MachineWords };
 }
 
 /** The header tag while the window shows another machine's coordinator. */
@@ -72,7 +84,8 @@ export function coordinatorExecutionLabel(
   machine: string,
   entries?: ReadonlyMap<string, ProviderNameSource>,
 ): MachineWords {
-  if (message.role !== "assistant") return { text: MACHINE_LABEL_PHRASES.user, values: { machine } };
+  if (message.role !== "assistant")
+    return { text: MACHINE_LABEL_PHRASES.user, values: { machine } };
   const run = message.runId ? runs.find((candidate) => candidate.id === message.runId) : undefined;
   const selection = run?.modelSelection;
   const model = selection

@@ -3,6 +3,7 @@ import type { PhraseCatalog } from "../../phrases";
 /** Which machine the window, the coordinator and its messages are on (1427). */
 export const machineLabelsJa: PhraseCatalog = {
   "Window on {machine}": "ウィンドウ: {machine}",
+  "This window runs on {machine}": "このウィンドウは {machine} で動作しています",
   "{machine}'s coordinator": "{machine} のコーディネーター",
   "Showing {machine}'s coordinator. This window runs on {window}.":
     "{machine} のコーディネーターを表示中です。このウィンドウは {window} で動いています。",
