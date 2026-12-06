@@ -350,6 +350,11 @@ export interface ServiceUpdateClosedQuestionsShape {
   readonly record: (entries: ReadonlyArray<ClosedQuestion>) => Effect.Effect<boolean>;
   /** Entries not reopened yet. */
   readonly pending: Effect.Effect<ReadonlyArray<ClosedQuestion>>;
+  /**
+   * Entries not reopened yet, or `Option.none()` when the record file exists
+   * but could not be read or decoded. A missing file is `Option.some([])`.
+   */
+  readonly pendingIfReadable?: Effect.Effect<Option.Option<ReadonlyArray<ClosedQuestion>>>;
   /** Every entry recorded for one run of a thread, reopened or not. */
   readonly forRun: (
     threadId: string,
@@ -543,10 +548,23 @@ export const makeWithPath = (recordPath: string) =>
             return changed ? next : entries;
           });
 
+    const pendingIfReadable: NonNullable<ServiceUpdateClosedQuestionsShape["pendingIfReadable"]> =
+      readFile.pipe(
+        Effect.map(({ file, unreadable }) =>
+          unreadable
+            ? Option.none<ReadonlyArray<ClosedQuestion>>()
+            : Option.some<ReadonlyArray<ClosedQuestion>>(
+                file.entries.filter((entry) => entry.reopenedAt === null),
+              ),
+        ),
+        Effect.orElseSucceed(() => Option.none<ReadonlyArray<ClosedQuestion>>()),
+      );
+
     return ServiceUpdateClosedQuestions.of({
       bootId,
       record,
       pending: Effect.map(read, (entries) => entries.filter((entry) => entry.reopenedAt === null)),
+      pendingIfReadable,
       forRun: (threadId, runId) =>
         Effect.map(read, (entries) =>
           entries.filter((entry) => entry.threadId === threadId && entry.runId === runId),
