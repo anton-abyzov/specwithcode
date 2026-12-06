@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Config/Connect.entitlements plus CarPlay voice-based conversation (1690).
+	     Use it only once Apple has granted the entitlement and the App ID and
+	     profile carry it: STUDIO_CODE_SIGN_ENTITLEMENTS=Config/CarPlay.entitlements. -->
+	<key>com.apple.developer.applesignin</key>
+	<array>
+		<string>Default</string>
+	</array>
+	<key>aps-environment</key>
+	<string>$(SWC_APS_ENVIRONMENT)</string>
+	<key>com.apple.developer.carplay-voice-based-conversation</key>
+	<true/>
+</dict>
+</plist>
