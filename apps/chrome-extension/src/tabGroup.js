@@ -172,12 +172,25 @@ export class AgentTabGroups {
   }
 }
 
-/** Keep only tab ids that still exist and still belong to a SpecWithCode tab group. */
-export async function filterTabsInOurGroups(chromeApi = globalThis.chrome, tabIds = []) {
+/**
+ * Keep only tab ids that still exist and still belong to a SpecWithCode tab group.
+ * When `allowUnnamedGroups` is true (in-flight group naming has not settled yet), tabs in an
+ * unnamed group are provisionally kept while closed, ungrouped, or differently named groups are
+ * still pruned.
+ */
+export async function filterTabsInOurGroups(
+  chromeApi = globalThis.chrome,
+  tabIds = [],
+  { allowUnnamedGroups = false } = {},
+) {
   if (!tabIds.length) return [];
   try {
     const groups = await chromeApi.tabGroups.query({});
-    const ourGroupIds = new Set(groups.filter((g) => isOurTitle(g.title)).map((g) => g.id));
+    const ourGroupIds = new Set(
+      groups
+        .filter((g) => isOurTitle(g.title) || (allowUnnamedGroups && !g.title))
+        .map((g) => g.id),
+    );
     if (!ourGroupIds.size) return [];
     const kept = [];
     for (const tabId of tabIds) {
@@ -194,18 +207,32 @@ export async function filterTabsInOurGroups(chromeApi = globalThis.chrome, tabId
   }
 }
 
-/** Ungroup agent groups a previous service worker left behind, keeping any ids in `keepTabIds`. */
-export async function cleanupStaleGroups(chromeApi = globalThis.chrome, keepTabIds = []) {
+/**
+ * Ungroup agent groups a previous service worker left behind, keeping any ids in `keepTabIds`
+ * (an iterable or a live `(tabId) => boolean` predicate checked right before ungrouping).
+ */
+export async function cleanupStaleGroups(
+  chromeApi = globalThis.chrome,
+  keepTabIds = [],
+  shouldContinue = () => true,
+) {
   try {
-    const keep = new Set(keepTabIds);
+    const isKept =
+      typeof keepTabIds === "function"
+        ? keepTabIds
+        : (() => {
+            const keep = new Set(keepTabIds);
+            return (id) => keep.has(id);
+          })();
+    if (!shouldContinue()) return;
     const groups = await chromeApi.tabGroups.query({});
+    if (!shouldContinue()) return;
     const stale = groups.filter((group) => isOurTitle(group.title));
-    const tabs = (
+    const queried = (
       await Promise.all(stale.map((group) => chromeApi.tabs.query({ groupId: group.id })))
-    )
-      .flat()
-      .map((tab) => tab.id)
-      .filter((id) => id !== undefined && !keep.has(id));
+    ).flat();
+    if (!shouldContinue()) return;
+    const tabs = queried.map((tab) => tab.id).filter((id) => id !== undefined && !isKept(id));
     if (tabs.length) await chromeApi.tabs.ungroup(tabs);
   } catch {
     // Nothing to clean.

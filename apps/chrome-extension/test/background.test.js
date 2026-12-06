@@ -982,15 +982,48 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     const ws2 = FakeWebSocket.opened[1];
     expect(ws2).toBeDefined();
     ws2.open();
-    // Tab 80 was not titled yet when connect() pruned, so server keeps [].
+    // Tab 80's group naming is still in flight, so hello preserves tab 80 instead of dropping it.
+    const hello2 = ws2.sent.find((m) => m.method === "hello");
+    expect(hello2?.params?.agentTabs).toEqual([80]);
+    // Server chooses not to keep tab 80 (e.g. restarted). While delayed cleanup is querying group
+    // membership, attach a new tab 83: tab 80 must be ungrouped, but tab 83 must NOT be ungrouped
+    // or emit tab_released.
+    chrome.tabs.open.push({ id: 83, url: "https://example.com/83", windowId: 1 });
     ws2.welcome({ keptAgentTabs: [] });
     await tick();
-    // Now the late title finishes; cleanup must ungroup tab 80 so no orphaned SpecWithCode group remains.
     chrome.tabGroups.update = origUpdate;
+    const origTabsQuery = chrome.tabs.query;
+    let releaseCleanupQuery;
+    let interceptedCleanup = false;
+    chrome.tabs.query = (query) => {
+      if (!interceptedCleanup && query?.groupId !== undefined) {
+        interceptedCleanup = true;
+        return new Promise((resolve) => {
+          releaseCleanupQuery = () => resolve(origTabsQuery(query));
+        });
+      }
+      return origTabsQuery(query);
+    };
     finishLateTitle();
     await tick();
+    expect(releaseCleanupQuery).toBeTypeOf("function");
+    // Attach tab 83 while delayed cleanup's tabs.query is still pending.
+    ws2.emit("message", {
+      data: JSON.stringify({
+        id: 10,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: 83 }, "1.3"],
+      }),
+    });
+    await tick();
+    chrome.tabs.query = origTabsQuery;
+    releaseCleanupQuery();
+    await tick();
     const tab80After = await chrome.tabs.get(80);
+    const tab83After = await chrome.tabs.get(83);
     expect(tab80After.groupId).toBe(-1);
+    expect(tab83After.groupId).not.toBe(-1);
+    expect(ws2.sent.some((m) => m.method === "tab_released" && m.params?.tabId === 83)).toBe(false);
 
     // 2. Mid-reconcile drag-out of tab 81 while tab 82's tabs.get is still pending blocks queued commands
     //    and gates array-form chrome.tabs.remove([81]).
