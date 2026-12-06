@@ -11339,6 +11339,33 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       }).pipe(Effect.scoped, Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
     );
 
+    it.effect("caps a long goal check reason at 500 characters", () =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarness;
+        const condition = "every star is labelled";
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("goal-cap-attempt"),
+            text: `/goal ${condition}`,
+            attachments: [],
+          }),
+        );
+        for (const frame of [
+          syntheticFrame("goal-cap-set", `Goal set: ${condition}`),
+          stopHookFeedback("goal-cap-check", condition, "y".repeat(2_000)),
+          makeResultFrame({ uuid: "goal-cap-result", result: "Still working." }),
+        ]) {
+          yield* Queue.offer(harness.sdkMessages, frame);
+        }
+        yield* Queue.take(harness.terminalReceipts);
+        const checked = goalStatuses(harness.events).find((goal) => goal.checks === 1);
+        assert.equal(checked?.lastCheck, `${"y".repeat(499)}…`);
+      }).pipe(Effect.scoped, Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
+    );
+
     it.effect("keeps a goal active when a hook stops the turn before the goal passes", () =>
       Effect.gen(function* () {
         const harness = yield* makeWakeHarness;

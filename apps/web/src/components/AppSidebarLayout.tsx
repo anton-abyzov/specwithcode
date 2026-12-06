@@ -44,6 +44,7 @@ import ThreadSidebar from "./Sidebar";
 import { DeferredViewerOverlayHost } from "./DeferredViewerOverlayHost";
 import { ViewerOverlayRouteGuard } from "./ViewerOverlayRouteGuard";
 import { LowDiskSpaceBanner } from "./LowDiskSpaceBanner";
+import { NextNeedsYouShortcut } from "./NextNeedsYouShortcut";
 import StudioSidebar from "./studio/shell/StudioSidebar";
 import { UnreachableHostsProvider } from "../studio/unreachableHosts";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
@@ -365,6 +366,7 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
           <DeferredViewerOverlayHost />
           <ViewerOverlayRouteGuard />
           <NavigationHistoryShortcuts />
+          <NextNeedsYouShortcut />
           <MainAppLocationTracker />
         </SidebarProvider>
       </PanelAnimationSuppressionProvider>

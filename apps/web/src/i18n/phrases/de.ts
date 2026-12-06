@@ -3079,6 +3079,7 @@ export const de: PhraseCatalog = {
   Access: "Zugriff",
   "Show fewer notices": "Weniger Hinweise anzeigen",
   Notices: "Hinweise",
+  "Nothing else needs you right now": "Gerade braucht dich sonst nichts",
   "Show notice details": "Hinweisdetails anzeigen",
   "Notice details": "Hinweisdetails",
   "Dismiss notice": "Hinweis ausblenden",

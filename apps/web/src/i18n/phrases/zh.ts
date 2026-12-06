@@ -2961,6 +2961,7 @@ export const zh: PhraseCatalog = {
   Access: "权限",
   "Show fewer notices": "显示更少通知",
   Notices: "通知",
+  "Nothing else needs you right now": "目前没有其他需要你处理的内容",
   "Show notice details": "显示通知详情",
   "Notice details": "通知详情",
   "Dismiss notice": "关闭通知",

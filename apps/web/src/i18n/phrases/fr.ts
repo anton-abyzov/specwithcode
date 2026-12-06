@@ -3090,6 +3090,7 @@ export const fr: PhraseCatalog = {
   Access: "Accès",
   "Show fewer notices": "Afficher moins de notifications",
   Notices: "Notifications",
+  "Nothing else needs you right now": "Rien d'autre n'a besoin de vous pour l'instant",
   "Show notice details": "Afficher le détail de la notification",
   "Notice details": "Détail de la notification",
   "Dismiss notice": "Ignorer la notification",

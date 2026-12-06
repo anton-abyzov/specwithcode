@@ -3066,6 +3066,7 @@ export const ja: PhraseCatalog = {
   Access: "アクセス",
   "Show fewer notices": "通知を少なく表示",
   Notices: "通知",
+  "Nothing else needs you right now": "今ほかに対応が必要なものはありません",
   "Show notice details": "通知の詳細を表示",
   "Notice details": "通知の詳細",
   "Dismiss notice": "通知を閉じる",
