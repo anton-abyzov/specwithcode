@@ -507,6 +507,7 @@ describe("Project admission and retry", () => {
       ownershipProblem: false,
       modelIncompatible: false,
       canStart: true,
+      projectBlocked: false,
       savingModel: false,
       sending: false,
     } as const;
@@ -520,6 +521,8 @@ describe("Project admission and retry", () => {
       { ownershipProblem: true },
       { modelIncompatible: true },
       { canStart: false },
+      // Paused, archived or read-only, known from before the outage.
+      { projectBlocked: true },
       { savingModel: true },
       { sending: true },
     ] as const;

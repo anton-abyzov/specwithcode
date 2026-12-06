@@ -425,12 +425,20 @@ export function coordinatorHoldsWhileOut(input: {
   readonly modelIncompatible: boolean;
   /** A model is chosen, or the project already has a coordinator. */
   readonly canStart: boolean;
+  /**
+   * What this window already knew before the server went quiet and will still
+   * be told once it is back: the project is paused or archived, or this window
+   * is signed out or may only read. The settings and the grant are kept while
+   * disconnected, so a hold here would wait for a send that cannot go out.
+   */
+  readonly projectBlocked: boolean;
   readonly savingModel: boolean;
   readonly sending: boolean;
 }): boolean {
   return (
     input.hostIsThisDevice &&
     input.hostTone === "busy" &&
+    !input.projectBlocked &&
     !input.ownershipProblem &&
     !input.modelIncompatible &&
     input.canStart &&
