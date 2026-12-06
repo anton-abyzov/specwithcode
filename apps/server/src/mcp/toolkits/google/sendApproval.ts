@@ -225,31 +225,67 @@ export function unapprovedSnapshotsOnClosedCards(
   return [...closedCandidates].filter((id) => !retained.has(id));
 }
 
-const preservedBaseRequestIdsForThread = (threadId: ThreadId) =>
+interface ThreadRestorationSnapshot {
+  readonly preserved: ReadonlySet<string>;
+  readonly fingerprint: string;
+}
+
+const preservedFromEntries = (
+  threadId: ThreadId,
+  entries: ReadonlyArray<ServiceUpdateClosedQuestions.ClosedQuestion>,
+): ReadonlySet<string> => {
+  const preserved = new Set<string>();
+  for (const entry of entries) {
+    if (entry.threadId === threadId && isGmailSendRequestId(entry.requestId)) {
+      preserved.add(baseRequestId(entry.requestId));
+    }
+  }
+  return preserved;
+};
+
+const optionalField = <T extends object, K extends keyof T>(target: T, key: K): T[K] | undefined =>
+  Object.hasOwn(target, key) ? target[key] : undefined;
+
+const restorationSnapshotForThread = (threadId: ThreadId) =>
   Effect.gen(function* () {
     const closedQuestions = yield* Effect.serviceOption(
       ServiceUpdateClosedQuestions.ServiceUpdateClosedQuestions,
     );
-    if (Option.isNone(closedQuestions)) return Option.some<ReadonlySet<string>>(new Set());
-    const readPending =
-      closedQuestions.value.pendingIfReadable ??
-      Effect.map(closedQuestions.value.pending, (entries) => Option.some(entries));
-    return yield* readPending.pipe(
-      Effect.map((entriesOption) =>
-        Option.map(entriesOption, (entries) => {
-          const preserved = new Set<string>();
-          for (const entry of entries) {
-            if (entry.threadId === threadId && isGmailSendRequestId(entry.requestId)) {
-              preserved.add(baseRequestId(entry.requestId));
-            }
-          }
-          return preserved as ReadonlySet<string>;
-        }),
+    if (Option.isNone(closedQuestions)) {
+      return Option.some<ThreadRestorationSnapshot>({
+        preserved: new Set(),
+        fingerprint: "none",
+      });
+    }
+    const snapshotIfReadable = optionalField(closedQuestions.value, "snapshotIfReadable");
+    const pendingIfReadable = optionalField(closedQuestions.value, "pendingIfReadable");
+    const readSnapshot =
+      snapshotIfReadable ??
+      Effect.map(
+        pendingIfReadable ??
+          Effect.map(closedQuestions.value.pending, (entries) => Option.some(entries)),
+        (entriesOption) =>
+          Option.map(entriesOption, (entries) => ({
+            pending: entries,
+            fingerprint: entries
+              .map((entry) => `${entry.requestId}:${entry.closedAt}:${entry.reopenedAt ?? ""}`)
+              .toSorted()
+              .join("\n"),
+          })),
+      );
+    return yield* readSnapshot.pipe(
+      Effect.map((snapshotOption) =>
+        Option.map(snapshotOption, (snapshot): ThreadRestorationSnapshot => ({
+          preserved: preservedFromEntries(threadId, snapshot.pending),
+          fingerprint: snapshot.fingerprint,
+        })),
       ),
       // Fail safe: if the restoration store cannot be read, keep snapshots until expiry.
-      Effect.catchDefect(() => Effect.succeed(Option.none<ReadonlySet<string>>())),
+      Effect.catchDefect(() => Effect.succeed(Option.none<ThreadRestorationSnapshot>())),
     );
   });
+
+const MAX_RESTORATION_READ_ATTEMPTS = 3;
 
 const discardClosedUnapprovedSnapshots = <
   R extends {
@@ -267,25 +303,34 @@ const discardClosedUnapprovedSnapshots = <
     if (service.gmailDiscardSendApproval === undefined) {
       return yield* readRecords;
     }
-    // Read restoration state both before and after the projection:
-    // - before catches a reopen that publishes the replacement card and marks the entry reopened
-    //   before the projection read;
-    // - after catches an update drain that records the entry and closes the card before the read.
-    const preservedBefore = yield* preservedBaseRequestIdsForThread(threadId);
-    const records = yield* readRecords;
-    if (Option.isNone(preservedBefore)) return records;
-    const preservedAfter = yield* preservedBaseRequestIdsForThread(threadId);
-    if (Option.isNone(preservedAfter)) return records;
-    const preserved = new Set<string>([...preservedBefore.value, ...preservedAfter.value]);
-    for (const snapshotId of unapprovedSnapshotsOnClosedCards(
-      records.runtimeRequests,
-      records.turnItems,
-      preserved,
-    )) {
-      yield* service.gmailDiscardSendApproval(snapshotId).pipe(
-        Effect.catchDefect(() => Effect.void),
-        Effect.ignore,
-      );
+    // Verify the restoration store did not mutate across the projection read.
+    // A card can go through a complete record -> close -> reopen -> markReopened
+    // cycle while the projection read is in flight, leaving `pending` empty both
+    // before and after while the projection only captured the closed card. If the
+    // fingerprint changes, re-read the projection against the newer restoration state.
+    let before = yield* restorationSnapshotForThread(threadId);
+    let records = yield* readRecords;
+    if (Option.isNone(before)) return records;
+    for (let attempt = 0; attempt < MAX_RESTORATION_READ_ATTEMPTS; attempt += 1) {
+      const after = yield* restorationSnapshotForThread(threadId);
+      if (Option.isNone(after)) return records;
+      if (before.value.fingerprint === after.value.fingerprint) {
+        for (const snapshotId of unapprovedSnapshotsOnClosedCards(
+          records.runtimeRequests,
+          records.turnItems,
+          after.value.preserved,
+        )) {
+          yield* service.gmailDiscardSendApproval(snapshotId).pipe(
+            Effect.catchDefect(() => Effect.void),
+            Effect.ignore,
+          );
+        }
+        return records;
+      }
+      before = after;
+      if (attempt + 1 < MAX_RESTORATION_READ_ATTEMPTS) {
+        records = yield* readRecords;
+      }
     }
     return records;
   });
