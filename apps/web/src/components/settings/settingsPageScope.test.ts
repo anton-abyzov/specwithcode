@@ -63,6 +63,16 @@ describe("settingsPageScope", () => {
     expect(effectiveSettingsSearch("/settings/google", search)).toEqual({ machine: "m4" });
   });
 
+  it("sets Updates and Storage one machine at a time, so they never show machines that disagree", () => {
+    for (const page of ["updates", "storage"]) {
+      expect(settingsPageScope(`/settings/${page}`)).toBe("machine");
+      expect(settingsPageScopeOptions(`/settings/${page}`)).toEqual({
+        singleMachine: true,
+        wording: "set-up-machine",
+      });
+    }
+  });
+
   it("keeps the project only on Project pages", () => {
     expect(effectiveSettingsSearch("/settings/projects", search)).toEqual(search);
   });
@@ -85,7 +95,7 @@ describe("settingsPageScope", () => {
   });
 
   it("keeps All environments on every other page", () => {
-    for (const page of ["projects", "source-control", "storage"]) {
+    for (const page of ["projects", "source-control"]) {
       expect(settingsPageScopeOptions(`/settings/${page}`)).toEqual({
         singleMachine: false,
         wording: "applying",

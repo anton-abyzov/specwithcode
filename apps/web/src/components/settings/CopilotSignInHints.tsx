@@ -128,7 +128,9 @@ export function CopilotSignInHints({
     !needsNode &&
     !needsInstall &&
     !showHostChoice &&
-    (!showExistingSignIns || found === undefined || (!found.vscodeCopilot && found.ghAccounts.length === 0))
+    (!showExistingSignIns ||
+      found === undefined ||
+      (!found.vscodeCopilot && found.ghAccounts.length === 0))
   )
     return null;
   return (
@@ -202,7 +204,9 @@ export function CopilotSignInHints({
           </Button>
         </div>
       ) : null}
-      {showExistingSignIns && found !== undefined && (found.vscodeCopilot || found.ghAccounts.length > 0) ? (
+      {showExistingSignIns &&
+      found !== undefined &&
+      (found.vscodeCopilot || found.ghAccounts.length > 0) ? (
         <div className="rounded-md border bg-muted/30 px-3 py-2 text-muted-foreground">
           <p className="font-medium text-foreground">
             {renderRich(tx("Other GitHub sign-ins on {environmentLabel}"), { environmentLabel })}

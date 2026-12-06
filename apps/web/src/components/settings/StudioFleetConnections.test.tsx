@@ -1137,7 +1137,9 @@ describe("inviting this machine from its own roster", () => {
     expect(hint).not.toContain("no line needed");
     expect(hint).not.toContain("<main-machine-environment-id>");
     expect(hint).not.toContain("Tailscale");
-    expect(hint.indexOf("SpecWithCode Connect")).toBeLessThan(hint.indexOf("Join one of your machines"));
+    expect(hint.indexOf("SpecWithCode Connect")).toBeLessThan(
+      hint.indexOf("Join one of your machines"),
+    );
   });
   describe("folded under Another account, or no Connect", () => {
     const fold = (tree: unknown) =>

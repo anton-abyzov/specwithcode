@@ -190,7 +190,7 @@ describe("machines that disagree on the Percy switch", () => {
 
   it("names the machine that refused", () => {
     expect(personalAssistantDisabledMessage("M3")).toBe(
-      "The personal assistant is turned off on M3. Turn it on in Settings > General while M3 is connected.",
+      "The personal assistant is turned off on M3. Turn it on in Settings > Percy while M3 is connected.",
     );
     expect(personalAssistantDisabledMessage(undefined)).toContain("on this machine");
   });
@@ -200,7 +200,7 @@ describe("machines that disagree on the Percy switch", () => {
     expect(isPersonalAssistantDisabledError({ reason: "assistant_disabled" })).toBe(true);
     expect(
       isPersonalAssistantDisabledError(
-        new Error("The personal assistant is turned off. Turn it on in Settings > General."),
+        new Error("The personal assistant is turned off. Turn it on in Settings > Percy."),
       ),
     ).toBe(true);
     expect(isPersonalAssistantDisabledError(new Error("name taken"))).toBe(false);
