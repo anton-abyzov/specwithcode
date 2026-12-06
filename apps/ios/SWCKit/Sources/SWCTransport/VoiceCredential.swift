@@ -192,8 +192,9 @@ public struct VoiceCredentialProvider: Sendable {
 /// Opens a machine connection with the saved voice credential, for a locked
 /// phone: the full session's token is readable only while unlocked, the voice
 /// credential and the DPoP key after first unlock. Never mints; minting needs
-/// the phone unlocked. A token the machine refuses (a removed phone, an
-/// expired or revoked login) is dropped, as a sign-out.
+/// the phone unlocked. The socket opens on the token itself, never a ticket.
+/// A token the machine refuses at the upgrade (a removed phone, an expired or
+/// revoked login) is dropped, as a sign-out.
 public struct VoiceConnectAuthorizer: ConnectAuthorizing {
   let store: any VoiceCredentialStore
   let keys: any DpopKeyStore
@@ -204,6 +205,9 @@ public struct VoiceConnectAuthorizer: ConnectAuthorizing {
     self.keys = keys
     self.now = now
   }
+
+  /// `/api/auth/websocket-ticket` refuses a voice login with 403.
+  public var upgradesWithDpop: Bool { true }
 
   public func credential(for environmentId: String, at route: MachineRoute, refresh: Bool) async throws -> (MachineCredential, any DpopKey) {
     if refresh {

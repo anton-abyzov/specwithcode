@@ -150,42 +150,74 @@ final class FakeMinter: VoiceCredentialMinting {
     #expect(try store.credential(for: "env-1") == nil)
   }
 
-  func connection(_ store: InMemoryVoiceCredentialStore, ticketStatus: Int) -> (MachineConnection, FakeHTTP) {
+  func connection(_ store: InMemoryVoiceCredentialStore, keys: FixedKeyStore = FixedKeyStore(), upgrade: [FakeConnector.Step] = []) -> (MachineConnection, FakeHTTP, FakeConnector) {
     let support = MachineConnectionTests()
     let record = MachineRecord(environmentId: "env-1", label: "Mac", routes: [], connectRoute: route)
     let http = FakeHTTP { request in
       switch request.url?.path {
       case "/.well-known/studio/environment": return (200, Captured.descriptor(environmentId: "env-1", version: 2))
-      case "/api/auth/websocket-ticket":
-        return ticketStatus == 200 ? (200, #"{"ticket":"tk.sig","expiresAt":"2026-10-18T06:23:32.519Z"}"#) : (ticketStatus, Captured.invalidCredential)
+      // The machine refuses a voice login a ticket.
+      case "/api/auth/websocket-ticket": return (403, "{}")
       default: return (404, "")
       }
     }
+    let connector = FakeConnector(upgrade)
     let connection = MachineConnection(record: record, credentials: InMemoryCredentialStore(),
-      http: MachineHTTP(transport: http, now: { MachineConnectionTests.now }), connector: FakeConnector([]),
-      configuration: support.configuration(), authorizer: VoiceConnectAuthorizer(store: store, keys: FixedKeyStore()))
-    return (connection, http)
+      http: MachineHTTP(transport: http, now: { MachineConnectionTests.now }), connector: connector,
+      configuration: support.configuration(), authorizer: VoiceConnectAuthorizer(store: store, keys: keys))
+    return (connection, http, connector)
   }
 
-  @Test func aLockedConnectionRunsOnTheVoiceLoginOverConnectOnly() async throws {
+  /// Contract section 2 item 7: `GET /ws` with `Authorization: DPoP <token>`
+  /// and a proof for `https://<host>/ws`; no ticket.
+  @Test func aLockedConnectionOpensOnTheVoiceTokenWithoutATicket() async throws {
     let store = InMemoryVoiceCredentialStore()
     try saved(store)
-    let (connection, http) = connection(store, ticketStatus: 200)
+    let keys = FixedKeyStore()
+    let (connection, http, connector) = connection(store, keys: keys)
     await connection.setActive(true)
     #expect(await eventually { await connection.status.state == .connected })
-    #expect(http.requests(path: "/api/auth/websocket-ticket").first?.value(forHTTPHeaderField: "Authorization") == "DPoP voice-token")
-    #expect(http.requests.allSatisfy { $0.url?.host == "env-1.tunnels.example.com" })
+    #expect(http.requests(path: "/api/auth/websocket-ticket").isEmpty, "A voice login never asks for a ticket")
+    let url = try #require(connector.urls.first)
+    #expect(url.scheme == "wss" && url.host == "env-1.tunnels.example.com" && url.path == "/ws")
+    #expect(url.query?.contains("wsTicket") == false)
+    #expect(url.query?.contains("connectionMethod=relay") == true)
+    let headers = try #require(connector.headers.first)
+    #expect(headers["Authorization"] == "DPoP voice-token")
+    let proof = try JWS.parts(try #require(headers["DPoP"]))
+    #expect(proof.payload["htm"] as? String == "GET")
+    #expect(proof.payload["htu"] as? String == "https://env-1.tunnels.example.com/ws")
+    #expect(proof.payload["ath"] != nil, "Bound to the voice token")
+    #expect((proof.header["jwk"] as? [String: String])?["x"] == Base64URL.encode(keys.key.publicX), "The device's own key")
     await connection.setActive(false)
   }
 
-  @Test func aRemovedPhoneLosesItsVoiceLogin() async throws {
+  @Test(arguments: [401, 403]) func aRemovedPhoneLosesItsVoiceLoginAtTheUpgrade(status: Int) async throws {
     let store = InMemoryVoiceCredentialStore()
     try saved(store)
-    let (connection, _) = connection(store, ticketStatus: 401)
+    let (connection, _, _) = connection(store, upgrade: [.fail(.upgradeFailed(status: status))])
     await connection.setActive(true)
     #expect(await eventually { await connection.status.state == .needsRepair })
     #expect(try store.credential(for: "env-1") == nil)
     await connection.setActive(false)
+  }
+
+  @Test func anUnreachableMachineKeepsTheVoiceLogin() async throws {
+    let store = InMemoryVoiceCredentialStore()
+    try saved(store)
+    let (connection, _, connector) = connection(store, upgrade: [.fail(.unreachable("down")), .fail(.upgradeFailed(status: 502))])
+    await connection.setActive(true)
+    #expect(await eventually { connector.urls.count >= 2 })
+    #expect(try store.credential(for: "env-1") != nil)
+    await connection.setActive(false)
+  }
+
+  @Test func theFullSessionStillUsesATicket() {
+    struct Full: ConnectAuthorizing {
+      func credential(for environmentId: String, at route: MachineRoute, refresh: Bool) async throws -> (MachineCredential, any DpopKey) { throw TransportError.needsRepair }
+    }
+    #expect(!Full().upgradesWithDpop)
+    #expect(VoiceConnectAuthorizer(store: InMemoryVoiceCredentialStore(), keys: FixedKeyStore()).upgradesWithDpop)
   }
 
   @Test func aLoginIsRenewedADayAhead() async throws {
