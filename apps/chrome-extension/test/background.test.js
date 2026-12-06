@@ -65,6 +65,11 @@ function fakeChrome(stored, session = {}) {
       onInstalled: listeners(),
     },
     tabGroups: {
+      get: async (groupId) => {
+        const g = tabGroups.get(groupId);
+        if (!g) throw new Error(`No group with id: ${groupId}`);
+        return { ...g };
+      },
       query: async () => [...tabGroups.values()].map((g) => ({ ...g })),
       update: async (groupId, props) => {
         const g = tabGroups.get(groupId) ?? { id: groupId, title: "", color: "blue" };
@@ -960,7 +965,10 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     ws1.open();
     ws1.welcome({ keptAgentTabs: [] });
 
-    // 1. Late group title finishing after the 2s bounded wait gets ungrouped on welcome.
+    // 1. Late group title finishing after the 2s bounded wait: tab 80 stays in its own pending
+    //    group (preserved in hello), while tab 84 moved into a separate unnamed user group during
+    //    disconnect is pruned from hello and never ungrouped from the user's group.
+    chrome.tabs.open.push({ id: 84, url: "https://example.com/84", windowId: 1 });
     const origUpdate = chrome.tabGroups.update;
     let finishLateTitle;
     chrome.tabGroups.update = (id, props) =>
@@ -974,23 +982,71 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
         params: [{ tabId: 80 }, "1.3"],
       }),
     });
+    ws1.emit("message", {
+      data: JSON.stringify({
+        id: 11,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: 84 }, "1.3"],
+      }),
+    });
     await tick();
     expect(finishLateTitle).toBeTypeOf("function");
     ws1.serverClose(1006);
+    // While disconnected and tab 80's group title is pending, the user moves tab 84 into a
+    // separate unnamed user group.
+    const userGroupId = await chrome.tabs.group({
+      tabIds: [84],
+      createProperties: { windowId: 1 },
+    });
     await tick(1_500);
     await tick(2_100);
     const ws2 = FakeWebSocket.opened[1];
     expect(ws2).toBeDefined();
     ws2.open();
-    // Tab 80 was not titled yet when connect() pruned, so server keeps [].
+    // Tab 80's group naming is still in flight, so hello preserves tab 80, while tab 84 (in a
+    // separate unnamed user group) is pruned and stays in its user group.
+    const hello2 = ws2.sent.find((m) => m.method === "hello");
+    expect(hello2?.params?.agentTabs).toEqual([80]);
+    expect((await chrome.tabs.get(84)).groupId).toBe(userGroupId);
+    // Server chooses not to keep tab 80 (e.g. restarted). While delayed cleanup is querying group
+    // membership, attach a new tab 83: tab 80 must be ungrouped, but tab 83 must NOT be ungrouped
+    // or emit tab_released.
+    chrome.tabs.open.push({ id: 83, url: "https://example.com/83", windowId: 1 });
     ws2.welcome({ keptAgentTabs: [] });
     await tick();
-    // Now the late title finishes; cleanup must ungroup tab 80 so no orphaned SpecWithCode group remains.
     chrome.tabGroups.update = origUpdate;
+    const origTabsQuery = chrome.tabs.query;
+    let releaseCleanupQuery;
+    let interceptedCleanup = false;
+    chrome.tabs.query = (query) => {
+      if (!interceptedCleanup && query?.groupId !== undefined) {
+        interceptedCleanup = true;
+        return new Promise((resolve) => {
+          releaseCleanupQuery = () => resolve(origTabsQuery(query));
+        });
+      }
+      return origTabsQuery(query);
+    };
     finishLateTitle();
     await tick();
+    expect(releaseCleanupQuery).toBeTypeOf("function");
+    // Attach tab 83 while delayed cleanup's tabs.query is still pending.
+    ws2.emit("message", {
+      data: JSON.stringify({
+        id: 10,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: 83 }, "1.3"],
+      }),
+    });
+    await tick();
+    chrome.tabs.query = origTabsQuery;
+    releaseCleanupQuery();
+    await tick();
     const tab80After = await chrome.tabs.get(80);
+    const tab83After = await chrome.tabs.get(83);
     expect(tab80After.groupId).toBe(-1);
+    expect(tab83After.groupId).not.toBe(-1);
+    expect(ws2.sent.some((m) => m.method === "tab_released" && m.params?.tabId === 83)).toBe(false);
 
     // 2. Mid-reconcile drag-out of tab 81 while tab 82's tabs.get is still pending blocks queued commands
     //    and gates array-form chrome.tabs.remove([81]).
@@ -1077,5 +1133,116 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     releaseQuery();
     await tick();
     expect(updatedCalls).toEqual([]);
+  });
+
+  it("preserves a tab in hello when pending group naming finishes between tabGroups.query and tabs.get", async () => {
+    vi.useFakeTimers();
+    const { chrome } = await startWorker();
+    await tick();
+    const ws1 = FakeWebSocket.opened[0];
+    ws1.open();
+    ws1.welcome({ keptAgentTabs: [] });
+
+    // Hold tabGroups.update so tab 90's SpecWithCode group is still unnamed when reconnect pruning
+    // runs tabGroups.query(), then let update finish right before tabs.get(90) resolves.
+    const origUpdate = chrome.tabGroups.update;
+    let releaseNaming;
+    chrome.tabGroups.update = (groupId, props) =>
+      new Promise((resolve) => {
+        releaseNaming = () => resolve(origUpdate(groupId, props));
+      });
+
+    chrome.tabs.open.push({ id: 90, url: "https://example.com", windowId: 1 });
+    ws1.emit("message", {
+      data: JSON.stringify({
+        id: 1,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: 90 }, "1.3"],
+      }),
+    });
+    await tick();
+    expect(typeof releaseNaming).toBe("function");
+
+    // Reconnect while naming is still stuck past the 2s bounded wait.
+    ws1.serverClose(1006);
+    const origTabsGet = chrome.tabs.get;
+    let intercepted = false;
+    chrome.tabs.get = async (id) => {
+      if (id === 90 && !intercepted) {
+        intercepted = true;
+        // Naming finishes AFTER tabGroups.query() already ran and BEFORE tabs.get(90) returns.
+        chrome.tabGroups.update = origUpdate;
+        releaseNaming();
+        await Promise.resolve();
+        await Promise.resolve();
+      }
+      return origTabsGet(id);
+    };
+    await tick(1_500);
+    await tick(2_100);
+    chrome.tabs.get = origTabsGet;
+    const ws2 = FakeWebSocket.opened[1];
+    expect(ws2).toBeDefined();
+    ws2.open();
+
+    const hello = ws2.sent.find((m) => m.method === "hello");
+    expect(intercepted).toBe(true);
+    expect(hello?.params?.agentTabs).toEqual([90]);
+  });
+
+  it("preserves a tab in hello when tabs.group resolves during tabGroups.query", async () => {
+    vi.useFakeTimers();
+    const { chrome } = await startWorker();
+    await tick();
+    const ws1 = FakeWebSocket.opened[0];
+    ws1.open();
+    ws1.welcome({ keptAgentTabs: [] });
+
+    // Hold tabs.group() so pendingNamingByTab is empty when tabGroups.query() starts, then release
+    // tabs.group() during tabGroups.query() while tabGroups.update() stays pending.
+    const origGroup = chrome.tabs.group;
+    const origUpdate = chrome.tabGroups.update;
+    let releaseGroup;
+    chrome.tabs.group = (opts) =>
+      new Promise((resolve) => {
+        releaseGroup = () => resolve(origGroup(opts));
+      });
+    chrome.tabGroups.update = () => new Promise(() => {});
+
+    chrome.tabs.open.push({ id: 91, url: "https://example.com/91", windowId: 1 });
+    ws1.emit("message", {
+      data: JSON.stringify({
+        id: 1,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: 91 }, "1.3"],
+      }),
+    });
+    await tick();
+    expect(typeof releaseGroup).toBe("function");
+
+    ws1.serverClose(1006);
+    const origQuery = chrome.tabGroups.query;
+    let releasedDuringQuery = false;
+    chrome.tabGroups.query = async (filter) => {
+      if (!releasedDuringQuery) {
+        releasedDuringQuery = true;
+        chrome.tabs.group = origGroup;
+        releaseGroup();
+        await Promise.resolve();
+        await Promise.resolve();
+      }
+      return origQuery(filter);
+    };
+    await tick(1_500);
+    await tick(2_100);
+    chrome.tabGroups.query = origQuery;
+    chrome.tabGroups.update = origUpdate;
+
+    const ws2 = FakeWebSocket.opened[1];
+    expect(ws2).toBeDefined();
+    ws2.open();
+    const hello = ws2.sent.find((m) => m.method === "hello");
+    expect(releasedDuringQuery).toBe(true);
+    expect(hello?.params?.agentTabs).toEqual([91]);
   });
 });

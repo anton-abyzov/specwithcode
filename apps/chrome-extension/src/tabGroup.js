@@ -28,6 +28,13 @@ const isOurTitle = (title) =>
   title === GROUP_TITLE_PREFIX || (title ?? "").startsWith(`${GROUP_TITLE_PREFIX} · `);
 
 /**
+ * Tracks tabs whose newly created SpecWithCode group is still awaiting its initial
+ * `chrome.tabGroups.update({ title })` call (tabId -> groupId). Lets reconnect pruning
+ * preserve that exact tab/group pair without accepting unrelated user unnamed groups.
+ */
+const pendingNamingByTab = new Map();
+
+/**
  * Keeps every tab an agent controls in one visible tab group per window, so
  * the user always sees which tabs agents are using. Dragging a tab out of the
  * group hands it back to the user: the agent's debugger detaches from it.
@@ -130,10 +137,7 @@ export class AgentTabGroups {
         }
         // Transient disconnect preserving groups: finish naming the newly created group.
         if (!existing[0]) {
-          await this._chrome.tabGroups.update(groupId, {
-            title: groupTitle(this._label),
-            color: "blue",
-          });
+          await this._nameGroup(tabId, groupId);
         }
         return;
       }
@@ -141,19 +145,27 @@ export class AgentTabGroups {
         Promise.resolve(this._chrome.tabs.ungroup([tabId])).catch(() => {});
         return;
       }
-      if (!existing[0])
-        await this._chrome.tabGroups.update(groupId, {
-          title: groupTitle(this._label),
-          color: "blue",
-        });
+      if (!existing[0]) await this._nameGroup(tabId, groupId);
     } catch {
       // Tab groups are a courtesy; a tab that cannot be grouped is still controlled.
     }
   }
 
-  remove(tabId) {
+  async _nameGroup(tabId, groupId) {
+    pendingNamingByTab.set(tabId, groupId);
+    try {
+      await this._chrome.tabGroups.update(groupId, {
+        title: groupTitle(this._label),
+        color: "blue",
+      });
+    } finally {
+      if (pendingNamingByTab.get(tabId) === groupId) pendingNamingByTab.delete(tabId);
+    }
+  }
+
+  remove(tabId, { ungroup = true } = {}) {
     if (!this._tabs.delete(tabId)) return;
-    Promise.resolve(this._chrome.tabs.ungroup([tabId])).catch(() => {});
+    if (ungroup) Promise.resolve(this._chrome.tabs.ungroup([tabId])).catch(() => {});
   }
 
   async _checkStillGrouped(tabId, groupId) {
@@ -172,18 +184,46 @@ export class AgentTabGroups {
   }
 }
 
-/** Keep only tab ids that still exist and still belong to a SpecWithCode tab group. */
-export async function filterTabsInOurGroups(chromeApi = globalThis.chrome, tabIds = []) {
+/**
+ * Keep only tab ids that still exist and still belong to a SpecWithCode tab group.
+ * When `allowPendingUnnamed` is true, tabs still inside the specific unnamed group created by
+ * this extension's in-flight naming call are provisionally kept while closed, ungrouped, or
+ * moved-to-user-group tabs (including separate unnamed user groups) are pruned.
+ */
+export async function filterTabsInOurGroups(
+  chromeApi = globalThis.chrome,
+  tabIds = [],
+  { allowPendingUnnamed = false } = {},
+) {
   if (!tabIds.length) return [];
   try {
     const groups = await chromeApi.tabGroups.query({});
     const ourGroupIds = new Set(groups.filter((g) => isOurTitle(g.title)).map((g) => g.id));
-    if (!ourGroupIds.size) return [];
+    if (!ourGroupIds.size && !allowPendingUnnamed) return [];
     const kept = [];
     for (const tabId of tabIds) {
       try {
         const tab = await chromeApi.tabs.get(tabId);
-        if (tab && ourGroupIds.has(tab.groupId)) kept.push(tabId);
+        if (!tab) continue;
+        if (ourGroupIds.has(tab.groupId)) {
+          kept.push(tabId);
+          continue;
+        }
+        if (allowPendingUnnamed && tab.groupId !== -1) {
+          if (pendingNamingByTab.get(tabId) === tab.groupId) {
+            kept.push(tabId);
+          } else {
+            try {
+              const liveGroup =
+                typeof chromeApi.tabGroups.get === "function"
+                  ? await chromeApi.tabGroups.get(tab.groupId)
+                  : (await chromeApi.tabGroups.query({})).find((g) => g.id === tab.groupId);
+              if (liveGroup && isOurTitle(liveGroup.title)) kept.push(tabId);
+            } catch {
+              // Group no longer exists.
+            }
+          }
+        }
       } catch {
         // Tab no longer exists.
       }
@@ -194,18 +234,32 @@ export async function filterTabsInOurGroups(chromeApi = globalThis.chrome, tabId
   }
 }
 
-/** Ungroup agent groups a previous service worker left behind, keeping any ids in `keepTabIds`. */
-export async function cleanupStaleGroups(chromeApi = globalThis.chrome, keepTabIds = []) {
+/**
+ * Ungroup agent groups a previous service worker left behind, keeping any ids in `keepTabIds`
+ * (an iterable or a live `(tabId) => boolean` predicate checked right before ungrouping).
+ */
+export async function cleanupStaleGroups(
+  chromeApi = globalThis.chrome,
+  keepTabIds = [],
+  shouldContinue = () => true,
+) {
   try {
-    const keep = new Set(keepTabIds);
+    const isKept =
+      typeof keepTabIds === "function"
+        ? keepTabIds
+        : (() => {
+            const keep = new Set(keepTabIds);
+            return (id) => keep.has(id);
+          })();
+    if (!shouldContinue()) return;
     const groups = await chromeApi.tabGroups.query({});
+    if (!shouldContinue()) return;
     const stale = groups.filter((group) => isOurTitle(group.title));
-    const tabs = (
+    const queried = (
       await Promise.all(stale.map((group) => chromeApi.tabs.query({ groupId: group.id })))
-    )
-      .flat()
-      .map((tab) => tab.id)
-      .filter((id) => id !== undefined && !keep.has(id));
+    ).flat();
+    if (!shouldContinue()) return;
+    const tabs = queried.map((tab) => tab.id).filter((id) => id !== undefined && !isKept(id));
     if (tabs.length) await chromeApi.tabs.ungroup(tabs);
   } catch {
     // Nothing to clean.

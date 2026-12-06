@@ -93,11 +93,14 @@ const PENDING_GROUP_WAIT_MS = 2_000;
 
 function waitForPendingGroupWork(timeoutMs = PENDING_GROUP_WAIT_MS) {
   let timer;
-  const settled = pendingGroupWork.catch(() => {});
+  const settled = pendingGroupWork.then(
+    () => true,
+    () => true,
+  );
   return Promise.race([
     settled,
     new Promise((resolve) => {
-      timer = setTimeout(resolve, timeoutMs);
+      timer = setTimeout(() => resolve(false), timeoutMs);
     }),
   ]).finally(() => {
     if (timer) clearTimeout(timer);
@@ -459,12 +462,12 @@ async function connect() {
   state.machine = settings.pairing?.machine ?? "";
   if (!settings.pairing) {
     connecting = false;
-    void cleanupStaleGroups();
+    void cleanupStaleGroups(chrome, [], () => run === generation);
     return setPhase("not_paired");
   }
   if (settings.paused) {
     connecting = false;
-    void cleanupStaleGroups();
+    void cleanupStaleGroups(chrome, [], () => run === generation);
     return setPhase("paused", "Paused. Agents cannot use this profile.");
   }
   state.machine = settings.pairing.machine ?? "";
@@ -472,11 +475,15 @@ async function connect() {
   const currentSessionId = await ensureSessionId();
   if (run !== generation) return;
   // Wait (bounded) for any in-flight tab-group naming from a prior transient disconnect before pruning.
-  await waitForPendingGroupWork();
+  const groupWorkSettled = await waitForPendingGroupWork();
   if (run !== generation) return;
   // Prune any tab the user closed or dragged out of our SpecWithCode group while disconnected.
+  // If group naming is still in flight after the bounded wait, keep tabs still inside an unnamed
+  // group so hello preserves ownership while still pruning closed/ungrouped/moved tabs.
   if (persistedAgentTabs.size > 0) {
-    const valid = await filterTabsInOurGroups(chrome, [...persistedAgentTabs]);
+    const valid = await filterTabsInOurGroups(chrome, [...persistedAgentTabs], {
+      allowPendingUnnamed: !groupWorkSettled,
+    });
     if (run !== generation) return;
     if (valid.length !== persistedAgentTabs.size) {
       persistedAgentTabs = new Set(valid);
@@ -583,15 +590,11 @@ async function connect() {
       });
       if (keptAgentTabs.length) groups.adopt(keptAgentTabs);
       // Ungroup any leftover SpecWithCode group tabs the service did not keep (e.g. after server
-      // restart). Also run again once pendingGroupWork truly settles so a late group title after
-      // the bounded wait cannot leave an orphaned SpecWithCode group behind.
-      void cleanupStaleGroups(chrome, keptAgentTabs).catch(() => {});
-      void pendingGroupWork
-        .then(() => {
-          if (socket !== ws) return;
-          return cleanupStaleGroups(chrome, [...persistedAgentTabs]);
-        })
-        .catch(() => {});
+      // restart). Use a live ownership predicate + socket check so tabs attached while group
+      // membership queries are pending are never ungrouped.
+      const isKeptLive = (id) => persistedAgentTabs.has(id);
+      const isCurrentSocket = () => socket === ws;
+      void cleanupStaleGroups(chrome, isKeptLive, isCurrentSocket).catch(() => {});
       relay = new RelayConnection(ws, {
         beforeCommand: async (method, args) => {
           const tabIds = targetTabIdsForCommand(method, args);
@@ -621,31 +624,55 @@ async function connect() {
       // Reconcile restored tabs after listeners are installed: if the user dragged a tab out or
       // closed it during the WebSocket handshake, release it on the service immediately and block
       // any command targeting it while the check is in flight. Fail closed on error.
-      if (keptAgentTabs.length) {
-        const currentRelay = relay;
-        const currentGroups = groups;
-        const releaseInvalid = (validSet) => {
-          if (socket !== ws || relay !== currentRelay) return;
-          let changed = false;
-          for (const tabId of keptAgentTabs) {
-            if (!validSet.has(tabId)) {
-              changed = true;
-              rejectedRestored.add(tabId);
-              persistedAgentTabs.delete(tabId);
-              currentGroups.remove(tabId);
-              currentRelay.detachTab(tabId);
-            }
+      const currentRelay = relay;
+      const currentGroups = groups;
+      const releaseInvalid = (validSet, targets = keptAgentTabs) => {
+        if (socket !== ws || relay !== currentRelay) return;
+        let changed = false;
+        for (const tabId of targets) {
+          if (!validSet.has(tabId)) {
+            changed = true;
+            rejectedRestored.add(tabId);
+            persistedAgentTabs.delete(tabId);
+            // Tab is no longer in our SpecWithCode group; release ownership without ungrouping
+            // so we never pull a tab out of a user's own tab group.
+            currentGroups.remove(tabId, { ungroup: false });
+            currentRelay.detachTab(tabId);
           }
-          if (changed) persistAgentTabs();
-        };
+        }
+        if (changed) persistAgentTabs();
+      };
+      if (keptAgentTabs.length) {
         reconcileDone = waitForPendingGroupWork()
-          .then(() => filterTabsInOurGroups(chrome, keptAgentTabs))
+          .then((settled) =>
+            filterTabsInOurGroups(chrome, keptAgentTabs, { allowPendingUnnamed: !settled }),
+          )
           .then((stillInGroup) => releaseInvalid(new Set(stillInGroup)))
           .catch(() => releaseInvalid(new Set()))
           .finally(() => {
             pendingRestored.clear();
           });
       }
+      // Once any in-flight group naming from a prior disconnect truly settles, strictly verify
+      // provisionally kept tabs (requiring our group title) and clean up any orphaned groups.
+      void pendingGroupWork
+        .then(async () => {
+          if (!isCurrentSocket()) return;
+          if (!groupWorkSettled && keptAgentTabs.length) {
+            const remaining = keptAgentTabs.filter((id) => persistedAgentTabs.has(id));
+            if (remaining.length) {
+              try {
+                const titled = await filterTabsInOurGroups(chrome, remaining);
+                releaseInvalid(new Set(titled), remaining);
+              } catch {
+                releaseInvalid(new Set(), remaining);
+              }
+            }
+          }
+          if (!isCurrentSocket()) return;
+          await cleanupStaleGroups(chrome, isKeptLive, isCurrentSocket);
+        })
+        .catch(() => {});
       // A live socket with traffic every 15s stays well inside MV3's 30s idle cutoff.
       lastTickAt = Date.now();
       keepalive = setInterval(() => {
