@@ -1,8 +1,14 @@
 import { classifyProjectActions } from "@specweave-studio/shared/projectAttention";
-import { observeProjectThread } from "@specweave-studio/client-runtime/state/projectAttention";
+import {
+  attentionLeadThreadId,
+  attentionOwnerMachine,
+  inheritRootSettlement,
+  observeProjectThread,
+  subagentQuestionWait,
+} from "@specweave-studio/client-runtime/state/projectAttention";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 
-import { projectThreadGroup } from "./projectWorkspaceModel";
+import { compareByActivity } from "./shellModel";
 
 /** A thread under Needs you, given in the sidebar's own order. */
 export interface NeedsYouCandidate {
@@ -14,22 +20,169 @@ export interface NeedsYouCandidate {
 }
 
 /**
- * Whether a thread sits under Needs you (the sidebar's own rule), and since
- * when. `waiting` is false for every other thread. A plan or a report's
- * Blockers has no ask time, so `since` is null for it.
+ * What the project attention pipeline knows about a thread beyond the thread
+ * itself. Without it the thread is read on its own, as a live root.
+ */
+export interface NeedsYouContext {
+  /** The thread's machine cannot be reached: its state is stale, so it is Offline, never Needs you. */
+  readonly hostOffline?: boolean;
+  /** The thread a subagent reports to; undefined when there is none or it is not loaded. */
+  readonly lead?: EnvironmentThreadShell | undefined;
+  /** The conversation a subagent is folded into; undefined for a root. */
+  readonly root?: EnvironmentThreadShell | undefined;
+  /** The project's current coordinator id: its workers' questions go to the person. */
+  readonly coordinatorThreadId?: string | null;
+  /** A subagent whose lead chain is archived, deleted or missing has no row to raise. */
+  readonly orphaned?: boolean;
+}
+
+const NOT_WAITING = { waiting: false, since: null } as const;
+
+/**
+ * Whether a thread sits under Needs you, by the rules the sidebar's project
+ * count uses (aggregateProjectAttention): an offline machine's thread is
+ * Offline, a subagent's question its lead handles is the lead's, and resolving
+ * a conversation settles its subagents' older asks. `since` is when the oldest
+ * open request was asked; a plan or a report's Blockers has no ask time, so
+ * `since` is null for it.
  */
 export function needsYouWaitingSince(
   thread: EnvironmentThreadShell,
+  context: NeedsYouContext = {},
 ): { readonly waiting: boolean; readonly since: number | null } {
-  if (projectThreadGroup(thread) !== "Needs you") return { waiting: false, since: null };
-  const observation = observeProjectThread(thread);
-  const actionIds = new Set(classifyProjectActions(observation).map((action) => action.requestId));
+  if (thread.archivedAt != null || thread.deletedAt != null) return NOT_WAITING;
+  if (context.hostOffline || context.orphaned) return NOT_WAITING;
+  const question = subagentQuestionWait(thread, context.lead, context.coordinatorThreadId ?? null);
+  const own = observeProjectThread(thread, "live", question !== null);
+  const observation = context.root ? inheritRootSettlement(own, context.root) : own;
+  const actions = classifyProjectActions(observation);
+  if (actions.length === 0) return NOT_WAITING;
+  const actionIds = new Set(actions.map((action) => action.requestId));
   let since: number | null = null;
   for (const request of observation.requests) {
     if (!actionIds.has(request.id) || request.createdAt === null) continue;
     if (since === null || request.createdAt < since) since = request.createdAt;
   }
   return { waiting: true, since };
+}
+
+/**
+ * The lead and root of a thread as aggregateProjectAttention walks them: up
+ * the lineage on the same machine while the thread is a subagent, stopping at
+ * the first conversation that is not one. A subagent whose chain breaks (a
+ * parent that is archived, deleted, missing, ambiguous or a cycle) is orphaned:
+ * the project list has no row for it.
+ */
+export function threadLineageContext(
+  thread: EnvironmentThreadShell,
+  byEnvironmentThread: ReadonlyMap<string, readonly EnvironmentThreadShell[]>,
+): Pick<NeedsYouContext, "lead" | "root" | "orphaned"> {
+  const parentOf = (child: EnvironmentThreadShell) => {
+    const parentId = attentionLeadThreadId(child);
+    if (parentId === null) return undefined;
+    const candidates = byEnvironmentThread.get(`${child.environmentId}:${parentId}`) ?? [];
+    return candidates.length === 1 ? candidates[0] : undefined;
+  };
+  const lead = parentOf(thread);
+  if (thread.lineage?.relationshipToParent !== "subagent") return { lead };
+  const seen = new Set<string>([thread.id]);
+  let current: EnvironmentThreadShell | undefined = lead;
+  while (current !== undefined) {
+    if (current.archivedAt != null || current.deletedAt != null || seen.has(current.id)) break;
+    if (current.lineage?.relationshipToParent !== "subagent") return { lead, root: current };
+    seen.add(current.id);
+    current = parentOf(current);
+  }
+  return { lead, orphaned: true };
+}
+
+/**
+ * The key (`environmentId:threadId`) of the thread the window shows now. A
+ * thread page names it in its route; a project page names its right panel's
+ * thread by `?thread=` (and its machine by `?threadEnvironment=` when the
+ * project spans machines), and with no thread it shows the coordinator of the
+ * checkout it displays.
+ */
+export function currentNeedsYouKey(input: {
+  readonly routeThread: { readonly environmentId: string; readonly threadId: string } | null;
+  readonly paneThreadId: string | null;
+  readonly paneThreadEnvironment: string | null;
+  /** The checkout the project page displays, with its coordinator; null off a project page. */
+  readonly displayedCheckout: {
+    readonly environmentId: string;
+    readonly coordinatorThreadId: string;
+  } | null;
+  /** Waiting keys, for a pane thread whose machine the link does not name. */
+  readonly waitingKeys: ReadonlyArray<string>;
+}): string | null {
+  if (input.routeThread) return `${input.routeThread.environmentId}:${input.routeThread.threadId}`;
+  if (input.paneThreadId) {
+    if (input.paneThreadEnvironment) return `${input.paneThreadEnvironment}:${input.paneThreadId}`;
+    if (input.displayedCheckout)
+      return `${input.displayedCheckout.environmentId}:${input.paneThreadId}`;
+    return input.waitingKeys.find((key) => key.endsWith(`:${input.paneThreadId}`)) ?? null;
+  }
+  if (input.displayedCheckout)
+    return `${input.displayedCheckout.environmentId}:${input.displayedCheckout.coordinatorThreadId}`;
+  return null;
+}
+
+export interface WaitingThread extends NeedsYouCandidate {
+  readonly thread: EnvironmentThreadShell;
+}
+
+const threadKey = (thread: { readonly environmentId: string; readonly id: string }) =>
+  `${thread.environmentId}:${thread.id}`;
+
+/**
+ * Every thread under Needs you, in the sidebar's default order (last activity,
+ * which breaks ties and orders untimed items). Threads of hidden projects
+ * (archived or automated: no waiting count anywhere) and of machines this
+ * window cannot reach are left out; subagents are read as the project count
+ * reads them.
+ */
+export function needsYouThreads(input: {
+  readonly threads: readonly EnvironmentThreadShell[];
+  /** `environmentId:projectId` of every checkout of an archived or automated project. */
+  readonly hiddenMemberKeys: ReadonlySet<string>;
+  readonly unreachable: ReadonlySet<string>;
+  /** The current coordinator id per `environmentId:projectId`. */
+  readonly coordinators: ReadonlyMap<string, string>;
+}): WaitingThread[] {
+  const byEnvironmentThread = new Map<string, EnvironmentThreadShell[]>();
+  for (const thread of input.threads) {
+    const same = byEnvironmentThread.get(threadKey(thread));
+    if (same) same.push(thread);
+    else byEnvironmentThread.set(threadKey(thread), [thread]);
+  }
+  return input.threads
+    .filter((thread) => !input.hiddenMemberKeys.has(`${thread.environmentId}:${thread.projectId}`))
+    .toSorted(compareByActivity)
+    .flatMap((thread) => {
+      const { waiting, since } = needsYouWaitingSince(thread, {
+        ...threadLineageContext(thread, byEnvironmentThread),
+        hostOffline: input.unreachable.has(thread.environmentId),
+        coordinatorThreadId:
+          input.coordinators.get(`${thread.environmentId}:${thread.projectId}`) ?? null,
+      });
+      return waiting ? [{ key: threadKey(thread), since, thread }] : [];
+    });
+}
+
+/**
+ * Marks which waiting threads this window raises, as the Needs you count does:
+ * the owner is the coordinator machine that launched a remote worker (from
+ * `launchers`), else the thread's handoff owner, else its own machine.
+ */
+export function markRaised(
+  waiting: ReadonlyArray<WaitingThread>,
+  raises: (thread: EnvironmentThreadShell, ownerMachineId: string) => boolean,
+  launchers: ReadonlyMap<string, string>,
+): WaitingThread[] {
+  return waiting.map((entry) => ({
+    ...entry,
+    raised: raises(entry.thread, attentionOwnerMachine(entry.thread, launchers)),
+  }));
 }
 
 /**
