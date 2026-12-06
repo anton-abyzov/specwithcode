@@ -5,11 +5,13 @@ import { GoogleAccountError, type ProjectId } from "@specweave-studio/contracts"
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import type * as Redacted from "effect/Redacted";
 import * as GoogleApi from "./GoogleApi.ts";
-import { qualifiedId } from "./googleAccountLogic.ts";
+import { PRIMARY_ACCOUNT_ID, qualifiedId, splitQualifiedId } from "./googleAccountLogic.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 
 const fail = (detail: string) => new GoogleAccountError({ detail });
@@ -53,8 +55,21 @@ const content = ({ expiresAt: _expiresAt, ...value }: Snapshot) => value;
 const key = (snapshot: Snapshot) => digest(content(snapshot));
 const decodeSnapshot = Schema.decodeUnknownSync(Schema.fromJsonString(Snapshot));
 const encode = (value: unknown) => encoder.encode(JSON.stringify(value));
+const SnapshotIndexEntry = Schema.Struct({
+  id: Schema.String,
+  accountId: Schema.String,
+  expiresAt: Schema.Number,
+});
+const SnapshotIndex = Schema.Struct({
+  entries: Schema.Array(SnapshotIndexEntry),
+});
+type SnapshotIndexEntry = typeof SnapshotIndexEntry.Type;
+const decodeSnapshotIndex = Schema.decodeUnknownSync(Schema.fromJsonString(SnapshotIndex));
+const SNAPSHOT_INDEX_NAME = "gmail-approval-index-v1";
 const snapshotName = (id: string) => `gmail-approval-v2-${id}`;
 const attemptName = (snapshot: Snapshot) => `gmail-attempt-v2-${key(snapshot)}`;
+const accountIdOfDraft = (draftId: string) =>
+  splitQualifiedId(draftId).account ?? PRIMARY_ACCOUNT_ID;
 
 function base64(value: string, url = false): Uint8Array {
   if (
@@ -218,41 +233,170 @@ export class GmailSendApproval extends Context.Service<
       current: GmailApprovalSource,
       send: (source: GmailApprovalSource) => Effect.Effect<A, GoogleAccountError>,
     ) => Effect.Effect<A, GoogleAccountError>;
+    readonly discard: (snapshotId: string) => Effect.Effect<void>;
+    readonly purgeExpired: (now?: number) => Effect.Effect<void>;
+    readonly purgeAccount: (accountId: string) => Effect.Effect<void>;
   }
 >()("specweave-studio/integrations/google/GmailSendApproval") {}
 
 // Constructed inside the owning GoogleAccountService, using its existing secret-store environment.
 export const make = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const maybeFs = yield* Effect.serviceOption(FileSystem.FileSystem);
+  const indexLock = Semaphore.makeUnsafe(1);
+  let reconciledDisk = false;
   const storeError = () =>
     fail(
       "The durable Gmail approval record could not be verified. Nothing was sent; review the draft in Gmail.",
     );
-  const prepare: GmailSendApproval["Service"]["prepare"] = (projectId, chatId, source) =>
+  const readIndex = secrets.get(SNAPSHOT_INDEX_NAME).pipe(
+    Effect.map((stored): ReadonlyArray<SnapshotIndexEntry> => {
+      if (Option.isNone(stored)) return [];
+      try {
+        return decodeSnapshotIndex(decoder.decode(stored.value)).entries;
+      } catch {
+        return [];
+      }
+    }),
+    Effect.orElseSucceed((): ReadonlyArray<SnapshotIndexEntry> => []),
+  );
+  const writeIndex = (entries: ReadonlyArray<SnapshotIndexEntry>) =>
+    entries.length === 0
+      ? secrets.remove(SNAPSHOT_INDEX_NAME).pipe(Effect.mapError(storeError))
+      : secrets.set(SNAPSHOT_INDEX_NAME, encode({ entries })).pipe(Effect.mapError(storeError));
+  const tryRemoveSnapshot = (id: string) =>
+    secrets.remove(snapshotName(id)).pipe(
+      Effect.as(true),
+      Effect.catch(() => Effect.succeed(false)),
+    );
+  const reconcileUnindexedUnlocked = (
+    entries: ReadonlyArray<SnapshotIndexEntry>,
+  ): Effect.Effect<ReadonlyArray<SnapshotIndexEntry>> =>
     Effect.gen(function* () {
-      const preview = yield* Effect.try({
-        try: () => previewGmailApproval(source),
-        catch: unsupported,
-      });
-      const now = yield* Clock.currentTimeMillis;
-      const snapshot: Snapshot = {
-        ...source,
-        projectId,
-        chatId,
-        expiresAt: (Math.floor(now / DAY) + 2) * DAY,
-      };
-      const snapshotId = digest(snapshot);
-      const attempted = yield* secrets.get(attemptName(snapshot)).pipe(Effect.mapError(storeError));
-      if (Option.isSome(attempted))
-        return yield* fail(
-          "This approved copy already has a send attempt. Check Sent in Gmail before taking any further action. The source draft remains.",
-        );
-      // Identical proposals may safely write the same immutable bytes.
-      yield* secrets
-        .set(snapshotName(snapshotId), encode(snapshot))
-        .pipe(Effect.mapError(storeError));
-      return { ...preview, snapshotId };
+      if (reconciledDisk || secrets.directory === undefined || Option.isNone(maybeFs)) {
+        return entries;
+      }
+      const files = yield* maybeFs.value
+        .readDirectory(secrets.directory)
+        .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+      reconciledDisk = true;
+      const known = new Set(entries.map((entry) => entry.id));
+      const discovered: Array<SnapshotIndexEntry> = [];
+      for (const file of files) {
+        const match = /^gmail-approval-v2-([a-f0-9]{64})\.bin$/u.exec(file);
+        if (match === null) continue;
+        const id = match[1]!;
+        if (known.has(id)) continue;
+        const stored = yield* secrets
+          .get(snapshotName(id))
+          .pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>()));
+        if (Option.isNone(stored)) continue;
+        try {
+          const snapshot = decodeSnapshot(decoder.decode(stored.value));
+          discovered.push({
+            id,
+            accountId: accountIdOfDraft(snapshot.draftId),
+            expiresAt: snapshot.expiresAt,
+          });
+        } catch {
+          discovered.push({ id, accountId: "", expiresAt: 0 });
+        }
+      }
+      if (discovered.length === 0) return entries;
+      const merged = [...entries, ...discovered];
+      yield* writeIndex(merged).pipe(Effect.ignore);
+      return merged;
     });
+  const purgeExpiredUnlocked = (providedNow?: number) =>
+    Effect.gen(function* () {
+      const now = providedNow ?? (yield* Clock.currentTimeMillis);
+      const entries = yield* reconcileUnindexedUnlocked(yield* readIndex);
+      if (entries.length === 0) return;
+      const expired = entries.filter((entry) => entry.expiresAt <= now);
+      if (expired.length === 0) return;
+      const removedIds = new Set<string>();
+      for (const entry of expired) {
+        if (yield* tryRemoveSnapshot(entry.id)) removedIds.add(entry.id);
+      }
+      if (removedIds.size > 0) {
+        yield* writeIndex(entries.filter((entry) => !removedIds.has(entry.id))).pipe(Effect.ignore);
+      }
+    });
+  const purgeExpired: GmailSendApproval["Service"]["purgeExpired"] = (providedNow) =>
+    indexLock.withPermits(1)(purgeExpiredUnlocked(providedNow));
+  const discard: GmailSendApproval["Service"]["discard"] = (snapshotId) =>
+    indexLock.withPermits(1)(
+      Effect.gen(function* () {
+        if (!/^[a-f0-9]{64}$/u.test(snapshotId)) return;
+        const removed = yield* tryRemoveSnapshot(snapshotId);
+        if (!removed) return;
+        const entries = yield* readIndex;
+        const next = entries.filter((entry) => entry.id !== snapshotId);
+        if (next.length !== entries.length) yield* writeIndex(next).pipe(Effect.ignore);
+      }),
+    );
+  const purgeAccount: GmailSendApproval["Service"]["purgeAccount"] = (accountId) =>
+    indexLock.withPermits(1)(
+      Effect.gen(function* () {
+        const entries = yield* reconcileUnindexedUnlocked(yield* readIndex);
+        const matching = entries.filter((entry) => entry.accountId === accountId);
+        if (matching.length === 0) return;
+        const removedIds = new Set<string>();
+        for (const entry of matching) {
+          if (yield* tryRemoveSnapshot(entry.id)) removedIds.add(entry.id);
+        }
+        if (removedIds.size > 0) {
+          yield* writeIndex(entries.filter((entry) => !removedIds.has(entry.id))).pipe(
+            Effect.ignore,
+          );
+        }
+      }),
+    );
+  // Best-effort startup sweep so pre-upgrade and expired snapshots are cleaned up without waiting for prepare.
+  yield* purgeExpired().pipe(Effect.ignore);
+  const prepare: GmailSendApproval["Service"]["prepare"] = (projectId, chatId, source) =>
+    indexLock.withPermits(1)(
+      Effect.gen(function* () {
+        const preview = yield* Effect.try({
+          try: () => previewGmailApproval(source),
+          catch: unsupported,
+        });
+        const now = yield* Clock.currentTimeMillis;
+        yield* purgeExpiredUnlocked(now);
+        const snapshot: Snapshot = {
+          ...source,
+          projectId,
+          chatId,
+          expiresAt: (Math.floor(now / DAY) + 2) * DAY,
+        };
+        const snapshotId = digest(snapshot);
+        const attempted = yield* secrets
+          .get(attemptName(snapshot))
+          .pipe(Effect.mapError(storeError));
+        if (Option.isSome(attempted))
+          return yield* fail(
+            "This approved copy already has a send attempt. Check Sent in Gmail before taking any further action. The source draft remains.",
+          );
+        // Identical proposals may safely write the same immutable bytes.
+        yield* secrets
+          .set(snapshotName(snapshotId), encode(snapshot))
+          .pipe(Effect.mapError(storeError));
+        const entries = yield* readIndex;
+        if (!entries.some((entry) => entry.id === snapshotId)) {
+          yield* writeIndex([
+            ...entries,
+            {
+              id: snapshotId,
+              accountId: accountIdOfDraft(source.draftId),
+              expiresAt: snapshot.expiresAt,
+            },
+          ]).pipe(
+            Effect.tapError(() => secrets.remove(snapshotName(snapshotId)).pipe(Effect.ignore)),
+          );
+        }
+        return { ...preview, snapshotId };
+      }),
+    );
   const consume: GmailSendApproval["Service"]["consume"] = (
     projectId,
     chatId,
@@ -264,6 +408,7 @@ export const make = Effect.gen(function* () {
     Effect.gen(function* () {
       if (!/^[a-f0-9]{64}$/u.test(snapshotId))
         return yield* fail("Show a new reply card; this approval is not an immutable snapshot.");
+      yield* purgeExpired().pipe(Effect.ignore);
       const stored = yield* secrets.get(snapshotName(snapshotId)).pipe(Effect.mapError(storeError));
       if (Option.isNone(stored))
         return yield* fail("The approved copy is unavailable. Show a new reply card.");
@@ -298,7 +443,7 @@ export const make = Effect.gen(function* () {
             ),
           ),
         );
-      yield* secrets.remove(snapshotName(snapshotId)).pipe(Effect.ignore);
+      yield* discard(snapshotId);
       return yield* send(snapshot).pipe(
         Effect.tap(() =>
           secrets
@@ -321,7 +466,7 @@ export const make = Effect.gen(function* () {
         ),
       );
     });
-  return GmailSendApproval.of({ prepare, consume });
+  return GmailSendApproval.of({ prepare, consume, discard, purgeExpired, purgeAccount });
 });
 
 /** The Google account service supplies callbacks under its account mutation lock. */
@@ -425,5 +570,10 @@ export const makeSending = (access: {
           );
         }),
       );
-    return { gmailPrepareSend, gmailSendDraft };
+    return {
+      gmailPrepareSend,
+      gmailSendDraft,
+      gmailDiscardSendApproval: approvals.discard,
+      purgeAccountSendApprovals: approvals.purgeAccount,
+    };
   });

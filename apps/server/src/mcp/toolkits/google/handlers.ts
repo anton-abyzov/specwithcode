@@ -7,7 +7,10 @@ import { teamRulesToolRefusal } from "@specweave-studio/shared/teamRules";
 import { currentTeamRules } from "../../../teamRules/TeamRules.ts";
 import * as Effect from "effect/Effect";
 import * as Google from "../../../integrations/google/GoogleAccountService.ts";
-import { requirePersonalData } from "../../../personalData/personalDataGate.ts";
+import {
+  allowedPersonalDataSources,
+  requirePersonalData,
+} from "../../../personalData/personalDataGate.ts";
 import * as Access from "../../McpToolAccess.ts";
 import { readCaller } from "../../threadAccess.ts";
 import { refuseRevoked, workGrantOf } from "../../workGrantAccess.ts";
@@ -20,7 +23,7 @@ import { GoogleToolkit } from "./tools.ts";
  * another machine started here also needs the owner to have allowed that
  * machine the source `tool` reads: the project's own switch is not enough.
  */
-const callerProject = Effect.fn("mcp.google.callerProject")(function* (tool: string) {
+const callerContext = Effect.fn("mcp.google.callerContext")(function* (tool: string) {
   const refused = teamRulesToolRefusal(yield* currentTeamRules, "google");
   if (refused !== null) {
     return yield* new OrchestratorMcpFailure({
@@ -39,8 +42,11 @@ const callerProject = Effect.fn("mcp.google.callerProject")(function* (tool: str
   // A stopped or ended grant reads nothing, even while its threads wind down.
   if (work !== undefined) yield* refuseRevoked(work);
   yield* requirePersonalData(work, tool);
-  return context.caller.projectId;
+  return { projectId: context.caller.projectId, work };
 });
+
+const callerProject = (tool: string) =>
+  callerContext(tool).pipe(Effect.map(({ projectId }) => projectId));
 
 const failure = (error: GoogleAccountError) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message: error.detail });
@@ -61,9 +67,10 @@ const read = <A>(
 export const layer = Access.toLayer(GoogleToolkit, {
   studio_google_status: Access.reads((input) =>
     Effect.gen(function* () {
-      const projectId = yield* callerProject("studio_google_status");
+      const { projectId, work } = yield* callerContext("studio_google_status");
+      const allowedSources = yield* allowedPersonalDataSources(work);
       const service = yield* Google.GoogleAccountService;
-      return yield* service.projectAccess(projectId, input);
+      return yield* service.projectAccess(projectId, input, allowedSources);
     }),
   ),
   studio_google_gmail_search: Access.reads((input) =>

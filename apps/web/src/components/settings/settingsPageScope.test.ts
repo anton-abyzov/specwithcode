@@ -54,6 +54,15 @@ describe("settingsPageScope", () => {
     }
   });
 
+  it("scopes Google account to a single machine with set-up-machine wording", () => {
+    expect(settingsPageScope("/settings/google")).toBe("machine");
+    expect(settingsPageScopeOptions("/settings/google")).toEqual({
+      singleMachine: true,
+      wording: "set-up-machine",
+    });
+    expect(effectiveSettingsSearch("/settings/google", search)).toEqual({ machine: "m4" });
+  });
+
   it("keeps the project only on Project pages", () => {
     expect(effectiveSettingsSearch("/settings/projects", search)).toEqual(search);
   });

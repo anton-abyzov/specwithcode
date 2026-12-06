@@ -63,6 +63,15 @@ describe("containsMemorySecret: JSON / YAML secret fields", () => {
   it("flags unquoted INI-style api-key = value", () => {
     expect(containsMemorySecret("[service]\napi-key = ak7Hd92KfLq0Zx3Vb8\n")).toBe(true);
   });
+
+  it("flags URL query-string credential parameters", () => {
+    expect(
+      containsMemorySecret("https://example.com/callback?access_token=AcT0ken5Value99xyz123"),
+    ).toBe(true);
+    expect(containsMemorySecret("https://example.com/file?id=42&sig=a9b8c7d6e5f4a3b2c1d0")).toBe(
+      true,
+    );
+  });
 });
 
 describe("containsMemorySecret: large input", () => {
