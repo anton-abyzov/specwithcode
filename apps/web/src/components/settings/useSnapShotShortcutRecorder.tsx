@@ -36,6 +36,7 @@ export function useSnapShotShortcutRecorder({
   shortcutLabel,
   disabled = false,
   allowModifierPairs = true,
+  subject = "snapshot",
   onRecord,
   onStart,
   onError,
@@ -44,6 +45,8 @@ export function useSnapShotShortcutRecorder({
   shortcutLabel?: string | undefined;
   disabled?: boolean;
   allowModifierPairs?: boolean;
+  /** What the shortcut opens, for the recorder's spoken label. */
+  subject?: string;
   onRecord: (shortcut: SnapShotShortcut) => void;
   onStart?: () => void;
   onError: (message: string) => void;
@@ -127,8 +130,8 @@ export function useSnapShotShortcutRecorder({
         disabled={disabled}
         aria-label={
           displayShortcut
-            ? `Record snapshot shortcut, currently ${formatSnapShotShortcutLabel(displayShortcut)}`
-            : "Change snapshot shortcut"
+            ? `Record ${subject} shortcut, currently ${formatSnapShotShortcutLabel(displayShortcut)}`
+            : `Change ${subject} shortcut`
         }
         aria-pressed={recording}
         data-keybinding-capture=""

@@ -71,6 +71,7 @@ import {
   useSidebarVisibility,
 } from "./ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
+import { parseQuickAskOpenAction } from "./quickAsk/quickAsk.logic";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
@@ -309,6 +310,11 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
       // A setup notice from screen sharing (1519): its section, on this machine's page.
       if (action === "open-screen-share-settings") {
         void navigate({ to: "/settings/machines", hash: "screen-sharing" });
+      }
+      // "Open in SpecWithCode" from the quick pop-up (1678): its conversation, here.
+      const quickAsk = parseQuickAskOpenAction(action);
+      if (quickAsk) {
+        void navigate({ to: "/$environmentId/$threadId", params: quickAsk });
       }
       const feedbackKind = (Object.keys(DESKTOP_FEEDBACK_ACTIONS) as FeedbackKind[]).find(
         (kind) => DESKTOP_FEEDBACK_ACTIONS[kind] === action,

@@ -80,6 +80,8 @@ import {
 import * as MacPermissions from "../permissions/MacPermissions.ts";
 import { MAC_PERMISSION_SETTINGS_URLS } from "../permissions/MacPermission.ts";
 import { showWindowsCaptureOverlay } from "./WindowsCaptureFeedback.ts";
+import { appGlobalShortcuts } from "../quickEntry/appGlobalShortcuts.ts";
+import { globalShortcutClaimMessage } from "../quickEntry/GlobalShortcutRegistry.ts";
 
 import {
   boundedSnapShotString,
@@ -693,18 +695,8 @@ function observedPairMessage(
 }
 
 function probeGlobalShortcut(accelerator: string): DesktopSnapShotShortcutAvailability {
-  try {
-    if (!Electron.globalShortcut.register(accelerator, () => undefined)) {
-      return {
-        available: false,
-        message: "This shortcut is already used by the system or another app.",
-      };
-    }
-    Electron.globalShortcut.unregister(accelerator);
-    return { available: true, message: null };
-  } catch {
-    return { available: false, message: "The system could not register this shortcut." };
-  }
+  const claim = appGlobalShortcuts().probe("snap-shot", accelerator);
+  return { available: claim.ok, message: globalShortcutClaimMessage(claim) };
 }
 
 export const make = Effect.gen(function* () {
@@ -816,7 +808,7 @@ export const make = Effect.gen(function* () {
     portalShortcut?.close();
     portalShortcut = undefined;
     if (registeredAccelerator) {
-      Electron.globalShortcut.unregister(registeredAccelerator);
+      appGlobalShortcuts().unregister("snap-shot", registeredAccelerator);
       registeredAccelerator = undefined;
     }
     stopShiftShortcut?.();
@@ -1259,6 +1251,7 @@ export const make = Effect.gen(function* () {
     }
 
     let registered = false;
+    let claimMessage: string | null = null;
     if (isModifierPairShortcut(shortcut)) {
       registered = yield* Effect.tryPromise(() =>
         startPairShortcutProcess(snapShotShortcutModifierPair(shortcut), onCurrentShortcut, () => {
@@ -1279,8 +1272,10 @@ export const make = Effect.gen(function* () {
       );
     } else {
       const accelerator = toElectronAccelerator(shortcut);
-      registered = Electron.globalShortcut.register(accelerator, onCurrentShortcut);
+      const claim = appGlobalShortcuts().register("snap-shot", accelerator, onCurrentShortcut);
+      registered = claim.ok;
       if (registered) registeredAccelerator = accelerator;
+      else claimMessage = globalShortcutClaimMessage(claim);
     }
 
     yield* Ref.set(stateRef, {
@@ -1292,13 +1287,17 @@ export const make = Effect.gen(function* () {
         ? isModifierPairShortcut(shortcut)
           ? observedPairMessage(shortcut, environment.platform)
           : null
-        : snapShotShortcutRegistrationFailureMessage(shortcut, environment.platform),
+        : (claimMessage ??
+          snapShotShortcutRegistrationFailureMessage(shortcut, environment.platform)),
     });
   });
 
+  // A shortcut recorder is listening. Chords the app holds are released so the recorder
+  // hears them; the flag still covers the modifier pair, which is observed, not registered.
   const setShortcutSuppressed = (suppressed: boolean) =>
     Effect.sync(() => {
       shortcutSuppressed = suppressed;
+      appGlobalShortcuts().setRecordingSuppressed(suppressed);
     });
 
   const configure = Effect.fn("desktop.snapShot.configure")(function* (settings: ClientSettings) {
@@ -1445,8 +1444,21 @@ export const make = Effect.gen(function* () {
     }
   }, configurationMutex.withPermits(1));
 
+  // Another app took capture's chord while a recorder had the app's chords released.
+  const stopLostShortcut = appGlobalShortcuts().onLost((owner, accelerator) => {
+    if (owner !== "snap-shot") return;
+    if (registeredAccelerator !== undefined) registeredAccelerator = undefined;
+    void runPromise(
+      setShortcutFailure(
+        globalShortcutClaimMessage({ ok: false, reason: "system" }) ??
+          `${accelerator} is no longer registered.`,
+      ),
+    ).catch(() => undefined);
+  });
+
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {
+      stopLostShortcut();
       releaseShortcut();
       flash.dispose();
       transition.dispose();

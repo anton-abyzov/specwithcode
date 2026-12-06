@@ -21,6 +21,7 @@ import * as ElectronTray from "../electron/ElectronTray.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
+import * as QuickEntry from "../quickEntry/QuickEntryWindow.ts";
 
 export class DesktopLifecycleRelaunchError extends Schema.TaggedError<DesktopLifecycleRelaunchError>()(
   "DesktopLifecycleRelaunchError",
@@ -262,21 +263,41 @@ export const make = DesktopLifecycle.of({
             },
             // Away mode: opens the window and its Away dialog, which plans before anything moves.
             items: [
-              { label: "Leave This Machine...", action: DESKTOP_AWAY_START_ACTION },
-              { label: "Bring Work Back", action: DESKTOP_AWAY_BACK_ACTION },
-            ].map(({ label, action }) => ({
-              label,
-              onClick: () => {
-                void runEffect(
-                  desktopWindow.dispatchMenuAction(action, { reveal: true, target: "main" }).pipe(
-                    Effect.catchCause((cause) =>
-                      logLifecycleError("failed to open Away mode from the tray", { cause }),
+              // The pop-up needs no window: on a desktop without a global shortcut this
+              // item and the app menu are how it opens.
+              {
+                label: "Quick Ask",
+                onClick: () => {
+                  void runEffect(
+                    Effect.serviceOption(QuickEntry.QuickEntry).pipe(
+                      Effect.flatMap((quickEntry) =>
+                        Option.isSome(quickEntry) ? quickEntry.value.show : Effect.void,
+                      ),
+                      Effect.catchCause((cause) =>
+                        logLifecycleError("failed to open Quick ask from the tray", { cause }),
+                      ),
+                      Effect.withSpan("desktop.lifecycle.trayQuickAsk"),
                     ),
-                    Effect.withSpan("desktop.lifecycle.trayAway"),
-                  ),
-                );
+                  );
+                },
               },
-            })),
+              ...[
+                { label: "Leave This Machine...", action: DESKTOP_AWAY_START_ACTION },
+                { label: "Bring Work Back", action: DESKTOP_AWAY_BACK_ACTION },
+              ].map(({ label, action }) => ({
+                label,
+                onClick: () => {
+                  void runEffect(
+                    desktopWindow.dispatchMenuAction(action, { reveal: true, target: "main" }).pipe(
+                      Effect.catchCause((cause) =>
+                        logLifecycleError("failed to open Away mode from the tray", { cause }),
+                      ),
+                      Effect.withSpan("desktop.lifecycle.trayAway"),
+                    ),
+                  );
+                },
+              })),
+            ],
           }),
         catch: (cause) => new DesktopLifecycleTrayError({ cause }),
       }).pipe(

@@ -22,6 +22,7 @@ export const SETTINGS_GLOBAL_PATHS: ReadonlySet<string> = new Set([
   "/settings/design-systems",
   "/settings/keybindings",
   "/settings/snap-shot",
+  "/settings/quick-ask",
   "/settings/privacy",
   "/settings/archived",
   "/settings/agents",

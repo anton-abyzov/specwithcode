@@ -14,6 +14,7 @@ import { Route as UsageRouteImport } from './routes/usage'
 import { Route as StatusRouteImport } from './routes/status'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ReleasesRouteImport } from './routes/releases'
+import { Route as QuickRouteImport } from './routes/quick'
 import { Route as PairRouteImport } from './routes/pair'
 import { Route as DesignRouteImport } from './routes/design'
 import { Route as ConnectAgentRouteImport } from './routes/connect-agent'
@@ -25,6 +26,7 @@ import { Route as SettingsSourceControlRouteImport } from './routes/settings.sou
 import { Route as SettingsSnapShotRouteImport } from './routes/settings.snap-shot'
 import { Route as SettingsSkillsRouteImport } from './routes/settings.skills'
 import { Route as SettingsScheduledTasksRouteImport } from './routes/settings.scheduled-tasks'
+import { Route as SettingsQuickAskRouteImport } from './routes/settings.quick-ask'
 import { Route as SettingsProvidersRouteImport } from './routes/settings.providers'
 import { Route as SettingsProjectsRouteImport } from './routes/settings.projects'
 import { Route as SettingsPrivacyRouteImport } from './routes/settings.privacy'
@@ -84,6 +86,11 @@ const ReleasesRoute = ReleasesRouteImport.update({
   path: '/releases',
   getParentRoute: () => rootRouteImport,
 } as any)
+const QuickRoute = QuickRouteImport.update({
+  id: '/quick',
+  path: '/quick',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PairRoute = PairRouteImport.update({
   id: '/pair',
   path: '/pair',
@@ -136,6 +143,11 @@ const SettingsSkillsRoute = SettingsSkillsRouteImport.update({
 const SettingsScheduledTasksRoute = SettingsScheduledTasksRouteImport.update({
   id: '/scheduled-tasks',
   path: '/scheduled-tasks',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsQuickAskRoute = SettingsQuickAskRouteImport.update({
+  id: '/quick-ask',
+  path: '/quick-ask',
   getParentRoute: () => SettingsRoute,
 } as any)
 const SettingsProvidersRoute = SettingsProvidersRouteImport.update({
@@ -316,6 +328,7 @@ export interface FileRoutesByFullPath {
   '/connect-agent': typeof ConnectAgentRoute
   '/design': typeof DesignRouteWithChildren
   '/pair': typeof PairRoute
+  '/quick': typeof QuickRoute
   '/releases': typeof ReleasesRoute
   '/settings': typeof SettingsRouteWithChildren
   '/status': typeof StatusRoute
@@ -346,6 +359,7 @@ export interface FileRoutesByFullPath {
   '/settings/privacy': typeof SettingsPrivacyRoute
   '/settings/projects': typeof SettingsProjectsRoute
   '/settings/providers': typeof SettingsProvidersRoute
+  '/settings/quick-ask': typeof SettingsQuickAskRoute
   '/settings/scheduled-tasks': typeof SettingsScheduledTasksRoute
   '/settings/skills': typeof SettingsSkillsRoute
   '/settings/snap-shot': typeof SettingsSnapShotRoute
@@ -365,6 +379,7 @@ export interface FileRoutesByTo {
   '/connect-agent': typeof ConnectAgentRoute
   '/design': typeof DesignRouteWithChildren
   '/pair': typeof PairRoute
+  '/quick': typeof QuickRoute
   '/releases': typeof ReleasesRoute
   '/settings': typeof SettingsRouteWithChildren
   '/status': typeof StatusRoute
@@ -394,6 +409,7 @@ export interface FileRoutesByTo {
   '/settings/privacy': typeof SettingsPrivacyRoute
   '/settings/projects': typeof SettingsProjectsRoute
   '/settings/providers': typeof SettingsProvidersRoute
+  '/settings/quick-ask': typeof SettingsQuickAskRoute
   '/settings/scheduled-tasks': typeof SettingsScheduledTasksRoute
   '/settings/skills': typeof SettingsSkillsRoute
   '/settings/snap-shot': typeof SettingsSnapShotRoute
@@ -416,6 +432,7 @@ export interface FileRoutesById {
   '/connect-agent': typeof ConnectAgentRoute
   '/design': typeof DesignRouteWithChildren
   '/pair': typeof PairRoute
+  '/quick': typeof QuickRoute
   '/releases': typeof ReleasesRoute
   '/settings': typeof SettingsRouteWithChildren
   '/status': typeof StatusRoute
@@ -446,6 +463,7 @@ export interface FileRoutesById {
   '/settings/privacy': typeof SettingsPrivacyRoute
   '/settings/projects': typeof SettingsProjectsRoute
   '/settings/providers': typeof SettingsProvidersRoute
+  '/settings/quick-ask': typeof SettingsQuickAskRoute
   '/settings/scheduled-tasks': typeof SettingsScheduledTasksRoute
   '/settings/skills': typeof SettingsSkillsRoute
   '/settings/snap-shot': typeof SettingsSnapShotRoute
@@ -469,6 +487,7 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/design'
     | '/pair'
+    | '/quick'
     | '/releases'
     | '/settings'
     | '/status'
@@ -499,6 +518,7 @@ export interface FileRouteTypes {
     | '/settings/privacy'
     | '/settings/projects'
     | '/settings/providers'
+    | '/settings/quick-ask'
     | '/settings/scheduled-tasks'
     | '/settings/skills'
     | '/settings/snap-shot'
@@ -518,6 +538,7 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/design'
     | '/pair'
+    | '/quick'
     | '/releases'
     | '/settings'
     | '/status'
@@ -547,6 +568,7 @@ export interface FileRouteTypes {
     | '/settings/privacy'
     | '/settings/projects'
     | '/settings/providers'
+    | '/settings/quick-ask'
     | '/settings/scheduled-tasks'
     | '/settings/skills'
     | '/settings/snap-shot'
@@ -568,6 +590,7 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/design'
     | '/pair'
+    | '/quick'
     | '/releases'
     | '/settings'
     | '/status'
@@ -598,6 +621,7 @@ export interface FileRouteTypes {
     | '/settings/privacy'
     | '/settings/projects'
     | '/settings/providers'
+    | '/settings/quick-ask'
     | '/settings/scheduled-tasks'
     | '/settings/skills'
     | '/settings/snap-shot'
@@ -620,6 +644,7 @@ export interface RootRouteChildren {
   ConnectAgentRoute: typeof ConnectAgentRoute
   DesignRoute: typeof DesignRouteWithChildren
   PairRoute: typeof PairRoute
+  QuickRoute: typeof QuickRoute
   ReleasesRoute: typeof ReleasesRoute
   SettingsRoute: typeof SettingsRouteWithChildren
   StatusRoute: typeof StatusRoute
@@ -665,6 +690,13 @@ declare module '@tanstack/react-router' {
       path: '/releases'
       fullPath: '/releases'
       preLoaderRoute: typeof ReleasesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/quick': {
+      id: '/quick'
+      path: '/quick'
+      fullPath: '/quick'
+      preLoaderRoute: typeof QuickRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/pair': {
@@ -742,6 +774,13 @@ declare module '@tanstack/react-router' {
       path: '/scheduled-tasks'
       fullPath: '/settings/scheduled-tasks'
       preLoaderRoute: typeof SettingsScheduledTasksRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/quick-ask': {
+      id: '/settings/quick-ask'
+      path: '/quick-ask'
+      fullPath: '/settings/quick-ask'
+      preLoaderRoute: typeof SettingsQuickAskRouteImport
       parentRoute: typeof SettingsRoute
     }
     '/settings/providers': {
@@ -1047,6 +1086,7 @@ interface SettingsRouteChildren {
   SettingsPrivacyRoute: typeof SettingsPrivacyRoute
   SettingsProjectsRoute: typeof SettingsProjectsRoute
   SettingsProvidersRoute: typeof SettingsProvidersRoute
+  SettingsQuickAskRoute: typeof SettingsQuickAskRoute
   SettingsScheduledTasksRoute: typeof SettingsScheduledTasksRoute
   SettingsSkillsRoute: typeof SettingsSkillsRoute
   SettingsSnapShotRoute: typeof SettingsSnapShotRoute
@@ -1075,6 +1115,7 @@ const SettingsRouteChildren: SettingsRouteChildren = {
   SettingsPrivacyRoute: SettingsPrivacyRoute,
   SettingsProjectsRoute: SettingsProjectsRoute,
   SettingsProvidersRoute: SettingsProvidersRoute,
+  SettingsQuickAskRoute: SettingsQuickAskRoute,
   SettingsScheduledTasksRoute: SettingsScheduledTasksRoute,
   SettingsSkillsRoute: SettingsSkillsRoute,
   SettingsSnapShotRoute: SettingsSnapShotRoute,
@@ -1092,6 +1133,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConnectAgentRoute: ConnectAgentRoute,
   DesignRoute: DesignRouteWithChildren,
   PairRoute: PairRoute,
+  QuickRoute: QuickRoute,
   ReleasesRoute: ReleasesRoute,
   SettingsRoute: SettingsRouteWithChildren,
   StatusRoute: StatusRoute,

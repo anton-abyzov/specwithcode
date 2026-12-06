@@ -19,6 +19,7 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { HANDOFF_MACHINE_ACTION } from "../app/DesktopHandoffSleep.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
+import * as QuickEntry from "../quickEntry/QuickEntryWindow.ts";
 
 export class DesktopApplicationMenuActionError extends Schema.TaggedError<DesktopApplicationMenuActionError>()(
   "DesktopApplicationMenuActionError",
@@ -144,6 +145,18 @@ export const make = Effect.gen(function* () {
     const feedbackClick = (action: string) => () => {
       runMenuEffect(action, dispatchMenuAction(action));
     };
+    // The way to the pop-up on a desktop with no global shortcut. Absent in tests that
+    // build the menu without it.
+    const quickAskClick = () => {
+      runMenuEffect(
+        "quick-ask",
+        Effect.serviceOption(QuickEntry.QuickEntry).pipe(
+          Effect.flatMap((quickEntry) =>
+            Option.isSome(quickEntry) ? quickEntry.value.show : Effect.void,
+          ),
+        ),
+      );
+    };
     const settingsClick = () => {
       runMenuEffect("open-settings", dispatchMenuAction("open-settings"));
     };
@@ -224,6 +237,8 @@ export const make = Effect.gen(function* () {
                 },
                 { type: "separator" as const },
               ]),
+          { label: "Quick Ask", click: quickAskClick },
+          { type: "separator" as const },
           { label: "Move Running Threads...", click: handOffMachineClick },
           { label: "Leave This Machine...", click: awayClick(DESKTOP_AWAY_START_ACTION) },
           { label: "Bring Work Back", click: awayClick(DESKTOP_AWAY_BACK_ACTION) },
