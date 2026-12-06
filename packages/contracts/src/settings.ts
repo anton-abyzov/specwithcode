@@ -1787,7 +1787,8 @@ export type ProviderLimitTargetOrder = typeof ProviderLimitTargetOrder.Type;
 /**
  * What a project's new threads start on when no model is named: the first
  * available entry of the track for the task ("tracks"), or the one model the
- * project saved ("model"). Absent means "model", as projects ran before tracks.
+ * project saved ("model"). Absent means "tracks", the recommended mode; the
+ * 1653 migration wrote an explicit value to every project from before it.
  */
 export const ThreadModelMode = Schema.Literals(["tracks", "model"]);
 export type ThreadModelMode = typeof ThreadModelMode.Type;
@@ -2097,9 +2098,22 @@ export const ServerSettings = Schema.Struct({
   defaultModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
-  /** See `ThreadModelMode`. A project sets it; "model" keeps how threads started before tracks. */
+  /** See `ThreadModelMode`. Tracks is the default and the recommendation (1653). */
   threadModelMode: ThreadModelMode.pipe(
-    Schema.withDecodingDefault(Effect.succeed("model" as const)),
+    Schema.withDecodingDefault(Effect.succeed("tracks" as const)),
+  ),
+  /**
+   * The one-time 1653 migration ran: every project that existed then holds an
+   * explicit `threadModelMode` override, so flipping the default above could
+   * not silently change how their threads start.
+   */
+  threadModelModeMigrated: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /**
+   * Projects the 1653 migration kept on their pinned model, waiting on the
+   * one-time "Move to Tracks (Recommended)" card. Either answer empties it.
+   */
+  threadModelModePrompt: Schema.Array(ProjectId).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
   ),
   /**
    * Other providers that serve the default model, in the order a thread
@@ -2724,6 +2738,7 @@ export const ServerSettingsPatch = Schema.Struct({
   ),
   defaultModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   threadModelMode: Schema.optionalKey(ThreadModelMode),
+  threadModelModePrompt: Schema.optionalKey(Schema.Array(ProjectId)),
   defaultModelProviders: Schema.optionalKey(DefaultModelProviders),
   defaultRuntimeMode: Schema.optionalKey(RuntimeMode),
   /**

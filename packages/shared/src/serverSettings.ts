@@ -285,6 +285,10 @@ export function simplifyProjectSettingsOverrides(
   const next: Record<string, unknown> = { ...settings };
   const live = new Set(liveProjectIds);
   for (const key of PROJECT_SCOPED_SERVER_SETTING_KEYS) {
+    // Deliberately explicit per project since 1653: never dropped as redundant
+    // nor promoted to the machine tier, or a later default flip would move
+    // projects between tracks and one model.
+    if (key === "threadModelMode") continue;
     const owners = Object.keys(entries).filter((id) => Object.hasOwn(entries[id]!, key));
     if (owners.length === 0) continue;
     const first = entries[owners[0]!]![key];

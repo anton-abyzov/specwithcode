@@ -513,6 +513,16 @@ describe("trackAccountPriorities and track-scoped quotaAlerts", () => {
       now,
     });
     expect(pinned.get("grok:me@example.com")).toBe(0);
+
+    // A project pinned to one model keeps its account in the top band even
+    // when the machine itself runs on tracks.
+    const projectPinned = trackAccountPriorities({
+      providerLists: [[claude, grok]],
+      threadModelMode: "tracks",
+      pinnedModelSelections: [{ instanceId: "grok" as ProviderInstanceId, model: "grok-4.7" }],
+      now,
+    });
+    expect(projectPinned.get("grok:me@example.com")).toBe(0);
   });
 
   it("filters off-track accounts and ranks track priority ahead of sooner resets", () => {

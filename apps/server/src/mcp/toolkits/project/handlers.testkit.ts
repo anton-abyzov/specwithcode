@@ -86,6 +86,7 @@ export const clientLaunchHarness = (input: {
     Layer.mock(ServerSettings.ServerSettingsService)({
       getSettings: Effect.succeed({
         ...DEFAULT_SERVER_SETTINGS,
+        threadModelMode: "model" as const,
         taskRouting: { ...DEFAULT_TASK_ROUTING_SETTINGS, ...input.taskRouting },
       }),
     }),

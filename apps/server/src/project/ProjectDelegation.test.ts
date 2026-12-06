@@ -97,7 +97,11 @@ it("reads the project's worker model from its override before the saved field, n
   const saved = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.1-sol" };
   const override = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-5-5" };
   const machine = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" };
-  const settings = { ...DEFAULT_SERVER_SETTINGS, defaultModelSelection: machine };
+  const settings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    threadModelMode: "model" as const,
+    defaultModelSelection: machine,
+  };
   expect(
     projectWorkerModel(
       { ...settings, projectSettingsOverrides: { [id]: { defaultModelSelection: override } } },
@@ -122,7 +126,11 @@ it("reads the Project settings dialog's model on an install that folded its proj
   const id = ProjectId.make("aide");
   const dialog = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-5-5" };
   const override = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.1-sol" };
-  const folded = { ...DEFAULT_SERVER_SETTINGS, projectSettingsFolded: true };
+  const folded = {
+    ...DEFAULT_SERVER_SETTINGS,
+    threadModelMode: "model" as const,
+    projectSettingsFolded: true,
+  };
   expect(projectWorkerModel(folded, { id, defaultModelSelection: dialog })).toEqual(dialog);
   expect(
     projectWorkerModel(
@@ -139,6 +147,7 @@ it("gives a limit stop the same home model as a launch, after the settings fold 
   const machine = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.1-sol" };
   const folded = {
     ...DEFAULT_SERVER_SETTINGS,
+    threadModelMode: "model" as const,
     projectSettingsFolded: true,
     defaultModelSelection: machine,
   };
@@ -179,9 +188,13 @@ it("names no single project model on Tracks, so the track for the task decides",
   };
   expect(projectUsesTracks(onTracks, project)).toBe(true);
   expect(projectWorkerModel(onTracks, project)).toBeNull();
-  // A project that existed before tracks has no mode saved and keeps its model.
-  expect(projectUsesTracks(DEFAULT_SERVER_SETTINGS, project)).toBe(false);
-  expect(projectWorkerModel(DEFAULT_SERVER_SETTINGS, project)).toEqual(saved);
+  // Tracks is the default since 1653: a project with no mode saved is on tracks.
+  expect(projectUsesTracks(DEFAULT_SERVER_SETTINGS, project)).toBe(true);
+  expect(projectWorkerModel(DEFAULT_SERVER_SETTINGS, project)).toBeNull();
+  // The migration pins pre-tracks projects with a saved model to explicit "model".
+  const pinned = { ...DEFAULT_SERVER_SETTINGS, threadModelMode: "model" as const };
+  expect(projectUsesTracks(pinned, project)).toBe(false);
+  expect(projectWorkerModel(pinned, project)).toEqual(saved);
 });
 
 describe("quota boost", () => {
@@ -203,6 +216,7 @@ describe("quota boost", () => {
   const withBoost = (value: ReturnType<typeof boost> | null, extra: object = {}) =>
     ({
       ...DEFAULT_SERVER_SETTINGS,
+      threadModelMode: "model",
       quotaBoosts: { "codex:pro": value },
       ...extra,
     }) as typeof DEFAULT_SERVER_SETTINGS;

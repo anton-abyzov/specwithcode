@@ -267,6 +267,8 @@ export function run(scenario: Scenario, sweeps = 1) {
   let stopReads = 0;
   const settings: ServerSettings = {
     ...DEFAULT_SERVER_SETTINGS,
+    // The suite's scenarios predate the Tracks default; onTracks opts in.
+    threadModelMode: "model",
     providerLimitAction: "switch",
     providerLimitFallbackModelSelection: null,
     providerLimitFallbackModels: [{ instanceId: codexId, model: "gpt-6" }],

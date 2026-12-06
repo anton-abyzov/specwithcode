@@ -224,7 +224,8 @@ const run = <A, E>(
       ...DEFAULT_SERVER_SETTINGS,
       taskRouting: { ...DEFAULT_TASK_ROUTING_SETTINGS, ...harness.policy },
       ...(harness.modelLanes !== undefined ? { modelLanes: harness.modelLanes } : {}),
-      ...(harness.tracks === true ? { threadModelMode: "tracks" as const } : {}),
+      // Explicit, as the 1653 migration leaves every machine.
+      threadModelMode: harness.tracks === true ? ("tracks" as const) : ("model" as const),
       ...(harness.learnedModelPreferences !== undefined
         ? { learnedModelPreferences: harness.learnedModelPreferences }
         : {}),
