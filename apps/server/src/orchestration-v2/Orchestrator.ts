@@ -31,6 +31,7 @@ import { limitLiftedResumeText } from "./limitLifted.ts";
 import {
   accountChangeOf,
   earlyRoomOf,
+  signInOf,
   applyLimitObservation,
   derivedLimitResumeAt,
   hasFreshLimitPermission,
@@ -710,6 +711,12 @@ function limitRecoveryResumeAllowed(
   // limit cleared before its reset (see earlyRoomShowsRoom) is keyed on the
   // stop it was read for, and only before that reset.
   const roomStopMs = commandId === undefined ? null : earlyRoomOf(commandId);
+  // One the worker sent because the stopped instance was signed in again
+  // (see signInWatch.ts) skips only a derived wait: a stop that names no
+  // usable reset, or one back in the window an earlier resume used.
+  const signedInMs = commandId === undefined ? null : signInOf(commandId);
+  // Pending requests are judged on the full records instead.
+  const derivedAt = derivedLimitResumeAt({ ...shell, pendingRuntimeRequest: null });
   const permitted =
     hasFreshLimitPermission(shell, nowMs) ||
     (changedMs !== null &&
@@ -721,12 +728,19 @@ function limitRecoveryResumeAllowed(
       roomStopMs === DateTime.toEpochMillis(run.completedAt) &&
       recovery?.availability === undefined &&
       limitRecoveryChain(recovery?.requestId).attempt === 0 &&
-      Date.parse(recovery?.resetAt ?? "") > nowMs);
+      Date.parse(recovery?.resetAt ?? "") > nowMs) ||
+    (signedInMs !== null &&
+      run?.completedAt != null &&
+      signedInMs > DateTime.toEpochMillis(run.completedAt) &&
+      signedInMs <= nowMs &&
+      derivedAt !== null &&
+      recovery?.availability === undefined &&
+      // A reset the stop reported and that is still ahead is the provider's
+      // own answer: no sign-in to the same account moves it.
+      !(Date.parse(recovery?.resetAt ?? "") > nowMs));
   // A stop with no usable reset, or one back after an automatic resume in the
   // same window, resumes once its derived wait is over, the way the recovery
-  // worker decides (it sends only after a fresh read shows room). Pending
-  // requests are judged on the full records instead.
-  const derivedAt = derivedLimitResumeAt({ ...shell, pendingRuntimeRequest: null });
+  // worker decides (it sends only after a fresh read shows room).
   return !(
     run == null ||
     run.id !== runId ||

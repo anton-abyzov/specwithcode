@@ -211,9 +211,9 @@ export const fr: Messages = {
   "limit.project.label":
     "Reprendre automatiquement les fils de ce projet quand les limites se réinitialisent",
   "limit.noReset.withHandoffs":
-    "Le fournisseur n’a pas indiqué quand cette limite se réinitialise, donc le fil ne peut pas reprendre tout seul. Passez maintenant à un autre modèle ou une autre machine, ou envoyez un message après la réinitialisation.",
+    "Le fournisseur n’a pas indiqué quand cette limite se réinitialise. Avec la reprise automatique activée, le fil réessaie tout seul quelques fois, et dès que son compte est de nouveau connecté. Passez maintenant à un autre modèle ou une autre machine, ou envoyez un message après la réinitialisation.",
   "limit.noReset":
-    "Le fournisseur n’a pas indiqué quand cette limite se réinitialise, donc le fil ne peut pas reprendre tout seul. Envoyez un message après la réinitialisation.",
+    "Le fournisseur n’a pas indiqué quand cette limite se réinitialise. Avec la reprise automatique activée, le fil réessaie tout seul quelques fois, et dès que son compte est de nouveau connecté. Envoyez un message après la réinitialisation.",
   "limit.orElsewhere": "Ou passez maintenant à un autre modèle ou une autre machine :",
   "limit.insteadOfWaiting": "Passer à un autre modèle ou une autre machine au lieu d’attendre :",
   "limit.fallback.hint":

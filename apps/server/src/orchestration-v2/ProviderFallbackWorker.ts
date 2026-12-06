@@ -65,6 +65,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import { SWEEP_SHELL_SNAPSHOT_MAX_AGE_MS } from "./ShellSnapshotCache.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import {
+  accountChangeShowsRoom,
   isStoppedThreadRefusal,
   limitReadShowsRoom,
   personStopHoldsRun,
@@ -733,8 +734,12 @@ export function usageReadReleasesHold(
 ): (key: string, stoppedAt: number) => boolean {
   return (key, stoppedAt) => {
     const provider = providers.find((entry) => key.startsWith(`${entry.instanceId}\u0000`));
-    if (provider === undefined || !readReleasesHold(provider.driver)) return false;
+    if (provider === undefined) return false;
     const model = key.slice(provider.instanceId.length + 1);
+    // The refusal belonged to the account signed in then. Another one with room,
+    // proven by a complete recent read, is held by nothing, on any driver (1684).
+    if (accountChangeShowsRoom(provider, stoppedAt, nowMs, model)) return true;
+    if (!readReleasesHold(provider.driver)) return false;
     const limits = provider.usageLimits;
     const readAt = Date.parse(limits?.checkedAt ?? "");
     return (

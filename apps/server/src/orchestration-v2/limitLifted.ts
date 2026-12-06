@@ -18,10 +18,13 @@ import {
 import * as DateTime from "effect/DateTime";
 import type { ProjectionLimitRecoveryCandidate } from "./ProjectionStore.ts";
 import {
+  LIMIT_REARM_MAX,
   LIMIT_REARM_MAX_DELAY_MS,
   accountChangeOf,
   isLimitRecoveryCandidate,
+  limitChainSuffix,
   limitStopMs,
+  nextLimitChainAttempt,
 } from "./usageLimitRecovery.ts";
 
 const POLICY_ARM_PREFIX = "limit-arm:";
@@ -104,6 +107,40 @@ export function accountChangeArmLapse(
     // A rule's write, never the person's choice.
     limitRecoveryPolicyArm: true,
     limitRecovery: { runId: thread.latestRunId, resetAt: recovery.resetAt, autoResume: false },
+  };
+}
+
+/**
+ * The arm that lets a stop resume because its instance was signed in again
+ * (see `signInWatch.ts`), for a stop nothing arms any more: its automatic
+ * tries ran out. Sent only while the project resumes limit stops by itself and
+ * a read shows room. It keeps the stop's place in its chain, at most the last
+ * one, so a limit that comes back is left for the person instead of starting
+ * the chain over. Null when the stop is armed, or a person chose for it.
+ */
+export function signInArmCommand(
+  thread: ProjectionLimitRecoveryCandidate,
+  signedInMs: number,
+): Extract<OrchestrationV2ServerCommand, { type: "thread.metadata.update" }> | null {
+  if (!isLimitRecoveryCandidate(thread) || !thread.latestRunId) return null;
+  const resetAt = thread.usageLimitResetAt ?? null;
+  const recovery = thread.limitRecovery;
+  const own = recovery?.runId === thread.latestRunId && recovery.resetAt === resetAt;
+  if (
+    own &&
+    (recovery.autoResume || !String(recovery.requestId ?? "").startsWith(POLICY_ARM_PREFIX))
+  )
+    return null;
+  if (signedInMs <= limitStopMs(thread)) return null;
+  const attempt = Math.min(nextLimitChainAttempt(thread), LIMIT_REARM_MAX);
+  return {
+    type: "thread.metadata.update",
+    commandId: CommandId.make(
+      `${POLICY_ARM_PREFIX}${thread.id}:${thread.latestRunId}:${Date.parse(resetAt ?? "")}:onsignin:${signedInMs}${limitChainSuffix(attempt, limitStopMs(thread))}`,
+    ),
+    threadId: thread.id,
+    limitRecoveryPolicyArm: true,
+    limitRecovery: { runId: thread.latestRunId, resetAt, autoResume: true, snooze: false },
   };
 }
 

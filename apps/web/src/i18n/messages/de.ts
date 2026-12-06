@@ -216,9 +216,9 @@ export const de: Messages = {
   "limit.project.label":
     "Threads dieses Projekts automatisch fortsetzen, wenn Limits zurückgesetzt werden",
   "limit.noReset.withHandoffs":
-    "Der Anbieter hat nicht angegeben, wann dieses Limit zurückgesetzt wird, daher kann der Thread nicht von selbst weitermachen. Wechsle jetzt zu einem anderen Modell oder Rechner oder sende nach dem Zurücksetzen eine Nachricht.",
+    "Der Anbieter hat nicht angegeben, wann dieses Limit zurückgesetzt wird. Mit automatischem Fortsetzen versucht es der Thread einige Male von selbst erneut, und sofort, wenn sein Konto wieder angemeldet wird. Wechsle jetzt zu einem anderen Modell oder Rechner oder sende nach dem Zurücksetzen eine Nachricht.",
   "limit.noReset":
-    "Der Anbieter hat nicht angegeben, wann dieses Limit zurückgesetzt wird, daher kann der Thread nicht von selbst weitermachen. Sende nach dem Zurücksetzen eine Nachricht.",
+    "Der Anbieter hat nicht angegeben, wann dieses Limit zurückgesetzt wird. Mit automatischem Fortsetzen versucht es der Thread einige Male von selbst erneut, und sofort, wenn sein Konto wieder angemeldet wird. Sende nach dem Zurücksetzen eine Nachricht.",
   "limit.orElsewhere": "Oder jetzt zu einem anderen Modell oder Rechner wechseln:",
   "limit.insteadOfWaiting": "Statt zu warten zu einem anderen Modell oder Rechner wechseln:",
   "limit.fallback.hint":
