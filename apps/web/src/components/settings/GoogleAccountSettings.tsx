@@ -67,7 +67,8 @@ import { useOptionalSettingsScope } from "./SettingsScopeContext";
 import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
 import { TeamRulesInert, TeamRulesLockNote } from "./TeamRulesLock";
 
-const listServices = (services: ReadonlyArray<GoogleService>) => formatCapabilityList(services);
+const listServices = (services: ReadonlyArray<GoogleService>, scopeSet: GoogleScopeSet) =>
+  formatCapabilityList(services, false, scopeSet);
 
 /** The saved accounts; a server from before several accounts reports one at the top level. */
 const accountsOf = (status: GoogleAccountStatus | null): ReadonlyArray<GoogleConnectedAccount> => {
@@ -797,7 +798,9 @@ export function GoogleAccountSettingsPanel() {
                             ·{" "}
                             {account.connected
                               ? tx("granted: {value}", {
-                                  value: listServices(account.services) || tx("none"),
+                                  value:
+                                    listServices(account.services, account.scopeSet ?? "full") ||
+                                    tx("none"),
                                 })
                               : tx("not connected")}
                           </span>
@@ -827,7 +830,10 @@ export function GoogleAccountSettingsPanel() {
                                 >
                                   {accountPending.length > 0
                                     ? tx("Grant {value}", {
-                                        value: listServices(accountPending),
+                                        value: listServices(
+                                          accountPending,
+                                          account.scopeSet ?? "full",
+                                        ),
                                       })
                                     : account.connected
                                       ? tx("Reconnect")
@@ -910,7 +916,7 @@ export function GoogleAccountSettingsPanel() {
                 <span>
                   {renderRich(tx("Signed in as {span}. Granted in Google: {value}."), {
                     span: <span className="font-medium">{status.email ?? tx("your account")}</span>,
-                    value: listServices(status.services) || tx("none"),
+                    value: listServices(status.services, accountScopeSet) || tx("none"),
                   })}
                 </span>
                 {status.lastError ? (
@@ -1021,7 +1027,7 @@ export function GoogleAccountSettingsPanel() {
                     >
                       {tx(
                         "Not granted in Google yet: {value}. Approve it in Google below before turning it on for Percy or projects.",
-                        { value: listServices(pendingGrants) },
+                        { value: listServices(pendingGrants, accountScopeSet) },
                       )}
                     </div>
                   ) : null}
@@ -1048,7 +1054,9 @@ export function GoogleAccountSettingsPanel() {
                     {!status.connected
                       ? tx("Connect Google")
                       : pendingGrants.length > 0
-                        ? tx("Grant {value} in Google", { value: listServices(pendingGrants) })
+                        ? tx("Grant {value} in Google", {
+                            value: listServices(pendingGrants, accountScopeSet),
+                          })
                         : tx("Reconnect")}
                   </Button>
                 </TeamRulesInert>
@@ -1207,7 +1215,7 @@ export function GoogleAccountSettingsPanel() {
                     ),
                     {
                       length: projects.length,
-                      value2: listServices(grantedReads),
+                      value2: listServices(grantedReads, accountScopeSet),
                     },
                   )}
                 </span>
