@@ -42,7 +42,7 @@ import Testing
     #expect(!settings.gptLiveReady && !settings.lockedPhoneReady, "Nothing is ready before the computer says so")
     settings.engine = .gptLive
     #expect(settings.effectiveEngine == .builtIn)
-    let mac = FixedStatus(VoiceStatus(gptLiveReady: true, lockedPhoneReady: true, spend: VoiceSpend(usedCents: 300, limitCents: 2000)))
+    let mac = FixedStatus(VoiceStatus(liveKeySaved: true, liveAvailable: true, monthlySpentUsd: 3, monthlyCapUsd: 20, lockedPhoneVoice: true))
     await settings.refresh(from: mac)
     #expect(settings.gptLiveReady && settings.lockedPhoneReady)
     #expect(settings.effectiveEngine == .gptLive)
@@ -51,15 +51,15 @@ import Testing
 
   @Test func lockedPhoneTurnsOffWhenTheComputerCanNoLongerMintTheKey() async {
     let settings = VoiceSettings(defaults: defaults())
-    settings.apply(VoiceStatus(gptLiveReady: false, lockedPhoneReady: true))
+    settings.apply(VoiceStatus(liveKeySaved: false, liveAvailable: false, lockedPhoneVoice: true))
     settings.worksWhenLocked = true
-    await settings.refresh(from: FixedStatus(VoiceStatus(gptLiveReady: false, lockedPhoneReady: false)))
+    await settings.refresh(from: FixedStatus(VoiceStatus(liveKeySaved: false, liveAvailable: false, lockedPhoneVoice: false)))
     #expect(!settings.worksWhenLocked)
   }
 
   @Test func noSourceReadsAsUnavailable() async {
     let settings = VoiceSettings(defaults: defaults())
-    settings.apply(VoiceStatus(gptLiveReady: true, lockedPhoneReady: true))
+    settings.apply(VoiceStatus(liveKeySaved: true, liveAvailable: true, lockedPhoneVoice: true))
     await settings.refresh(from: nil)
     #expect(settings.status == .unavailable)
   }

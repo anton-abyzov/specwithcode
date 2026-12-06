@@ -1,71 +1,127 @@
 import Foundation
 
-// Voice for Percy on the phone (1690). The computer owns the GPT-Live
-// WebSocket and relays audio over the paired connection (D-08); these are
-// the messages on that stream and the voice status the phone reads. The same
-// shapes live in `packages/contracts/src/voice.ts`, and both sides decode the
-// shared fixtures in `Tests/SWCWireTests/Fixtures/voice.json`.
+// Voice for Persi on the phone (1690). The computer owns the GPT-Live
+// WebSocket and relays audio over the paired connection (D-08). Source of
+// truth: `packages/contracts/src/voice.ts` and `voiceMethods.ts`. Both sides
+// decode the same fixtures (`Tests/SWCWireTests/Fixtures/voice.*.json`,
+// copied from `packages/contracts/src/voice.fixtures/`).
 //
-// Audio is 24 kHz mono 16-bit little-endian PCM, base64 in JSON, in 20 ms
-// frames (480 samples).
+// Audio is 24 kHz mono 16-bit little-endian PCM, base64 (standard, padded).
+// Uplink frames are 20 ms; downlink pieces vary, up to 100 ms.
+
+/// The voice calls on the machine socket. Ids keep `percy`; people read Persi.
+public enum VoiceMethod {
+  public static let ask = "voice.ask"
+  public static let reply = "voice.reply"
+  public static let liveStart = "voice.liveStart"
+  public static let liveStream = "voice.liveStream"
+  public static let liveSend = "voice.liveSend"
+  public static let liveEnd = "voice.liveEnd"
+  public static let status = "voice.status"
+  /// At most this many uplink messages per `voice.liveSend`.
+  public static let sendMax = 25
+}
 
 /// Why GPT-Live cannot run a turn now. Each one falls back to built-in voice.
 public enum LiveUnavailable: String, Error, Codable, Hashable, Sendable {
-  /// No OpenAI voice key saved on the computer.
   case notSetUp
-  /// The computer or its voice bridge cannot be reached.
   case unreachable
-  /// This month's spend limit is reached (1690 AC-04).
   case spendLimit
-  /// The session's time limit is reached.
   case sessionLimit
-  /// This phone or computer does not have the live transport yet.
   case unsupported
 }
 
-/// Opens a live session. Same `turnId` on a retry opens one session.
+public enum VoiceSurface: String, Codable, Hashable, Sendable {
+  case phone, carplay, siri, watch
+}
+
+/// `voice.liveStart`. Same `turnId` (8 to 64 of `A-Za-z0-9_-`) on a retry
+/// returns the session already open.
 public struct LiveSessionRequest: Codable, Hashable, Sendable {
   public var turnId: String
-  public var locale: String
-  public init(turnId: String, locale: String) {
+  public var locale: String?
+  public var surface: VoiceSurface?
+  public init(turnId: String, locale: String? = nil, surface: VoiceSurface? = nil) {
     self.turnId = turnId
     self.locale = locale
+    self.surface = surface
   }
 }
 
-/// The computer's answer to `LiveSessionRequest`.
+/// `voice.liveStart`'s answer.
 public struct LiveSessionInfo: Codable, Hashable, Sendable {
   public var sessionId: String
-  /// Seconds left before the session's time limit.
   public var secondsLeft: Int
-  public init(sessionId: String, secondsLeft: Int) {
+  /// The next uplink seq the computer expects: 0 for a new session.
+  public var nextSeq: Int
+  public var endsAt: String?
+  public var monthlySpentUsd: Double?
+  public var monthlyCapUsd: Double?
+
+  public init(sessionId: String, secondsLeft: Int, nextSeq: Int = 0, endsAt: String? = nil, monthlySpentUsd: Double? = nil, monthlyCapUsd: Double? = nil) {
     self.sessionId = sessionId
     self.secondsLeft = secondsLeft
+    self.nextSeq = nextSeq
+    self.endsAt = endsAt
+    self.monthlySpentUsd = monthlySpentUsd
+    self.monthlyCapUsd = monthlyCapUsd
+  }
+
+  enum CodingKeys: String, CodingKey { case sessionId, secondsLeft, nextSeq, endsAt, monthlySpentUsd, monthlyCapUsd }
+
+  public init(from decoder: any Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    sessionId = try c.decode(String.self, forKey: .sessionId)
+    secondsLeft = try c.decode(Int.self, forKey: .secondsLeft)
+    nextSeq = try c.decodeIfPresent(Int.self, forKey: .nextSeq) ?? 0
+    endsAt = try c.decodeIfPresent(String.self, forKey: .endsAt)
+    monthlySpentUsd = try c.decodeIfPresent(Double.self, forKey: .monthlySpentUsd)
+    monthlyCapUsd = try c.decodeIfPresent(Double.self, forKey: .monthlyCapUsd)
   }
 }
 
-/// Phone to computer on the live stream.
+/// Phone to computer, inside `voice.liveSend`.
 public enum LiveUplink: Hashable, Sendable {
-  /// One microphone frame, numbered from 0 per session so the computer can
-  /// drop a duplicate after a reconnect.
+  /// One 20 ms microphone frame. Seqs count from 0 per session; the computer
+  /// drops any below the next it expects, so a resent batch is harmless.
   case audio(seq: Int, pcm: Data)
-  /// The driver spoke over the answer: stop the service's current response.
+  /// The driver spoke over the answer.
   case interrupt
-  /// End the session.
   case close
 }
 
-/// Computer to phone on the live stream.
+/// Computer to phone, on `voice.liveStream`. `ended` is always last.
 public enum LiveDownlink: Hashable, Sendable {
-  /// A piece of Percy's spoken answer.
   case audio(pcm: Data)
-  /// The service heard the driver start speaking.
   case speechStarted
-  /// Words the service heard.
   case heard(text: String)
-  /// The session ended. `reason` is a `LiveUnavailable` raw value, or nil
-  /// for a normal end; an unknown value reads as unreachable.
+  /// nil is a normal end; otherwise a `LiveUnavailable` raw value.
   case ended(reason: String?)
+}
+
+public struct LiveSessionRef: Codable, Hashable, Sendable {
+  public var sessionId: String
+  public init(sessionId: String) { self.sessionId = sessionId }
+}
+
+public struct LiveSendInput: Codable, Hashable, Sendable {
+  public var sessionId: String
+  public var messages: [LiveUplink]
+  public init(sessionId: String, messages: [LiveUplink]) {
+    self.sessionId = sessionId
+    self.messages = messages
+  }
+}
+
+public struct LiveSendResult: Codable, Hashable, Sendable {
+  public var nextSeq: Int
+  public init(nextSeq: Int) { self.nextSeq = nextSeq }
+}
+
+public struct LiveEndResult: Codable, Hashable, Sendable {
+  public var spentUsd: Double
+  /// phone, idle, session-limit, monthly-cap, openai or error.
+  public var endedBy: String
 }
 
 /// Spend on GPT-Live this month, as the computer counts it.
@@ -78,6 +134,10 @@ public struct VoiceSpend: Codable, Hashable, Sendable {
     self.limitCents = limitCents
   }
 
+  public init(usedUsd: Double, limitUsd: Double) {
+    self.init(usedCents: Int((usedUsd * 100).rounded()), limitCents: Int((limitUsd * 100).rounded()))
+  }
+
   public var label: String { "\(Self.dollars(usedCents)) of \(Self.dollars(limitCents)) this month" }
 
   static func dollars(_ cents: Int) -> String {
@@ -85,44 +145,135 @@ public struct VoiceSpend: Codable, Hashable, Sendable {
   }
 }
 
-/// What the computer can do for the phone's voice now (1690 AC-08). The
-/// phone's settings follow it: GPT-Live and Talk while locked stay off until
-/// the computer says they are ready.
+/// `voice.status`: what the computer can do for the phone's voice now
+/// (1690 AC-08). The phone's settings follow it.
 public struct VoiceStatus: Codable, Hashable, Sendable {
-  public var gptLiveReady: Bool
-  /// Why GPT-Live is not ready, when it is not.
-  public var gptLiveProblem: LiveUnavailable?
-  /// The computer can mint the voice-only key for the locked phone.
-  public var lockedPhoneReady: Bool
-  public var spend: VoiceSpend?
+  public var liveKeySaved: Bool
+  public var liveAvailable: Bool
+  /// Why live is not available, in words, when it is not.
+  public var unavailable: String?
+  public var monthlySpentUsd: Double
+  public var monthlyCapUsd: Double
+  public var sessionLimitMinutes: Double
+  /// The computer mints voice-only logins for a locked phone (owner's switch, default off).
+  public var lockedPhoneVoice: Bool
+  /// ready, off, missing or not-started.
+  public var percy: String
 
-  public init(gptLiveReady: Bool, gptLiveProblem: LiveUnavailable? = nil, lockedPhoneReady: Bool, spend: VoiceSpend? = nil) {
-    self.gptLiveReady = gptLiveReady
-    self.gptLiveProblem = gptLiveProblem
-    self.lockedPhoneReady = lockedPhoneReady
-    self.spend = spend
+  public init(liveKeySaved: Bool, liveAvailable: Bool, unavailable: String? = nil, monthlySpentUsd: Double = 0, monthlyCapUsd: Double = 0, sessionLimitMinutes: Double = 0, lockedPhoneVoice: Bool, percy: String = "ready") {
+    self.liveKeySaved = liveKeySaved
+    self.liveAvailable = liveAvailable
+    self.unavailable = unavailable
+    self.monthlySpentUsd = monthlySpentUsd
+    self.monthlyCapUsd = monthlyCapUsd
+    self.sessionLimitMinutes = sessionLimitMinutes
+    self.lockedPhoneVoice = lockedPhoneVoice
+    self.percy = percy
   }
 
-  /// A computer that does not know about voice yet.
-  public static let unavailable = VoiceStatus(gptLiveReady: false, gptLiveProblem: .unsupported, lockedPhoneReady: false)
+  /// A computer without the voice calls.
+  public static let unavailable = VoiceStatus(liveKeySaved: false, liveAvailable: false, lockedPhoneVoice: false, percy: "missing")
 
-  enum CodingKeys: String, CodingKey { case gptLiveReady, gptLiveProblem, lockedPhoneReady, spend }
+  public var gptLiveReady: Bool { liveAvailable }
+  public var lockedPhoneReady: Bool { lockedPhoneVoice }
+  public var spend: VoiceSpend? { monthlyCapUsd > 0 ? VoiceSpend(usedUsd: monthlySpentUsd, limitUsd: monthlyCapUsd) : nil }
 
-  public init(from decoder: any Decoder) throws {
-    let c = try decoder.container(keyedBy: CodingKeys.self)
-    gptLiveReady = try c.decodeIfPresent(Bool.self, forKey: .gptLiveReady) ?? false
-    // A problem this build does not know reads as unsupported, never as a failure.
-    gptLiveProblem = try c.decodeIfPresent(String.self, forKey: .gptLiveProblem).map { LiveUnavailable(rawValue: $0) ?? .unsupported }
-    lockedPhoneReady = try c.decodeIfPresent(Bool.self, forKey: .lockedPhoneReady) ?? false
-    spend = try c.decodeIfPresent(VoiceSpend.self, forKey: .spend)
+  /// Why GPT-Live would fall back, for the spoken notice.
+  public var gptLiveProblem: LiveUnavailable? {
+    if liveAvailable { return nil }
+    if !liveKeySaved { return .notSetUp }
+    if monthlyCapUsd > 0, monthlySpentUsd >= monthlyCapUsd { return .spendLimit }
+    return .unsupported
   }
 }
 
-// MARK: - Coding: `{"type": ...}` objects, PCM as base64 strings
+/// A refusal from the voice calls. `fallback == "builtin"` means carry on
+/// with `voice.ask` and `voice.reply`.
+public struct VoiceConverseError: Error, Codable, Hashable, Sendable {
+  public var reason: String
+  public var message: String
+  public var fallback: String?
 
-private enum VoiceKeys: String, CodingKey { case type, seq, pcm, text, reason }
+  public init(reason: String, message: String, fallback: String? = nil) {
+    self.reason = reason
+    self.message = message
+    self.fallback = fallback
+  }
 
-private func decodePCM(_ c: KeyedDecodingContainer<VoiceKeys>) throws -> Data {
+  /// The refusal inside a failed call, if it is one.
+  public init?(_ error: ServerError) {
+    guard case .other(tag: "VoiceConverseError") = error.kind,
+          let reason = error.raw["reason"]?.stringValue else { return nil }
+    self.init(reason: reason, message: error.raw["message"]?.stringValue ?? error.message, fallback: error.raw["fallback"]?.stringValue)
+  }
+
+  /// The reason as the phone's fallback cause.
+  public var unavailable: LiveUnavailable {
+    switch reason {
+    case "no-live-key": .notSetUp
+    case "monthly-cap": .spendLimit
+    case "upstream", "busy", "not-found", "update-hold": .unreachable
+    default: .unsupported
+    }
+  }
+}
+
+/// The text a locked-phone voice login gets while the owner's switch is off.
+public enum VoiceLockedPhone {
+  public static let switchedOff = "Locked-phone voice is turned off on this machine."
+
+  /// True when a voice-only login was refused because the switch is off: stop
+  /// retrying it until the phone is unlocked, then use the full session.
+  public static func isSwitchedOff(_ error: ServerError) -> Bool {
+    if case .authorization = error.kind { return error.message.hasPrefix(switchedOff) }
+    return false
+  }
+}
+
+// MARK: - Built-in engine over the socket
+
+public struct VoiceAskInput: Codable, Hashable, Sendable {
+  public var utteranceId: String
+  public var text: String
+  public var surface: VoiceSurface
+  public var language: String?
+  public init(utteranceId: String, text: String, surface: VoiceSurface, language: String? = nil) {
+    self.utteranceId = utteranceId
+    self.text = text
+    self.surface = surface
+    self.language = language
+  }
+}
+
+public struct VoiceAskResult: Codable, Hashable, Sendable {
+  public var requestId: String
+  /// started or queued.
+  public var delivery: String
+}
+
+public struct VoiceReplyInput: Codable, Hashable, Sendable {
+  public var requestId: String
+  public var waitMs: Int
+  public init(requestId: String, waitMs: Int) {
+    self.requestId = requestId
+    self.waitMs = waitMs
+  }
+}
+
+public struct VoiceReplyResult: Codable, Hashable, Sendable {
+  /// working, done, needs-you or failed.
+  public var state: String
+  public var spoken: String?
+  public var more: Bool
+}
+
+// MARK: - Coding: `{"audio": {...}}`, `{"interrupt": {}}`, PCM as base64
+
+private enum CaseKey: String, CodingKey { case audio, interrupt, close, speechStarted, heard, ended }
+private enum FieldKey: String, CodingKey { case seq, pcm, text, reason }
+private struct Empty: Codable {}
+
+private func pcm(_ c: KeyedDecodingContainer<FieldKey>) throws -> Data {
   let text = try c.decode(String.self, forKey: .pcm)
   guard let data = Data(base64Encoded: text) else {
     throw DecodingError.dataCorruptedError(forKey: .pcm, in: c, debugDescription: "pcm is not base64")
@@ -130,55 +281,64 @@ private func decodePCM(_ c: KeyedDecodingContainer<VoiceKeys>) throws -> Data {
   return data
 }
 
+private func onlyCase(_ c: KeyedDecodingContainer<CaseKey>) throws -> CaseKey {
+  guard c.allKeys.count == 1, let key = c.allKeys.first else {
+    throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "expected one voice message key, got \(c.allKeys.map(\.stringValue))"))
+  }
+  return key
+}
+
 extension LiveUplink: Codable {
   public init(from decoder: any Decoder) throws {
-    let c = try decoder.container(keyedBy: VoiceKeys.self)
-    switch try c.decode(String.self, forKey: .type) {
-    case "audio": self = .audio(seq: try c.decode(Int.self, forKey: .seq), pcm: try decodePCM(c))
-    case "interrupt": self = .interrupt
-    case "close": self = .close
-    case let other: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown uplink \(other)")
+    let c = try decoder.container(keyedBy: CaseKey.self)
+    switch try onlyCase(c) {
+    case .audio:
+      let f = try c.nestedContainer(keyedBy: FieldKey.self, forKey: .audio)
+      self = .audio(seq: try f.decode(Int.self, forKey: .seq), pcm: try pcm(f))
+    case .interrupt: self = .interrupt
+    case .close: self = .close
+    default: throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "not an uplink message"))
     }
   }
 
   public func encode(to encoder: any Encoder) throws {
-    var c = encoder.container(keyedBy: VoiceKeys.self)
+    var c = encoder.container(keyedBy: CaseKey.self)
     switch self {
-    case let .audio(seq, pcm):
-      try c.encode("audio", forKey: .type)
-      try c.encode(seq, forKey: .seq)
-      try c.encode(pcm.base64EncodedString(), forKey: .pcm)
-    case .interrupt: try c.encode("interrupt", forKey: .type)
-    case .close: try c.encode("close", forKey: .type)
+    case let .audio(seq, data):
+      var f = c.nestedContainer(keyedBy: FieldKey.self, forKey: .audio)
+      try f.encode(seq, forKey: .seq)
+      try f.encode(data.base64EncodedString(), forKey: .pcm)
+    case .interrupt: try c.encode(Empty(), forKey: .interrupt)
+    case .close: try c.encode(Empty(), forKey: .close)
     }
   }
 }
 
 extension LiveDownlink: Codable {
   public init(from decoder: any Decoder) throws {
-    let c = try decoder.container(keyedBy: VoiceKeys.self)
-    switch try c.decode(String.self, forKey: .type) {
-    case "audio": self = .audio(pcm: try decodePCM(c))
-    case "speechStarted": self = .speechStarted
-    case "heard": self = .heard(text: try c.decode(String.self, forKey: .text))
-    case "ended": self = .ended(reason: try c.decodeIfPresent(String.self, forKey: .reason))
-    case let other: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown downlink \(other)")
+    let c = try decoder.container(keyedBy: CaseKey.self)
+    switch try onlyCase(c) {
+    case .audio: self = .audio(pcm: try pcm(try c.nestedContainer(keyedBy: FieldKey.self, forKey: .audio)))
+    case .speechStarted: self = .speechStarted
+    case .heard: self = .heard(text: try c.nestedContainer(keyedBy: FieldKey.self, forKey: .heard).decode(String.self, forKey: .text))
+    case .ended: self = .ended(reason: try c.nestedContainer(keyedBy: FieldKey.self, forKey: .ended).decodeIfPresent(String.self, forKey: .reason))
+    default: throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "not a downlink message"))
     }
   }
 
   public func encode(to encoder: any Encoder) throws {
-    var c = encoder.container(keyedBy: VoiceKeys.self)
+    var c = encoder.container(keyedBy: CaseKey.self)
     switch self {
-    case let .audio(pcm):
-      try c.encode("audio", forKey: .type)
-      try c.encode(pcm.base64EncodedString(), forKey: .pcm)
-    case .speechStarted: try c.encode("speechStarted", forKey: .type)
+    case let .audio(data):
+      var f = c.nestedContainer(keyedBy: FieldKey.self, forKey: .audio)
+      try f.encode(data.base64EncodedString(), forKey: .pcm)
+    case .speechStarted: try c.encode(Empty(), forKey: .speechStarted)
     case let .heard(text):
-      try c.encode("heard", forKey: .type)
-      try c.encode(text, forKey: .text)
+      var f = c.nestedContainer(keyedBy: FieldKey.self, forKey: .heard)
+      try f.encode(text, forKey: .text)
     case let .ended(reason):
-      try c.encode("ended", forKey: .type)
-      try c.encode(reason, forKey: .reason)
+      var f = c.nestedContainer(keyedBy: FieldKey.self, forKey: .ended)
+      try f.encodeIfPresent(reason, forKey: .reason)
     }
   }
 }
