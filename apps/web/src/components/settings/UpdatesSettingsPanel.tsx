@@ -386,6 +386,8 @@ export function UpdatesSettingsPanel() {
   const updateSettings = useUpdateScopedSettings();
   const { scope, environment, connectedEnvironments } = useSettingsScope();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  // Keep-awake is this device's own setting: shown only for this machine.
+  const onThisMachine = !environment || environment.environmentId === primaryEnvironmentId;
   // The representative environment supplies the provider list for pickers;
   // a fanned-out model choice is validated against every target before it
   // is written. Per-machine tuning (background activity overrides) still
@@ -422,7 +424,7 @@ export function UpdatesSettingsPanel() {
            * This app's own update controls describe the machine it runs on;
            * another picked machine shows its own service updates instead.
            */}
-          {environment && environment.environmentId !== primaryEnvironmentId ? (
+          {!onThisMachine && environment ? (
             <ManagedUpdatesSection
               environmentId={environment.environmentId}
               label={environment.label}
@@ -501,7 +503,7 @@ export function UpdatesSettingsPanel() {
         </SettingsSection>
 
         <SettingsSection id="power" title="Power and background work">
-          {isElectron ? (
+          {isElectron && onThisMachine ? (
             <SettingsRow
               {...searchableSetting("keep-awake")}
               description="Hold off idle sleep while a session is working, so turns on this machine keep running. Closing the lid still sleeps."
@@ -514,7 +516,7 @@ export function UpdatesSettingsPanel() {
               }
             />
           ) : null}
-          {isElectron && settings.keepAwakeWhileWorking ? (
+          {isElectron && onThisMachine && settings.keepAwakeWhileWorking ? (
             <SettingsRow
               {...searchableSetting("keep-awake-battery")}
               description="On battery, a laptop running agents empties in a few hours. By default it sleeps when idle and work on it waits; you can hand that work to a plugged-in machine."
