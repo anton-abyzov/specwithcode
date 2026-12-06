@@ -2,17 +2,34 @@ import CarPlay
 import SWCVoice
 import UIKit
 
+/// The part of `CPInterfaceController` the adapter drives, so tests can
+/// record what a car would be shown without a CarPlay connection.
+@available(iOS 26.4, *)
+@MainActor
+protocol CarPlayInterface: AnyObject {
+  func setRoot(_ template: CPTemplate)
+  func present(_ template: CPTemplate)
+  func dismissTop()
+}
+
+@available(iOS 26.4, *)
+extension CPInterfaceController: CarPlayInterface {
+  func setRoot(_ template: CPTemplate) { setRootTemplate(template, animated: false, completion: nil) }
+  func present(_ template: CPTemplate) { presentTemplate(template, animated: true, completion: nil) }
+  func dismissTop() { dismissTemplate(animated: true, completion: nil) }
+}
+
 /// Builds `CPTemplate`s from the planner's plain values and applies its
 /// changes. Holds no rules of its own: they are all in `CarPlayTemplatePlanner`.
 @available(iOS 26.4, *)
 @MainActor
 final class CarPlayTemplates {
-  private let interface: CPInterfaceController
+  private let interface: any CarPlayInterface
   private let onTalk: () -> Void
-  private var rootList: CPListTemplate?
-  private var voice: CPVoiceControlTemplate?
+  private(set) var rootList: CPListTemplate?
+  private(set) var voice: CPVoiceControlTemplate?
 
-  init(interface: CPInterfaceController, onTalk: @escaping () -> Void) {
+  init(interface: any CarPlayInterface, onTalk: @escaping () -> Void) {
     self.interface = interface
     self.onTalk = onTalk
   }
@@ -24,20 +41,20 @@ final class CarPlayTemplates {
         guard case let .list(list) = node else { continue }
         let template = makeList(list)
         rootList = template
-        interface.setRootTemplate(template, animated: false, completion: nil)
+        interface.setRoot(template)
       case let .updateRoot(list):
         rootList?.updateSections([section(list)])
       case let .presentVoiceControl(control):
         let template = CPVoiceControlTemplate(voiceControlStates: control.states.map(state))
         voice = template
-        interface.presentTemplate(template, animated: true, completion: nil)
+        interface.present(template)
         template.activateVoiceControlState(withIdentifier: control.active)
       case let .activateVoiceState(id):
         voice?.activateVoiceControlState(withIdentifier: id)
       case .dismissVoiceControl:
         guard voice != nil else { continue }
         voice = nil
-        interface.dismissTemplate(animated: true, completion: nil)
+        interface.dismissTop()
       }
     }
   }

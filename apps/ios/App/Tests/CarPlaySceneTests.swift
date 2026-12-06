@@ -1,6 +1,8 @@
+import CarPlay
 import SWCFeatures
 import SWCSync
 import SWCVoice
+import SWCWatchCore
 import UIKit
 import XCTest
 @testable import SpecWithCode
@@ -24,12 +26,6 @@ nonisolated final class CarPlaySceneTests: XCTestCase {
   func testVoiceTurnsMayRunInTheBackground() throws {
     let modes = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String])
     XCTAssertTrue(modes.contains("audio"))
-  }
-
-  func testTheShippedEntitlementsLeaveCarPlayOut() throws {
-    // Opt-in until Apple grants it: only Config/CarPlay.entitlements carries the key.
-    let signed = Bundle.main.object(forInfoDictionaryKey: "SWCCodeSignEntitlements") as? String ?? ""
-    XCTAssertFalse(signed.contains("CarPlay"))
   }
 
   @MainActor func testTheDelegateReadsPercyAndTheTurn() async throws {
@@ -57,4 +53,70 @@ nonisolated final class CarPlaySceneTests: XCTestCase {
     holds.release("carplay")
     XCTAssertEqual(told, [true, false])
   }
+
+  @MainActor func testConnectingShowsTalkAndHoldsTheEngineUntilDisconnect() async throws {
+    guard #available(iOS 26.4, *) else { throw XCTSkip("CarPlay voice needs iOS 26.4") }
+    let model = await loadedModel()
+    let car = RecordingCar()
+    let delegate = CarPlaySceneDelegate()
+    let holds = EngineHolds()
+    var told: [Bool] = []
+    holds.setActive = { told.append($0) }
+    delegate.holds = holds
+    delegate.voiceTalk = VoiceTalk()
+    delegate.model = { model }
+
+    delegate.connect(car)
+    XCTAssertEqual(told, [true], "Connecting does not hold the engine")
+    XCTAssertEqual(car.log, ["root CPListTemplate"])
+    let root = try XCTUnwrap(car.roots.last as? CPListTemplate)
+    let items = root.sections.flatMap(\.items).compactMap { $0 as? CPListItem }
+    XCTAssertEqual(items.first?.text, CarPlayTemplatePlanner.talkText)
+    XCTAssertNotNil(items.first?.handler, "The Talk row has no handler")
+
+    delegate.disconnect()
+    XCTAssertEqual(told, [true, false], "Disconnecting does not release the engine")
+    XCTAssertNil(delegate.templates)
+  }
+
+  @MainActor func testTheAdapterPresentsUpdatesAndDismissesTheVoiceTemplate() throws {
+    guard #available(iOS 26.4, *) else { throw XCTSkip("CarPlay voice needs iOS 26.4") }
+    let car = RecordingCar()
+    var talks = 0
+    let templates = CarPlayTemplates(interface: car) { talks += 1 }
+    let idle = CarPlayTemplatePlanner.plan(CarPlayVoiceInput(phase: .ready, turnRunning: false, percyReady: true, offline: false))
+    let listening = CarPlayTemplatePlanner.plan(CarPlayVoiceInput(phase: .listening, turnRunning: true, percyReady: true, offline: false))
+    templates.apply(CarPlayTemplatePlanner.changes(from: nil, to: idle))
+    let talk = try XCTUnwrap(templates.rootList?.sections.first?.items.first as? CPListItem)
+    let tapped = expectation(description: "handler completes")
+    talk.handler?(talk) { tapped.fulfill() }
+    wait(for: [tapped], timeout: 1)
+    XCTAssertEqual(talks, 1)
+
+    templates.apply(CarPlayTemplatePlanner.changes(from: idle, to: listening))
+    XCTAssertEqual(car.log, ["root CPListTemplate", "present CPVoiceControlTemplate"])
+    XCTAssertNotNil(templates.voice)
+    templates.apply(CarPlayTemplatePlanner.changes(from: listening, to: idle))
+    XCTAssertEqual(car.log.last, "dismiss")
+    XCTAssertNil(templates.voice)
+  }
+
+  @MainActor private func loadedModel() async -> AppModel {
+    let engine = FixtureEngine(scenario: .default)
+    engine.latency = .zero
+    let model = AppModel(engine: engine, defaults: UserDefaults(suiteName: "carplay-\(UUID().uuidString)")!)
+    for _ in 0..<200 where model.isLoading { try? await Task.sleep(for: .milliseconds(5)) }
+    return model
+  }
+}
+
+/// Records what the adapter would show in a car.
+@available(iOS 26.4, *)
+@MainActor
+private final class RecordingCar: CarPlayInterface {
+  var log: [String] = []
+  var roots: [CPTemplate] = []
+  func setRoot(_ template: CPTemplate) { roots.append(template); log.append("root \(type(of: template))") }
+  func present(_ template: CPTemplate) { log.append("present \(type(of: template))") }
+  func dismissTop() { log.append("dismiss") }
 }

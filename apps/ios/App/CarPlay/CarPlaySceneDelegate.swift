@@ -11,9 +11,13 @@ import UIKit
 /// the model, and the scene holds the engine up while the car is connected.
 @available(iOS 26.4, *)
 final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
-  private var templates: CarPlayTemplates?
-  private var plan: CarPlayPlan?
+  private(set) var templates: CarPlayTemplates?
+  private(set) var plan: CarPlayPlan?
   private var connected = false
+  // Seams for CarPlaySceneTests; the car uses the defaults.
+  var holds = EngineHolds.shared
+  var voiceTalk = VoiceTalk.shared
+  var model: @MainActor () -> AppModel? = { AppLaunch.model }
 
   func templateApplicationScene(_ scene: CPTemplateApplicationScene, didConnect interfaceController: CPInterfaceController) {
     MainActor.assumeIsolated { connect(interfaceController) }
@@ -24,26 +28,27 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
   }
 
   @MainActor
-  private func connect(_ interface: CPInterfaceController) {
+  func connect(_ interface: any CarPlayInterface) {
     connected = true
-    EngineHolds.shared.hold("carplay")
+    holds.hold("carplay")
     templates = CarPlayTemplates(interface: interface) { [weak self] in self?.talk() }
     refresh()
   }
 
   @MainActor
-  private func disconnect() {
+  func disconnect() {
     connected = false
-    VoiceTalk.shared.stop()
+    voiceTalk.stop()
     templates = nil
     plan = nil
-    EngineHolds.shared.release("carplay")
+    holds.release("carplay")
   }
 
   @MainActor
   private func talk() {
-    guard let model = AppLaunch.model else { return }
-    Task { await VoiceTalk.shared.talk(model: model) }
+    guard let model = model() else { return }
+    let talk = voiceTalk
+    Task { await talk.talk(model: model) }
   }
 
   /// Re-plans on every change of the voice turn or Percy's availability.
@@ -51,7 +56,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
   private func refresh() {
     guard connected else { return }
     let input = withObservationTracking {
-      Self.input(talk: VoiceTalk.shared, model: AppLaunch.model)
+      Self.input(talk: voiceTalk, model: model())
     } onChange: { [weak self] in
       Task { @MainActor in self?.refresh() }
     }
