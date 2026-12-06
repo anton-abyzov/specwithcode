@@ -239,3 +239,37 @@ describe("hostSendFailureText", () => {
     );
   });
 });
+
+describe("a send that ended without an answer", () => {
+  it("is one the host never confirmed, a lost connection or a transport failure", async () => {
+    const { isUnconfirmedSendFailure } = await import("./transientSendRetry");
+    // What `startThreadTurn` fails with after its own retries and deadline.
+    expect(
+      isUnconfirmedSendFailure({
+        _tag: "EnvironmentSendUnconfirmedError",
+        environmentId: "m5",
+        message: "The message may not have been sent.",
+      }),
+    ).toBe(true);
+    expect(
+      isUnconfirmedSendFailure(
+        new Error("wrapped", { cause: { _tag: "EnvironmentSendUnconfirmedError" } }),
+      ),
+    ).toBe(true);
+    expect(isUnconfirmedSendFailure({ _tag: "RpcClientError" })).toBe(true);
+    expect(isUnconfirmedSendFailure({ _tag: "EnvironmentRpcUnavailableError" })).toBe(true);
+    expect(isUnconfirmedSendFailure({ _tag: "SocketReadError" })).toBe(true);
+    expect(
+      isUnconfirmedSendFailure(new Error("SocketReadError: An error occurred during Read")),
+    ).toBe(true);
+  });
+
+  it("is not a host that said no", async () => {
+    const { isUnconfirmedSendFailure } = await import("./transientSendRetry");
+    expect(isUnconfirmedSendFailure(new Error("Choose a model for the coordinator."))).toBe(false);
+    expect(isUnconfirmedSendFailure({ _tag: "OrchestratorCommandPreviouslyRejectedError" })).toBe(
+      false,
+    );
+    expect(isUnconfirmedSendFailure(null)).toBe(false);
+  });
+});

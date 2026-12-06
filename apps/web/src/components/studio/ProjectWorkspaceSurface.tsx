@@ -23,6 +23,7 @@ import { useProjectCoordinatorDraft } from "../../studio/projectCoordinatorDraft
 import { getProjectCoordinatorComposer } from "../../studio/projectCoordinatorComposer";
 import { noteReaderScrollAround } from "../../lib/readerScroll";
 import { settleAfter, settleCaught } from "../../lib/settle";
+import { outgoingText } from "../../lib/sendIdentity";
 import { CoordinatorComposer } from "./CoordinatorComposer";
 import { CoordinatorQuestionCard, focusCoordinatorPrompt } from "./CoordinatorQuestionCard";
 import { useCoordinatorQuestion } from "./useCoordinatorQuestion";
@@ -1243,7 +1244,12 @@ export function ProjectWorkspaceSurface({
       setSending(true);
       setError(null);
       setNotice(null);
-      const keyParts = [project.id, text, sourceThreadId ?? null, attachments ?? []];
+      // Whitespace after the message is not part of its identity: an unconfirmed send
+      // pressed again with one more space is the same command, never a second message.
+      // The key and the words sent are the same text: a host given an old command id
+      // with other words refuses it as a conflict.
+      const body = outgoingText(text);
+      const keyParts = [project.id, body, sourceThreadId ?? null, attachments ?? []];
       const lastOrdinalAtSend = latestOrdinal(latestCoordinatorRuns.current);
       const failedRunIdAtSend = latestFailedRunId.current;
       await settleAfter(
@@ -1262,7 +1268,7 @@ export function ProjectWorkspaceSurface({
                   input: {
                     projectId: project.id,
                     commandId: CommandId.make(commandId),
-                    prompt: text,
+                    prompt: body,
                     ...(attachments?.length ? { attachments } : {}),
                     ...(sourceThreadId ? { sourceThreadId } : {}),
                     // A retry reads sign-in and usage afresh before the host picks a model.

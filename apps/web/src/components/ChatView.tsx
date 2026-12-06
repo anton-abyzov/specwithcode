@@ -493,7 +493,12 @@ import {
   useDurableThreadDraftRestore,
   whenHostReady,
 } from "~/lib/durableComposerDraftBindings";
-import { isUnsentHostFailure, retryTransientSend } from "~/lib/transientSendRetry";
+import { createUnconfirmedSends, sendIdentityFor } from "~/lib/sendIdentity";
+import {
+  isUnconfirmedSendFailure,
+  isUnsentHostFailure,
+  retryTransientSend,
+} from "~/lib/transientSendRetry";
 import { registerFaviconProjectForThread } from "~/browserFaviconStore";
 import {
   applyProviderInstanceSettings,
@@ -883,6 +888,11 @@ const PLAIN_CLICK = {
   stopPropagation: () => undefined,
 };
 
+/** Thread sends that ended without an answer, kept for the window's life (see `lib/sendIdentity.ts`). */
+const unconfirmedThreadSends = createUnconfirmedSends<{
+  readonly messageId: MessageId;
+  readonly commandId: CommandId;
+}>();
 const EMPTY_PROVIDERS: ServerProvider[] = [];
 const EMPTY_PROVIDER_MODELS: ServerProvider["models"] = [];
 const EMPTY_USAGE_LIMIT_SOURCES: UsageLimitSourceSnapshots = [];
@@ -12895,7 +12905,12 @@ export default function ChatView(props: ChatViewProps) {
             promptRef,
             supportsAttachmentUploads,
             hasDirectAnnotation: Boolean(directAnnotation),
-            resetCursor: () => composerRef.current?.resetCursorState(),
+            resetCursor: (rest) =>
+              composerRef.current?.resetCursorState({
+                cursor: collapseExpandedComposerCursor(rest, rest.length),
+                prompt: rest,
+                detectTrigger: false,
+              }),
             reportError: (description) =>
               toastManager.add({ type: "error", title: "Project message not sent", description }),
           });
@@ -13579,7 +13594,21 @@ export default function ChatView(props: ChatViewProps) {
     const outgoingMessageContext = buildOutgoingMessageContext(
       composerAttachmentsSnapshot.map((attachment) => attachment.id),
     );
-    const messageIdForSend = newMessageId();
+    // A text message whose last send got no answer goes out under the same ids, so a
+    // send that did land is answered by the host instead of delivered again (1681).
+    const sendIdentity = sendIdentityFor({
+      sends: unconfirmedThreadSends,
+      key: `${environmentId}:${threadIdForSend}`,
+      text: messageTextForSend,
+      carriesMore:
+        composerAttachmentsSnapshot.length > 0 ||
+        composerTerminalContextsSnapshot.length > 0 ||
+        composerPreviewAnnotationsSnapshot.length > 0 ||
+        composerReviewCommentsSnapshot.length > 0 ||
+        composerThreadContextsSnapshot.length > 0,
+      allocate: () => ({ messageId: newMessageId(), commandId: CommandId.make(randomUUID()) }),
+    });
+    const messageIdForSend = sendIdentity.ids.messageId;
     const messageCreatedAt = new Date().toISOString();
     const shouldQueueBehindActiveRun = queuesBehindActiveRun(phase, dispatchMode);
     const outgoingMessageText = formatOutgoingPrompt({
@@ -14264,7 +14293,7 @@ export default function ChatView(props: ChatViewProps) {
           ? scopeThreadRef(environmentId, threadIdForSend)
           : null;
       if (backgroundThreadRef) beginBackgroundDraftSubmissionByRef(backgroundThreadRef);
-      const commandIdForSend = CommandId.make(randomUUID());
+      const commandIdForSend = sendIdentity.ids.commandId;
       const startPromise = !creditIntentStillCurrent()
         ? settlePromise(async () => {
             throw new Error("Credit availability or the selected draft changed. Send again.");
@@ -14350,6 +14379,13 @@ export default function ChatView(props: ChatViewProps) {
         }
       }
       const startResult = await startPromise;
+      sendIdentity.settle(
+        startResult._tag === "Success"
+          ? "confirmed"
+          : isUnconfirmedSendFailure(squashAtomCommandFailure(startResult))
+            ? "unconfirmed"
+            : "refused",
+      );
       if (startResult._tag === "Failure") {
         failure = startResult;
       } else {
