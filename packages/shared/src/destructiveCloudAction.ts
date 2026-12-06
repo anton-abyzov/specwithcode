@@ -52,7 +52,7 @@ const VERBS: ReadonlyArray<readonly [base: string, pattern: string]> = [
 const RESOURCES: ReadonlyArray<readonly [name: string, pattern: string]> = [
   ["billing account", "billing accounts?"],
   ["OAuth client", "oauth (?:2\\.0 )?clients?(?: ids?)?"],
-  ["OAuth app", "oauth app(?:lication)?s?"],
+  ["OAuth app", "oauth (?:2\\.0 )?app(?:lication)?s?"],
   ["organization", "organi[sz]ations?"],
   ["application", "applications?"],
   ["project", "projects?"],
