@@ -53,11 +53,16 @@ const EXIT_DEADLINE_SECONDS = 5;
  */
 const STOP_DEADLINE_SECONDS = 120;
 
-// $1 server pid, $2 seconds to wait, $3 lifecycle file, $4 reason, $5 folder for the sample.
+// $1 server pid, $2 seconds to wait, $3 lifecycle file, $4 reason, $5 folder for the sample,
+// $6 the sampling program (tests pass a stand-in).
 // The check runs every second so the helper leaves as soon as the server has.
-// The sample gets three seconds, so the whole wait stays under ten, and the
-// parent is checked again after it. The sampler is ended only while it is
-// still this shell's child: its pid may belong to someone else once it is gone.
+// The server waits three seconds for the sample, so the whole wait stays under
+// ten, and the parent is checked again after it. The sampler itself is not
+// ended then: it took what it needs from the process when it started
+// (`-mayDie`), and on a loaded machine it needs longer than three seconds to
+// write its report. It gets 30 more once the server is gone. It is ended only
+// while it is still this shell's child: its pid may belong to someone else
+// once it is gone.
 /**
  * Shell function: prints the parent of process `$1`. Linux answers from
  * `/proc`, so the helper also works where no `ps` is installed (a slim
@@ -80,6 +85,17 @@ export const PARENT_OF_FUNCTION = [
 const HELPER_SCRIPT = [
   "umask 077",
   PARENT_OF_FUNCTION,
+  // Gives the sampler `$s` up to `$1` more seconds, then ends it.
+  "end_sampler() {",
+  '  [ -n "$s" ] || return 0',
+  "  i=0",
+  '  while kill -0 "$s" 2>/dev/null && [ "$i" -lt "$1" ]; do sleep 1; i=$((i + 1)); done',
+  '  kill -0 "$s" 2>/dev/null || return 0',
+  '  sp=$(parent_of "$s")',
+  '  [ "$sp" = "$$" ] && kill -9 "$s" 2>/dev/null',
+  "  return 0",
+  "}",
+  's=""',
   "n=0",
   'while [ "$n" -lt "$2" ]; do',
   "  sleep 1",
@@ -87,22 +103,21 @@ const HELPER_SCRIPT = [
   '  [ "$parent" = "$1" ] || exit 0',
   "  n=$((n + 1))",
   "done",
-  'if [ -n "$5" ] && [ -x /usr/bin/sample ]; then',
+  "sampler=${6:-/usr/bin/sample}",
+  'if [ -n "$5" ] && [ -x "$sampler" ]; then',
   '  mkdir -p "$5" 2>/dev/null',
-  '  /usr/bin/sample "$1" 1 -mayDie -file "$5/$(date -u +%Y-%m-%dT%H-%M-%SZ)-exit-$1.sample.txt" >/dev/null 2>&1 &',
+  '  "$sampler" "$1" 1 -mayDie -file "$5/$(date -u +%Y-%m-%dT%H-%M-%SZ)-exit-$1.sample.txt" >/dev/null 2>&1 &',
   "  s=$!",
   "  i=0",
   '  while kill -0 "$s" 2>/dev/null && [ "$i" -lt 3 ]; do sleep 1; i=$((i + 1)); done',
-  '  if kill -0 "$s" 2>/dev/null; then',
-  '    sp=$(parent_of "$s")',
-  '    [ "$sp" = "$$" ] && kill -9 "$s" 2>/dev/null',
-  "  fi",
   "  parent=$(parent_of $$)",
-  '  [ "$parent" = "$1" ] || exit 0',
+  // The server left by itself: nothing hung, so there is nothing to keep a sample of.
+  '  if [ "$parent" != "$1" ]; then end_sampler 0; exit 0; fi',
   "fi",
   'mkdir -p "$(dirname "$3")" 2>/dev/null',
   'printf \'{"time":"%s","pid":%s,"kind":"forced-exit","role":"server","reason":"%s"}\\n\' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$4" >> "$3" 2>/dev/null',
   'kill -9 "$1"',
+  "end_sampler 30",
 ].join("\n");
 
 export interface ExitDeadlineInput {
@@ -113,6 +128,8 @@ export interface ExitDeadlineInput {
   readonly reason: "exit" | "stop";
   /** Where the sample of a process that is about to be ended goes (macOS). */
   readonly samplesDir?: string;
+  /** The sampling program, `/usr/bin/sample` when left out. Tests pass a stand-in. */
+  readonly sampler?: string;
 }
 
 /** The helper's command line. Values travel as arguments, never inside the script. */
@@ -131,6 +148,7 @@ export function exitDeadlineCommand(input: ExitDeadlineInput): {
       input.lifecyclePath,
       input.reason,
       input.samplesDir ?? "",
+      ...(input.sampler === undefined ? [] : [input.sampler]),
     ],
   };
 }

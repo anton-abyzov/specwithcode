@@ -169,8 +169,11 @@ supervises it (the desktop app, launchd, systemd) starts a new one:
   `SIGINT`) gets 120 s. The helper checks its own parent process, never the pid alone, so it cannot
   signal a process that reused the pid. The guard's `exit` listener runs before every listener
   registered earlier, so one that never returns cannot keep the helper from starting. On macOS the
-  helper first writes a 1 s sample of the process to `<logsDir>/stalls/<time>-exit-<pid>.sample.txt`:
-  the main thread's frames there name the step that never returned.
+  helper first takes a 1 s sample of the process for `<logsDir>/stalls/<time>-exit-<pid>.sample.txt`:
+  the main thread's frames there name the step that never returned. The process waits at most 3 s
+  for it. On a loaded machine the sampler needs longer to write the file, so it is left to finish
+  after the process is ended (up to 30 s more) and the file can appear a moment after the
+  `forced-exit` line.
 - **Stall watchdog** (`apps/server/src/observability/StallWatchdog.ts`). A second thread in the
   server process watches a counter the event loop advances every second. After 10 s without a beat
   it writes the `stall` line and, on macOS, a 2 s process sample to
