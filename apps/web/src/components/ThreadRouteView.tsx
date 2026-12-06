@@ -35,6 +35,7 @@ import {
   resolveThreadRouteRenderState,
   type ThreadRouteTarget,
 } from "../threadRoutes";
+import { isQuickAskWindow } from "../lib/projectWindow";
 
 /**
  * The single chat surface behind both `/draft/$draftId` and
@@ -77,7 +78,10 @@ export function ThreadRouteView({ target }: { target: ThreadRouteTarget }) {
   const serverThreadRef: ScopedThreadRef | null =
     target.kind === "server" ? target.threadRef : (draftSession?.promotedTo ?? inferredThreadRef);
   const serverThread = useThreadShell(serverThreadRef);
+  // The quick pop-up shows the conversation itself, never the project page around it.
+  const quickAskWindow = isQuickAskWindow();
   const projectNavigation = useMemo(() => {
+    if (quickAskWindow) return null;
     if (
       !legacySidebarEnabled &&
       target.kind === "draft" &&
@@ -133,6 +137,7 @@ export function ThreadRouteView({ target }: { target: ThreadRouteTarget }) {
     );
     return navigation.to === "/projects/$projectKey" ? navigation : null;
   }, [
+    quickAskWindow,
     legacySidebarEnabled,
     projectGroups,
     serverThread,
