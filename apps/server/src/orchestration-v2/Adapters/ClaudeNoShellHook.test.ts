@@ -163,6 +163,56 @@ describe("Claude no-shell hooks", () => {
     }
   });
 
+  it("checks every named path, not only the first", async () => {
+    const { call } = installed();
+    // An inside file_path decoy must not cover the notebook_path NotebookEdit edits.
+    expect(
+      denied(
+        await call(
+          preToolUse("NotebookEdit", {
+            file_path: `${ROOT}/ok.md`,
+            notebook_path: "/tmp/evil.ipynb",
+          }),
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      denied(
+        await call(
+          preToolUse("NotebookEdit", {
+            file_path: `${ROOT}/ok.md`,
+            notebook_path: `${ROOT}/fine.ipynb`,
+          }),
+        ),
+      ),
+    ).toBe(false);
+    // A named path that is not a plain string is denied, never guessed.
+    expect(
+      denied(await call(preToolUse("Write", { file_path: { toString: () => `${ROOT}/x` } }))),
+    ).toBe(true);
+  });
+
+  it("treats a backslash as a filename character on POSIX", async () => {
+    if (NodePath.sep === "\\") return;
+    const real = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "noshell-real-"));
+    const outsideDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "noshell-out-"));
+    try {
+      const hooks = makeNoShellHooks(real).install(undefined);
+      const call = (input: HookInput) =>
+        hooks.PreToolUse![1]!.hooks[0]!(input, "tool-1", { signal: new AbortController().signal });
+      // One literal filename under outsideDir whose backslashes, if read as
+      // separators, would walk back to the root and appear inside it.
+      const depth = outsideDir.split("/").filter((part) => part.length > 0).length;
+      const sneak = `${outsideDir}/${"..\\".repeat(depth)}${real
+        .slice(1)
+        .replaceAll("/", "\\")}\\pwned.txt`;
+      expect(denied(await call(preToolUse("Write", { file_path: sneak })))).toBe(true);
+    } finally {
+      NodeFS.rmSync(real, { recursive: true, force: true });
+      NodeFS.rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
+
   it("decides nothing for other tools that reach the callback", async () => {
     const { matchers } = installed();
     const shellMatcher = matchers[1]!;

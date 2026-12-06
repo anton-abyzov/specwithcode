@@ -14,6 +14,7 @@ import { NARROW_WORKER_THREADS_MESSAGE } from "../../../project/assistantAccess.
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { ThreadMetadataMcpService } from "../../ThreadMetadataMcpService.ts";
 import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as Handlers from "./handlers.ts";
@@ -62,12 +63,16 @@ describe("scheduled-task tools refuse a narrow-mode worker", () => {
       deleteScheduledTask: () => Effect.die("Narrow worker reached deleteScheduledTask"),
       continueAllThreads: () => Effect.die("Narrow worker reached continueAllThreads"),
     }),
+    Layer.mock(ThreadMetadataMcpService)({
+      update: () => Effect.die("Narrow worker reached ThreadMetadataMcpService.update"),
+    }),
   );
 
   const cases = [
     ["update_scheduled_task", { scheduledTaskId: "task-1", enabled: true }],
     ["delete_scheduled_task", { scheduledTaskId: "task-1" }],
     ["studio_threads_continue_all", {}],
+    ["studio_thread_update", { threadId: "conversation", action: "rename", title: "hijacked" }],
   ] as const;
 
   for (const [tool, input] of cases) {

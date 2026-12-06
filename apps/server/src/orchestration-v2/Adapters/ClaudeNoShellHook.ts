@@ -33,8 +33,13 @@ const deny = (reason: string): HookOutput => ({
   },
 });
 
+// On POSIX a backslash is a literal filename character, not a separator:
+// splitting on it would let "..\\" segments move the resolved path while the
+// real write stays one oddly named file elsewhere.
+const pathSeparators = nodePath.sep === "\\" ? /[\\/]+/ : /\/+/;
+
 const pathSegments = (value: string): Array<string> =>
-  value.split(/[\\/]+/).filter((segment) => segment.length > 0 && segment !== ".");
+  value.split(pathSeparators).filter((segment) => segment.length > 0 && segment !== ".");
 
 /**
  * Resolves `segments` against a symlink-free `base` one component at a time,
@@ -118,12 +123,24 @@ function staysInside(root: string, candidate: string): boolean {
   }
 }
 
-/** The path a write tool would touch; null when the input names none. */
-function writeToolPath(toolInput: unknown): string | null {
+/**
+ * Every path the write tool's input names; null when it names none or any
+ * named one is not a plain non-empty string. All of them must stay inside:
+ * checking only the first would let an inside `file_path` decoy ride along
+ * with an outside `notebook_path`, the field NotebookEdit actually edits.
+ */
+function writeToolPaths(toolInput: unknown): Array<string> | null {
   if (typeof toolInput !== "object" || toolInput === null) return null;
   const record = toolInput as Record<string, unknown>;
-  const candidate = record.file_path ?? record.notebook_path ?? record.path;
-  return typeof candidate === "string" && candidate.length > 0 ? candidate : null;
+  const named = [record.file_path, record.notebook_path, record.path].filter(
+    (value) => value !== undefined && value !== null,
+  );
+  if (named.length === 0) return null;
+  return named.every(
+    (value): value is string => typeof value === "string" && value.length > 0,
+  )
+    ? named
+    : null;
 }
 
 export function makeNoShellHooks(writableRoot: string): {
@@ -142,10 +159,10 @@ export function makeNoShellHooks(writableRoot: string): {
       !(WRITE_TOOLS as ReadonlyArray<string>).includes(input.tool_name)
     )
       return Promise.resolve({});
-    const target = writeToolPath(input.tool_input);
+    const targets = writeToolPaths(input.tool_input);
     // A write whose target the hook cannot read is denied, never guessed.
     return Promise.resolve(
-      target !== null && staysInside(writableRoot, target)
+      targets !== null && targets.every((target) => staysInside(writableRoot, target))
         ? {}
         : deny(noShellWriteDenyReason(writableRoot)),
     );

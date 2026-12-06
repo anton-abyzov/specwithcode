@@ -285,6 +285,10 @@ const handlers = {
     (input) => [input.threadId === undefined ? undefined : localThreadIdOf(input.threadId)],
     (input) =>
       Effect.gen(function* () {
+        // A narrow-mode worker retitles no thread but its own (1687 AC-05).
+        const { caller } = yield* loadCaller();
+        if (caller !== undefined && input.threadId !== undefined && input.threadId !== caller.id)
+          yield* refuseNarrowWorkerThreadControl(caller);
         if (input.threadId !== undefined) yield* guardThread(input.threadId, "write");
         const scope = yield* McpInvocationContext.McpInvocationContext;
         const service = yield* ThreadMetadataMcpService.ThreadMetadataMcpService;
