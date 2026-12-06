@@ -23,7 +23,20 @@ export type ThreadHistoryMeta = {
    * until a page brings it again. Null when the timeline has no such gap.
    */
   readonly windowTurnStartKey: string | null;
+  /**
+   * True while a load-earlier request has waited past the slow threshold or is
+   * being retried after a timeout. The timeline keeps its rows and says the
+   * machine is slow instead of showing an error. Absent otherwise.
+   */
+  readonly slow?: boolean;
 };
+
+/** History meta with the slow flag dropped, for a settled request. */
+export function withoutSlowHistory(history: ThreadHistoryMeta): ThreadHistoryMeta {
+  if (history.slow === undefined) return history;
+  const { slow: _slow, ...rest } = history;
+  return rest;
+}
 
 export const EMPTY_THREAD_HISTORY_META: ThreadHistoryMeta = {
   historyCursor: null,
@@ -54,7 +67,7 @@ export function clearActiveHistoryLoading(
   if (!isActiveHistoryRequestCursor(requestCursor, history) || !history.loading) {
     return history;
   }
-  return { ...history, loading: false };
+  return { ...withoutSlowHistory(history), loading: false };
 }
 
 export function projectedItemKey(row: OrchestrationV2ProjectedTurnItem): string {

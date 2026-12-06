@@ -10,8 +10,7 @@ import {
   executeAuthenticatedEnvironmentHttpRequest,
   withOrchestrationProtocolHeader,
 } from "./environmentHttpAuth.ts";
-
-const DEFAULT_THREAD_HISTORY_TIMEOUT_MS = 6_000;
+import { THREAD_HISTORY_ATTEMPT_TIMEOUTS_MS } from "./threadHistoryRetry.ts";
 
 export const fetchEnvironmentThreadHistoryPage = Effect.fn(
   "clientRuntime.state.fetchEnvironmentThreadHistoryPage",
@@ -32,7 +31,7 @@ export const fetchEnvironmentThreadHistoryPage = Effect.fn(
         httpBaseUrl,
         `/api/orchestration/threads/${encodeURIComponent(input.threadId)}/history`,
       ),
-    timeoutMs: input.timeoutMs ?? DEFAULT_THREAD_HISTORY_TIMEOUT_MS,
+    timeoutMs: input.timeoutMs ?? THREAD_HISTORY_ATTEMPT_TIMEOUTS_MS[0],
     request: ({ client, headers }) =>
       client.threadHistoryPage({
         params: { threadId: input.threadId },

@@ -736,6 +736,8 @@ type MessagesTimelineRowContent =
       id: string;
       createdAt: string;
       loading: boolean;
+      /** Loading has run past the slow threshold or is retrying. */
+      slow: boolean;
       error: string | null;
       /** The collapsed fold the loaded steps land in; loading opens it first. */
       expandsFoldRunId: RunId | null;
@@ -2568,6 +2570,7 @@ export function withHistoryGapRow(
   gap: {
     readonly turnStartKey: string;
     readonly loading: boolean;
+    readonly slow?: boolean;
     readonly error: string | null;
   } | null,
 ): ReadonlyArray<MessagesTimelineRow> {
@@ -2605,6 +2608,7 @@ export function withHistoryGapRow(
       id: `history-gap:${gap.turnStartKey}`,
       createdAt: prompt.createdAt ?? "",
       loading: gap.loading,
+      slow: gap.slow ?? false,
       error: gap.error,
       expandsFoldRunId: header?.kind === "turn-fold" && !header.expanded ? header.runId : null,
     },
@@ -2953,6 +2957,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       const bg = b as typeof a;
       return (
         a.loading === bg.loading &&
+        a.slow === bg.slow &&
         a.error === bg.error &&
         a.expandsFoldRunId === bg.expandsFoldRunId
       );
