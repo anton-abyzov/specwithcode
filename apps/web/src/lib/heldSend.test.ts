@@ -3,8 +3,10 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   connectedHeldSendStep,
   coordinatorDraftFingerprint,
+  coordinatorHoldsWhileOut,
   createHeldSendRegistry,
   HELD_SEND_MAX_WAIT_MS,
+  HELD_SEND_READY_GRACE_MS,
   heldSendFingerprint,
   heldSendStep,
   type HeldSend,
@@ -133,6 +135,71 @@ describe("coordinator held send", () => {
       "send",
     );
     expect(connectedHeldSendStep(held, now)).toBe("wait");
+  });
+
+  it("stops waiting for a composer that stays blocked once the machine is back", () => {
+    const back = {
+      ...now,
+      phase: "connected",
+      composerReady: false,
+      connectedSinceMs: 20_000,
+    } as const;
+    expect(connectedHeldSendStep(held, { ...back, nowMs: 20_000 + HELD_SEND_READY_GRACE_MS })).toBe(
+      "wait",
+    );
+    expect(connectedHeldSendStep(held, { ...back, nowMs: 20_001 + HELD_SEND_READY_GRACE_MS })).toBe(
+      "not-ready",
+    );
+    // Ready in time: it is sent, however long the connection has been back.
+    expect(
+      connectedHeldSendStep(held, {
+        ...back,
+        composerReady: true,
+        nowMs: 20_001 + HELD_SEND_READY_GRACE_MS,
+      }),
+    ).toBe("send");
+    // Still out: the time since an earlier connection does not count.
+    expect(
+      connectedHeldSendStep(held, {
+        ...back,
+        phase: "reconnecting",
+        nowMs: 20_001 + HELD_SEND_READY_GRACE_MS,
+      }),
+    ).toBe("wait");
+    // An edit is still what it says first.
+    expect(
+      connectedHeldSendStep(held, {
+        ...back,
+        fingerprint: "other",
+        nowMs: 20_001 + HELD_SEND_READY_GRACE_MS,
+      }),
+    ).toBe("edited");
+  });
+
+  it("holds only when this machine's busy server is all that is in the way", () => {
+    const busy = {
+      hostIsThisDevice: true,
+      hostTone: "busy",
+      ownershipProblem: false,
+      modelIncompatible: false,
+      canStart: true,
+      savingModel: false,
+      sending: false,
+    };
+    expect(coordinatorHoldsWhileOut(busy)).toBe(true);
+    for (const change of [
+      { hostIsThisDevice: false },
+      { hostTone: "offline" },
+      { hostTone: "signed-out" },
+      { hostTone: undefined },
+      { ownershipProblem: true },
+      { modelIncompatible: true },
+      { canStart: false },
+      { savingModel: true },
+      { sending: true },
+    ]) {
+      expect(coordinatorHoldsWhileOut({ ...busy, ...change })).toBe(false);
+    }
   });
 
   it("keeps a hold while its composer is mounted again, and gives it up when it leaves", () => {

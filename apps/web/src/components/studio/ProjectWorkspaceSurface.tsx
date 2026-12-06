@@ -95,6 +95,7 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { usePhoneKeyboard } from "../../hooks/usePhoneKeyboard";
 import { useClientSettings } from "../../hooks/useSettings";
 import { isEditableFocused } from "../../lib/editableFocus";
+import { coordinatorHoldsWhileOut } from "../../lib/heldSend";
 import { isUnansweredEnvironmentRequest, readableConnectionReason } from "../../lib/machineStatus";
 import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { primaryServerKeybindingsAtom } from "../../state/server";
@@ -2105,15 +2106,15 @@ export function ProjectWorkspaceSurface({
                   sending
                 }
                 // Busy, not signed out or stopped, and nothing else in the way.
-                holdWhileOut={
-                  hostIsThisDevice &&
-                  hostStatus?.tone === "busy" &&
-                  !ownershipProblem &&
-                  !modelCompatibility &&
-                  Boolean(model || coordinatorId) &&
-                  !savingModel &&
-                  !sending
-                }
+                holdWhileOut={coordinatorHoldsWhileOut({
+                  hostIsThisDevice,
+                  hostTone: hostStatus?.tone,
+                  ownershipProblem: Boolean(ownershipProblem),
+                  modelIncompatible: Boolean(modelCompatibility),
+                  canStart: Boolean(model || coordinatorId),
+                  savingModel,
+                  sending,
+                })}
                 missingModel={
                   !blocked && !model && !coordinatorId
                     ? missingModelMessage(modelsLoading, machinePrivate)

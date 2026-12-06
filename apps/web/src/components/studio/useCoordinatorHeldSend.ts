@@ -5,13 +5,14 @@
  * said the machine was busy, so the person had to come back and press Send
  * again. Now the send is held as the thread view holds one (`lib/heldSend.ts`):
  * the text stays in the box and goes out once, when the server is back, unless
- * it changed, was cancelled, the person left the project or ten minutes passed.
+ * it changed, was cancelled, the person left the project, ten minutes passed,
+ * or the server is back and something else still blocks the send.
  *
  * The hold is kept outside the component, by composer: the form is mounted
  * again when the viewer borrows the box, and the hold must outlive that.
  */
 import type { EnvironmentConnectionPresentation } from "@specweave-studio/client-runtime/connection";
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { useClockWhile } from "../../hooks/useClockWhile";
 import { useLatestRef } from "../../hooks/useLatestRef";
@@ -74,7 +75,11 @@ export function useCoordinatorHeldSend(input: {
     });
   }, [composer]);
 
+  // When the connection was seen to be back. A form mounted again starts over.
+  const backSince = useRef<number | null>(null);
   useEffect(() => {
+    if (held === null || phase !== "connected") backSince.current = null;
+    else backSince.current ??= Date.now();
     if (held === null) return;
     const step = connectedHeldSendStep(held, {
       threadKey: held.threadKey,
@@ -82,9 +87,11 @@ export function useCoordinatorHeldSend(input: {
       phase,
       composerReady: ready,
       nowMs,
+      connectedSinceMs: backSince.current,
     });
     if (step === "wait") return;
-    holds.take(composer);
+    // Another run of this effect already ended the hold (a form mounted twice).
+    if (holds.take(composer) === null) return;
     toastManager.close(HELD_TOAST_ID);
     if (step !== "send") {
       stopped(step);

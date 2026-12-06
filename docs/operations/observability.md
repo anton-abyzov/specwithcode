@@ -143,7 +143,8 @@ waiting. Read CPU together with page faults:
 The event loop monitor runs on the loop it measures, so it reports nothing about a loop that never
 comes back, and a span cannot record the process dying. Those events go to a plain file instead:
 `<logsDir>/server-lifecycle.ndjson`, one JSON line each, capped at 1 MiB (the older half is dropped
-when the server starts and when it adds a line itself). It stays on the machine. Error text is
+when the server starts and before a line of its own would leave less than 64 KiB under the cap;
+that room is for the exit helper's line, which is added without a check). It stays on the machine. Error text is
 written without secrets, emails or the home folder. Read it with `specweave-studio doctor`, which
 lists the lines in its window and fails when there are any. Without `--since` that window is the
 last 24 hours, so an old line does not fail every later run. The file and the samples folder are
@@ -186,7 +187,9 @@ supervises it (the desktop app, launchd, systemd) starts a new one:
 
 Neither guard runs on Windows. There the desktop app's check below is the only one.
 
-- `STUDIO_STALL_RECORD_MS`: stall time before the `stall` line and sample, default `10000`
+- `STUDIO_STALL_RECORD_MS`: stall time before the `stall` line and sample, default `10000`. Neither
+  this nor the exit time goes below `2000`: the thread looks once a second, and one beat that came
+  a moment late is what a shorter stall looks like
 - `STUDIO_STALL_EXIT_MS`: unset, the watchdog only records; a number of milliseconds (`60000`) ends
   the process after a stall that long; `0` turns the watchdog off
 

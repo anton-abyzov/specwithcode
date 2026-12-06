@@ -11,6 +11,7 @@ import {
   parseServerLifecycle,
   readServerLifecycleSync,
   SERVER_LIFECYCLE_MAX_BYTES,
+  SERVER_LIFECYCLE_TRIM_BYTES,
   serverLifecycleErrorFields,
   serverLifecyclePath,
   serverLifecycleRole,
@@ -44,17 +45,19 @@ describe("server lifecycle record", () => {
     expect(Number.isFinite(Date.parse(records[0]?.time ?? ""))).toBe(true);
   });
 
-  it("drops the older half once the file passes 1 MiB", () => {
+  it("drops the older half before a line can take the file past its cap", () => {
     const logsDir = scratch();
     const message = "x".repeat(4_000);
+    let largest = 0;
     for (let index = 0; index < 400; index += 1) {
       appendServerLifecycleSync(logsDir, { kind: "fatal", message, code: index });
+      largest = Math.max(largest, NodeFS.statSync(serverLifecyclePath(logsDir)).size);
     }
 
-    const size = NodeFS.statSync(serverLifecyclePath(logsDir)).size;
     const records = readServerLifecycleSync(logsDir);
-    // One line may be added after the check, so the bound is the cap plus a line.
-    expect(size).toBeLessThan(SERVER_LIFECYCLE_MAX_BYTES + 8_000);
+    // The check counts the line it is about to add, so no line lands past the mark.
+    expect(largest).toBeLessThanOrEqual(SERVER_LIFECYCLE_TRIM_BYTES);
+    expect(largest).toBeGreaterThan(SERVER_LIFECYCLE_TRIM_BYTES - 8_000);
     expect(records.at(-1)?.code).toBe(399);
     expect(records.length).toBeLessThan(400);
     expect(records.length).toBeGreaterThan(100);
@@ -133,6 +136,26 @@ describe("server lifecycle record", () => {
     expect(readServerLifecycleSync(logsDir).length).toBeGreaterThan(100);
     // A missing file is not an error.
     trimServerLifecycleSync(NodePath.join(logsDir, "absent"));
+  });
+
+  it("leaves room under the cap for the exit helper's unchecked line", () => {
+    const logsDir = scratch();
+    const line = `${JSON.stringify({ time: "2026-12-05T20:37:29.820Z", pid: 1, kind: "stall", stalledMs: 10_000 })}\n`;
+    const path = serverLifecyclePath(logsDir);
+    const fill = (bytes: number) =>
+      NodeFS.writeFileSync(path, line.repeat(Math.floor(bytes / line.length)));
+
+    // Under the mark: left alone.
+    fill(SERVER_LIFECYCLE_TRIM_BYTES);
+    const kept = NodeFS.statSync(path).size;
+    trimServerLifecycleSync(logsDir);
+    expect(NodeFS.statSync(path).size).toBe(kept);
+
+    // Between the mark and the cap: trimmed at start, so a helper line still fits.
+    fill(SERVER_LIFECYCLE_MAX_BYTES - 1);
+    expect(NodeFS.statSync(path).size).toBeGreaterThan(SERVER_LIFECYCLE_TRIM_BYTES);
+    trimServerLifecycleSync(logsDir);
+    expect(NodeFS.statSync(path).size).toBeLessThan(SERVER_LIFECYCLE_TRIM_BYTES);
   });
 });
 
