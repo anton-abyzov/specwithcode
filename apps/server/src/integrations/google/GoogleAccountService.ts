@@ -1456,6 +1456,7 @@ const make = Effect.gen(function* () {
     gmailSendDraft: sending.gmailSendDraft,
     gmailPrepareSend: sending.gmailPrepareSend,
     gmailDiscardSendApproval: sending.gmailDiscardSendApproval,
+    gmailPurgeExpiredSendApprovals: sending.gmailPurgeExpiredSendApprovals,
     calendarEvents,
     briefingState,
     markBriefingSetUp,

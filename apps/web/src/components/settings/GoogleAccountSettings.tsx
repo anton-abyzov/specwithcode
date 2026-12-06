@@ -204,6 +204,15 @@ export function GoogleAccountSettingsPanel() {
     setPickedAccount(null);
     setEditingPermissions(false);
   }
+  const selectedAccountId = selected?.id ?? null;
+  const [prevSelectedAccountId, setPrevSelectedAccountId] = useState<string | null>(
+    selectedAccountId,
+  );
+  if (selectedAccountId !== prevSelectedAccountId) {
+    setPrevSelectedAccountId(selectedAccountId);
+    setChoices(new Map());
+    setEditingPermissions(false);
+  }
   const granted = status?.connected ? status.services : [];
   const wantedFrom = (base: ReadonlyArray<GoogleService>) =>
     wantedServicesWithDependencies(choices, base);

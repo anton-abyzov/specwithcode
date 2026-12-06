@@ -120,6 +120,7 @@ export interface GoogleAccountServiceShape {
     draftId: string,
   ) => Effect.Effect<GmailSendApproval.GmailApprovalPreview, GoogleAccountError>;
   readonly gmailDiscardSendApproval?: (snapshotId: string) => Effect.Effect<void>;
+  readonly gmailPurgeExpiredSendApprovals?: () => Effect.Effect<void>;
   /**
    * Sends an immutable approved copy, retaining the source draft. Only the reply card's Send answer may lead here: the
    * caller checks that answer before calling, and nothing else in Studio sends mail.

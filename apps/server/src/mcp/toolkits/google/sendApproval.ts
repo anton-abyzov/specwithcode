@@ -11,9 +11,16 @@ import {
   type ThreadId,
   TurnItemId,
 } from "@specweave-studio/contracts";
+import * as Cause from "effect/Cause";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import type * as Google from "../../../integrations/google/GoogleAccountService.ts";
+import * as Schedule from "effect/Schedule";
+import * as Stream from "effect/Stream";
+import * as Google from "../../../integrations/google/GoogleAccountService.ts";
+import * as EventSink from "../../../orchestration-v2/EventSink.ts";
+import * as ProjectionStore from "../../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import { forkParked } from "../../../serverActivation.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 /**
@@ -138,7 +145,7 @@ const questionIdsByBaseRequest = (turnItems: ReadonlyArray<UserInputTurnItemSlic
   return byBase;
 };
 
-/** Snapshot ids on closed reply cards that were never approved with Send. */
+/** Snapshot ids on closed reply cards that are not retained by any pending or approved card. */
 export function unapprovedSnapshotsOnClosedCards(
   requests: ReadonlyArray<RuntimeRequestSlice>,
   turnItems: ReadonlyArray<UserInputTurnItemSlice> = [],
@@ -152,28 +159,30 @@ export function unapprovedSnapshotsOnClosedCards(
     else group.push(request);
   }
   const questionsByBase = questionIdsByBaseRequest(turnItems);
-  const unapproved = new Set<string>();
+  const retained = new Set<string>();
+  const closedCandidates = new Set<string>();
   for (const [base, group] of families.entries()) {
-    if (group.some((card) => card.status === "pending")) continue;
-    const allSnapshots = new Set<string>();
-    const approvedSnapshots = new Set<string>();
+    const isPending = group.some((card) => card.status === "pending");
+    const familySnapshots = new Set<string>();
     for (const questionId of questionsByBase.get(base) ?? []) {
       const match = SNAPSHOT_QUESTION_PATTERN.exec(questionId);
-      if (match !== null) allSnapshots.add(match[1]!);
+      if (match !== null) familySnapshots.add(match[1]!);
     }
     for (const card of group) {
       for (const [key, value] of Object.entries(card.answers ?? {})) {
         const match = SNAPSHOT_QUESTION_PATTERN.exec(key);
         if (match === null) continue;
-        allSnapshots.add(match[1]!);
-        if (card.status === "resolved" && answeredSend(value)) approvedSnapshots.add(match[1]!);
+        familySnapshots.add(match[1]!);
+        if (card.status === "resolved" && answeredSend(value)) retained.add(match[1]!);
       }
     }
-    for (const id of allSnapshots) {
-      if (!approvedSnapshots.has(id)) unapproved.add(id);
+    if (isPending) {
+      for (const id of familySnapshots) retained.add(id);
+    } else {
+      for (const id of familySnapshots) closedCandidates.add(id);
     }
   }
-  return [...unapproved];
+  return [...closedCandidates].filter((id) => !retained.has(id));
 }
 
 const discardClosedUnapprovedSnapshots = (
@@ -190,6 +199,59 @@ const discardClosedUnapprovedSnapshots = (
       );
     }
   });
+
+const EXPIRED_SWEEP_EVERY = Duration.hours(1);
+
+/**
+ * Discards unapproved Gmail send-approval snapshots as soon as their reply card
+ * reaches a terminal state, and sweeps expired snapshots on an idle server.
+ */
+export const startSendApprovalCleanup = Effect.gen(function* () {
+  const google = yield* Google.GoogleAccountService;
+  const eventSink = yield* EventSink.EventSinkV2;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const afterSequence = yield* eventSink.latestSequence().pipe(Effect.orElseSucceed(() => 0));
+  yield* forkParked(
+    eventSink.stream({ afterSequence, eventType: "runtime-request.updated" }).pipe(
+      Stream.runForEach((stored) => {
+        const event = stored.event;
+        if (
+          event.type !== "runtime-request.updated" ||
+          event.payload.kind !== "user_input" ||
+          event.payload.status === "pending" ||
+          !isGmailSendRequestId(event.payload.id)
+        ) {
+          return Effect.void;
+        }
+        return projections
+          .getThreadRecords(event.threadId, ["runtimeRequests", "turnItems"], {
+            turnItemTypes: ["user_input_request"],
+            messageRoles: [],
+          })
+          .pipe(
+            Effect.flatMap((records) =>
+              discardClosedUnapprovedSnapshots(google, records.runtimeRequests, records.turnItems),
+            ),
+            Effect.catchCause(() => Effect.void),
+          );
+      }),
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.void
+          : Effect.logWarning("Gmail send-approval card cleanup stopped", { cause }),
+      ),
+    ),
+  );
+  if (google.gmailPurgeExpiredSendApprovals !== undefined) {
+    const purge = google.gmailPurgeExpiredSendApprovals;
+    yield* forkParked(
+      purge().pipe(
+        Effect.catchCause(() => Effect.void),
+        Effect.repeat(Schedule.spaced(EXPIRED_SWEEP_EVERY)),
+      ),
+    );
+  }
+});
 
 /**
  * Whether the person answered Send for this draft on this thread's card.

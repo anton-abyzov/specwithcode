@@ -391,3 +391,110 @@ it("refuses legacy cards and includes the complete headers/body without markdown
   expect(question?.question).toContain("````text");
   expect(question?.question).toContain("original draft will remain");
 });
+
+it("retains a snapshot referenced by any pending or approved card across overlapping card families", () => {
+  const card1 = sendRequestId(caller.id, [snapshot("d1")]);
+  const card2 = sendRequestId(caller.id, [snapshot("d1"), snapshot("d2")]);
+
+  // Card 1 declined d1, while Card 2 approved d1 and declined d2 -> only d2 may be discarded.
+  expect(
+    unapprovedSnapshotsOnClosedCards(
+      [
+        request(card1, "resolved", {
+          [draftQuestionId("d1", snapshot("d1"))]: "Don't send",
+        }),
+        request(card2, "resolved", {
+          [draftQuestionId("d1", snapshot("d1"))]: "Send",
+          [draftQuestionId("d2", snapshot("d2"))]: "Don't send",
+        }),
+      ],
+      [],
+    ),
+  ).toEqual([snapshot("d2")]);
+
+  // Card 1 declined d1, while Card 2 is still pending for d1 + d2 -> neither may be discarded.
+  expect(
+    unapprovedSnapshotsOnClosedCards(
+      [
+        request(card1, "resolved", {
+          [draftQuestionId("d1", snapshot("d1"))]: "Don't send",
+        }),
+        request(card2, "pending"),
+      ],
+      [
+        {
+          type: "user_input_request",
+          requestId: card2,
+          questions: [
+            { id: draftQuestionId("d1", snapshot("d1")) },
+            { id: draftQuestionId("d2", snapshot("d2")) },
+          ],
+        },
+      ],
+    ),
+  ).toEqual([]);
+});
+
+it.effect(
+  "sends a draft approved on a newer card even when an earlier card declined the same snapshot",
+  () => {
+    const card1 = sendRequestId(caller.id, [snapshot("d1")]);
+    const card2 = sendRequestId(caller.id, [snapshot("d1"), snapshot("d2")]);
+    const discarded: Array<string> = [];
+    const sent: Array<string> = [];
+    const deps = Layer.mergeAll(
+      Layer.mock(Google.GoogleAccountService)({
+        gmailDiscardSendApproval: (id) =>
+          Effect.sync(() => {
+            discarded.push(id);
+          }),
+        gmailSendDraft: (_projectId, draftId, _chatId, snapshotId) =>
+          Effect.gen(function* () {
+            if (discarded.includes(snapshotId)) {
+              return yield* Effect.fail({
+                _tag: "GoogleAccountError",
+                detail: "snapshot was discarded",
+              } as never);
+            }
+            sent.push(draftId);
+            return {
+              sent: true as const,
+              sourceDraftRetained: true as const,
+              from: "me@example.com",
+              messageId: "sent-1",
+              threadId: "t1",
+            };
+          }),
+      }),
+      Layer.mock(Threads.ThreadManagementService)({
+        getThreadShell: () => Effect.succeed(caller),
+        getThreadRecords: () =>
+          Effect.succeed({
+            thread: caller,
+            runs: [],
+            runtimeRequests: [
+              request(card1, "resolved", {
+                [draftQuestionId("d1", snapshot("d1"))]: "Don't send",
+              }),
+              request(card2, "resolved", {
+                [draftQuestionId("d1", snapshot("d1"))]: "Send",
+                [draftQuestionId("d2", snapshot("d2"))]: "Don't send",
+              }),
+            ],
+            turnItems: [],
+          } as never),
+      }),
+      Layer.succeed(Context.McpInvocationContext, scope),
+    );
+    const layer = Access.HandlersLayer.layer(Handlers.layer).pipe(Layer.provideMerge(deps));
+    return Effect.gen(function* () {
+      const result = yield* call("studio_google_gmail_send_draft", {
+        draftId: "d1",
+        approvalRequestId: card2,
+      });
+      expect(result).toMatchObject({ sent: true });
+      expect(discarded).toEqual([snapshot("d2")]);
+      expect(sent).toEqual(["d1"]);
+    }).pipe(Effect.provide(layer));
+  },
+);
