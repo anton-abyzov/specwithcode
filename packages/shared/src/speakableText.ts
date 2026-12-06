@@ -16,7 +16,7 @@ const SPOKEN_IN_CHAT: SpeakableTextOmittedLines = {
 /**
  * Turns a markdown reply into something worth hearing: code, tables and URLs are
  * dropped, links keep their label, list markers and emphasis disappear. Shared by
- * the desktop call and the phone's voice for Percy (1690), which says where the
+ * the desktop call and the phone's voice for Persi (1690), which says where the
  * rest is with `omitted`.
  */
 export function speakableText(
