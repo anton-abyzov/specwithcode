@@ -1,3 +1,4 @@
+import { useMixedSwitch } from "./useMixedSwitch";
 import { useTx } from "../../i18n";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
@@ -102,6 +103,9 @@ export function SourceControlWritingSettingsSection() {
   );
   const defaultModelSelection = resolveAppModelSelectionState(settings, textGenerationProviders);
   const usesDedicatedModel = settings.sourceControlWriterModelSelection !== null;
+  const writerWords = useMixedSwitch(
+    (candidate) => candidate.sourceControlWriterModelSelection !== null,
+  );
   const activeSelection = resolveAppModelSelectionState(
     {
       ...settings,
@@ -341,7 +345,9 @@ export function SourceControlWritingSettingsSection() {
                 />
               ) : null}
               <Switch
-                checked={usesDedicatedModel}
+                mixed={writerWords !== null}
+                mixedWords={writerWords}
+                checked={writerWords !== null ? false : usesDedicatedModel}
                 disabled={!usesDedicatedModel && !canEnableDedicatedModel}
                 onCheckedChange={(checked) =>
                   updateSettings({

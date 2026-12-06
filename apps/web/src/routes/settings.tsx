@@ -6,6 +6,7 @@ import { RotateCcwIcon } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { useSettingsRestore } from "../components/settings/SettingsPanels";
 
+import { SettingsAreaTabs } from "../components/settings/SettingsAreaTabs";
 import { SettingsBreadcrumb } from "../components/settings/SettingsBreadcrumb";
 import { SettingsDialog } from "../components/settings/SettingsDialog";
 import { SettingsSidebarNav } from "../components/settings/SettingsSidebarNav";
@@ -159,6 +160,7 @@ function SettingsContentLayout() {
           key={`${JSON.stringify(search)}:${restoreSignal}`}
           className="min-h-0 flex flex-1 flex-col"
         >
+          <SettingsAreaTabs pathname={location.pathname} />
           <SettingsScopeBoundary pathname={location.pathname}>
             <Outlet />
           </SettingsScopeBoundary>

@@ -132,7 +132,7 @@ export const de: Messages = {
   "wizard.access.keepSupervised": "Beaufsichtigt lassen",
   "wizard.access.keepCurrent": "Aktuellen Zugriff behalten",
   "wizard.access.saving": "Wird gespeichert…",
-  "wizard.access.askedOnce": "Nur einmal gefragt. Ändern unter Einstellungen > Allgemein.",
+  "wizard.access.askedOnce": "Nur einmal gefragt. Ändern unter Einstellungen > Projekte > Threads.",
   "wizard.access.saveFailed":
     "Voller Zugriff wurde nicht gespeichert. Prüfe die Verbindung und versuche es erneut.",
   "wizard.access.calloutTitle": "Empfohlen: voller Zugriff",
@@ -146,10 +146,10 @@ export const de: Messages = {
   "wizard.access.close": "Schließen",
   "wizard.access.onTitle": "Voller Zugriff ist an",
   "wizard.access.onDescription":
-    "Für diesen Chat und neue Chats. Ändern im Nachrichtenfeld oder unter Einstellungen > Allgemein.",
+    "Für diesen Chat und neue Chats. Ändern im Nachrichtenfeld oder unter Einstellungen > Projekte > Threads.",
   "wizard.access.undo": "Rückgängig",
   "wizard.access.undoFailed":
-    "Konnte nicht rückgängig gemacht werden. Ändere es unter Einstellungen > Allgemein.",
+    "Konnte nicht rückgängig gemacht werden. Ändere es unter Einstellungen > Projekte > Threads.",
 
   "update.downloadFailed": "Update konnte nicht heruntergeladen werden",
   "update.startFailed": "Update-Download konnte nicht gestartet werden",
