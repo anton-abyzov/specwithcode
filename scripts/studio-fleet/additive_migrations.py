@@ -151,6 +151,18 @@ DECLARED = {
          "definition_hash TEXT NOT NULL )"),
         ('index', 'sqlite_autoindex_scheduled_task_copy_definitions_1', 'scheduled_task_copy_definitions', None),
     )),
+    # 079_ProjectMemoryStats.ts
+    79: ('ProjectMemoryStats', (
+        ('table', 'project_memory_stats', 'project_memory_stats',
+         "CREATE TABLE project_memory_stats ( project_id TEXT NOT NULL, name TEXT NOT NULL, "
+         "read_count INTEGER NOT NULL DEFAULT 0, last_read_at TEXT NOT NULL, "
+         "PRIMARY KEY (project_id, name) ) STRICT"),
+        ('index', 'sqlite_autoindex_project_memory_stats_1', 'project_memory_stats', None),
+        ('table', 'project_memory_dream', 'project_memory_dream',
+         "CREATE TABLE project_memory_dream ( project_id TEXT PRIMARY KEY, "
+         "set_up_at TEXT NOT NULL ) STRICT"),
+        ('index', 'sqlite_autoindex_project_memory_dream_1', 'project_memory_dream', None),
+    )),
 }
 
 # Server migrations the page proof refuses (a rebuild, alter, drop or rename): an update that runs
