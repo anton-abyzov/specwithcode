@@ -164,7 +164,7 @@ struct DrawerView: View {
         .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .accessibilityLabel("Talk to Percy")
+    .accessibilityLabel("Talk to Persi")
     .accessibilityValue(active ? talk.phase.label : "")
     .accessibilityIdentifier("drawer.percy.talk")
   }

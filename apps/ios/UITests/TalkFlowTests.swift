@@ -25,7 +25,7 @@ final class TalkFlowTests: SWCUITestCase {
     launch()
     waitForHome()
     openDrawer()
-    XCTAssertTrue(waitUntil { self.talk.isHittable }, "The Percy row has no Talk button")
+    XCTAssertTrue(waitUntil { self.talk.isHittable }, "The Persi row has no Talk button")
     attachScreenshot("Talk button")
     let button = talk
     button.tap()
