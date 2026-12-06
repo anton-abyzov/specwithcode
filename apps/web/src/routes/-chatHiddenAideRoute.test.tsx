@@ -42,7 +42,7 @@ vi.mock("../hooks/useHandleNewThread", () => ({
   }),
 }));
 vi.mock("../hooks/useScratchProject", () => ({
-  useScratchProject: () => ({ environmentId: null, startScratchThread: vi.fn() }),
+  useScratchProject: () => ({ startNewChat: vi.fn() }),
 }));
 vi.mock("../state/environments", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../state/environments")>()),

@@ -251,7 +251,7 @@ export default function StudioSidebar() {
   const providerEntries = useProviderEntriesByEnvironment();
   const { isMobile, setOpenMobile } = useSidebar();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { scratchEnvironmentId, startScratchThread, reportNoChatMachine } = useScratchProject();
+  const { startNewChat } = useScratchProject();
   const actions = useThreadActions();
   const now = nowFromMinute(useNowMinute());
   const onOverview = useLocation({ select: (location) => location.pathname === "/" });
@@ -724,11 +724,7 @@ export default function StudioSidebar() {
         : routeTarget?.kind === "draft"
           ? useComposerDraftStore.getState().getDraftSession(routeTarget.draftId)?.environmentId
           : selectedProject?.environmentId;
-    const environmentId = scratchEnvironmentId(
-      (currentEnvironment ?? primaryEnvironmentId) as EnvironmentId | null,
-    );
-    if (environmentId === null) reportNoChatMachine();
-    else void startScratchThread(environmentId);
+    void startNewChat((currentEnvironment ?? primaryEnvironmentId) as EnvironmentId | null);
   };
   const openChat = (thread: EnvironmentThreadShell) => {
     closeMobile();

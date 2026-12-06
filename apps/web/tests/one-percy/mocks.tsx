@@ -405,6 +405,7 @@ export const persistClientSettingsPatch = async () => {};
 export const useScratchProject = () => ({
   scratchEnvironmentId: (environmentId: string | null) => environmentId,
   startScratchThread: async () => true,
+  startNewChat: async () => true,
   openScratchProject: async () => null,
   scratchWorkspaceRootFor: (environmentId: string) => `/scratch/${environmentId}`,
 });
