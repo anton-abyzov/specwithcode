@@ -65,7 +65,10 @@ const readProject = (projectId: ProjectId) =>
     ),
   );
 
-/** `assertAssistantMayRead` for a project known only by id. */
+/**
+ * `assertAssistantMayRead` for a project known only by id. Fails closed: when
+ * the target cannot be read, an assistant caller is refused all the same.
+ */
 export const assertAssistantMayReadId = Effect.fn("project.assertAssistantMayReadId")(function* (
   callerProjectId: ProjectId | undefined,
   projectId: ProjectId | undefined,
@@ -73,7 +76,13 @@ export const assertAssistantMayReadId = Effect.fn("project.assertAssistantMayRea
   if (callerProjectId === undefined || projectId === undefined || callerProjectId === projectId)
     return;
   const target = yield* readProject(projectId);
-  if (target !== null) yield* assertAssistantMayRead(callerProjectId, target);
+  if (target != null) return yield* assertAssistantMayRead(callerProjectId, target);
+  const caller = yield* readProject(callerProjectId);
+  if (caller === null || isPersonalAssistantProject(caller))
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: ASSISTANT_ACCESS_OFF_MESSAGE,
+    });
 });
 
 /**
