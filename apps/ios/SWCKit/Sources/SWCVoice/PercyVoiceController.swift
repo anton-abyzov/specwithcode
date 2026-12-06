@@ -34,6 +34,8 @@ public final class PercyVoiceController {
   @ObservationIgnored private var waiting: Task<Void, Never>?
   @ObservationIgnored private var announcedRequest: String?
 
+  /// Read-aloud length, as the desktop's `speakableText` (VOICE_CALL_SPOKEN_CHARACTER_LIMIT).
+  public static let spokenLimit = 700
   public static let needsYouLine = "Percy needs you on the phone."
   public static let noPercyLine = "Percy is not set up on this phone."
   public static let timeoutLine = "No answer yet. It will be on your phone."
@@ -110,7 +112,7 @@ public final class PercyVoiceController {
 
   private func send(_ words: String) async {
     run(state.willSend(words))
-    use(.idle)
+    use(.waiting)
     changed()
     let reply = await link.say(words, utterance: makeId())
     if let chat = reply.conversation { receive(chat) }
@@ -152,7 +154,11 @@ public final class PercyVoiceController {
       say(Self.needsYouLine)
     }
     run(effect)
-    if !state.awaitingRun, !(chat.isRunning) { waiting?.cancel() }
+    if !state.awaitingRun, !(chat.isRunning) {
+      waiting?.cancel()
+      // The run ended with nothing to read: the turn is over.
+      if audioUse == .waiting { use(.idle) }
+    }
     changed()
   }
 
@@ -160,7 +166,7 @@ public final class PercyVoiceController {
     waiting?.cancel()
     waiting = Task { [weak self, replyTimeout] in
       try? await Task.sleep(for: replyTimeout)
-      guard !Task.isCancelled, let self, self.state.phase == .thinking else { return }
+      guard !Task.isCancelled, let self, self.state.phase == .thinking || self.audioUse == .waiting else { return }
       self.state.gaveUp(Self.timeoutLine)
       self.changed()
       self.say(Self.timeoutLine)
@@ -170,10 +176,10 @@ public final class PercyVoiceController {
   private func run(_ effect: SessionState.Effect?) {
     switch effect {
     case let .speak(text, _):
-      say(SpokenText.forListening(text))
+      say(SpokenText.forListening(text, limit: Self.spokenLimit))
     case .stopSpeaking:
       speaker.stop()
-      if audioUse == .speaking { use(.idle) }
+      if audioUse == .speaking, !state.awaitingRun { use(.idle) }
     case nil:
       break
     }
@@ -187,7 +193,8 @@ public final class PercyVoiceController {
 
   private func spokenToTheEnd() {
     state.speechFinished()
-    if audioUse == .speaking { use(.idle) }
+    // Still waiting for Percy (a "needs you" line or a refusal was read): keep the session.
+    if audioUse == .speaking { use(state.awaitingRun ? .waiting : .idle) }
     changed()
   }
 
