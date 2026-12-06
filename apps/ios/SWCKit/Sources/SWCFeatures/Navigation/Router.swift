@@ -564,6 +564,9 @@ final class AppRouter {
       main.path = [.pair]
     case let .thread(ref):
       openLink(to: ref)
+    case .talk:
+      // A voice turn runs over whatever is on screen (AppBootstrap.handle).
+      break
     }
   }
 

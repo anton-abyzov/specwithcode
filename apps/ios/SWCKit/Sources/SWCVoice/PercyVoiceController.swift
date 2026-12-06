@@ -64,14 +64,7 @@ public final class PercyVoiceController {
   /// aloud when it comes. Returns the words heard, empty when none.
   @discardableResult
   public func talk() async -> String {
-    if !opened {
-      guard let chat = await link.open() else {
-        say(Self.noPercyLine)
-        return ""
-      }
-      opened = true
-      _ = state.apply(chat, speaks: false)
-    }
+    guard await openPercy() else { return "" }
     run(state.startListening())
     use(.listening)
     changed()
@@ -93,6 +86,29 @@ public final class PercyVoiceController {
     }
     lastHeard = words
     run(state.heard(words))
+    await send(words)
+    return words
+  }
+
+  /// Sends words that were not heard here, such as a shortcut's fixed
+  /// question, and reads the reply like any other.
+  public func ask(_ words: String) async {
+    guard await openPercy() else { return }
+    await send(words)
+  }
+
+  private func openPercy() async -> Bool {
+    if opened { return true }
+    guard let chat = await link.open() else {
+      say(Self.noPercyLine)
+      return false
+    }
+    opened = true
+    _ = state.apply(chat, speaks: false)
+    return true
+  }
+
+  private func send(_ words: String) async {
     run(state.willSend(words))
     use(.idle)
     changed()
@@ -105,7 +121,6 @@ public final class PercyVoiceController {
     } else {
       waitForReply()
     }
-    return words
   }
 
   /// The person spoke over the reply, or tapped Stop.

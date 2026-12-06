@@ -57,6 +57,11 @@ struct DeepLinkTests {
     #expect(DeepLink(url: try #require(URL(string: "specwithcode://pair?pairingUrl=https%3A%2F%2Fm4.ts.net%2Fpair%23token%3Dx"))) == .pair(link: "https://m4.ts.net/pair#token=x"))
   }
 
+  @Test func talkLinkStartsAVoiceTurn() throws {
+    #expect(DeepLink(url: try #require(URL(string: "specwithcode://talk"))) == .talk)
+    #expect(DeepLink(url: try #require(URL(string: "SpecWithCode://TALK"))) == .talk)
+  }
+
   @Test func threadLink() throws {
     let url = try #require(URL(string: "specwithcode://thread/env-studio-mac/t-release"))
     #expect(DeepLink(url: url) == .thread(ThreadRef(environmentId: "env-studio-mac", threadId: "t-release")))
