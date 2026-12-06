@@ -256,8 +256,10 @@ interface RunBackendProcessOptions extends DesktopBackendStartConfig {
   readonly liveness?: BackendLivenessSettings | undefined;
   /** Whether the backend with this pid says it blocks on purpose right now. */
   readonly isBackendHeld?: (pid: number) => Effect.Effect<boolean>;
-  /** Runs just before an unresponsive backend is ended. */
-  /** `ending` says whether the backend is being ended for it, or only reported. */
+  /**
+   * Runs when a ready backend stopped answering. `ending` says whether it is
+   * being ended for it, or only reported.
+   */
   readonly onUnresponsive?: (info: BackendUnresponsive, ending: boolean) => Effect.Effect<void>;
   readonly onOutput?: (
     streamName: BackendProcessOutputStream,
@@ -656,8 +658,9 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
   );
 
   // A backend that was ready and stops answering never exits by itself, so
-  // nothing below would notice. End it; the exit path then reports and the
-  // instance restarts it like any other unexpected exit.
+  // nothing below would notice. It is reported, and with the restart setting
+  // ended too; the exit path then reports and the instance restarts it like
+  // any other unexpected exit.
   let unresponsive: BackendUnresponsive | undefined;
   const liveness = options.liveness;
   const watchLiveness =

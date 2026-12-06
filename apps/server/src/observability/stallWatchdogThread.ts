@@ -25,8 +25,13 @@ export interface StallWatchdogState {
   readonly lastBeat: number;
   /** When the thread last looked, on its own monotonic clock, in ms. */
   readonly lastTickAt: number;
-  /** Time the loop has been seen stalled, counted only over ticks that ran on time. */
+  /**
+   * Time the loop has been seen stalled since the last gap, counted only over
+   * ticks that ran on time. The thresholds are measured against this.
+   */
   readonly stalledMs: number;
+  /** The same, for the whole stall: a gap does not clear it. What a stall's end reports. */
+  readonly countedMs: number;
   /** Whether this stall has been recorded. */
   readonly recorded: boolean;
 }
@@ -54,8 +59,8 @@ export interface StallWatchdogStep {
  * tick that arrives late, or a clock that moved, means the whole process was
  * held (the machine slept, the process was paused, memory was swapped out).
  * The count then starts over, so a server gets the full time again after a
- * wake. A stall already recorded is closed there with what was counted, and
- * one that goes on after the wake is recorded again with a new sample. `now`
+ * wake. The stall itself stays open: it is one stall with one `stall` line,
+ * and its end reports all the time counted, before the gap and after. `now`
  * is the wall clock for that reason: a monotonic clock stands still during
  * sleep and would hide the gap.
  */
@@ -66,35 +71,34 @@ export function stallWatchdogStep(
   const gap = input.now - state.lastTickAt;
   if (!input.watching || input.beat !== state.lastBeat) {
     return {
-      state: { lastBeat: input.beat, lastTickAt: input.now, stalledMs: 0, recorded: false },
+      state: {
+        lastBeat: input.beat,
+        lastTickAt: input.now,
+        stalledMs: 0,
+        countedMs: 0,
+        recorded: false,
+      },
       action: input.watching && state.recorded ? "recovered" : "none",
-      stalledMs: state.stalledMs,
+      stalledMs: state.countedMs,
     };
   }
   const onTime = gap >= 0 && gap <= input.tickMs * 3;
   if (!onTime) {
     return {
-      state: { ...state, lastTickAt: input.now, stalledMs: 0, recorded: false },
-      action: state.recorded ? "recovered" : "none",
-      stalledMs: state.stalledMs,
+      state: { ...state, lastTickAt: input.now, stalledMs: 0 },
+      action: "none",
+      stalledMs: 0,
     };
   }
   const stalledMs = state.stalledMs + gap;
+  const next = { ...state, lastTickAt: input.now, stalledMs, countedMs: state.countedMs + gap };
   if (stalledMs >= input.exitMs) {
-    return {
-      state: { ...state, lastTickAt: input.now, stalledMs, recorded: true },
-      action: "exit",
-      stalledMs,
-    };
+    return { state: { ...next, recorded: true }, action: "exit", stalledMs };
   }
   if (!state.recorded && stalledMs >= input.recordMs) {
-    return {
-      state: { ...state, lastTickAt: input.now, stalledMs, recorded: true },
-      action: "record",
-      stalledMs,
-    };
+    return { state: { ...next, recorded: true }, action: "record", stalledMs };
   }
-  return { state: { ...state, lastTickAt: input.now, stalledMs }, action: "none", stalledMs };
+  return { state: next, action: "none", stalledMs };
 }
 
 export interface StallWatchdogThreadData {
@@ -187,7 +191,7 @@ const mainThreadState = () => {
   }
 };
 
-let state = { lastBeat: Atomics.load(cells, 0), lastTickAt: Date.now(), stalledMs: 0, recorded: false };
+let state = { lastBeat: Atomics.load(cells, 0), lastTickAt: Date.now(), stalledMs: 0, countedMs: 0, recorded: false };
 setInterval(() => {
   const result = step(state, {
     now: Date.now(),

@@ -124,9 +124,9 @@ function dropOlderHalf(path: string): void {
 }
 
 /**
- * Trims a file that passed the cap. The watchdog thread and the exit helper
- * add lines without checking the size, so the server calls this once at start,
- * before either of them exists. Never throws.
+ * Trims a file that passed the cap. The exit helper adds lines without
+ * checking the size, so the server calls this once at start. The watchdog
+ * thread trims before its own lines. Never throws.
  */
 export function trimServerLifecycleSync(logsDir: string): void {
   try {

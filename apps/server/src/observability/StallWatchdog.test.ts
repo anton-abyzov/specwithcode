@@ -30,7 +30,13 @@ afterEach(() => {
 });
 
 const limits = { tickMs: 1_000, recordMs: 10_000, exitMs: 60_000 };
-const start: StallWatchdogState = { lastBeat: 5, lastTickAt: 0, stalledMs: 0, recorded: false };
+const start: StallWatchdogState = {
+  lastBeat: 5,
+  lastTickAt: 0,
+  stalledMs: 0,
+  countedMs: 0,
+  recorded: false,
+};
 
 /** Feeds one look per second with the given beats; returns every action taken. */
 const run = (
@@ -110,22 +116,26 @@ describe("stall watchdog step", () => {
       Array.from({ length: 62 }, () => 5),
       { at },
     );
-    // The recorded stall is closed at the wake with what was counted before it.
-    expect(actions).toEqual(["record@10:10000", "recovered@59:58000"]);
+    // The stall is still open: no second line, and nothing that says it ended.
+    expect(actions).toEqual(["record@10:10000"]);
   });
 
-  it("records a stall again, and ends the server, when it goes on after a wake", () => {
+  it("ends a server whose stall goes on for the full time after a wake", () => {
     const at = (second: number) => (second <= 12 ? second * 1_000 : second * 1_000 + 3_600_000);
     const actions = run(
       Array.from({ length: 73 }, () => 5),
       { at },
     );
-    expect(actions).toEqual([
-      "record@10:10000",
-      "recovered@13:12000",
-      "record@23:10000",
-      "exit@73:60000",
-    ]);
+    // One stall, one record; the 60 s are counted from the wake at second 13.
+    expect(actions).toEqual(["record@10:10000", "exit@73:60000"]);
+  });
+
+  it("reports all the counted time when a stall ends after a wake", () => {
+    const at = (second: number) => (second <= 12 ? second * 1_000 : second * 1_000 + 3_600_000);
+    // Stalled through second 15, then the loop turns again.
+    const beats = [...Array.from({ length: 15 }, () => 5), 6];
+    // 12 s before the sleep and 2 s after it; the sleep itself is not counted.
+    expect(run(beats, { at })).toEqual(["record@10:10000", "recovered@16:14000"]);
   });
 
   it("keeps the newest samples whatever wrote them", () => {
