@@ -30,6 +30,10 @@ describe("classifyDestructiveCloudClick", () => {
     [CLOUDFLARE, "Remove site", "", "Cloudflare", "Remove site"],
     [CLOUDFLARE, "Remove Site from Cloudflare", "", "Cloudflare", "Remove site"],
     [CLOUDFLARE, "Delete domain", "", "Cloudflare", "Delete domain"],
+    [CLOUDFLARE, "Remove example.com domain", "", "Cloudflare", "Remove domain"],
+    [CLOUDFLARE, "Delete example.com zone", "", "Cloudflare", "Delete zone"],
+    [GCP, "Delete my.prod project", "", "Google Cloud", "Delete project"],
+    [GCP, "Delete OAuth 2.0 app", "", "Google Cloud", "Delete OAuth app"],
     [
       "https://dashboard.clerk.com/apps/app_1/settings",
       "Delete application",

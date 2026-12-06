@@ -80,7 +80,7 @@ const PHRASES: ReadonlyArray<{
     verb,
     resource,
     pattern: new RegExp(
-      `(?:^| )${verbPattern} (?:(?!(?:${NOT_BETWEEN}) )[a-z0-9'-]+ ){0,2}${resourcePattern}(?! (?:${NOT_AFTER})(?: |$))(?: |$)`,
+      `(?:^| )${verbPattern} (?:(?!(?:${NOT_BETWEEN}) )[a-z0-9.'-]+ ){0,2}${resourcePattern}(?! (?:${NOT_AFTER})(?: |$))(?: |$)`,
     ),
   })),
 );
@@ -173,7 +173,9 @@ export function heldCloudClickMessage(held: HeldCloudClick): string {
     key: held.key,
     label: held.label.slice(0, 120),
   };
-  return `This click ("${data.label}") reads as "${data.action}" on ${data.host}, so it waits for the user's approval. ${HELD_MARK}${JSON.stringify(data)}]`;
+  // The label is the page's own text: it stays inside the JSON, after the mark,
+  // so the first mark in the message is always this one.
+  return `This click reads as "${data.action}" on ${data.host}, so it waits for the user's approval. ${HELD_MARK}${JSON.stringify(data)}]`;
 }
 
 /** The held click a refusal names, or null when the text is another error. */
