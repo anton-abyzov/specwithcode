@@ -23,7 +23,7 @@ import SWCWatchCore
     #expect(voice.phase == .talking)
     speaker.finish()
     #expect(voice.phase == .ready)
-    #expect(uses() == [.listening, .idle, .speaking, .idle])
+    #expect(uses() == [.listening, .waiting, .speaking, .idle])
   }
 
   @Test func theSameReplyIsNeverReadTwice() async {
@@ -117,6 +117,31 @@ import SWCWatchCore
     #expect(voice.audioUse == .idle)
   }
 
+  @Test func theSessionStaysActiveWhileWaitingForPercy() async {
+    let listener = FakeListener()
+    listener.phrases = ["status"]
+    let (voice, link, _, _, uses) = makeController(listener: listener)
+    await voice.talk()
+    #expect(voice.audioUse == .waiting)
+    #expect(!uses().contains(.idle))
+    // A run that ends with nothing new to read ends the turn.
+    link.push(WatchConversation(target: percy, title: "Percy", isRunning: true, replyId: "old", reply: "Earlier answer."))
+    link.push(WatchConversation(target: percy, title: "Percy", isRunning: false, replyId: "old", reply: "Earlier answer."))
+    #expect(voice.audioUse == .idle)
+  }
+
+  @Test func aLongReplyIsCutAtTheDesktopsSpokenLimit() async {
+    let listener = FakeListener()
+    listener.phrases = ["status"]
+    let (voice, link, _, speaker, _) = makeController(listener: listener)
+    await voice.talk()
+    let long = Array(repeating: "This sentence is part of a long answer.", count: 40).joined(separator: " ")
+    link.push(WatchConversation(target: percy, title: "Percy", replyId: "r1", reply: long))
+    let spoken = speaker.spoken.last ?? ""
+    #expect(spoken.count <= PercyVoiceController.spokenLimit + SpokenText.more.count + 1)
+    #expect(spoken.hasSuffix(SpokenText.more))
+  }
+
   @Test func aSlowReplyIsSaidToBeOnThePhone() async {
     let listener = FakeListener()
     listener.phrases = ["status"]
@@ -142,6 +167,7 @@ import SWCWatchCore
     #expect(VoiceAudioPolicy.setup(for: .idle).active == false)
     #expect(VoiceAudioPolicy.setup(for: .listening).active)
     #expect(VoiceAudioPolicy.setup(for: .speaking).active)
+    #expect(VoiceAudioPolicy.setup(for: .waiting).active)
   }
 
   @Test func oneVoiceChatSessionServesListeningAndSpeaking() {
