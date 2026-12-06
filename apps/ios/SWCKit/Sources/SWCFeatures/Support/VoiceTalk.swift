@@ -44,6 +44,7 @@ public final class VoiceTalk {
     isRunning = true
     settle?.cancel()
     if !wasRunning { hooks.began() }
+    await waitForModel(model)
     let words = await voice.talk()
     if words.isEmpty, !voice.isBusy { finish() } else { finishWhenQuiet(voice) }
     return words
@@ -58,6 +59,7 @@ public final class VoiceTalk {
     isRunning = true
     settle?.cancel()
     if !wasRunning { hooks.began() }
+    await waitForModel(model)
     await voice.ask(words)
     finishWhenQuiet(voice)
   }
@@ -75,6 +77,19 @@ public final class VoiceTalk {
   public func stop() {
     controller?.interrupt()
     finish()
+  }
+
+  /// Siri and CarPlay can start the process with no window: the model may
+  /// still be loading its machines. Percy is looked for once it has, or
+  /// after `loadWait`.
+  @ObservationIgnored public var loadWait: Duration = .seconds(10)
+
+  private func waitForModel(_ model: AppModel) async {
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: loadWait)
+    while (model.isLoading || (model.aideEnabled && model.aide == nil && !model.allMachinesLoaded)), clock.now < deadline, !Task.isCancelled {
+      try? await Task.sleep(for: .milliseconds(100))
+    }
   }
 
   private func controller(for model: AppModel) -> PercyVoiceController {
