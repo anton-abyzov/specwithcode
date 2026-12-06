@@ -93,10 +93,16 @@ function isWorktreeSubmodules(value: string | null): value is WorktreeSubmodules
 export function ProjectDefaultsSettings({
   category,
   onProjectPage = false,
+  modelRow: modelRowPlacement = "with-defaults",
 }: {
   category: ProjectSettingsCategory;
   /** Rendered on the Project page, where a picked project edits every category. */
   onProjectPage?: boolean;
+  /**
+   * The machine-wide default model lives on Settings > Agents, so the Threads
+   * page leaves it out (`elsewhere`) and Agents shows it alone (`alone`).
+   */
+  modelRow?: "with-defaults" | "elsewhere" | "alone";
 }) {
   const tx = useTx();
   const { scope, target, targets, connectedEnvironments } = useSettingsScope();
@@ -419,6 +425,14 @@ export function ProjectDefaultsSettings({
     />
   );
 
+  if (modelRowPlacement === "alone") {
+    return (
+      <SettingsSection id="default-model-section" title="Default model">
+        {modelRow}
+      </SettingsSection>
+    );
+  }
+
   return (
     <SettingsSection id={sectionId} title={sectionTitle}>
       {category === "general" || category === "project" ? (
@@ -437,7 +451,7 @@ export function ProjectDefaultsSettings({
                 />
               ))
             : null}
-          {modelRow}
+          {modelRowPlacement === "elsewhere" ? null : modelRow}
           <SettingsRow
             serverScoped
             settingKeys={["defaultRuntimeMode"]}

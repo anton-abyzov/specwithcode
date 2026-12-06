@@ -147,7 +147,7 @@ describe("an app install refused because the service is behind", () => {
       "SpecWithCode 1.0.356 installs after the SpecWithCode service on this machine updates to it. It runs 1.0.338 now.",
     );
     expect(text).toContain(
-      "It cannot update yet: SpecWithCode 1.0.356 did not install automatically. Settings > General shows what it needs.",
+      "It cannot update yet: SpecWithCode 1.0.356 did not install automatically. Settings > Machines > Updates shows what it needs.",
     );
     expect(text).toContain("You can keep working on the current version.");
   });

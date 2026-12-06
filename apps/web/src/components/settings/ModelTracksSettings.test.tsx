@@ -19,7 +19,12 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("../../state/environments", () => ({
   useEnvironments: () => ({
-    environments: [{ environmentId: "mac", serverConfig: { providers: state.providers, settings: state.settings } }],
+    environments: [
+      {
+        environmentId: "mac",
+        serverConfig: { providers: state.providers, settings: state.settings },
+      },
+    ],
   }),
 }));
 vi.mock("../../state/server", () => ({
@@ -28,12 +33,18 @@ vi.mock("../../state/server", () => ({
 }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.refresh }));
 vi.mock("./SettingsScopeContext", () => ({
-  useSettingsScope: () => state.projectModel
-    ? {
-        scope: { kind: "project", members: [{ id: "project", environmentId: "mac", defaultModelSelection: state.projectModel }] },
-        target: { environmentId: "mac", projectId: "project" },
-      }
-    : { scope: { kind: "environment" }, target: { environmentId: "mac" } },
+  useSettingsScope: () =>
+    state.projectModel
+      ? {
+          scope: {
+            kind: "project",
+            members: [
+              { id: "project", environmentId: "mac", defaultModelSelection: state.projectModel },
+            ],
+          },
+          target: { environmentId: "mac", projectId: "project" },
+        }
+      : { scope: { kind: "environment" }, target: { environmentId: "mac" } },
 }));
 vi.mock("./useScopedSettings", () => ({
   useScopedSettings: () => state.settings,

@@ -274,7 +274,7 @@ export class EnvironmentRequestInvalidError extends Schema.TaggedError<Environme
       case "project_assistant_exists":
         return "This machine already has its personal assistant. Open it instead of creating another.";
       case "project_assistant_disabled":
-        return "The personal assistant is turned off. Turn it on in Settings > General.";
+        return "The personal assistant is turned off. Turn it on in Settings > Percy.";
       case "project_kind_fixed":
         return "A project's kind is set when it is created and cannot be changed.";
       default:

@@ -18,6 +18,10 @@ export const SETTINGS_PROJECT_PATHS: ReadonlySet<string> = new Set([
 
 export const SETTINGS_GLOBAL_PATHS: ReadonlySet<string> = new Set([
   "/settings/general",
+  // General's rows that moved to their areas keep General's reach.
+  "/settings/percy",
+  "/settings/threads",
+  "/settings/updates",
   "/settings/appearance",
   "/settings/design-systems",
   "/settings/keybindings",

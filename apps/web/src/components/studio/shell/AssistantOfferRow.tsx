@@ -47,7 +47,7 @@ export function AssistantOfferRow(props: {
     return (
       <Tip side="right" label={tip}>
         <Link
-          to="/settings/general"
+          to="/settings/percy"
           hash={PERCY_SHARED_SETTING_ID}
           className="sws-side-row sws-side-row-quiet"
           data-assistant-offer="share"

@@ -51,7 +51,7 @@ export const PERSONAL_SHARE_NOT_CONNECTED_MESSAGE =
 
 /** Said when the switch is turned on while Settings keeps the assistant off. */
 export const PERSONAL_SHARE_ASSISTANT_OFF_MESSAGE =
-  "The personal assistant is turned off on this machine. Turn it on in Settings > General, then turn Percy on.";
+  "The personal assistant is turned off on this machine. Turn it on in Settings > Percy, then turn Percy on.";
 
 /** What the reconciler last learned about one other machine. */
 export interface PersonalSharePeerState {

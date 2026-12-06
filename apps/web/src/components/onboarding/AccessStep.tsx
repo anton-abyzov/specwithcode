@@ -218,7 +218,7 @@ function FilesRow({
           ? tx("New chats stay Supervised.")
           : tx("New chats keep their current access.")}{" "}
       {where}
-      {answer === null ? ` ${tx("Change it in Settings > General.")}` : null}
+      {answer === null ? ` ${tx("Change it in Settings > Projects > Threads.")}` : null}
     </>
   );
   return (
