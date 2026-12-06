@@ -14,7 +14,7 @@ Independent, MIT-licensed workbench for native coding agents. SpecWeave owns por
 - Browser checks run headless and save evidence to files outside the repository; a failure never authorizes a headed retry.
 - Run the smallest focused test plus the web and server builds your change touches. No repo-wide tests, lint or typecheck unless asked (`docs/operations/heavy-checks.md`).
 - Phone availability, restored native sessions and subscription capacity need real outcome evidence; a fixture does not prove them. Record what is unverified as a proof limit.
-- Releases: `bash scripts/release/request-release.sh --by "<thread>"`; never choose a version or mark a release stable by hand (`docs/studio/releasing.md`).
+- Releases: `main` is released by itself every 6 hours (05:07, 11:07, 17:07, 23:07 UTC), so do not request one after a merge. Only for an urgent fix: `bash scripts/release/request-release.sh --by "<thread>" --urgent "<reason>"`. Never choose a version or mark a release stable by hand (`docs/studio/release-train.md`).
 
 ## Architecture
 

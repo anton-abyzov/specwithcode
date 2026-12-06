@@ -12,8 +12,9 @@ run-name: Release macOS ${{ inputs.version || 'next' }}${{ inputs.resume && ' (r
 # silent fallback to a GitHub-hosted runner or to building on M4. The M1 staging folder survives,
 # so a failed run continues with `resume`.
 #
-# Who releases what: dispatch it with no version. Any number of people and agent sessions may do
-# that at any time, and none of them picks the version. Runs wait their turn in one queue (the
+# Who releases what: Release scheduled (release-daily.yml) dispatches it with no version four
+# times a day, and request-release.sh --urgent does between two windows. None of them picks the
+# version. Runs wait their turn in one queue (the
 # concurrency group below, every pending run kept), and each run's first job, `plan`
 # (scripts/release/release_plan.py, on a hosted runner), decides inside that queue: the next patch
 # after the highest v1.x.y tag when main has changes since it, nothing when main is already

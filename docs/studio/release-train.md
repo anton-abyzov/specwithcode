@@ -1,8 +1,8 @@
 # Release channel and cadence
 
-Decision, November 30, 2026. SpecWithCode has one release channel. A build reaches everyone as soon
-as it is complete, there is one automatic release a day, and anyone can ask for another at any
-time. This page is the decision and the runbook. The mechanics of a single release run are in
+Decisions, November 30 and December 5, 2026. SpecWithCode has one release channel. A build reaches
+everyone as soon as it is complete. `main` is released on a schedule, four times a day, so work
+merged between two windows goes out together; only an urgent fix is released in between. This page is the decision and the runbook. The mechanics of a single release run are in
 [releasing](./releasing.md).
 
 ## Why
@@ -63,12 +63,32 @@ missed dispatch costs an hour at most. A run with nothing to promote ends green.
 
 ## Cadence
 
-- **Daily.** [`.github/workflows/release-daily.yml`](../../.github/workflows/release-daily.yml)
-  runs at 15:00 UTC. It requests a release of `main` when `main` holds commits that are not
-  released yet and no Release macOS run is queued or running. Otherwise it ends green.
-- **Any time.** `bash scripts/release/request-release.sh --by "<session or thread>"` requests a
-  release now. There is no rate limit and no approval step; use it when a fix should not wait
-  for the daily run. `--hotfix` is accepted and ignored.
+Decision, December 5, 2026. Releases had been going out one per merge: 318 in the 30 days before
+it, 29 on the busiest day. Each one keeps the release Mac busy for about 45 minutes and offers
+every machine another update. Merged work is now released together.
+
+- **Every 6 hours.** [`.github/workflows/release-daily.yml`](../../.github/workflows/release-daily.yml)
+  (Release scheduled) runs at 05:07, 11:07, 17:07 and 23:07 UTC: midnight, 6 AM, noon and 6 PM
+  Eastern standard time, one hour later in local time during daylight saving. It requests a
+  release of `main` when `main` holds commits that are not released yet and no Release macOS run
+  is queued or running. Otherwise it ends green, so a quiet window makes no release. The
+  midnight Eastern window is the nightly one: it carries the evening's work.
+- **After a merge, do nothing.** The next window releases it. A plain
+  `bash scripts/release/request-release.sh --by "<session or thread>"` dispatches nothing: it
+  prints the next window and exits 0 (with `--wait`, 2). Check that a change shipped with
+  `--released <commit>`.
+- **Urgent.** `bash scripts/release/request-release.sh --by "<session or thread>" --urgent "<reason>"`
+  releases now, with no approval step. The reason is shown in the run's title. Urgent means a
+  broken install or update, data loss, a security fix, a crash or a blocker for people using the
+  app, or the owner asking for it now. A feature, a small fix or a wish to see one's own change
+  live is not urgent. `--hotfix` is accepted and ignored.
+- **Changing the windows.** The hours are in the workflow's `cron` line and in
+  `RELEASE_WINDOW_HOURS_UTC` in `request-release.sh`; `scripts/release/test-release-plan.py` fails
+  when they differ.
+
+GitHub does not bill for any of this: the repository is public, so its hosted runners and release
+storage are free, and the macOS build runs on the project's own Mac. The cadence is about the
+release Mac's time and how often people are asked to update, not about money.
 
 ## Holding a build
 
@@ -90,8 +110,9 @@ higher version. Request one.
 
 ## Who releases
 
-- **Builds:** anyone. Sessions run `request-release.sh`; the Release macOS queue picks the version
-  and cuts one build at a time on the release Mac. Nobody coordinates builds.
+- **Builds:** the schedule. Sessions leave merged work to the next window and run
+  `request-release.sh --urgent "<reason>"` only for an urgent fix; the Release macOS queue picks
+  the version and cuts one build at a time on the release Mac. Nobody coordinates builds.
 - **Latest:** only the Release train workflow. No machine or session edits a release to Latest by
   hand. `release-flags.mjs` publishes every 1.1+ build as a prerelease, and only
   `release_train.py` turns a complete one into Latest.

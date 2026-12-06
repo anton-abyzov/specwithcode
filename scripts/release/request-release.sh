@@ -2,23 +2,31 @@
 # Ask for a SpecWithCode release, and find out whether a commit is released. For people and agent
 # sessions alike: nobody picks a version or checks whether a release is running first.
 #
-#   bash scripts/release/request-release.sh [--by NAME] [--wait]
-#       Asks for a release of what main holds and prints the run that will make it. When a run is
-#       already waiting for its turn, the request joins that run: it has not read main yet, so it
-#       releases everything main holds when it starts, and one more run behind it would find nothing
-#       left. Otherwise it dispatches Release macOS with no version. The run releases main as the
-#       next version, or ends green at once when main is already released
-#       (.github/workflows/release-macos.yml, scripts/release/release_plan.py). Any number of
-#       sessions may ask; one run cuts each version. NAME (a session or thread name) is shown in
-#       the title of a run this request dispatches. --wait stays until a release holds the head of
-#       main the request saw, and exits 1 when a run fails. A run can end green without it (it
-#       finished an older release first), so --wait then asks again, three runs at most. A
-#       release takes about 25 minutes, longer behind another, so run --wait in the background.
-#   There is one channel and no rate limit: a request releases at any time, and the build becomes
-#   GitHub's Latest release as soon as its Windows and Linux files are attached, 20 to 60 minutes
-#   after the macOS release (.github/workflows/release-train.yml, docs/studio/release-train.md).
-#   .github/workflows/release-daily.yml makes this same request once a day when main holds
-#   unreleased commits. --hotfix PR is accepted and ignored: every release ships at once now.
+#   bash scripts/release/request-release.sh [--by NAME]
+#       Dispatches nothing. main is released on a schedule, four times a day
+#       (.github/workflows/release-daily.yml: 05:07, 11:07, 17:07 and 23:07 UTC), whenever it holds
+#       commits that are not released yet, so merged work goes out together at the next window.
+#       Prints that window and exits 0. With --wait it exits 2: nothing was released yet.
+#   bash scripts/release/request-release.sh [--by NAME] --urgent "REASON" [--wait]
+#       Asks for a release now. Only for what cannot wait for the next window: a broken install or
+#       update, data loss, a security fix, a crash or a blocker for people using the app, or the
+#       owner asking for it now. REASON is shown in the run's title. When a run is already waiting
+#       for its turn, the request joins that run: it has not read main yet, so it releases
+#       everything main holds when it starts, and one more run behind it would find nothing left.
+#       Otherwise it dispatches Release macOS with no version. The run releases main as the next
+#       version, or ends green at once when main is already released
+#       (.github/workflows/release-macos.yml, scripts/release/release_plan.py). One run cuts each
+#       version. NAME (a session or thread name) is shown in the title too. --wait stays until a
+#       release holds the head of main the request saw, and exits 1 when a run fails. A run can
+#       end green without it (it finished an older release first), so --wait then asks again,
+#       three runs at most. A release takes about 45 minutes, longer behind another, so run
+#       --wait in the background.
+#   bash scripts/release/request-release.sh --scheduled
+#       What the scheduled workflow runs at each window: the same request, with no reason.
+#   There is one channel: a build becomes GitHub's Latest release as soon as its Windows and Linux
+#   files are attached, 20 to 60 minutes after the macOS release
+#   (.github/workflows/release-train.yml, docs/studio/release-train.md). --hotfix PR is accepted
+#   and ignored.
 #   bash scripts/release/request-release.sh --dry-run
 #       Prints what a run dispatched now would decide. Dispatches nothing.
 #   bash scripts/release/request-release.sh --released COMMIT
@@ -31,7 +39,11 @@
 set -euo pipefail
 
 REPO="${RELEASE_REPO:-anton-abyzov/specwithcode}"
-REF=main BY="" COMMIT="" MODE=request WAIT=0
+REF=main BY="" COMMIT="" MODE=request WAIT=0 NOW="" REASON=""
+# The hours (UTC) at which .github/workflows/release-daily.yml releases main, at minute 7.
+# test-release-plan.py fails when the two differ.
+RELEASE_WINDOW_HOURS_UTC="5 11 17 23"
+RELEASE_WINDOW_MINUTE=7
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 die() { printf 'request-release.sh: %s\n' "$*" >&2; exit 1; }
@@ -42,9 +54,17 @@ while [ $# -gt 0 ]; do
     --ref) [ $# -ge 2 ] || die "--ref needs a branch"; REF="$2"; shift ;;
     --released) [ $# -ge 2 ] || die "--released needs a commit"; MODE=released; COMMIT="$2"; shift ;;
     --wait) WAIT=1 ;;
+    --urgent)
+      [ $# -ge 2 ] || die "--urgent needs a reason"
+      REASON="$(printf '%s' "$2" | tr -cd 'A-Za-z0-9 ._@:/-' | sed 's/^ *//; s/ *$//' | cut -c1-60)"
+      [ -n "$REASON" ] || die "--urgent needs a reason in plain words, shown in the run's title"
+      NOW=urgent
+      shift
+      ;;
+    --scheduled) NOW="${NOW:-scheduled}" ;;
     --hotfix)
       [ $# -ge 2 ] || die "--hotfix needs a pull request number"
-      echo "--hotfix does nothing now: every release becomes Latest as soon as it is complete. Requesting a plain release." >&2
+      echo "--hotfix does nothing now: every release becomes Latest as soon as it is complete. Use --urgent \"REASON\" for a release before the next window." >&2
       shift
       ;;
     --dry-run) MODE=dry ;;
@@ -97,6 +117,36 @@ if [ "$MODE" = dry ]; then
   exec python3 -B "$HERE/release_plan.py" plan --repo "$REPO" --branch "$REF"
 fi
 
+# The next scheduled window, as "HH:MM UTC" plus "today" or "tomorrow", and the minutes until it.
+next_window() {
+  local now_h now_m now hour at
+  now_h="$((10#$(date -u +%H)))" now_m="$((10#$(date -u +%M)))"
+  [ -z "${REQUEST_NOW_UTC:-}" ] || { now_h="$((10#${REQUEST_NOW_UTC%%:*}))"; now_m="$((10#${REQUEST_NOW_UTC##*:}))"; }
+  now=$((now_h * 60 + now_m))
+  for hour in $RELEASE_WINDOW_HOURS_UTC; do
+    at=$((hour * 60 + RELEASE_WINDOW_MINUTE))
+    if [ "$at" -gt "$now" ]; then
+      printf '%02d:%02d UTC today, in %d h %d min\n' "$hour" "$RELEASE_WINDOW_MINUTE" $(((at - now) / 60)) $(((at - now) % 60))
+      return 0
+    fi
+  done
+  hour="${RELEASE_WINDOW_HOURS_UTC%% *}"
+  at=$((hour * 60 + RELEASE_WINDOW_MINUTE + 1440))
+  printf '%02d:%02d UTC tomorrow, in %d h %d min\n' "$hour" "$RELEASE_WINDOW_MINUTE" $(((at - now) / 60)) $(((at - now) % 60))
+}
+
+if [ -z "$NOW" ]; then
+  echo "No release was started: $REF is released on a schedule, and yours goes out with everything else merged by then."
+  echo "Next window: $(next_window). Windows: $(for hour in $RELEASE_WINDOW_HOURS_UTC; do printf '%02d:%02d ' "$hour" "$RELEASE_WINDOW_MINUTE"; done)UTC, skipped when $REF is already released."
+  echo "Cannot wait (broken install or update, data loss, security, a crash or a blocker, or the owner asks)? bash scripts/release/request-release.sh --by \"<who>\" --urgent \"<reason>\""
+  echo "Check that your change shipped: bash scripts/release/request-release.sh --released <commit>"
+  if [ "$WAIT" -eq 1 ]; then
+    echo "--wait has nothing to wait for without --urgent: not released yet." >&2
+    exit 2
+  fi
+  exit 0
+fi
+
 # The run that waits for its turn and has not started: no job of it exists yet, so it has not read
 # main. Only a run this helper dispatched, told by the label at the end of its title: a run
 # dispatched by hand may carry stop_after or resume, which the title does not show, and would not
@@ -125,7 +175,13 @@ request() {
   # A label unique to this dispatch, so its run can be found among others dispatched at the same time.
   # Plain characters only: the label goes into the run's title and into the filter that finds it.
   local by label tries=0
-  by="$(printf '%s' "${BY:-$(whoami)@$(hostname -s)}" | tr -cd 'A-Za-z0-9 ._@:/-' | cut -c1-60)"
+  if [ "$NOW" = scheduled ]; then
+    by="${BY:-scheduled}"
+  else
+    by="${BY:-$(whoami)@$(hostname -s)}"
+  fi
+  by="$(printf '%s' "$by" | tr -cd 'A-Za-z0-9 ._@:/-' | cut -c1-60)"
+  [ "$NOW" != urgent ] || by="${by:-someone} urgent: $REASON"
   label="${by:-someone} $(date -u +%H%M%S)-$RANDOM"
   gh workflow run release-macos.yml -R "$REPO" --ref "$REF" -f requested_by="$label" > /dev/null
   while [ -z "$run" ] && [ "$tries" -lt 10 ]; do
