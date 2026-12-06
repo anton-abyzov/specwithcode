@@ -323,6 +323,22 @@ describe("New chat", () => {
     expect(toasts().map((toast) => toast.title)).toEqual(["SpecWithCode on this machine is busy"]);
   });
 
+  it("says nothing when a replaced request fails after its chat folder was opened", async () => {
+    const drafts: Array<(error: Error) => void> = [];
+    fixture.newThread.mockImplementation(
+      () => new Promise((_resolve, reject) => drafts.push(reject)),
+    );
+    const { startNewChat } = useScratchProject();
+    const first = startNewChat(here);
+    await vi.advanceTimersByTimeAsync(100);
+    const second = startNewChat(here);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(drafts).toHaveLength(2);
+    for (const fail of drafts) fail(new Error("SocketReadError: An error occurred during Read"));
+    await expect(Promise.all([first, second])).resolves.toEqual([null, null]);
+    expect(toasts().map((toast) => toast.title)).toEqual(["SpecWithCode on this machine is busy"]);
+  });
+
   it("reads a request the machine never answered as the machine being busy", async () => {
     // The socket still read as connected when the chat was asked for, then dropped.
     fixture.openScratch.mockResolvedValue({

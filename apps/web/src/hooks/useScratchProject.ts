@@ -224,7 +224,9 @@ export function useScratchProject() {
         scopeProjectRef(opened.project.environmentId, opened.project.id),
         { envMode: "local" },
       ).catch((error: unknown) => {
-        reportScratchFailure(NEW_CHAT_FAILED_TITLE, error, { environmentId, startsChat: true });
+        // The handler changes the page itself, so only a newer request silences this one.
+        if (!request.superseded())
+          reportScratchFailure(NEW_CHAT_FAILED_TITLE, error, { environmentId, startsChat: true });
         return null;
       });
     },
