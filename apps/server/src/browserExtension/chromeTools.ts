@@ -10,6 +10,11 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import {
+  classifyDestructiveCloudClick,
+  heldCloudClickMessage,
+} from "@specweave-studio/shared/destructiveCloudAction";
+
+import {
   BrowserRelayError,
   type BrowserRelayHub,
   OTHER_BROWSERS_LAST,
@@ -19,6 +24,7 @@ import {
 import {
   appendChunkScript,
   clearUploadScript,
+  describeTargetScript,
   type ElementTarget,
   domClickScript,
   findFileInputScript,
@@ -430,13 +436,52 @@ export class ChromeTools {
     return found as { x: number; y: number; width: number; height: number };
   }
 
+  /**
+   * Refuses a click that deletes or shuts down a cloud project, account,
+   * billing account, organization, domain or OAuth app, unless the person
+   * allowed that very action on a card (1679). It runs here, on the machine
+   * with the Chrome, so a lent Chrome is held too. A page that cannot be read
+   * is not held: the guard is a net under the rule agents are given, not the rule.
+   */
+  private async holdCloudDelete(
+    profile: RelayProfile,
+    tabId: number,
+    target: ElementTarget,
+    approvedCloudAction: string | undefined,
+  ) {
+    const described = await this.evaluate<{
+      label?: unknown;
+      context?: unknown;
+      url?: unknown;
+    } | null>(profile, tabId, describeTargetScript(target)).catch(() => null);
+    if (
+      described === null ||
+      typeof described !== "object" ||
+      typeof described.label !== "string" ||
+      typeof described.url !== "string"
+    )
+      return;
+    const held = classifyDestructiveCloudClick({
+      url: described.url,
+      label: described.label,
+      context: typeof described.context === "string" ? described.context : "",
+    });
+    if (held === null || held.key === approvedCloudAction) return;
+    throw new BrowserRelayError(
+      "needs_approval",
+      heldCloudClickMessage({ ...held, label: described.label }),
+    );
+  }
+
   async click(
     threadId: string,
     input: ElementTarget & { tabId?: number | undefined; profile?: string | undefined },
+    options: { readonly approvedCloudAction?: string | undefined } = {},
   ) {
     const profile = this.begin(input.profile, threadId, "chrome_click");
     const tabId = await this.useTab(profile, threadId, input.tabId);
     const box = await this.locate(profile, tabId, input);
+    await this.holdCloudDelete(profile, tabId, input, options.approvedCloudAction);
     if (box.width > 0 && box.height > 0) {
       const at = { x: box.x, y: box.y };
       await this.cdp(profile, tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at });

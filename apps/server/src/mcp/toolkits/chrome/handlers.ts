@@ -24,6 +24,7 @@ import {
   OrchestratorMcpFailure,
   type OrchestratorMcpMachineRef,
 } from "@specweave-studio/contracts";
+import { parseHeldCloudClick } from "@specweave-studio/shared/destructiveCloudAction";
 import { teamRulesToolRefusal } from "@specweave-studio/shared/teamRules";
 import { currentTeamRules } from "../../../teamRules/TeamRules.ts";
 import * as Effect from "effect/Effect";
@@ -38,6 +39,7 @@ import { workerClientName } from "../../../fleet/workerGrantMint.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { readCaller } from "../../threadAccess.ts";
+import { settleHeldCloudClick } from "./cloudDeleteApproval.ts";
 import { signInNeeded } from "./signInTool.ts";
 import { ChromeScreenshotToolkit, ChromeStandardToolkit, ChromeToolkit } from "./tools.ts";
 
@@ -124,7 +126,13 @@ const decodeInput = compiled((entry) => Schema.decodeUnknownEffect(entry.input))
 const decodeAnswer = compiled((entry) => Schema.decodeUnknownEffect(entry.success));
 const encodeAnswer = compiled((entry) => Schema.encodeUnknownEffect(entry.success));
 
-const perform = (tools: ChromeTools, threadId: string, action: ChromeToolName, input: never) => {
+const perform = (
+  tools: ChromeTools,
+  threadId: string,
+  action: ChromeToolName,
+  input: never,
+  approvedCloudAction: string | undefined,
+) => {
   switch (action) {
     case "chrome_profiles":
       return tools.profiles(threadId);
@@ -137,7 +145,7 @@ const perform = (tools: ChromeTools, threadId: string, action: ChromeToolName, i
     case "chrome_snapshot":
       return tools.snapshot(threadId, input);
     case "chrome_click":
-      return tools.click(threadId, input);
+      return tools.click(threadId, input, { approvedCloudAction });
     case "chrome_type":
       return tools.type(threadId, input);
     case "chrome_press":
@@ -154,12 +162,17 @@ const perform = (tools: ChromeTools, threadId: string, action: ChromeToolName, i
 };
 
 /** One chrome_* action in this machine's Chrome, as the thread `threadId` names. */
-const runLocal = <N extends ChromeToolName>(threadId: string, action: N, input: unknown) =>
+const runLocal = <N extends ChromeToolName>(
+  threadId: string,
+  action: N,
+  input: unknown,
+  approvedCloudAction?: string | undefined,
+) =>
   Effect.gen(function* () {
     const extension = yield* BrowserExtension.BrowserExtension;
     const tools = toolsFor(extension.hub);
     return (yield* Effect.tryPromise({
-      try: async () => perform(tools, threadId, action, input as never),
+      try: async () => perform(tools, threadId, action, input as never, approvedCloudAction),
       catch: toToolError,
     })) as Answer<N>;
   });
@@ -192,6 +205,7 @@ const forward = <N extends ChromeToolName>(
   action: N,
   input: Record<string, unknown>,
   timeoutMs = REMOTE_TIMEOUT_MS,
+  approvedCloudAction?: string | undefined,
 ) =>
   Effect.gen(function* () {
     const workers = yield* RemoteWorkers.RemoteWorkers;
@@ -208,7 +222,12 @@ const forward = <N extends ChromeToolName>(
       .proxy({
         machine,
         tool: "chrome_peer",
-        arguments: { action, input: withoutMachine(input), caller },
+        arguments: {
+          action,
+          input: withoutMachine(input),
+          caller,
+          ...(approvedCloudAction === undefined ? {} : { approvedCloudAction }),
+        },
         timeoutMs,
       })
       .pipe(
@@ -424,6 +443,40 @@ const run = <N extends ChromeToolName>(action: N, input: Record<string, unknown>
       return yield* runLocal(threadId, action, input);
     }
     const target = yield* route(threadId, named);
+    if (action === "chrome_click") {
+      // A click that would delete or shut down a cloud project or account is
+      // refused by the machine with the Chrome until the person allowed it on
+      // a card in this thread (1679). The approval is read here, from the
+      // thread's own cards, and never from the agent's arguments.
+      const click = (approved?: string) =>
+        Effect.gen(function* () {
+          if (target.kind === "local") return yield* runLocal(threadId, action, input, approved);
+          return yield* forward(
+            target.machine,
+            threadId,
+            action,
+            input,
+            REMOTE_TIMEOUT_MS,
+            approved,
+          );
+        });
+      return yield* click().pipe(
+        Effect.catch((error) =>
+          Effect.gen(function* () {
+            const held = parseHeldCloudClick(
+              isChromeFailure(error) ? error.reason : isFleetFailure(error) ? error.message : "",
+            );
+            if (held === null) return yield* error;
+            yield* settleHeldCloudClick(
+              scope,
+              held,
+              target.kind === "remote" ? target.machine.label : undefined,
+            );
+            return yield* click(held.key);
+          }),
+        ),
+      );
+    }
     if (target.kind === "local") return yield* runLocal(threadId, action, input);
     if (!target.remembered || !movable(action, input))
       return yield* forward(target.machine, threadId, action, input);
@@ -518,7 +571,9 @@ const peer = (payload: ChromePeerInput) =>
           await extension.hub.stopThreadsWithPrefix(`peer:${payload.caller.environmentId}:`);
       }),
     );
-    const result = yield* runLocal(key, payload.action, input).pipe(Effect.ensuring(stillAllowed));
+    const result = yield* runLocal(key, payload.action, input, payload.approvedCloudAction).pipe(
+      Effect.ensuring(stillAllowed),
+    );
     if (
       payload.action === "chrome_screenshot" &&
       (result as Answer<"chrome_screenshot">).screenshot.data.length > MAX_PEER_SCREENSHOT_CHARS

@@ -4,6 +4,10 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    "./destructiveCloudAction": {
+      "types": "./src/destructiveCloudAction.ts",
+      "import": "./src/destructiveCloudAction.ts"
+    },
     "./systemSettingsLinks": {
       "types": "./src/systemSettingsLinks.ts",
       "import": "./src/systemSettingsLinks.ts"

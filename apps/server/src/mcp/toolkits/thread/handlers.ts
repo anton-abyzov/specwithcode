@@ -40,6 +40,7 @@ import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { isProjectActionRequestId } from "../../../project/projectActionRequestId.ts";
 import { mcpCallerProvenance } from "../../../orchestration-v2/CardAnswerGate.ts";
+import { isCloudDeleteRequestId } from "../chrome/cloudDeleteApproval.ts";
 import { isGmailSendRequestId } from "../google/sendApproval.ts";
 import {
   assertAccountInGrant,
@@ -428,6 +429,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       if (
         isProjectActionRequestId(input.requestId) ||
         isGmailSendRequestId(input.requestId) ||
+        isCloudDeleteRequestId(input.requestId) ||
         target.runtimeRequests.some(
           (request) => request.id === input.requestId && request.kind === "mcp-elicitation",
         )
