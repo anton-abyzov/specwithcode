@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The "Concise · Folded steps" button in a thread's header is now one icon, the same in worker threads, the coordinator and chats. Hover it to read both settings with their current values and what each does ("Agent replies in this project: Concise" and "Conversation shows: Folded steps"); click it for the same choices as before. Before, the two names sat side by side in the header with nothing saying what either meant, and took room from the thread's title.
+
 - After a task you asked for finishes, a quiet notice asks: "Did this help? A GitHub star helps other developers find SpecWithCode." It shows once: your next message, another thread or a reload ends it for good, and so do **Star on GitHub**, **Not now** and the close button. It stays away while anything runs or waits for you, after a failed or stopped run, at a usage limit, and in coordinator, personal assistant and automated threads. Translated in every app language.
 
 - Native Codex sign-ins show the speed tiers each model offers in the thread options and in Settings > Models. GPT-6.2 Sol offers Ultrafast. GPT-6.2 Astra offers Fast. Delegated work can use a saved track speed or an explicitly requested tier.

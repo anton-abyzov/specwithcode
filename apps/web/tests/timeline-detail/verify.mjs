@@ -71,9 +71,8 @@ async function expectLevel(page, label, level, { own = false } = {}) {
   NodeAssert.equal(await trigger.getAttribute("data-timeline-detail-own"), own ? "true" : null);
   NodeAssert.equal(await trigger.getAttribute("data-timeline-detail"), level, label);
   NodeAssert.equal(await main.getAttribute("data-detail"), level, label);
-  // Without a project the trigger names what the timeline shows.
-  const levelName = trigger.locator("[data-timeline-detail-label]");
-  NodeAssert.equal(await levelName.innerText(), name, `${label}: level not named`);
+  // The trigger is an icon; its name above carries the level.
+  NodeAssert.equal((await trigger.innerText()).trim(), "", `${label}: trigger has text`);
   await inHeaderCorner(page, label);
   // Let the list settle after the rows change.
   await page.waitForTimeout(400);
@@ -262,16 +261,34 @@ try {
       await page.keyboard.press("ControlOrMeta+Alt+KeyO");
       await expectLevel(page, `${width}-${theme}-cycle`, "normal");
       row.cyclesBackToNormal = true;
-      // In a project the same menu holds the reply style; a phone-width header keeps
-      // the level and leaves the style to the menu and the button's name.
+      // In a project the same menu holds the reply style; the trigger stays an icon and
+      // its tooltip names both settings with their current values.
       await page.goto(`${origin}/?theme=${theme}&project=1`);
       await page.locator("main").waitFor();
       const trigger = page.locator("[data-timeline-detail]");
       NodeAssert.equal(
         (await trigger.innerText()).trim(),
-        wide ? "Concise · Folded steps" : "Folded steps",
-        `${width}-${theme}-project: trigger`,
+        "",
+        `${width}-${theme}-project: trigger has text`,
       );
+      NodeAssert.equal(
+        await trigger.getAttribute("aria-label"),
+        "Agent replies: Concise. Show: Folded steps",
+      );
+      await trigger.focus();
+      const tip = page.locator("[data-timeline-detail-tooltip]");
+      await tip.waitFor();
+      const tipText = await tip.innerText();
+      for (const line of [
+        "Agent replies in this project: Concise",
+        "Lead with the result in a few plain sentences",
+        "Conversation shows: Folded steps",
+        "Fold finished turns and tool groups",
+        "Next level: ",
+      ])
+        NodeAssert.ok(tipText.includes(line), `${width}-${theme}-project: tooltip lacks "${line}"`);
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: shot("tooltip-project") });
       await openMenu(page);
       await menuFits(page, `${width}-${theme}-project`);
       await page.getByRole("menuitemradio", { name: /^Detailed/ }).waitFor();
@@ -292,7 +309,6 @@ try {
         await page.getByRole("menuitemradio", { name: /^This thread/ }).click();
         await page.keyboard.press("Escape");
         await page.setViewportSize({ width: 360, height });
-        await page.locator("[data-timeline-detail-label]").waitFor({ state: "hidden" });
         NodeAssert.equal(await trigger.getAttribute("data-timeline-detail-own"), "true");
         NodeAssert.equal(
           await trigger.getAttribute("aria-label"),

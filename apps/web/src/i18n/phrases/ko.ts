@@ -3471,6 +3471,9 @@ export const ko: PhraseCatalog = {
   "Merge this conversation back into its source": "이 대화를 원래 대화로 다시 병합",
   "Stop {childNoun}": "{childNoun} 중지",
   "Agent replies in this project": "이 프로젝트의 에이전트 답장",
+  "Lead with the result in a few plain sentences": "결과부터 짧고 쉬운 문장으로 전달",
+  "Explain the steps behind the result": "결과에 이르는 단계를 설명",
+  "This project's checkouts use different styles": "이 프로젝트의 체크아웃마다 스타일이 다릅니다",
   "This connection cannot change project settings.":
     "이 연결로는 프로젝트 설정을 변경할 수 없습니다.",
   "Conversation shows": "대화에 표시",
