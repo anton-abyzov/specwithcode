@@ -148,8 +148,16 @@ const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A,
       Effect.gen(function* () {
         const { caller, projection } = yield* readThread(params.threadId);
         yield* assertPersonalChatBoundary(caller?.projectId, projection.thread.projectId);
-        // A narrow-mode worker drives no thread but its own (1687 AC-05).
-        if (caller !== undefined && projection.thread.id !== caller.id)
+        // A narrow-mode worker drives no thread but its own (1687 AC-05); its
+        // own delegate_task children stay writable so it can settle them.
+        if (
+          caller !== undefined &&
+          projection.thread.id !== caller.id &&
+          !(
+            projection.thread.lineage?.parentThreadId === caller.id &&
+            projection.thread.lineage.relationshipToParent === "subagent"
+          )
+        )
           yield* refuseNarrowWorkerThreadControl(caller);
         return yield* handle(params);
       }),

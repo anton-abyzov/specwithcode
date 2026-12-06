@@ -103,6 +103,11 @@ describe("Claude no-shell hooks", () => {
     NodeFS.symlinkSync(NodePath.join(outsideDir, "not-yet.txt"), NodePath.join(real, "dangling"));
     NodeFS.symlinkSync(NodePath.join(real, "loop-b"), NodePath.join(real, "loop-a"));
     NodeFS.symlinkSync(NodePath.join(real, "loop-a"), NodePath.join(real, "loop-b"));
+    // A dangling *relative* link reached through a symlinked directory: POSIX
+    // resolves outlink first, so ../pwn.txt lands beside outsideDir, outside.
+    NodeFS.mkdirSync(NodePath.join(real, "sub"));
+    NodeFS.symlinkSync(outsideDir, NodePath.join(real, "sub", "outlink"));
+    NodeFS.symlinkSync("../pwn.txt", NodePath.join(outsideDir, "dangling-rel"));
     try {
       const { call } = (function () {
         const hooks = makeNoShellHooks(alias).install(undefined);
@@ -125,6 +130,14 @@ describe("Claude no-shell hooks", () => {
       expect(denied(await call(preToolUse("Write", { file_path: `${real}/dangling` })))).toBe(true);
       // A symlink loop fails closed.
       expect(denied(await call(preToolUse("Write", { file_path: `${real}/loop-a` })))).toBe(true);
+      // The dangling relative link behind the symlinked directory is denied:
+      // its ".." must apply to the link's real parent, not its lexical one.
+      expect(
+        denied(await call(preToolUse("Write", { file_path: `${alias}/sub/outlink/dangling-rel` }))),
+      ).toBe(true);
+      expect(
+        denied(await call(preToolUse("Write", { file_path: `${real}/sub/outlink/dangling-rel` }))),
+      ).toBe(true);
     } finally {
       NodeFS.rmSync(alias, { force: true });
       NodeFS.rmSync(real, { recursive: true, force: true });

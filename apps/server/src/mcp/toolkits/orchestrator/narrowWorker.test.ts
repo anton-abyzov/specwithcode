@@ -1,0 +1,88 @@
+import { describe, expect, it } from "@effect/vitest";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@specweave-studio/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import { NARROW_WORKER_THREADS_MESSAGE } from "../../../project/assistantAccess.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as McpToolAccess from "../../McpToolAccess.ts";
+import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
+import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
+import * as Handlers from "./handlers.ts";
+import { OrchestratorToolkit } from "./tools.ts";
+
+// A Percy narrow-mode worker must not reshape or fire routines, whose runs
+// are conversation-classified threads holding the tools it was refused
+// (1687 AC-05). Review round 2 showed update_scheduled_task unguarded.
+describe("scheduled-task tools refuse a narrow-mode worker", () => {
+  const callerId = ThreadId.make("narrow-worker");
+  const percy = ProjectId.make("project-percy");
+  const provider = ProviderInstanceId.make("codex");
+
+  const services = Layer.mergeAll(
+    Layer.succeed(McpInvocationContext.McpInvocationContext, {
+      environmentId: EnvironmentId.make("test"),
+      requestNamespace: "test",
+      issuedAt: 1,
+      capabilities: new Set(["orchestration" as const]),
+      client: undefined,
+      thread: { threadId: callerId, providerInstanceId: provider, providerSessionId: "test" },
+    }),
+    Layer.mock(ThreadManagement.ThreadManagementService)({
+      getThreadShell: (id) =>
+        Effect.succeed({
+          ...liveThreadShell(id),
+          projectId: percy,
+          creationSource: "mcp" as const,
+          lineage: {
+            rootThreadId: id,
+            parentThreadId: ThreadId.make("conversation"),
+            relationshipToParent: "subagent" as const,
+          },
+        }),
+    }),
+    Layer.mock(ProjectService.ProjectService)({
+      getById: () =>
+        Effect.succeed(
+          Option.some({
+            workspaceSettings: { kind: "personal", narrowConversations: true },
+          } as never),
+        ),
+    }),
+    Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({
+      updateScheduledTask: () => Effect.die("Narrow worker reached updateScheduledTask"),
+      deleteScheduledTask: () => Effect.die("Narrow worker reached deleteScheduledTask"),
+      continueAllThreads: () => Effect.die("Narrow worker reached continueAllThreads"),
+    }),
+  );
+
+  const cases = [
+    ["update_scheduled_task", { scheduledTaskId: "task-1", enabled: true }],
+    ["delete_scheduled_task", { scheduledTaskId: "task-1" }],
+    ["studio_threads_continue_all", {}],
+  ] as const;
+
+  for (const [tool, input] of cases) {
+    it.effect(`${tool} refuses before reaching the service`, () =>
+      Effect.gen(function* () {
+        const toolkit = yield* OrchestratorToolkit.pipe(
+          Effect.provide(McpToolAccess.HandlersLayer.layer(Handlers.layer)),
+        );
+        const output = yield* toolkit
+          .handle(tool, input as never)
+          .pipe(Stream.unwrap, Stream.runCollect);
+        const result = Array.from(output).at(-1)?.result as { code?: string; message?: string };
+        expect(result.code).toBe("capability_denied");
+        expect(result.message).toContain(NARROW_WORKER_THREADS_MESSAGE);
+      }).pipe(Effect.provide(services)),
+    );
+  }
+});

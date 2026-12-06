@@ -208,6 +208,8 @@ const handlers = {
   ),
   update_scheduled_task: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
+      // A routine's runs are conversation-classified threads (1687 AC-05).
+      yield* refuseNarrowWorkerThreadControl((yield* loadCaller()).caller);
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       return yield* service.updateScheduledTask(scope, input);
@@ -215,6 +217,8 @@ const handlers = {
   ),
   delete_scheduled_task: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
+      // A routine's runs are conversation-classified threads (1687 AC-05).
+      yield* refuseNarrowWorkerThreadControl((yield* loadCaller()).caller);
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       return yield* service.deleteScheduledTask(scope, input);
@@ -409,6 +413,8 @@ const handlers = {
   ),
   studio_threads_continue_all: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
+      // Continuing other threads is thread control (1687 AC-05).
+      yield* refuseNarrowWorkerThreadControl((yield* loadCaller()).caller);
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       return yield* service.continueAllThreads(scope, input);

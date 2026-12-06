@@ -54,11 +54,16 @@ function canonicalize(absolute: string, hops: number = 0): string {
       } catch {
         // Not present at all: keep walking to the parent.
       }
-      if (linkTarget !== null)
+      if (linkTarget !== null) {
+        // The parent may itself be a symlink: canonicalize it first, or a
+        // relative target's ".." would collapse the link's name lexically
+        // and misplace the result inside the root.
+        const linkParent = canonicalize(nodePath.dirname(base), hops + 1);
         return canonicalize(
-          nodePath.join(nodePath.resolve(nodePath.dirname(base), linkTarget), ...tail),
+          nodePath.join(nodePath.resolve(linkParent, linkTarget), ...tail),
           hops + 1,
         );
+      }
       const parent = nodePath.dirname(base);
       if (parent === base) return nodePath.join(base, ...tail);
       tail.unshift(nodePath.basename(base));
