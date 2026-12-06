@@ -1,9 +1,12 @@
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import * as DateTime from "effect/DateTime";
+
+import { derivePhysicalProjectKey } from "../logicalProject";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   currentNeedsYouKey,
+  displayedProjectCoordinator,
   markRaised,
   needsYouThreads,
   needsYouWaitingSince,
@@ -365,12 +368,24 @@ describe("nested subagents fold into the thread a pane shows them in", () => {
   it("moves on after the pane rewrites the link to the host", () => {
     const waiting = build([coordinator, worker, nested, other]);
     expect(nextNeedsYouKey(waiting, null)).toBe("host-a:worker");
-    // The pane now names the worker; the next press moves on, then wraps.
-    expect(nextNeedsYouKey(waiting, "host-a:worker")).toBe("host-a:other");
+    // The press opened it and the pane now names the worker: the next press moves on.
+    expect(nextNeedsYouKey(waiting, "host-a:worker", "host-a:worker")).toBe("host-a:other");
     // A thread page that kept the subagent's own id moves on too.
     expect(nextNeedsYouKey(waiting, "host-a:nested")).toBe("host-a:other");
     // Alone, it says nothing else needs you instead of opening itself again.
-    expect(nextNeedsYouKey(build([coordinator, worker, nested]), "host-a:worker")).toBeNull();
+    const alone = build([coordinator, worker, nested]);
+    expect(nextNeedsYouKey(alone, "host-a:worker", "host-a:worker")).toBeNull();
+  });
+
+  it("opens the folded ask when the person is already on its host", () => {
+    const waiting = build([coordinator, worker, nested, other]);
+    // On the worker by hand, its subagent's question is not on screen yet.
+    expect(nextNeedsYouKey(waiting, "host-a:worker")).toBe("host-a:worker");
+    expect(nextNeedsYouKey(waiting, "host-a:worker", "host-a:other")).toBe("host-a:worker");
+    // A host that asks itself is already on screen: the press moves on.
+    const askingWorker = asking("worker", "09:30:00", subagentOf("project-coordinator:p"));
+    const hostAsks = build([coordinator, askingWorker, nested, other]);
+    expect(nextNeedsYouKey(hostAsks, "host-a:worker")).toBe("host-a:other");
   });
 
   it("opens the host when the host asks too, waiting since the oldest ask", () => {
@@ -394,5 +409,79 @@ describe("nested subagents fold into the thread a pane shows them in", () => {
     const launchers = new Map([[JSON.stringify(["host-b", "worker"]), "host-a"]]);
     expect(nextNeedsYouKey(markRaised(waiting, raises, launchers), null)).toBe("host-b:worker");
     expect(nextNeedsYouKey(markRaised(waiting, raises, new Map()), null)).toBeNull();
+  });
+});
+
+describe("displayedProjectCoordinator", () => {
+  const online = (environmentId: string) => ({ environmentId, connection: { phase: "connected" } });
+  const member = (environmentId: string, id: string, workspaceRoot: string | null = null) =>
+    ({ environmentId, id, workspaceRoot, workspaceSettings: null }) as never;
+  const a = member("host-a", "pa", "/src/app");
+  const b = member("host-b", "pb", "/src/app");
+  const groups = [{ projectKey: "logical:app", memberProjects: [a, b] }];
+  const base = {
+    groups,
+    projectKey: "logical:app" as string | null,
+    checkoutKey: null as string | null,
+    savedMachines: { "logical:app": "host-b:pb" } as Record<string, string>,
+    projects: [a, b],
+    environments: [online("host-a"), online("host-b")],
+    unreachable: new Set<string>(),
+    checkoutProjectsLive: true,
+    savedProjectsLive: true,
+    primaryEnvironmentId: "host-a",
+    ownSeat: () => null,
+  };
+
+  it("reads the coordinator of the checkout the page shows", () => {
+    expect(displayedProjectCoordinator(base)).toEqual({
+      environmentId: "host-b",
+      coordinatorThreadId: "project-coordinator:pb",
+    });
+    expect(displayedProjectCoordinator({ ...base, checkoutKey: "host-a:pa" })?.environmentId).toBe(
+      "host-a",
+    );
+    expect(displayedProjectCoordinator({ ...base, projectKey: null })).toBeNull();
+  });
+
+  it("falls back as the page does when the link names a checkout its machine dropped", () => {
+    expect(
+      displayedProjectCoordinator({ ...base, checkoutKey: "host-a:gone" })?.environmentId,
+    ).toBe("host-b");
+  });
+
+  it("finds the group by a checkout's own key, as the project route does", () => {
+    const physicalKey = derivePhysicalProjectKey(a);
+    expect(physicalKey).not.toBe("logical:app");
+    expect(
+      displayedProjectCoordinator({ ...base, projectKey: physicalKey, savedMachines: {} }),
+    ).toEqual({ environmentId: "host-a", coordinatorThreadId: "project-coordinator:pa" });
+    expect(displayedProjectCoordinator({ ...base, projectKey: "no-such-key" })).toBeNull();
+  });
+
+  it("reads no coordinator on a page that shows an unloaded machine's error", () => {
+    const linked = {
+      environmentId: "host-a",
+      id: "pa",
+      workspaceRoot: null,
+      workspaceSettings: {
+        logicalProject: {
+          id: "logical:one",
+          title: "One",
+          coordinatorId: "c",
+          members: [{ environmentId: "host-far", projectId: "pf", coordinatorThreadId: "t" }],
+        },
+      },
+    } as never;
+    expect(
+      displayedProjectCoordinator({
+        ...base,
+        groups: [{ projectKey: "logical:one", memberProjects: [linked] }],
+        projectKey: "logical:one",
+        projects: [linked],
+        savedMachines: { "logical:one": "host-far:pf" },
+        savedProjectsLive: false,
+      }),
+    ).toBeNull();
   });
 });

@@ -6,10 +6,23 @@ import {
   observeProjectThread,
   subagentQuestionWait,
 } from "@specweave-studio/client-runtime/state/projectAttention";
-import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
+import type {
+  EnvironmentProject,
+  EnvironmentThreadShell,
+} from "@specweave-studio/client-runtime/state/shell";
 
+import { findProjectGroup } from "./findProjectGroup";
+import {
+  resolveProjectPageCheckout,
+  type CoordinatorMachineMember,
+} from "./projectCoordinatorMachine";
 import { compareByActivity } from "./shellModel";
 import { isNestedSubagentThread, subagentHostThread } from "./threadSubagents";
+
+interface ProjectGroupLike {
+  readonly projectKey: string;
+  readonly memberProjects: ReadonlyArray<EnvironmentProject>;
+}
 
 /** A thread under Needs you, given in the sidebar's own order. */
 export interface NeedsYouCandidate {
@@ -140,6 +153,8 @@ export interface WaitingThread extends NeedsYouCandidate {
   readonly host: EnvironmentThreadShell;
   /** Every thread key this item stands for: the host and the nested subagents folded into it. */
   readonly aliases: readonly string[];
+  /** The key of `thread`, when it differs from the item's own (a folded subagent's ask). */
+  readonly opensKey?: string;
 }
 
 const threadKey = (thread: { readonly environmentId: string; readonly id: string }) =>
@@ -220,6 +235,7 @@ export function needsYouThreads(input: {
     thread: group.open,
     host: group.host,
     aliases: [...new Set(group.aliases)],
+    ...(group.open === group.host ? {} : { opensKey: threadKey(group.open) }),
   }));
 }
 
@@ -264,17 +280,24 @@ export function orderNeedsYou<C extends NeedsYouCandidate>(
 }
 
 /**
- * The thread `thread.nextNeedsYou` opens. From a thread outside the order it
+ * The item `thread.nextNeedsYou` opens. From a thread outside the order it
  * opens the first; from one inside it, the next, wrapping to the first, so
  * pressing again walks every waiting thread once. Null when nothing else needs
  * the person.
+ *
+ * An item folded under its host is the current one on its host and on its
+ * subagent. On the host, its ask is not on screen until the subagent is opened:
+ * unless the last press opened this very item (the pane then moved the link to
+ * the host), the press opens it instead of moving on.
  */
 export function nextNeedsYouKey(
-  candidates: ReadonlyArray<NeedsYouCandidate & { readonly aliases?: readonly string[] }>,
+  candidates: ReadonlyArray<
+    NeedsYouCandidate & { readonly aliases?: readonly string[]; readonly opensKey?: string }
+  >,
   currentKey: string | null,
+  lastOpenedKey: string | null = null,
 ): string | null {
   const ordered = orderNeedsYou(candidates);
-  // The open thread may be a subagent folded into an item, or that item's host.
   const index =
     currentKey === null
       ? -1
@@ -282,6 +305,57 @@ export function nextNeedsYouKey(
           (entry) => entry.key === currentKey || (entry.aliases?.includes(currentKey) ?? false),
         );
   if (index === -1) return ordered[0]?.key ?? null;
+  const current = ordered[index]!;
+  if (
+    current.opensKey !== undefined &&
+    currentKey !== current.opensKey &&
+    lastOpenedKey !== current.key
+  )
+    return current.key;
   if (ordered.length === 1) return null;
   return ordered[(index + 1) % ordered.length]!.key;
+}
+
+/**
+ * The coordinator a project page shows, as `ProjectWorkspace` renders it
+ * (findProjectGroup, then resolveProjectPageCheckout); null off a project
+ * page, for a key no group answers, and for a page that shows an error (a
+ * linked machine this device never loaded, a saved machine that is gone).
+ */
+export function displayedProjectCoordinator<G extends ProjectGroupLike>(input: {
+  readonly groups: ReadonlyArray<G>;
+  readonly projectKey: string | null;
+  readonly checkoutKey: string | null;
+  readonly savedMachines: Readonly<Record<string, string>> | undefined;
+  readonly projects: ReadonlyArray<{ readonly environmentId: string; readonly id: string }>;
+  readonly environments: Parameters<typeof resolveProjectPageCheckout>[0]["environments"];
+  readonly unreachable: ReadonlySet<string>;
+  readonly checkoutProjectsLive: boolean;
+  readonly savedProjectsLive: boolean;
+  readonly primaryEnvironmentId: string | null;
+  readonly ownSeat: (members: G["memberProjects"]) => CoordinatorMachineMember | null | undefined;
+}): { readonly environmentId: string; readonly coordinatorThreadId: string } | null {
+  if (input.projectKey === null) return null;
+  const group = findProjectGroup(input.groups, input.projectKey);
+  if (!group) return null;
+  const members = group.memberProjects;
+  const { view, unknownRef } = resolveProjectPageCheckout({
+    projectKey: group.projectKey,
+    members,
+    checkoutKey: input.checkoutKey,
+    savedChoice: input.savedMachines?.[group.projectKey],
+    projects: input.projects,
+    environments: input.environments,
+    unreachable: input.unreachable,
+    checkoutProjectsLive: input.checkoutProjectsLive,
+    savedProjectsLive: input.savedProjectsLive,
+    primaryEnvironmentId: input.primaryEnvironmentId,
+    ownSeat: input.ownSeat(members),
+  });
+  if (unknownRef || !view.member) return null;
+  return {
+    environmentId: view.member.environmentId,
+    coordinatorThreadId:
+      view.member.workspaceSettings?.coordinatorThreadId ?? `project-coordinator:${view.member.id}`,
+  };
 }

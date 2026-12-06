@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useParams, useSearch } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { isElectron } from "../env";
@@ -22,27 +22,22 @@ import { primaryServerKeybindingsAtom } from "../state/server";
 import { useAttentionRaise } from "../studio/attentionRaise";
 import {
   currentNeedsYouKey,
+  displayedProjectCoordinator,
   markRaised,
   needsYouThreads,
   nextNeedsYouKey,
 } from "../studio/nextNeedsYou";
 import { threadsVisibleWithAide } from "../studio/personalAssistant";
 import { findProjectGroup } from "../studio/findProjectGroup";
-import {
-  checkoutKeyEnvironmentId,
-  resolveProjectPageCheckout,
-} from "../studio/projectCoordinatorMachine";
+import { checkoutKeyEnvironmentId } from "../studio/projectCoordinatorMachine";
 import {
   archivedMemberKeys,
   automatedMemberKeys,
   type ScratchRootLookup,
 } from "../studio/projectListVisibility";
 import { parseProjectWorkspaceSearch } from "../studio/projectPaneThreads";
-import {
-  currentRemoteWorkerLaunchers,
-  usePublishRemoteWorkerLaunchers,
-} from "../studio/remoteWorkerLaunchers";
-import { useAttentionMembers } from "../studio/useProjectAttention";
+import { useAppRemoteWorkerLaunchers } from "../studio/appRemoteWorkerLaunchers";
+import { currentRemoteWorkerLaunchers } from "../studio/remoteWorkerLaunchers";
 import { useUnreachableHosts } from "../studio/unreachableHosts";
 import { resolveThreadRouteRef } from "../threadRoutes";
 import { useSettingsProjectGroups } from "./settings/useSettingsProjectGroups";
@@ -120,8 +115,7 @@ export function NextNeedsYouShortcut() {
   // the one always-present reader of who launched each remote worker. It reads every
   // active checkout's remote workers; the poll per checkout is one shared atom, so a
   // checkout the sidebar or Overview also reads is polled once.
-  const attentionMembers = useAttentionMembers(activeMembers.active);
-  usePublishRemoteWorkerLaunchers("app", attentionMembers);
+  useAppRemoteWorkerLaunchers(activeMembers.active);
 
   // The checkout a project page displays, by the rules ProjectWorkspace renders by.
   const [paneThread, paneThreadEnvironment, routeCheckoutKey] = JSON.parse(paneSearch) as [
@@ -141,40 +135,34 @@ export function NextNeedsYouShortcut() {
   const savedProjectsLive = useEnvironmentShellLive(
     savedChoice ? checkoutKeyEnvironmentId(savedChoice) : null,
   );
-  const displayedCheckout = useMemo(() => {
-    if (!pageGroup) return null;
-    const members = pageGroup.memberProjects;
-    const { view, unknownRef } = resolveProjectPageCheckout({
-      projectKey: pageGroup.projectKey,
-      members,
-      checkoutKey: routeCheckoutKey,
-      savedChoice,
-      projects,
-      environments,
-      unreachable,
+  const displayedCheckout = useMemo(
+    () =>
+      displayedProjectCoordinator({
+        groups: projectGroups,
+        projectKey,
+        checkoutKey: routeCheckoutKey,
+        savedMachines,
+        projects,
+        environments,
+        unreachable,
+        checkoutProjectsLive,
+        savedProjectsLive,
+        primaryEnvironmentId,
+        ownSeat: (members) => ownSeatOfLinkedAssistant(members, primaryEnvironmentId),
+      }),
+    [
       checkoutProjectsLive,
-      savedProjectsLive,
+      environments,
       primaryEnvironmentId,
-      ownSeat: ownSeatOfLinkedAssistant(members, primaryEnvironmentId),
-    });
-    // A page that shows an error instead of a coordinator shows no thread.
-    if (unknownRef || !view.member) return null;
-    return {
-      environmentId: view.member.environmentId,
-      coordinatorThreadId: coordinatorOf(view.member),
-    };
-  }, [
-    checkoutProjectsLive,
-    coordinatorOf,
-    environments,
-    pageGroup,
-    primaryEnvironmentId,
-    projects,
-    routeCheckoutKey,
-    savedChoice,
-    savedProjectsLive,
-    unreachable,
-  ]);
+      projectGroups,
+      projectKey,
+      projects,
+      routeCheckoutKey,
+      savedMachines,
+      savedProjectsLive,
+      unreachable,
+    ],
+  );
 
   const waiting = useMemo(
     () =>
@@ -191,6 +179,9 @@ export function NextNeedsYouShortcut() {
       }),
     [activeMembers, aideEnabled, allThreads, coordinatorOf, unreachable],
   );
+
+  // The item the last press opened: a folded subagent's pane moves the link to its host.
+  const lastOpened = useRef<string | null>(null);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -224,9 +215,10 @@ export function NextNeedsYouShortcut() {
       });
       // Match the Needs you count: an item another machine's app raises is not this
       // window's. Workers another machine's coordinator launched belong to it; the
-      // launchers are read now, as the sidebar and Overview last published them.
+      // launchers are read now, as this app's own reader last published them.
       const candidates = markRaised(waiting, raises, currentRemoteWorkerLaunchers());
-      const targetKey = nextNeedsYouKey(candidates, currentKey);
+      const targetKey = nextNeedsYouKey(candidates, currentKey, lastOpened.current);
+      lastOpened.current = targetKey;
       const target = waiting.find((entry) => entry.key === targetKey)?.thread;
       if (!target) {
         toastManager.add(
