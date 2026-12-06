@@ -72,6 +72,10 @@ public final class VoiceTalk {
   /// falls back to built-in and this is what is said first (1690 AC-04).
   private func engineNotice() async -> String? {
     guard settings.engine == .gptLive else { return nil }
+    // The computer said GPT-Live is not ready: say why without trying it.
+    guard settings.gptLiveReady else {
+      return VoiceEngineResolver.resolve(chosen: .gptLive, liveProblem: settings.status.gptLiveProblem ?? .unsupported).notice
+    }
     var problem: LiveUnavailable?
     do {
       _ = try await liveTransport.start(LiveSessionRequest(turnId: UUID().uuidString.lowercased(), locale: Locale.current.identifier))

@@ -313,10 +313,10 @@ private struct MachineDefaultsCard: View {
 /// what GPT-Live sends where, this month's spend and the locked-phone switch.
 struct VoiceSettingsCard: View {
   @State private var settings = VoiceSettings.shared
-  var spend: VoiceSpend?
+  var source: (any VoiceStatusSource)?
 
   var body: some View {
-    GroupedCard(label: "Voice", footer: VoiceSettings.gptLiveReady ? VoiceSettings.consentLine : "\(VoiceSettings.consentLine) \(VoiceSettings.notYetLine)") {
+    GroupedCard(label: "Voice", footer: settings.gptLiveReady && settings.lockedPhoneReady ? VoiceSettings.consentLine : "\(VoiceSettings.consentLine) \(VoiceSettings.notYetLine)") {
       WeaveRow("Engine", stacksTrailing: true) {
         WeaveRowSymbol("waveform")
       } trailing: {
@@ -336,20 +336,21 @@ struct VoiceSettingsCard: View {
           .frame(minHeight: WeaveSize.minTap)
           .contentShape(Rectangle())
         }
-        .disabled(!VoiceSettings.gptLiveReady)
+        .disabled(!settings.gptLiveReady)
         .accessibilityLabel("Voice engine, \(settings.engine.label)")
         .accessibilityIdentifier("settings.voice.engine")
       }
-      WeaveRow("GPT-Live spend", subtitle: spend?.label ?? VoiceSettings.noSpend, symbol: "dollarsign.circle")
+      WeaveRow("GPT-Live spend", subtitle: settings.spend?.label ?? VoiceSettings.noSpend, symbol: "dollarsign.circle")
         .accessibilityIdentifier("settings.voice.spend")
       WeaveToggleRow(
         "Talk while locked",
         subtitle: VoiceSettings.lockedSubtitle,
         symbol: "lock",
-        isOn: VoiceSettings.lockedPhoneReady ? $settings.worksWhenLocked : .constant(false)
+        isOn: settings.lockedPhoneReady ? $settings.worksWhenLocked : .constant(false)
       )
-      .disabled(!VoiceSettings.lockedPhoneReady)
+      .disabled(!settings.lockedPhoneReady)
       .accessibilityIdentifier("settings.voice.locked")
     }
+    .task { await settings.refresh(from: source) }
   }
 }

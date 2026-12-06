@@ -36,4 +36,37 @@ import Testing
     #expect(VoiceSettings.consentLine.contains("OpenAI"))
     #expect(VoiceSettings.consentLine.contains("your own OpenAI key"))
   }
+
+  @Test func readyFlagsFollowTheComputer() async {
+    let settings = VoiceSettings(defaults: defaults())
+    #expect(!settings.gptLiveReady && !settings.lockedPhoneReady, "Nothing is ready before the computer says so")
+    settings.engine = .gptLive
+    #expect(settings.effectiveEngine == .builtIn)
+    let mac = FixedStatus(VoiceStatus(gptLiveReady: true, lockedPhoneReady: true, spend: VoiceSpend(usedCents: 300, limitCents: 2000)))
+    await settings.refresh(from: mac)
+    #expect(settings.gptLiveReady && settings.lockedPhoneReady)
+    #expect(settings.effectiveEngine == .gptLive)
+    #expect(settings.spend?.label == "$3.00 of $20.00 this month")
+  }
+
+  @Test func lockedPhoneTurnsOffWhenTheComputerCanNoLongerMintTheKey() async {
+    let settings = VoiceSettings(defaults: defaults())
+    settings.apply(VoiceStatus(gptLiveReady: false, lockedPhoneReady: true))
+    settings.worksWhenLocked = true
+    await settings.refresh(from: FixedStatus(VoiceStatus(gptLiveReady: false, lockedPhoneReady: false)))
+    #expect(!settings.worksWhenLocked)
+  }
+
+  @Test func noSourceReadsAsUnavailable() async {
+    let settings = VoiceSettings(defaults: defaults())
+    settings.apply(VoiceStatus(gptLiveReady: true, lockedPhoneReady: true))
+    await settings.refresh(from: nil)
+    #expect(settings.status == .unavailable)
+  }
+}
+
+@MainActor final class FixedStatus: VoiceStatusSource {
+  let status: VoiceStatus
+  init(_ status: VoiceStatus) { self.status = status }
+  func voiceStatus() async -> VoiceStatus { status }
 }

@@ -30,7 +30,7 @@ let package = Package(
     .target(name: "SWCSync", dependencies: ["SWCWire", "SWCTransport", "SWCWatchCore"]),
     // Voice with Percy on the phone and in the car (1690): one controller for
     // the Talk button, App Shortcuts and CarPlay.
-    .target(name: "SWCVoice", dependencies: ["SWCSync", "SWCWatchCore"]),
+    .target(name: "SWCVoice", dependencies: ["SWCWire", "SWCSync", "SWCWatchCore"]),
     .target(name: "Weave", resources: [.process("Resources")], swiftSettings: mainActorUI),
     .target(name: "SWCFeatures", dependencies: ["SWCSync", "SWCVoice", "Weave"], swiftSettings: mainActorUI),
     .testTarget(name: "SWCWireTests", dependencies: ["SWCWire"], resources: [.copy("Fixtures")]),

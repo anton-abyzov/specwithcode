@@ -1,31 +1,5 @@
 import Foundation
 
-/// What the phone sends the computer on a live voice stream (1690 D-08).
-/// The computer owns the GPT-Live WebSocket and relays audio both ways.
-/// Audio is 24 kHz mono 16-bit little-endian PCM, base64 in JSON.
-public enum LiveUplink: Codable, Hashable, Sendable {
-  /// One microphone frame, numbered from 0 per session so the computer can
-  /// drop a duplicate after a reconnect.
-  case audio(seq: Int, pcm: Data)
-  /// The driver spoke over the answer: stop the service's current response.
-  case interrupt
-  /// End the session.
-  case close
-}
-
-/// What the computer sends back on that stream.
-public enum LiveDownlink: Codable, Hashable, Sendable {
-  /// A piece of Percy's spoken answer.
-  case audio(pcm: Data)
-  /// The service heard the driver start speaking.
-  case speechStarted
-  /// Words the service heard.
-  case heard(text: String)
-  /// The session ended. `reason` is a `LiveUnavailable` raw value, or nil
-  /// for a normal close; an unknown value reads as unreachable.
-  case ended(reason: String?)
-}
-
 /// The paired-connection stream the computer exposes (M5 server lane, 1690
 /// T-05). The phone's sync layer implements it once the RPC lands; tests use
 /// a fake.
