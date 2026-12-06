@@ -66,7 +66,7 @@ import Testing
 }
 
 @MainActor final class FixedStatus: VoiceStatusSource {
-  let status: VoiceStatus
+  let status: VoiceStatus?
   init(_ status: VoiceStatus) { self.status = status }
-  func voiceStatus() async -> VoiceStatus { status }
+  func voiceStatus() async -> VoiceStatus? { status }
 }

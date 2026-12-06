@@ -209,14 +209,23 @@ public final class RpcLiveRelayChannel: LiveRelayChannel {
   }
 }
 
-/// `voice.status` from the machine; a machine without the call, or offline,
-/// reads as unavailable.
+/// `voice.status` from the machine. A machine that answers with an error
+/// (no such call, refused) reads as unavailable; one that cannot be reached
+/// gives no answer.
 @MainActor
 public final class RpcVoiceStatusSource: VoiceStatusSource {
   private let rpc: any VoiceRpc
   public init(rpc: any VoiceRpc) { self.rpc = rpc }
 
-  public func voiceStatus() async -> VoiceStatus {
-    (try? await rpc.call(VoiceMethod.status, .object([:])).decode(VoiceStatus.self)) ?? .unavailable
+  public func voiceStatus() async -> VoiceStatus? {
+    do {
+      return try await rpc.call(VoiceMethod.status, .object([:])).decode(VoiceStatus.self)
+    } catch is ServerError {
+      return .unavailable
+    } catch is DecodingError {
+      return .unavailable
+    } catch {
+      return nil
+    }
   }
 }

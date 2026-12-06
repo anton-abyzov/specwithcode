@@ -255,8 +255,22 @@ func settle(_ condition: @MainActor () -> Bool) async {
       return .object(["liveKeySaved": .bool(true), "liveAvailable": .bool(true), "monthlySpentUsd": .number(1.25), "monthlyCapUsd": .number(10), "sessionLimitMinutes": .number(20), "lockedPhoneVoice": .bool(true), "percy": .string("ready")])
     }
     let status = await RpcVoiceStatusSource(rpc: rpc).voiceStatus()
-    #expect(status.gptLiveReady && status.lockedPhoneReady)
+    #expect(status?.gptLiveReady == true && status?.lockedPhoneReady == true)
+    rpc.answer = { _, _ in throw ServerError(kind: .other(tag: "RpcMethodNotFound"), message: "No such method.") }
+    #expect(await RpcVoiceStatusSource(rpc: rpc).voiceStatus() == .unavailable, "A machine without the call says no")
     rpc.answer = { _, _ in throw TransportError.closed }
-    #expect(await RpcVoiceStatusSource(rpc: rpc).voiceStatus() == .unavailable)
+    #expect(await RpcVoiceStatusSource(rpc: rpc).voiceStatus() == nil, "An unreachable machine says nothing")
+  }
+
+  @Test func aMomentOfflineKeepsTheOwnersSettings() async {
+    let settings = VoiceSettings(defaults: UserDefaults(suiteName: "voice-offline-\(UUID().uuidString)")!)
+    let rpc = FakeVoiceRpc()
+    rpc.answer = { _, _ in try .from(VoiceStatus(liveKeySaved: true, liveAvailable: true, monthlyCapUsd: 10, sessionLimitMinutes: 20, lockedPhoneVoice: true)) }
+    await settings.refresh(from: RpcVoiceStatusSource(rpc: rpc))
+    settings.worksWhenLocked = true
+    rpc.answer = { _, _ in throw TransportError.timedOut }
+    await settings.refresh(from: RpcVoiceStatusSource(rpc: rpc))
+    #expect(settings.worksWhenLocked)
+    #expect(settings.lockedPhoneReady)
   }
 }

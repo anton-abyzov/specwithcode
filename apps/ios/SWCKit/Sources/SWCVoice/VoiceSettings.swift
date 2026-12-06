@@ -23,7 +23,8 @@ public enum VoiceEngineChoice: String, CaseIterable, Identifiable, Sendable {
 /// the voice RPC reads as `VoiceStatus.unavailable`.
 @MainActor
 public protocol VoiceStatusSource: AnyObject {
-  func voiceStatus() async -> VoiceStatus
+  /// Nil when the computer could not be asked; the last answer then stands.
+  func voiceStatus() async -> VoiceStatus?
 }
 
 /// The phone's voice settings (1690 AC-08). Kept in the App Group's defaults
@@ -61,7 +62,10 @@ public final class VoiceSettings {
   }
 
   public func refresh(from source: (any VoiceStatusSource)?) async {
-    apply(await source?.voiceStatus() ?? .unavailable)
+    guard let source else { return apply(.unavailable) }
+    // Offline for a moment is not a "no": keep the owner's settings.
+    guard let status = await source.voiceStatus() else { return }
+    apply(status)
   }
 
   @ObservationIgnored private let defaults: UserDefaults
