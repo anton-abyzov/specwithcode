@@ -22,15 +22,18 @@ import { teamRulesClampRoutineMode } from "@specweave-studio/shared/teamRules";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as ServerConfig from "../config.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { personalRunnerSeat } from "../scheduledTasks/ScheduledTaskPersonalRunner.ts";
 import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
 import { currentTeamRules } from "../teamRules/TeamRules.ts";
+import { storedScratchRootMatcher } from "./scratchProject.ts";
 
 /** How often a memory that has grown past the threshold is noticed. */
 const CHECK_EVERY = Duration.minutes(30);
@@ -46,7 +49,6 @@ export interface MemoryDreamSetupInput {
   readonly projects: ReadonlyArray<{
     readonly projectId: string;
     readonly deletedAt: string | null;
-    readonly workspaceRoot?: string | null | undefined;
     readonly defaultModelSelection: ModelSelection | null;
     readonly workspaceSettings?:
       | {
@@ -57,6 +59,8 @@ export interface MemoryDreamSetupInput {
       | null
       | undefined;
   }>;
+  /** The Scratch project behind chats ("No project"), which refuses memory. */
+  readonly chats?: ReadonlySet<string> | undefined;
   /** Memory files per project. */
   readonly memoryFiles: ReadonlyMap<string, number>;
   /** Projects whose routine was set up before, whatever became of it. */
@@ -91,8 +95,8 @@ export function memoryDreamSetupSteps(input: MemoryDreamSetupInput): MemoryDream
     // A stopped project runs nothing; it is looked at again once it is back.
     if (project.workspaceSettings?.archived === true || project.workspaceSettings?.paused === true)
       continue;
-    // A chat has no folder and no memory of its own.
-    if (project.workspaceRoot === null || project.workspaceRoot === undefined) continue;
+    // Chats share one Scratch project that holds no memory of its own.
+    if (input.chats?.has(projectId) === true) continue;
     // A linked personal assistant's routines run on one seat; the resting seat adds none.
     if (personalRunnerSeat(project.workspaceSettings as never) === "rests") continue;
     if ((input.memoryFiles.get(projectId) ?? 0) <= MEMORY_DREAM_MIN_FILES) continue;
@@ -145,8 +149,18 @@ export const runOnce = Effect.gen(function* () {
     projectId: string;
   }>`SELECT project_id AS "projectId" FROM project_memory_dream`;
   const { tasks } = yield* scheduledTasks.list();
+  const rows = yield* projects.list();
+  const serverConfig = yield* Effect.serviceOption(ServerConfig.ServerConfig);
+  const isScratch = Option.isSome(serverConfig)
+    ? storedScratchRootMatcher(serverConfig.value.baseDir)
+    : () => false;
   const steps = memoryDreamSetupSteps({
-    projects: yield* projects.list(),
+    projects: rows,
+    chats: new Set(
+      rows
+        .filter((row) => row.workspaceRoot !== null && isScratch(row.workspaceRoot))
+        .map((row) => row.projectId as string),
+    ),
     memoryFiles: new Map(counts.map((row) => [row.projectId, row.files])),
     setUp: new Set(setUp.map((row) => row.projectId)),
     tasks,
