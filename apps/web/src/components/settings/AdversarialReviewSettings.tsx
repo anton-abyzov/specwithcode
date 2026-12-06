@@ -1,4 +1,5 @@
 import { renderRich } from "../../i18n/rich";
+import { useMixedSwitch } from "./useMixedSwitch";
 import { useTx } from "../../i18n";
 import {
   DEFAULT_ADVERSARIAL_REVIEW_SETTINGS,
@@ -51,6 +52,10 @@ export function AdversarialReviewSettings({ part }: { readonly part?: "depth" } 
   const review: AdversarialReviewSettingsValue =
     settings.adversarialReview ?? DEFAULT_ADVERSARIAL_REVIEW_SETTINGS;
   const mixed = useScopedSettingsMixed(["adversarialReview"]);
+  // Only the automatic flag decides whether its switch is mixed (1685).
+  const autoWords = useMixedSwitch(
+    (candidate) => candidate.adversarialReview?.autoOnFeatureComplete === true,
+  );
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
   // Only the changed field: every selected target keeps its other fields.
   const save = (change: AdversarialReviewSettingsPatch) =>
@@ -134,7 +139,9 @@ export function AdversarialReviewSettings({ part }: { readonly part?: "depth" } 
             control={
               <Switch
                 aria-label={tx("Review each finished increment automatically")}
-                checked={mixed ? false : review.autoOnFeatureComplete}
+                mixed={autoWords !== null}
+                mixedWords={autoWords}
+                checked={autoWords !== null ? false : review.autoOnFeatureComplete}
                 onCheckedChange={(checked) => save({ autoOnFeatureComplete: Boolean(checked) })}
               />
             }

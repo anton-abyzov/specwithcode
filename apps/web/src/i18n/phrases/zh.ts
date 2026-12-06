@@ -1,4 +1,5 @@
 import type { PhraseCatalog } from "../phrases";
+import { settingsAreasZh } from "./settingsAreas/zh";
 import { syncZh } from "./sync/zh";
 import { handoffZh } from "./handoff/zh";
 import { iphoneZh } from "./iphone/zh";
@@ -21,6 +22,7 @@ import { featureLoadZh } from "./featureLoad/zh";
 
 /** Simplified Chinese Settings titles and labels. "会话" for thread, as in the message catalog. */
 export const zh: PhraseCatalog = {
+  ...settingsAreasZh,
   ...syncZh,
   ...skillInstallScopeZh,
   ...accountConnectorsZh,
@@ -44,7 +46,6 @@ export const zh: PhraseCatalog = {
   "Accent color": "强调色",
   Account: "账户",
   "Account name": "账户名称",
-  "Accounts & integrations": "账户与集成",
   Actions: "操作",
   "Add a device with a code": "用代码添加设备",
   "Add this project on another machine. Every machine runs its own coordinator.":
@@ -123,7 +124,6 @@ export const zh: PhraseCatalog = {
   "Claude in Chrome (optional)": "Chrome 中的 Claude（可选）",
   "Claude workflow mode": "Claude 工作流模式",
   "Claude workflows": "Claude 工作流",
-  "Code & machines": "代码与电脑",
   "Code font": "代码字体",
   "Codex runtime": "Codex 运行时",
   "Collapse composer on scroll": "滚动时收起输入框",
@@ -3957,8 +3957,6 @@ export const zh: PhraseCatalog = {
     "更新最多等待 30 分钟，直到 {machine} 上没有运行中的工作。如果仍在忙，{machine} 会保持当前版本，直到下一次更新。“立即更新”仍会马上安装。",
   "An update waits for {machine} to have no running work. A Mac keeps waiting as long as that takes; a Linux machine waits up to 30 minutes and, if still busy, stays on its version until the next update. Update now still installs right away.":
     "更新会等到 {machine} 上没有运行中的工作。Mac 会一直等下去；Linux 机器最多等待 30 分钟，如果仍在忙，会保持当前版本，直到下一次更新。“立即更新”仍会马上安装。",
-  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > General.":
-    "{machine} 上关闭了“重启后继续会话”时此设置无效：暂停的轮次不会继续，所以更新会等到没有工作时再进行。请在 设置 > 通用 中开启。",
   "{machine} is unreachable, so this setting cannot be changed now.":
     "无法连接 {machine}，暂时不能更改此设置。",
   "This connection cannot change settings on {machine}.": "此连接不能更改 {machine} 上的设置。",
@@ -5402,7 +5400,6 @@ export const zh: PhraseCatalog = {
   "New chats start with Full access.": "新聊天以完全访问开始。",
   "New chats stay Supervised.": "新聊天保持受监督。",
   "New chats keep their current access.": "新聊天保持当前权限。",
-  "Change it in Settings > General.": "可在 设置 > 通用 中更改。",
   "Files and commands": "文件和命令",
   "Not changed": "未更改",
   Change: "更改",
@@ -5494,8 +5491,6 @@ export const zh: PhraseCatalog = {
   "Already allowed on this Mac.": "此 Mac 上已允许。",
   "You can skip this. It is also in Settings › Machines, and agents ask when a task needs it.":
     "可以跳过。它也在 设置 › 机器 中，任务需要时智能体会询问。",
-  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > General.":
-    "在终端中也可以使用 claude、codex 和 specweave。会在你的 shell 启动文件中添加一个带标记的块；随时可在 设置 > 通用 中关闭。",
   "Your Connect sign-in ends at {time}": "你的 Connect 登录将于 {time} 结束",
   "Sign in again to keep reaching {machines} from this window.":
     "请重新登录，以便继续从此窗口访问 {machines}。",
@@ -5842,4 +5837,9 @@ export const zh: PhraseCatalog = {
   "On the source machine, open Hand off with /away. Choose the destination and review the threads before confirming. Follow their progress in the handoff view.":
     "在源设备上用 /away 打开交接。选择目标设备，核对线程后确认。在交接界面查看进度。",
   "Quick guides": "快速指南",
+  "Change it in Settings > Projects > Threads.": "可在 设置 > 项目 > 会话 中更改。",
+  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > Machines > Updates.":
+    "{machine} 上关闭了“重启后继续会话”时此设置无效：暂停的轮次不会继续，所以更新会等到没有工作时再进行。请在 设置 > 电脑 > 更新 中开启。",
+  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > Machines > Updates.":
+    "在终端中也可以使用 claude、codex 和 specweave。会在你的 shell 启动文件中添加一个带标记的块；随时可在 设置 > 电脑 > 更新 中关闭。",
 };

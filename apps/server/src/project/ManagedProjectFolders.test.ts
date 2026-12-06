@@ -647,7 +647,7 @@ it.effect("refuses a new Personal assistant while Percy is off, leaving no folde
       assert.equal(refused._tag, "PersonalAssistantDisabledError");
       assert.equal(
         refused.message,
-        "The personal assistant is turned off. Turn it on in Settings > General.",
+        "The personal assistant is turned off. Turn it on in Settings > Percy.",
       );
       assert.equal((yield* projects.snapshot).projects.length, 0);
       const root = folders.namedProjectsRoot;

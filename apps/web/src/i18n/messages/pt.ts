@@ -130,7 +130,7 @@ export const pt: Messages = {
   "wizard.access.keepSupervised": "Manter supervisionado",
   "wizard.access.keepCurrent": "Manter o acesso atual",
   "wizard.access.saving": "Salvando…",
-  "wizard.access.askedOnce": "Perguntado uma vez. Mude em Configurações > Geral.",
+  "wizard.access.askedOnce": "Perguntado uma vez. Mude em Configurações > Projetos > Threads.",
   "wizard.access.saveFailed": "O acesso total não foi salvo. Verifique a conexão e tente de novo.",
   "wizard.access.calloutTitle": "Recomendado: acesso total",
   "wizard.access.calloutIntroSupervised":
@@ -143,9 +143,10 @@ export const pt: Messages = {
   "wizard.access.close": "Fechar",
   "wizard.access.onTitle": "Acesso total ativado",
   "wizard.access.onDescription":
-    "Para este chat e os novos. Mude pela caixa de mensagem ou em Configurações > Geral.",
+    "Para este chat e os novos. Mude pela caixa de mensagem ou em Configurações > Projetos > Threads.",
   "wizard.access.undo": "Desfazer",
-  "wizard.access.undoFailed": "Não foi possível desfazer. Mude em Configurações > Geral.",
+  "wizard.access.undoFailed":
+    "Não foi possível desfazer. Mude em Configurações > Projetos > Threads.",
 
   "update.downloadFailed": "Não foi possível baixar a atualização",
   "update.startFailed": "Não foi possível iniciar o download da atualização",

@@ -40,7 +40,7 @@ function drawTargets() {
   page.dataset.fakePage = "";
   page.innerHTML = `
     <h2 id="sws-side-projects">Projects</h2>
-    <div data-settings-nav-group="Project">Project</div>
+    <div data-settings-nav-group="Projects">Projects</div>
     <div data-settings-nav-group="App">App</div>
     <section id="project-skills"><div data-settings-scroll-target>Skills</div></section>
     <div data-testid="skill-update-center"><div>search</div></div>

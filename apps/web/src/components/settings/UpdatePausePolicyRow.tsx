@@ -89,7 +89,7 @@ export function UpdatePausePolicyView(props: UpdatePausePolicyViewProps) {
         {props.continuationOff && !props.unsupported && (
           <p role="note" className="border-l-2 border-border pl-2 text-muted-foreground">
             {tx(
-              "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > General.",
+              "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > Machines > Updates.",
               { machine: props.machineLabel },
             )}
           </p>

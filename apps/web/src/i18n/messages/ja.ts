@@ -115,7 +115,7 @@ export const ja: Messages = {
   "wizard.access.keepSupervised": "監督付きのままにする",
   "wizard.access.keepCurrent": "現在のアクセスのままにする",
   "wizard.access.saving": "保存中…",
-  "wizard.access.askedOnce": "一度だけ確認します。設定 > 一般 で変更できます。",
+  "wizard.access.askedOnce": "一度だけ確認します。設定 > プロジェクト > スレッド で変更できます。",
   "wizard.access.saveFailed":
     "フルアクセスを保存できませんでした。接続を確認して、もう一度お試しください。",
   "wizard.access.calloutTitle": "おすすめ：フルアクセス",
@@ -129,9 +129,10 @@ export const ja: Messages = {
   "wizard.access.close": "閉じる",
   "wizard.access.onTitle": "フルアクセスがオンです",
   "wizard.access.onDescription":
-    "このチャットと新しいチャットに適用されます。メッセージ欄または 設定 > 一般 で変更できます。",
+    "このチャットと新しいチャットに適用されます。メッセージ欄または 設定 > プロジェクト > スレッド で変更できます。",
   "wizard.access.undo": "元に戻す",
-  "wizard.access.undoFailed": "元に戻せませんでした。設定 > 一般 で変更してください。",
+  "wizard.access.undoFailed":
+    "元に戻せませんでした。設定 > プロジェクト > スレッド で変更してください。",
 
   "update.downloadFailed": "アップデートをダウンロードできませんでした",
   "update.startFailed": "アップデートのダウンロードを開始できませんでした",

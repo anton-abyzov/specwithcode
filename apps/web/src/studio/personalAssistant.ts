@@ -69,7 +69,7 @@ export function machineNeedsAssistantSetup<T extends AssistantCandidate>(input: 
 
 export type PersonalAssistantSidebarOffer =
   | {
-      /** Opens the switch "Use my Percy on <machine>" in Settings > General. */
+      /** Opens the switch "Use my Percy on <machine>" in Settings > Percy. */
       readonly kind: "share";
       readonly machine: string;
       readonly label: string;
@@ -227,8 +227,8 @@ export function machineOffersAssistant<T extends AssistantCandidate>(input: {
 /** Why Set up was refused, naming the machine that keeps Percy off. */
 export function personalAssistantDisabledMessage(machineLabel: string | null | undefined): string {
   return machineLabel
-    ? `The personal assistant is turned off on ${machineLabel}. Turn it on in Settings > General while ${machineLabel} is connected.`
-    : "The personal assistant is turned off on this machine. Turn it on in Settings > General.";
+    ? `The personal assistant is turned off on ${machineLabel}. Turn it on in Settings > Percy while ${machineLabel} is connected.`
+    : "The personal assistant is turned off on this machine. Turn it on in Settings > Percy.";
 }
 
 /** Whether a failed create is the server refusing a personal assistant because Percy is off there. */
