@@ -61,7 +61,7 @@ final class WatchLink: NSObject {
       }
       // No background time granted: leave the engine as the scene left it.
       guard backgroundTask != .invalid else { return }
-      engine?.setActive(true)
+      EngineHolds.shared.hold("watch")
     }
     windDown?.cancel()
     windDown = Task { [weak self] in
@@ -75,7 +75,7 @@ final class WatchLink: NSObject {
     windDown?.cancel()
     windDown = nil
     guard backgroundTask != .invalid else { return }
-    if UIApplication.shared.applicationState == .background { engine?.setActive(false) }
+    EngineHolds.shared.release("watch")
     UIApplication.shared.endBackgroundTask(backgroundTask)
     backgroundTask = .invalid
   }
