@@ -1,7 +1,7 @@
 import Foundation
 import SWCWire
 
-/// One Percy on linked machines (1448): Studio and Laptop hold linked seats,
+/// One Persi on linked machines (1448): Studio and Laptop hold linked seats,
 /// Studio runs the routines, and Desktop holds an assistant that never joined.
 /// Built through ShellSummaries, so the simulator shows what the phone makes
 /// of real shells. `away` takes Laptop offline.
@@ -56,9 +56,9 @@ enum FixtureOnePercy {
   ]
 
   private static func assistant(_ id: String, members: [(String, String)], routineOwner: Bool?) -> ProjectShell {
-    var shell = project(id, "Percy", "/Users/sample/.assistant", kind: "personal")
+    var shell = project(id, "Persi", "/Users/sample/.assistant", kind: "personal")
     guard !members.isEmpty else { return shell }
-    shell.workspaceSettings?.logicalProject = LogicalProject(id: link, title: "Percy", coordinatorId: "coordinator:\(link)", members: members.map {
+    shell.workspaceSettings?.logicalProject = LogicalProject(id: link, title: "Persi", coordinatorId: "coordinator:\(link)", members: members.map {
       LogicalProjectMember(environmentId: $0.0, projectId: $0.1, coordinatorThreadId: "project-coordinator:\($0.1)")
     })
     shell.workspaceSettings?.coordinatorBinding = CoordinatorBinding(epoch: 1, state: .active, routineOwner: routineOwner)

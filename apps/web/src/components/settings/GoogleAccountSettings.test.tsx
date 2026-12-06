@@ -41,19 +41,19 @@ describe("GoogleAccountCapabilitiesOverview", () => {
 });
 
 describe("GooglePercyAccessSection", () => {
-  it("explains cross-machine Percy sharing when enabled while keeping Google tokens local", () => {
+  it("explains cross-machine Persi sharing when enabled while keeping Google tokens local", () => {
     const html = renderToStaticMarkup(
       <GooglePercyAccessSection
         percyShared={true}
         assistantCount={1}
         grantedServices={["gmail", "calendar"]}
         settingsHref="/settings/general#percy-shared"
-        rows={<li>Percy row</li>}
+        rows={<li>Persi row</li>}
       />,
     );
 
     expect(html).toContain("Starts with read-only access");
-    expect(html).toContain("Use my Percy across machines");
+    expect(html).toContain("Use my Persi across machines");
     expect(html).toContain(">On<");
     expect(html).toContain("memory, instructions, name, attached repos, and chat list sync");
     expect(html).toContain(
@@ -62,18 +62,18 @@ describe("GooglePercyAccessSection", () => {
     expect(html).toContain("/settings/general#percy-shared");
   });
 
-  it("explains local-only Percy state when cross-machine sharing is off", () => {
+  it("explains local-only Persi state when cross-machine sharing is off", () => {
     const html = renderToStaticMarkup(
       <GooglePercyAccessSection
         percyShared={false}
         assistantCount={1}
         grantedServices={["gmail"]}
         settingsHref="/settings/general#percy-shared"
-        rows={<li>Percy row</li>}
+        rows={<li>Persi row</li>}
       />,
     );
 
     expect(html).toContain(">Off<");
-    expect(html).toContain("Percy stays only on this machine.");
+    expect(html).toContain("Persi stays only on this machine.");
   });
 });

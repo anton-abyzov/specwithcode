@@ -162,7 +162,7 @@ public final class WatchBridge {
     while sendOrder.count > Self.rememberedSends { sends[sendOrder.removeFirst()] = nil }
   }
 
-  /// Closes the open chat when the phone no longer offers it (Percy turned
+  /// Closes the open chat when the phone no longer offers it (Persi turned
   /// off, a project paused or removed) and tells the watch to leave it.
   private func dropChatIfGone() {
     guard let session, let target = Self.watchTarget(session.id), chatTarget(target) == nil else { return }

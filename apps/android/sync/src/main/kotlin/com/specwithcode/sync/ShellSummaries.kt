@@ -106,7 +106,7 @@ object ShellSummaries {
      * there still shows its name. [nicknames] are the user's nicknames by environment id.
      * [home] are the machines whose projects are listed, as the desktop lists its own machine's
      * (see [listedMachines]); empty lists every machine.
-     * [includeAide] false hides Percy: no `aide`, and its chats are left out of recents and `threadsByProject`.
+     * [includeAide] false hides Persi: no `aide`, and its chats are left out of recents and `threadsByProject`.
      * [cache] reuses unchanged machines' thread rows; the output is the same with or without it.
      */
     fun build(
@@ -174,8 +174,8 @@ object ShellSummaries {
                 }
             }
         }
-        // A machine the desktop does not list may still hold Percy. Those machines are searched
-        // after the listed ones, so the phone never offers to set up a second Percy.
+        // A machine the desktop does not list may still hold Persi. Those machines are searched
+        // after the listed ones, so the phone never offers to set up a second Persi.
         if (includeAide && aides.isEmpty()) {
             for (machine in known) {
                 if (machine.environmentId in listedIds) continue
@@ -553,7 +553,7 @@ object ShellSummaries {
         val title = project.displayTitle.trim()
         return ProjectSummary(
             ref = ProjectRef(environmentId, project.id),
-            title = title.ifEmpty { if (personal) "Percy" else "Project" },
+            title = title.ifEmpty { if (personal) "Persi" else "Project" },
             icon = icon(project.projectIcon ?: if (personal) ProjectIconOverride.PersonalAssistant else null),
             kind = if (personal) ProjectKind.Personal else ProjectKind.Code,
             machineLabel = machineLabel,
@@ -662,7 +662,7 @@ object ProjectPinning {
     }
 }
 
-/** Which thread a project's or Percy's chat shows. */
+/** Which thread a project's or Persi's chat shows. */
 object CoordinatorRouting {
     sealed interface Resolution {
         data class Known(val threadId: String) : Resolution

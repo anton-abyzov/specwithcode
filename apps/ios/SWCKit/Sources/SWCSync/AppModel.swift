@@ -27,7 +27,7 @@ public struct ThreadRef: Hashable, Sendable, Codable {
   }
 }
 
-/// Where a message goes. Percy and projects talk to their coordinator.
+/// Where a message goes. Persi and projects talk to their coordinator.
 public enum ChatTarget: Hashable, Sendable, Codable {
   case aide(ProjectRef)
   case project(ProjectRef)
@@ -166,7 +166,7 @@ public struct ProjectSummary: Identifiable, Hashable, Sendable {
   public var coordinatorElsewhereId: String?
   /// The linked project its copies share; nil for an unlinked project.
   public var logicalProjectId: String?
-  /// An assistant that is not part of the linked Percy listed beside it, so
+  /// An assistant that is not part of the linked Persi listed beside it, so
   /// its row says which machine it is on.
   public var aideNotJoined = false
 
@@ -542,7 +542,7 @@ public final class ChatSession: Identifiable {
   /// Opening this chat may create the project's coordinator thread.
   public var startsCoordinator = true
 
-  /// The line under a thread's title. A chat with Percy stays on the machine it was started on, so it names that machine.
+  /// The line under a thread's title. A chat with Persi stays on the machine it was started on, so it names that machine.
   public static func threadSubtitle(_ projectTitle: String, machine: String, isPersonal: Bool) -> String {
     isPersonal && !machine.isEmpty ? "\(projectTitle) · \(machine)" : projectTitle
   }
@@ -810,11 +810,11 @@ public final class AppModel {
   public var machineColors: [String: MachineColor] = [:]
   /// The personal assistant project, if one exists on any machine.
   public var aide: ProjectSummary?
-  /// Percy's rows, `aide` first: one for the seats machines linked, whose
+  /// Persi's rows, `aide` first: one for the seats machines linked, whose
   /// members are those seats, then one per assistant that is not linked.
   public var aideSeats: [ProjectSummary] = []
-  /// Whether Percy is shown: true when any machine's settings turn it on.
-  /// While false, `aide` is nil and Percy's chats are left out of every list.
+  /// Whether Persi is shown: true when any machine's settings turn it on.
+  /// While false, `aide` is nil and Persi's chats are left out of every list.
   public var aideEnabled = false
   /// Code projects across machines, pinned first, then by title.
   public var projects: [ProjectSummary] = []
@@ -825,7 +825,7 @@ public final class AppModel {
   /// True until every enabled machine has answered once (or failed).
   public var isLoading = true
   /// False while a paired machine's projects and threads have not arrived
-  /// yet, so a missing Percy or project may only be missing for now.
+  /// yet, so a missing Persi or project may only be missing for now.
   public var allShellsLoaded = true
   /// Machines whose live projects and threads have not arrived, enabled or
   /// not: a thread missing from one of them may only be missing for now.
@@ -902,7 +902,7 @@ public final class AppModel {
     detailChoice = detailChoice.changingScope(to: scope, for: shownThread(for: target))
   }
 
-  /// The project whose reply style a chat follows: Percy's or a project's
+  /// The project whose reply style a chat follows: Persi's or a project's
   /// coordinator, or the project a thread belongs to.
   public func replyStyleProject(for target: ChatTarget) -> ProjectRef? {
     switch target {
@@ -926,7 +926,7 @@ public final class AppModel {
 
   public func machine(_ id: String) -> MachineSummary? { machines.first { $0.id == id } }
 
-  /// Whether a project is a machine's Percy: a row, or a seat of a linked one.
+  /// Whether a project is a machine's Persi: a row, or a seat of a linked one.
   public func isAideSeat(_ ref: ProjectRef) -> Bool {
     aide?.contains(ref) == true || aideSeats.contains { $0.contains(ref) }
   }

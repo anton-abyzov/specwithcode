@@ -275,10 +275,10 @@ class ThreadControlsTest {
         val model = fixtureModel()
         advanceUntilIdle()
         val loaded = model.value.copy(isLoading = false, allShellsLoaded = true)
-        assertFalse(com.specwithcode.android.ui.home.offersPercySetup(loaded), "Percy already exists")
+        assertFalse(com.specwithcode.android.ui.home.offersPercySetup(loaded), "Persi already exists")
         val none = loaded.copy(aide = null)
         assertTrue(com.specwithcode.android.ui.home.offersPercySetup(none))
-        assertFalse(com.specwithcode.android.ui.home.offersPercySetup(none.copy(allShellsLoaded = false)), "A machine may still hold Percy")
-        assertFalse(com.specwithcode.android.ui.home.offersPercySetup(none.copy(aideEnabled = false)), "Percy is switched off")
+        assertFalse(com.specwithcode.android.ui.home.offersPercySetup(none.copy(allShellsLoaded = false)), "A machine may still hold Persi")
+        assertFalse(com.specwithcode.android.ui.home.offersPercySetup(none.copy(aideEnabled = false)), "Persi is switched off")
     }
 }

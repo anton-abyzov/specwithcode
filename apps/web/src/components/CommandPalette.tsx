@@ -1041,7 +1041,7 @@ function OpenCommandPaletteDialog(props: {
     () => threadsVisibleWithAide(allThreads, allProjects, aideEnabled),
     [allThreads, allProjects, aideEnabled],
   );
-  // Commands on a thread of Percy's say "topic".
+  // Commands on a thread of Persi's say "topic".
   const threadWords = paneWords(
     activeThread != null &&
       allProjects.some(
@@ -2232,7 +2232,7 @@ function OpenCommandPaletteDialog(props: {
   const newProjectEnvironmentOptions = addProjectEnvironmentOptions.filter(
     (option) => option.isConnected && newProjectsRootFor(option.environmentId) !== null,
   );
-  // Each machine saves its own Percy switch and they can disagree, so Set up is
+  // Each machine saves its own Persi switch and they can disagree, so Set up is
   // gated by the target machine's own settings, not only this device's.
   const aideEnabledOnMachine = (environmentId: EnvironmentId): boolean =>
     environments.find((environment) => environment.environmentId === environmentId)?.serverConfig
@@ -2331,7 +2331,7 @@ function OpenCommandPaletteDialog(props: {
   const openNewProjectFlow = (kind: NewProjectKind = "code") => {
     if (kind === "personal" && !aideEnabled) return;
     if (kind === "personal") {
-      // Open or make this machine's seat of Percy, even from another machine's
+      // Open or make this machine's seat of Persi, even from another machine's
       // project, and only then the one in context.
       const connected = addProjectEnvironmentOptions.filter((option) => option.isConnected);
       const step = personalAssistantSetupStep({
@@ -2357,7 +2357,7 @@ function OpenCommandPaletteDialog(props: {
         groups: [
           {
             value: "assistant-choose-machine",
-            label: "Choose the machine to open Percy on",
+            label: "Choose the machine to open Persi on",
             items: addProjectEnvironmentOptions.map((option) => {
               const assistant = findMachineAssistant(projects, option.environmentId);
               const offered = machineOffersPersonalAssistant(option.environmentId);
@@ -2709,7 +2709,7 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
-  // Each machine's own Percy is one go-to entry of its own, never a project row.
+  // Each machine's own Persi is one go-to entry of its own, never a project row.
   const paletteAssistantList = paletteAssistants(projects, primaryEnvironmentId);
   const assistantItems: CommandPaletteActionItem[] = paletteAssistantList.map((assistant) => ({
     kind: "action",

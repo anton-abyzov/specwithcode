@@ -287,7 +287,7 @@ function missingModelMessage(modelsLoading: boolean, personal = false): string {
   return modelsLoading
     ? "Models are still loading from this host. Try again in a moment."
     : personal
-      ? "Choose and save a model in Percy's settings first."
+      ? "Choose and save a model in Persi's settings first."
       : "Choose and save a coordinator or worker model in project settings first.";
 }
 
@@ -312,7 +312,7 @@ export function ProjectWorkspaceSurface({
   projectKey: string;
   /** Every checkout of this project; an icon change applies to all of them. */
   iconCheckouts: readonly EnvironmentProject[];
-  /** Every project the window has loaded: a linked Percy lists a seat only while that seat holds the link. */
+  /** Every project the window has loaded: a linked Persi lists a seat only while that seat holds the link. */
   loadedProjects?: readonly EnvironmentProject[];
   /** The same project checked out on more than one machine or folder. */
   checkouts: readonly OrchestratorCopy[];
@@ -362,10 +362,10 @@ export function ProjectWorkspaceSurface({
   const refreshWorkspace = query.refresh;
   const machinePrivate =
     (project.workspaceSettings?.kind ?? snapshot?.settings.kind) === "personal";
-  // A linked Percy is one assistant over its machines: one chat list, no other-machine notice.
+  // A linked Persi is one assistant over its machines: one chat list, no other-machine notice.
   const linkedAssistant =
     machinePrivate && (project.workspaceSettings?.logicalProject?.members.length ?? 0) > 1;
-  // Percy calls its threads topics, and itself Percy where a project says the coordinator.
+  // Persi calls its threads topics, and itself Persi where a project says the coordinator.
   const say = paneWords(machinePrivate);
   const tx = useTx();
   const coordinatorId = snapshot?.settings.coordinatorThreadId ?? null;
@@ -935,7 +935,7 @@ export function ProjectWorkspaceSurface({
     onError: setError,
     onSaved: () =>
       setNotice(
-        machinePrivate ? "Percy's model saved." : "Coordinator model saved for this project.",
+        machinePrivate ? "Persi's model saved." : "Coordinator model saved for this project.",
       ),
     onSettled: refreshSnapshot,
   });
@@ -1075,7 +1075,7 @@ export function ProjectWorkspaceSurface({
     setError(null);
     setNotice(
       project.workspaceSettings?.kind === "personal"
-        ? "Ask Percy for a new topic. It starts the topic and links it here."
+        ? "Ask Persi for a new topic. It starts the topic and links it here."
         : "Ask the coordinator for a new thread. It starts the thread and links it here.",
     );
     requestAnimationFrame(() => {
@@ -1363,11 +1363,11 @@ export function ProjectWorkspaceSurface({
       modelCompatibility ??
       (voiceModelProblem === "coordinator_tools_required"
         ? machinePrivate
-          ? "Choose a model with tool support for Percy."
+          ? "Choose a model with tool support for Persi."
           : "Choose a coordinator model with tool support."
         : voiceModelProblem
           ? machinePrivate
-            ? "Connect a provider in Settings > Providers and choose a model for Percy first."
+            ? "Connect a provider in Settings > Providers and choose a model for Persi first."
             : "Connect a provider in Settings > Providers and choose a coordinator model first."
           : null),
   );
@@ -1548,7 +1548,7 @@ export function ProjectWorkspaceSurface({
       ? modelsLoading
         ? "Models are still loading from this host."
         : machinePrivate
-          ? "Choose a model for Percy to start one of these."
+          ? "Choose a model for Persi to start one of these."
           : "Choose a coordinator model to start one of these."
       : null);
   const starterList = (
@@ -1683,7 +1683,7 @@ export function ProjectWorkspaceSurface({
   const machineLabels = useMemo(
     () =>
       new Map<string, string>([
-        // Every seat of the linked Percy counts, so each chat carries its machine's tag.
+        // Every seat of the linked Persi counts, so each chat carries its machine's tag.
         ...(linkedAssistant
           ? executionScopes.map((scope) => [scope.environmentId, scope.environmentId] as const)
           : []),
@@ -1894,7 +1894,7 @@ export function ProjectWorkspaceSurface({
             ref={coordinatorPaneRef}
             className="project-coordinator sws-coordinator machine-pane"
             {...machineColorProps(machineIdentity)}
-            aria-label={machinePrivate ? "Percy" : "Project coordinator"}
+            aria-label={machinePrivate ? "Persi" : "Project coordinator"}
             data-project-pane="coordinator"
           >
             {/* The top bar spans this column only: the panel beside it runs the full
@@ -2058,7 +2058,7 @@ export function ProjectWorkspaceSurface({
               />
             ) : null}
             <div className="contents">
-              <h2 className="sr-only">{machinePrivate ? "Percy" : "Coordinator"}</h2>
+              <h2 className="sr-only">{machinePrivate ? "Persi" : "Coordinator"}</h2>
               {workspaceError && (
                 <p className="project-notice sws-pane-notice" role="alert">
                   {workspaceError}{" "}
@@ -2190,10 +2190,10 @@ export function ProjectWorkspaceSurface({
                 promptLabel={
                   coordinatorQuestion
                     ? machinePrivate
-                      ? "Your answer to Percy's question"
+                      ? "Your answer to Persi's question"
                       : "Your answer to the coordinator's question"
                     : machinePrivate
-                      ? "Message Percy"
+                      ? "Message Persi"
                       : "Message the project coordinator"
                 }
                 question={
@@ -2300,12 +2300,12 @@ export function ProjectWorkspaceSurface({
                           label={
                             chipOpens === "answer"
                               ? machinePrivate
-                                ? "Percy asked you a question. Answer it in the message box"
+                                ? "Persi asked you a question. Answer it in the message box"
                                 : "The coordinator asked you a question. Answer it in the message box"
                               : attention && chipOpens === "coordinator-review"
                                 ? `${say(attention.message)} Review here`
                                 : machinePrivate
-                                  ? `${THREAD_TONE_LABELS[coordinatorTone]}. Percy's status: show its latest message`
+                                  ? `${THREAD_TONE_LABELS[coordinatorTone]}. Persi's status: show its latest message`
                                   : `${THREAD_TONE_LABELS[coordinatorTone]}. Coordinator status: show its latest message`
                           }
                         >
@@ -2334,12 +2334,12 @@ export function ProjectWorkspaceSurface({
                             <span className="sr-only">
                               {chipOpens === "answer"
                                 ? machinePrivate
-                                  ? ", answer Percy's question in the message box"
+                                  ? ", answer Persi's question in the message box"
                                   : ", answer the coordinator's question in the message box"
                                 : attention && chipOpens === "coordinator-review"
                                   ? `, ${(attention.action ?? "").toLowerCase()} here`
                                   : machinePrivate
-                                    ? ", show Percy's latest message"
+                                    ? ", show Persi's latest message"
                                     : ", show the coordinator's latest message"}
                             </span>
                           </button>

@@ -67,7 +67,7 @@ describe("briefingSetupStep", () => {
   });
 
   it.each<[string, Partial<BriefingSetupInput>]>([
-    ["Percy is off", { aideEnabled: false }],
+    ["Persi is off", { aideEnabled: false }],
     ["no account is connected", { google: { ...base.google, email: null } }],
     [
       "it was set up before for this account",

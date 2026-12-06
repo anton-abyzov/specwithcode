@@ -70,7 +70,7 @@ data class ChatUi(
     val replyStyle: ProjectReplyStyle? = null,
     /** A reply style change is on its way. */
     val savingReplyStyle: Boolean = false,
-    /** The model chip and picker; null for a coordinator or Percy chat. */
+    /** The model chip and picker; null for a coordinator or Persi chat. */
     val composer: ComposerModel? = null,
     /** Models picked on this phone, newest first. */
     val recentModelIds: List<String> = emptyList(),
@@ -168,7 +168,7 @@ class ChatViewModel(
     private val draftForDictation = DictationDraft({ local.value.draft }, { text -> local.update { it.copy(draft = text) } })
     private val dictationState = combine(dictation.phase, dictation.error) { phase, error -> phase to error }
 
-    /** The thread this chat shows and its machine's models; null for a coordinator or Percy chat. */
+    /** The thread this chat shows and its machine's models; null for a coordinator or Persi chat. */
     private data class ThreadModels(val thread: ThreadSummary?, val choices: List<ModelChoice>)
 
     private val threadRef = (target as? ChatTarget.Thread)?.thread
@@ -301,7 +301,7 @@ class ChatViewModel(
     /** Sample data: a handoff only simulates its continuation. */
     val isSample: Boolean get() = model.engine is com.specwithcode.sync.FixtureEngine
 
-    /** A Percy thread stays on its machine, so it offers no handoff. */
+    /** A Persi thread stays on its machine, so it offers no handoff. */
     fun isPersonal(): Boolean {
         val ref = threadRef ?: return false
         val state = model.value
@@ -468,7 +468,7 @@ class ChatViewModel(
     /** Asks the machine for the next older page once every held row is shown. */
     fun loadEarlier() = model.engine.loadEarlier(session)
 
-    /** The project a coordinator or Percy chat talks to; null for a thread. */
+    /** The project a coordinator or Persi chat talks to; null for a thread. */
     val coordinatorProject: com.specwithcode.sync.ProjectRef? get() = when (val t = target) {
         is ChatTarget.Aide -> t.project
         is ChatTarget.Project -> t.project

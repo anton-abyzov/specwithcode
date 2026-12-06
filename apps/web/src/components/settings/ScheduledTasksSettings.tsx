@@ -611,7 +611,7 @@ function ScheduledTaskEditorDialog({
   );
   // Only the person's own projects are choices. A task whose project was since archived or
   // made by a check shows it apart (unavailableProject below), and saving needs another.
-  // Routines are Percy's too, so it is offered, first; a hidden Percy stays only while saved.
+  // Routines are Persi's too, so it is offered, first; a hidden Persi stays only while saved.
   const aideEnabled = useAideEnabled();
   const projects = useMemo(
     () =>

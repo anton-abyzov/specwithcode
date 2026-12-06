@@ -12,15 +12,15 @@ public enum HeardText {
     ("work trees", "worktrees"), ("work tree", "worktree"),
     ("v skill", "vskill"), ("ultra code", "Ultracode"),
     ("claude code", "Claude Code"), ("codex", "Codex"), ("github", "GitHub"), ("git hub", "GitHub"),
-    ("mcp", "MCP"), ("percy", "Percy"),
+    ("mcp", "MCP"), ("percy", "Persi"),
     // The same names as Russian dictation writes them.
-    ("перси", "Percy"), ("спеквив", "SpecWeave"), ("спек вив", "SpecWeave"), ("спек уив", "SpecWeave"),
+    ("перси", "Persi"), ("спеквив", "SpecWeave"), ("спек вив", "SpecWeave"), ("спек уив", "SpecWeave"),
     ("спеквизкод", "SpecWithCode"), ("спек виз код", "SpecWithCode"), ("спек визкод", "SpecWithCode"),
     ("клод код", "Claude Code"), ("кодекс", "Codex"), ("гитхаб", "GitHub"), ("гит хаб", "GitHub"),
   ]
 
   /// The product's words as a recognizer should hear them.
-  public static let hints = ["SpecWithCode", "SpecWeave", "Percy", "coordinator", "increment", "worktree", "vskill", "Claude Code", "Codex", "Ultracode", "MCP", "GitHub", "pull request", "handoff", "TestFlight"]
+  public static let hints = ["SpecWithCode", "SpecWeave", "Persi", "coordinator", "increment", "worktree", "vskill", "Claude Code", "Codex", "Ultracode", "MCP", "GitHub", "pull request", "handoff", "TestFlight"]
 
   /// `names` are the person's own coordinators and projects, spelled as the app spells them.
   public static func corrected(_ text: String, names: [String] = []) -> String {

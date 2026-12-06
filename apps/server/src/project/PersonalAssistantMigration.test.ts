@@ -32,7 +32,7 @@ describe("PersonalAssistantMigration", () => {
         environmentId: "env-m4",
         machineLabel: "M4",
         projectId: "proj-shared-copied",
-        title: "Percy",
+        title: "Persi",
         createdAt: "2026-10-01T00:00:00.000Z",
         memoryFiles: [
           { name: "MEMORY.md", sha256: "aaa", updatedAt: "2026-11-10T00:00:00Z", byteLength: 100 },
@@ -81,7 +81,7 @@ describe("PersonalAssistantMigration", () => {
     ];
 
     const plan = planPersonalAssistantMigration(seats);
-    expect(plan.canonicalSeats.map((s) => s.title)).toEqual(["Percy", "PercyLaptop"]);
+    expect(plan.canonicalSeats.map((s) => s.title)).toEqual(["Persi", "PercyLaptop"]);
     expect(plan.staleExtraSeats.map((s) => s.title)).toEqual(["PercyStudio"]);
     expect(plan.copiedUserdataProjectIds).toEqual([ProjectId.make("proj-shared-copied")]);
     expect(plan.clashes).toHaveLength(1);
@@ -96,7 +96,7 @@ describe("PersonalAssistantMigration", () => {
     const linkSeats = vi.fn();
     const result = await executePersonalAssistantMigration({
       seats: [
-        makeSeat({ environmentId: "env-m4", machineLabel: "M4", projectId: "p1", title: "Percy" }),
+        makeSeat({ environmentId: "env-m4", machineLabel: "M4", projectId: "p1", title: "Persi" }),
         makeSeat({
           environmentId: "env-m5",
           machineLabel: "M5",
@@ -122,7 +122,7 @@ describe("PersonalAssistantMigration", () => {
     const linkSeats = vi.fn();
     const result = await executePersonalAssistantMigration({
       seats: [
-        makeSeat({ environmentId: "env-m4", machineLabel: "M4", projectId: "p1", title: "Percy" }),
+        makeSeat({ environmentId: "env-m4", machineLabel: "M4", projectId: "p1", title: "Persi" }),
         makeSeat({
           environmentId: "env-win",
           machineLabel: "Win",
@@ -154,7 +154,7 @@ describe("PersonalAssistantMigration", () => {
           environmentId: "env-m4",
           machineLabel: "M4",
           projectId: "p1",
-          title: "Percy",
+          title: "Persi",
           memoryFiles: [
             { name: "notes.md", sha256: "h1", updatedAt: "2026-11-01T00:00:00Z", byteLength: 10 },
           ],
@@ -186,7 +186,7 @@ describe("PersonalAssistantMigration", () => {
     const linkSeats = vi.fn();
     const failedResult = await executePersonalAssistantMigration({
       seats: [
-        makeSeat({ environmentId: "env-m4", machineLabel: "M4", projectId: "p1", title: "Percy" }),
+        makeSeat({ environmentId: "env-m4", machineLabel: "M4", projectId: "p1", title: "Persi" }),
         makeSeat({
           environmentId: "env-m5",
           machineLabel: "M5",
@@ -215,7 +215,7 @@ describe("PersonalAssistantMigration", () => {
           environmentId: "env-m4",
           machineLabel: "M4",
           projectId: "p1",
-          title: "Percy",
+          title: "Persi",
           memoryFiles: [
             { name: "notes.md", sha256: "h1", updatedAt: "2026-11-01T00:00:00Z", byteLength: 10 },
           ],
@@ -255,14 +255,14 @@ describe("PersonalAssistantMigration", () => {
           environmentId: "env-m4",
           machineLabel: "M4",
           projectId: "p1",
-          title: "Percy",
+          title: "Persi",
           existingLogicalProjectId: "lp-percy-1",
         }),
         makeSeat({
           environmentId: "env-m5",
           machineLabel: "M5",
           projectId: "p2",
-          title: "Percy",
+          title: "Persi",
           existingLogicalProjectId: "lp-percy-1",
         }),
       ],

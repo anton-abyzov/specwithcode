@@ -35,7 +35,7 @@ describe("the sidebar's assistant offer (1448 AC-11)", () => {
     expect(offer([seat("laptop")])).toEqual({
       kind: "share",
       machine: "Studio",
-      label: "Use my Percy on Studio",
+      label: "Use my Persi on Studio",
     });
   });
 

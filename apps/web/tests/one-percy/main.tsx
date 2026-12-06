@@ -1,4 +1,4 @@
-// One Percy per Connect account (1448) over fixture data. Query:
+// One Persi per Connect account (1448) over fixture data. Query:
 //   ?view=sidebar|settings|dialog|chats   see mocks.tsx for each scenario
 //   ?theme=light|dark
 import { useRef, useState } from "react";
@@ -69,7 +69,7 @@ const scopes = ["studio", "laptop", "desktop", "tower"].map((environmentId) => (
   projectId: `percy-${environmentId}` as ProjectId,
   coordinatorThreadId: null as ThreadId | null,
 }));
-// As ProjectWorkspaceSurface builds it for a linked Percy: every seat, then the open checkout.
+// As ProjectWorkspaceSurface builds it for a linked Persi: every seat, then the open checkout.
 const machineLabels = new Map<string, string>([
   ...scopes.map((scope) => [scope.environmentId, scope.environmentId] as const),
   ["studio", "Studio"],

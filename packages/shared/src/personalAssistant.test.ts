@@ -38,7 +38,7 @@ describe("machine assistant", () => {
     expect(isPersonalAssistantProject(undefined)).toBe(false);
   });
 
-  it("says Percy is the account's, and that a chat stays on its machine (1448 AC-23)", () => {
+  it("says Persi is the account's, and that a chat stays on its machine (1448 AC-23)", () => {
     expect(PERSONAL_ASSISTANT_PRIVATE_MESSAGE).toContain(
       "belongs to your SpecWithCode Connect account",
     );
@@ -46,7 +46,7 @@ describe("machine assistant", () => {
       "the same on each machine where you turned it on",
     );
     expect(PERSONAL_ASSISTANT_PRIVATE_MESSAGE).toContain(
-      "A Percy chat stays on the machine it was started on",
+      "A Persi chat stays on the machine it was started on",
     );
   });
 

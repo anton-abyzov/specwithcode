@@ -1,6 +1,6 @@
 # SpecWithCode for iPhone
 
-A native SwiftUI app for controlling SpecWithCode on your own machines from your phone. You can talk to Percy, follow project coordinators and threads, answer approvals and change a few settings. It talks to the server each machine already runs (orchestration protocol 2). It reaches that server in one of two ways: through SpecWithCode Connect, where you sign in with the same account as on the Mac and it works from anywhere, or through a direct pairing with a link or QR code.
+A native SwiftUI app for controlling SpecWithCode on your own machines from your phone. You can talk to Persi, follow project coordinators and threads, answer approvals and change a few settings. It talks to the server each machine already runs (orchestration protocol 2). It reaches that server in one of two ways: through SpecWithCode Connect, where you sign in with the same account as on the Mac and it works from anywhere, or through a direct pairing with a link or QR code.
 
 The design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). In short, `App/` contains only the `@main` entry point, its scene-phase and device-name glue, assets, the privacy manifest and the shell's unit tests (`App/Tests`). Everything else lives in the local Swift package `SWCKit`:
 
@@ -84,7 +84,7 @@ What the simulator covers: every screen on fixture data, long chats and scrollin
 
 ## Apple Watch app
 
-The watch app (`Watch/`, complication in `WatchWidgets/`) talks to Percy or a project coordinator and answers approvals. It holds no sign-in: every command goes over WatchConnectivity to the iPhone app, where `WatchBridge` (`SWCKit/Sources/SWCSync`) runs it with the phone's own session. What both sides share is the `SWCWatchCore` module.
+The watch app (`Watch/`, complication in `WatchWidgets/`) talks to Persi or a project coordinator and answers approvals. It holds no sign-in: every command goes over WatchConnectivity to the iPhone app, where `WatchBridge` (`SWCKit/Sources/SWCSync`) runs it with the phone's own session. What both sides share is the `SWCWatchCore` module.
 
 Every `make testflight` build embeds the watch app and its complication using `project-watch.yml`. Plain `make project` generates an iPhone-only project. Use `make project WATCH=1` for local watch development.
 
@@ -114,7 +114,7 @@ For example:
 xcrun simctl launch booted com.specwithcode.ios.dev -SWCFixture running -SWCAppearance dark -SWCRoute thread
 ```
 
-`one-percy` shows Percy linked across two machines (Studio and Laptop) beside an assistant on a third (Desktop) that never joined; `one-percy-away` is the same with Laptop offline.
+`one-percy` shows Persi linked across two machines (Studio and Laptop) beside an assistant on a third (Desktop) that never joined; `one-percy-away` is the same with Laptop offline.
 
 Without `-SWCFixture` the app uses `LiveEngine` and connects to your paired machines.
 

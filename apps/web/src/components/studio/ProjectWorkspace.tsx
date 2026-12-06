@@ -199,7 +199,7 @@ export function ProjectWorkspace({
   const savedProjectsLive = useEnvironmentShellLive(savedEnvironmentId);
   // An open move dialog keeps its checkout on screen until it closes (see heldCheckoutKey).
   const [held, setHeld] = useState<HeldCheckout | null>(null);
-  // The linked Percy opens on this window's own seat, so a new chat starts on the
+  // The linked Persi opens on this window's own seat, so a new chat starts on the
   // machine the person sits at (1448 AC-20); other machines' chats are in its one list.
   const ownAssistantSeat = ownSeatOfLinkedAssistant(members, primaryEnvironmentId);
   // Which checkout is on screen, by the rules thread.nextNeedsYou also reads it with.

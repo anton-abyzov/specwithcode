@@ -116,7 +116,7 @@ export interface SettingsSearchAvailability {
  * subtitles both render from this record, so each label exists once.
  */
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
-  "/settings/percy": "Percy",
+  "/settings/percy": "Persi",
   "/settings/google": "Google account",
   "/settings/messaging": "Messaging",
   "/settings/machines": "Machines",
@@ -148,7 +148,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
 
 /**
  * The five areas of Settings, each one sidebar entry whose pages are its tabs,
- * in tab order. Each area answers one question: Percy (what the assistant can
+ * in tab order. Each area answers one question: Persi (what the assistant can
  * do, hear and reach), Machines (which computers are mine and what each may
  * do), Agents (which AI tools and plans do the work), Projects (how project
  * work behaves) and App (how the window looks and behaves). Every path appears
@@ -159,7 +159,7 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<{
   readonly label: string;
   readonly paths: readonly SettingsPath[];
 }> = [
-  { label: "Percy", paths: ["/settings/percy", "/settings/google", "/settings/messaging"] },
+  { label: "Persi", paths: ["/settings/percy", "/settings/google", "/settings/messaging"] },
   {
     label: "Machines",
     paths: [
@@ -853,7 +853,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "percy-shared",
-    title: "Use my Percy on this machine",
+    title: "Use my Persi on this machine",
     to: "/settings/percy",
     searchTerms: ["percy assistant same every machine connect account link join merge undo memory"],
   },

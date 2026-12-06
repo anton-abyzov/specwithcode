@@ -280,7 +280,7 @@ const alreadyExists = (target: string) =>
 
 /**
  * Publishes a finished copy at `target` only when nothing is there: a hard
- * link fails with EEXIST when another writer (a `db snapshot`, a Percy copy)
+ * link fails with EEXIST when another writer (a `db snapshot`, a Persi copy)
  * published first, so its copy is never replaced. The partial is removed
  * after. A volume without hard links refuses the copy rather than risk a
  * replace: Node has no rename that refuses an existing target, and any

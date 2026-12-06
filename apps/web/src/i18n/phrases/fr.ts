@@ -578,8 +578,8 @@ export const fr: PhraseCatalog = {
   "Set whether the diff panel ignores whitespace-only edits by default.":
     "Choisissez si le panneau de diff ignore par défaut les modifications d’espaces uniquement.",
   "Shared Codex config, sessions, and state.": "Configuration, sessions et état partagés de Codex.",
-  "Show Percy, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
-    "Afficher Percy, votre assistant personnel, dans la barre latérale et la palette de commandes. Désactivé le masque sans supprimer ses discussions.",
+  "Show Persi, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
+    "Afficher Persi, votre assistant personnel, dans la barre latérale et la palette de commandes. Désactivé le masque sans supprimer ses discussions.",
   "Show a gentle cue on the captured window.": "Afficher un léger signal sur la fenêtre capturée.",
   "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.":
     "Afficher une notification quand un autre fil se termine, échoue ou attend une saisie ou une approbation pendant que cette app est au premier plan.",
@@ -1118,8 +1118,8 @@ export const fr: PhraseCatalog = {
   "You are on {b}. This sets up Chrome on {b2}, a different computer; its pairing code does not work in Chrome here.":
     "Vous êtes sur {b}. Ceci configure Chrome sur {b2}, un autre ordinateur ; son code d'association ne fonctionne pas dans le Chrome d'ici.",
   "Set up Chrome on {thisComputer}": "Configurer Chrome sur {thisComputer}",
-  "Every chat, project thread and Percy on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
-    "Chaque discussion, fil de projet et Percy sur {machine}, avec n'importe quel fournisseur, utilise en même temps le profil Chrome associé. Chacun travaille dans ses propres onglets, dans le groupe d'onglets bleu SpecWithCode. Les fils de vos autres machines connectées peuvent aussi l'utiliser, une fois cette machine autorisée ici.",
+  "Every chat, project thread and Persi on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
+    "Chaque discussion, fil de projet et Persi sur {machine}, avec n'importe quel fournisseur, utilise en même temps le profil Chrome associé. Chacun travaille dans ses propres onglets, dans le groupe d'onglets bleu SpecWithCode. Les fils de vos autres machines connectées peuvent aussi l'utiliser, une fois cette machine autorisée ici.",
   "Test connection": "Tester la connexion",
   Reconnect: "Reconnecter",
   "This device can view {machine}'s Chrome but not pair or test it.":
@@ -1704,8 +1704,8 @@ export const fr: PhraseCatalog = {
   "Hidden on this machine. You can still turn its access off here.":
     "Masqué sur cette machine. Vous pouvez toujours désactiver son accès ici.",
   "Proactive briefing": "Briefing proactif",
-  "No projects yet. Percy above can already use this account.":
-    "Aucun projet pour l'instant. Percy, ci-dessus, peut déjà utiliser ce compte.",
+  "No projects yet. Persi above can already use this account.":
+    "Aucun projet pour l'instant. Persi, ci-dessus, peut déjà utiliser ce compte.",
   "No projects yet. Add one to let its agents read this account.":
     "Aucun projet pour l'instant. Ajoutez-en un pour que ses agents lisent ce compte.",
   "Enable {service} for all active projects": "Activer {service} pour tous les projets actifs",
@@ -1713,8 +1713,8 @@ export const fr: PhraseCatalog = {
   "{service} for {title}": "{service} pour {title}",
   "Make {account} the default for {title}": "Définir {account} par défaut pour {title}",
   "this account": "ce compte",
-  "Percy is opened from its own entry, not as a project":
-    "Percy s'ouvre depuis sa propre entrée, pas comme un projet",
+  "Persi is opened from its own entry, not as a project":
+    "Persi s'ouvre depuis sa propre entrée, pas comme un projet",
   "Enable for all active projects": "Activer pour tous les projets actifs",
   "Not now": "Pas maintenant",
   "{span} · {onCount} of {length} active": "{span} · {onCount} sur {length} actifs",
@@ -4020,8 +4020,8 @@ export const fr: PhraseCatalog = {
   "Signed in": "Connecté",
   "Not reported": "Non signalé",
   "Set up here": "Configurer ici",
-  "Percy is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
-    "Percy est le même sur chaque machine où vous l'avez activé. Une discussion reste sur la machine où elle a commencé.",
+  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
+    "Persi est le même sur chaque machine où vous l'avez activé. Une discussion reste sur la machine où elle a commencé.",
   "This assistant lives on {name}.": "Cet assistant se trouve sur {name}.",
   "Open this machine's assistant": "Ouvrir l'assistant de cette machine",
   "Optional. Reach this computer from your phone and other machines.":
@@ -4621,11 +4621,11 @@ export const fr: PhraseCatalog = {
   "{machine} offline": "{machine} hors ligne",
   coordinator: "coordinateur",
   "Link them below to make one project.": "Liez-les ci-dessous pour n'en faire qu'un seul projet.",
-  "{value}Messages go to Percy. {value2}": "{value}Les messages vont à Percy. {value2}",
+  "{value}Messages go to Persi. {value2}": "{value}Les messages vont à Persi. {value2}",
   "Show only topics that need you in {project}":
     "Afficher seulement les sujets qui ont besoin de vous dans {project}",
   "New topic in {title}": "Nouveau sujet dans {title}",
-  Percy: "Percy",
+  Persi: "Persi",
   "Ask again": "Redemander",
   "Asking macOS to install its developer tools, which carry Git. This is its log.":
     "Demande à macOS d'installer ses outils de développement, qui incluent Git. Voici son journal.",

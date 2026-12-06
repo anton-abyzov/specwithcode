@@ -340,7 +340,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.googleAccountRemove]: AuthSettingsWriteScope,
   [WS_METHODS.googleAccountSetLabel]: AuthSettingsWriteScope,
   [WS_METHODS.googleAccountDrivePicker]: AuthSettingsWriteScope,
-  // "Use my Percy on this machine" (1448 D-12): the switch, what it shows and its undo.
+  // "Use my Persi on this machine" (1448 D-12): the switch, what it shows and its undo.
   [WS_METHODS.personalLinkSetShared]: AuthSettingsWriteScope,
   [WS_METHODS.personalLinkShareStatus]: AuthSettingsWriteScope,
   [WS_METHODS.personalLinkUndo]: AuthSettingsWriteScope,
