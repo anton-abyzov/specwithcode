@@ -216,11 +216,15 @@ public final class KeychainDpopKeyStore: DpopKeyStore {
   private static let softwareTag: UInt8 = 2
 
   public let service: String
+  /// The keychain access group, e.g. the App Group so the App Shortcuts and
+  /// CarPlay read the voice key; nil keeps the app's own group.
+  public let accessGroup: String?
   private let preferEnclave: Bool
   private let cached = Mutex<(any DpopKey)?>(nil)
 
-  public init(service: String = KeychainDpopKeyStore.defaultService, preferEnclave: Bool = SecureEnclave.isAvailable) {
+  public init(service: String = KeychainDpopKeyStore.defaultService, accessGroup: String? = nil, preferEnclave: Bool = SecureEnclave.isAvailable) {
     self.service = service
+    self.accessGroup = accessGroup
     self.preferEnclave = preferEnclave
   }
 
@@ -282,13 +286,14 @@ public final class KeychainDpopKeyStore: DpopKeyStore {
     }
   }
 
-  private func query() -> [String: Any] {
+  func query() -> [String: Any] {
     var query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: service,
       kSecAttrAccount as String: Self.account,
       kSecAttrSynchronizable as String: kCFBooleanFalse as Any,
     ]
+    if let accessGroup { query[kSecAttrAccessGroup as String] = accessGroup }
     #if os(macOS)
     query[kSecUseDataProtectionKeychain as String] = true
     #endif

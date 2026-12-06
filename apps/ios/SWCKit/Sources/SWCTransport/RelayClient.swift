@@ -245,6 +245,9 @@ public actor RelayClient {
   public static let connectScope = "environment:connect"
   public static let statusScope = "environment:status"
   public static let registrationScope = "mobile:registration"
+  /// The voice-only scope (1690 AC-02): talk to Percy and nothing else. Its
+  /// token is bound to the phone's second, voice-only DPoP key.
+  public static let voiceScope = "voice:converse"
   public static let clientId = "studio-mobile"
   static let upstreamUnavailable = "upstream_unavailable"
   /// `RelayAuthInvalidReason` for a phone removed from the account.
@@ -286,6 +289,14 @@ public actor RelayClient {
   /// The DPoP key's thumbprint, which tokens and credentials are bound to.
   public func thumbprint() throws -> String {
     try keys.loadOrCreate().thumbprint
+  }
+
+  /// A relay token for `voice:converse`, bound to the voice key in `voiceKeys`
+  /// and never to the device's main key (1690 AC-02). The machine-side mint
+  /// that turns it into a voice credential comes from the server (T-04).
+  public func voiceAccessToken(voiceKeys: any DpopKeyStore) async throws -> (token: String, thumbprint: String) {
+    let (token, key) = try await accessToken(scopes: [Self.voiceScope], refresh: false, keys: voiceKeys)
+    return (token, key.thumbprint)
   }
 
   /// Forgets cached relay tokens, e.g. after sign-out.
@@ -397,8 +408,8 @@ public actor RelayClient {
   }
 
   /// A DPoP-bound relay token for `scopes`, from the cache when it has time left.
-  func accessToken(scopes: [String], refresh: Bool) async throws -> (token: String, key: any DpopKey) {
-    let key = try keys.loadOrCreate()
+  func accessToken(scopes: [String], refresh: Bool, keys: (any DpopKeyStore)? = nil) async throws -> (token: String, key: any DpopKey) {
+    let key = try (keys ?? self.keys).loadOrCreate()
     let cacheKey = scopes.sorted().joined(separator: " ")
     if !refresh, let cached = tokens[cacheKey], cached.thumbprint == key.thumbprint,
        cached.expiresAt.timeIntervalSince(now()) > Self.refreshSkew {
