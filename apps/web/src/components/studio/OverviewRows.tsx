@@ -239,7 +239,7 @@ export function ProjectRow({
   onFilter: () => void;
   /** Absent where the row has no new chat button. */
   onNewChat?: (() => void) | undefined;
-  /** Percy's row: its chats are topics. */
+  /** Persi's row: its chats are topics. */
   personal?: boolean;
 }) {
   const tx = useTx();

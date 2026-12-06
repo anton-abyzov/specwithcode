@@ -22,7 +22,7 @@ function makeMember(input: {
   return {
     id: input.id,
     environmentId: input.environmentId,
-    title: input.title ?? "Percy",
+    title: input.title ?? "Persi",
     createdAt: "2026-11-20T00:00:00.000Z",
     // The identity lives in workspaceSettings, as on real project shells.
     workspaceSettings: {
@@ -32,7 +32,7 @@ function makeMember(input: {
         ? {
             logicalProject: {
               id: input.logicalId,
-              title: input.title ?? "Percy",
+              title: input.title ?? "Persi",
               coordinatorId: "coord",
               members: Array.from({ length: input.logicalMemberCount ?? 2 }, (_, idx) => ({
                 environmentId: `env-${idx}`,
@@ -98,7 +98,7 @@ describe("assistantEntries", () => {
     expect(assistantRowLabel(groups[0]!, members, (envId) => labels[envId])).toBeUndefined();
   });
 
-  it("names an assistant that is not joined by its machine, beside the linked Percy", () => {
+  it("names an assistant that is not joined by its machine, beside the linked Persi", () => {
     const linked = {
       memberProjects: [
         makeMember({ id: "p-a", environmentId: "env-a", logicalId: "lp-percy" }),
@@ -117,13 +117,13 @@ describe("assistantEntries", () => {
     expect(assistantGroupHint(apart, members, (envId) => labels[envId], 3)).toBe("not joined");
     expect(assistantRowLabel(apart, members, (envId) => labels[envId])).toEqual({
       text: "{name} on {machine}",
-      values: { name: "Percy", machine: "Tower" },
+      values: { name: "Persi", machine: "Tower" },
     });
     // The linked row stays plain: one name, no machine.
     expect(assistantGroupHint(linked, members, (envId) => labels[envId], 3)).toBeUndefined();
   });
 
-  it("leaves unlinked rows as before while no linked Percy is listed", () => {
+  it("leaves unlinked rows as before while no linked Persi is listed", () => {
     const a = {
       memberProjects: [makeMember({ id: "p-a", environmentId: "env-a", logicalId: null })],
     };
@@ -137,7 +137,7 @@ describe("assistantEntries", () => {
     expect(assistantRowLabel(a, members, (envId) => labels[envId])).toBeUndefined();
   });
 
-  it("opens the linked Percy on this window's own seat, and leaves other assistants alone", () => {
+  it("opens the linked Persi on this window's own seat, and leaves other assistants alone", () => {
     const here = makeMember({ id: "p-a", environmentId: "env-a", logicalId: "lp-percy" });
     const there = makeMember({ id: "p-b", environmentId: "env-b", logicalId: "lp-percy" });
     expect(ownSeatOfLinkedAssistant([there, here], "env-a")).toBe(here);
@@ -147,7 +147,7 @@ describe("assistantEntries", () => {
     expect(ownSeatOfLinkedAssistant([apart], "env-a")).toBeUndefined();
   });
 
-  it("never returns a linked Percy row to a machine this window has not loaded", () => {
+  it("never returns a linked Persi row to a machine this window has not loaded", () => {
     const here = makeMember({ id: "p-m4", environmentId: "env-m4", logicalId: "lp-percy" });
     const there = makeMember({ id: "p-m1", environmentId: "env-m1", logicalId: "lp-percy" });
     const keyOf = (member: { environmentId: string; id: string }) =>
@@ -219,11 +219,11 @@ describe("assistantEntries", () => {
     expect(sorted[0]).toBe(linkedWithHere);
   });
 
-  it("offers 'Use my Percy on <machine>' while the switch is off and another machine has Percy", () => {
+  it("offers 'Use my Persi on <machine>' while the switch is off and another machine has Persi", () => {
     const m4 = makeMember({
       id: "p-m4",
       environmentId: "env-m4",
-      title: "Percy",
+      title: "Persi",
       logicalId: "lp-percy",
       logicalMemberCount: 2,
     });
@@ -234,7 +234,7 @@ describe("assistantEntries", () => {
       machineCount: 2,
       sharedHere: false,
     });
-    expect(offer).toEqual({ kind: "share", machine: "M5", label: "Use my Percy on M5" });
+    expect(offer).toEqual({ kind: "share", machine: "M5", label: "Use my Persi on M5" });
   });
 
   it("offers 'Set up' when no personal assistant exists on any machine", () => {

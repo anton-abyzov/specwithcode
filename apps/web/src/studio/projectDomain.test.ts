@@ -308,7 +308,7 @@ describe("logicalCoordinator with a coordinator started beside main", () => {
   });
 });
 
-describe("a linked Percy's seats (1448 D-20)", () => {
+describe("a linked Persi's seats (1448 D-20)", () => {
   const ref = (environmentId: string) => ({
     environmentId: EnvironmentId.make(environmentId),
     projectId: ProjectId.make(`percy-${environmentId}`),
@@ -316,7 +316,7 @@ describe("a linked Percy's seats (1448 D-20)", () => {
   });
   const link = (id: string, members: ReturnType<typeof ref>[]) => ({
     id,
-    title: "Percy",
+    title: "Persi",
     coordinatorId: "percy",
     members,
   });

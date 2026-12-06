@@ -374,7 +374,7 @@ const linkedPersonalProjectLayer = (routineOwner: boolean) =>
             kind: "personal",
             logicalProject: {
               id: "logical:percy",
-              title: "Percy",
+              title: "Persi",
               coordinatorId: ThreadId.make("project-coordinator:project:test"),
               members: [
                 {

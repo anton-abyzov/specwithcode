@@ -91,7 +91,7 @@ internal class SessionHub(private val engine: LiveEngine) {
         var renderedShellThread: ThreadShell? = null
         var renderedShellKnown = false
 
-        /** The coordinator model a coordinator or Percy chat last showed, from its project's settings. */
+        /** The coordinator model a coordinator or Persi chat last showed, from its project's settings. */
         var renderedCoordinatorSelection: ModelSelection? = null
 
         /** What [render] derived from the projection last time, reused while it is the same object. */
@@ -155,7 +155,7 @@ internal class SessionHub(private val engine: LiveEngine) {
         }
     }
 
-    /** The coordinator thread of a project or Percy chat; null until it is known or a send creates it. */
+    /** The coordinator thread of a project or Persi chat; null until it is known or a send creates it. */
     private suspend fun resolveCoordinator(controller: Controller, entry: LiveEngine.MachineEntry, socket: RpcSocket): String? {
         val ref = when (val target = controller.target) {
             is ChatTarget.Aide -> target.project
@@ -347,7 +347,7 @@ internal class SessionHub(private val engine: LiveEngine) {
 
     // Rendering
 
-    /** A coordinator or Percy chat's saved coordinator model, from its project's settings. */
+    /** A coordinator or Persi chat's saved coordinator model, from its project's settings. */
     private fun coordinatorSelection(controller: Controller, entry: LiveEngine.MachineEntry?): ModelSelection? {
         if (entry == null) return null
         val projectId = (controller.target as? ChatTarget.Aide)?.project?.projectId

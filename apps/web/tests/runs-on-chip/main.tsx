@@ -1,7 +1,7 @@
 /* Synthetic data only. The "On <machine>" and "Runs on <machine>" chips in each place it shows, for every
    machine color and for a machine with no color:
    - `coordinator`: a project coordinator's message box with the machine menu (a Button).
-   - `percy`: a message box with no menu to offer, as Percy's (the plain chip).
+   - `percy`: a message box with no menu to offer, as Persi's (the plain chip).
    - `local`: a sent chat's chip on this computer (ThreadMachineComposerChip).
    - `remote`: a sent chat's chip on another machine.
    `?theme=dark` for the dark theme. */

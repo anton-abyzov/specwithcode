@@ -18,27 +18,27 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 
-/** Whether home offers to set up Percy: its switch is on, there is none yet, and every machine answered. */
+/** Whether home offers to set up Persi: its switch is on, there is none yet, and every machine answered. */
 fun offersPercySetup(state: AppState): Boolean =
     state.aideEnabled && state.aide == null && state.machines.isNotEmpty() && state.allShellsLoaded && !state.isLoading
 
 /**
- * "Set up Percy" on home, as the iPhone's drawer offers it. The engine picks the machine (the first
- * with Percy on that this phone may operate), so the row names none; a refusal says why.
+ * "Set up Persi" on home, as the iPhone's drawer offers it. The engine picks the machine (the first
+ * with Persi on that this phone may operate), so the row names none; a refusal says why.
  */
 @Composable
 fun PercySetupRow(state: AppState, engine: AppEngine, scope: CoroutineScope, onOpen: (ChatTarget) -> Unit) {
-    // [scope] is the home screen's, not this row's: the row hides once the shell announces Percy,
-    // which can happen before setupAide() answers, and the setup must still open Percy.
+    // [scope] is the home screen's, not this row's: the row hides once the shell announces Persi,
+    // which can happen before setupAide() answers, and the setup must still open Persi.
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     if (!offersPercySetup(state) && !working) return
     Banner(
-        error ?: "Percy is your personal assistant. It answers questions and starts work in your projects.",
+        error ?: "Persi is your personal assistant. It answers questions and starts work in your projects.",
         if (error != null) Tone.Fail else Tone.Accent,
         Modifier.padding(vertical = WeaveSpacing.s2).testTag("home.setUpPercy"),
-        title = "Set up Percy",
-        actionLabel = if (working) null else "Set up Percy",
+        title = "Set up Persi",
+        actionLabel = if (working) null else "Set up Persi",
         onAction = {
             working = true
             error = null
@@ -48,7 +48,7 @@ fun PercySetupRow(state: AppState, engine: AppEngine, scope: CoroutineScope, onO
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    error = e.message ?: "Percy could not be set up. Try again."
+                    error = e.message ?: "Persi could not be set up. Try again."
                 } finally {
                     working = false
                 }

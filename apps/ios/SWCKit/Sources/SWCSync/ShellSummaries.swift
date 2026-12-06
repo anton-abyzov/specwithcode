@@ -46,7 +46,7 @@ public enum ShellSummaries {
 
   public struct Output: Sendable, Hashable {
     public var aide: ProjectSummary?
-    /// Percy's rows, `aide` first: one for the seats machines linked, then one
+    /// Persi's rows, `aide` first: one for the seats machines linked, then one
     /// per assistant that is not linked, by machine name (see `AideLink`).
     public var aideSeats: [ProjectSummary] = []
     public var projects: [ProjectSummary]
@@ -63,7 +63,7 @@ public enum ShellSummaries {
   ///   - colors: Each known machine's color by environment id.
   ///   - home: Machines whose projects are listed, as the desktop app lists
   ///     its own machine's (see `listedMachines`). Empty lists every machine.
-  ///   - includeAide: False hides Percy: no `aide`, and its chats are left out
+  ///   - includeAide: False hides Persi: no `aide`, and its chats are left out
   ///     of recents and `threadsByProject`. Nothing on the machines changes.
   ///   - cache: Each machine's rows from the previous build, reused for a
   ///     machine whose rows would come out the same.
@@ -118,9 +118,9 @@ public enum ShellSummaries {
     }
 
     // A machine the desktop does not list (another person's home Mac, a worker
-    // no project links to) may still hold Percy. Those machines are searched
+    // no project links to) may still hold Persi. Those machines are searched
     // too, after the listed ones, so the phone never offers to set up a second
-    // Percy and a linked seat there joins its row.
+    // Persi and a linked seat there joins its row.
     if includeAide {
       for machine in known where !listedIds.contains(machine.environmentId) {
         guard let snapshot = machine.snapshot else { continue }
@@ -134,7 +134,7 @@ public enum ShellSummaries {
         }
       }
     }
-    // Linked seats are one Percy; the rest keep a row each (see `AideLink`).
+    // Linked seats are one Persi; the rest keep a row each (see `AideLink`).
     let percy = AideLink.rows(seats, machines: known)
     for (ref, threads) in percy.threads { threadsByProject[ref] = threads }
     // A shown seat on a machine the desktop does not list brings its chats along.
@@ -663,7 +663,7 @@ public enum ShellSummaries {
     let title = project.displayTitle.trimmingCharacters(in: .whitespacesAndNewlines)
     var summary = ProjectSummary(
       ref: ProjectRef(environmentId: environmentId, projectId: project.id),
-      title: title.isEmpty ? (personal ? "Percy" : "Project") : title,
+      title: title.isEmpty ? (personal ? "Persi" : "Project") : title,
       icon: icon(project.projectIcon ?? (personal ? .personalAssistant : nil)),
       kind: personal ? .personal : .code,
       machineLabel: machineLabel,
@@ -802,7 +802,7 @@ public enum ProjectPinning {
   }
 }
 
-/// Which thread a project's or Percy's chat shows.
+/// Which thread a project's or Persi's chat shows.
 public enum CoordinatorRouting {
   public enum Resolution: Hashable, Sendable {
     /// The project names its coordinator thread.

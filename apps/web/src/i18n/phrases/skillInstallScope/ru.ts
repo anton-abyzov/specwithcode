@@ -9,8 +9,8 @@ export const skillInstallScopeRu: PhraseCatalog = {
   "No project is open, so skills install for you in every project.":
     "Проект не открыт, поэтому навыки устанавливаются для вас во всех проектах.",
   "This project's default.": "Значение этого проекта по умолчанию.",
-  "Percy installs skills for you in every project by default.":
-    "Percy по умолчанию устанавливает навыки для вас во всех проектах.",
+  "Persi installs skills for you in every project by default.":
+    "Persi по умолчанию устанавливает навыки для вас во всех проектах.",
   "{machine}'s default for projects.": "Значение {machine} по умолчанию для проектов.",
   "Installing {skill} for you in every project on {machine}…":
     "Устанавливаем {skill} для вас во всех проектах на {machine}…",
@@ -30,8 +30,8 @@ export const skillInstallScopeRu: PhraseCatalog = {
     "Навыки, установленные здесь, доступны вам во всех проектах на {machine}.",
   "When a project is open, install for": "Когда открыт проект, устанавливать для",
   "Default for projects on {machine}": "По умолчанию для проектов на {machine}",
-  "A project can choose its own in its Skills view. Percy installs for you.":
-    "Проект может выбрать своё значение в своём разделе Skills. Percy устанавливает для вас.",
+  "A project can choose its own in its Skills view. Persi installs for you.":
+    "Проект может выбрать своё значение в своём разделе Skills. Persi устанавливает для вас.",
   "the project folder": "папку проекта",
   "This install only.": "Только эта установка.",
   "Make this the default for this project": "Сделать значением по умолчанию для этого проекта",

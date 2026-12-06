@@ -1955,7 +1955,7 @@ const NULLABLE_PROJECT_SETTINGS_OVERRIDES: ReadonlySet<ProjectScopedServerSettin
 export const PromptSuggestionsMode = Schema.Literals(["all", "native", "off"]);
 export type PromptSuggestionsMode = typeof PromptSuggestionsMode.Type;
 
-/** The most machines one machine's owner can confirm for the shared Percy. */
+/** The most machines one machine's owner can confirm for the shared Persi. */
 export const PERSONAL_ASSISTANT_SHARED_MAX_MACHINES = 32;
 
 /**
@@ -2173,13 +2173,13 @@ export const ServerSettings = Schema.Struct({
    */
   enableDeviceSupport: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /**
-   * Whether the personal assistant (Percy) is shown. On by default. Off hides
+   * Whether the personal assistant (Persi) is shown. On by default. Off hides
    * every way into it on the desktop, web and iPhone, and stops new assistants
    * from being created. Existing assistants and their threads are kept.
    */
   aideEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /**
-   * "Use my Percy on this machine" (1448 D-12). Off by default and never
+   * "Use my Persi on this machine" (1448 D-12). Off by default and never
    * turned on by an update. Deliberately absent from `ServerSettingsPatch`:
    * only `personalLink.setShared` and the local command line change it.
    */

@@ -35,7 +35,7 @@ export function SettingsBreadcrumb({ pathname }: { pathname: string }) {
   const englishLabel = settingsBreadcrumbLabel(pathname);
   const sectionLabel = englishLabel === null ? null : tx(englishLabel);
   const englishArea = settingsBreadcrumbArea(pathname);
-  // Percy's own page is the area itself; "Settings / Percy / Percy" says nothing more.
+  // Persi's own page is the area itself; "Settings / Persi / Persi" says nothing more.
   const areaLabel = englishArea === null || englishArea === englishLabel ? null : tx(englishArea);
 
   return (

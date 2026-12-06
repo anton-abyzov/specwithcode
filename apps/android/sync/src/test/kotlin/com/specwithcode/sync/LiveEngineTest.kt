@@ -1401,7 +1401,7 @@ class LiveEngineTest {
         assertNull(resolveRelative("https://t.example/", "/\\evil.example/x"))
     }
 
-    // Older history, archived links, coordinator models and Percy
+    // Older history, archived links, coordinator models and Persi
 
     private val threadFixture: JsonObject get() = TestData.json("threadStreamItem.snapshot.json").jsonObject
     private val firstRow: JsonElement get() = (threadFixture.getValue("projection").jsonObject.getValue("visibleTurnItems") as kotlinx.serialization.json.JsonArray).first()
@@ -1576,14 +1576,14 @@ class LiveEngineTest {
         val ref = live.setupAide()
         assertEquals(ProjectRef("env-1", "proj_percy"), ref)
         val input = payloads("projects.createNew").single()
-        assertEquals("Percy", input["name"]?.jsonPrimitive?.content)
+        assertEquals("Persi", input["name"]?.jsonPrimitive?.content)
         assertEquals("personal", input["kind"]?.jsonPrimitive?.content)
     }
 
     @Test
     fun percyIsNotSetUpWhileNoMachineIsOnline() = runBlocking {
         configExtra = ""","settings":{"aideEnabled":true}"""
-        // The pairing was revoked, so the machine never comes online and may still hold Percy.
+        // The pairing was revoked, so the machine never comes online and may still hold Persi.
         revoked = true
         val (live, model) = start()
         eventually { model.value.machines.singleOrNull()?.takeIf { it.status == MachineStatus.NeedsRepair } }

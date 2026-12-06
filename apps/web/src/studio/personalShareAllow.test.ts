@@ -39,7 +39,7 @@ const deps = (over: Partial<ShareAllowDeps> & { calls?: string[] } = {}): ShareA
   };
 };
 
-describe("allowShareMachine: Allow on a Percy row with no access (1448)", () => {
+describe("allowShareMachine: Allow on a Persi row with no access (1448)", () => {
   it("allows work there first, keeping the access level a grant already has", async () => {
     const calls: string[] = [];
     expect(await allowShareMachine(deps({ calls }), "env-m4", "m4")).toEqual({

@@ -3,10 +3,10 @@ import Testing
 @testable import SWCFeatures
 import SWCSync
 
-/// One Percy for linked machines (1448 AC-14), on the `one-percy` sample
+/// One Persi for linked machines (1448 AC-14), on the `one-percy` sample
 /// data: Studio and Laptop hold linked seats, Desktop's assistant never joined.
 @MainActor
-@Suite("One Percy")
+@Suite("One Persi")
 struct OnePercyFeatureTests {
   let studio = ProjectRef(environmentId: "env-studio", projectId: "percy")
   let laptop = ProjectRef(environmentId: "env-laptop", projectId: "percy")
@@ -22,7 +22,7 @@ struct OnePercyFeatureTests {
   /// The linked row as it reads once `talk` is the seat the phone talks to.
   private func row(talk: ProjectRef, offline: Set<String> = []) -> ProjectSummary {
     let seats = [talk] + [studio, laptop].filter { $0 != talk }
-    var row = ProjectSummary(ref: talk, title: "Percy", kind: .personal, machineLabel: talk == studio ? "Studio" : "Laptop", machineOnline: !offline.contains(talk.environmentId), members: seats.map {
+    var row = ProjectSummary(ref: talk, title: "Persi", kind: .personal, machineLabel: talk == studio ? "Studio" : "Laptop", machineOnline: !offline.contains(talk.environmentId), members: seats.map {
       ProjectMember(ref: $0, machineLabel: $0 == studio ? "Studio" : "Laptop", machineOnline: !offline.contains($0.environmentId), isCoordinator: $0 == talk)
     })
     row.logicalProjectId = "percy-link"
@@ -36,7 +36,7 @@ struct OnePercyFeatureTests {
 
   @Test func theDrawerListsOnePercyAndTheAssistantThatDidNotJoin() throws {
     let model = model()
-    #expect(model.aideSeats.map(\.aideRowTitle) == ["Percy", "Percy on Desktop"])
+    #expect(model.aideSeats.map(\.aideRowTitle) == ["Persi", "Persi on Desktop"])
     #expect(model.aideSeats.map(\.aideRowSubtitle) == [nil, "not joined"])
     let percy = try #require(model.aide)
     // Studio runs the routines, so the phone talks to it.
@@ -69,7 +69,7 @@ struct OnePercyFeatureTests {
     #expect(percy.ref == studio)
     #expect(percy.aideOfflineLines == ["Laptop is offline: its chats appear when it is back"])
     #expect(model.threads(in: studio).map(\.title) == ["Plan the week", "Renew the passport"])
-    // Offline machines never make the phone offer a second Percy.
+    // Offline machines never make the phone offer a second Persi.
     #expect(!model.allMachinesLoaded)
   }
 
@@ -143,7 +143,7 @@ struct OnePercyFeatureTests {
     #expect(router.openThreadCoordinator(in: model) == .aide(laptop))
     router.main.path = []
 
-    // Opening Percy again from its row is on the seat the phone talks to.
+    // Opening Persi again from its row is on the seat the phone talks to.
     router.open(.aide(try #require(model.aide).ref))
     #expect(router.landing(in: model) == .aide(studio))
   }

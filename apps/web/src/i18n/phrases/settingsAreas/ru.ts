@@ -12,8 +12,8 @@ export const settingsAreasRu: PhraseCatalog = {
   Tools: "Инструменты",
   Composer: "Поле ввода",
   "Photo approval": "Одобрение фото",
-  "Whether photos you send Percy need your approval will be set here.":
-    "Здесь будет настройка: нужно ли ваше одобрение для фото, которые вы отправляете Percy.",
+  "Whether photos you send Persi need your approval will be set here.":
+    "Здесь будет настройка: нужно ли ваше одобрение для фото, которые вы отправляете Persi.",
   "More voice settings": "Другие настройки голоса",
   "Who you talk to, the voice engine (Built-in, GPT-Live or Gemini Live) with its key and monthly spend limit, how replies are spoken, and voice on a locked iPhone will be set here.":
     "Здесь будут настройки: с кем вы говорите, голосовой движок (Built-in, GPT-Live или Gemini Live) с ключом и месячным лимитом расходов, как озвучиваются ответы и голос на заблокированном iPhone.",
