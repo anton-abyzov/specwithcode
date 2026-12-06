@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowUpRightIcon,
@@ -112,24 +112,33 @@ export function ProjectRoutines({
   const headingId = useId();
   const sectionRef = useRef<HTMLElement>(null);
   // The agenda moves a row to another group after an action, which unmounts the button
-  // that held focus. Remember the row and action so focus can return to it; the move can
-  // arrive with a later refresh, so the note lasts a few seconds, not one render.
-  const refocus = useRef<{ taskId: string; kind: "toggle" | "run"; at: number } | null>(null);
+  // that held focus. Remember the row, the action and the group it started in, so focus
+  // can return to it. The move can arrive with a refresh after the response, so the note
+  // outlives a restore made in between: it ends when the row has moved and holds focus,
+  // when the person does anything else, or after a few seconds.
+  const refocus = useRef<{
+    taskId: string;
+    kind: "toggle" | "run";
+    group: string | null;
+    at: number;
+  } | null>(null);
+  const routineRow = (taskId: string) =>
+    [...(sectionRef.current?.querySelectorAll<HTMLElement>("li[data-routine-id]") ?? [])].find(
+      (item) => item.dataset.routineId === taskId,
+    );
   useLayoutEffect(() => {
     const wanted = refocus.current;
-    const section = sectionRef.current;
-    if (!wanted || !section) return;
+    if (!wanted) return;
     if (Date.now() - wanted.at > REFOCUS_WINDOW_MS) {
       refocus.current = null;
       return;
     }
-    const row = [...section.querySelectorAll<HTMLElement>("li[data-routine-id]")].find(
-      (item) => item.dataset.routineId === wanted.taskId,
-    );
+    const row = routineRow(wanted.taskId);
+    const moved = row !== undefined && agendaGroupOf(row) !== wanted.group;
     const active = document.activeElement;
-    // Focus is still in the row, or the person moved it elsewhere: nothing to restore.
     if (active && active !== document.body) {
-      if (!row?.contains(active)) refocus.current = null;
+      // Focus went elsewhere: leave it. In the row after its move: done.
+      if (!row?.contains(active) || moved) refocus.current = null;
       return;
     }
     const target =
@@ -137,8 +146,39 @@ export function ProjectRoutines({
       row?.querySelector<HTMLButtonElement>('button[data-routine-action="run"]');
     // A disabled button (an action still in flight) takes no focus: try again next render.
     target?.focus();
-    if (target && document.activeElement === target) refocus.current = null;
+    if (moved && target && document.activeElement === target) refocus.current = null;
   });
+  // Anything the person does after the action is theirs: never pull focus back over it.
+  useEffect(() => {
+    if (!personal) return;
+    const cancel = () => {
+      refocus.current = null;
+    };
+    document.addEventListener("pointerdown", cancel, true);
+    document.addEventListener("keydown", cancel, true);
+    return () => {
+      document.removeEventListener("pointerdown", cancel, true);
+      document.removeEventListener("keydown", cancel, true);
+    };
+  }, [personal]);
+  // Groups are calendar days, and the list only arrives when a routine changes: read the
+  // clock again at the next local midnight and when the tab is shown again (a sleeping
+  // tab's timer can be late). Both lists group against this one reading.
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    if (!personal) return;
+    const at = new Date(clock);
+    const midnight = new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1).getTime();
+    const timer = setTimeout(() => setClock(Date.now()), Math.max(1_000, midnight - Date.now()));
+    const shown = () => {
+      if (document.visibilityState === "visible") setClock(Date.now());
+    };
+    document.addEventListener("visibilitychange", shown);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", shown);
+    };
+  }, [personal, clock]);
   const listed = query.data?.tasks.filter((t) => t.projectId === projectId) ?? [];
   const tasks = runner ? listed.filter(routineFollowsCoordinator) : listed;
   const hereTasks = runner
@@ -162,7 +202,14 @@ export function ProjectRoutines({
   ) {
     if (inFlight.current || !canOperate || (admissionBlocked && (kind === "run" || !task.enabled)))
       return;
-    refocus.current = personal ? { taskId: task.id, kind, at: Date.now() } : null;
+    // Only a control that held focus gets it back: a click that left focus on the page
+    // must not put it on a button.
+    const row = personal ? routineRow(task.id) : undefined;
+    const active = document.activeElement;
+    refocus.current =
+      row && active && active !== document.body && row.contains(active)
+        ? { taskId: task.id, kind, group: agendaGroupOf(row), at: Date.now() }
+        : null;
     inFlight.current = true;
     setBusy(task.id);
     setError(null);
@@ -265,17 +312,19 @@ export function ProjectRoutines({
   // The personal assistant's agenda: one labelled block per group, each list on its own machine.
   const grouped = (all: readonly ScheduledTask[], target: RoutineTarget, scope: string) =>
     personal
-      ? routineAgenda(all, { unknownTaskId: unknownRun?.taskId }).map((group) => {
-          const labelId = `${headingId}-${scope}-${group.id}`;
-          return (
-            <div key={group.id} className="sws-routines-group" data-agenda-group={group.id}>
-              <p id={labelId} className="sws-routines-summary">
-                {group.label}
-              </p>
-              {rows(group.tasks, target, labelId)}
-            </div>
-          );
-        })
+      ? routineAgenda(all, { now: new Date(clock), unknownTaskId: unknownRun?.taskId }).map(
+          (group) => {
+            const labelId = `${headingId}-${scope}-${group.id}`;
+            return (
+              <div key={group.id} className="sws-routines-group" data-agenda-group={group.id}>
+                <p id={labelId} className="sws-routines-summary">
+                  {group.label}
+                </p>
+                {rows(group.tasks, target, labelId)}
+              </div>
+            );
+          },
+        )
       : rows(all, target);
   return (
     <section
@@ -414,6 +463,9 @@ export function ProjectRoutines({
 
 /** How long after an action a row that moved groups still takes focus back. */
 const REFOCUS_WINDOW_MS = 10_000;
+
+const agendaGroupOf = (row: HTMLElement): string | null =>
+  row.closest<HTMLElement>("[data-agenda-group]")?.dataset.agendaGroup ?? null;
 
 /** The machine a routine is changed on, and whether this page may change it there. */
 interface RoutineTarget {
