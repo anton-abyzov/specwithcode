@@ -33,7 +33,7 @@ export const PERSONAL_SHARE_SILENT_MS = 2 * PERSONAL_SHARE_TICK_MS;
 const WAITING_FOR_PEER = "Waiting for the other machine to call this one.";
 // The state already says there is no access; the detail says what to do.
 const NO_GRANT_DETAIL =
-  "Neither machine holds access it may use on the other. Press Allow on its row in Settings > General > Use my Percy.";
+  "Neither machine holds access it may use on the other. Press Allow on its row in Settings > Percy > Use my Percy.";
 
 export class PersonalShareReconciler extends Context.Service<
   PersonalShareReconciler,

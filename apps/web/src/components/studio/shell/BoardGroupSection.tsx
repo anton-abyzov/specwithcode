@@ -22,7 +22,7 @@ export function BoardGroupSection(props: {
   onDragOver?: ((event: DragEvent<HTMLElement>) => void) | undefined;
   onDragLeave?: ((event: DragEvent<HTMLElement>) => void) | undefined;
   onDrop?: ((event: DragEvent<HTMLElement>) => void) | undefined;
-  /** A drawer beside the columns (Needs fix, Parked): one line under its open heading says what it holds. */
+  /** One line under the open heading that says what the group holds: the drawers (Needs fix, Parked) and Needs you. */
   note?: string | undefined;
   /** Cards and, under them, "Show more" and notes. */
   children: ReactNode;
@@ -35,7 +35,7 @@ export function BoardGroupSection(props: {
       className="sws-board-group"
       data-group={group}
       data-folded={folded ? "" : undefined}
-      data-shelf={props.note === undefined ? undefined : ""}
+      data-shelf={props.note === undefined || group === "needsYou" ? undefined : ""}
       data-drop={dropState}
       aria-labelledby={headingId}
       onDragOver={onDragOver}

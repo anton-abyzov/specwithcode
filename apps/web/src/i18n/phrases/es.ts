@@ -1,4 +1,5 @@
 import type { PhraseCatalog } from "../phrases";
+import { settingsAreasEs } from "./settingsAreas/es";
 import { syncEs } from "./sync/es";
 import { handoffEs } from "./handoff/es";
 import { iphoneEs } from "./iphone/es";
@@ -21,6 +22,7 @@ import { featureLoadEs } from "./featureLoad/es";
 
 /** Spanish Settings titles and labels. "hilo" for thread, as in the message catalog. */
 export const es: PhraseCatalog = {
+  ...settingsAreasEs,
   ...syncEs,
   ...skillInstallScopeEs,
   ...accountConnectorsEs,
@@ -44,7 +46,6 @@ export const es: PhraseCatalog = {
   "Accent color": "Color de acento",
   Account: "Cuenta",
   "Account name": "Nombre de la cuenta",
-  "Accounts & integrations": "Cuentas e integraciones",
   Actions: "Acciones",
   "Add a device with a code": "Añadir un dispositivo con un código",
   "Add this project on another machine. Every machine runs its own coordinator.":
@@ -124,7 +125,6 @@ export const es: PhraseCatalog = {
   "Claude in Chrome (optional)": "Claude en Chrome (opcional)",
   "Claude workflow mode": "Modo de flujos de Claude",
   "Claude workflows": "Flujos de Claude",
-  "Code & machines": "Código y equipos",
   "Code font": "Fuente del código",
   "Codex runtime": "Entorno de ejecución de Codex",
   "Collapse composer on scroll": "Contraer el editor al desplazarse",
@@ -4129,8 +4129,6 @@ export const es: PhraseCatalog = {
     "Una actualización espera hasta 30 minutos a que {machine} no tenga trabajo en curso. Si sigue ocupado, {machine} se queda en su versión hasta la próxima actualización. Actualizar ahora sigue instalando al momento.",
   "An update waits for {machine} to have no running work. A Mac keeps waiting as long as that takes; a Linux machine waits up to 30 minutes and, if still busy, stays on its version until the next update. Update now still installs right away.":
     "Una actualización espera a que {machine} no tenga trabajo en curso. Un Mac espera lo que haga falta; una máquina Linux espera hasta 30 minutos y, si sigue ocupada, se queda en su versión hasta la próxima actualización. Actualizar ahora sigue instalando al momento.",
-  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > General.":
-    "No tiene efecto en {machine} mientras «Continuar hilos tras reiniciar» esté desactivado allí: los turnos pausados no continuarían, así que las actualizaciones esperan a que no haya actividad. Actívalo en Ajustes > General.",
   "{machine} is unreachable, so this setting cannot be changed now.":
     "{machine} no está accesible, así que ahora no se puede cambiar este ajuste.",
   "This connection cannot change settings on {machine}.":
@@ -5655,7 +5653,6 @@ export const es: PhraseCatalog = {
   "New chats start with Full access.": "Los chats nuevos empiezan con acceso total.",
   "New chats stay Supervised.": "Los chats nuevos siguen supervisados.",
   "New chats keep their current access.": "Los chats nuevos mantienen su acceso actual.",
-  "Change it in Settings > General.": "Cámbialo en Ajustes > General.",
   "Files and commands": "Archivos y comandos",
   "Not changed": "Sin cambios",
   Change: "Cambiar",
@@ -5755,8 +5752,6 @@ export const es: PhraseCatalog = {
   "Already allowed on this Mac.": "Ya permitido en este Mac.",
   "You can skip this. It is also in Settings › Machines, and agents ask when a task needs it.":
     "Puedes saltarte esto. También está en Ajustes › Máquinas, y los agentes preguntan cuando una tarea lo necesita.",
-  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > General.":
-    "Usa claude, codex y specweave también en Terminal. Añade un bloque marcado a tu archivo de inicio del shell; desactívalo cuando quieras en Ajustes > General.",
   "Your Connect sign-in ends at {time}": "Tu sesión de Connect termina a las {time}",
   "Sign in again to keep reaching {machines} from this window.":
     "Vuelve a iniciar sesión para seguir accediendo a {machines} desde esta ventana.",
@@ -6125,4 +6120,9 @@ export const es: PhraseCatalog = {
   "On the source machine, open Hand off with /away. Choose the destination and review the threads before confirming. Follow their progress in the handoff view.":
     "En el equipo de origen, abre la transferencia con /away. Elige el destino y revisa los hilos antes de confirmar. Sigue su progreso en la ventana de transferencia.",
   "Quick guides": "Guías rápidas",
+  "Change it in Settings > Projects > Threads.": "Cámbialo en Ajustes > Proyectos > Hilos.",
+  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > Machines > Updates.":
+    "No tiene efecto en {machine} mientras «Continuar hilos tras reiniciar» esté desactivado allí: los turnos pausados no continuarían, así que las actualizaciones esperan a que no haya actividad. Actívalo en Ajustes > Equipos > Actualizaciones.",
+  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > Machines > Updates.":
+    "Usa claude, codex y specweave también en Terminal. Añade un bloque marcado a tu archivo de inicio del shell; desactívalo cuando quieras en Ajustes > Equipos > Actualizaciones.",
 };

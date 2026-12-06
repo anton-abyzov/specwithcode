@@ -17,9 +17,7 @@ export function shouldRedirectMissingRestoredSystem(
   return (
     restored &&
     (decoded === null ||
-      (decoded.owner.kind === "project" &&
-        projectSnapshotsReady &&
-        environmentId === null))
+      (decoded.owner.kind === "project" && projectSnapshotsReady && environmentId === null))
   );
 }
 
@@ -89,9 +87,7 @@ function SystemRoute() {
           design system again.
         </SystemMessage>
       ) : (
-        <SystemMessage title="Connecting">
-          Waiting for this machine to connect.
-        </SystemMessage>
+        <SystemMessage title="Connecting">Waiting for this machine to connect.</SystemMessage>
       );
   else
     body = (

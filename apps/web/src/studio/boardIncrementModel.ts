@@ -15,6 +15,7 @@ import {
   BOARD_COLUMN_LABELS,
   boardAsk,
   boardCardPaused,
+  boardCardReadyToClose,
   threadIsLive,
   threadShowsWork,
 } from "./projectBoardModel";
@@ -156,7 +157,13 @@ export function columnWhy(input: {
   >;
   readonly movedByThreads: boolean;
   readonly threadsAtWork: number;
-}): { readonly column: string; readonly because: string; readonly status: string } | null {
+}): {
+  readonly column: string;
+  readonly because: string;
+  readonly status: string;
+  /** Who acts next, when the column says it. */
+  readonly next?: string;
+} | null {
   const { card } = input;
   const status = card.status === "unknown" ? "nothing" : card.status;
   if (card.column === "review" && card.columnReason === "tasks")
@@ -164,6 +171,7 @@ export function columnWhy(input: {
       column: BOARD_COLUMN_LABELS.review,
       because: "every task is done or skipped",
       status,
+      next: "Nothing here waits on you: an agent verifies the criteria and closes it with specweave complete.",
     };
   if (card.column !== "active" || (card.columnReason !== "ledger" && !input.movedByThreads))
     return null;
@@ -179,6 +187,21 @@ export function columnWhy(input: {
     parts.push(count(input.threadsAtWork, "thread is working", "threads are working"));
   if (parts.length === 0) parts.push("work has started");
   return { column: BOARD_COLUMN_LABELS.active, because: sentenceList(parts), status };
+}
+
+/**
+ * Threads that hold the work now: working, waiting on the person (a failed
+ * run whose report still asks something included), or with a held queue.
+ * Idle and plainly failed ones do not.
+ */
+export function threadsBusy(
+  threads: ReadonlyArray<{ readonly tone: string; readonly needsYou?: boolean | undefined }>,
+): number {
+  return threads.filter(
+    (thread) =>
+      threadIsLive(thread.tone) &&
+      (thread.needsYou === true || (thread.tone !== "idle" && thread.tone !== "failed")),
+  ).length;
 }
 
 /** Threads that count as working: never an idle, resolved, offline or unknown one. */
@@ -209,13 +232,19 @@ export function viewPrimaryAction(input: {
     | "blockedTasks"
     | "specPath"
   > &
-    Partial<Pick<ProjectBoardCard, "source">>;
+    Partial<Pick<ProjectBoardCard, "source" | "columnReason">>;
   readonly abandoned: boolean;
   readonly liveThreads: number;
+  /** Threads working or waiting on the person; idle ones do not count. Absent: every live one does. */
+  readonly busyThreads?: number;
 }): ViewPrimaryAction | null {
   const { card } = input;
   if (card.column === "done" || input.abandoned) return null;
-  if (input.liveThreads > 0) return { kind: "thread" };
+  // Work that is ready to close with only idle threads on it is closed by an
+  // agent, not continued in one of them.
+  const busy = input.busyThreads ?? input.liveThreads;
+  if (input.liveThreads > 0 && !(busy === 0 && boardCardReadyToClose(card)))
+    return { kind: "thread" };
   // Another copy whose files could not be read: its spec and tasks are
   // unknown, not missing, so nothing asks to plan them.
   const unread = card.specPath === null && card.source !== undefined;

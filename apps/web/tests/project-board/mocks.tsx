@@ -710,6 +710,9 @@ const asks = {
   hasPendingUserInput: true,
   source: {
     pendingRuntimeRequest: {
+      id: "request-index-format",
+      kind: "user_input",
+      createdAt: "2026-11-13T08:00:00.000Z",
       prompt:
         "Should we keep the existing index format for backwards compatibility or run a full reindex on startup?",
     },
@@ -802,7 +805,8 @@ export const FIXTURE_THREADS: EnvironmentThreadShell[] = [
   // A planned card a working thread moves to Active, and one whose thread is idle.
   thread(IDS.promoted, "Inline rename field", "laptop", 4, running),
   thread(IDS.idle, "Pick notification sounds", "desk", 600),
-  thread(IDS.reviewTasks, "Review the retry rules", "laptop", 9, running),
+  // Every task done and only an idle thread, like 1680: an agent closes it, nothing waits on you.
+  thread(IDS.reviewTasks, "Review the retry rules", "laptop", 90),
   // Only a thread that cannot be reached: it may still hold the work.
   thread(IDS.planned, "Check contrast in the dark theme", "desk", 200, movedTo("spare")),
   // Only a resolved thread: nobody holds the work. It read one pull request
