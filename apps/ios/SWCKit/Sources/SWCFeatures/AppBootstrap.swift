@@ -4,7 +4,7 @@ import SWCSync
 /// Builds the app model and routes incoming links.
 ///
 /// Launch arguments: `-SWCFixture [default|empty|running|fleet|m4-blip|minis-blip|long]` serves sample data,
-/// `-SWCAppearance light|dark` forces an appearance, `-SWCAide off` hides Percy
+/// `-SWCAppearance light|dark` forces an appearance, `-SWCAide off` hides Persi
 /// in that sample data, and
 /// `-SWCRoute overview|settings|projectSettings|machines|pair|thread|drawer|search`
 /// opens a screen once data is in, for screenshots, and
@@ -60,6 +60,10 @@ public enum AppBootstrap {
   /// link filled in) and `specwithcode://thread/<environmentId>/<threadId>`.
   public static func handle(url: URL, model: AppModel) {
     guard let link = DeepLink(url: url) else { return }
+    if link == .talk {
+      Task { await VoiceTalk.shared.talk(model: model) }
+      return
+    }
     router(for: model).handle(link)
   }
 

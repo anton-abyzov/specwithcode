@@ -140,7 +140,7 @@ export const ru: Messages = {
   "wizard.access.keepSupervised": "Оставить под присмотром",
   "wizard.access.keepCurrent": "Оставить текущий доступ",
   "wizard.access.saving": "Сохранение…",
-  "wizard.access.askedOnce": "Спрашиваем один раз. Изменить можно в Настройки > Общие.",
+  "wizard.access.askedOnce": "Спрашиваем один раз. Изменить можно в Настройки > Проекты > Треды.",
   "wizard.access.saveFailed":
     "Полный доступ не сохранён. Проверьте подключение и попробуйте ещё раз.",
   "wizard.access.calloutTitle": "Рекомендуем: полный доступ",
@@ -154,9 +154,9 @@ export const ru: Messages = {
   "wizard.access.close": "Закрыть",
   "wizard.access.onTitle": "Полный доступ включён",
   "wizard.access.onDescription":
-    "Для этого чата и новых чатов. Изменить можно в поле сообщения или в Настройки > Общие.",
+    "Для этого чата и новых чатов. Изменить можно в поле сообщения или в Настройки > Проекты > Треды.",
   "wizard.access.undo": "Отменить",
-  "wizard.access.undoFailed": "Не удалось отменить. Измените это в Настройки > Общие.",
+  "wizard.access.undoFailed": "Не удалось отменить. Измените это в Настройки > Проекты > Треды.",
 
   "update.downloadFailed": "Не удалось скачать обновление",
   "update.startFailed": "Не удалось начать загрузку обновления",

@@ -91,13 +91,13 @@ export function createdOrigin(input: Pick<ProjectCreateInput, "origin" | "tempor
   return input.temporarySessionId !== undefined ? { origin: "automated" } : {};
 }
 
-/** Why a new personal assistant is refused while Settings keeps Percy off. */
+/** Why a new personal assistant is refused while Settings keeps Persi off. */
 export const PERSONAL_ASSISTANT_DISABLED_MESSAGE =
-  "The personal assistant is turned off. Turn it on in Settings > General.";
+  "The personal assistant is turned off. Turn it on in Settings > Persi.";
 
 /**
  * Whether a new personal assistant may be created: only while Settings turns
- * Percy on. Settings that cannot be read count as off. A host without a
+ * Persi on. Settings that cannot be read count as off. A host without a
  * settings service (a test double) is not gated. Existing assistants are
  * never affected; this only guards creation.
  */
@@ -734,7 +734,7 @@ export const make = Effect.gen(function* () {
   const create: ProjectService["Service"]["create"] = Effect.fn("ProjectService.create")(
     function* (input) {
       // Every create path (RPC, MCP, managed folders, older clients) ends here,
-      // so a hidden Percy cannot be brought back by creating a new one.
+      // so a hidden Persi cannot be brought back by creating a new one.
       if (input.kind === "personal" && !(yield* personalAssistantEnabled)) {
         return yield* new ProjectRequestDeniedError({
           projectId: input.projectId,

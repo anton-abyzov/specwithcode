@@ -3951,7 +3951,7 @@ html.dark[data-theme-id]:not([data-theme-id=""])
   width: auto;
   max-width: 15rem;
 }
-/* With no machine menu to offer (Percy, a single-machine project) the chip is a plain
+/* With no machine menu to offer (Persi, a single-machine project) the chip is a plain
    span, not the xs Button the menu chip is. It takes that Button's shape, so the tint
    reads as the same rounded chip on every machine, not a square box. */
 .sws-host.sws-execution-control.machine-chip {

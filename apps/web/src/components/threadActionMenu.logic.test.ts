@@ -418,7 +418,7 @@ describe("buildThreadActionMenuItems", () => {
   });
 });
 
-describe("buildThreadActionMenuItems for a Percy topic", () => {
+describe("buildThreadActionMenuItems for a Persi topic", () => {
   const labels = (state: ThreadActionMenuState): string[] => {
     const flatten = (items: ReturnType<typeof buildThreadActionMenuItems>): string[] =>
       items.flatMap((item) => [item.label, ...(item.children ? flatten(item.children) : [])]);

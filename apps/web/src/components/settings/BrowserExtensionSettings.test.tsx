@@ -71,8 +71,13 @@ vi.mock("../../state/server", () => ({
 }));
 vi.mock("../../state/entities", () => ({
   useThreadShell: ({ threadId }: { threadId: string }) =>
-    ({ "thread-7": { title: "Publish the launch post" }, aide: { title: "Percy" } })[threadId] ??
+    ({ "thread-7": { title: "Publish the launch post" }, aide: { title: "Persi" } })[threadId] ??
     null,
+}));
+vi.mock("../../studio/machineIdentity", () => ({
+  useMachineIdentities: () => (environmentId: string, fallback?: string) => ({
+    name: fallback ?? "Machine",
+  }),
 }));
 vi.mock("../../state/environments", () => ({
   useEnvironment: () => ({ connection: { phase: state.connected ? "connected" : "disconnected" } }),
@@ -260,12 +265,12 @@ describe("BrowserExtensionCard", () => {
     expect(text()).toContain("Add to Chrome");
     // Servers that predate fromStore send no flag: no hand-loaded warning.
     expect(text()).not.toContain("Loaded by hand");
-    expect(text()).toContain("Every chat, project thread and Percy");
+    expect(text()).toContain("Every chat, project thread and Persi");
     expect(text()).toContain("Ready · 2 Chrome profiles paired");
     expect(text()).toContain("Marketing");
     // Threads by title, never by id.
     expect(text()).toContain("Publish the launch post");
-    expect(text()).toContain("Percy");
+    expect(text()).toContain("Persi");
     expect(text()).toContain("in use by 2 threads");
     expect(text()).not.toContain("Thread thread-7");
     // One Test button; Reconnect waits for a failed check.
@@ -347,44 +352,52 @@ describe("BrowserExtensionCard", () => {
     expect(text()).toContain("Threads on your other connected machines");
   });
 
-  it("asks before another machine uses this Chrome, and takes access back", async () => {
-    state.query.data = {
-      ...status,
-      peers: [
-        {
-          id: "s1",
-          machine: "M1 Air",
-          label: "SpecWithCode workers · env-m1",
-          state: "pending",
-          requestedAt: "2026-10-16T09:02:00Z",
-        },
-        {
-          id: "s2",
-          machine: "Mini",
-          label: "SpecWithCode workers · env-mini",
-          state: "allowed",
-          requestedAt: "2026-10-16T08:00:00Z",
-        },
-      ],
-    };
-    await render();
-    expect(text()).toContain("Your other machines");
-    expect(text()).toContain("M1 Air");
-    expect(text()).toContain("wants its threads to use Chrome on M4 Max");
-    expect(text()).toContain("Signed in as SpecWithCode workers · env-m1");
-    expect(text()).toContain("can use Chrome on M4 Max");
-    state.command.mockResolvedValue({ _tag: "Success", value: status });
-    await act(() => button("Allow").props.onClick());
-    expect(state.command).toHaveBeenCalledWith("peer", {
-      environmentId: m4,
-      input: { id: "s1", allow: true },
-    });
-    await act(() => button("Remove access").props.onClick());
-    expect(state.command).toHaveBeenCalledWith("peer", {
-      environmentId: m4,
-      input: { id: "s2", allow: false },
-    });
-  });
+  it.each([true, false])(
+    "manages Chrome peer requests with paired profiles: %s",
+    async (paired) => {
+      state.query.data = {
+        ...status,
+        profiles: paired ? status.profiles : [],
+        peers: [
+          {
+            id: "s1",
+            machine: "M1 Air",
+            label: "SpecWithCode workers · env-m1",
+            environmentId: "env-m1",
+            state: "pending",
+            requestedAt: "2026-10-16T09:02:00Z",
+          },
+          {
+            id: "s2",
+            machine: "Mini",
+            label: "SpecWithCode workers · env-mini",
+            environmentId: "env-mini",
+            state: "allowed",
+            requestedAt: "2026-10-16T08:00:00Z",
+          },
+        ],
+      };
+      await render();
+      expect(text()).toContain("Your other machines");
+      expect(text()).toContain("needs answer");
+      expect(text()).toContain("M1 Air");
+      expect(text()).toContain("wants its threads to use Chrome on M4 Max");
+      expect(text()).not.toContain("SpecWithCode workers · env-m1");
+      expect(text()).not.toContain("s1");
+      expect(text()).toContain("can use Chrome on M4 Max");
+      state.command.mockResolvedValue({ _tag: "Success", value: status });
+      await act(() => button("Allow").props.onClick());
+      expect(state.command).toHaveBeenCalledWith("peer", {
+        environmentId: m4,
+        input: { id: "s1", allow: true },
+      });
+      await act(() => button("Remove access").props.onClick());
+      expect(state.command).toHaveBeenCalledWith("peer", {
+        environmentId: m4,
+        input: { id: "s2", allow: false },
+      });
+    },
+  );
 
   it("links the store listing, even from a server that predates it", async () => {
     state.query.data = {

@@ -130,7 +130,7 @@ export const en = {
   "wizard.access.keepSupervised": "Keep Supervised",
   "wizard.access.keepCurrent": "Keep current access",
   "wizard.access.saving": "Saving…",
-  "wizard.access.askedOnce": "Asked once. Change it in Settings > General.",
+  "wizard.access.askedOnce": "Asked once. Change it in Settings > Projects > Threads.",
   "wizard.access.saveFailed": "Full access was not saved. Check the connection and try again.",
   "wizard.access.calloutTitle": "Recommended: Full access",
   "wizard.access.calloutIntroSupervised":
@@ -143,9 +143,9 @@ export const en = {
   "wizard.access.close": "Close",
   "wizard.access.onTitle": "Full access is on",
   "wizard.access.onDescription":
-    "For this chat and new chats. Change it from the message box or in Settings > General.",
+    "For this chat and new chats. Change it from the message box or in Settings > Projects > Threads.",
   "wizard.access.undo": "Undo",
-  "wizard.access.undoFailed": "Could not undo. Change it in Settings > General.",
+  "wizard.access.undoFailed": "Could not undo. Change it in Settings > Projects > Threads.",
 
   // ── App update during setup ───────────────────────────────
   "update.downloadFailed": "Could not download update",

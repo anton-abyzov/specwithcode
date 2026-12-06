@@ -43,7 +43,11 @@ import {
   type GoogleProjectStatus,
   type GoogleServiceCheck,
 } from "./googleAccountHealth.ts";
-import { BuiltInGoogleClient, type GoogleOAuthClient } from "./googleBuiltInClient.ts";
+import {
+  BuiltInGoogleClient,
+  GooglePickerApiKey,
+  type GoogleOAuthClient,
+} from "./googleBuiltInClient.ts";
 import {
   GoogleKeychainStore,
   makeGoogleKeychainStore,
@@ -61,7 +65,15 @@ import {
   DRIVE_FILE_FIELDS,
   DRIVE_TEXT_LIMIT,
   driveQuery,
+  buildGmailMessage,
   buildGmailReplyDraft,
+  GOOGLE_DRIVE_PICKER_PATH,
+  LOCAL_DRAFT_PREFIX,
+  drivePickerPage,
+  projectNumberOfClient,
+  parseRecipientList,
+  servicesOfScopeSet,
+  type GoogleScopeSet,
   ACCOUNT_LABEL_LIMIT,
   accountForSignIn,
   accountName,
@@ -134,6 +146,7 @@ import type {
   AccountChoice,
   CalendarEventsInput,
   DriveSearchInput,
+  GmailComposeDraftInput,
   GmailCreateDraftInput,
   GmailDraftView,
   GmailSearchInput,
@@ -144,6 +157,7 @@ export type {
   AccountChoice,
   CalendarEventsInput,
   DriveSearchInput,
+  GmailComposeDraftInput,
   GmailCreateDraftInput,
   GmailDraftView,
   GmailSearchInput,
@@ -177,6 +191,33 @@ const clamp = (value: number | undefined, fallback: number, max: number) =>
 
 const GOOGLE_ID = /^[A-Za-z0-9_-]{1,200}$/u;
 
+const LOCAL_DRAFT_TTL_MS = 2 * 86_400_000;
+const MAX_LOCAL_DRAFTS = 200;
+const PICKER_TTL_MS = 10 * 60_000;
+
+const LocalDraft = Schema.Struct({
+  accountId: Schema.String,
+  projectId: Schema.String,
+  to: Schema.String,
+  subject: Schema.String,
+  body: Schema.String,
+  raw: Schema.String,
+  expiresAt: Schema.Number,
+});
+type LocalDraft = typeof LocalDraft.Type;
+/** Drafts kept inside SpecWithCode, saved in the host's secret store so a restart keeps them. */
+const LOCAL_DRAFTS_SECRET = "gmail-local-drafts-v1";
+const LocalDrafts = Schema.Array(Schema.Tuple([Schema.String, LocalDraft]));
+const decodeLocalDrafts = Schema.decodeUnknownExit(Schema.fromJsonString(LocalDrafts));
+const encodeLocalDrafts = Schema.encodeSync(Schema.fromJsonString(LocalDrafts));
+
+export const OWN_CLIENT_FOR_GMAIL_READ =
+  "Reading Gmail needs the person's own Google OAuth client: SpecWithCode's shared client can only send mail the person approves on a reply card. The user can set one up under Settings > Google account > Use your own OAuth client.";
+const LEGACY_SHARED_NOTE =
+  "SpecWithCode's shared Google client no longer reads Gmail or searches all of Drive. Reconnect to choose Drive files, or use your own OAuth client to keep reading mail and Drive.";
+const SHARED_DRIVE_NOTE =
+  "This account uses SpecWithCode's shared client, so only Drive files the person chose are visible. To add one, the user picks it under Settings > Google account > Choose Drive files. Searching all of Drive needs their own OAuth client.";
+
 const make = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const crypto = yield* Crypto.Crypto;
@@ -184,6 +225,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
   const config = yield* ServerConfig.ServerConfig;
   const builtInClient = yield* BuiltInGoogleClient;
+  const pickerApiKey = yield* GooglePickerApiKey;
   const writes = yield* Semaphore.make(1);
   const tokenLock = yield* Semaphore.make(1);
   const textDecoder = new TextDecoder();
@@ -247,6 +289,19 @@ const make = Effect.gen(function* () {
   /** The last failure that belongs to no one account, such as a failed sign-in. */
   const lastErrorRef = yield* Ref.make<string | null>(null);
   const accountErrorsRef = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
+  /** Messages drafted inside SpecWithCode for `gmail.send`, by id. */
+  const savedLocalDrafts = Option.getOrNull(yield* readSecret(LOCAL_DRAFTS_SECRET));
+  const decodedLocalDrafts = savedLocalDrafts === null ? null : decodeLocalDrafts(savedLocalDrafts);
+  const localDraftsRef = yield* Ref.make<ReadonlyMap<string, LocalDraft>>(
+    decodedLocalDrafts !== null && Exit.isSuccess(decodedLocalDrafts)
+      ? new Map(decodedLocalDrafts.value)
+      : new Map(),
+  );
+  const localDraftsLock = yield* Semaphore.make(1);
+  /** Single-use Drive picker pages, by random nonce. */
+  const pickerRef = yield* Ref.make<ReadonlyMap<string, { accountId: string; expiresAt: number }>>(
+    new Map(),
+  );
 
   const fail = (detail: string) => Effect.fail(new GoogleAccountError({ detail }));
   const isoAt = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
@@ -309,6 +364,28 @@ const make = Effect.gen(function* () {
       yield* setAccountError(account.id, "SpecWithCode's Google client changed. Connect again.");
     }
   }
+  // Accounts the shared client signed in before it dropped the restricted scopes still hold
+  // Gmail read and all-of-Drive grants. The shared client no longer uses them: keep Calendar
+  // and approved sending (gmail.compose also allows it) and ask for a reconnect for Drive.
+  for (const account of startupState.accounts) {
+    if (
+      builtInClient !== null &&
+      account.clientId === builtInClient.clientId &&
+      account.scopeSet !== "shared"
+    ) {
+      const kept = account.services.filter(
+        (service) => service === "calendar" || service === "gmailDrafts",
+      );
+      startupState = updateAccount(startupState, account.id, (stored) => ({
+        ...stored,
+        services: kept,
+        scopeSet: "shared",
+      }));
+      if (kept.length !== account.services.length) {
+        yield* setAccountError(account.id, LEGACY_SHARED_NOTE);
+      }
+    }
+  }
   if (startupState !== initialState) yield* persistState(startupState).pipe(Effect.ignore);
 
   const status: Effect.Effect<GoogleAccountStatus> = Effect.gen(function* () {
@@ -329,6 +406,7 @@ const make = Effect.gen(function* () {
         label: account.label ?? null,
         connected,
         services: connected ? [...account.services] : [],
+        scopeSet: account.scopeSet ?? "full",
         projects: state.projects
           .filter((entry) => entry.account === account.id)
           .map((entry) => ({
@@ -345,6 +423,7 @@ const make = Effect.gen(function* () {
       clientConfigured: Option.isSome(client) || builtInClient !== null,
       clientId: Option.isSome(client) ? client.value.clientId : null,
       clientSource: Option.isSome(client) ? "own" : builtInClient !== null ? "studio" : null,
+      drivePicker: pickerApiKey !== null,
       connected,
       email: connected ? first.email : null,
       services: connected ? first.services : [],
@@ -474,12 +553,23 @@ const make = Effect.gen(function* () {
       yield* refuseByTeamRules;
       const client = yield* currentClient;
       if (Option.isNone(client)) return yield* fail(NO_CLIENT);
-      const requested = orderedServices(input.services);
-      // Draft replies require Gmail read; include Gmail automatically if Draft replies is requested.
-      const services = requested.includes("gmailDrafts")
-        ? orderedServices([...requested, "gmail"])
-        : requested;
-      if (services.length === 0) return yield* fail("Choose at least one Google service.");
+      // The person's own client asks for the full scopes; the shared client only for
+      // scopes that need no security audit, so it cannot read mail.
+      const scopeSet: GoogleScopeSet = Option.isSome(yield* Ref.get(clientRef)) ? "full" : "shared";
+      const offered = servicesOfScopeSet(scopeSet);
+      const requested = orderedServices(input.services).filter((s) => offered.includes(s));
+      // With the full scopes, draft replies require Gmail read; include it automatically.
+      const services =
+        scopeSet === "full" && requested.includes("gmailDrafts")
+          ? orderedServices([...requested, "gmail"])
+          : requested;
+      if (services.length === 0) {
+        return yield* fail(
+          input.services.includes("gmail") && scopeSet === "shared"
+            ? OWN_CLIENT_FOR_GMAIL_READ
+            : "Choose at least one Google service.",
+        );
+      }
       const reconnect = input.account === undefined ? null : yield* savedAccount(input.account);
       const random = yield* crypto
         .randomBytes(64)
@@ -505,6 +595,7 @@ const make = Effect.gen(function* () {
         state,
         codeChallenge: base64Url(challenge),
         loginHint: reconnect?.email ?? null,
+        scopeSet,
       });
       const now = yield* Clock.currentTimeMillis;
       yield* Ref.set(pendingRef, {
@@ -568,7 +659,17 @@ const make = Effect.gen(function* () {
           );
         }
         const refreshToken = tokens.refreshToken;
-        const services = coupleGoogleServices(servicesFromScope(tokens.scope));
+        // The shared client's sign-ins get its narrow meaning whatever Google returns.
+        const scopeSet: GoogleScopeSet = Option.isSome(yield* Ref.get(clientRef))
+          ? "full"
+          : "shared";
+        const granted = servicesFromScope(tokens.scope);
+        const services = coupleGoogleServices(
+          scopeSet === "shared"
+            ? granted.filter((service) => servicesOfScopeSet("shared").includes(service))
+            : granted,
+          scopeSet,
+        );
         const email = emailFromIdToken(tokens.idToken);
         const previous = yield* Ref.get(stateRef);
         const connectedIds = new Set((yield* Ref.get(refreshRef)).keys());
@@ -602,6 +703,7 @@ const make = Effect.gen(function* () {
           email: email ?? existing?.email ?? null,
           clientId: client.value.clientId,
           services,
+          scopeSet,
           briefingSetUp: existing?.briefingSetUp ?? [],
         };
         // State first, so a token is never held for an account the state does not list.
@@ -652,10 +754,14 @@ const make = Effect.gen(function* () {
         const readLabels = account.services
           .filter((s) => s !== "gmailDrafts")
           .map((s) => SERVICE_LABEL[s]);
+        const draftWords =
+          account.scopeSet === "shared"
+            ? "send Gmail you approve on a reply card"
+            : "save Gmail drafts";
         const draftClause = account.services.includes("gmailDrafts")
           ? readLabels.length > 0
-            ? " and save Gmail drafts"
-            : "save Gmail drafts"
+            ? ` and ${draftWords}`
+            : draftWords
           : "";
         const capability =
           readLabels.length > 0
@@ -663,11 +769,88 @@ const make = Effect.gen(function* () {
             : draftClause || "read nothing yet";
         return callbackPage({
           ok: true,
-          message: `SpecWithCode can now ${capability}${account.email ? ` for ${account.email}` : ""}. Percy can use it now; turn it on for projects under Settings > Google account. You can close this tab.`,
+          message: `SpecWithCode can now ${capability}${account.email ? ` for ${account.email}` : ""}. Persi can use it now; turn it on for projects under Settings > Google account. You can close this tab.`,
         });
       }),
       Effect.catch((error) => Effect.succeed(callbackPage({ ok: false, message: error.detail }))),
     );
+
+  /**
+   * A single-use address of the Google Picker page for one connected account, so the
+   * person can hand files to agents under the shared client's `drive.file` scope.
+   */
+  const drivePicker = (input: { readonly account: string }) =>
+    Effect.gen(function* () {
+      const account = yield* savedAccount(input.account);
+      if (!(yield* Ref.get(refreshRef)).has(account.id)) return yield* fail(NOT_CONNECTED);
+      // Only a `drive.file` token goes into the page; a full-scope token never does.
+      if (account.scopeSet !== "shared") {
+        return yield* fail("This account can already read all of Drive; nothing to choose.");
+      }
+      if (!account.services.includes("drive")) {
+        return yield* fail("Reconnect this account with Google Drive ticked, then choose files.");
+      }
+      if (pickerApiKey === null) {
+        return yield* fail("This SpecWithCode build cannot open Google Picker.");
+      }
+      const random = yield* crypto
+        .randomBytes(24)
+        .pipe(
+          Effect.mapError(
+            () => new GoogleAccountError({ detail: "SpecWithCode could not open Google Picker." }),
+          ),
+        );
+      const nonce = base64Url(random);
+      const now = yield* Clock.currentTimeMillis;
+      yield* Ref.update(pickerRef, (pages) => {
+        const next = new Map([...pages].filter(([, page]) => page.expiresAt > now));
+        next.set(nonce, { accountId: account.id, expiresAt: now + PICKER_TTL_MS });
+        return next;
+      });
+      return { path: `${GOOGLE_DRIVE_PICKER_PATH}?nonce=${nonce}` };
+    });
+
+  /** The picker page for a nonce from drivePicker; it works once. */
+  const drivePickerPageFor = (query: string) =>
+    Effect.gen(function* () {
+      const nonce = new URLSearchParams(query.replace(/^\?/u, "")).get("nonce") ?? "";
+      const now = yield* Clock.currentTimeMillis;
+      const page = (yield* Ref.get(pickerRef)).get(nonce);
+      yield* Ref.update(pickerRef, (pages) => withEntry(pages, nonce, undefined));
+      const pageAccount = (yield* Ref.get(stateRef)).accounts.find(
+        (candidate) => candidate.id === page?.accountId,
+      );
+      if (
+        page === undefined ||
+        page.expiresAt <= now ||
+        pickerApiKey === null ||
+        pageAccount?.scopeSet !== "shared"
+      ) {
+        return callbackPage({
+          ok: false,
+          message:
+            "This link has expired or was already used. Open Choose Drive files in SpecWithCode again.",
+        });
+      }
+      const account = (yield* Ref.get(stateRef)).accounts.find(
+        (candidate) => candidate.id === page.accountId,
+      );
+      const appId = account?.clientId ? projectNumberOfClient(account.clientId) : null;
+      if (account === undefined || appId === null) {
+        return callbackPage({ ok: false, message: NOT_CONNECTED });
+      }
+      return yield* accessToken(account, false).pipe(
+        Effect.map((token) =>
+          drivePickerPage({
+            accessToken: Redacted.value(token),
+            apiKey: pickerApiKey,
+            appId,
+            email: account.email,
+          }),
+        ),
+        Effect.catch((error) => Effect.succeed(callbackPage({ ok: false, message: error.detail }))),
+      );
+    });
 
   /** The account a settings call without one means: the first connected, as older clients expect. */
   const firstAccount = Effect.gen(function* () {
@@ -847,7 +1030,12 @@ const make = Effect.gen(function* () {
     service: GoogleService,
   ) =>
     state.accounts.some((account) => tokens.has(account.id))
-      ? notTurnedOn(projectId, service)
+      ? service === "gmail" &&
+        state.accounts
+          .filter((account) => tokens.has(account.id))
+          .every((account) => account.scopeSet === "shared")
+        ? Effect.succeed(OWN_CLIENT_FOR_GMAIL_READ)
+        : notTurnedOn(projectId, service)
       : Effect.succeed(NOT_CONNECTED);
 
   const requireService = (projectId: ProjectId, service: GoogleService, accountId: string) =>
@@ -859,6 +1047,9 @@ const make = Effect.gen(function* () {
         return yield* fail(
           "That id belongs to a Google account that is no longer saved here. Search again.",
         );
+      }
+      if (service === "gmail" && account.scopeSet === "shared") {
+        return yield* fail(OWN_CLIENT_FOR_GMAIL_READ);
       }
       // Checked before the account is named, and named only to a project that may use it,
       // so a project never learns an address it was not given.
@@ -1094,9 +1285,118 @@ const make = Effect.gen(function* () {
       };
     });
 
+  /** A draft kept inside SpecWithCode, checked for this project; null for a Gmail draft id. */
+  const localDraft = (projectId: ProjectId, accountId: string, id: string) =>
+    Effect.gen(function* () {
+      if (!id.startsWith(LOCAL_DRAFT_PREFIX)) return null;
+      const now = yield* Clock.currentTimeMillis;
+      const draft = (yield* Ref.get(localDraftsRef)).get(id);
+      if (
+        draft === undefined ||
+        draft.expiresAt <= now ||
+        draft.accountId !== accountId ||
+        draft.projectId !== projectId
+      ) {
+        return yield* fail(
+          "That draft is no longer kept in SpecWithCode. Drafts last two days; write it again with studio_google_gmail_compose.",
+        );
+      }
+      return draft;
+    });
+
+  /**
+   * Drafts a new plain-text message inside SpecWithCode. It works with either client:
+   * `gmail.send` and `gmail.compose` both allow the approved send, and nothing is
+   * saved in the mailbox.
+   */
+  const gmailComposeDraft = (projectId: ProjectId, input: GmailComposeDraftInput) =>
+    Effect.gen(function* () {
+      const [account] = yield* chooseAccounts(projectId, "gmailDrafts", input.account);
+      if (account === undefined || input.account?.trim().toLowerCase() === "all") {
+        return yield* fail("Name one account to send from, or omit it for the default.");
+      }
+      const to = parseRecipientList(input.to);
+      const cc = parseRecipientList(input.cc);
+      if (to === null || cc === null || to.length === 0) {
+        return yield* fail(
+          "Give recipients as plain addresses separated by commas, such as a@example.com, b@example.com.",
+        );
+      }
+      if (to.length + cc.length > 20) return yield* fail("A message goes to at most 20 people.");
+      const subject = input.subject.replace(/[\r\n]+/gu, " ").trim();
+      if (subject === "") return yield* fail("A message needs a subject.");
+      const body = input.body.trim();
+      if (body === "") return yield* fail("A message needs a text.");
+      if (body.length > GMAIL_DRAFT_BODY_LIMIT) {
+        return yield* fail(`A message is at most ${GMAIL_DRAFT_BODY_LIMIT} characters.`);
+      }
+      const message = buildGmailMessage({ to, cc, subject, body });
+      const random = yield* crypto
+        .randomBytes(12)
+        .pipe(
+          Effect.mapError(
+            () => new GoogleAccountError({ detail: "SpecWithCode could not save the draft." }),
+          ),
+        );
+      const id = `${LOCAL_DRAFT_PREFIX}${Buffer.from(random).toString("hex")}`;
+      const now = yield* Clock.currentTimeMillis;
+      yield* localDraftsLock.withPermits(1)(
+        Effect.gen(function* () {
+          const live = [...(yield* Ref.get(localDraftsRef))].filter(
+            ([, draft]) => draft.expiresAt > now,
+          );
+          const kept = live.slice(Math.max(0, live.length - (MAX_LOCAL_DRAFTS - 1)));
+          const next: Array<readonly [string, LocalDraft]> = [
+            ...kept,
+            [
+              id,
+              {
+                accountId: account.id,
+                projectId,
+                to: message.to,
+                subject: message.subject,
+                body,
+                raw: message.raw,
+                expiresAt: now + LOCAL_DRAFT_TTL_MS,
+              },
+            ],
+          ];
+          yield* secrets
+            .set(LOCAL_DRAFTS_SECRET, textEncoder.encode(encodeLocalDrafts(next)))
+            .pipe(
+              Effect.mapError(
+                () => new GoogleAccountError({ detail: "SpecWithCode could not save the draft." }),
+              ),
+            );
+          yield* Ref.set(localDraftsRef, new Map(next));
+        }),
+      );
+      return {
+        draftId: qualifiedId(account.id, id),
+        from: account.email ?? accountName(account),
+        to: message.to,
+        ...(cc.length > 0 ? { cc: cc.join(", ") } : {}),
+        subject: message.subject,
+        keptIn: "SpecWithCode" as const,
+        sent: false as const,
+      };
+    });
+
   const gmailDraft = (projectId: ProjectId, draftId: string) =>
     Effect.gen(function* () {
       const { account, id } = yield* accountOfId(projectId, "gmailDrafts", draftId, "Gmail draft");
+      const local = yield* localDraft(projectId, account.id, id);
+      if (local !== null) {
+        return {
+          draftId: qualifiedId(account.id, id),
+          messageId: null,
+          threadId: null,
+          to: local.to,
+          subject: local.subject,
+          body: local.body,
+          from: account.email ?? accountName(account),
+        } satisfies GmailDraftView;
+      }
       const draft = yield* withToken(account, (token) =>
         api.getJson({
           operation: "Gmail draft",
@@ -1145,6 +1445,7 @@ const make = Effect.gen(function* () {
           accountKey,
         };
       }),
+    localDraft,
   });
   purgeAccountSendApprovals = sending.purgeAccountSendApprovals;
 
@@ -1263,6 +1564,7 @@ const make = Effect.gen(function* () {
                 return { ...summary, id: qualifiedId(account.id, summary.id) };
               }),
               more: body.nextPageToken !== undefined,
+              ...(account.scopeSet === "shared" ? { note: SHARED_DRIVE_NOTE } : {}),
             };
           }),
         ),
@@ -1279,6 +1581,12 @@ const make = Effect.gen(function* () {
           query: { fields: DRIVE_FILE_FIELDS },
           accessToken: token,
         }),
+      ).pipe(
+        Effect.mapError((error) =>
+          account.scopeSet === "shared"
+            ? new GoogleAccountError({ detail: `${error.detail} ${SHARED_DRIVE_NOTE}` })
+            : error,
+        ),
       )) as DriveFile;
       const summary = { ...summarizeDriveFile(file), id: qualifiedId(account.id, id) };
       const exportType = file.mimeType ? DRIVE_EXPORT_TYPES[file.mimeType] : undefined;
@@ -1383,14 +1691,18 @@ const make = Effect.gen(function* () {
       }
       const checks = yield* Effect.forEach(initial.services, (service) =>
         requireService(projectId, service, chosen.id).pipe(
-          Effect.flatMap((account) =>
-            withRawToken(account, (accessToken) =>
-              api.getJson({
-                ...googleHealthRequest(service, api.endpoints),
-                accessToken,
-              }),
-            ),
-          ),
+          Effect.flatMap((account) => {
+            const request = googleHealthRequest(service, api.endpoints, account.scopeSet ?? "full");
+            // `gmail.send` has no read endpoint: a refreshed token with the scope granted is the check.
+            return withRawToken(account, (accessToken) =>
+              request === null
+                ? Effect.succeed({})
+                : api.getJson({
+                    ...request,
+                    accessToken,
+                  }),
+            );
+          }),
           // Discard every byte of the API body, even if Google ignores its field mask.
           Effect.as({ service, status: "ok", message: null } satisfies GoogleServiceCheck),
           Effect.catch((error) => Effect.succeed(googleHealthFailure(service, error))),
@@ -1444,6 +1756,8 @@ const make = Effect.gen(function* () {
     startSignIn,
     completeSignIn: (input) => completeSignIn(input).pipe(Effect.map((result) => result.status)),
     callbackPage: renderCallback,
+    drivePicker,
+    drivePickerPage: drivePickerPageFor,
     setProjectAccess,
     setLabel,
     disconnect,
@@ -1452,6 +1766,7 @@ const make = Effect.gen(function* () {
     gmailSearch,
     gmailRead,
     gmailCreateDraft,
+    gmailComposeDraft,
     gmailDraft,
     gmailSendDraft: sending.gmailSendDraft,
     gmailPrepareSend: sending.gmailPrepareSend,

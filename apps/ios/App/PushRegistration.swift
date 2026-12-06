@@ -28,6 +28,15 @@ enum PushRegistration {
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
+  /// The CarPlay scene gets its own delegate; every other scene stays SwiftUI's.
+  func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+    let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
+    if #available(iOS 26.4, *), connectingSceneSession.role == .carTemplateApplication {
+      configuration.delegateClass = CarPlaySceneDelegate.self
+    }
+    return configuration
+  }
+
   func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
     MainActor.assumeIsolated { PushRegistration.engine?.connectSetPushToken(deviceToken) }
   }

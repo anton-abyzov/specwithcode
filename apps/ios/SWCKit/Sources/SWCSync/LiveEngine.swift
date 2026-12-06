@@ -553,7 +553,7 @@ public final class LiveEngine: AppEngine {
     // The name machines list for this phone: Connect's, frozen when it started.
     assign(model, \.thisPhoneName, connect?.clientLabel ?? options.clientLabel())
     assign(model, \.thisPhoneShortID, connect?.shortID)
-    // Percy is a switch in the desktop's settings; any machine saying so shows it.
+    // Persi is a switch in the desktop's settings; any machine saying so shows it.
     let aideEnabled = AideSetting.visible(entries.map { aideMachine($0, nicknames: nicknames) }, previous: model.aideEnabled)
     assign(model, \.aideEnabled, aideEnabled)
     assign(model, \.replyStyles, entries.reduce(into: [:]) { styles, entry in

@@ -67,8 +67,17 @@ val firebaseConfig: Map<String, String> = run {
     values
 }
 
-/** -PswcVersionCode=N overrides the version code, for example from a CI run number. */
-val swcVersionCode: Int = providers.gradleProperty("swcVersionCode").orNull?.toIntOrNull() ?: 4
+/**
+ * The release's version. -PswcVersionName=1.0.0 -PswcVersionCode=5 (or SWC_VERSION_NAME and
+ * SWC_VERSION_CODE in the environment) set them; without them a build keeps the current values.
+ * Google Play refuses a version code it has seen, so each upload needs a higher one.
+ */
+val swcVersionName: String = (providers.gradleProperty("swcVersionName").orNull ?: providers.environmentVariable("SWC_VERSION_NAME").orNull)
+    ?.trim()?.takeIf { it.isNotEmpty() } ?: "0.2.2"
+val swcVersionCode: Int = (providers.gradleProperty("swcVersionCode").orNull ?: providers.environmentVariable("SWC_VERSION_CODE").orNull)
+    ?.trim()?.takeIf { it.isNotEmpty() }
+    ?.let { raw -> raw.toIntOrNull()?.takeIf { it > 0 } ?: throw GradleException("swcVersionCode must be a positive whole number, not '$raw'.") }
+    ?: 4
 
 android {
     namespace = "com.specwithcode.android"
@@ -80,7 +89,7 @@ android {
         targetSdk = 36
         // The Expo app shipped as versionCode 1; this native app replaces it.
         versionCode = swcVersionCode
-        versionName = "0.2.2"
+        versionName = swcVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
 

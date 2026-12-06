@@ -1,4 +1,5 @@
 import SwiftUI
+import SWCVoice
 import SWCSync
 import Weave
 
@@ -39,6 +40,7 @@ private struct GlobalSettingsRoot: View {
         appearance
         conversations
         dictationSection
+        VoiceSettingsCard()
         deviceName
         about
       }
@@ -303,6 +305,51 @@ private struct MachineDefaultsCard: View {
         settings = previous
         self.error = error.localizedDescription
       }
+    }
+  }
+}
+
+/// Voice with Percy on this phone and in the car (1690 AC-08): the engine,
+/// what GPT-Live sends where, this month's spend and the locked-phone switch.
+struct VoiceSettingsCard: View {
+  @State private var settings = VoiceSettings.shared
+  var spend: VoiceSpend?
+
+  var body: some View {
+    GroupedCard(label: "Voice", footer: VoiceSettings.gptLiveReady ? VoiceSettings.consentLine : "\(VoiceSettings.consentLine) \(VoiceSettings.notYetLine)") {
+      WeaveRow("Engine", stacksTrailing: true) {
+        WeaveRowSymbol("waveform")
+      } trailing: {
+        Menu {
+          Picker("Engine", selection: $settings.engine) {
+            ForEach(VoiceEngineChoice.allCases) { Text($0.label).tag($0) }
+          }
+        } label: {
+          HStack(spacing: WeaveSpacing.s1) {
+            Text(settings.engine.label).lineLimit(1)
+            Image(systemName: "chevron.up.chevron.down")
+              .font(.system(size: 12, weight: .medium))
+              .accessibilityHidden(true)
+          }
+          .font(.weave(.body))
+          .foregroundStyle(Color.weave.muted)
+          .frame(minHeight: WeaveSize.minTap)
+          .contentShape(Rectangle())
+        }
+        .disabled(!VoiceSettings.gptLiveReady)
+        .accessibilityLabel("Voice engine, \(settings.engine.label)")
+        .accessibilityIdentifier("settings.voice.engine")
+      }
+      WeaveRow("GPT-Live spend", subtitle: spend?.label ?? VoiceSettings.noSpend, symbol: "dollarsign.circle")
+        .accessibilityIdentifier("settings.voice.spend")
+      WeaveToggleRow(
+        "Talk while locked",
+        subtitle: VoiceSettings.lockedSubtitle,
+        symbol: "lock",
+        isOn: VoiceSettings.lockedPhoneReady ? $settings.worksWhenLocked : .constant(false)
+      )
+      .disabled(!VoiceSettings.lockedPhoneReady)
+      .accessibilityIdentifier("settings.voice.locked")
     }
   }
 }

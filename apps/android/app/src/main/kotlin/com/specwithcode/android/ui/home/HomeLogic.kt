@@ -18,7 +18,7 @@ fun ThreadSummary.matches(needle: String): Boolean =
         projectTitle?.contains(needle, ignoreCase = true) == true
 
 /**
- * Drawer search, as the iPhone's `SearchResults`: every project before anything is typed (Percy
+ * Drawer search, as the iPhone's `SearchResults`: every project before anything is typed (Persi
  * and pinned first, then the most recently active), and typing narrows projects and threads.
  */
 data class SearchResults(val projects: List<ProjectSummary>, val threads: List<ThreadSummary>) {
@@ -35,7 +35,7 @@ data class SearchResults(val projects: List<ProjectSummary>, val threads: List<T
             )
         }
 
-        /** Searchable projects and threads in [state]: Percy, then projects; every thread once, most recent first across projects. */
+        /** Searchable projects and threads in [state]: Persi, then projects; every thread once, most recent first across projects. */
         fun of(query: String, state: AppState): SearchResults =
             of(
                 query,

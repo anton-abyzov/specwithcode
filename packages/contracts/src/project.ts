@@ -121,7 +121,7 @@ export const PERSONAL_ASSISTANT_LABEL = "Personal assistant";
 export const PERSONAL_ASSISTANT_DESCRIPTION =
   "Your own agent with memory, routines and tools. No Git required.";
 /** The name a new assistant starts with. It is a display name the owner can change. */
-export const DEFAULT_PERSONAL_ASSISTANT_NAME = "Percy";
+export const DEFAULT_PERSONAL_ASSISTANT_NAME = "Persi";
 /**
  * Default names earlier releases gave a new assistant. A personal project whose
  * title is still exactly one of these never had a name chosen for it, so it is

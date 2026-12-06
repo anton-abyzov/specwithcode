@@ -609,7 +609,7 @@ function ConnectedAgentsStep({
           />
           <span>
             {tx(
-              "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > General.",
+              "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > Machines > Updates.",
             )}
           </span>
         </label>

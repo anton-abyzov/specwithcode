@@ -186,8 +186,8 @@ function coordinatorProblem<T extends EnvironmentProject>(
 
 /**
  * The checkout a project page must reach before it shows anything: the one the
- * route names, else this window's own seat of a linked Percy, else the last
- * machine viewed. The own seat comes before the saved choice, so a Percy last
+ * route names, else this window's own seat of a linked Persi, else the last
+ * machine viewed. The own seat comes before the saved choice, so a Persi last
  * viewed on a machine this window no longer reaches still opens here (1448
  * AC-20) instead of saying that machine cannot be opened.
  */
@@ -345,4 +345,62 @@ export function heldCheckoutKey(
   return members.some((member) => coordinatorMachineKey(member) === held.checkout)
     ? held.checkout
     : null;
+}
+
+/**
+ * Which checkout a project page shows, and whether it shows none: the rules
+ * `ProjectWorkspace` renders by, shared so `thread.nextNeedsYou` reads the
+ * coordinator that is on screen. A route checkout its online machine answers it
+ * does not have is dropped for the group's own; a saved choice likewise, unless
+ * its machine still has a copy here. A linked machine this device never loaded
+ * (`unknownRef`) shows an error page, not a stand-in.
+ */
+export function resolveProjectPageCheckout<T extends EnvironmentProject>(input: {
+  readonly projectKey: string;
+  readonly members: readonly T[];
+  readonly checkoutKey: string | null;
+  readonly savedChoice: string | undefined;
+  readonly projects: ReadonlyArray<{ readonly environmentId: string; readonly id: string }>;
+  readonly environments: Parameters<typeof checkoutUnavailableReason>[0]["environments"];
+  readonly unreachable: ReadonlySet<string>;
+  /** The route checkout's machine has sent its projects since it last connected. */
+  readonly checkoutProjectsLive: boolean;
+  /** The saved choice's machine has sent its projects since it last connected. */
+  readonly savedProjectsLive: boolean;
+  readonly primaryEnvironmentId: string | null;
+  /** This window's own seat of a linked Persi: it opens there (1448 AC-20). */
+  readonly ownSeat: CoordinatorMachineMember | null | undefined;
+  /** A checkout an open move dialog holds on screen. */
+  readonly held?: HeldCheckout | null;
+}) {
+  const answeredMissing = (key: string | null | undefined, projectsLive: boolean) =>
+    checkoutAnsweredMissing({
+      key,
+      projects: input.projects,
+      environments: input.environments,
+      unreachable: input.unreachable,
+      projectsLive,
+    });
+  const routeCheckout = answeredMissing(input.checkoutKey, input.checkoutProjectsLive)
+    ? null
+    : input.checkoutKey;
+  const savedEnvironmentId = input.savedChoice ? checkoutKeyEnvironmentId(input.savedChoice) : null;
+  const savedChoiceGone =
+    answeredMissing(input.savedChoice, input.savedProjectsLive) &&
+    !input.members.some((candidate) => candidate.environmentId === savedEnvironmentId);
+  const lastChoice = savedChoiceGone ? undefined : input.savedChoice;
+  const ownSeatKey = input.ownSeat ? coordinatorMachineKey(input.ownSeat) : null;
+  const view = chooseCoordinatorView({
+    members: input.members,
+    checkoutKey:
+      routeCheckout ?? heldCheckoutKey(input.held ?? null, input.projectKey, input.members),
+    lastViewed: ownSeatKey ?? lastChoice,
+    primaryEnvironmentId: input.primaryEnvironmentId,
+    unreachable: input.unreachable,
+  });
+  const unknownRef = unloadedMachineRef(
+    input.members,
+    pageMachineKey({ routeCheckout, ownSeatKey, lastChoice }),
+  );
+  return { routeCheckout, savedChoiceGone, lastChoice, view, unknownRef };
 }

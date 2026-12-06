@@ -219,6 +219,8 @@ import {
   GoogleAccountCompleteSignInInput,
   GoogleAccountConfigureClientInput,
   GoogleAccountDisconnectInput,
+  GoogleAccountDrivePickerInput,
+  GoogleAccountDrivePickerResult,
   GoogleAccountError,
   GoogleAccountSetLabelInput,
   GoogleAccountSetProjectAccessInput,
@@ -656,6 +658,7 @@ export const WS_METHODS = {
   googleAccountDisconnect: "googleAccount.disconnect",
   googleAccountRemove: "googleAccount.remove",
   googleAccountSetLabel: "googleAccount.setLabel",
+  googleAccountDrivePicker: "googleAccount.drivePicker",
 
   // Scheduled tasks
   scheduledTasksList: "scheduledTasks.list",
@@ -1136,6 +1139,12 @@ const WsGoogleAccountRemoveRpc = Rpc.make(WS_METHODS.googleAccountRemove, {
 const WsGoogleAccountSetLabelRpc = Rpc.make(WS_METHODS.googleAccountSetLabel, {
   payload: GoogleAccountSetLabelInput,
   success: GoogleAccountStatus,
+  error: Schema.Union([GoogleAccountError, EnvironmentAuthorizationError]),
+});
+
+const WsGoogleAccountDrivePickerRpc = Rpc.make(WS_METHODS.googleAccountDrivePicker, {
+  payload: GoogleAccountDrivePickerInput,
+  success: GoogleAccountDrivePickerResult,
   error: Schema.Union([GoogleAccountError, EnvironmentAuthorizationError]),
 });
 
@@ -2249,6 +2258,7 @@ export const WsCoreRpcGroup = RpcGroup.make(
   WsGoogleAccountDisconnectRpc,
   WsGoogleAccountRemoveRpc,
   WsGoogleAccountSetLabelRpc,
+  WsGoogleAccountDrivePickerRpc,
   WsServerGetProcessDiagnosticsRpc,
   WsServerGetHostResourcesRpc,
   WsServerGetProcessResourceHistoryRpc,
@@ -2455,7 +2465,7 @@ export const WsPersonalLinkRpcGroup = RpcGroup.make(...personalLinkRpcs).middlew
   RpcScopeAuthorization,
 );
 
-/** The owner's "Use my Percy on this machine" switch; its own group for the same depth reason. */
+/** The owner's "Use my Persi on this machine" switch; its own group for the same depth reason. */
 export const WsPersonalShareRpcGroup = RpcGroup.make(...personalShareRpcs).middleware(
   RpcScopeAuthorization,
 );

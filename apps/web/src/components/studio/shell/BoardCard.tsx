@@ -10,7 +10,8 @@ import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/st
 import { ChevronDownIcon, MoreHorizontalIcon, PauseIcon, TriangleAlertIcon } from "lucide-react";
 import { useId, type DragEvent } from "react";
 
-import { viewPrimaryAction } from "../../../studio/boardIncrementModel";
+import { threadsBusy, viewPrimaryAction } from "../../../studio/boardIncrementModel";
+import { boardCardWaits } from "../../../studio/boardNeedsYou";
 import {
   BOARD_CARD_REASONS,
   BOARD_EDGE_MACHINES,
@@ -19,6 +20,7 @@ import {
   boardCardShelf,
   boardCardMachines,
   boardCardMoveOptions,
+  boardCardNeedsYou,
   boardCardReadyToClose,
   boardCardTitle,
   boardEdgeLabel,
@@ -38,6 +40,7 @@ import { compactAge } from "../../../studio/shellModel";
 import { PullRequestGlyph } from "../../pullRequest/pullRequestIcons";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
+import { BoardNeedsYouBlock } from "./BoardNeedsYouBlock";
 import { BoardThreadLines, type BoardThread } from "./BoardThreads";
 
 export interface BoardCardProps {
@@ -114,8 +117,16 @@ export function BoardCard({
   // that cannot be reached may still hold the work, so the request names it
   // and asks the coordinator to check before starting anyone.
   const live = threads.find((entry) => threadIsLive(entry.tone));
-  const primary = viewPrimaryAction({ card, abandoned: false, liveThreads: live ? 1 : 0 });
-  const openThread = primary?.kind === "thread" && live ? live.thread : null;
+  // A card that waits on the person says what for, and its block's button
+  // opens that thread; it does not offer a second "Open thread" beside it.
+  const waits = boardCardNeedsYou(card, threads) ? boardCardWaits(threads) : [];
+  const primary = viewPrimaryAction({
+    card,
+    abandoned: false,
+    liveThreads: live ? 1 : 0,
+    busyThreads: threadsBusy(threads),
+  });
+  const openThread = primary?.kind === "thread" && live && waits.length === 0 ? live.thread : null;
   const ask =
     primary?.kind === "ask" && threadsAnswered && onAsk
       ? { ...primary, prompt: primary.prompt + boardOutOfReachNote(threads) }
@@ -152,6 +163,7 @@ export function BoardCard({
       className="sws-board-card"
       data-increment={card.incrementId}
       data-blocked={boardCardBlocked(card) ? "" : undefined}
+      data-needs-you={waits.length > 0 ? "" : undefined}
       data-shelf={shelf ?? undefined}
       data-open={open ? "" : undefined}
       data-edge={edge.length > 0 ? "" : undefined}
@@ -339,6 +351,7 @@ export function BoardCard({
           </span>
         </div>
       ) : null}
+      <BoardNeedsYouBlock entries={waits} place="card" onOpenThread={onOpenThread} />
       {card.source ? (
         <Tooltip>
           <TooltipTrigger

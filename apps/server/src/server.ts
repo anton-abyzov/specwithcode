@@ -742,7 +742,7 @@ const layerProviderInstallationRefresh = Layer.effectDiscard(
   }),
 );
 
-// The one Percy per Connect account (1448 T-14): one engine and one set of peer
+// The one Persi per Connect account (1448 T-14): one engine and one set of peer
 // states for the peer route, the linked-sync loop and the owner's switch.
 const layerPersonalShareProvided = RuntimeLayer.layerPersonalShare.pipe(
   Layer.provide(HandoffPeers.layer),
@@ -884,7 +884,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // Linked copies kept in step between machines without an open app window:
   // the peer route's side, and the loop that drives the pairs this server owns.
   LinkedMemoryPeers.layerReceiver,
-  // Answers the personal-share path and links the one Percy; PersonalShare reads its states.
+  // Answers the personal-share path and links the one Persi; PersonalShare reads its states.
   layerPersonalShareProvided,
   CoordinatorMessageReceiver.layerLive.pipe(Layer.provide(ThreadManagementService.layer)),
   LinkedPeerRoute.layer.pipe(
@@ -1243,6 +1243,7 @@ const layerMakeRoutes = Layer.mergeAll(
     WindowVouchHttp.routeLayer,
     GitHubCredentialRoute.routeLayer,
     GoogleOAuthRoute.layer,
+    GoogleOAuthRoute.pickerLayer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     ScreenShareHttp.routeLayer,
@@ -1741,7 +1742,7 @@ const layerMakeServer = Layer.unwrap(
     return layerServerApplication.pipe(
       // The connect routes and the startup/shutdown link work share one instance.
       Layer.provide(
-        // The owner's Percy switch reads the Connect account from the same instance.
+        // The owner's Persi switch reads the Connect account from the same instance.
         PersonalShare.layer.pipe(
           Layer.provide(FleetTargets.layer),
           Layer.provideMerge(Layer.mergeAll(CloudLink.layer, ConnectPhoneRevocation.layer)),

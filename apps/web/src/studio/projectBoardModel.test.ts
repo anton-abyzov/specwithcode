@@ -367,7 +367,15 @@ describe("board groups", () => {
   ];
 
   it("lists the columns with the two drawers beside Planned, and four columns side by side", () => {
-    expect(BOARD_GROUPS).toEqual(["active", "review", "needsFix", "planned", "parked", "done"]);
+    expect(BOARD_GROUPS).toEqual([
+      "needsYou",
+      "active",
+      "review",
+      "needsFix",
+      "planned",
+      "parked",
+      "done",
+    ]);
     expect(BOARD_GROUPS_WIDE).toEqual(["planned", "active", "review", "done"]);
     expect(BOARD_SHELVES).toEqual(["needsFix", "parked"]);
   });
@@ -408,6 +416,7 @@ describe("board groups", () => {
   it("takes the shelved cards out of the Planned count, with or without the server's counts", () => {
     const columns = { planned: 5, active: 3, review: 1, done: 40 };
     expect(boardGroupCounts({ ...columns, parked: 2, needsFix: 2 })).toEqual({
+      needsYou: 0,
       planned: 1,
       active: 3,
       review: 1,
@@ -417,9 +426,18 @@ describe("board groups", () => {
     });
     // An older server counts no shelves: the cards at hand do.
     const counts = boardGroupCounts(columns, cards);
-    expect(counts).toEqual({ planned: 1, active: 3, review: 1, done: 40, parked: 2, needsFix: 2 });
+    expect(counts).toEqual({
+      needsYou: 0,
+      planned: 1,
+      active: 3,
+      review: 1,
+      done: 40,
+      parked: 2,
+      needsFix: 2,
+    });
     expect(Object.values(counts).reduce((sum, value) => sum + value, 0)).toBe(49);
     expect(boardGroupCounts({ planned: 0, active: 0, review: 0, done: 0 })).toEqual({
+      needsYou: 0,
       planned: 0,
       active: 0,
       review: 0,
@@ -508,6 +526,7 @@ describe("board health strip", () => {
 
     expect(BOARD_HEALTH_FILTERS).toEqual([
       "live",
+      "needsYou",
       "ready",
       "blocked",
       "needsFix",
@@ -527,6 +546,11 @@ describe("board health strip", () => {
     expect(boardCardMatchesHealth(liveCard, [{ tone: "working" }], "stalled", now)).toBe(false);
     expect(boardCardMatchesHealth(stalledCard, [], "stalled", now)).toBe(true);
     expect(boardCardMatchesHealth(reviewCard, [], "ready", now)).toBe(true);
+    // Ready to close is an agent's job; a waiting thread moves the card to Needs you instead.
+    expect(boardCardMatchesHealth(reviewCard, [], "needsYou", now)).toBe(false);
+    expect(boardCardMatchesHealth(reviewCard, [{ tone: "waiting" }], "needsYou", now)).toBe(true);
+    expect(boardCardMatchesHealth(reviewCard, [{ tone: "waiting" }], "ready", now)).toBe(false);
+    expect(boardCardMatchesHealth(parkedCard, [{ tone: "waiting" }], "needsYou", now)).toBe(false);
     expect(boardCardMatchesHealth(blockedOnly, [], "blocked", now)).toBe(true);
     expect(boardCardMatchesHealth(notStartedCard, [], "unstarted", now)).toBe(true);
     // Done cards never match open health filters.
@@ -536,7 +560,8 @@ describe("board health strip", () => {
 
     expect(boardHealthOptions(all, threads, now)).toEqual([
       { id: "live", label: "Live", count: 1 },
-      { id: "ready", label: "Needs you", count: 1 },
+      { id: "needsYou", label: "Needs you", count: 0 },
+      { id: "ready", label: "Ready to close", count: 1 },
       { id: "blocked", label: "Blocked", count: 1 },
       { id: "needsFix", label: "Needs fix", count: 1 },
       { id: "stalled", label: "Stalled", count: 1 },
@@ -932,7 +957,9 @@ describe("cards moved into Active by their threads", () => {
       ["0006-f", [{ tone: "working" }]],
       ["0007-g", [{ tone: "working" }]],
     ]);
-    expect(boardThreadEvidence(cards, threads)).toEqual(["0001-a", "0003-c"]);
+    // A thread waiting on the person is not at work: Needs you lists the card,
+    // and once answered and idle it goes back to Planned, not Active.
+    expect(boardThreadEvidence(cards, threads)).toEqual(["0001-a"]);
   });
 
   it("only grows within one refresh and settles on the next", () => {
@@ -1075,24 +1102,48 @@ describe("Needs you, Kind filter, and exception-only routines", () => {
       ...card("0012-done-tasks", "review"),
       tasks: { total: 3, done: 3 },
     };
+    // Every task done and a question open: the person's answer comes first.
+    const readyAsking = {
+      ...card("0013-done-asks", "review"),
+      tasks: { total: 2, done: 2 },
+    };
     const threads = new Map([
       ["0010-wait", [{ tone: "waiting" }]],
       ["0011-park", [{ tone: "waiting" }]],
+      ["0012-done-tasks", [{ tone: "idle" }]],
+      ["0013-done-asks", [{ tone: "limited" }]],
     ]);
 
-    const waiting = boardWaitingEvidence([waitingActive, parked, ready], threads);
-    expect([...waiting]).toEqual(["0010-wait"]);
+    const all = [waitingActive, parked, ready, readyAsking];
+    const waiting = boardWaitingEvidence(all, threads);
+    expect([...waiting]).toEqual(["0010-wait", "0013-done-asks"]);
 
-    const base = {
-      cards: [waitingActive, parked, ready],
-      counts: { planned: 1, active: 1, review: 1, done: 0 },
-    };
-    const promoted = boardWithPromotions(base, new Set(), waiting);
+    const base = { cards: all, counts: { planned: 1, active: 1, review: 2, done: 0 } };
+    const promoted = boardWithPromotions(base, new Set());
     const movedWaiting = promoted.cards.find((c) => c.incrementId === "0010-wait")!;
     const readyCard = promoted.cards.find((c) => c.incrementId === "0012-done-tasks")!;
 
-    expect(movedWaiting.column).toBe("review");
-    expect(promoted.counts).toEqual({ planned: 1, active: 0, review: 2, done: 0 });
+    // The column stays; Needs you is the group the waiting set lists it under.
+    expect(movedWaiting.column).toBe("active");
+    const groups = boardGroups(promoted.cards, waiting);
+    expect(groups.needsYou.map((c) => c.incrementId)).toEqual(["0010-wait", "0013-done-asks"]);
+    expect(groups.review.map((c) => c.incrementId)).toEqual(["0012-done-tasks"]);
+    expect(groups.active).toEqual([]);
+    expect(boardGroupCounts(promoted.counts, promoted.cards, waiting)).toMatchObject({
+      needsYou: 2,
+      active: 0,
+      review: 1,
+      planned: 0,
+      parked: 1,
+    });
+    // Answered: the same cards with no waiting thread go straight back.
+    const answered = boardWaitingEvidence(all, new Map([["0010-wait", [{ tone: "working" }]]]));
+    expect(answered.size).toBe(0);
+    expect(boardGroups(promoted.cards, answered).active.map((c) => c.incrementId)).toEqual([
+      "0010-wait",
+    ]);
+    expect(boardDropRefusalReason(ready, "needsYou")).toContain("waits on you");
+    expect(boardDropRefusalReason(movedWaiting, "review")).toContain("An agent then verifies");
     expect(boardCardReadyToClose(movedWaiting)).toBe(false);
     expect(boardCardReadyToClose(readyCard)).toBe(true);
     expect(boardCardMoveOptions(movedWaiting).map((o) => o.target)).not.toContain("done");

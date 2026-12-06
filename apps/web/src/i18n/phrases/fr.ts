@@ -1,4 +1,5 @@
 import type { PhraseCatalog } from "../phrases";
+import { settingsAreasFr } from "./settingsAreas/fr";
 import { syncFr } from "./sync/fr";
 import { handoffFr } from "./handoff/fr";
 import { iphoneFr } from "./iphone/fr";
@@ -21,6 +22,7 @@ import { featureLoadFr } from "./featureLoad/fr";
 
 /** French Settings titles and labels. "fil" for thread, as in the message catalog. */
 export const fr: PhraseCatalog = {
+  ...settingsAreasFr,
   ...syncFr,
   ...skillInstallScopeFr,
   ...accountConnectorsFr,
@@ -44,7 +46,6 @@ export const fr: PhraseCatalog = {
   "Accent color": "Couleur d’accent",
   Account: "Compte",
   "Account name": "Nom du compte",
-  "Accounts & integrations": "Comptes et intégrations",
   Actions: "Actions",
   "Add a device with a code": "Ajouter un appareil avec un code",
   "Add this project on another machine. Every machine runs its own coordinator.":
@@ -124,7 +125,6 @@ export const fr: PhraseCatalog = {
   "Claude in Chrome (optional)": "Claude dans Chrome (facultatif)",
   "Claude workflow mode": "Mode workflows Claude",
   "Claude workflows": "Workflows Claude",
-  "Code & machines": "Code et machines",
   "Code font": "Police du code",
   "Codex runtime": "Environnement d’exécution Codex",
   "Collapse composer on scroll": "Replier la zone de saisie au défilement",
@@ -578,8 +578,8 @@ export const fr: PhraseCatalog = {
   "Set whether the diff panel ignores whitespace-only edits by default.":
     "Choisissez si le panneau de diff ignore par défaut les modifications d’espaces uniquement.",
   "Shared Codex config, sessions, and state.": "Configuration, sessions et état partagés de Codex.",
-  "Show Percy, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
-    "Afficher Percy, votre assistant personnel, dans la barre latérale et la palette de commandes. Désactivé le masque sans supprimer ses discussions.",
+  "Show Persi, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
+    "Afficher Persi, votre assistant personnel, dans la barre latérale et la palette de commandes. Désactivé le masque sans supprimer ses discussions.",
   "Show a gentle cue on the captured window.": "Afficher un léger signal sur la fenêtre capturée.",
   "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.":
     "Afficher une notification quand un autre fil se termine, échoue ou attend une saisie ou une approbation pendant que cette app est au premier plan.",
@@ -1118,8 +1118,8 @@ export const fr: PhraseCatalog = {
   "You are on {b}. This sets up Chrome on {b2}, a different computer; its pairing code does not work in Chrome here.":
     "Vous êtes sur {b}. Ceci configure Chrome sur {b2}, un autre ordinateur ; son code d'association ne fonctionne pas dans le Chrome d'ici.",
   "Set up Chrome on {thisComputer}": "Configurer Chrome sur {thisComputer}",
-  "Every chat, project thread and Percy on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
-    "Chaque discussion, fil de projet et Percy sur {machine}, avec n'importe quel fournisseur, utilise en même temps le profil Chrome associé. Chacun travaille dans ses propres onglets, dans le groupe d'onglets bleu SpecWithCode. Les fils de vos autres machines connectées peuvent aussi l'utiliser, une fois cette machine autorisée ici.",
+  "Every chat, project thread and Persi on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
+    "Chaque discussion, fil de projet et Persi sur {machine}, avec n'importe quel fournisseur, utilise en même temps le profil Chrome associé. Chacun travaille dans ses propres onglets, dans le groupe d'onglets bleu SpecWithCode. Les fils de vos autres machines connectées peuvent aussi l'utiliser, une fois cette machine autorisée ici.",
   "Test connection": "Tester la connexion",
   Reconnect: "Reconnecter",
   "This device can view {machine}'s Chrome but not pair or test it.":
@@ -1675,9 +1675,6 @@ export const fr: PhraseCatalog = {
   "The SpecWithCode service this app is connected to (version {serverVersion}) is older than Google account support. Update that service to use it.":
     "Le service SpecWithCode auquel cette app est connectée (version {serverVersion}) est antérieur à la prise en charge des comptes Google. Mettez ce service à jour pour l'utiliser.",
   "Your own OAuth client": "Votre propre client OAuth",
-  "{value}In Google Cloud Console, enable the Gmail, Google Calendar and Google Drive APIs, set up the consent screen, then create credentials of type {span} and application type {span2}. Paste its ID and secret here.":
-    "{value}Dans Google Cloud Console, activez les API Gmail, Google Calendar et Google Drive, configurez l'écran de consentement, puis créez des identifiants de type {span} avec le type d'application {span2}. Collez ici son ID et son secret.",
-  "OAuth client ID": "ID client OAuth",
   "Desktop app": "Application de bureau",
   "Google OAuth client ID": "ID client OAuth Google",
   "Google OAuth client secret": "Secret client OAuth Google",
@@ -1707,8 +1704,8 @@ export const fr: PhraseCatalog = {
   "Hidden on this machine. You can still turn its access off here.":
     "Masqué sur cette machine. Vous pouvez toujours désactiver son accès ici.",
   "Proactive briefing": "Briefing proactif",
-  "No projects yet. Percy above can already use this account.":
-    "Aucun projet pour l'instant. Percy, ci-dessus, peut déjà utiliser ce compte.",
+  "No projects yet. Persi above can already use this account.":
+    "Aucun projet pour l'instant. Persi, ci-dessus, peut déjà utiliser ce compte.",
   "No projects yet. Add one to let its agents read this account.":
     "Aucun projet pour l'instant. Ajoutez-en un pour que ses agents lisent ce compte.",
   "Enable {service} for all active projects": "Activer {service} pour tous les projets actifs",
@@ -1716,8 +1713,8 @@ export const fr: PhraseCatalog = {
   "{service} for {title}": "{service} pour {title}",
   "Make {account} the default for {title}": "Définir {account} par défaut pour {title}",
   "this account": "ce compte",
-  "Percy is opened from its own entry, not as a project":
-    "Percy s'ouvre depuis sa propre entrée, pas comme un projet",
+  "Persi is opened from its own entry, not as a project":
+    "Persi s'ouvre depuis sa propre entrée, pas comme un projet",
   "Enable for all active projects": "Activer pour tous les projets actifs",
   "Not now": "Pas maintenant",
   "{span} · {onCount} of {length} active": "{span} · {onCount} sur {length} actifs",
@@ -4023,8 +4020,8 @@ export const fr: PhraseCatalog = {
   "Signed in": "Connecté",
   "Not reported": "Non signalé",
   "Set up here": "Configurer ici",
-  "Percy is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
-    "Percy est le même sur chaque machine où vous l'avez activé. Une discussion reste sur la machine où elle a commencé.",
+  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
+    "Persi est le même sur chaque machine où vous l'avez activé. Une discussion reste sur la machine où elle a commencé.",
   "This assistant lives on {name}.": "Cet assistant se trouve sur {name}.",
   "Open this machine's assistant": "Ouvrir l'assistant de cette machine",
   "Optional. Reach this computer from your phone and other machines.":
@@ -4141,8 +4138,6 @@ export const fr: PhraseCatalog = {
     "Une mise à jour attend jusqu’à 30 minutes que {machine} n’ait plus de travail en cours. S’il est encore occupé, {machine} reste sur sa version jusqu’à la prochaine mise à jour. Mettre à jour maintenant installe toujours tout de suite.",
   "An update waits for {machine} to have no running work. A Mac keeps waiting as long as that takes; a Linux machine waits up to 30 minutes and, if still busy, stays on its version until the next update. Update now still installs right away.":
     "Une mise à jour attend que {machine} n’ait plus de travail en cours. Un Mac attend aussi longtemps qu’il le faut ; une machine Linux attend jusqu’à 30 minutes et, si elle est encore occupée, reste sur sa version jusqu’à la prochaine mise à jour. Mettre à jour maintenant installe toujours tout de suite.",
-  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > General.":
-    "Sans effet sur {machine} tant que « Reprendre les fils après un redémarrage » y est désactivé : les tours mis en pause ne reprendraient pas, donc les mises à jour attendent le calme. Activez-le dans Réglages > Général.",
   "{machine} is unreachable, so this setting cannot be changed now.":
     "{machine} est injoignable, ce réglage ne peut donc pas être modifié pour l’instant.",
   "This connection cannot change settings on {machine}.":
@@ -4626,11 +4621,11 @@ export const fr: PhraseCatalog = {
   "{machine} offline": "{machine} hors ligne",
   coordinator: "coordinateur",
   "Link them below to make one project.": "Liez-les ci-dessous pour n'en faire qu'un seul projet.",
-  "{value}Messages go to Percy. {value2}": "{value}Les messages vont à Percy. {value2}",
+  "{value}Messages go to Persi. {value2}": "{value}Les messages vont à Persi. {value2}",
   "Show only topics that need you in {project}":
     "Afficher seulement les sujets qui ont besoin de vous dans {project}",
   "New topic in {title}": "Nouveau sujet dans {title}",
-  Percy: "Percy",
+  Persi: "Persi",
   "Ask again": "Redemander",
   "Asking macOS to install its developer tools, which carry Git. This is its log.":
     "Demande à macOS d'installer ses outils de développement, qui incluent Git. Voici son journal.",
@@ -5678,7 +5673,6 @@ export const fr: PhraseCatalog = {
   "New chats start with Full access.": "Les nouvelles discussions démarrent avec l'accès complet.",
   "New chats stay Supervised.": "Les nouvelles discussions restent supervisées.",
   "New chats keep their current access.": "Les nouvelles discussions gardent leur accès actuel.",
-  "Change it in Settings > General.": "Modifiable dans Réglages > Général.",
   "Files and commands": "Fichiers et commandes",
   "Not changed": "Inchangé",
   Change: "Modifier",
@@ -5779,8 +5773,6 @@ export const fr: PhraseCatalog = {
   "Already allowed on this Mac.": "Déjà autorisé sur ce Mac.",
   "You can skip this. It is also in Settings › Machines, and agents ask when a task needs it.":
     "Vous pouvez passer cette étape. C'est aussi dans Réglages › Machines, et les agents demandent quand une tâche en a besoin.",
-  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > General.":
-    "Utilisez aussi claude, codex et specweave dans Terminal. Ajoute un bloc balisé à votre fichier de démarrage du shell ; désactivez-le quand vous voulez dans Réglages > Général.",
   "Your Connect sign-in ends at {time}": "Votre connexion Connect se termine à {time}",
   "Sign in again to keep reaching {machines} from this window.":
     "Reconnectez-vous pour continuer à accéder à {machines} depuis cette fenêtre.",
@@ -6150,4 +6142,9 @@ export const fr: PhraseCatalog = {
   "On the source machine, open Hand off with /away. Choose the destination and review the threads before confirming. Follow their progress in the handoff view.":
     "Sur l’ordinateur source, ouvrez le transfert avec /away. Choisissez la destination et vérifiez les fils avant de confirmer. Suivez la progression dans la fenêtre de transfert.",
   "Quick guides": "Guides rapides",
+  "Change it in Settings > Projects > Threads.": "Modifiable dans Réglages > Projets > Fils.",
+  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > Machines > Updates.":
+    "Sans effet sur {machine} tant que « Reprendre les fils après un redémarrage » y est désactivé : les tours mis en pause ne reprendraient pas, donc les mises à jour attendent le calme. Activez-le dans Réglages > Machines > Mises à jour.",
+  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > Machines > Updates.":
+    "Utilisez aussi claude, codex et specweave dans Terminal. Ajoute un bloc balisé à votre fichier de démarrage du shell ; désactivez-le quand vous voulez dans Réglages > Machines > Mises à jour.",
 };

@@ -1,4 +1,5 @@
 import type { PhraseCatalog } from "../phrases";
+import { settingsAreasRu } from "./settingsAreas/ru";
 import { syncRu } from "./sync/ru";
 import { handoffRu } from "./handoff/ru";
 import { iphoneRu } from "./iphone/ru";
@@ -21,6 +22,7 @@ import { featureLoadRu } from "./featureLoad/ru";
 
 /** Russian Settings titles and labels. "тред" for thread, as in the message catalog. */
 export const ru: PhraseCatalog = {
+  ...settingsAreasRu,
   ...syncRu,
   ...skillInstallScopeRu,
   ...accountConnectorsRu,
@@ -44,7 +46,6 @@ export const ru: PhraseCatalog = {
   "Accent color": "Акцентный цвет",
   Account: "Аккаунт",
   "Account name": "Имя аккаунта",
-  "Accounts & integrations": "Аккаунты и интеграции",
   Actions: "Действия",
   "Add a device with a code": "Добавить устройство по коду",
   "Add this project on another machine. Every machine runs its own coordinator.":
@@ -124,7 +125,6 @@ export const ru: PhraseCatalog = {
   "Claude in Chrome (optional)": "Claude в Chrome (необязательно)",
   "Claude workflow mode": "Режим процессов Claude",
   "Claude workflows": "Процессы Claude",
-  "Code & machines": "Код и машины",
   "Code font": "Шрифт кода",
   "Codex runtime": "Среда выполнения Codex",
   "Collapse composer on scroll": "Сворачивать поле ввода при прокрутке",
@@ -575,8 +575,8 @@ export const ru: PhraseCatalog = {
   "Set whether the diff panel ignores whitespace-only edits by default.":
     "Задайте, скрывает ли панель диффа по умолчанию изменения только в пробелах.",
   "Shared Codex config, sessions, and state.": "Общие конфигурация, сессии и состояние Codex.",
-  "Show Percy, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
-    "Показывать Percy, вашего личного ассистента, на боковой панели и в палитре команд. «Выключено» скрывает его, не удаляя чаты.",
+  "Show Persi, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
+    "Показывать Persi, вашего личного ассистента, на боковой панели и в палитре команд. «Выключено» скрывает его, не удаляя чаты.",
   "Show a gentle cue on the captured window.": "Показывать мягкую подсказку на захваченном окне.",
   "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.":
     "Показывать всплывающее уведомление, когда другой тред завершается, падает или ждёт ввода либо одобрения, пока приложение в фокусе.",
@@ -1114,8 +1114,8 @@ export const ru: PhraseCatalog = {
   "You are on {b}. This sets up Chrome on {b2}, a different computer; its pairing code does not work in Chrome here.":
     "Вы на {b}. Здесь настраивается Chrome на {b2}, другом компьютере; его код связывания не работает в Chrome здесь.",
   "Set up Chrome on {thisComputer}": "Настроить Chrome на {thisComputer}",
-  "Every chat, project thread and Percy on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
-    "Все чаты, треды проектов и Percy на {machine}, с любым провайдером, одновременно используют связанный профиль Chrome. Каждый работает в своих вкладках, в синей группе вкладок SpecWithCode. Треды на других ваших подключённых машинах тоже могут его использовать, когда вы разрешите это здесь для той машины.",
+  "Every chat, project thread and Persi on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
+    "Все чаты, треды проектов и Persi на {machine}, с любым провайдером, одновременно используют связанный профиль Chrome. Каждый работает в своих вкладках, в синей группе вкладок SpecWithCode. Треды на других ваших подключённых машинах тоже могут его использовать, когда вы разрешите это здесь для той машины.",
   "Test connection": "Проверить подключение",
   Reconnect: "Переподключить",
   "This device can view {machine}'s Chrome but not pair or test it.":
@@ -1664,9 +1664,6 @@ export const ru: PhraseCatalog = {
   "The SpecWithCode service this app is connected to (version {serverVersion}) is older than Google account support. Update that service to use it.":
     "Сервис SpecWithCode, к которому подключено это приложение (версия {serverVersion}), старше поддержки аккаунтов Google. Обновите этот сервис, чтобы ею пользоваться.",
   "Your own OAuth client": "Свой OAuth-клиент",
-  "{value}In Google Cloud Console, enable the Gmail, Google Calendar and Google Drive APIs, set up the consent screen, then create credentials of type {span} and application type {span2}. Paste its ID and secret here.":
-    "{value}В Google Cloud Console включите API Gmail, Google Calendar и Google Drive, настройте экран согласия, затем создайте учётные данные типа {span} с типом приложения {span2}. Вставьте сюда его ID и секрет.",
-  "OAuth client ID": "ID OAuth-клиента",
   "Desktop app": "Приложение для компьютера",
   "Google OAuth client ID": "ID OAuth-клиента Google",
   "Google OAuth client secret": "Секрет OAuth-клиента Google",
@@ -1696,8 +1693,8 @@ export const ru: PhraseCatalog = {
   "Hidden on this machine. You can still turn its access off here.":
     "Скрыт на этой машине. Здесь всё ещё можно отключить его доступ.",
   "Proactive briefing": "Проактивная сводка",
-  "No projects yet. Percy above can already use this account.":
-    "Проектов пока нет. Percy выше уже может пользоваться этим аккаунтом.",
+  "No projects yet. Persi above can already use this account.":
+    "Проектов пока нет. Persi выше уже может пользоваться этим аккаунтом.",
   "No projects yet. Add one to let its agents read this account.":
     "Проектов пока нет. Добавьте проект, чтобы его агенты могли читать этот аккаунт.",
   "Enable {service} for all active projects": "Включить {service} для всех активных проектов",
@@ -1705,8 +1702,8 @@ export const ru: PhraseCatalog = {
   "{service} for {title}": "{service} для {title}",
   "Make {account} the default for {title}": "Сделать {account} основным для {title}",
   "this account": "этот аккаунт",
-  "Percy is opened from its own entry, not as a project":
-    "Percy открывается из своего раздела, а не как проект",
+  "Persi is opened from its own entry, not as a project":
+    "Persi открывается из своего раздела, а не как проект",
   "Enable for all active projects": "Включить для всех активных проектов",
   "Not now": "Не сейчас",
   "{span} · {onCount} of {length} active": "{span} · {onCount} из {length} активных",
@@ -3985,8 +3982,8 @@ export const ru: PhraseCatalog = {
   "Signed in": "Вход выполнен",
   "Not reported": "Не сообщается",
   "Set up here": "Настроить здесь",
-  "Percy is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
-    "Percy один и тот же на каждой машине, где вы его включили. Чат остаётся на машине, где он был начат.",
+  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
+    "Persi один и тот же на каждой машине, где вы его включили. Чат остаётся на машине, где он был начат.",
   "This assistant lives on {name}.": "Этот ассистент находится на {name}.",
   "Open this machine's assistant": "Открыть ассистента этой машины",
   "Optional. Reach this computer from your phone and other machines.":
@@ -4103,8 +4100,6 @@ export const ru: PhraseCatalog = {
     "Обновление ждёт до 30 минут, пока на {machine} не останется идущей работы. Если {machine} всё ещё занят, он остаётся на своей версии до следующего обновления. «Обновить сейчас» по-прежнему устанавливает сразу.",
   "An update waits for {machine} to have no running work. A Mac keeps waiting as long as that takes; a Linux machine waits up to 30 minutes and, if still busy, stays on its version until the next update. Update now still installs right away.":
     "Обновление ждёт, пока на {machine} не останется идущей работы. Mac ждёт сколько потребуется; машина с Linux ждёт до 30 минут и, если всё ещё занята, остаётся на своей версии до следующего обновления. «Обновить сейчас» по-прежнему устанавливает сразу.",
-  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > General.":
-    "Не действует на {machine}, пока там выключено «Продолжать треды после перезапуска»: приостановленные ходы не продолжились бы, поэтому обновления ждут затишья. Включите его в Настройки > Общие.",
   "{machine} is unreachable, so this setting cannot be changed now.":
     "{machine} недоступна, поэтому сейчас эту настройку не изменить.",
   "This connection cannot change settings on {machine}.":
@@ -4581,11 +4576,11 @@ export const ru: PhraseCatalog = {
   "{machine} offline": "{machine} не в сети",
   coordinator: "координатор",
   "Link them below to make one project.": "Свяжите их ниже, чтобы получился один проект.",
-  "{value}Messages go to Percy. {value2}": "{value}Сообщения идут в Percy. {value2}",
+  "{value}Messages go to Persi. {value2}": "{value}Сообщения идут в Persi. {value2}",
   "Show only topics that need you in {project}":
     "Показать только темы, которые ждут вас в {project}",
   "New topic in {title}": "Новая тема в {title}",
-  Percy: "Percy",
+  Persi: "Persi",
   "Ask again": "Спросить снова",
   "Asking macOS to install its developer tools, which carry Git. This is its log.":
     "macOS просят установить инструменты разработчика, в которые входит Git. Это лог установки.",
@@ -5630,7 +5625,6 @@ export const ru: PhraseCatalog = {
   "New chats start with Full access.": "Новые чаты начинаются с полным доступом.",
   "New chats stay Supervised.": "Новые чаты остаются под присмотром.",
   "New chats keep their current access.": "Новые чаты сохраняют текущий доступ.",
-  "Change it in Settings > General.": "Изменить можно в Настройки > Общие.",
   "Files and commands": "Файлы и команды",
   "Not changed": "Без изменений",
   Change: "Изменить",
@@ -5730,8 +5724,6 @@ export const ru: PhraseCatalog = {
   "Already allowed on this Mac.": "На этом Mac уже разрешено.",
   "You can skip this. It is also in Settings › Machines, and agents ask when a task needs it.":
     "Это можно пропустить. Это есть и в Настройки › Машины, а агенты спросят, когда задаче это понадобится.",
-  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > General.":
-    "Используйте claude, codex и specweave и в Терминале. Добавляет один помеченный блок в файл запуска оболочки; выключить можно в любой момент в Настройки > Общие.",
   "Your Connect sign-in ends at {time}": "Вход в Connect закончится в {time}",
   "Sign in again to keep reaching {machines} from this window.":
     "Войдите снова, чтобы и дальше открывать {machines} из этого окна.",
@@ -6095,4 +6087,9 @@ export const ru: PhraseCatalog = {
   "On the source machine, open Hand off with /away. Choose the destination and review the threads before confirming. Follow their progress in the handoff view.":
     "На исходной машине откройте передачу командой /away. Выберите целевую машину, проверьте треды и подтвердите. Следите за ходом передачи в её окне.",
   "Quick guides": "Краткие руководства",
+  "Change it in Settings > Projects > Threads.": "Изменить можно в Настройки > Проекты > Треды.",
+  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > Machines > Updates.":
+    "Не действует на {machine}, пока там выключено «Продолжать треды после перезапуска»: приостановленные ходы не продолжились бы, поэтому обновления ждут затишья. Включите его в Настройки > Машины > Обновления.",
+  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > Machines > Updates.":
+    "Используйте claude, codex и specweave и в Терминале. Добавляет один помеченный блок в файл запуска оболочки; выключить можно в любой момент в Настройки > Машины > Обновления.",
 };

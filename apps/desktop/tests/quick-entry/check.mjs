@@ -5,7 +5,7 @@
 // drives it over the DevTools protocol, registers the offline agent that
 // scripts/desktop-e2e/installed-e2e.mjs uses, and then:
 //   1. opens the pop-up the way the app menu and the tray do, and checks its window role,
-//      its size and that it started a draft in a plain chat (a new home has no Percy);
+//      its size and that it started a draft in a plain chat (a new home has no Persi);
 //   2. sends a message with Enter and waits for the reply in the pop-up, which grows;
 //   3. hands the conversation to the main window with "Open in SpecWithCode";
 //   4. checks the shortcut rules: a free chord is accepted, a system chord is refused;
@@ -285,7 +285,7 @@ try {
   result.checks.target = await quick
     .locator("[data-quick-ask-target]")
     .getAttribute("data-quick-ask-target");
-  assert.equal(result.checks.target, "chat", "no Percy in a new home: plain chat");
+  assert.equal(result.checks.target, "chat", "no Persi in a new home: plain chat");
   assert.equal(
     await quick.locator("[data-quick-ask-open]").isDisabled(),
     true,

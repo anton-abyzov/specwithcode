@@ -18,7 +18,7 @@ describe("resolveSkillInstallScope", () => {
     ).toEqual({ scope: "user", source: "machine-view" });
   });
 
-  it("lets the project's own setting win over Percy and the machine", () => {
+  it("lets the project's own setting win over Persi and the machine", () => {
     expect(
       resolveSkillInstallScope({
         ...base,
@@ -29,7 +29,7 @@ describe("resolveSkillInstallScope", () => {
     ).toEqual({ scope: "project", source: "project" });
   });
 
-  it("installs for you from Percy's project when it has no setting of its own", () => {
+  it("installs for you from Persi's project when it has no setting of its own", () => {
     expect(resolveSkillInstallScope({ ...base, personalAssistant: true })).toEqual({
       scope: "user",
       source: "assistant",

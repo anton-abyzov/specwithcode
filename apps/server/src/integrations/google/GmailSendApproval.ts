@@ -495,6 +495,16 @@ export const makeSending = (access: {
     },
     GoogleAccountError
   >;
+  /**
+   * The raw message of a draft kept inside SpecWithCode (the shared client's
+   * `gmail.send` path, which cannot save drafts in Gmail), or null when the id is a
+   * Gmail draft. A local id that is unknown or expired fails.
+   */
+  readonly localDraft?: (
+    projectId: ProjectId,
+    accountId: string,
+    id: string,
+  ) => Effect.Effect<{ readonly raw: string } | null, GoogleAccountError>;
 }) =>
   Effect.gen(function* () {
     const approvals = yield* make;
@@ -503,6 +513,23 @@ export const makeSending = (access: {
     const source = (projectId: ProjectId, draftId: string) =>
       Effect.gen(function* () {
         const identity = yield* access.authorize(projectId, draftId);
+        const local =
+          access.localDraft === undefined
+            ? null
+            : yield* access.localDraft(projectId, identity.accountId, identity.id);
+        if (local !== null) {
+          return {
+            identity,
+            source: {
+              draftId: qualifiedId(identity.accountId, identity.id),
+              accountKey: identity.accountKey,
+              from: identity.email,
+              messageId: "",
+              threadId: "",
+              raw: local.raw,
+            },
+          };
+        }
         const draft = (yield* api
           .getJson({
             operation: "Gmail approval snapshot",

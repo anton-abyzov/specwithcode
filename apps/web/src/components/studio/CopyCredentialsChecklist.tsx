@@ -232,7 +232,7 @@ function ToolSteps({
         {tool.name === "npm"
           ? on(
               tx(
-                "npm comes with the Node.js that SpecWithCode installs. A new Terminal window finds it once Use these commands in Terminal is on for {targetLabel} (Settings > General). Until then these commands add its folder to PATH first.",
+                "npm comes with the Node.js that SpecWithCode installs. A new Terminal window finds it once Use these commands in Terminal is on for {targetLabel} (Settings > Machines > Updates). Until then these commands add its folder to PATH first.",
               ),
             )
           : on(

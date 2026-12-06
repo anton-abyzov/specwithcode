@@ -111,7 +111,7 @@ describe("PersonalShareEngine: two machines that accept each other", () => {
       // In step: no new copies, nothing renamed.
       assert.lengthOf(desktop.points, 1);
       assert.lengthOf(laptop.points, 1);
-      assert.strictEqual(laptop.current().title, "Percy");
+      assert.strictEqual(laptop.current().title, "Persi");
     }),
   );
 
@@ -341,7 +341,7 @@ describe("PersonalShareEngine: a peer that says yes to everything", () => {
               link: null,
               settings: {
                 updatedAt: null,
-                title: "Tower Percy",
+                title: "Tower Persi",
                 instructions: "",
                 icon: null,
                 repositoryUrls: [],
@@ -399,7 +399,7 @@ describe("PersonalShareEngine: a peer that says yes to everything", () => {
                     link: null,
                     settings: {
                       updatedAt: null,
-                      title: "Tower Percy",
+                      title: "Tower Persi",
                       instructions: "",
                       icon: null,
                       repositoryUrls: [],
@@ -414,7 +414,7 @@ describe("PersonalShareEngine: a peer that says yes to everything", () => {
         assert.deepStrictEqual(Object.keys(response.state).toSorted(), REFUSAL_KEYS);
       }
       assert.isUndefined(laptop.identity());
-      assert.strictEqual(laptop.current().title, "Percy");
+      assert.strictEqual(laptop.current().title, "Persi");
       assert.lengthOf(laptop.points, 0);
     }),
   );

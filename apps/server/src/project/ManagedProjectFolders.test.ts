@@ -633,7 +633,7 @@ it.effect("reuses one Personal assistant for concurrent requests without invokin
   ),
 );
 
-it.effect("refuses a new Personal assistant while Percy is off, leaving no folder", () =>
+it.effect("refuses a new Personal assistant while Persi is off, leaving no folder", () =>
   withScratch(() =>
     Effect.gen(function* () {
       const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
@@ -642,12 +642,12 @@ it.effect("refuses a new Personal assistant while Percy is off, leaving no folde
       const settings = yield* ServerSettings.ServerSettingsService;
       yield* settings.updateSettings({ aideEnabled: false });
       const refused = yield* folders
-        .createNamedProject({ name: "Percy", kind: "personal" })
+        .createNamedProject({ name: "Persi", kind: "personal" })
         .pipe(Effect.flip);
       assert.equal(refused._tag, "PersonalAssistantDisabledError");
       assert.equal(
         refused.message,
-        "The personal assistant is turned off. Turn it on in Settings > General.",
+        "The personal assistant is turned off. Turn it on in Settings > Persi.",
       );
       assert.equal((yield* projects.snapshot).projects.length, 0);
       const root = folders.namedProjectsRoot;
@@ -656,15 +656,15 @@ it.effect("refuses a new Personal assistant while Percy is off, leaving no folde
   ),
 );
 
-it.effect("still opens an existing Personal assistant while Percy is off", () =>
+it.effect("still opens an existing Personal assistant while Persi is off", () =>
   withScratch(() =>
     Effect.gen(function* () {
       const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
       const settings = yield* ServerSettings.ServerSettingsService;
       yield* settings.updateSettings({ aideEnabled: true });
-      const created = yield* folders.createNamedProject({ name: "Percy", kind: "personal" });
+      const created = yield* folders.createNamedProject({ name: "Persi", kind: "personal" });
       yield* settings.updateSettings({ aideEnabled: false });
-      const reopened = yield* folders.createNamedProject({ name: "Percy", kind: "personal" });
+      const reopened = yield* folders.createNamedProject({ name: "Persi", kind: "personal" });
       assert.equal(reopened.projectId, created.projectId);
       assert.equal(reopened.workspaceRoot, created.workspaceRoot);
     }).pipe(Effect.provide(ServerSettings.layerTest())),

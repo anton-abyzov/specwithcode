@@ -33,6 +33,9 @@ import com.specwithcode.wire.ThreadShell
 import com.specwithcode.wire.ThreadMetadataUpdateCommand
 import com.specwithcode.wire.WireJson
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -91,7 +94,7 @@ internal class SessionHub(private val engine: LiveEngine) {
         var renderedShellThread: ThreadShell? = null
         var renderedShellKnown = false
 
-        /** The coordinator model a coordinator or Percy chat last showed, from its project's settings. */
+        /** The coordinator model a coordinator or Persi chat last showed, from its project's settings. */
         var renderedCoordinatorSelection: ModelSelection? = null
 
         /** What [render] derived from the projection last time, reused while it is the same object. */
@@ -155,7 +158,7 @@ internal class SessionHub(private val engine: LiveEngine) {
         }
     }
 
-    /** The coordinator thread of a project or Percy chat; null until it is known or a send creates it. */
+    /** The coordinator thread of a project or Persi chat; null until it is known or a send creates it. */
     private suspend fun resolveCoordinator(controller: Controller, entry: LiveEngine.MachineEntry, socket: RpcSocket): String? {
         val ref = when (val target = controller.target) {
             is ChatTarget.Aide -> target.project
@@ -291,30 +294,39 @@ internal class SessionHub(private val engine: LiveEngine) {
 
     /** Each online machine's archived threads, for links the live lists do not hold. */
     suspend fun archivedThreadLinkMachines(): List<ThreadLinkResolver.Machine> {
-        val online = withContext(engine.engineDispatcher) { engine.machines.values.filter { it.online }.map { it.environmentId } }
-        val result = mutableListOf<ThreadLinkResolver.Machine>()
-        for (environmentId in online) {
-            val archived = try {
-                withRetry(environmentId) { socket ->
-                    socket.call(
-                        RpcMethod.OrchestrationGetArchivedShellSnapshot,
-                        com.specwithcode.wire.EmptyInput(),
-                        com.specwithcode.wire.EmptyInput.serializer(),
-                        com.specwithcode.wire.ArchivedShellSnapshot.serializer(),
-                    )
+        // Only machines whose live shell has loaded, so their live list has already said missing.
+        val online = withContext(engine.engineDispatcher) { engine.machines.values.filter { it.online && it.snapshot != null }.map { it.environmentId } }
+        // Asked side by side with a time limit each, so one stalled machine cannot hold the link.
+        return coroutineScope {
+            online.map { environmentId ->
+                async {
+                    val archived = try {
+                        withTimeoutOrNull(ARCHIVED_LOOKUP_MILLIS) {
+                            withRetry(environmentId) { socket ->
+                                socket.call(
+                                    RpcMethod.OrchestrationGetArchivedShellSnapshot,
+                                    com.specwithcode.wire.EmptyInput(),
+                                    com.specwithcode.wire.EmptyInput.serializer(),
+                                    com.specwithcode.wire.ArchivedShellSnapshot.serializer(),
+                                )
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        syncLog.log(Level.INFO, "Archived threads unavailable on $environmentId: ${e.message}")
+                        null
+                    }
+                    if (archived == null) syncLog.log(Level.INFO, "Archived threads on $environmentId: no answer in time")
+                    archived?.let { snapshot ->
+                        ThreadLinkResolver.Machine(
+                            environmentId,
+                            snapshot.threads.map { ThreadLinkResolver.Thread(it.id, it.title, isDeleted = it.deletedAt != null) },
+                        )
+                    }
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                syncLog.log(Level.INFO, "Archived threads unavailable on $environmentId: ${e.message}")
-                continue
-            }
-            result += ThreadLinkResolver.Machine(
-                environmentId,
-                archived.threads.map { ThreadLinkResolver.Thread(it.id, it.title, isDeleted = it.deletedAt != null) },
-            )
+            }.awaitAll().filterNotNull()
         }
-        return result
     }
 
     fun shellChanged(environmentId: String) {
@@ -347,7 +359,7 @@ internal class SessionHub(private val engine: LiveEngine) {
 
     // Rendering
 
-    /** A coordinator or Percy chat's saved coordinator model, from its project's settings. */
+    /** A coordinator or Persi chat's saved coordinator model, from its project's settings. */
     private fun coordinatorSelection(controller: Controller, entry: LiveEngine.MachineEntry?): ModelSelection? {
         if (entry == null) return null
         val projectId = (controller.target as? ChatTarget.Aide)?.project?.projectId
@@ -796,3 +808,6 @@ internal fun resolveRelative(httpBase: String, relative: String): String? {
         if (sameOrigin) resolved.toString() else null
     }.getOrNull()
 }
+
+/** How long a thread link waits for one machine's archived threads. */
+private const val ARCHIVED_LOOKUP_MILLIS = 8_000L

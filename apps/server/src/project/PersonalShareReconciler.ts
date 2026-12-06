@@ -1,5 +1,5 @@
 /**
- * Keeps the one Percy linked without a window open (1448 T-14, AC-17,
+ * Keeps the one Persi linked without a window open (1448 T-14, AC-17,
  * AC-18): on every linked-sync tick it goes over the machines this one
  * considers (confirmed here, link members and vouched for), picks one driver
  * per pair from the grants each side stores (`pairDriver`), and runs the
@@ -33,7 +33,7 @@ export const PERSONAL_SHARE_SILENT_MS = 2 * PERSONAL_SHARE_TICK_MS;
 const WAITING_FOR_PEER = "Waiting for the other machine to call this one.";
 // The state already says there is no access; the detail says what to do.
 const NO_GRANT_DETAIL =
-  "Neither machine holds access it may use on the other. Press Allow on its row in Settings > General > Use my Percy.";
+  "Neither machine holds access it may use on the other. Press Allow on its row in Settings > Persi > Use my Persi.";
 
 export class PersonalShareReconciler extends Context.Service<
   PersonalShareReconciler,
@@ -73,7 +73,7 @@ export const makePersonalShareReconciler = (deps: PersonalShareReconcilerDeps) =
           yield* states.record(peer, { state: "waiting", detail: WAITING_FOR_PEER });
       }).pipe(
         Effect.catchCause((cause) =>
-          Effect.logDebug("Percy share reconcile failed for a peer", { peer, cause }),
+          Effect.logDebug("Persi share reconcile failed for a peer", { peer, cause }),
         ),
       );
 
@@ -82,7 +82,7 @@ export const makePersonalShareReconciler = (deps: PersonalShareReconcilerDeps) =
       // In turn: one change of this seat's link at a time keeps the join order readable.
       yield* Effect.forEach(candidates, one, { discard: true });
     }).pipe(
-      Effect.catchCause((cause) => Effect.logDebug("Percy share reconcile failed", { cause })),
+      Effect.catchCause((cause) => Effect.logDebug("Persi share reconcile failed", { cause })),
     );
 
     return PersonalShareReconciler.of({ tick });

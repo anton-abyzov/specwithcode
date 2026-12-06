@@ -88,7 +88,7 @@ const starter = {
   link: null,
   settings: {
     updatedAt: "2026-11-24T08:00:00.000Z",
-    title: "Percy",
+    title: "Persi",
     instructions: "Answer from the desktop.",
     icon: null,
     repositoryUrls: [],
@@ -132,7 +132,7 @@ it.effect(
       yield* projects.create({
         commandId: CommandId.make("assistant:laptop"),
         projectId: PERCY,
-        title: "Percy",
+        title: "Persi",
         kind: "personal",
         workspaceRoot: "/fixtures/example-household/laptop",
       });
@@ -176,7 +176,7 @@ it.effect(
           selfEnvironmentId: laptop,
           machineLabel: "Laptop",
           linkId: "logical:percy:test",
-          title: "Percy",
+          title: "Persi",
           peer: starter,
           nowIso: "2026-11-24T10:00:00.000Z",
           switchOn: Effect.succeed(true),
@@ -210,7 +210,7 @@ it.effect(
       yield* projects.create({
         commandId: CommandId.make("assistant:laptop-rename"),
         projectId: PERCY,
-        title: "Percy",
+        title: "Persi",
         kind: "personal",
         workspaceRoot: "/fixtures/example-household/laptop",
       });

@@ -1,4 +1,5 @@
 import type { PhraseCatalog } from "../phrases";
+import { settingsAreasJa } from "./settingsAreas/ja";
 import { syncJa } from "./sync/ja";
 import { handoffJa } from "./handoff/ja";
 import { iphoneJa } from "./iphone/ja";
@@ -21,6 +22,7 @@ import { featureLoadJa } from "./featureLoad/ja";
 
 /** Japanese Settings titles and labels. "スレッド" for thread, as in the message catalog. */
 export const ja: PhraseCatalog = {
+  ...settingsAreasJa,
   ...syncJa,
   ...skillInstallScopeJa,
   ...accountConnectorsJa,
@@ -44,7 +46,6 @@ export const ja: PhraseCatalog = {
   "Accent color": "アクセントカラー",
   Account: "アカウント",
   "Account name": "アカウント名",
-  "Accounts & integrations": "アカウントと連携",
   Actions: "アクション",
   "Add a device with a code": "コードでデバイスを追加",
   "Add this project on another machine. Every machine runs its own coordinator.":
@@ -124,7 +125,6 @@ export const ja: PhraseCatalog = {
   "Claude in Chrome (optional)": "Chrome の Claude（任意）",
   "Claude workflow mode": "Claude ワークフローモード",
   "Claude workflows": "Claude ワークフロー",
-  "Code & machines": "コードとマシン",
   "Code font": "コードのフォント",
   "Codex runtime": "Codex ランタイム",
   "Collapse composer on scroll": "スクロール時に入力欄を折りたたむ",
@@ -575,8 +575,8 @@ export const ja: PhraseCatalog = {
   "Set whether the diff panel ignores whitespace-only edits by default.":
     "差分パネルで空白だけの変更を既定で無視するかを設定します。",
   "Shared Codex config, sessions, and state.": "共有の Codex 設定、セッション、状態です。",
-  "Show Percy, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
-    "パーソナルアシスタント Percy をサイドバーとコマンドパレットに表示します。「オフ」にするとチャットを削除せずに非表示にします。",
+  "Show Persi, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
+    "パーソナルアシスタント Persi をサイドバーとコマンドパレットに表示します。「オフ」にするとチャットを削除せずに非表示にします。",
   "Show a gentle cue on the captured window.":
     "キャプチャしたウィンドウに控えめな合図を表示します。",
   "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.":
@@ -1115,8 +1115,8 @@ export const ja: PhraseCatalog = {
   "You are on {b}. This sets up Chrome on {b2}, a different computer; its pairing code does not work in Chrome here.":
     "現在 {b} にいます。ここでは別のコンピューター {b2} の Chrome を設定します。そのペアリングコードはこの Chrome では使えません。",
   "Set up Chrome on {thisComputer}": "{thisComputer} の Chrome を設定",
-  "Every chat, project thread and Percy on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
-    "{machine} のすべてのチャット、プロジェクトのスレッド、Percy は、どのプロバイダーでも、ペアリング済みの Chrome プロファイルを同時に使います。それぞれ青い SpecWithCode のタブグループ内の自分のタブで作業します。ここで許可すれば、接続済みの他のマシンのスレッドも使えます。",
+  "Every chat, project thread and Persi on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
+    "{machine} のすべてのチャット、プロジェクトのスレッド、Persi は、どのプロバイダーでも、ペアリング済みの Chrome プロファイルを同時に使います。それぞれ青い SpecWithCode のタブグループ内の自分のタブで作業します。ここで許可すれば、接続済みの他のマシンのスレッドも使えます。",
   "Test connection": "接続をテスト",
   Reconnect: "再接続",
   "This device can view {machine}'s Chrome but not pair or test it.":
@@ -1666,9 +1666,6 @@ export const ja: PhraseCatalog = {
   "The SpecWithCode service this app is connected to (version {serverVersion}) is older than Google account support. Update that service to use it.":
     "このアプリが接続している SpecWithCode サービス（バージョン {serverVersion}）は Google アカウントに対応する前のものです。使うにはそのサービスを更新してください。",
   "Your own OAuth client": "独自の OAuth クライアント",
-  "{value}In Google Cloud Console, enable the Gmail, Google Calendar and Google Drive APIs, set up the consent screen, then create credentials of type {span} and application type {span2}. Paste its ID and secret here.":
-    "{value}Google Cloud Console で Gmail、Google Calendar、Google Drive の API を有効にし、同意画面を設定してから、種類が {span}、アプリケーションの種類が {span2} の認証情報を作成します。その ID とシークレットをここに貼り付けてください。",
-  "OAuth client ID": "OAuth クライアント ID",
   "Desktop app": "デスクトップ アプリ",
   "Google OAuth client ID": "Google OAuth クライアント ID",
   "Google OAuth client secret": "Google OAuth クライアント シークレット",
@@ -1698,8 +1695,8 @@ export const ja: PhraseCatalog = {
   "Hidden on this machine. You can still turn its access off here.":
     "このマシンでは非表示です。ここからアクセスをオフにすることはできます。",
   "Proactive briefing": "プロアクティブなブリーフィング",
-  "No projects yet. Percy above can already use this account.":
-    "まだプロジェクトはありません。上の Percy はすでにこのアカウントを使えます。",
+  "No projects yet. Persi above can already use this account.":
+    "まだプロジェクトはありません。上の Persi はすでにこのアカウントを使えます。",
   "No projects yet. Add one to let its agents read this account.":
     "まだプロジェクトはありません。追加すると、そのエージェントがこのアカウントを読み取れます。",
   "Enable {service} for all active projects":
@@ -1708,8 +1705,8 @@ export const ja: PhraseCatalog = {
   "{service} for {title}": "{title} の {service}",
   "Make {account} the default for {title}": "{account} を {title} の既定にする",
   "this account": "このアカウント",
-  "Percy is opened from its own entry, not as a project":
-    "Percy はプロジェクトとしてではなく、専用の入口から開きます",
+  "Persi is opened from its own entry, not as a project":
+    "Persi はプロジェクトとしてではなく、専用の入口から開きます",
   "Enable for all active projects": "すべてのアクティブなプロジェクトで有効にする",
   "Not now": "今はしない",
   "{span} · {onCount} of {length} active": "{span} · アクティブ {length} 件中 {onCount} 件",
@@ -3991,8 +3988,8 @@ export const ja: PhraseCatalog = {
   "Signed in": "サインイン済み",
   "Not reported": "報告なし",
   "Set up here": "ここで設定",
-  "Percy is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
-    "Percy は、オンにした各マシンで同じです。チャットは開始したマシンに残ります。",
+  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
+    "Persi は、オンにした各マシンで同じです。チャットは開始したマシンに残ります。",
   "This assistant lives on {name}.": "このアシスタントは{name}にあります。",
   "Open this machine's assistant": "このマシンのアシスタントを開く",
   "Optional. Reach this computer from your phone and other machines.":
@@ -4108,8 +4105,6 @@ export const ja: PhraseCatalog = {
     "更新は {machine} で実行中の作業がなくなるまで最大 30 分待ちます。それでも作業中なら、{machine} は次の更新まで今のバージョンのままです。「今すぐ更新」は引き続きすぐにインストールします。",
   "An update waits for {machine} to have no running work. A Mac keeps waiting as long as that takes; a Linux machine waits up to 30 minutes and, if still busy, stays on its version until the next update. Update now still installs right away.":
     "更新は {machine} で実行中の作業がなくなるまで待ちます。Mac は必要なだけ待ち、Linux マシンは最大 30 分待って、それでも作業中なら次の更新まで今のバージョンのままです。「今すぐ更新」は引き続きすぐにインストールします。",
-  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > General.":
-    "{machine} で「再起動後にスレッドを続行」がオフの間は効果がありません。一時停止したターンが再開しないため、更新は作業がなくなるまで待ちます。設定 > 一般 でオンにしてください。",
   "{machine} is unreachable, so this setting cannot be changed now.":
     "{machine} に接続できないため、今はこの設定を変更できません。",
   "This connection cannot change settings on {machine}.":
@@ -4589,10 +4584,10 @@ export const ja: PhraseCatalog = {
   "{machine} offline": "{machine} はオフライン",
   coordinator: "コーディネーター",
   "Link them below to make one project.": "下でリンクすると 1 つのプロジェクトになります。",
-  "{value}Messages go to Percy. {value2}": "{value}メッセージは Percy に届きます。{value2}",
+  "{value}Messages go to Persi. {value2}": "{value}メッセージは Persi に届きます。{value2}",
   "Show only topics that need you in {project}": "{project} で対応が必要なトピックのみ表示",
   "New topic in {title}": "{title} で新しいトピック",
-  Percy: "Percy",
+  Persi: "Persi",
   "Ask again": "もう一度確認する",
   "Asking macOS to install its developer tools, which carry Git. This is its log.":
     "macOS に、Git を含む開発者ツールのインストールを依頼しています。これがそのログです。",
@@ -5637,7 +5632,6 @@ export const ja: PhraseCatalog = {
   "New chats start with Full access.": "新しいチャットはフルアクセスで始まります。",
   "New chats stay Supervised.": "新しいチャットは監督付きのままです。",
   "New chats keep their current access.": "新しいチャットは現在のアクセスのままです。",
-  "Change it in Settings > General.": "設定 > 一般 で変更できます。",
   "Files and commands": "ファイルとコマンド",
   "Not changed": "変更なし",
   Change: "変更",
@@ -5738,8 +5732,6 @@ export const ja: PhraseCatalog = {
   "Already allowed on this Mac.": "この Mac ではすでに許可されています。",
   "You can skip this. It is also in Settings › Machines, and agents ask when a task needs it.":
     "スキップしてもかまいません。設定 › マシン にもあり、作業で必要になるとエージェントが確認します。",
-  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > General.":
-    "ターミナルでも claude、codex、specweave を使えます。シェルの起動ファイルに目印付きのブロックを 1 つ追加します。設定 > 一般 でいつでもオフにできます。",
   "Your Connect sign-in ends at {time}": "Connect のサインインは {time} に終了します",
   "Sign in again to keep reaching {machines} from this window.":
     "このウィンドウから {machines} に引き続きアクセスするには、もう一度サインインしてください。",
@@ -6108,4 +6100,9 @@ export const ja: PhraseCatalog = {
   "On the source machine, open Hand off with /away. Choose the destination and review the threads before confirming. Follow their progress in the handoff view.":
     "移動元で /away を使って引き継ぎを開きます。移動先と対象スレッドを確認して確定します。進捗は引き継ぎ画面で追えます。",
   "Quick guides": "クイックガイド",
+  "Change it in Settings > Projects > Threads.": "設定 > プロジェクト > スレッド で変更できます。",
+  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > Machines > Updates.":
+    "{machine} で「再起動後にスレッドを続行」がオフの間は効果がありません。一時停止したターンが再開しないため、更新は作業がなくなるまで待ちます。設定 > マシン > アップデート でオンにしてください。",
+  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > Machines > Updates.":
+    "ターミナルでも claude、codex、specweave を使えます。シェルの起動ファイルに目印付きのブロックを 1 つ追加します。設定 > マシン > アップデート でいつでもオフにできます。",
 };

@@ -287,20 +287,20 @@ final class AppRouter {
     }
   }
 
-  /// Percy's chat for a row: the seat already at the root when it is one of
+  /// Persi's chat for a row: the seat already at the root when it is one of
   /// the row's and still reachable, else the seat the phone talks to.
   private func aideChat(of row: ProjectSummary) -> ChatTarget {
     if case let .aide(shown)? = root, row.contains(shown) { return .aide(row.aideSeat(showing: shown)) }
     return .aide(row.ref)
   }
 
-  /// Whether Percy's row is the chat at the root, on whichever of its seats.
+  /// Whether Persi's row is the chat at the root, on whichever of its seats.
   func showsAide(_ row: ProjectSummary, in model: AppModel) -> Bool {
     guard case let .aide(shown)? = landing(in: model) else { return false }
     return row.contains(shown)
   }
 
-  /// Percy for Percy's threads; otherwise the machine picked in the switcher, the
+  /// Persi for Persi's threads; otherwise the machine picked in the switcher, the
   /// project's active coordinator, or the thread's own machine. A group's
   /// leading copy is not used: it follows activity, so the chat could change
   /// machines under someone typing.
@@ -383,8 +383,8 @@ final class AppRouter {
   func sidebarScope(in model: AppModel) -> ProjectRef? {
     guard !sidebarShowsAllProjects else { return nil }
     if let project = followedProject(in: model) { return project }
-    // Percy's own chat shows the whole tree, except beside Percy's
-    // coordinator: there the screen holds Percy's own threads.
+    // Persi's own chat shows the whole tree, except beside Persi's
+    // coordinator: there the screen holds Persi's own threads.
     if showsCoordinatorBeside, !isDrawerSearching, case let .aide(ref)? = landingCoordinator(in: model) { return model.project(ref)?.ref ?? ref }
     return nil
   }
@@ -410,8 +410,8 @@ final class AppRouter {
     }
   }
 
-  /// The row a project's chats scope the list to. Percy's own chat is the
-  /// home screen and keeps the whole tree; one of its threads lists Percy's
+  /// The row a project's chats scope the list to. Persi's own chat is the
+  /// home screen and keeps the whole tree; one of its threads lists Persi's
   /// threads, as a project's thread lists the project's.
   private func listScope(of project: ProjectRef, aideThreads: Bool = false, in model: AppModel) -> ProjectRef? {
     guard let row = model.project(project) else { return nil }
@@ -460,13 +460,13 @@ final class AppRouter {
     }
   }
 
-  /// Opens Percy, or the composer of the current project when there is no
-  /// Percy, with the composer focused.
+  /// Opens Persi, or the composer of the current project when there is no
+  /// Persi, with the composer focused.
   func startNewChat(in model: AppModel) {
     let target: ChatTarget?
     if let seat = openAideSeat(in: model) {
-      // With a machine's Percy, or one of its threads, open, a new chat stays
-      // with that Percy: on its machine, or for a linked one on the seat the
+      // With a machine's Persi, or one of its threads, open, a new chat stays
+      // with that Persi: on its machine, or for a linked one on the seat the
       // phone talks to.
       target = .aide(model.project(seat)?.ref ?? seat)
     } else if let aide = model.aide, !aide.archived {
@@ -488,7 +488,7 @@ final class AppRouter {
     toast = WeaveToastMessage(error.localizedDescription, kind: .fail)
   }
 
-  /// The live Percy seat the root chat belongs to: the seat itself or one of its threads.
+  /// The live Persi seat the root chat belongs to: the seat itself or one of its threads.
   func openAideSeat(in model: AppModel) -> ProjectRef? {
     let ref: ProjectRef? = switch landing(in: model) {
     case let .aide(ref)?: ref
@@ -503,7 +503,7 @@ final class AppRouter {
   func landing(in model: AppModel) -> ChatTarget? {
     if let root, Self.isValid(root, in: model) { return Self.onShownSeat(root, in: model) }
     // A saved chat shows as soon as it is in, whatever else is still loading;
-    // until then the screen shows loading, not Percy.
+    // until then the screen shows loading, not Persi.
     if let saved = pendingRestore, model.isLoading {
       if case let .thread(ref) = saved.root { return model.thread(ref) != nil ? saved.root : nil }
       return Self.isValid(saved.root, in: model) ? Self.onTalkSeat(saved.root, in: model) : nil
@@ -511,7 +511,7 @@ final class AppRouter {
     return Self.defaultLanding(aide: model.aide, projects: model.projects)
   }
 
-  /// A linked Percy's open chat stays on the seat it shows while that machine
+  /// A linked Persi's open chat stays on the seat it shows while that machine
   /// is reachable, so it never changes machines under someone typing; once
   /// the machine is offline it moves to the seat the phone talks to.
   static func onShownSeat(_ target: ChatTarget, in model: AppModel) -> ChatTarget {
@@ -519,16 +519,16 @@ final class AppRouter {
     return .aide(row.aideSeat(showing: ref))
   }
 
-  /// Percy opened afresh (a cold start, its row, a new chat) is on the seat
+  /// Persi opened afresh (a cold start, its row, a new chat) is on the seat
   /// the phone talks to, whichever seat was shown last.
   static func onTalkSeat(_ target: ChatTarget, in model: AppModel) -> ChatTarget {
     guard case let .aide(ref) = target, let row = model.project(ref), row.kind == .personal else { return target }
     return .aide(row.ref)
   }
 
-  /// Makes the seat a linked Percy shows the root, so the chat stays on it
+  /// Makes the seat a linked Persi shows the root, so the chat stays on it
   /// when the seat the phone talks to changes while its own machine is still
-  /// reachable. Called when Percy's rows change; never counts as navigating.
+  /// reachable. Called when Persi's rows change; never counts as navigating.
   func settleAideSeat(in model: AppModel) {
     guard pendingRestore == nil, !model.isLoading, case let .aide(shown)? = landing(in: model),
           root != .aide(shown), model.project(shown)?.isLinkedAide == true else { return }
@@ -537,7 +537,7 @@ final class AppRouter {
     isRestoring = false
   }
 
-  /// Percy when it exists, otherwise the first of the person's own projects.
+  /// Persi when it exists, otherwise the first of the person's own projects.
   static func defaultLanding(aide: ProjectSummary?, projects: [ProjectSummary]) -> ChatTarget? {
     if let aide, !aide.archived { return .aide(aide.ref) }
     if let first = projects.first(where: { !$0.archived && !$0.isAutomated }) {
@@ -564,6 +564,9 @@ final class AppRouter {
       main.path = [.pair]
     case let .thread(ref):
       openLink(to: ref)
+    case .talk:
+      // A voice turn runs over whatever is on screen (AppBootstrap.handle).
+      break
     }
   }
 
@@ -713,7 +716,7 @@ final class AppRouter {
 
   private enum RestoreState { case ready, waiting, gone }
 
-  /// A saved project or Percy waits for loading to end; a saved thread, for its
+  /// A saved project or Persi waits for loading to end; a saved thread, for its
   /// machine to say whether it is still there.
   private static func restoreState(of target: ChatTarget, in model: AppModel) -> RestoreState {
     if case let .thread(ref) = target {

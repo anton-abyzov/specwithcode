@@ -1,4 +1,5 @@
 import type { PhraseCatalog } from "../phrases";
+import { settingsAreasKo } from "./settingsAreas/ko";
 import { syncKo } from "./sync/ko";
 import { handoffKo } from "./handoff/ko";
 import { iphoneKo } from "./iphone/ko";
@@ -21,6 +22,7 @@ import { featureLoadKo } from "./featureLoad/ko";
 
 /** Korean Settings titles and labels. "스레드" for thread, as in the message catalog. */
 export const ko: PhraseCatalog = {
+  ...settingsAreasKo,
   ...syncKo,
   ...skillInstallScopeKo,
   ...accountConnectorsKo,
@@ -44,7 +46,6 @@ export const ko: PhraseCatalog = {
   "Accent color": "강조 색상",
   Account: "계정",
   "Account name": "계정 이름",
-  "Accounts & integrations": "계정 및 연동",
   Actions: "작업",
   "Add a device with a code": "코드로 기기 추가",
   "Add this project on another machine. Every machine runs its own coordinator.":
@@ -123,7 +124,6 @@ export const ko: PhraseCatalog = {
   "Claude in Chrome (optional)": "Chrome의 Claude(선택 사항)",
   "Claude workflow mode": "Claude 워크플로 모드",
   "Claude workflows": "Claude 워크플로",
-  "Code & machines": "코드 및 컴퓨터",
   "Code font": "코드 글꼴",
   "Codex runtime": "Codex 런타임",
   "Collapse composer on scroll": "스크롤 시 입력창 접기",
@@ -574,8 +574,8 @@ export const ko: PhraseCatalog = {
   "Set whether the diff panel ignores whitespace-only edits by default.":
     "diff 패널에서 공백만 바뀐 수정을 기본적으로 무시할지 설정합니다.",
   "Shared Codex config, sessions, and state.": "공유되는 Codex 구성, 세션, 상태입니다.",
-  "Show Percy, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
-    "개인 비서 Percy를 사이드바와 명령 팔레트에 표시합니다. 끄면 채팅을 삭제하지 않고 숨깁니다.",
+  "Show Persi, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
+    "개인 비서 Persi를 사이드바와 명령 팔레트에 표시합니다. 끄면 채팅을 삭제하지 않고 숨깁니다.",
   "Show a gentle cue on the captured window.": "캡처한 창에 은은한 신호를 표시합니다.",
   "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.":
     "이 앱에 포커스가 있을 때 다른 스레드가 끝나거나, 실패하거나, 입력이나 승인이 필요하면 토스트를 표시합니다.",
@@ -1107,8 +1107,8 @@ export const ko: PhraseCatalog = {
   "You are on {b}. This sets up Chrome on {b2}, a different computer; its pairing code does not work in Chrome here.":
     "지금은 {b}에 있습니다. 여기서는 다른 컴퓨터인 {b2}의 Chrome을 설정합니다. 그 페어링 코드는 이곳의 Chrome에서 작동하지 않습니다.",
   "Set up Chrome on {thisComputer}": "{thisComputer}에서 Chrome 설정",
-  "Every chat, project thread and Percy on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
-    "{machine}의 모든 채팅, 프로젝트 스레드, Percy는 제공업체와 관계없이 페어링된 Chrome 프로필을 동시에 사용합니다. 각각 파란색 SpecWithCode 탭 그룹 안의 자기 탭에서 작업합니다. 여기서 해당 컴퓨터를 허용하면 연결된 다른 컴퓨터의 스레드도 사용할 수 있습니다.",
+  "Every chat, project thread and Persi on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
+    "{machine}의 모든 채팅, 프로젝트 스레드, Persi는 제공업체와 관계없이 페어링된 Chrome 프로필을 동시에 사용합니다. 각각 파란색 SpecWithCode 탭 그룹 안의 자기 탭에서 작업합니다. 여기서 해당 컴퓨터를 허용하면 연결된 다른 컴퓨터의 스레드도 사용할 수 있습니다.",
   "Test connection": "연결 테스트",
   Reconnect: "다시 연결",
   "This device can view {machine}'s Chrome but not pair or test it.":
@@ -1653,9 +1653,6 @@ export const ko: PhraseCatalog = {
   "The SpecWithCode service this app is connected to (version {serverVersion}) is older than Google account support. Update that service to use it.":
     "이 앱이 연결된 SpecWithCode 서비스(버전 {serverVersion})는 Google 계정 지원 이전 버전입니다. 사용하려면 해당 서비스를 업데이트하세요.",
   "Your own OAuth client": "자체 OAuth 클라이언트",
-  "{value}In Google Cloud Console, enable the Gmail, Google Calendar and Google Drive APIs, set up the consent screen, then create credentials of type {span} and application type {span2}. Paste its ID and secret here.":
-    "{value}Google Cloud Console에서 Gmail, Google Calendar, Google Drive API를 사용 설정하고 동의 화면을 설정한 뒤, 유형이 {span}이고 애플리케이션 유형이 {span2}인 사용자 인증 정보를 만드세요. 그 ID와 비밀번호를 여기에 붙여 넣으세요.",
-  "OAuth client ID": "OAuth 클라이언트 ID",
   "Desktop app": "데스크톱 앱",
   "Google OAuth client ID": "Google OAuth 클라이언트 ID",
   "Google OAuth client secret": "Google OAuth 클라이언트 비밀번호",
@@ -1685,8 +1682,8 @@ export const ko: PhraseCatalog = {
   "Hidden on this machine. You can still turn its access off here.":
     "이 컴퓨터에서 숨겨져 있습니다. 여기에서 액세스를 끌 수는 있습니다.",
   "Proactive briefing": "프로액티브 브리핑",
-  "No projects yet. Percy above can already use this account.":
-    "아직 프로젝트가 없습니다. 위의 Percy는 이미 이 계정을 사용할 수 있습니다.",
+  "No projects yet. Persi above can already use this account.":
+    "아직 프로젝트가 없습니다. 위의 Persi는 이미 이 계정을 사용할 수 있습니다.",
   "No projects yet. Add one to let its agents read this account.":
     "아직 프로젝트가 없습니다. 프로젝트를 추가하면 해당 에이전트가 이 계정을 읽을 수 있습니다.",
   "Enable {service} for all active projects": "모든 활성 프로젝트에 {service} 사용",
@@ -1694,8 +1691,8 @@ export const ko: PhraseCatalog = {
   "{service} for {title}": "{title}의 {service}",
   "Make {account} the default for {title}": "{account}을(를) {title}의 기본값으로 설정",
   "this account": "이 계정",
-  "Percy is opened from its own entry, not as a project":
-    "Percy는 프로젝트가 아니라 전용 항목에서 엽니다",
+  "Persi is opened from its own entry, not as a project":
+    "Persi는 프로젝트가 아니라 전용 항목에서 엽니다",
   "Enable for all active projects": "모든 활성 프로젝트에 사용",
   "Not now": "나중에",
   "{span} · {onCount} of {length} active": "{span} · 활성 {length}개 중 {onCount}개",
@@ -3948,8 +3945,8 @@ export const ko: PhraseCatalog = {
   "Signed in": "로그인됨",
   "Not reported": "보고되지 않음",
   "Set up here": "여기에서 설정",
-  "Percy is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
-    "Percy는 켜 둔 모든 컴퓨터에서 동일합니다. 채팅은 시작한 컴퓨터에 남습니다.",
+  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
+    "Persi는 켜 둔 모든 컴퓨터에서 동일합니다. 채팅은 시작한 컴퓨터에 남습니다.",
   "This assistant lives on {name}.": "이 어시스턴트는 {name}에 있습니다.",
   "Open this machine's assistant": "이 컴퓨터의 어시스턴트 열기",
   "Optional. Reach this computer from your phone and other machines.":
@@ -4065,8 +4062,6 @@ export const ko: PhraseCatalog = {
     "업데이트는 {machine}에 실행 중인 작업이 없어질 때까지 최대 30분 기다립니다. 그래도 작업 중이면 {machine}은 다음 업데이트까지 현재 버전에 머뭅니다. 지금 업데이트는 여전히 바로 설치합니다.",
   "An update waits for {machine} to have no running work. A Mac keeps waiting as long as that takes; a Linux machine waits up to 30 minutes and, if still busy, stays on its version until the next update. Update now still installs right away.":
     "업데이트는 {machine}에 실행 중인 작업이 없어질 때까지 기다립니다. Mac은 필요한 만큼 기다리고, Linux 컴퓨터는 최대 30분 기다린 뒤 그래도 작업 중이면 다음 업데이트까지 현재 버전에 머뭅니다. 지금 업데이트는 여전히 바로 설치합니다.",
-  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > General.":
-    "{machine}에서 “다시 시작한 후 스레드 계속”이 꺼져 있으면 효과가 없습니다. 일시 중지된 턴이 이어지지 않으므로 업데이트는 작업이 끝날 때까지 기다립니다. 설정 > 일반에서 켜세요.",
   "{machine} is unreachable, so this setting cannot be changed now.":
     "{machine}에 연결할 수 없어 지금은 이 설정을 바꿀 수 없습니다.",
   "This connection cannot change settings on {machine}.":
@@ -4534,10 +4529,10 @@ export const ko: PhraseCatalog = {
   "{machine} offline": "{machine} 오프라인",
   coordinator: "코디네이터",
   "Link them below to make one project.": "아래에서 연결하면 하나의 프로젝트가 됩니다.",
-  "{value}Messages go to Percy. {value2}": "{value}메시지는 Percy에게 전달됩니다. {value2}",
+  "{value}Messages go to Persi. {value2}": "{value}메시지는 Persi에게 전달됩니다. {value2}",
   "Show only topics that need you in {project}": "{project}에서 응답이 필요한 주제만 보기",
   "New topic in {title}": "{title}에서 새 주제",
-  Percy: "Percy",
+  Persi: "Persi",
   "Ask again": "다시 요청",
   "Asking macOS to install its developer tools, which carry Git. This is its log.":
     "macOS에 Git이 포함된 개발자 도구 설치를 요청하는 중입니다. 아래는 그 로그입니다.",
@@ -5565,7 +5560,6 @@ export const ko: PhraseCatalog = {
   "New chats start with Full access.": "새 채팅은 전체 권한으로 시작합니다.",
   "New chats stay Supervised.": "새 채팅은 감독 상태로 유지됩니다.",
   "New chats keep their current access.": "새 채팅은 현재 권한을 유지합니다.",
-  "Change it in Settings > General.": "설정 > 일반에서 바꿀 수 있습니다.",
   "Files and commands": "파일과 명령",
   "Not changed": "변경 안 함",
   Change: "변경",
@@ -5665,8 +5659,6 @@ export const ko: PhraseCatalog = {
   "Already allowed on this Mac.": "이 Mac에서는 이미 허용되어 있습니다.",
   "You can skip this. It is also in Settings › Machines, and agents ask when a task needs it.":
     "건너뛰어도 됩니다. 설정 › 머신에도 있으며, 작업에 필요하면 에이전트가 묻습니다.",
-  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > General.":
-    "터미널에서도 claude, codex, specweave를 사용하세요. 셸 시작 파일에 표시된 블록 하나를 추가하며, 설정 > 일반에서 언제든 끌 수 있습니다.",
   "Your Connect sign-in ends at {time}": "Connect 로그인이 {time}에 끝납니다",
   "Sign in again to keep reaching {machines} from this window.":
     "이 창에서 {machines}에 계속 접근하려면 다시 로그인하세요.",
@@ -6031,4 +6023,9 @@ export const ko: PhraseCatalog = {
   "On the source machine, open Hand off with /away. Choose the destination and review the threads before confirming. Follow their progress in the handoff view.":
     "출발 기기에서 /away로 인계 창을 여세요. 대상과 스레드를 검토한 뒤 확인하세요. 인계 화면에서 진행 상황을 볼 수 있습니다.",
   "Quick guides": "빠른 가이드",
+  "Change it in Settings > Projects > Threads.": "설정 > 프로젝트 > 스레드에서 바꿀 수 있습니다.",
+  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > Machines > Updates.":
+    "{machine}에서 “다시 시작한 후 스레드 계속”이 꺼져 있으면 효과가 없습니다. 일시 중지된 턴이 이어지지 않으므로 업데이트는 작업이 끝날 때까지 기다립니다. 설정 > 컴퓨터 > 업데이트에서 켜세요.",
+  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > Machines > Updates.":
+    "터미널에서도 claude, codex, specweave를 사용하세요. 셸 시작 파일에 표시된 블록 하나를 추가하며, 설정 > 컴퓨터 > 업데이트에서 언제든 끌 수 있습니다.",
 };

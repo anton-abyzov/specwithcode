@@ -29,7 +29,10 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { OtlpTracer, OtlpSerialization } from "effect/observability";
 
 import * as ServerConfig from "./config.ts";
-import { GOOGLE_CALLBACK_PATH } from "./integrations/google/googleAccountLogic.ts";
+import {
+  GOOGLE_CALLBACK_PATH,
+  GOOGLE_DRIVE_PICKER_PATH,
+} from "./integrations/google/googleAccountLogic.ts";
 import {
   ASSET_ROUTE_PREFIX,
   issueLocalReferenceUrls,
@@ -522,6 +525,7 @@ const isSignedUrlRequest = routeMatcher(SIGNED_URL_ROUTES);
 const isUntracedRequest = routeMatcher([
   OTLP_TRACES_PROXY_PATH,
   GOOGLE_CALLBACK_PATH,
+  GOOGLE_DRIVE_PICKER_PATH,
   "/ws",
   ...SIGNED_URL_ROUTES,
 ]);
