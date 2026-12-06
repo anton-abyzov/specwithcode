@@ -22,6 +22,8 @@ export interface FakeChrome {
   readonly tabs: Map<number, FakeTab>;
   /** CDP method -> runs before the fake answers it, with the tab it targets. */
   readonly before: Map<string, (tab: FakeTab | undefined) => void>;
+  /** What the element a click targets reads as; null is an element the guard ignores. */
+  target: { label: string; context: string; url: string } | null;
 }
 
 export interface FakeTab {
@@ -51,6 +53,15 @@ export function connectFake(
   const tabs = new Map<number, FakeTab>([
     [1, { id: 1, url: "https://mail.example.com/", title: "Mail", active: true }],
   ]);
+  const fake: Omit<FakeChrome, "session"> & { session?: RelaySession } = {
+    calls,
+    closed,
+    notifications,
+    failNext,
+    tabs,
+    before,
+    target: null,
+  };
   const reply = (id: number, body: { result?: unknown; error?: string }) =>
     queueMicrotask(() => session.receive(JSON.stringify({ id, ...body })));
   const socket: RelaySocket = {
@@ -120,6 +131,8 @@ export function connectFake(
                   },
                 },
               });
+            if (expression.includes("swc-describe-target"))
+              return reply(message.id, { result: { result: { value: fake.target } } });
             if (expression.includes("scrollIntoView"))
               return reply(message.id, {
                 result: { result: { value: { found: true, x: 10, y: 20, width: 5, height: 5 } } },
@@ -181,7 +194,8 @@ export function connectFake(
       },
     }),
   );
-  return { calls, closed, notifications, session, failNext, tabs, before };
+  fake.session = session;
+  return fake as FakeChrome;
 }
 
 export function setup() {

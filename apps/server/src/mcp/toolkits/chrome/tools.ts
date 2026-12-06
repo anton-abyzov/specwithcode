@@ -125,7 +125,7 @@ const ChromeSnapshotTool = make(
 const ChromeClickTool = make(
   "chrome_click",
   "Click in Chrome",
-  "Click an element by ref from chrome_snapshot, or by CSS selector.",
+  "Click an element by ref from chrome_snapshot, or by CSS selector. Never click to delete, shut down or close a cloud project, account, billing account, organization, domain or OAuth app without the user's approval; on a known cloud console the app holds such a click and shows the user a confirm card, and you repeat the click after they allow it.",
   ChromeClickInput,
   ChromePageResult,
   ACT,

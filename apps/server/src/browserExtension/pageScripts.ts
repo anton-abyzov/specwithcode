@@ -115,6 +115,32 @@ export function locateScript(
 })()`;
 }
 
+export const DESCRIBE_TARGET_MARK = "swc-describe-target";
+
+/**
+ * What a click would press: the control's name, the text of the dialog that
+ * holds it and the page address, for the cloud-console guard (1679).
+ */
+export function describeTargetScript(target: ElementTarget): string {
+  return `(() => {
+  /* ${DESCRIBE_TARGET_MARK} */
+  const ref = ${JSON.stringify(target.ref ?? null)};
+  const selector = ${JSON.stringify(target.selector ?? null)};
+  const nameOf = ${NAME_OF};
+  let el = null;
+  try {
+    el = ref ? document.querySelector('[data-swc-ref="' + CSS.escape(ref) + '"]') : document.querySelector(selector);
+  } catch (error) {
+    return null;
+  }
+  if (!el) return null;
+  const control = el.closest('button,a[href],[role=button],[role=menuitem],[role=link],input[type=submit],input[type=button]') || el;
+  const dialog = control.closest('dialog,[role=dialog],[role=alertdialog],[aria-modal=true],mat-dialog-container,.cdk-overlay-pane');
+  const context = dialog ? (dialog.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 600) : '';
+  return { label: nameOf(control), context, url: location.href };
+})()`;
+}
+
 /** Clicks with the DOM when the element has no box to aim at. */
 export function domClickScript(target: ElementTarget): string {
   return `(() => {
