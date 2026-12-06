@@ -8,11 +8,17 @@ import {
   ThreadId,
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as Google from "../../../integrations/google/GoogleAccountService.ts";
+import * as EventSink from "../../../orchestration-v2/EventSink.ts";
+import * as ProjectionStore from "../../../orchestration-v2/ProjectionStore.ts";
 import * as Threads from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ServiceUpdateClosedQuestions from "../../../serviceUpdate/ServiceUpdateClosedQuestions.ts";
 import * as Context from "../../McpInvocationContext.ts";
 import * as Access from "../../McpToolAccess.ts";
 import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
@@ -22,6 +28,7 @@ import {
   sendQuestions,
   sendRefusal,
   sendRequestId,
+  startSendApprovalCleanup,
   unapprovedSnapshotsOnClosedCards,
 } from "./sendApproval.ts";
 import { GoogleToolkit } from "./tools.ts";
@@ -497,4 +504,291 @@ it.effect(
       expect(sent).toEqual(["d1"]);
     }).pipe(Effect.provide(layer));
   },
+);
+
+it.effect(
+  "preserves snapshots for update-closed cards recorded for restoration through reopen and Send",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const card1 = sendRequestId(caller.id, [snapshot("d1")]);
+        const snapshots = new Set<string>([snapshot("d1")]);
+        const sent: Array<string> = [];
+        let pendingClosed: ReadonlyArray<ServiceUpdateClosedQuestions.ClosedQuestion> = [
+          {
+            requestId: card1,
+            threadId: caller.id,
+            threadTitle: null,
+            runId: null,
+            kind: "user_input",
+            text: "Send reply",
+            askedAt: null,
+            closedAt: "2026-11-03T08:00:00.000Z",
+            reopenedAt: null,
+          },
+        ];
+        const runtimeRequests: Array<ReturnType<typeof request>> = [request(card1, "cancelled")];
+        const turnItems = [
+          {
+            type: "user_input_request",
+            requestId: card1,
+            questions: [{ id: draftQuestionId("d1", snapshot("d1")) }],
+          },
+        ];
+        const events = yield* Queue.unbounded<unknown>();
+        const cleanupRead = yield* Deferred.make<void>();
+        const deps = Layer.mergeAll(
+          Layer.mock(Google.GoogleAccountService)({
+            gmailDiscardSendApproval: (id) =>
+              Effect.sync(() => {
+                snapshots.delete(id);
+              }),
+            gmailSendDraft: (_projectId, draftId, _chatId, snapshotId) =>
+              Effect.gen(function* () {
+                if (!snapshots.delete(snapshotId)) {
+                  return yield* Effect.fail({
+                    _tag: "GoogleAccountError",
+                    detail: "The approved copy is unavailable. Show a new reply card.",
+                  } as never);
+                }
+                sent.push(draftId);
+                return {
+                  sent: true as const,
+                  sourceDraftRetained: true as const,
+                  from: "me@example.com",
+                  messageId: "sent-reopened",
+                  threadId: "t1",
+                };
+              }),
+          }),
+          Layer.mock(EventSink.EventSinkV2)({
+            latestSequence: () => Effect.succeed(0),
+            stream: () => Stream.fromQueue(events) as never,
+          }),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getThreadRecords: () =>
+              Effect.gen(function* () {
+                yield* Deferred.succeed(cleanupRead, undefined);
+                return { runtimeRequests: [...runtimeRequests], turnItems } as never;
+              }),
+          }),
+          Layer.mock(ServiceUpdateClosedQuestions.ServiceUpdateClosedQuestions)({
+            bootId: "test-boot",
+            pending: Effect.sync(() => pendingClosed),
+          }),
+          Layer.mock(Threads.ThreadManagementService)({
+            getThreadShell: () => Effect.succeed(caller),
+            getThreadRecords: () =>
+              Effect.succeed({
+                thread: caller,
+                runs: [],
+                runtimeRequests: [...runtimeRequests],
+                turnItems,
+              } as never),
+          }),
+          Layer.succeed(Context.McpInvocationContext, scope),
+        );
+        const layer = Access.HandlersLayer.layer(Handlers.layer).pipe(Layer.provideMerge(deps));
+
+        yield* Effect.gen(function* () {
+          yield* startSendApprovalCleanup;
+          yield* Queue.offer(events, {
+            sequence: 1,
+            event: {
+              type: "runtime-request.updated",
+              threadId: caller.id,
+              payload: request(card1, "cancelled"),
+            },
+          });
+          yield* Deferred.await(cleanupRead);
+          yield* Effect.yieldNow;
+          // Update preparation recorded the card for restoration, so cleanup keeps the snapshot.
+          expect(snapshots.has(snapshot("d1"))).toBe(true);
+
+          // Update finishes: the card reopens, restoration marks it reopened, and the person clicks Send.
+          const reopenedId = `update-reopen:${card1}`;
+          runtimeRequests.push(
+            request(reopenedId, "resolved", {
+              [draftQuestionId("d1", snapshot("d1"))]: "Send",
+            }),
+          );
+          pendingClosed = [];
+
+          const result = yield* call("studio_google_gmail_send_draft", {
+            draftId: "d1",
+            approvalRequestId: reopenedId,
+          });
+          expect(result).toMatchObject({ sent: true });
+          expect(sent).toEqual(["d1"]);
+          expect(snapshots.has(snapshot("d1"))).toBe(false);
+        }).pipe(Effect.provide(layer));
+      }),
+    ),
+);
+
+it.effect(
+  "serializes background cleanup and overlapping proposal publication so reused snapshots are never deleted",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const card1 = sendRequestId(caller.id, [snapshot("d1")]);
+        const card2 = sendRequestId(caller.id, [snapshot("d1"), snapshot("d2")]);
+        const snapshots = new Set<string>([snapshot("d1")]);
+        const sent: Array<string> = [];
+        const runtimeRequests: Array<ReturnType<typeof request>> = [
+          request(card1, "resolved", {
+            [draftQuestionId("d1", snapshot("d1"))]: "Don't send",
+          }),
+        ];
+        const turnItems: Array<{
+          readonly type: string;
+          readonly requestId: string;
+          readonly questions: ReadonlyArray<{ readonly id: string }>;
+        }> = [
+          {
+            type: "user_input_request",
+            requestId: card1,
+            questions: [{ id: draftQuestionId("d1", snapshot("d1")) }],
+          },
+        ];
+        const events = yield* Queue.unbounded<unknown>();
+        const cleanupPaused = yield* Deferred.make<void>();
+        const resumeCleanup = yield* Deferred.make<void>();
+
+        const deps = Layer.mergeAll(
+          Layer.mock(Google.GoogleAccountService)({
+            gmailPrepareSend: (_projectId, _chatId, draftId) =>
+              Effect.sync(() => {
+                const id = snapshot(draftId);
+                snapshots.add(id);
+                return {
+                  draftId,
+                  snapshotId: id,
+                  headers: "to: dana@example.com",
+                  messageId: `m-${draftId}`,
+                  threadId: "t1",
+                  to: "dana@example.com",
+                  subject: "Re: Lunch",
+                  body: `Reply ${draftId}`,
+                  from: "me@example.com",
+                };
+              }),
+            gmailDiscardSendApproval: (id) =>
+              Effect.sync(() => {
+                snapshots.delete(id);
+              }),
+            gmailSendDraft: (_projectId, draftId, _chatId, snapshotId) =>
+              Effect.gen(function* () {
+                if (!snapshots.delete(snapshotId)) {
+                  return yield* Effect.fail({
+                    _tag: "GoogleAccountError",
+                    detail: "The approved copy is unavailable. Show a new reply card.",
+                  } as never);
+                }
+                sent.push(draftId);
+                return {
+                  sent: true as const,
+                  sourceDraftRetained: true as const,
+                  from: "me@example.com",
+                  messageId: "sent-reused",
+                  threadId: "t1",
+                };
+              }),
+          }),
+          Layer.mock(EventSink.EventSinkV2)({
+            latestSequence: () => Effect.succeed(0),
+            stream: () => Stream.fromQueue(events) as never,
+          }),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getThreadRecords: () =>
+              Effect.gen(function* () {
+                const records = {
+                  runtimeRequests: [...runtimeRequests],
+                  turnItems: [...turnItems],
+                };
+                yield* Deferred.succeed(cleanupPaused, undefined);
+                yield* Deferred.await(resumeCleanup);
+                return records as never;
+              }),
+          }),
+          Layer.mock(ServiceUpdateClosedQuestions.ServiceUpdateClosedQuestions)({
+            bootId: "test-boot",
+            pending: Effect.succeed([]),
+          }),
+          Layer.mock(Threads.ThreadManagementService)({
+            getThreadShell: () => Effect.succeed(caller),
+            getThreadRecords: () =>
+              Effect.succeed({
+                thread: caller,
+                runs: [
+                  {
+                    id: RunId.make("run:mcp-test"),
+                    ordinal: 1,
+                    status: "running",
+                    rootNodeId: NodeId.make("node:root"),
+                    providerInstanceId: ProviderInstanceId.make("codex"),
+                    activeAttemptId: null,
+                    createdAt: EPOCH,
+                  },
+                ],
+                runtimeRequests: [...runtimeRequests],
+                turnItems: [...turnItems],
+              } as never),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                if (command.type === "user_input_request.record") {
+                  runtimeRequests.push(request(command.requestId, "pending"));
+                  turnItems.push({
+                    type: "user_input_request",
+                    requestId: command.requestId,
+                    questions: command.questions.map((q) => ({ id: q.id })),
+                  });
+                }
+                return { sequence: 2 } as never;
+              }),
+          }),
+          Layer.succeed(Context.McpInvocationContext, scope),
+        );
+        const layer = Access.HandlersLayer.layer(Handlers.layer).pipe(Layer.provideMerge(deps));
+
+        yield* Effect.gen(function* () {
+          yield* startSendApprovalCleanup;
+          yield* Queue.offer(events, {
+            sequence: 1,
+            event: {
+              type: "runtime-request.updated",
+              threadId: caller.id,
+              payload: runtimeRequests[0]!,
+            },
+          });
+          // Pause background cleanup right after it reads the projection and before it discards.
+          yield* Deferred.await(cleanupPaused);
+
+          // Start an overlapping proposal that reuses d1's snapshot alongside d2.
+          const proposeFiber = yield* Effect.forkChild(
+            call("studio_google_gmail_propose_send", { draftIds: ["d1", "d2"] }),
+          );
+          yield* Effect.yieldNow;
+
+          // Release cleanup; per-thread serialization ensures cleanup finishes before proposal writes.
+          yield* Deferred.succeed(resumeCleanup, undefined);
+          const proposed = yield* Fiber.join(proposeFiber);
+          expect(proposed).toMatchObject({ approvalRequestId: card2, status: "asked" });
+          expect(snapshots.has(snapshot("d1"))).toBe(true);
+          expect(snapshots.has(snapshot("d2"))).toBe(true);
+
+          // Approve the new card and send d1; the reused snapshot must still be consumable.
+          runtimeRequests[1] = request(card2, "resolved", {
+            [draftQuestionId("d1", snapshot("d1"))]: "Send",
+            [draftQuestionId("d2", snapshot("d2"))]: "Don't send",
+          });
+          const result = yield* call("studio_google_gmail_send_draft", {
+            draftId: "d1",
+            approvalRequestId: card2,
+          });
+          expect(result).toMatchObject({ sent: true });
+          expect(sent).toEqual(["d1"]);
+        }).pipe(Effect.provide(layer));
+      }),
+    ),
 );
