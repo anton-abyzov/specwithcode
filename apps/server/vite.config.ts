@@ -139,6 +139,9 @@ export default mergeConfig(
         __STUDIO_BUILD_GOOGLE_OAUTH_CLIENT_SECRET__: JSON.stringify(
           repoEnv.STUDIO_GOOGLE_OAUTH_CLIENT_SECRET?.trim() ?? "",
         ),
+        __STUDIO_BUILD_GOOGLE_PICKER_API_KEY__: JSON.stringify(
+          repoEnv.STUDIO_GOOGLE_PICKER_API_KEY?.trim() ?? "",
+        ),
         __STUDIO_BUILD_RELAY_CLIENT_OTLP_TRACES_URL__: JSON.stringify(
           repoEnv.STUDIO_RELAY_CLIENT_OTLP_TRACES_URL?.trim() ?? "",
         ),

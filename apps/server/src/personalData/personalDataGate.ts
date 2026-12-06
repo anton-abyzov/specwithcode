@@ -25,6 +25,7 @@ export function personalDataSourceOfTool(tool: string): PersonalDataSource | und
 /** Gmail tools that create drafts or send mail; restricted to this machine and own machines. */
 export const GMAIL_WRITE_TOOLS: ReadonlySet<string> = new Set([
   "studio_google_gmail_create_draft",
+  "studio_google_gmail_compose",
   "studio_google_gmail_propose_send",
   "studio_google_gmail_send_draft",
 ]);

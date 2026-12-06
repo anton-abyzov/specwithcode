@@ -1675,9 +1675,6 @@ export const es: PhraseCatalog = {
   "The SpecWithCode service this app is connected to (version {serverVersion}) is older than Google account support. Update that service to use it.":
     "El servicio de SpecWithCode al que está conectada esta app (versión {serverVersion}) es anterior a la compatibilidad con cuentas de Google. Actualiza ese servicio para usarla.",
   "Your own OAuth client": "Tu propio cliente OAuth",
-  "{value}In Google Cloud Console, enable the Gmail, Google Calendar and Google Drive APIs, set up the consent screen, then create credentials of type {span} and application type {span2}. Paste its ID and secret here.":
-    "{value}En Google Cloud Console, activa las API de Gmail, Google Calendar y Google Drive, configura la pantalla de consentimiento y crea credenciales de tipo {span} y tipo de aplicación {span2}. Pega aquí su ID y su secreto.",
-  "OAuth client ID": "ID de cliente OAuth",
   "Desktop app": "App de escritorio",
   "Google OAuth client ID": "ID de cliente OAuth de Google",
   "Google OAuth client secret": "Secreto de cliente OAuth de Google",

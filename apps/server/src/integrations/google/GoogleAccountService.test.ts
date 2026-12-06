@@ -32,6 +32,9 @@ const idToken = (email: string) =>
 const SCOPE_GMAIL_CALENDAR =
   "openid https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.readonly";
 
+const SCOPE_SHARED =
+  "openid https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.send";
+
 interface Call {
   readonly operation: string;
   readonly url: string;
@@ -231,6 +234,9 @@ const makeHarness = (
     grantDrafts: () => {
       scope = `${SCOPE_GMAIL_CALENDAR} https://www.googleapis.com/auth/gmail.compose`;
     },
+    grantShared: () => {
+      scope = SCOPE_SHARED;
+    },
     unauthorizeNextCall: () => {
       unauthorizedOnce = true;
     },
@@ -411,10 +417,12 @@ it.effect(
   "checks all three granted APIs using content-free requests and discards their bodies",
   () =>
     Effect.gen(function* () {
-      const harness = makeHarness(STUDIO_CLIENT);
+      const harness = makeHarness();
       harness.grantAllScopes();
       yield* Effect.gen(function* () {
         const google = yield* GoogleAccountService.GoogleAccountService;
+        // Gmail read needs the person's own client.
+        yield* google.configureClient({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
         yield* connectForHealth(google);
         yield* google.setProjectAccess({
           projectId: PROJECT,
@@ -492,9 +500,11 @@ it.effect.each([
   { status: 500, expected: "error" },
 ])("reports live Google health failure $expected without claiming connectivity", (failure) =>
   Effect.gen(function* () {
-    const harness = makeHarness(STUDIO_CLIENT);
+    const harness = makeHarness();
     yield* Effect.gen(function* () {
       const google = yield* GoogleAccountService.GoogleAccountService;
+      // Gmail read needs the person's own client.
+      yield* google.configureClient({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
       yield* connectForHealth(google);
       yield* google.setProjectAccess({ projectId: PROJECT, services: ["gmail"] });
       harness.failApi(
@@ -513,9 +523,11 @@ it.effect(
   "a revoked refresh token produces disconnected diagnostics and hides account identity",
   () =>
     Effect.gen(function* () {
-      const harness = makeHarness(STUDIO_CLIENT);
+      const harness = makeHarness();
       yield* Effect.gen(function* () {
         const google = yield* GoogleAccountService.GoogleAccountService;
+        // Gmail read needs the person's own client.
+        yield* google.configureClient({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
         yield* connectForHealth(google);
         yield* google.setProjectAccess({ projectId: PROJECT, services: ["gmail"] });
         harness.unauthorizeNextCall();
@@ -790,10 +802,10 @@ it.effect("asks for a new sign-in when Google no longer accepts the client", () 
     yield* Effect.gen(function* () {
       const google = yield* GoogleAccountService.GoogleAccountService;
       const state = new URL(
-        (yield* google.startSignIn({ services: ["gmail"] })).signIn!.authorizationUrl,
+        (yield* google.startSignIn({ services: ["calendar"] })).signIn!.authorizationUrl,
       ).searchParams.get("state");
       yield* google.completeSignIn({ callbackUrl: `?code=good-code&state=${state}` });
-      yield* google.setProjectAccess({ projectId: PROJECT, services: ["gmail"] });
+      yield* google.setProjectAccess({ projectId: PROJECT, services: ["calendar"] });
 
       harness.unauthorizeNextCall();
       harness.failRefresh(
@@ -804,7 +816,7 @@ it.effect("asks for a new sign-in when Google no longer accepts the client", () 
         }),
       );
       assert.include(
-        failureDetail(yield* Effect.exit(google.gmailSearch(PROJECT, { query: "x" }))),
+        failureDetail(yield* Effect.exit(google.calendarEvents(PROJECT, {}))),
         "sign in again",
       );
       assert.isFalse((yield* google.status).connected);
@@ -818,7 +830,7 @@ it.effect("drops a saved sign-in after a restart with a different SpecWithCode c
     yield* Effect.gen(function* () {
       const google = yield* GoogleAccountService.GoogleAccountService;
       const state = new URL(
-        (yield* google.startSignIn({ services: ["gmail"] })).signIn!.authorizationUrl,
+        (yield* google.startSignIn({ services: ["calendar"] })).signIn!.authorizationUrl,
       ).searchParams.get("state");
       yield* google.completeSignIn({ callbackUrl: `?code=good-code&state=${state}` });
     }).pipe(Effect.provide(first.layer));
@@ -1337,3 +1349,212 @@ it.effect("caches Gmail search metadata briefly and clears cache on disconnect",
     assert.strictEqual(afterSecond, afterFirst);
   }).pipe(Effect.provide(harness.layer));
 });
+
+it.effect("the shared client asks only for scopes that need no security audit", () =>
+  Effect.gen(function* () {
+    const harness = makeHarness(STUDIO_CLIENT);
+    yield* Effect.gen(function* () {
+      const google = yield* GoogleAccountService.GoogleAccountService;
+      assert.include(
+        failureDetail(yield* Effect.exit(google.startSignIn({ services: ["gmail"] }))),
+        "own Google OAuth client",
+      );
+      const signIn = yield* google.startSignIn({
+        services: ["gmail", "calendar", "drive", "gmailDrafts"],
+      });
+      const scopes = new URL(signIn.signIn!.authorizationUrl).searchParams.get("scope")!.split(" ");
+      assert.deepStrictEqual(scopes, [
+        "openid",
+        "email",
+        "https://www.googleapis.com/auth/calendar.readonly",
+        "https://www.googleapis.com/auth/drive.file",
+        "https://www.googleapis.com/auth/gmail.send",
+      ]);
+      harness.grantShared();
+      const state = new URL(signIn.signIn!.authorizationUrl).searchParams.get("state");
+      const status = yield* google.completeSignIn({
+        callbackUrl: `?code=good-code&state=${state}`,
+      });
+      assert.deepStrictEqual(status.services, ["calendar", "drive", "gmailDrafts"]);
+      assert.strictEqual(status.accounts?.[0]?.scopeSet, "shared");
+      // Send without read stands alone on the shared scopes.
+      yield* google.setProjectAccess({ projectId: PROJECT, services: ["gmailDrafts", "drive"] });
+      assert.deepStrictEqual((yield* google.status).projects, [
+        { projectId: PROJECT, services: ["drive", "gmailDrafts"] },
+      ]);
+      assert.include(
+        failureDetail(yield* Effect.exit(google.gmailSearch(PROJECT, { query: "x" }))),
+        "own Google OAuth client",
+      );
+      const found = (yield* google.driveSearch(PROJECT, {})) as { note?: string };
+      assert.include(found.note ?? "", "Choose Drive files");
+      // The live check does not call Gmail for the send-only scope.
+      const before = harness.calls.length;
+      const checked = yield* google.projectAccess(PROJECT, { checkConnection: true });
+      assert.isTrue(
+        checked.serviceChecks.every(
+          (check) => check.status === "ok" || check.status === "not_authorized",
+        ),
+      );
+      assert.isFalse(harness.calls.slice(before).some((call) => call.url.includes("/gmail/")));
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect("the own client keeps the full scopes", () =>
+  Effect.gen(function* () {
+    const harness = makeHarness(STUDIO_CLIENT);
+    yield* Effect.gen(function* () {
+      const google = yield* GoogleAccountService.GoogleAccountService;
+      yield* google.configureClient({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+      const signIn = yield* google.startSignIn({ services: ["drive", "gmailDrafts"] });
+      const scopes = new URL(signIn.signIn!.authorizationUrl).searchParams.get("scope")!.split(" ");
+      assert.deepStrictEqual(scopes, [
+        "openid",
+        "email",
+        "https://www.googleapis.com/auth/gmail.readonly",
+        "https://www.googleapis.com/auth/drive.readonly",
+        "https://www.googleapis.com/auth/gmail.compose",
+      ]);
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect("sends a message drafted in SpecWithCode only as its approved copy", () =>
+  Effect.gen(function* () {
+    const harness = makeHarness(STUDIO_CLIENT);
+    yield* Effect.gen(function* () {
+      const google = yield* GoogleAccountService.GoogleAccountService;
+      harness.grantShared();
+      const signIn = yield* google.startSignIn({ services: ["gmailDrafts"] });
+      const state = new URL(signIn.signIn!.authorizationUrl).searchParams.get("state");
+      yield* google.completeSignIn({ callbackUrl: `?code=good-code&state=${state}` });
+      const compose = {
+        to: "ann@example.com",
+        subject: "Dinner",
+        body: "Thursday works.",
+      };
+      assert.include(
+        failureDetail(yield* Effect.exit(google.gmailComposeDraft(PROJECT, compose))),
+        "not turned on",
+      );
+      yield* google.setProjectAccess({ projectId: PROJECT, services: ["gmailDrafts"] });
+      assert.include(
+        failureDetail(
+          yield* Effect.exit(
+            google.gmailComposeDraft(PROJECT, { ...compose, to: "Ann <ann@example.com>" }),
+          ),
+        ),
+        "plain addresses",
+      );
+      const draft = yield* google.gmailComposeDraft(PROJECT, compose);
+      assert.strictEqual(draft.keptIn, "SpecWithCode");
+      assert.match(draft.draftId, /^swc-[0-9a-f]{24}$/u);
+      assert.strictEqual(harness.posts.length, 0);
+      const view = yield* google.gmailDraft(PROJECT, draft.draftId);
+      assert.strictEqual(view.body, "Thursday works.");
+      const approval = yield* google.gmailPrepareSend(PROJECT, "chat", draft.draftId);
+      assert.strictEqual(approval.to, "ann@example.com");
+      assert.strictEqual(approval.body, "Thursday works.");
+      // No Gmail draft is read or written on the way.
+      assert.isFalse(harness.calls.some((call) => call.url.includes("/drafts")));
+      yield* google.gmailSendDraft(PROJECT, draft.draftId, "chat", approval.snapshotId);
+      const sent = harness.posts.at(-1)!;
+      assert.strictEqual(sent.url, "https://gmail.googleapis.com/gmail/v1/users/me/messages/send");
+      const raw = (sent.body as { raw: string }).raw;
+      assert.include(Buffer.from(raw, "base64url").toString("utf8"), "To: ann@example.com");
+      assert.strictEqual(harness.posts.length, 1);
+      // The same approved copy is never sent twice.
+      assert.include(
+        failureDetail(
+          yield* Effect.exit(
+            google.gmailSendDraft(PROJECT, draft.draftId, "chat", approval.snapshotId),
+          ),
+        ),
+        "approved copy",
+      );
+      assert.include(
+        failureDetail(
+          yield* Effect.exit(google.gmailDraft(PROJECT, "swc-000000000000000000000000")),
+        ),
+        "no longer kept",
+      );
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect(
+  "keeps SpecWithCode drafts across a restart, with several recipients and any language",
+  () =>
+    Effect.gen(function* () {
+      const first = makeHarness(STUDIO_CLIENT);
+      first.grantShared();
+      const draftId = yield* Effect.gen(function* () {
+        const google = yield* GoogleAccountService.GoogleAccountService;
+        const signIn = yield* google.startSignIn({ services: ["gmailDrafts"] });
+        const state = new URL(signIn.signIn!.authorizationUrl).searchParams.get("state");
+        yield* google.completeSignIn({ callbackUrl: `?code=good-code&state=${state}` });
+        yield* google.setProjectAccess({ projectId: PROJECT, services: ["gmailDrafts"] });
+        const draft = yield* google.gmailComposeDraft(PROJECT, {
+          to: "ann@example.com, bob@example.org",
+          cc: "cat@example.net",
+          subject: "Ужин в четверг",
+          body: "Привет! Четверг подходит.\nДо встречи.",
+        });
+        return draft.draftId;
+      }).pipe(Effect.provide(first.layer));
+
+      const restarted = makeHarness(STUDIO_CLIENT, first.secrets);
+      yield* Effect.gen(function* () {
+        const google = yield* GoogleAccountService.GoogleAccountService;
+        const approval = yield* google.gmailPrepareSend(PROJECT, "chat", draftId);
+        assert.strictEqual(approval.to, "ann@example.com, bob@example.org");
+        assert.strictEqual(approval.subject, "Ужин в четверг");
+        assert.strictEqual(approval.body, "Привет! Четверг подходит.\r\nДо встречи.");
+        assert.include(approval.headers, "cc: cat@example.net");
+      }).pipe(Effect.provide(restarted.layer));
+    }),
+);
+
+it.effect("narrows accounts the shared client signed in before the change", () =>
+  Effect.gen(function* () {
+    const first = makeHarness(STUDIO_CLIENT);
+    yield* Effect.gen(function* () {
+      const google = yield* GoogleAccountService.GoogleAccountService;
+      const signIn = yield* google.startSignIn({ services: ["calendar"] });
+      const state = new URL(signIn.signIn!.authorizationUrl).searchParams.get("state");
+      yield* google.completeSignIn({ callbackUrl: `?code=good-code&state=${state}` });
+    }).pipe(Effect.provide(first.layer));
+    // What an older build saved: full grants and no scope set.
+    const saved = JSON.parse(
+      new TextDecoder().decode(first.secrets.get("google-account-state")!),
+    ) as { accounts: Array<Record<string, unknown>>; projects: unknown[] };
+    const { scopeSet: _scopeSet, ...legacy } = saved.accounts[0]!;
+    saved.accounts = [{ ...legacy, services: ["gmail", "calendar", "drive", "gmailDrafts"] }];
+    saved.projects = [
+      { projectId: PROJECT, account: "primary", services: ["gmail", "calendar", "drive"] },
+    ];
+    first.secrets.set("google-account-state", new TextEncoder().encode(JSON.stringify(saved)));
+
+    const restarted = makeHarness(STUDIO_CLIENT, first.secrets);
+    yield* Effect.gen(function* () {
+      const google = yield* GoogleAccountService.GoogleAccountService;
+      const status = yield* google.status;
+      assert.deepStrictEqual(status.services, ["calendar", "gmailDrafts"]);
+      assert.strictEqual(status.accounts?.[0]?.scopeSet, "shared");
+      assert.include(status.accounts?.[0]?.lastError ?? "", "no longer reads Gmail");
+      assert.include(
+        failureDetail(yield* Effect.exit(google.gmailSearch(PROJECT, { query: "x" }))),
+        "own Google OAuth client",
+      );
+      assert.include(
+        failureDetail(yield* Effect.exit(google.gmailRead(PROJECT, "m1"))),
+        "own Google OAuth client",
+      );
+      assert.include(
+        failureDetail(yield* Effect.exit(google.driveSearch(PROJECT, {}))),
+        "not turned on",
+      );
+    }).pipe(Effect.provide(restarted.layer));
+  }),
+);

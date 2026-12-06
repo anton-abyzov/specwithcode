@@ -7,23 +7,34 @@
  *
  * @module GoogleAccountCapabilitiesOverview
  */
-import type { GoogleService } from "@specweave-studio/contracts";
+import type { GoogleScopeSet, GoogleService } from "@specweave-studio/contracts";
 import { LayersIcon, ShieldCheckIcon } from "lucide-react";
 
 import { useTx } from "../../i18n";
 import { Badge } from "../ui/badge";
-import { GOOGLE_CAPABILITY_LIST, GOOGLE_SECURITY_BOUNDARIES } from "./googleAccountCapabilities";
+import {
+  GOOGLE_SECURITY_BOUNDARIES,
+  GOOGLE_SHARED_SECURITY_NOTE,
+  capabilityOf,
+  servicesOfScopeSet,
+} from "./googleAccountCapabilities";
 
 export interface GoogleAccountCapabilitiesOverviewProps {
   /** Whether at least one Google account is currently connected. */
   readonly connected: boolean;
   /** Capabilities granted by Google on the selected (or primary) connected account. */
   readonly grantedServices: ReadonlyArray<GoogleService>;
+  /** `shared` for SpecWithCode's shared client: no mail reading, chosen Drive files, send only. */
+  readonly scopeSet?: GoogleScopeSet | undefined;
 }
 
 export function GoogleAccountCapabilitiesOverview(props: GoogleAccountCapabilitiesOverviewProps) {
   const tx = useTx();
   const { connected, grantedServices } = props;
+  const scopeSet = props.scopeSet ?? "full";
+  const capabilities = servicesOfScopeSet(scopeSet).map((service) =>
+    capabilityOf(service, scopeSet),
+  );
 
   return (
     <div
@@ -35,14 +46,18 @@ export function GoogleAccountCapabilitiesOverview(props: GoogleAccountCapabiliti
           {tx("What Google lets SpecWithCode do")}
         </h3>
         <p className="text-muted-foreground text-xs">
-          {tx(
-            "Each capability maps to a separate Google permission. Read mail and Draft replies are separate on purpose.",
-          )}
+          {scopeSet === "shared"
+            ? tx(
+                "SpecWithCode's shared client asks only for these permissions. Reading mail and searching all of Drive need your own OAuth client.",
+              )
+            : tx(
+                "Each capability maps to a separate Google permission. Read mail and Draft replies are separate on purpose.",
+              )}
         </p>
       </div>
 
       <div className="grid gap-2 sm:grid-cols-2">
-        {GOOGLE_CAPABILITY_LIST.map((capability) => {
+        {capabilities.map((capability) => {
           const isGranted = connected && grantedServices.includes(capability.id);
           return (
             <div
@@ -100,7 +115,11 @@ export function GoogleAccountCapabilitiesOverview(props: GoogleAccountCapabiliti
           </li>
           <li>
             <span className="font-medium text-foreground">{tx("SpecWithCode blocks:")}</span>{" "}
-            {tx(GOOGLE_SECURITY_BOUNDARIES.blockedByApp)}
+            {tx(
+              scopeSet === "shared"
+                ? GOOGLE_SHARED_SECURITY_NOTE
+                : GOOGLE_SECURITY_BOUNDARIES.blockedByApp,
+            )}
           </li>
           <li>
             <span className="font-medium text-foreground">{tx("Stays on this machine:")}</span>{" "}

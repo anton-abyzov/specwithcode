@@ -1,4 +1,4 @@
-import type { GoogleService, ProjectId } from "@specweave-studio/contracts";
+import type { GoogleScopeSet, GoogleService, ProjectId } from "@specweave-studio/contracts";
 
 import {
   isArchivedMember,
@@ -78,11 +78,12 @@ export function bulkServiceChanges(
   projectIds: ReadonlyArray<ProjectId>,
   service: GoogleService,
   on: boolean,
+  scopeSet: GoogleScopeSet = "full",
 ): GoogleProjectAccess[] {
   const changes: GoogleProjectAccess[] = [];
   for (const projectId of projectIds) {
     const current = access.find((entry) => entry.projectId === projectId)?.services ?? [];
-    const next = toggleServiceWithDependencies(current, service, on);
+    const next = toggleServiceWithDependencies(current, service, on, scopeSet);
     if (next.length === current.length && next.every((entry) => current.includes(entry))) {
       continue;
     }
@@ -104,4 +105,38 @@ export function enableAllChanges(
     if (missing.length > 0) changes.push({ projectId, services: [...current, ...missing] });
   }
   return changes;
+}
+
+/**
+ * The client ID and secret from the JSON file Google Cloud Console downloads for a
+ * "Desktop app" OAuth client (`{"installed": {"client_id", "client_secret"}}`).
+ * Read in the browser only, so the secret goes straight to the save call.
+ */
+export function readGoogleClientJson(
+  text: string,
+): { readonly clientId: string; readonly clientSecret: string } | { readonly error: string } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { error: "That file is not the JSON file Google Cloud Console downloads." };
+  }
+  if (typeof parsed !== "object" || parsed === null) {
+    return { error: "That file is not the JSON file Google Cloud Console downloads." };
+  }
+  const record = parsed as Record<string, unknown>;
+  if (record.web !== undefined && record.installed === undefined) {
+    return {
+      error:
+        "That file is for a Web application client. Create an OAuth client of type Desktop app instead.",
+    };
+  }
+  const installed = record.installed as Record<string, unknown> | undefined;
+  const clientId = typeof installed?.client_id === "string" ? installed.client_id.trim() : "";
+  const clientSecret =
+    typeof installed?.client_secret === "string" ? installed.client_secret.trim() : "";
+  if (clientId === "" || clientSecret === "") {
+    return { error: "That file has no Desktop app client ID and secret." };
+  }
+  return { clientId, clientSecret };
 }

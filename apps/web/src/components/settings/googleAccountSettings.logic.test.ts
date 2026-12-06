@@ -6,6 +6,7 @@ import {
   enableAllChanges,
   googleBriefingAction,
   partitionGoogleProjects,
+  readGoogleClientJson,
 } from "./googleAccountSettings.logic";
 
 const env = EnvironmentId.make("env");
@@ -115,5 +116,24 @@ describe("bulk Google access", () => {
       { projectId: A, services: ["gmail", "calendar"] },
       { projectId: B, services: ["gmail", "calendar"] },
     ]);
+  });
+});
+
+describe("readGoogleClientJson", () => {
+  it("reads a Desktop app client file", () => {
+    expect(
+      readGoogleClientJson(
+        JSON.stringify({
+          installed: { client_id: " 1-a.apps.googleusercontent.com ", client_secret: "s" },
+        }),
+      ),
+    ).toEqual({ clientId: "1-a.apps.googleusercontent.com", clientSecret: "s" });
+  });
+  it("refuses web clients and other files", () => {
+    expect(readGoogleClientJson(JSON.stringify({ web: { client_id: "x" } }))).toHaveProperty(
+      "error",
+    );
+    expect(readGoogleClientJson("not json")).toHaveProperty("error");
+    expect(readGoogleClientJson(JSON.stringify({ installed: {} }))).toHaveProperty("error");
   });
 });

@@ -4,11 +4,13 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   GOOGLE_CAPABILITIES,
   GOOGLE_SECURITY_BOUNDARIES,
+  capabilityOf,
   describeEffectiveAccess,
   disabledGoogleToggleReason,
   effectiveProjectServices,
   formatCapabilityList,
   pendingGoogleGrants,
+  servicesOfScopeSet,
   servicesToGrantFor,
   toggleServiceWithDependencies,
   wantedServicesWithDependencies,
@@ -114,5 +116,28 @@ describe("googleAccountCapabilities", () => {
     expect(
       disabledGoogleToggleReason({ isGranted: true, canWrite: true, teamRulesLocked: false }),
     ).toBeNull();
+  });
+});
+
+describe("shared client capabilities", () => {
+  it("offers no mail reading and narrow Drive and send scopes", () => {
+    expect(servicesOfScopeSet("shared")).toEqual(["calendar", "drive", "gmailDrafts"]);
+    expect(capabilityOf("drive", "shared").scope).toBe("drive.file");
+    expect(capabilityOf("gmailDrafts", "shared").scope).toBe("gmail.send");
+    expect(capabilityOf("drive").scope).toBe("drive.readonly");
+  });
+
+  it("lets send stand alone without read mail", () => {
+    expect(toggleServiceWithDependencies([], "gmailDrafts", true, "shared")).toEqual([
+      "gmailDrafts",
+    ]);
+    expect(toggleServiceWithDependencies([], "gmailDrafts", true)).toEqual([
+      "gmail",
+      "gmailDrafts",
+    ]);
+    expect(describeEffectiveAccess(["gmailDrafts"], ["gmailDrafts"], "shared").text).toBe(
+      "Send approved mail",
+    );
+    expect(wantedServicesWithDependencies(new Map(), [], "shared").has("gmail")).toBe(false);
   });
 });

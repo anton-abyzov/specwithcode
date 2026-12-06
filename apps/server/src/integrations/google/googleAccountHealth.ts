@@ -115,7 +115,13 @@ export function projectGoogleStatus(input: {
 }
 
 /** GETs test the real API with no mail, event or file content in the response. */
-export function googleHealthRequest(service: GoogleService, endpoints: GoogleEndpoints) {
+export function googleHealthRequest(
+  service: GoogleService,
+  endpoints: GoogleEndpoints,
+  scopeSet: "full" | "shared" = "full",
+) {
+  // `gmail.send` reads nothing, so the shared client's send access is checked by a token refresh alone.
+  if (service === "gmailDrafts" && scopeSet === "shared") return null;
   switch (service) {
     case "gmail":
       return {
