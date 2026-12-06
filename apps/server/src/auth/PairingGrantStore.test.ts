@@ -61,6 +61,7 @@ const layerPairingGrantStoreTest = (
           listActive: () => Effect.succeed([]),
           revoke: () => Effect.succeed(false),
           revokeByCreatorDeviceKey: () => Effect.succeed([]),
+          revokeByProofKeyThumbprint: () => Effect.succeed([]),
           getByCredential: () => Effect.succeedNone,
           ...overrides,
         }),

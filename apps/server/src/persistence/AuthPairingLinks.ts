@@ -79,6 +79,13 @@ export const RevokeAuthPairingLinksByCreatorInput = Schema.Struct({
 });
 export type RevokeAuthPairingLinksByCreatorInput = typeof RevokeAuthPairingLinksByCreatorInput.Type;
 
+export const RevokeAuthPairingLinksByProofKeyInput = Schema.Struct({
+  proofKeyThumbprint: Schema.String,
+  revokedAt: Schema.DateTimeUtcFromString,
+});
+export type RevokeAuthPairingLinksByProofKeyInput =
+  typeof RevokeAuthPairingLinksByProofKeyInput.Type;
+
 export const GetAuthPairingLinkByCredentialInput = Schema.Struct({
   credential: Schema.String,
 });
@@ -123,6 +130,10 @@ export class AuthPairingLinkRepository extends Context.Service<
     /** Revokes the unredeemed links one device created; answers their ids. */
     readonly revokeByCreatorDeviceKey: (
       input: RevokeAuthPairingLinksByCreatorInput,
+    ) => Effect.Effect<ReadonlyArray<string>, AuthPairingLinkRepositoryError>;
+    /** Revokes the unredeemed links bound to one DPoP key; answers their ids. */
+    readonly revokeByProofKeyThumbprint: (
+      input: RevokeAuthPairingLinksByProofKeyInput,
     ) => Effect.Effect<ReadonlyArray<string>, AuthPairingLinkRepositoryError>;
     readonly getByCredential: (
       input: GetAuthPairingLinkByCredentialInput,
@@ -217,6 +228,20 @@ export const make = Effect.gen(function* () {
             SELECT pairing_link_id FROM device_pairing_creators
             WHERE device_key = ${creatorDeviceKey}
           )
+          AND revoked_at IS NULL
+          AND consumed_at IS NULL
+        RETURNING id AS "id"
+      `,
+  });
+
+  const revokePairingLinkRowsByProofKey = SqlSchema.findAll({
+    Request: RevokeAuthPairingLinksByProofKeyInput,
+    Result: Schema.Struct({ id: Schema.String }),
+    execute: ({ proofKeyThumbprint, revokedAt }) =>
+      sql`
+        UPDATE auth_pairing_links
+        SET revoked_at = ${revokedAt}
+        WHERE proof_key_thumbprint = ${proofKeyThumbprint}
           AND revoked_at IS NULL
           AND consumed_at IS NULL
         RETURNING id AS "id"
@@ -445,6 +470,18 @@ export const make = Effect.gen(function* () {
         Effect.map((rows) => rows.map((row) => row.id)),
       );
 
+  const revokeByProofKeyThumbprint: AuthPairingLinkRepository["Service"]["revokeByProofKeyThumbprint"] =
+    (input) =>
+      revokePairingLinkRowsByProofKey(input).pipe(
+        Effect.mapError(
+          toPersistenceSqlOrDecodeError(
+            "AuthPairingLinkRepository.revokeByProofKeyThumbprint:query",
+            "AuthPairingLinkRepository.revokeByProofKeyThumbprint:decodeRows",
+          ),
+        ),
+        Effect.map((rows) => rows.map((row) => row.id)),
+      );
+
   const getByCredential: AuthPairingLinkRepository["Service"]["getByCredential"] = (input) =>
     getPairingLinkRowByCredential(input).pipe(
       Effect.mapError(
@@ -478,6 +515,7 @@ export const make = Effect.gen(function* () {
     listActive,
     revoke,
     revokeByCreatorDeviceKey,
+    revokeByProofKeyThumbprint,
     getByCredential,
   } satisfies AuthPairingLinkRepository["Service"];
 });

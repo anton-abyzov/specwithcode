@@ -496,6 +496,14 @@ export const layer = HttpApiBuilder.group(
             yield* annotateEnvironmentRequest(args.endpoint.name);
             const request = yield* HttpServerRequest.HttpServerRequest;
             const result = yield* serverAuth.getSessionState(request);
+            // A voice-only login (1690) talks and nothing else: no session details.
+            if (
+              result.authenticated &&
+              result.permissions !== undefined &&
+              isVoiceOnlyScopes(result.permissions)
+            ) {
+              return yield* failEnvironmentScopeRequired(AuthOrchestrationReadScope);
+            }
             const credential = EnvironmentAuth.selectRequestCredential(
               request,
               sessions.cookieName,

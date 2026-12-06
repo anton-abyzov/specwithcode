@@ -731,7 +731,7 @@ class EnvironmentAuthHttpApi extends HttpApiGroup.make("auth")
     HttpApiEndpoint.get("session", "/api/auth/session", {
       headers: OptionalBearerHeaders,
       success: AuthSessionState,
-      error: [EnvironmentInternalError],
+      error: [EnvironmentScopeRequiredError, EnvironmentInternalError],
     }),
   )
   .add(

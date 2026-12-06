@@ -1648,6 +1648,15 @@ export const make = Effect.gen(function* () {
       return { revoked, connectProofKeyThumbprint };
     }
     const revokedWithKey = yield* revokeSessionsByProofKeyThumbprints([connectProofKeyThumbprint]);
+    // Before the owner hears "removed": the relay never tells this machine about
+    // its own removal, so this Mac forgets the phone here, and a code minted for
+    // its key before now can no longer be spent (1690).
+    yield* bootstrapCredentials
+      .revokeByProofKey(connectProofKeyThumbprint)
+      .pipe(Effect.mapError((cause) => new ServerAuthPairingLinkRevocationError({ cause })));
+    yield* deviceTrust
+      .remove(ConnectDeviceTrust.deviceKeyOfThumbprint(connectProofKeyThumbprint))
+      .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
     return { revoked: revoked || revokedWithKey > 0, connectProofKeyThumbprint };
   });
 

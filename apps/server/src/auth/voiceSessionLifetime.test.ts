@@ -230,6 +230,54 @@ it.layer(NodeServices.layer)("redeemed phone sessions", (it) => {
     }).pipe(Effect.provide(layerEnvironmentAuth)),
   );
 
+  it.effect("the owner's revoke forgets the phone here before it answers, with no relay push", () =>
+    Effect.gen(function* () {
+      const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      const trust = yield* ConnectDeviceTrust.ConnectDeviceTrust;
+      yield* redeem(["voice:converse"]);
+      const phoneSession = (yield* auth.listSessions()).find(
+        (session) => session.subject === "cloud-connect",
+      )!;
+      // Minted by the relay before the revoke; the phone has not spent them yet.
+      const pending = yield* Effect.forEach(
+        [["voice:converse"], ["environment:connect"]],
+        (scopes) =>
+          auth.createPairingLink({
+            ...mintPairingOf(scopes),
+            subject: "cloud-connect",
+            ttl: Duration.minutes(2),
+            proofKeyThumbprint: PHONE_KEY,
+          }),
+      );
+      const owner = yield* auth.issueSession({
+        subject: "voice-revoke-owner",
+        scopes: AuthStandardClientScopes,
+      });
+
+      // Authorized clients > Revoke. The relay never pushes this removal back to this Mac.
+      const result = yield* auth.revokeClientSession(owner.sessionId, phoneSession.sessionId);
+      expect(result).toEqual({ revoked: true, connectProofKeyThumbprint: PHONE_KEY });
+      expect(yield* trust.isApproved(ConnectDeviceTrust.deviceKeyOfThumbprint(PHONE_KEY))).toBe(
+        false,
+      );
+
+      // Even approved again, the codes minted before the revoke are spent for nothing.
+      yield* approveConnectPhone(PHONE_KEY);
+      for (const link of pending) {
+        const refused = yield* auth
+          .exchangeBootstrapCredentialForAccessToken(link.credential, undefined, metadata, {
+            proofKeyThumbprint: PHONE_KEY,
+            overConnect: true,
+          })
+          .pipe(Effect.flip);
+        expect(refused._tag).toBe("ServerAuthInvalidCredentialError");
+      }
+      expect(
+        (yield* auth.listSessions()).filter((session) => session.subject === "cloud-connect"),
+      ).toHaveLength(0);
+    }).pipe(Effect.provide(layerEnvironmentAuth)),
+  );
+
   it.effect("lists voice sessions and pairings in a shape old clients still decode", () =>
     Effect.gen(function* () {
       const auth = yield* EnvironmentAuth.EnvironmentAuth;
