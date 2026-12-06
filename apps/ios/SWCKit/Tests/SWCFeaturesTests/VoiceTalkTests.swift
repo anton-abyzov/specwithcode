@@ -60,4 +60,32 @@ import SWCWatchCore
     #expect(words == VoiceTalk.fixtureWords)
     await talk.waitUntilDone()
   }
+
+  @Test func aTurnStartedBeforeTheModelLoadsWaitsForIt() async {
+    // Siri or CarPlay launched the app: no window, machines still loading.
+    let model = await model()
+    model.isLoading = true
+    let talk = VoiceTalk()
+    var began: ContinuousClock.Instant?
+    var hooks = VoiceTalk.Hooks()
+    hooks.phase = { phase, _ in if phase == .listening, began == nil { began = .now } }
+    talk.hooks = hooks
+    let start = ContinuousClock.now
+    Task { try? await Task.sleep(for: .milliseconds(300)); model.isLoading = false }
+    let words = await talk.talk(model: model)
+    #expect(words == VoiceTalk.fixtureWords)
+    #expect(began.map { start.duration(to: $0) >= .milliseconds(250) } == true, "Listening began before the model loaded")
+    await talk.waitUntilDone()
+  }
+
+  @Test func aModelThatNeverLoadsIsWaitedForOnlySoLong() async {
+    let model = await model()
+    model.isLoading = true
+    let talk = VoiceTalk()
+    talk.loadWait = .milliseconds(200)
+    let start = ContinuousClock.now
+    _ = await talk.talk(model: model)
+    #expect(start.duration(to: .now) < .seconds(5))
+    talk.stop()
+  }
 }
