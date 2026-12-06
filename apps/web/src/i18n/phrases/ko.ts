@@ -574,8 +574,8 @@ export const ko: PhraseCatalog = {
   "Set whether the diff panel ignores whitespace-only edits by default.":
     "diff 패널에서 공백만 바뀐 수정을 기본적으로 무시할지 설정합니다.",
   "Shared Codex config, sessions, and state.": "공유되는 Codex 구성, 세션, 상태입니다.",
-  "Show Percy, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
-    "개인 비서 Percy를 사이드바와 명령 팔레트에 표시합니다. 끄면 채팅을 삭제하지 않고 숨깁니다.",
+  "Show Persi, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
+    "개인 비서 Persi를 사이드바와 명령 팔레트에 표시합니다. 끄면 채팅을 삭제하지 않고 숨깁니다.",
   "Show a gentle cue on the captured window.": "캡처한 창에 은은한 신호를 표시합니다.",
   "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.":
     "이 앱에 포커스가 있을 때 다른 스레드가 끝나거나, 실패하거나, 입력이나 승인이 필요하면 토스트를 표시합니다.",
@@ -1107,8 +1107,8 @@ export const ko: PhraseCatalog = {
   "You are on {b}. This sets up Chrome on {b2}, a different computer; its pairing code does not work in Chrome here.":
     "지금은 {b}에 있습니다. 여기서는 다른 컴퓨터인 {b2}의 Chrome을 설정합니다. 그 페어링 코드는 이곳의 Chrome에서 작동하지 않습니다.",
   "Set up Chrome on {thisComputer}": "{thisComputer}에서 Chrome 설정",
-  "Every chat, project thread and Percy on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
-    "{machine}의 모든 채팅, 프로젝트 스레드, Percy는 제공업체와 관계없이 페어링된 Chrome 프로필을 동시에 사용합니다. 각각 파란색 SpecWithCode 탭 그룹 안의 자기 탭에서 작업합니다. 여기서 해당 컴퓨터를 허용하면 연결된 다른 컴퓨터의 스레드도 사용할 수 있습니다.",
+  "Every chat, project thread and Persi on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
+    "{machine}의 모든 채팅, 프로젝트 스레드, Persi는 제공업체와 관계없이 페어링된 Chrome 프로필을 동시에 사용합니다. 각각 파란색 SpecWithCode 탭 그룹 안의 자기 탭에서 작업합니다. 여기서 해당 컴퓨터를 허용하면 연결된 다른 컴퓨터의 스레드도 사용할 수 있습니다.",
   "Test connection": "연결 테스트",
   Reconnect: "다시 연결",
   "This device can view {machine}'s Chrome but not pair or test it.":
@@ -1682,8 +1682,8 @@ export const ko: PhraseCatalog = {
   "Hidden on this machine. You can still turn its access off here.":
     "이 컴퓨터에서 숨겨져 있습니다. 여기에서 액세스를 끌 수는 있습니다.",
   "Proactive briefing": "프로액티브 브리핑",
-  "No projects yet. Percy above can already use this account.":
-    "아직 프로젝트가 없습니다. 위의 Percy는 이미 이 계정을 사용할 수 있습니다.",
+  "No projects yet. Persi above can already use this account.":
+    "아직 프로젝트가 없습니다. 위의 Persi는 이미 이 계정을 사용할 수 있습니다.",
   "No projects yet. Add one to let its agents read this account.":
     "아직 프로젝트가 없습니다. 프로젝트를 추가하면 해당 에이전트가 이 계정을 읽을 수 있습니다.",
   "Enable {service} for all active projects": "모든 활성 프로젝트에 {service} 사용",
@@ -1691,8 +1691,8 @@ export const ko: PhraseCatalog = {
   "{service} for {title}": "{title}의 {service}",
   "Make {account} the default for {title}": "{account}을(를) {title}의 기본값으로 설정",
   "this account": "이 계정",
-  "Percy is opened from its own entry, not as a project":
-    "Percy는 프로젝트가 아니라 전용 항목에서 엽니다",
+  "Persi is opened from its own entry, not as a project":
+    "Persi는 프로젝트가 아니라 전용 항목에서 엽니다",
   "Enable for all active projects": "모든 활성 프로젝트에 사용",
   "Not now": "나중에",
   "{span} · {onCount} of {length} active": "{span} · 활성 {length}개 중 {onCount}개",
@@ -3945,8 +3945,8 @@ export const ko: PhraseCatalog = {
   "Signed in": "로그인됨",
   "Not reported": "보고되지 않음",
   "Set up here": "여기에서 설정",
-  "Percy is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
-    "Percy는 켜 둔 모든 컴퓨터에서 동일합니다. 채팅은 시작한 컴퓨터에 남습니다.",
+  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
+    "Persi는 켜 둔 모든 컴퓨터에서 동일합니다. 채팅은 시작한 컴퓨터에 남습니다.",
   "This assistant lives on {name}.": "이 어시스턴트는 {name}에 있습니다.",
   "Open this machine's assistant": "이 컴퓨터의 어시스턴트 열기",
   "Optional. Reach this computer from your phone and other machines.":
@@ -4529,10 +4529,10 @@ export const ko: PhraseCatalog = {
   "{machine} offline": "{machine} 오프라인",
   coordinator: "코디네이터",
   "Link them below to make one project.": "아래에서 연결하면 하나의 프로젝트가 됩니다.",
-  "{value}Messages go to Percy. {value2}": "{value}메시지는 Percy에게 전달됩니다. {value2}",
+  "{value}Messages go to Persi. {value2}": "{value}메시지는 Persi에게 전달됩니다. {value2}",
   "Show only topics that need you in {project}": "{project}에서 응답이 필요한 주제만 보기",
   "New topic in {title}": "{title}에서 새 주제",
-  Percy: "Percy",
+  Persi: "Persi",
   "Ask again": "다시 요청",
   "Asking macOS to install its developer tools, which carry Git. This is its log.":
     "macOS에 Git이 포함된 개발자 도구 설치를 요청하는 중입니다. 아래는 그 로그입니다.",

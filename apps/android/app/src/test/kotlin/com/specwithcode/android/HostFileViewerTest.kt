@@ -95,7 +95,7 @@ class HostFileViewerTest {
             areas: [Mermaid, "Reports"]
             owners:
               - Ada
-              - 'Percy'
+              - 'Persi'
             verdict: ship once the PR Gate runs for real (undraft); no code fix required
             ---
 
@@ -109,7 +109,7 @@ class HostFileViewerTest {
         assertEquals("Review of PR 877, Suggestion clipboard fix", document.title)
         assertEquals(listOf("Thread title", "Saved at", "Head", "Areas", "Owners", "Verdict"), document.properties.map { it.label })
         assertEquals(Chips(listOf("Mermaid", "Reports")), document.properties[3].value)
-        assertEquals(Chips(listOf("Ada", "Percy")), document.properties[4].value)
+        assertEquals(Chips(listOf("Ada", "Persi")), document.properties[4].value)
         assertTrue(document.body.startsWith("# PR 877 review at `afa86003`"))
     }
 

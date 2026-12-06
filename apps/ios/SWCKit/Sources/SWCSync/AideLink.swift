@@ -1,7 +1,7 @@
 import Foundation
 import SWCWire
 
-/// One Percy for machines whose assistants are linked (1448). Percy is the
+/// One Persi for machines whose assistants are linked (1448). Persi is the
 /// same on each machine where you turned it on; a chat stays on the machine
 /// it was started on. Seats are linked when they share a `logicalProject.id`
 /// that lists more than one member. A seat with no link, or alone in its
@@ -33,7 +33,7 @@ public enum AideLink {
   }
 
   struct Output {
-    /// The Percy the phone lands on.
+    /// The Persi the phone lands on.
     var aide: ProjectSummary?
     /// The rows to list, `aide` first.
     var rows: [ProjectSummary] = []
@@ -90,14 +90,14 @@ public enum AideLink {
       output.threads[seat.ref] = seat.threads
     }
 
-    // A linked Percy leads, then an active one beats an archived one, then a
+    // A linked Persi leads, then an active one beats an archived one, then a
     // listed machine's beats another's, then the lowest environment id wins
     // (seats arrive in that order), as the web's findPersonalAssistant.
     let listed = units.filter(\.listed).map(\.row)
     let others = units.filter { !$0.listed }.map(\.row)
     let aide = listed.first { !$0.archived } ?? others.first { !$0.archived } ?? listed.first ?? others.first
     // Each listed machine's live seat is offered. A machine the desktop does
-    // not list (another person's, a bare worker) only shows its Percy when
+    // not list (another person's, a bare worker) only shows its Persi when
     // that is the chosen one.
     let rest = listed.filter { !$0.archived && $0.ref != aide?.ref }
     var rows = (aide.map { [$0] } ?? [])
@@ -173,17 +173,17 @@ public enum AideLink {
 }
 
 extension ProjectSummary {
-  /// Percy linked across machines: one row for all of its seats.
+  /// Persi linked across machines: one row for all of its seats.
   public var isLinkedAide: Bool { kind == .personal && logicalProjectId != nil }
 
-  /// The name of Percy's row. A linked Percy shows the link's name; an
+  /// The name of Persi's row. A linked Persi shows the link's name; an
   /// assistant that is not part of a listed link says which machine it is on.
   public var aideRowTitle: String {
     if isLinkedAide { return title }
-    return aideNotJoined && !machineLabel.isEmpty ? "Percy on \(machineLabel)" : "Percy"
+    return aideNotJoined && !machineLabel.isEmpty ? "Persi on \(machineLabel)" : "Persi"
   }
 
-  /// The second line of Percy's row: nothing for a linked Percy, "not joined"
+  /// The second line of Persi's row: nothing for a linked Persi, "not joined"
   /// beside one, and the machine's name when no machines are linked.
   public var aideRowSubtitle: String? {
     if isLinkedAide { return nil }
@@ -198,7 +198,7 @@ extension ProjectSummary {
     return members.filter { $0.showsMachineOffline && seen.insert($0.ref.environmentId).inserted }.map { AideLink.offlineLine(machine: $0.machineLabel) }
   }
 
-  /// The seat of this Percy a chat should be on, given the one it shows now:
+  /// The seat of this Persi a chat should be on, given the one it shows now:
   /// that seat while its machine is still reachable, so an open chat never
   /// changes machines under someone typing; otherwise the seat the phone
   /// talks to.
@@ -209,11 +209,11 @@ extension ProjectSummary {
 }
 
 extension AideLink {
-  /// Shown where a linked Percy lists chats from more than one machine.
-  public static let sameOnEachMachine = "Percy is the same on each machine where you turned it on. A chat stays on the machine it was started on."
+  /// Shown where a linked Persi lists chats from more than one machine.
+  public static let sameOnEachMachine = "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on."
 
-  /// Why a chat with Percy cannot move to another machine.
-  public static let chatStaysOnItsMachine = "A chat with Percy stays on the machine it was started on, so it cannot be handed off."
+  /// Why a chat with Persi cannot move to another machine.
+  public static let chatStaysOnItsMachine = "A chat with Persi stays on the machine it was started on, so it cannot be handed off."
 
   public static func offlineLine(machine: String) -> String {
     "\(machine.isEmpty ? "A machine" : machine) is offline: its chats appear when it is back"

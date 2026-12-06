@@ -127,7 +127,7 @@ export function reduceCommandPaletteUiState(
 
 /**
  * Whether the palette offers to set up a personal assistant: only while it is on, a
- * machine can hold one and this machine has none yet. Once it has one, the Percy entry
+ * machine can hold one and this machine has none yet. Once it has one, the Persi entry
  * opens it instead.
  */
 export function personalAssistantActionOffered(input: {
@@ -160,7 +160,7 @@ interface PaletteAssistantCandidate {
 }
 
 /**
- * The palette's Percy entries: each machine's own assistant, this machine's first. An
+ * The palette's Persi entries: each machine's own assistant, this machine's first. An
  * archived assistant or a duplicate from before one assistant per machine is left out;
  * the sidebar still lists those.
  */
@@ -720,7 +720,7 @@ export function buildRootGroups(input: {
   projectItems: ReadonlyArray<CommandPaletteActionItem>;
   actionItems: ReadonlyArray<CommandPaletteActionItem | CommandPaletteSubmenuItem>;
   recentThreadItems: ReadonlyArray<CommandPaletteActionItem>;
-  /** Percy's own entry, apart from projects. */
+  /** Persi's own entry, apart from projects. */
   assistantItems?: ReadonlyArray<CommandPaletteActionItem> | undefined;
 }): CommandPaletteGroup[] {
   const groups: CommandPaletteGroup[] = [];
@@ -735,7 +735,7 @@ export function buildRootGroups(input: {
     groups.push({ value: "actions", label: "Actions", items: input.actionItems });
   }
   if (input.assistantItems && input.assistantItems.length > 0) {
-    groups.push({ value: "assistant", label: "Percy", items: input.assistantItems });
+    groups.push({ value: "assistant", label: "Persi", items: input.assistantItems });
   }
   if (input.recentThreadItems.length > 0) {
     groups.push({

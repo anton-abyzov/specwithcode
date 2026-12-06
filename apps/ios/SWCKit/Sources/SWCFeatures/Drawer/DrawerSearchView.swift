@@ -66,7 +66,7 @@ struct DrawerSearchView: View {
             if !results.projects.isEmpty {
               DrawerSectionLabel("Projects")
               ForEach(results.projects) { project in
-                // Beside a linked Percy, assistants are named as their rows are.
+                // Beside a linked Persi, assistants are named as their rows are.
                 let named = project.isLinkedAide || project.aideNotJoined
                 WeaveRow(named ? project.aideRowTitle : project.title, subtitle: named ? project.aideRowSubtitle : project.machineLabel, styledSubtitle: named ? nil : MachineMark.text(project.machineLabel, model.machineColors[project.ref.environmentId]), titleLineLimit: 1, subtitleLineLimit: 1, action: { open(project) }) {
                   ProjectAvatar(icon: project.icon.avatarIcon, title: project.title, size: 24, style: .plain)

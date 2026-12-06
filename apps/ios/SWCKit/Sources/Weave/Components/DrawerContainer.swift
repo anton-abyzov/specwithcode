@@ -430,8 +430,8 @@ private struct DrawerContainerPreview: View {
           .padding(.horizontal, WeaveSpacing.gutter)
           .padding(.vertical, WeaveSpacing.s4)
         SectionHeader("Pinned").padding(.horizontal, WeaveSpacing.gutter)
-        WeaveRow("Percy", action: { open = false }) {
-          ProjectAvatar(icon: .lucide(name: "concierge-bell", tint: "violet"), title: "Percy", size: 24, style: .plain)
+        WeaveRow("Persi", action: { open = false }) {
+          ProjectAvatar(icon: .lucide(name: "concierge-bell", tint: "violet"), title: "Persi", size: 24, style: .plain)
         } trailing: {
           StatusDot(.working)
         }
@@ -448,7 +448,7 @@ private struct DrawerContainerPreview: View {
         HStack {
           WeaveIconButton("line.3.horizontal", label: "Menu") { open.toggle() }
           Spacer()
-          TitleCapsule(title: "Percy")
+          TitleCapsule(title: "Persi")
           Spacer()
           WeaveIconButton("checklist", label: "Overview") {}
         }

@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - one test reads this package's own sources.
 /**
- * 1448 T-13: the owner's switch "Use my Percy on this machine", the account's
+ * 1448 T-13: the owner's switch "Use my Persi on this machine", the account's
  * link id, and who may turn the switch (AC-03, AC-15, AC-16).
  */
 import * as NodeFS from "node:fs";
@@ -63,7 +63,7 @@ const personalProject = (
   members?: ReadonlyArray<LogicalProjectMember>,
 ): Project => ({
   id,
-  title: "Percy",
+  title: "Persi",
   workspaceRoot: `/tmp/personal/${id}`,
   defaultModelSelection: null,
   scripts: [],
@@ -81,7 +81,7 @@ const personalProject = (
       : {
           logicalProject: {
             id: personalLinkIdForAccount(ACCOUNT),
-            title: "Percy",
+            title: "Persi",
             coordinatorId: members[0]!.coordinatorThreadId,
             members: [...members],
           },
@@ -286,7 +286,7 @@ describe("PersonalShare status", () => {
         connectLinked: true,
         linkId: personalLinkIdForAccount(ACCOUNT),
         projectId: percyLaptop,
-        assistantName: "Percy",
+        assistantName: "Persi",
         linked: false,
         members: [],
         routineOwner: true,
@@ -356,7 +356,7 @@ describe("PersonalShare status", () => {
       projects: [personalProject(percyLaptop)],
       shared: { enabled: true, machines: [desktop, studio] },
       peerStates: new Map<EnvironmentId, PersonalShare.PersonalSharePeerState>([
-        [desktop, { state: "switch_off", detail: "Turn Percy on there." }],
+        [desktop, { state: "switch_off", detail: "Turn Persi on there." }],
         [server, { state: "not_confirmed", lastSyncedAt: "2026-11-20T10:00:00.000Z" }],
       ]),
     });
@@ -367,7 +367,7 @@ describe("PersonalShare status", () => {
           environmentId: desktop,
           label: "Desktop",
           state: "switch_off",
-          detail: "Turn Percy on there.",
+          detail: "Turn Persi on there.",
         },
         { environmentId: studio, label: "Studio", state: "waiting" },
         {
@@ -409,7 +409,7 @@ describe("PersonalShare.setShared on", () => {
     }).pipe(Effect.provide(harness.layer));
   });
 
-  it.effect("makes this machine's Percy when it has none, then stores the switch", () => {
+  it.effect("makes this machine's Persi when it has none, then stores the switch", () => {
     const harness = makeHarness();
     return Effect.gen(function* () {
       const share = yield* PersonalShare.PersonalShare;
@@ -418,7 +418,7 @@ describe("PersonalShare.setShared on", () => {
         // This machine's own id and a repeat are never stored.
         machines: [desktop, laptop, studio, desktop],
         start: true,
-        name: "Percy",
+        name: "Persi",
       });
       assert.deepStrictEqual(harness.created, [
         { name: DEFAULT_PERSONAL_ASSISTANT_NAME, kind: "personal" },
@@ -427,7 +427,7 @@ describe("PersonalShare.setShared on", () => {
         enabled: true,
         machines: [desktop, studio],
         start: true,
-        name: "Percy",
+        name: "Persi",
         // When the owner turned it on: it clears an older removal of this machine.
         enabledAt: SWITCHED_ON,
       });
@@ -470,7 +470,7 @@ describe("PersonalShare.setShared on", () => {
     () => {
       const harness = makeHarness({
         projects: [personalProject(percyLaptop)],
-        shared: { enabled: false, machines: [desktop], start: true, name: "Percy" },
+        shared: { enabled: false, machines: [desktop], start: true, name: "Persi" },
       });
       return Effect.gen(function* () {
         const share = yield* PersonalShare.PersonalShare;
@@ -479,7 +479,7 @@ describe("PersonalShare.setShared on", () => {
           enabled: true,
           machines: [desktop],
           start: true,
-          name: "Percy",
+          name: "Persi",
           enabledAt: SWITCHED_ON,
         });
         // An empty list and `start: false` are choices, not omissions.
@@ -487,7 +487,7 @@ describe("PersonalShare.setShared on", () => {
         assert.deepStrictEqual(yield* storedSwitch, {
           enabled: true,
           machines: [],
-          name: "Percy",
+          name: "Persi",
           enabledAt: SWITCHED_ON,
         });
       }).pipe(Effect.provide(harness.layer));
@@ -509,7 +509,7 @@ describe("PersonalShare.setShared on", () => {
 });
 
 describe("PersonalShare.setShared off", () => {
-  it.effect("stores the switch off and leaves the link; this machine keeps its Percy", () => {
+  it.effect("stores the switch off and leaves the link; this machine keeps its Persi", () => {
     const harness = makeHarness({
       projects: [
         personalProject(percyLaptop, [
@@ -544,7 +544,7 @@ describe("PersonalShare.setShared off", () => {
   });
 
   it.effect(
-    "can always be turned off: without Connect, with the assistant off, with no Percy",
+    "can always be turned off: without Connect, with the assistant off, with no Persi",
     () => {
       const harness = makeHarness({
         cloudUserId: null,
@@ -692,13 +692,13 @@ describe("PersonalShare.undo", () => {
       const share = yield* PersonalShare.PersonalShare;
       const refused = yield* share.undo({}).pipe(Effect.flip);
       assert.strictEqual(refused.code, "no_restore_point");
-      assert.include(refused.message, "no saved copy of Percy");
+      assert.include(refused.message, "no saved copy of Persi");
       assert.deepStrictEqual(harness.writes, []);
     }).pipe(Effect.provide(harness.layer));
   });
 });
 
-describe("only the owner turns the Percy switch (1448 AC-15)", () => {
+describe("only the owner turns the Persi switch (1448 AC-15)", () => {
   const coordinator = {
     kind: "coordinator" as const,
     environmentId: EnvironmentId.make("env-other-machine"),

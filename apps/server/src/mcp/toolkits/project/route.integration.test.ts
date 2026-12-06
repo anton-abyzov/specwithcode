@@ -50,7 +50,7 @@ import { ProjectToolkit } from "./tools.ts";
 
 /**
  * The real routing tools and the real coordinator service over an in-memory
- * environment: Percy (personal), two projects inside its approved folders, one
+ * environment: Persi (personal), two projects inside its approved folders, one
  * outside them, one archived. Folders, real paths and attachment bytes are
  * real files in a temporary directory.
  */
@@ -118,7 +118,7 @@ function world(
   });
   const projects = new Map<string, ProjectRecord>(
     [
-      make("aide", "Percy", aideRoot, {
+      make("aide", "Persi", aideRoot, {
         kind: "personal",
         coordinatorThreadId: aideCoordinator,
         environment: {
@@ -152,7 +152,7 @@ function world(
     [
       aideCoordinator,
       shell(aideCoordinator, "aide", {
-        title: "Percy coordinator",
+        title: "Persi coordinator",
         activeRunId: turnRun,
         status: "running",
         runtimeMode: options.callerRuntimeMode ?? "full-access",
@@ -205,7 +205,7 @@ function world(
     "Audit EasyChamp's signup flow and fix the typo in the SpecWeave docs. Screenshot attached.";
   const messages = new Map<ThreadId, OrchestrationV2ConversationMessage[]>();
 
-  /** The cards recorded in Percy's thread, as the projection would hold them. */
+  /** The cards recorded in Persi's thread, as the projection would hold them. */
   const cards: Array<{
     id: string;
     kind: "user_input";
@@ -397,7 +397,7 @@ function world(
   );
   const services = Coordinator.layer.pipe(Layer.provideMerge(dependencies));
 
-  /** Stores the user's screenshot the way the app claims it into Percy's thread. */
+  /** Stores the user's screenshot the way the app claims it into Persi's thread. */
   const seed = Effect.gen(function* () {
     const serverConfig = yield* ServerConfig.ServerConfig;
     config.attachmentsDir = serverConfig.attachmentsDir;
@@ -481,7 +481,7 @@ const run = <A, E>(
   );
 
 it.effect(
-  "lists only the projects inside Percy's approved folders, with reasons for the rest",
+  "lists only the projects inside Persi's approved folders, with reasons for the rest",
   () => {
     const w = world();
     return run(
@@ -517,7 +517,7 @@ it.effect(
           "Old tool",
         ]);
         expect(unavailable.find((entry) => entry.title === "Hackathon")!.reason).toContain(
-          "outside Percy's approved folders",
+          "outside Persi's approved folders",
         );
         expect(unavailable.find((entry) => entry.title === "Old tool")!.reason).toContain(
           "archived",
@@ -561,7 +561,7 @@ it.effect(
         });
         // The person's words and nothing else: no note travels on a straight-through route.
         expect(parseRoutedMessage(delivered.text)).toEqual({
-          assistantTitle: "Percy",
+          assistantTitle: "Persi",
           threadId: w.aideCoordinator,
           messageId: w.requestId,
           words: w.words,
@@ -628,7 +628,7 @@ const NOTED = {
   userAsked: "Audit EasyChamp's signup flow",
 };
 
-it.effect("asks the person on a card before a route that carries Percy's note", () => {
+it.effect("asks the person on a card before a route that carries Persi's note", () => {
   const w = world();
   return run(
     w,
@@ -643,11 +643,11 @@ it.effect("asks the person on a card before a route that carries Percy's note", 
       expect(w.cards).toHaveLength(1);
       const card = w.cards[0]!;
       expect(card.id.startsWith("project-route:v1:")).toBe(true);
-      // The card shows the project, the exact text, the file and the note as Percy's.
+      // The card shows the project, the exact text, the file and the note as Persi's.
       expect(card.questions[0]!.header).toBe("Send to EasyChamp?");
       expect(card.questions[0]!.question).toContain(w.words);
       expect(card.questions[0]!.question).toContain("signup.png");
-      expect(card.questions[0]!.question).toContain("Percy's own note");
+      expect(card.questions[0]!.question).toContain("Persi's own note");
       expect(card.questions[0]!.question).toContain("Yours: the signup audit.");
 
       // Asking again while it waits shows no second card and sends nothing.
@@ -683,7 +683,7 @@ it.effect("sends exactly what the card showed once a person answers Send", () =>
       expect(sent).toMatchObject({ projectTitle: "EasyChamp" });
       expect(w.sends).toHaveLength(1);
       expect(parseRoutedMessage(w.sends[0]!.text)).toEqual({
-        assistantTitle: "Percy",
+        assistantTitle: "Persi",
         threadId: w.aideCoordinator,
         messageId: w.requestId,
         note: "Yours: the signup audit.",
@@ -819,7 +819,7 @@ it.effect("asks on a card for a message that only looks like the person's", () =
   );
 });
 
-it.effect("never lists, routes to or names a project switched off for Percy", () => {
+it.effect("never lists, routes to or names a project switched off for Persi", () => {
   const w = world();
   return run(
     w,
@@ -843,7 +843,7 @@ it.effect("never lists, routes to or names a project switched off for Percy", ()
         userAsked: "Audit EasyChamp's signup flow",
       });
       expect(routed).toMatchObject({ code: "invalid_request" });
-      expect(String(routed.message)).toContain("switched off for Percy");
+      expect(String(routed.message)).toContain("switched off for Persi");
       expect(String(routed.message)).not.toContain("EasyChamp");
       const projects = yield* w.call("studio_project_list", {});
       expect(JSON.stringify(projects)).not.toContain("EasyChamp");
@@ -856,7 +856,7 @@ it.effect("never lists, routes to or names a project switched off for Percy", ()
         "specweave",
       ]);
       expect(String(read.message)).not.toContain("EasyChamp");
-      // Percy changes no other project: not the switch, and not a title its route trusts.
+      // Persi changes no other project: not the switch, and not a title its route trusts.
       const flipped = yield* w.call("studio_project_update", {
         projectId: "easychamp",
         workspaceSettings: { expectedRevision: 0, assistantAccess: true },
@@ -915,7 +915,7 @@ it.effect(
           userAsked: ASKED,
         });
         expect(missing).toMatchObject({ code: "invalid_request" });
-        // Percy's approvals are unchanged: routing never grants itself a folder.
+        // Persi's approvals are unchanged: routing never grants itself a folder.
         expect(
           w.projects.get("aide")!.workspaceSettings!.environment.additionalFolders,
         ).toHaveLength(2);
@@ -943,7 +943,7 @@ it.effect("routes only what the user wrote", () => {
   );
 });
 
-it.effect("never hands work to a coordinator running in broader modes than Percy", () => {
+it.effect("never hands work to a coordinator running in broader modes than Persi", () => {
   const w = world({ callerRuntimeMode: "approval-required" });
   return run(
     w,
@@ -1038,7 +1038,7 @@ it.effect("never lets an agent widen the folders, repositories or kind routing t
         projectId: "specweave",
         workspaceSettings: { expectedRevision: 0, kind: "personal" },
       });
-      // Percy changes nothing in another project, its kind included.
+      // Persi changes nothing in another project, its kind included.
       expect(promoted).toMatchObject({ code: "capability_denied" });
       const ownKind = yield* w.call("studio_project_update", {
         projectId: "aide",

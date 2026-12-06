@@ -575,8 +575,8 @@ export const ja: PhraseCatalog = {
   "Set whether the diff panel ignores whitespace-only edits by default.":
     "差分パネルで空白だけの変更を既定で無視するかを設定します。",
   "Shared Codex config, sessions, and state.": "共有の Codex 設定、セッション、状態です。",
-  "Show Percy, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
-    "パーソナルアシスタント Percy をサイドバーとコマンドパレットに表示します。「オフ」にするとチャットを削除せずに非表示にします。",
+  "Show Persi, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
+    "パーソナルアシスタント Persi をサイドバーとコマンドパレットに表示します。「オフ」にするとチャットを削除せずに非表示にします。",
   "Show a gentle cue on the captured window.":
     "キャプチャしたウィンドウに控えめな合図を表示します。",
   "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.":
@@ -1115,8 +1115,8 @@ export const ja: PhraseCatalog = {
   "You are on {b}. This sets up Chrome on {b2}, a different computer; its pairing code does not work in Chrome here.":
     "現在 {b} にいます。ここでは別のコンピューター {b2} の Chrome を設定します。そのペアリングコードはこの Chrome では使えません。",
   "Set up Chrome on {thisComputer}": "{thisComputer} の Chrome を設定",
-  "Every chat, project thread and Percy on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
-    "{machine} のすべてのチャット、プロジェクトのスレッド、Percy は、どのプロバイダーでも、ペアリング済みの Chrome プロファイルを同時に使います。それぞれ青い SpecWithCode のタブグループ内の自分のタブで作業します。ここで許可すれば、接続済みの他のマシンのスレッドも使えます。",
+  "Every chat, project thread and Persi on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
+    "{machine} のすべてのチャット、プロジェクトのスレッド、Persi は、どのプロバイダーでも、ペアリング済みの Chrome プロファイルを同時に使います。それぞれ青い SpecWithCode のタブグループ内の自分のタブで作業します。ここで許可すれば、接続済みの他のマシンのスレッドも使えます。",
   "Test connection": "接続をテスト",
   Reconnect: "再接続",
   "This device can view {machine}'s Chrome but not pair or test it.":
@@ -1695,8 +1695,8 @@ export const ja: PhraseCatalog = {
   "Hidden on this machine. You can still turn its access off here.":
     "このマシンでは非表示です。ここからアクセスをオフにすることはできます。",
   "Proactive briefing": "プロアクティブなブリーフィング",
-  "No projects yet. Percy above can already use this account.":
-    "まだプロジェクトはありません。上の Percy はすでにこのアカウントを使えます。",
+  "No projects yet. Persi above can already use this account.":
+    "まだプロジェクトはありません。上の Persi はすでにこのアカウントを使えます。",
   "No projects yet. Add one to let its agents read this account.":
     "まだプロジェクトはありません。追加すると、そのエージェントがこのアカウントを読み取れます。",
   "Enable {service} for all active projects":
@@ -1705,8 +1705,8 @@ export const ja: PhraseCatalog = {
   "{service} for {title}": "{title} の {service}",
   "Make {account} the default for {title}": "{account} を {title} の既定にする",
   "this account": "このアカウント",
-  "Percy is opened from its own entry, not as a project":
-    "Percy はプロジェクトとしてではなく、専用の入口から開きます",
+  "Persi is opened from its own entry, not as a project":
+    "Persi はプロジェクトとしてではなく、専用の入口から開きます",
   "Enable for all active projects": "すべてのアクティブなプロジェクトで有効にする",
   "Not now": "今はしない",
   "{span} · {onCount} of {length} active": "{span} · アクティブ {length} 件中 {onCount} 件",
@@ -3988,8 +3988,8 @@ export const ja: PhraseCatalog = {
   "Signed in": "サインイン済み",
   "Not reported": "報告なし",
   "Set up here": "ここで設定",
-  "Percy is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
-    "Percy は、オンにした各マシンで同じです。チャットは開始したマシンに残ります。",
+  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
+    "Persi は、オンにした各マシンで同じです。チャットは開始したマシンに残ります。",
   "This assistant lives on {name}.": "このアシスタントは{name}にあります。",
   "Open this machine's assistant": "このマシンのアシスタントを開く",
   "Optional. Reach this computer from your phone and other machines.":
@@ -4584,10 +4584,10 @@ export const ja: PhraseCatalog = {
   "{machine} offline": "{machine} はオフライン",
   coordinator: "コーディネーター",
   "Link them below to make one project.": "下でリンクすると 1 つのプロジェクトになります。",
-  "{value}Messages go to Percy. {value2}": "{value}メッセージは Percy に届きます。{value2}",
+  "{value}Messages go to Persi. {value2}": "{value}メッセージは Persi に届きます。{value2}",
   "Show only topics that need you in {project}": "{project} で対応が必要なトピックのみ表示",
   "New topic in {title}": "{title} で新しいトピック",
-  Percy: "Percy",
+  Persi: "Persi",
   "Ask again": "もう一度確認する",
   "Asking macOS to install its developer tools, which carry Git. This is its log.":
     "macOS に、Git を含む開発者ツールのインストールを依頼しています。これがそのログです。",

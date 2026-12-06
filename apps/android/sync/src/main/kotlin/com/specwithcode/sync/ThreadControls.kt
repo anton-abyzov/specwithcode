@@ -180,7 +180,7 @@ sealed interface IncrementRead {
 }
 
 object IncrementRules {
-    /** Only a worker thread shows an increment; a coordinator or Percy chat never does. */
+    /** Only a worker thread shows an increment; a coordinator or Persi chat never does. */
     fun showsIncrement(target: ChatTarget): Boolean =
         target is ChatTarget.Thread && !target.thread.threadId.startsWith("project-coordinator:")
 }

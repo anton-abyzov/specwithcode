@@ -149,7 +149,7 @@ describe("phase1Answer", () => {
   const seat = {
     linkId: LINK,
     start: true,
-    name: "Percy",
+    name: "Persi",
     linked: true,
     members: ["env-studio", "env-desktop"],
     memoryFileCount: 4,
@@ -313,15 +313,15 @@ describe("decideShareStep", () => {
 });
 
 describe("sharedLinkName", () => {
-  it("takes the switch's name, else the starter's when both agree, else Percy", () => {
+  it("takes the switch's name, else the starter's when both agree, else Persi", () => {
     expect(
-      sharedLinkName({ name: "Jarvis", assistantName: "Percy" }, { assistantName: "Ada" }),
+      sharedLinkName({ name: "Jarvis", assistantName: "Persi" }, { assistantName: "Ada" }),
     ).toBe("Jarvis");
     expect(
       sharedLinkName({ name: undefined, assistantName: "Ada" }, { assistantName: "Ada" }),
     ).toBe("Ada");
     expect(sharedLinkName({ name: " ", assistantName: "Ada" }, { assistantName: "Bea" })).toBe(
-      "Percy",
+      "Persi",
     );
     expect(sharedLinkName({ name: undefined, assistantName: "Ada" }, undefined)).toBe("Ada");
   });

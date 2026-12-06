@@ -98,7 +98,7 @@ class SidebarActions(
 )
 
 /**
- * Projects and their threads: the phone's drawer and the wide screen's sidebar. Percy, then
+ * Projects and their threads: the phone's drawer and the wide screen's sidebar. Persi, then
  * pinned, other and automated projects, each with its threads; the search button swaps the list
  * for search over projects and threads.
  */

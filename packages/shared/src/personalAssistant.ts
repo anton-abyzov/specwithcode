@@ -1,7 +1,7 @@
 /**
- * The personal assistant (Percy) belongs to its owner's SpecWithCode Connect
+ * The personal assistant (Persi) belongs to its owner's SpecWithCode Connect
  * account (1448): it is the same assistant on each machine where the owner
- * turned "Use my Percy on this machine" on, and those machines keep its memory
+ * turned "Use my Persi on this machine" on, and those machines keep its memory
  * and settings in step. A chat stays on the machine it was started on, and no
  * other project, person or work grant reaches the assistant. Projects of every
  * other kind may be linked, handed off and copied as before.
@@ -53,9 +53,9 @@ export function machineAssistantOf<P extends PersonalAssistantCandidate>(
 }
 
 /**
- * The words every refusal uses, so the user hears one rule: whose Percy it is,
- * and that a Percy chat stays where it started (Away, hand off, thread move,
+ * The words every refusal uses, so the user hears one rule: whose Persi it is,
+ * and that a Persi chat stays where it started (Away, hand off, thread move,
  * limit handoff and remote launch all refuse with it).
  */
 export const PERSONAL_ASSISTANT_PRIVATE_MESSAGE =
-  "Percy belongs to your SpecWithCode Connect account and is the same on each machine where you turned it on. A Percy chat stays on the machine it was started on: it is not handed off, moved or started from another machine, and other projects' work cannot reach it.";
+  "Persi belongs to your SpecWithCode Connect account and is the same on each machine where you turned it on. A Persi chat stays on the machine it was started on: it is not handed off, moved or started from another machine, and other projects' work cannot reach it.";

@@ -22,14 +22,14 @@ import { ThreadToolkit } from "./tools.ts";
 
 const cases = [
   {
-    name: "code caller cannot merge a personal fork into Percy",
+    name: "code caller cannot merge a personal fork into Persi",
     caller: "code",
     parent: "aide",
     source: "aide",
     denied: true,
   },
   {
-    name: "Percy cannot merge a code fork into its project",
+    name: "Persi cannot merge a code fork into its project",
     caller: "aide",
     parent: "code",
     source: "code",
@@ -43,7 +43,7 @@ const cases = [
     denied: true,
   },
   {
-    name: "Percy cannot import a code source into Percy",
+    name: "Persi cannot import a code source into Persi",
     caller: "aide",
     parent: "aide",
     source: "code",
