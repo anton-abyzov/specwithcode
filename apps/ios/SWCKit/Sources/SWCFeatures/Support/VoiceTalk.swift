@@ -151,6 +151,9 @@ public final class VoiceTalk {
   /// voice off, without speaking; the phone says why in the built-in voice.
   private func liveEnded(_ problem: LiveUnavailable?, model: AppModel, locked: Bool) {
     liveTurn = nil
+    // The Mac ends voice-only sessions with `notSetUp` when its owner turns
+    // locked-phone voice off (`endedBy: "locked-phone-off"`).
+    let problem = locked && problem == .notSetUp ? .lockedOff : problem
     if locked { lockedEnded(model, problem) }
     #if os(iOS)
     try? VoiceAudioPolicy.apply(.idle)

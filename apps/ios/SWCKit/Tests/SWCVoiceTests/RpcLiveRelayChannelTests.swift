@@ -319,4 +319,18 @@ func settle(_ condition: @MainActor () -> Bool) async {
     #expect(VoiceEngineResolver.endNotice(for: .spendLimit) == "You reached this month's GPT-Live limit.")
     #expect(VoiceEngineResolver.endNotice(for: .lockedOff) == VoiceLockedPhone.switchedOffNotice)
   }
+
+  /// A removed phone: the reconnect is refused at the upgrade.
+  @Test func aRefusedReconnectEndsTheTurnAsNeedsUnlock() async throws {
+    let rpc = scripted()
+    let channel = makeChannel(rpc)
+    var heard: [LiveDownlink] = []
+    _ = try await channel.open(LiveSessionRequest(turnId: "turn-gone0002")) { heard.append($0) }
+    await settle { rpc.streams.count == 1 }
+    rpc.streams[0].continuation.finish(throwing: TransportError.closed)
+    await settle { rpc.streams.count == 2 }
+    rpc.streams[1].continuation.finish(throwing: TransportError.needsRepair)
+    await settle { !heard.isEmpty }
+    #expect(heard == [.ended(reason: LiveUnavailable.needsUnlock.rawValue)])
+  }
 }

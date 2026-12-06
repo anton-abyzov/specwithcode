@@ -99,6 +99,10 @@ public final class RpcLiveRelayChannel: LiveRelayChannel {
         // `not-found` and refusals are final: the session is gone for this phone.
         deliver(.ended(reason: Self.cause(error).rawValue))
         return
+      } catch TransportError.needsRepair {
+        // The machine refused the login on reconnect: a removed phone.
+        deliver(.ended(reason: LiveUnavailable.needsUnlock.rawValue))
+        return
       } catch {}
       guard !Task.isCancelled, !ended else { return }
       let start = droppedAt ?? ContinuousClock.now
@@ -169,6 +173,10 @@ public final class RpcLiveRelayChannel: LiveRelayChannel {
         guard sessionId == id else { return }
         if batch.contains(.close) { return finish() }
         return deliver(.ended(reason: Self.cause(error).rawValue))
+      } catch TransportError.needsRepair {
+        sending = false
+        guard sessionId == id else { return }
+        return deliver(.ended(reason: LiveUnavailable.needsUnlock.rawValue))
       } catch {
         guard sessionId == id, !ended else { sending = false; return }
         if ContinuousClock.now - started >= timing.grace {

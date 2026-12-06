@@ -9,7 +9,8 @@ import SWCWire
 struct VoiceWireTests {
   static let names = [
     "ask.request", "ask.result", "downlink.audio", "downlink.ended", "downlink.ended.spend-limit",
-    "downlink.heard", "downlink.speech-started", "live-end.request", "live-end.result",
+    "downlink.ended.locked-phone-off", "downlink.heard", "downlink.speech-started", "live-end.request", "live-end.result",
+    "live-end.result.locked-phone-off",
     "live-send.request", "live-send.result", "live-start.error.monthly-cap", "live-start.error.no-live-key",
     "live-start.request", "live-start.result", "live-stream.request", "reply.request", "reply.result",
     "status.result", "uplink.audio", "uplink.close", "uplink.interrupt",
@@ -28,7 +29,7 @@ struct VoiceWireTests {
 
   @Test func everyServerFixtureIsHere() throws {
     for name in Self.names { _ = try Fixture.data("voice.\(name).json") }
-    #expect(Self.names.count == 22)
+    #expect(Self.names.count == 24)
   }
 
   @Test func uplinkDecodesAndEncodesUnchanged() throws {
@@ -71,6 +72,15 @@ struct VoiceWireTests {
     #expect(try decode(LiveSendResult.self, "live-send.result").nextSeq == 2)
     let end = try decode(LiveEndResult.self, "live-end.result")
     #expect(end.endedBy == "session-limit" && end.spentUsd == 0.05)
+  }
+
+  /// Turning locked-phone voice off ends voice-only sessions as `notSetUp`;
+  /// `voice.liveEnd` says `locked-phone-off`.
+  @Test func theLockedPhoneSwitchEndsWithNotSetUp() throws {
+    #expect(try decode(LiveDownlink.self, "downlink.ended.locked-phone-off") == .ended(reason: "notSetUp"))
+    #expect(try roundTrips(LiveDownlink.self, "downlink.ended.locked-phone-off"))
+    #expect(LiveUnavailable.ended("notSetUp") == .notSetUp)
+    #expect(try decode(LiveEndResult.self, "live-end.result.locked-phone-off").endedBy == "locked-phone-off")
   }
 
   @Test func refusalsDecodeWithTheirFallback() throws {

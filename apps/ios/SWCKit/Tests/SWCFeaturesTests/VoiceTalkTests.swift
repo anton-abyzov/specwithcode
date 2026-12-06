@@ -255,4 +255,22 @@ import SWCWire
     #expect(said().contains(VoiceLockedPhone.unlockNotice))
     #expect(!talk.isRunning)
   }
+
+  /// The switch off ends a voice-only session with `notSetUp`: say it is off, not "not set up".
+  @Test func aLockedSessionEndedAsNotSetUpSaysTheSwitchIsOff() async throws {
+    let voice = ScriptedVoiceRpc()
+    let talk = talk(ScriptedVoiceRpc(), audio: SilentLiveAudio())
+    talk.settings.worksWhenLocked = true
+    talk.isLocked = { true }
+    talk.lockedRoute = { _ in voice }
+    var ended: [LiveUnavailable?] = []
+    talk.lockedEnded = { _, problem in ended.append(problem) }
+    let said = spoken(talk)
+    _ = await talk.talk(model: await model())
+    for _ in 0..<1000 where voice.streams.isEmpty { await Task.yield() }
+    voice.streams[0].yield(try .from(LiveDownlink.ended(reason: "notSetUp")))
+    await talk.waitUntilDone()
+    #expect(ended == [.lockedOff])
+    #expect(said().contains(VoiceLockedPhone.switchedOffNotice))
+  }
 }

@@ -22,7 +22,11 @@ extension LiveEngine {
     } catch let error as ConnectError where !error.isOffline {
       try? connect.voice.forget(environmentId)
       return false
-    } catch TransportError.pairingCodeRejected {
+    } catch TransportError.pairingCodeRejected, TransportError.needsRepair {
+      try? connect.voice.forget(environmentId)
+      return false
+    } catch TransportError.awaitingApproval {
+      // `device_not_approved` at the redeem: a removed phone. A sign-out.
       try? connect.voice.forget(environmentId)
       return false
     } catch {
