@@ -185,7 +185,7 @@ export function useNewProject() {
           const failure = squashAtomCommandFailure(result);
           // No Git there: the install is one click away, on that machine.
           const needsGit = createFailureNeedsGit(failure);
-          // Machines keep their own Percy switch: name the one that refused.
+          // Machines keep their own Persi switch: name the one that refused.
           const description = isPersonalAssistantDisabledError(failure)
             ? personalAssistantDisabledMessage(environment?.label)
             : createFailureDescription(failure, machine);

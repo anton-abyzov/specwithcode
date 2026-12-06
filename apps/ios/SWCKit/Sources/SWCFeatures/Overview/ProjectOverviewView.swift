@@ -26,7 +26,7 @@ struct ProjectOverviewView: View {
     let groups = ThreadGroups(picked.map { name in all.filter { $0.runs(on: name) } } ?? all, query: searching ? query : "")
     List {
       if searching { searchField.plainListRow() }
-      // Every seat of a linked Percy answers for itself: no coordinator to be unreachable.
+      // Every seat of a linked Persi answers for itself: no coordinator to be unreachable.
       if !isAssistant {
         LinkedCoordinatorBanner(project: project)
           .padding(.horizontal, WeaveSpacing.gutter)
@@ -79,7 +79,7 @@ struct ProjectOverviewView: View {
     .environment(\.defaultMinListRowHeight, 0)
     .refreshable {
       // Pulling only asks the machine connection to come back if it dropped;
-      // for a linked Percy, each seat's.
+      // for a linked Persi, each seat's.
       for machine in Set([project.environmentId] + (summary?.isLinkedAide == true ? summary?.members.map(\.ref.environmentId) ?? [] : [])) {
         model.wakeMachine(machine)
       }
@@ -308,7 +308,7 @@ struct ProjectOverviewView: View {
         .frame(maxWidth: .infinity)
         .padding(.top, WeaveSpacing.s8)
     } else {
-      EmptyState(systemName: "bubble.left.and.bubble.right", title: isAssistant ? "No topics yet" : "No threads yet", message: isAssistant ? "Topics you ask Percy for show up here." : "Threads this project starts show up here.")
+      EmptyState(systemName: "bubble.left.and.bubble.right", title: isAssistant ? "No topics yet" : "No threads yet", message: isAssistant ? "Topics you ask Persi for show up here." : "Threads this project starts show up here.")
         .frame(maxWidth: .infinity)
         .padding(.top, WeaveSpacing.s8)
     }

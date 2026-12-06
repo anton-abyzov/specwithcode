@@ -295,7 +295,7 @@ function EnvironmentNotifications({
   // when it is delivered, so a change in the project menu applies at once.
   const projects = useProjects();
   const levels = useRef(new Map<ProjectId, ProjectNotificationLevel>());
-  // Percy's threads are topics, so its alerts say topic.
+  // Persi's threads are topics, so its alerts say topic.
   const assistantIds = useRef(new Set<ProjectId>());
   // A coordinator under a custom id still has workers that ask the person.
   const coordinatorIds = useRef(new Map<ProjectId, string>());

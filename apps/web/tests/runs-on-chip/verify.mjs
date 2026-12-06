@@ -3,7 +3,7 @@
 // Always headless. Playwright comes from STUDIO_PLAYWRIGHT_MODULE, else apps/server's
 // playwright-core; STUDIO_CHROMIUM_EXECUTABLE picks a browser binary.
 // Shoots every "Runs on" chip, light and dark, below and above the 640 px breakpoint, and
-// checks that the plain chip (no machine menu, as Percy's) has the same shape as the
+// checks that the plain chip (no machine menu, as Persi's) has the same shape as the
 // coordinator's menu chip: height, padding, corners, type, border and gap. `--before`
 // records the old shape instead: the plain chip had square corners and no padding.
 import assert from "node:assert/strict";
@@ -124,7 +124,12 @@ for (const theme of ["light", "dark"]) {
     const last = await rows.last().boundingBox();
     await page.screenshot({
       path: crop,
-      clip: { x: 0, y: first.y - 6, width: Math.min(width, 520), height: last.y + last.height - first.y + 12 },
+      clip: {
+        x: 0,
+        y: first.y - 6,
+        width: Math.min(width, 520),
+        height: last.y + last.height - first.y + 12,
+      },
     });
     results.push({ theme, width, file, crop, styles });
     await page.close();
@@ -154,14 +159,8 @@ for (const { theme, width, styles } of results) {
       continue;
     }
     for (const key of SHAPE)
-      check(
-        plain[key] === menu[key],
-        `${at}: ${key} plain ${plain[key]} vs menu ${menu[key]}`,
-      );
-    check(
-      plain.borderTopLeftRadius !== "0px",
-      `${at}: the plain chip still has square corners`,
-    );
+      check(plain[key] === menu[key], `${at}: ${key} plain ${plain[key]} vs menu ${menu[key]}`);
+    check(plain.borderTopLeftRadius !== "0px", `${at}: the plain chip still has square corners`);
     if (color === "none") {
       // No machine color: no box, as the menu chip's ghost button.
       check(

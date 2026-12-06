@@ -53,7 +53,7 @@ import com.specwithcode.sync.AppEngine
 import com.specwithcode.sync.AppState
 import com.specwithcode.sync.ProjectKind
 
-/** Name, goal, instructions, coordinator model and pause for a project or Percy, saved on its machine. */
+/** Name, goal, instructions, coordinator model and pause for a project or Persi, saved on its machine. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProjectSettingsScreen(

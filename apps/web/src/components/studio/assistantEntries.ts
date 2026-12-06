@@ -80,7 +80,7 @@ export function collapseLinkedAssistantGroups<G extends AssistantGroup>(groups: 
 }
 
 /**
- * The assistants the sidebar's Percy block lists: in use, automated and archived ones
+ * The assistants the sidebar's Persi block lists: in use, automated and archived ones
  * alike, since an assistant is never listed under Automated or Archived.
  */
 export function assistantGroupsOf<G extends AssistantGroup>(partition: {
@@ -111,13 +111,13 @@ export function sortAssistantGroups<G extends AssistantGroup>(
   return groups.toSorted((left, right) => rank(left) - rank(right));
 }
 
-/** Said on the row of an assistant that is not part of the linked Percy (1448 AC-21). */
+/** Said on the row of an assistant that is not part of the linked Persi (1448 AC-21). */
 export const ASSISTANT_NOT_JOINED_HINT = "not joined";
 
 /**
- * A row's hint. The linked Percy names no machine: it is one assistant, and
+ * A row's hint. The linked Persi names no machine: it is one assistant, and
  * its chats carry the machine tag instead (1448 AC-11). An assistant listed
- * beside it says "not joined"; with no linked Percy, a row names its machine
+ * beside it says "not joined"; with no linked Persi, a row names its machine
  * once there is more than one, and a duplicate says "extra".
  */
 export function assistantGroupHint(
@@ -139,8 +139,8 @@ export function assistantGroupHint(
 }
 
 /**
- * The name an assistant's row shows in place of its own: "Percy on Laptop"
- * for one that is not joined while a linked Percy is listed, so the two rows
+ * The name an assistant's row shows in place of its own: "Persi on Laptop"
+ * for one that is not joined while a linked Persi is listed, so the two rows
  * never read alike (1448 AC-21). Undefined keeps the row's own name.
  */
 export function assistantRowLabel(
@@ -158,7 +158,7 @@ export function assistantRowLabel(
 }
 
 /**
- * The seat a linked Percy's page opens: this window's own machine's, so a new
+ * The seat a linked Persi's page opens: this window's own machine's, so a new
  * chat starts where the person sits (1448 AC-20). Undefined for an assistant
  * that is not linked, or with no seat here: the page then opens as any project.
  */
@@ -173,9 +173,9 @@ export function ownSeatOfLinkedAssistant<M extends AssistantMember>(
 }
 
 /**
- * Where a linked Percy's sidebar row returns to. A remembered destination on a
+ * Where a linked Persi's sidebar row returns to. A remembered destination on a
  * machine this window has not loaded (M5, after this window lost its Connect
- * sign-in) would reopen "Percy on M5 cannot be opened from this window" on
+ * sign-in) would reopen "Persi on M5 cannot be opened from this window" on
  * every click; the row opens this window's own seat instead (1448 AC-20).
  * Any other destination, and every other project, is kept as it is.
  */

@@ -1,5 +1,5 @@
 /**
- * What this machine learned about the other machines of its Percy (1448
+ * What this machine learned about the other machines of its Persi (1448
  * T-14), in memory: each one's state for `status`, the members a linked
  * member lists (so this seat can accept them as vouched for), and the grants
  * this machine holds that a peer refused (so the pair's driver flips to the

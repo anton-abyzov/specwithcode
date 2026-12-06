@@ -2967,7 +2967,7 @@ interface SidebarProjectsContentProps {
   suppressProjectClickForContextMenuRef: React.RefObject<boolean>;
   attachProjectListAutoAnimateRef: (node: HTMLElement | null) => void;
   projectsLength: number;
-  /** Percy's own links above the Projects list. */
+  /** Persi's own links above the Projects list. */
   assistantLinks: readonly LegacySidebarAssistantLink[];
 }
 

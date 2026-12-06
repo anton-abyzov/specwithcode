@@ -4,7 +4,7 @@ import Testing
 
 @Suite struct VoiceTextTests {
   @Test func productWordsAreSpelledRight() {
-    #expect(HeardText.corrected("ask percy to open a work tree in spec weave") == "ask Percy to open a worktree in SpecWeave")
+    #expect(HeardText.corrected("ask percy to open a work tree in spec weave") == "ask Persi to open a worktree in SpecWeave")
     #expect(HeardText.corrected("Spec with code and spec wave use two work trees") == "SpecWithCode and SpecWeave use two worktrees")
     #expect(HeardText.corrected("run ultra code with codex over mcp on git hub") == "run Ultracode with Codex over MCP on GitHub")
   }
@@ -22,7 +22,7 @@ import Testing
   }
 
   @Test func russianPassesThroughWithProductWordsFixed() {
-    #expect(HeardText.corrected("спроси percy что с spec weave") == "спроси Percy что с SpecWeave")
+    #expect(HeardText.corrected("спроси percy что с spec weave") == "спроси Persi что с SpecWeave")
   }
 
   @Test func namesWithRegexCharactersAreSafe() {
@@ -73,7 +73,7 @@ import Testing
   }
 
   @Test func russianNamesAreSpelledAsTheAppSpellsThem() {
-    #expect(HeardText.corrected("спроси у перси про спеквив и спек виз код") == "спроси у Percy про SpecWeave и SpecWithCode")
+    #expect(HeardText.corrected("спроси у перси про спеквив и спек виз код") == "спроси у Persi про SpecWeave и SpecWithCode")
   }
 
   @Test func aLinkInARussianReplyIsNamedInRussian() {
@@ -83,8 +83,8 @@ import Testing
   @Test func codeTablesAndNamesDoNotMakeARussianReplyEnglish() {
     #expect(SpokenText.forListening("Готово: https://example.com/a\n(code block)") == "Готово: ссылка. Остальное на iPhone.")
     #expect(SpokenText.forListening("Готово.\n| Project | State |\n|---|---|\n| SpecWeave | green |") == "Готово. Остальное на iPhone.")
-    #expect(SpokenText.listeningNote(for: "Спроси Percy про SpecWithCode").hasPrefix("(Сказано"))
-    #expect(SpokenText.listeningNote(for: "Ask Percy about the word привет") == SpokenText.listeningNote)
+    #expect(SpokenText.listeningNote(for: "Спроси Persi про SpecWithCode").hasPrefix("(Сказано"))
+    #expect(SpokenText.listeningNote(for: "Ask Persi about the word привет") == SpokenText.listeningNote)
     #expect(SpokenText.forListening("Done. The label says Привет мир.\n(code block)") == "Done. The label says Привет мир. The rest is on your iPhone.")
   }
 }

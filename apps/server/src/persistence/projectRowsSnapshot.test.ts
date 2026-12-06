@@ -30,7 +30,7 @@ const withHeldDatabase = async (run: (dbPath: string, directory: string) => Prom
     `);
     holder
       .prepare("INSERT INTO projection_projects VALUES (?, ?, ?)")
-      .run(PERCY, "Percy", '{"revision":3}');
+      .run(PERCY, "Persi", '{"revision":3}');
     holder.prepare("INSERT INTO projection_projects VALUES (?, ?, ?)").run("work", "Work", "{}");
     const memory = holder.prepare("INSERT INTO project_memory VALUES (?, ?, ?)");
     memory.run(PERCY, "people.md", "Elena");
@@ -38,7 +38,7 @@ const withHeldDatabase = async (run: (dbPath: string, directory: string) => Prom
     // Text with an embedded NUL must survive byte for byte.
     memory.run(PERCY, "nul.md", "before\u0000after");
     holder.exec("BEGIN");
-    // Plenty of another project's data, so the database is far larger than Percy's rows.
+    // Plenty of another project's data, so the database is far larger than Persi's rows.
     for (let i = 0; i < 2000; i++) memory.run("work", `file-${i}.md`, "x".repeat(2000));
     holder.exec("COMMIT");
     holder

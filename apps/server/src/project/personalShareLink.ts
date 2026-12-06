@@ -1,5 +1,5 @@
 /**
- * The writes a seat makes when the one Percy links itself (1448 D-15, D-16,
+ * The writes a seat makes when the one Persi links itself (1448 D-15, D-16,
  * T-14): what it shares, the one-time copies of a join series, the joining
  * seat's merge and link, the starter's first link, a member admitting a new
  * seat and a member taking the seats another member admitted.
@@ -62,7 +62,7 @@ export class PersonalShareLinkError extends Schema.TaggedError<PersonalShareLink
   override get message(): string {
     switch (this.stage) {
       case "read":
-        return "Could not read this machine's Percy.";
+        return "Could not read this machine's Persi.";
       case "snapshot": {
         // The copy's own reason (such as the space it needs) is what the owner can act on.
         const detail =
@@ -80,7 +80,7 @@ export class PersonalShareLinkError extends Schema.TaggedError<PersonalShareLink
       case "write":
         return "Could not write the link on this machine; it tries again.";
       case "switched_off":
-        return "Percy was turned off on this machine while it linked; nothing was linked.";
+        return "Persi was turned off on this machine while it linked; nothing was linked.";
     }
   }
 }
@@ -190,8 +190,8 @@ const reload = (services: ShareLinkServices, project: Project) =>
   );
 
 /**
- * The copies of one join series, saved once (D-16, AC-13): the Percy
- * project's database rows (1505), then the Percy restore point. Skipped when a before-link point
+ * The copies of one join series, saved once (D-16, AC-13): the Persi
+ * project's database rows (1505), then the Persi restore point. Skipped when a before-link point
  * was saved since the series began, so a peer that fails every minute never
  * makes a copy every minute and a retry never shadows the pristine point. The
  * database copy is keyed by the series, so a retry after the copy and before

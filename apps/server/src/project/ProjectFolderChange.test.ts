@@ -429,7 +429,7 @@ it.layer(NodeServices.layer)("ProjectFolderService", (it) => {
         scenario.projects.set(
           projectId,
           projectFixture(projectId, {
-            title: "Percy",
+            title: "Persi",
             workspaceRoot: stub,
             workspaceSettings: { ...DEFAULT_PROJECT_WORKSPACE_SETTINGS, kind: "personal" } as never,
           }),

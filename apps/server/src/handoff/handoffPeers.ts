@@ -729,7 +729,7 @@ export const make = Effect.gen(function* () {
           needsUpdate: true,
         });
       }
-      // A machine from before the shared Percy has no such path (1448 AC-17: older version).
+      // A machine from before the shared Persi has no such path (1448 AC-17: older version).
       if (
         answer.status === 404 &&
         path === "personal-share" &&
@@ -740,7 +740,7 @@ export const make = Effect.gen(function* () {
       ) {
         return yield* new HandoffPeerError({
           code: "invalid",
-          message: `Needs update: ${target.label} runs a SpecWithCode from before the shared Percy. Update SpecWithCode on ${target.label}.`,
+          message: `Needs update: ${target.label} runs a SpecWithCode from before the shared Persi. Update SpecWithCode on ${target.label}.`,
           check: "version",
           uncertain: false,
           needsUpdate: true,

@@ -110,7 +110,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
 };
 
 const SETTINGS_AREA_ICONS: Readonly<Record<string, ComponentType<{ className?: string }>>> = {
-  Percy: SparklesIcon,
+  Persi: SparklesIcon,
   Machines: LaptopIcon,
   Agents: BotIcon,
   Projects: PanelsTopLeftIcon,

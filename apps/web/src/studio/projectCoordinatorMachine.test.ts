@@ -278,8 +278,8 @@ describe("unloadedMachineRef", () => {
     expect(unloadedMachineRef([withRefs], "env-minis:proj-minis")).toEqual(minis);
   });
 
-  it("opens the window's own Percy seat before a saved machine this window cannot reach (1448 AC-20)", () => {
-    // m4's window, Percy last viewed on a machine it no longer reaches (M5 while signed out).
+  it("opens the window's own Persi seat before a saved machine this window cannot reach (1448 AC-20)", () => {
+    // m4's window, Persi last viewed on a machine it no longer reaches (M5 while signed out).
     const key = pageMachineKey({
       routeCheckout: null,
       ownSeatKey: "env-m4:proj-a",

@@ -30,14 +30,14 @@ describe("shareStartPlan (1448 D-15)", () => {
     expect(
       shareStartPlan({
         ownEnvironmentId: "studio",
-        seats: [seat("studio", "Percy", 3), seat("laptop", "Percy", 9, true)],
+        seats: [seat("studio", "Persi", 3), seat("laptop", "Persi", 9, true)],
       }),
     ).toEqual({ kind: "join" });
   });
 
   it("starts from the only assistant, or makes the first one here", () => {
     expect(
-      shareStartPlan({ ownEnvironmentId: "studio", seats: [seat("laptop", "Percy", 2)] }),
+      shareStartPlan({ ownEnvironmentId: "studio", seats: [seat("laptop", "Persi", 2)] }),
     ).toEqual({ kind: "single", environmentId: "laptop" });
     expect(shareStartPlan({ ownEnvironmentId: "studio", seats: [] })).toEqual({
       kind: "new",
@@ -48,12 +48,12 @@ describe("shareStartPlan (1448 D-15)", () => {
   it("leads with the most memory files; this machine wins a tie", () => {
     const plan = shareStartPlan({
       ownEnvironmentId: "studio",
-      seats: [seat("laptop", "Percy", 5), seat("studio", "Percy", 5), seat("tower", "Percy", null)],
+      seats: [seat("laptop", "Persi", 5), seat("studio", "Persi", 5), seat("tower", "Persi", null)],
     });
     expect(plan).toMatchObject({
       kind: "choose",
       defaultEnvironmentId: "studio",
-      defaultName: "Percy",
+      defaultName: "Persi",
     });
     expect(
       shareStartPlan({
@@ -67,19 +67,19 @@ describe("shareStartPlan (1448 D-15)", () => {
     expect(
       shareStartPlan({
         ownEnvironmentId: "studio",
-        seats: [seat("studio", "Percy", 1), seat("laptop", "Percy", 3), seat("tower", "Percy", 9)],
+        seats: [seat("studio", "Persi", 1), seat("laptop", "Persi", 3), seat("tower", "Persi", 9)],
         writable: new Set(["laptop"]),
       }),
     ).toMatchObject({ kind: "choose", defaultEnvironmentId: "laptop" });
   });
 
-  it("names the link Percy when the assistants' names differ", () => {
+  it("names the link Persi when the assistants' names differ", () => {
     expect(
       shareStartPlan({
         ownEnvironmentId: "studio",
-        seats: [seat("studio", "Percy", 1), seat("laptop", "PercyLaptop", 1)],
+        seats: [seat("studio", "Persi", 1), seat("laptop", "PercyLaptop", 1)],
       }),
-    ).toMatchObject({ defaultName: "Percy" });
+    ).toMatchObject({ defaultName: "Persi" });
   });
 });
 
@@ -92,7 +92,7 @@ describe("shareConfirmCalls (1448 D-12)", () => {
         writable: new Set(["laptop"]),
         remoteMachines: new Map([["laptop", []]]),
         startEnvironmentId: "laptop",
-        name: " Percy ",
+        name: " Persi ",
       }),
     ).toEqual({
       calls: [
@@ -102,7 +102,7 @@ describe("shareConfirmCalls (1448 D-12)", () => {
         },
         {
           environmentId: "laptop",
-          input: { enabled: true, machines: ["studio", "tower"], start: true, name: "Percy" },
+          input: { enabled: true, machines: ["studio", "tower"], start: true, name: "Persi" },
         },
       ],
       manual: ["tower"],
@@ -206,7 +206,7 @@ describe("the machines table", () => {
       connectLinked: true,
       linkId: "logical:percy:fixture",
       projectId: null,
-      assistantName: "Percy",
+      assistantName: "Persi",
       linked: true,
       members: [],
       routineOwner: true,

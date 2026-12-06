@@ -111,7 +111,7 @@ export function routeRefusalMessage(
     case "transferred":
       return `${names.target}'s coordinator moved to another machine; route the work there.`;
     case "assistant_off":
-      return `${names.target} is switched off for ${names.assistant}: the user turned off "Percy can read and send work here" in that project's settings, or marked it a shared or work project. Only they can turn it on; tell them, and do not start its work elsewhere.`;
+      return `${names.target} is switched off for ${names.assistant}: the user turned off "Persi can read and send work here" in that project's settings, or marked it a shared or work project. Only they can turn it on; tell them, and do not start its work elsewhere.`;
     case "outside_folders":
       return `${names.target}'s folder is outside ${names.assistant}'s approved folders, so ${names.assistant} cannot hand it work. The user can add that folder under ${names.assistant}'s project settings > Environment; do not ask for or add it yourself, and do not start its work in another project.`;
   }

@@ -20,7 +20,7 @@ Capture's shortcut and this one go through one registry (`apps/desktop/src/quick
 
 **Send to** has two values.
 
-- **Percy**, the personal assistant, when this machine has one. Percy remembers you and your work.
+- **Persi**, the personal assistant, when this machine has one. Persi remembers you and your work.
 - **Plain chat**: a chat with no memory and no project.
 
 The window never creates or joins a personal assistant. Without one on the chosen machine it sends to a plain chat and says so on the chip. Conversations started here are ordinary threads: "Open in SpecWithCode" shows the same one in the main window, with everything the window has.

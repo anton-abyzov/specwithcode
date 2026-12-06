@@ -32,7 +32,7 @@ import Testing
     #expect(WatchSnapshot(machinesTotal: 2).emptyReason == "Your computers are offline.")
     #expect(WatchSnapshot(machinesOnline: 1, machinesTotal: 1).emptyReason == "No project to talk to yet.")
     #expect(WatchSnapshot(isLoading: true).emptyReason == "Loading from iPhone…")
-    let percy = WatchCoordinator(target: WatchTarget(kind: .aide, environmentId: "e", itemId: "p"), title: "Percy", machine: "M5", online: true)
+    let percy = WatchCoordinator(target: WatchTarget(kind: .aide, environmentId: "e", itemId: "p"), title: "Persi", machine: "M5", online: true)
     #expect(WatchSnapshot(machinesOnline: 1, machinesTotal: 1, coordinators: [percy]).emptyReason == nil)
   }
 

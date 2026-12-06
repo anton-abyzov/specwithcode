@@ -65,7 +65,7 @@ final class SessionController {
 
   var environmentId: String { target.environmentId }
 
-  /// Percy or a project: the session shows a coordinator thread.
+  /// Persi or a project: the session shows a coordinator thread.
   var isCoordinator: Bool {
     if case .thread = target { return false }
     return true

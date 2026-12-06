@@ -624,7 +624,7 @@ export function GoogleAccountSettingsPanel() {
         <div className="flex flex-col gap-1 px-3 py-3 text-muted-foreground text-sm sm:px-4">
           <p>
             {tx(
-              "Choose which Google capabilities this machine may ask for, then decide whether Percy, your projects, or other machines may use them.",
+              "Choose which Google capabilities this machine may ask for, then decide whether Persi, your projects, or other machines may use them.",
             )}
           </p>
           {teamRulesLock ? <TeamRulesLockNote lock={teamRulesLock} /> : null}
@@ -1026,7 +1026,7 @@ export function GoogleAccountSettingsPanel() {
                       className="rounded-lg border border-warning/35 bg-warning/8 px-3 py-2 text-xs text-foreground"
                     >
                       {tx(
-                        "Not granted in Google yet: {value}. Approve it in Google below before turning it on for Percy or projects.",
+                        "Not granted in Google yet: {value}. Approve it in Google below before turning it on for Persi or projects.",
                         { value: listServices(pendingGrants, accountScopeSet) },
                       )}
                     </div>
@@ -1241,7 +1241,7 @@ export function GoogleAccountSettingsPanel() {
             archivedProjects.length === 0 ? (
               <p className="px-3 pb-4 text-muted-foreground text-sm sm:px-4">
                 {assistants.length > 0
-                  ? tx("No projects yet. Percy above can already use this account.")
+                  ? tx("No projects yet. Persi above can already use this account.")
                   : tx("No projects yet. Add one to let its agents read this account.")}
               </p>
             ) : (
