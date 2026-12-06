@@ -1,0 +1,69 @@
+import Foundation
+import SWCSync
+import SWCWatchCore
+
+/// How a voice turn reaches Percy: say words under an id, and follow Percy's chat.
+@MainActor
+public protocol PercyVoiceLink: AnyObject {
+  /// Called with each new picture of Percy's chat.
+  var onConversation: ((WatchConversation) -> Void)? { get set }
+  /// Opens Percy's chat; nil when Percy is off or not on this phone.
+  func open() async -> WatchConversation?
+  /// Sends the words once under `utterance`, also when said again after a lost answer.
+  func say(_ words: String, utterance: String) async -> WatchReply
+  func close()
+}
+
+/// A note for Percy, added to words said by voice on the phone or in the car,
+/// so the answer is short enough to listen to.
+public enum PhoneVoiceNote {
+  public static let english = "(Sent by voice from iPhone. Answer in two or three short sentences that work read aloud.)"
+  public static let russian = "(Сказано голосом с iPhone. Ответь двумя-тремя короткими фразами, которые удобно слушать.)"
+
+  public static func note(for words: String) -> String {
+    let letters = words.unicodeScalars.filter { CharacterSet.letters.contains($0) }
+    let cyrillic = letters.filter { (0x0400...0x04FF).contains($0.value) }.count
+    return cyrillic * 2 > letters.count ? russian : english
+  }
+}
+
+/// The phone's own link to Percy, through a `WatchBridge` of its own over the
+/// model this phone already keeps. The bridge counts as one more viewer of
+/// Percy's chat, so it never closes the chat for the watch or a screen.
+@MainActor
+public final class BridgePercyLink: PercyVoiceLink {
+  public var onConversation: ((WatchConversation) -> Void)?
+  private let bridge: WatchBridge
+  private var target: WatchTarget?
+
+  public init(model: AppModel) {
+    bridge = WatchBridge(model: model)
+    bridge.onPush = { [weak self] push in
+      if case let .conversation(chat) = push, chat.target == self?.target { self?.onConversation?(chat) }
+    }
+  }
+
+  /// Words a recognizer should know.
+  public func hints() -> [String] { bridge.listeningHints() }
+
+  public func open() async -> WatchConversation? {
+    guard let percy = bridge.snapshot().coordinators.first(where: { $0.target.kind == .aide })?.target else { return nil }
+    target = percy
+    bridge.start()
+    let reply = await bridge.handle(.open(percy))
+    return reply.ok ? reply.conversation : nil
+  }
+
+  public func say(_ words: String, utterance: String) async -> WatchReply {
+    guard let target else { return .refused("Turn on Percy in SpecWithCode first.") }
+    let trimmed = words.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return .refused("Nothing to send.") }
+    let text = trimmed + "\n\n" + PhoneVoiceNote.note(for: trimmed)
+    return await bridge.handle(.say(text: text, to: target, spoken: false, id: utterance))
+  }
+
+  public func close() {
+    if let target { Task { _ = await bridge.handle(.close(target)) } }
+    target = nil
+  }
+}
