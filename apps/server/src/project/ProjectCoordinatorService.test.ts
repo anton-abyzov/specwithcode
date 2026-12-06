@@ -1032,6 +1032,32 @@ it.effect("sends through a ready provider that never reports its sign-in", () =>
   }),
 );
 
+// Increment 1681: one press is one message, whatever the window sends again.
+it.effect("delivers a repeated command once, one after another or at the same time", () =>
+  Effect.gen(function* () {
+    const f = fixture();
+    yield* Effect.gen(function* () {
+      const service = yield* Coordinator.ProjectCoordinatorService;
+      const message = { projectId: id, commandId, prompt: "Install it on the watch." };
+      yield* service.send(message);
+      // A retry after a lost answer.
+      yield* service.send(message);
+      expect(f.sends).toHaveLength(1);
+      // A double press that reached the host twice in the same moment.
+      const twice = { ...message, commandId: CommandId.make("pressed-twice") };
+      yield* Effect.all([service.send(twice), service.send(twice)], { concurrency: "unbounded" });
+      expect(f.sends).toHaveLength(2);
+      expect(f.sends.map((sent) => sent.messageId)).toEqual([
+        `coordinator-send:${id}:${commandId}`,
+        `coordinator-send:${id}:pressed-twice`,
+      ]);
+      // The same words under a new command are a new message: a person may repeat themselves.
+      yield* service.send({ ...message, commandId: CommandId.make("said-again") });
+      expect(f.sends).toHaveLength(3);
+    }).pipe(Effect.provide(Coordinator.layer.pipe(Layer.provideMerge(f.dependencies))));
+  }),
+);
+
 it.effect("checks an existing coordinator again when its provider is signed out", () =>
   Effect.gen(function* () {
     const f = fixture();

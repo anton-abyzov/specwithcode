@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { ComposerFileAttachment, ComposerImageAttachment } from "../composerDraftStore";
+import { remainderAfterSent } from "../lib/sendIdentity";
 
 export type CoordinatorComposerAttachment = ComposerImageAttachment | ComposerFileAttachment;
 export interface CoordinatorPreparingImage {
@@ -54,8 +55,16 @@ function createComposer() {
       update("preparing", value),
     setProblem: (value: Update<string | null>) => update("problem", value),
     setSubmitting: (value: boolean) => update("submitting", value),
-    clearSentPrompt: (revision: number) => {
-      if (state.promptRevision === revision) update("prompt", "");
+    /**
+     * The send of `sent` was confirmed: it leaves the box. What the box gained
+     * after it during the send stays; a box that no longer starts with it is
+     * another draft and is left alone.
+     */
+    clearSentPrompt: (revision: number, sent?: string) => {
+      if (state.promptRevision === revision) return update("prompt", "");
+      if (sent === undefined) return;
+      const rest = remainderAfterSent(state.prompt, sent);
+      if (rest !== null) update("prompt", rest);
     },
     /** Uploads already offered to the host cannot be withdrawn while its answer is pending. */
     outgoing: new Set<string>(),

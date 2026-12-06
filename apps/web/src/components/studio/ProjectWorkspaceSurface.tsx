@@ -23,6 +23,7 @@ import { useProjectCoordinatorDraft } from "../../studio/projectCoordinatorDraft
 import { getProjectCoordinatorComposer } from "../../studio/projectCoordinatorComposer";
 import { noteReaderScrollAround } from "../../lib/readerScroll";
 import { settleAfter, settleCaught } from "../../lib/settle";
+import { outgoingText } from "../../lib/sendIdentity";
 import { CoordinatorComposer } from "./CoordinatorComposer";
 import { CoordinatorQuestionCard, focusCoordinatorPrompt } from "./CoordinatorQuestionCard";
 import { useCoordinatorQuestion } from "./useCoordinatorQuestion";
@@ -1243,7 +1244,9 @@ export function ProjectWorkspaceSurface({
       setSending(true);
       setError(null);
       setNotice(null);
-      const keyParts = [project.id, text, sourceThreadId ?? null, attachments ?? []];
+      // Whitespace after the message is not part of its identity: an unconfirmed send
+      // pressed again with one more space is the same command, never a second message.
+      const keyParts = [project.id, outgoingText(text), sourceThreadId ?? null, attachments ?? []];
       const lastOrdinalAtSend = latestOrdinal(latestCoordinatorRuns.current);
       const failedRunIdAtSend = latestFailedRunId.current;
       await settleAfter(

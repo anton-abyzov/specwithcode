@@ -8,6 +8,8 @@ import {
 } from "@specweave-studio/contracts";
 import * as Schema from "effect/Schema";
 
+import { outgoingText, remainderAfterSent } from "../lib/sendIdentity";
+
 /** Where in the opened thread to land, such as a quoted passage. */
 export interface ProjectThreadOpenOptions {
   readonly hash?: string;
@@ -88,8 +90,10 @@ export async function routeProjectComposerSend(
   try {
     const attachments = await input.prepareAttachments?.();
     if (!input.prompt.trim() && !attachments?.length) return true;
-    if (attachments?.length) await routing.send(input.prompt, attachments);
-    else await routing.send(input.prompt);
+    // Whitespace after the message is not part of it (see `lib/sendIdentity.ts`).
+    const text = outgoingText(input.prompt);
+    if (attachments?.length) await routing.send(text, attachments);
+    else await routing.send(text);
     input.clear();
   } catch (error) {
     input.reportError(
@@ -220,13 +224,18 @@ export async function sendProjectComposerDraft(input: {
       const current = useComposerDraftStore.getState().getComposerDraft(input.draftTarget);
       const currentIds = current ? [...current.images, ...current.files].map((a) => a.id) : [];
       if (
-        input.promptRef.current !== prompt ||
         hasContext(current) ||
         JSON.stringify(currentIds) !== JSON.stringify(attachments.map((a) => a.id))
       )
         return;
-      input.promptRef.current = "";
+      // The thread composer stays editable while this runs. The sent text leaves the
+      // box even so, and what was typed after it stays: left whole, the next press
+      // would send the same message again.
+      const rest = remainderAfterSent(input.promptRef.current, prompt);
+      if (rest === null) return;
+      input.promptRef.current = rest;
       useComposerDraftStore.getState().clearComposerContent(input.draftTarget);
+      if (rest) useComposerDraftStore.getState().setPrompt(input.draftTarget, rest);
       releaseDraftAttachments(attachments);
       input.resetCursor();
     },
