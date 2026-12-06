@@ -6,6 +6,7 @@ import {
 } from "@specweave-studio/contracts";
 import { ChromeIcon } from "lucide-react";
 
+import { isThisMachineTarget } from "../connection/desktopLocal";
 import { useClientSettings } from "../hooks/useSettings";
 import { useEnvironment, usePrimaryEnvironmentId } from "../state/environments";
 import { useEnvironmentQuery } from "../state/query";
@@ -53,7 +54,10 @@ export function usePendingChromePeerCount(): number {
 
 export function ChromePeerNotifications() {
   const environmentId = usePrimaryEnvironmentId();
-  return environmentId ? (
+  // A cached pending request can arrive before the parent toast provider subscribes.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  return mounted && environmentId ? (
     <ChromePeerNotificationsEnvironment key={environmentId} environmentId={environmentId} />
   ) : null;
 }
@@ -66,10 +70,9 @@ function ChromePeerNotificationsEnvironment({
   const environment = useEnvironment(environmentId);
   const connected = environment?.connection.phase === "connected";
   const permitted = useEnvironmentScope(environmentId, AuthAccessWriteScope);
+  const canQuery = permitted && connected && isThisMachineTarget(environment?.entry);
   const query = useEnvironmentQuery(
-    permitted && connected
-      ? projectWorkspace.browserExtensionStatus({ environmentId, input: {} })
-      : null,
+    canQuery ? projectWorkspace.browserExtensionStatus({ environmentId, input: {} }) : null,
   );
   const answerPeer = useAtomCommand(projectWorkspace.browserExtensionPeer);
   const identityOf = useMachineIdentities();
@@ -94,22 +97,30 @@ function ChromePeerNotificationsEnvironment({
   }, []);
 
   useEffect(() => {
-    if (notificationOwner) return;
-    for (const toastId of toastIds.current.values()) toastManager.close(toastId);
-    toastIds.current.clear();
-    for (const notification of browserNotifications.current.values()) notification.close();
-    browserNotifications.current.clear();
-    raised.current.clear();
-  }, [notificationOwner]);
+    if (!notificationOwner) return;
+    return () => {
+      for (const id of raised.current) {
+        void window.desktopBridge
+          ?.closeThreadNotification?.(`chrome-peer:${environmentId}:${id}`)
+          .catch(() => undefined);
+      }
+      for (const toastId of toastIds.current.values()) toastManager.close(toastId);
+      toastIds.current.clear();
+      for (const notification of browserNotifications.current.values()) notification.close();
+      browserNotifications.current.clear();
+      raised.current.clear();
+    };
+  }, [environmentId, notificationOwner]);
 
   useEffect(() => {
     setCount(environmentId, pending.length);
   }, [environmentId, pending.length]);
 
   useEffect(() => {
+    if (!canQuery) return;
     const timer = setInterval(() => query.refresh(), POLL_MS);
     return () => clearInterval(timer);
-  }, [query.refresh]);
+  }, [canQuery, query.refresh]);
 
   useEffect(() => {
     const active = new Set(pending.map((peer) => peer.id));
@@ -121,17 +132,14 @@ function ChromePeerNotificationsEnvironment({
       raised.current.delete(id);
       browserNotifications.current.get(id)?.close();
       browserNotifications.current.delete(id);
-      void window.desktopBridge?.closeThreadNotification?.(
-        `chrome-peer:${environmentId}:${id}`,
-      );
+      void window.desktopBridge?.closeThreadNotification?.(`chrome-peer:${environmentId}:${id}`);
     }
   }, [environmentId, pending]);
 
   useEffect(() => {
     if (!notificationOwner) return;
     const raiseToast = inAppNotificationsEnabled || inputNeededAlertsEnabled;
-    const raiseSystem =
-      inputNeededAlertsEnabled || hasDesktopNotifications(notificationMode);
+    const raiseSystem = inputNeededAlertsEnabled || hasDesktopNotifications(notificationMode);
     if (!raiseToast && !raiseSystem) return;
     for (const peer of pending) {
       if (raised.current.has(peer.id)) continue;
@@ -139,7 +147,7 @@ function ChromePeerNotificationsEnvironment({
       const machine = peer.environmentId
         ? identityOf(peer.environmentId, peer.machine).name
         : peer.machine;
-      const title = "Chrome access needs an answer";
+      const title = "Input needed for Chrome access";
       const body = chromePeerNotificationText(machine, ownerName);
       const answer = (allow: boolean) => {
         if (!permitted) return;
@@ -166,9 +174,8 @@ function ChromePeerNotificationsEnvironment({
           },
           data: {
             hideCopyButton: true,
-            leadingIcon: (
-              <ChromeIcon aria-hidden className="size-4 text-warning-foreground" />
-            ),
+            requiresAnswer: true,
+            leadingIcon: <ChromeIcon aria-hidden className="size-4 text-warning-foreground" />,
             additionalActions: [
               {
                 id: "decline",
@@ -183,14 +190,22 @@ function ChromePeerNotificationsEnvironment({
         });
         toastIds.current.set(peer.id, toastId);
       }
-      if (
-        raiseSystem &&
-        notificationsConnected() &&
-        typeof Notification !== "undefined" &&
-        Notification.permission === "granted"
-      ) {
+      if (!raiseSystem || !notificationsConnected()) continue;
+      const tag = `chrome-peer:${environmentId}:${peer.id}`;
+      if (window.desktopBridge?.showThreadNotification) {
+        void window.desktopBridge
+          .showThreadNotification({
+            tag,
+            title,
+            body,
+            target: { environmentId: "chrome-peer-settings", threadId: "chrome-peer-settings" },
+          })
+          .catch(() => false);
+        continue;
+      }
+      if (typeof Notification !== "undefined" && Notification.permission === "granted") {
         try {
-          const notification = new Notification(title, { body, tag: `chrome-peer:${environmentId}:${peer.id}` });
+          const notification = new Notification(title, { body, tag });
           browserNotifications.current.set(peer.id, notification);
           notification.onclick = () => {
             notification.close();
@@ -213,16 +228,7 @@ function ChromePeerNotificationsEnvironment({
     query.refresh,
   ]);
 
-  useEffect(
-    () => () => {
-      setCount(environmentId, 0);
-      for (const toastId of toastIds.current.values()) toastManager.close(toastId);
-      toastIds.current.clear();
-      for (const notification of browserNotifications.current.values()) notification.close();
-      browserNotifications.current.clear();
-    },
-    [environmentId],
-  );
+  useEffect(() => () => setCount(environmentId, 0), [environmentId]);
 
   return null;
 }
