@@ -9,7 +9,7 @@ import {
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 
 import { compareByActivity } from "./shellModel";
-import { isNestedSubagentThread } from "./threadSubagents";
+import { isNestedSubagentThread, subagentHostThread } from "./threadSubagents";
 
 /** A thread under Needs you, given in the sidebar's own order. */
 export interface NeedsYouCandidate {
@@ -134,7 +134,12 @@ export function currentNeedsYouKey(input: {
 }
 
 export interface WaitingThread extends NeedsYouCandidate {
+  /** The thread the shortcut opens. */
   readonly thread: EnvironmentThreadShell;
+  /** The thread the item is listed as: the host a nested subagent is shown inside, else `thread`. */
+  readonly host: EnvironmentThreadShell;
+  /** Every thread key this item stands for: the host and the nested subagents folded into it. */
+  readonly aliases: readonly string[];
 }
 
 const threadKey = (thread: { readonly environmentId: string; readonly id: string }) =>
@@ -161,19 +166,61 @@ export function needsYouThreads(input: {
     if (same) same.push(thread);
     else byEnvironmentThread.set(threadKey(thread), [thread]);
   }
-  return input.threads
+  const groups = new Map<
+    string,
+    {
+      since: number | null;
+      host: EnvironmentThreadShell;
+      open: EnvironmentThreadShell;
+      aliases: string[];
+    }
+  >();
+  const ordered = input.threads
     .filter((thread) => !input.hiddenMemberKeys.has(`${thread.environmentId}:${thread.projectId}`))
-    .toSorted(compareByActivity)
-    .flatMap((thread) => {
-      const coordinatorThreadId =
-        input.coordinators.get(`${thread.environmentId}:${thread.projectId}`) ?? null;
-      const { waiting, since } = needsYouWaitingSince(thread, {
-        ...threadLineageContext(thread, byEnvironmentThread, coordinatorThreadId),
-        hostOffline: input.unreachable.has(thread.environmentId),
-        coordinatorThreadId,
-      });
-      return waiting ? [{ key: threadKey(thread), since, thread }] : [];
+    .toSorted(compareByActivity);
+  for (const thread of ordered) {
+    const coordinatorThreadId =
+      input.coordinators.get(`${thread.environmentId}:${thread.projectId}`) ?? null;
+    const { waiting, since } = needsYouWaitingSince(thread, {
+      ...threadLineageContext(thread, byEnvironmentThread, coordinatorThreadId),
+      hostOffline: input.unreachable.has(thread.environmentId),
+      coordinatorThreadId,
     });
+    if (!waiting) continue;
+    // A project pane shows a nested subagent inside the thread that started it and
+    // rewrites the link to that thread, so the item is listed under its host: the
+    // next press then moves on from the host instead of opening the subagent again.
+    const coordinators = new Set(coordinatorThreadId ? [coordinatorThreadId] : []);
+    const host = isNestedSubagentThread(thread, coordinators)
+      ? (subagentHostThread(
+          thread,
+          (id) => {
+            const same = byEnvironmentThread.get(`${thread.environmentId}:${id}`) ?? [];
+            return same.length === 1 ? same[0] : undefined;
+          },
+          coordinators,
+        ) ?? thread)
+      : thread;
+    const key = threadKey(host);
+    const group = groups.get(key);
+    if (!group) {
+      groups.set(key, { since, host, open: thread, aliases: [key, threadKey(thread)] });
+      continue;
+    }
+    if (!group.aliases.includes(threadKey(thread))) group.aliases.push(threadKey(thread));
+    // The host's own ask opens the host; otherwise the oldest folded ask opens, so its card
+    // is the one on screen.
+    const earlier = since !== null && (group.since === null || since < group.since);
+    if (thread === host || (group.open !== host && earlier)) group.open = thread;
+    if (since !== null && (group.since === null || since < group.since)) group.since = since;
+  }
+  return [...groups].map(([key, group]) => ({
+    key,
+    since: group.since,
+    thread: group.open,
+    host: group.host,
+    aliases: [...new Set(group.aliases)],
+  }));
 }
 
 /**
@@ -188,7 +235,8 @@ export function markRaised(
 ): WaitingThread[] {
   return waiting.map((entry) => ({
     ...entry,
-    raised: raises(entry.thread, attentionOwnerMachine(entry.thread, launchers)),
+    // A folded subagent belongs to whoever owns its host (a remote worker's launcher).
+    raised: raises(entry.host, attentionOwnerMachine(entry.host, launchers)),
   }));
 }
 
@@ -198,9 +246,9 @@ export function markRaised(
  * order. Items another machine's app raises are left out, as in the Needs you
  * count.
  */
-export function orderNeedsYou(
-  candidates: ReadonlyArray<NeedsYouCandidate>,
-): ReadonlyArray<NeedsYouCandidate> {
+export function orderNeedsYou<C extends NeedsYouCandidate>(
+  candidates: ReadonlyArray<C>,
+): ReadonlyArray<C> {
   return candidates
     .map((candidate, index) => ({ candidate, index }))
     .filter(({ candidate }) => candidate.raised !== false)
@@ -222,11 +270,17 @@ export function orderNeedsYou(
  * the person.
  */
 export function nextNeedsYouKey(
-  candidates: ReadonlyArray<NeedsYouCandidate>,
+  candidates: ReadonlyArray<NeedsYouCandidate & { readonly aliases?: readonly string[] }>,
   currentKey: string | null,
 ): string | null {
   const ordered = orderNeedsYou(candidates);
-  const index = currentKey === null ? -1 : ordered.findIndex((entry) => entry.key === currentKey);
+  // The open thread may be a subagent folded into an item, or that item's host.
+  const index =
+    currentKey === null
+      ? -1
+      : ordered.findIndex(
+          (entry) => entry.key === currentKey || (entry.aliases?.includes(currentKey) ?? false),
+        );
   if (index === -1) return ordered[0]?.key ?? null;
   if (ordered.length === 1) return null;
   return ordered[(index + 1) % ordered.length]!.key;

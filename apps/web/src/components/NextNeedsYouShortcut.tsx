@@ -11,8 +11,13 @@ import { resolveShortcutCommand } from "../keybindings";
 import { isEditableFocused } from "../lib/editableFocus";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import { isModelPickerOpen } from "../modelPickerVisibility";
-import { useServerConfigs, useThreadShells } from "../state/entities";
-import { usePrimaryEnvironmentId } from "../state/environments";
+import {
+  useEnvironmentShellLive,
+  useProjects,
+  useServerConfigs,
+  useThreadShells,
+} from "../state/entities";
+import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { useAttentionRaise } from "../studio/attentionRaise";
 import {
@@ -22,14 +27,22 @@ import {
   nextNeedsYouKey,
 } from "../studio/nextNeedsYou";
 import { threadsVisibleWithAide } from "../studio/personalAssistant";
-import { chooseCoordinatorView, coordinatorMachineKey } from "../studio/projectCoordinatorMachine";
+import { findProjectGroup } from "../studio/findProjectGroup";
+import {
+  checkoutKeyEnvironmentId,
+  resolveProjectPageCheckout,
+} from "../studio/projectCoordinatorMachine";
 import {
   archivedMemberKeys,
   automatedMemberKeys,
   type ScratchRootLookup,
 } from "../studio/projectListVisibility";
 import { parseProjectWorkspaceSearch } from "../studio/projectPaneThreads";
-import { currentRemoteWorkerLaunchers } from "../studio/remoteWorkerLaunchers";
+import {
+  currentRemoteWorkerLaunchers,
+  usePublishRemoteWorkerLaunchers,
+} from "../studio/remoteWorkerLaunchers";
+import { useAttentionMembers } from "../studio/useProjectAttention";
 import { useUnreachableHosts } from "../studio/unreachableHosts";
 import { resolveThreadRouteRef } from "../threadRoutes";
 import { useSettingsProjectGroups } from "./settings/useSettingsProjectGroups";
@@ -86,50 +99,98 @@ export function NextNeedsYouShortcut() {
     [],
   );
 
-  // The checkout a project page displays, as the page and the sidebar pick it.
+  // Threads of archived and automated projects carry no waiting count in the sidebar
+  // or Overview, and their remote workers are not read.
+  const activeMembers = useMemo(() => {
+    const scratchRootFor: ScratchRootLookup = (environmentId) =>
+      configs.get(environmentId)?.scratchWorkspaceRoot ?? null;
+    const hidden = new Set([
+      ...archivedMemberKeys(projectGroups, scratchRootFor),
+      ...automatedMemberKeys(projectGroups, scratchRootFor),
+    ]);
+    const members = projectGroups.flatMap((group) => group.memberProjects);
+    return {
+      hidden,
+      all: members,
+      active: members.filter((member) => !hidden.has(`${member.environmentId}:${member.id}`)),
+    };
+  }, [configs, projectGroups]);
+
+  // This component is mounted beside every sidebar layout, on every route, so it is
+  // the one always-present reader of who launched each remote worker. It reads every
+  // active checkout's remote workers; the poll per checkout is one shared atom, so a
+  // checkout the sidebar or Overview also reads is polled once.
+  const attentionMembers = useAttentionMembers(activeMembers.active);
+  usePublishRemoteWorkerLaunchers("app", attentionMembers);
+
+  // The checkout a project page displays, by the rules ProjectWorkspace renders by.
+  const [paneThread, paneThreadEnvironment, routeCheckoutKey] = JSON.parse(paneSearch) as [
+    string | null,
+    string | null,
+    string | null,
+  ];
+  const projects = useProjects();
+  const { environments } = useEnvironments();
+  const pageGroup = projectKey === null ? undefined : findProjectGroup(projectGroups, projectKey);
+  const savedChoice: string | undefined = pageGroup
+    ? savedMachines?.[pageGroup.projectKey]
+    : undefined;
+  const checkoutProjectsLive = useEnvironmentShellLive(
+    routeCheckoutKey ? checkoutKeyEnvironmentId(routeCheckoutKey) : null,
+  );
+  const savedProjectsLive = useEnvironmentShellLive(
+    savedChoice ? checkoutKeyEnvironmentId(savedChoice) : null,
+  );
   const displayedCheckout = useMemo(() => {
-    if (projectKey === null) return null;
-    const group = projectGroups.find((candidate) => candidate.projectKey === projectKey);
-    if (!group) return null;
-    const checkout = (JSON.parse(paneSearch) as [string | null, string | null, string | null])[2];
-    const ownSeat = ownSeatOfLinkedAssistant(group.memberProjects, primaryEnvironmentId);
-    const { member } = chooseCoordinatorView({
-      members: group.memberProjects,
-      checkoutKey: checkout,
-      lastViewed: ownSeat ? coordinatorMachineKey(ownSeat) : savedMachines?.[group.projectKey],
-      primaryEnvironmentId,
+    if (!pageGroup) return null;
+    const members = pageGroup.memberProjects;
+    const { view, unknownRef } = resolveProjectPageCheckout({
+      projectKey: pageGroup.projectKey,
+      members,
+      checkoutKey: routeCheckoutKey,
+      savedChoice,
+      projects,
+      environments,
       unreachable,
+      checkoutProjectsLive,
+      savedProjectsLive,
+      primaryEnvironmentId,
+      ownSeat: ownSeatOfLinkedAssistant(members, primaryEnvironmentId),
     });
-    return member
-      ? { environmentId: member.environmentId, coordinatorThreadId: coordinatorOf(member) }
-      : null;
+    // A page that shows an error instead of a coordinator shows no thread.
+    if (unknownRef || !view.member) return null;
+    return {
+      environmentId: view.member.environmentId,
+      coordinatorThreadId: coordinatorOf(view.member),
+    };
   }, [
+    checkoutProjectsLive,
     coordinatorOf,
-    paneSearch,
+    environments,
+    pageGroup,
     primaryEnvironmentId,
-    projectGroups,
-    projectKey,
-    savedMachines,
+    projects,
+    routeCheckoutKey,
+    savedChoice,
+    savedProjectsLive,
     unreachable,
   ]);
 
-  const waiting = useMemo(() => {
-    const members = projectGroups.flatMap((group) => group.memberProjects);
-    const scratchRootFor: ScratchRootLookup = (environmentId) =>
-      configs.get(environmentId)?.scratchWorkspaceRoot ?? null;
-    return needsYouThreads({
-      threads: threadsVisibleWithAide(allThreads, members, aideEnabled),
-      // Archived and automated projects carry no waiting count in the sidebar or Overview.
-      hiddenMemberKeys: new Set([
-        ...archivedMemberKeys(projectGroups, scratchRootFor),
-        ...automatedMemberKeys(projectGroups, scratchRootFor),
-      ]),
-      unreachable,
-      coordinators: new Map(
-        members.map((member) => [`${member.environmentId}:${member.id}`, coordinatorOf(member)]),
-      ),
-    });
-  }, [aideEnabled, allThreads, configs, coordinatorOf, projectGroups, unreachable]);
+  const waiting = useMemo(
+    () =>
+      needsYouThreads({
+        threads: threadsVisibleWithAide(allThreads, activeMembers.all, aideEnabled),
+        hiddenMemberKeys: activeMembers.hidden,
+        unreachable,
+        coordinators: new Map(
+          activeMembers.all.map((member) => [
+            `${member.environmentId}:${member.id}`,
+            coordinatorOf(member),
+          ]),
+        ),
+      }),
+    [activeMembers, aideEnabled, allThreads, coordinatorOf, unreachable],
+  );
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -154,17 +215,12 @@ export function NextNeedsYouShortcut() {
       if (command !== "thread.nextNeedsYou") return;
       event.preventDefault();
       event.stopPropagation();
-      const [paneThreadId, paneThreadEnvironment] = JSON.parse(paneSearch) as [
-        string | null,
-        string | null,
-        string | null,
-      ];
       const currentKey = currentNeedsYouKey({
         routeThread: routeThreadRef,
-        paneThreadId,
+        paneThreadId: paneThread,
         paneThreadEnvironment,
         displayedCheckout,
-        waitingKeys: waiting.map((entry) => entry.key),
+        waitingKeys: waiting.flatMap((entry) => entry.aliases),
       });
       // Match the Needs you count: an item another machine's app raises is not this
       // window's. Workers another machine's coordinator launched belong to it; the
@@ -186,7 +242,17 @@ export function NextNeedsYouShortcut() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [displayedCheckout, keybindings, openChat, paneSearch, raises, routeThreadRef, tx, waiting]);
+  }, [
+    displayedCheckout,
+    keybindings,
+    openChat,
+    paneThread,
+    paneThreadEnvironment,
+    raises,
+    routeThreadRef,
+    tx,
+    waiting,
+  ]);
 
   return null;
 }

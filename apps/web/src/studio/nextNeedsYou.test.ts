@@ -142,6 +142,9 @@ const build = (
     coordinators: new Map([["host-a:p", options.coordinator ?? "project-coordinator:p"]]),
   });
 const keys = (...args: Parameters<typeof build>) => build(...args).map((entry) => entry.key);
+/** Listed key -> the thread the shortcut opens for it. */
+const opens = (...args: Parameters<typeof build>) =>
+  build(...args).map((entry) => `${entry.key} -> ${entry.thread.id}`);
 
 describe("needsYouThreads (review findings on #1356)", () => {
   it("leaves out an unreachable machine's stale question", () => {
@@ -180,7 +183,7 @@ describe("needsYouThreads (review findings on #1356)", () => {
       ...ran("08:00:00", "08:30:00"),
       ...subagentOf("project-coordinator:p"),
     });
-    expect(keys([coordinator, idleLead, asker])).toEqual(["host-a:asker"]);
+    expect(opens([coordinator, idleLead, asker])).toEqual(["host-a:lead -> asker"]);
   });
 
   it("still opens a question a coordinator's own worker asks the person", () => {
@@ -208,7 +211,7 @@ describe("needsYouThreads (review findings on #1356)", () => {
       ...ran("08:00:00", "08:30:00"),
       ...subagentOf("project-coordinator:p"),
     });
-    expect(keys([idleWorker, lane, review])).toEqual(["host-a:review"]);
+    expect(opens([idleWorker, lane, review])).toEqual(["host-a:worker -> review"]);
   });
 
   it("settles a nested ask by the worker it folds into, not by the coordinator", () => {
@@ -226,7 +229,7 @@ describe("needsYouThreads (review findings on #1356)", () => {
     const root = shell("root", { settledOverride: "settled", settledAt: at("12:00:00") });
     const before = asking("before", "11:00:00", subagentOf("root"));
     const after = asking("after", "13:00:00", subagentOf("root"));
-    expect(keys([root, before, after])).toEqual(["host-a:after"]);
+    expect(opens([root, before, after])).toEqual(["host-a:root -> after"]);
   });
 
   it("drops a subagent whose conversation is archived", () => {
@@ -336,5 +339,60 @@ describe("currentNeedsYouKey", () => {
         paneThreadId: "t",
       }),
     ).toBe("host-a:r");
+  });
+});
+
+describe("nested subagents fold into the thread a pane shows them in", () => {
+  const coordinator = shell("project-coordinator:p");
+  const worker = shell("worker", {
+    ...ran("08:00:00", "08:30:00"),
+    ...subagentOf("project-coordinator:p"),
+  });
+  const nested = asking("nested", "09:00:00", {
+    ...subagentOf("worker"),
+    ...ran("08:40:00", "09:00:00"),
+  });
+  const other = asking("other", "10:00:00");
+
+  it("lists the ask under its host and opens the subagent, so its card is on screen", () => {
+    const waiting = build([coordinator, worker, nested, other]);
+    const folded = waiting.find((entry) => entry.key === "host-a:worker");
+    expect(folded?.thread.id).toBe("nested");
+    expect(folded?.aliases).toEqual(["host-a:worker", "host-a:nested"]);
+    expect(waiting.map((entry) => entry.key)).not.toContain("host-a:nested");
+  });
+
+  it("moves on after the pane rewrites the link to the host", () => {
+    const waiting = build([coordinator, worker, nested, other]);
+    expect(nextNeedsYouKey(waiting, null)).toBe("host-a:worker");
+    // The pane now names the worker; the next press moves on, then wraps.
+    expect(nextNeedsYouKey(waiting, "host-a:worker")).toBe("host-a:other");
+    // A thread page that kept the subagent's own id moves on too.
+    expect(nextNeedsYouKey(waiting, "host-a:nested")).toBe("host-a:other");
+    // Alone, it says nothing else needs you instead of opening itself again.
+    expect(nextNeedsYouKey(build([coordinator, worker, nested]), "host-a:worker")).toBeNull();
+  });
+
+  it("opens the host when the host asks too, waiting since the oldest ask", () => {
+    const askingWorker = asking("worker", "09:30:00", subagentOf("project-coordinator:p"));
+    const waiting = build([coordinator, askingWorker, nested]);
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0]?.thread.id).toBe("worker");
+    expect(waiting[0]?.since).toBe(Date.parse(at("09:00:00")));
+  });
+
+  it("gives a folded ask to the machine that owns its host", () => {
+    const remote = (thread: EnvironmentThreadShell) =>
+      ({ ...thread, environmentId: "host-b" }) as EnvironmentThreadShell;
+    const waiting = needsYouThreads({
+      threads: [remote(worker), remote(nested)],
+      hiddenMemberKeys: new Set(),
+      unreachable: new Set(),
+      coordinators: new Map([["host-b:p", "project-coordinator:p"]]),
+    });
+    const raises = (_thread: EnvironmentThreadShell, owner: string) => owner === "host-a";
+    const launchers = new Map([[JSON.stringify(["host-b", "worker"]), "host-a"]]);
+    expect(nextNeedsYouKey(markRaised(waiting, raises, launchers), null)).toBe("host-b:worker");
+    expect(nextNeedsYouKey(markRaised(waiting, raises, new Map()), null)).toBeNull();
   });
 });
