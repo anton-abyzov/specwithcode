@@ -20,4 +20,13 @@ export const settingsAreasJa: PhraseCatalog = {
   "Dictation keyboard shortcut": "音声入力のキーボードショートカット",
   "Set with the other shortcuts on the Keybindings page.":
     "ほかのショートカットと一緒に Keybindings ページで設定します。",
+  "On for {on} of {total} machines": "{total} 台中 {on} 台でオン",
+  "On for {on} of {total} copies": "{total} 個のコピー中 {on} 個でオン",
+  "Your machines differ: on for {onNames}, off for {offNames}. Switching sets it on for every machine.":
+    "マシンによって異なります：{onNames} ではオン、{offNames} ではオフ。切り替えるとすべてのマシンでオンになります。",
+  "This project's copies differ: on for {onNames}, off for {offNames}. Switching sets it on for every copy.":
+    "このプロジェクトのコピーによって異なります：{onNames} ではオン、{offNames} ではオフ。切り替えるとすべてのコピーでオンになります。",
+  Differs: "異なる",
+  "The machines or copies this page changes have different values. Switching sets the same value on all of them.":
+    "このページが変更するマシンやコピーの値が異なります。切り替えると、すべて同じ値になります。",
 };

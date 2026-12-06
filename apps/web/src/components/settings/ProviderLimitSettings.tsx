@@ -37,6 +37,7 @@ import {
 import { useEnvironments } from "../../state/environments";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { type Translate, useT, useTx } from "../../i18n";
+import { useMixedSwitch } from "./useMixedSwitch";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import {
   AlertDialog,
@@ -148,6 +149,7 @@ export function ProviderLimitSettings({
   const policy = part !== "advanced";
   const advanced = part !== "policy";
   const tx = useTx();
+  const listOnlyWords = useMixedSwitch((candidate) => candidate.providerLimitFallbackListOnly);
   const t = useT();
   const { scope, search, target } = useSettingsScope();
   const settings = useScopedSettings();
@@ -580,7 +582,9 @@ export function ProviderLimitSettings({
               }
               control={
                 <Switch
-                  checked={settings.providerLimitFallbackListOnly}
+                  mixed={listOnlyWords !== null}
+                  mixedWords={listOnlyWords}
+                  checked={listOnlyWords !== null ? false : settings.providerLimitFallbackListOnly}
                   onCheckedChange={(checked) =>
                     updateSettings({ providerLimitFallbackListOnly: Boolean(checked) })
                   }

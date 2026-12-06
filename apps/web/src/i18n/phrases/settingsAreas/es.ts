@@ -20,4 +20,13 @@ export const settingsAreasEs: PhraseCatalog = {
   "Dictation keyboard shortcut": "Atajo de teclado para dictado",
   "Set with the other shortcuts on the Keybindings page.":
     "Se define con los demás atajos en la página Keybindings.",
+  "On for {on} of {total} machines": "Activado en {on} de {total} máquinas",
+  "On for {on} of {total} copies": "Activado en {on} de {total} copias",
+  "Your machines differ: on for {onNames}, off for {offNames}. Switching sets it on for every machine.":
+    "Tus máquinas no coinciden: activado en {onNames}, desactivado en {offNames}. Al cambiarlo se activa en todas.",
+  "This project's copies differ: on for {onNames}, off for {offNames}. Switching sets it on for every copy.":
+    "Las copias de este proyecto no coinciden: activado en {onNames}, desactivado en {offNames}. Al cambiarlo se activa en todas.",
+  Differs: "Varía",
+  "The machines or copies this page changes have different values. Switching sets the same value on all of them.":
+    "Las máquinas o copias que cambia esta página tienen valores distintos. Al cambiarlo, todas quedan con el mismo valor.",
 };

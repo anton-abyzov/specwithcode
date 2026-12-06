@@ -1,3 +1,4 @@
+import { mixedSwitchWords } from "./mixedSwitch.logic";
 import { useTx } from "../../i18n";
 import { renderRich } from "../../i18n/rich";
 import {
@@ -987,10 +988,19 @@ export function UseWorktreesSetting({
   onOpenRepositories?: (() => void) | undefined;
 } = {}) {
   const tx = useTx();
-  const { scope, target } = useSettingsScope();
+  const { scope, target, targets } = useSettingsScope();
   const updateSettings = useUpdateScopedSettings();
-  const mixedWorkspace = useScopedSettingsMixed(["defaultThreadEnvMode"]);
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
+  // The switch shows the project's own choice, so it is mixed only when the
+  // copies' own choices differ, never because two machines' defaults do (1685).
+  const copies = targets.map((candidate) => ({
+    label: candidate.label,
+    on:
+      candidate.sources.defaultThreadEnvMode === "project" &&
+      candidate.settings.defaultThreadEnvMode === "worktree",
+  }));
+  const worktreesWords = mixedSwitchWords(copies, isProjectScope ? "copies" : "machines");
+  const mixedWorkspace = worktreesWords !== null;
   // What the project's folder holds, for the Use worktrees recommendation.
   const folderProject = isProjectScope
     ? (scope.members.find(
@@ -1063,6 +1073,7 @@ export function UseWorktreesSetting({
         <Switch
           aria-label={tx("Use worktrees")}
           mixed={mixedWorkspace}
+          mixedWords={worktreesWords}
           checked={mixedWorkspace ? false : projectUsesWorktrees}
           onCheckedChange={(checked) =>
             updateSettings({ defaultThreadEnvMode: checked ? "worktree" : "local" })
