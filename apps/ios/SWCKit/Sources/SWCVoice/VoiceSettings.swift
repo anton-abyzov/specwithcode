@@ -53,7 +53,7 @@ public final class VoiceSettings {
   nonisolated static let lockedKey = "swc.voice.lockedPhone"
 
   public static let consentLine = "GPT-Live sends what you say to OpenAI, on your own OpenAI key saved on your computer. Built-in keeps speech on this iPhone when your language allows."
-  public static let lockedSubtitle = "Ask SpecWithCode from the Lock Screen. A voice-only key can talk to Percy and nothing else: no cards, threads or settings."
+  public static let lockedSubtitle = "Ask SpecWithCode from the Lock Screen. A voice-only key can talk to Persi and nothing else: no cards, threads or settings."
   public static let noSpend = "Shown once your computer counts it"
   public static let notYetLine = "GPT-Live and Talk while locked arrive with a SpecWithCode update on your computer."
 
