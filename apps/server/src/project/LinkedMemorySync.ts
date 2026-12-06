@@ -17,6 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { PROJECT_MEMORY_CORE_NAME } from "@specweave-studio/shared/projectMemoryMeta";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
 import * as LinkedMemoryHistory from "./LinkedMemoryHistory.ts";
@@ -84,9 +85,12 @@ interface LocalRead {
   readonly files: ReadonlyMap<string, LocalMemoryFile>;
 }
 type ExportEntry = readonly [name: string, file: { readonly updatedAt: string }];
-/** `MEMORY.md` first, then the most recently written, so a cut-short export keeps what matters. */
+/** The files every thread receives lead: `CORE.md`, then `MEMORY.md`. */
+const exportRank = (name: string) =>
+  name === PROJECT_MEMORY_CORE_NAME ? 2 : name === MEMORY_INDEX_NAME ? 1 : 0;
+/** Those first, then the most recently written, so a cut-short export keeps what matters. */
 const exportOrder = ([leftName, left]: ExportEntry, [rightName, right]: ExportEntry) =>
-  Number(rightName === MEMORY_INDEX_NAME) - Number(leftName === MEMORY_INDEX_NAME) ||
+  exportRank(rightName) - exportRank(leftName) ||
   Date.parse(right.updatedAt) - Date.parse(left.updatedAt) ||
   (leftName < rightName ? -1 : 1);
 /**
