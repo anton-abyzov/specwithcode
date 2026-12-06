@@ -30,7 +30,9 @@ import { HttpClient } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
 import { makeRelayEnvironmentHttpClient } from "../relay/relayEnvironmentClient.ts";
 import { forkParked } from "../serverActivation.ts";
 import {
@@ -47,6 +49,7 @@ import {
   RELAY_URL_SECRET,
 } from "./config.ts";
 import { hasBoundedCloudProofLifetime, hasExactScope } from "./linkChecks.ts";
+import { lockedPhoneVoiceAt } from "./voiceMint.ts";
 
 const CLOUD_REVOKE_NONCE_PREFIX = "cloud-revoke-nonce-";
 const CLOUD_REVOKE_JTI_PREFIX = "cloud-revoke-jti-";
@@ -59,6 +62,36 @@ export const CLIENT_KEY_REVOCATION_REPLAY_MARKER_PREFIXES = [
 const RELAY_REQUEST_TIMEOUT = "10 seconds";
 /** How often a running environment re-checks the account for removed phones. */
 export const REMOVED_CLIENT_KEYS_CATCH_UP_INTERVAL = "10 minutes";
+/**
+ * The re-check while locked-phone voice is on (1690): a voice login lasts 7
+ * days, so a missed removal order is caught within this, not 10 minutes.
+ */
+export const VOICE_REMOVED_CLIENT_KEYS_CATCH_UP_INTERVAL = "2 minutes";
+const CATCH_UP_TICKS_PER_SLOW_CHECK = 5;
+
+/**
+ * Forgets the approvals of removed phones on this machine (1690), so the
+ * removal outlives the session rows: a pairing credential the relay minted
+ * before the removal, still unredeemed, then gets no voice session, and a
+ * voice socket still open is refused at its next device check. Best effort
+ * per key; a key this machine never approved is left alone.
+ */
+const forgetRemovedPhones = (proofKeyThumbprints: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const trust = yield* ConnectDeviceTrust.ConnectDeviceTrust;
+    yield* Effect.forEach(
+      proofKeyThumbprints,
+      (thumbprint) =>
+        trust
+          .remove(ConnectDeviceTrust.deviceKeyOfThumbprint(thumbprint))
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not forget a removed phone's approval", { cause }),
+            ),
+          ),
+      { discard: true },
+    );
+  });
 
 const decodeRevokeProof = Schema.decodeUnknownEffect(RelayRevokeClientKeysProofPayload);
 
@@ -171,6 +204,7 @@ const make = Effect.gen(function* () {
     const revoked = yield* environmentAuth.revokeSessionsByProofKeyThumbprints(
       proof.proofKeyThumbprints,
     );
+    yield* forgetRemovedPhones(proof.proofKeyThumbprints);
     yield* Effect.logInfo("Ended the sessions of phones removed from the account").pipe(
       Effect.annotateLogs({ keys: proof.proofKeyThumbprints.length, revoked }),
     );
@@ -207,9 +241,11 @@ const make = Effect.gen(function* () {
       client.server.listRemovedClientKeys({ params: { environmentId } }),
     );
     if (Option.isNone(result) || result.value.proofKeyThumbprints.length === 0) return 0;
-    return yield* environmentAuth.revokeSessionsByProofKeyThumbprints(
+    const revoked = yield* environmentAuth.revokeSessionsByProofKeyThumbprints(
       result.value.proofKeyThumbprints,
     );
+    yield* forgetRemovedPhones(result.value.proofKeyThumbprints);
+    return revoked;
   });
 
   const syncRemovedClientKeys = () =>
@@ -277,16 +313,34 @@ export const removeClientKeyAtRelay = Effect.fn("environment.cloud.removeClientK
 /**
  * Pulls the keys removed while this environment was offline once it is active,
  * then every {@link REMOVED_CLIENT_KEYS_CATCH_UP_INTERVAL}, so a missed relay
- * order still ends a removed phone's sessions. Each check is one small relay
+ * order still ends a removed phone's sessions; every
+ * {@link VOICE_REMOVED_CLIENT_KEYS_CATCH_UP_INTERVAL} while the owner's
+ * locked-phone voice switch is on (1690). Each check is one small relay
  * request and never fails.
  */
 export const layerStartupSync = Layer.effectDiscard(
   Effect.gen(function* () {
     const revocation = yield* ConnectPhoneRevocation;
+    const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
+    const voiceOn = Option.isSome(config)
+      ? lockedPhoneVoiceAt(config.value.stateDir)
+      : Effect.succeed(false);
+    let tick = 0;
+    const catchUp = Effect.gen(function* () {
+      tick += 1;
+      if (tick % CATCH_UP_TICKS_PER_SLOW_CHECK === 0 || (yield* voiceOn)) {
+        yield* revocation.syncRemovedClientKeys();
+      }
+    });
     yield* forkParked(
       revocation
         .syncRemovedClientKeys()
-        .pipe(Effect.repeat(Schedule.spaced(REMOVED_CLIENT_KEYS_CATCH_UP_INTERVAL)), Effect.asVoid),
+        .pipe(
+          Effect.andThen(
+            catchUp.pipe(Effect.delay(VOICE_REMOVED_CLIENT_KEYS_CATCH_UP_INTERVAL), Effect.forever),
+          ),
+          Effect.asVoid,
+        ),
     );
   }),
 );

@@ -30,11 +30,13 @@ import { lockedPhoneVoiceAt, mintAllowed, mintGrantOf, mintPairingOf } from "../
 import { EMPTY_VOICE_SPEND, encodeVoiceSpend } from "../voice/live/VoiceSpend.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import { personDeviceCandidate } from "./personDevice.ts";
 import * as RpcAuthorization from "./RpcAuthorization.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
+import { approveConnectPhone } from "./voicePhoneApproval.testkit.ts";
 
 /**
  * The voice:converse scope (1690 AC-02): a locked phone may talk to Percy and
@@ -43,12 +45,19 @@ import * as ServerSecretStore from "./ServerSecretStore.ts";
 const voiceOnly = [AuthVoiceConverseScope] as const;
 const missing = (scope: AuthEnvironmentScope) => RpcAuthorization.rpcAuthorizationError(scope);
 
+/** The approved phone behind the voice connections here; any other key is not approved. */
+const PHONE_DEVICE = ConnectDeviceTrust.deviceKeyOfThumbprint("phone-key");
+const approvedPhoneOnly = {
+  isApproved: (key: string) => Effect.succeed(key === PHONE_DEVICE),
+} as unknown as ConnectDeviceTrust.ConnectDeviceTrustShape;
+
 /** One call through the check a connection with `scopes` gets; "ran" when it reaches its handler. */
 const attempt = (
   scopes: ReadonlyArray<AuthEnvironmentScope>,
   method: string,
   payload: unknown = {},
   principal?: AuthPrincipal,
+  deviceKey: string | null = PHONE_DEVICE,
 ) =>
   Effect.gen(function* () {
     const authorize = yield* RpcScopeAuthorization;
@@ -64,7 +73,10 @@ const attempt = (
         onSuccess: (value) => String(value),
       }),
     );
-  }).pipe(Effect.provide(RpcAuthorization.layer(scopes, principal)));
+  }).pipe(
+    Effect.provide(RpcAuthorization.layer(scopes, principal, deviceKey ?? undefined)),
+    Effect.provideService(ConnectDeviceTrust.ConnectDeviceTrust, approvedPhoneOnly),
+  );
 
 const ALLOWED = [
   VOICE_RPC_METHODS.ask,
@@ -90,6 +102,20 @@ describe("a voice:converse session", () => {
     Effect.gen(function* () {
       const outcomes = yield* Effect.forEach(ALLOWED, (method) => attempt(voiceOnly, method));
       expect(outcomes).toEqual(ALLOWED.map(() => "ran"));
+    }),
+  );
+
+  it.effect("is refused every voice call once its phone is no longer approved", () =>
+    Effect.gen(function* () {
+      const removed = ConnectDeviceTrust.deviceKeyOfThumbprint("removed-phone-key");
+      for (const deviceKey of [removed, null]) {
+        const outcomes = yield* Effect.forEach(ALLOWED, (method) =>
+          attempt(voiceOnly, method, {}, undefined, deviceKey),
+        );
+        expect(outcomes).toEqual(
+          ALLOWED.map(() => RpcAuthorization.VOICE_PHONE_NOT_APPROVED_MESSAGE),
+        );
+      }
     }),
   );
 
@@ -387,17 +413,21 @@ it.layer(NodeServices.layer)("redeeming a voice credential", (it) => {
   it.effect("yields only voice:converse, whatever the phone asks for", () =>
     Effect.gen(function* () {
       const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      const proofKeyThumbprint = "voice-scope-phone-key";
+      yield* approveConnectPhone(proofKeyThumbprint);
       const voiceLink = () =>
         auth.createPairingLink({
           ...mintPairingOf([AuthVoiceConverseScope]),
           subject: "cloud-connect",
           ttl: Duration.minutes(2),
+          proofKeyThumbprint,
         });
 
       const omitted = yield* auth.exchangeBootstrapCredentialForAccessToken(
         (yield* voiceLink()).credential,
         undefined,
         metadata,
+        { proofKeyThumbprint },
       );
       expect(omitted.scope).toBe("voice:converse");
 
@@ -405,6 +435,7 @@ it.layer(NodeServices.layer)("redeeming a voice credential", (it) => {
         (yield* voiceLink()).credential,
         [AuthVoiceConverseScope],
         metadata,
+        { proofKeyThumbprint },
       );
       expect(exact.scope).toBe("voice:converse");
 
@@ -414,6 +445,7 @@ it.layer(NodeServices.layer)("redeeming a voice credential", (it) => {
           (yield* voiceLink()).credential,
           AuthStandardClientScopes,
           metadata,
+          { proofKeyThumbprint },
         )
         .pipe(Effect.flip);
       expect(wider._tag).toBe("ServerAuthScopeNotGrantedError");

@@ -22,10 +22,12 @@ export const DPOP_SESSION_TTL = Duration.hours(1);
  */
 export const VOICE_SESSION_TTL = Duration.days(7);
 
+/** A session that holds `voice:converse` and nothing else (1690 D-09). */
+export const isVoiceOnlyScopes = (scopes: ReadonlyArray<string>): boolean =>
+  scopes.length > 0 && scopes.every((scope) => scope === AuthVoiceConverseScope);
+
 export const dpopSessionTtl = (scopes: ReadonlyArray<AuthEnvironmentScope>): Duration.Duration =>
-  scopes.length > 0 && scopes.every((scope) => scope === AuthVoiceConverseScope)
-    ? VOICE_SESSION_TTL
-    : DPOP_SESSION_TTL;
+  isVoiceOnlyScopes(scopes) ? VOICE_SESSION_TTL : DPOP_SESSION_TTL;
 
 export class EnvironmentAuthPolicy extends Context.Service<
   EnvironmentAuthPolicy,

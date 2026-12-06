@@ -11,18 +11,26 @@ import {
   AuthVoiceConverseScope,
 } from "@specweave-studio/contracts";
 import { describe, expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { mintPairingOf } from "../cloud/voiceMint.ts";
+import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import { dpopSessionTtl, DPOP_SESSION_TTL, VOICE_SESSION_TTL } from "./EnvironmentAuthPolicy.ts";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+
+import { makeTestDpopKey } from "./dpopProof.testkit.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
+import { approveConnectPhone } from "./voicePhoneApproval.testkit.ts";
 
 // The scope vocabulary of clients released before granular permissions, frozen
 // as in `packages/contracts/src/auth.test.ts`: an old client decodes `scopes` with it.
@@ -57,6 +65,7 @@ const metadata = { deviceType: "mobile" as const, os: "iOS", browser: "App" };
 const redeem = (proofScopes: ReadonlyArray<string>, proofKeyThumbprint = PHONE_KEY) =>
   Effect.gen(function* () {
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    yield* approveConnectPhone(proofKeyThumbprint);
     const link = yield* auth.createPairingLink({
       ...mintPairingOf(proofScopes),
       subject: "cloud-connect",
@@ -120,6 +129,104 @@ it.layer(NodeServices.layer)("redeemed phone sessions", (it) => {
       );
       expect(left).toHaveLength(1);
       expect(left[0]!.scopes).toEqual(["voice:converse"]);
+    }).pipe(Effect.provide(layerEnvironmentAuth)),
+  );
+
+  it.effect("an open voice socket ends at the 7-day expiry, a normal one only on revoke", () =>
+    Effect.gen(function* () {
+      const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      yield* redeem(["voice:converse"]);
+      yield* redeem(["environment:connect"], "normal-phone-key");
+      const listed = (yield* auth.listSessions()).filter(
+        (session) => session.subject === "cloud-connect",
+      );
+      const isVoice = (scopes: ReadonlyArray<string>) => scopes.join() === "voice:converse";
+      const watch = (voice: boolean) => {
+        const row = listed.find((session) => isVoice(session.scopes) === voice)!;
+        return auth.watchSessionEnd({
+          sessionId: row.sessionId,
+          method: row.method,
+          scopes: row.scopes,
+          subject: row.subject,
+          proofKeyThumbprint: voice ? PHONE_KEY : "normal-phone-key",
+          clientDeviceType: "mobile",
+          ...(row.expiresAt === undefined ? {} : { expiresAt: row.expiresAt }),
+        });
+      };
+      const voice = yield* Effect.forkChild(yield* watch(true));
+      const normal = yield* Effect.forkChild(yield* watch(false));
+      const voiceRow = listed.find((session) => isVoice(session.scopes))!;
+      const untilExpiry =
+        voiceRow.expiresAt!.epochMilliseconds - DateTime.toEpochMillis(yield* DateTime.now);
+
+      yield* TestClock.adjust(Duration.millis(untilExpiry - 60_000));
+      expect(voice.pollUnsafe()).toBeUndefined();
+      yield* TestClock.adjust("2 minutes");
+      yield* Fiber.join(voice);
+      // A normal phone session renews hourly; its socket ends on revoke, not expiry.
+      expect(normal.pollUnsafe()).toBeUndefined();
+      yield* Fiber.interrupt(normal);
+    }).pipe(Effect.provide(layerEnvironmentAuth), Effect.scoped),
+  );
+
+  it.effect("a voice login opens its socket with DPoP, without a ticket", () =>
+    Effect.gen(function* () {
+      const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      // DPoP proofs carry wall-clock time.
+      // @effect-diagnostics-next-line globalDateInEffect:off
+      yield* TestClock.setTime(Date.now());
+      const key = makeTestDpopKey();
+      const voice = yield* redeem(["voice:converse"], key.thumbprint);
+      const host = "prod-0123456789abcdef.spec-weave.com";
+      const upgrade = HttpServerRequest.fromWeb(
+        new Request("http://127.0.0.1/ws", {
+          headers: {
+            host,
+            "x-forwarded-proto": "https",
+            "cf-connecting-ip": "203.0.113.9",
+            authorization: `DPoP ${voice.access_token}`,
+            dpop: key.proof({
+              method: "GET",
+              url: `https://${host}/ws`,
+              accessToken: voice.access_token,
+            }),
+          },
+        }),
+      );
+      const session = yield* auth.authenticateWebSocketUpgrade(upgrade);
+      expect([...session.scopes]).toEqual(["voice:converse"]);
+    }).pipe(Effect.provide(layerEnvironmentAuth)),
+  );
+
+  it.effect("a pairing credential minted before the phone was removed gets no voice login", () =>
+    Effect.gen(function* () {
+      const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      const trust = yield* ConnectDeviceTrust.ConnectDeviceTrust;
+      yield* approveConnectPhone(PHONE_KEY);
+      // The relay minted this before the removal; the phone has not redeemed it yet.
+      const pending = yield* auth.createPairingLink({
+        ...mintPairingOf(["voice:converse"]),
+        subject: "cloud-connect",
+        ttl: Duration.minutes(2),
+        proofKeyThumbprint: PHONE_KEY,
+      });
+      // What ConnectPhoneRevocation does with the relay's removal order.
+      yield* auth.revokeSessionsByProofKeyThumbprints([PHONE_KEY]);
+      yield* trust.remove(ConnectDeviceTrust.deviceKeyOfThumbprint(PHONE_KEY));
+
+      const refused = yield* auth
+        .exchangeBootstrapCredentialForAccessToken(pending.credential, undefined, metadata, {
+          proofKeyThumbprint: PHONE_KEY,
+          overConnect: true,
+        })
+        .pipe(Effect.flip);
+      expect(refused).toMatchObject({
+        _tag: "ServerAuthInvalidCredentialError",
+        deviceRefusal: "device_not_approved",
+      });
+      expect(
+        (yield* auth.listSessions()).filter((session) => session.subject === "cloud-connect"),
+      ).toHaveLength(0);
     }).pipe(Effect.provide(layerEnvironmentAuth)),
   );
 
