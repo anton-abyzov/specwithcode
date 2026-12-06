@@ -282,7 +282,9 @@ export function openKnowledgeIndex(file: string, projectId: string) {
     document: (id: string) => statements.document.get(id) as KnowledgeStoredDocument | undefined,
     /** Memory files and hub artifacts with their text: what may go inline on `today` (YYYY-MM-DD). */
     curatedDocuments: (today: string) =>
-      statements.curatedDocuments.all(today) as KnowledgeDocument[],
+      statements.curatedDocuments.all(today) as Array<
+        KnowledgeDocumentFields & { readonly content: string }
+      >,
     artifactTitles: () =>
       (statements.artifactTitles.all() as Array<{ title: string }>).map((row) => row.title),
     totals: () =>
