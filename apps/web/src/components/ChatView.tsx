@@ -289,6 +289,7 @@ import { fallbackChain, fallbackStatusHeader } from "./chat/fallbackStatus";
 import { preswitchReturnBlock } from "@specweave-studio/shared/preswitchReturn";
 import { resolveProviderInstanceDisplayName } from "@specweave-studio/client-runtime/state/provider-instance-display";
 import { isApiCreditAccountDriver } from "./settings/apiCreditAccount";
+import { ExpandableText } from "./settings/ExpandableText";
 import { sourceControlRepositorySelector } from "@specweave-studio/shared/sourceControl";
 import { truncate } from "@specweave-studio/shared/String";
 import { composerPickSelection } from "./chat/composerModelPick";
@@ -9343,6 +9344,23 @@ function useChatViewActions(
           ? presentation.title
           : `${presentation.title} · ${presentation.usage}`,
       description: presentation.objective,
+      // Why the provider's last check found the goal unmet; long reasons clamp
+      // to two lines with a toggle for the rest.
+      children:
+        presentation.lastCheck === null ? undefined : (
+          <div
+            data-testid="goal-last-check"
+            title={presentation.lastCheck}
+            className="pb-1 pl-[calc(var(--composer-banner-icon-column)+0.25rem)]"
+          >
+            <ExpandableText
+              className="text-muted-foreground text-xs leading-4"
+              collapsedClassName="line-clamp-2"
+              expandLabel="Show full reason"
+              text={presentation.lastCheck}
+            />
+          </div>
+        ),
       actions: isWorking ? undefined : (
         <>
           {presentation.canResume ? (

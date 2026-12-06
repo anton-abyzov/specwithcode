@@ -3037,6 +3037,7 @@ export const ko: PhraseCatalog = {
   Access: "권한",
   "Show fewer notices": "알림 적게 보기",
   Notices: "알림",
+  "Nothing else needs you right now": "지금 확인이 필요한 다른 항목이 없습니다",
   "Show notice details": "알림 세부 정보 보기",
   "Notice details": "알림 세부 정보",
   "Dismiss notice": "알림 닫기",

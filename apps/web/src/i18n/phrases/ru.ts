@@ -3061,6 +3061,7 @@ export const ru: PhraseCatalog = {
   Access: "Доступ",
   "Show fewer notices": "Показать меньше уведомлений",
   Notices: "Уведомления",
+  "Nothing else needs you right now": "Сейчас больше ничего не ждёт вас",
   "Show notice details": "Показать подробности уведомления",
   "Notice details": "Подробности уведомления",
   "Dismiss notice": "Скрыть уведомление",

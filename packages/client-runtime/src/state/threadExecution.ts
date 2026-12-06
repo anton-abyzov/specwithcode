@@ -508,6 +508,12 @@ export interface ProviderGoalPresentation {
   readonly objective: string;
   /** "12k / 50k tokens · 4m" for Codex, "2 checks" for Claude; null when nothing is reported. */
   readonly usage: string | null;
+  /**
+   * Why an active goal is not met yet: "3 checks · last check: <reason>". Only
+   * Claude reports the evaluator's reason; null before the first check and once
+   * the goal stops being pursued.
+   */
+  readonly lastCheck: string | null;
   /** Only Codex stops a goal short of done, and only a stopped goal can resume. */
   readonly canResume: boolean;
 }
@@ -520,6 +526,9 @@ const PROVIDER_GOAL_TITLES: Record<OrchestrationV2ProviderGoal["status"], string
   budget_limited: "Goal reached its token budget",
   complete: "Goal complete",
 };
+
+/** Longest evaluator reason the goal card shows. */
+const GOAL_REASON_MAX = 500;
 
 function formatGoalTokens(tokens: number): string {
   if (tokens < 1_000) return `${tokens}`;
@@ -546,13 +555,27 @@ export function presentProviderGoal(
   if (goal.timeUsedSeconds !== undefined && goal.timeUsedSeconds >= 60) {
     usage.push(formatDuration(goal.timeUsedSeconds * 1_000));
   }
-  if (goal.checks !== undefined && goal.checks > 0) {
-    usage.push(`${goal.checks} ${goal.checks === 1 ? "check" : "checks"}`);
-  }
+  const checks =
+    goal.checks !== undefined && goal.checks > 0
+      ? `${goal.checks} ${goal.checks === 1 ? "check" : "checks"}`
+      : null;
+  // Goals stored before the server capped the reason can hold any length.
+  const fullReason = goal.lastCheck?.trim() ?? "";
+  const reason =
+    fullReason.length > GOAL_REASON_MAX
+      ? `${fullReason.slice(0, GOAL_REASON_MAX - 1).trimEnd()}…`
+      : fullReason;
+  const lastCheck =
+    goal.status === "active" && checks !== null && reason.length > 0
+      ? `${checks} · last check: ${reason}`
+      : null;
+  // The reason line carries the count, so the title does not repeat it.
+  if (checks !== null && lastCheck === null) usage.push(checks);
   return {
     title: goal.status === "active" && !working ? "Goal set" : PROVIDER_GOAL_TITLES[goal.status],
     objective: goal.objective,
     usage: usage.length === 0 ? null : usage.join(" · "),
+    lastCheck,
     canResume: goal.status !== "active" && goal.status !== "complete",
   };
 }

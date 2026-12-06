@@ -328,7 +328,7 @@ function matchesStatus(thread: EnvironmentThreadShell, status: ChatStatusFilter)
 }
 
 /** Newest work first; a turn streaming its items does not move its row. */
-function compareByActivity(a: EnvironmentThreadShell, b: EnvironmentThreadShell): number {
+export function compareByActivity(a: EnvironmentThreadShell, b: EnvironmentThreadShell): number {
   return (
     Date.parse(threadActivityAt(b)) - Date.parse(threadActivityAt(a)) || a.id.localeCompare(b.id)
   );

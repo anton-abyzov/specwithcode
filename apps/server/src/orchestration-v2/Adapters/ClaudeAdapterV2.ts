@@ -1526,6 +1526,8 @@ function textFromClaudeContent(content: SDKAssistantMessage["message"]["content"
 // `active_goal` event is remote-only): synthetic command output names the
 // goal, and each unmet evaluator check returns as Stop hook feedback.
 const CLAUDE_GOAL_SET_PREFIX = "Goal set: ";
+/** Longest evaluator reason kept on the goal; the rest is dropped with an ellipsis. */
+const CLAUDE_GOAL_REASON_MAX = 500;
 const CLAUDE_GOAL_ACTIVE = /^Goal active: ([\s\S]+?) \((?:not yet evaluated|(\d+) turns?)\)/u;
 
 /**
@@ -1570,11 +1572,15 @@ function nextClaudeGoal(
       ? content
       : content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
   if (!text.startsWith(prefix)) return undefined;
+  const reason = text.slice(prefix.length).trim();
   return {
     ...current,
     status: "active",
     checks: (current.checks ?? 0) + 1,
-    lastCheck: text.slice(prefix.length).trim(),
+    lastCheck:
+      reason.length > CLAUDE_GOAL_REASON_MAX
+        ? `${reason.slice(0, CLAUDE_GOAL_REASON_MAX - 1).trimEnd()}…`
+        : reason,
   };
 }
 
