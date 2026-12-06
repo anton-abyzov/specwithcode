@@ -12,81 +12,103 @@ final class FakeMinter: VoiceCredentialMinting {
     self.scopes = scopes
     self.lifetime = lifetime
   }
-  var thumbprints: [String] { calls.withLock { $0 } }
-  func mintVoiceCredential(environmentId: String, voiceKeyThumbprint: String) async throws -> VoiceCredential {
-    calls.withLock { $0.append(voiceKeyThumbprint) }
-    return VoiceCredential(environmentId: environmentId, token: "voice-\(thumbprints.count)", expiresAt: Date().addingTimeInterval(lifetime), scopes: scopes)
+  var minted: [String] { calls.withLock { $0 } }
+  func mintVoiceCredential(environmentId: String) async throws -> VoiceCredential {
+    let count = calls.withLock { $0.append(environmentId); return $0.count }
+    return VoiceCredential(environmentId: environmentId, token: "voice-\(count)", expiresAt: Date().addingTimeInterval(lifetime), scopes: scopes)
   }
 }
 
-/// The voice-only key and credential (1690 AC-02).
+/// The voice-only credential (1690 AC-02, contract section 2).
 @Suite struct VoiceCredentialTests {
-  @Test func theVoiceItemsLiveInTheAppGroupAfterFirstUnlock() {
-    let store = KeychainVoiceCredentialStore()
-    let query = store.itemQuery("env-1")
+  static let voiceToken = #"{"access_token":"voice.sig","issued_token_type":"urn:ietf:params:oauth:token-type:access_token","token_type":"DPoP","expires_in":604800,"scope":"voice:converse"}"#
+  static let relayVoiceToken = #"{"access_token":"relay-voice","token_type":"DPoP","expires_in":300,"issued_token_type":"urn:ietf:params:oauth:token-type:access_token","scope":"voice:converse"}"#
+
+  @Test func theCredentialLivesInTheAppGroupAfterFirstUnlock() {
+    let query = KeychainVoiceCredentialStore().itemQuery("env-1")
     #expect(query[kSecAttrAccessGroup as String] as? String == "group.com.specwithcode.ios")
     #expect(query[kSecAttrService as String] as? String == "com.specwithcode.ios.voice")
     #expect((query[kSecAttrSynchronizable as String] as? Bool) == false)
     #expect(KeychainVoiceCredentialStore.accessible == kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
-
-    let keys = VoiceKeychain.keyStore()
-    #expect(keys.query()[kSecAttrAccessGroup as String] as? String == "group.com.specwithcode.ios")
-    #expect(keys.service != KeychainDpopKeyStore.defaultService, "The voice key is a second key, not the device's main key")
-    #expect(VoiceKeychain.keyStore(accessGroup: nil).query()[kSecAttrAccessGroup as String] == nil)
-    #expect(KeychainDpopKeyStore().query()[kSecAttrAccessGroup as String] == nil, "The main key stays in the app's own group")
   }
 
-  @Test func aCredentialIsMintedForTheVoiceKeyAndReused() async throws {
-    let keys = InMemoryDpopKeyStore()
+  @Test func aCredentialIsMintedOnceAndReused() async throws {
     let minter = FakeMinter()
-    let provider = VoiceCredentialProvider(store: InMemoryVoiceCredentialStore(), keys: keys, minter: minter)
+    let provider = VoiceCredentialProvider(store: InMemoryVoiceCredentialStore(), minter: minter)
     let first = try await provider.credential(for: "env-1")
-    let again = try await provider.credential(for: "env-1")
-    #expect(first == again)
-    #expect(minter.thumbprints == [try keys.loadOrCreate().thumbprint])
+    #expect(try await provider.credential(for: "env-1") == first)
+    #expect(minter.minted == ["env-1"])
   }
 
   @Test func anExpiringCredentialIsMintedAgain() async throws {
     let minter = FakeMinter(lifetime: 60)
-    let provider = VoiceCredentialProvider(store: InMemoryVoiceCredentialStore(), keys: InMemoryDpopKeyStore(), minter: minter)
+    let provider = VoiceCredentialProvider(store: InMemoryVoiceCredentialStore(), minter: minter)
     _ = try await provider.credential(for: "env-1")
     _ = try await provider.credential(for: "env-1")
-    #expect(minter.thumbprints.count == 2)
+    #expect(minter.minted.count == 2)
   }
 
   @Test func aWiderTokenIsRefusedAndNotSaved() async throws {
     let store = InMemoryVoiceCredentialStore()
-    let provider = VoiceCredentialProvider(store: store, keys: InMemoryDpopKeyStore(), minter: FakeMinter(scopes: [RelayClient.voiceScope, "orchestration:operate"]))
+    let provider = VoiceCredentialProvider(store: store, minter: FakeMinter(scopes: [RelayClient.voiceScope, "orchestration:operate"]))
     await #expect(throws: VoiceCredentialProvider.Failure.notVoiceOnly) { try await provider.credential(for: "env-1") }
     #expect(try store.credential(for: "env-1") == nil)
   }
 
-  @Test func forgettingDropsTheCredentialAndTheKey() async throws {
-    let keys = InMemoryDpopKeyStore()
+  @Test func forgettingDropsOnlyTheCredential() async throws {
     let store = InMemoryVoiceCredentialStore()
-    let provider = VoiceCredentialProvider(store: store, keys: keys, minter: FakeMinter())
+    let provider = VoiceCredentialProvider(store: store, minter: FakeMinter())
     _ = try await provider.credential(for: "env-1")
-    let before = try keys.loadOrCreate().thumbprint
     try provider.forget("env-1")
     #expect(try store.credential(for: "env-1") == nil)
-    #expect(try keys.loadOrCreate().thumbprint != before)
   }
 
-  @Test func theRelayExchangesVoiceConverseWithTheVoiceKey() async throws {
-    let fake = FakeHTTP { request in
-      request.url?.path == "/v1/client/dpop-token" ? (200, RelayFixture.token) : (404, "{}")
+  /// Relay token with `voice:converse`, connect asking for that scope, redeem
+  /// at the machine: all three signed by the phone's one, approved key.
+  @Test func theMintUsesTheExistingKeyThroughout() async throws {
+    let keys = FixedKeyStore()
+    let relayHTTP = FakeHTTP { request in
+      request.url?.path == "/v1/client/dpop-token" ? (200, Self.relayVoiceToken) : (200, RelayFixture.connect)
     }
-    let main = FixedKeyStore()
-    let voice = InMemoryDpopKeyStore()
-    let relay = RelayClient(config: RelayFixture.config, session: FakeSession(), keys: main, transport: fake)
-    let (token, thumbprint) = try await relay.voiceAccessToken(voiceKeys: voice)
-    #expect(token == "relay-at")
-    #expect(thumbprint == (try voice.loadOrCreate().thumbprint))
-    #expect(thumbprint != main.key.thumbprint)
-    let exchange = try #require(fake.requests(path: "/v1/client/dpop-token").first)
+    let machine = FakeHTTP { _ in (200, Self.voiceToken) }
+    let relay = RelayClient(config: RelayFixture.config, session: FakeSession(), keys: keys, transport: relayHTTP)
+    let minter = ConnectVoiceMinter(relay: relay, http: MachineHTTP(transport: machine), deviceId: "device-1", clientLabel: "Anton's iPhone")
+
+    let credential = try await minter.mintVoiceCredential(environmentId: "env-1")
+    #expect(credential.token == "voice.sig")
+    #expect(credential.isVoiceOnly)
+    #expect(abs(credential.expiresAt.timeIntervalSinceNow - 604_800) < 60, "A voice session lasts 7 days")
+
+    let exchange = try #require(relayHTTP.requests(path: "/v1/client/dpop-token").first)
     #expect(RelayFixture.form(exchange)["scope"] == "voice:converse")
-    let proof = try JWS.parts(try #require(exchange.value(forHTTPHeaderField: "DPoP")))
-    let jwk = try #require(proof.header["jwk"] as? [String: Any])
-    #expect(jwk["x"] as? String == (try voice.loadOrCreate().jwk.x), "The exchange proof is signed by the voice key")
+    #expect(RelayFixture.form(exchange)["client_id"] == "studio-mobile")
+
+    let connect = try #require(relayHTTP.requests(path: "/v1/environments/env-1/connect").first)
+    let connectBody = try #require(connect.httpBody)
+    let body = try #require(try JSONSerialization.jsonObject(with: connectBody) as? [String: String])
+    #expect(body == ["scope": "voice:converse", "deviceId": "device-1", "clientProofKeyThumbprint": keys.key.thumbprint])
+
+    let redeem = try #require(machine.requests.first)
+    #expect(redeem.url?.path == "/oauth/token")
+    #expect(RelayFixture.form(redeem)["scope"] == nil, "The redeem omits scope; the machine grants voice:converse alone")
+    for request in [exchange, connect, redeem] {
+      let header = try #require(request.value(forHTTPHeaderField: "DPoP"))
+      let proof = try JWS.parts(header)
+      #expect((proof.header["jwk"] as? [String: String])?["x"] == Base64URL.encode(keys.key.publicX), "Signed by the device's own key")
+    }
+  }
+
+  @Test func anOrdinaryConnectStillAsksForEnvironmentConnect() async throws {
+    let relayHTTP = FakeHTTP { request in
+      request.url?.path == "/v1/client/dpop-token" ? (200, RelayFixture.token) : (200, RelayFixture.connect)
+    }
+    let relay = RelayClient(config: RelayFixture.config, session: FakeSession(), keys: FixedKeyStore(), transport: relayHTTP)
+    _ = try await relay.connect("env-1", deviceId: nil)
+    let exchange = try #require(relayHTTP.requests(path: "/v1/client/dpop-token").first)
+    #expect(RelayFixture.form(exchange)["scope"] == "environment:connect")
+    let connect = try #require(relayHTTP.requests(path: "/v1/environments/env-1/connect").first)
+    let connectBody = try #require(connect.httpBody)
+    let body = try #require(try JSONSerialization.jsonObject(with: connectBody) as? [String: Any])
+    #expect(body["scope"] == nil)
   }
 }

@@ -291,14 +291,6 @@ public actor RelayClient {
     try keys.loadOrCreate().thumbprint
   }
 
-  /// A relay token for `voice:converse`, bound to the voice key in `voiceKeys`
-  /// and never to the device's main key (1690 AC-02). The machine-side mint
-  /// that turns it into a voice credential comes from the server (T-04).
-  public func voiceAccessToken(voiceKeys: any DpopKeyStore) async throws -> (token: String, thumbprint: String) {
-    let (token, key) = try await accessToken(scopes: [Self.voiceScope], refresh: false, keys: voiceKeys)
-    return (token, key.thumbprint)
-  }
-
   /// Forgets cached relay tokens, e.g. after sign-out.
   public func reset() {
     tokens = [:]
@@ -317,13 +309,16 @@ public actor RelayClient {
   }
 
   /// A one-time credential for the machine, bound to this device's key.
-  public func connect(_ environmentId: String, deviceId: String?) async throws -> ConnectBootstrap {
+  /// With `voiceOnly`, the credential holds `voice:converse` alone (1690).
+  public func connect(_ environmentId: String, deviceId: String?, voiceOnly: Bool = false) async throws -> ConnectBootstrap {
     struct Body: Encodable {
       let deviceId: String?
       let clientProofKeyThumbprint: String
+      let scope: String?
     }
-    let body = try JSONEncoder().encode(Body(deviceId: deviceId, clientProofKeyThumbprint: try thumbprint()))
-    let data = try await dpopRequest(path: "/v1/environments/\(Self.escape(environmentId))/connect", method: "POST", scopes: [Self.connectScope], body: body)
+    let body = try JSONEncoder().encode(Body(deviceId: deviceId, clientProofKeyThumbprint: try thumbprint(), scope: voiceOnly ? Self.voiceScope : nil))
+    let scope = voiceOnly ? Self.voiceScope : Self.connectScope
+    let data = try await dpopRequest(path: "/v1/environments/\(Self.escape(environmentId))/connect", method: "POST", scopes: [scope], body: body)
     let bootstrap = try decode(ConnectBootstrap.self, from: data)
     guard bootstrap.environmentId == environmentId else {
       throw ConnectError.invalidResponse("The relay answered for another computer.")
@@ -408,8 +403,8 @@ public actor RelayClient {
   }
 
   /// A DPoP-bound relay token for `scopes`, from the cache when it has time left.
-  func accessToken(scopes: [String], refresh: Bool, keys: (any DpopKeyStore)? = nil) async throws -> (token: String, key: any DpopKey) {
-    let key = try (keys ?? self.keys).loadOrCreate()
+  func accessToken(scopes: [String], refresh: Bool) async throws -> (token: String, key: any DpopKey) {
+    let key = try keys.loadOrCreate()
     let cacheKey = scopes.sorted().joined(separator: " ")
     if !refresh, let cached = tokens[cacheKey], cached.thumbprint == key.thumbprint,
        cached.expiresAt.timeIntervalSince(now()) > Self.refreshSkew {

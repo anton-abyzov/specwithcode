@@ -4,9 +4,9 @@ import Synchronization
 import SWCWire
 
 /// The voice-only credential for one machine (1690 AC-02): it lets the phone
-/// talk to Percy while locked and nothing else. Bound to the voice DPoP key,
-/// never the device's main key, so losing it exposes no cards, threads or
-/// settings.
+/// talk to Persi while locked and nothing else. Bound to the phone's existing,
+/// approved DPoP key (a second key would be a new device); only the token is
+/// separate, so losing it exposes no cards, threads or settings.
 public struct VoiceCredential: Sendable, Hashable, Codable {
   public var environmentId: String
   public var token: String
@@ -27,25 +27,46 @@ public struct VoiceCredential: Sendable, Hashable, Codable {
   public var isVoiceOnly: Bool { scopes == [RelayClient.voiceScope] }
 }
 
-/// Mints the voice credential on the machine (server lane T-04). The phone
-/// codes against this until the mint RPC lands.
+/// Mints a voice credential for a machine, with the phone unlocked.
 public protocol VoiceCredentialMinting: Sendable {
-  func mintVoiceCredential(environmentId: String, voiceKeyThumbprint: String) async throws -> VoiceCredential
+  func mintVoiceCredential(environmentId: String) async throws -> VoiceCredential
 }
 
-/// Where the voice key and credential live: the App Group's keychain access
-/// group, readable after first unlock on this device only, so the App
-/// Shortcuts, the Live Activity and CarPlay read them with the phone locked.
+/// The mint through SpecWithCode Connect (contract section 2): a relay token
+/// holding `voice:converse`, a connect asking for that scope, and a redeem at
+/// the machine with the same key. The machine answers only while its owner
+/// has locked-phone voice on.
+public struct ConnectVoiceMinter: VoiceCredentialMinting {
+  let relay: RelayClient
+  let http: MachineHTTP
+  let deviceId: String?
+  let clientLabel: String
+
+  public init(relay: RelayClient, http: MachineHTTP = MachineHTTP(), deviceId: String?, clientLabel: String) {
+    self.relay = relay
+    self.http = http
+    self.deviceId = deviceId
+    self.clientLabel = clientLabel
+  }
+
+  public func mintVoiceCredential(environmentId: String) async throws -> VoiceCredential {
+    let key = try relay.keys.loadOrCreate()
+    let bootstrap = try await relay.connect(environmentId, deviceId: deviceId, voiceOnly: true)
+    guard let base = ConnectEndpoint(httpBaseUrl: bootstrap.endpoint.httpBaseUrl, wsBaseUrl: bootstrap.endpoint.wsBaseUrl).httpBase else {
+      throw TransportError.unreachable("No machine address for the voice credential")
+    }
+    let grant = try await http.redeemConnectCredential(bootstrap.credential, at: base, clientLabel: clientLabel, key: key)
+    return VoiceCredential(environmentId: environmentId, token: grant.accessToken, expiresAt: grant.expiresAt, scopes: grant.scopes)
+  }
+}
+
+/// Where the voice credential lives: the App Group's keychain access group,
+/// readable after first unlock on this device only, so the App Shortcuts, the
+/// Live Activity and CarPlay read it with the phone locked.
 public enum VoiceKeychain {
-  public static let keyService = "com.specwithcode.ios.voice-key"
   public static let credentialService = "com.specwithcode.ios.voice"
   /// The App Group doubles as a keychain access group on iOS.
   public static let appGroup = "group.com.specwithcode.ios"
-
-  /// The voice DPoP key store. Pass `accessGroup: nil` in a build without the group.
-  public static func keyStore(accessGroup: String? = appGroup) -> KeychainDpopKeyStore {
-    KeychainDpopKeyStore(service: keyService, accessGroup: accessGroup)
-  }
 }
 
 public protocol VoiceCredentialStore: Sendable {
@@ -125,21 +146,18 @@ public final class InMemoryVoiceCredentialStore: VoiceCredentialStore {
 }
 
 /// Gets a voice credential for a machine: the saved one while it has time
-/// left, else a new mint bound to the voice key. Refuses a token wider than
-/// `voice:converse`.
+/// left, else a new mint. Refuses a token wider than `voice:converse`.
 public struct VoiceCredentialProvider: Sendable {
   public enum Failure: Error, Hashable, Sendable { case notVoiceOnly }
 
   let store: any VoiceCredentialStore
-  let keys: any DpopKeyStore
   let minter: any VoiceCredentialMinting
   let now: @Sendable () -> Date
   /// Renewed this long before it expires.
   static let skew: TimeInterval = 300
 
-  public init(store: any VoiceCredentialStore, keys: any DpopKeyStore, minter: any VoiceCredentialMinting, now: @escaping @Sendable () -> Date = { Date() }) {
+  public init(store: any VoiceCredentialStore, minter: any VoiceCredentialMinting, now: @escaping @Sendable () -> Date = { Date() }) {
     self.store = store
-    self.keys = keys
     self.minter = minter
     self.now = now
   }
@@ -149,16 +167,15 @@ public struct VoiceCredentialProvider: Sendable {
        saved.expiresAt.timeIntervalSince(now()) > Self.skew {
       return saved
     }
-    let thumbprint = try keys.loadOrCreate().thumbprint
-    let minted = try await minter.mintVoiceCredential(environmentId: environmentId, voiceKeyThumbprint: thumbprint)
+    let minted = try await minter.mintVoiceCredential(environmentId: environmentId)
     guard minted.isVoiceOnly else { throw Failure.notVoiceOnly }
     try store.save(minted)
     return minted
   }
 
-  /// Talk while locked turned off, or sign-out: forget the credential and the key.
+  /// Talk while locked turned off, or sign-out: forget the credential. The
+  /// DPoP key is the device's own and stays.
   public func forget(_ environmentId: String) throws {
     try store.remove(for: environmentId)
-    try keys.reset()
   }
 }
