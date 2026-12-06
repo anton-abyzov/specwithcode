@@ -70,18 +70,40 @@ export function createUnconfirmedSends<Ids>(limit = 64) {
 }
 
 /**
- * The ids one thread message goes out under. A message that is text alone and
- * whose last send ended without an answer keeps its ids, so the host answers a
- * repeat with the first result. A message with files or context cards always
- * gets new ids: its uploads are staged again for each send.
+ * What a message carries besides its text, as one key per item, made from the
+ * item's content. Pass a file or image as its draft id alone (`{ id }`): its
+ * preview address changes when a failed send puts it back. Pass a context card
+ * whole, so a card edited under the same id is another message. Null when an
+ * item has no content to tell it by, and then the message never keeps its ids.
+ */
+export function carriedKeys(items: ReadonlyArray<unknown>): ReadonlyArray<string> | null {
+  const keys: string[] = [];
+  for (const item of items) {
+    try {
+      const content = JSON.stringify(item);
+      if (typeof content !== "string") return null;
+      keys.push(content);
+    } catch {
+      return null;
+    }
+  }
+  return keys;
+}
+
+/**
+ * The ids one thread message goes out under. A message whose last send ended
+ * without an answer keeps its ids when it is sent again with the same words and
+ * the same files and context cards, so the host answers a repeat with the first
+ * result. The host takes a copy of each upload and keeps the original for such
+ * a retry, and it never compares a repeat's payload with the first.
  */
 export function sendIdentityFor<Ids>(input: {
   readonly sends: ReturnType<typeof createUnconfirmedSends<Ids>>;
   /** The thread the message belongs to. */
   readonly key: string;
   readonly text: string;
-  /** Files, images or context cards go with the text. */
-  readonly carriesMore: boolean;
+  /** The files, images and context cards that go with the text ({@link carriedKeys}). */
+  readonly carried?: ReadonlyArray<string> | null;
   readonly allocate: () => Ids;
 }): {
   readonly ids: Ids;
@@ -92,14 +114,16 @@ export function sendIdentityFor<Ids>(input: {
    */
   readonly settle: (outcome: "confirmed" | "refused" | "unconfirmed") => void;
 } {
-  const fingerprint = draftSendFingerprint({ text: input.text });
-  const kept = input.carriesMore ? null : input.sends.reuse(input.key, fingerprint);
+  const carried = input.carried === undefined ? [] : input.carried;
+  const fingerprint =
+    carried === null ? null : draftSendFingerprint({ text: input.text, attachmentIds: carried });
+  const kept = fingerprint === null ? null : input.sends.reuse(input.key, fingerprint);
   const ids = kept ?? input.allocate();
   return {
     ids,
     reused: kept !== null,
     settle: (outcome) => {
-      if (outcome === "unconfirmed" && !input.carriesMore)
+      if (outcome === "unconfirmed" && fingerprint !== null)
         input.sends.remember(input.key, fingerprint, ids);
       else input.sends.settle(input.key);
     },

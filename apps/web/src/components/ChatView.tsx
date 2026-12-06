@@ -493,7 +493,7 @@ import {
   useDurableThreadDraftRestore,
   whenHostReady,
 } from "~/lib/durableComposerDraftBindings";
-import { createUnconfirmedSends, sendIdentityFor } from "~/lib/sendIdentity";
+import { carriedKeys, createUnconfirmedSends, sendIdentityFor } from "~/lib/sendIdentity";
 import {
   isUnconfirmedSendFailure,
   isUnsentHostFailure,
@@ -13594,18 +13594,20 @@ export default function ChatView(props: ChatViewProps) {
     const outgoingMessageContext = buildOutgoingMessageContext(
       composerAttachmentsSnapshot.map((attachment) => attachment.id),
     );
-    // A text message whose last send got no answer goes out under the same ids, so a
-    // send that did land is answered by the host instead of delivered again (1681).
+    // A message whose last send got no answer goes out under the same ids when its words,
+    // files and context cards are the same, so a send that did land is answered by the
+    // host instead of delivered again (1681).
     const sendIdentity = sendIdentityFor({
       sends: unconfirmedThreadSends,
       key: `${environmentId}:${threadIdForSend}`,
       text: messageTextForSend,
-      carriesMore:
-        composerAttachmentsSnapshot.length > 0 ||
-        composerTerminalContextsSnapshot.length > 0 ||
-        composerPreviewAnnotationsSnapshot.length > 0 ||
-        composerReviewCommentsSnapshot.length > 0 ||
-        composerThreadContextsSnapshot.length > 0,
+      carried: carriedKeys([
+        ...composerAttachmentsSnapshot.map((attachment) => ({ id: attachment.id })),
+        ...composerTerminalContextsSnapshot,
+        ...composerPreviewAnnotationsSnapshot,
+        ...composerReviewCommentsSnapshot,
+        ...composerThreadContextsSnapshot,
+      ]),
       allocate: () => ({ messageId: newMessageId(), commandId: CommandId.make(randomUUID()) }),
     });
     const messageIdForSend = sendIdentity.ids.messageId;
