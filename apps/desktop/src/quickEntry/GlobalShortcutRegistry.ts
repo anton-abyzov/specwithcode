@@ -15,7 +15,7 @@ export type GlobalShortcutOwner = "snap-shot" | "quick-ask" | `page:${string}`;
 export type GlobalShortcutClaim =
   | { readonly ok: true }
   | { readonly ok: false; readonly reason: "owned"; readonly owner: GlobalShortcutOwner }
-  | { readonly ok: false; readonly reason: "reserved" | "system" | "invalid" };
+  | { readonly ok: false; readonly reason: "reserved" | "menu" | "system" | "invalid" };
 
 const MODIFIER_ORDER = ["Command", "Control", "Alt", "Shift", "Super"] as const;
 type Modifier = (typeof MODIFIER_ORDER)[number];
@@ -165,6 +165,8 @@ export function globalShortcutClaimMessage(claim: GlobalShortcutClaim): string |
       return `${globalShortcutOwnerLabel(claim.owner)} already uses this shortcut.`;
     case "reserved":
       return "The system keeps this shortcut for itself.";
+    case "menu":
+      return "SpecWithCode's menu already uses this shortcut.";
     case "invalid":
       return "This is not a shortcut the system can register.";
     case "system":
@@ -198,14 +200,37 @@ export interface GlobalShortcutRegistry {
    */
   readonly setRecordingSuppressed: (suppressed: boolean) => void;
   readonly isRecordingSuppressed: () => boolean;
+  /**
+   * Called after recording ends with the chords the system would not give back. Such a
+   * chord is released, so its owner must say that no shortcut is active.
+   */
+  readonly onLost: (
+    listener: (owner: GlobalShortcutOwner, accelerator: string) => void,
+  ) => () => void;
+}
+
+export interface GlobalShortcutRegistryOptions {
+  /** The app menu's accelerators now, in any spelling. A global chord would take them from the menu. */
+  readonly appAccelerators?: () => ReadonlyArray<string>;
 }
 
 export function makeGlobalShortcutRegistry(
   backend: GlobalShortcutBackend,
   platform: NodeJS.Platform,
+  options: GlobalShortcutRegistryOptions = {},
 ): GlobalShortcutRegistry {
   const entries = new Map<string, Entry>();
+  const lostListeners = new Set<(owner: GlobalShortcutOwner, accelerator: string) => void>();
   let suppressed = false;
+  const usedByMenu = (canonical: string): boolean => {
+    try {
+      return (options.appAccelerators?.() ?? []).some(
+        (accelerator) => canonicalAccelerator(accelerator, platform) === canonical,
+      );
+    } catch {
+      return false;
+    }
+  };
 
   const tryRegister = (canonical: string, onPress: () => void): boolean => {
     try {
@@ -227,6 +252,7 @@ export function makeGlobalShortcutRegistry(
   ): GlobalShortcutClaim | undefined => {
     if (canonical === null) return { ok: false, reason: "invalid" };
     if (isReservedAccelerator(canonical, platform)) return { ok: false, reason: "reserved" };
+    if (usedByMenu(canonical)) return { ok: false, reason: "menu" };
     const held = entries.get(canonical);
     if (held !== undefined && held.owner !== owner) {
       return { ok: false, reason: "owned", owner: held.owner };
@@ -283,15 +309,34 @@ export function makeGlobalShortcutRegistry(
     setRecordingSuppressed: (next) => {
       if (next === suppressed) return;
       suppressed = next;
-      for (const entry of entries.values()) {
+      const lost: Array<Entry> = [];
+      for (const entry of [...entries.values()]) {
         if (next) {
           if (entry.live) tryUnregister(entry.accelerator);
           entry.live = false;
         } else {
           entry.live = tryRegister(entry.accelerator, entry.onPress);
+          if (!entry.live) {
+            // Another app took it meanwhile: no claim is kept on a chord nobody here holds.
+            entries.delete(entry.accelerator);
+            lost.push(entry);
+          }
+        }
+      }
+      for (const entry of lost) {
+        for (const listener of lostListeners) {
+          try {
+            listener(entry.owner, entry.accelerator);
+          } catch {
+            // One owner's handler never stops another's.
+          }
         }
       }
     },
     isRecordingSuppressed: () => suppressed,
+    onLost: (listener) => {
+      lostListeners.add(listener);
+      return () => lostListeners.delete(listener);
+    },
   };
 }

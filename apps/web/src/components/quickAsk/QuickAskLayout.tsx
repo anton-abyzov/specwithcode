@@ -33,7 +33,7 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { isQuickAskPath, quickAskMachineChoices } from "./quickAsk.logic";
-import { useQuickAskStarter } from "./useQuickAsk";
+import { useQuickAskFellBack, useQuickAskStarter } from "./useQuickAsk";
 
 function useQuickAskDesktopState(): DesktopQuickAskState | null {
   const [state, setState] = useState<DesktopQuickAskState | null>(null);
@@ -139,6 +139,14 @@ export function QuickAskLayout({ children }: { readonly children: ReactNode }) {
   const target: QuickAskTarget = isPersonalAssistantProject(project) ? "assistant" : "chat";
   const conversationStarted = serverThread !== null;
   const machineChoices = quickAskMachineChoices(target, machines);
+  const assistantSomewhere = machines.some((machine) => machine.assistantProjectId !== null);
+  // Percy was asked for and is not here, so this is a plain chat: the bar says so.
+  const fellBack = useQuickAskFellBack() && target === "chat";
+  const unavailableText = {
+    offline: tx("Not connected"),
+    "no-assistant": tx("No Percy on this machine"),
+    "no-chat": tx("Cannot start a chat here now"),
+  } as const;
   const machineLabel =
     machines.find((machine) => machine.environmentId === environmentId)?.label ?? null;
 
@@ -229,11 +237,13 @@ export function QuickAskLayout({ children }: { readonly children: ReactNode }) {
                 onValueChange={(value) => startFresh(value as QuickAskTarget, environmentId)}
               >
                 {assistantEnabled ? (
-                  <MenuRadioItem value="assistant" closeOnClick>
+                  <MenuRadioItem value="assistant" closeOnClick disabled={!assistantSomewhere}>
                     <span className="flex min-w-0 flex-col">
                       <span>Percy</span>
                       <span className="text-muted-foreground text-xs">
-                        {tx("Remembers you and your work")}
+                        {assistantSomewhere
+                          ? tx("Remembers you and your work")
+                          : tx("Not set up on a machine this window can reach")}
                       </span>
                     </span>
                   </MenuRadioItem>
@@ -250,6 +260,14 @@ export function QuickAskLayout({ children }: { readonly children: ReactNode }) {
             </MenuGroup>
           </MenuPopup>
         </Menu>
+        {fellBack ? (
+          <span
+            className="min-w-0 truncate text-muted-foreground text-xs"
+            data-quick-ask-fallback="true"
+          >
+            {tx("Percy is not on this machine")}
+          </span>
+        ) : null}
         {machineLabel !== null && machineChoices.length > 1 ? (
           <Menu>
             <MenuTrigger
@@ -268,13 +286,21 @@ export function QuickAskLayout({ children }: { readonly children: ReactNode }) {
                   value={environmentId ?? ""}
                   onValueChange={(value) => startFresh(target, value)}
                 >
-                  {machineChoices.map((machine) => (
+                  {machineChoices.map(({ machine, unavailable }) => (
                     <MenuRadioItem
                       key={machine.environmentId}
                       value={machine.environmentId}
                       closeOnClick
+                      disabled={unavailable !== null}
                     >
-                      <span className="min-w-0 truncate">{machine.label}</span>
+                      <span className="flex min-w-0 flex-col">
+                        <span className="min-w-0 truncate">{machine.label}</span>
+                        {unavailable !== null ? (
+                          <span className="text-muted-foreground text-xs">
+                            {unavailableText[unavailable]}
+                          </span>
+                        ) : null}
+                      </span>
                     </MenuRadioItem>
                   ))}
                 </MenuRadioGroup>

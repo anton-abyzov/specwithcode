@@ -214,6 +214,8 @@ export const DesktopQuickAskState = Schema.Struct({
   enabled: Schema.Boolean,
   /** False when the shortcut is off, refused, or this desktop cannot register one. */
   shortcutRegistered: Schema.Boolean,
+  /** False where the desktop gives an app no shortcut at all (Wayland): nothing to change. */
+  shortcutSupported: Schema.Boolean,
   shortcutMessage: Schema.NullOr(Schema.String),
   /** Whether the window is drawn on system glass now (setting, platform and accessibility). */
   glass: Schema.Boolean,

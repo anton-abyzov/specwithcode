@@ -7,7 +7,7 @@ import type { ClientSettings, SnapShotKeyChord } from "@specweave-studio/contrac
 import { toElectronAccelerator } from "../snapShot/snapShot.ts";
 
 export const QUICK_ASK_WAYLAND_MESSAGE =
-  "This desktop has no global shortcut for Quick ask yet. Open it from the app menu or the tray icon.";
+  "No shortcut is active. A Wayland session gives an app no shortcut that works in every app. Open Quick ask from the app menu or the tray icon.";
 export const QUICK_ASK_NO_SHORTCUT_MESSAGE = "No shortcut is active.";
 
 /** The accelerator a saved chord registers, or null when it has no modifier to hold. */

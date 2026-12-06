@@ -7,6 +7,8 @@ import type { QuickAskTarget } from "@specweave-studio/contracts";
 export interface QuickAskMachine {
   readonly environmentId: string;
   readonly label: string;
+  /** Whether this window is connected to the machine now. */
+  readonly connected: boolean;
   /** The project that holds the personal assistant on this machine, when it has joined. */
   readonly assistantProjectId: string | null;
   /** Whether a plain chat can start here now: connected, permitted, with a chat folder. */
@@ -67,14 +69,32 @@ export function resolveQuickAskStart(input: {
   return { kind: "none" };
 }
 
-/** The machines the chip offers for a target: only where that target can start today. */
+export interface QuickAskMachineChoice {
+  readonly machine: QuickAskMachine;
+  /** Why the target cannot start there today; null when it can. */
+  readonly unavailable: "offline" | "no-assistant" | "no-chat" | null;
+}
+
+/**
+ * Every machine the chip lists for a target. One where the target cannot start today is
+ * listed too, unavailable with its reason, so nobody wonders where a machine went.
+ */
 export function quickAskMachineChoices(
   target: QuickAskTarget,
   machines: ReadonlyArray<QuickAskMachine>,
-): ReadonlyArray<QuickAskMachine> {
-  return machines.filter((machine) =>
-    target === "assistant" ? machine.assistantProjectId !== null : machine.chatAvailable,
-  );
+): ReadonlyArray<QuickAskMachineChoice> {
+  return machines.map((machine) => ({
+    machine,
+    unavailable: !machine.connected
+      ? "offline"
+      : target === "assistant"
+        ? machine.assistantProjectId === null
+          ? "no-assistant"
+          : null
+        : machine.chatAvailable
+          ? null
+          : "no-chat",
+  }));
 }
 
 /** Routes the pop-up may show: its start page and one conversation. */

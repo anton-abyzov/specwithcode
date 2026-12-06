@@ -351,11 +351,13 @@ try {
         : { key: "tab", altKey: true },
     ),
     noModifier: await check({ key: "k", shiftKey: true }),
+    menu: await check({ key: ",", modKey: true }),
   };
   assert.equal(result.checks.shortcut.own.available, true, "its own chord stays available");
   assert.equal(result.checks.shortcut.free.available, true, "a free chord is accepted");
   assert.equal(result.checks.shortcut.reserved.available, false, "a system chord is refused");
   assert.equal(result.checks.shortcut.noModifier.available, false, "Shift alone is refused");
+  assert.equal(result.checks.shortcut.menu.available, false, "the app menu's chord is refused");
 
   // 5. Settings > Quick ask.
   await main.evaluate(() => (location.hash = "#/settings/quick-ask"));

@@ -24,6 +24,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Electron from "electron";
+import * as NodeOS from "node:os";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { makeComponentLogger } from "../app/DesktopObservability.ts";
@@ -42,7 +43,11 @@ import {
   quickAskAccelerator,
   quickAskShortcutKey,
 } from "./QuickEntryShortcut.ts";
-import { quickEntryBounds, resizeQuickEntryBounds } from "./quickEntryPlacement.ts";
+import {
+  quickAskGlassSupported,
+  quickEntryBounds,
+  resizeQuickEntryBounds,
+} from "./quickEntryPlacement.ts";
 
 export const QUICK_ASK_WINDOW_ROLE = "quick-ask";
 export const QUICK_ASK_ROUTE = "quick";
@@ -98,7 +103,7 @@ export const make = Effect.gen(function* () {
   const platform = environment.platform;
   const wayland = platform === "linux" && isWaylandSession(platform, process.env);
   const offscreen = isDesktopOffscreenTest();
-  const glassSupported = platform === "darwin" || platform === "win32";
+  const glassSupported = quickAskGlassSupported(platform, NodeOS.release());
 
   let settings: ClientSettings = DEFAULT_CLIENT_SETTINGS;
   let window: Electron.BrowserWindow | undefined;
@@ -115,6 +120,8 @@ export const make = Effect.gen(function* () {
   let lastShowMs: number | null = null;
   let placing = false;
   let quitting = false;
+  let locked = false;
+  let cornerMoves = 0;
 
   const live = () => (window !== undefined && !window.isDestroyed() ? window : undefined);
   const glassActive = () => {
@@ -128,6 +135,7 @@ export const make = Effect.gen(function* () {
   const currentState = (): DesktopQuickAskState => ({
     enabled: settings.quickAskEnabled,
     shortcutRegistered,
+    shortcutSupported: !wayland,
     shortcutMessage,
     glass: glassActive(),
     glassSupported,
@@ -153,7 +161,9 @@ export const make = Effect.gen(function* () {
     const glass = glassActive();
     try {
       if (platform === "darwin") target.setVibrancy(glass ? "under-window" : null);
-      if (platform === "win32") target.setBackgroundMaterial(glass ? "acrylic" : "none");
+      if (platform === "win32" && glassSupported) {
+        target.setBackgroundMaterial(glass ? "acrylic" : "none");
+      }
       if (!glass) {
         target.setBackgroundColor(Electron.nativeTheme.shouldUseDarkColors ? "#161616" : "#ffffff");
       } else if (platform === "darwin") {
@@ -210,8 +220,23 @@ export const make = Effect.gen(function* () {
     dropIfLastWindow();
   };
 
+  // A drag reports every step on Windows and Linux; only where it comes to rest is saved.
   const rememberCorner = (target: Electron.BrowserWindow) => {
     if (placing || !shown || settings.quickAskPosition !== "last") return;
+    cornerMoves += 1;
+    const move = cornerMoves;
+    run(
+      Effect.sleep("250 millis").pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            if (move === cornerMoves && !target.isDestroyed()) saveCorner(target);
+          }),
+        ),
+      ),
+    );
+  };
+  const saveCorner = (target: Electron.BrowserWindow) => {
+    if (placing || settings.quickAskPosition !== "last") return;
     const [x, y] = target.getPosition();
     if (x === undefined || y === undefined) return;
     const last = settings.quickAskLastPosition;
@@ -355,10 +380,11 @@ export const make = Effect.gen(function* () {
   });
 
   const present = Effect.gen(function* () {
-    if (!settings.quickAskEnabled) return;
+    // Nothing is shown over a locked screen, whatever asked for it.
+    if (!settings.quickAskEnabled || locked) return;
     const requested = now();
     const quick = yield* ensureWindow;
-    if (quick === undefined || quick.isDestroyed()) return;
+    if (quick === undefined || quick.isDestroyed() || locked) return;
     applyGlass(quick);
     place(quick);
     shown = true;
@@ -447,6 +473,7 @@ export const make = Effect.gen(function* () {
     Effect.sync(() => {
       stopListening?.();
       stopListening = undefined;
+      cornerMoves += 1;
       releaseShortcut();
       const quick = live();
       if (quick !== undefined) quick.destroy();
@@ -459,7 +486,25 @@ export const make = Effect.gen(function* () {
     settings = Option.getOrElse(stored, () => DEFAULT_CLIENT_SETTINGS);
     applyShortcut();
     const hideForSystem = () => conceal();
-    Electron.powerMonitor.on("lock-screen", hideForSystem);
+    const onLock = () => {
+      locked = true;
+      conceal();
+    };
+    const onUnlock = () => {
+      locked = false;
+    };
+    // Another app took the chord while a recorder had it released.
+    const stopLost = appGlobalShortcuts().onLost((owner) => {
+      if (owner !== OWNER) return;
+      registeredAccelerator = undefined;
+      shortcutRegistered = false;
+      shortcutMessage = `${QUICK_ASK_NO_SHORTCUT_MESSAGE} ${
+        globalShortcutClaimMessage({ ok: false, reason: "system" }) ?? ""
+      }`.trim();
+      run(announceState);
+    });
+    Electron.powerMonitor.on("lock-screen", onLock);
+    Electron.powerMonitor.on("unlock-screen", onUnlock);
     Electron.powerMonitor.on("suspend", hideForSystem);
     const onWindowCreated = (_event: Electron.Event, created: Electron.BrowserWindow) => {
       created.once("closed", () => {
@@ -479,7 +524,9 @@ export const make = Effect.gen(function* () {
     Electron.app.on("before-quit", onBeforeQuit);
     Electron.nativeTheme.on("updated", onReducedTransparency);
     stopListening = () => {
-      Electron.powerMonitor.removeListener("lock-screen", hideForSystem);
+      stopLost();
+      Electron.powerMonitor.removeListener("lock-screen", onLock);
+      Electron.powerMonitor.removeListener("unlock-screen", onUnlock);
       Electron.powerMonitor.removeListener("suspend", hideForSystem);
       Electron.app.removeListener("browser-window-created", onWindowCreated);
       Electron.app.removeListener("before-quit", onBeforeQuit);

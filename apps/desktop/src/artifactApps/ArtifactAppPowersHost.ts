@@ -17,7 +17,7 @@ import * as Electron from "electron";
 import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopLocalService from "../backend/DesktopLocalService.ts";
-import { appGlobalShortcuts } from "../quickEntry/appGlobalShortcuts.ts";
+import { appGlobalShortcuts, menuAccelerators } from "../quickEntry/appGlobalShortcuts.ts";
 
 /** Installed pages share one owner: the page service already keeps their chords apart. */
 const PAGE_OWNER = "page:installed" as const;
@@ -84,19 +84,6 @@ export class ArtifactAppPowersHost extends Context.Service<
 >()("@specweave-studio/desktop/artifactApps/ArtifactAppPowersHost") {}
 
 const TRAY_ICON_SIZE = 18;
-
-function menuAccelerators(menu: Electron.Menu | null): ReadonlyArray<string> {
-  const found: Array<string> = [];
-  const visit = (items: ReadonlyArray<Electron.MenuItem>, depth: number) => {
-    if (depth > 6) return;
-    for (const item of items) {
-      if (typeof item.accelerator === "string") found.push(item.accelerator);
-      if (item.submenu) visit(item.submenu.items, depth + 1);
-    }
-  };
-  if (menu !== null) visit(menu.items, 0);
-  return found;
-}
 
 const makeElectron = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;

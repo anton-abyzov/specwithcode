@@ -153,3 +153,44 @@ describe("makeGlobalShortcutRegistry", () => {
     expect(presses).toBe(1);
   });
 });
+
+describe("the app menu and chords lost while recording", () => {
+  it("refuses a chord the app menu uses, in any spelling", () => {
+    const { backend } = fakeBackend();
+    const registry = makeGlobalShortcutRegistry(backend, "darwin", {
+      appAccelerators: () => ["CmdOrCtrl+,", "CmdOrCtrl+Shift+V"],
+    });
+    const claim = registry.probe("quick-ask", "Command+,");
+    expect(claim).toEqual({ ok: false, reason: "menu" });
+    expect(globalShortcutClaimMessage(claim)).toBe(
+      "SpecWithCode's menu already uses this shortcut.",
+    );
+    expect(registry.register("snap-shot", "Cmd+,", () => undefined).ok).toBe(false);
+    expect(registry.probe("quick-ask", "Alt+Shift+Space").ok).toBe(true);
+  });
+
+  it("keeps PageUp and other long key names as one chord whatever the casing", () => {
+    expect(canonicalAccelerator("Control+PageUp", "linux")).toBe(
+      canonicalAccelerator("ctrl+PAGEUP", "linux"),
+    );
+  });
+
+  it("drops a chord another app took during recording and tells its owner", () => {
+    const taken: string[] = [];
+    const { backend, live } = fakeBackend(taken);
+    const registry = makeGlobalShortcutRegistry(backend, "win32");
+    const lost: string[] = [];
+    registry.onLost((owner, accelerator) => lost.push(`${owner}:${accelerator}`));
+    expect(registry.register("quick-ask", "Alt+Shift+Space", () => undefined).ok).toBe(true);
+    expect(registry.register("snap-shot", "Control+Shift+2", () => undefined).ok).toBe(true);
+    registry.setRecordingSuppressed(true);
+    expect(live.size).toBe(0);
+    taken.push("Alt+Shift+Space");
+    registry.setRecordingSuppressed(false);
+    expect(lost).toEqual(["quick-ask:Alt+Shift+Space"]);
+    expect(registry.ownerOf("Alt+Shift+Space")).toBeUndefined();
+    expect(registry.ownerOf("Control+Shift+2")).toBe("snap-shot");
+    // No ghost claim: the other owner is not told Quick ask holds it.
+    expect(registry.probe("snap-shot", "Alt+Shift+Space")).toEqual({ ok: false, reason: "system" });
+  });
+});

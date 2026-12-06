@@ -1,3 +1,4 @@
+import { getDesktopSnapShotBridge } from "../../lib/desktopSnapShot";
 import type {
   ClientSettingsPatch,
   DesktopQuickAskState,
@@ -134,9 +135,11 @@ export function QuickAskSettings() {
     },
     [bridge, save, tx],
   );
+  // Recording releases every app shortcut, which only the main window may ask for.
+  const canRecord = getDesktopSnapShotBridge() !== undefined;
   const recorder = useSnapShotShortcutRecorder({
     shortcut: quickAskChordForDisplay(settings.quickAskShortcut),
-    disabled: !available || !settings.quickAskEnabled,
+    disabled: !available || !settings.quickAskEnabled || !canRecord,
     allowModifierPairs: false,
     subject: "Quick ask",
     onRecord: recordShortcut,
@@ -157,7 +160,9 @@ export function QuickAskSettings() {
     shortcutError ??
     (enabled && state !== null && !state.shortcutRegistered
       ? (state.shortcutMessage ?? tx("No shortcut is active."))
-      : undefined);
+      : !canRecord && available
+        ? tx("Change the shortcut in the main window.")
+        : undefined);
 
   return (
     <SettingsPageContainer>
@@ -194,7 +199,7 @@ export function QuickAskSettings() {
                 {...searchableSetting("quick-ask-shortcut")}
                 description="Works in every app. It also opens from the app menu and the tray icon."
                 status={shortcutStatus}
-                control={recorder.input}
+                control={state?.shortcutSupported === false ? null : recorder.input}
               />
               <SettingsRow
                 {...searchableSetting("quick-ask-target")}

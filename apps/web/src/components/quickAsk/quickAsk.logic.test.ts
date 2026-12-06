@@ -10,18 +10,21 @@ import {
 const mac = {
   environmentId: "mac",
   label: "Mac",
+  connected: true,
   assistantProjectId: "percy",
   chatAvailable: true,
 };
 const linux = {
   environmentId: "linux",
   label: "Linux",
+  connected: true,
   assistantProjectId: null,
   chatAvailable: true,
 };
 const away = {
   environmentId: "away",
   label: "Away",
+  connected: true,
   assistantProjectId: "p2",
   chatAvailable: false,
 };
@@ -103,14 +106,27 @@ describe("resolveQuickAskStart", () => {
 });
 
 describe("quickAskMachineChoices", () => {
-  it("offers only machines where the target can start", () => {
-    expect(
-      quickAskMachineChoices("assistant", [mac, linux, away]).map((m) => m.environmentId),
-    ).toEqual(["mac", "away"]);
-    expect(quickAskMachineChoices("chat", [mac, linux, away]).map((m) => m.environmentId)).toEqual([
-      "mac",
-      "linux",
+  const reasons = (
+    target: "assistant" | "chat",
+    machines: Parameters<typeof quickAskMachineChoices>[1],
+  ) =>
+    quickAskMachineChoices(target, machines).map(
+      (choice) => `${choice.machine.environmentId}:${choice.unavailable ?? "ok"}`,
+    );
+
+  it("lists every machine and says why a target cannot start on one", () => {
+    expect(reasons("assistant", [mac, linux, away])).toEqual([
+      "mac:ok",
+      "linux:no-assistant",
+      "away:ok",
     ]);
+    expect(reasons("chat", [mac, linux, away])).toEqual(["mac:ok", "linux:ok", "away:no-chat"]);
+  });
+
+  it("offers nothing on a machine this window is not connected to", () => {
+    const offline = { ...mac, environmentId: "off", connected: false };
+    expect(reasons("assistant", [offline])).toEqual(["off:offline"]);
+    expect(reasons("chat", [offline])).toEqual(["off:offline"]);
   });
 });
 

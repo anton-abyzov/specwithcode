@@ -1,7 +1,7 @@
 import { scopeProjectRef } from "@specweave-studio/client-runtime/environment";
 import { availableScratchWorkspaceRoot } from "@specweave-studio/client-runtime/operations/projects";
 import type { EnvironmentId, ProjectId, QuickAskTarget } from "@specweave-studio/contracts";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useScratchProject } from "~/hooks/useScratchProject";
@@ -13,6 +13,25 @@ import { findMachineAssistant } from "~/studio/personalAssistant";
 
 import { type QuickAskMachine, type QuickAskStart, resolveQuickAskStart } from "./quickAsk.logic";
 
+// Whether the conversation on screen is a plain chat opened because Percy was asked for
+// and is not on the machine. One pop-up, one conversation: a module value is enough.
+let fellBack = false;
+const fellBackListeners = new Set<() => void>();
+function setFellBack(next: boolean) {
+  if (fellBack === next) return;
+  fellBack = next;
+  for (const listener of fellBackListeners) listener();
+}
+export function useQuickAskFellBack(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      fellBackListeners.add(listener);
+      return () => fellBackListeners.delete(listener);
+    },
+    () => fellBack,
+  );
+}
+
 /** The machines a pop-up message can go to, and what each offers. */
 export function useQuickAskMachines(): ReadonlyArray<QuickAskMachine> {
   const { environments } = useEnvironments();
@@ -22,7 +41,12 @@ export function useQuickAskMachines(): ReadonlyArray<QuickAskMachine> {
       environments.map((environment) => ({
         environmentId: environment.environmentId,
         label: machineNickname(environment.environmentId, environment.label),
-        assistantProjectId: findMachineAssistant(projects, environment.environmentId)?.id ?? null,
+        connected: environment.connection.phase === "connected",
+        // A seat on a machine this window cannot reach now is a seat it cannot open.
+        assistantProjectId:
+          environment.connection.phase === "connected"
+            ? (findMachineAssistant(projects, environment.environmentId)?.id ?? null)
+            : null,
         // Permission is not read here: it is loaded on demand, and starting the chat waits
         // for it and says so when it is refused.
         chatAvailable:
@@ -61,6 +85,7 @@ export function useQuickAskStarter() {
               replace: true,
             })
           : await startNewChat(environmentId);
+      if (opened !== null) setFellBack(decision.kind === "chat" && decision.insteadOfAssistant);
       return opened !== null;
     },
     [handleNewThread, startNewChat],

@@ -119,3 +119,14 @@ describe("clampQuickEntryBounds", () => {
     ).toMatchObject({ x: 12, y: 37 });
   });
 });
+
+describe("quickAskGlassSupported", () => {
+  it("is macOS and Windows 11, never Windows 10 or Linux", async () => {
+    const { quickAskGlassSupported } = await import("./quickEntryPlacement.ts");
+    expect(quickAskGlassSupported("darwin", "27.2.0")).toBe(true);
+    expect(quickAskGlassSupported("win32", "10.0.22631")).toBe(true);
+    expect(quickAskGlassSupported("win32", "10.0.19045")).toBe(false);
+    expect(quickAskGlassSupported("win32", "")).toBe(false);
+    expect(quickAskGlassSupported("linux", "6.8.0")).toBe(false);
+  });
+});
