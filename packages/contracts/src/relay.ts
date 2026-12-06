@@ -18,6 +18,8 @@ import { ExecutionEnvironmentDescriptor } from "./environment.ts";
 import { RelayAdminActionsGroup, RelayAdminGroup } from "./relayAdmin.ts";
 import { RelayNoticePublishRequest, RelayNoticePublishResponse } from "./relayNotice.ts";
 import { RelayReportsGroup } from "./relayReports.ts";
+import { RelayDpopAccessTokenScope, RelayVoiceConverseScope } from "./relayScopes.ts";
+export * from "./relayScopes.ts";
 export * from "./relayNotice.ts";
 
 export const RelayAgentAwarenessPlatform = Schema.Literals(["ios", "android"]);
@@ -870,18 +872,9 @@ export const RelayEnvironmentConnectRequest = Schema.Struct({
       description: "JWK thumbprint that the minted environment credential must be bound to.",
     }),
   ),
+  scope: Schema.optional(Schema.Literal(RelayVoiceConverseScope)),
 }).annotate({ description: "Requests a short-lived credential for connecting to an environment." });
 export type RelayEnvironmentConnectRequest = typeof RelayEnvironmentConnectRequest.Type;
-
-export const RelayEnvironmentConnectScope = "environment:connect" as const;
-export const RelayEnvironmentStatusScope = "environment:status" as const;
-export const RelayMobileRegistrationScope = "mobile:registration" as const;
-export const RelayDpopAccessTokenScope = Schema.Literals([
-  RelayEnvironmentConnectScope,
-  RelayEnvironmentStatusScope,
-  RelayMobileRegistrationScope,
-]);
-export type RelayDpopAccessTokenScope = typeof RelayDpopAccessTokenScope.Type;
 
 export const RelayDpopTokenExchangeGrantType =
   "urn:ietf:params:oauth:grant-type:token-exchange" as const;
@@ -1000,7 +993,7 @@ export const RelayCloudMintCredentialProofPayload = Schema.Struct({
   }),
   deviceId: Schema.optional(TrimmedNonEmptyString),
   nonce: TrimmedNonEmptyString,
-  scope: Schema.Array(Schema.Literal("environment:connect")),
+  scope: Schema.Array(Schema.Literals(["environment:connect", "voice:converse"])),
 });
 export type RelayCloudMintCredentialProofPayload = typeof RelayCloudMintCredentialProofPayload.Type;
 

@@ -959,9 +959,8 @@ export const layerDpopClientApi = HttpApiBuilder.group(
             const { params, payload } = args;
             yield* appendRelayCredentialResponseHeaders;
             const { userId, token, clerkSessionId } = yield* RelayClientPrincipal;
-            const proofKeyThumbprint = yield* requireDpopPrincipalScope("environment:connect", {
-              deviceId: payload.deviceId,
-            });
+            const scope = payload.scope ?? "environment:connect"; // voice:converse mints voice only
+            const proofKeyThumbprint = yield* requireDpopPrincipalScope(scope, payload);
             const requestedThumbprint = resolveConnectClientKeyThumbprint(payload);
             if (!requestedThumbprint || requestedThumbprint !== proofKeyThumbprint) {
               return yield* new HttpApiError.Unauthorized({});
@@ -980,6 +979,7 @@ export const layerDpopClientApi = HttpApiBuilder.group(
               environmentId: params.environmentId,
               clientProofKeyThumbprint,
               ...(payload.deviceId ? { deviceId: payload.deviceId } : {}),
+              ...(payload.scope ? { scope: payload.scope } : {}),
             });
           },
           mapRelayCommonApiErrors("invalid_dpop"),

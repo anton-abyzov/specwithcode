@@ -1,4 +1,5 @@
 import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
+import { VoiceOnlyCaller } from "./voiceOnlyCaller.ts";
 import {
   DOCUMENT_SESSION_RPC_METHODS,
   CLIENT_GUARDED_RPC_SCOPES,
@@ -28,8 +29,10 @@ import {
   AuthTerminalOperateScope,
   ORCHESTRATION_V2_WS_METHODS,
   AuthTerminalReadScope,
+  AuthVoiceConverseScope,
   type AuthEnvironmentScope,
   EnvironmentAuthorizationError,
+  rpcAllowedByVoiceScope,
   RpcScopeAuthorization,
   WS_METHODS,
   WsRpcGroup,
@@ -553,6 +556,22 @@ export function canResetLocalSudoTickets(session: LocalOwnerSessionCheck): boole
   return isLocalOwnerSession(session) && session.scopes.includes(AuthTerminalOperateScope);
 }
 
+/**
+ * A voice:converse session (1690 AC-02) may make the voice calls and nothing
+ * else. "allow" skips the usual check for those calls; "refuse" stops any
+ * other call from a session that cannot even read this machine, whatever that
+ * call would ask for (an empty settings patch asks for nothing); "check" is
+ * the usual check.
+ */
+const voiceScopeDecision = (
+  scopes: ReadonlyArray<AuthEnvironmentScope>,
+  method: string,
+): "allow" | "refuse" | "check" => {
+  if (!scopes.includes(AuthVoiceConverseScope)) return "check";
+  if (rpcAllowedByVoiceScope(method)) return "allow";
+  return scopes.includes(AuthOrchestrationReadScope) ? "check" : "refuse";
+};
+
 /** Authorizes every RPC on one connection against that connection's session scopes. */
 export const layer = (
   scopes: ReadonlyArray<AuthEnvironmentScope>,
@@ -581,6 +600,14 @@ export const layer = (
         }),
       );
     }
+    const voice = voiceScopeDecision(scopes, rpc._tag);
+    if (voice === "allow") {
+      // A voice-only session: its handlers apply the locked-phone switch.
+      return scopes.includes(AuthOrchestrationReadScope)
+        ? effect
+        : effect.pipe(Effect.provideService(VoiceOnlyCaller, true));
+    }
+    if (voice === "refuse") return Effect.fail(rpcAuthorizationError(AuthOrchestrationReadScope));
     const requiredScopes = requiredScopesForRpcCall(rpc._tag, payload);
     const requiredScope = requiredScopes.find((scope) => !scopes.includes(scope));
     return requiredScope === undefined ? effect : Effect.fail(rpcAuthorizationError(requiredScope));

@@ -1,11 +1,31 @@
-import { AuthEnvironmentMaintainScope, type ServerAuthDescriptor } from "@specweave-studio/contracts";
+import {
+  AuthEnvironmentMaintainScope,
+  AuthVoiceConverseScope,
+  type AuthEnvironmentScope,
+  type ServerAuthDescriptor,
+} from "@specweave-studio/contracts";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { isRemoteReachableHost, resolveSessionCookieName } from "./utils.ts";
+
+/** A normal DPoP (phone) session: renewed through the relay every hour. */
+export const DPOP_SESSION_TTL = Duration.hours(1);
+/**
+ * A locked phone's voice login (1690 D-09): a session that holds only
+ * `voice:converse` lasts 7 days, because a locked phone cannot renew through
+ * the relay. Removing the phone still ends it at once (revocation by key).
+ */
+export const VOICE_SESSION_TTL = Duration.days(7);
+
+export const dpopSessionTtl = (scopes: ReadonlyArray<AuthEnvironmentScope>): Duration.Duration =>
+  scopes.length > 0 && scopes.every((scope) => scope === AuthVoiceConverseScope)
+    ? VOICE_SESSION_TTL
+    : DPOP_SESSION_TTL;
 
 export class EnvironmentAuthPolicy extends Context.Service<
   EnvironmentAuthPolicy,

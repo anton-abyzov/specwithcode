@@ -121,7 +121,11 @@ const makeRelay = Effect.gen(function* () {
       ? I
       : never
   > = [];
-  const connects: Array<{ readonly deviceId?: string; readonly key: string }> = [];
+  const connects: Array<{
+    readonly deviceId?: string;
+    readonly key: string;
+    readonly scope?: string;
+  }> = [];
   const faults = { findBlocking: false, deletionSeenLate: false };
 
   // The real service, with removal checks that can be made to fail.
@@ -176,6 +180,7 @@ const makeRelay = Effect.gen(function* () {
           connects.push({
             ...(input.deviceId ? { deviceId: input.deviceId } : {}),
             key: input.clientProofKeyThumbprint,
+            ...(input.scope ? { scope: input.scope } : {}),
           });
           return {
             environmentId: input.environmentId as never,
@@ -316,6 +321,7 @@ const makeRelay = Effect.gen(function* () {
     readonly key: string;
     readonly deviceId?: string;
     readonly clientId?: "studio-mobile" | "studio-web";
+    readonly scope?: string;
   }) =>
     send(
       new Request(`${RELAY}/v1/client/dpop-token`, {
@@ -328,9 +334,10 @@ const makeRelay = Effect.gen(function* () {
           requested_token_type: RelayAccessTokenType,
           resource: RELAY,
           scope:
-            input.clientId === "studio-web"
+            input.scope ??
+            (input.clientId === "studio-web"
               ? "environment:connect environment:status"
-              : "environment:connect environment:status mobile:registration",
+              : "environment:connect environment:status mobile:registration"),
           client_id: input.clientId ?? "studio-mobile",
           ...(input.deviceId ? { device_id: input.deviceId } : {}),
         }),
@@ -342,6 +349,7 @@ const makeRelay = Effect.gen(function* () {
     readonly key: string;
     readonly deviceId?: string;
     readonly clientId?: "studio-mobile" | "studio-web";
+    readonly scope?: string;
   }) =>
     exchange(input).pipe(
       Effect.map((response) => {
@@ -377,14 +385,19 @@ const makeRelay = Effect.gen(function* () {
     readonly token: string;
     readonly key: string;
     readonly deviceId?: string;
+    readonly scope?: "voice:converse";
   }) =>
     dpopRequest("POST", "/v1/environments/env-1/connect", {
       ...input,
       body: {
         clientProofKeyThumbprint: input.key,
         ...(input.deviceId ? { deviceId: input.deviceId } : {}),
+        ...(input.scope ? { scope: input.scope } : {}),
       },
     });
+
+  const status = (input: { readonly token: string; readonly key: string }) =>
+    dpopRequest("POST", "/v1/environments/env-1/status", input);
 
   const clientRequest = (method: string, path: string, sid: string) =>
     send(
@@ -453,6 +466,7 @@ const makeRelay = Effect.gen(function* () {
     accessToken,
     register,
     connect,
+    status,
     clientRequest,
     serverRequest,
   };
@@ -943,6 +957,57 @@ describe("phone removal over HTTP", () => {
           body: { _tag: "RelayAuthInvalidError", reason: "invalid_bearer" },
         });
         expect(yield* relay.userRows).toEqual({ devices: 0, clientKeys: 0 });
+      }),
+    ),
+  );
+});
+
+describe("a voice-only relay token (1690)", () => {
+  it.live("mints only voice credentials, and only when asked", () =>
+    withClerk(
+      Effect.gen(function* () {
+        const relay = yield* makeRelay;
+        const phone = { sid: "sess_phone", key: "key-phone", deviceId: "phone-1" };
+        const voiceToken = yield* relay.accessToken({ ...phone, scope: "voice:converse" });
+        const fullToken = yield* relay.accessToken(phone);
+
+        expect(
+          (yield* relay.connect({ ...phone, token: voiceToken, scope: "voice:converse" })).status,
+        ).toBe(200);
+        // A voice token never mints a full credential, and a full token mints a voice one only when asked.
+        expect((yield* relay.connect({ ...phone, token: voiceToken })).status).toBe(401);
+        expect(
+          (yield* relay.connect({ ...phone, token: fullToken, scope: "voice:converse" })).status,
+        ).toBe(401);
+        expect((yield* relay.connect({ ...phone, token: fullToken })).status).toBe(200);
+        expect(relay.connects).toEqual([
+          { deviceId: "phone-1", key: "key-phone", scope: "voice:converse" },
+          { deviceId: "phone-1", key: "key-phone" },
+        ]);
+      }),
+    ),
+  );
+
+  it.live("cannot register the phone or read a machine's status", () =>
+    withClerk(
+      Effect.gen(function* () {
+        const relay = yield* makeRelay;
+        const phone = { sid: "sess_phone", key: "key-phone", deviceId: "phone-1" };
+        const token = yield* relay.accessToken({ ...phone, scope: "voice:converse" });
+        expect((yield* relay.register({ ...phone, token })).status).toBe(401);
+        expect((yield* relay.status({ ...phone, token })).status).toBe(401);
+      }),
+    ),
+  );
+
+  it.live("is not given to the web app", () =>
+    withClerk(
+      Effect.gen(function* () {
+        const relay = yield* makeRelay;
+        const browser = { sid: "sess_web", key: "key-web", clientId: "studio-web" as const };
+        expect((yield* relay.exchange({ ...browser, scope: "voice:converse" })).status).not.toBe(
+          200,
+        );
       }),
     ),
   );

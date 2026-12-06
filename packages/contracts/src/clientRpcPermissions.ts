@@ -20,6 +20,7 @@ import { CLOUD_ENVIRONMENT_RPC_METHODS } from "./cloudEnvironment.ts";
 import { PROJECT_CREDENTIALS_RPC_METHODS } from "./projectCredentials.ts";
 import { PROJECT_SYNC_RPC_METHODS } from "./projectSync.ts";
 import { DOCUMENT_SESSION_RPC_METHODS } from "./documentSession.ts";
+import { VOICE_CONVERSE_RPC_METHODS, VOICE_RPC_SCOPES } from "./voiceMethods.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
@@ -347,6 +348,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
+/** The only calls a voice:converse session may make (1690 AC-02), by exact name. */
+export const rpcAllowedByVoiceScope = (method: string): boolean =>
+  VOICE_CONVERSE_RPC_METHODS.has(method);
+
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 
 /**
@@ -567,6 +572,8 @@ export function clientRpcRequiredScopes(
     if (payload.mode === "worktree" && payload.threadId !== undefined)
       return [AuthSourceControlWriteScope, AuthOrchestrationOperateScope];
   }
+  if (Object.hasOwn(VOICE_RPC_SCOPES, method))
+    return [VOICE_RPC_SCOPES[method as keyof typeof VOICE_RPC_SCOPES]];
   return Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method)
     ? [CLIENT_GUARDED_RPC_SCOPES[method as ClientGuardedRpcTag]]
     : [];

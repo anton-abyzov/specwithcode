@@ -775,6 +775,33 @@ describe("EnvironmentConnector", () => {
     }).pipe(Effect.provide(layerConnectorTest(execute)));
   });
 
+  it.effect("asks the machine for a voice-only credential only when the phone asks (1690)", () => {
+    const seenScopes: Array<ReadonlyArray<string>> = [];
+    const execute = (request: HttpClientRequest.HttpClientRequest) =>
+      Effect.sync(() => {
+        const mintRequest = decodeMintRequestBody(requestBodyText(request));
+        seenScopes.push(
+          decodeRequestProof<RelayCloudMintCredentialProofPayload>(mintRequest.proof).scope,
+        );
+        return HttpClientResponse.fromWeb(
+          request,
+          Response.json(signMintResponse(mintRequest), { status: 200 }),
+        );
+      });
+
+    return Effect.gen(function* () {
+      const connector = yield* EnvironmentConnector.EnvironmentConnector;
+      const base = {
+        userId: "user_123",
+        environmentId: "env-connector-test",
+        clientProofKeyThumbprint: "client-proof-key-thumbprint",
+      };
+      yield* connector.connect({ ...base, scope: "voice:converse" });
+      yield* connector.connect(base);
+      expect(seenScopes).toEqual([["voice:converse"], ["environment:connect"]]);
+    }).pipe(Effect.provide(layerConnectorTest(execute)));
+  });
+
   it.effect("only accepts mint responses signed by the user's linked environment key", () => {
     const execute = (request: HttpClientRequest.HttpClientRequest) =>
       Effect.sync(() => {

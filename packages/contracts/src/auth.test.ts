@@ -55,6 +55,12 @@ describe("authorization grants", () => {
     expect(response.scopes).not.toContain("filesystem:read");
   });
 
+  it("keeps a voice-only grant decodable by old clients", () => {
+    const response = authScopeResponse(["voice:converse"]);
+    expect(decodeOldScopes(response.scopes)).toEqual([]);
+    expect(response.permissions).toEqual(["voice:converse"]);
+  });
+
   it("ignores unknown response permissions without falling back to broader scopes", () => {
     const session = Schema.decodeUnknownSync(AuthSessionState)({
       authenticated: true,
