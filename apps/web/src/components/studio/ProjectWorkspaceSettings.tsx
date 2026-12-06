@@ -912,6 +912,8 @@ export function ProjectWorkspaceSettings({
                   projectKey={projectKey}
                   canOperate={!disabled}
                   admissionBlocked={snapshot.settings.paused || snapshot.settings.archived}
+                  // The model a template's routine runs on: the coordinator's, as the picker shows it.
+                  modelSelection={coordinator ?? inheritedCoordinator ?? null}
                   onOpenThread={(id, environmentId) => {
                     if (dirty || memoryDirty || environmentDraftDirty || connectionDirty) {
                       setCloseWarning(true);

@@ -284,6 +284,10 @@
       "types": "./src/routineBrief.ts",
       "import": "./src/routineBrief.ts"
     },
+    "./projectMemoryMeta": {
+      "types": "./src/projectMemoryMeta.ts",
+      "import": "./src/projectMemoryMeta.ts"
+    },
     "./routineTemplates": {
       "types": "./src/routineTemplates.ts",
       "import": "./src/routineTemplates.ts"

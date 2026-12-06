@@ -354,9 +354,11 @@ describe("Personal routines", () => {
     await click("Open thread");
     expect(openThread).toHaveBeenCalledWith("worker-thread", "host");
   });
-  it("offers no templates outside a personal project", async () => {
+  it("offers only the memory routine outside a personal project", async () => {
     await render();
-    expect(container.textContent).not.toContain("Start from a template");
+    expect(container.textContent).toContain("Start from a template");
+    expect(container.textContent).toContain("Memory Dream");
+    expect(container.textContent).not.toContain("Monthly tax prep");
   });
 });
 

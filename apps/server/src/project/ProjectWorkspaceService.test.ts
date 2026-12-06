@@ -352,10 +352,11 @@ it.layer(layer)("ProjectWorkspaceService", (it) => {
       assert.equal(batch.length, 901);
       assert.equal(batch.at(-1)?.name, "project_topic_0899.md");
       assert.equal(batch.at(-1)?.content, "topic 899\n".repeat(300));
-      // The prompt still carries a bounded index and a counted inventory, not the stored megabytes.
+      // The prompt carries the index's first whole lines and no file list, not the stored megabytes.
       const context = yield* service.context(projectId, ThreadId.make("worker"));
-      assert.isAtMost(context.length, PROJECT_CONTEXT_CHARACTER_LIMIT);
-      assert.include(context, "more memory files; read them with studio_project_memory_read");
+      assert.isAtMost(context.length, 8_000);
+      assert.include(context, "MEMORY.md continues past this point");
+      assert.notInclude(context, "project_topic_0899.md");
       assert.include(context, "<project_memory>");
       // Fill to the limit without 3,000 more round trips, then prove the next new name is refused.
       const now = "2026-10-09T00:00:00.000Z";

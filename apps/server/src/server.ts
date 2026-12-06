@@ -274,6 +274,7 @@ import * as CoordinatorSuspendRoute from "./project/CoordinatorSuspendRoute.ts";
 import * as SubagentLaunchCheckpoints from "./orchestration-v2/SubagentLaunchCheckpoints.ts";
 import * as ScheduledTaskRunReactor from "./scheduledTasks/ScheduledTaskRunReactor.ts";
 import * as AideBriefingSetup from "./project/AideBriefingSetup.ts";
+import * as MemoryDreamSetup from "./project/MemoryDreamSetup.ts";
 import * as PersonalShare from "./project/PersonalShare.ts";
 import * as LaunchedWorkerWake from "./project/LaunchedWorkerWake.ts";
 import * as ImportedThreadTitleRepair from "./project/ImportedThreadTitleRepair.ts";
@@ -1006,9 +1007,15 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // Gives this machine's assistant its daily briefing once it may read mail or calendar,
   // and cleans up declined/dismissed or expired Gmail send-approval snapshots promptly.
   Layer.effectDiscard(
-    Effect.all([AideBriefingSetup.start, GoogleSendApproval.startSendApprovalCleanup], {
-      discard: true,
-    }),
+    Effect.all(
+      [
+        AideBriefingSetup.start,
+        GoogleSendApproval.startSendApprovalCleanup,
+        // A project whose memory has grown large gets its weekly consolidation routine.
+        MemoryDreamSetup.start,
+      ],
+      { discard: true },
+    ),
   ).pipe(
     Layer.provideMerge(GoogleAccountService.layer.pipe(Layer.provide(GoogleApi.layer))),
     Layer.provide(ThreadManagementService.layer),
