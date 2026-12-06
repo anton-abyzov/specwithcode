@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { enabledEnvironmentIds } from "@specweave-studio/client-runtime/state/connections";
 import {
   arrayElementsEqual,
@@ -52,6 +52,21 @@ export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
 const EMPTY_THREAD_STATE_ATOM = Atom.make(AsyncResult.success(EMPTY_ENVIRONMENT_THREAD_STATE)).pipe(
   Atom.withLabel("web-environment-thread:empty"),
 );
+
+/**
+ * Subscribes to a thread's detail again. A new subscription fetches a pending
+ * question whose card this window does not hold.
+ */
+export function useReloadEnvironmentThread(
+  environmentId: EnvironmentId | null,
+  threadId: ThreadId | null,
+): () => void {
+  return useAtomRefresh(
+    environmentId !== null && threadId !== null
+      ? environmentThreads.stateAtom(environmentId, threadId)
+      : EMPTY_THREAD_STATE_ATOM,
+  );
+}
 
 export function useEnvironmentThread(
   environmentId: EnvironmentId | null,

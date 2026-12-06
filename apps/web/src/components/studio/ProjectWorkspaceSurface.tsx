@@ -89,7 +89,7 @@ import {
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { threadEnvironment } from "../../state/threads";
+import { threadEnvironment, useReloadEnvironmentThread } from "../../state/threads";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
@@ -699,6 +699,11 @@ export function ProjectWorkspaceSurface({
   const coordinatorThread = useThreadProjection(coordinatorRef);
   const coordinatorDetailStatus = useThreadStatus(coordinatorRef);
   const refreshAttentionShell = useAtomRefresh(environmentShell.stateAtom(project.environmentId));
+  // Subscribing again reloads a pending question whose card this window lacks.
+  const reloadCoordinatorDetail = useReloadEnvironmentThread(
+    coordinatorRef?.environmentId ?? null,
+    coordinatorRef?.threadId ?? null,
+  );
   // What the coordinator is doing this second; it answers a send before any reply is written.
   const coordinatorWork = coordinatorThread
     ? coordinatorProgress(coordinatorThread.projection)
@@ -1586,6 +1591,17 @@ export function ProjectWorkspaceSurface({
       ? {
           ...coordinator,
           hasPendingUserInput: obsoleteQuestionAttention ? false : coordinator.hasPendingUserInput,
+          // The summary runs ahead of the detail: say so instead of offering a
+          // button that opens a list with nothing in it (1676).
+          ...(coordinatorQuestion === null
+            ? {
+                questionCard: !connected
+                  ? ("unreachable" as const)
+                  : detailIsCurrent
+                    ? ("missing" as const)
+                    : ("loading" as const),
+              }
+            : {}),
         }
       : null,
   );
@@ -1598,7 +1614,10 @@ export function ProjectWorkspaceSurface({
   const chipOpens =
     attention?.reason === "input" && answersInChat
       ? "answer"
-      : attention && attention.reason !== "failed"
+      : attention &&
+          attention.reason !== "failed" &&
+          attention.action !== null &&
+          attention.opens !== "reload"
         ? "coordinator-review"
         : "conversation";
   const openCoordinatorPage = useCallback(() => {
@@ -2075,6 +2094,9 @@ export function ProjectWorkspaceSurface({
                   onOpenPullRequest={(url) => void openLink(url).catch(() => undefined)}
                   attention={attention?.reason === "input" && answersInChat ? null : attention}
                   onOpenCoordinatorPage={openCoordinatorPage}
+                  onAttentionAction={
+                    attention?.opens === "reload" ? reloadCoordinatorDetail : openCoordinatorPage
+                  }
                   onOpenCoordinatorActivity={openCoordinatorActivity}
                   failure={coordinatorFailure}
                   onRetry={retryCoordinator}
@@ -2309,7 +2331,7 @@ export function ProjectWorkspaceSurface({
                                   ? ", answer Percy's question in the message box"
                                   : ", answer the coordinator's question in the message box"
                                 : attention && chipOpens === "coordinator-review"
-                                  ? `, ${attention.action.toLowerCase()} here`
+                                  ? `, ${(attention.action ?? "").toLowerCase()} here`
                                   : machinePrivate
                                     ? ", show Percy's latest message"
                                     : ", show the coordinator's latest message"}

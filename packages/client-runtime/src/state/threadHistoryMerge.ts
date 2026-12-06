@@ -151,7 +151,13 @@ export function mergeOlderHistoryIntoProjection(
         // Do not resurrect the stale page copy. Retained interrupt requests are
         // the exception: they intentionally exist outside the bounded visible
         // window and should become visible when their history page arrives.
-        if (currentItem.type !== "run_interrupt_request") {
+        // So are open question and approval cards, kept outside the window
+        // by a bounded snapshot and by the live reducer.
+        if (
+          currentItem.type !== "run_interrupt_request" &&
+          currentItem.type !== "user_input_request" &&
+          currentItem.type !== "approval_request"
+        ) {
           continue;
         }
         if (

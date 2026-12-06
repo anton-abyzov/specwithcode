@@ -84,6 +84,7 @@ const state = vi.hoisted(() => ({
   runtimeRequests: [] as unknown[],
   detailStatus: "live",
   shellRefresh: vi.fn<FixtureProcedure>(),
+  detailReload: vi.fn<FixtureProcedure>(),
   coordinatorId: "coord" as string | null,
   coordinatorModel: { instanceId: "claude-native", model: "coordinator-model" } as {
     instanceId: string;
@@ -543,6 +544,7 @@ vi.mock("../../state/use-atom-query-runner", () => ({
 }));
 vi.mock("../../state/threads", () => ({
   threadEnvironment: { loadEarlierHistory: {}, updateMetadata: {}, startTurn: {} },
+  useReloadEnvironmentThread: () => state.detailReload,
 }));
 /** The failure unsettleThread answers with, in the shape this file's squash mock reads. */
 function settlementUnsupportedFailure() {
@@ -981,6 +983,7 @@ beforeEach(() => {
   state.runtimeRequests = [];
   state.detailStatus = "live";
   state.shellRefresh.mockReset();
+  state.detailReload.mockReset();
   state.send.mockReset();
   state.navigate.mockReset();
   state.relatedThreadId = "worker";

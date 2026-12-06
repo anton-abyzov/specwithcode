@@ -66,6 +66,7 @@ object ThreadReducer {
             is DomainEvent.Payload.TurnItemPayload -> {
                 val item = payload.item
                 if (partialTimeline && projection.turnItems.none { it.id == item.id } &&
+                    !isOpenRequestCard(projection, item) &&
                     shouldDropMissingPartialItem(projection, item, latestLocalTurnOrdinal)
                 ) {
                     return projection
@@ -114,6 +115,24 @@ object ThreadReducer {
 
     internal fun oldestLocalOrdinal(rows: List<ProjectedTurnItem>): Int? =
         rows.filter { it.visibility == TurnItemVisibility.Local }.minOfOrNull { it.item.ordinal }
+
+    /**
+     * A question or approval card that still waits on the person: its request says so, and a card
+     * that arrives before its request is judged by its own status. Such a card can be recorded on
+     * an earlier turn than the newest one (a card an update closed is asked again on the turn that
+     * asked), so a partial timeline must not take it for history outside its window.
+     */
+    internal fun isOpenRequestCard(projection: ThreadProjection, item: TurnItem): Boolean {
+        val requestId = when (val content = item.content) {
+            is TurnItem.Content.UserInputRequestContent -> content.value.requestId
+            is TurnItem.Content.ApprovalRequestContent -> content.value.requestId
+            else -> return false
+        }
+        val request = projection.runtimeRequests.firstOrNull { it.id == requestId }
+        return if (request != null) request.status.rawValue == "pending" else item.status.rawValue in OPEN_CARD_STATUSES
+    }
+
+    private val OPEN_CARD_STATUSES = setOf("idle", "pending", "running", "waiting")
 
     internal fun shouldDropMissingPartialItem(projection: ThreadProjection, item: TurnItem, latestLocalTurnOrdinal: Int?): Boolean {
         if (projection.visibleTurnItems.any { it.sourceItemId == item.id }) return false
