@@ -1,4 +1,5 @@
 import type { PhraseCatalog } from "../phrases";
+import { settingsAreasKo } from "./settingsAreas/ko";
 import { syncKo } from "./sync/ko";
 import { handoffKo } from "./handoff/ko";
 import { iphoneKo } from "./iphone/ko";
@@ -21,6 +22,7 @@ import { featureLoadKo } from "./featureLoad/ko";
 
 /** Korean Settings titles and labels. "스레드" for thread, as in the message catalog. */
 export const ko: PhraseCatalog = {
+  ...settingsAreasKo,
   ...syncKo,
   ...skillInstallScopeKo,
   ...accountConnectorsKo,
@@ -44,7 +46,6 @@ export const ko: PhraseCatalog = {
   "Accent color": "강조 색상",
   Account: "계정",
   "Account name": "계정 이름",
-  "Accounts & integrations": "계정 및 연동",
   Actions: "작업",
   "Add a device with a code": "코드로 기기 추가",
   "Add this project on another machine. Every machine runs its own coordinator.":
@@ -123,7 +124,6 @@ export const ko: PhraseCatalog = {
   "Claude in Chrome (optional)": "Chrome의 Claude(선택 사항)",
   "Claude workflow mode": "Claude 워크플로 모드",
   "Claude workflows": "Claude 워크플로",
-  "Code & machines": "코드 및 컴퓨터",
   "Code font": "코드 글꼴",
   "Codex runtime": "Codex 런타임",
   "Collapse composer on scroll": "스크롤 시 입력창 접기",
@@ -4062,8 +4062,6 @@ export const ko: PhraseCatalog = {
     "업데이트는 {machine}에 실행 중인 작업이 없어질 때까지 최대 30분 기다립니다. 그래도 작업 중이면 {machine}은 다음 업데이트까지 현재 버전에 머뭅니다. 지금 업데이트는 여전히 바로 설치합니다.",
   "An update waits for {machine} to have no running work. A Mac keeps waiting as long as that takes; a Linux machine waits up to 30 minutes and, if still busy, stays on its version until the next update. Update now still installs right away.":
     "업데이트는 {machine}에 실행 중인 작업이 없어질 때까지 기다립니다. Mac은 필요한 만큼 기다리고, Linux 컴퓨터는 최대 30분 기다린 뒤 그래도 작업 중이면 다음 업데이트까지 현재 버전에 머뭅니다. 지금 업데이트는 여전히 바로 설치합니다.",
-  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > General.":
-    "{machine}에서 “다시 시작한 후 스레드 계속”이 꺼져 있으면 효과가 없습니다. 일시 중지된 턴이 이어지지 않으므로 업데이트는 작업이 끝날 때까지 기다립니다. 설정 > 일반에서 켜세요.",
   "{machine} is unreachable, so this setting cannot be changed now.":
     "{machine}에 연결할 수 없어 지금은 이 설정을 바꿀 수 없습니다.",
   "This connection cannot change settings on {machine}.":
@@ -5562,7 +5560,6 @@ export const ko: PhraseCatalog = {
   "New chats start with Full access.": "새 채팅은 전체 권한으로 시작합니다.",
   "New chats stay Supervised.": "새 채팅은 감독 상태로 유지됩니다.",
   "New chats keep their current access.": "새 채팅은 현재 권한을 유지합니다.",
-  "Change it in Settings > General.": "설정 > 일반에서 바꿀 수 있습니다.",
   "Files and commands": "파일과 명령",
   "Not changed": "변경 안 함",
   Change: "변경",
@@ -5662,8 +5659,6 @@ export const ko: PhraseCatalog = {
   "Already allowed on this Mac.": "이 Mac에서는 이미 허용되어 있습니다.",
   "You can skip this. It is also in Settings › Machines, and agents ask when a task needs it.":
     "건너뛰어도 됩니다. 설정 › 머신에도 있으며, 작업에 필요하면 에이전트가 묻습니다.",
-  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > General.":
-    "터미널에서도 claude, codex, specweave를 사용하세요. 셸 시작 파일에 표시된 블록 하나를 추가하며, 설정 > 일반에서 언제든 끌 수 있습니다.",
   "Your Connect sign-in ends at {time}": "Connect 로그인이 {time}에 끝납니다",
   "Sign in again to keep reaching {machines} from this window.":
     "이 창에서 {machines}에 계속 접근하려면 다시 로그인하세요.",
@@ -6028,4 +6023,9 @@ export const ko: PhraseCatalog = {
   "On the source machine, open Hand off with /away. Choose the destination and review the threads before confirming. Follow their progress in the handoff view.":
     "출발 기기에서 /away로 인계 창을 여세요. 대상과 스레드를 검토한 뒤 확인하세요. 인계 화면에서 진행 상황을 볼 수 있습니다.",
   "Quick guides": "빠른 가이드",
+  "Change it in Settings > Projects > Threads.": "설정 > 프로젝트 > 스레드에서 바꿀 수 있습니다.",
+  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > Machines > Updates.":
+    "{machine}에서 “다시 시작한 후 스레드 계속”이 꺼져 있으면 효과가 없습니다. 일시 중지된 턴이 이어지지 않으므로 업데이트는 작업이 끝날 때까지 기다립니다. 설정 > 컴퓨터 > 업데이트에서 켜세요.",
+  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > Machines > Updates.":
+    "터미널에서도 claude, codex, specweave를 사용하세요. 셸 시작 파일에 표시된 블록 하나를 추가하며, 설정 > 컴퓨터 > 업데이트에서 언제든 끌 수 있습니다.",
 };

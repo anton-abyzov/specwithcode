@@ -44,6 +44,7 @@ import {
   BOARD_DONE_STEP,
   BOARD_GROUPS,
   BOARD_GROUPS_WIDE,
+  BOARD_NEEDS_YOU_NOTE,
   BOARD_KIND_LABELS,
   BOARD_SHELF_NOTES,
   BOARD_SHELVES,
@@ -342,13 +343,15 @@ function BoardCards({
     [openLink],
   );
   const now = nowFromMinute(useNowMinute());
-  const waitingIds = useMemo(
-    () => boardWaitingEvidence(data?.cards ?? [], working.byIncrement),
-    [data, working.byIncrement],
-  );
   const board = useMemo(
-    () => (data ? boardWithPromotions(data, promotions.ids, waitingIds) : null),
-    [data, promotions.ids, waitingIds],
+    () => (data ? boardWithPromotions(data, promotions.ids) : null),
+    [data, promotions.ids],
+  );
+  // Cards whose thread waits on the person, read from the live thread list on
+  // every render: Needs you lists them, and lets go as soon as they are answered.
+  const waitingIds = useMemo(
+    () => boardWaitingEvidence(board?.cards ?? [], working.byIncrement),
+    [board, working.byIncrement],
   );
   const projects = useProjects();
   const { environments } = useEnvironments();
@@ -420,8 +423,17 @@ function BoardCards({
         needsYou: projectThreadGroup(thread) === "Needs you",
       });
     }
+    // A thread an increment links reads as the board reads it: a host that
+    // cannot be reached makes it unknown, never a question to answer.
+    for (const list of working.byIncrement.values())
+      for (const entry of list)
+        map.set(`${entry.thread.environmentId}\u0000${entry.thread.id}`, {
+          tone: entry.tone,
+          status: entry.status ?? "",
+          needsYou: entry.needsYou === true,
+        });
     return map;
-  }, [threads]);
+  }, [threads, working.byIncrement]);
   const threadShellsById = useMemo(() => {
     const map = new Map<string, EnvironmentThreadShell>();
     for (const thread of threads) {
@@ -445,8 +457,8 @@ function BoardCards({
     [working.byIncrement],
   );
   const allReviewThreadIds = useMemo(
-    () => reviewThreadIdsFor((board?.cards ?? []).filter((c) => c.column === "review")),
-    [board?.cards, reviewThreadIdsFor],
+    () => reviewThreadIdsFor((board?.cards ?? []).filter((c) => waitingIds.has(c.incrementId))),
+    [board?.cards, reviewThreadIdsFor, waitingIds],
   );
   const exceptionRoutines = useMemo(
     () => boardExceptionRoutines(routineTasks, null, threadsById, allReviewThreadIds),
@@ -463,10 +475,10 @@ function BoardCards({
       openIncrements += 1;
       if (boardCardKind(card) === "marketing") {
         marketing += 1;
-        if (card.column === "review") mktReviewCards.push(card);
+        if (waitingIds.has(card.incrementId)) mktReviewCards.push(card);
       } else {
         engineering += 1;
-        if (card.column === "review") engReviewCards.push(card);
+        if (waitingIds.has(card.incrementId)) engReviewCards.push(card);
       }
     }
     const engRoutines = boardExceptionRoutines(
@@ -494,11 +506,11 @@ function BoardCards({
       marketing,
       routines: allRoutines.length,
     };
-  }, [board, exceptionRoutines.length, reviewThreadIdsFor, routineTasks, threadsById]);
-  const groups = useMemo(() => boardGroups(board?.cards ?? []), [board]);
+  }, [board, exceptionRoutines.length, reviewThreadIdsFor, routineTasks, threadsById, waitingIds]);
+  const groups = useMemo(() => boardGroups(board?.cards ?? [], waitingIds), [board, waitingIds]);
   const counts = useMemo(
-    () => (board ? boardGroupCounts(board.counts, board.cards) : null),
-    [board],
+    () => (board ? boardGroupCounts(board.counts, board.cards, waitingIds) : null),
+    [board, waitingIds],
   );
   const healthOptions = useMemo(
     () =>
@@ -547,16 +559,28 @@ function BoardCards({
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", card.incrementId);
   }, []);
+  // The refused group the card was last over. A refused group sets dropEffect
+  // "none", so the browser never fires its drop: the reason is given at
+  // dragend instead. A ref, not state: dragleave and dragend can land before a
+  // render, and a handled drop clears it so the reason is said once.
+  const refusedOver = useRef<BoardGroupId | null>(null);
   const onCardDragEnd = useCallback(() => {
+    const group = refusedOver.current;
+    refusedOver.current = null;
+    if (draggedCard && group !== null) {
+      const refusal = boardDropRefusalReason(draggedCard, group, waitingIds);
+      if (refusal) setMoveNotice(refusal);
+    }
     setDraggedId(null);
     setDragOverGroup(null);
-  }, []);
+  }, [draggedCard, waitingIds]);
   const onGroupDragOver = useCallback(
     (group: BoardGroupId, event: DragEvent<HTMLElement>) => {
       if (!draggedCard) return;
       event.preventDefault();
       const allowed = boardDropTargetAllowed(draggedCard, group) !== null;
       event.dataTransfer.dropEffect = allowed ? "move" : "none";
+      refusedOver.current = allowed ? null : group;
       if (dragOverGroup !== group) setDragOverGroup(group);
     },
     [dragOverGroup, draggedCard],
@@ -566,6 +590,8 @@ function BoardCards({
       if (dragOverGroup !== group) return;
       const related = event.relatedTarget as Node | null;
       if (related && event.currentTarget.contains(related)) return;
+      // Moved onto something else on the page: letting go there is no refused drop.
+      if (related !== null && refusedOver.current === group) refusedOver.current = null;
       setDragOverGroup(null);
     },
     [dragOverGroup],
@@ -573,6 +599,7 @@ function BoardCards({
   const onGroupDrop = useCallback(
     (group: BoardGroupId, event: DragEvent<HTMLElement>) => {
       event.preventDefault();
+      refusedOver.current = null;
       const card = draggedCard;
       setDraggedId(null);
       setDragOverGroup(null);
@@ -582,10 +609,10 @@ function BoardCards({
         void moveCard(card.incrementId, target);
         return;
       }
-      const refusal = boardDropRefusalReason(card, group);
+      const refusal = boardDropRefusalReason(card, group, waitingIds);
       if (refusal) setMoveNotice(refusal);
     },
-    [draggedCard, moveCard],
+    [draggedCard, moveCard, waitingIds],
   );
   // The legend: shown whenever a card can carry a machine's color on its edge.
   const showMachines = useMemo(() => {
@@ -654,12 +681,14 @@ function BoardCards({
     return result;
   }, [held, isFolded, shown]);
   const listedReviewThreadIds = useMemo(
-    () => reviewThreadIdsFor(listed.review),
-    [listed.review, reviewThreadIdsFor],
+    // Every Needs you card the filters keep, folded or past the first page:
+    // the heading and the pill then count a shared routine once.
+    () => reviewThreadIdsFor(held.needsYou),
+    [held.needsYou, reviewThreadIdsFor],
   );
   const visibleRoutines = useMemo(() => {
     if (machine !== null) return [];
-    if (healthChoice !== null && healthChoice !== "ready") return [];
+    if (healthChoice !== null && healthChoice !== "needsYou") return [];
     const needle = searched.toLowerCase();
     return boardExceptionRoutines(routineTasks, null, threadsById, listedReviewThreadIds).filter(
       (routine) => {
@@ -703,7 +732,7 @@ function BoardCards({
   const viewId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const openedCard = openId === null ? null : board?.cards.find((c) => c.incrementId === openId);
-  const openedGroup = openedCard ? boardCardGroup(openedCard) : null;
+  const openedGroup = openedCard ? boardCardGroup(openedCard, waitingIds) : null;
 
   // An increment opened by a link or by going back, in a folded group: the
   // group opens at once, so it never waits on a machine that does not answer.
@@ -862,11 +891,14 @@ function BoardCards({
     if (board === null) return null;
     const shelf = boardGroupIsShelf(group);
     if (shelf && !shelfShown(group)) return null;
+    const groupRoutines = group === "needsYou" ? visibleRoutines : NO_ROUTINES;
+    // Needs you is drawn only while something waits on the person.
+    if (group === "needsYou" && held.needsYou.length === 0 && groupRoutines.length === 0)
+      return null;
 
     const total = counts?.[group] ?? 0;
     const folded = isFolded(group);
     const limit = shown[group] ?? BOARD_COLUMN_PAGE;
-    const groupRoutines = group === "review" ? visibleRoutines : NO_ROUTINES;
     // Finished work is not narrowed by open-work filters (machine, health, or kind).
     // Its count stays the whole count.
     const unsorted = group === "done" && filtered;
@@ -887,7 +919,7 @@ function BoardCards({
       draggedCard && dragOverGroup === group
         ? boardDropTargetAllowed(draggedCard, group) !== null
           ? "allowed"
-          : group !== boardCardGroup(draggedCard)
+          : group !== boardCardGroup(draggedCard, waitingIds)
             ? "refused"
             : undefined
         : undefined;
@@ -899,7 +931,9 @@ function BoardCards({
         count={displayedCount}
         folded={folded}
         locked={searching || forcedOpen(group)}
-        note={shelf ? BOARD_SHELF_NOTES[group] : undefined}
+        note={
+          shelf ? BOARD_SHELF_NOTES[group] : group === "needsYou" ? BOARD_NEEDS_YOU_NOTE : undefined
+        }
         dropState={dropState}
         onDragOver={(event) => onGroupDragOver(group, event)}
         onDragLeave={(event) => onGroupDragLeave(group, event)}
@@ -1089,6 +1123,7 @@ function BoardCards({
             )
           ) : sideBySide ? (
             <>
+              <div className="sws-board-attention">{renderGroup("needsYou")}</div>
               {BOARD_SHELVES.some((group) => shelfShown(group)) ? (
                 <div className="sws-board-shelves">{BOARD_SHELVES.map(renderGroup)}</div>
               ) : null}
