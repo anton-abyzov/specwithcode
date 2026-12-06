@@ -6,6 +6,10 @@
  */
 import { ARTIFACT_APP_POWERS, type ArtifactAppPower } from "@specweave-studio/contracts";
 import type * as Electron from "electron";
+import {
+  canonicalAccelerator,
+  isReservedAccelerator,
+} from "../quickEntry/GlobalShortcutRegistry.ts";
 
 export const ARTIFACT_APP_SHORTCUT_LIMIT = 4;
 const ARTIFACT_APP_TRAY_ITEM_LIMIT = 12;
@@ -283,35 +287,6 @@ export function normalizeArtifactAppAccelerator(
   return [...MODIFIER_ORDER.filter((modifier) => modifiers.has(modifier)), key].join("+");
 }
 
-// Combinations the operating system or every app relies on, in canonical spelling.
-const RESERVED_ACCELERATORS: ReadonlySet<string> = new Set([
-  "Command+Shift+3",
-  "Command+Shift+4",
-  "Command+Shift+5",
-  "Command+Shift+Z",
-  "Command+Shift+Q",
-  "Command+Shift+Tab",
-  "Command+Alt+Escape",
-  "Command+Alt+D",
-  "Command+Alt+H",
-  "Command+Alt+I",
-  "Command+Alt+M",
-  "Command+Alt+W",
-  "Command+Shift+V",
-  "Control+Shift+I",
-  "Control+Shift+V",
-  "Command+Control+Q",
-  "Command+Control+F",
-  "Command+Control+Space",
-  "Control+Shift+Z",
-  "Control+Shift+Escape",
-  "Control+Shift+Tab",
-  "Control+Alt+Delete",
-  "Control+Alt+Tab",
-  "Alt+Shift+Tab",
-  "Shift+Super+S",
-]);
-
 /**
  * Whether a canonical accelerator is free for a page: not one the system
  * keeps, and not one of the app's own. `appAccelerators` are the app's menu
@@ -322,7 +297,15 @@ export function isArtifactAppAcceleratorFree(input: {
   readonly platform: NodeJS.Platform;
   readonly appAccelerators: ReadonlyArray<string>;
 }): boolean {
-  if (RESERVED_ACCELERATORS.has(input.canonical)) return false;
+  // The list of chords the system keeps is the registry's, shared with every app shortcut.
+  if (
+    isReservedAccelerator(
+      canonicalAccelerator(input.canonical, input.platform) ?? input.canonical,
+      input.platform,
+    )
+  ) {
+    return false;
+  }
   // An app accelerator a page could not spell (one modifier, say) can never equal a canonical one.
   return !input.appAccelerators.some(
     (accelerator) =>

@@ -199,3 +199,14 @@ export const SCREEN_SHARE_CAPTURE_EVENT = "desktop:screen-share-capture-event";
 export const SCREEN_SHARE_KEYS_TO_MACHINE_CHANNEL = "desktop:screen-share-keys-to-machine";
 /** From the prompt and banner windows only; never exposed on the app's bridge. */
 export const SCREEN_SHARE_WINDOW_CHANNEL = "desktop:screen-share-window";
+
+// The quick pop-up (1678).
+export const GET_QUICK_ASK_STATE_CHANNEL = "desktop:get-quick-ask-state";
+export const CHECK_QUICK_ASK_SHORTCUT_CHANNEL = "desktop:check-quick-ask-shortcut";
+export const SHOW_QUICK_ASK_CHANNEL = "desktop:show-quick-ask";
+export const HIDE_QUICK_ASK_CHANNEL = "desktop:hide-quick-ask";
+export const SET_QUICK_ASK_EXPANDED_CHANNEL = "desktop:set-quick-ask-expanded";
+export const SET_QUICK_ASK_HELD_CHANNEL = "desktop:set-quick-ask-held";
+export const OPEN_QUICK_ASK_IN_APP_CHANNEL = "desktop:open-quick-ask-in-app";
+export const QUICK_ASK_SHOWN_CHANNEL = "desktop:quick-ask-shown";
+export const QUICK_ASK_STATE_CHANGED_CHANNEL = "desktop:quick-ask-state-changed";
