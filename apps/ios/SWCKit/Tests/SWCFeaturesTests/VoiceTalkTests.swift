@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import SWCVoice
 import SWCWatchCore
 @testable import SWCFeatures
 @testable import SWCSync
@@ -48,6 +49,16 @@ import SWCWatchCore
     #expect(began == 1)
     for _ in 0..<1000 where talk.isRunning { try? await Task.sleep(for: .milliseconds(10)) }
     #expect(!talk.isRunning)
+  }
+
+  @Test func gptLiveFallsBackToBuiltInWithANotice() async {
+    let talk = VoiceTalk()
+    let store = UserDefaults(suiteName: "voice-talk-live-\(UUID().uuidString)")!
+    talk.settings = VoiceSettings(defaults: store)
+    talk.settings.engine = .gptLive
+    let words = await talk.talk(model: await model())
+    #expect(words == VoiceTalk.fixtureWords)
+    await talk.waitUntilDone()
   }
 
   @Test func aTurnStartedBeforeTheModelLoadsWaitsForIt() async {

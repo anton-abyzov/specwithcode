@@ -22,6 +22,9 @@ public final class VoiceTalk {
   }
 
   @ObservationIgnored public var hooks = Hooks()
+  /// How GPT-Live turns reach the computer. The stub until its voice RPC lands.
+  @ObservationIgnored public var liveTransport: any LiveVoiceTransport = UnavailableLiveTransport()
+  @ObservationIgnored public var settings = VoiceSettings.shared
   public private(set) var phase: SessionPhase = .ready
   public private(set) var isRunning = false
   @ObservationIgnored private var controller: PercyVoiceController?
@@ -45,6 +48,7 @@ public final class VoiceTalk {
     settle?.cancel()
     if !wasRunning { hooks.began() }
     await waitForModel(model)
+    if let notice = await engineNotice() { await voice.announce(notice) }
     let words = await voice.talk()
     if words.isEmpty, !voice.isBusy { finish() } else { finishWhenQuiet(voice) }
     return words
@@ -62,6 +66,24 @@ public final class VoiceTalk {
     await waitForModel(model)
     await voice.ask(words)
     finishWhenQuiet(voice)
+  }
+
+  /// With GPT-Live chosen, tries to open it; when it cannot run, the turn
+  /// falls back to built-in and this is what is said first (1690 AC-04).
+  private func engineNotice() async -> String? {
+    guard settings.engine == .gptLive else { return nil }
+    var problem: LiveUnavailable?
+    do {
+      _ = try await liveTransport.start(LiveSessionRequest(turnId: UUID().uuidString.lowercased(), locale: Locale.current.identifier))
+      // The live engine itself lands with the computer's bridge (T-05); until
+      // then a session that opens is closed again and built-in runs the turn.
+      liveTransport.stop()
+    } catch let reason as LiveUnavailable {
+      problem = reason
+    } catch {
+      problem = .unreachable
+    }
+    return VoiceEngineResolver.resolve(chosen: settings.engine, liveProblem: problem).notice
   }
 
   /// Returns once the running turn is over: its reply read, Percy needing

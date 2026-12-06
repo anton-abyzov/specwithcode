@@ -125,6 +125,15 @@ public final class PercyVoiceController {
     }
   }
 
+  /// Says a short notice before a turn, such as a fallback to built-in
+  /// voice, and returns once it has been read.
+  public func announce(_ text: String) async {
+    say(text)
+    while audioUse == .speaking, !Task.isCancelled {
+      try? await Task.sleep(for: .milliseconds(100))
+    }
+  }
+
   /// The person spoke over the reply, or tapped Stop.
   public func interrupt() {
     listener.cancel()
