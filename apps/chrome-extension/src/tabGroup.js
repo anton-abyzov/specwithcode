@@ -197,19 +197,36 @@ export async function filterTabsInOurGroups(
 ) {
   if (!tabIds.length) return [];
   try {
+    // Snapshot pending (tabId -> groupId) pairs before querying groups so a naming call that
+    // finishes between tabGroups.query() and tabs.get() is rechecked against its live group title.
+    const pendingSnapshot = allowPendingUnnamed ? new Map(pendingNamingByTab) : null;
     const groups = await chromeApi.tabGroups.query({});
     const ourGroupIds = new Set(groups.filter((g) => isOurTitle(g.title)).map((g) => g.id));
-    if (!ourGroupIds.size && !(allowPendingUnnamed && pendingNamingByTab.size > 0)) return [];
+    if (!ourGroupIds.size && !(pendingSnapshot && pendingSnapshot.size > 0)) return [];
     const kept = [];
     for (const tabId of tabIds) {
       try {
         const tab = await chromeApi.tabs.get(tabId);
         if (!tab) continue;
-        const matchesPending =
-          allowPendingUnnamed &&
-          tab.groupId !== -1 &&
-          pendingNamingByTab.get(tabId) === tab.groupId;
-        if (ourGroupIds.has(tab.groupId) || matchesPending) kept.push(tabId);
+        if (ourGroupIds.has(tab.groupId)) {
+          kept.push(tabId);
+          continue;
+        }
+        if (allowPendingUnnamed && tab.groupId !== -1) {
+          if (pendingNamingByTab.get(tabId) === tab.groupId) {
+            kept.push(tabId);
+          } else if (pendingSnapshot?.get(tabId) === tab.groupId) {
+            try {
+              const liveGroup =
+                typeof chromeApi.tabGroups.get === "function"
+                  ? await chromeApi.tabGroups.get(tab.groupId)
+                  : (await chromeApi.tabGroups.query({})).find((g) => g.id === tab.groupId);
+              if (liveGroup && isOurTitle(liveGroup.title)) kept.push(tabId);
+            } catch {
+              // Group no longer exists.
+            }
+          }
+        }
       } catch {
         // Tab no longer exists.
       }

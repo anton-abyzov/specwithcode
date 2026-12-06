@@ -65,6 +65,11 @@ function fakeChrome(stored, session = {}) {
       onInstalled: listeners(),
     },
     tabGroups: {
+      get: async (groupId) => {
+        const g = tabGroups.get(groupId);
+        if (!g) throw new Error(`No group with id: ${groupId}`);
+        return { ...g };
+      },
       query: async () => [...tabGroups.values()].map((g) => ({ ...g })),
       update: async (groupId, props) => {
         const g = tabGroups.get(groupId) ?? { id: groupId, title: "", color: "blue" };
@@ -1128,5 +1133,60 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     releaseQuery();
     await tick();
     expect(updatedCalls).toEqual([]);
+  });
+
+  it("preserves a tab in hello when pending group naming finishes between tabGroups.query and tabs.get", async () => {
+    vi.useFakeTimers();
+    const { chrome } = await startWorker();
+    await tick();
+    const ws1 = FakeWebSocket.opened[0];
+    ws1.open();
+    ws1.welcome({ keptAgentTabs: [] });
+
+    // Hold tabGroups.update so tab 90's SpecWithCode group is still unnamed when reconnect pruning
+    // runs tabGroups.query(), then let update finish right before tabs.get(90) resolves.
+    const origUpdate = chrome.tabGroups.update;
+    let releaseNaming;
+    chrome.tabGroups.update = (groupId, props) =>
+      new Promise((resolve) => {
+        releaseNaming = () => resolve(origUpdate(groupId, props));
+      });
+
+    chrome.tabs.open.push({ id: 90, url: "https://example.com", windowId: 1 });
+    ws1.emit("message", {
+      data: JSON.stringify({
+        id: 1,
+        method: "chrome.debugger.attach",
+        params: [{ tabId: 90 }, "1.3"],
+      }),
+    });
+    await tick();
+    expect(typeof releaseNaming).toBe("function");
+
+    // Reconnect while naming is still stuck past the 2s bounded wait.
+    ws1.serverClose(1006);
+    const origTabsGet = chrome.tabs.get;
+    let intercepted = false;
+    chrome.tabs.get = async (id) => {
+      if (id === 90 && !intercepted) {
+        intercepted = true;
+        // Naming finishes AFTER tabGroups.query() already ran and BEFORE tabs.get(90) returns.
+        chrome.tabGroups.update = origUpdate;
+        releaseNaming();
+        await Promise.resolve();
+        await Promise.resolve();
+      }
+      return origTabsGet(id);
+    };
+    await tick(1_500);
+    await tick(2_100);
+    chrome.tabs.get = origTabsGet;
+    const ws2 = FakeWebSocket.opened[1];
+    expect(ws2).toBeDefined();
+    ws2.open();
+
+    const hello = ws2.sent.find((m) => m.method === "hello");
+    expect(intercepted).toBe(true);
+    expect(hello?.params?.agentTabs).toEqual([90]);
   });
 });
