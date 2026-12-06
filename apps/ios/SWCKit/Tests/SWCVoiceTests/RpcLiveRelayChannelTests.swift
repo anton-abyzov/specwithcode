@@ -273,4 +273,50 @@ func settle(_ condition: @MainActor () -> Bool) async {
     #expect(settings.worksWhenLocked)
     #expect(settings.lockedPhoneReady)
   }
+
+  @Test func theSwitchTurnedOffMidCallEndsTheTurnAsLockedOff() async throws {
+    let rpc = scripted()
+    let channel = makeChannel(rpc)
+    var heard: [LiveDownlink] = []
+    _ = try await channel.open(LiveSessionRequest(turnId: "turn-switch1")) { heard.append($0) }
+    await settle { rpc.streams.count == 1 }
+    rpc.streams[0].continuation.finish(throwing: ServerError(kind: .authorization(requiredScope: nil), message: VoiceLockedPhone.switchedOffNotice))
+    await settle { !heard.isEmpty }
+    #expect(heard == [.ended(reason: LiveUnavailable.lockedOff.rawValue)])
+  }
+
+  @Test func aRefusedLoginEndsTheTurnAsNeedsUnlock() async throws {
+    let rpc = scripted()
+    let channel = makeChannel(rpc)
+    var heard: [LiveDownlink] = []
+    _ = try await channel.open(LiveSessionRequest(turnId: "turn-removed")) { heard.append($0) }
+    await settle { rpc.streams.count == 1 }
+    rpc.streams[0].continuation.finish(throwing: ServerError(kind: .authorization(requiredScope: "voice:converse"), message: "No."))
+    await settle { !heard.isEmpty }
+    #expect(heard == [.ended(reason: LiveUnavailable.needsUnlock.rawValue)])
+  }
+
+  @Test func noLoginAtStartNeedsUnlocking() async {
+    let rpc = FakeVoiceRpc()
+    rpc.answer = { _, _ in throw TransportError.needsRepair }
+    await #expect(throws: LiveUnavailable.needsUnlock) {
+      _ = try await makeChannel(rpc).open(LiveSessionRequest(turnId: "turn-nologin")) { _ in }
+    }
+    rpc.answer = { _, _ in throw ServerError(kind: .authorization(requiredScope: nil), message: VoiceLockedPhone.switchedOffNotice) }
+    await #expect(throws: LiveUnavailable.lockedOff) {
+      _ = try await makeChannel(rpc).open(LiveSessionRequest(turnId: "turn-swoff01")) { _ in }
+    }
+  }
+
+  @Test func limitReasonsReadInEitherSpelling() {
+    #expect(LiveUnavailable.ended("timeLimit") == .sessionLimit)
+    #expect(LiveUnavailable.ended("sessionLimit") == .sessionLimit)
+    #expect(LiveUnavailable.ended("spendLimit") == .spendLimit)
+    #expect(LiveUnavailable.ended("monthly-cap") == .spendLimit)
+    #expect(LiveUnavailable.ended(nil) == nil)
+    #expect(LiveUnavailable.ended("phone") == nil)
+    #expect(LiveUnavailable.ended("upstream") == .unreachable)
+    #expect(VoiceEngineResolver.endNotice(for: .spendLimit) == "You reached this month's GPT-Live limit.")
+    #expect(VoiceEngineResolver.endNotice(for: .lockedOff) == VoiceLockedPhone.switchedOffNotice)
+  }
 }

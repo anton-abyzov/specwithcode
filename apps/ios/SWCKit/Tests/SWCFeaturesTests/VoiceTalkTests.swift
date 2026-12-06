@@ -182,4 +182,77 @@ import SWCWire
     #expect(!rpc.methods.contains(VoiceMethod.liveStart))
     await talk.waitUntilDone()
   }
+
+  func spoken(_ talk: VoiceTalk) -> () -> [String] {
+    var said: [String] = []
+    talk.hooks.phase = { _, words in if let words, said.last != words { said.append(words) } }
+    return { said }
+  }
+
+  @Test func atATimeLimitThePhoneSaysSoItself() async throws {
+    let rpc = ScriptedVoiceRpc()
+    let talk = talk(rpc, audio: SilentLiveAudio())
+    let said = spoken(talk)
+    _ = await talk.talk(model: await model())
+    for _ in 0..<1000 where rpc.streams.isEmpty { await Task.yield() }
+    rpc.streams[0].yield(try .from(LiveDownlink.ended(reason: "timeLimit")))
+    await talk.waitUntilDone()
+    #expect(said().contains("This GPT-Live session reached its time limit."))
+  }
+
+  @Test func lockedWithoutTalkWhileLockedSaysToUnlock() async {
+    let rpc = ScriptedVoiceRpc()
+    let talk = talk(rpc, audio: SilentLiveAudio())
+    talk.isLocked = { true }
+    var routed = false
+    talk.lockedRoute = { _ in routed = true; return rpc }
+    let said = spoken(talk)
+    _ = await talk.talk(model: await model())
+    await talk.waitUntilDone()
+    #expect(!routed && rpc.methods.isEmpty)
+    #expect(said().contains(VoiceLockedPhone.unlockNotice))
+  }
+
+  @Test func lockedTurnsUseTheVoiceLoginWithoutReadingStatus() async throws {
+    let full = ScriptedVoiceRpc()
+    let voice = ScriptedVoiceRpc()
+    let talk = talk(full, audio: SilentLiveAudio())
+    talk.settings.worksWhenLocked = true
+    talk.isLocked = { true }
+    talk.lockedRoute = { _ in voice }
+    var ended: [LiveUnavailable?] = []
+    talk.lockedEnded = { _, problem in ended.append(problem) }
+    var prepared = 0
+    talk.lockedPrepare = { _, _ in prepared += 1 }
+    let said = spoken(talk)
+    _ = await talk.talk(model: await model())
+    #expect(full.methods.isEmpty, "The full session is unreadable while locked")
+    #expect(voice.methods.first == VoiceMethod.liveStart)
+    #expect(prepared == 0, "No mint while locked")
+    for _ in 0..<1000 where voice.streams.isEmpty { await Task.yield() }
+    voice.streams[0].yield(try .from(LiveDownlink.ended(reason: "lockedOff")))
+    await talk.waitUntilDone()
+    #expect(ended == [.lockedOff])
+    #expect(said().contains(VoiceLockedPhone.switchedOffNotice))
+  }
+
+  @Test func unlockedTurnsKeepTheVoiceLoginReady() async {
+    let talk = talk(ScriptedVoiceRpc(), audio: SilentLiveAudio())
+    talk.settings.worksWhenLocked = true
+    var wanted: [Bool] = []
+    talk.lockedPrepare = { _, value in wanted.append(value) }
+    _ = await talk.talk(model: await model())
+    for _ in 0..<1000 where wanted.isEmpty { await Task.yield() }
+    #expect(wanted == [true])
+    talk.stop()
+  }
+
+  @Test func askingWhileLockedSaysToUnlock() async {
+    let talk = talk(ScriptedVoiceRpc(), audio: SilentLiveAudio())
+    talk.isLocked = { true }
+    let said = spoken(talk)
+    await talk.ask(VoiceTalk.whatNeedsMe, model: await model())
+    #expect(said().contains(VoiceLockedPhone.unlockNotice))
+    #expect(!talk.isRunning)
+  }
 }

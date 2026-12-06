@@ -112,3 +112,89 @@ final class FakeMinter: VoiceCredentialMinting {
     #expect(body["scope"] == nil)
   }
 }
+
+/// A locked phone's connection on the voice login (1690 AC-02).
+@Suite struct LockedVoiceConnectionTests {
+  let route = ConnectAuthorizer.route(for: ConnectEndpoint(httpBaseUrl: "https://env-1.tunnels.example.com", wsBaseUrl: "wss://env-1.tunnels.example.com"))!
+
+  func saved(_ store: InMemoryVoiceCredentialStore, scopes: [String] = [RelayClient.voiceScope], lifetime: TimeInterval = 86_400) throws {
+    try store.save(VoiceCredential(environmentId: "env-1", token: "voice-token", expiresAt: Date().addingTimeInterval(lifetime), scopes: scopes))
+  }
+
+  @Test func theSavedLoginIsUsedWithTheDeviceKey() async throws {
+    let store = InMemoryVoiceCredentialStore()
+    try saved(store)
+    let keys = FixedKeyStore()
+    let (credential, key) = try await VoiceConnectAuthorizer(store: store, keys: keys).credential(for: "env-1", at: route, refresh: false)
+    #expect(credential.token == "voice-token")
+    #expect(credential.permissions == ["voice:converse"])
+    #expect(key.thumbprint == keys.key.thumbprint)
+  }
+
+  @Test func noLoginAWiderOneOrAnExpiredOneNeedsUnlocking() async throws {
+    for setup in [{ (_: InMemoryVoiceCredentialStore) in }, { try saved($0, scopes: ["voice:converse", "orchestration:read"]) }, { try saved($0, lifetime: -1) }] {
+      let store = InMemoryVoiceCredentialStore()
+      try setup(store)
+      await #expect(throws: TransportError.needsRepair) {
+        _ = try await VoiceConnectAuthorizer(store: store, keys: FixedKeyStore()).credential(for: "env-1", at: route, refresh: false)
+      }
+    }
+  }
+
+  @Test func aRefusedLoginIsDroppedLikeASignOut() async throws {
+    let store = InMemoryVoiceCredentialStore()
+    try saved(store)
+    await #expect(throws: TransportError.needsRepair) {
+      _ = try await VoiceConnectAuthorizer(store: store, keys: FixedKeyStore()).credential(for: "env-1", at: route, refresh: true)
+    }
+    #expect(try store.credential(for: "env-1") == nil)
+  }
+
+  func connection(_ store: InMemoryVoiceCredentialStore, ticketStatus: Int) -> (MachineConnection, FakeHTTP) {
+    let support = MachineConnectionTests()
+    let record = MachineRecord(environmentId: "env-1", label: "Mac", routes: [], connectRoute: route)
+    let http = FakeHTTP { request in
+      switch request.url?.path {
+      case "/.well-known/studio/environment": return (200, Captured.descriptor(environmentId: "env-1", version: 2))
+      case "/api/auth/websocket-ticket":
+        return ticketStatus == 200 ? (200, #"{"ticket":"tk.sig","expiresAt":"2026-10-18T06:23:32.519Z"}"#) : (ticketStatus, Captured.invalidCredential)
+      default: return (404, "")
+      }
+    }
+    let connection = MachineConnection(record: record, credentials: InMemoryCredentialStore(),
+      http: MachineHTTP(transport: http, now: { MachineConnectionTests.now }), connector: FakeConnector([]),
+      configuration: support.configuration(), authorizer: VoiceConnectAuthorizer(store: store, keys: FixedKeyStore()))
+    return (connection, http)
+  }
+
+  @Test func aLockedConnectionRunsOnTheVoiceLoginOverConnectOnly() async throws {
+    let store = InMemoryVoiceCredentialStore()
+    try saved(store)
+    let (connection, http) = connection(store, ticketStatus: 200)
+    await connection.setActive(true)
+    #expect(await eventually { await connection.status.state == .connected })
+    #expect(http.requests(path: "/api/auth/websocket-ticket").first?.value(forHTTPHeaderField: "Authorization") == "DPoP voice-token")
+    #expect(http.requests.allSatisfy { $0.url?.host == "env-1.tunnels.example.com" })
+    await connection.setActive(false)
+  }
+
+  @Test func aRemovedPhoneLosesItsVoiceLogin() async throws {
+    let store = InMemoryVoiceCredentialStore()
+    try saved(store)
+    let (connection, _) = connection(store, ticketStatus: 401)
+    await connection.setActive(true)
+    #expect(await eventually { await connection.status.state == .needsRepair })
+    #expect(try store.credential(for: "env-1") == nil)
+    await connection.setActive(false)
+  }
+
+  @Test func aLoginIsRenewedADayAhead() async throws {
+    let minter = FakeMinter(lifetime: 3 * 3600)
+    let provider = VoiceCredentialProvider(store: InMemoryVoiceCredentialStore(), minter: minter)
+    _ = try await provider.credential(for: "env-1", renewBefore: 86_400)
+    _ = try await provider.credential(for: "env-1", renewBefore: 86_400)
+    #expect(minter.minted.count == 2, "Three hours left is renewed while unlocked")
+    _ = try await provider.credential(for: "env-1")
+    #expect(minter.minted.count == 2, "A turn keeps it")
+  }
+}

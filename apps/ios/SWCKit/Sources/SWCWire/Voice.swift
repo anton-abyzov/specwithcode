@@ -29,6 +29,26 @@ public enum LiveUnavailable: String, Error, Codable, Hashable, Sendable {
   case spendLimit
   case sessionLimit
   case unsupported
+  /// The owner turned locked-phone voice off on the Mac.
+  case lockedOff
+  /// The phone is locked and has no voice login to use.
+  case needsUnlock
+
+  /// The `ended` reason as a cause; nil is a normal end. Tolerates both the
+  /// camel-case and the dashed spellings of the limit reasons.
+  public static func ended(_ reason: String?) -> LiveUnavailable? {
+    guard let reason else { return nil }
+    switch reason {
+    case "spendLimit", "spend-limit", "monthlyCap", "monthly-cap": return .spendLimit
+    case "timeLimit", "time-limit", "sessionLimit", "session-limit": return .sessionLimit
+    case "lockedOff", "locked-off", "lockedPhoneOff", "locked-phone-off", "switchedOff", "switched-off": return .lockedOff
+    case "phone", "idle", "closed", "normal": return nil
+    default: return LiveUnavailable(rawValue: reason) ?? .unreachable
+    }
+  }
+
+  /// A limit the Mac stopped the session at; the phone says so itself.
+  public var isLimit: Bool { self == .spendLimit || self == .sessionLimit }
 }
 
 public enum VoiceSurface: String, Codable, Hashable, Sendable {
@@ -221,6 +241,8 @@ public struct VoiceConverseError: Error, Codable, Hashable, Sendable {
 /// The text a locked-phone voice login gets while the owner's switch is off.
 public enum VoiceLockedPhone {
   public static let switchedOff = "Locked-phone voice is turned off on this machine."
+  public static let switchedOffNotice = "Locked-phone voice is turned off on this machine. Unlock your phone to talk to Persi."
+  public static let unlockNotice = "Unlock your phone to talk to Persi."
 
   /// True when a voice-only login was refused because the switch is off: stop
   /// retrying it until the phone is unlocked, then use the full session.

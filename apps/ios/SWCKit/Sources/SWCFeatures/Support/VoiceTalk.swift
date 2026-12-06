@@ -3,6 +3,9 @@ import Observation
 import SWCSync
 import SWCVoice
 import SWCWatchCore
+#if canImport(UIKit) && !os(watchOS)
+import UIKit
+#endif
 
 /// Talking to Persi on this phone: the Talk button, the App Shortcuts and the
 /// `specwithcode://talk` link all start a turn here (1690). One controller per
@@ -28,6 +31,14 @@ public final class VoiceTalk {
   /// The microphone and speaker for a GPT-Live turn; nil where there is none.
   @ObservationIgnored public var liveAudio: @MainActor () -> (any LiveMicrophone & LivePlayback)? = VoiceTalk.deviceAudio
   @ObservationIgnored private var liveTurn: LiveTurn?
+  /// Whether the phone is locked: its full session is unreadable then.
+  @ObservationIgnored public var isLocked: @MainActor () -> Bool = VoiceTalk.deviceLocked
+  /// The voice calls over the voice-only login, for a locked phone (1690 AC-02).
+  @ObservationIgnored public var lockedRoute: @MainActor (AppModel) -> (any VoiceRpc)? = VoiceTalk.machineLockedRoute
+  /// After a locked turn: lets its connection go, and drops a refused login.
+  @ObservationIgnored public var lockedEnded: @MainActor (AppModel, LiveUnavailable?) -> Void = VoiceTalk.machineLockedEnded
+  /// While unlocked: mints or renews the voice login, or drops it with the switch off.
+  @ObservationIgnored public var lockedPrepare: @MainActor (AppModel, Bool) async -> Void = VoiceTalk.machinePrepare
   @ObservationIgnored public var settings = VoiceSettings.shared
   public private(set) var phase: SessionPhase = .ready
   public private(set) var isRunning = false
@@ -52,9 +63,15 @@ public final class VoiceTalk {
     settle?.cancel()
     if !wasRunning { hooks.began() }
     await waitForModel(model)
-    switch await startLive(model) {
+    let locked = isLocked()
+    if !locked { prepareLocked(model) }
+    switch await startLive(model, locked: locked) {
     case .running: return ""
     case let .builtIn(notice): if let notice { await voice.announce(notice) }
+    case let .stopped(notice):
+      await voice.announce(notice)
+      finish()
+      return ""
     }
     let words = await voice.talk()
     if words.isEmpty, !voice.isBusy { finish() } else { finishWhenQuiet(voice) }
@@ -71,15 +88,33 @@ public final class VoiceTalk {
     settle?.cancel()
     if !wasRunning { hooks.began() }
     await waitForModel(model)
+    // Built-in voice needs the full session, unreadable while locked.
+    if isLocked() {
+      await voice.announce(VoiceLockedPhone.unlockNotice)
+      return finish()
+    }
     await voice.ask(words)
     finishWhenQuiet(voice)
   }
 
-  enum LiveStart { case running, builtIn(notice: String?) }
+  enum LiveStart: Equatable { case running, builtIn(notice: String?), stopped(notice: String) }
 
   /// With GPT-Live chosen and ready on Persi's machine, runs the turn there;
-  /// otherwise built-in runs it, with what is said first (1690 AC-04).
-  private func startLive(_ model: AppModel) async -> LiveStart {
+  /// otherwise built-in runs it, with what is said first (1690 AC-04). A
+  /// locked phone talks only over its voice login, and says why when it can't.
+  private func startLive(_ model: AppModel, locked: Bool) async -> LiveStart {
+    if locked {
+      guard settings.worksWhenLocked, settings.engine == .gptLive, let rpc = lockedRoute(model) else {
+        return .stopped(notice: VoiceLockedPhone.unlockNotice)
+      }
+      // No status read: the Mac answers liveStart with the reason if it can't.
+      switch await runLive(rpc, model: model, locked: true) {
+      case nil: return .running
+      case let problem?:
+        lockedEnded(model, problem)
+        return .stopped(notice: VoiceEngineResolver.endNotice(for: problem) ?? VoiceLockedPhone.unlockNotice)
+      }
+    }
     guard settings.engine == .gptLive else { return .builtIn(notice: nil) }
     let rpc = liveRoute(model)
     if let rpc { await settings.refresh(from: RpcVoiceStatusSource(rpc: rpc)) }
@@ -87,27 +122,57 @@ public final class VoiceTalk {
     guard settings.gptLiveReady else {
       return .builtIn(notice: Self.notice(settings.status.gptLiveProblem ?? .unsupported))
     }
-    guard let rpc, let audio = liveAudio() else { return .builtIn(notice: Self.notice(.unsupported)) }
+    guard let rpc else { return .builtIn(notice: Self.notice(.unsupported)) }
+    if let problem = await runLive(rpc, model: model, locked: false) { return .builtIn(notice: Self.notice(problem)) }
+    return .running
+  }
+
+  /// Opens the live turn; nil once it runs, else why it could not.
+  private func runLive(_ rpc: any VoiceRpc, model: AppModel, locked: Bool) async -> LiveUnavailable? {
+    guard let audio = liveAudio() else { return .unsupported }
     let turn = LiveTurn(transport: RelayLiveTransport(channel: RpcLiveRelayChannel(rpc: rpc)), microphone: audio, playback: audio)
-    turn.onEnd = { [weak self, weak turn] _ in
+    turn.onEnd = { [weak self, weak turn] problem in
       guard let self, self.liveTurn === turn else { return }
-      self.liveTurn = nil
-      self.setPhase(.ready)
-      self.finish()
-      #if os(iOS)
-      try? VoiceAudioPolicy.apply(.idle)
-      #endif
+      self.liveEnded(problem, model: model, locked: locked)
     }
     do {
       _ = try await turn.start(LiveSessionRequest(turnId: UUID().uuidString.lowercased(), locale: Locale.current.identifier, surface: .phone))
     } catch let reason as LiveUnavailable {
-      return .builtIn(notice: Self.notice(reason))
+      return reason
     } catch {
-      return .builtIn(notice: Self.notice(.unreachable))
+      return .unreachable
     }
     liveTurn = turn
     setPhase(.listening)
-    return .running
+    return nil
+  }
+
+  /// The Mac closes GPT-Live at a limit or when its owner turns locked-phone
+  /// voice off, without speaking; the phone says why in the built-in voice.
+  private func liveEnded(_ problem: LiveUnavailable?, model: AppModel, locked: Bool) {
+    liveTurn = nil
+    if locked { lockedEnded(model, problem) }
+    #if os(iOS)
+    try? VoiceAudioPolicy.apply(.idle)
+    #endif
+    guard let problem, let notice = VoiceEngineResolver.endNotice(for: problem) else {
+      setPhase(.ready)
+      return finish()
+    }
+    let voice = controller(for: model)
+    settle = Task { [weak self] in
+      await voice.announce(notice)
+      guard !Task.isCancelled else { return }
+      self?.finish()
+    }
+  }
+
+  /// Mints or drops the voice login to match the setting; unlocked only.
+  public func prepareLocked(_ model: AppModel) {
+    guard !isLocked() else { return }
+    let wanted = settings.worksWhenLocked
+    let prepare = lockedPrepare
+    Task { await prepare(model, wanted) }
   }
 
   static func notice(_ problem: LiveUnavailable) -> String? {
@@ -123,6 +188,33 @@ public final class VoiceTalk {
   static func machineRoute(_ model: AppModel) -> (any VoiceRpc)? {
     guard let engine = model.engine as? LiveEngine, let environmentId = model.aide?.ref.environmentId else { return nil }
     return engine.voiceRpc(environmentId)
+  }
+
+  static func machineLockedRoute(_ model: AppModel) -> (any VoiceRpc)? {
+    guard let engine = model.engine as? LiveEngine, let environmentId = model.aide?.ref.environmentId else { return nil }
+    return engine.lockedVoiceRpc(environmentId)
+  }
+
+  static func machineLockedEnded(_ model: AppModel, _ problem: LiveUnavailable?) {
+    guard let engine = model.engine as? LiveEngine, let environmentId = model.aide?.ref.environmentId else { return }
+    engine.releaseLockedVoice(environmentId)
+    // Refused: a removed phone or a revoked login. Treated as a sign-out.
+    if problem == .needsUnlock { engine.forgetLockedVoice([environmentId]) }
+  }
+
+  static func machinePrepare(_ model: AppModel, _ wanted: Bool) async {
+    guard let engine = model.engine as? LiveEngine else { return }
+    let machines = model.aide.map { [$0.ref.environmentId] } ?? []
+    guard wanted else { return engine.forgetLockedVoice(machines) }
+    for environmentId in machines { await engine.prepareLockedVoice(environmentId) }
+  }
+
+  static func deviceLocked() -> Bool {
+    #if canImport(UIKit) && !os(watchOS)
+    !UIApplication.shared.isProtectedDataAvailable
+    #else
+    false
+    #endif
   }
 
   static func deviceAudio() -> (any LiveMicrophone & LivePlayback)? {

@@ -83,6 +83,7 @@ public final class ConnectRuntime {
     keys: any DpopKeyStore = KeychainDpopKeyStore(),
     transport: any HTTPTransport = URLSessionHTTPTransport(),
     http: MachineHTTP = MachineHTTP(),
+    voiceStore: any VoiceCredentialStore = KeychainVoiceCredentialStore(),
     defaults: UserDefaults = .standard
   ) {
     self.account = account
@@ -94,7 +95,13 @@ public final class ConnectRuntime {
     self.deviceId = deviceId
     relay = RelayClient(config: account.config, session: bridge, keys: keys, transport: transport, deviceId: deviceId)
     authorizer = ConnectAuthorizer(relay: relay, credentials: credentials, http: http, deviceId: deviceId, clientLabel: clientLabel)
+    self.voiceStore = voiceStore
+    voice = VoiceCredentialProvider(store: voiceStore, minter: ConnectVoiceMinter(relay: relay, http: http, deviceId: deviceId, clientLabel: clientLabel))
   }
+
+  /// The locked-phone voice logins, one per machine (1690 AC-02).
+  let voiceStore: any VoiceCredentialStore
+  let voice: VoiceCredentialProvider
 
   static let deviceIdKey = "SWCConnectDeviceId"
   static let removedKey = "SWCConnectPhoneRemoved"
@@ -503,6 +510,7 @@ extension LiveEngine {
       await dropConnectRoute(record)
     }
     await connect.authorizer.forget(Array(machines.keys))
+    forgetLockedVoice(Array(machines.keys))
     await connect.relay.reset()
     connect.checkedAt = [:]
     connect.lastRefresh = nil

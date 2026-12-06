@@ -40,7 +40,7 @@ private struct GlobalSettingsRoot: View {
         appearance
         conversations
         dictationSection
-        VoiceSettingsCard(source: VoiceTalk.machineRoute(model).map { RpcVoiceStatusSource(rpc: $0) })
+        VoiceSettingsCard(source: VoiceTalk.machineRoute(model).map { RpcVoiceStatusSource(rpc: $0) }, lockedChanged: { VoiceTalk.shared.prepareLocked(model) })
         deviceName
         about
       }
@@ -314,6 +314,8 @@ private struct MachineDefaultsCard: View {
 struct VoiceSettingsCard: View {
   @State private var settings = VoiceSettings.shared
   var source: (any VoiceStatusSource)?
+  /// Mints the voice login when "Talk while locked" goes on, drops it when off.
+  var lockedChanged: () -> Void = {}
 
   var body: some View {
     GroupedCard(label: "Voice", footer: settings.gptLiveReady && settings.lockedPhoneReady ? VoiceSettings.consentLine : "\(VoiceSettings.consentLine) \(VoiceSettings.notYetLine)") {
@@ -352,5 +354,6 @@ struct VoiceSettingsCard: View {
       .accessibilityIdentifier("settings.voice.locked")
     }
     .task { if let source { await settings.refresh(from: source) } }
+    .onChange(of: settings.worksWhenLocked) { lockedChanged() }
   }
 }

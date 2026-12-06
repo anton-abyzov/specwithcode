@@ -62,7 +62,7 @@ public final class RelayLiveTransport: LiveVoiceTransport {
     case let .heard(text): onEvent?(.heard(text))
     case let .ended(reason):
       open = false
-      onEvent?(.ended(reason.map { LiveUnavailable(rawValue: $0) ?? .unreachable }))
+      onEvent?(.ended(LiveUnavailable.ended(reason)))
     }
   }
 }

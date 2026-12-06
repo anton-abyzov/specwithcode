@@ -154,7 +154,7 @@ public struct VoiceCredentialProvider: Sendable {
   let minter: any VoiceCredentialMinting
   let now: @Sendable () -> Date
   /// Renewed this long before it expires.
-  static let skew: TimeInterval = 300
+  public static let skew: TimeInterval = 300
 
   public init(store: any VoiceCredentialStore, minter: any VoiceCredentialMinting, now: @escaping @Sendable () -> Date = { Date() }) {
     self.store = store
@@ -162,9 +162,12 @@ public struct VoiceCredentialProvider: Sendable {
     self.now = now
   }
 
-  public func credential(for environmentId: String) async throws -> VoiceCredential {
+  /// The saved credential, or a new one once less than `renewBefore` is
+  /// left. The app renews a day ahead while unlocked, so a locked phone still
+  /// holds days of talk.
+  public func credential(for environmentId: String, renewBefore: TimeInterval = skew) async throws -> VoiceCredential {
     if let saved = try store.credential(for: environmentId), saved.isVoiceOnly,
-       saved.expiresAt.timeIntervalSince(now()) > Self.skew {
+       saved.expiresAt.timeIntervalSince(now()) > max(renewBefore, Self.skew) {
       return saved
     }
     let minted = try await minter.mintVoiceCredential(environmentId: environmentId)
@@ -177,5 +180,45 @@ public struct VoiceCredentialProvider: Sendable {
   /// DPoP key is the device's own and stays.
   public func forget(_ environmentId: String) throws {
     try store.remove(for: environmentId)
+  }
+
+  /// Whether a voice login is saved for the machine and still has time left.
+  public func hasCredential(for environmentId: String) -> Bool {
+    guard let saved = try? store.credential(for: environmentId) else { return false }
+    return saved.isVoiceOnly && !saved.isExpired(now: now())
+  }
+}
+
+/// Opens a machine connection with the saved voice credential, for a locked
+/// phone: the full session's token is readable only while unlocked, the voice
+/// credential and the DPoP key after first unlock. Never mints; minting needs
+/// the phone unlocked. A token the machine refuses (a removed phone, an
+/// expired or revoked login) is dropped, as a sign-out.
+public struct VoiceConnectAuthorizer: ConnectAuthorizing {
+  let store: any VoiceCredentialStore
+  let keys: any DpopKeyStore
+  let now: @Sendable () -> Date
+
+  public init(store: any VoiceCredentialStore, keys: any DpopKeyStore, now: @escaping @Sendable () -> Date = { Date() }) {
+    self.store = store
+    self.keys = keys
+    self.now = now
+  }
+
+  public func credential(for environmentId: String, at route: MachineRoute, refresh: Bool) async throws -> (MachineCredential, any DpopKey) {
+    if refresh {
+      try? store.remove(for: environmentId)
+      throw TransportError.needsRepair
+    }
+    guard let saved = try? store.credential(for: environmentId), saved.isVoiceOnly, !saved.isExpired(now: now()) else {
+      throw TransportError.needsRepair
+    }
+    let key: any DpopKey
+    do {
+      key = try keys.loadOrCreate()
+    } catch {
+      throw TransportError.unreachable("Device key unavailable: \(error.redactedDescription)")
+    }
+    return (MachineCredential(token: saved.token, expiresAt: saved.expiresAt, permissions: saved.scopes), key)
   }
 }

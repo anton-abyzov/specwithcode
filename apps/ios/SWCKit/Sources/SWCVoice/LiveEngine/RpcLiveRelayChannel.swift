@@ -42,7 +42,10 @@ public final class RpcLiveRelayChannel: LiveRelayChannel {
     do {
       info = try await startRetrying(request)
     } catch let error as ServerError {
-      throw VoiceConverseError(error)?.unavailable ?? LiveUnavailable.unreachable
+      throw Self.cause(error)
+    } catch TransportError.needsRepair {
+      // A voice login the machine refused, or none saved.
+      throw LiveUnavailable.needsUnlock
     }
     sessionId = info.sessionId
     self.onMessage = onMessage
@@ -94,8 +97,7 @@ public final class RpcLiveRelayChannel: LiveRelayChannel {
         return
       } catch let error as ServerError {
         // `not-found` and refusals are final: the session is gone for this phone.
-        let reason = VoiceConverseError(error)?.unavailable ?? .unreachable
-        deliver(.ended(reason: reason.rawValue))
+        deliver(.ended(reason: Self.cause(error).rawValue))
         return
       } catch {}
       guard !Task.isCancelled, !ended else { return }
@@ -166,7 +168,7 @@ public final class RpcLiveRelayChannel: LiveRelayChannel {
         sending = false
         guard sessionId == id else { return }
         if batch.contains(.close) { return finish() }
-        return deliver(.ended(reason: (VoiceConverseError(error)?.unavailable ?? .unreachable).rawValue))
+        return deliver(.ended(reason: Self.cause(error).rawValue))
       } catch {
         guard sessionId == id, !ended else { sending = false; return }
         if ContinuousClock.now - started >= timing.grace {
@@ -199,6 +201,16 @@ public final class RpcLiveRelayChannel: LiveRelayChannel {
     flush = nil
     listen?.cancel()
     listen = nil
+  }
+
+  /// Why a refused call ends the turn. The owner's locked-phone switch reads
+  /// as `lockedOff`; any other refusal of the login (a removed phone, an
+  /// expired voice login) as `needsUnlock`, and the phone drops the login.
+  static func cause(_ error: ServerError) -> LiveUnavailable {
+    if VoiceLockedPhone.isSwitchedOff(error) { return .lockedOff }
+    if let refusal = VoiceConverseError(error) { return refusal.unavailable }
+    if case .authorization = error.kind { return .needsUnlock }
+    return .unreachable
   }
 
   static func isTransient(_ error: TransportError) -> Bool {

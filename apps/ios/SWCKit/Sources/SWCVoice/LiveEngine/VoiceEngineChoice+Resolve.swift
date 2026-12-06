@@ -15,6 +15,21 @@ public enum VoiceEngineResolver {
     case .spendLimit: "You reached this month's GPT-Live limit. Using built-in voice."
     case .sessionLimit: "This GPT-Live session reached its time limit. Using built-in voice."
     case .unsupported: "GPT-Live is not available on this iPhone yet. Using built-in voice."
+    case .lockedOff: VoiceLockedPhone.switchedOffNotice
+    case .needsUnlock: VoiceLockedPhone.unlockNotice
+    }
+  }
+
+  /// Said in the built-in voice when the Mac ends a live session early. The
+  /// Mac closes GPT-Live at a limit without speaking, so the phone does.
+  public static func endNotice(for reason: LiveUnavailable) -> String? {
+    switch reason {
+    case .spendLimit: "You reached this month's GPT-Live limit."
+    case .sessionLimit: "This GPT-Live session reached its time limit."
+    case .lockedOff: VoiceLockedPhone.switchedOffNotice
+    case .needsUnlock: VoiceLockedPhone.unlockNotice
+    case .unreachable: "Lost the connection to your computer."
+    case .notSetUp, .unsupported: nil
     }
   }
 
