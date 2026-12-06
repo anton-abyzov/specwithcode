@@ -230,6 +230,8 @@ export type HostAdmissionContext = {
   readonly reach?: MachineReachState;
   /** The fleet says the machine's address now answers as a different SpecWithCode. */
   readonly identityMismatch?: boolean;
+  /** This window already knows a send will be refused once the machine is back. */
+  readonly sendKnownRefused?: boolean;
 };
 
 const REMOTE_PAST_GRACE: HostAdmissionContext = { isThisDevice: false, graceElapsed: true };
@@ -344,7 +346,10 @@ export function composerHostStatus(
           ...base,
           tone: "busy",
           headline: "SpecWithCode on this machine is busy",
-          detail: ["You can send once it catches up. Your draft stays here."],
+          // Not on a project that refuses the send anyway: the promise would be untrue.
+          detail: context.sendKnownRefused
+            ? []
+            : ["You can send once it catches up. Your draft stays here."],
         }
       : { ...base, tone: "busy", headline: "Catching up…" };
   }
@@ -412,6 +417,38 @@ export function composerHostStatus(
 }
 
 /**
+ * What this window already knew before its machine went quiet and will still
+ * be told once it is back: the project is paused or archived, or this window
+ * is signed out or may only read. All of it is kept while disconnected.
+ *
+ * Two copies of the project's settings count. The shell's follows a save made
+ * in any window; the snapshot is read once and is what the admission check
+ * reads. Either one saying "paused" means the send will not go out: the server
+ * refuses it, or this composer does.
+ */
+export function coordinatorSendKnownRefused(input: {
+  readonly liveSettings:
+    | { readonly paused: boolean; readonly archived: boolean }
+    | null
+    | undefined;
+  readonly snapshotSettings:
+    | { readonly paused: boolean; readonly archived: boolean }
+    | null
+    | undefined;
+  /** The cached grant: the host's last answer, not `unknown` just for being disconnected. */
+  readonly operateAccess: "granted" | "denied" | "signed-out" | "unknown";
+}): boolean {
+  const refuses = (settings: typeof input.liveSettings) =>
+    settings?.paused === true || settings?.archived === true;
+  return (
+    refuses(input.liveSettings) ||
+    refuses(input.snapshotSettings) ||
+    input.operateAccess === "denied" ||
+    input.operateAccess === "signed-out"
+  );
+}
+
+/**
  * Whether the coordinator's composer holds a send pressed now: the only thing
  * in the way is this machine's own server being busy. Signed out or stopped is
  * not busy, and a send that something else would refuse once the server is
@@ -425,12 +462,7 @@ export function coordinatorHoldsWhileOut(input: {
   readonly modelIncompatible: boolean;
   /** A model is chosen, or the project already has a coordinator. */
   readonly canStart: boolean;
-  /**
-   * What this window already knew before the server went quiet and will still
-   * be told once it is back: the project is paused or archived, or this window
-   * is signed out or may only read. The settings and the grant are kept while
-   * disconnected, so a hold here would wait for a send that cannot go out.
-   */
+  /** `coordinatorSendKnownRefused`: a hold would wait for a send that cannot go out. */
   readonly projectBlocked: boolean;
   readonly savingModel: boolean;
   readonly sending: boolean;
