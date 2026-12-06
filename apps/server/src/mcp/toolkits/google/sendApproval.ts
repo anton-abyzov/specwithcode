@@ -231,41 +231,63 @@ const preservedBaseRequestIdsForThread = (threadId: ThreadId) =>
       ServiceUpdateClosedQuestions.ServiceUpdateClosedQuestions,
     );
     if (Option.isNone(closedQuestions)) return Option.some<ReadonlySet<string>>(new Set());
-    return yield* closedQuestions.value.pending.pipe(
-      Effect.map((entries) => {
-        const preserved = new Set<string>();
-        for (const entry of entries) {
-          if (entry.threadId === threadId && isGmailSendRequestId(entry.requestId)) {
-            preserved.add(baseRequestId(entry.requestId));
+    const readPending =
+      closedQuestions.value.pendingIfReadable ??
+      Effect.map(closedQuestions.value.pending, (entries) => Option.some(entries));
+    return yield* readPending.pipe(
+      Effect.map((entriesOption) =>
+        Option.map(entriesOption, (entries) => {
+          const preserved = new Set<string>();
+          for (const entry of entries) {
+            if (entry.threadId === threadId && isGmailSendRequestId(entry.requestId)) {
+              preserved.add(baseRequestId(entry.requestId));
+            }
           }
-        }
-        return Option.some<ReadonlySet<string>>(preserved);
-      }),
+          return preserved as ReadonlySet<string>;
+        }),
+      ),
       // Fail safe: if the restoration store cannot be read, keep snapshots until expiry.
       Effect.catchDefect(() => Effect.succeed(Option.none<ReadonlySet<string>>())),
     );
   });
 
-const discardClosedUnapprovedSnapshots = (
+const discardClosedUnapprovedSnapshots = <
+  R extends {
+    readonly runtimeRequests: ReadonlyArray<RuntimeRequestSlice>;
+    readonly turnItems: ReadonlyArray<UserInputTurnItemSlice>;
+  },
+  E,
+  Env,
+>(
   service: Google.GoogleAccountService["Service"],
   threadId: ThreadId,
-  requests: ReadonlyArray<RuntimeRequestSlice>,
-  turnItems: ReadonlyArray<UserInputTurnItemSlice>,
+  readRecords: Effect.Effect<R, E, Env>,
 ) =>
   Effect.gen(function* () {
-    if (service.gmailDiscardSendApproval === undefined) return;
-    const preserved = yield* preservedBaseRequestIdsForThread(threadId);
-    if (Option.isNone(preserved)) return;
+    if (service.gmailDiscardSendApproval === undefined) {
+      return yield* readRecords;
+    }
+    // Read restoration state both before and after the projection:
+    // - before catches a reopen that publishes the replacement card and marks the entry reopened
+    //   before the projection read;
+    // - after catches an update drain that records the entry and closes the card before the read.
+    const preservedBefore = yield* preservedBaseRequestIdsForThread(threadId);
+    const records = yield* readRecords;
+    if (Option.isNone(preservedBefore)) return records;
+    const preservedAfter = yield* preservedBaseRequestIdsForThread(threadId);
+    if (Option.isNone(preservedAfter)) return records;
+    const preserved = new Set<string>([...preservedBefore.value, ...preservedAfter.value]);
     for (const snapshotId of unapprovedSnapshotsOnClosedCards(
-      requests,
-      turnItems,
-      preserved.value,
+      records.runtimeRequests,
+      records.turnItems,
+      preserved,
     )) {
       yield* service.gmailDiscardSendApproval(snapshotId).pipe(
         Effect.catchDefect(() => Effect.void),
         Effect.ignore,
       );
     }
+    return records;
   });
 
 const EXPIRED_SWEEP_EVERY = Duration.hours(1);
@@ -294,22 +316,17 @@ export const startSendApprovalCleanup = Effect.gen(function* () {
         }
         return withThreadSendApprovalLock(
           event.threadId,
-          projections
-            .getThreadRecords(event.threadId, ["runtimeRequests", "turnItems"], {
+          discardClosedUnapprovedSnapshots(
+            google,
+            event.threadId,
+            projections.getThreadRecords(event.threadId, ["runtimeRequests", "turnItems"], {
               turnItemTypes: ["user_input_request"],
               messageRoles: [],
-            })
-            .pipe(
-              Effect.flatMap((records) =>
-                discardClosedUnapprovedSnapshots(
-                  google,
-                  event.threadId,
-                  records.runtimeRequests,
-                  records.turnItems,
-                ),
-              ),
-              Effect.catchCause(() => Effect.void),
-            ),
+            }),
+          ).pipe(
+            Effect.asVoid,
+            Effect.catchCause(() => Effect.void),
+          ),
         );
       }),
       Effect.catchCause((cause) =>
@@ -411,12 +428,10 @@ export const proposeSend = Effect.fn("mcp.google.proposeSend")(function* (
   return yield* withThreadSendApprovalLock(
     threadId,
     Effect.gen(function* () {
-      const records = yield* readCallerRecords(threads, threadId);
-      yield* discardClosedUnapprovedSnapshots(
+      const records = yield* discardClosedUnapprovedSnapshots(
         service,
         threadId,
-        records.runtimeRequests,
-        records.turnItems,
+        readCallerRecords(threads, threadId),
       );
       const drafts = yield* Effect.forEach(unique, (draftId) =>
         service
@@ -496,12 +511,10 @@ export const sendApproved = Effect.fn("mcp.google.sendApproved")(function* (
   return yield* withThreadSendApprovalLock(
     thread.threadId,
     Effect.gen(function* () {
-      const records = yield* readCallerRecords(threads, thread.threadId);
-      yield* discardClosedUnapprovedSnapshots(
+      const records = yield* discardClosedUnapprovedSnapshots(
         service,
         thread.threadId,
-        records.runtimeRequests,
-        records.turnItems,
+        readCallerRecords(threads, thread.threadId),
       );
       const base = baseRequestId(input.approvalRequestId);
       const prefix = `draft:${input.draftId}:snapshot:`;
