@@ -66,6 +66,7 @@ import {
   assertAssistantMayReadId,
   assistantMayReach,
   refuseAssistantChangingOtherProject,
+  refuseNarrowWorkerThreadControl,
 } from "../../../project/assistantAccess.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import { confirmScratchHelper } from "./scratchHelper.ts";
@@ -673,6 +674,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       Effect.gen(function* () {
         const context = yield* readCaller();
         const { caller } = context;
+        // A narrow-mode worker starts no conversation-classified threads (1687 AC-05).
+        yield* refuseNarrowWorkerThreadControl(caller);
         const commandId = yield* newCommandId();
         // Read first: the project's worker machine decides where a coordinator's thread runs.
         // A scratch thread has its own project; its coordinator's project still decides.

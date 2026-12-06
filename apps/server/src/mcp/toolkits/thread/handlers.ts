@@ -51,6 +51,7 @@ import {
   workGrantOf,
 } from "../../workGrantAccess.ts";
 import { refuseOthersRoutine } from "../../routineOwnership.ts";
+import { refuseNarrowWorkerThreadControl } from "../../../project/assistantAccess.ts";
 import { ThreadToolkit } from "./tools.ts";
 
 function queueEntry(
@@ -147,6 +148,17 @@ const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A,
       Effect.gen(function* () {
         const { caller, projection } = yield* readThread(params.threadId);
         yield* assertPersonalChatBoundary(caller?.projectId, projection.thread.projectId);
+        // A narrow-mode worker drives no thread but its own (1687 AC-05); its
+        // own delegate_task children stay writable so it can settle them.
+        if (
+          caller !== undefined &&
+          projection.thread.id !== caller.id &&
+          !(
+            projection.thread.lineage?.parentThreadId === caller.id &&
+            projection.thread.lineage.relationshipToParent === "subagent"
+          )
+        )
+          yield* refuseNarrowWorkerThreadControl(caller);
         return yield* handle(params);
       }),
   );
@@ -166,6 +178,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       // Another machine's work runs this machine's routines only when its grant allows routines,
       // and then only in a project the grant covers.
       yield* refuseGrantRoutineChange(yield* readCaller(), undefined);
+      // A routine's run is a conversation-classified thread (1687 AC-05).
+      yield* refuseNarrowWorkerThreadControl((yield* readCaller()).caller);
       const scheduler = yield* ScheduledTasks.ScheduledTaskService;
       const { tasks } = yield* scheduler.list().pipe(Effect.mapError(unavailable));
       const task = tasks.find((task) => task.id === input.taskId);
@@ -257,7 +271,10 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   ),
   studio_thread_fork: writesThread((input) =>
     Effect.gen(function* () {
-      const { threads, projection } = yield* readThread(input.threadId);
+      const { threads, projection, caller } = yield* readThread(input.threadId);
+      // A fork is a new conversation-classified thread: a narrow-mode worker
+      // may not make one, not even of itself (1687 AC-05).
+      yield* refuseNarrowWorkerThreadControl(caller);
       const commandId = yield* newCommandId();
       const targetThreadId = ThreadId.make(`${commandId}:fork`);
       const result = yield* threads

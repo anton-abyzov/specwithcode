@@ -108,11 +108,15 @@ export const updateProject = (input: { readonly projectId: ProjectId } & Project
       });
     // Whether the personal assistant may read and send work to a project is the
     // person's switch (1687): an agent that could flip it would grant itself the project.
-    if (lifecycle?.assistantAccess !== undefined || lifecycle?.sharedOrWork !== undefined)
+    if (
+      lifecycle?.assistantAccess !== undefined ||
+      lifecycle?.sharedOrWork !== undefined ||
+      lifecycle?.narrowConversations !== undefined
+    )
       return yield* new OrchestratorMcpFailure({
         code: "invalid_request",
         message:
-          "Whether the personal assistant can read and send work to a project, and whether it is a shared or work project, are the user's to change in that project's settings.",
+          "Whether the personal assistant can read and send work to a project, whether it is a shared or work project, and the assistant's narrow-conversation mode are the user's to change in settings.",
       });
     // The context labels these the user's own instructions, ranked above agent memory;
     // an agent that could rewrite them could raise its own text to that rank.

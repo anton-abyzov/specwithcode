@@ -9,6 +9,10 @@ import {
   ASSISTANT_ACCESS_OFF_MESSAGE,
   assertAssistantMayReadId,
   assistantMayReach,
+  NARROW_WORKER_THREADS_MESSAGE,
+  NARROW_WORKER_TOOLS_MESSAGE,
+  refuseNarrowWorkerThreadControl,
+  refuseNarrowWorkerTools,
 } from "./assistantAccess.ts";
 import * as ProjectService from "./ProjectService.ts";
 
@@ -59,5 +63,62 @@ describe("assertAssistantMayReadId", () => {
   it("lets a non-assistant caller pass a missing target", () => {
     expect(Exit.isSuccess(run(code, gone))).toBe(true);
     expect(Exit.isSuccess(run(gone, "gone-too" as ProjectId))).toBe(true);
+  });
+});
+
+describe("refuseNarrowWorkerTools", () => {
+  const narrow = "narrow" as ProjectId;
+  const open = "open" as ProjectId;
+  const code = "code" as ProjectId;
+  const projects = new Map([
+    [narrow, { id: narrow, workspaceSettings: { kind: "personal", narrowConversations: true } }],
+    [open, { id: open, workspaceSettings: { kind: "personal" } }],
+    [code, { id: code, workspaceSettings: { kind: "code", narrowConversations: true } }],
+  ]);
+  const projectsLayer = Layer.succeed(ProjectService.ProjectService, {
+    getById: (projectId: ProjectId) =>
+      Effect.sync(() => Option.fromNullishOr(projects.get(projectId))),
+  } as unknown as ProjectService.ProjectService["Service"]);
+  const thread = (projectId: ProjectId, worker: boolean) => ({
+    projectId,
+    creationSource: worker ? ("mcp" as const) : ("web" as const),
+    lineage: { relationshipToParent: worker ? ("subagent" as const) : null },
+  });
+  const run = (input: Parameters<typeof refuseNarrowWorkerTools>[0]) =>
+    Effect.runSyncExit(refuseNarrowWorkerTools(input).pipe(Effect.provide(projectsLayer)));
+
+  it("refuses a delegated worker of a narrow personal project", () => {
+    const exit = run(thread(narrow, true));
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(String(exit)).toContain(NARROW_WORKER_TOOLS_MESSAGE);
+  });
+
+  it("passes the conversation itself, workers of open or code projects, and no caller", () => {
+    expect(Exit.isSuccess(run(thread(narrow, false)))).toBe(true);
+    expect(Exit.isSuccess(run(thread(open, true)))).toBe(true);
+    expect(Exit.isSuccess(run(thread(code, true)))).toBe(true);
+    expect(Exit.isSuccess(run(undefined))).toBe(true);
+  });
+
+  it("fails closed for a worker whose project cannot be read", () => {
+    const exit = Effect.runSyncExit(refuseNarrowWorkerTools(thread(narrow, true)));
+    expect(Exit.isFailure(exit)).toBe(true);
+  });
+
+  it("refuses thread control to the same worker, with the thread message", () => {
+    const exit = Effect.runSyncExit(
+      refuseNarrowWorkerThreadControl(thread(narrow, true)).pipe(Effect.provide(projectsLayer)),
+    );
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(String(exit)).toContain(NARROW_WORKER_THREADS_MESSAGE);
+    expect(
+      Exit.isSuccess(
+        Effect.runSyncExit(
+          refuseNarrowWorkerThreadControl(thread(narrow, false)).pipe(
+            Effect.provide(projectsLayer),
+          ),
+        ),
+      ),
+    ).toBe(true);
   });
 });
