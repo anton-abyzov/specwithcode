@@ -6,7 +6,7 @@ public enum VoiceAudioUse: String, Hashable, Sendable, CaseIterable {
   case idle
   /// The microphone is open for the driver's words.
   case listening
-  /// The words are sent and Percy is working. The session stays active so
+  /// The words are sent and Persi is working. The session stays active so
   /// the reply can play with the phone locked or the app in the background:
   /// iOS may refuse to activate a session from the background.
   case waiting

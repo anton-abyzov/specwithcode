@@ -1,11 +1,11 @@
 import XCTest
 
-/// The Talk button starts a voice turn with Percy (1690 AC-01); the
+/// The Talk button starts a voice turn with Persi (1690 AC-01); the
 /// `specwithcode://talk` link is covered by VoiceTalkTests. Sample data hears "What needs me?" and speaks silently,
 /// so the turn runs on a simulator without a microphone.
 @MainActor
 final class TalkFlowTests: SWCUITestCase {
-  /// The first Percy row's Talk button that is on screen (sample data may list more than one Percy).
+  /// The first Persi row's Talk button that is on screen (sample data may list more than one Persi).
   private var talk: XCUIElement {
     let all = app.buttons.matching(identifier: "drawer.percy.talk")
     return all.allElementsBoundByIndex.first(where: \.isHittable) ?? all.firstMatch

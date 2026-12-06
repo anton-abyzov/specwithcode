@@ -3,7 +3,7 @@ import AVFoundation
 import Foundation
 
 /// The phone's microphone and speaker for a live turn, on one `AVAudioEngine`
-/// with Apple's voice processing on, so Percy's answer is cancelled out of
+/// with Apple's voice processing on, so Persi's answer is cancelled out of
 /// the microphone before barge-in listens (1690 AC-03). The audio session is
 /// set by `VoiceAudioPolicy` before a turn starts.
 @MainActor

@@ -245,7 +245,7 @@ public actor RelayClient {
   public static let connectScope = "environment:connect"
   public static let statusScope = "environment:status"
   public static let registrationScope = "mobile:registration"
-  /// The voice-only scope (1690 AC-02): talk to Percy and nothing else. Its
+  /// The voice-only scope (1690 AC-02): talk to Persi and nothing else. Its
   /// token is bound to the phone's second, voice-only DPoP key.
   public static let voiceScope = "voice:converse"
   public static let clientId = "studio-mobile"

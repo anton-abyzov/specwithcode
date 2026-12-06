@@ -28,7 +28,7 @@ let package = Package(
     // What the iPhone app and the watch app share; the only target the watch builds.
     .target(name: "SWCWatchCore"),
     .target(name: "SWCSync", dependencies: ["SWCWire", "SWCTransport", "SWCWatchCore"]),
-    // Voice with Percy on the phone and in the car (1690): one controller for
+    // Voice with Persi on the phone and in the car (1690): one controller for
     // the Talk button, App Shortcuts and CarPlay.
     .target(name: "SWCVoice", dependencies: ["SWCWire", "SWCSync", "SWCWatchCore"]),
     .target(name: "Weave", resources: [.process("Resources")], swiftSettings: mainActorUI),

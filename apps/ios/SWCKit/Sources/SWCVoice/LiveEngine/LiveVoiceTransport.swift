@@ -2,7 +2,7 @@ import Foundation
 
 /// What a live session tells the phone.
 public enum LiveEvent: Hashable, Sendable {
-  /// A piece of Percy's spoken answer, ready to play.
+  /// A piece of Persi's spoken answer, ready to play.
   case outputAudio(Data)
   /// The service heard the driver start speaking.
   case inputSpeechStarted

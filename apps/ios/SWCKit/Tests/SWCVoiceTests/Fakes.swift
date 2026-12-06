@@ -27,7 +27,7 @@ import SWCWatchCore
 
 @MainActor final class FakeLink: PercyVoiceLink {
   var onConversation: ((WatchConversation) -> Void)?
-  var chat: WatchConversation? = WatchConversation(target: WatchTarget(kind: .aide, environmentId: "m", itemId: "p"), title: "Percy", replyId: "old", reply: "Earlier answer.")
+  var chat: WatchConversation? = WatchConversation(target: WatchTarget(kind: .aide, environmentId: "m", itemId: "p"), title: "Persi", replyId: "old", reply: "Earlier answer.")
   var said: [(String, String)] = []
   var answer = WatchReply(ok: true)
   var closed = 0

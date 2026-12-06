@@ -51,7 +51,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     Task { await talk.talk(model: model) }
   }
 
-  /// Re-plans on every change of the voice turn or Percy's availability.
+  /// Re-plans on every change of the voice turn or Persi's availability.
   @MainActor
   private func refresh() {
     guard connected else { return }

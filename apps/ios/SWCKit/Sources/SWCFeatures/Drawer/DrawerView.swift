@@ -129,7 +129,7 @@ struct DrawerView: View {
     return HStack(spacing: 0) {
       aideSeatLink(seat, target: target)
       // The Talk button sits beside the row, never inside its button, and
-      // only on the Percy that voice talks to (the phone's own Percy).
+      // only on the Persi that voice talks to (the phone's own Persi).
       if seat.ref == model.aide?.ref {
         talkButton.padding(.trailing, WeaveSpacing.s2)
       }
@@ -149,7 +149,7 @@ struct DrawerView: View {
     .drawerSelection(router.main.path.isEmpty && router.showsAide(seat, in: model))
   }
 
-  /// Talk to Percy by voice (1690). Its value is the turn's phase, spoken by VoiceOver.
+  /// Talk to Persi by voice (1690). Its value is the turn's phase, spoken by VoiceOver.
   private var talkButton: some View {
     let talk = VoiceTalk.shared
     let active = talk.isRunning

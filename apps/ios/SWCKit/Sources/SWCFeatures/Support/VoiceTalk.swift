@@ -51,7 +51,7 @@ public final class VoiceTalk {
 
   public init() {}
 
-  /// One voice turn with Percy. Returns the words heard.
+  /// One voice turn with Persi. Returns the words heard.
   @discardableResult
   public func talk(model: AppModel) async -> String {
     // A second tap while the microphone is open ends the turn; during a
@@ -80,7 +80,7 @@ public final class VoiceTalk {
 
   public static let whatNeedsMe = "What needs me right now?"
 
-  /// Asks Percy fixed words, as "What needs me in SpecWithCode" does.
+  /// Asks Persi fixed words, as "What needs me in SpecWithCode" does.
   public func ask(_ words: String, model: AppModel) async {
     let voice = controller(for: model)
     let wasRunning = isRunning
@@ -227,7 +227,7 @@ public final class VoiceTalk {
     #endif
   }
 
-  /// Returns once the running turn is over: its reply read, Percy needing
+  /// Returns once the running turn is over: its reply read, Persi needing
   /// the phone, or the turn stopped. The App Shortcuts wait here, so the
   /// system keeps the app running for the whole turn.
   public func waitUntilDone() async {
@@ -245,7 +245,7 @@ public final class VoiceTalk {
   }
 
   /// Siri and CarPlay can start the process with no window: the model may
-  /// still be loading its machines. Percy is looked for once it has, or
+  /// still be loading its machines. Persi is looked for once it has, or
   /// after `loadWait`.
   @ObservationIgnored public var loadWait: Duration = .seconds(10)
 
@@ -280,7 +280,7 @@ public final class VoiceTalk {
     return voice
   }
 
-  /// The turn ends once the reply is read, or Percy needs the phone.
+  /// The turn ends once the reply is read, or Persi needs the phone.
   private func finishWhenQuiet(_ voice: PercyVoiceController) {
     settle = Task { [weak self, weak voice] in
       while !Task.isCancelled, let voice, voice.isBusy || voice.phase == .thinking || voice.phase == .talking {

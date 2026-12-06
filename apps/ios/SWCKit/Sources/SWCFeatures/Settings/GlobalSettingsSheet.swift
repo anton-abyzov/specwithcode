@@ -309,7 +309,7 @@ private struct MachineDefaultsCard: View {
   }
 }
 
-/// Voice with Percy on this phone and in the car (1690 AC-08): the engine,
+/// Voice with Persi on this phone and in the car (1690 AC-08): the engine,
 /// what GPT-Live sends where, this month's spend and the locked-phone switch.
 struct VoiceSettingsCard: View {
   @State private var settings = VoiceSettings.shared

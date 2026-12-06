@@ -17,8 +17,8 @@ import SWCWatchCore
     #expect(voice.phase == .thinking)
     // The earlier answer that was there when the chat opened is never read.
     #expect(speaker.spoken.isEmpty)
-    link.push(WatchConversation(target: percy, title: "Percy", isRunning: true, replyId: "old", reply: "Earlier answer."))
-    link.push(WatchConversation(target: percy, title: "Percy", replyId: "new", reply: "Two threads need you.\n\n| a | b |"))
+    link.push(WatchConversation(target: percy, title: "Persi", isRunning: true, replyId: "old", reply: "Earlier answer."))
+    link.push(WatchConversation(target: percy, title: "Persi", replyId: "new", reply: "Two threads need you.\n\n| a | b |"))
     #expect(speaker.spoken == ["Two threads need you. The rest is on your iPhone."])
     #expect(voice.phase == .talking)
     speaker.finish()
@@ -31,7 +31,7 @@ import SWCWatchCore
     listener.phrases = ["hello"]
     let (voice, link, _, speaker, _) = makeController(listener: listener)
     await voice.talk()
-    let reply = WatchConversation(target: percy, title: "Percy", replyId: "r1", reply: "Hi.")
+    let reply = WatchConversation(target: percy, title: "Persi", replyId: "r1", reply: "Hi.")
     link.push(reply)
     speaker.finish()
     link.push(reply)
@@ -73,7 +73,7 @@ import SWCWatchCore
     let (voice, link, _, speaker, _) = makeController(listener: listener)
     await voice.talk()
     let card = WatchApproval(requestId: "q1", title: "Command approval", summary: "git push", details: "", choices: [])
-    var chat = WatchConversation(target: percy, title: "Percy", isRunning: true, replyId: "old", reply: "Earlier answer.")
+    var chat = WatchConversation(target: percy, title: "Persi", isRunning: true, replyId: "old", reply: "Earlier answer.")
     chat.approval = card
     link.push(chat)
     link.push(chat)
@@ -86,7 +86,7 @@ import SWCWatchCore
     listener.phrases = ["hello", "stop"]
     let (voice, link, _, speaker, _) = makeController(listener: listener)
     await voice.talk()
-    link.push(WatchConversation(target: percy, title: "Percy", replyId: "r1", reply: "A long answer."))
+    link.push(WatchConversation(target: percy, title: "Persi", replyId: "r1", reply: "A long answer."))
     #expect(voice.phase == .talking)
     voice.interrupt()
     #expect(speaker.stops == 1)
@@ -99,7 +99,7 @@ import SWCWatchCore
     listener.phrases = ["one", "two"]
     let (voice, link, _, speaker, _) = makeController(listener: listener)
     await voice.talk()
-    link.push(WatchConversation(target: percy, title: "Percy", replyId: "r1", reply: "Answer."))
+    link.push(WatchConversation(target: percy, title: "Persi", replyId: "r1", reply: "Answer."))
     await voice.talk()
     #expect(speaker.stops >= 1)
     #expect(link.said.map(\.1) == ["voice-1", "voice-2"])
@@ -125,8 +125,8 @@ import SWCWatchCore
     #expect(voice.audioUse == .waiting)
     #expect(!uses().contains(.idle))
     // A run that ends with nothing new to read ends the turn.
-    link.push(WatchConversation(target: percy, title: "Percy", isRunning: true, replyId: "old", reply: "Earlier answer."))
-    link.push(WatchConversation(target: percy, title: "Percy", isRunning: false, replyId: "old", reply: "Earlier answer."))
+    link.push(WatchConversation(target: percy, title: "Persi", isRunning: true, replyId: "old", reply: "Earlier answer."))
+    link.push(WatchConversation(target: percy, title: "Persi", isRunning: false, replyId: "old", reply: "Earlier answer."))
     #expect(voice.audioUse == .idle)
   }
 
@@ -136,7 +136,7 @@ import SWCWatchCore
     let (voice, link, _, speaker, _) = makeController(listener: listener)
     await voice.talk()
     let long = Array(repeating: "This sentence is part of a long answer.", count: 40).joined(separator: " ")
-    link.push(WatchConversation(target: percy, title: "Percy", replyId: "r1", reply: long))
+    link.push(WatchConversation(target: percy, title: "Persi", replyId: "r1", reply: long))
     let spoken = speaker.spoken.last ?? ""
     #expect(spoken.count <= PercyVoiceController.spokenLimit + SpokenText.more.count + 1)
     #expect(spoken.hasSuffix(SpokenText.more))

@@ -1,7 +1,7 @@
 import ActivityKit
 import Foundation
 
-/// The Live Activity of a voice turn with Percy (1690). Shared by the app,
+/// The Live Activity of a voice turn with Persi (1690). Shared by the app,
 /// which starts and updates it, and the widget extension, which draws it.
 nonisolated struct VoiceTurnAttributes: ActivityAttributes {
   struct ContentState: Codable, Hashable {
