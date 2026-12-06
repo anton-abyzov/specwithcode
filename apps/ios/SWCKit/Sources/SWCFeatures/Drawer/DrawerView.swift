@@ -126,7 +126,18 @@ struct DrawerView: View {
   private func aideSeatRow(_ seat: ProjectSummary) -> some View {
     // Its row opens the seat the phone talks to, on whichever seat the chat was.
     let target = ChatTarget.aide(seat.ref)
-    return WeaveRow(seat.aideRowTitle, subtitle: seat.aideRowSubtitle, titleLineLimit: 1, action: { router.open(target) }) {
+    return HStack(spacing: 0) {
+      aideSeatLink(seat, target: target)
+      // The Talk button sits beside the row, never inside its button, and
+      // only on the Percy that voice talks to (the phone's own Percy).
+      if seat.ref == model.aide?.ref {
+        talkButton.padding(.trailing, WeaveSpacing.s2)
+      }
+    }
+  }
+
+  private func aideSeatLink(_ seat: ProjectSummary, target: ChatTarget) -> some View {
+    WeaveRow(seat.aideRowTitle, subtitle: seat.aideRowSubtitle, titleLineLimit: 1, action: { router.open(target) }) {
       ProjectAvatar(icon: seat.icon.avatarIcon, title: seat.title, size: 24, style: .plain)
         .frame(width: 28)
         .accessibilityHidden(true)
@@ -136,6 +147,26 @@ struct DrawerView: View {
     .accessibilityValue(ProjectStatusGlyphs.spoken(seat))
     .accessibilityIdentifier("drawer.percy.\(seat.ref.environmentId)")
     .drawerSelection(router.main.path.isEmpty && router.showsAide(seat, in: model))
+  }
+
+  /// Talk to Percy by voice (1690). Its value is the turn's phase, spoken by VoiceOver.
+  private var talkButton: some View {
+    let talk = VoiceTalk.shared
+    let active = talk.isRunning
+    return Button {
+      Task { await talk.talk(model: model) }
+    } label: {
+      Image(systemName: active ? "waveform" : "mic")
+        .font(.system(size: 15, weight: .medium))
+        .foregroundStyle(active ? Color.weave.iris : Color.weave.muted)
+        .symbolEffect(.variableColor.iterative, isActive: active && talk.phase == .listening)
+        .frame(width: 32, height: 32)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("Talk to Persi")
+    .accessibilityValue(active ? talk.phase.label : "")
+    .accessibilityIdentifier("drawer.percy.talk")
   }
 
   private func setUpAide() {

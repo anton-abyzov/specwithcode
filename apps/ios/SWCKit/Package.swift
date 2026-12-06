@@ -32,7 +32,7 @@ let package = Package(
     // the Talk button, App Shortcuts and CarPlay.
     .target(name: "SWCVoice", dependencies: ["SWCSync", "SWCWatchCore"]),
     .target(name: "Weave", resources: [.process("Resources")], swiftSettings: mainActorUI),
-    .target(name: "SWCFeatures", dependencies: ["SWCSync", "Weave"], swiftSettings: mainActorUI),
+    .target(name: "SWCFeatures", dependencies: ["SWCSync", "SWCVoice", "Weave"], swiftSettings: mainActorUI),
     .testTarget(name: "SWCWireTests", dependencies: ["SWCWire"], resources: [.copy("Fixtures")]),
     .testTarget(name: "SWCTransportTests", dependencies: ["SWCTransport"]),
     .testTarget(name: "SWCWatchCoreTests", dependencies: ["SWCWatchCore"]),

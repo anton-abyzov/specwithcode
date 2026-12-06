@@ -36,8 +36,8 @@ public final class PercyVoiceController {
 
   /// Read-aloud length, as the desktop's `speakableText` (VOICE_CALL_SPOKEN_CHARACTER_LIMIT).
   public static let spokenLimit = 700
-  public static let needsYouLine = "Percy needs you on the phone."
-  public static let noPercyLine = "Percy is not set up on this phone."
+  public static let needsYouLine = "Persi needs you on the phone."
+  public static let noPercyLine = "Persi is not set up on this phone."
   public static let timeoutLine = "No answer yet. It will be on your phone."
 
   public init(
@@ -66,14 +66,7 @@ public final class PercyVoiceController {
   /// aloud when it comes. Returns the words heard, empty when none.
   @discardableResult
   public func talk() async -> String {
-    if !opened {
-      guard let chat = await link.open() else {
-        say(Self.noPercyLine)
-        return ""
-      }
-      opened = true
-      _ = state.apply(chat, speaks: false)
-    }
+    guard await openPercy() else { return "" }
     run(state.startListening())
     use(.listening)
     changed()
@@ -95,6 +88,29 @@ public final class PercyVoiceController {
     }
     lastHeard = words
     run(state.heard(words))
+    await send(words)
+    return words
+  }
+
+  /// Sends words that were not heard here, such as a shortcut's fixed
+  /// question, and reads the reply like any other.
+  public func ask(_ words: String) async {
+    guard await openPercy() else { return }
+    await send(words)
+  }
+
+  private func openPercy() async -> Bool {
+    if opened { return true }
+    guard let chat = await link.open() else {
+      say(Self.noPercyLine)
+      return false
+    }
+    opened = true
+    _ = state.apply(chat, speaks: false)
+    return true
+  }
+
+  private func send(_ words: String) async {
     run(state.willSend(words))
     use(.waiting)
     changed()
@@ -107,7 +123,6 @@ public final class PercyVoiceController {
     } else {
       waitForReply()
     }
-    return words
   }
 
   /// The person spoke over the reply, or tapped Stop.

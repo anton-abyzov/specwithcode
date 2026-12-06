@@ -186,3 +186,15 @@ import SWCWatchCore
     #expect(PhoneVoiceNote.note(for: "что сейчас работает") == PhoneVoiceNote.russian)
   }
 }
+
+@MainActor @Suite struct PercyVoiceAskTests {
+  @Test func askingSendsWithoutListening() async {
+    let (voice, link, listener, _, uses) = makeController()
+    listener.phrases = ["never heard"]
+    await voice.ask("What needs me right now?")
+    #expect(link.said.map(\.0) == ["What needs me right now?"])
+    #expect(listener.phrases == ["never heard"])
+    #expect(voice.phase == .thinking)
+    #expect(!uses().contains(.listening))
+  }
+}
