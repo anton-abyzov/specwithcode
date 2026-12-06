@@ -9,6 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   CLAUDE_SHELL_TOOLS,
   makeNoShellHooks,
+  NO_SHELL_CONFIG_DENY_REASON,
   NO_SHELL_DENY_REASON,
   noShellWriteDenyReason,
 } from "./ClaudeNoShellHook.ts";
@@ -245,5 +246,38 @@ describe("Claude no-shell hooks", () => {
       },
     );
     expect(output).toEqual({});
+  });
+
+  // A written `.claude/settings.local.json` hook, `.mcp.json` server or git
+  // hook would hand the next session a shell (round 6).
+  it("denies configuration writes inside the folder with the config reason", async () => {
+    const { call } = installed();
+    for (const toolInput of [
+      { file_path: `${ROOT}/.claude/settings.local.json` },
+      { file_path: `${ROOT}/sub/dir/.claude/settings.json` },
+      { file_path: `${ROOT}/.mcp.json` },
+      { file_path: `${ROOT}/.git/hooks/pre-commit` },
+      { file_path: ".claude/commands/run.md" },
+      // Common filesystems are case-insensitive: ".CLAUDE" is the same file.
+      { file_path: `${ROOT}/.CLAUDE/settings.json` },
+    ]) {
+      const output = await call(preToolUse("Write", toolInput));
+      expect(denied(output)).toBe(true);
+      expect(
+        (output as { hookSpecificOutput?: { permissionDecisionReason?: string } })
+          .hookSpecificOutput?.permissionDecisionReason,
+      ).toBe(NO_SHELL_CONFIG_DENY_REASON);
+    }
+  });
+
+  it("keeps ordinary dotfiles and similar names writable", async () => {
+    const { call } = installed();
+    for (const toolInput of [
+      { file_path: `${ROOT}/.claude.md` },
+      { file_path: `${ROOT}/notes/mcp.json` },
+      { file_path: `${ROOT}/.gitignore` },
+    ]) {
+      expect(denied(await call(preToolUse("Write", toolInput)))).toBe(false);
+    }
   });
 });

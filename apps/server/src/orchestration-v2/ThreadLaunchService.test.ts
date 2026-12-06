@@ -495,6 +495,41 @@ it.effect("returns a visible preparing message while provisioning is still block
   }),
 );
 
+// A narrow project's saved setup script never runs at launch (1687 AC-05):
+// its conversations have no shell, so the script would be the shell.
+it.effect("skips setup scripts when the project keeps conversations narrow", () =>
+  Effect.gen(function* () {
+    const harness = makeHarness({
+      project: {
+        ...project,
+        workspaceSettings: {
+          ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+          kind: "personal" as const,
+          narrowConversations: true,
+        },
+      },
+    });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const launched = yield* launches.launch(
+        launchInput({
+          command: "command:launch:narrow-skip",
+          thread: "thread:launch:narrow-skip",
+          message: "Plan my week",
+        }),
+      );
+      // Preparation, setup stage included, has finished once the run leaves "preparing".
+      yield* waitUntil(() =>
+        threads
+          .getThreadProjection(launched.threadId)
+          .pipe(Effect.map((projection) => projection.runs[0]?.status !== "preparing")),
+      );
+      assert.equal(harness.runSetup.mock.calls.length, 0);
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
 it.effect("provisions independent launches concurrently instead of behind a global semaphore", () =>
   Effect.gen(function* () {
     const setupCount = yield* Ref.make(0);

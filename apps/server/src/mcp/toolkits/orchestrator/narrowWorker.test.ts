@@ -13,6 +13,7 @@ import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementSer
 import {
   NARROW_CONVERSATION_CHECK_MESSAGE,
   NARROW_CONVERSATION_PROVIDER_MESSAGE,
+  NARROW_CONVERSATION_ROUTING_MESSAGE,
   NARROW_WORKER_THREADS_MESSAGE,
 } from "../../../project/assistantAccess.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -163,10 +164,15 @@ describe("routine check and provider picks refuse a narrow conversation", () => 
       { threads: [{ title: "t", target: { driverKind: "codex" } }] },
       NARROW_CONVERSATION_PROVIDER_MESSAGE,
     ],
+    [
+      "create_threads",
+      { threads: [{ title: "t", taskClass: "review" }] },
+      NARROW_CONVERSATION_ROUTING_MESSAGE,
+    ],
   ] as const;
 
   for (const [tool, input, message] of cases) {
-    it.effect(`${tool} refuses ${message === NARROW_CONVERSATION_CHECK_MESSAGE ? "a shell check" : "a provider pick"}`, () =>
+    it.effect(`${tool} refuses ${message === NARROW_CONVERSATION_CHECK_MESSAGE ? "a shell check" : message === NARROW_CONVERSATION_ROUTING_MESSAGE ? "a routing hint" : "a provider pick"}`, () =>
       Effect.gen(function* () {
         const toolkit = yield* OrchestratorToolkit.pipe(
           Effect.provide(McpToolAccess.HandlersLayer.layer(Handlers.layer)),

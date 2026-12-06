@@ -218,6 +218,28 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.deepEqual(options.settingSources, ["user", "project", "local"]);
   });
 
+  // Loaded project or local settings could hand a no-shell session hooks and
+  // commands a narrow conversation wrote earlier; a discovered .mcp.json, tools.
+  it("makeClaudeQueryOptions narrows settings and MCP discovery under noShell", () => {
+    const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "no-shell",
+      resume: false,
+      cwd: "/workspace",
+      noShell: true,
+    });
+    assert.deepEqual(options.settingSources, ["user"]);
+    assert.equal(options.strictMcpConfig, true);
+    const open = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "no-shell-off",
+      resume: false,
+      cwd: "/workspace",
+    });
+    assert.deepEqual(open.settingSources, ["user", "project", "local"]);
+    assert.isUndefined(open.strictMcpConfig);
+  });
+
   it("makeClaudeQueryOptions keeps per-session sections out of a worker's system prompt", () => {
     const preset = (sharedSystemPromptCache?: boolean) => {
       const prompt = ClaudeAdapterV2.makeClaudeQueryOptions({

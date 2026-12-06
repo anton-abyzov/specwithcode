@@ -48,6 +48,7 @@ import {
 } from "../../workGrantAccess.ts";
 import {
   refuseNarrowConversationProviderPick,
+  refuseNarrowConversationRouting,
   refuseNarrowProjectRoutineCheck,
   refuseNarrowWorkerThreadControl,
 } from "../../../project/assistantAccess.ts";
@@ -274,6 +275,13 @@ const handlers = {
       yield* refuseNarrowConversationProviderPick(
         caller?.projectId,
         input.threads.some((thread) => thread.target !== undefined),
+      );
+      // taskClass and taskLane steer the same resolution without naming a provider.
+      yield* refuseNarrowConversationRouting(
+        caller?.projectId,
+        input.threads.some(
+          (thread) => thread.taskClass !== undefined || thread.taskLane !== undefined,
+        ),
       );
       yield* guardTargets(input.threads.map((thread) => thread.target));
       const scope = yield* McpInvocationContext.McpInvocationContext;

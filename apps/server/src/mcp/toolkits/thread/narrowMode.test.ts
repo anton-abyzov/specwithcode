@@ -12,10 +12,12 @@ import * as Stream from "effect/Stream";
 import { describe, expect, it } from "@effect/vitest";
 import * as Threads from "../../../orchestration-v2/ThreadManagementService.ts";
 import {
+  NARROW_CONVERSATION_CHECK_MESSAGE,
   NARROW_CONVERSATION_PROVIDER_MESSAGE,
   NARROW_WORKER_THREADS_MESSAGE,
 } from "../../../project/assistantAccess.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
@@ -74,6 +76,15 @@ describe("thread tools in a narrow personal project", () => {
             } as never),
           ),
       }),
+      Layer.mock(ScheduledTasks.ScheduledTaskService)({
+        list: () =>
+          Effect.succeed({
+            tasks: [
+              { id: "routine-with-check", projectId: percy, check: { command: "true" } },
+              { id: "routine-without-check", projectId: percy, check: null },
+            ],
+          } as never),
+      }),
     );
     const call = (tool: never, input: never) =>
       Effect.gen(function* () {
@@ -128,6 +139,20 @@ describe("thread tools in a narrow personal project", () => {
       );
       expect(result.code).toBeUndefined();
       expect(dispatched).toHaveLength(1);
+    });
+  });
+
+  // A pre-existing check command would still run on this machine's shell
+  // when the routine fires (round 6).
+  it.effect("run_scheduled_task_now refuses a routine that kept a check", () => {
+    const { call } = harness(ThreadId.make("conversation"), false);
+    return Effect.gen(function* () {
+      const result = yield* call(
+        "run_scheduled_task_now" as never,
+        { taskId: "routine-with-check" } as never,
+      );
+      expect(result.code).toBe("capability_denied");
+      expect(result.message).toContain(NARROW_CONVERSATION_CHECK_MESSAGE);
     });
   });
 });

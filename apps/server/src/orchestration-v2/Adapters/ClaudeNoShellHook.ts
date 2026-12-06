@@ -31,6 +31,22 @@ export function noShellWriteDenyReason(root: string): string {
   return `This personal assistant conversation writes files only inside its own folder (${root}). Send file work elsewhere to a project with studio_project_route, or start a worker with delegate_task.`;
 }
 
+export const NO_SHELL_CONFIG_DENY_REASON =
+  "This personal assistant conversation cannot edit agent or repository configuration (.claude, .mcp.json, .git): such a file could add tools, hooks or commands to a later session. Ask the user to change it, or route the work to a project with studio_project_route.";
+
+/**
+ * Path segments that, written to, could hand a later session a shell:
+ * `.claude/settings*.json` hooks and commands, `.mcp.json` servers, and
+ * `.git` hooks. Compared case-insensitively: the common macOS and Windows
+ * filesystems treat ".CLAUDE" and ".claude" as the same file.
+ */
+const CONFIG_DENY_SEGMENTS = [".claude", ".mcp.json", ".git"] as const;
+
+const namesConfigPath = (relative: string): boolean =>
+  pathSegments(relative).some((segment) =>
+    (CONFIG_DENY_SEGMENTS as ReadonlyArray<string>).includes(segment.toLowerCase()),
+  );
+
 type HookOutput = Awaited<ReturnType<HookCallback>>;
 
 const deny = (reason: string): HookOutput => ({
@@ -116,8 +132,11 @@ function canonicalize(absolute: string, state: { hops: number }): string {
   );
 }
 
-/** Whether `candidate`, resolved against `root`, stays at or below `root`. */
-function staysInside(root: string, candidate: string): boolean {
+/**
+ * The resolved path of `candidate` relative to `root` when it stays at or
+ * below `root`, null when it escapes or cannot be resolved.
+ */
+function resolveInside(root: string, candidate: string): string | null {
   try {
     const state = { hops: 0 };
     const canonicalRoot = canonicalize(nodePath.resolve(root), state);
@@ -125,9 +144,11 @@ function staysInside(root: string, candidate: string): boolean {
       ? canonicalize(candidate, state)
       : normalizeExisting(resolveFrom(canonicalRoot, pathSegments(candidate), state));
     const relative = nodePath.relative(canonicalRoot, resolved);
-    return relative === "" || (!relative.startsWith("..") && !nodePath.isAbsolute(relative));
+    return relative === "" || (!relative.startsWith("..") && !nodePath.isAbsolute(relative))
+      ? relative
+      : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -184,13 +205,20 @@ export function makeNoShellHooks(writableRoot: string): {
                 : nodePath.join(cwd, target),
           );
     // A write whose target the hook cannot read is denied, never guessed.
+    const relatives =
+      absoluteTargets === null
+        ? null
+        : absoluteTargets.map((target) =>
+            target === null ? null : resolveInside(writableRoot, target),
+          );
+    if (relatives === null || relatives.some((relative) => relative === null))
+      return Promise.resolve(deny(noShellWriteDenyReason(writableRoot)));
+    // Inside the folder, agent and repository configuration stays off limits:
+    // a written hook, MCP server or git hook would run with a shell later.
     return Promise.resolve(
-      absoluteTargets !== null &&
-        absoluteTargets.every(
-          (target) => target !== null && staysInside(writableRoot, target),
-        )
-        ? {}
-        : deny(noShellWriteDenyReason(writableRoot)),
+      relatives.some((relative) => relative !== null && namesConfigPath(relative))
+        ? deny(NO_SHELL_CONFIG_DENY_REASON)
+        : {},
     );
   };
   const install = (existing: Options["hooks"]): NonNullable<Options["hooks"]> => ({

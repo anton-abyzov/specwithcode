@@ -14,9 +14,15 @@ import {
   NARROW_CONVERSATION_CHECK_MESSAGE,
   NARROW_CONVERSATION_PROVIDER_MESSAGE,
   NARROW_CONVERSATION_PROJECT_WRITE_MESSAGE,
+  NARROW_CONVERSATION_ROUTING_MESSAGE,
+  NARROW_CONVERSATION_TRANSFER_MESSAGE,
+  NARROW_PROJECT_SCRIPTS_MESSAGE,
   refuseNarrowConversationProviderPick,
+  refuseNarrowConversationRouting,
   refuseNarrowProjectEnvironmentWrite,
+  refuseNarrowProjectFileTransfer,
   refuseNarrowProjectRoutineCheck,
+  refuseNarrowProjectScriptsChange,
   refuseNarrowWorkerThreadControl,
   refuseNarrowWorkerTools,
 } from "./assistantAccess.ts";
@@ -166,6 +172,30 @@ describe("narrow project guards (routine check, provider pick, project write)", 
     expect(String(exit)).toContain(NARROW_CONVERSATION_PROJECT_WRITE_MESSAGE);
     expect(Exit.isSuccess(run(refuseNarrowProjectEnvironmentWrite(open)))).toBe(true);
     expect(Exit.isSuccess(run(refuseNarrowProjectEnvironmentWrite(undefined)))).toBe(true);
+  });
+
+  it("refuses a scripts write on a narrow project, passes without one or elsewhere", () => {
+    const exit = run(refuseNarrowProjectScriptsChange(narrow, true));
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(String(exit)).toContain(NARROW_PROJECT_SCRIPTS_MESSAGE);
+    expect(Exit.isSuccess(run(refuseNarrowProjectScriptsChange(narrow, false)))).toBe(true);
+    expect(Exit.isSuccess(run(refuseNarrowProjectScriptsChange(open, true)))).toBe(true);
+  });
+
+  it("refuses routing steering from a narrow project, passes without one or elsewhere", () => {
+    const exit = run(refuseNarrowConversationRouting(narrow, true));
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(String(exit)).toContain(NARROW_CONVERSATION_ROUTING_MESSAGE);
+    expect(Exit.isSuccess(run(refuseNarrowConversationRouting(narrow, false)))).toBe(true);
+    expect(Exit.isSuccess(run(refuseNarrowConversationRouting(open, true)))).toBe(true);
+  });
+
+  it("refuses a file transfer from a narrow project, passes elsewhere", () => {
+    const exit = run(refuseNarrowProjectFileTransfer(narrow));
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(String(exit)).toContain(NARROW_CONVERSATION_TRANSFER_MESSAGE);
+    expect(Exit.isSuccess(run(refuseNarrowProjectFileTransfer(open)))).toBe(true);
+    expect(Exit.isSuccess(run(refuseNarrowProjectFileTransfer(undefined)))).toBe(true);
   });
 
   it("fails closed when the project cannot be read", () => {

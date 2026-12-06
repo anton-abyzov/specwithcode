@@ -66,6 +66,7 @@ import {
   assertAssistantMayReadId,
   assistantMayReach,
   NARROW_CONVERSATION_PROVIDER_MESSAGE,
+  NARROW_CONVERSATION_ROUTING_MESSAGE,
   refuseAssistantChangingOtherProject,
   refuseNarrowProjectEnvironmentWrite,
   refuseNarrowWorkerThreadControl,
@@ -708,6 +709,18 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           return yield* new OrchestratorMcpFailure({
             code: "capability_denied",
             message: NARROW_CONVERSATION_PROVIDER_MESSAGE,
+          });
+        // tier, taskClass and taskLane steer the same provider resolution
+        // without naming one (tracks, lanes and the review order).
+        if (
+          (input.tier !== undefined ||
+            input.taskClass !== undefined ||
+            input.taskLane !== undefined) &&
+          projectKeepsConversationsNarrow(targetProject)
+        )
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: NARROW_CONVERSATION_ROUTING_MESSAGE,
           });
         const skipped = [...placed.skipped];
         const explicit = placed.candidates.some((candidate) => candidate.reason === "explicit");

@@ -40,6 +40,8 @@ import * as ServerSettings from "../../../serverSettings.ts";
 import {
   assertAssistantMayReadId,
   refuseAssistantChangingOtherProject,
+  refuseNarrowConversationRouting,
+  refuseNarrowProjectScriptsChange,
 } from "../../../project/assistantAccess.ts";
 import { newCommandId, readCaller, resolveProjectId, unavailable } from "../../threadAccess.ts";
 import { assertAccountInGrant, assertProjectReadable } from "../../workGrantAccess.ts";
@@ -78,6 +80,9 @@ export const updateProject = (input: { readonly projectId: ProjectId } & Project
         code: "outside_grant_scope",
         message: `Project scripts run on this machine, so only its user changes them; ${work.coordinatorLabel}'s work cannot. Ask the user here to change them in project settings.`,
       });
+    // A narrow project's setup scripts run on this machine's shell at the next
+    // launch, which would hand a no-shell conversation a shell (1687 AC-05).
+    yield* refuseNarrowProjectScriptsChange(input.projectId, input.scripts !== undefined);
     // Pause, archive and auto-resume are the user's lifecycle controls; an agent must not lift them.
     const lifecycle = input.workspaceSettings;
     if (input.workspaceRoot !== undefined)
@@ -162,6 +167,9 @@ export const updateProject = (input: { readonly projectId: ProjectId } & Project
     // where none is saved; replacing or clearing a saved one is theirs to approve.
     const coordinatorModel = lifecycle?.coordinatorModelSelection;
     if (input.defaultModelSelection !== undefined || coordinatorModel !== undefined) {
+      // A saved default moves a narrow project's later conversations between
+      // providers without naming one on any launch (1687 AC-05).
+      yield* refuseNarrowConversationRouting(input.projectId, true);
       const project = Option.getOrUndefined(
         yield* projects.getById(input.projectId).pipe(Effect.mapError(unavailable)),
       );
@@ -221,6 +229,9 @@ export const modelPreference = (input: OrchestratorMcpModelPreferenceInput) =>
     yield* input.action === "list"
       ? assertAssistantMayReadId(context.caller?.projectId, projectId)
       : refuseAssistantChangingOtherProject(context.caller?.projectId, projectId);
+    // A recorded preference steers which provider a narrow project's later
+    // conversations resolve to (1687 AC-05); reading the list stays allowed.
+    yield* refuseNarrowConversationRouting(projectId, input.action !== "list");
     const settingsService = yield* ServerSettings.ServerSettingsService;
     const settings = yield* settingsService.getSettings.pipe(Effect.mapError(unavailable));
     const projectOverrides = settings.projectSettingsOverrides[projectId] ?? {};

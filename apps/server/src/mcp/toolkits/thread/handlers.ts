@@ -53,6 +53,7 @@ import {
 import { refuseOthersRoutine } from "../../routineOwnership.ts";
 import {
   refuseNarrowConversationProviderPick,
+  refuseNarrowProjectRoutineCheck,
   refuseNarrowWorkerThreadControl,
 } from "../../../project/assistantAccess.ts";
 import { threadIsConversation } from "../../../project/assistantNarrowMode.ts";
@@ -192,6 +193,9 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           code: "invalid_request",
           message: "The scheduled task was not found.",
         });
+      // A pre-existing check of a narrow project's routine would run on this
+      // machine's shell (1687 AC-05); the scheduler also refuses it at fire time.
+      yield* refuseNarrowProjectRoutineCheck(task.projectId, task.check != null);
       const context = yield* readCaller();
       const work = yield* refuseGrantRoutineChange(context, task.projectId);
       // Under a grant, only a routine that grant made: the owner's routines here stay the owner's.

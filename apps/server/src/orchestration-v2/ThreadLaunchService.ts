@@ -63,6 +63,7 @@ import {
 import { prepareWorktreeSetFolder } from "../worktreePlacement.ts";
 import type { WorktreeSetMember } from "../worktreeSet.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import { projectKeepsConversationsNarrow } from "../project/assistantNarrowMode.ts";
 import { emptyThreadFolderLaunch } from "../mcp/toolkits/project/launchWorkspace.ts";
 import {
   discoverProjectRepositories,
@@ -907,8 +908,10 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
       }
       yield* setupTracker.stageStatus(threadId, "setup-script", "running");
+      // A narrow project's setup scripts never run (1687 AC-05): its
+      // conversations have no shell, so a saved script would be the shell.
       const setup = yield* (
-        createdSet?.members.length === 0
+        createdSet?.members.length === 0 || projectKeepsConversationsNarrow(project)
           ? Effect.succeed({ status: "no-script" as const })
           : setupScripts.runForThread({
               threadId,

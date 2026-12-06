@@ -187,6 +187,15 @@ export const NARROW_CONVERSATION_PROVIDER_MESSAGE =
 export const NARROW_CONVERSATION_PROJECT_WRITE_MESSAGE =
   "This personal assistant writes files only inside its own folder, and creating or cloning a project writes elsewhere. Ask the user to create it, or route the request to a project with studio_project_route.";
 
+export const NARROW_PROJECT_SCRIPTS_MESSAGE =
+  "This personal assistant runs without a shell, and a project's setup scripts run on this machine's shell when a thread is prepared. Its scripts are the user's to change in project settings.";
+
+export const NARROW_CONVERSATION_ROUTING_MESSAGE =
+  "This personal assistant's narrow mode holds only on providers that enforce it, so an agent may not steer which provider or model its conversations run on - not with taskClass, taskLane or tier, and not by recording model preferences or saving model defaults. Leave those out; the user picks providers and models in settings.";
+
+export const NARROW_CONVERSATION_TRANSFER_MESSAGE =
+  "This personal assistant writes files only inside its own folder, and a file transfer writes to other folders or machines. Ask the user to move the file, or route the request to a project with studio_project_route.";
+
 const refuseNarrowProject = Effect.fn("project.refuseNarrowProject")(function* (
   projectId: ProjectId | undefined,
   message: string,
@@ -219,3 +228,28 @@ export const refuseNarrowConversationProviderPick = (
 /** Refuses project creation and cloning from a narrow personal project's thread. */
 export const refuseNarrowProjectEnvironmentWrite = (projectId: ProjectId | undefined) =>
   refuseNarrowProject(projectId, NARROW_CONVERSATION_PROJECT_WRITE_MESSAGE);
+
+/**
+ * Refuses a scripts write on a narrow personal project: a saved setup script
+ * runs on this machine's shell the next time a thread is prepared, whoever
+ * saved it, so only the user changes a narrow project's scripts.
+ */
+export const refuseNarrowProjectScriptsChange = (
+  projectId: ProjectId | undefined,
+  hasScripts: boolean,
+) => (hasScripts ? refuseNarrowProject(projectId, NARROW_PROJECT_SCRIPTS_MESSAGE) : Effect.void);
+
+/**
+ * Refuses an agent steering which provider or model a narrow project's
+ * conversations resolve to indirectly: routing hints (taskClass, taskLane,
+ * tier), recorded model preferences and saved model defaults all move later
+ * threads between providers without naming one.
+ */
+export const refuseNarrowConversationRouting = (
+  projectId: ProjectId | undefined,
+  steered: boolean,
+) => (steered ? refuseNarrowProject(projectId, NARROW_CONVERSATION_ROUTING_MESSAGE) : Effect.void);
+
+/** Refuses a file transfer from a narrow personal project's thread. */
+export const refuseNarrowProjectFileTransfer = (projectId: ProjectId | undefined) =>
+  refuseNarrowProject(projectId, NARROW_CONVERSATION_TRANSFER_MESSAGE);

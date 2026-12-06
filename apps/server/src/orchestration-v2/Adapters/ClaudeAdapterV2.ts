@@ -1230,6 +1230,13 @@ export function makeClaudeQueryOptions(input: {
   readonly claudeAdvisor?: ClaudeSessionAdvisorOutcome | undefined;
   /** When to consult the advisor (`runtimePolicy.advisorGuidance`). */
   readonly advisorGuidance?: string | undefined;
+  /**
+   * The session runs with the narrow no-shell policy (1687 AC-05): project
+   * and local settings stay unloaded and only explicitly passed MCP servers
+   * connect, so a written `.claude/settings.local.json` or `.mcp.json` cannot
+   * hand a later session hooks, commands or tools.
+   */
+  readonly noShell?: boolean | undefined;
 }): ClaudeAgentSdkQueryOptions {
   const compiledSelection = compileClaudeModelSelection(
     input.modelSelection,
@@ -1325,7 +1332,9 @@ export function makeClaudeQueryOptions(input: {
     includePartialMessages: true,
     // A predicted next prompt after each reply, nearly free on the parent's cache.
     ...(input.promptSuggestions === true ? { promptSuggestions: true } : {}),
-    settingSources: ["user", "project", "local"],
+    settingSources:
+      input.noShell === true ? ["user"] : ["user", "project", "local"],
+    ...(input.noShell === true ? { strictMcpConfig: true } : {}),
     ...(compiledSelection.effort === undefined
       ? {}
       : {
@@ -8921,6 +8930,7 @@ export function makeClaudeAdapterV2(
             supportedDialogKinds: ["resume_return"],
             claudeAdvisor: sessionAdvisor.outcome,
             advisorGuidance: turnInput.runtimePolicy.advisorGuidance,
+            noShell: turnInput.runtimePolicy.noShell !== undefined,
           });
           const querySession = yield* queryRunner
             .open({
