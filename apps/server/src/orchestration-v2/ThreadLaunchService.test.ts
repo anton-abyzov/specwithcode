@@ -530,6 +530,73 @@ it.effect("skips setup scripts when the project keeps conversations narrow", () 
   }),
 );
 
+// An agent's launch in a narrow project holds to enforcing providers,
+// whatever routing resolved; a person's identical launch stays their
+// choice (1687 AC-05, round 7).
+it.effect("refuses an agent launch of a narrow conversation on a non-enforcing provider", () =>
+  Effect.gen(function* () {
+    const narrowProvider = (driver: string) =>
+      ({
+        instanceId: modelSelection.instanceId,
+        driver: ProviderDriverKind.make(driver),
+        enabled: true,
+        installed: true,
+        version: null,
+        status: "ready",
+        auth: { status: "authenticated" },
+        checkedAt: "2026-07-28T00:00:00.000Z",
+        availability: "available",
+        models: [],
+        slashCommands: [],
+        skills: [],
+      }) as const;
+    const narrowProject = {
+      ...project,
+      workspaceSettings: {
+        ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+        kind: "personal" as const,
+        narrowConversations: true,
+      },
+    };
+    const agentLaunch = (thread: string) => ({
+      ...launchInput({ command: `command:${thread}`, thread, message: "Plan my week" }),
+      createdBy: "agent" as const,
+      creationSource: "mcp" as const,
+    });
+    const refused = makeHarness({
+      project: narrowProject,
+      providers: [narrowProvider("codex")],
+    });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const error = yield* launches
+        .launch(agentLaunch("thread:launch:narrow-agent-refused"))
+        .pipe(Effect.flip);
+      assert.equal(error.operation, "resolve-project");
+      assert.include(String(error.cause), "narrow mode holds only on providers that enforce it");
+      assert.equal(
+        yield* threads.getThreadShell(ThreadId.make("thread:launch:narrow-agent-refused")),
+        null,
+      );
+      // The same launch made by a person stays the person's choice.
+      yield* launches.launch({
+        ...agentLaunch("thread:launch:narrow-person-kept"),
+        createdBy: "user" as const,
+        creationSource: "web" as const,
+      });
+    }).pipe(Effect.provide(refused.layer));
+    const enforcing = makeHarness({
+      project: narrowProject,
+      providers: [narrowProvider("claudeAgent")],
+    });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      yield* launches.launch(agentLaunch("thread:launch:narrow-agent-kept"));
+    }).pipe(Effect.provide(enforcing.layer));
+  }),
+);
+
 it.effect("provisions independent launches concurrently instead of behind a global semaphore", () =>
   Effect.gen(function* () {
     const setupCount = yield* Ref.make(0);

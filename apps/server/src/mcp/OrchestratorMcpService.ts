@@ -2964,10 +2964,12 @@ const make = Effect.gen(function* () {
         const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
         const limited = new Set<string>(simulatedUsageLimitInstances(yield* ProviderFallbackEnv));
         for (const instanceId of yield* usageLimitHeldInstances(nowMs)) limited.add(instanceId);
-        // The child runs approval-required in the caller's checkout.
+        // The child runs approval-required in the caller's checkout. An
+        // advisor is a delegate worker: the narrow mode does not thin its pick.
         const runnable = projectCompatibleProviders({
           project,
           providers,
+          worker: true,
           cwd: parent.thread.worktreePath ?? project.workspaceRoot,
           runtimePolicy: { runtimeMode: "approval-required", interactionMode: "default" },
         });

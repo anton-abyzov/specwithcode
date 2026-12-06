@@ -23,6 +23,7 @@ import {
   type ProviderInteractionMode,
   type Project,
   ProjectId,
+  providerEnforcesNoShell,
   type RunId,
   type RuntimeMode,
   type ScheduledTaskId,
@@ -1231,6 +1232,22 @@ const make = Effect.gen(function* () {
           input,
           "resolve-project",
         )("Resume or restore the project before starting new threads.");
+      }
+      // A launch makes a conversation-classified thread. In a narrow project
+      // an agent's launch holds to providers that enforce the no-shell mode,
+      // however the model was resolved - routing, room checks or defaults - so
+      // no agent can mint a full-shell conversation (1687 AC-05). A person's
+      // own launch stays their choice; the setting then says it is not narrow.
+      if (input.createdBy === "agent" && projectKeepsConversationsNarrow(project)) {
+        const driver = (yield* providerRegistry.getProviders.pipe(Effect.orElseSucceed(() => [])))
+          .find((provider) => provider.instanceId === input.modelSelection.instanceId)?.driver;
+        if (!providerEnforcesNoShell(driver))
+          return yield* mapError(
+            input,
+            "resolve-project",
+          )(
+            "This personal assistant's narrow mode holds only on providers that enforce it, so an agent's launch cannot start a conversation elsewhere. Leave the model choice out and keep the project's enforcing default, or ask the user to pick one.",
+          );
       }
       // Reject an unknown repository before the thread exists, so the caller
       // sees why instead of a thread that fails during preparation.

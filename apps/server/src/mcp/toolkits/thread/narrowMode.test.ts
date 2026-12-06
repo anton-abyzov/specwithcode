@@ -14,6 +14,7 @@ import * as Threads from "../../../orchestration-v2/ThreadManagementService.ts";
 import {
   NARROW_CONVERSATION_CHECK_MESSAGE,
   NARROW_CONVERSATION_PROVIDER_MESSAGE,
+  NARROW_WORKER_FORK_MESSAGE,
   NARROW_WORKER_THREADS_MESSAGE,
 } from "../../../project/assistantAccess.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -43,6 +44,7 @@ describe("thread tools in a narrow personal project", () => {
       ...liveThreadShell(id),
       projectId: percy,
       ...(callerIsWorker && id === callerId ? workerLineage(id) : {}),
+      ...(id === ("worker" as string) ? workerLineage(id) : {}),
       ...(id === ("fork" as string)
         ? { parentThreadId: ThreadId.make("parent"), relationshipToParent: "fork" as const }
         : {}),
@@ -99,6 +101,33 @@ describe("thread tools in a narrow personal project", () => {
       }).pipe(Effect.provide(services));
     return { call, dispatched };
   };
+
+  // Forking a delegate_task worker would mint a conversation on the worker's
+  // full-shell provider, steered by the narrow conversation (round 7).
+  it.effect("studio_thread_fork refuses forking a narrow project's worker", () => {
+    const { call, dispatched } = harness(ThreadId.make("conversation"), false);
+    return Effect.gen(function* () {
+      const result = yield* call(
+        "studio_thread_fork" as never,
+        { threadId: "worker", sourcePoint: { type: "latest_stable" } } as never,
+      );
+      expect(result.code).toBe("capability_denied");
+      expect(result.message).toContain(NARROW_WORKER_FORK_MESSAGE);
+      expect(dispatched).toHaveLength(0);
+    });
+  });
+
+  it.effect("studio_thread_fork keeps a conversation forking a conversation", () => {
+    const { call, dispatched } = harness(ThreadId.make("conversation"), false);
+    return Effect.gen(function* () {
+      const result = yield* call(
+        "studio_thread_fork" as never,
+        { threadId: "conversation", sourcePoint: { type: "latest_stable" } } as never,
+      );
+      expect(result.code).toBeUndefined();
+      expect(dispatched).toHaveLength(1);
+    });
+  });
 
   it.effect("studio_thread_merge_back refuses a narrow worker", () => {
     const { call } = harness(ThreadId.make("narrow-worker"), true);

@@ -196,6 +196,12 @@ export const NARROW_CONVERSATION_ROUTING_MESSAGE =
 export const NARROW_CONVERSATION_TRANSFER_MESSAGE =
   "This personal assistant writes files only inside its own folder, and a file transfer writes to other folders or machines. Ask the user to move the file, or route the request to a project with studio_project_route.";
 
+export const NARROW_WORKER_FORK_MESSAGE =
+  "This personal assistant's narrow mode keeps shell work in delegate_task workers, and a fork of a worker would be a conversation on the worker's provider, holding its shell and the conversation's tools together. Fork a conversation, or let the worker finish and report.";
+
+export const NARROW_PROJECT_WORKTREE_MESSAGE =
+  "This personal assistant runs without a shell and writes files only inside its own folder. A worktree handoff, a repository checkout or a thread-environment change would run setup on this machine's shell or move the thread's folder; the user changes worktrees in project settings.";
+
 const refuseNarrowProject = Effect.fn("project.refuseNarrowProject")(function* (
   projectId: ProjectId | undefined,
   message: string,
@@ -253,3 +259,30 @@ export const refuseNarrowConversationRouting = (
 /** Refuses a file transfer from a narrow personal project's thread. */
 export const refuseNarrowProjectFileTransfer = (projectId: ProjectId | undefined) =>
   refuseNarrowProject(projectId, NARROW_CONVERSATION_TRANSFER_MESSAGE);
+
+/**
+ * Refuses forking a `delegate_task` worker of a narrow personal project: the
+ * fork would be conversation-classified (`threadIsConversation`) on the
+ * worker's own provider, so a narrow conversation could mint itself a
+ * full-shell conversation holding the personal data tools (1687 AC-05). A
+ * fork of a conversation keeps its source's access and stays allowed.
+ */
+export const refuseNarrowForkOfWorker = Effect.fn("project.refuseNarrowForkOfWorker")(function* (
+  source:
+    | (Parameters<typeof threadIsConversation>[0] & { readonly projectId: ProjectId })
+    | undefined,
+) {
+  if (source === undefined || threadIsConversation(source)) return;
+  yield* refuseNarrowProject(source.projectId, NARROW_WORKER_FORK_MESSAGE);
+});
+
+/**
+ * Refuses a worktree handoff, repository checkout or thread-environment-mode
+ * change on a narrow personal project: each runs setup scripts on this
+ * machine's shell or rebinds the thread's folder, the narrow mode's writable
+ * root (1687 AC-05).
+ */
+export const refuseNarrowProjectWorktreeChange = (
+  projectId: ProjectId | undefined,
+  changed: boolean,
+) => (changed ? refuseNarrowProject(projectId, NARROW_PROJECT_WORKTREE_MESSAGE) : Effect.void);

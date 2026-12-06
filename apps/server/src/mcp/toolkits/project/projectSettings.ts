@@ -42,6 +42,7 @@ import {
   refuseAssistantChangingOtherProject,
   refuseNarrowConversationRouting,
   refuseNarrowProjectScriptsChange,
+  refuseNarrowProjectWorktreeChange,
 } from "../../../project/assistantAccess.ts";
 import { newCommandId, readCaller, resolveProjectId, unavailable } from "../../threadAccess.ts";
 import { assertAccountInGrant, assertProjectReadable } from "../../workGrantAccess.ts";
@@ -83,6 +84,12 @@ export const updateProject = (input: { readonly projectId: ProjectId } & Project
     // A narrow project's setup scripts run on this machine's shell at the next
     // launch, which would hand a no-shell conversation a shell (1687 AC-05).
     yield* refuseNarrowProjectScriptsChange(input.projectId, input.scripts !== undefined);
+    // Switching a narrow project's threads into worktrees would hand later
+    // launches a rebindable folder and run its setup scripts (1687 AC-05).
+    yield* refuseNarrowProjectWorktreeChange(
+      input.projectId,
+      input.defaultThreadEnvMode !== undefined,
+    );
     // Pause, archive and auto-resume are the user's lifecycle controls; an agent must not lift them.
     const lifecycle = input.workspaceSettings;
     if (input.workspaceRoot !== undefined)

@@ -53,6 +53,7 @@ import {
 import { refuseOthersRoutine } from "../../routineOwnership.ts";
 import {
   refuseNarrowConversationProviderPick,
+  refuseNarrowForkOfWorker,
   refuseNarrowProjectRoutineCheck,
   refuseNarrowWorkerThreadControl,
 } from "../../../project/assistantAccess.ts";
@@ -283,6 +284,9 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       // A fork is a new conversation-classified thread: a narrow-mode worker
       // may not make one, not even of itself (1687 AC-05).
       yield* refuseNarrowWorkerThreadControl(caller);
+      // And a worker of a narrow project may not be forked: the fork would be
+      // a conversation on the worker's full-shell provider.
+      yield* refuseNarrowForkOfWorker(projection.thread);
       const commandId = yield* newCommandId();
       const targetThreadId = ThreadId.make(`${commandId}:fork`);
       const result = yield* threads
