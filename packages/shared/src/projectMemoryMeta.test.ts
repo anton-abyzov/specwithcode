@@ -73,6 +73,26 @@ describe("project memory frontmatter", () => {
     expect(memoryMetaOf("notes.md", "---\ntype: feedback\n---\nBody").kind).toBe("feedback");
   });
 
+  it("splits a list before it strips quotes or shortens an entry", () => {
+    const names = Array.from(
+      { length: 12 },
+      (_, at) => `decision_a_rather_long_file_name_${at}.md`,
+    );
+    const quoted = memoryMetaOf(
+      "decision_x.md",
+      `---\nsupersedes: "a.md", "b.md"\ntags: ['One', "two"]\n---\n`,
+    );
+    expect(quoted.supersedes).toEqual(["a.md", "b.md"]);
+    expect(quoted.tags).toEqual(["one", "two"]);
+    const inline = memoryMetaOf("decision_x.md", `---\nsupersedes: [${names.join(", ")}]\n---\n`);
+    expect(inline.supersedes).toEqual(names);
+    const block = memoryMetaOf(
+      "decision_x.md",
+      `---\nsupersedes:\n${names.map((name) => `  - "${name}"`).join("\n")}\n---\n`,
+    );
+    expect(block.supersedes).toEqual(names);
+  });
+
   it("only reads a block that opens the file", () => {
     const content = "# Title\n\n---\nstatus: superseded\n---\n";
     expect(memoryMetaOf("project_x.md", content).status).toBe("active");

@@ -26,6 +26,7 @@ import * as Schedule from "effect/Schedule";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import { personalRunnerSeat } from "../scheduledTasks/ScheduledTaskPersonalRunner.ts";
 import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
@@ -90,6 +91,10 @@ export function memoryDreamSetupSteps(input: MemoryDreamSetupInput): MemoryDream
     // A stopped project runs nothing; it is looked at again once it is back.
     if (project.workspaceSettings?.archived === true || project.workspaceSettings?.paused === true)
       continue;
+    // A chat has no folder and no memory of its own.
+    if (project.workspaceRoot === null || project.workspaceRoot === undefined) continue;
+    // A linked personal assistant's routines run on one seat; the resting seat adds none.
+    if (personalRunnerSeat(project.workspaceSettings as never) === "rests") continue;
     if ((input.memoryFiles.get(projectId) ?? 0) <= MEMORY_DREAM_MIN_FILES) continue;
     if (input.tasks.some((task) => task.projectId === projectId && isDream(task))) {
       steps.push({ kind: "mark", projectId });

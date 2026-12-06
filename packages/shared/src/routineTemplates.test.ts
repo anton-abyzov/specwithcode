@@ -60,9 +60,14 @@ describe("routine templates", () => {
       type: "fixed_time",
       timeOfDay: "08:00",
     });
-    // Only the briefing starts on its cadence; every other template runs when asked.
+    // The briefing and the weekly memory routine start on their cadence; the rest run when asked.
     expect(ROUTINE_TEMPLATES.filter((t) => t.cadenceOnByDefault).map((t) => t.id)).toEqual([
       "proactive-briefing",
+      "memory-dream",
+    ]);
+    // Only the memory routine is offered outside the personal assistant.
+    expect(ROUTINE_TEMPLATES.filter((t) => t.everyProject).map((t) => t.id)).toEqual([
+      "memory-dream",
     ]);
   });
 

@@ -219,16 +219,20 @@ export function openKnowledgeIndex(file: string, projectId: string) {
     ),
     // FTS5 ranks first and only the best candidates are joined (-1 takes every match). bm25 is
     // negative, so halving it ranks archived increments below current work. Notes marked
-    // replaced or expired, or past their last day, are left out unless the caller asks for all.
+    // replaced or expired, or past their last day, are left out unless the caller asks for all,
+    // and before the candidate limit, so years of replaced notes cannot crowd out current ones.
     search: db.prepare(
       `SELECT c.id AS "chunkId", c.document_id AS "documentId", c.heading AS heading, c.start_offset AS start, c.end_offset AS "end",
           m.rank * (CASE WHEN d.location LIKE '%/\\_archive/%' ESCAPE '\\' THEN 0.5 ELSE 1.0 END) AS score,
           d.modified_at AS "modifiedAt", d.memory_kind AS "memoryKind",
           (CASE WHEN d.kind = 'memory' THEN d.location ELSE '' END) AS "memoryName"
-        FROM (SELECT rowid, bm25(chunks_fts, 4.0, 2.0, 1.0) AS rank FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?) m
+        FROM (SELECT rowid, bm25(chunks_fts, 4.0, 2.0, 1.0) AS rank FROM chunks_fts WHERE chunks_fts MATCH ?
+            AND (? = 1 OR rowid NOT IN (
+              SELECT hc.id FROM chunks hc JOIN documents hd ON hd.id = hc.document_id
+              WHERE hd.status <> 'active' OR (hd.expires_at <> '' AND hd.expires_at < ?)))
+          ORDER BY rank LIMIT ?) m
         JOIN chunks c ON c.id = m.rowid JOIN documents d ON d.id = c.document_id
         WHERE d.location LIKE ? ESCAPE '\\'
-          AND (? = 1 OR (d.status = 'active' AND (d.expires_at = '' OR d.expires_at >= ?)))
         ORDER BY score, "chunkId"`,
     ),
     merge: db.prepare("INSERT INTO chunks_fts(chunks_fts, rank) VALUES('merge', ?)"),
@@ -236,6 +240,9 @@ export function openKnowledgeIndex(file: string, projectId: string) {
     freePages: db.prepare("PRAGMA freelist_count"),
     totals: db.prepare(
       "SELECT kind, label, COUNT(*) AS documents, COALESCE(SUM(characters), 0) AS characters FROM documents GROUP BY kind, label ORDER BY kind, label",
+    ),
+    curatedCharacters: db.prepare(
+      "SELECT COALESCE(SUM(characters), 0) AS characters FROM documents WHERE kind <> 'library' AND status = 'active' AND (expires_at = '' OR expires_at >= ?)",
     ),
   };
 
@@ -287,6 +294,12 @@ export function openKnowledgeIndex(file: string, projectId: string) {
       >,
     artifactTitles: () =>
       (statements.artifactTitles.all() as Array<{ title: string }>).map((row) => row.title),
+    /** Characters of the memory files and hub artifacts that still hold on `today`. */
+    curatedCharacters: (today: string) =>
+      Number(
+        (statements.curatedCharacters.get(today) as { characters: number } | undefined)
+          ?.characters ?? 0,
+      ),
     totals: () =>
       statements.totals.all() as Array<{
         kind: ProjectKnowledgeSourceKind;
@@ -379,10 +392,10 @@ export function openKnowledgeIndex(file: string, projectId: string) {
     ) =>
       statements.search.all(
         match,
-        options.candidates,
-        within,
         options.includeHidden ? 1 : 0,
         options.today,
+        options.candidates,
+        within,
       ) as KnowledgeMatch[],
   };
 }

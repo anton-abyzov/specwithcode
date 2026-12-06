@@ -19,6 +19,7 @@ const MODEL = { instanceId: "claudeAgent", model: "claude-opus-5-5" } as ModelSe
 const project = (projectId: string, overrides: Record<string, unknown> = {}) => ({
   projectId,
   deletedAt: null,
+  workspaceRoot: "/work/project" as string | null,
   defaultModelSelection: MODEL as ModelSelection | null,
   workspaceSettings: { kind: "code" } as { kind?: string; archived?: boolean; paused?: boolean },
   ...overrides,
@@ -86,6 +87,28 @@ describe("memoryDreamSetupSteps", () => {
       ]),
     });
     expect(steps).toEqual([]);
+  });
+
+  it("leaves chats and a linked assistant's resting seat alone", () => {
+    const linked = (routineOwner: boolean) => ({
+      kind: "personal",
+      logicalProject: { members: [{}, {}] },
+      coordinatorBinding: { routineOwner },
+    });
+    const steps = memoryDreamSetupSteps({
+      ...base,
+      projects: [
+        project("chat", { workspaceRoot: null }),
+        project("resting", { workspaceSettings: linked(false) }),
+        project("running", { workspaceSettings: linked(true) }),
+      ],
+      memoryFiles: new Map([
+        ["chat", 183],
+        ["resting", 183],
+        ["running", 183],
+      ]),
+    });
+    expect(steps).toEqual([{ kind: "create", projectId: "running", model: MODEL }]);
   });
 });
 

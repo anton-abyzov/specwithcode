@@ -118,10 +118,11 @@ export function memoryDay(value: string): string | null {
 /** What a memory file says about itself. Never throws: a field it cannot read counts as absent. */
 export function memoryMetaOf(name: string, content: string): ProjectMemoryMeta {
   const fields = frontmatterFields(content);
-  const top = (key: string) => {
+  const raw = (key: string) => {
     const field = fields.get(key);
-    return field && !field.nested ? unquote(field.value) : "";
+    return field && !field.nested ? field.value : "";
   };
+  const top = (key: string) => unquote(raw(key));
   const kind = top("kind").toLowerCase();
   // Files written before this had `type:`, sometimes under `metadata:`.
   const type = unquote(fields.get("type")?.value ?? "").toLowerCase();
@@ -130,13 +131,11 @@ export function memoryMetaOf(name: string, content: string): ProjectMemoryMeta {
   return {
     kind: isKind(kind) ? kind : isKind(type) ? type : memoryKindFromName(name),
     status: isStatus(status) ? status : "active",
-    supersedes: listOf(fields.get("supersedes")?.nested ? "" : top("supersedes")).slice(
-      0,
-      LIST_MAX,
-    ),
+    // Lists are split first: each entry has its own quotes and its own length limit.
+    supersedes: listOf(raw("supersedes")).slice(0, LIST_MAX),
     supersededBy: supersededBy === "" ? null : supersededBy,
     expiresAt: memoryDay(top("expires_at")),
-    tags: listOf(top("tags"))
+    tags: listOf(raw("tags"))
       .map((tag) => tag.toLowerCase())
       .slice(0, LIST_MAX),
   };

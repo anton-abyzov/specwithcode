@@ -394,9 +394,8 @@ function chooseView(
   const rows = index.totals();
   const documents = rows.reduce((sum, row) => sum + row.documents, 0);
   const characters = rows.reduce((sum, row) => sum + row.characters, 0);
-  const curatedCharacters = rows
-    .filter((row) => row.kind !== "library")
-    .reduce((sum, row) => sum + row.characters, 0);
+  // Replaced and expired notes are never sent inline, so they do not count toward its size.
+  const curatedCharacters = index.curatedCharacters(today);
   const limit =
     previous === "search"
       ? PROJECT_KNOWLEDGE_INLINE_RETURN_CHARACTER_LIMIT

@@ -45,6 +45,8 @@ export interface RoutineTemplate {
   > | null;
   /** The form starts on the suggested cadence instead of "When you ask". */
   readonly cadenceOnByDefault?: boolean;
+  /** Offered in every project's routines, not only the personal assistant's. */
+  readonly everyProject?: boolean;
   /**
    * "everyday": the routine runs on the coordinator's provider at its everyday
    * (regular) tier model, for routine work that needs no frontier model.
@@ -327,6 +329,8 @@ export const ROUTINE_TEMPLATES: ReadonlyArray<RoutineTemplate> = [
     output: null,
     // Offered here; the app turns it on by itself only for a memory grown large.
     suggestedCadence: { ...MEMORY_DREAM_SCHEDULE, weekdays: [...MEMORY_DREAM_SCHEDULE.weekdays] },
+    cadenceOnByDefault: true,
+    everyProject: true,
   },
 ];
 
