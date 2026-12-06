@@ -3,6 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { GoogleAccountError } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as TestClock from "effect/testing/TestClock";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -299,6 +300,56 @@ it.effect("retains snapshot index entries when remove fails so a later sweep ret
     expect(store.values.has(`gmail-approval-v2-${card.snapshotId}`)).toBe(false);
     expect(store.values.has("gmail-approval-index-v1")).toBe(false);
   }).pipe(Effect.provide(flakyLayer));
+});
+
+it.effect("retries legacy disk reconciliation after a transient directory read failure", () => {
+  const store = storage();
+  let failReadDir = true;
+  const legacyId = "a".repeat(64);
+  const legacyName = `gmail-approval-v2-${legacyId}`;
+  store.values.set(
+    legacyName,
+    new TextEncoder().encode(
+      JSON.stringify({
+        ...source,
+        projectId: "p",
+        chatId: "chat",
+        expiresAt: 1,
+      }),
+    ),
+  );
+  const flakyFs = FileSystem.layerNoop({
+    readDirectory: () =>
+      failReadDir
+        ? Effect.fail(new Error("EBUSY") as never)
+        : Effect.succeed([`${legacyName}.bin`]),
+  });
+  const secretLayer = Layer.succeed(ServerSecretStore.ServerSecretStore, {
+    directory: "/tmp/secrets",
+    get: (name) => Effect.sync(() => Option.fromNullishOr(store.values.get(name))),
+    set: (name, value) =>
+      Effect.sync(() => {
+        store.values.set(name, value);
+      }),
+    create: (name, value) =>
+      Effect.sync(() => {
+        store.values.set(name, value);
+      }),
+    getOrCreateRandom: () => Effect.die("unused"),
+    remove: (name) =>
+      Effect.sync(() => {
+        store.values.delete(name);
+      }),
+  });
+  return Effect.gen(function* () {
+    const service = yield* Approval.make;
+    // Startup sweep hit EBUSY, so the legacy file is still present.
+    expect(store.values.has(legacyName)).toBe(true);
+    // Once readDirectory recovers, a subsequent purgeExpired retries reconciliation and deletes it.
+    failReadDir = false;
+    yield* service.purgeExpired(1000);
+    expect(store.values.has(legacyName)).toBe(false);
+  }).pipe(Effect.provide(Layer.mergeAll(secretLayer, flakyFs)));
 });
 
 it("honors ASCII charset declarations and defaults across transfer encodings", () => {

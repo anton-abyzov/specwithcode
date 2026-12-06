@@ -276,23 +276,24 @@ export const make = Effect.gen(function* () {
       if (reconciledDisk || secrets.directory === undefined || Option.isNone(maybeFs)) {
         return entries;
       }
-      const files = yield* maybeFs.value
-        .readDirectory(secrets.directory)
-        .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
-      reconciledDisk = true;
+      const directory = yield* maybeFs.value.readDirectory(secrets.directory).pipe(Effect.option);
+      if (Option.isNone(directory)) return entries;
       const known = new Set(entries.map((entry) => entry.id));
       const discovered: Array<SnapshotIndexEntry> = [];
-      for (const file of files) {
+      let hadError = false;
+      for (const file of directory.value) {
         const match = /^gmail-approval-v2-([a-f0-9]{64})\.bin$/u.exec(file);
         if (match === null) continue;
         const id = match[1]!;
         if (known.has(id)) continue;
-        const stored = yield* secrets
-          .get(snapshotName(id))
-          .pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>()));
-        if (Option.isNone(stored)) continue;
+        const stored = yield* secrets.get(snapshotName(id)).pipe(Effect.option);
+        if (Option.isNone(stored)) {
+          hadError = true;
+          continue;
+        }
+        if (Option.isNone(stored.value)) continue;
         try {
-          const snapshot = decodeSnapshot(decoder.decode(stored.value));
+          const snapshot = decodeSnapshot(decoder.decode(stored.value.value));
           discovered.push({
             id,
             accountId: accountIdOfDraft(snapshot.draftId),
@@ -302,9 +303,16 @@ export const make = Effect.gen(function* () {
           discovered.push({ id, accountId: "", expiresAt: 0 });
         }
       }
-      if (discovered.length === 0) return entries;
+      if (discovered.length === 0) {
+        if (!hadError) reconciledDisk = true;
+        return entries;
+      }
       const merged = [...entries, ...discovered];
-      yield* writeIndex(merged).pipe(Effect.ignore);
+      const wrote = yield* writeIndex(merged).pipe(
+        Effect.as(true),
+        Effect.catch(() => Effect.succeed(false)),
+      );
+      if (wrote && !hadError) reconciledDisk = true;
       return merged;
     });
   const purgeExpiredUnlocked = (providedNow?: number) =>
@@ -574,6 +582,7 @@ export const makeSending = (access: {
       gmailPrepareSend,
       gmailSendDraft,
       gmailDiscardSendApproval: approvals.discard,
+      gmailPurgeExpiredSendApprovals: () => approvals.purgeExpired(),
       purgeAccountSendApprovals: approvals.purgeAccount,
     };
   });

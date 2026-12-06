@@ -118,6 +118,7 @@ import * as StatusMonitor from "./statusPage/StatusMonitor.ts";
 import * as GoogleAccountService from "./integrations/google/GoogleAccountService.ts";
 import * as GoogleApi from "./integrations/google/GoogleApi.ts";
 import * as GoogleOAuthRoute from "./integrations/google/googleOAuthRoute.ts";
+import * as GoogleSendApproval from "./mcp/toolkits/google/sendApproval.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
@@ -1002,9 +1003,17 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provideMerge(StatusMonitor.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
   ),
   // Read-only Gmail, Calendar and Drive for the projects the person turns them on for.
-  // Gives this machine's assistant its daily briefing once it may read mail or calendar.
-  Layer.effectDiscard(AideBriefingSetup.start).pipe(
+  // Gives this machine's assistant its daily briefing once it may read mail or calendar,
+  // and cleans up declined/dismissed or expired Gmail send-approval snapshots promptly.
+  Layer.effectDiscard(
+    Effect.all([AideBriefingSetup.start, GoogleSendApproval.startSendApprovalCleanup], {
+      discard: true,
+    }),
+  ).pipe(
     Layer.provideMerge(GoogleAccountService.layer.pipe(Layer.provide(GoogleApi.layer))),
+    Layer.provide(ThreadManagementService.layer),
+    Layer.provide(ProjectionStoreV2.layer),
+    Layer.provide(RuntimeLayer.layerEventSink),
   ),
   // Subscribes to `account.rate-limits.updated` so usage bars track live
   // telemetry instead of waiting for the next status probe.
