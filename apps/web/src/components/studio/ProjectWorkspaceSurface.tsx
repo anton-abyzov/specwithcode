@@ -2118,6 +2118,10 @@ export function ProjectWorkspaceSurface({
                   ownershipProblem: Boolean(ownershipProblem),
                   modelIncompatible: Boolean(modelCompatibility),
                   canStart: Boolean(model || coordinatorId),
+                  projectBlocked:
+                    Boolean(snapshot?.settings.paused || snapshot?.settings.archived) ||
+                    operateAccess === "denied" ||
+                    operateAccess === "signed-out",
                   savingModel,
                   sending,
                 })}
