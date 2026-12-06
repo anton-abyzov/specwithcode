@@ -14,9 +14,9 @@ const anyone = { isConnectAdmin: false, overviewVisible: false };
 const owner = { isConnectAdmin: true, overviewVisible: true };
 
 describe("settings areas", () => {
-  it("are Percy, Machines, Agents, Projects and App, in that order", () => {
+  it("are Persi, Machines, Agents, Projects and App, in that order", () => {
     expect(SETTINGS_NAV_GROUPS.map((area) => area.label)).toEqual([
-      "Percy",
+      "Persi",
       "Machines",
       "Agents",
       "Projects",
@@ -35,8 +35,8 @@ describe("settings areas", () => {
   });
 
   it("hold General's old subjects in their areas", () => {
-    expect(settingsAreaForPath("/settings/percy")?.label).toBe("Percy");
-    expect(settingsAreaForPath("/settings/google")?.label).toBe("Percy");
+    expect(settingsAreaForPath("/settings/percy")?.label).toBe("Persi");
+    expect(settingsAreaForPath("/settings/google")?.label).toBe("Persi");
     expect(settingsAreaForPath("/settings/updates")?.label).toBe("Machines");
     expect(settingsAreaForPath("/settings/threads")?.label).toBe("Projects");
     expect(settingsAreaForPath("/settings/skills")?.label).toBe("Agents");

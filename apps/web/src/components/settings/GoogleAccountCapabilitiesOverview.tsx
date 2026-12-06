@@ -142,7 +142,7 @@ export function GoogleAccountCapabilitiesOverview(props: GoogleAccountCapabiliti
             {tx("what Google allows this machine to request.")}
           </li>
           <li>
-            <span className="font-medium text-foreground">2. {tx("Percy or project switch")}</span>{" "}
+            <span className="font-medium text-foreground">2. {tx("Persi or project switch")}</span>{" "}
             — {tx("which workspaces on this machine may use it.")}
           </li>
           <li>

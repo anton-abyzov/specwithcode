@@ -2,7 +2,7 @@ import SwiftUI
 import SWCSync
 import Weave
 
-/// Name, goal, instructions and pause for a project or Percy.
+/// Name, goal, instructions and pause for a project or Persi.
 struct ProjectSettingsSheet: View {
   let project: ProjectRef
 
@@ -95,7 +95,7 @@ struct ProjectSettingsSheet: View {
           .padding(.top, WeaveSpacing.s8)
           // A linked copy whose machine is away still lists the other
           // machines, so "Continue the coordinator here" stays in reach.
-          // Percy's seats answer for themselves: nothing to continue.
+          // Persi's seats answer for themselves: nothing to continue.
           if summary?.kind != .personal {
             LinkedProjectMachinesCard(project: project)
               .padding(.horizontal, WeaveSpacing.gutter)

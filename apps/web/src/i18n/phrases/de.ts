@@ -580,8 +580,8 @@ export const de: PhraseCatalog = {
     "Lege fest, ob das Diff-Panel reine Leerzeichenänderungen standardmäßig ignoriert.",
   "Shared Codex config, sessions, and state.":
     "Gemeinsame Codex-Konfiguration, Sitzungen und Zustand.",
-  "Show Percy, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
-    "Percy, Ihren persönlichen Assistenten, in der Seitenleiste und Befehlspalette anzeigen. Aus blendet ihn aus, ohne seine Chats zu löschen.",
+  "Show Persi, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
+    "Persi, Ihren persönlichen Assistenten, in der Seitenleiste und Befehlspalette anzeigen. Aus blendet ihn aus, ohne seine Chats zu löschen.",
   "Show a gentle cue on the captured window.":
     "Einen dezenten Hinweis auf dem aufgenommenen Fenster zeigen.",
   "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.":
@@ -1123,8 +1123,8 @@ export const de: PhraseCatalog = {
   "You are on {b}. This sets up Chrome on {b2}, a different computer; its pairing code does not work in Chrome here.":
     "Du bist auf {b}. Hier wird Chrome auf {b2} eingerichtet, einem anderen Computer; sein Kopplungscode funktioniert hier in Chrome nicht.",
   "Set up Chrome on {thisComputer}": "Chrome auf {thisComputer} einrichten",
-  "Every chat, project thread and Percy on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
-    "Jeder Chat, Projekt-Thread und Percy auf {machine} nutzt mit jedem Anbieter gleichzeitig das gekoppelte Chrome-Profil. Jeder arbeitet in eigenen Tabs, in der blauen SpecWithCode-Tabgruppe. Threads auf deinen anderen verbundenen Rechnern können es ebenfalls nutzen, sobald du den Rechner hier erlaubst.",
+  "Every chat, project thread and Persi on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
+    "Jeder Chat, Projekt-Thread und Persi auf {machine} nutzt mit jedem Anbieter gleichzeitig das gekoppelte Chrome-Profil. Jeder arbeitet in eigenen Tabs, in der blauen SpecWithCode-Tabgruppe. Threads auf deinen anderen verbundenen Rechnern können es ebenfalls nutzen, sobald du den Rechner hier erlaubst.",
   "Test connection": "Verbindung testen",
   Reconnect: "Neu verbinden",
   "This device can view {machine}'s Chrome but not pair or test it.":
@@ -1707,8 +1707,8 @@ export const de: PhraseCatalog = {
   "Hidden on this machine. You can still turn its access off here.":
     "Auf diesem Rechner ausgeblendet. Hier kannst du seinen Zugriff trotzdem ausschalten.",
   "Proactive briefing": "Proaktives Briefing",
-  "No projects yet. Percy above can already use this account.":
-    "Noch keine Projekte. Percy oben kann dieses Konto schon nutzen.",
+  "No projects yet. Persi above can already use this account.":
+    "Noch keine Projekte. Persi oben kann dieses Konto schon nutzen.",
   "No projects yet. Add one to let its agents read this account.":
     "Noch keine Projekte. Füge eines hinzu, damit seine Agents dieses Konto lesen können.",
   "Enable {service} for all active projects": "{service} für alle aktiven Projekte aktivieren",
@@ -1716,8 +1716,8 @@ export const de: PhraseCatalog = {
   "{service} for {title}": "{service} für {title}",
   "Make {account} the default for {title}": "{account} als Standard für {title} festlegen",
   "this account": "dieses Konto",
-  "Percy is opened from its own entry, not as a project":
-    "Percy wird über einen eigenen Eintrag geöffnet, nicht als Projekt",
+  "Persi is opened from its own entry, not as a project":
+    "Persi wird über einen eigenen Eintrag geöffnet, nicht als Projekt",
   "Enable for all active projects": "Für alle aktiven Projekte aktivieren",
   "Not now": "Nicht jetzt",
   "{span} · {onCount} of {length} active": "{span} · {onCount} von {length} aktiv",
@@ -4008,8 +4008,8 @@ export const de: PhraseCatalog = {
   "Signed in": "Angemeldet",
   "Not reported": "Nicht gemeldet",
   "Set up here": "Hier einrichten",
-  "Percy is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
-    "Percy ist auf jedem Rechner derselbe, auf dem Sie ihn eingeschaltet haben. Ein Chat bleibt auf dem Rechner, auf dem er begonnen wurde.",
+  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
+    "Persi ist auf jedem Rechner derselbe, auf dem Sie ihn eingeschaltet haben. Ein Chat bleibt auf dem Rechner, auf dem er begonnen wurde.",
   "This assistant lives on {name}.": "Dieser Assistent lebt auf {name}.",
   "Open this machine's assistant": "Assistenten dieses Rechners öffnen",
   "Optional. Reach this computer from your phone and other machines.":
@@ -4608,11 +4608,11 @@ export const de: PhraseCatalog = {
   "{machine} offline": "{machine} offline",
   coordinator: "Koordinator",
   "Link them below to make one project.": "Verknüpfe sie unten zu einem Projekt.",
-  "{value}Messages go to Percy. {value2}": "{value}Nachrichten gehen an Percy. {value2}",
+  "{value}Messages go to Persi. {value2}": "{value}Nachrichten gehen an Persi. {value2}",
   "Show only topics that need you in {project}":
     "Nur Themen zeigen, die dich in {project} brauchen",
   "New topic in {title}": "Neues Thema in {title}",
-  Percy: "Percy",
+  Persi: "Persi",
   "Ask again": "Erneut fragen",
   "Asking macOS to install its developer tools, which carry Git. This is its log.":
     "macOS wird gebeten, seine Entwicklertools zu installieren, die Git enthalten. Das ist das Log.",

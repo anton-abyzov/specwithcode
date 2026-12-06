@@ -12,8 +12,8 @@ export const settingsAreasKo: PhraseCatalog = {
   Tools: "도구",
   Composer: "입력창",
   "Photo approval": "사진 승인",
-  "Whether photos you send Percy need your approval will be set here.":
-    "Percy에게 보내는 사진에 승인이 필요한지 여기에서 설정하게 됩니다.",
+  "Whether photos you send Persi need your approval will be set here.":
+    "Persi에게 보내는 사진에 승인이 필요한지 여기에서 설정하게 됩니다.",
   "More voice settings": "추가 음성 설정",
   "Who you talk to, the voice engine (Built-in, GPT-Live or Gemini Live) with its key and monthly spend limit, how replies are spoken, and voice on a locked iPhone will be set here.":
     "대화 상대, 음성 엔진(Built-in, GPT-Live 또는 Gemini Live)과 키 및 월 지출 한도, 답변을 읽는 방식, 잠긴 iPhone에서의 음성을 여기에서 설정하게 됩니다.",

@@ -525,7 +525,7 @@ it("readThread and sendToThread reach threads in other projects", async () => {
     expect(squashed.message).toContain("a space between every word");
     expect(sends).toBe(1);
 
-    // Neither a project worker nor coordinator can push unsolicited text into Percy.
+    // Neither a project worker nor coordinator can push unsolicited text into Persi.
     targetPersonal = true;
     for (const input of [
       { message: "A project worker finished." },
@@ -538,7 +538,7 @@ it("readThread and sendToThread reach threads in other projects", async () => {
       expect(refused.message).toContain("cannot send messages into the personal assistant");
     }
     expect(sends).toBe(1);
-    // Another project's thread cannot read Percy's threads either (1448 AC-01).
+    // Another project's thread cannot read Persi's threads either (1448 AC-01).
     const unread = yield* service
       .readThread(makeScope(), { threadId: foreignThreadId })
       .pipe(Effect.flip);

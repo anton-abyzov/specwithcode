@@ -9,8 +9,8 @@ export const skillInstallScopeZh: PhraseCatalog = {
   "No project is open, so skills install for you in every project.":
     "没有打开项目，因此技能会为你安装到所有项目。",
   "This project's default.": "此项目的默认设置。",
-  "Percy installs skills for you in every project by default.":
-    "Percy 默认为你安装技能，适用于所有项目。",
+  "Persi installs skills for you in every project by default.":
+    "Persi 默认为你安装技能，适用于所有项目。",
   "{machine}'s default for projects.": "{machine} 的项目默认设置。",
   "Installing {skill} for you in every project on {machine}…":
     "正在 {machine} 上为你安装 {skill}（所有项目）…",
@@ -29,8 +29,8 @@ export const skillInstallScopeZh: PhraseCatalog = {
     "在这里安装的技能归你所有，适用于 {machine} 上的所有项目。",
   "When a project is open, install for": "打开项目时，安装给",
   "Default for projects on {machine}": "{machine} 上项目的默认设置",
-  "A project can choose its own in its Skills view. Percy installs for you.":
-    "每个项目都可以在自己的 Skills 视图中单独选择。Percy 为你安装。",
+  "A project can choose its own in its Skills view. Persi installs for you.":
+    "每个项目都可以在自己的 Skills 视图中单独选择。Persi 为你安装。",
   "the project folder": "项目文件夹",
   "This install only.": "仅此次安装。",
   "Make this the default for this project": "设为此项目的默认设置",

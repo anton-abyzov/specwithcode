@@ -67,7 +67,7 @@ describe("personal data stays with the machine's owner", () => {
     );
   });
 
-  it("needs settings access for the Percy switch, in the window's own guard too (1448 AC-15)", () => {
+  it("needs settings access for the Persi switch, in the window's own guard too (1448 AC-15)", () => {
     for (const method of [
       WS_METHODS.personalLinkSetShared,
       WS_METHODS.personalLinkShareStatus,

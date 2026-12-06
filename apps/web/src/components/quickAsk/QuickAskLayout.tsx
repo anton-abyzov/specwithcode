@@ -140,11 +140,11 @@ export function QuickAskLayout({ children }: { readonly children: ReactNode }) {
   const conversationStarted = serverThread !== null;
   const machineChoices = quickAskMachineChoices(target, machines);
   const assistantSomewhere = machines.some((machine) => machine.assistantProjectId !== null);
-  // Percy was asked for and is not here, so this is a plain chat: the bar says so.
+  // Persi was asked for and is not here, so this is a plain chat: the bar says so.
   const fellBack = useQuickAskFellBack() && target === "chat";
   const unavailableText = {
     offline: tx("Not connected"),
-    "no-assistant": tx("No Percy on this machine"),
+    "no-assistant": tx("No Persi on this machine"),
     "no-chat": tx("Cannot start a chat here now"),
   } as const;
   const machineLabel =
@@ -207,7 +207,7 @@ export function QuickAskLayout({ children }: { readonly children: ReactNode }) {
       .catch(() => undefined);
   }, [serverThread]);
 
-  const targetLabel = target === "assistant" ? "Percy" : tx("Plain chat");
+  const targetLabel = target === "assistant" ? "Persi" : tx("Plain chat");
   const chip =
     "inline-flex h-7 items-center gap-1.5 rounded-full border border-border/60 bg-background/40 px-2.5 text-xs font-medium text-foreground/90 transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-ring";
   const quiet =
@@ -236,7 +236,7 @@ export function QuickAskLayout({ children }: { readonly children: ReactNode }) {
                 value={target}
                 onValueChange={(value) => {
                   const here = machines.find((machine) => machine.environmentId === environmentId);
-                  // Percy chosen on a machine without one: go to a machine that has it.
+                  // Persi chosen on a machine without one: go to a machine that has it.
                   const withAssistant =
                     value === "assistant" && !here?.assistantProjectId
                       ? machines.find((machine) => machine.assistantProjectId !== null)
@@ -250,7 +250,7 @@ export function QuickAskLayout({ children }: { readonly children: ReactNode }) {
                 {assistantEnabled ? (
                   <MenuRadioItem value="assistant" closeOnClick disabled={!assistantSomewhere}>
                     <span className="flex min-w-0 flex-col">
-                      <span>Percy</span>
+                      <span>Persi</span>
                       <span className="text-muted-foreground text-xs">
                         {assistantSomewhere
                           ? tx("Remembers you and your work")
@@ -276,7 +276,7 @@ export function QuickAskLayout({ children }: { readonly children: ReactNode }) {
             className="min-w-0 truncate text-muted-foreground text-xs"
             data-quick-ask-fallback="true"
           >
-            {tx("Percy is not on this machine")}
+            {tx("Persi is not on this machine")}
           </span>
         ) : null}
         {machineLabel !== null && machineChoices.length > 1 ? (

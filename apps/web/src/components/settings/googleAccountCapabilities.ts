@@ -217,7 +217,7 @@ export function servicesToGrantFor(
   return toggleServiceWithDependencies(granted, service, true, scopeSet);
 }
 
-/** Effective capabilities active for a project or Percy on an account. */
+/** Effective capabilities active for a project or Persi on an account. */
 export function effectiveProjectServices(
   granted: ReadonlyArray<GoogleService>,
   enabled: ReadonlyArray<GoogleService>,
@@ -252,7 +252,7 @@ export interface DisabledGoogleToggleInfo {
 }
 
 /**
- * Explains why a per-project or Percy capability switch is disabled and how to
+ * Explains why a per-project or Persi capability switch is disabled and how to
  * enable it, or returns `null` when the switch can be toggled right away.
  */
 export function disabledGoogleToggleReason(input: {

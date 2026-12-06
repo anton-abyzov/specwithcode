@@ -44,7 +44,7 @@ const createAssistant = (service: ProjectService.ProjectService["Service"], name
   service.create({
     commandId: CommandId.make(`assistant:${name}`),
     projectId: ProjectId.make(`project:${name}`),
-    title: "Percy",
+    title: "Persi",
     kind: "personal",
     workspaceRoot: `/fixtures/example-household/${name}`,
   });
@@ -163,17 +163,17 @@ it.effect("never changes a project's kind after creation", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("refuses a new assistant while Percy is off and keeps an existing one", () =>
+it.effect("refuses a new assistant while Persi is off and keeps an existing one", () =>
   Effect.gen(function* () {
     const service = yield* ProjectService.ProjectService;
     const settings = yield* ServerSettings.ServerSettingsService;
-    // Percy is on by default; this machine turned it off.
+    // Persi is on by default; this machine turned it off.
     yield* settings.updateSettings({ aideEnabled: false });
     const refused = yield* createAssistant(service, "aide-off").pipe(Effect.flip);
     assert.equal(reasonOf(refused), "assistant_disabled");
     assert.equal(
       ProjectService.projectMutationErrorMessage(refused),
-      "The personal assistant is turned off. Turn it on in Settings > Percy.",
+      "The personal assistant is turned off. Turn it on in Settings > Persi.",
     );
     assert.isTrue(Option.isNone(yield* service.getById(ProjectId.make("project:aide-off"))));
 

@@ -93,7 +93,7 @@ export const GUIDED_TOUR_STEPS: readonly GuidedTourStep[] = [
     title: "Five areas",
     body: "{percy}, {machines}, {agents}, {projects} and {app} each open one page with tabs, and each page says This project, This machine or This device.",
     labels: {
-      percy: group("Percy"),
+      percy: group("Persi"),
       machines: group("Machines"),
       agents: group("Agents"),
       projects: group("Projects"),
