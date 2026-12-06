@@ -423,8 +423,17 @@ function BoardCards({
         needsYou: projectThreadGroup(thread) === "Needs you",
       });
     }
+    // A thread an increment links reads as the board reads it: a host that
+    // cannot be reached makes it unknown, never a question to answer.
+    for (const list of working.byIncrement.values())
+      for (const entry of list)
+        map.set(`${entry.thread.environmentId}\u0000${entry.thread.id}`, {
+          tone: entry.tone,
+          status: entry.status ?? "",
+          needsYou: entry.needsYou === true,
+        });
     return map;
-  }, [threads]);
+  }, [threads, working.byIncrement]);
   const threadShellsById = useMemo(() => {
     const map = new Map<string, EnvironmentThreadShell>();
     for (const thread of threads) {
@@ -551,9 +560,15 @@ function BoardCards({
     event.dataTransfer.setData("text/plain", card.incrementId);
   }, []);
   const onCardDragEnd = useCallback(() => {
+    // A refused group sets dropEffect "none", so the browser never fires its
+    // drop: the reason is given here, when the card is let go over it.
+    if (draggedCard && dragOverGroup !== null) {
+      const refusal = boardDropRefusalReason(draggedCard, dragOverGroup, waitingIds);
+      if (refusal) setMoveNotice(refusal);
+    }
     setDraggedId(null);
     setDragOverGroup(null);
-  }, []);
+  }, [dragOverGroup, draggedCard, waitingIds]);
   const onGroupDragOver = useCallback(
     (group: BoardGroupId, event: DragEvent<HTMLElement>) => {
       if (!draggedCard) return;
@@ -657,8 +672,10 @@ function BoardCards({
     return result;
   }, [held, isFolded, shown]);
   const listedReviewThreadIds = useMemo(
-    () => reviewThreadIdsFor(listed.needsYou),
-    [listed.needsYou, reviewThreadIdsFor],
+    // Every Needs you card the filters keep, folded or past the first page:
+    // the heading and the pill then count a shared routine once.
+    () => reviewThreadIdsFor(held.needsYou),
+    [held.needsYou, reviewThreadIdsFor],
   );
   const visibleRoutines = useMemo(() => {
     if (machine !== null) return [];

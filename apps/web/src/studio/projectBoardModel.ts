@@ -279,14 +279,21 @@ export function boardReasons(
  */
 export function boardThreadEvidence(
   cards: ReadonlyArray<Pick<ProjectBoardCard, "incrementId" | "column" | "status">>,
-  threads: ReadonlyMap<string, ReadonlyArray<{ readonly tone: string }>>,
+  threads: ReadonlyMap<
+    string,
+    ReadonlyArray<{ readonly tone: string; readonly needsYou?: boolean | undefined }>
+  >,
 ): string[] {
   return cards
     .filter(
       (card) =>
         card.column === "planned" &&
         !isParkedIncrementStatus(card.status) &&
-        (threads.get(card.incrementId) ?? []).some((thread) => threadShowsWork(thread.tone)),
+        // A thread waiting on the person is not at work: answered and idle, the
+        // card goes back to Planned, not Active.
+        (threads.get(card.incrementId) ?? []).some(
+          (thread) => threadShowsWork(thread.tone) && !threadWaitsOnPerson(thread),
+        ),
     )
     .map((card) => card.incrementId);
 }

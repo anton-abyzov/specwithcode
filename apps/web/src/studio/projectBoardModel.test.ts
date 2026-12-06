@@ -957,7 +957,9 @@ describe("cards moved into Active by their threads", () => {
       ["0006-f", [{ tone: "working" }]],
       ["0007-g", [{ tone: "working" }]],
     ]);
-    expect(boardThreadEvidence(cards, threads)).toEqual(["0001-a", "0003-c"]);
+    // A thread waiting on the person is not at work: Needs you lists the card,
+    // and once answered and idle it goes back to Planned, not Active.
+    expect(boardThreadEvidence(cards, threads)).toEqual(["0001-a"]);
   });
 
   it("only grows within one refresh and settles on the next", () => {

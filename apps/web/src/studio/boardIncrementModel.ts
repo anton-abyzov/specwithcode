@@ -189,9 +189,11 @@ export function columnWhy(input: {
   return { column: BOARD_COLUMN_LABELS.active, because: sentenceList(parts), status };
 }
 
-/** Threads that can be opened and are not idle: working, waiting on the person, stopped or failed. */
+/** Threads that hold the work now: working, waiting on the person, or with a held queue. Idle and failed ones do not. */
 export function threadsBusy(threads: ReadonlyArray<{ readonly tone: string }>): number {
-  return threads.filter((thread) => threadIsLive(thread.tone) && thread.tone !== "idle").length;
+  return threads.filter(
+    (thread) => threadIsLive(thread.tone) && thread.tone !== "idle" && thread.tone !== "failed",
+  ).length;
 }
 
 /** Threads that count as working: never an idle, resolved, offline or unknown one. */

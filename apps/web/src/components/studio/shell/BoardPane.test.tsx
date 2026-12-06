@@ -1082,6 +1082,26 @@ describe("BoardPane", () => {
         container.querySelector<HTMLButtonElement>(".sws-board-move-dismiss")!.click(),
       );
       expect(container.querySelector(".sws-board-move-notice")).toBeNull();
+
+      // A real browser never fires drop on a refused group (dropEffect "none"):
+      // letting go over it still explains why, from dragend.
+      await act(async () => {
+        const start = new Event("dragstart", { bubbles: true, cancelable: true });
+        Object.defineProperty(start, "dataTransfer", { value: dataTransfer });
+        cardEl.dispatchEvent(start);
+      });
+      await act(async () => {
+        const over = new Event("dragover", { bubbles: true, cancelable: true });
+        Object.defineProperty(over, "dataTransfer", { value: dataTransfer });
+        doneGroup.dispatchEvent(over);
+      });
+      await act(async () => {
+        cardEl.dispatchEvent(new Event("dragend", { bubbles: true, cancelable: true }));
+      });
+      expect(runtime.moveCalls).toEqual([]);
+      expect(container.querySelector(".sws-board-move-notice")?.textContent).toContain(
+        "specweave complete",
+      );
     });
   });
 

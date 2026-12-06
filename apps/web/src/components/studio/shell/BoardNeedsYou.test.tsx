@@ -561,6 +561,16 @@ describe("BoardPane Needs you, Kind filter, and routine exceptions", () => {
     expect(groupCards("needsYou")).toEqual(["0901-eng-review"]);
     expect(groupCards("review")).toEqual([]);
     expect(routineIds()).toEqual([]);
+    // Folded, the heading still counts the shared thread once.
+    const needsYouBar = container.querySelector(
+      '[data-group="needsYou"] button[aria-expanded]',
+    ) as HTMLButtonElement;
+    await act(async () => needsYouBar.click());
+    expect(needsYouBar.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector('[data-group="needsYou"] h3')?.textContent).toBe(
+      "Needs you1 increment",
+    );
+    await act(async () => needsYouBar.click());
 
     const routinesPill = container.querySelector('[data-kind="routines"]') as HTMLButtonElement;
     expect(routinesPill.textContent).toContain("1");
