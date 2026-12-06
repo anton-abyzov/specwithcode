@@ -29,6 +29,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
+import { assertAssistantMayRead } from "../../../project/assistantAccess.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -211,7 +212,17 @@ const make = Effect.gen(function* () {
       return yield* new PullRequestThreadNotFoundError({ threadId });
     }
     // Another machine's work reaches only threads in the projects its grant covers.
-    yield* assertThreadReadable(yield* loadCaller(), thread.value);
+    const context = yield* loadCaller();
+    yield* assertThreadReadable(context, thread.value);
+    // A personal assistant reads no pull requests of a project switched off for it (1687).
+    if (context.caller !== undefined && context.caller.projectId !== thread.value.projectId) {
+      const target = Option.getOrUndefined(
+        yield* projects
+          .getById(thread.value.projectId)
+          .pipe(Effect.orElseSucceed(() => Option.none())),
+      );
+      yield* assertAssistantMayRead(context.caller.projectId, target);
+    }
     return thread.value;
   });
 

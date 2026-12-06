@@ -687,7 +687,8 @@ it("keeps the worker and personal coordinator roles within their budgets", () =>
   // About 2,060 tokens for a personal project's coordinator, with the person's
   // memory, topics and services lines (November 3, 2026).
   // Plus the clock and question-only delivery lines (November 13, 2026).
-  assert.isAtMost(role("c", "personal").length, 8_500);
+  // Plus when a route goes straight through and when the user confirms on a card (1687).
+  assert.isAtMost(role("c", "personal").length, 8_650);
 });
 it("tells a coordinator how to run workers on another machine and where this project's go", () => {
   const settings = {

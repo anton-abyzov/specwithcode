@@ -61,6 +61,7 @@ import {
   routedSelection,
   withStartEffort,
 } from "../../../project/TaskRouting.ts";
+import { assertAssistantMayRead, assistantMayReach } from "../../../project/assistantAccess.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import { confirmScratchHelper } from "./scratchHelper.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
@@ -1199,10 +1200,15 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       // The assistant is not a project: only its own threads see it, as themselves. A
       // project's threads and a caller with no project never list it.
       const ownProjectId = context.caller?.projectId;
+      // A project switched off for the assistant is not listed to its threads (1687).
+      const assistantCaller = snapshot.projects.some(
+        (project) => project.id === ownProjectId && isPersonalAssistantProject(project),
+      );
       const rows = snapshot.projects.filter(
         (project) =>
           project.deletedAt === null &&
           (!isPersonalAssistantProject(project) || project.id === ownProjectId) &&
+          (!assistantCaller || project.id === ownProjectId || assistantMayReach(project)) &&
           (work === undefined ||
             projectInGrant(work.grant.projects, work.grant.coordinatorEnvironmentId, project)),
       );
@@ -1245,6 +1251,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               : "capability_denied",
           message: `${PERSONAL_ASSISTANT_PRIVATE_MESSAGE} Another project or machine cannot read the personal assistant.`,
         });
+      yield* assertAssistantMayRead(context.caller?.projectId, result.value);
       const specweaveFolder = result.value.workspaceRoot;
       const specweaveState = yield* Effect.promise(() =>
         specweaveFolder === null

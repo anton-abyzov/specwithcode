@@ -23,6 +23,7 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "./OrchestratorMcpService.ts";
+import { recordToolCall } from "./RunToolLog.ts";
 import {
   assertFullAccess,
   assertLiveCaller,
@@ -427,6 +428,16 @@ export const markFinalRefusal = <E>(error: E): E =>
       }) as E)
     : error;
 
+/** Every tool of every toolkit passes here, so a thread's calls are logged in one place. */
+const noteToolCall = (name: string) =>
+  Effect.gen(function* () {
+    const invocation = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
+    const threadId = Option.getOrUndefined(invocation)?.thread?.threadId;
+    if (threadId === undefined) return;
+    const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
+    recordToolCall(threadId, name, now);
+  });
+
 const markFinalRefusals = <Tools extends Record<string, Tool.Any>>(
   handlers: Toolkit.HandlersFrom<Tools>,
 ): Toolkit.HandlersFrom<Tools> =>
@@ -435,7 +446,10 @@ const markFinalRefusals = <Tools extends Record<string, Tool.Any>>(
       name,
       (...args: ReadonlyArray<unknown>) =>
         Effect.mapError(
-          Effect.suspend(() => handler(...args)),
+          Effect.andThen(
+            noteToolCall(name),
+            Effect.suspend(() => handler(...args)),
+          ),
           markFinalRefusal,
         ),
     ]),

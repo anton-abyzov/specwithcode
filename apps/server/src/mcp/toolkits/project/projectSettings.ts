@@ -99,6 +99,14 @@ export const updateProject = (input: { readonly projectId: ProjectId } & Project
         message:
           "Whether a project is listed under Automated is the user's to change from its sidebar menu. Pass origin when you create a check's project instead.",
       });
+    // Whether the personal assistant may read and send work to a project is the
+    // person's switch (1687): an agent that could flip it would grant itself the project.
+    if (lifecycle?.assistantAccess !== undefined || lifecycle?.sharedOrWork !== undefined)
+      return yield* new OrchestratorMcpFailure({
+        code: "invalid_request",
+        message:
+          "Whether the personal assistant can read and send work to a project, and whether it is a shared or work project, are the user's to change in that project's settings.",
+      });
     // The context labels these the user's own instructions, ranked above agent memory;
     // an agent that could rewrite them could raise its own text to that rank.
     if (lifecycle?.instructions !== undefined)
