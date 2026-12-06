@@ -114,7 +114,7 @@ export const AuthFleetUpdateScope = "fleet:update" as const;
  */
 export const AuthFleetSkillsScope = "fleet:skills" as const;
 /**
- * Lets a phone talk to this machine's Percy by voice (1690): send what the
+ * Lets a phone talk to this machine's Persi by voice (1690): send what the
  * person said, hear the answer, and open or end a live voice session. Nothing
  * else: no card answers, thread reads or settings. It is never in the standard
  * or administrative lists, so only a voice credential minted for it carries it.
