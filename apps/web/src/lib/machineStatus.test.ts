@@ -7,6 +7,8 @@ import {
   environmentConnectionStatusText,
   environmentConnectionStatusTitle,
   environmentUnavailableSendToast,
+  HELD_SEND_TOAST,
+  heldSendStoppedToast,
   isUnansweredEnvironmentRequest,
   lastSeenLabel,
   machineDetail,
@@ -284,6 +286,29 @@ describe("a send refused while the machine is not connected", () => {
       description:
         "Your message stays in the composer. Send it once M1 is back, or continue on M3.",
     });
+  });
+});
+
+describe("a send held while this machine catches up", () => {
+  it("says the message will be sent and how to stop it", () => {
+    expect(HELD_SEND_TOAST.title).toBe(
+      "SpecWithCode on this machine is busy: will send when it catches up",
+    );
+    expect(HELD_SEND_TOAST.description).toMatch(/stays in the composer and is sent once/);
+    expect(HELD_SEND_TOAST.description).toMatch(/Edit it or press Cancel to stop/);
+  });
+
+  it("says so when it did not go out, and where the message is", () => {
+    for (const reason of ["edited", "left", "timed-out", "stopped", "not-ready"] as const) {
+      const toast = heldSendStoppedToast(reason);
+      expect(toast.title).toMatch(/^Not sent/);
+      // Never a transport error's own words.
+      expect(`${toast.title} ${toast.description}`).not.toMatch(/Socket|Rpc|timeout/);
+    }
+    expect(heldSendStoppedToast("left").description).toBe(
+      "Your message is still in that thread's composer.",
+    );
+    expect(heldSendStoppedToast("timed-out").title).toContain("10 minutes");
   });
 });
 

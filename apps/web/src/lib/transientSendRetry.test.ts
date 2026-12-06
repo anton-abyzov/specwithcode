@@ -10,6 +10,8 @@ import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  composerFailureText,
+  CONNECTION_DROPPED_MAYBE_SENT,
   hostSendFailureText,
   isTransientSendFailure,
   isUnsentHostFailure,
@@ -156,6 +158,45 @@ describe("hostSendFailureText", () => {
     expect(hostSendFailureText(notConnected, { isThisMachine: false, fallback: "x" })).toBe(
       "Anton's MacBook M4MAX is not connected.",
     );
+  });
+
+  it("never shows a transport error's own words", () => {
+    // What the coordinator composer printed on December 5, 2026.
+    const read = Object.assign(new Error("SocketReadError: An error occurred during Read"), {
+      _tag: "RpcClientError",
+    });
+    expect(hostSendFailureText(read, { isThisMachine: true, fallback: "x" })).toBe(
+      THIS_MACHINE_MAYBE_SENT,
+    );
+    expect(hostSendFailureText(read, { isThisMachine: false, fallback: "x" })).toBe(
+      CONNECTION_DROPPED_MAYBE_SENT,
+    );
+    // Untagged, as a wrapped or rethrown error arrives.
+    for (const words of [
+      "SocketReadError: An error occurred during Read",
+      "RpcClientError: ping timeout",
+      "An error occurred: ping timeout",
+      "SocketCloseError: 1006",
+    ]) {
+      for (const isThisMachine of [true, false]) {
+        const text = hostSendFailureText(new Error(words), { isThisMachine, fallback: "x" });
+        expect(text).not.toMatch(/SocketReadError|SocketCloseError|RpcClientError|ping timeout/);
+        expect(text).toContain("may not have gone through");
+      }
+      expect(composerFailureText(new Error(words), "Message not sent.")).toBe(
+        CONNECTION_DROPPED_MAYBE_SENT,
+      );
+    }
+  });
+
+  it("keeps any other failure as it is in a composer", () => {
+    expect(composerFailureText(new Error("Thread is archived"), "Message not sent.")).toBe(
+      "Thread is archived",
+    );
+    expect(composerFailureText(new Error("M4 is not connected."), "Message not sent.")).toBe(
+      "M4 is not connected.",
+    );
+    expect(composerFailureText("odd", "Message not sent.")).toBe("Message not sent.");
   });
 
   it("keeps a refusal from this machine's host", () => {

@@ -28,7 +28,9 @@ import {
   formatDoctorReport,
   makeSessionDoctor,
 } from "../diagnostics/SessionDoctor.ts";
+import { checkServerLifecycle } from "../diagnostics/lifecycleCheck.ts";
 import { streamTraceFileLines, toRotatedTracePaths } from "../diagnostics/TraceDiagnostics.ts";
+import { serverLifecyclePath } from "../observability/serverLifecycleLog.ts";
 import { resolveBaseDir } from "../os-jank.ts";
 import { baseDirFlag, DurationFromString, traceFileConfig, traceMaxFilesConfig } from "./config.ts";
 
@@ -228,7 +230,7 @@ export const doctorCommand = Command.make("doctor", {
   ),
 }).pipe(
   Command.withDescription(
-    "Check why sending a message is slow: machine load, send latency, slow database reads, database and window memory.",
+    "Check why sending a message is slow or the server stopped: machine load, send latency, slow database reads, database and window memory, fatal errors, stalls and forced exits.",
   ),
   Command.withHandler(
     Effect.fn("cli.doctor")(function* (flags) {
@@ -266,6 +268,17 @@ export const doctorCommand = Command.make("doctor", {
         .readFileString(path.join(paths.logsDir, "renderer-history.ndjson"))
         .pipe(Effect.orElseSucceed(() => ""));
       report.checks.push(checkRendererMemory(rendererLines.split("\n"), nowMs));
+      // Fatal errors, stalls and forced exits leave no span, only this record.
+      const lifecycleText = yield* fs
+        .readFileString(serverLifecyclePath(paths.logsDir))
+        .pipe(Effect.orElseSucceed(() => ""));
+      report.checks.push(
+        checkServerLifecycle(lifecycleText, {
+          sinceMs: Option.isSome(flags.since)
+            ? nowMs - Duration.toMillis(flags.since.value)
+            : undefined,
+        }),
+      );
       report.checks.unshift(
         checkMachineLoad({
           fiveMinute: process.platform === "win32" ? undefined : NodeOS.loadavg()[1],

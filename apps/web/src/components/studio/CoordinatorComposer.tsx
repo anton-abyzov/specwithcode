@@ -29,6 +29,7 @@ import { Tip } from "./shell/Tip";
 import { useEnvironment, usePrimaryEnvironmentId } from "../../state/environments";
 import { machineColorProps, useMachineIdentity } from "../../studio/machineIdentity";
 import { DRAFT_SENT_ELSEWHERE_MESSAGE } from "../../lib/durableComposerDraftBindings";
+import { composerFailureText } from "../../lib/transientSendRetry";
 
 type Attached = ReturnType<typeof useCoordinatorAttachments>;
 
@@ -98,7 +99,8 @@ export async function submitCoordinatorDraft(input: {
     composer.clearSentPrompt(promptRevision);
     attached.clearSent(images, { keepUploads: sent?.keepUploads === true });
   } catch (e) {
-    onError(e instanceof Error ? e.message : "Message not sent.");
+    // Never a transport error's own words ("SocketReadError: ..."): the text and files stay.
+    onError(composerFailureText(e, "Message not sent."));
   } finally {
     release();
     composer.setSubmitting(false);
