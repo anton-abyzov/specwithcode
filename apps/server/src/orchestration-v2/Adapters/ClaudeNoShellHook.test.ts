@@ -108,6 +108,9 @@ describe("Claude no-shell hooks", () => {
     NodeFS.mkdirSync(NodePath.join(real, "sub"));
     NodeFS.symlinkSync(outsideDir, NodePath.join(real, "sub", "outlink"));
     NodeFS.symlinkSync("../pwn.txt", NodePath.join(outsideDir, "dangling-rel"));
+    // "<symlink>/.." must follow the link before the "..": POSIX lands these
+    // outside, so a lexical collapse of "leak/.." into the root is an escape.
+    NodeFS.symlinkSync("leak/../pwn-via-link.txt", NodePath.join(real, "linkup"));
     try {
       const { call } = (function () {
         const hooks = makeNoShellHooks(alias).install(undefined);
@@ -138,6 +141,21 @@ describe("Claude no-shell hooks", () => {
       expect(
         denied(await call(preToolUse("Write", { file_path: `${real}/sub/outlink/dangling-rel` }))),
       ).toBe(true);
+      // ".." directly after a symlinked directory names the link target's
+      // parent (outside), never the link's lexical parent inside the root.
+      expect(
+        denied(await call(preToolUse("Write", { file_path: `${real}/leak/../pwn-direct.txt` }))),
+      ).toBe(true);
+      expect(
+        denied(await call(preToolUse("Write", { file_path: `${alias}/leak/../pwn-direct.txt` }))),
+      ).toBe(true);
+      // The same collapse hidden inside a dangling link's own target.
+      expect(denied(await call(preToolUse("Write", { file_path: `${real}/linkup` })))).toBe(true);
+      expect(denied(await call(preToolUse("Write", { file_path: `${alias}/linkup` })))).toBe(true);
+      // "sub/.." over a real directory still resolves inside and is allowed.
+      expect(
+        denied(await call(preToolUse("Write", { file_path: `${real}/sub/../ok.md` }))),
+      ).toBe(false);
     } finally {
       NodeFS.rmSync(alias, { force: true });
       NodeFS.rmSync(real, { recursive: true, force: true });

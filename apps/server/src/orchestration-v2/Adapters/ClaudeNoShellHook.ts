@@ -33,37 +33,61 @@ const deny = (reason: string): HookOutput => ({
   },
 });
 
+const pathSegments = (value: string): Array<string> =>
+  value.split(/[\\/]+/).filter((segment) => segment.length > 0 && segment !== ".");
+
 /**
- * Resolves symlinks in the deepest existing ancestor of `absolute` and keeps
- * the not-yet-existing tail as-is; a dangling symlink is followed to its
- * (not-yet-existing) target, so a link inside the root cannot name a file
- * the next write would create outside it. Throws on a symlink chain longer
- * than plausible (a loop); the caller treats that as outside.
+ * Resolves `segments` against a symlink-free `base` one component at a time,
+ * following any symlink met along the way before a later ".." applies, so
+ * "link/.." names the link target's parent as the filesystem would, never
+ * the link's lexical parent (which `path.resolve` collapses to). A dangling
+ * symlink is followed to its not-yet-existing target. Throws on a symlink
+ * chain longer than plausible (a loop); the caller treats that as outside.
  */
-function canonicalize(absolute: string, hops: number = 0): string {
-  if (hops > 40) throw new Error("symlink chain too long");
+function resolveFrom(base: string, segments: Array<string>, state: { hops: number }): string {
+  let current = base;
+  const queue = [...segments];
+  while (queue.length > 0) {
+    const segment = queue.shift();
+    if (segment === undefined || segment === "" || segment === ".") continue;
+    if (segment === "..") {
+      current = nodePath.dirname(current);
+      continue;
+    }
+    const next = nodePath.join(current, segment);
+    let linkTarget: string | null = null;
+    try {
+      if (nodeFS.lstatSync(next).isSymbolicLink()) linkTarget = nodeFS.readlinkSync(next);
+    } catch {
+      // Not present: the rest of the path is what a write would create.
+    }
+    if (linkTarget === null) {
+      current = next;
+      continue;
+    }
+    state.hops += 1;
+    if (state.hops > 40) throw new Error("symlink chain too long");
+    if (nodePath.isAbsolute(linkTarget)) {
+      current = nodePath.parse(linkTarget).root;
+      queue.unshift(...pathSegments(linkTarget.slice(current.length)));
+    } else {
+      queue.unshift(...pathSegments(linkTarget));
+    }
+  }
+  return current;
+}
+
+/**
+ * Case and device normalization of a symlink-free path: the real path of its
+ * deepest existing ancestor, with the not-yet-existing tail kept as-is.
+ */
+function normalizeExisting(absolute: string): string {
   let base = absolute;
   const tail: Array<string> = [];
   for (;;) {
     try {
       return nodePath.join(nodeFS.realpathSync.native(base), ...tail);
     } catch {
-      let linkTarget: string | null = null;
-      try {
-        if (nodeFS.lstatSync(base).isSymbolicLink()) linkTarget = nodeFS.readlinkSync(base);
-      } catch {
-        // Not present at all: keep walking to the parent.
-      }
-      if (linkTarget !== null) {
-        // The parent may itself be a symlink: canonicalize it first, or a
-        // relative target's ".." would collapse the link's name lexically
-        // and misplace the result inside the root.
-        const linkParent = canonicalize(nodePath.dirname(base), hops + 1);
-        return canonicalize(
-          nodePath.join(nodePath.resolve(linkParent, linkTarget), ...tail),
-          hops + 1,
-        );
-      }
       const parent = nodePath.dirname(base);
       if (parent === base) return nodePath.join(base, ...tail);
       tail.unshift(nodePath.basename(base));
@@ -72,11 +96,21 @@ function canonicalize(absolute: string, hops: number = 0): string {
   }
 }
 
+function canonicalize(absolute: string, state: { hops: number }): string {
+  const fsRoot = nodePath.parse(absolute).root;
+  return normalizeExisting(
+    resolveFrom(fsRoot, pathSegments(absolute.slice(fsRoot.length)), state),
+  );
+}
+
 /** Whether `candidate`, resolved against `root`, stays at or below `root`. */
 function staysInside(root: string, candidate: string): boolean {
   try {
-    const canonicalRoot = canonicalize(nodePath.resolve(root));
-    const resolved = canonicalize(nodePath.resolve(root, candidate));
+    const state = { hops: 0 };
+    const canonicalRoot = canonicalize(nodePath.resolve(root), state);
+    const resolved = nodePath.isAbsolute(candidate)
+      ? canonicalize(candidate, state)
+      : normalizeExisting(resolveFrom(canonicalRoot, pathSegments(candidate), state));
     const relative = nodePath.relative(canonicalRoot, resolved);
     return relative === "" || (!relative.startsWith("..") && !nodePath.isAbsolute(relative));
   } catch {
