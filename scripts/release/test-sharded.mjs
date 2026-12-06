@@ -136,6 +136,28 @@ export function verdict(shards, { changed, changedTestFiles = [], partial = fals
   return { ok: true, reason: files === 0 ? "no test file is affected by the changes" : "passed" };
 }
 
+// At most this many shards run at once. The 3-runner CI path gives each runner 2 shards;
+// running more concurrently (the single-runner server-only path gets all 6) stacks
+// 6 vitest processes x VITEST_MAX_WORKERS on a 4-vCPU runner and blows wall-clock
+// perf budgets (ProjectionStore.slowQueries p95 went 50ms -> ~100ms, failing every run).
+export const SHARDS_AT_ONCE = 2;
+
+/** Run `work` over `items`, at most `width` at a time, keeping result order. */
+export async function inWaves(items, width, work) {
+  const results = new Array(items.length);
+  let next = 0;
+  const lanes = Array.from({ length: Math.min(width, items.length) }, () =>
+    (async () => {
+      while (next < items.length) {
+        const index = next++;
+        results[index] = await work(items[index]);
+      }
+    })(),
+  );
+  await Promise.all(lanes);
+  return results;
+}
+
 /** One verdict for a suite split across jobs: every job's shards.json, each from --run. */
 export function mergeSummaries(summaries) {
   const shards = summaries
@@ -333,7 +355,7 @@ async function main() {
       (options.changed ? ` (changed since ${options.changed})` : "") +
       `; logs in ${out}`,
   );
-  const shards = await Promise.all(indices.map((index) => runShard(index, options, out)));
+  const shards = await inWaves(indices, SHARDS_AT_ONCE, (index) => runShard(index, options, out));
   const changedTestFiles =
     options.changed === undefined
       ? []

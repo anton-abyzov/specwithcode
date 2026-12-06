@@ -1626,12 +1626,8 @@ export const zh: PhraseCatalog = {
   "not connected": "未连接",
   "Label, such as Work or Personal": "标签，例如工作或个人",
   "Save label": "保存标签",
-  "Signed in as {span}. SpecWithCode can read {value}.":
-    "已登录为 {span}。SpecWithCode 可以读取 {value}。",
   "your account": "你的账户",
   "Connect your Google account": "连接你的 Google 账户",
-  "Pick what SpecWithCode may read. Gmail drafts lets your assistant save replies and send an exact copy only after you choose Send on its review card. The original draft stays in Gmail. Google asks you to confirm access in your browser.":
-    "选择 SpecWithCode 可以读取的内容。Gmail 草稿让助手可以保存回复，并且只有在你于审核卡片上选择“发送”后才发送完全相同的副本。原始草稿保留在 Gmail 中。Google 会让你在浏览器中确认访问。",
   "Connect Google": "连接 Google",
   "Add another Google account": "添加另一个 Google 账户",
   "If Google says it has not verified SpecWithCode yet, choose Advanced, then Go to SpecWithCode.":
@@ -1643,16 +1639,8 @@ export const zh: PhraseCatalog = {
     "Google 会返回到 {redirectUri}。如果 SpecWithCode 运行在另一台电脑上，该页面将无法加载：请从浏览器复制地址并粘贴到这里。",
   "Address Google sent you to": "Google 将你转到的地址",
   "Finish sign-in": "完成登录",
-  "Projects that may read each account": "可读取每个账户的项目",
-  "Projects that may read it": "可读取它的项目",
-  "Let Percy and the projects you choose read your Gmail, Calendar and Drive, so Percy can brief you on your day, find a document or check who is coming to a meeting.":
-    "让 Percy 和你选择的项目读取你的 Gmail、Calendar 和 Drive，这样 Percy 就能为你简报当天安排、查找文档或查看谁会参加会议。",
-  "Agents in a project see only the services you turn on for it.":
-    "项目中的智能体只能看到你为它开启的服务。",
   "Agents use the default account unless asked for another, and may read every account turned on here.":
     "除非被要求使用其他账户，智能体会使用默认账户，并且可以读取这里开启的所有账户。",
-  "Your personal assistant. It starts with access when you connect an account.":
-    "你的个人助手。连接账户后它就能立即访问。",
   "Hidden on this machine. You can still turn its access off here.":
     "已在这台电脑上隐藏。你仍可以在这里关闭它的访问权限。",
   "Proactive briefing": "主动简报",
@@ -1667,8 +1655,6 @@ export const zh: PhraseCatalog = {
   "this account": "这个账户",
   "Percy is opened from its own entry, not as a project":
     "Percy 从它自己的入口打开，而不是作为项目",
-  "Agents read. With Gmail drafts on they save reply drafts, and send one only when you choose Send for it on a reply card; they never change or delete anything. SpecWithCode talks Google from this machine, keeps the sign-in in a private file on this machine, and gives a project nothing until you turn it on below. Only Percy starts with access.":
-    "智能体只读取。开启 Gmail 草稿后，它们会保存回复草稿，只有当你在回复卡片上选择“发送”时才会发送；它们从不更改或删除任何内容。SpecWithCode 从这台电脑与 Google 通信，将登录信息保存在这台电脑上的私有文件中，在你于下方开启之前不会向任何项目提供访问。只有 Percy 一开始就有访问权限。",
   "Enable for all active projects": "为所有活跃项目启用",
   "Not now": "暂不",
   "{span} · {onCount} of {length} active": "{span} · {length} 个活跃中的 {onCount} 个",
@@ -3820,10 +3806,8 @@ export const zh: PhraseCatalog = {
   "See it from here, then let agents work on it.": "在这里查看它，然后让代理在上面工作。",
   "Open Machines": "打开机器",
   "Agent device": "代理设备",
-  Gmail: "Gmail",
   Calendar: "日历",
   Drive: "云端硬盘",
-  "Gmail drafts": "Gmail 草稿",
   "Keybinding for {command}": "{command} 的快捷键",
   "Actions for {command}": "{command} 的操作",
   "No models reported yet. Refresh provider status after completing setup.":
@@ -4567,8 +4551,8 @@ export const zh: PhraseCatalog = {
   "Nothing to choose on this machine yet.": "这台电脑上还没有可选的内容。",
   "Off: agents on {machine} can start work here, but cannot create, change, run or delete scheduled routines on this machine. Turn it on if {machine} should set up recurring work here.":
     "关闭时：{machine} 上的智能体可以在这里开始工作，但不能创建、更改、运行或删除这台电脑上的定时例行任务。如果 {machine} 需要在这里设置周期性工作，请开启。",
-  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Revoke under Who can run work here in Settings > Machines.":
-    "现在 {coordinatorLabel} 上的智能体可以选择这台电脑。请在这里保持 SpecWithCode 打开；这台电脑睡眠或应用关闭时，它在那里会显示为无响应。要停止，请在 设置 > 机器 的“谁可以在这里运行工作”下选择“撤销”。",
+  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Stop under Who can run work here in Settings > Machines.":
+    "现在 {coordinatorLabel} 上的智能体可以选择这台电脑。请在这里保持 SpecWithCode 打开；这台电脑睡眠或应用关闭时，它在那里会显示为无响应。要停止，请在 设置 > 机器 的“谁可以在这里运行工作”下选择“停止”。",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "开启时：{machine} 上的智能体可以在它可用的项目中，创建、更改、运行和删除这台电脑上的定时例行任务。关闭后，它们仍可在这里开始工作，但不会动定时任务。",
   "Opening {label} through SpecWithCode Connect…": "正在通过 SpecWithCode Connect 打开 {label}…",

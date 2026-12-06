@@ -79,6 +79,26 @@ describe("native Claude model discovery", () => {
     expect(off.settings).toMatchObject({ alwaysThinkingEnabled: false });
   });
 
+  it("names the cost of fast mode on models that support it", () => {
+    const catalog = mergeClaudeNativeModels(BUNDLED_CLAUDE_MODEL_CATALOG, [
+      row("haiku", "claude-haiku-5-5", { ...haiku, supportsFastMode: true }),
+      row("sonnet", "claude-sonnet-5-5", { supportsFastMode: false }),
+    ]);
+    const fast = catalog.models
+      .find((entry) => entry.model.slug === "claude-haiku-5-5")!
+      .model.capabilities?.optionDescriptors?.find((option) => option.id === "fastMode");
+    expect(fast).toEqual({
+      id: "fastMode",
+      label: "Fast Mode",
+      type: "boolean",
+      description: "Up to 2.5x faster at a higher cost per token",
+    });
+    const slow = catalog.models.find((entry) => entry.model.slug === "claude-sonnet-5-5")!;
+    expect(
+      slow.model.capabilities?.optionDescriptors?.some((option) => option.id === "fastMode"),
+    ).toBe(false);
+  });
+
   it("discovers Haiku 5.5 and future models without a bundled release", () => {
     const catalog = mergeClaudeNativeModels(BUNDLED_CLAUDE_MODEL_CATALOG, [
       haiku,

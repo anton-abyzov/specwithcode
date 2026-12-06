@@ -1680,12 +1680,8 @@ export const ja: PhraseCatalog = {
   "not connected": "未接続",
   "Label, such as Work or Personal": "ラベル（例: 仕事、個人）",
   "Save label": "ラベルを保存",
-  "Signed in as {span}. SpecWithCode can read {value}.":
-    "{span} としてサインイン中。SpecWithCode は {value} を読み取れます。",
   "your account": "あなたのアカウント",
   "Connect your Google account": "Google アカウントを接続",
-  "Pick what SpecWithCode may read. Gmail drafts lets your assistant save replies and send an exact copy only after you choose Send on its review card. The original draft stays in Gmail. Google asks you to confirm access in your browser.":
-    "SpecWithCode が読み取れるものを選んでください。Gmail の下書きを許可すると、アシスタントは返信を保存し、確認カードで「送信」を選んだ後でのみ同じ内容を送信します。元の下書きは Gmail に残ります。Google からブラウザーでアクセスの確認を求められます。",
   "Connect Google": "Google を接続",
   "Add another Google account": "別の Google アカウントを追加",
   "If Google says it has not verified SpecWithCode yet, choose Advanced, then Go to SpecWithCode.":
@@ -1697,16 +1693,8 @@ export const ja: PhraseCatalog = {
     "Google は {redirectUri} に戻ります。SpecWithCode が別のマシンで動いている場合、そのページは読み込まれません。ブラウザーからアドレスをコピーしてここに貼り付けてください。",
   "Address Google sent you to": "Google から送られたアドレス",
   "Finish sign-in": "サインインを完了",
-  "Projects that may read each account": "各アカウントを読み取れるプロジェクト",
-  "Projects that may read it": "読み取れるプロジェクト",
-  "Let Percy and the projects you choose read your Gmail, Calendar and Drive, so Percy can brief you on your day, find a document or check who is coming to a meeting.":
-    "Percy と選んだプロジェクトに Gmail、Calendar、Drive の読み取りを許可すると、Percy が 1 日の予定のまとめ、ドキュメントの検索、会議の参加者の確認をできます。",
-  "Agents in a project see only the services you turn on for it.":
-    "プロジェクトのエージェントは、そのプロジェクトでオンにしたサービスだけを見られます。",
   "Agents use the default account unless asked for another, and may read every account turned on here.":
     "エージェントは別のアカウントを指定されない限り既定のアカウントを使い、ここでオンにしたすべてのアカウントを読み取れます。",
-  "Your personal assistant. It starts with access when you connect an account.":
-    "あなたのパーソナルアシスタントです。アカウントを接続するとすぐにアクセスできます。",
   "Hidden on this machine. You can still turn its access off here.":
     "このマシンでは非表示です。ここからアクセスをオフにすることはできます。",
   "Proactive briefing": "プロアクティブなブリーフィング",
@@ -1722,8 +1710,6 @@ export const ja: PhraseCatalog = {
   "this account": "このアカウント",
   "Percy is opened from its own entry, not as a project":
     "Percy はプロジェクトとしてではなく、専用の入口から開きます",
-  "Agents read. With Gmail drafts on they save reply drafts, and send one only when you choose Send for it on a reply card; they never change or delete anything. SpecWithCode talks Google from this machine, keeps the sign-in in a private file on this machine, and gives a project nothing until you turn it on below. Only Percy starts with access.":
-    "エージェントは読み取ります。Gmail の下書きをオンにすると返信の下書きを保存し、返信カードで「送信」を選んだときだけ送信します。何かを変更・削除することはありません。SpecWithCode はこのマシンから Google と通信し、サインイン情報をこのマシンの非公開ファイルに保存し、下でオンにするまでプロジェクトには何も渡しません。最初からアクセスできるのは Percy だけです。",
   "Enable for all active projects": "すべてのアクティブなプロジェクトで有効にする",
   "Not now": "今はしない",
   "{span} · {onCount} of {length} active": "{span} · アクティブ {length} 件中 {onCount} 件",
@@ -3962,10 +3948,8 @@ export const ja: PhraseCatalog = {
     "ここから確認し、エージェントにそのマシンで作業させます。",
   "Open Machines": "マシンを開く",
   "Agent device": "エージェントデバイス",
-  Gmail: "Gmail",
   Calendar: "カレンダー",
   Drive: "ドライブ",
-  "Gmail drafts": "Gmail の下書き",
   "Keybinding for {command}": "{command} のキーバインド",
   "Actions for {command}": "{command} の操作",
   "No models reported yet. Refresh provider status after completing setup.":
@@ -4751,8 +4735,8 @@ export const ja: PhraseCatalog = {
   "Nothing to choose on this machine yet.": "このマシンにはまだ選べるものがありません。",
   "Off: agents on {machine} can start work here, but cannot create, change, run or delete scheduled routines on this machine. Turn it on if {machine} should set up recurring work here.":
     "オフ: {machine} のエージェントはここで作業を開始できますが、このマシンの予定されたルーティンを作成、変更、実行、削除することはできません。{machine} にここで繰り返しの作業を設定させる場合はオンにしてください。",
-  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Revoke under Who can run work here in Settings > Machines.":
-    "{coordinatorLabel} のエージェントは、このマシンを選べるようになりました。ここでは SpecWithCode を開いたままにしてください。このマシンがスリープ中、またはアプリを閉じている間は、そちらで応答なしと表示されます。停止するには、設定 > マシン の「ここで作業を実行できるユーザー」で「取り消す」を選んでください。",
+  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Stop under Who can run work here in Settings > Machines.":
+    "{coordinatorLabel} のエージェントは、このマシンを選べるようになりました。ここでは SpecWithCode を開いたままにしてください。このマシンがスリープ中、またはアプリを閉じている間は、そちらで応答なしと表示されます。停止するには、設定 > マシン の「ここで作業を実行できるユーザー」で「停止」を選んでください。",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "オン: {machine} のエージェントは、使えるプロジェクト内で、このマシンの予定されたルーティンを作成、変更、実行、削除できます。ここでの作業の開始は許可しつつスケジュールには触れさせない場合は、オフにしてください。",
   "Opening {label} through SpecWithCode Connect…":

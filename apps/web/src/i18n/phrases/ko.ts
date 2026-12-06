@@ -1667,12 +1667,8 @@ export const ko: PhraseCatalog = {
   "not connected": "연결 안 됨",
   "Label, such as Work or Personal": "레이블(예: 업무 또는 개인)",
   "Save label": "레이블 저장",
-  "Signed in as {span}. SpecWithCode can read {value}.":
-    "{span}(으)로 로그인됨. SpecWithCode가 {value}을(를) 읽을 수 있습니다.",
   "your account": "내 계정",
   "Connect your Google account": "Google 계정 연결",
-  "Pick what SpecWithCode may read. Gmail drafts lets your assistant save replies and send an exact copy only after you choose Send on its review card. The original draft stays in Gmail. Google asks you to confirm access in your browser.":
-    "SpecWithCode가 읽을 수 있는 항목을 고르세요. Gmail 초안을 사용하면 어시스턴트가 답장을 저장하고, 검토 카드에서 보내기를 선택한 후에만 똑같은 사본을 보냅니다. 원래 초안은 Gmail에 남습니다. Google이 브라우저에서 액세스를 확인하도록 요청합니다.",
   "Connect Google": "Google 연결",
   "Add another Google account": "다른 Google 계정 추가",
   "If Google says it has not verified SpecWithCode yet, choose Advanced, then Go to SpecWithCode.":
@@ -1684,16 +1680,8 @@ export const ko: PhraseCatalog = {
     "Google은 {redirectUri}(으)로 돌아옵니다. SpecWithCode가 다른 컴퓨터에서 실행 중이면 그 페이지가 열리지 않습니다. 브라우저에서 주소를 복사해 여기에 붙여 넣으세요.",
   "Address Google sent you to": "Google이 보낸 주소",
   "Finish sign-in": "로그인 마치기",
-  "Projects that may read each account": "각 계정을 읽을 수 있는 프로젝트",
-  "Projects that may read it": "읽을 수 있는 프로젝트",
-  "Let Percy and the projects you choose read your Gmail, Calendar and Drive, so Percy can brief you on your day, find a document or check who is coming to a meeting.":
-    "Percy와 선택한 프로젝트가 Gmail, Calendar, Drive를 읽도록 허용하면, Percy가 하루 일정을 브리핑하고, 문서를 찾고, 회의 참석자를 확인할 수 있습니다.",
-  "Agents in a project see only the services you turn on for it.":
-    "프로젝트의 에이전트는 그 프로젝트에 켠 서비스만 볼 수 있습니다.",
   "Agents use the default account unless asked for another, and may read every account turned on here.":
     "에이전트는 다른 계정을 요청받지 않는 한 기본 계정을 사용하며, 여기에서 켠 모든 계정을 읽을 수 있습니다.",
-  "Your personal assistant. It starts with access when you connect an account.":
-    "내 개인 어시스턴트입니다. 계정을 연결하면 바로 액세스할 수 있습니다.",
   "Hidden on this machine. You can still turn its access off here.":
     "이 컴퓨터에서 숨겨져 있습니다. 여기에서 액세스를 끌 수는 있습니다.",
   "Proactive briefing": "프로액티브 브리핑",
@@ -1708,8 +1696,6 @@ export const ko: PhraseCatalog = {
   "this account": "이 계정",
   "Percy is opened from its own entry, not as a project":
     "Percy는 프로젝트가 아니라 전용 항목에서 엽니다",
-  "Agents read. With Gmail drafts on they save reply drafts, and send one only when you choose Send for it on a reply card; they never change or delete anything. SpecWithCode talks Google from this machine, keeps the sign-in in a private file on this machine, and gives a project nothing until you turn it on below. Only Percy starts with access.":
-    "에이전트는 읽기만 합니다. Gmail 초안을 켜면 답장 초안을 저장하고, 답장 카드에서 보내기를 선택했을 때만 하나를 보냅니다. 아무것도 변경하거나 삭제하지 않습니다. SpecWithCode는 이 컴퓨터에서 Google과 통신하고, 로그인 정보를 이 컴퓨터의 비공개 파일에 보관하며, 아래에서 켜기 전까지 프로젝트에 아무것도 주지 않습니다. 처음부터 액세스 권한이 있는 것은 Percy뿐입니다.",
   "Enable for all active projects": "모든 활성 프로젝트에 사용",
   "Not now": "나중에",
   "{span} · {onCount} of {length} active": "{span} · 활성 {length}개 중 {onCount}개",
@@ -3921,10 +3907,8 @@ export const ko: PhraseCatalog = {
     "여기서 확인한 다음 에이전트가 그 머신에서 작업하게 하세요.",
   "Open Machines": "머신 열기",
   "Agent device": "에이전트 기기",
-  Gmail: "Gmail",
   Calendar: "캘린더",
   Drive: "드라이브",
-  "Gmail drafts": "Gmail 임시보관함",
   "Keybinding for {command}": "{command} 단축키",
   "Actions for {command}": "{command} 작업",
   "No models reported yet. Refresh provider status after completing setup.":
@@ -4696,8 +4680,8 @@ export const ko: PhraseCatalog = {
   "Nothing to choose on this machine yet.": "아직 이 컴퓨터에서 선택할 항목이 없습니다.",
   "Off: agents on {machine} can start work here, but cannot create, change, run or delete scheduled routines on this machine. Turn it on if {machine} should set up recurring work here.":
     "꺼짐: {machine}의 에이전트가 여기서 작업을 시작할 수 있지만 이 컴퓨터의 예약된 루틴을 만들거나 변경, 실행, 삭제할 수는 없습니다. {machine}이(가) 여기서 반복 작업을 설정해야 한다면 켜세요.",
-  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Revoke under Who can run work here in Settings > Machines.":
-    "이제 {coordinatorLabel}의 에이전트가 이 컴퓨터를 선택할 수 있습니다. 여기서 SpecWithCode를 열어 두세요. 이 컴퓨터가 잠자기 상태이거나 앱이 닫혀 있으면 그곳에 응답 없음으로 표시됩니다. 중지하려면 설정 > 머신의 '여기서 작업을 실행할 수 있는 사람'에서 취소를 선택하세요.",
+  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Stop under Who can run work here in Settings > Machines.":
+    "이제 {coordinatorLabel}의 에이전트가 이 컴퓨터를 선택할 수 있습니다. 여기서 SpecWithCode를 열어 두세요. 이 컴퓨터가 잠자기 상태이거나 앱이 닫혀 있으면 그곳에 응답 없음으로 표시됩니다. 중지하려면 설정 > 머신의 '여기서 작업을 실행할 수 있는 사람'에서 중지를 선택하세요.",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "켜짐: {machine}의 에이전트가 사용할 수 있는 프로젝트에서 이 컴퓨터의 예약된 루틴을 만들고 변경, 실행, 삭제할 수 있습니다. 여기서 작업은 시작하되 일정은 건드리지 않게 하려면 끄세요.",
   "Opening {label} through SpecWithCode Connect…":

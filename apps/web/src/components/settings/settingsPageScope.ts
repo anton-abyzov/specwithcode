@@ -38,6 +38,7 @@ export const SETTINGS_SINGLE_MACHINE_PATHS: ReadonlySet<string> = new Set([
   "/settings/providers",
   "/settings/models",
   "/settings/skills",
+  "/settings/google",
   // Agent access, MCP servers and devices are set up machine by machine.
   ...INTEGRATIONS_MACHINE_TAB_PATHS,
 ]);
@@ -46,7 +47,10 @@ export const SETTINGS_SINGLE_MACHINE_PATHS: ReadonlySet<string> = new Set([
 const SETTINGS_SET_UP_PATHS: ReadonlySet<string> = new Set(["/settings/skills"]);
 
 /** Pages with no project to pick: "Set up on <machine>". */
-const SETTINGS_SET_UP_MACHINE_PATHS: ReadonlySet<string> = new Set(INTEGRATIONS_MACHINE_TAB_PATHS);
+const SETTINGS_SET_UP_MACHINE_PATHS: ReadonlySet<string> = new Set([
+  "/settings/google",
+  ...INTEGRATIONS_MACHINE_TAB_PATHS,
+]);
 
 export interface SettingsPageScopeOptions {
   /** One machine at a time: the picker offers no "All environments". */

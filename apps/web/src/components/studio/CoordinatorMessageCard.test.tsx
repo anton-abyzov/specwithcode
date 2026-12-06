@@ -103,4 +103,19 @@ describe("CoordinatorMessageCard (1427 AC-18)", () => {
     );
     expect(html).toContain("sws-coordinator-message-open");
   });
+
+  it("passes peerEnvironmentId to renderText for incoming messages", () => {
+    const seen: Array<{ text: string; env: EnvironmentId | undefined }> = [];
+    renderToStaticMarkup(
+      <CoordinatorMessageCard
+        all={[]}
+        messages={[message({ peerEnvironmentId: "env-m4" as EnvironmentId, text: "Check M4." })]}
+        renderText={(text, sourceEnvironmentId) => {
+          seen.push({ text, env: sourceEnvironmentId });
+          return <p>{text}</p>;
+        }}
+      />,
+    );
+    expect(seen).toEqual([{ text: "Check M4.", env: "env-m4" }]);
+  });
 });

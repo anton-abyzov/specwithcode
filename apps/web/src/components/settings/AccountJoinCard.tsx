@@ -290,7 +290,7 @@ export function AccountJoinCardBody({
             />
             <p className="rounded-lg bg-success/10 px-3 py-2 text-xs">
               {tx(
-                "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Revoke under Who can run work here in Settings > Machines.",
+                "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Stop under Who can run work here in Settings > Machines.",
                 { coordinatorLabel: saved.coordinatorLabel },
               )}
             </p>

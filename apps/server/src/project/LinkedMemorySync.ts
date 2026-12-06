@@ -148,18 +148,23 @@ const make = Effect.gen(function* () {
     Effect.map((descriptor): string | undefined => descriptor.label),
   );
 
-  // Every note write bumps its revision, so a known revision never needs hashing again.
-  const hashes = new Map<string, { readonly revision: number; readonly sha: string }>();
-  const hashOf = (
+  // Every note write bumps its revision, so a known revision never needs hashing or secret scanning again.
+  const hashes = new Map<
+    string,
+    { readonly revision: number; readonly sha: string; readonly hasSecret: boolean }
+  >();
+  const inspectLocalFile = (
     projectId: ProjectId,
     file: { readonly name: string; readonly revision: number; readonly content: string },
   ) => {
     const key = `${projectId}\0${file.name}`;
     const known = hashes.get(key);
-    if (known?.revision === file.revision) return known.sha;
-    const sha = LinkedMemoryHistory.memoryContentHash(file.content);
-    hashes.set(key, { revision: file.revision, sha });
-    return sha;
+    if (known?.revision === file.revision) return known;
+    const hasSecret = containsMemorySecret(file.content);
+    const sha = hasSecret ? "" : LinkedMemoryHistory.memoryContentHash(file.content);
+    const entry = { revision: file.revision, sha, hasSecret };
+    hashes.set(key, entry);
+    return entry;
   };
 
   /** Every syncable memory file with its hash and the versions it has had here. */
@@ -172,8 +177,10 @@ const make = Effect.gen(function* () {
         .readMemoryFiles({ projectId })
         .pipe(Effect.mapError(storageFailed))) {
         // Local-only files and files containing secrets never enter linked export or digest.
-        if (localOnly.has(found.name) || containsMemorySecret(found.content)) continue;
-        const sha = hashOf(projectId, found);
+        if (localOnly.has(found.name)) continue;
+        const inspected = inspectLocalFile(projectId, found);
+        if (inspected.hasSecret) continue;
+        const sha = inspected.sha;
         const view = localFileView(state.files[found.name], {
           sha,
           updatedAt: found.updatedAt,

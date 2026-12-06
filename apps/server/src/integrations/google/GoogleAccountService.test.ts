@@ -16,6 +16,7 @@ import * as GoogleApi from "./GoogleApi.ts";
 import * as GoogleAccountService from "./GoogleAccountService.ts";
 import { googleEndpoints } from "./googleAccountLogic.ts";
 import { BuiltInGoogleClient, type GoogleOAuthClient } from "./googleBuiltInClient.ts";
+import { GoogleKeychainStore, type GoogleKeychainStoreShape } from "./googleKeychainStore.ts";
 
 const CLIENT_ID = "123456-abcdefgh.apps.googleusercontent.com";
 const CLIENT_SECRET = "GOCSPX-test-client-secret";
@@ -1230,5 +1231,109 @@ it.effect("an approved draft cannot move to a replacement account in the same pr
       "draft or sending account changed",
     );
     assert.strictEqual(harness.posts.length, 0);
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect("migrates OAuth secrets into Keychain and removes plaintext files", () => {
+  const keychainEntries = new Map<string, string>();
+  const keychain: GoogleKeychainStoreShape = {
+    available: true,
+    get: (key) => Effect.sync(() => keychainEntries.get(key) ?? null),
+    set: (key, value) =>
+      Effect.sync(() => {
+        keychainEntries.set(key, value);
+        return true;
+      }),
+    remove: (key) =>
+      Effect.sync(() => {
+        keychainEntries.delete(key);
+        return true;
+      }),
+  };
+  return Effect.gen(function* () {
+    const secrets = new Map<string, Uint8Array>();
+    const enc = new TextEncoder();
+    secrets.set(
+      GoogleAccountService.GOOGLE_CLIENT_SECRET,
+      enc.encode(JSON.stringify({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET })),
+    );
+    secrets.set(GoogleAccountService.GOOGLE_REFRESH_TOKEN_SECRET, enc.encode("legacy-rt"));
+    secrets.set(
+      GoogleAccountService.GOOGLE_STATE_SECRET,
+      enc.encode(
+        JSON.stringify({
+          version: 1,
+          email: "me@example.com",
+          clientId: CLIENT_ID,
+          services: ["gmail"],
+          projects: [],
+        }),
+      ),
+    );
+    const harness = makeHarness(null, secrets);
+    const layer = harness.layer.pipe(Layer.provide(Layer.succeed(GoogleKeychainStore, keychain)));
+    yield* Effect.gen(function* () {
+      const google = yield* GoogleAccountService.GoogleAccountService;
+      assert.isTrue((yield* google.status).connected);
+      assert.strictEqual(
+        keychainEntries.get(GoogleAccountService.GOOGLE_REFRESH_TOKEN_SECRET),
+        "legacy-rt",
+      );
+      assert.isFalse(secrets.has(GoogleAccountService.GOOGLE_REFRESH_TOKEN_SECRET));
+      assert.isFalse(secrets.has(GoogleAccountService.GOOGLE_CLIENT_SECRET));
+      yield* google.disconnect({ forget: true });
+      assert.isUndefined(keychainEntries.get(GoogleAccountService.GOOGLE_REFRESH_TOKEN_SECRET));
+    }).pipe(Effect.provide(layer));
+  });
+});
+
+it.effect("filters projectAccess by allowedSources and redacts email when none allowed", () => {
+  const harness = makeHarness();
+  harness.grantDrafts();
+  return Effect.gen(function* () {
+    const google = yield* GoogleAccountService.GoogleAccountService;
+    yield* google.configureClient({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+    yield* connectForHealth(google);
+    yield* google.setProjectAccess({
+      projectId: PROJECT,
+      services: ["gmail", "calendar", "gmailDrafts"],
+    });
+    const peerCalendarOnly = yield* google.projectAccess(PROJECT, undefined, ["calendar"]);
+    assert.deepStrictEqual(peerCalendarOnly.services, ["calendar"]);
+    assert.strictEqual(peerCalendarOnly.email, "me@example.com");
+
+    const peerNone = yield* google.projectAccess(PROJECT, undefined, []);
+    assert.deepStrictEqual(peerNone.services, []);
+    assert.isNull(peerNone.email);
+    assert.strictEqual(peerNone.connectionState, "disconnected");
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect("disabling gmail drops gmailDrafts from project access", () => {
+  const harness = makeHarness();
+  harness.grantDrafts();
+  return Effect.gen(function* () {
+    const google = yield* GoogleAccountService.GoogleAccountService;
+    yield* google.configureClient({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+    yield* connectForHealth(google);
+    yield* google.setProjectAccess({ projectId: PROJECT, services: ["gmailDrafts"] });
+    const projectAfter = yield* google.projectAccess(PROJECT);
+    assert.deepStrictEqual(projectAfter.services, []);
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect("caches Gmail search metadata briefly and clears cache on disconnect", () => {
+  const harness = makeHarness();
+  return Effect.gen(function* () {
+    const google = yield* GoogleAccountService.GoogleAccountService;
+    yield* google.configureClient({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+    yield* connectForHealth(google);
+    yield* google.setProjectAccess({ projectId: PROJECT, services: ["gmail"] });
+    yield* google.gmailSearch(PROJECT, { query: "invoice" });
+    const afterFirst = harness.calls.filter((c) => c.operation === "Gmail message").length;
+    yield* google.gmailSearch(PROJECT, { query: "invoice" });
+    const afterSecond = harness.calls.filter((c) => c.operation === "Gmail message").length;
+    assert.isAbove(afterFirst, 0);
+    assert.strictEqual(afterSecond, afterFirst);
   }).pipe(Effect.provide(harness.layer));
 });

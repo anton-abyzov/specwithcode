@@ -11,8 +11,9 @@ import * as Schema from "effect/Schema";
 
 /**
  * Read-only scopes, plus Gmail compose for reply drafts. Google has no
- * draft-only scope (compose also allows sending a draft), so the no-send rule
- * is Studio's own: it has no send call and no send tool.
+ * draft-only scope (`gmail.compose` allows both saving drafts and sending):
+ * agents can save reply drafts, and sending requires an immutable snapshot
+ * explicitly approved on a person-only Send card in the same thread.
  */
 export const GOOGLE_SERVICE_SCOPES: Record<GoogleService, string> = {
   gmail: "https://www.googleapis.com/auth/gmail.readonly",
@@ -310,6 +311,14 @@ export function accountForSignIn(
   return only !== undefined && only.email === null && !connected.has(only.id) ? only : undefined;
 }
 
+/** Gmail drafts requires Read mail (`gmail`); drop `gmailDrafts` when `gmail` is absent. */
+export function coupleGoogleServices(services: ReadonlyArray<GoogleService>): GoogleService[] {
+  const ordered = orderedServices(services);
+  return ordered.includes("gmail")
+    ? ordered
+    : ordered.filter((service) => service !== "gmailDrafts");
+}
+
 /** Replaces one project's services for one account; an entry with none is dropped. */
 export function withProjectAccess(
   state: GoogleAccountState,
@@ -320,7 +329,7 @@ export function withProjectAccess(
   const others = state.projects.filter(
     (entry) => !(entry.projectId === projectId && entry.account === accountId),
   );
-  const ordered = orderedServices(services);
+  const ordered = coupleGoogleServices(services);
   return {
     ...state,
     projects:
@@ -351,8 +360,9 @@ export function withoutAccount(state: GoogleAccountState, accountId: string): Go
 }
 
 /**
- * The switches a newly connected account starts with: every granted service for each
- * live personal project, nothing anywhere else. Reading someone's mail is opt-in.
+ * The switches a newly connected account starts with: granted read-only services
+ * (`gmail`, `calendar`, `drive`) for each live personal project, nothing anywhere
+ * else. Reply drafts (`gmailDrafts`) stay opt-in everywhere.
  */
 export function personalProjectAccess(
   projects: ReadonlyArray<{
@@ -366,8 +376,8 @@ export function personalProjectAccess(
   accountId: string,
   services: ReadonlyArray<GoogleService>,
 ): GoogleAccountState["projects"] {
-  const ordered = orderedServices(services);
-  if (ordered.length === 0) return [];
+  const readOnly = orderedServices(services).filter((service) => service !== "gmailDrafts");
+  if (readOnly.length === 0) return [];
   return projects
     .filter(
       (project) =>
@@ -375,7 +385,7 @@ export function personalProjectAccess(
         project.workspaceSettings?.kind === "personal" &&
         project.workspaceSettings.archived !== true,
     )
-    .map((project) => ({ projectId: project.projectId, account: accountId, services: ordered }));
+    .map((project) => ({ projectId: project.projectId, account: accountId, services: readOnly }));
 }
 
 /** What a project may read now with one account: its switches limited to what Google granted. */
@@ -390,7 +400,7 @@ export function projectServices(
   const account = state.accounts.find((candidate) => candidate.id === accountId);
   if (!entry || !account) return [];
   const granted = new Set(account.services);
-  return entry.services.filter((service) => granted.has(service));
+  return coupleGoogleServices(entry.services.filter((service) => granted.has(service)));
 }
 
 /** The account a project uses when its agents name none: its chosen one, else the first it may read. */

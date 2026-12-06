@@ -1678,12 +1678,8 @@ export const ru: PhraseCatalog = {
   "not connected": "не подключено",
   "Label, such as Work or Personal": "Название, например Работа или Личное",
   "Save label": "Сохранить название",
-  "Signed in as {span}. SpecWithCode can read {value}.":
-    "Вход выполнен как {span}. SpecWithCode может читать {value}.",
   "your account": "ваш аккаунт",
   "Connect your Google account": "Подключите аккаунт Google",
-  "Pick what SpecWithCode may read. Gmail drafts lets your assistant save replies and send an exact copy only after you choose Send on its review card. The original draft stays in Gmail. Google asks you to confirm access in your browser.":
-    "Выберите, что SpecWithCode может читать. Черновики Gmail позволяют ассистенту сохранять ответы и отправлять точную копию только после того, как вы нажмёте «Отправить» на карточке проверки. Исходный черновик остаётся в Gmail. Google попросит подтвердить доступ в браузере.",
   "Connect Google": "Подключить Google",
   "Add another Google account": "Добавить ещё один аккаунт Google",
   "If Google says it has not verified SpecWithCode yet, choose Advanced, then Go to SpecWithCode.":
@@ -1695,16 +1691,8 @@ export const ru: PhraseCatalog = {
     "Google возвращает на {redirectUri}. Если SpecWithCode работает на другой машине, эта страница не загрузится: скопируйте адрес из браузера и вставьте его сюда.",
   "Address Google sent you to": "Адрес, на который вас отправил Google",
   "Finish sign-in": "Завершить вход",
-  "Projects that may read each account": "Проекты, которые могут читать каждый аккаунт",
-  "Projects that may read it": "Проекты, которые могут его читать",
-  "Let Percy and the projects you choose read your Gmail, Calendar and Drive, so Percy can brief you on your day, find a document or check who is coming to a meeting.":
-    "Позвольте Percy и выбранным проектам читать ваши Gmail, Calendar и Drive, чтобы Percy мог рассказать о вашем дне, найти документ или проверить, кто придёт на встречу.",
-  "Agents in a project see only the services you turn on for it.":
-    "Агенты в проекте видят только те сервисы, которые вы для него включили.",
   "Agents use the default account unless asked for another, and may read every account turned on here.":
     "Агенты используют аккаунт по умолчанию, если не попросить другой, и могут читать все аккаунты, включённые здесь.",
-  "Your personal assistant. It starts with access when you connect an account.":
-    "Ваш личный ассистент. Он получает доступ, как только вы подключаете аккаунт.",
   "Hidden on this machine. You can still turn its access off here.":
     "Скрыт на этой машине. Здесь всё ещё можно отключить его доступ.",
   "Proactive briefing": "Проактивная сводка",
@@ -1719,8 +1707,6 @@ export const ru: PhraseCatalog = {
   "this account": "этот аккаунт",
   "Percy is opened from its own entry, not as a project":
     "Percy открывается из своего раздела, а не как проект",
-  "Agents read. With Gmail drafts on they save reply drafts, and send one only when you choose Send for it on a reply card; they never change or delete anything. SpecWithCode talks Google from this machine, keeps the sign-in in a private file on this machine, and gives a project nothing until you turn it on below. Only Percy starts with access.":
-    "Агенты читают. Если включены черновики Gmail, они сохраняют черновики ответов и отправляют один, только когда вы нажмёте «Отправить» на карточке ответа; они ничего не меняют и не удаляют. SpecWithCode работает с Google с этой машины, хранит вход в закрытом файле на этой машине и не даёт проекту ничего, пока вы не включите это ниже. Доступ сразу есть только у Percy.",
   "Enable for all active projects": "Включить для всех активных проектов",
   "Not now": "Не сейчас",
   "{span} · {onCount} of {length} active": "{span} · {onCount} из {length} активных",
@@ -3955,10 +3941,8 @@ export const ru: PhraseCatalog = {
     "Видите её отсюда, а затем пусть агенты работают на ней.",
   "Open Machines": "Открыть машины",
   "Agent device": "Агентское устройство",
-  Gmail: "Gmail",
   Calendar: "Календарь",
   Drive: "Drive",
-  "Gmail drafts": "Черновики Gmail",
   "Keybinding for {command}": "Сочетание клавиш для {command}",
   "Actions for {command}": "Действия для {command}",
   "No models reported yet. Refresh provider status after completing setup.":
@@ -4744,8 +4728,8 @@ export const ru: PhraseCatalog = {
   "Nothing to choose on this machine yet.": "На этой машине пока нечего выбрать.",
   "Off: agents on {machine} can start work here, but cannot create, change, run or delete scheduled routines on this machine. Turn it on if {machine} should set up recurring work here.":
     "Выключено: агенты на {machine} могут запускать здесь работу, но не могут создавать, менять, запускать или удалять запланированные рутины на этой машине. Включите, если {machine} должна настраивать здесь повторяющуюся работу.",
-  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Revoke under Who can run work here in Settings > Machines.":
-    "На {coordinatorLabel} агенты теперь могут выбирать эту машину. Держите SpecWithCode открытым здесь: пока машина спит или приложение закрыто, там она отображается как не отвечающая. Чтобы прекратить, нажмите «Отозвать» в разделе «Кто может запускать здесь работу» в «Настройки > Машины».",
+  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Stop under Who can run work here in Settings > Machines.":
+    "На {coordinatorLabel} агенты теперь могут выбирать эту машину. Держите SpecWithCode открытым здесь: пока машина спит или приложение закрыто, там она отображается как не отвечающая. Чтобы остановить, нажмите «Остановить» в разделе «Кто может запускать здесь работу» в «Настройки > Машины».",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "Включено: агенты на {machine} могут создавать, менять, запускать и удалять запланированные рутины на этой машине в доступных ей проектах. Выключите, чтобы они могли запускать здесь работу, но не трогали расписания.",
   "Opening {label} through SpecWithCode Connect…": "Открываем {label} через SpecWithCode Connect…",

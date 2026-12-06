@@ -4,6 +4,10 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    "./systemSettingsLinks": {
+      "types": "./src/systemSettingsLinks.ts",
+      "import": "./src/systemSettingsLinks.ts"
+    },
     "./signInSeal": {
       "types": "./src/signInSeal.ts",
       "import": "./src/signInSeal.ts"

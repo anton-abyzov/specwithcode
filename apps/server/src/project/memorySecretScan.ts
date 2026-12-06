@@ -25,6 +25,8 @@ const MEMORY_SECRET_PATTERNS: ReadonlyArray<RegExp> = [
   /(?:^|[^A-Za-z0-9_-])["']?[A-Za-z0-9_-]{0,40}?(?:refresh[_-]?token|access[_-]?token|id[_-]?token|auth[_-]?token|client[_-]?secret|api[_-]?key|private[_-]?key|access[_-]?key|secret[_-]?key|password|passwd)["']?[ \t]*[:=][ \t]*["'](?=[^\s"']*\d)(?=[^\s"']*[A-Za-z])[^\s"']{12,}["']/i,
   // Also markdown list items ("- api_key: ...") and `key = value`.
   /^[ \t]*(?:[-*+][ \t]+)?[A-Za-z0-9_-]{0,40}?(?:refresh[_-]?token|access[_-]?token|id[_-]?token|auth[_-]?token|client[_-]?secret|api[_-]?key|private[_-]?key|access[_-]?key|secret[_-]?key|password|passwd)[ \t]*[:=][ \t]*['"]?(?=[^\s'"#]*\d)(?=[^\s'"#]*[A-Za-z])[^\s'"#]{12,}/im,
+  // URL query-string bearer/magic-link/OTP tokens (e.g. ?token=..., &access_token=..., &sig=...).
+  /[?&](?:token|access_token|id_token|refresh_token|auth_token|code|key|api_key|secret|sig|signature)=[A-Za-z0-9._~%-]{16,}/i,
 ];
 
 /** Returns true when memory file content matches a known secret pattern. */

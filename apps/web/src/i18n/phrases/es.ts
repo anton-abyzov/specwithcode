@@ -1689,12 +1689,8 @@ export const es: PhraseCatalog = {
   "not connected": "no conectado",
   "Label, such as Work or Personal": "Etiqueta, como Trabajo o Personal",
   "Save label": "Guardar etiqueta",
-  "Signed in as {span}. SpecWithCode can read {value}.":
-    "Sesión iniciada como {span}. SpecWithCode puede leer {value}.",
   "your account": "tu cuenta",
   "Connect your Google account": "Conecta tu cuenta de Google",
-  "Pick what SpecWithCode may read. Gmail drafts lets your assistant save replies and send an exact copy only after you choose Send on its review card. The original draft stays in Gmail. Google asks you to confirm access in your browser.":
-    "Elige qué puede leer SpecWithCode. Los borradores de Gmail permiten a tu asistente guardar respuestas y enviar una copia exacta solo después de que elijas Enviar en su tarjeta de revisión. El borrador original se queda en Gmail. Google te pide confirmar el acceso en el navegador.",
   "Connect Google": "Conectar Google",
   "Add another Google account": "Añadir otra cuenta de Google",
   "If Google says it has not verified SpecWithCode yet, choose Advanced, then Go to SpecWithCode.":
@@ -1706,16 +1702,8 @@ export const es: PhraseCatalog = {
     "Google vuelve a {redirectUri}. Si SpecWithCode se ejecuta en otro equipo, esa página no cargará: copia la dirección del navegador y pégala aquí.",
   "Address Google sent you to": "Dirección a la que te envió Google",
   "Finish sign-in": "Terminar el inicio de sesión",
-  "Projects that may read each account": "Proyectos que pueden leer cada cuenta",
-  "Projects that may read it": "Proyectos que pueden leerla",
-  "Let Percy and the projects you choose read your Gmail, Calendar and Drive, so Percy can brief you on your day, find a document or check who is coming to a meeting.":
-    "Permite que Percy y los proyectos que elijas lean tu Gmail, Calendar y Drive, para que Percy pueda resumirte el día, encontrar un documento o ver quién viene a una reunión.",
-  "Agents in a project see only the services you turn on for it.":
-    "Los agentes de un proyecto solo ven los servicios que actives para él.",
   "Agents use the default account unless asked for another, and may read every account turned on here.":
     "Los agentes usan la cuenta predeterminada salvo que se les pida otra, y pueden leer todas las cuentas activadas aquí.",
-  "Your personal assistant. It starts with access when you connect an account.":
-    "Tu asistente personal. Tiene acceso en cuanto conectas una cuenta.",
   "Hidden on this machine. You can still turn its access off here.":
     "Oculto en este equipo. Aún puedes desactivar su acceso aquí.",
   "Proactive briefing": "Resumen proactivo",
@@ -1730,8 +1718,6 @@ export const es: PhraseCatalog = {
   "this account": "esta cuenta",
   "Percy is opened from its own entry, not as a project":
     "Percy se abre desde su propia entrada, no como proyecto",
-  "Agents read. With Gmail drafts on they save reply drafts, and send one only when you choose Send for it on a reply card; they never change or delete anything. SpecWithCode talks Google from this machine, keeps the sign-in in a private file on this machine, and gives a project nothing until you turn it on below. Only Percy starts with access.":
-    "Los agentes leen. Con los borradores de Gmail activados guardan borradores de respuesta, y envían uno solo cuando eliges Enviar en una tarjeta de respuesta; nunca cambian ni borran nada. SpecWithCode habla con Google desde este equipo, guarda el inicio de sesión en un archivo privado en este equipo y no da nada a un proyecto hasta que lo actives abajo. Solo Percy empieza con acceso.",
   "Enable for all active projects": "Activar para todos los proyectos activos",
   "Not now": "Ahora no",
   "{span} · {onCount} of {length} active": "{span} · {onCount} de {length} activos",
@@ -3982,10 +3968,8 @@ export const es: PhraseCatalog = {
     "Mírala desde aquí y luego deja que los agentes trabajen en ella.",
   "Open Machines": "Abrir Máquinas",
   "Agent device": "Dispositivo del agente",
-  Gmail: "Gmail",
   Calendar: "Calendar",
   Drive: "Drive",
-  "Gmail drafts": "Borradores de Gmail",
   "Keybinding for {command}": "Atajo de {command}",
   "Actions for {command}": "Acciones de {command}",
   "No models reported yet. Refresh provider status after completing setup.":
@@ -4774,8 +4758,8 @@ export const es: PhraseCatalog = {
   "Nothing to choose on this machine yet.": "Aún no hay nada que elegir en esta máquina.",
   "Off: agents on {machine} can start work here, but cannot create, change, run or delete scheduled routines on this machine. Turn it on if {machine} should set up recurring work here.":
     "Desactivado: los agentes de {machine} pueden iniciar trabajo aquí, pero no pueden crear, cambiar, ejecutar ni eliminar rutinas programadas en esta máquina. Actívalo si {machine} debe configurar trabajo recurrente aquí.",
-  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Revoke under Who can run work here in Settings > Machines.":
-    "En {coordinatorLabel}, los agentes ya pueden elegir esta máquina. Mantén SpecWithCode abierto aquí; mientras esta máquina duerme o la app está cerrada, allí aparece como que no responde. Para detenerlo, elige Revocar en Quién puede ejecutar trabajo aquí, en Ajustes > Máquinas.",
+  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Stop under Who can run work here in Settings > Machines.":
+    "En {coordinatorLabel}, los agentes ya pueden elegir esta máquina. Mantén SpecWithCode abierto aquí; mientras esta máquina duerme o la app está cerrada, allí aparece como que no responde. Para detenerlo, elige Detener en Quién puede ejecutar trabajo aquí, en Ajustes > Máquinas.",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "Activado: los agentes de {machine} pueden crear, cambiar, ejecutar y eliminar rutinas programadas en esta máquina, en los proyectos que puede usar. Desactívalo para que puedan iniciar trabajo aquí sin tocar las programaciones.",
   "Opening {label} through SpecWithCode Connect…":
