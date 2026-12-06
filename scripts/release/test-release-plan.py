@@ -708,6 +708,25 @@ class RequestHelper(unittest.TestCase):
         self.assertNotIn('Next window', said)
         self.assertEqual(self.run_helper('--ref', 'feature', '--wait')[0], 2)
 
+    def test_an_option_is_never_taken_as_another_option_s_value(self):
+        # "--by --dry-run --urgent x" once read --dry-run as the name and released for real.
+        for args in (('--by', '--dry-run', '--urgent', 'startup crash'), ('--hotfix', '--dry-run', '--urgent', 'x'),
+                     ('--urgent', 'x', '--by', '--wait'), ('--ref', '--scheduled'), ('--released', '--dry-run'),
+                     ('--scheduled', '--by', '--dry-run'), ('--scheduled', '--hotfix')):
+            code, said, calls = self.run_helper(*args)
+            self.assertEqual((code, calls), (1, []), (args, said))
+            self.assertIn(' needs ', said)
+
+    def test_the_schedule_asks_only_for_unreleased_work_and_keeps_a_refusal_s_reason(self):
+        workflow = (HERE.parent.parent / '.github' / 'workflows' / 'release-daily.yml').read_text()
+        step = workflow[workflow.index('Decide and request'):]
+        # Caught up: it stops before the request. A dry run too.
+        nothing, dry, ask = (step.index(text) for text in ('nothing to release', '(dry run): would request', 'request-release.sh --scheduled'))
+        self.assertLess(nothing, dry)
+        self.assertLess(dry, ask)
+        self.assertIn("'.reason // empty'", step)
+        self.assertIn('printf \'%s\\n\' "$planned"', step)
+
     def test_the_schedule_never_skips_a_window_for_a_running_release(self):
         workflow = (HERE.parent.parent / '.github' / 'workflows' / 'release-daily.yml').read_text()
         self.assertNotIn('gh run list', workflow)

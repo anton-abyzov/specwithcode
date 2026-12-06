@@ -49,16 +49,21 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 die() { printf 'request-release.sh: %s\n' "$*" >&2; exit 1; }
 
+# An option that takes a value never takes another option as that value: "--by --dry-run" is a
+# missing name, and reading it as a name would drop the --dry-run and release for real.
+needs() {
+  [ "$1" -ge 2 ] || die "$2 needs $3"
+  case "$4" in -*) die "$2 needs $3, not the option '$4'" ;; esac
+}
+
 while [ $# -gt 0 ]; do
   case "$1" in
-    --by) [ $# -ge 2 ] || die "--by needs a name"; BY="$2"; shift ;;
-    --ref) [ $# -ge 2 ] || die "--ref needs a branch"; REF="$2"; shift ;;
-    --released) [ $# -ge 2 ] || die "--released needs a commit"; MODE=released; COMMIT="$2"; shift ;;
+    --by) needs $# --by "a name" "${2:-}"; BY="$2"; shift ;;
+    --ref) needs $# --ref "a branch" "${2:-}"; REF="$2"; shift ;;
+    --released) needs $# --released "a commit" "${2:-}"; MODE=released; COMMIT="$2"; shift ;;
     --wait) WAIT=1 ;;
     --urgent)
-      [ $# -ge 2 ] || die "--urgent needs a reason"
-      # An option in the reason's place means the reason was left out: never dispatch on that.
-      case "$2" in -*) die "--urgent needs a reason in plain words before '$2'" ;; esac
+      needs $# --urgent "a reason" "${2:-}"
       REASON="$(printf '%s' "$2" | tr -cd 'A-Za-z0-9 ._@:/-' | sed 's/^ *//; s/ *$//' | cut -c1-60)"
       [ -n "$REASON" ] || die "--urgent needs a reason in plain words, shown in the run's title"
       NOW=urgent
@@ -66,7 +71,7 @@ while [ $# -gt 0 ]; do
       ;;
     --scheduled) NOW="${NOW:-scheduled}" ;;
     --hotfix)
-      [ $# -ge 2 ] || die "--hotfix needs a pull request number"
+      needs $# --hotfix "a pull request number" "${2:-}"
       echo "--hotfix does nothing now: every release becomes Latest as soon as it is complete. Use --urgent \"REASON\" for a release before the next window." >&2
       shift
       ;;

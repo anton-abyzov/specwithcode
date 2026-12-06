@@ -64,8 +64,15 @@ jobs:
           # What a release run started now would decide (release_plan.py): "release" only when
           # main holds something the newest release does not. Its own step outputs and summary
           # line are kept out of this step's.
-          plan="$(GITHUB_OUTPUT=/dev/null GITHUB_STEP_SUMMARY=/dev/null bash scripts/release/request-release.sh --dry-run | tail -n 1)" ||
-            { say "Release scheduled: the release plan refused; see the log. Nothing requested."; exit 1; }
+          # A refusal says why and how to recover (a release whose merge back conflicts names
+          # its pull request): keep the planner's own words in the log and the summary.
+          if ! planned="$(GITHUB_OUTPUT=/dev/null GITHUB_STEP_SUMMARY=/dev/null bash scripts/release/request-release.sh --dry-run)"; then
+            printf '%s\n' "$planned"
+            why="$(printf '%s\n' "$planned" | tail -n 1 | jq -r '.reason // empty' 2> /dev/null || true)"
+            say "Release scheduled: the release plan refused. ${why:-See the log above.} Nothing requested."
+            exit 1
+          fi
+          plan="$(printf '%s\n' "$planned" | tail -n 1)"
           action="$(jq -r .action <<< "$plan")"
           if [ "$action" != release ]; then
             say "Release scheduled: nothing to release. $(jq -r .reason <<< "$plan")."
