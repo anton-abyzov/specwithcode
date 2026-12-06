@@ -33,7 +33,7 @@ import * as ServerSecretStore from "./ServerSecretStore.ts";
 import { approveConnectPhone } from "./voicePhoneApproval.testkit.ts";
 
 /**
- * The voice:converse scope (1690 AC-02): a locked phone may talk to Percy and
+ * The voice:converse scope (1690 AC-02): a locked phone may talk to Persi and
  * nothing else. It cannot answer cards, read threads or change settings.
  */
 const voiceOnly = [AuthVoiceConverseScope] as const;

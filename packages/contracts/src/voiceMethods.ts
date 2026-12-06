@@ -40,7 +40,7 @@ export const VOICE_RPC_SCOPES = {
 } as const;
 
 /**
- * The only calls a `voice:converse` session may make: say something to Percy,
+ * The only calls a `voice:converse` session may make: say something to Persi,
  * hear the answer, open and end a live session, and read whether voice is
  * available. The key and the limits are never among them.
  */
