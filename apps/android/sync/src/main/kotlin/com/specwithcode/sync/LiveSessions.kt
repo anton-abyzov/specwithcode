@@ -33,6 +33,9 @@ import com.specwithcode.wire.ThreadShell
 import com.specwithcode.wire.ThreadMetadataUpdateCommand
 import com.specwithcode.wire.WireJson
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -291,30 +294,39 @@ internal class SessionHub(private val engine: LiveEngine) {
 
     /** Each online machine's archived threads, for links the live lists do not hold. */
     suspend fun archivedThreadLinkMachines(): List<ThreadLinkResolver.Machine> {
-        val online = withContext(engine.engineDispatcher) { engine.machines.values.filter { it.online }.map { it.environmentId } }
-        val result = mutableListOf<ThreadLinkResolver.Machine>()
-        for (environmentId in online) {
-            val archived = try {
-                withRetry(environmentId) { socket ->
-                    socket.call(
-                        RpcMethod.OrchestrationGetArchivedShellSnapshot,
-                        com.specwithcode.wire.EmptyInput(),
-                        com.specwithcode.wire.EmptyInput.serializer(),
-                        com.specwithcode.wire.ArchivedShellSnapshot.serializer(),
-                    )
+        // Only machines whose live shell has loaded, so their live list has already said missing.
+        val online = withContext(engine.engineDispatcher) { engine.machines.values.filter { it.online && it.snapshot != null }.map { it.environmentId } }
+        // Asked side by side with a time limit each, so one stalled machine cannot hold the link.
+        return coroutineScope {
+            online.map { environmentId ->
+                async {
+                    val archived = try {
+                        withTimeoutOrNull(ARCHIVED_LOOKUP_MILLIS) {
+                            withRetry(environmentId) { socket ->
+                                socket.call(
+                                    RpcMethod.OrchestrationGetArchivedShellSnapshot,
+                                    com.specwithcode.wire.EmptyInput(),
+                                    com.specwithcode.wire.EmptyInput.serializer(),
+                                    com.specwithcode.wire.ArchivedShellSnapshot.serializer(),
+                                )
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        syncLog.log(Level.INFO, "Archived threads unavailable on $environmentId: ${e.message}")
+                        null
+                    }
+                    if (archived == null) syncLog.log(Level.INFO, "Archived threads on $environmentId: no answer in time")
+                    archived?.let { snapshot ->
+                        ThreadLinkResolver.Machine(
+                            environmentId,
+                            snapshot.threads.map { ThreadLinkResolver.Thread(it.id, it.title, isDeleted = it.deletedAt != null) },
+                        )
+                    }
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                syncLog.log(Level.INFO, "Archived threads unavailable on $environmentId: ${e.message}")
-                continue
-            }
-            result += ThreadLinkResolver.Machine(
-                environmentId,
-                archived.threads.map { ThreadLinkResolver.Thread(it.id, it.title, isDeleted = it.deletedAt != null) },
-            )
+            }.awaitAll().filterNotNull()
         }
-        return result
     }
 
     fun shellChanged(environmentId: String) {
@@ -796,3 +808,6 @@ internal fun resolveRelative(httpBase: String, relative: String): String? {
         if (sameOrigin) resolved.toString() else null
     }.getOrNull()
 }
+
+/** How long a thread link waits for one machine's archived threads. */
+private const val ARCHIVED_LOOKUP_MILLIS = 8_000L
