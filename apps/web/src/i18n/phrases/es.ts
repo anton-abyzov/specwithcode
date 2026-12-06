@@ -3519,6 +3519,9 @@ export const es: PhraseCatalog = {
     "Fusionar esta conversación de vuelta en su origen",
   "Stop {childNoun}": "Detener {childNoun}",
   "Agent replies in this project": "Respuestas de agentes en este proyecto",
+  "Lead with the result in a few plain sentences":
+    "Empezar por el resultado, en pocas frases sencillas",
+  "Explain the steps behind the result": "Explicar los pasos que llevan al resultado",
   "This project's checkouts use different styles":
     "Las copias de este proyecto usan estilos distintos",
   "This connection cannot change project settings.":

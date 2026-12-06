@@ -284,6 +284,7 @@ try {
         "Lead with the result in a few plain sentences",
         "Conversation shows: Folded steps",
         "Fold finished turns and tool groups",
+        "Next level: ",
       ])
         NodeAssert.ok(tipText.includes(line), `${width}-${theme}-project: tooltip lacks "${line}"`);
       await page.waitForTimeout(300);

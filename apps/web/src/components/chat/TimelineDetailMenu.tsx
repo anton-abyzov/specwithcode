@@ -193,7 +193,7 @@ function DetailMenu({
       </span>
       <span className="flex min-w-0 flex-col">
         <span>{name}</span>
-        <span className="text-muted-foreground text-xs">{description}</span>
+        <span className="text-muted-foreground text-xs">{tx(description)}</span>
       </span>
     </span>
   );
