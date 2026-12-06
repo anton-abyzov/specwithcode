@@ -34,7 +34,14 @@ import {
   accountChangeArmOf,
   isLimitBlockedThread,
   limitBlockedContinuation,
+  signInArmCommand,
 } from "./limitLifted.ts";
+import {
+  observeSignIns,
+  recentSignInRetries,
+  signInRetryAllowed,
+  type SignInObservation,
+} from "./signInWatch.ts";
 import {
   LIMIT_CHECK_INTERVAL_MS,
   LIMIT_REARM_MAX,
@@ -53,6 +60,7 @@ import {
   limitStopMs,
   nextLimitChainAttempt,
   recoverySnoozeBlocks,
+  signInMark,
   spentWindowIdsForModel,
 } from "./usageLimitRecovery.ts";
 
@@ -92,6 +100,12 @@ export function limitRecoveryCommand(
    * back after it continues the chain and waits for the reset.
    */
   earlyRoomMs: number | null = null,
+  /**
+   * When the stopped instance was seen signing in again with room (see
+   * `signInWatch.ts`), or null. It ends only a derived wait: a stop with a
+   * reported reset still ahead keeps waiting for it.
+   */
+  signedInMs: number | null = null,
 ): OrchestrationV2ServerCommand | null {
   if (!isLimitRecoveryCandidate(thread) || !thread.latestRunId) return null;
   // Neither armed nor resumed: the way back takes the thread home instead.
@@ -141,7 +155,14 @@ export function limitRecoveryCommand(
     resetMs > nowMs &&
     earlyRoomMs > stopMs &&
     earlyRoomMs <= nowMs;
-  const early = permitted || accountChanged || roomEarly;
+  const signedIn =
+    signedInMs !== null &&
+    derivedAt !== null &&
+    recovery.availability === undefined &&
+    !(validReset && resetMs > nowMs) &&
+    signedInMs > stopMs &&
+    signedInMs <= nowMs;
+  const early = permitted || accountChanged || roomEarly || signedIn;
   if (
     !recovery.autoResume ||
     (!early && !waited) ||
@@ -160,7 +181,9 @@ export function limitRecoveryCommand(
       ? accountChangeMark(accountChangedMs)
       : !permitted && !waited && roomEarly
         ? earlyRoomMark(stopMs)
-        : "";
+        : !permitted && !waited && signedIn
+          ? signInMark(signedInMs)
+          : "";
   const deliveryIdentity = `${identity}${mark}:${recovery.requestId ?? "legacy"}`;
   const base = {
     type: "message.dispatch",
@@ -516,6 +539,57 @@ export const makeSweep = Effect.gen(function* () {
       if (Option.isNone(refreshed)) return null;
       return withRoom(own(refreshed.value), yield* Clock.currentTimeMillis);
     });
+  // What each instance's sign-in last read as, and when it was last seen signing in.
+  const signIns = yield* Ref.make<ReadonlyMap<string, SignInObservation>>(new Map());
+  // Per thread, when its sign-in retries went out: the cap (see `signInRetryAllowed`).
+  const signInRetries = yield* Ref.make<ReadonlyMap<ThreadId, ReadonlyArray<number>>>(new Map());
+  // Per instance, the sign-in its usage was last read afresh for.
+  const signInReadFor = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
+  /**
+   * When the stopped thread's instance was seen signing in again after the
+   * stop, with a read that shows room, or null. Only a stop no reported reset
+   * still holds: a sign-in to the same account does not move a reset the
+   * provider named. The instance is read afresh once per sign-in, and a thread
+   * gets at most `SIGN_IN_RETRY_MAX` such tries in a session window.
+   */
+  const signIn = (thread: ProjectionStore.ProjectionLimitRecoveryCandidate) =>
+    Effect.gen(function* () {
+      if (Option.isNone(registry)) return null;
+      const instance = String(thread.providerInstanceId);
+      const at = (yield* Ref.get(signIns)).get(instance)?.signedInAt ?? null;
+      const stopMs = limitStopMs(thread);
+      const nowMs = yield* Clock.currentTimeMillis;
+      if (at === null || at <= stopMs || at > nowMs) return null;
+      if (hasValidLimitReset(thread) && Date.parse(thread.usageLimitResetAt!) > nowMs) return null;
+      if (!signInRetryAllowed((yield* Ref.get(signInRetries)).get(thread.id) ?? [], nowMs))
+        return null;
+      const own = (providers: ReadonlyArray<ServerProvider>) =>
+        providers.find((provider) => provider.instanceId === thread.providerInstanceId);
+      const cached = limitReadShowsRoom(
+        own(yield* registry.value.getProviders),
+        stopMs,
+        nowMs,
+        thread.model,
+      );
+      if (cached !== "check") return cached === "room" ? at : null;
+      if ((yield* Ref.get(signInReadFor)).get(instance) === at) return null;
+      yield* Ref.update(signInReadFor, (previous) => new Map([...previous, [instance, at]]));
+      const refreshed = yield* registry.value
+        .refreshInstance(thread.providerInstanceId, { fresh: true })
+        .pipe(
+          Effect.timeoutOption("20 seconds"),
+          Effect.catchCause(() => Effect.succeed(Option.none<ReadonlyArray<ServerProvider>>())),
+        );
+      return Option.isSome(refreshed) &&
+        limitReadShowsRoom(
+          own(refreshed.value),
+          stopMs,
+          yield* Clock.currentTimeMillis,
+          thread.model,
+        ) === "room"
+        ? at
+        : null;
+    });
   // When each instance last sent a resume for an account change. Paused
   // threads follow one at a time, so a new account that fills up stops the
   // rest at its next read instead of taking every thread at once.
@@ -696,6 +770,13 @@ export const makeSweep = Effect.gen(function* () {
     const preferences = yield* settings.getSettings;
     const now = yield* DateTime.now;
     const nowMs = DateTime.toEpochMillis(now);
+    // Sign-ins are noted on every tick: one seen only between two reads of the
+    // stopped threads would be missed. It reads the registry's snapshot alone.
+    if (Option.isSome(registry)) {
+      const read = yield* Effect.exit(registry.value.getProviders);
+      if (Exit.isSuccess(read))
+        yield* Ref.update(signIns, (previous) => observeSignIns(previous, read.value, nowMs));
+    }
     // Before the quiet check: an account change writes nothing to a thread.
     // Its failure never costs the stopped threads their sweep.
     yield* continueLimitBlocked(nowMs).pipe(
@@ -839,8 +920,9 @@ export const makeSweep = Effect.gen(function* () {
           const limitHolds = Number.isFinite(resetMs)
             ? resetMs > nowMs
             : nowMs - limitStopMs(thread) < LIMIT_REARM_MAX_DELAY_MS;
-          if (!limitHolds || recoverySnoozeBlocks(thread, nowMs, true)) return;
-          const changedMs = yield* accountChange(thread);
+          if (recoverySnoozeBlocks(thread, nowMs, true)) return;
+          // A sign-in is tried however old the stop is: it is the person's act.
+          const changedMs = limitHolds ? yield* accountChange(thread) : null;
           // Signing in to another subscription with room is the person's own
           // go-ahead, so the stop is armed for it unless the project asks them
           // to approve the change or they chose for this stop already. The
@@ -849,6 +931,55 @@ export const makeSweep = Effect.gen(function* () {
             changedMs !== null && rule.autoApproveSubscriptionChange !== false
               ? accountChangeArmCommand(thread, changedMs, nowMs)
               : null;
+          // A stop whose automatic tries ran out is armed again when its
+          // instance is signed in again with room, where the project resumes
+          // limit stops by itself. A person's own choice for the stop stands.
+          const signedInMs = armForChange === null && autoResume ? yield* signIn(thread) : null;
+          const armForSignIn = signedInMs === null ? null : signInArmCommand(thread, signedInMs);
+          if (armForSignIn !== null && !(yield* Ref.get(refused)).has(armForSignIn.commandId)) {
+            yield* admission.withLock(
+              shell.projectId,
+              Effect.gen(function* () {
+                const currentProject = yield* projects.get(shell.projectId);
+                if (
+                  Option.isNone(currentProject) ||
+                  currentProject.value.deletedAt != null ||
+                  projectExecutionIsFenced(
+                    currentProject.value.workspaceSettings,
+                    shell.projectId,
+                    thread.id,
+                  ) ||
+                  currentProject.value.workspaceSettings?.paused ||
+                  currentProject.value.workspaceSettings?.archived
+                )
+                  return;
+                yield* settings.withSettingsSnapshot((currentSettings) =>
+                  Effect.gen(function* () {
+                    const current = yield* readShell(thread.id);
+                    if (!current || current.projectId !== shell.projectId) return;
+                    const currentRule = resolveProjectSettings(
+                      currentSettings,
+                      shell.projectId,
+                    ).settings;
+                    if (
+                      !autoResumeByDefault(
+                        currentProject.value.workspaceSettings?.autoResume,
+                        currentSettings,
+                      ) ||
+                      (yield* detourRefused(current, currentRule))
+                    )
+                      return;
+                    const freshArm = signInArmCommand(current, signedInMs!);
+                    if (freshArm === null) return;
+                    const ranOn = yield* stoppedOn(current);
+                    if (ranOn !== undefined && ranOn !== current.providerInstanceId) return;
+                    yield* send(freshArm);
+                  }),
+                );
+              }),
+            );
+            return;
+          }
           if (armForChange === null || (yield* Ref.get(refused)).has(armForChange.commandId))
             return;
           yield* admission.withLock(
@@ -913,6 +1044,11 @@ export const makeSweep = Effect.gen(function* () {
         // redeemed reset, a refill). The read above keeps the snapshot fresh
         // while the thread waits, so no further provider call is made here.
         const earlyRoomMs = checked.codex ? null : yield* earlyRoom(thread);
+        // A sign-in on the stopped instance ends a wait no reported reset
+        // sets, as soon as a read shows room. A Codex stop keeps to its own
+        // availability check.
+        const signedInMs =
+          checked.codex || derivedLimitResumeAt(thread) === null ? null : yield* signIn(thread);
         if (checked.observation) {
           yield* send({
             type: "thread.metadata.update",
@@ -993,6 +1129,10 @@ export const makeSweep = Effect.gen(function* () {
                     current.providerInstanceId === thread.providerInstanceId
                     ? earlyRoomMs
                     : null,
+                  current.latestRunId === thread.latestRunId &&
+                    current.providerInstanceId === thread.providerInstanceId
+                    ? signedInMs
+                    : null,
                 );
                 // A stop armed only for a subscription change resumes only
                 // while that change is still proven: with auto-continue off,
@@ -1059,6 +1199,18 @@ export const makeSweep = Effect.gen(function* () {
             // Persisted recovery remains authoritative; never hold the settings
             // lock across continuation admission or provider work.
             const sent = yield* send(command);
+            // Each sign-in retry counts toward the thread's cap, started or refused.
+            if (sent && command.commandId.includes(":signin:")) {
+              const at = yield* Clock.currentTimeMillis;
+              yield* Ref.update(
+                signInRetries,
+                (previous) =>
+                  new Map([
+                    ...[...previous].slice(-255),
+                    [thread.id, [...recentSignInRetries(previous.get(thread.id) ?? [], at), at]],
+                  ]),
+              );
+            }
             // Only a resume that started a run uses the instance's slot, so a
             // thread the orchestrator keeps refusing never starves the others
             // on it. A refused resume commits too (and replays as committed),

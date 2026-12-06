@@ -210,9 +210,9 @@ export const pt: Messages = {
   "limit.project.label":
     "Continuar automaticamente as threads deste projeto quando os limites reiniciarem",
   "limit.noReset.withHandoffs":
-    "O provedor não informou quando este limite reinicia, então a thread não pode continuar sozinha. Mude agora para outro modelo ou máquina ou envie uma mensagem depois do reinício.",
+    "O provedor não informou quando este limite reinicia. Com a continuação automática ativada, a thread tenta de novo sozinha algumas vezes, e assim que a conta dela entra de novo. Mude agora para outro modelo ou máquina ou envie uma mensagem depois do reinício.",
   "limit.noReset":
-    "O provedor não informou quando este limite reinicia, então a thread não pode continuar sozinha. Envie uma mensagem depois do reinício.",
+    "O provedor não informou quando este limite reinicia. Com a continuação automática ativada, a thread tenta de novo sozinha algumas vezes, e assim que a conta dela entra de novo. Envie uma mensagem depois do reinício.",
   "limit.orElsewhere": "Ou mude agora para outro modelo ou máquina:",
   "limit.insteadOfWaiting": "Mude para outro modelo ou máquina em vez de esperar:",
   "limit.fallback.hint":

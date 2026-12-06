@@ -211,9 +211,9 @@ export const en = {
   "limit.project.hint": "Also continues this project's threads already waiting on a limit.",
   "limit.project.label": "Auto-continue this project's threads when limits reset",
   "limit.noReset.withHandoffs":
-    "The provider did not say when this limit resets, so the thread cannot continue by itself. Switch to another model or machine now, or send a message after the reset.",
+    "The provider did not say when this limit resets. With auto-continue on, the thread tries again by itself a few times, and as soon as its account is signed in again. Switch to another model or machine now, or send a message after the reset.",
   "limit.noReset":
-    "The provider did not say when this limit resets, so the thread cannot continue by itself. Send a message after the reset.",
+    "The provider did not say when this limit resets. With auto-continue on, the thread tries again by itself a few times, and as soon as its account is signed in again. Send a message after the reset.",
   "limit.orElsewhere": "Or switch to another model or machine now:",
   "limit.insteadOfWaiting": "Switch to another model or machine instead of waiting:",
   "limit.fallback.hint":

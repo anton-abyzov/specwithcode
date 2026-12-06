@@ -361,6 +361,27 @@ export function earlyRoomOf(commandId: string): number | null {
   return match ? Number(match[1]) : null;
 }
 
+const SIGN_IN_MARK = ":signin:";
+
+/**
+ * The id mark of a resume sent because the stopped instance was signed in
+ * again after a stop that names no usable reset (see `signInWatch.ts`), keyed
+ * on when the sign-in was seen.
+ */
+export function signInMark(signedInMs: number): string {
+  return `${SIGN_IN_MARK}${signedInMs}`;
+}
+
+/** When the sign-in was seen, read from a resume's id, or null for any other resume. */
+export function signInOf(commandId: string): number | null {
+  const at = commandId.indexOf(SIGN_IN_MARK);
+  if (at < 0) return null;
+  // Like accountChangeOf: a mark inside a refused id carried as a request id is no proof.
+  if (commandId.slice(0, at).lastIndexOf(LIMIT_RESUME_PREFIX) !== 0) return null;
+  const match = /^(\d+):/.exec(commandId.slice(at + SIGN_IN_MARK.length));
+  return match ? Number(match[1]) : null;
+}
+
 /** A recovery snooze may end early; a user-chosen unrelated snooze remains authoritative. */
 export function recoverySnoozeBlocks(
   thread: Pick<ProjectionLimitRecoveryCandidate, "snoozedUntil" | "limitRecovery">,

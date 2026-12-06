@@ -206,9 +206,9 @@ export const es: Messages = {
   "limit.project.label":
     "Continuar automáticamente los hilos de este proyecto cuando se reinicien los límites",
   "limit.noReset.withHandoffs":
-    "El proveedor no indicó cuándo se reinicia este límite, así que el hilo no puede continuar por sí solo. Cambia ahora a otro modelo o equipo, o envía un mensaje después del reinicio.",
+    "El proveedor no indicó cuándo se reinicia este límite. Con la continuación automática activada, el hilo lo intenta de nuevo por sí solo unas cuantas veces, y en cuanto se vuelve a iniciar sesión en su cuenta. Cambia ahora a otro modelo o equipo, o envía un mensaje después del reinicio.",
   "limit.noReset":
-    "El proveedor no indicó cuándo se reinicia este límite, así que el hilo no puede continuar por sí solo. Envía un mensaje después del reinicio.",
+    "El proveedor no indicó cuándo se reinicia este límite. Con la continuación automática activada, el hilo lo intenta de nuevo por sí solo unas cuantas veces, y en cuanto se vuelve a iniciar sesión en su cuenta. Envía un mensaje después del reinicio.",
   "limit.orElsewhere": "O cambia ahora a otro modelo o equipo:",
   "limit.insteadOfWaiting": "Cambia a otro modelo o equipo en vez de esperar:",
   "limit.fallback.hint":
