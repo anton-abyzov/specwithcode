@@ -1444,8 +1444,21 @@ export const make = Effect.gen(function* () {
     }
   }, configurationMutex.withPermits(1));
 
+  // Another app took capture's chord while a recorder had the app's chords released.
+  const stopLostShortcut = appGlobalShortcuts().onLost((owner, accelerator) => {
+    if (owner !== "snap-shot") return;
+    if (registeredAccelerator !== undefined) registeredAccelerator = undefined;
+    void runPromise(
+      setShortcutFailure(
+        globalShortcutClaimMessage({ ok: false, reason: "system" }) ??
+          `${accelerator} is no longer registered.`,
+      ),
+    ).catch(() => undefined);
+  });
+
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {
+      stopLostShortcut();
       releaseShortcut();
       flash.dispose();
       transition.dispose();

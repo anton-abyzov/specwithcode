@@ -234,7 +234,18 @@ export function QuickAskLayout({ children }: { readonly children: ReactNode }) {
               <MenuGroupLabel>{tx("Send to")}</MenuGroupLabel>
               <MenuRadioGroup
                 value={target}
-                onValueChange={(value) => startFresh(value as QuickAskTarget, environmentId)}
+                onValueChange={(value) => {
+                  const here = machines.find((machine) => machine.environmentId === environmentId);
+                  // Percy chosen on a machine without one: go to a machine that has it.
+                  const withAssistant =
+                    value === "assistant" && !here?.assistantProjectId
+                      ? machines.find((machine) => machine.assistantProjectId !== null)
+                      : undefined;
+                  startFresh(
+                    value as QuickAskTarget,
+                    withAssistant?.environmentId ?? environmentId,
+                  );
+                }}
               >
                 {assistantEnabled ? (
                   <MenuRadioItem value="assistant" closeOnClick disabled={!assistantSomewhere}>

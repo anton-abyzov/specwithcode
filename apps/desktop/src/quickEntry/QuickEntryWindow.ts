@@ -379,12 +379,24 @@ export const make = Effect.gen(function* () {
     return yield* Effect.promise(() => creating ?? Promise.resolve(live()));
   });
 
+  // The system is asked, where it answers: an unlock that was never reported must not
+  // keep the pop-up shut, and a lock from before the app started still counts.
+  const screenLocked = () => {
+    try {
+      const idle = Electron.powerMonitor.getSystemIdleState(1);
+      if (idle === "locked") return true;
+      if (idle === "active" || idle === "idle") return false;
+    } catch {
+      // Fall back to the events.
+    }
+    return locked;
+  };
   const present = Effect.gen(function* () {
     // Nothing is shown over a locked screen, whatever asked for it.
-    if (!settings.quickAskEnabled || locked) return;
+    if (!settings.quickAskEnabled || screenLocked()) return;
     const requested = now();
     const quick = yield* ensureWindow;
-    if (quick === undefined || quick.isDestroyed() || locked) return;
+    if (quick === undefined || quick.isDestroyed() || screenLocked()) return;
     applyGlass(quick);
     place(quick);
     shown = true;

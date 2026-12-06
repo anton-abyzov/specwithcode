@@ -122,10 +122,10 @@ export function resizeQuickEntryBounds(input: {
   );
 }
 
-/** Acrylic exists from Windows 11 (build 22000); Windows 10 keeps the opaque surface. */
+/** Electron draws acrylic from Windows 11 22H2 (build 22621); older Windows keeps the opaque surface. */
 export function quickAskGlassSupported(platform: NodeJS.Platform, osRelease: string): boolean {
   if (platform === "darwin") return true;
   if (platform !== "win32") return false;
   const build = Number(osRelease.split(".")[2]);
-  return Number.isFinite(build) && build >= 22000;
+  return Number.isFinite(build) && build >= 22621;
 }
