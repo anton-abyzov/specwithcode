@@ -84,8 +84,12 @@ export function messageFromCoordinator(
  * themselves: a head that was already reviewed (another round would read the
  * same code) and the ceiling, which ends a reviewer and an author that do not
  * converge. A run its lead unlocked (the project coordinator's message, or a
- * person's own) may start one more round past either. No refusal names the
- * owner or a card.
+ * person's own) may start one more round past either. The project's
+ * coordinator is that lead: its own delegation passes the ceiling once per
+ * run, whoever woke it, so a review never ends at the one thread whose result
+ * only the owner reads (m1, December 5, 2026: a worker's message woke the
+ * coordinator, which was refused round 8 and put a card to the owner). No
+ * refusal names the owner or a card.
  */
 export function reviewRoundRefusal(input: {
   readonly rounds: IncrementReviewRounds;
@@ -95,25 +99,35 @@ export function reviewRoundRefusal(input: {
   readonly headReviewed?: ReviewedHead | null | undefined;
   /** Whether the project coordinator's message or a person's own started this run. */
   readonly unlocked: boolean;
+  /** Whether the caller is the project's coordinator, the lead a worker reports to. */
+  readonly lead?: boolean | undefined;
   /** Review delegations this run already started: an unlocked run covers one extra round. */
   readonly reviewsThisRun: number;
 }): string | null {
+  const lead = input.lead === true;
   const extra = input.unlocked && input.reviewsThisRun === 0;
   const reviewed = input.headReviewed ?? null;
   if (reviewed !== null) {
     if (extra) return null;
-    return `Commit \`${reviewed.head}\` was already reviewed${reviewed.verdict === null ? "" : ` (verdict "${reviewed.verdict}")`}: \`${reviewed.reportPath}\`. Nothing was started, since another round would read the same code. Act on that report yourself: commit the fixes, then delegate the next round, which starts automatically.`;
+    const record = `Commit \`${reviewed.head}\` was already reviewed${reviewed.verdict === null ? "" : ` (verdict "${reviewed.verdict}")`}: \`${reviewed.reportPath}\`. Nothing was started, since another round would read the same code.`;
+    return lead
+      ? `${record} Read that report and send its open findings to the worker that owns this branch; delegate the next round once the fixes are committed, which starts automatically.`
+      : `${record} Act on that report yourself: commit the fixes, then delegate the next round, which starts automatically.`;
   }
   const tier = input.tier ?? "standard";
   const cap = REVIEW_ROUND_CAPS[tier];
   const done = input.rounds.rounds;
-  if (done < cap.ceiling || extra) return null;
+  // The lead's own call is its word: one round past the ceiling in each run.
+  if (done < cap.ceiling || extra || (lead && input.reviewsThisRun === 0)) return null;
   const latest = input.rounds.latest;
   const last =
     latest === null
       ? ""
       : ` The last one read \`${latest.head}\`${latest.verdict === null ? "" : ` (verdict "${latest.verdict}")`}: \`${latest.reportPath}\`.`;
-  return `This review already ran ${done} rounds on ${REVIEW_RISK_LABELS[tier]}, the point where more rounds stop converging, so no further round starts by itself.${last} Do not put this to a person. Decide it yourself: fix the findings that break behaviour, data or security, record why any other finding stays open, and ship if the required checks pass. If a critical or high finding is still open and you cannot settle it, end your turn with the open findings in your result; the project coordinator reads it and may send you on.`;
+  const stop = `This review already ran ${done} rounds on ${REVIEW_RISK_LABELS[tier]}, the point where more rounds stop converging, so no further round starts by itself.${last} Do not put this to a person.`;
+  return lead
+    ? `${stop} You lead this work and this run already started its one round past that point, so settle it here: wait for that round's verdict, have the worker fix the findings that break behaviour, data or security, record why any other finding stays open, and ship if the required checks pass. A later run of yours may start the next round once new fixes are committed.`
+    : `${stop} Decide it yourself: fix the findings that break behaviour, data or security, record why any other finding stays open, and ship if the required checks pass. If a critical or high finding is still open and you cannot settle it, end your turn with the open findings in your result; the project coordinator reads it and may send you on.`;
 }
 
 type ReviewSubagent = Pick<OrchestrationV2Subagent, "origin" | "purpose" | "title" | "routing"> &

@@ -3889,6 +3889,7 @@ const make = Effect.gen(function* () {
                     tier: reviewRounds.tier,
                     headReviewed: reviewRounds.headReviewed,
                     unlocked: false,
+                    lead: isProjectCoordinatorThreadId(parent.thread.id, project),
                     reviewsThisRun: 0,
                   }) === null,
               })
@@ -4119,6 +4120,9 @@ const make = Effect.gen(function* () {
             tier: reviewRounds?.tier,
             headReviewed: reviewRounds?.headReviewed,
             unlocked,
+            // The coordinator is the lead a worker's stop reports to: its own
+            // delegation is the lead's word, whoever woke it.
+            lead: isProjectCoordinatorThreadId(parent.thread.id, project),
             reviewsThisRun: subagents.filter(
               (task) => task.runId === parentRun.id && isReviewDelegation(task),
             ).length,

@@ -230,6 +230,50 @@ describe("reviewRoundRefusal", () => {
     ).not.toBeNull();
   });
 
+  it("lets the project coordinator's own delegation pass the ceiling once per run (1677)", () => {
+    const lead = { unlocked: false, lead: true };
+    // m1, December 5, 2026: high-risk work, 7 rounds done, the coordinator
+    // woken by its worker. Round 8 and then round 9 start.
+    expect(
+      reviewRoundRefusal({ rounds: ROUNDS(7), tier: "high", ...lead, reviewsThisRun: 0 }),
+    ).toBeNull();
+    expect(
+      reviewRoundRefusal({ rounds: ROUNDS(8), tier: "high", ...lead, reviewsThisRun: 0 }),
+    ).toBeNull();
+    for (const tier of TIERS)
+      expect(
+        reviewRoundRefusal({
+          rounds: ROUNDS(REVIEW_ROUND_CAPS[tier].ceiling + 3),
+          tier,
+          ...lead,
+          reviewsThisRun: 0,
+        }),
+      ).toBeNull();
+    // One per run: the loop guard still holds inside a run.
+    const second = reviewRoundRefusal({
+      rounds: ROUNDS(9),
+      tier: "high",
+      ...lead,
+      reviewsThisRun: 1,
+    });
+    expect(second).toContain("already ran 9 rounds on high-risk work");
+    expect(second).toContain("You lead this work");
+    expect(second).not.toContain("the project coordinator reads it");
+  });
+
+  it("does not let the coordinator review a commit twice, and tells it what to do", () => {
+    const refusal = reviewRoundRefusal({
+      rounds: ROUNDS(1),
+      headReviewed,
+      unlocked: false,
+      lead: true,
+      reviewsThisRun: 0,
+    });
+    expect(refusal).toContain("Nothing was started");
+    expect(refusal).toContain("send its open findings to the worker");
+    expect(refusal).not.toContain("Act on that report yourself");
+  });
+
   it("never sends a review round to a person (1672)", () => {
     const refusals = [
       ...TIERS.map((tier) =>
@@ -237,6 +281,23 @@ describe("reviewRoundRefusal", () => {
       ),
       reviewRoundRefusal({ rounds: { rounds: 9, latest: null }, ...agent }),
       reviewRoundRefusal({ rounds: ROUNDS(1), headReviewed, ...agent }),
+      // The coordinator's forms (1677).
+      ...TIERS.map((tier) =>
+        reviewRoundRefusal({
+          rounds: ROUNDS(REVIEW_ROUND_CAPS[tier].ceiling),
+          tier,
+          unlocked: false,
+          lead: true,
+          reviewsThisRun: 1,
+        }),
+      ),
+      reviewRoundRefusal({
+        rounds: ROUNDS(1),
+        headReviewed,
+        unlocked: false,
+        lead: true,
+        reviewsThisRun: 0,
+      }),
     ];
     for (const refusal of refusals) {
       expect(refusal).not.toBeNull();
