@@ -1,4 +1,8 @@
 import { scopeProjectRef } from "@specweave-studio/client-runtime/environment";
+import {
+  isRpcTransportError,
+  isTransportConnectionErrorMessage,
+} from "@specweave-studio/client-runtime/errors";
 import { availableScratchWorkspaceRoot } from "@specweave-studio/client-runtime/operations/projects";
 import {
   isAtomCommandInterrupted,
@@ -6,40 +10,89 @@ import {
 } from "@specweave-studio/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
 import { AuthOrchestrationOperateScope, type EnvironmentId } from "@specweave-studio/contracts";
-import { readEnvironmentScope } from "../state/session";
+import {
+  awaitEnvironmentScope,
+  readEnvironmentScope,
+  readEnvironmentScopeAccess,
+} from "../state/session";
 import { useRouter } from "@tanstack/react-router";
 import { useCallback } from "react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
-import { useEnvironments } from "~/state/environments";
+import { isThisMachineTarget } from "~/connection/desktopLocal";
+import { readEnvironments, useEnvironments } from "~/state/environments";
+import { machineNickname } from "~/studio/machineNickname";
 import { projectEnvironment } from "~/state/projects";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { defaultProjectMachine } from "../studio/projectCreation";
+import {
+  newChatBlockToast,
+  newChatDecision,
+  unansweredRequestToast,
+  type NewChatMachine,
+} from "./newChatAvailability";
 
 // Different new-thread surfaces share one router and must respect the latest host intent.
 const latestScratchRequestByRouter = new WeakMap<object, symbol>();
 
-function reportScratchFailure(title: string, error: unknown) {
+/** A request the machine never answered: its socket dropped or timed out under it. */
+function isUnanswered(error: unknown): boolean {
+  return (
+    isRpcTransportError(error) ||
+    isTransportConnectionErrorMessage(error instanceof Error ? error.message : null)
+  );
+}
+
+/**
+ * Says why a chat or a machine switch did not start. A machine that stopped
+ * answering is named as that; only a real failure shows its own message.
+ */
+function reportScratchFailure(
+  title: string,
+  error: unknown,
+  target?: { readonly environmentId: EnvironmentId; readonly startsChat: boolean },
+) {
+  const machine =
+    target && isUnanswered(error)
+      ? readNewChatMachines(NONE_CONFIRMED).find(
+          (entry) => entry.environmentId === target.environmentId,
+        )
+      : undefined;
   toastManager.add(
     stackedThreadToast({
       type: "error",
-      title,
-      description: error instanceof Error ? error.message : "An error occurred.",
+      ...(machine && target
+        ? unansweredRequestToast({ title, machine, startsChat: target.startsChat })
+        : { title, description: error instanceof Error ? error.message : "An error occurred." }),
     }),
   );
 }
 
-/** Says why a new chat did not start, instead of a click that does nothing. */
-function reportNoChatMachine() {
-  toastManager.add(
-    stackedThreadToast({
-      type: "error",
-      title: "Could not start a chat",
-      description:
-        "No connected machine can start a chat without a project. Open a folder as a project, or reconnect the machine.",
-    }),
-  );
+const NONE_CONFIRMED: ReadonlySet<EnvironmentId> = new Set();
+/** The title of a chat that failed to start for a reason of its own. */
+const NEW_CHAT_FAILED_TITLE = "Could not start a chat";
+
+/** How long New chat waits for a machine that is connecting, or for its permission record. */
+export const NEW_CHAT_WAIT_MS = 6_000;
+const NEW_CHAT_POLL_MS = 250;
+
+/**
+ * The machines as they are now. `confirmed` holds machines whose permission
+ * was just loaded for this request, so a record dropped again is not re-read.
+ */
+function readNewChatMachines(confirmed: ReadonlySet<EnvironmentId>): NewChatMachine[] {
+  return readEnvironments().map((environment) => ({
+    environmentId: environment.environmentId,
+    label: machineNickname(environment.environmentId, environment.label),
+    isThisMachine: isThisMachineTarget(environment.entry),
+    connection: environment.connection,
+    access: confirmed.has(environment.environmentId)
+      ? "granted"
+      : readEnvironmentScopeAccess(environment.environmentId, AuthOrchestrationOperateScope),
+    configLoaded: environment.serverConfig !== null,
+    scratchWorkspaceRoot: environment.serverConfig?.scratchWorkspaceRoot ?? null,
+  }));
 }
 
 /**
@@ -87,11 +140,15 @@ export function useScratchProject() {
     async (
       environmentId: EnvironmentId,
       failureTitle = "Could not start without a project",
+      startsChat = false,
     ): Promise<EnvironmentProject | null> => {
       const result = await openScratch({ environmentId, input: {} });
       if (result._tag === "Success") return result.value;
       if (!isAtomCommandInterrupted(result)) {
-        reportScratchFailure(failureTitle, squashAtomCommandFailure(result));
+        reportScratchFailure(failureTitle, squashAtomCommandFailure(result), {
+          environmentId,
+          startsChat,
+        });
       }
       return null;
     },
@@ -104,7 +161,7 @@ export function useScratchProject() {
       latestScratchRequestByRouter.set(router, request);
       const requestingLocation = router.state.location;
       const requestingHref = requestingLocation.href;
-      const project = await openScratchProject(environmentId);
+      const project = await openScratchProject(environmentId, NEW_CHAT_FAILED_TITLE, true);
       // The normal draft handler's route guard begins after this await. Preserve
       // navigation (including away and back) and newer Scratch requests here.
       if (
@@ -118,7 +175,7 @@ export function useScratchProject() {
         return await handleNewThread(scopeProjectRef(project.environmentId, project.id), {
           envMode: "local",
         }).catch((error: unknown) => {
-          reportScratchFailure("Could not start without a project", error);
+          reportScratchFailure(NEW_CHAT_FAILED_TITLE, error, { environmentId, startsChat: true });
           return null;
         });
       }
@@ -127,11 +184,60 @@ export function useScratchProject() {
     [handleNewThread, openScratchProject, router],
   );
 
+  /**
+   * New chat, from the sidebar or a shortcut. It starts on `current`, the
+   * machine the person is working on. A machine that is still connecting, or
+   * whose permission record is not loaded, is waited for a few seconds; when
+   * the chat cannot start, the toast names the real cause.
+   */
+  const startNewChat = useCallback(
+    async (current: EnvironmentId | null) => {
+      const request = Symbol();
+      latestScratchRequestByRouter.set(router, request);
+      const requestingHref = router.state.location.href;
+      const deadline = Date.now() + NEW_CHAT_WAIT_MS;
+      const confirmed = new Set<EnvironmentId>();
+      const checked = new Set<EnvironmentId>();
+      for (;;) {
+        const decision = newChatDecision({
+          current,
+          machines: readNewChatMachines(confirmed),
+          permissionChecked: checked,
+          giveUp: Date.now() >= deadline,
+        });
+        if (decision.kind === "start") return await startScratchThread(decision.environmentId);
+        if (decision.kind === "blocked") {
+          toastManager.add(
+            stackedThreadToast({ type: "error", ...newChatBlockToast(decision.block) }),
+          );
+          return null;
+        }
+        if (decision.for === "permission") {
+          // The grant is dropped after five idle minutes; load it before reading it as a refusal.
+          const granted = await awaitEnvironmentScope(
+            decision.environmentId,
+            AuthOrchestrationOperateScope,
+          ).catch(() => false);
+          (granted ? confirmed : checked).add(decision.environmentId);
+        } else {
+          await new Promise((resolve) => setTimeout(resolve, NEW_CHAT_POLL_MS));
+        }
+        // Leaving the page, or asking again, ends this request without a word.
+        if (
+          latestScratchRequestByRouter.get(router) !== request ||
+          router.state.location.href !== requestingHref
+        )
+          return null;
+      }
+    },
+    [router, startScratchThread],
+  );
+
   return {
     scratchWorkspaceRootFor,
     scratchEnvironmentId,
     openScratchProject,
     startScratchThread,
-    reportNoChatMachine,
+    startNewChat,
   };
 }

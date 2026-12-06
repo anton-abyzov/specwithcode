@@ -39,7 +39,7 @@ function ChatRouteGlobalShortcuts() {
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const legacySidebarEnabled = useLegacySidebarEnabled();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const { scratchEnvironmentId, startScratchThread, reportNoChatMachine } = useScratchProject();
+  const { startNewChat } = useScratchProject();
   const terminalOpen = useTerminalUiStateStore((state) =>
     routeThreadRef
       ? selectThreadTerminalUiState(state.terminalUiStateByThreadKey, routeThreadRef).terminalOpen
@@ -99,13 +99,11 @@ function ChatRouteGlobalShortcuts() {
       }
 
       if (command === "chat.newWithoutProject") {
-        const environmentId = scratchEnvironmentId(
-          activeThread?.environmentId ?? activeDraftThread?.environmentId ?? primaryEnvironmentId,
-        );
-        if (environmentId === null) return;
         event.preventDefault();
         event.stopPropagation();
-        void startScratchThread(environmentId);
+        void startNewChat(
+          activeThread?.environmentId ?? activeDraftThread?.environmentId ?? primaryEnvironmentId,
+        );
         return;
       }
 
@@ -113,11 +111,9 @@ function ChatRouteGlobalShortcuts() {
         event.preventDefault();
         event.stopPropagation();
         if (!legacySidebarEnabled) {
-          const environmentId = scratchEnvironmentId(
+          void startNewChat(
             activeThread?.environmentId ?? activeDraftThread?.environmentId ?? primaryEnvironmentId,
           );
-          if (environmentId === null) reportNoChatMachine();
-          else void startScratchThread(environmentId);
           return;
         }
         void startNewThreadFromContext({
@@ -189,10 +185,8 @@ function ChatRouteGlobalShortcuts() {
     previewOpen,
     primaryEnvironmentId,
     routeThreadRef,
-    scratchEnvironmentId,
     selectedThreadKeysSize,
-    startScratchThread,
-    reportNoChatMachine,
+    startNewChat,
     legacySidebarEnabled,
     terminalOpen,
   ]);

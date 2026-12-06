@@ -213,6 +213,7 @@ export const useUpdatePrimarySettings = () => noop;
 const SCRATCH_PROJECT = {
   scratchEnvironmentId: (environmentId: string | null) => environmentId,
   startScratchThread: async () => true,
+  startNewChat: async () => true,
 };
 export const useScratchProject = () => SCRATCH_PROJECT;
 const THREAD_ACTIONS = { settleThread: noop, unsettleThread: noop, archiveThread: noop };

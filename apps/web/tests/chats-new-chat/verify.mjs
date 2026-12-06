@@ -1,7 +1,9 @@
 // Headless check that "New chat" works on a fresh state when Git cannot run.
 // Starts a real server against a brand-new private --base-dir with PATH limited
 // to a node symlink plus /bin (macOS /bin has no git), then drives the web UI
-// in headless Chromium: the Chats heading plus, and the top "New chat" row.
+// in headless Chromium: the Chats heading plus, and the top "New chat" row. For the fixed
+// target it then stops the server with SIGSTOP and checks that New chat says this machine is
+// busy (never that a project is missing), resumes it and checks that New chat starts a chat.
 //
 // Usage: node apps/web/tests/chats-new-chat/verify.mjs [evidence-dir] [--only fixed|baseline]
 //   fixed:    this worktree's apps/server/dist/bin.mjs (build web, then `node scripts/cli.ts build` in apps/server)
@@ -282,6 +284,56 @@ async function run(target, browser) {
       await shot(`after-${name}`);
       return outcome;
     };
+    // Stops the server process without ending it: alive, port bound, no answer. The window
+    // finds out by itself; until it has, a press may show nothing, so press until it speaks.
+    const stalledServerCheck = async () => {
+      await home();
+      const row = page
+        .locator(".sws-side-actions button.sws-side-row", { hasText: "New chat" })
+        .first();
+      const busy = page.getByText("SpecWithCode on this machine is busy", { exact: true });
+      const outcome = { toastShown: false, secondsUntilToast: null, wrongCause: [] };
+      child.kill("SIGSTOP");
+      const stoppedAt = Date.now();
+      try {
+        while (!outcome.toastShown && Date.now() - stoppedAt < 120000) {
+          await row.click();
+          outcome.toastShown = await busy
+            .first()
+            .waitFor({ timeout: 10000 })
+            .then(() => true)
+            .catch(() => false);
+        }
+        outcome.secondsUntilToast = Math.round((Date.now() - stoppedAt) / 1000);
+        outcome.saysNotStarted =
+          (await page
+            .getByText("The new chat was not started. Try again once it catches up.")
+            .count()) > 0;
+        // Every toast on screen, so the sentence this state used to get cannot hide in the stack.
+        outcome.toasts = await page
+          .locator('[data-slot="toast-title"], [data-slot="toast-description"]')
+          .allInnerTexts();
+        for (const text of ["without a project", "Open a folder", "No connected machine"])
+          if (outcome.toasts.some((toast) => toast.includes(text))) outcome.wrongCause.push(text);
+        outcome.draftOpenedWhileStopped = /\/draft\//.test(new URL(page.url()).pathname);
+        await shot("stalled-server-toast");
+      } finally {
+        child.kill("SIGCONT");
+      }
+      // Back again: the same control starts a chat without a reload.
+      const resumedAt = Date.now();
+      outcome.draftOpenedAfterResume = false;
+      while (!outcome.draftOpenedAfterResume && Date.now() - resumedAt < 90000) {
+        await row.click();
+        outcome.draftOpenedAfterResume = await page
+          .waitForURL(/\/draft\//, { timeout: 10000 })
+          .then(() => true)
+          .catch(() => false);
+      }
+      outcome.secondsUntilDraft = Math.round((Date.now() - resumedAt) / 1000);
+      await shot("after-server-resumed");
+      return outcome;
+    };
     if (result.checks.chatsHeadingPlus > 0)
       result.checks.plusClick = await attempt("chats-plus", plus.first());
     await home();
@@ -289,6 +341,8 @@ async function run(target, browser) {
       "top-new-chat-row",
       page.locator(".sws-side-actions button.sws-side-row", { hasText: "New chat" }).first(),
     );
+    // A server that stops answering (1671): New chat names that, and works again afterwards.
+    if (target.expectFixed) result.checks.stalledServer = await stalledServerCheck();
     result.checks.pageErrors = errors;
 
     const verdict = [];
@@ -301,6 +355,12 @@ async function run(target, browser) {
         if (!click?.draftOpened || !click.composerVisible || click.couldNotStartToast)
           verdict.push(`${key} did not open a draft`);
       }
+      const stalled = result.checks.stalledServer;
+      if (!stalled?.toastShown || !stalled.saysNotStarted)
+        verdict.push("stopped server: no busy toast");
+      if (stalled?.wrongCause.length) verdict.push("stopped server: blamed a missing project");
+      if (stalled?.draftOpenedWhileStopped) verdict.push("stopped server: a draft opened anyway");
+      if (!stalled?.draftOpenedAfterResume) verdict.push("resumed server: New chat did not start");
     } else {
       // Expected before state: no plus, the row starts nothing.
       if (result.checks.chatsHeadingPlus !== 0) verdict.push("baseline already has the plus");

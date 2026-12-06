@@ -14,8 +14,6 @@ import { takeProjectSettingsRequest } from "../../../studio/projectSettingsReque
 const state = vi.hoisted(() => ({
   navigate: vi.fn(),
   start: vi.fn(async () => true),
-  noChatMachine: vi.fn(),
-  scratchOffered: true,
   settle: vi.fn(),
   requestMove: vi.fn(async () => undefined),
   pathname: "/",
@@ -168,10 +166,8 @@ vi.mock("../../../hooks/useSettings", () => ({
 }));
 vi.mock("../../../hooks/useScratchProject", () => ({
   useScratchProject: () => ({
-    scratchEnvironmentId: (environmentId: string | null) =>
-      state.scratchOffered ? environmentId : null,
-    startScratchThread: state.start,
-    reportNoChatMachine: state.noChatMachine,
+    // The hook decides whether the chat can start and says why when it cannot.
+    startNewChat: state.start,
   }),
 }));
 vi.mock("../../../hooks/useThreadActions", () => ({
@@ -265,8 +261,6 @@ beforeEach(() => {
   localStorage.clear();
   state.navigate.mockReset();
   state.start.mockClear();
-  state.noChatMachine.mockClear();
-  state.scratchOffered = true;
   state.pathname = "/";
   state.params = {};
   state.search = {};
@@ -1161,8 +1155,7 @@ describe("projects and chats sidebar", () => {
     await act(async () => plus.click());
     expect(state.start).toHaveBeenCalledWith("host");
   });
-  it("says why when no machine can start a chat, from the row and the Chats plus", async () => {
-    state.scratchOffered = false;
+  it("leaves whether the chat can start to one function, from the row and the Chats plus", async () => {
     await render();
     const row = [...container.querySelectorAll("button")].find((b) =>
       b.textContent?.startsWith("New chat"),
@@ -1172,8 +1165,8 @@ describe("projects and chats sidebar", () => {
     )!;
     await act(async () => row.click());
     await act(async () => plus.click());
-    expect(state.start).not.toHaveBeenCalled();
-    expect(state.noChatMachine).toHaveBeenCalledTimes(2);
+    // Both hand over the machine the page belongs to and decide nothing themselves.
+    expect(state.start.mock.calls).toEqual([["host"], ["host"]]);
   });
   it("keeps independent chat attention out of the project's badge", async () => {
     state.shells = [
