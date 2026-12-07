@@ -765,7 +765,7 @@ describe("GPT-Live: a start the phone gives up on", () => {
         yield* Fiber.join(interrupting);
         expect(Exit.isFailure(yield* Fiber.await(starting))).toBe(true);
         expect(slow.acquired).toEqual([1]);
-        // Nobody listens: the grace window ends it, and the close is confirmed or times out.
+        // Nobody listens: the grace window ends it and drops the socket.
         yield* tick(GRACE_MS);
         yield* tick(15_000);
         expect(slow.closed).toEqual([1]);
