@@ -7,32 +7,32 @@ import Foundation
 /// A Swift mirror of `packages/shared/src/meaningfulSearch.ts`, which the
 /// server's thread search and the desktop finders use: the same stop words,
 /// synonym groups, stemmer, time phrases and match threshold. Change both.
-nonisolated struct MeaningQuery: Equatable, Sendable {
+public nonisolated struct MeaningQuery: Equatable, Sendable {
   /// Stemmed terms, at most eight.
-  var terms: [String]
+  public var terms: [String]
   /// The span a time phrase names, widened a little, if the query has one.
-  var window: DateInterval?
+  public var window: DateInterval?
 
-  init(_ query: String, now: Date = .now, timeZone: TimeZone = .current) {
+  public init(_ query: String, now: Date = .now, timeZone: TimeZone = .current) {
     terms = MeaningSearch.terms(query)
     window = MeaningSearch.timeWindow(query, now: now, timeZone: timeZone)
   }
 
   /// Worth a meaning pass. One or two typed letters only narrow by exact match.
-  var isMeaningful: Bool { window != nil || !terms.isEmpty }
+  public var isMeaningful: Bool { window != nil || !terms.isEmpty }
 
   /// How many terms some word of the texts starts with (stems and synonyms included).
-  func matchedTerms(in texts: [String]) -> Int {
+  public func matchedTerms(in texts: [String]) -> Int {
     let words = Set(texts.flatMap { MeaningSearch.words(MeaningSearch.fold($0)) })
     return terms.count { MeaningSearch.matches(term: $0, words: words) }
   }
 
   /// All of one or two terms, otherwise half rounded up: a spoken sentence
   /// rarely repeats every word it uses.
-  var requiredMatches: Int { terms.count <= 2 ? terms.count : (terms.count + 1) / 2 }
+  public var requiredMatches: Int { terms.count <= 2 ? terms.count : (terms.count + 1) / 2 }
 }
 
-nonisolated enum MeaningSearch {
+public nonisolated enum MeaningSearch {
   static let maxTerms = 8
 
   /// Words that describe the request rather than its subject.
@@ -129,7 +129,7 @@ nonisolated enum MeaningSearch {
   /// stemmed, at most eight. Words under three characters stay only when they
   /// are digits or a known short root (db, pr). Filler alone ("the one where
   /// we") has no terms; exact matching still covers a typed "thread".
-  static func terms(_ query: String) -> [String] {
+  public static func terms(_ query: String) -> [String] {
     let folded = fold(query)
     let all = words(stripTimePhrases(folded.replacingOccurrences(of: "'", with: "")))
     let keep: (String) -> Bool = { $0.count >= 3 || $0.allSatisfy(\.isNumber) || shortRoots.contains($0) }
@@ -293,6 +293,39 @@ nonisolated enum MeaningSearch {
       result = rule.regex.stringByReplacingMatches(in: result, range: result.nsRange, withTemplate: " ")
     }
     return result.replacingOccurrences(of: #"\bago\b"#, with: " ", options: .regularExpression)
+  }
+}
+
+/// Threads ordered by how well they match a query's meaning, scored as the
+/// server scores its matches: covered terms, then words in the title, then the
+/// time window (inside +150, outside -50), then a message a machine found.
+public nonisolated enum ThreadMeaningRank {
+  /// A thread a machine found by its messages always qualifies; others need
+  /// `requiredMatches` terms. A time clue alone lists only that span.
+  public static func rank(_ threads: [ThreadSummary], query: MeaningQuery, content: [ThreadContentMatch], excluding: Set<ThreadRef> = []) -> [ThreadSummary] {
+    guard query.isMeaningful else { return [] }
+    let found = Dictionary(grouping: content, by: \.ref)
+    var scored: [(thread: ThreadSummary, score: Int)] = []
+    for thread in threads where !excluding.contains(thread.ref) {
+      let messages = found[thread.ref] ?? []
+      let texts = [thread.title, thread.preview, thread.projectTitle, thread.identity.label].compactMap { $0 } + messages.map(\.snippet)
+      let matched = query.matchedTerms(in: texts)
+      let dates = [thread.activityAt, thread.updatedAt] + messages.compactMap(\.messageCreatedAt)
+      let inWindow = query.window.map { window in dates.contains { window.contains($0) } }
+      if query.terms.isEmpty {
+        guard inWindow == true else { continue }
+      } else {
+        guard !messages.isEmpty || matched >= max(1, query.requiredMatches) else { continue }
+      }
+      let windowScore = inWindow.map { $0 ? 150 : -50 } ?? 0
+      let score = matched * 100 + query.matchedTerms(in: [thread.title]) * 20 + windowScore + (messages.isEmpty ? 0 : 5)
+      scored.append((thread, score))
+    }
+    return scored.sorted { a, b in
+      if a.score != b.score { return a.score > b.score }
+      if a.thread.activityAt != b.thread.activityAt { return a.thread.activityAt > b.thread.activityAt }
+      return (a.thread.ref.environmentId, a.thread.ref.threadId) < (b.thread.ref.environmentId, b.thread.ref.threadId)
+    }.map(\.thread)
   }
 }
 

@@ -152,39 +152,6 @@ nonisolated struct SearchResults: Equatable {
   }
 }
 
-/// Threads ordered by how well they match a query's meaning, scored as the
-/// server scores its matches: covered terms, then words in the title, then the
-/// time window (inside +150, outside -50), then a message a machine found.
-nonisolated enum ThreadMeaningRank {
-  /// A thread a machine found by its messages always qualifies; others need
-  /// `requiredMatches` terms. A time clue alone lists only that span.
-  static func rank(_ threads: [ThreadSummary], query: MeaningQuery, content: [ThreadContentMatch], excluding: Set<ThreadRef> = []) -> [ThreadSummary] {
-    guard query.isMeaningful else { return [] }
-    let found = Dictionary(grouping: content, by: \.ref)
-    var scored: [(thread: ThreadSummary, score: Int)] = []
-    for thread in threads where !excluding.contains(thread.ref) {
-      let messages = found[thread.ref] ?? []
-      let texts = [thread.title, thread.preview, thread.projectTitle, thread.identity.label].compactMap { $0 } + messages.map(\.snippet)
-      let matched = query.matchedTerms(in: texts)
-      let dates = [thread.activityAt, thread.updatedAt] + messages.compactMap(\.messageCreatedAt)
-      let inWindow = query.window.map { window in dates.contains { window.contains($0) } }
-      if query.terms.isEmpty {
-        guard inWindow == true else { continue }
-      } else {
-        guard !messages.isEmpty || matched >= max(1, query.requiredMatches) else { continue }
-      }
-      let windowScore = inWindow.map { $0 ? 150 : -50 } ?? 0
-      let score = matched * 100 + query.matchedTerms(in: [thread.title]) * 20 + windowScore + (messages.isEmpty ? 0 : 5)
-      scored.append((thread, score))
-    }
-    return scored.sorted { a, b in
-      if a.score != b.score { return a.score > b.score }
-      if a.thread.activityAt != b.thread.activityAt { return a.thread.activityAt > b.thread.activityAt }
-      return (a.thread.ref.environmentId, a.thread.ref.threadId) < (b.thread.ref.environmentId, b.thread.ref.threadId)
-    }.map(\.thread)
-  }
-}
-
 extension ThreadSummary {
   nonisolated func matches(_ needle: String) -> Bool {
     title.localizedStandardContains(needle)
