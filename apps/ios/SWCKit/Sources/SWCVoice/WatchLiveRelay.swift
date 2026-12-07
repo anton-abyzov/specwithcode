@@ -1,0 +1,154 @@
+import Foundation
+import SWCLiveAudio
+import SWCSync
+import SWCWatchCore
+import SWCWire
+
+/// The iPhone's side of Watch Live (1690 D-08, 1702 AC-07): the phone owns the
+/// machine connection and never captures or plays Watch audio.
+///
+/// Unlocked, a session runs on the full session's voice calls. Locked, it runs
+/// only on the voice-only login the owner already allowed (Talk while locked),
+/// to Persi's chosen machine, with the machine's own switch, key and budget
+/// checks; never on the full session. A session opened unlocked is never
+/// carried over to the locked login: it ends when the phone locks, and the
+/// watch starts a fresh, limited one.
+@MainActor
+public final class WatchLiveRelay {
+  public struct Routes {
+    /// Whether the iPhone is locked now.
+    public var isLocked: () -> Bool
+    /// The full session's voice calls on Persi's machine; nil with no Persi there.
+    public var full: () -> (any VoiceRpc)?
+    /// Whether Talk while locked is on for this iPhone.
+    public var lockedEnabled: () -> Bool
+    /// The voice-only login's calls; nil with none saved or no Connect route.
+    public var locked: () -> (any VoiceRpc)?
+    /// A locked session ended: lets its connection go, and a refused login with it.
+    public var lockedEnded: (LiveUnavailable?) -> Void
+
+    public init(isLocked: @escaping () -> Bool, full: @escaping () -> (any VoiceRpc)?, lockedEnabled: @escaping () -> Bool, locked: @escaping () -> (any VoiceRpc)?, lockedEnded: @escaping (LiveUnavailable?) -> Void) {
+      self.isLocked = isLocked
+      self.full = full
+      self.lockedEnabled = lockedEnabled
+      self.locked = locked
+      self.lockedEnded = lockedEnded
+    }
+  }
+
+  private let routes: Routes
+  private let makeChannel: (any VoiceRpc) -> any LiveRelayChannel
+  private var active: UUID?
+  /// The open session runs on the voice-only login.
+  private var activeIsLocked = false
+  /// Why a locked session ended, for the login's release.
+  private var lockedProblem: LiveUnavailable?
+  private var channel: (any LiveRelayChannel)?
+  private var pending: [LiveDownlink] = []
+  private var expiry: Task<Void, Never>?
+  private var quietUntil = ContinuousClock.now
+
+  public init(routes: Routes, makeChannel: @escaping (any VoiceRpc) -> any LiveRelayChannel = { RpcLiveRelayChannel(rpc: $0) }) {
+    self.routes = routes
+    self.makeChannel = makeChannel
+  }
+
+  public func handle(_ packet: WatchLivePacket) async -> WatchLiveAnswer {
+    switch packet {
+    case let .start(id, locale):
+      guard active == nil else { return .failed(.unreachable) }
+      let locked = routes.isLocked()
+      let rpc: any VoiceRpc
+      if locked {
+        // Talk while locked off on this iPhone, or no voice login saved:
+        // unlock (and turn it on, or let the iPhone renew it).
+        guard routes.lockedEnabled(), let voice = routes.locked() else { return .failed(.needsUnlock) }
+        rpc = voice
+      } else {
+        guard let full = routes.full() else { return .failed(.unreachable) }
+        rpc = full
+      }
+      let relay = makeChannel(rpc)
+      active = id
+      activeIsLocked = locked
+      lockedProblem = nil
+      channel = relay
+      armExpiry(.seconds(30))
+      do {
+        let info = try await relay.open(.init(turnId: id.uuidString, locale: locale, surface: .watch)) { [weak self] event in
+          guard self?.active == id else { return }
+          self?.receive(event)
+        }
+        guard active == id else { relay.send(.close); return .failed(.unreachable) }
+        armExpiry(.seconds(8))
+        return .started(info)
+      } catch {
+        let problem = error as? LiveUnavailable ?? .unreachable
+        if active == id {
+          lockedProblem = problem
+          end()
+        }
+        return .failed(problem)
+      }
+    case let .exchange(id, messages):
+      guard active == id, messages.count <= VoiceMethod.sendMax else { return .failed(.unreachable) }
+      // Opened on the full session and now locked: never carried over to
+      // the voice-only login. It ends; the watch may start a fresh one.
+      if !activeIsLocked, routes.isLocked() { end(); return .failed(.needsUnlock) }
+      armExpiry(.seconds(8))
+      for message in messages {
+        if case .interrupt = message {
+          pending.removeAll { if case .audio = $0 { true } else { false } }
+          quietUntil = .now + .milliseconds(300)
+        }
+        channel?.send(message)
+      }
+      let batch = Array(pending.prefix(6))
+      pending.removeFirst(batch.count)
+      for event in batch {
+        guard case let .ended(reason) = event else { continue }
+        lockedProblem = LiveUnavailable.ended(reason)
+        end()
+        break
+      }
+      return .messages(batch)
+    case let .end(id):
+      if active == id { end() }
+      return .messages([])
+    }
+  }
+
+  public var isActive: Bool { active != nil }
+
+  private func receive(_ event: LiveDownlink) {
+    if case .audio = event, ContinuousClock.now < quietUntil { return }
+    if pending.count >= 32 {
+      if let index = pending.firstIndex(where: { if case .audio = $0 { true } else { false } }) {
+        pending.remove(at: index)
+      } else { pending.removeFirst() }
+    }
+    pending.append(event)
+  }
+
+  private func armExpiry(_ duration: Duration) {
+    expiry?.cancel()
+    expiry = Task { [weak self] in
+      do { try await Task.sleep(for: duration) } catch { return }
+      self?.end()
+    }
+  }
+
+  public func end() {
+    expiry?.cancel()
+    expiry = nil
+    let wasActive = active != nil
+    channel?.send(.close)
+    channel = nil
+    active = nil
+    pending.removeAll()
+    quietUntil = .now
+    if wasActive, activeIsLocked { routes.lockedEnded(lockedProblem) }
+    activeIsLocked = false
+    lockedProblem = nil
+  }
+}

@@ -1,0 +1,145 @@
+import Foundation
+import Testing
+import SWCLiveAudio
+import SWCSync
+import SWCWatchCore
+import SWCWire
+@testable import SWCVoice
+
+/// A relay channel that records which login opened it and what was sent.
+@MainActor final class FakeLiveChannel: LiveRelayChannel {
+  let login: String
+  var sent: [LiveUplink] = []
+  var openError: Error?
+  var onMessage: (@MainActor (LiveDownlink) -> Void)?
+  init(login: String) { self.login = login }
+  func open(_ request: LiveSessionRequest, onMessage: @escaping @MainActor (LiveDownlink) -> Void) async throws -> LiveSessionInfo {
+    if let openError { throw openError }
+    #expect(request.surface == .watch)
+    self.onMessage = onMessage
+    return LiveSessionInfo(sessionId: "live-\(login)", secondsLeft: 1200)
+  }
+  func send(_ message: LiveUplink) { sent.append(message) }
+  func cancel() {}
+}
+
+/// Watch Live with the iPhone locked or unlocked (1702 AC-07): the voice-only
+/// login only when the owner turned Talk while locked on, never the full
+/// session while locked, and never an unlocked session carried into the lock.
+@MainActor @Suite struct WatchLiveRelayTests {
+  final class World {
+    var locked = false
+    var enabled = true
+    var hasLogin = true
+    var hasPersi = true
+    var opened: [FakeLiveChannel] = []
+    var released: [LiveUnavailable?] = []
+    var openError: Error?
+    let full = FakeVoiceRpc()
+    let voice = FakeVoiceRpc()
+  }
+
+  func make() -> (WatchLiveRelay, World) {
+    let world = World()
+    let relay = WatchLiveRelay(
+      routes: .init(
+        isLocked: { world.locked },
+        full: { world.hasPersi ? world.full : nil },
+        lockedEnabled: { world.enabled },
+        locked: { world.hasLogin ? world.voice : nil },
+        lockedEnded: { world.released.append($0) }
+      ),
+      makeChannel: { rpc in
+        let channel = FakeLiveChannel(login: rpc === world.voice ? "voice" : "full")
+        channel.openError = world.openError
+        world.opened.append(channel)
+        return channel
+      }
+    )
+    return (relay, world)
+  }
+
+  func started(_ answer: WatchLiveAnswer) -> String? {
+    if case let .started(info) = answer { return info.sessionId }
+    return nil
+  }
+
+  func failed(_ answer: WatchLiveAnswer) -> LiveUnavailable? {
+    if case let .failed(problem) = answer { return problem }
+    return nil
+  }
+
+  @Test func unlockedUsesTheFullSession() async {
+    let (relay, world) = make()
+    #expect(started(await relay.handle(.start(UUID(), locale: "en_US"))) == "live-full")
+    #expect(world.opened.map(\.login) == ["full"])
+  }
+
+  @Test func lockedWithTalkWhileLockedUsesOnlyTheVoiceLogin() async {
+    let (relay, world) = make()
+    world.locked = true
+    let id = UUID()
+    #expect(started(await relay.handle(.start(id, locale: "en_US"))) == "live-voice")
+    #expect(world.opened.map(\.login) == ["voice"], "Never the full session while locked")
+    _ = await relay.handle(.end(id))
+    #expect(world.opened[0].sent.last == .close)
+    #expect(world.released.count == 1 && world.released[0] == nil, "The voice connection is let go once")
+  }
+
+  @Test func lockedWithTheSwitchOffOnThisIPhoneAsksToUnlock() async {
+    let (relay, world) = make()
+    world.locked = true
+    world.enabled = false
+    #expect(failed(await relay.handle(.start(UUID(), locale: "en_US"))) == .needsUnlock)
+    #expect(world.opened.isEmpty && world.released.isEmpty)
+  }
+
+  @Test func lockedWithNoSavedLoginAsksToUnlockAndNeverFallsBackToTheFullSession() async {
+    let (relay, world) = make()
+    world.locked = true
+    world.hasLogin = false
+    #expect(failed(await relay.handle(.start(UUID(), locale: "en_US"))) == .needsUnlock)
+    #expect(world.opened.isEmpty)
+  }
+
+  @Test func theMachinesRefusalsReachTheWatchAndRefusedLoginsAreDropped() async {
+    for problem in [LiveUnavailable.notSetUp, .spendLimit, .lockedOff, .needsUnlock, .unreachable] {
+      let (relay, world) = make()
+      world.locked = true
+      world.openError = problem
+      #expect(failed(await relay.handle(.start(UUID(), locale: "en_US"))) == problem)
+      #expect(world.released.count == 1 && world.released[0] == problem, "\(problem)")
+      #expect(!relay.isActive)
+    }
+  }
+
+  @Test func anUnlockedSessionEndsWhenTheIPhoneLocksAndAFreshOneIsLimited() async {
+    let (relay, world) = make()
+    let first = UUID()
+    _ = await relay.handle(.start(first, locale: "en_US"))
+    world.locked = true
+    #expect(failed(await relay.handle(.exchange(first, [.interrupt]))) == .needsUnlock)
+    #expect(world.opened[0].sent == [.close], "Nothing more goes over the full session once locked")
+    #expect(world.released.isEmpty, "The full session is not the voice login")
+    #expect(started(await relay.handle(.start(UUID(), locale: "en_US"))) == "live-voice")
+    #expect(world.opened.map(\.login) == ["full", "voice"])
+  }
+
+  @Test func aLockedSessionEndedByTheMachineReleasesWithItsReason() async {
+    let (relay, world) = make()
+    world.locked = true
+    let id = UUID()
+    _ = await relay.handle(.start(id, locale: "en_US"))
+    world.opened[0].onMessage?(.ended(reason: "lockedOff"))
+    let answer = await relay.handle(.exchange(id, []))
+    if case let .messages(batch) = answer { #expect(batch == [.ended(reason: "lockedOff")]) } else { Issue.record("expected messages") }
+    #expect(world.released.count == 1 && world.released[0] == .lockedOff)
+    #expect(!relay.isActive)
+  }
+
+  @Test func unlockedWithoutPersiIsUnreachable() async {
+    let (relay, world) = make()
+    world.hasPersi = false
+    #expect(failed(await relay.handle(.start(UUID(), locale: "en_US"))) == .unreachable)
+  }
+}
