@@ -36,6 +36,7 @@ import {
   assertPersonalThreadReadable,
 } from "../../threadAccess.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
+import { callerReadableProjectIds } from "../../callerProjects.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { isProjectActionRequestId } from "../../../project/projectActionRequestId.ts";
@@ -48,6 +49,7 @@ import {
   assertProjectReadable,
   projectReachable,
   refuseGrantRoutineChange,
+  type WorkGrantContext,
   workGrantOf,
 } from "../../workGrantAccess.ts";
 import { refuseOthersRoutine } from "../../routineOwnership.ts";
@@ -178,6 +180,20 @@ function deliveryReporter(scope: McpInvocationContext.McpInvocationScope): strin
   return reporter.length <= 500 ? reporter : reporter.slice(0, 500);
 }
 
+/**
+ * The projects a search may read for this caller: the rows of
+ * studio_project_list. Fails closed: without the project list, nothing.
+ */
+const readableProjectIds = Effect.fn("mcp.thread.readableProjectIds")(function* (
+  ownProjectId: ProjectId | undefined,
+  work: WorkGrantContext | undefined,
+) {
+  const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
+  if (Option.isNone(projects)) return [];
+  const snapshot = yield* projects.value.snapshot.pipe(Effect.mapError(unavailable));
+  return callerReadableProjectIds(snapshot.projects, ownProjectId, work);
+});
+
 export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   run_scheduled_task_now: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
@@ -234,10 +250,11 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   studio_thread_search: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const context = yield* readCaller();
-      const { projectId: requested, ...query } = input;
+      const { projectId: requested, allProjects, ...query } = input;
       // Like the other project tools, an omitted project means the caller's own; a client
-      // outside a thread searches every project.
-      const projectId = requested ?? context.caller?.projectId;
+      // outside a thread searches every project. allProjects asks for every project the
+      // caller may list (studio_project_list), never more.
+      const projectId = requested ?? (allProjects === true ? undefined : context.caller?.projectId);
       const isRemoteCoordinator = context.scope.client?.principal?.kind === "coordinator";
       if (projectId !== undefined) {
         yield* assertPersonalThreadReadable(
@@ -250,12 +267,25 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         projectId === undefined
           ? yield* workGrantOf(context)
           : yield* assertProjectReadable(context, projectId);
+      // The permitted projects go into the search itself, before its limits, so
+      // matches in other projects cannot crowd them out. Only this machine's own
+      // client outside a thread, with no grant, searches without a project list.
+      const projectIds =
+        projectId !== undefined
+          ? [projectId]
+          : work === undefined && !isRemoteCoordinator && context.caller === undefined
+            ? undefined
+            : yield* readableProjectIds(context.caller?.projectId, work);
       const threadSearch = yield* ThreadSearch.ThreadSearch;
-      const result = yield* threadSearch.search(query).pipe(Effect.mapError(unavailable));
+      const result = yield* threadSearch
+        .search(query, projectIds === undefined ? undefined : { projectIds })
+        .pipe(Effect.mapError(unavailable));
+      // The checks below repeat the scope as a second line of defence.
+      const allowedIds = projectIds === undefined ? undefined : new Set<string>(projectIds);
       const matches =
-        projectId === undefined
+        allowedIds === undefined
           ? result.matches
-          : result.matches.filter((match) => match.projectId === projectId);
+          : result.matches.filter((match) => allowedIds.has(match.projectId));
       // Another machine's work sees only the projects its grant covers, never a
       // personal assistant's.
       if (work === undefined) {

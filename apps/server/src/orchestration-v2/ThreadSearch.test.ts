@@ -323,6 +323,49 @@ it.layer(layerTest)("ThreadSearch", (it) => {
       assert.deepEqual(yield* ids("the one where we"), []);
     }),
   );
+  it.effect("applies a project scope before every limit", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.UTC(2026, 11, 7, 15));
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const search = yield* ThreadSearch.ThreadSearch;
+      const wanted = ProjectId.make("project:scope-wanted");
+      const busy = ProjectId.make("project:scope-busy");
+      yield* createProject(wanted);
+      yield* createProject(busy);
+      const on = (day: number) => DateTime.makeUnsafe(Date.UTC(2026, 11, day, 12));
+      const target = ThreadId.make("thread:scope-target");
+      const events: OrchestrationV2DomainEvent[] = [
+        thread(target, wanted),
+        message(target, "scope-target", "user", "Release notes for the desktop build", {
+          createdAt: on(1),
+        }),
+      ];
+      // Newer, equally good matches in another project: a global top-2 holds only these.
+      for (let index = 0; index < 4; index += 1) {
+        const id = ThreadId.make(`thread:scope-busy-${index}`);
+        events.push(
+          thread(id, busy),
+          message(id, `scope-busy-${index}`, "user", "Release notes for the desktop build", {
+            createdAt: on(2 + index),
+          }),
+        );
+      }
+      yield* Effect.forEach(events, projections.apply, { discard: true });
+      const ids = (query: string, projectIds?: ReadonlyArray<ProjectId>) =>
+        search
+          .search({ query, limit: 2 }, projectIds === undefined ? undefined : { projectIds })
+          .pipe(Effect.map((result) => result.matches.map((match) => match.threadId)));
+
+      // Unscoped, the busy project fills the limit.
+      assert.notInclude(yield* ids("release notes"), target);
+      // Scoped, each path finds the target: exact, meaning, and time only.
+      assert.deepEqual(yield* ids("release notes", [wanted]), [target]);
+      assert.deepEqual(yield* ids("the desktop notes we released", [wanted]), [target]);
+      assert.deepEqual(yield* ids("what did I do last week", [wanted]), [target]);
+      // An empty scope finds nothing.
+      assert.deepEqual(yield* ids("release notes", []), []);
+    }),
+  );
 });
 
 it.layer(

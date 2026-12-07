@@ -174,6 +174,14 @@ it.effect(
     const baseServices = Layer.mergeAll(
       NodeCrypto.layer,
       Layer.mock(ProjectService.ProjectService)({
+        snapshot: Effect.succeed({
+          projects: ["aide", "code"].map((id) => ({
+            id: ProjectId.make(id),
+            deletedAt: null,
+            workspaceSettings: { kind: id === "aide" ? "personal" : "code" },
+          })),
+          updatedAt: "2026-11-23T00:00:00.000Z",
+        } as never),
         getById: (id) =>
           Effect.succeed(
             Option.some({

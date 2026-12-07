@@ -37,7 +37,12 @@ export class ThreadSearchError extends Schema.TaggedError<ThreadSearchError>()(
   }
 }
 
-const SearchRequest = Schema.Struct({ pattern: Schema.String, limit: Schema.Int });
+const ProjectScope = Schema.NullOr(Schema.Array(ProjectId));
+const SearchRequest = Schema.Struct({
+  pattern: Schema.String,
+  limit: Schema.Int,
+  projectIds: ProjectScope,
+});
 const SearchRow = Schema.Struct({
   threadId: ThreadId,
   projectId: ProjectId,
@@ -47,6 +52,7 @@ const SearchRow = Schema.Struct({
 });
 
 const MeaningRequest = Schema.Struct({
+  projectIds: ProjectScope,
   variantsPerTerm: Schema.Array(Schema.Array(Schema.String)),
   windowFromIso: Schema.NullOr(Schema.String),
   windowToIso: Schema.NullOr(Schema.String),
@@ -192,11 +198,22 @@ export function rankMeaningCandidates(
  * see shared/meaningfulSearch) matched across a thread's title and messages,
  * with threads active in a spoken time window ("last week") ranked higher.
  */
+/** Where a search may look. Omitted: every active project on this machine. */
+export interface ThreadSearchScope {
+  /**
+   * Only threads of these projects. Applied in SQL before every limit (exact
+   * rows, meaning candidates, time-only rows), so matches elsewhere never use
+   * up the results. Empty finds nothing.
+   */
+  readonly projectIds?: ReadonlyArray<ProjectId>;
+}
+
 export class ThreadSearch extends Context.Service<
   ThreadSearch,
   {
     readonly search: (
       input: OrchestrationSearchThreadsInput,
+      scope?: ThreadSearchScope,
     ) => Effect.Effect<OrchestrationSearchThreadsResult, ThreadSearchError>;
   }
 >()("specweave-studio/orchestration-v2/ThreadSearch") {}
@@ -210,13 +227,15 @@ export interface ThreadSearchOptions {
 export const makeWith = (options: ThreadSearchOptions = {}) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const inProjects = (projectIds: ReadonlyArray<ProjectId> | null) =>
+      projectIds === null ? sql`1 = 1` : sql`threads.project_id IN ${sql.in(projectIds)}`;
 
     // One best match per thread: user messages outrank assistant ones, then the
     // newest message wins. Threads order by match kind, then recency.
     const searchRows = SqlSchema.findAll({
       Request: SearchRequest,
       Result: SearchRow,
-      execute: ({ pattern, limit }) => sql`
+      execute: ({ pattern, limit, projectIds }) => sql`
       WITH candidate AS (
         SELECT
           threads.thread_id,
@@ -236,6 +255,7 @@ export const makeWith = (options: ThreadSearchOptions = {}) =>
           AND projects.deleted_at IS NULL
           AND messages.streaming = 0
           AND messages.role IN ('user', 'assistant')
+          AND ${inProjects(projectIds)}
           AND json_extract(messages.payload_json, '$.text') LIKE ${pattern} ESCAPE '!'
       ),
       ranked AS (
@@ -274,7 +294,7 @@ export const makeWith = (options: ThreadSearchOptions = {}) =>
     const meaningRows = SqlSchema.findAll({
       Request: MeaningRequest,
       Result: MeaningRow,
-      execute: ({ variantsPerTerm, windowFromIso, windowToIso, limit }) => {
+      execute: ({ projectIds, variantsPerTerm, windowFromIso, windowToIso, limit }) => {
         const termConditions = variantsPerTerm.map((variants) =>
           sql.or(
             variants.map(
@@ -324,6 +344,7 @@ export const makeWith = (options: ThreadSearchOptions = {}) =>
               AND projects.deleted_at IS NULL
               AND messages.streaming = 0
               AND messages.role IN ('user', 'assistant')
+              AND ${inProjects(projectIds)}
             LIMIT -1
           ) AS candidate
           LIMIT -1
@@ -342,11 +363,14 @@ export const makeWith = (options: ThreadSearchOptions = {}) =>
       });
 
     const search: ThreadSearch["Service"]["search"] = Effect.fn("ThreadSearch.search")(
-      function* (input) {
+      function* (input, scope) {
         const limit = input.limit ?? 50;
+        const projectIds = scope?.projectIds ?? null;
+        if (projectIds !== null && projectIds.length === 0) return { matches: [] };
         const rows = yield* searchRows({
           pattern: `%${escapeLikePattern(input.query)}%`,
           limit,
+          projectIds,
         }).pipe(Effect.mapError(toSearchError));
         const matches: Array<OrchestrationSearchThreadsResult["matches"][number]> = rows.map(
           (row) => ({
@@ -363,6 +387,7 @@ export const makeWith = (options: ThreadSearchOptions = {}) =>
         const timeWindow = spokenTimeWindow(input.query, yield* Clock.currentTimeMillis);
         if (terms.length === 0 && timeWindow === null) return { matches };
         const candidates = yield* meaningRows({
+          projectIds,
           variantsPerTerm: terms.map(searchTermVariants),
           windowFromIso: timeWindow === null ? null : isoFromMs(timeWindow.fromMs),
           windowToIso: timeWindow === null ? null : isoFromMs(timeWindow.toMs),
