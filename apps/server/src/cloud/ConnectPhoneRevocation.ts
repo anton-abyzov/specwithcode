@@ -26,6 +26,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import { HttpClient } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
@@ -60,6 +61,64 @@ export const CLIENT_KEY_REVOCATION_REPLAY_MARKER_PREFIXES = [
 ] as const;
 
 const RELAY_REQUEST_TIMEOUT = "10 seconds";
+
+/**
+ * Phone keys this machine revoked but the relay has not yet removed from the
+ * account (1690): a small outbox in the secret store, so the account-wide
+ * removal outlives a relay outage and a restart. A JSON array of thumbprints.
+ */
+export const PENDING_PHONE_REMOVALS_SECRET = "connect-pending-phone-removals";
+const PENDING_REMOVAL_RETRY = Schedule.exponential("5 seconds");
+const PENDING_REMOVAL_RETRIES = 6;
+
+/** What the relay did with a phone key. */
+type RelayPhoneRemoval = "removed" | "not-a-phone" | "not-linked" | "failed";
+
+/**
+ * How far a revoke reached beyond this machine: removed from the account,
+ * pending in this machine's outbox (retried until the relay records it), or
+ * nothing to do (not a phone, or this machine is not linked).
+ */
+type AccountWideRemoval = "removed" | "pending" | "none";
+
+const decodePendingRemovals = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
+
+const readPendingRemovals = (secrets: ServerSecretStore.ServerSecretStore["Service"]) =>
+  secrets
+    .get(PENDING_PHONE_REMOVALS_SECRET)
+    .pipe(
+      Effect.map((stored) =>
+        Option.isNone(stored)
+          ? []
+          : Option.getOrElse(
+              decodePendingRemovals(new TextDecoder().decode(stored.value)),
+              (): ReadonlyArray<string> => [],
+            ),
+      ),
+    );
+
+const writePendingRemovals = (
+  secrets: ServerSecretStore.ServerSecretStore["Service"],
+  keys: ReadonlyArray<string>,
+) =>
+  keys.length === 0
+    ? secrets.remove(PENDING_PHONE_REMOVALS_SECRET)
+    : secrets.set(PENDING_PHONE_REMOVALS_SECRET, new TextEncoder().encode(JSON.stringify(keys)));
+
+/**
+ * Keeps a phone's account-wide removal for the service to retry, for the CLI
+ * while no server runs. The service sends it at its next start.
+ */
+export const keepPendingPhoneRemoval = (proofKeyThumbprint: string) =>
+  Effect.gen(function* () {
+    const secrets = yield* ServerSecretStore.ServerSecretStore;
+    const keys = yield* readPendingRemovals(secrets);
+    if (!keys.includes(proofKeyThumbprint)) {
+      yield* writePendingRemovals(secrets, [...keys, proofKeyThumbprint]);
+    }
+  });
 /** How often a running environment re-checks the account for removed phones. */
 export const REMOVED_CLIENT_KEYS_CATCH_UP_INTERVAL = "10 minutes";
 /**
@@ -111,10 +170,14 @@ export class ConnectPhoneRevocation extends Context.Service<
     /**
      * Removes the owner's phone holding this key from their account. Any
      * Connect client's key may be sent: the relay acts only on a phone's and
-     * answers false for another client, such as a browser. Best effort: false,
-     * with a warning logged, when unlinked or the relay fails.
+     * answers "none" for another client, such as a browser, or when this
+     * machine is not linked. When the relay cannot be reached the key goes to
+     * this machine's outbox and the answer is "pending": it is retried with
+     * backoff, at every start and every catch-up, until the relay records it.
      */
-    readonly removeAtRelay: (proofKeyThumbprint: string) => Effect.Effect<boolean>;
+    readonly removeAtRelay: (proofKeyThumbprint: string) => Effect.Effect<AccountWideRemoval>;
+    /** Sends the outbox's pending removals again; answers how many are still pending. */
+    readonly retryPendingRemovals: () => Effect.Effect<number>;
     /**
      * Ends the local sessions of phones removed from the account, for removals
      * made while this environment was offline or missed the relay's order. Best
@@ -229,12 +292,74 @@ const make = Effect.gen(function* () {
       Effect.provideService(HttpClient.HttpClient, httpClient),
     );
 
-  const removeAtRelay = (proofKeyThumbprint: string) =>
+  const removeOnce = (proofKeyThumbprint: string) =>
     environment.getEnvironmentId.pipe(
       Effect.flatMap((environmentId) => removeClientKeyAtRelay(proofKeyThumbprint, environmentId)),
       Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
       Effect.provideService(HttpClient.HttpClient, httpClient),
     );
+
+  // The outbox: one read-modify-write at a time.
+  const outbox = yield* Semaphore.make(1);
+  const readPending = readPendingRemovals(secrets);
+  const writePending = (keys: ReadonlyArray<string>) => writePendingRemovals(secrets, keys);
+  const changePending = (change: (keys: ReadonlyArray<string>) => ReadonlyArray<string>) =>
+    outbox.withPermits(1)(Effect.flatMap(readPending, (keys) => writePending(change(keys))));
+
+  const retryPendingRemovals = () =>
+    Effect.gen(function* () {
+      const pending = yield* readPending;
+      let left = 0;
+      for (const key of pending) {
+        if ((yield* removeOnce(key)) === "failed") {
+          left += 1;
+          continue;
+        }
+        yield* changePending((keys) => keys.filter((kept) => kept !== key));
+      }
+      if (pending.length > left) {
+        yield* Effect.logInfo(
+          "Removed phones from the SpecWithCode Connect account after a retry",
+          {
+            removed: pending.length - left,
+          },
+        );
+      }
+      return left;
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not read the pending phone removals", { cause }).pipe(
+          Effect.as(0),
+        ),
+      ),
+    );
+
+  /** Retries soon after a failure; the start and the catch-up keep trying after that. */
+  const retrySoon = retryPendingRemovals().pipe(
+    Effect.flatMap((left) => (left > 0 ? Effect.fail("pending" as const) : Effect.void)),
+    Effect.retry({ schedule: PENDING_REMOVAL_RETRY, times: PENDING_REMOVAL_RETRIES }),
+    Effect.ignore,
+  );
+
+  const removeAtRelay = (proofKeyThumbprint: string) =>
+    Effect.gen(function* () {
+      const result = yield* removeOnce(proofKeyThumbprint);
+      if (result === "removed") return "removed" as const;
+      if (result !== "failed") return "none" as const;
+      const kept = yield* changePending((keys) =>
+        keys.includes(proofKeyThumbprint) ? keys : [...keys, proofKeyThumbprint],
+      ).pipe(
+        Effect.as(true),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not keep the phone's removal to retry", { cause }).pipe(
+            Effect.as(false),
+          ),
+        ),
+      );
+      if (!kept) return "none" as const;
+      yield* Effect.forkIn(retrySoon, scope);
+      return "pending" as const;
+    });
 
   const pullRemovedClientKeys = Effect.fn("environment.cloud.pullRemovedClientKeys")(function* () {
     const result = yield* withRelay((client, environmentId) =>
@@ -272,6 +397,7 @@ const make = Effect.gen(function* () {
   return ConnectPhoneRevocation.of({
     revokeClientKeys,
     removeAtRelay,
+    retryPendingRemovals,
     syncRemovedClientKeys,
     requestSync,
   });
@@ -290,7 +416,7 @@ export const removeClientKeyAtRelay = Effect.fn("environment.cloud.removeClientK
       yield* Effect.logWarning(
         "Not linked to SpecWithCode Connect; the phone was revoked on this computer only",
       );
-      return false;
+      return "not-linked" as RelayPhoneRemoval;
     }
     const client = yield* makeRelayEnvironmentHttpClient(connection);
     const result = yield* client.server
@@ -299,14 +425,15 @@ export const removeClientKeyAtRelay = Effect.fn("environment.cloud.removeClientK
     if (!result.removed) {
       // Expected for a browser or another non-phone Connect client.
       yield* Effect.logDebug("SpecWithCode Connect has no phone with this key to remove");
+      return "not-a-phone" as RelayPhoneRemoval;
     }
-    return result.removed;
+    return "removed" as RelayPhoneRemoval;
   },
   Effect.catchCause((cause) =>
     Effect.logWarning(
-      "Could not remove the phone from the SpecWithCode Connect account; it was revoked on this computer only",
+      "Could not remove the phone from the SpecWithCode Connect account yet; it was revoked on this computer",
       { cause },
-    ).pipe(Effect.as(false)),
+    ).pipe(Effect.as("failed" as RelayPhoneRemoval)),
   ),
 );
 
@@ -328,14 +455,16 @@ export const layerStartupSync = Layer.effectDiscard(
     let tick = 0;
     const catchUp = Effect.gen(function* () {
       tick += 1;
+      yield* revocation.retryPendingRemovals();
       if (tick % CATCH_UP_TICKS_PER_SLOW_CHECK === 0 || (yield* voiceOn)) {
         yield* revocation.syncRemovedClientKeys();
       }
     });
     yield* forkParked(
       revocation
-        .syncRemovedClientKeys()
+        .retryPendingRemovals()
         .pipe(
+          Effect.andThen(revocation.syncRemovedClientKeys()),
           Effect.andThen(
             catchUp.pipe(Effect.delay(VOICE_REMOVED_CLIENT_KEYS_CATCH_UP_INTERVAL), Effect.forever),
           ),

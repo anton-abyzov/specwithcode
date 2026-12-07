@@ -837,9 +837,11 @@ it.effect("revoking a Connect phone ends its other sessions and removes it from 
       Layer.provide(
         Layer.mock(ConnectPhoneRevocation.ConnectPhoneRevocation)({
           // The relay being down, or answering that a key is not a phone's,
-          // never fails the local revoke; the service logs it.
+          // never fails the local revoke; the owner hears how far it reached.
           removeAtRelay: (proofKeyThumbprint) =>
-            Effect.sync(() => removedAtRelay.push(proofKeyThumbprint)).pipe(Effect.as(false)),
+            Effect.sync(() => removedAtRelay.push(proofKeyThumbprint)).pipe(
+              Effect.as(proofKeyThumbprint === "phone-key" ? "pending" : "none"),
+            ),
         }),
       ),
       Layer.provide(layerConfig),
@@ -872,13 +874,17 @@ it.effect("revoking a Connect phone ends its other sessions and removes it from 
             );
           const revokedPhone = await revoke(phoneSession.sessionId);
           expect(revokedPhone.status).toBe(200);
-          expect(await revokedPhone.json()).toEqual({ revoked: true });
+          // The relay was down: revoked here, the account-wide removal still pending.
+          expect(await revokedPhone.json()).toEqual({ revoked: true, accountWide: "pending" });
           expect(removedAtRelay).toEqual(["phone-key"]);
 
           // A browser over Connect is revoked here too; the relay decides it is
           // not a phone and removes nothing.
           const revokedConnectBrowser = await revoke(connectBrowser.sessionId);
-          expect(await revokedConnectBrowser.json()).toEqual({ revoked: true });
+          expect(await revokedConnectBrowser.json()).toEqual({
+            revoked: true,
+            accountWide: "none",
+          });
           expect(removedAtRelay).toEqual(["phone-key", "web-key"]);
 
           const revokedBrowser = await revoke(browser.sessionId);

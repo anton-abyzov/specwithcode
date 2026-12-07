@@ -20,7 +20,10 @@ import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 import { FetchHttpClient, type HttpClient } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
-import { removeClientKeyAtRelay } from "../cloud/ConnectPhoneRevocation.ts";
+import {
+  keepPendingPhoneRemoval,
+  removeClientKeyAtRelay,
+} from "../cloud/ConnectPhoneRevocation.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 
 import {
@@ -57,6 +60,16 @@ import {
  * store directly, which itself refuses if a service has started meanwhile.
  */
 type OfflineServices = Layer.Success<typeof EnvironmentAuth.layerRuntime>;
+
+/** How far a phone's revoke reached beyond this machine, in the CLI's words (1690). */
+const accountWideNote = (accountWide: "removed" | "pending" | "failed" | "none") =>
+  accountWide === "removed"
+    ? " The phone was also removed from your SpecWithCode Connect account."
+    : accountWide === "pending"
+      ? " Your SpecWithCode Connect account could not be reached yet; this machine retries it, and until then the phone keeps access on your other machines."
+      : accountWide === "failed"
+        ? " Your SpecWithCode Connect account could not be reached, so the phone keeps access on your other machines. Remove it again once you are online."
+        : "";
 
 const runWithEnvironmentAuth = <A, E, A2, E2>(
   flags: CliAuthLocationFlags,
@@ -387,9 +400,9 @@ const sessionRevokeCommand = Command.make("revoke", {
             OFFLINE_CLI_CALLER,
             flags.sessionId,
           );
-          const removedAtRelay =
+          const atRelay =
             connectProofKeyThumbprint === null
-              ? false
+              ? null
               : yield* ServerEnvironment.ServerEnvironmentIdentity.pipe(
                   Effect.flatMap((identity) => identity.getEnvironmentId),
                   Effect.flatMap((environmentId) =>
@@ -397,20 +410,33 @@ const sessionRevokeCommand = Command.make("revoke", {
                   ),
                   Effect.provide(FetchHttpClient.layer),
                 );
+          // The relay missed it: kept here for the service to send at its next start.
+          const accountWide =
+            atRelay === "removed"
+              ? "removed"
+              : atRelay === "failed" && connectProofKeyThumbprint !== null
+                ? yield* keepPendingPhoneRemoval(connectProofKeyThumbprint).pipe(
+                    Effect.as("pending" as const),
+                    Effect.orElseSucceed(() => "failed" as const),
+                  )
+                : "none";
           yield* Console.log(
             revoked
-              ? `Revoked session ${flags.sessionId}.${removedAtRelay ? " The phone was also removed from your SpecWithCode Connect account." : ""}\n`
+              ? `Revoked session ${flags.sessionId}.${accountWideNote(accountWide)}\n`
               : `No active session found for ${flags.sessionId}.\n`,
           );
         }),
       (access) =>
         Effect.gen(function* () {
-          const { revoked } = yield* callLive(access, "revoke the session", (client, headers) =>
-            client.auth.revokeClient({ headers, payload: { sessionId: flags.sessionId } }),
+          const { revoked, accountWide } = yield* callLive(
+            access,
+            "revoke the session",
+            (client, headers) =>
+              client.auth.revokeClient({ headers, payload: { sessionId: flags.sessionId } }),
           );
           yield* Console.log(
             revoked
-              ? `Revoked session ${flags.sessionId}.\n`
+              ? `Revoked session ${flags.sessionId}.${accountWideNote(accountWide ?? "none")}\n`
               : `No active session found for ${flags.sessionId}.\n`,
           );
         }),

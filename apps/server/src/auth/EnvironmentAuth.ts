@@ -1643,20 +1643,22 @@ export const make = Effect.gen(function* () {
       Option.isSome(binding) && binding.value.subject === "cloud-connect"
         ? binding.value.proofKeyThumbprint
         : null;
-    const revoked = yield* revokeSession(targetSessionId);
     if (connectProofKeyThumbprint === null) {
-      return { revoked, connectProofKeyThumbprint };
+      return { revoked: yield* revokeSession(targetSessionId), connectProofKeyThumbprint };
     }
-    const revokedWithKey = yield* revokeSessionsByProofKeyThumbprints([connectProofKeyThumbprint]);
     // Before the owner hears "removed": the relay never tells this machine about
-    // its own removal, so this Mac forgets the phone here, and a code minted for
-    // its key before now can no longer be spent (1690).
-    yield* bootstrapCredentials
-      .revokeByProofKey(connectProofKeyThumbprint)
-      .pipe(Effect.mapError((cause) => new ServerAuthPairingLinkRevocationError({ cause })));
+    // its own removal, so this Mac forgets the phone here (1690). Approval goes
+    // first: if that write fails nothing has changed and a retry is safe, and no
+    // step after it can leave an approved phone with its sessions gone.
     yield* deviceTrust
       .remove(ConnectDeviceTrust.deviceKeyOfThumbprint(connectProofKeyThumbprint))
       .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
+    // A code minted for its key before now can no longer be spent.
+    yield* bootstrapCredentials
+      .revokeByProofKey(connectProofKeyThumbprint)
+      .pipe(Effect.mapError((cause) => new ServerAuthPairingLinkRevocationError({ cause })));
+    const revoked = yield* revokeSession(targetSessionId);
+    const revokedWithKey = yield* revokeSessionsByProofKeyThumbprints([connectProofKeyThumbprint]);
     return { revoked: revoked || revokedWithKey > 0, connectProofKeyThumbprint };
   });
 
