@@ -26,9 +26,9 @@ public final class RelayLiveTransport: LiveVoiceTransport {
   }
 
   public func start(_ request: LiveSessionRequest) async throws -> LiveSessionInfo {
-    seq = 0
     do {
       let info = try await channel.open(request) { [weak self] message in self?.receive(message) }
+      seq = info.nextSeq
       open = true
       return info
     } catch let problem as LiveUnavailable {
