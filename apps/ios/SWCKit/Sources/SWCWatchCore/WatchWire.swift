@@ -72,9 +72,15 @@ public struct WatchSnapshot: Codable, Hashable, Sendable {
   /// The iPhone app is not signed in to SpecWithCode Connect. Optional so a
   /// watch and a phone on different versions still read each other.
   public var signedOut: Bool?
+  /// The live voices Persi can speak in, and the chosen one (1705). Nil from an
+  /// older iPhone or before its computer listed them.
+  public var voices: [WatchVoice]?
+  public var voiceId: String?
 
-  public init(machinesOnline: Int = 0, machinesTotal: Int = 0, isLoading: Bool = false, coordinators: [WatchCoordinator] = [], needsYou: [WatchThread] = [], recent: [WatchThread] = [], signedOut: Bool? = nil) {
+  public init(machinesOnline: Int = 0, machinesTotal: Int = 0, isLoading: Bool = false, coordinators: [WatchCoordinator] = [], needsYou: [WatchThread] = [], recent: [WatchThread] = [], signedOut: Bool? = nil, voices: [WatchVoice]? = nil, voiceId: String? = nil) {
     self.signedOut = signedOut
+    self.voices = voices
+    self.voiceId = voiceId
     self.machinesOnline = machinesOnline
     self.machinesTotal = machinesTotal
     self.isLoading = isLoading
@@ -98,6 +104,22 @@ public struct WatchSnapshot: Codable, Hashable, Sendable {
     if machinesOnline == 0 { return machinesTotal == 1 ? "Your computer is offline." : "Your computers are offline." }
     if coordinators.isEmpty { return "No project to talk to yet." }
     return nil
+  }
+}
+
+/// One live voice for the watch's picker (1705 AC-05).
+public struct WatchVoice: Codable, Hashable, Sendable, Identifiable {
+  public var id: String
+  public var name: String
+  /// "ElevenLabs" or "GPT-Live".
+  public var provider: String
+  public var detail: String?
+
+  public init(id: String, name: String, provider: String, detail: String? = nil) {
+    self.id = id
+    self.name = String(name.prefix(WatchLimits.title))
+    self.provider = provider
+    self.detail = detail.map { String($0.prefix(60)) }
   }
 }
 
@@ -207,6 +229,8 @@ public enum WatchCommand: Codable, Hashable, Sendable {
   /// A few seconds of recorded speech for the iPhone to turn into words.
   /// `language` is a locale such as "ru-RU"; nil follows the iPhone.
   case transcribe(audio: Data, language: String?)
+  /// Persi's live voice for this iPhone and watch; nil is the computer's default (1705).
+  case chooseVoice(String?)
 }
 
 /// The answer to one command.
@@ -272,6 +296,8 @@ public enum WatchLimits {
   public static let said = 2_000
   public static let listRows = 12
   public static let coordinators = 8
+  /// Live voices offered on the watch.
+  public static let voices = 60
 }
 
 public enum WatchText {

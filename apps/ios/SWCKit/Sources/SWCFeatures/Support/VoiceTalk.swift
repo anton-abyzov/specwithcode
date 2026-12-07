@@ -172,7 +172,11 @@ public final class VoiceTalk {
       self.liveEnded(problem, model: model, locked: locked)
     }
     do {
-      _ = try await turn.start(LiveSessionRequest(turnId: UUID().uuidString.lowercased(), locale: Locale.current.identifier, surface: surface))
+      let request = LiveSessionRequest(
+        turnId: UUID().uuidString.lowercased(), locale: Locale.current.identifier,
+        surface: surface, voice: settings.liveVoiceId
+      )
+      _ = try await turn.start(request)
     } catch let reason as LiveUnavailable {
       return reason
     } catch {

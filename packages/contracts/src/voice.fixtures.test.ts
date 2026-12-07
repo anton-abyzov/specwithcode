@@ -40,10 +40,13 @@ import liveStartErrorMonthlyCap from "./voice.fixtures/live-start.error.monthly-
 import liveStartErrorNoLiveKey from "./voice.fixtures/live-start.error.no-live-key.json" with { type: "json" };
 import liveStartRequest from "./voice.fixtures/live-start.request.json" with { type: "json" };
 import liveStartResult from "./voice.fixtures/live-start.result.json" with { type: "json" };
+import liveStartRequestVoice from "./voice.fixtures/live-start.request.voice.json" with { type: "json" };
+import liveStartResultVoice from "./voice.fixtures/live-start.result.voice.json" with { type: "json" };
 import liveStreamRequest from "./voice.fixtures/live-stream.request.json" with { type: "json" };
 import replyRequest from "./voice.fixtures/reply.request.json" with { type: "json" };
 import replyResult from "./voice.fixtures/reply.result.json" with { type: "json" };
 import statusResult from "./voice.fixtures/status.result.json" with { type: "json" };
+import statusResultVoices from "./voice.fixtures/status.result.voices.json" with { type: "json" };
 import uplinkAudio from "./voice.fixtures/uplink.audio.json" with { type: "json" };
 import uplinkClose from "./voice.fixtures/uplink.close.json" with { type: "json" };
 import uplinkInterrupt from "./voice.fixtures/uplink.interrupt.json" with { type: "json" };
@@ -66,10 +69,13 @@ const fixtures: ReadonlyArray<readonly [string, Schema.Top, unknown]> = [
   ["live-start.error.no-live-key.json", VoiceConverseError, liveStartErrorNoLiveKey],
   ["live-start.request.json", VoiceLiveStartInput, liveStartRequest],
   ["live-start.result.json", VoiceLiveStartResult, liveStartResult],
+  ["live-start.request.voice.json", VoiceLiveStartInput, liveStartRequestVoice],
+  ["live-start.result.voice.json", VoiceLiveStartResult, liveStartResultVoice],
   ["live-stream.request.json", VoiceLiveStreamInput, liveStreamRequest],
   ["reply.request.json", VoiceReplyInput, replyRequest],
   ["reply.result.json", VoiceReplyResult, replyResult],
   ["status.result.json", VoiceStatus, statusResult],
+  ["status.result.voices.json", VoiceStatus, statusResultVoices],
   ["uplink.audio.json", VoiceLiveUplink, uplinkAudio],
   ["uplink.close.json", VoiceLiveUplink, uplinkClose],
   ["uplink.interrupt.json", VoiceLiveUplink, uplinkInterrupt],

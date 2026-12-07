@@ -45,6 +45,8 @@ final class WatchStore {
   private var connectionRevision = 0
   var session: WatchSessionModel?
   var showsSettings = false
+  /// Settings > Persi's voice is open.
+  var showsVoices = false
   let settings: WatchSettings
 
   @ObservationIgnored private let link: any PhoneLinking
@@ -67,6 +69,17 @@ final class WatchStore {
   static let replyLooks = 30
 
   func findThreads(_ query: String) async -> WatchReply { await link.send(.findThreads(query)) }
+
+  /// Why the last voice change did not take, for Settings.
+  var voiceProblem: String?
+
+  /// Persi's live voice, kept on the iPhone for both (1705 AC-05).
+  func chooseVoice(_ id: String?) async {
+    voiceProblem = nil
+    let reply = await link.send(.chooseVoice(id))
+    if let fresh = reply.snapshot { took(fresh) }
+    if !reply.ok { voiceProblem = reply.message ?? PhoneLinkCopy.looking }
+  }
 
   init(link: any PhoneLinking, speaker: any Speaking, settings: WatchSettings, recorder: any VoiceRecording = NoRecorder(), listensByItself: Bool = true, isStill: Bool = false) {
     self.recorder = recorder

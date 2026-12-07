@@ -37,6 +37,7 @@ public final class WatchLiveRelay {
     }
   }
 
+  private let selectedVoice: () -> String?
   private let routes: Routes
   private let makeChannel: (any VoiceRpc) -> any LiveRelayChannel
   private var active: UUID?
@@ -51,7 +52,8 @@ public final class WatchLiveRelay {
   /// The session iOS suspended, reported once on its next exchange.
   private var suspended: UUID?
 
-  public init(routes: Routes, makeChannel: @escaping (any VoiceRpc) -> any LiveRelayChannel = { RpcLiveRelayChannel(rpc: $0) }) {
+  public init(routes: Routes, selectedVoice: @escaping () -> String?, makeChannel: @escaping (any VoiceRpc) -> any LiveRelayChannel = { RpcLiveRelayChannel(rpc: $0) }) {
+    self.selectedVoice = selectedVoice
     self.routes = routes
     self.makeChannel = makeChannel
   }
@@ -81,7 +83,8 @@ public final class WatchLiveRelay {
       channel = relay
       armExpiry(.seconds(30))
       do {
-        let info = try await relay.open(.init(turnId: id.uuidString, locale: locale, surface: .watch)) { [weak self] event in
+        let request = LiveSessionRequest(turnId: id.uuidString, locale: locale, surface: .watch, voice: selectedVoice())
+        let info = try await relay.open(request) { [weak self] event in
           guard self?.active == id else { return }
           self?.receive(event)
         }

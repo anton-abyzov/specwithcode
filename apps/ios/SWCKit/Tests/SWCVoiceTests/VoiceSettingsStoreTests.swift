@@ -1,5 +1,7 @@
 import Foundation
 import Testing
+import SWCWatchCore
+import SWCWire
 @testable import SWCVoice
 
 @MainActor @Suite struct VoiceSettingsStoreTests {
@@ -30,6 +32,20 @@ import Testing
   @Test func spendReadsInDollars() {
     #expect(VoiceSpend(usedCents: 120, limitCents: 1000).label == "$1.20 of $10.00 this month")
     #expect(VoiceSpend(usedCents: 5, limitCents: 1000).label == "$0.05 of $10.00 this month")
+  }
+
+  @Test func theWatchListKeepsEveryGPTLiveVoiceAndTheChoiceWithManyElevenLabsVoices() {
+    let settings = VoiceSettings(defaults: defaults())
+    let gpt = (0..<23).map { LiveVoice(id: "gpt:g\($0)", name: "G\($0)", provider: .gptLive) }
+    let eleven = (0..<80).map { LiveVoice(id: "elevenlabs:e\($0)", name: "E\($0)", provider: .elevenLabs) }
+    settings.apply(VoiceStatus(liveKeySaved: true, liveAvailable: true, lockedPhoneVoice: false, voices: gpt + eleven))
+    settings.liveVoiceId = "elevenlabs:e70"
+    let shown = settings.watchVoices
+    #expect(shown.choices.count == WatchLimits.voices)
+    #expect(shown.choices.filter { $0.provider == "GPT-Live" }.count == 23)
+    #expect(shown.choices.first?.id == "elevenlabs:e0")
+    #expect(shown.choices.contains { $0.id == "elevenlabs:e70" })
+    #expect(shown.chosen == "elevenlabs:e70")
   }
 
   @Test func theConsentLineNamesOpenAIAndTheOwnersKey() {

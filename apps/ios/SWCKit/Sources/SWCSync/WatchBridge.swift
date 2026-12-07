@@ -47,6 +47,13 @@ public final class WatchBridge {
     return (HeardText.hints + own).filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }.prefix(80).map(\.self)
   }
 
+  /// The live voices and the chosen one (1705); the app sets it from its voice settings.
+  public var voices: (() -> (choices: [WatchVoice], chosen: String?))?
+  /// Saves the watch's choice of live voice; nil is the computer's default.
+  public var chooseVoice: ((String?) -> Void)?
+  /// Asks the computer for its voices again; the snapshot follows when they change.
+  public var refreshVoices: (() async -> Void)?
+
   /// Called with each change worth sending to the watch.
   public var onPush: ((WatchPush) -> Void)?
   /// How long changes are gathered before one push.
@@ -77,7 +84,23 @@ public final class WatchBridge {
       return reply
     case .snapshot:
       dropChatIfGone()
+      if let refreshVoices {
+        let before = voices?().choices
+        Task { [weak self] in
+          await refreshVoices()
+          guard let self, self.voices?().choices != before else { return }
+          self.onPush?(.snapshot(self.snapshot()))
+        }
+      }
       return WatchReply(ok: true, snapshot: snapshot(), conversation: conversation())
+
+    case let .chooseVoice(id):
+      guard let chooseVoice else { return .refused("Update SpecWithCode on your iPhone to change the voice.") }
+      if let id, voices?().choices.contains(where: { $0.id == id }) != true {
+        return .refused("That voice is no longer offered.")
+      }
+      chooseVoice(id)
+      return WatchReply(ok: true, snapshot: snapshot())
 
     case let .open(target):
       guard let chat = chatTarget(target) else { return .refused(Self.goneMessage) }
@@ -293,7 +316,9 @@ public final class WatchBridge {
       coordinators: Array(coordinators.prefix(WatchLimits.coordinators)),
       needsYou: waiting.prefix(WatchLimits.listRows).map(Self.row),
       recent: recent.prefix(WatchLimits.listRows).map(Self.row),
-      signedOut: model.connect.map { !$0.isSignedIn }
+      signedOut: model.connect.map { !$0.isSignedIn },
+      voices: voices.map { Array($0().choices.prefix(WatchLimits.voices)) },
+      voiceId: voices?().chosen
     )
   }
 

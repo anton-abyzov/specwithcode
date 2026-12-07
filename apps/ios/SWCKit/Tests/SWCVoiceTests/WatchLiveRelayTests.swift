@@ -10,11 +10,13 @@ import SWCWire
 @MainActor final class FakeLiveChannel: LiveRelayChannel {
   let login: String
   var sent: [LiveUplink] = []
+  var request: LiveSessionRequest?
   var openError: Error?
   var onMessage: (@MainActor (LiveDownlink) -> Void)?
   init(login: String) { self.login = login }
   func open(_ request: LiveSessionRequest, onMessage: @escaping @MainActor (LiveDownlink) -> Void) async throws -> LiveSessionInfo {
     if let openError { throw openError }
+    self.request = request
     #expect(request.surface == .watch)
     self.onMessage = onMessage
     return LiveSessionInfo(sessionId: "live-\(login)", secondsLeft: 1200)
@@ -29,6 +31,7 @@ import SWCWire
 @MainActor @Suite struct WatchLiveRelayTests {
   final class World {
     var locked = false
+    var voiceId: String?
     var enabled = true
     var hasLogin = true
     var hasPersi = true
@@ -50,6 +53,7 @@ import SWCWire
         lockedReady: { world.readyCalls += 1; return world.hasLogin ? world.voice : nil },
         lockedEnded: { world.released.append($0) }
       ),
+      selectedVoice: { world.voiceId },
       makeChannel: { rpc in
         let channel = FakeLiveChannel(login: rpc === world.voice ? "voice" : "full")
         channel.openError = world.openError
@@ -74,6 +78,20 @@ import SWCWire
     let (relay, world) = make()
     #expect(started(await relay.handle(.start(UUID(), locale: "en_US"))) == "live-full")
     #expect(world.opened.map(\.login) == ["full"])
+    #expect(world.opened.first?.request?.voice == nil)
+  }
+
+  @Test func watchStartsWithTheCurrentlySelectedVoiceOnEitherLogin() async {
+    let (relay, world) = make()
+    for locked in [false, true] {
+      world.locked = locked
+      world.voiceId = locked ? "cedar" : "marin"
+      let id = UUID()
+      #expect(started(await relay.handle(.start(id, locale: "en_US"))) != nil)
+      #expect(world.opened.last?.request?.voice == world.voiceId)
+      #expect(world.opened.last?.request?.surface == .watch)
+      _ = await relay.handle(.end(id))
+    }
   }
 
   @Test func lockedWithTalkWhileLockedUsesOnlyTheVoiceLogin() async {

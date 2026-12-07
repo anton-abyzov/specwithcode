@@ -41,6 +41,10 @@ struct SpecWithCodeWatchApp: App {
       break
     case .settings:
       store.showsSettings = true
+    case .voices:
+      store.showsSettings = true
+      try? await Task.sleep(for: .milliseconds(400))
+      store.showsVoices = true
     case .ready:
       store.talk()
     case .listening:

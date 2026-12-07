@@ -68,11 +68,49 @@ public struct LiveSessionRequest: Codable, Hashable, Sendable {
   public var turnId: String
   public var locale: String?
   public var surface: VoiceSurface?
-  public init(turnId: String, locale: String? = nil, surface: VoiceSurface? = nil) {
+  /// A `LiveVoice.id` (1705); nil, unknown or not usable now is the computer's default.
+  public var voice: String?
+  public init(turnId: String, locale: String? = nil, surface: VoiceSurface? = nil, voice: String? = nil) {
     self.turnId = turnId
     self.locale = locale
     self.surface = surface
+    self.voice = voice
   }
+}
+
+/// A voice a live session can speak in (1705): `gpt:<name>` for GPT-Live's
+/// own voices, `elevenlabs:<id>` for a voice in the owner's ElevenLabs
+/// account, which the computer speaks GPT-Live's answers in.
+public struct LiveVoice: Codable, Hashable, Sendable, Identifiable {
+  public enum Provider: String, Codable, Hashable, Sendable {
+    case gptLive, elevenLabs
+  }
+
+  public var id: String
+  public var name: String
+  public var provider: Provider
+  public var description: String?
+
+  public init(id: String, name: String, provider: Provider, description: String? = nil) {
+    self.id = id
+    self.name = name
+    self.provider = provider
+    self.description = description
+  }
+
+  enum CodingKeys: String, CodingKey { case id, name, provider, description }
+
+  /// A provider this phone does not know yet reads as GPT-Live, never as a failure.
+  public init(from decoder: any Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    id = try c.decode(String.self, forKey: .id)
+    name = try c.decode(String.self, forKey: .name)
+    provider = (try? c.decode(Provider.self, forKey: .provider)) ?? .gptLive
+    description = try c.decodeIfPresent(String.self, forKey: .description)
+  }
+
+  /// The computer's default when nothing is chosen.
+  public static let defaultId = "gpt:marin"
 }
 
 /// `voice.liveStart`'s answer.
@@ -84,17 +122,20 @@ public struct LiveSessionInfo: Codable, Hashable, Sendable {
   public var endsAt: String?
   public var monthlySpentUsd: Double?
   public var monthlyCapUsd: Double?
+  /// The voice the session speaks in (1705); nil from an older computer.
+  public var voice: String?
 
-  public init(sessionId: String, secondsLeft: Int, nextSeq: Int = 0, endsAt: String? = nil, monthlySpentUsd: Double? = nil, monthlyCapUsd: Double? = nil) {
+  public init(sessionId: String, secondsLeft: Int, nextSeq: Int = 0, endsAt: String? = nil, monthlySpentUsd: Double? = nil, monthlyCapUsd: Double? = nil, voice: String? = nil) {
     self.sessionId = sessionId
     self.secondsLeft = secondsLeft
     self.nextSeq = nextSeq
     self.endsAt = endsAt
     self.monthlySpentUsd = monthlySpentUsd
     self.monthlyCapUsd = monthlyCapUsd
+    self.voice = voice
   }
 
-  enum CodingKeys: String, CodingKey { case sessionId, secondsLeft, nextSeq, endsAt, monthlySpentUsd, monthlyCapUsd }
+  enum CodingKeys: String, CodingKey { case sessionId, secondsLeft, nextSeq, endsAt, monthlySpentUsd, monthlyCapUsd, voice }
 
   public init(from decoder: any Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -104,6 +145,7 @@ public struct LiveSessionInfo: Codable, Hashable, Sendable {
     endsAt = try c.decodeIfPresent(String.self, forKey: .endsAt)
     monthlySpentUsd = try c.decodeIfPresent(Double.self, forKey: .monthlySpentUsd)
     monthlyCapUsd = try c.decodeIfPresent(Double.self, forKey: .monthlyCapUsd)
+    voice = try c.decodeIfPresent(String.self, forKey: .voice)
   }
 }
 
@@ -186,8 +228,10 @@ public struct VoiceStatus: Codable, Hashable, Sendable {
   public var lockedPhoneVoice: Bool
   /// ready, off, missing or not-started.
   public var percy: String
+  /// Voices a live session can use, GPT-Live's first (1705); nil from an older computer.
+  public var voices: [LiveVoice]?
 
-  public init(liveKeySaved: Bool, liveAvailable: Bool, unavailable: String? = nil, monthlySpentUsd: Double = 0, monthlyCapUsd: Double = 0, sessionLimitMinutes: Double = 0, lockedPhoneVoice: Bool, percy: String = "ready") {
+  public init(liveKeySaved: Bool, liveAvailable: Bool, unavailable: String? = nil, monthlySpentUsd: Double = 0, monthlyCapUsd: Double = 0, sessionLimitMinutes: Double = 0, lockedPhoneVoice: Bool, percy: String = "ready", voices: [LiveVoice]? = nil) {
     self.liveKeySaved = liveKeySaved
     self.liveAvailable = liveAvailable
     self.unavailable = unavailable
@@ -196,6 +240,7 @@ public struct VoiceStatus: Codable, Hashable, Sendable {
     self.sessionLimitMinutes = sessionLimitMinutes
     self.lockedPhoneVoice = lockedPhoneVoice
     self.percy = percy
+    self.voices = voices
   }
 
   /// A computer without the voice calls.

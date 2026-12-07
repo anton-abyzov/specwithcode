@@ -25,6 +25,7 @@ import type {
   VoiceLiveEndResult,
   VoiceLiveSendResult,
   VoiceLiveUplink,
+  VoiceLiveVoiceId,
   VoiceSurface,
 } from "@specweave-studio/contracts";
 import type * as Cause from "effect/Cause";
@@ -36,6 +37,7 @@ import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import type { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
@@ -46,6 +48,8 @@ import type {
   GptLiveServerEvent,
   GptLiveUsage,
 } from "./gptLivePort.ts";
+import { makeElevenLabsSpeaker, type ElevenLabsSpeaker } from "./elevenLabsSpeaker.ts";
+import { makeVoiceOut, type VoiceOut, type VoiceOutAction } from "./voiceOut.ts";
 import type { VoiceLiveBudgetShape, VoiceLiveReservation } from "./liveBudget.ts";
 import {
   initialLiveConversation,
@@ -97,6 +101,20 @@ const PERCY_NO_ANSWER_LINE = "Persi finished without an answer.";
 
 export type EndedBy = VoiceLiveEndResult["endedBy"];
 
+/** How often the ElevenLabs voice checks its deadlines. */
+const VOICE_TICK_MS = 250;
+
+/**
+ * ElevenLabs speaking GPT-Live's answers (1705 AC-03): the speaker, and
+ * `voice`, which decides what reaches the phone and when (`voiceOut.ts`).
+ * `lock` keeps each step, a state change and its actions, whole.
+ */
+export interface ElevenLabsVoiceOut {
+  readonly speaker: ElevenLabsSpeaker;
+  readonly voice: VoiceOut;
+  readonly lock: Semaphore.Semaphore;
+}
+
 /** The conversation's inputs, plus the socket's end, kept in the same order. */
 type LoopInput = LiveConversationInput | { readonly type: "socket-ended" };
 
@@ -117,12 +135,22 @@ interface Relay {
   lockedPhone: boolean;
   /** Ends the session now, socket dropped, without waiting for OpenAI; set once it runs. */
   stop: ((by: EndedBy) => Effect.Effect<void>) | null;
+  /** Set while ElevenLabs speaks the answers (1705). */
+  voiceOut: ElevenLabsVoiceOut | null;
 }
 
 export interface LiveSession {
   readonly device: string;
   readonly sessionId: string;
   readonly turnId: string;
+  /** The voice the session speaks in (1705), as `VoiceLiveStartResult.voice`. */
+  readonly voice: VoiceLiveVoiceId;
+  /** Set when ElevenLabs speaks the answers; the key stays in this process. */
+  readonly elevenLabs: {
+    readonly apiKey: string;
+    readonly voiceId: string;
+    readonly request?: typeof fetch;
+  } | null;
   readonly startedAt: number;
   readonly grantedSeconds: number;
   readonly monthlySpentUsd: number;
@@ -155,6 +183,8 @@ export interface LiveSessionDeps {
 export const makeLiveSession = (input: {
   readonly device: string;
   readonly turnId: string;
+  readonly voice?: VoiceLiveVoiceId;
+  readonly elevenLabs?: LiveSession["elevenLabs"];
   readonly startedAt: number;
   readonly reservation: VoiceLiveReservation;
   readonly scope: Scope.Closeable;
@@ -167,6 +197,8 @@ export const makeLiveSession = (input: {
       device: input.device,
       sessionId: input.connection.sessionId,
       turnId: input.turnId,
+      voice: input.voice ?? "gpt:marin",
+      elevenLabs: input.elevenLabs ?? null,
       startedAt: input.startedAt,
       grantedSeconds: input.reservation.grantedSeconds,
       monthlySpentUsd: input.reservation.monthlySpentUsd,
@@ -188,6 +220,7 @@ export const makeLiveSession = (input: {
         finished: false,
         lockedPhone: false,
         stop: null,
+        voiceOut: null,
       },
       scope: input.scope,
       connection: input.connection,
@@ -220,10 +253,12 @@ export const stopLiveSession = (session: LiveSession, by: EndedBy) =>
   });
 
 /** Answer audio for the phone. Dropped while nobody listens or a slow phone is far behind. */
+/** True when any of it went to the phone. */
 const offerAnswerAudio = (session: LiveSession, base64: string) =>
   Effect.gen(function* () {
     const relay = session.relay;
-    if (relay.finished) return;
+    let sent = false;
+    if (relay.finished) return sent;
     for (const piece of downlinkPieces(base64)) {
       const at = yield* Clock.currentTimeMillis;
       const step = onAnswerAudio(relay.downlink, piece.length, at);
@@ -234,7 +269,47 @@ const offerAnswerAudio = (session: LiveSession, base64: string) =>
       if (!relay.attached || relay.queuedAudioMs + ms > MAX_QUEUED_AUDIO_MS) continue;
       relay.queuedAudioMs += ms;
       yield* Queue.offer(session.downlink, { audio: { pcm: toBase64(piece) } });
+      sent = true;
     }
+    return sent;
+  });
+
+/** One step of the ElevenLabs voice: a state change, then its actions in order. */
+const stepVoiceOut = (
+  session: LiveSession,
+  step: (voice: VoiceOut) => ReadonlyArray<VoiceOutAction>,
+) =>
+  Effect.gen(function* () {
+    const out = session.relay.voiceOut;
+    if (out === null) return;
+    yield* out.lock.withPermits(1)(
+      Effect.gen(function* () {
+        const actions = [...step(out.voice)];
+        for (let index = 0; index < actions.length; index += 1) {
+          const action = actions[index]!;
+          switch (action.type) {
+            case "play": {
+              const sent = yield* offerAnswerAudio(session, action.pcm);
+              // ElevenLabs audio counts once the phone has it, not when it was dropped.
+              if (sent && action.heard !== undefined)
+                actions.push(...out.voice.elHeard(action.heard));
+              break;
+            }
+            case "speak":
+              out.speaker.push(action.text, action.answer);
+              break;
+            case "cancel":
+              out.speaker.cancel();
+              break;
+            case "stop":
+              // GPT-Live's voice from here on; the reason never carries provider text.
+              out.speaker.close();
+              yield* Effect.logWarning("voice.live.elevenlabs.failed", { reason: action.reason });
+              break;
+          }
+        }
+      }),
+    );
   });
 
 /** Drops queued answer audio and keeps everything else, in order. */
@@ -273,6 +348,7 @@ export const receiveUplink = (
         const at = yield* Clock.currentTimeMillis;
         relay.downlink = onInterrupt(relay.downlink, at);
         relay.lastActivityAt = at;
+        yield* stepVoiceOut(session, (voice) => voice.personSpoke());
         yield* dropQueuedAudio(session);
       } else {
         yield* Effect.forkIn(endLiveSession(session, "phone"), session.scope);
@@ -502,12 +578,28 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
     const onSocketEvent = (event: GptLiveServerEvent) =>
       Effect.gen(function* () {
         const at = yield* now;
+        const out = relay.voiceOut;
+        // After an interrupt GPT-Live's late output is dropped for a moment
+        // (`INTERRUPT_SQUELCH_MS`); its text, which ElevenLabs would speak, too.
+        const squelched = at < relay.downlink.squelchUntil;
         if (event.type === "session.output_audio.delta") {
-          if (typeof event.delta === "string") yield* offerAnswerAudio(session, event.delta);
-          return;
+          const delta = event.delta;
+          if (typeof delta !== "string") return;
+          if (out === null) return void (yield* offerAnswerAudio(session, delta));
+          relay.lastActivityAt = at;
+          return yield* stepVoiceOut(session, (voice) => voice.gptAudio(delta, at, squelched));
+        }
+        if (
+          out !== null &&
+          event.type === "session.output_transcript.delta" &&
+          typeof event.delta === "string"
+        ) {
+          const delta = event.delta;
+          yield* stepVoiceOut(session, (voice) => voice.gptText(delta, at, squelched));
         }
         if (event.type === "session.input_transcript.delta" && typeof event.delta === "string") {
           const text = event.delta.trim();
+          if (text !== "") yield* stepVoiceOut(session, (voice) => voice.personSpoke());
           if (text !== "" && relay.attached) {
             const step = onHeard(relay.downlink);
             relay.downlink = step.state;
@@ -518,6 +610,49 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
         }
         yield* offer({ type: "event", event, at });
       });
+
+    // ElevenLabs speaks the answers (1705 AC-03). The speaker's events come
+    // through one queue, tagged with the voice's epoch when they happened; a
+    // tick runs the voice's deadlines.
+    if (session.elevenLabs !== null) {
+      type VoiceStep = (voice: VoiceOut) => ReadonlyArray<VoiceOutAction>;
+      const steps = yield* Queue.unbounded<VoiceStep>();
+      const voice = makeVoiceOut();
+      const send = (step: VoiceStep) => void Queue.offerUnsafe(steps, step);
+      const speaker = makeElevenLabsSpeaker(session.elevenLabs, {
+        audio: (pcm, answer) => {
+          const from = voice.epoch();
+          const base64 = toBase64(pcm);
+          send((next) => next.elAudio(base64, answer, from));
+        },
+        requested: (answer) => {
+          const from = voice.epoch();
+          send((next) => next.elRequested(answer, from));
+        },
+        drained: (answer, pushes) => {
+          const from = voice.epoch();
+          send((next) => next.elDrained(answer, pushes, from));
+        },
+        idle: () => undefined,
+        failed: (reason) => send((next) => next.elFailed(reason)),
+      });
+      relay.voiceOut = { speaker, voice, lock: yield* Semaphore.make(1) };
+      yield* Scope.addFinalizer(
+        scope,
+        Effect.sync(() => speaker.close()),
+      );
+      yield* fork(
+        Effect.forever(Effect.flatMap(Queue.take(steps), (step) => stepVoiceOut(session, step))),
+      );
+      yield* fork(
+        Effect.forever(
+          Effect.andThen(
+            Effect.sleep(VOICE_TICK_MS),
+            Effect.flatMap(now, (at) => stepVoiceOut(session, (next) => next.tick(at))),
+          ),
+        ),
+      );
+    }
 
     // The conversation: one input at a time, in order.
     yield* fork(

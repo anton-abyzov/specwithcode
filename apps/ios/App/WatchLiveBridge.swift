@@ -19,7 +19,7 @@ final class WatchLiveBridge {
       lockedEnabled: { talk.settings.worksWhenLocked },
       lockedReady: { await talk.lockedRouteWhenReady(model) },
       lockedEnded: { talk.lockedEnded(model, $0) }
-    ))
+    ), selectedVoice: { talk.settings.liveVoiceId })
   }
 
   func handle(_ packet: WatchLivePacket) async -> WatchLiveAnswer { await relay.handle(packet) }

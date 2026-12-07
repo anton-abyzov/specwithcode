@@ -66,6 +66,7 @@ public enum FixtureScenario: String, Sendable, CaseIterable {
   /// The Office Mac has two devices waiting and this phone may allow them; the
   /// build box answers like an older server, which has no such list.
   case allowDevice = "allow-device"
+  case waitingDeviceNotices = "waiting-device-notices"
   /// Replies with Mermaid diagrams and links to a saved report, a page, a
   /// sheet, a picture and a whiteboard, served from a temporary folder, for
   /// checks of how the phone shows what agents hand over.
@@ -236,6 +237,15 @@ public final class FixtureEngine: AppEngine {
       return
     }
     model.machines = FixtureSample.machines
+    if scenario == .waitingDeviceNotices {
+      model.machines[0].displayName = "m3"
+      model.machines[0].color = .teal
+      model.machines[1].displayName = "win"
+      model.machines[1].platform = "Windows · x64"
+      model.machines[1].color = .blue
+      let requestId = ProcessInfo.processInfo.environment["SWCNoticeRequestID"] ?? "request-tablet"
+      waitingDevices = [WaitingDevice(id: requestId, label: "Spare iPad", shortId: "K3PX", expiresAt: nil)]
+    }
     if scenario == .teamRules {
       model.machines = FixtureTeamRules.apply(to: model.machines, limited: FixtureSample.studio, broken: FixtureSample.buildBox, refusing: FixtureSample.travel)
       machineSettings[FixtureSample.studio] = MachineSettings(defaultRuntimeMode: .fullAccess, defaultModel: nil)
@@ -297,6 +307,9 @@ public final class FixtureEngine: AppEngine {
   }
 
   public func allowDeviceListing(machineId: String) async -> AllowDeviceListing {
+    if scenario == .waitingDeviceNotices, [FixtureSample.studio, FixtureSample.buildBox].contains(machineId) {
+      return .ready(waitingDevices)
+    }
     guard scenario == .allowDevice, machineId == FixtureSample.studio else { return .unavailable }
     return .ready(waitingDevices)
   }
