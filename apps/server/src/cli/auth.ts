@@ -12,8 +12,10 @@ import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
@@ -24,6 +26,7 @@ import {
   keepPendingPhoneRemoval,
   removeClientKeyAtRelay,
 } from "../cloud/ConnectPhoneRevocation.ts";
+import { refuseWhileServiceRuns } from "../persistence/liveServiceOwner.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 
 import {
@@ -75,7 +78,8 @@ const runWithEnvironmentAuth = <A, E, A2, E2>(
   flags: CliAuthLocationFlags,
   offline: (
     environmentAuth: EnvironmentAuth.EnvironmentAuth["Service"],
-  ) => Effect.Effect<A, E, OfflineServices>,
+    config: ServerConfig.ServerConfig["Service"],
+  ) => Effect.Effect<A, E, OfflineServices | FileSystem.FileSystem | Path.Path>,
   live: (access: LiveServiceAccess) => Effect.Effect<A2, E2, HttpClient.HttpClient>,
   options?: {
     readonly quietLogs?: boolean;
@@ -91,7 +95,7 @@ const runWithEnvironmentAuth = <A, E, A2, E2>(
     const minimumLogLevel = options?.quietLogs ? "Error" : config.logLevel;
     return yield* Effect.gen(function* () {
       const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
-      return yield* offline(environmentAuth);
+      return yield* offline(environmentAuth, config);
     }).pipe(
       Effect.provide(
         Layer.mergeAll(EnvironmentAuth.layerRuntime).pipe(
@@ -391,7 +395,7 @@ const sessionRevokeCommand = Command.make("revoke", {
   Command.withHandler((flags) =>
     runWithEnvironmentAuth(
       flags,
-      (environmentAuth) =>
+      (environmentAuth, config) =>
         Effect.gen(function* () {
           // As the running service does: a Connect device's other sessions on its key
           // end too, and the phone leaves the account, or it would sign itself back in.
@@ -400,7 +404,7 @@ const sessionRevokeCommand = Command.make("revoke", {
             OFFLINE_CLI_CALLER,
             flags.sessionId,
           );
-          // The relay removes only a sign-in from before this moment.
+          // Sent without its cutoff, as a first send; kept with it if the relay missed it.
           const removal =
             connectProofKeyThumbprint === null
               ? null
@@ -413,15 +417,26 @@ const sessionRevokeCommand = Command.make("revoke", {
               ? null
               : yield* ServerEnvironment.ServerEnvironmentIdentity.pipe(
                   Effect.flatMap((identity) => identity.getEnvironmentId),
-                  Effect.flatMap((environmentId) => removeClientKeyAtRelay(removal, environmentId)),
+                  Effect.flatMap((environmentId) =>
+                    removeClientKeyAtRelay(
+                      { proofKeyThumbprint: removal.proofKeyThumbprint },
+                      environmentId,
+                    ),
+                  ),
                   Effect.provide(FetchHttpClient.layer),
                 );
           // The relay missed it: kept here for the service to send at its next start.
+          // Not while a service has started meanwhile: it owns the outbox then, and
+          // the owner is told to remove the phone again instead (1690).
           const accountWide =
             atRelay === "removed"
               ? "removed"
               : atRelay === "failed" && removal !== null
-                ? yield* keepPendingPhoneRemoval(removal).pipe(
+                ? yield* refuseWhileServiceRuns({
+                    dbPath: config.dbPath,
+                    serverRuntimeStatePath: config.serverRuntimeStatePath,
+                  }).pipe(
+                    Effect.andThen(keepPendingPhoneRemoval(removal)),
                     Effect.as("pending" as const),
                     Effect.orElseSucceed(() => "failed" as const),
                   )
