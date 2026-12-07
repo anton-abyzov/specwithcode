@@ -94,6 +94,8 @@ const makeHarness = (options: {
   readonly connectDelayMs?: number;
   /** A spend store whose commit waits on this, as a slow file write would. */
   readonly commitGate?: Deferred.Deferred<void>;
+  /** A spend store whose open-session write waits on this. */
+  readonly openedGate?: Deferred.Deferred<void>;
   readonly limitedBy?: "session-limit" | "monthly-cap";
 }) =>
   Effect.gen(function* () {
@@ -122,8 +124,28 @@ const makeHarness = (options: {
         Effect.gen(function* () {
           connects.push(input);
           if (options.connect !== undefined) return yield* options.connect(input);
-          if (options.connectDelayMs !== undefined) yield* Effect.sleep(options.connectDelayMs);
           const socket = connects.length;
+          if (options.connectDelayMs !== undefined) {
+            // As the real port does: the socket exists at once, the handshake is an
+            // uninterruptible acquire, and only `cancel` closes it early.
+            input.onSocket?.();
+            const handshake = yield* Deferred.make<void, GptLiveError>();
+            yield* Effect.forkDetach(
+              Effect.sleep(options.connectDelayMs).pipe(
+                Effect.andThen(Deferred.succeed(handshake, undefined)),
+              ),
+            );
+            const cancelled = () => {
+              if (
+                Deferred.doneUnsafe(handshake, Effect.fail(new GptLiveError({ reason: "refused" })))
+              ) {
+                closedSockets.push(socket);
+              }
+            };
+            if (input.cancel?.aborted === true) cancelled();
+            else input.cancel?.addEventListener("abort", cancelled, { once: true });
+            yield* Effect.uninterruptible(Deferred.await(handshake));
+          }
           const events = yield* Queue.unbounded<GptLiveServerEvent, Cause.Done>();
           sockets.push(events);
           // The real port closes the socket with the session's scope, or at once on `close`.
@@ -169,7 +191,8 @@ const makeHarness = (options: {
                 monthlyCapUsd: 10,
                 limitedBy: options.limitedBy ?? "session-limit",
               })),
-              opened: () => Effect.void,
+              opened: () =>
+                options.openedGate === undefined ? Effect.void : Deferred.await(options.openedGate),
               meter: () => Effect.succeed("continue"),
               commit: (id, spend) =>
                 Effect.andThen(
@@ -330,6 +353,8 @@ const makeHarness = (options: {
       openAi: () => sockets.at(-1)!,
       closedSockets,
       commits,
+      /** What reached OpenAI on any socket. */
+      openAiSent: () => [...toOpenAi],
       keys,
       percyAnswers,
       percyAsksCard,
@@ -1073,18 +1098,60 @@ describe("GPT-Live: how a session ends", () => {
         );
         yield* tick(1_000);
         expect(harness.connects).toHaveLength(1);
-        yield* bridge.updatePreferences({ lockedPhoneVoice: false });
-        yield* tick(0);
-        // Never live: the start fails, nothing is open, the reservation is released unbilled.
-        expect(refusal(yield* Fiber.await(starting)).reason).toBe("live-unavailable");
-        expect(harness.commits).toEqual([{ id: "reservation-1", wallSeconds: 0 }]);
-        yield* tick(10_000);
         expect(harness.closedSockets).toEqual([]);
+        yield* bridge.updatePreferences({ lockedPhoneVoice: false });
+        // The handshake socket closes at once, with no wait for OpenAI.
+        expect(harness.closedSockets).toEqual([1]);
+        yield* tick(0);
+        // Never live; charged from the socket's creation to its close, 1 s.
+        expect(refusal(yield* Fiber.await(starting)).reason).toBe("live-unavailable");
+        expect(harness.commits).toEqual([{ id: "reservation-1", wallSeconds: 1 }]);
+        expect(harness.openAiSent()).toEqual([]);
+        yield* tick(10_000);
         expect(harness.commits).toHaveLength(1);
         // An unlocked phone still starts.
         const unlocked = yield* Effect.forkChild(bridge.liveStart(OTHER_PHONE, START));
         yield* tick(5_000);
         expect((yield* Fiber.join(unlocked)).sessionId).toBe("live_session_2");
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("a locked phone's start with the switch already off opens no socket", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ lockedPhoneVoice: false });
+      yield* Effect.gen(function* () {
+        const bridge = yield* VoiceBridge;
+        const exit = yield* Effect.exit(
+          Effect.provideService(bridge.liveStart(PHONE, START), VoiceOnlyCaller, true),
+        );
+        expect(refusal(exit).reason).toBe("live-unavailable");
+        // No socket, so no setup and no history ever left this machine.
+        expect(harness.connects).toEqual([]);
+        expect(harness.commits).toEqual([{ id: "reservation-1", wallSeconds: 0 }]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("a stalled open-session write still drops the socket at the deadline", () =>
+    Effect.gen(function* () {
+      const openedGate = yield* Deferred.make<void>();
+      const harness = yield* makeHarness({ grantedSeconds: 20, openedGate });
+      yield* Effect.gen(function* () {
+        const bridge = yield* VoiceBridge;
+        const starting = yield* Effect.forkChild(bridge.liveStart(PHONE, START));
+        yield* tick(20_000 - LIMIT_MARGIN_MS - 1);
+        expect(harness.closedSockets).toEqual([]);
+        yield* tick(1);
+        // The spend write is still stuck; the socket is dropped anyway.
+        expect(harness.closedSockets).toEqual([1]);
+        yield* tick(10_000);
+        yield* Deferred.succeed(openedGate, undefined);
+        yield* tick(0);
+        const started = yield* Fiber.join(starting);
+        // It ends as its limit, charged up to the drop, not to the write.
+        expect((yield* bridge.liveEnd(PHONE, started.sessionId)).endedBy).toBe("session-limit");
+        expect(harness.commits).toEqual([{ id: "reservation-1", wallSeconds: 19 }]);
       }).pipe(Effect.provide(harness.layer));
     }),
   );
@@ -1237,11 +1304,11 @@ describe("GPT-Live: how a session ends", () => {
         yield* Fiber.interrupt(phone.fiber);
         yield* tick(GRACE_MS - 1_000);
         expect(harness.toOpenAi).toEqual([]);
+        expect(harness.closedSockets).toEqual([]);
         yield* tick(1_000);
-        expect(harness.toOpenAi).toEqual([
-          { type: "session.close", event_id: "close_1", socket: 1 },
-        ]);
-        yield* openAiCloses(harness);
+        // Dropped at once, not after OpenAI confirms a close: it would keep billing.
+        expect(harness.closedSockets).toEqual([1]);
+        expect(harness.commits).toEqual([{ id: "reservation-1", wallSeconds: GRACE_MS / 1000 }]);
         expect(yield* bridge.liveEnd(PHONE, sessionId)).toMatchObject({ endedBy: "phone" });
       }).pipe(Effect.provide(harness.layer));
     }),
@@ -1253,14 +1320,12 @@ describe("GPT-Live: how a session ends", () => {
       yield* Effect.gen(function* () {
         const bridge = yield* VoiceBridge;
         yield* bridge.liveStart(PHONE, START);
-        yield* tick(GRACE_MS);
-        expect(harness.toOpenAi).toEqual([
-          { type: "session.close", event_id: "close_1", socket: 1 },
-        ]);
-        // OpenAI never confirms: the session still ends and is committed.
-        yield* tick(15_000);
-        expect(harness.commits).toHaveLength(1);
+        yield* tick(GRACE_MS - 1);
+        expect(harness.closedSockets).toEqual([]);
+        // Dropped at the grace's end and charged up to it, with no wait on OpenAI.
+        yield* tick(1);
         expect(harness.closedSockets).toEqual([1]);
+        expect(harness.commits).toEqual([{ id: "reservation-1", wallSeconds: GRACE_MS / 1000 }]);
       }).pipe(Effect.provide(harness.layer));
     }),
   );
@@ -1276,9 +1341,11 @@ describe("GPT-Live: how a session ends", () => {
         yield* bridge.liveSend(PHONE, { sessionId, messages: [audio(0, tone())] });
         yield* tick(25_000);
         expect(harness.toOpenAi.filter((sent) => sent.type === "session.close")).toEqual([]);
+        expect(harness.closedSockets).toEqual([]);
+        // The 30 s idle limit (checked every 5 s) drops the socket at once.
         yield* tick(10_000);
-        expect(harness.toOpenAi.at(-1)).toMatchObject({ type: "session.close" });
-        yield* openAiCloses(harness);
+        expect(harness.closedSockets).toEqual([1]);
+        expect(harness.commits).toEqual([{ id: "reservation-1", wallSeconds: 40 }]);
         yield* Fiber.join(phone.fiber);
         expect(phone.heard).toEqual([{ ended: {} }]);
         expect(yield* bridge.liveEnd(PHONE, sessionId)).toMatchObject({ endedBy: "idle" });

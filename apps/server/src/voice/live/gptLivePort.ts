@@ -101,10 +101,18 @@ export class GptLiveError extends Schema.TaggedError<GptLiveError>()("GptLiveErr
 }) {}
 
 export interface GptLiveShape {
-  /** Opens the session and waits for `session.started`. The socket closes with the scope. */
+  /**
+   * Opens the session and waits for `session.started`. The socket closes with
+   * the scope. `cancel` closes it at once, even mid-handshake, and the connect
+   * fails as `refused`; once cancelled, the session setup (and its history) is
+   * never sent. `onSocket` runs when the socket is created, which is where a
+   * cancelled start's charge begins (1690).
+   */
   readonly connect: (input: {
     readonly key: Redacted.Redacted<string>;
     readonly session: GptLiveSessionConfig;
+    readonly cancel?: AbortSignal;
+    readonly onSocket?: () => void;
   }) => Effect.Effect<GptLiveConnection, GptLiveError, Scope.Scope>;
 }
 
@@ -154,11 +162,15 @@ const nodeWebSocket: WebSocketFactory = (url, headers) =>
   new globalThis.WebSocket(url, { headers } as unknown as string[]);
 
 export const makeSocketGptLive = (openSocket: WebSocketFactory = nodeWebSocket): GptLiveShape => ({
-  connect: ({ key, session }) =>
+  connect: ({ key, session, cancel, onSocket }) =>
     Effect.gen(function* () {
       const events = yield* Queue.unbounded<GptLiveServerEvent, Cause.Done>();
       const opened = yield* Effect.acquireRelease(
         Effect.callback<{ socket: WebSocket; sessionId: string }, GptLiveError>((resume) => {
+          if (cancel?.aborted === true) {
+            resume(Effect.fail(new GptLiveError({ reason: "refused" })));
+            return;
+          }
           let socket: WebSocket;
           try {
             socket = openSocket(GPT_LIVE_URL, { Authorization: `Bearer ${Redacted.value(key)}` });
@@ -166,6 +178,7 @@ export const makeSocketGptLive = (openSocket: WebSocketFactory = nodeWebSocket):
             resume(Effect.fail(new GptLiveError({ reason: "unreachable" })));
             return;
           }
+          onSocket?.();
           let started = false;
           let settled = false;
           // Every failure before `session.started` closes the socket first: the
@@ -181,7 +194,11 @@ export const makeSocketGptLive = (openSocket: WebSocketFactory = nodeWebSocket):
             }
             resume(Effect.fail(new GptLiveError({ reason })));
           };
+          // Called directly, not by interruption: the acquire is uninterruptible.
+          cancel?.addEventListener("abort", () => fail("refused"), { once: true });
           socket.addEventListener("open", () => {
+            // Cancelled while connecting: no setup, no history leaves this machine.
+            if (settled || cancel?.aborted === true) return;
             try {
               socket.send(encodeJson(sessionStartEvent(session)));
             } catch {

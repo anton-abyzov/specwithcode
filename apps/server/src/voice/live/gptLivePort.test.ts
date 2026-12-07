@@ -110,6 +110,47 @@ describe("the GPT-Live WebSocket port", () => {
     }),
   );
 
+  it.effect("a cancel mid-handshake closes the real socket at once and sends no setup", () =>
+    Effect.gen(function* () {
+      const { port, sockets } = portWith();
+      const cancel = new AbortController();
+      let created = 0;
+      const connecting = yield* Effect.forkChild(
+        Effect.scoped(
+          port.connect({
+            key: Redacted.make(KEY),
+            session,
+            cancel: cancel.signal,
+            onSocket: () => void (created += 1),
+          }),
+        ),
+      );
+      yield* Effect.yieldNow;
+      expect(created).toBe(1);
+      // The owner turns locked-phone voice off before OpenAI answers.
+      cancel.abort();
+      expect(sockets[0]!.closed).toBe(true);
+      const exit = yield* Fiber.await(connecting);
+      expect(Exit.isFailure(exit)).toBe(true);
+      // A late open sends nothing: no setup, no conversation history.
+      sockets[0]!.emit("open");
+      expect(sockets[0]!.sent).toEqual([]);
+    }),
+  );
+
+  it.effect("an already cancelled start never opens a socket", () =>
+    Effect.gen(function* () {
+      const { port, sockets } = portWith();
+      const cancel = new AbortController();
+      cancel.abort();
+      const exit = yield* Effect.exit(
+        Effect.scoped(port.connect({ key: Redacted.make(KEY), session, cancel: cancel.signal })),
+      );
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(sockets).toHaveLength(0);
+    }),
+  );
+
   it.effect("refuses with a fixed reason and keeps OpenAI's text and the key out", () =>
     Effect.gen(function* () {
       const { port, sockets } = portWith();

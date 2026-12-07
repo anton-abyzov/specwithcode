@@ -135,6 +135,8 @@ export interface LiveSession {
   readonly relay: Relay;
   readonly scope: Scope.Closeable;
   readonly connection: GptLiveConnection;
+  /** When the socket was dropped, if it was; the wall-clock charge ends there. */
+  readonly closedAt: () => number | null;
 }
 
 export interface LiveSessionDeps {
@@ -155,6 +157,7 @@ export const makeLiveSession = (input: {
   readonly reservation: VoiceLiveReservation;
   readonly scope: Scope.Closeable;
   readonly connection: GptLiveConnection;
+  readonly closedAt?: () => number | null;
 }): Effect.Effect<LiveSession> =>
   Effect.gen(function* () {
     return {
@@ -185,6 +188,7 @@ export const makeLiveSession = (input: {
       },
       scope: input.scope,
       connection: input.connection,
+      closedAt: input.closedAt ?? (() => null),
     };
   });
 
@@ -296,9 +300,10 @@ export const subscribeDownlink = (session: LiveSession) =>
             yield* dropQueuedAudio(session);
             relay.grace = yield* Effect.forkIn(
               Effect.sleep(GRACE_MS).pipe(
+                // Dropped at once after the grace: OpenAI's close would keep billing.
                 Effect.andThen(
                   Effect.suspend(() =>
-                    relay.attached ? Effect.void : endLiveSession(session, "phone"),
+                    relay.attached ? Effect.void : stopLiveSession(session, "phone"),
                   ),
                 ),
                 Effect.asVoid,
@@ -342,7 +347,7 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
         if (relay.finished) return;
         relay.finished = true;
         yield* session.connection.close;
-        const at = yield* now;
+        const at = session.closedAt() ?? (yield* now);
         const wallSeconds = Math.max(0, (at - session.startedAt) / 1000);
         const spentUsd = yield* deps.budget.commit(deps.reservation.id, {
           usage: finalUsage ?? lastUsage,
@@ -378,6 +383,11 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
         yield* finish(null);
       });
     relay.stop = stop;
+
+    // The grant ran out before the session could start (a stalled spend write):
+    // it ends now, as the limit, before anything else runs.
+    const deadline = session.startedAt + session.grantedSeconds * 1000 - LIMIT_MARGIN_MS;
+    if ((yield* now) >= deadline) return yield* stop(deps.reservation.limitedBy);
 
     const percyResult = (delegationId: string, outcome: PercyOutcome) =>
       Effect.flatMap(now, (at) => offer({ type: "percy", delegationId, outcome, at }));
@@ -522,7 +532,6 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
     // absolute deadline from the reservation, so a slow connect or spend write
     // before this point eats into the session, never past the grant. Named
     // after the limit that set the grant: near the month's limit, that one.
-    const deadline = session.startedAt + session.grantedSeconds * 1000 - LIMIT_MARGIN_MS;
     yield* fork(
       Effect.flatMap(now, (at) => Effect.sleep(Math.max(0, deadline - at))).pipe(
         Effect.andThen(stop(deps.reservation.limitedBy)),
@@ -540,8 +549,8 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
           );
           if (waiting || conversation.closing !== null) return;
           if ((yield* now) - relay.lastActivityAt < IDLE_CLOSE_MS) return;
-          yield* endAs(session, "idle");
-          yield* offer({ type: "close", at: yield* now });
+          // Dropped at once: waiting on OpenAI's close would keep billing.
+          yield* stop("idle");
         }),
       ),
     );
@@ -549,9 +558,7 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
     // A phone that never subscribes is gone after the grace window.
     relay.grace = yield* Effect.forkIn(
       Effect.sleep(GRACE_MS).pipe(
-        Effect.andThen(
-          Effect.suspend(() => (relay.attached ? Effect.void : endLiveSession(session, "phone"))),
-        ),
+        Effect.andThen(Effect.suspend(() => (relay.attached ? Effect.void : stop("phone")))),
         Effect.asVoid,
       ),
       scope,

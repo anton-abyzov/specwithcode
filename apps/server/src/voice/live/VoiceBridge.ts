@@ -36,10 +36,8 @@ import { teamRulesProviderAllowed } from "@specweave-studio/shared/teamRules";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
@@ -50,12 +48,7 @@ import { ThreadManagementService } from "../../orchestration-v2/ThreadManagement
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ServiceUpdateHold from "../../serviceUpdate/ServiceUpdateHold.ts";
 import { currentTeamRules } from "../../teamRules/TeamRules.ts";
-import {
-  GptLive,
-  type GptLiveConnection,
-  type GptLiveError,
-  type GptLiveHistoryTurn,
-} from "./gptLivePort.ts";
+import { GptLive, type GptLiveConnection, type GptLiveHistoryTurn } from "./gptLivePort.ts";
 import { liveInstructions } from "./instructions.ts";
 import { VoiceLiveBudget } from "./liveBudget.ts";
 import { endedDownlink } from "./liveRelay.ts";
@@ -63,6 +56,7 @@ import {
   endLiveSession,
   makeLiveSession,
   receiveUplink,
+  LIMIT_MARGIN_MS,
   runLiveSession,
   stopLiveSession,
   subscribeDownlink,
@@ -140,7 +134,7 @@ const make = Effect.gen(function* () {
    */
   const admission = yield* Semaphore.make(1);
   /** Locked-phone starts still connecting; the switch going off cancels them. */
-  const pendingLocked = new Set<Deferred.Deferred<GptLiveConnection | null, GptLiveError>>();
+  const pendingLocked = new Set<AbortController>();
   const live = new Map<string, LiveSession>();
   const ended = new Map<string, { readonly device: string; readonly result: VoiceLiveEndResult }>();
   const history = new Map<string, ReadonlyArray<GptLiveHistoryTurn>>();
@@ -270,63 +264,91 @@ const make = Effect.gen(function* () {
           // with its limit, idle and grace timers running, which a retry with
           // the same turn picks up. The wait is bounded by the 20 s start limit.
           const voiceOnly = yield* VoiceOnlyCaller;
+          // A locked phone's start is cancellable from here on, before the spend
+          // write: the switch going off aborts it, and an aborted start never
+          // opens a socket, or closes the one it has mid-handshake.
+          const cancel = voiceOnly ? new AbortController() : null;
+          if (cancel !== null) pendingLocked.add(cancel);
           return yield* Effect.uninterruptible(
             Effect.gen(function* () {
               // The deadline counts from here, before the spend write and the connect.
               const startedAt = yield* Clock.currentTimeMillis;
               const reservation = yield* budget.reserve;
               const scope = yield* Scope.fork(bridgeScope);
+              const deadline = startedAt + reservation.grantedSeconds * 1000 - LIMIT_MARGIN_MS;
+              const socket = {
+                launchedAt: startedAt,
+                created: false,
+                closedAt: null as number | null,
+                running: false,
+              };
               // Nothing went live: the socket closes and the reservation is released,
-              // charged for no more than an open socket, up to its close.
-              const abandon = (socketOpened: boolean) =>
-                Effect.gen(function* () {
-                  yield* Scope.close(scope, Exit.void);
-                  const closedAt = yield* Clock.currentTimeMillis;
-                  yield* budget.commit(reservation.id, {
-                    usage: null,
-                    final: !socketOpened,
-                    wallSeconds: socketOpened ? Math.max(0, (closedAt - startedAt) / 1000) : 0,
-                  });
+              // charged from the socket's creation to its close, if it had one.
+              const abandon = Effect.gen(function* () {
+                yield* Scope.close(scope, Exit.void);
+                const closedAt = socket.closedAt ?? (yield* Clock.currentTimeMillis);
+                yield* budget.commit(reservation.id, {
+                  usage: null,
+                  final: !socket.created,
+                  wallSeconds: socket.created
+                    ? Math.max(0, (closedAt - socket.launchedAt) / 1000)
+                    : 0,
                 });
-              // Connects on its own fiber: the phone giving up never interrupts it, the
-              // owner's switch going off does (a locked phone's start only).
-              const outcome = yield* Deferred.make<GptLiveConnection | null, GptLiveError>();
-              const connecting = yield* Effect.forkIn(
-                gptLive
-                  .connect({
-                    key,
-                    session: {
-                      instructions: liveInstructions(surface),
-                      history: history.get(device) ?? [],
-                    },
-                  })
-                  .pipe(
-                    Scope.provide(scope),
-                    Effect.interruptible,
-                    Effect.exit,
-                    Effect.flatMap((exit) => Deferred.done(outcome, exit)),
-                  ),
-                bridgeScope,
-              );
-              if (voiceOnly) pendingLocked.add(outcome);
-              const connected = yield* Deferred.await(outcome).pipe(
-                Effect.ensuring(Effect.sync(() => void pendingLocked.delete(outcome))),
-                // Nothing started, so nothing was billed.
-                Effect.tapError(() => abandon(false)),
-                Effect.mapError(() => voiceRefusal("upstream")),
-              );
-              // The switch went off while OpenAI was still connecting.
-              if (connected === null) {
-                yield* Fiber.interrupt(connecting);
-                yield* abandon(false);
+              });
+              const switchedOff = Effect.gen(function* () {
+                if (cancel === null) return false;
+                return cancel.signal.aborted || !(yield* lockedPhoneVoice);
+              });
+              // Launched only in the switch change's turn: off now, nothing opens.
+              if (yield* admission.withPermits(1)(switchedOff)) {
+                yield* abandon;
                 return yield* voiceRefusal("live-unavailable");
               }
-              const connection = connected;
+              socket.launchedAt = yield* Clock.currentTimeMillis;
+              const opened = yield* gptLive
+                .connect({
+                  key,
+                  session: {
+                    instructions: liveInstructions(surface),
+                    history: history.get(device) ?? [],
+                  },
+                  ...(cancel === null ? {} : { cancel: cancel.signal }),
+                  onSocket: () => void (socket.created = true),
+                })
+                .pipe(Scope.provide(scope), Effect.exit);
+              if (Exit.isFailure(opened)) {
+                const cancelled = cancel?.signal.aborted === true;
+                // A failed connect opened nothing billable, unless the switch cut it.
+                if (!cancelled) socket.created = false;
+                yield* abandon;
+                return yield* voiceRefusal(cancelled ? "live-unavailable" : "upstream");
+              }
+              // Drops the socket at once and notes when, for the charge.
+              const connection: GptLiveConnection = {
+                ...opened.value,
+                close: Effect.gen(function* () {
+                  socket.closedAt ??= yield* Clock.currentTimeMillis;
+                  yield* opened.value.close;
+                }),
+              };
+              // The hard stop, armed as soon as the socket exists: a stalled spend
+              // write or admission below never holds it open past the grant. Once
+              // the session runs, its own limit timer takes over.
+              yield* Effect.forkIn(
+                Effect.flatMap(Clock.currentTimeMillis, (at) =>
+                  Effect.sleep(Math.max(0, deadline - at)),
+                ).pipe(
+                  Effect.andThen(
+                    Effect.suspend(() => (socket.running ? Effect.void : connection.close)),
+                  ),
+                ),
+                scope,
+              );
               yield* budget.opened(reservation.id, connection.sessionId);
               const admitted = yield* admission.withPermits(1)(
                 Effect.gen(function* () {
                   // Checked again in the switch change's turn.
-                  if (voiceOnly && !(yield* lockedPhoneVoice)) return null;
+                  if (yield* switchedOff) return null;
                   const session = yield* makeLiveSession({
                     device,
                     turnId: input.turnId,
@@ -334,6 +356,7 @@ const make = Effect.gen(function* () {
                     reservation,
                     scope,
                     connection,
+                    closedAt: () => socket.closedAt,
                   });
                   if (voiceOnly) session.relay.lockedPhone = true;
                   live.set(device, session);
@@ -341,10 +364,12 @@ const make = Effect.gen(function* () {
                 }),
               );
               if (admitted === null) {
-                yield* abandon(true);
+                yield* connection.close;
+                yield* abandon;
                 return yield* voiceRefusal("live-unavailable");
               }
               const session = admitted;
+              socket.running = true;
               yield* runLiveSession(session, {
                 surface,
                 percy,
@@ -363,6 +388,12 @@ const make = Effect.gen(function* () {
               });
               return startResult(session, startedAt);
             }),
+          ).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                if (cancel !== null) pendingLocked.delete(cancel);
+              }),
+            ),
           );
         }),
       ),
@@ -439,11 +470,9 @@ const make = Effect.gen(function* () {
   );
 
   /** Starts still connecting are cancelled too: their socket closes and nothing goes live. */
-  const cancelLockedPhoneStarts = Effect.suspend(() =>
-    Effect.forEach([...pendingLocked], (outcome) => Deferred.succeed(outcome, null), {
-      discard: true,
-    }),
-  );
+  const cancelLockedPhoneStarts = Effect.sync(() => {
+    for (const cancel of pendingLocked) cancel.abort();
+  });
 
   const updatePreferences: VoiceBridgeShape["updatePreferences"] = (patch) =>
     Effect.gen(function* () {
