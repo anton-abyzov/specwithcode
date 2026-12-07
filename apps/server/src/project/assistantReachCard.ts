@@ -84,7 +84,7 @@ export function reachApprovalText(input: {
 }): string {
   return [
     `Let ${input.assistantTitle} reach all your projects?`,
-    `${input.assistantTitle} could then read the ticked projects' threads and send work to them from its conversations, without a folder approval for each. In return its conversations run narrow: no shell commands, and writes kept inside its own folder. Turn the reach back off any time under ${input.assistantTitle}'s settings > Environment.`,
+    `${input.assistantTitle} could then send work to the ticked projects from its conversations, without a folder approval for each. Reading a project's status follows that project's own switch, which an untick turns off. In return its conversations run narrow: no shell commands, and writes kept inside its own folder. Turn the reach back off any time under ${input.assistantTitle}'s settings > Environment.`,
     `Reason: ${input.reason}`,
   ].join("\n\n");
 }

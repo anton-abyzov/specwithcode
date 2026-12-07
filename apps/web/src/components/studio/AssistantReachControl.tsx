@@ -66,8 +66,9 @@ export function AssistantReachControl({
       {reach === "all" ? (
         <>
           <p className="project-muted">
-            Persi reaches all your projects: it can read them and send work to their coordinators
-            from its narrow conversations. Projects switched off for Persi stay off.
+            Persi can send work to the coordinators of all your projects from its narrow
+            conversations. Reading a project&apos;s status follows that project&apos;s own Persi
+            switch, whatever this setting says. Projects switched off for Persi stay off.
           </p>
           <button
             className="project-control"
@@ -80,8 +81,10 @@ export function AssistantReachControl({
       ) : (
         <>
           <p className="project-muted">
-            Persi reaches only the folders you approved. It can also reach every project, from
-            narrow conversations only: you decide on a card in Persi&apos;s conversation.
+            Persi sends work only to projects inside the folders you approved. It still reads the
+            status of any project whose own Persi switch is on; turn that switch off in a
+            project&apos;s settings to keep Persi out. Persi can also send work to every project,
+            from narrow conversations only: you decide on a card in Persi&apos;s conversation.
           </p>
           <button
             className="project-control"
