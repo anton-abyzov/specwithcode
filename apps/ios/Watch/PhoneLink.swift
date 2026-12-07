@@ -41,16 +41,10 @@ final class LivePhoneLink: NSObject, PhoneLinking, WCSessionDelegate {
 
   func send(_ command: WatchCommand) async -> WatchReply {
     let session = WCSession.default
-    // A cached list can open before WCSession completes activation on the watch.
-    let deadline = ContinuousClock.now + .seconds(4)
-    while session.activationState != .activated && ContinuousClock.now < deadline {
-      do { try await Task.sleep(for: .milliseconds(100)) }
-      catch { return .refused(PhoneLinkCopy.noAnswer) }
-    }
-    updateReachability()
-    guard session.activationState == .activated else {
+    guard await Self.awaitActivation(session) else {
       return .refused("The watch is waiting for its iPhone session to start.")
     }
+    updateReachability()
     // Ask WatchConnectivity to deliver once. A sampled reachability flag is
     // not a delivery result, and a Watch message can wake the iPhone app.
     let data = WatchCoding.encode(command)
@@ -58,6 +52,15 @@ final class LivePhoneLink: NSObject, PhoneLinking, WCSessionDelegate {
       return await WatchRecognition.reply { finish in Self.sendData(data, finish: finish) }
     }
     return await Self.exchange(data)
+  }
+
+  nonisolated static func awaitActivation(_ session: WCSession) async -> Bool {
+    let deadline = ContinuousClock.now + .seconds(4)
+    while session.activationState != .activated && ContinuousClock.now < deadline {
+      do { try await Task.sleep(for: .milliseconds(100)) }
+      catch { return false }
+    }
+    return session.activationState == .activated
   }
 
   /// WatchConnectivity calls these handlers on its own queue, so they must
