@@ -3,7 +3,10 @@ import { RelayAgentActivityState as RelayAgentActivityStateSchema } from "@specw
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Function from "effect/Function";
+import {
+  withThreadAlertClaim,
+  type DeliveryAttemptRecordPersistenceError,
+} from "./DeliveryAttempts.ts";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -62,13 +65,18 @@ export class AgentActivityRowListPersistenceError extends Schema.TaggedError<Age
   }
 }
 
+export type ThreadAlertClaim = <A, E>(
+  target: { readonly user_id: string; readonly device_id: string },
+  enqueue: Effect.Effect<A, E>,
+) => Effect.Effect<A | null, E | DeliveryAttemptRecordPersistenceError>;
+
 export class AgentActivityRows extends Context.Service<
   AgentActivityRows,
   {
     readonly upsert: (input: {
       readonly environmentPublicKey: string;
       readonly state: RelayAgentActivityState;
-    }) => Effect.Effect<void, AgentActivityRowUpsertPersistenceError>;
+    }) => Effect.Effect<void | ThreadAlertClaim, AgentActivityRowUpsertPersistenceError>;
     readonly pruneTerminal: (input: {
       readonly updatedBefore: string;
     }) => Effect.Effect<void, AgentActivityRowPruneTerminalPersistenceError>;
@@ -108,7 +116,8 @@ export class AgentActivityRows extends Context.Service<
   }
 >()("studio-relay/agentActivity/AgentActivityRows") {}
 
-const decodeJsonString = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
+// Exact retries can finish a partial fan-out while its transition is fresh.
+const TRANSITION_RETRY_WINDOW_MS = 2 * 60_000;
 
 const encodeRelayAgentActivityStateJson = Schema.encodeEffect(
   Schema.fromJsonString(RelayAgentActivityStateSchema),
@@ -126,26 +135,27 @@ export const make = Effect.gen(function* () {
         "relay.thread_id": input.state.threadId,
       });
       const now = yield* DateTime.now;
-      const stateJson = yield* encodeRelayAgentActivityStateJson(input.state).pipe(
-        Effect.flatMap(decodeJsonString),
-        Effect.map(Function.cast<unknown, RelayAgentActivityState>),
-        Effect.mapError(
-          (cause) =>
-            new AgentActivityRowUpsertPersistenceError({
-              environmentId: input.state.environmentId,
-              threadId: input.state.threadId,
-              cause,
-            }),
-        ),
-      );
-      yield* db
+      const { state, environmentPublicKey } = input;
+      const onError = (cause: unknown) =>
+        new AgentActivityRowUpsertPersistenceError({
+          environmentId: state.environmentId,
+          threadId: state.threadId,
+          cause,
+        });
+      const json = yield* encodeRelayAgentActivityStateJson(state).pipe(Effect.mapError(onError));
+      const previous = relayAgentActivityRows.stateJson;
+      // The transition's source timestamp identifies exact publish retries.
+      // Existing rows without metadata only become eligible on a phase change.
+      const transition = sql`json_object('source', ${state.updatedAt}, 'ms', ${now.epochMilliseconds})`;
+      const stateJson = sql`json_set(${json}, '$._transition', ${transition})`;
+      const result = yield* db
         .insert(relayAgentActivityRows)
         .values({
-          environmentId: input.state.environmentId,
-          environmentPublicKey: input.environmentPublicKey,
-          threadId: input.state.threadId,
+          environmentId: state.environmentId,
+          environmentPublicKey,
+          threadId: state.threadId,
           stateJson,
-          updatedAt: input.state.updatedAt,
+          updatedAt: state.updatedAt,
           createdAt: DateTime.formatIso(now),
         })
         .onConflictDoUpdate({
@@ -155,20 +165,43 @@ export const make = Effect.gen(function* () {
             relayAgentActivityRows.threadId,
           ],
           set: {
-            stateJson,
-            updatedAt: input.state.updatedAt,
+            stateJson: sql`case when ${previous} ->> 'phase' = ${state.phase}
+              then json_set(${json}, '$._transition', ${previous} -> '_transition')
+              else excluded.state_json end`,
+            updatedAt: state.updatedAt,
           },
+          setWhere: sql`julianday(${relayAgentActivityRows.updatedAt}) is null
+            or julianday(excluded.updated_at) > julianday(${relayAgentActivityRows.updatedAt})
+            or (excluded.updated_at = ${relayAgentActivityRows.updatedAt} and ${previous} ->> 'phase' = ${state.phase})`,
         })
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new AgentActivityRowUpsertPersistenceError({
-                environmentId: input.state.environmentId,
-                threadId: input.state.threadId,
-                cause,
-              }),
-          ),
+        .returning({
+          source: sql<string | null>`state_json ->> '$._transition.source'`,
+          ms: sql<number | null>`state_json ->> '$._transition.ms'`,
+        })
+        .pipe(Effect.mapError(onError));
+      const marker = result[0];
+      if (
+        marker?.source !== state.updatedAt ||
+        marker.ms === null ||
+        now.epochMilliseconds - marker.ms > TRANSITION_RETRY_WINDOW_MS
+      ) {
+        return;
+      }
+      const transitionMs = marker.ms;
+      const claim: ThreadAlertClaim = (target, enqueue) =>
+        withThreadAlertClaim(
+          db,
+          {
+            environmentId: state.environmentId,
+            environmentPublicKey,
+            threadId: state.threadId,
+            transitionMs,
+            userId: target.user_id,
+            deviceId: target.device_id,
+          },
+          enqueue,
         );
+      return claim;
     }),
 
     remove: Effect.fn("relay.agent_activity_rows.remove")(function* (input) {

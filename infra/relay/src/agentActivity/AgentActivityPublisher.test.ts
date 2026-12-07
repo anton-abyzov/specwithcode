@@ -5,6 +5,14 @@ import type {
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
+import * as TestClock from "effect/testing/TestClock";
+import * as RelayConfiguration from "../Config.ts";
+import { adminTestConfig } from "../testing/connectAdminFixtures.ts";
+import { layerSqliteRelayDb, makeSqliteD1 } from "../testing/sqliteD1.ts";
+import * as ApnsClient from "./ApnsClient.ts";
+import * as ApnsDeliveryQueue from "./ApnsDeliveryQueue.ts";
+import * as DeliveryAttempts from "./DeliveryAttempts.ts";
 
 import * as AgentActivityRows from "./AgentActivityRows.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
@@ -73,7 +81,7 @@ function makeAgentActivityRows(
   overrides: Partial<AgentActivityRows.AgentActivityRows["Service"]> = {},
 ): AgentActivityRows.AgentActivityRows["Service"] {
   return {
-    upsert: () => Effect.void,
+    upsert: () => Effect.succeed<AgentActivityRows.ThreadAlertClaim>((_, enqueue) => enqueue),
     remove: () => Effect.void,
     pruneTerminal: () => Effect.void,
     get: () => Effect.succeed(null),
@@ -148,6 +156,104 @@ function makeApnsDeliveries(
 }
 
 describe("AgentActivityPublisher", () => {
+  it.effect("queues only the published thread when another linked thread is waiting", () => {
+    const { database, d1 } = makeSqliteD1();
+    database
+      .prepare(`INSERT INTO relay_environment_links
+      (user_id, environment_id, environment_public_key, endpoint_http_base_url,
+       endpoint_ws_base_url, endpoint_provider_kind, created_at, updated_at)
+      VALUES ('dev:alice', 'env', 'key', '', '', 'managed', '', '')`)
+      .run();
+    const pushes: string[] = [];
+    const badges: string[] = [];
+    const preferences = {
+      liveActivitiesEnabled: true,
+      notificationsEnabled: true,
+      notifyOnInput: true,
+      notifyOnApproval: true,
+      notifyOnCompletion: true,
+      notifyOnFailure: true,
+    };
+    const dependencies = Layer.mergeAll(
+      AgentActivityRows.layer.pipe(Layer.provide(layerSqliteRelayDb(d1))),
+      Layer.mock(LiveActivities.LiveActivities, {
+        listTargets: () =>
+          Effect.succeed([
+            {
+              ...target("ios"),
+              push_token: "token",
+              preferences_json: JSON.stringify(preferences),
+            },
+          ]),
+      }),
+      Layer.succeed(EnvironmentLinks.EnvironmentLinks, makeEnvironmentLinks()),
+      Layer.mock(ApnsClient.ApnsClient, {
+        makeLiveActivityRequest: () => {
+          throw new Error("Publish must use the queue");
+        },
+        makePushNotificationRequest: () => {
+          throw new Error("Publish must use the queue");
+        },
+      }),
+      Layer.mock(DeliveryAttempts.DeliveryAttempts, {}),
+      RelayConfiguration.layer(
+        adminTestConfig({
+          apns: {
+            teamId: "team",
+            keyId: "key",
+            privateKey: Redacted.make("key"),
+            bundleId: "app",
+            environment: "sandbox",
+          },
+        }),
+      ),
+      Layer.mock(ApnsDeliveryQueue.ApnsDeliveryQueue, {
+        enqueuePushNotification: ({ notification, deviceId }) =>
+          Effect.sync(() => {
+            (notification.badgeOnly ? badges : pushes).push(notification.threadId);
+            return {
+              deviceId,
+              kind: "push_notification" as const,
+              ok: true,
+              queued: true,
+              apnsStatus: null,
+              apnsReason: null,
+              apnsId: null,
+            };
+          }),
+      }),
+    );
+    return Effect.gen(function* () {
+      const publisher = yield* AgentActivityPublisher.AgentActivityPublisher;
+      const publish = (published: RelayAgentActivityState | null) =>
+        publisher.publish({
+          environmentId: state.environmentId,
+          environmentPublicKey: "key",
+          threadId: published?.threadId ?? "other",
+          state: published,
+        });
+      const waiting = { ...state, phase: "waiting_for_input" as const };
+      yield* publish(waiting);
+      yield* publish(waiting);
+      const other = { ...state, threadId: "other" as typeof state.threadId };
+      for (let i = 0; i < 12; i++) yield* publish(other);
+      yield* publish(null);
+      expect(pushes).toEqual([waiting.threadId]);
+      expect(badges).toEqual([waiting.threadId]);
+      yield* TestClock.adjust("30 seconds");
+      yield* publish({ ...state, updatedAt: "1970-01-01T00:00:30.000Z" });
+      yield* publish({ ...waiting, updatedAt: "1970-01-01T00:00:31.000Z" });
+      expect(pushes).toEqual([waiting.threadId, waiting.threadId]);
+    }).pipe(
+      Effect.provide(
+        layerPublisher.pipe(
+          Layer.provide(ApnsDeliveries.layer.pipe(Layer.provideMerge(dependencies))),
+        ),
+      ),
+      Effect.ensuring(Effect.sync(() => database.close())),
+    );
+  });
+
   it.effect("routes Android publication and registration replay to FCM alongside iOS", () => {
     const android = { ...target("android"), platform: "android" as const, ios_major_version: null };
     const ios = target("ios");

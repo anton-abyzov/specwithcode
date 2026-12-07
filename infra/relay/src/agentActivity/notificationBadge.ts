@@ -38,7 +38,10 @@ const MASK_64 = 0xffffffffffffffffn;
  */
 export function notificationCollapseId(environmentId: string, threadId: string): string {
   let hash = FNV_OFFSET;
-  for (const byte of new TextEncoder().encode(`${environmentId}/${threadId}`)) {
+  // Preserve existing IDs for ordinary identifiers and escape path separators.
+  const component = (value: string) => value.replaceAll("%", "%25").replaceAll("/", "%2F");
+  const key = `${component(environmentId)}/${component(threadId)}`;
+  for (const byte of new TextEncoder().encode(key)) {
     hash ^= BigInt(byte);
     hash = (hash * FNV_PRIME) & MASK_64;
   }
