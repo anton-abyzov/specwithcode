@@ -317,3 +317,19 @@ describe("CardAnswerGate", () => {
     }),
   );
 });
+
+it("judges the reach card by its approval answer, not the project multi-select (1687)", () => {
+  const reach = cardOf("project-action:assistant_reach:1", "user_input");
+  // A decline carrying the seeded project choices stays open to every route.
+  const declined = { answers: { projects: ["project:a", "project:b"], approval: "Decline" } };
+  assert.isFalse(isAccept(reach, declined));
+  for (const answeredBy of everyone) assert.isTrue(cardAnswerAllowed(reach, declined, answeredBy));
+  // The approve, with or without choices, still needs the person.
+  const approved = { answers: { projects: ["project:a"], approval: "Approve" } };
+  assert.isTrue(isAccept(reach, approved));
+  assert.isTrue(cardAnswerAllowed(reach, approved, person));
+  for (const answeredBy of [system, fleetWindow, agent, undefined])
+    assert.isFalse(cardAnswerAllowed(reach, approved, answeredBy));
+  // Choices alone never accept: smuggled values outside the approval question decide nothing.
+  assert.isFalse(isAccept(reach, { answers: { projects: ["project:a"] } }));
+});

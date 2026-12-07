@@ -19,6 +19,7 @@ import {
   type ProjectFolderCheck,
   ProjectFolderCheckError,
   type ProjectId,
+  PROJECT_ACTION_QUESTION_ID,
   projectAssistantAccess,
   RuntimeRequestId,
   type ServerProvider,
@@ -105,7 +106,8 @@ export interface SecretTransfer {
 /** An approval is for the transfer in front of the owner, not for later. */
 const SECRET_APPROVAL_MS = 60 * 60 * 1000;
 
-const QUESTION_ID = "approval";
+/** The deciding question; the gate judges only its answer (`cardAnswerProvenance.ts`). */
+const QUESTION_ID = PROJECT_ACTION_QUESTION_ID;
 const APPROVE = "Approve";
 const DECLINE = "Decline";
 /** The approved-folder limit in `ProjectEnvironmentSettings`. */

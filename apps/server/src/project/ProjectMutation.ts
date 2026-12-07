@@ -26,6 +26,24 @@ function sameRoot(left: string, right: string): boolean {
   return trim(left) === trim(right);
 }
 
+/**
+ * Whether this mutation touches a workspace setting only a person may change,
+ * so the caller must resolve its temporary agent session before applying it.
+ * Must name every field the temporary-session strip below removes: a caller
+ * that skips the lookup for one of them skips the strip with it.
+ */
+export const touchesPersonOnlySettings = (mutation: ProjectMutation): boolean =>
+  mutation.type === "project.create" ||
+  (mutation.type === "project.update" &&
+    mutation.workspaceSettings !== undefined &&
+    (mutation.workspaceSettings.origin !== undefined ||
+      mutation.workspaceSettings.notifications !== undefined ||
+      mutation.workspaceSettings.secretFiles !== undefined ||
+      mutation.workspaceSettings.assistantAccess !== undefined ||
+      mutation.workspaceSettings.sharedOrWork !== undefined ||
+      mutation.workspaceSettings.narrowConversations !== undefined ||
+      mutation.workspaceSettings.reach !== undefined));
+
 export const projectMutationOperation = Effect.fn("projectMutationOperation")(function* (
   projects: ProjectMutations,
   mutation: ProjectMutation,

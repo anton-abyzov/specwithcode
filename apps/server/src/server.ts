@@ -1176,18 +1176,10 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(PersonalDataStatus.layerRpcHandlers),
   Layer.provideMerge(AppVersionsRpc.layerRpcHandlers),
   Layer.provideMerge(CoordinatorMessageRpc.layerRpcHandlers),
-  // The assistant's "Use all my projects" button (1687). Provided the same request
-  // layer the orchestration runtime builds, so one instance answers both paths.
-  Layer.provideMerge(
-    AssistantReachRpc.layerRpcHandlers.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          RuntimeLayer.layerProjectActionRequestsProvided,
-          RuntimeLayer.layerProjectService,
-        ),
-      ),
-    ),
-  ),
+  // The assistant's "Use all my projects" button (1687). Requirements left open:
+  // the runtime graph below provides the same ProjectActionRequests instance
+  // the orchestrator and the MCP tools use.
+  Layer.provideMerge(AssistantReachRpc.layerRpcHandlers),
   Layer.provideMerge(ComputerUseBroker.layer),
   Layer.provide(NetService.layer),
 );

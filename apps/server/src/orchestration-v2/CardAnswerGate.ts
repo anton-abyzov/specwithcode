@@ -23,7 +23,7 @@
 import {
   type CardAnswerProvenance,
   isPersonOnlyQuestionCard,
-  isPersonOnlyQuestionDecline,
+  personOnlyAnswersAccept,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2TurnItem,
   type ProviderApprovalDecision,
@@ -116,10 +116,6 @@ export function acceptRuleOf(card: AnsweredCard): CardAcceptRule {
 const isDeclineDecision = (decision: ProviderApprovalDecision | undefined) =>
   decision === "decline" || decision === "cancel";
 
-/** Each answer value, flattened: a choice is a string or a one-element list. */
-const answerValues = (answers: ProviderUserInputAnswers | undefined): ReadonlyArray<unknown> =>
-  Object.values(answers ?? {}).flatMap((value) => (Array.isArray(value) ? value : [value]));
-
 /**
  * Whether an answer accepts the card. On a question card the answers decide:
  * the card records them whatever the decision says, so a `cancel` that
@@ -128,8 +124,7 @@ const answerValues = (answers: ProviderUserInputAnswers | undefined): ReadonlyAr
 export function isAccept(card: AnsweredCard, answer: CardAnswer): boolean {
   const { id } = card.request;
   if (isPersonOnlyQuestionCard(id)) {
-    const values = answerValues(answer.answers);
-    if (values.some((value) => !isPersonOnlyQuestionDecline(id, value))) return true;
+    if (personOnlyAnswersAccept(id, answer.answers)) return true;
     return answer.decision !== undefined && !isDeclineDecision(answer.decision);
   }
   return !isDeclineDecision(answer.decision);
