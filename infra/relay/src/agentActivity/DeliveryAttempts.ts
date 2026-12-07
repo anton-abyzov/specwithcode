@@ -3,7 +3,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { and, eq, inArray, isNull, lt } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, lte } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/sqlite-core";
 import * as Crypto from "effect/Crypto";
 import * as Schema from "effect/Schema";
@@ -101,6 +101,72 @@ function insertValues(
     apnsId: input.apnsId ?? null,
     transportError: input.transportError ?? null,
   };
+}
+
+// One reservation per recipient and thread. The transition time is assigned by
+// the relay, so device clocks cannot shorten the rolling cooldown.
+export const THREAD_ALERT_COOLDOWN_MS = 30_000;
+
+export function withThreadAlertClaim<A, E>(
+  db: RelayDb.RelayDatabase,
+  input: {
+    userId: string;
+    deviceId: string;
+    environmentId: string;
+    environmentPublicKey: string;
+    threadId: string;
+    transitionMs: number;
+  },
+  enqueue: Effect.Effect<A, E>,
+) {
+  const { userId, deviceId, environmentId, environmentPublicKey, threadId } = input;
+  const kind = "thread_alert_reservation";
+  const id = JSON.stringify([
+    kind,
+    environmentId,
+    environmentPublicKey,
+    threadId,
+    userId,
+    deviceId,
+  ]);
+  const cutoff = DateTime.formatIso(
+    DateTime.makeUnsafe(input.transitionMs - THREAD_ALERT_COOLDOWN_MS),
+  );
+  const persistenceError = (cause: unknown) =>
+    new DeliveryAttemptRecordPersistenceError({
+      operation: "record",
+      userId,
+      deviceId,
+      environmentId,
+      threadId,
+      kind,
+      cause,
+      sourceJobId: null,
+    });
+  return Effect.gen(function* () {
+    const createdAt = DateTime.formatIso(yield* DateTime.now);
+    const claimed = yield* db
+      .insert(relayDeliveryAttempts)
+      .values({ id, kind, userId, deviceId, environmentId, threadId, createdAt })
+      .onConflictDoUpdate({
+        target: relayDeliveryAttempts.id,
+        set: { createdAt },
+        setWhere: lte(relayDeliveryAttempts.createdAt, cutoff),
+      })
+      .returning({ id: relayDeliveryAttempts.id })
+      .pipe(Effect.mapError(persistenceError));
+    if (claimed.length === 0) return null;
+    return yield* enqueue.pipe(
+      Effect.tapError(() =>
+        db
+          .delete(relayDeliveryAttempts)
+          .where(
+            and(eq(relayDeliveryAttempts.id, id), eq(relayDeliveryAttempts.createdAt, createdAt)),
+          )
+          .pipe(Effect.mapError(persistenceError)),
+      ),
+    );
+  }).pipe(Effect.uninterruptible);
 }
 
 export const make = Effect.gen(function* () {

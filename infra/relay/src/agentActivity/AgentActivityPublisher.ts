@@ -58,6 +58,7 @@ export const make = Effect.gen(function* () {
     readonly deliveryUser: EnvironmentLinks.AgentAwarenessDeliveryUserRecord;
     readonly state: RelayAgentActivityState | null;
     readonly nowMs: number;
+    readonly claim: AgentActivityRows.ThreadAlertClaim | void;
   }) {
     const activeStates = input.deliveryUser.liveActivitiesEnabled
       ? yield* rows.listForUser({ userId: input.deliveryUser.userId })
@@ -69,10 +70,8 @@ export const make = Effect.gen(function* () {
           nowMs: input.nowMs,
         })
       : null;
-    const notificationOnlyAggregate =
-      input.deliveryUser.notificationsEnabled &&
-      !input.deliveryUser.liveActivitiesEnabled &&
-      input.state !== null
+    const publishedAggregate =
+      input.deliveryUser.notificationsEnabled && input.claim && input.state !== null
         ? makeAggregateState({
             activeStates: isTerminalPhase(input.state) ? [] : [input.state],
             terminalState: isTerminalPhase(input.state) ? input.state : null,
@@ -91,13 +90,18 @@ export const make = Effect.gen(function* () {
             apnsDeliveries.sendForTarget({
               target,
               aggregate: liveActivityAggregate,
+              fallbackAggregate: input.deliveryUser.liveActivitiesEnabled
+                ? publishedAggregate
+                : null,
+              ...(input.claim && { claim: input.claim }),
               nowMs: input.nowMs,
             }),
-            notificationOnlyAggregate === null
+            input.deliveryUser.liveActivitiesEnabled || publishedAggregate === null
               ? Effect.succeed(null)
               : apnsDeliveries.sendPushNotificationForTarget({
                   target,
-                  aggregate: notificationOnlyAggregate,
+                  aggregate: publishedAggregate,
+                  ...(input.claim && { claim: input.claim }),
                 }),
           ],
           { concurrency: 2 },
@@ -149,12 +153,13 @@ export const make = Effect.gen(function* () {
         "relay.thread_id": input.threadId,
         "relay.agent_activity.phase": input.state?.phase ?? "deleted",
       });
+      let claim: AgentActivityRows.ThreadAlertClaim | void = undefined;
       if (input.state) {
         // Terminal states are persisted too (pruned by the cron after they
         // age out) so a thread that finishes while other agents are active
         // stays visible as Done/Failed in subsequent aggregates instead of
         // silently vanishing from the Live Activity.
-        yield* rows.upsert({
+        claim = yield* rows.upsert({
           environmentPublicKey: input.environmentPublicKey,
           state: input.state,
         });
@@ -176,6 +181,7 @@ export const make = Effect.gen(function* () {
         (deliveryUser) =>
           publishForDeliveryUser({
             deliveryUser,
+            claim,
             state: input.state,
             nowMs: now.epochMilliseconds,
           }),
