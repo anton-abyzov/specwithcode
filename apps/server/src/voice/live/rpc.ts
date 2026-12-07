@@ -55,8 +55,19 @@ export const layerRpcHandlers = WsVoiceTalkRpcGroup.middleware(RpcInstrumentatio
             .liveStart(device, input)
             .pipe(Effect.catch((error) => Effect.andThen(lockedPhoneAllowed, Effect.fail(error)))),
         ),
+      // Refused because the switch went off as it attached: says so, as a start does.
       [M.liveStream]: ({ sessionId }) =>
-        Stream.unwrap(Effect.map(talkingDevice, (device) => bridge.liveStream(device, sessionId))),
+        Stream.unwrap(
+          Effect.map(talkingDevice, (device) =>
+            bridge
+              .liveStream(device, sessionId)
+              .pipe(
+                Stream.catch((error) =>
+                  Stream.fromEffect(Effect.andThen(lockedPhoneAllowed, Effect.fail(error))),
+                ),
+              ),
+          ),
+        ),
       [M.liveSend]: (input) =>
         Effect.flatMap(talkingDevice, (device) => bridge.liveSend(device, input)),
       [M.liveEnd]: ({ sessionId }) =>

@@ -39,6 +39,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -429,6 +430,11 @@ const make = Effect.gen(function* () {
                   keepEnded(session.sessionId, device, result);
                 },
               });
+              // A cutoff between admission and here (the switch, the deadline) has
+              // already ended it: the phone hears the refusal, not a dead session.
+              if (session.relay.finished) {
+                return yield* refused(yield* Ref.get(session.endedBy));
+              }
               yield* Effect.logInfo("voice.live.started", {
                 surface,
                 grantedSeconds: reservation.grantedSeconds,
@@ -464,8 +470,16 @@ const make = Effect.gen(function* () {
    * so turning locked-phone voice off ends it at once.
    */
   const markLockedPhone = (session: LiveSession) =>
-    Effect.map(VoiceOnlyCaller, (voiceOnly) => {
-      if (voiceOnly) session.relay.lockedPhone = true;
+    Effect.gen(function* () {
+      if (session.relay.lockedPhone || !(yield* VoiceOnlyCaller)) return;
+      // In the switch change's turn, checked again: marked before the switch goes
+      // off, and swept, or refused (1690). Never called from inside admission.
+      yield* admission.withPermits(1)(
+        Effect.gen(function* () {
+          if (!(yield* lockedPhoneVoice)) return yield* voiceRefusal("live-unavailable");
+          session.relay.lockedPhone = true;
+        }),
+      );
     });
 
   /** This phone's open session with that id, if any. */

@@ -18,6 +18,7 @@ import {
   rpcInstrumentationLayer,
 } from "../../observability/RpcInstrumentation.ts";
 import { layerRpcHandlers, LOCKED_PHONE_VOICE_OFF_MESSAGE } from "./rpc.ts";
+import { voiceRefusal } from "./voiceRefusal.ts";
 import { VoiceBridge, type VoiceBridgeShape } from "./VoiceBridge.ts";
 
 const status = {
@@ -114,6 +115,31 @@ describe("the locked-phone switch on each call (1690 AC-02, D-09)", () => {
       // On again: the same login talks again.
       switchOn.value = true;
       expect(yield* client[M.ask](ask)).toMatchObject({ delivery: "started" });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a start or stream the switch cut while it ran says the switch is off", () =>
+    Effect.gen(function* () {
+      const switchOn = { value: true };
+      const { bridge } = fakeBridge(switchOn);
+      // The switch goes off after the entry check, and the bridge refuses.
+      const cut = Effect.suspend(() => {
+        switchOn.value = false;
+        return Effect.fail(voiceRefusal("live-unavailable"));
+      });
+      const client = yield* clientFor([AuthVoiceConverseScope], {
+        ...bridge,
+        liveStart: () => cut,
+        liveStream: () => Stream.unwrap(cut),
+      });
+      const started = yield* client[M.liveStart]({ turnId: "turn-000001" }).pipe(Effect.flip);
+      switchOn.value = true;
+      const streamed = yield* Stream.runDrain(client[M.liveStream]({ sessionId: "live_1" })).pipe(
+        Effect.flip,
+      );
+      for (const error of [started, streamed]) {
+        expect(error).toMatchObject({ message: LOCKED_PHONE_VOICE_OFF_MESSAGE });
+      }
     }).pipe(Effect.scoped),
   );
 
