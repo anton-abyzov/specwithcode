@@ -143,6 +143,6 @@ import SWCWire
   @Test func everyRecoveryNoticeSaysWhatToDo() {
     #expect(VoiceLockedPhone.offNotice.contains("turn on Talk while locked"))
     #expect(VoiceLockedPhone.renewNotice.contains("Unlock your phone and open SpecWithCode"))
-    #expect(VoiceLockedPhone.retryNotice.contains("Ask again"))
+    #expect(VoiceLockedPhone.retryNotice.contains("ask again"))
   }
 }
