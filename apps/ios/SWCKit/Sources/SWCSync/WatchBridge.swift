@@ -71,6 +71,13 @@ public final class WatchBridge {
 
   private func run(_ command: WatchCommand) async -> WatchReply {
     switch command {
+    case let .findThreads(query):
+      let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+      var reply = WatchReply(ok: true)
+      reply.matches = currentThreads().lazy.filter {
+        text.isEmpty || $0.title.localizedCaseInsensitiveContains(text) || $0.projectTitle?.localizedCaseInsensitiveContains(text) == true
+      }.prefix(WatchLimits.listRows).map(Self.row)
+      return reply
     case .snapshot:
       dropChatIfGone()
       return WatchReply(ok: true, snapshot: snapshot(), conversation: conversation())
@@ -210,15 +217,9 @@ public final class WatchBridge {
       coordinators.append(Self.coordinator(project, kind: .project))
     }
 
-    var seen = Set<ThreadRef>()
-    var all: [ThreadSummary] = []
-    for thread in model.recentThreads + model.threadsByProject.values.flatMap(\.self) where seen.insert(thread.ref).inserted {
-      all.append(thread)
-    }
-    let waiting = all.filter { ($0.waitsOnUser || $0.activity == .needsYou) && !$0.isResolved }
-      .sorted { $0.activityAt > $1.activityAt }
-    let waitingRefs = Set(waiting.map(\.ref))
-    let recent = model.recentThreads.filter { !waitingRefs.contains($0.ref) }
+    let all = currentThreads()
+    let waiting = all.filter { $0.waitsOnUser || $0.activity == .needsYou }
+    let recent = all.filter { !$0.waitsOnUser && $0.activity != .needsYou && !$0.isCoordinatorWorker }
 
     return WatchSnapshot(
       machinesOnline: model.machines.filter(\.status.isOnline).count,
@@ -229,6 +230,23 @@ public final class WatchBridge {
       recent: recent.prefix(WatchLimits.listRows).map(Self.row),
       signedOut: model.connect.map { !$0.isSignedIn }
     )
+  }
+
+  /// A thread can arrive in recents, linked project lists and snapshots from
+  /// multiple machines. Keep its newest state and the route that supplied it.
+  private func currentThreads() -> [ThreadSummary] {
+    var latest: [String: ThreadSummary] = [:]
+    for thread in model.recentThreads + model.threadsByProject.values.flatMap(\.self) {
+      if let old = latest[thread.ref.threadId] {
+        let oldRank = (old.updatedAt, old.activityAt, old.machineOnline ? 1 : 0, old.ref.environmentId)
+        let newRank = (thread.updatedAt, thread.activityAt, thread.machineOnline ? 1 : 0, thread.ref.environmentId)
+        if newRank <= oldRank { continue }
+      }
+      latest[thread.ref.threadId] = thread
+    }
+    return latest.values.filter { !$0.isResolved }.sorted {
+      ($0.activityAt, $0.updatedAt, $0.ref.threadId) > ($1.activityAt, $1.updatedAt, $1.ref.threadId)
+    }
   }
 
   private static func coordinator(_ project: ProjectSummary, kind: WatchTarget.Kind) -> WatchCoordinator {

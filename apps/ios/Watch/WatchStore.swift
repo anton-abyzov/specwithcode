@@ -66,6 +66,8 @@ final class WatchStore {
   /// How many times it looks again before leaving it to pushes (10 minutes).
   static let replyLooks = 30
 
+  func findThreads(_ query: String) async -> WatchReply { await link.send(.findThreads(query)) }
+
   init(link: any PhoneLinking, speaker: any Speaking, settings: WatchSettings, recorder: any VoiceRecording = NoRecorder(), listensByItself: Bool = true, isStill: Bool = false) {
     self.recorder = recorder
     self.isStill = isStill

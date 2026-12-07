@@ -2,6 +2,7 @@ import SwiftUI
 import SWCWatchCore
 
 struct HomeView: View {
+  @State private var finding = false
   let store: WatchStore
 
   var body: some View {
@@ -26,10 +27,17 @@ struct HomeView: View {
             .padding(.horizontal, 4)
             .accessibilityIdentifier("home-empty-reason")
         }
+        Button { finding = true } label: { Label("Find a thread", systemImage: "magnifyingglass") }
         list("Needs you", rows: store.snapshot.needsYou)
         list("Recent", rows: store.snapshot.recent)
       }
       .padding(.horizontal, 2)
+    }
+    .sheet(isPresented: $finding) {
+      WatchThreadFinder(store: store) { row in
+        finding = false
+        store.open(row)
+      }
     }
     .toolbar {
       ToolbarItem(placement: .topBarLeading) {
@@ -81,7 +89,7 @@ struct HomeView: View {
   }
 }
 
-private struct ThreadRow: View {
+struct ThreadRow: View {
   let row: WatchThread
 
   var body: some View {

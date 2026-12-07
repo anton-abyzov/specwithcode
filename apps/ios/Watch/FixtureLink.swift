@@ -121,6 +121,10 @@ final class FixtureLink: PhoneLinking {
   func send(_ command: WatchCommand) async -> WatchReply {
     guard isReachable else { return .refused(PhoneLinkCopy.outOfReach) }
     switch command {
+    case let .findThreads(query):
+      var reply = WatchReply(ok: true)
+      reply.matches = (snapshot.needsYou + snapshot.recent).filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }
+      return reply
     case .snapshot:
       return WatchReply(ok: true, snapshot: snapshot)
     case let .open(target):

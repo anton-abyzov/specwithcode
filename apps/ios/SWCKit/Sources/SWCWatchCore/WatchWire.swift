@@ -188,6 +188,7 @@ public struct WatchConversation: Codable, Hashable, Sendable {
 /// What the watch asks the iPhone app to do.
 public enum WatchCommand: Codable, Hashable, Sendable {
   case snapshot
+  case findThreads(String)
   case open(WatchTarget)
   case close(WatchTarget)
   /// `spoken` asks for an answer short enough to listen to.
@@ -208,6 +209,7 @@ public struct WatchReply: Codable, Hashable, Sendable {
   public var snapshot: WatchSnapshot?
   public var conversation: WatchConversation?
   /// The words the iPhone heard in a recording.
+  public var matches: [WatchThread]?
   public var heard: String?
   /// A refused message may have run all the same: say it again under the same id.
   public var unsure: Bool?
