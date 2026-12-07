@@ -8,11 +8,12 @@ struct DrawerSearchView: View {
   @Environment(AppModel.self) private var model
   @Environment(AppRouter.self) private var router
   @State private var query = ""
+  @State private var finder = FinderSearch()
   @FocusState private var focused: Bool
 
   var body: some View {
     let projects = (model.aideSeats.isEmpty ? [model.aide].compactMap(\.self) : model.aideSeats) + model.projects
-    let results = SearchResults(query: query, projects: projects, threads: model.allThreads)
+    let results = SearchResults(query: query, projects: projects, threads: model.allThreads, content: finder.content)
     VStack(spacing: 0) {
       HStack(spacing: WeaveSpacing.s2) {
         HStack(spacing: WeaveSpacing.s2) {
@@ -27,8 +28,10 @@ struct DrawerSearchView: View {
             .submitLabel(.search)
             .autocorrectionDisabled()
             .accessibilityLabel("Search projects and threads")
+          FinderMicButton(finder: finder, query: $query)
           if !query.isEmpty {
             Button {
+              finder.close()
               query = ""
             } label: {
               Image(systemName: "xmark.circle.fill")
@@ -47,6 +50,7 @@ struct DrawerSearchView: View {
         .contentShape(Capsule())
         .onTapGesture { focused = true }
         Button("Cancel") {
+          finder.close()
           withAnimation(.snappy) { isPresented = false }
         }
         .font(.weave(.body))
@@ -57,11 +61,12 @@ struct DrawerSearchView: View {
       .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
       .padding(.horizontal, WeaveSpacing.gutter)
       .padding(.bottom, WeaveSpacing.s2)
+      FinderMicError(finder: finder)
 
       ScrollView {
         VStack(alignment: .leading, spacing: 0) {
           if results.isEmpty {
-            hint(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Type a project or thread name." : "No matches for \u{201C}\(query)\u{201D}.")
+            hint(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Type or say a project or thread, or what it was about." : "No matches for \u{201C}\(query)\u{201D}.")
           } else {
             if !results.projects.isEmpty {
               DrawerSectionLabel("Projects")
@@ -81,7 +86,9 @@ struct DrawerSearchView: View {
             if !results.threads.isEmpty {
               DrawerSectionLabel("Threads")
               ForEach(results.threads) { thread in
-                WeaveRow(thread.title, subtitle: [thread.identity.label, thread.projectTitle, thread.placement.subtitle()].compactMap { $0 }.joined(separator: " · "), styledSubtitle: MachineMark.joined([Text(thread.identity.label), thread.projectTitle.map { Text($0) }, MachineMark.subtitle(thread.placement)]), titleLineLimit: 1, subtitleLineLimit: 2, action: { router.open(.thread(thread.ref)) }) {
+                // Found by what was said in it: the matching words come first.
+                let said = results.snippets[thread.ref].map { "\u{201C}\($0)\u{201D}" }
+                WeaveRow(thread.title, subtitle: [said, thread.identity.label, thread.projectTitle, thread.placement.subtitle()].compactMap { $0 }.joined(separator: " · "), styledSubtitle: MachineMark.joined([said.map { Text(verbatim: $0) }, Text(thread.identity.label), thread.projectTitle.map { Text($0) }, MachineMark.subtitle(thread.placement)]), titleLineLimit: 1, subtitleLineLimit: said == nil ? 2 : 3, action: { finder.close(); router.open(.thread(thread.ref)) }) {
                   ThreadIdentityMarks(identity: thread.identity)
                 } trailing: {
                   RecentThreadGlyph(thread: thread)
@@ -96,6 +103,8 @@ struct DrawerSearchView: View {
       .scrollDismissesKeyboard(.interactively)
     }
     .onAppear { focused = true }
+    .onChange(of: query, initial: true) { _, query in finder.queryChanged(query, engine: model.engine) }
+    .onDisappear { finder.close() }
   }
 
   private func hint(_ text: String) -> some View {
@@ -107,6 +116,7 @@ struct DrawerSearchView: View {
   }
 
   private func open(_ project: ProjectSummary) {
+    finder.close()
     router.open(project.kind == .personal ? .aide(project.ref) : .project(project.ref))
   }
 }

@@ -686,6 +686,9 @@ public protocol AppEngine: AnyObject {
   /// Every thread each machine holds, for resolving links. Nil to use the model's lists.
   func threadLinkMachines() -> [ThreadLinkResolver.Machine]?
   func archivedThreadLinkMachines() async -> [ThreadLinkResolver.Machine]
+  /// Threads whose messages match a finder query, from every machine that
+  /// can answer. Best effort: a machine that cannot answer adds nothing.
+  func searchThreadContent(_ query: String) async -> [ThreadContentMatch]
   /// Stops the active run and holds the queue.
   func stop(_ target: ChatTarget) async throws
   func answerQuestions(_ answers: [String: UserInputAnswer], requestId: String, in target: ChatTarget) async throws
@@ -752,6 +755,7 @@ extension AppEngine {
 
   public func threadLinkMachines() -> [ThreadLinkResolver.Machine]? { nil }
   public func archivedThreadLinkMachines() async -> [ThreadLinkResolver.Machine] { [] }
+  public func searchThreadContent(_ query: String) async -> [ThreadContentMatch] { [] }
 
   public func incrementProgress(for target: ChatTarget) async throws -> IncrementRead {
     .unavailable("SpecWeave increment progress is unavailable in this connection.")

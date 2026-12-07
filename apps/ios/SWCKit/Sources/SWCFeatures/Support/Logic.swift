@@ -37,14 +37,16 @@ nonisolated struct ThreadGroups: Equatable {
   var idle: [ThreadSummary] = []
   var resolved: [ThreadSummary] = []
 
-  init(_ threads: [ThreadSummary], query: String = "") {
+  init(_ threads: [ThreadSummary], query: String = "", content: [ThreadContentMatch] = [], now: Date = .now) {
     let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    // The same finder as the drawer: exact matches, then matches by meaning.
+    let meant = needle.isEmpty ? [] : Set(ThreadMeaningRank.rank(threads, query: MeaningQuery(needle, now: now), content: content).map(\.ref))
     let order: (ThreadSummary, ThreadSummary) -> Bool = {
       if $0.isPinned != $1.isPinned { return $0.isPinned }
       if $0.activityAt != $1.activityAt { return $0.activityAt > $1.activityAt }
       return ($0.ref.environmentId, $0.ref.threadId) < ($1.ref.environmentId, $1.ref.threadId)
     }
-    for thread in threads.sorted(by: order) where needle.isEmpty || thread.matches(needle) {
+    for thread in threads.sorted(by: order) where needle.isEmpty || thread.matches(needle) || meant.contains(thread.ref) {
       if thread.showsMachineOffline {
         if thread.isResolved { resolved.append(thread) } else { offline.append(thread) }
       }
@@ -69,12 +71,17 @@ nonisolated struct ThreadGroups: Equatable {
   var isEmpty: Bool { needsYou.isEmpty && working.isEmpty && offline.isEmpty && idle.isEmpty && resolved.isEmpty }
 }
 
-/// Drawer search over projects and threads.
+/// Drawer search over projects and threads. Typed and spoken queries go
+/// through the same path: exact matches first, in the order they had, then
+/// threads that match by meaning (title, preview, project, or the messages a
+/// machine found), then projects named like the query or holding those threads.
 nonisolated struct SearchResults: Equatable {
   var projects: [ProjectSummary]
   var threads: [ThreadSummary]
+  /// The matching message text for threads found by what was said in them.
+  var snippets: [ThreadRef: String] = [:]
 
-  init(query: String, projects: [ProjectSummary], threads: [ThreadSummary], threadLimit: Int = 30) {
+  init(query: String, projects: [ProjectSummary], threads: [ThreadSummary], content: [ThreadContentMatch] = [], threadLimit: Int = 30, now: Date = .now) {
     let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
     // Every project is listed before anything is typed, Persi and pinned first
     // (pins keep their own order), then the most recently active; typing only
@@ -85,8 +92,32 @@ nonisolated struct SearchResults: Equatable {
       self.threads = []
       return
     }
-    self.projects = listed.filter { $0.title.localizedStandardContains(needle) }
-    self.threads = Array(threads.filter { $0.matches(needle) }.prefix(threadLimit))
+    let exactProjects = listed.filter { $0.title.localizedStandardContains(needle) }
+    let exactThreads = threads.filter { $0.matches(needle) }
+    let meaning = MeaningQuery(needle, now: now)
+    let ranked = ThreadMeaningRank.rank(threads, query: meaning, content: content, excluding: Set(exactThreads.map(\.ref)))
+    self.threads = Array((exactThreads + ranked).prefix(threadLimit))
+    let found = Dictionary(content.map { ($0.ref, $0.snippet) }, uniquingKeysWith: { a, _ in a })
+    let exactThreadRefs = Set(exactThreads.map(\.ref))
+    self.snippets = self.threads.reduce(into: [:]) { result, thread in
+      if !exactThreadRefs.contains(thread.ref), let snippet = found[thread.ref] { result[thread.ref] = snippet }
+    }
+    guard meaning.isMeaningful else {
+      self.projects = exactProjects
+      return
+    }
+    // A project named like the query, or one whose threads the query found.
+    let shown = Set(exactProjects.map(\.ref))
+    var related: [(project: ProjectSummary, rank: Int)] = []
+    for project in listed where !shown.contains(project.ref) {
+      let refs = Set([project.ref] + project.members.map(\.ref))
+      if let rank = ranked.firstIndex(where: { $0.projectRef.map(refs.contains) ?? false }) {
+        related.append((project, rank))
+      } else if !meaning.terms.isEmpty, meaning.matchedTerms(in: [project.title]) >= meaning.requiredMatches {
+        related.append((project, ranked.count))
+      }
+    }
+    self.projects = exactProjects + related.enumerated().sorted { ($0.element.rank, $0.offset) < ($1.element.rank, $1.offset) }.map(\.element.project)
   }
 
   var isEmpty: Bool { projects.isEmpty && threads.isEmpty }
@@ -109,6 +140,39 @@ nonisolated struct SearchResults: Equatable {
       if a.active != b.active { return a.active > b.active }
       return a.offset < b.offset
     }.map(\.project)
+  }
+}
+
+/// Threads ordered by how well they match a query's meaning, scored as the
+/// server scores its matches: covered terms, then words in the title, then the
+/// time window (inside +150, outside -50), then a message a machine found.
+nonisolated enum ThreadMeaningRank {
+  /// A thread a machine found by its messages always qualifies; others need
+  /// `requiredMatches` terms. A time clue alone lists only that span.
+  static func rank(_ threads: [ThreadSummary], query: MeaningQuery, content: [ThreadContentMatch], excluding: Set<ThreadRef> = []) -> [ThreadSummary] {
+    guard query.isMeaningful else { return [] }
+    let found = Dictionary(grouping: content, by: \.ref)
+    var scored: [(thread: ThreadSummary, score: Int)] = []
+    for thread in threads where !excluding.contains(thread.ref) {
+      let messages = found[thread.ref] ?? []
+      let texts = [thread.title, thread.preview, thread.projectTitle, thread.identity.label].compactMap { $0 } + messages.map(\.snippet)
+      let matched = query.matchedTerms(in: texts)
+      let dates = [thread.activityAt, thread.updatedAt] + messages.compactMap(\.messageCreatedAt)
+      let inWindow = query.window.map { window in dates.contains { window.contains($0) } }
+      if query.terms.isEmpty {
+        guard inWindow == true else { continue }
+      } else {
+        guard !messages.isEmpty || matched >= max(1, query.requiredMatches) else { continue }
+      }
+      let windowScore = inWindow.map { $0 ? 150 : -50 } ?? 0
+      let score = matched * 100 + query.matchedTerms(in: [thread.title]) * 20 + windowScore + (messages.isEmpty ? 0 : 5)
+      scored.append((thread, score))
+    }
+    return scored.sorted { a, b in
+      if a.score != b.score { return a.score > b.score }
+      if a.thread.activityAt != b.thread.activityAt { return a.thread.activityAt > b.thread.activityAt }
+      return (a.thread.ref.environmentId, a.thread.ref.threadId) < (b.thread.ref.environmentId, b.thread.ref.threadId)
+    }.map(\.thread)
   }
 }
 

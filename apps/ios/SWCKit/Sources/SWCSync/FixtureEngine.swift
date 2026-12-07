@@ -1445,3 +1445,8 @@ private extension FixtureSample {
     ]
   }
 }
+
+extension FixtureEngine {
+  /// The sample threads' refs, for content search (FixtureSearch.swift).
+  static func sampleThreadRefs() -> [ThreadRef] { FixtureSample.threads(now: .now).map(\.ref) }
+}
