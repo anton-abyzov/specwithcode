@@ -449,7 +449,11 @@ function LiveQuotaAlerts({
       byKey.set(key, account);
       continue;
     }
-    const base = first.offline && !account.offline ? account : first;
+    const newer = Date.parse(account.limits.checkedAt) > Date.parse(first.limits.checkedAt);
+    const base =
+      (first.offline && !account.offline) || (first.offline === account.offline && newer)
+        ? account
+        : first;
     byKey.set(key, {
       ...base,
       environments: [...first.environments, ...account.environments].filter(
@@ -486,8 +490,14 @@ function LiveQuotaAlerts({
       .reduce((merged, row) => {
         const key = row.accountKey ?? row.key;
         const first = merged.get(key);
-        // An online reading speaks over an offline one, which raises nothing.
-        const base = first === undefined || (first.offline && !row.offline) ? row : first;
+        // An online reading speaks over an offline one, which raises nothing, and of two in
+        // the same state the newer one: an older read may be short of a limit now spent.
+        const base =
+          first === undefined ||
+          (first.offline && !row.offline) ||
+          (first.offline === row.offline && (row.checkedAt ?? 0) > (first.checkedAt ?? 0))
+            ? row
+            : first;
         merged.set(
           key,
           first === undefined

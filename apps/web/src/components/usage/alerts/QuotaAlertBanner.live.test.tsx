@@ -331,6 +331,39 @@ describe("LiveQuotaAlerts wiring", () => {
       renderer = create(<QuotaAlerts />);
     });
     expect(renderText(renderer!)).toContain("premium requests used up");
+    act(() => renderer!.unmount());
+    renderer = null;
+    // Both online: an older 99% read that sorts first gives way to the newer spent one.
+    const older = {
+      ...twin,
+      usageLimits: {
+        ...copilot.usageLimits,
+        checkedAt: new Date(NOW - HOUR).toISOString(),
+        windows: [{ ...copilot.usageLimits!.windows[0]!, usedPercent: 99 }],
+      },
+    } as unknown as ServerProvider;
+    state.presentations = new Map<EnvironmentId, unknown>([
+      [
+        ENV_A,
+        {
+          entry: { target: { label: "a-box" } },
+          connection: { phase: "connected" },
+          serverConfig: { providers: [older] },
+        },
+      ],
+      [
+        ENV_M4,
+        {
+          entry: { target: { label: "m4" } },
+          connection: { phase: "connected" },
+          serverConfig: { providers: [copilot] },
+        },
+      ],
+    ]);
+    act(() => {
+      renderer = create(<QuotaAlerts />);
+    });
+    expect(renderText(renderer!)).toContain("premium requests used up");
   });
 
   it("suppresses a track-serving subscription when subscriptionTargets keeps its planned share low", () => {
