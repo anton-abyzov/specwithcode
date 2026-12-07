@@ -7,7 +7,7 @@ import * as Function from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 
 import * as RelayDb from "../db.ts";
 import { relayAgentActivityRows, relayEnvironmentLinks } from "../persistence/schema.ts";
@@ -95,8 +95,9 @@ export class AgentActivityRows extends Context.Service<
       readonly threadId: string;
     }) => Effect.Effect<RelayAgentActivityState | null, AgentActivityRowListPersistenceError>;
     /**
-     * The rows of every machine the user still links, whatever its
-     * notification or Live Activity switches: the source of the app badge.
+     * The rows of every machine the user still links with notifications or
+     * Live Activities on: the source of the app badge. The same links get
+     * the badge refresh when a wait ends, so a counted wait can always clear.
      */
     readonly listLinkedForUser: (input: {
       readonly userId: string;
@@ -303,6 +304,10 @@ export const make = Effect.gen(function* () {
             and(
               eq(relayEnvironmentLinks.userId, input.userId),
               isNull(relayEnvironmentLinks.revokedAt),
+              or(
+                eq(relayEnvironmentLinks.notificationsEnabled, true),
+                eq(relayEnvironmentLinks.liveActivitiesEnabled, true),
+              ),
             ),
           )
           .pipe(

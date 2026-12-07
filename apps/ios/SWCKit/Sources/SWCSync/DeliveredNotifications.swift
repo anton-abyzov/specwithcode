@@ -61,13 +61,17 @@ public enum DeliveredNotifications {
   /// `notWaiting` (an offline or unloaded machine, a thread not listed) stay.
   /// While a notification that recent exists the badge is left alone too: the
   /// count may not include its request yet.
-  public static func reconcile(notWaiting: Set<ThreadRef>, badge: Int?, judgedAt: Date, center: (any NotificationCenterClient)? = nil) async {
-    guard let center = center ?? Self.center else { return }
+  /// Returns true when a notification was too recent to judge, so the caller
+  /// should run it again once `settleTime` has passed.
+  @discardableResult
+  public static func reconcile(notWaiting: Set<ThreadRef>, badge: Int?, judgedAt: Date, center: (any NotificationCenterClient)? = nil) async -> Bool {
+    guard let center = center ?? Self.center else { return false }
     let delivered = await center.delivered()
     let settled = delivered.filter { judgedAt.timeIntervalSince($0.date) >= settleTime }
     let ids = ids(for: notWaiting, in: settled)
     if !ids.isEmpty { await center.remove(ids: ids) }
     if let badge, settled.count == delivered.count { await center.setBadge(badge) }
+    return settled.count != delivered.count
   }
 }
 

@@ -3,9 +3,9 @@ import SWCSync
 
 /// What to clear from Notification Center and what the app badge should read,
 /// from the threads the app has loaded. A machine is trusted only once its
-/// thread list finished catching up after `since` (the app's latest return to
-/// the front): until then the list may predate requests that came in while the
-/// app was away. A trusted machine's listed threads that do not need the
+/// thread list finished catching up after `since` (when the app last went to
+/// the background): until then the list may predate requests that came in
+/// while the app was away. A trusted machine's listed threads that do not need the
 /// person lose their notifications. The badge is the Needs-you count the
 /// Threads list shows, set only when every paired machine is trusted;
 /// otherwise the relay's count stays.
@@ -41,10 +41,11 @@ struct NotificationReconcile: Equatable {
     )
   }
 
-  /// Applies the plan for the model's state now.
-  @MainActor static func run(_ model: AppModel, since: Date) async {
+  /// Applies the plan for the model's state now; true when a notification was
+  /// too recent to judge and a later pass is due.
+  @MainActor static func run(_ model: AppModel, since: Date) async -> Bool {
     let judgedAt = Date()
     let plan = plan(model, since: since)
-    await DeliveredNotifications.reconcile(notWaiting: plan.notWaiting, badge: plan.badge, judgedAt: judgedAt)
+    return await DeliveredNotifications.reconcile(notWaiting: plan.notWaiting, badge: plan.badge, judgedAt: judgedAt)
   }
 }

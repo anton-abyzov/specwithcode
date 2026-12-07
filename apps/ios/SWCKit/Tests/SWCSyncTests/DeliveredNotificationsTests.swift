@@ -54,8 +54,14 @@ struct DeliveredNotificationsTests {
   @Test func reconcileKeepsARecentNotificationAndTheBadge() async {
     // A request that arrived moments ago may not be in the thread list yet.
     let center = FakeCenter(notices() + [DeliveredNotice(id: "6", thread: b, date: judgedAt.addingTimeInterval(-5))])
-    await DeliveredNotifications.reconcile(notWaiting: [b], badge: 0, judgedAt: judgedAt, center: center)
+    let again = await DeliveredNotifications.reconcile(notWaiting: [b], badge: 0, judgedAt: judgedAt, center: center)
+    #expect(again)
     #expect(await center.notices.map(\.id) == ["1", "2", "4", "5", "6"])
     #expect(await center.badge == nil)
+    // Judged again once it has settled, it goes and the badge is set.
+    let settled = await DeliveredNotifications.reconcile(notWaiting: [b], badge: 0, judgedAt: judgedAt.addingTimeInterval(31), center: center)
+    #expect(!settled)
+    #expect(await center.notices.map(\.id) == ["1", "2", "4", "5"])
+    #expect(await center.badge == 0)
   }
 }
