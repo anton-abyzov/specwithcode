@@ -81,7 +81,8 @@ export interface LiveVoiceChoice {
  */
 export const resolveLiveVoice = (
   requested: string | undefined,
-  elevenLabsReady: boolean,
+  /** The ElevenLabs voice ids this machine offers now; empty without a usable key. */
+  elevenLabsOffered: ReadonlySet<string>,
 ): LiveVoiceChoice => {
   const fallback: LiveVoiceChoice = {
     id: `gpt:${DEFAULT_GPT_LIVE_VOICE}`,
@@ -95,7 +96,7 @@ export const resolveLiveVoice = (
   if (provider === "gpt" && GPT_NAMES.has(name)) {
     return { id: `gpt:${name}`, gptVoice: name, elevenLabsVoiceId: null };
   }
-  if (provider === "elevenlabs" && elevenLabsReady && ELEVENLABS_VOICE_ID.test(name)) {
+  if (provider === "elevenlabs" && elevenLabsOffered.has(name)) {
     return {
       id: `elevenlabs:${name}`,
       gptVoice: DEFAULT_GPT_LIVE_VOICE,

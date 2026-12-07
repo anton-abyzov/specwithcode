@@ -314,7 +314,16 @@ const make = Effect.gen(function* () {
 
           const surface = input.surface ?? "phone";
           const elevenLabsKey = liveVoices === null ? null : yield* liveVoices.elevenLabsKey;
-          const voice = resolveLiveVoice(input.voice, elevenLabsKey !== null);
+          // Only a voice the account still lists: a deleted or made-up id starts in the default.
+          const offered =
+            liveVoices === null || elevenLabsKey === null || !input.voice?.startsWith("elevenlabs:")
+              ? new Set<string>()
+              : new Set(
+                  (yield* liveVoices.list).flatMap((listed) =>
+                    listed.provider === "elevenLabs" ? [listed.id.slice("elevenlabs:".length)] : [],
+                  ),
+                );
+          const voice = resolveLiveVoice(input.voice, offered);
           // From the reservation on, nothing stops halfway (the phone dropping
           // or cancelling the call): the start either fails with the scope
           // closed and the reservation committed, or leaves a session in `live`

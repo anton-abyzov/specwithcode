@@ -21,6 +21,8 @@ export const IDLE_FLUSH_MS = 450;
 const SOFT_CUT = 220;
 /** The first piece of an answer is cut early, at a comma, so it starts sooner. */
 const FIRST_CUT = 90;
+/** A piece worth speaking has a letter or a digit. */
+const SPOKEN = /[\p{L}\p{N}]/u;
 const SENTENCE_END = /[.!?…。！？]+["'”’»)\]]*\s+/g;
 
 export type ElevenLabsFailure = "unreachable" | "refused" | "limit" | "voice" | "invalid";
@@ -192,6 +194,7 @@ export const makeElevenLabsSpeaker = (
     const reader = response.body?.getReader();
     if (reader === undefined) throw new SpeakerFailure("invalid");
     let odd: number | null = null;
+    let delivered = 0;
     try {
       while (true) {
         const { done, value } = await reader.read();
@@ -212,7 +215,10 @@ export const makeElevenLabsSpeaker = (
           odd = bytes[bytes.length - 1]!;
           bytes = bytes.subarray(0, bytes.length - 1);
         }
-        if (bytes.length > 0) events.audio(bytes);
+        if (bytes.length > 0) {
+          delivered += bytes.length;
+          events.audio(bytes);
+        }
       }
     } catch {
       if (mine !== generation || dead) return;
@@ -220,6 +226,8 @@ export const makeElevenLabsSpeaker = (
     } finally {
       reader.releaseLock();
     }
+    // A sentence that came back silent would drop the answer without a word: a failure.
+    if (delivered === 0 && mine === generation && !dead) throw new SpeakerFailure("invalid");
   };
 
   const speak = (sentence: string) => {
@@ -252,6 +260,8 @@ export const makeElevenLabsSpeaker = (
     const { sentences, rest } = takeSentences(pending, { final, first: firstOfAnswer });
     pending = rest;
     for (const sentence of sentences) {
+      // Punctuation alone has nothing to say.
+      if (!SPOKEN.test(sentence)) continue;
       firstOfAnswer = false;
       speak(sentence);
     }

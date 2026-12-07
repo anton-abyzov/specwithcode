@@ -125,9 +125,19 @@ extension WatchVoice {
 }
 
 extension VoiceSettings {
-  /// The voices and the choice as the watch shows them; ElevenLabs first.
+  /// The voices and the choice as the watch shows them, ElevenLabs first, within
+  /// `WatchLimits.voices`: every GPT-Live voice and the chosen one always fit,
+  /// ElevenLabs voices fill the rest.
   public var watchVoices: (choices: [WatchVoice], chosen: String?) {
-    let ordered = voices.filter { $0.provider == .elevenLabs } + voices.filter { $0.provider != .elevenLabs }
-    return (ordered.map(WatchVoice.init), liveVoiceId ?? (voices.isEmpty ? nil : LiveVoice.defaultId))
+    let chosen = liveVoiceId ?? (voices.isEmpty ? nil : LiveVoice.defaultId)
+    let gpt = Array(voices.filter { $0.provider != .elevenLabs }.prefix(WatchLimits.voices))
+    let room = WatchLimits.voices - gpt.count
+    var eleven = voices.filter { $0.provider == .elevenLabs }
+    if eleven.count > room {
+      let picked = eleven.first { $0.id == chosen }
+      eleven = Array(eleven.prefix(room))
+      if let picked, room > 0, !eleven.contains(where: { $0.id == picked.id }) { eleven[room - 1] = picked }
+    }
+    return ((eleven + gpt).map(WatchVoice.init), chosen)
   }
 }

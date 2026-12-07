@@ -42,6 +42,8 @@ const fakeElevenLabs = (options: {
   readonly delays?: Record<string, number>;
   readonly bodies?: Array<Record<string, unknown>>;
   readonly urls?: Array<string>;
+  /** A 200 whose stream ends without a single sample. */
+  readonly empty?: boolean;
 }) =>
   (async (url, init) => {
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
@@ -63,7 +65,10 @@ const fakeElevenLabs = (options: {
       });
     }
     // Odd-sized chunks: the speaker must keep PCM16 samples whole.
-    const bytes = new TextEncoder().encode(`[${String(body.text)}]`);
+    const bytes =
+      options.empty === true
+        ? new Uint8Array(1)
+        : new TextEncoder().encode(`[${String(body.text)}]`);
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(bytes.slice(0, 3));
@@ -192,4 +197,30 @@ test("limits and unknown voices have their own reasons", async () => {
     await wait(40);
     NodeAssert.deepEqual(out.failures, [reason]);
   }
+});
+
+test("a silent answer from ElevenLabs is a failure, not a dropped reply", async () => {
+  const out = collect();
+  const speaker = makeElevenLabsSpeaker(
+    { apiKey: "k", voiceId: "v", idleFlushMs: 20, request: fakeElevenLabs({ empty: true }) },
+    out.events,
+  );
+  speaker.push("Hello there. ");
+  await wait(40);
+  NodeAssert.deepEqual(out.failures, ["invalid"]);
+  NodeAssert.equal(out.chunks.length, 0);
+});
+
+test("punctuation alone is never sent to ElevenLabs", async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const out = collect();
+  const speaker = makeElevenLabsSpeaker(
+    { apiKey: "k", voiceId: "v", idleFlushMs: 20, request: fakeElevenLabs({ bodies }) },
+    out.events,
+  );
+  speaker.push("... ");
+  speaker.flush();
+  await wait(40);
+  NodeAssert.deepEqual(bodies, []);
+  NodeAssert.deepEqual(out.failures, []);
 });

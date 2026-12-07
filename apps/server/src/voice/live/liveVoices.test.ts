@@ -18,25 +18,28 @@ test("GPT-Live voices come first, marin as the default", () => {
   NodeAssert.ok(gptLiveVoices.some((voice) => voice.id === "gpt:cedar"));
 });
 
-test("a start's voice: GPT-Live by name, ElevenLabs only with a usable key", () => {
-  NodeAssert.deepEqual(resolveLiveVoice(undefined, true), {
+test("a start's voice: GPT-Live by name, ElevenLabs only when the account offers it", () => {
+  const none = new Set<string>();
+  const offered = new Set(["EXAVITQu4vr4xnSDxMaL"]);
+  NodeAssert.deepEqual(resolveLiveVoice(undefined, offered), {
     id: "gpt:marin",
     gptVoice: "marin",
     elevenLabsVoiceId: null,
   });
-  NodeAssert.deepEqual(resolveLiveVoice("gpt:cedar", false), {
+  NodeAssert.deepEqual(resolveLiveVoice("gpt:cedar", none), {
     id: "gpt:cedar",
     gptVoice: "cedar",
     elevenLabsVoiceId: null,
   });
-  NodeAssert.equal(resolveLiveVoice("gpt:nobody", true).id, "gpt:marin");
-  NodeAssert.deepEqual(resolveLiveVoice("elevenlabs:EXAVITQu4vr4xnSDxMaL", true), {
+  NodeAssert.equal(resolveLiveVoice("gpt:nobody", offered).id, "gpt:marin");
+  NodeAssert.deepEqual(resolveLiveVoice("elevenlabs:EXAVITQu4vr4xnSDxMaL", offered), {
     id: "elevenlabs:EXAVITQu4vr4xnSDxMaL",
     gptVoice: "marin",
     elevenLabsVoiceId: "EXAVITQu4vr4xnSDxMaL",
   });
-  // No key saved, or team rules refuse ElevenLabs: the default, never a silent failure later.
-  NodeAssert.equal(resolveLiveVoice("elevenlabs:EXAVITQu4vr4xnSDxMaL", false).id, "gpt:marin");
+  // No key, team rules refuse ElevenLabs, or a voice deleted from the account: the default at start.
+  NodeAssert.equal(resolveLiveVoice("elevenlabs:EXAVITQu4vr4xnSDxMaL", none).id, "gpt:marin");
+  NodeAssert.equal(resolveLiveVoice("elevenlabs:missing123", offered).id, "gpt:marin");
 });
 
 test("ElevenLabs voices: own voices first, a clean name and description, bad rows skipped", () => {
