@@ -423,6 +423,7 @@ final class WatchStore {
     }
     guard let audio = recorder.finish() else {
       session.state.stopListening()
+      session.state.failed("The watch couldn’t capture that recording. Tap to try again.")
       return
     }
     let turn = session.listenTurn
