@@ -142,12 +142,19 @@ describe("an interrupt on a live session", () => {
         device: "jkt:phone",
         turnId: "turn-000001",
         startedAt: 0,
-        reservation: { id: "r", grantedSeconds: 60, monthlySpentUsd: 0, monthlyCapUsd: 10 },
+        reservation: {
+          id: "r",
+          grantedSeconds: 60,
+          monthlySpentUsd: 0,
+          monthlyCapUsd: 10,
+          limitedBy: "session-limit",
+        },
         scope,
         connection: {
           sessionId: "live_1",
           events: Stream.fromQueue(events),
           send: (event) => Effect.sync(() => void sent.push(event)),
+          close: Effect.void,
         },
       });
       // A slow phone: answer audio is still queued when the driver speaks.

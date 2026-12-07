@@ -334,12 +334,14 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
     /**
      * `finalUsage` is OpenAI's closing report. Without one, the last periodic
      * report is only a lower bound, and the store charges at least the wall
-     * clock (`VoiceSpend.ts`).
+     * clock (`VoiceSpend.ts`). The socket is dropped first, whatever the spend
+     * store does next, and the wall clock ends at that drop.
      */
     const finish = (finalUsage: GptLiveUsage | null) =>
       Effect.gen(function* () {
         if (relay.finished) return;
         relay.finished = true;
+        yield* session.connection.close;
         const at = yield* now;
         const wallSeconds = Math.max(0, (at - session.startedAt) / 1000);
         const spentUsd = yield* deps.budget.commit(deps.reservation.id, {
@@ -516,10 +518,14 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
       ),
     );
 
-    // The hard limit: independent of usage events, and never billed past.
+    // The hard limit: independent of usage events, and never billed past. An
+    // absolute deadline from the reservation, so a slow connect or spend write
+    // before this point eats into the session, never past the grant. Named
+    // after the limit that set the grant: near the month's limit, that one.
+    const deadline = session.startedAt + session.grantedSeconds * 1000 - LIMIT_MARGIN_MS;
     yield* fork(
-      Effect.sleep(Math.max(0, session.grantedSeconds * 1000 - LIMIT_MARGIN_MS)).pipe(
-        Effect.andThen(stop("session-limit")),
+      Effect.flatMap(now, (at) => Effect.sleep(Math.max(0, deadline - at))).pipe(
+        Effect.andThen(stop(deps.reservation.limitedBy)),
       ),
     );
 

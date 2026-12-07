@@ -116,6 +116,7 @@ describe("VoiceSpend pure rules", () => {
     expect(outcome.reservation.reservedUsd).toBeCloseTo(1, 6);
     expect(outcome.reservation.sessionId).toBeNull();
     expect(outcome.state.open).toHaveLength(1);
+    expect(outcome.limitedBy).toBe("session-limit");
   });
 
   it("shortens the grant near the monthly limit instead of refusing it", () => {
@@ -125,6 +126,8 @@ describe("VoiceSpend pure rules", () => {
     });
     assert(outcome.type === "granted");
     expect(outcome.reservation.grantedSeconds).toBe(600);
+    // The month's limit set this grant, so its end is the spend limit.
+    expect(outcome.limitedBy).toBe("monthly-cap");
   });
 
   it("refuses when the worst case of even one minute would pass the limit", () => {

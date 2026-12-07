@@ -11,6 +11,7 @@ import {
 } from "@specweave-studio/contracts";
 import { assert, describe, expect, it } from "@effect/vitest";
 import type * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -87,6 +88,13 @@ const makeHarness = (options: {
   readonly percyOff?: boolean;
   readonly openaiLiveAllowed?: boolean;
   readonly connect?: GptLiveShape["connect"];
+  /** The stand-in store's locked-phone switch; off by default, as shipped. */
+  readonly lockedPhoneVoice?: boolean;
+  /** How long OpenAI takes to start a session. */
+  readonly connectDelayMs?: number;
+  /** A spend store whose commit waits on this, as a slow file write would. */
+  readonly commitGate?: Deferred.Deferred<void>;
+  readonly limitedBy?: "session-limit" | "monthly-cap";
 }) =>
   Effect.gen(function* () {
     const sent: Array<{
@@ -114,25 +122,35 @@ const makeHarness = (options: {
         Effect.gen(function* () {
           connects.push(input);
           if (options.connect !== undefined) return yield* options.connect(input);
+          if (options.connectDelayMs !== undefined) yield* Effect.sleep(options.connectDelayMs);
           const socket = connects.length;
           const events = yield* Queue.unbounded<GptLiveServerEvent, Cause.Done>();
           sockets.push(events);
-          // The real port closes the socket with the session's scope.
-          yield* Effect.addFinalizer(() =>
-            Effect.andThen(
-              Effect.sync(() => void closedSockets.push(socket)),
-              Queue.end(events),
-            ),
-          );
+          // The real port closes the socket with the session's scope, or at once on `close`.
+          let open = true;
+          const close = Effect.suspend(() => {
+            if (!open) return Effect.void;
+            open = false;
+            closedSockets.push(socket);
+            return Queue.end(events).pipe(Effect.asVoid);
+          });
+          yield* Effect.addFinalizer(() => close);
           return {
             sessionId: `live_session_${socket}`,
             events: Stream.fromQueue(events),
             send: (event: GptLiveClientEvent) =>
               Effect.sync(() => void toOpenAi.push({ ...event, socket })),
+            close,
           };
         }),
     };
 
+    const preferences: { current: LiveBudget.VoiceLivePreferences } = {
+      current: {
+        ...LiveBudget.DEFAULT_VOICE_LIVE_PREFERENCES,
+        lockedPhoneVoice: options.lockedPhoneVoice ?? false,
+      },
+    };
     const budget: LiveBudget.VoiceLiveBudgetShape =
       options.spendStore !== undefined
         ? options.spendStore
@@ -140,24 +158,34 @@ const makeHarness = (options: {
           ? yield* Effect.provide(LiveBudget.VoiceLiveBudget, LiveBudget.layerUnavailable)
           : {
               available: true,
-              snapshot: Effect.succeed({
-                preferences: LiveBudget.DEFAULT_VOICE_LIVE_PREFERENCES,
+              snapshot: Effect.sync(() => ({
+                preferences: preferences.current,
                 monthlySpentUsd: 1.25,
-              }),
+              })),
               reserve: Effect.sync(() => ({
                 id: `reservation-${commits.length + 1}`,
                 grantedSeconds: options.grantedSeconds ?? 1200,
                 monthlySpentUsd: 1.25,
                 monthlyCapUsd: 10,
+                limitedBy: options.limitedBy ?? "session-limit",
               })),
               opened: () => Effect.void,
               meter: () => Effect.succeed("continue"),
               commit: (id, spend) =>
+                Effect.andThen(
+                  Effect.sync(() => void commits.push({ id, wallSeconds: spend.wallSeconds })),
+                  Effect.as(
+                    options.commitGate === undefined
+                      ? Effect.void
+                      : Deferred.await(options.commitGate),
+                    0.05,
+                  ),
+                ),
+              updatePreferences: (patch) =>
                 Effect.sync(() => {
-                  commits.push({ id, wallSeconds: spend.wallSeconds });
-                  return 0.05;
+                  preferences.current = { ...preferences.current, ...patch };
+                  return preferences.current;
                 }),
-              updatePreferences: () => Effect.succeed(LiveBudget.DEFAULT_VOICE_LIVE_PREFERENCES),
             };
     const threads = {
       sendToThread: (input: {
@@ -685,6 +713,7 @@ describe("GPT-Live: a start the phone gives up on", () => {
               sessionId: `live_slow_${socket}`,
               events: Stream.fromQueue(events),
               send: () => Effect.void,
+              close: Effect.void,
             },
           };
         }),
@@ -993,9 +1022,76 @@ describe("GPT-Live: how a session ends", () => {
     }),
   );
 
+  it.effect("a slow start and a stuck spend write still drop the socket by the deadline", () =>
+    Effect.gen(function* () {
+      const commitGate = yield* Deferred.make<void>();
+      const harness = yield* makeHarness({ grantedSeconds: 20, connectDelayMs: 5_000, commitGate });
+      yield* Effect.gen(function* () {
+        const bridge = yield* VoiceBridge;
+        const starting = yield* Effect.forkChild(bridge.liveStart(PHONE, START));
+        yield* tick(5_000);
+        const started = yield* Fiber.join(starting);
+        // The deadline counts from the reservation, before the 5 s connect.
+        yield* tick(20_000 - LIMIT_MARGIN_MS - 5_000 - 1);
+        expect(harness.closedSockets).toEqual([]);
+        yield* tick(1);
+        // Dropped while the spend write is still stuck, and charged up to the drop.
+        expect(harness.closedSockets).toEqual([1]);
+        expect(harness.commits).toEqual([{ id: "reservation-1", wallSeconds: 19 }]);
+        yield* Deferred.succeed(commitGate, undefined);
+        expect((yield* bridge.liveEnd(PHONE, started.sessionId)).endedBy).toBe("session-limit");
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect(
+    "a grant cut short by the month's limit ends as the spend limit, not the session's",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({ grantedSeconds: 20, limitedBy: "monthly-cap" });
+        yield* Effect.gen(function* () {
+          const bridge = yield* VoiceBridge;
+          const started = yield* bridge.liveStart(PHONE, START);
+          const phone = yield* listen(bridge, started.sessionId);
+          // No usage report reached the cap: the deadline alone ends it.
+          yield* tick(20_000 - LIMIT_MARGIN_MS);
+          expect(harness.closedSockets).toEqual([1]);
+          yield* Fiber.join(phone.fiber);
+          expect(phone.heard.at(-1)).toEqual({ ended: { reason: "spendLimit" } });
+          expect((yield* bridge.liveEnd(PHONE, started.sessionId)).endedBy).toBe("monthly-cap");
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect("turning locked-phone voice off cancels a locked phone's start still connecting", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ lockedPhoneVoice: true, connectDelayMs: 5_000 });
+      yield* Effect.gen(function* () {
+        const bridge = yield* VoiceBridge;
+        const starting = yield* Effect.forkChild(
+          Effect.provideService(bridge.liveStart(PHONE, START), VoiceOnlyCaller, true),
+        );
+        yield* tick(1_000);
+        expect(harness.connects).toHaveLength(1);
+        yield* bridge.updatePreferences({ lockedPhoneVoice: false });
+        yield* tick(0);
+        // Never live: the start fails, nothing is open, the reservation is released unbilled.
+        expect(refusal(yield* Fiber.await(starting)).reason).toBe("live-unavailable");
+        expect(harness.commits).toEqual([{ id: "reservation-1", wallSeconds: 0 }]);
+        yield* tick(10_000);
+        expect(harness.closedSockets).toEqual([]);
+        expect(harness.commits).toHaveLength(1);
+        // An unlocked phone still starts.
+        const unlocked = yield* Effect.forkChild(bridge.liveStart(OTHER_PHONE, START));
+        yield* tick(5_000);
+        expect((yield* Fiber.join(unlocked)).sessionId).toBe("live_session_2");
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
   it.effect("turning locked-phone voice off ends a locked phone's session at once", () =>
     Effect.gen(function* () {
-      const harness = yield* makeHarness({});
+      const harness = yield* makeHarness({ lockedPhoneVoice: true });
       yield* Effect.gen(function* () {
         const bridge = yield* VoiceBridge;
         const lockedPhone = <A, E, R>(effect: Effect.Effect<A, E, R>) =>

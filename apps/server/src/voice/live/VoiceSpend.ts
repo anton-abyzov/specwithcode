@@ -151,6 +151,8 @@ type ReserveResult =
       readonly type: "granted";
       readonly state: VoiceSpendState;
       readonly reservation: VoiceSpendReservation;
+      /** Which limit set `grantedSeconds`. */
+      readonly limitedBy: "session-limit" | "monthly-cap";
     }
   | { readonly type: "refused"; readonly reason: "monthly-cap" };
 
@@ -165,7 +167,8 @@ export const reserve = (
   const month = monthKey(input.now);
   const left = state.preferences.monthlyCapUsd - committedUsd(state, month) - heldUsd(state, month);
   const byCap = Math.floor(Math.max(0, left) / (ACTIVE_USD_PER_MINUTE / 60) + 1e-6);
-  const grantedSeconds = Math.min(state.preferences.sessionLimitMinutes * 60, byCap);
+  const sessionSeconds = state.preferences.sessionLimitMinutes * 60;
+  const grantedSeconds = Math.min(sessionSeconds, byCap);
   if (!(grantedSeconds >= MIN_GRANT_SECONDS)) return { type: "refused", reason: "monthly-cap" };
   const reservation: VoiceSpendReservation = {
     id: input.id,
@@ -175,7 +178,12 @@ export const reserve = (
     grantedSeconds,
     reservedUsd: usd((grantedSeconds / 60) * ACTIVE_USD_PER_MINUTE),
   };
-  return { type: "granted", reservation, state: { ...state, open: [...state.open, reservation] } };
+  return {
+    type: "granted",
+    reservation,
+    limitedBy: byCap < sessionSeconds ? "monthly-cap" : "session-limit",
+    state: { ...state, open: [...state.open, reservation] },
+  };
 };
 
 /**
@@ -469,16 +477,20 @@ export const makeVoiceSpend = (file: VoiceSpendFile): Effect.Effect<VoiceLiveBud
           refused = true;
           return { state: null, value: null };
         }
-        return { state: outcome.state, value: { current, reservation: outcome.reservation } };
+        return {
+          state: outcome.state,
+          value: { current, reservation: outcome.reservation, limitedBy: outcome.limitedBy },
+        };
       });
       if (refused) return yield* voiceRefusal("monthly-cap");
       if (!result.saved || result.value === null) return yield* voiceRefusal("live-unavailable");
-      const { current, reservation } = result.value;
+      const { current, reservation, limitedBy } = result.value;
       return {
         id: reservation.id,
         grantedSeconds: reservation.grantedSeconds,
         monthlySpentUsd: committedUsd(current, reservation.month),
         monthlyCapUsd: current.preferences.monthlyCapUsd,
+        limitedBy,
       };
     });
 

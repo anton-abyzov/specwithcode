@@ -92,6 +92,8 @@ export interface GptLiveConnection {
   /** Every server event after `session.started`; ends when the socket closes. */
   readonly events: Stream.Stream<GptLiveServerEvent>;
   readonly send: (event: GptLiveClientEvent) => Effect.Effect<void, GptLiveError>;
+  /** Drops the socket now, without waiting for OpenAI or the scope; safe to repeat. */
+  readonly close: Effect.Effect<void>;
 }
 
 export class GptLiveError extends Schema.TaggedError<GptLiveError>()("GptLiveError", {
@@ -255,6 +257,13 @@ export const makeSocketGptLive = (openSocket: WebSocketFactory = nodeWebSocket):
             },
             catch: () => new GptLiveError({ reason: "unreachable" }),
           }),
+        close: Effect.sync(() => {
+          try {
+            opened.socket.close();
+          } catch {
+            // Already closed.
+          }
+        }),
       } satisfies GptLiveConnection;
     }),
 });

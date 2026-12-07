@@ -48,8 +48,13 @@ export const layerRpcHandlers = WsVoiceTalkRpcGroup.middleware(RpcInstrumentatio
     return {
       [M.ask]: (input) => Effect.flatMap(talkingDevice, (device) => bridge.ask(device, input)),
       [M.reply]: (input) => Effect.flatMap(talkingDevice, (device) => bridge.reply(device, input)),
+      // A locked phone's start the switch cancelled says so, not "unavailable".
       [M.liveStart]: (input) =>
-        Effect.flatMap(talkingDevice, (device) => bridge.liveStart(device, input)),
+        Effect.flatMap(talkingDevice, (device) =>
+          bridge
+            .liveStart(device, input)
+            .pipe(Effect.catch((error) => Effect.andThen(lockedPhoneAllowed, Effect.fail(error)))),
+        ),
       [M.liveStream]: ({ sessionId }) =>
         Stream.unwrap(Effect.map(talkingDevice, (device) => bridge.liveStream(device, sessionId))),
       [M.liveSend]: (input) =>

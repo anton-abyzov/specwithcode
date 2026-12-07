@@ -35,6 +35,12 @@ export interface VoiceLiveReservation {
   readonly grantedSeconds: number;
   readonly monthlySpentUsd: number;
   readonly monthlyCapUsd: number;
+  /**
+   * What set `grantedSeconds`: the per-session limit, or what is left of the
+   * month's limit. The session ends at that time as this, so the phone names
+   * the right limit even when no usage report reached the cap first.
+   */
+  readonly limitedBy: "session-limit" | "monthly-cap";
 }
 
 export interface VoiceLiveSpend {
