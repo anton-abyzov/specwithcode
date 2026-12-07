@@ -2,7 +2,7 @@ import {
   type CardAnswerPresence,
   type CardAnswerProvenance,
   isPersonOnlyQuestionCard,
-  isPersonOnlyQuestionDecline,
+  personOnlyAnswersAccept,
   type OrchestrationV2TurnItem,
 } from "@specweave-studio/contracts";
 import {
@@ -258,9 +258,7 @@ export function personOnlyAnswerRefusal(input: {
   readonly answers: Readonly<Record<string, unknown>>;
 }): string | null {
   if (input.blockedOn === null || !isPersonOnlyQuestionCard(input.requestId)) return null;
-  const values = Object.values(input.answers).flatMap((value) =>
-    Array.isArray(value) ? value : [value],
-  );
-  const accepts = values.some((value) => !isPersonOnlyQuestionDecline(input.requestId, value));
-  return accepts ? personOnlyTailnetNote(input.tx, input.blockedOn) : null;
+  return personOnlyAnswersAccept(input.requestId, input.answers)
+    ? personOnlyTailnetNote(input.tx, input.blockedOn)
+    : null;
 }

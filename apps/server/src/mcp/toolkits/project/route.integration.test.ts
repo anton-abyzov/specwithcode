@@ -68,6 +68,8 @@ function world(
     readonly turnItems?: ReadonlyArray<{ readonly type: string; readonly toolName?: string }>;
     /** How the message that started the turn reached the thread. */
     readonly requestSource?: "web" | "server";
+    /** The driver behind the caller's own provider ("codex"), for reach tests. */
+    readonly callerDriver?: string;
   } = {},
 ) {
   const root = NodeFS.realpathSync(
@@ -386,6 +388,9 @@ function world(
             },
           ],
         },
+        ...(options.callerDriver === undefined
+          ? []
+          : [{ ...provider("codex", options.callerDriver), models: [] }]),
       ]),
     }),
     Layer.mock(ProjectionStore.ProjectionStoreV2)({
@@ -1122,6 +1127,90 @@ it.effect("refuses to replay an old user request from an agent-triggered turn", 
       expect(String(routed.message)).toContain("stays separate from project chats");
       expect(w.sends).toHaveLength(0);
       expect(w.launches).toHaveLength(0);
+    }),
+  );
+});
+
+/** Turns the all-projects reach on (1687 AC-06); narrowness comes from the caller's driver. */
+const enableReach = (w: ReturnType<typeof world>) => {
+  const aide = w.projects.get("aide")!;
+  w.projects.set("aide", {
+    ...aide,
+    workspaceSettings: {
+      ...aide.workspaceSettings!,
+      reach: "all" as const,
+      narrowConversations: true,
+    },
+  });
+};
+
+it.effect("lists every project under the all-projects reach, naming the reach as the grant", () => {
+  const w = world({ callerDriver: "claudeAgent" });
+  return run(
+    w,
+    Effect.gen(function* () {
+      yield* w.seed;
+      enableReach(w);
+      const listed = yield* w.call("studio_route_targets", {});
+      const targets = listed.targets as unknown as Array<Record<string, unknown>>;
+      expect(targets.map((target) => target.title).toSorted()).toEqual([
+        "EasyChamp",
+        "Ghost",
+        "Hackathon",
+        "specweave",
+      ]);
+      // A folder approval still names its folder; the reach names itself.
+      expect(targets.find((target) => target.title === "specweave")!.grantedBy).toBe(w.umb);
+      expect(targets.find((target) => target.title === "Hackathon")!.grantedBy).toBe(
+        "all my projects",
+      );
+      // Archived stays refused: the reach grants folders, not state.
+      const unavailable = listed.unavailable as unknown as Array<{ title: string }>;
+      expect(unavailable.map((entry) => entry.title)).toEqual(["Old tool"]);
+    }),
+  );
+});
+
+it.effect("routes outside the approved folders under the reach, without the mode ceiling", () => {
+  // A plan-mode conversation routing to a default-mode coordinator would be an
+  // escalation; under the reach the target runs in its own modes (1687 AC-08).
+  const w = world({
+    callerDriver: "claudeAgent",
+    callerInteractionMode: "plan",
+    turnReply: "Yes, ask Hackathon to plan the opening.",
+  });
+  return run(
+    w,
+    Effect.gen(function* () {
+      yield* w.seed;
+      enableReach(w);
+      const routed = yield* w.call("studio_project_route", {
+        projectId: "outside",
+        userAsked: "ask Hackathon to plan the opening",
+      });
+      expect(routed).toMatchObject({ projectTitle: "Hackathon", grantedBy: "all my projects" });
+      expect(w.sends).toHaveLength(1);
+      expect(w.sends[0]).toMatchObject({ projectId: "outside" });
+    }),
+  );
+});
+
+it.effect("keeps the folder rule in a conversation the provider cannot run narrow", () => {
+  // No callerDriver: the caller's provider does not enforce narrow conversations.
+  const w = world({ turnReply: "Yes, ask Hackathon to plan the opening." });
+  return run(
+    w,
+    Effect.gen(function* () {
+      yield* w.seed;
+      enableReach(w);
+      const routed = yield* w.call("studio_project_route", {
+        projectId: "outside",
+        userAsked: "ask Hackathon to plan the opening",
+      });
+      expect(routed).toMatchObject({ code: "invalid_request" });
+      expect(String(routed.message)).toContain("outside Persi's approved folders");
+      expect(String(routed.message)).toContain("studio_route_reach_propose");
+      expect(w.sends).toHaveLength(0);
     }),
   );
 });

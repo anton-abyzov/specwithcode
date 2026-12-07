@@ -131,3 +131,22 @@ export const isPersonOnlyQuestionDecline = (requestId: string, value: unknown): 
       : isProjectRouteCard(requestId)
         ? value === PROJECT_ROUTE_DECLINE
         : typeof value === "string" && value.startsWith(PROJECT_ACTION_DECLINE);
+
+/** The project-action card's deciding question (`QUESTION_ID` in `ProjectActionRequests.ts`). */
+export const PROJECT_ACTION_QUESTION_ID = "approval";
+
+/**
+ * Whether a person-only card's answers accept it: any decision value other
+ * than the card's decline. On a project-action card only the approval
+ * question decides; its other questions (the reach card's project
+ * multi-select, 1687) carry choices that travel with a decline, never the
+ * decision itself.
+ */
+export const personOnlyAnswersAccept = (
+  requestId: string,
+  answers: Readonly<Record<string, unknown>> | undefined,
+): boolean =>
+  Object.entries(answers ?? {})
+    .filter(([key]) => !isProjectActionCard(requestId) || key === PROJECT_ACTION_QUESTION_ID)
+    .flatMap(([, value]) => (Array.isArray(value) ? value : [value]))
+    .some((value) => !isPersonOnlyQuestionDecline(requestId, value));
