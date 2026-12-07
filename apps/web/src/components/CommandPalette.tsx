@@ -1971,9 +1971,17 @@ function OpenCommandPaletteDialog(props: {
               ?.memberProjects ?? [project]
           ).map((member) => projectMemberKey(member.environmentId, member.id)),
         contentMatches: threadSearch.matches,
+        // "yesterday", "last week": projects with a thread active then, server or not.
+        threads,
       }).map((project) => `${prefix}:${project.environmentId}:${project.id}`);
     },
-    [listedPickerProjects, projectGroupByTargetKey, threadSearch.matches, threadSearchQuery],
+    [
+      listedPickerProjects,
+      projectGroupByTargetKey,
+      threadSearch.matches,
+      threadSearchQuery,
+      threads,
+    ],
   );
   const meaningProjectItems = useMemo(
     () => applyMeaningRanks(projectSearchItems, rankProjectsForQuery("project")),

@@ -252,3 +252,74 @@ describe("filler-only queries", () => {
     );
   });
 });
+
+describe("a date alone (T-10)", () => {
+  // Typed as "yesterday", dictated as "Yesterday." or "Last week." (capital, full stop).
+  const yesterdayThread = {
+    ...thread("t-yday", "Release checklist", at(12, 6)),
+    projectId: "p-umb",
+  };
+  const lastWeekThread = { ...target, projectId: "p-app" };
+  const oldThread = { ...oldDistractor, projectId: "p-football" };
+  const local = [yesterdayThread, lastWeekThread, oldThread];
+  const projects = [
+    { key: "p-umb", name: "specweave-umb" },
+    { key: "p-app", name: "SpecWithCode app" },
+    { key: "p-football", name: "Football sim" },
+  ];
+  const rankProjects = (
+    query: string,
+    options: { server?: FinderContentMatch[]; local?: boolean },
+  ) =>
+    rankProjectsByMeaning({
+      projects,
+      query,
+      now: NOW,
+      name: (project) => project.name,
+      memberKeys: (project) => [`env-a:${project.key}`],
+      contentMatches: options.server ?? [],
+      ...(options.local ? { threads: local } : {}),
+    }).map((project) => project.key);
+
+  it("sends the server lookup for typed and dictated dates, one word included", () => {
+    for (const query of ["yesterday", "Yesterday.", "last week", "Last week."]) {
+      expect(finderContentLookupQuery(query, { now: NOW }), query).toBe(query.trim());
+      expect(finderContentLookupQuery(query, { now: NOW, phrasesOnly: true }), query).toBe(
+        query.trim(),
+      );
+    }
+  });
+
+  it("keeps filler, short input and plain one-word rules", () => {
+    expect(finderContentLookupQuery("the thread where we", { now: NOW })).toBe("");
+    expect(finderContentLookupQuery("y", { now: NOW })).toBe("");
+    expect(finderContentLookupQuery("badge", { now: NOW, phrasesOnly: true })).toBe("");
+  });
+
+  it("lists projects from the server's in-window matches (sidebar scope menu, palette)", () => {
+    const server = [match("t-yday", "p-umb", at(12, 6))];
+    for (const query of ["yesterday", "Yesterday."]) {
+      expect(rankProjects(query, { server }), query).toEqual(["p-umb"]);
+    }
+  });
+
+  it("lists projects with a thread active then even without a server answer (palette pickers)", () => {
+    expect(rankProjects("yesterday", { local: true })).toEqual(["p-umb"]);
+    expect(rankProjects("Last week.", { local: true })).toEqual(["p-umb", "p-app"]);
+    // No date: local activity adds nothing, names still decide.
+    expect(rankProjects("football", { local: true })).toEqual(["p-football"]);
+    expect(rankProjects("the thread where we", { local: true })).toEqual([]);
+  });
+
+  it("keeps the threads active then in a thread pane, typed or dictated", () => {
+    for (const query of ["yesterday", "Yesterday."]) {
+      const keys = finderThreadKeys({ threads: local, query, now: NOW })!;
+      expect([...keys], query).toEqual(["env-a\u0000t-yday"]);
+    }
+    // A title that contains the word stays the exact result.
+    const titled = [...local, thread("t-title", "Yesterday notes", at(8, 1))];
+    expect([...finderThreadKeys({ threads: titled, query: "yesterday", now: NOW })!]).toEqual([
+      "env-a\u0000t-title",
+    ]);
+  });
+});

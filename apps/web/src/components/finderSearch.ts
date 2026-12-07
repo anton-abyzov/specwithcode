@@ -170,8 +170,14 @@ export function rankProjectsByMeaning<P>(input: {
   readonly memberKeys: (project: P) => ReadonlyArray<string>;
   readonly contentMatches?: ReadonlyArray<FinderContentMatch>;
   readonly exclude?: (project: P) => boolean;
+  /**
+   * Listed threads with their project, for a query that names a date: a
+   * project whose thread was active then is related work even before (or
+   * without) a server answer.
+   */
+  readonly threads?: ReadonlyArray<FinderThread & { readonly projectId: string }>;
 }): P[] {
-  const { terms } = parseFinderQuery(input.query, input.now ?? new Date());
+  const { terms, window } = parseFinderQuery(input.query, input.now ?? new Date());
   const candidates = input.projects.filter((project) => !input.exclude?.(project));
   const named: Array<{ readonly project: P; readonly score: number; readonly index: number }> = [];
   if (terms.length > 0) {
@@ -199,6 +205,15 @@ export function rankProjectsByMeaning<P>(input: {
     if (project === undefined || listed.has(project)) continue;
     listed.add(project);
     result.push(project);
+  }
+  if (window !== null) {
+    for (const thread of input.threads ?? []) {
+      if (!threadActiveInWindow(thread, window)) continue;
+      const project = projectByKey.get(projectMemberKey(thread.environmentId, thread.projectId));
+      if (project === undefined || listed.has(project)) continue;
+      listed.add(project);
+      result.push(project);
+    }
   }
   return result;
 }
@@ -307,8 +322,11 @@ export function finderThreadKeys<T extends FinderThread>(input: {
     }
   }
   // As in filterByFinderQuery: one typed word, or a query that already finds
-  // titles, stays an exact title search.
-  if (!/\s/.test(needle) || keys.size > 0) return keys;
+  // titles, stays an exact title search; a date alone ("yesterday") still
+  // lists the threads active then.
+  if (keys.size > 0) return keys;
+  const isDate = searchTimeWindow(needle, input.now ?? new Date()) !== null;
+  if (!/\s/.test(needle) && !isDate) return keys;
   for (const thread of rankThreadsByMeaning({ ...input, exclude: keys })) {
     keys.add(finderThreadKey(thread.environmentId, thread.id));
   }
@@ -319,17 +337,21 @@ export function finderThreadKeys<T extends FinderThread>(input: {
  * The query a finder sends to the server's message search, or "" to send
  * none. A message lookup costs about a second per 100,000 messages, so a
  * finder only asks when it can use the answer: at least two characters and
- * one meaningful word (filler alone, "the thread where we", asks nothing).
+ * one meaningful word or a date (filler alone, "the thread where we", asks
+ * nothing).
  * `phrasesOnly` is for finders that keep one typed word an exact title
  * search and so would drop the answer. `useThreadSearch` adds its own
  * 200 ms debounce on top, so typing and dictated phrases settle first.
  */
 export function finderContentLookupQuery(
   query: string,
-  options: { readonly phrasesOnly?: boolean } = {},
+  options: { readonly phrasesOnly?: boolean; readonly now?: Date } = {},
 ): string {
   const trimmed = query.trim();
   if (trimmed.length < 2) return "";
+  // A date alone ("yesterday", "last week") is a real question: the server
+  // answers it with the messages in that window, even as one word.
+  if (searchTimeWindow(trimmed, options.now ?? new Date()) !== null) return trimmed;
   if (options.phrasesOnly && !/\s/.test(trimmed)) return "";
   return meaningfulSearchTerms(trimmed).length > 0 ? trimmed : "";
 }
