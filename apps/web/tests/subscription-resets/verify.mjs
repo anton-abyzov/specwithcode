@@ -365,6 +365,45 @@ try {
     await dashboard.getByRole("button", { name: "4W", exact: true }).click();
   });
 
+  // 1697: spent limits for Claude and Copilot Enterprise, a tidy Grok label, and one X.
+  for (const theme of ["light", "dark"]) {
+    for (const only of ["claude", "copilot-enterprise"]) {
+      await page.setViewportSize({ width: 420, height: 400 });
+      await page.goto(`${origin}/?case=limits&theme=${theme}&only=${only}`);
+      await page.locator("[data-fixture-ready]").waitFor();
+      await check(`limits ${theme}: ${only} line`, async () => {
+        const text = await page.locator("[data-quota-alert-banner]").innerText();
+        assert.match(
+          text,
+          only === "claude"
+            ? /Claude Max on studio-mac: Fable weekly limit used up, back in 5 days/
+            : /GitHub Copilot Enterprise on studio-mac: premium requests used up, back in 25 days; included models still run/,
+        );
+        await page
+          .locator("[data-fixture-banner]")
+          .screenshot({ path: join(output, `quota-banner-${only}-${theme}.png`) });
+      });
+    }
+  }
+  await page.setViewportSize({ width: 420, height: 400 });
+  await page.goto(`${origin}/?case=limits&theme=light`);
+  await page.locator("[data-fixture-ready]").waitFor();
+  await check("limits: Grok reads once, losses first, and the X hides every line", async () => {
+    const banner = page.locator("[data-quota-alert-banner]");
+    const text = await banner.innerText();
+    assert.match(text, /^Grok Build \(one account, signed in on 2 machines\): 98% of its weekly/m);
+    assert.doesNotMatch(text, /Grok account/);
+    assert.match(text, /and 1 more subscription/);
+    await page
+      .locator("[data-fixture-banner]")
+      .screenshot({ path: join(output, "quota-banner-all-light.png") });
+    const x = banner.getByRole("button", { name: "Hide until these reset" });
+    assert.equal(await x.getAttribute("title"), "Hide until these reset");
+    await x.click();
+    assert.equal(await page.locator("[data-quota-alert-banner]").count(), 0);
+    assert.equal(await page.locator("[data-fixture-dismissed]").innerText(), "3 dismissed");
+  });
+
   await open("empty", "light", 1280);
   await check("with no readings it says so, and never shows a zero", async () => {
     assert.equal(await page.locator("[data-fixture-empty]").count(), 1);
