@@ -28,6 +28,8 @@ const elevenLabs = (options: {
   readonly texts?: Array<string>;
   /** Sentences containing this are refused with a limit (429). */
   readonly limitOn?: string;
+  /** Per-sentence delays, by a word the sentence contains. */
+  readonly slowOn?: Record<string, number>;
 }): LiveVoicesShape => ({
   list: Effect.succeed([
     ...gptLiveVoices,
@@ -37,9 +39,11 @@ const elevenLabs = (options: {
   request: (async (_url, init) => {
     const body = JSON.parse(String(init?.body)) as { text: string };
     options.texts?.push(body.text);
-    if (options.delayMs !== undefined) {
+    const slow = Object.entries(options.slowOn ?? {}).find(([word]) => body.text.includes(word));
+    const delayMs = slow?.[1] ?? options.delayMs;
+    if (delayMs !== undefined) {
       await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(resolve, options.delayMs);
+        const timer = setTimeout(resolve, delayMs);
         init?.signal?.addEventListener("abort", () => {
           clearTimeout(timer);
           reject(new Error("aborted"));
@@ -265,7 +269,66 @@ describe("ElevenLabs speaks the answers", () => {
     }),
   );
 
-  it.effect("an answer the person spoke over stays dropped until its next sentence", () =>
+  it.effect("a slow earlier answer's audio never uses up the next answer's fallback", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        liveVoices: elevenLabs({ fill: 5, limitOn: "Second", slowOn: { First: 80 } }),
+      });
+      yield* Effect.gen(function* () {
+        const bridge = yield* VoiceBridge;
+        const { sessionId } = yield* bridge.liveStart(PHONE, ELEVEN_VOICE);
+        const phone = yield* listen(bridge, sessionId);
+        const says = (delta: string) =>
+          Queue.offer(harness.openAi(), event({ type: "session.output_transcript.delta", delta }));
+        yield* says("First answer. ");
+        // GPT-Live's quiet, then a second answer while the first is still being voiced.
+        yield* tick(1_100);
+        yield* Queue.offer(
+          harness.openAi(),
+          event({
+            type: "session.output_audio.delta",
+            delta: base64(new Uint8Array(4_800).fill(8)),
+          }),
+        );
+        yield* says("Second answer. ");
+        yield* settle(150);
+        // The first answer in ElevenLabs, the refused second in GPT-Live's own voice.
+        expect(audioFills(phone.heard)).toEqual([5, 8]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("after an interrupt, late answer text is dropped like GPT-Live's own audio", () =>
+    Effect.gen(function* () {
+      const texts: Array<string> = [];
+      const harness = yield* makeHarness({ liveVoices: elevenLabs({ fill: 5, texts }) });
+      yield* Effect.gen(function* () {
+        const bridge = yield* VoiceBridge;
+        const { sessionId } = yield* bridge.liveStart(PHONE, ELEVEN_VOICE);
+        const phone = yield* listen(bridge, sessionId);
+        const says = (delta: string) =>
+          Queue.offer(harness.openAi(), event({ type: "session.output_transcript.delta", delta }));
+        yield* bridge.liveSend(PHONE, { sessionId, messages: [{ interrupt: {} }] });
+        yield* says("Late old words. ");
+        yield* Queue.offer(
+          harness.openAi(),
+          event({
+            type: "session.output_audio.delta",
+            delta: base64(new Uint8Array(4_800).fill(7)),
+          }),
+        );
+        yield* settle();
+        expect(texts).toEqual([]);
+        // Once the squelch is over, a new answer is voiced; nothing squelched was held for it.
+        yield* tick(1_500);
+        yield* says("New answer. ");
+        yield* settle();
+        expect(texts).toEqual(["New answer."]);
+        expect(audioFills(phone.heard)).toEqual([5]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+  it.effect("a quick reply right after the person's words is voiced whole", () =>
     Effect.gen(function* () {
       const texts: Array<string> = [];
       const harness = yield* makeHarness({ liveVoices: elevenLabs({ fill: 5, texts }) });
@@ -275,28 +338,16 @@ describe("ElevenLabs speaks the answers", () => {
         yield* listen(bridge, sessionId);
         const says = (delta: string) =>
           Queue.offer(harness.openAi(), event({ type: "session.output_transcript.delta", delta }));
-        yield* says("Old answer goes on. ");
+        yield* says("Old answer. ");
         yield* settle();
         yield* Queue.offer(
           harness.openAi(),
-          event({ type: "session.input_transcript.delta", delta: "Wait" }),
+          event({ type: "session.input_transcript.delta", delta: "Thanks" }),
         );
-        // Late text from the old answer while the person speaks: dropped.
-        yield* says("late words ");
+        yield* tick(300);
+        yield* says("Quick reply. ");
         yield* settle();
-        yield* tick(500);
-        yield* says("more old ");
-        yield* settle();
-        // The person is quiet, the old answer still flowing: only its next sentence plays.
-        yield* tick(600);
-        yield* says("words. Fresh start. ");
-        yield* settle();
-        expect(texts).toEqual(["Old answer goes on.", "Fresh start."]);
-        // A new answer after GPT-Live's quiet plays whole.
-        yield* tick(1_500);
-        yield* says("Brand new answer. ");
-        yield* settle();
-        expect(texts).toEqual(["Old answer goes on.", "Fresh start.", "Brand new answer."]);
+        expect(texts).toEqual(["Old answer.", "Quick reply."]);
       }).pipe(Effect.provide(harness.layer));
     }),
   );

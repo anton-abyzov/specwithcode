@@ -82,8 +82,8 @@ export interface ElevenLabsSpeakerConfig {
 }
 
 export interface ElevenLabsSpeakerEvents {
-  /** PCM16 audio, an even number of bytes, in speaking order. */
-  readonly audio: (pcm: Uint8Array) => void;
+  /** PCM16 audio, an even number of bytes, in speaking order, with the `tag` its text was pushed with. */
+  readonly audio: (pcm: Uint8Array, tag: number) => void;
   /** Everything given so far has been spoken (or dropped by `cancel`). */
   readonly idle: () => void;
   /** Once; the speaker then ignores everything. */
@@ -91,8 +91,8 @@ export interface ElevenLabsSpeakerEvents {
 }
 
 export interface ElevenLabsSpeaker {
-  /** More of the answer's text, as GPT-Live writes it. */
-  readonly push: (text: string) => void;
+  /** More of the answer's text, as GPT-Live writes it; `tag` names the answer it belongs to. */
+  readonly push: (text: string, tag?: number) => void;
   /** Speaks what is left now instead of waiting for the idle flush. */
   readonly flush: () => void;
   /** The person spoke: stop now and drop everything not yet delivered. */
@@ -136,6 +136,8 @@ export const makeElevenLabsSpeaker = (
   let inFlight = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let dead = false;
+  /** The tag of the latest text; a sentence carries the tag current when it is cut. */
+  let tag = 0;
 
   const clearTimer = () => {
     if (timer !== null) clearTimeout(timer);
@@ -181,7 +183,7 @@ export const makeElevenLabsSpeaker = (
     );
 
   /** Reads one sentence's audio and hands it on in even-sized pieces. */
-  const play = async (opened: Promise<Response>, mine: number) => {
+  const play = async (opened: Promise<Response>, mine: number, owner: number) => {
     const response = await opened;
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);
@@ -217,7 +219,7 @@ export const makeElevenLabsSpeaker = (
         }
         if (bytes.length > 0) {
           delivered += bytes.length;
-          events.audio(bytes);
+          events.audio(bytes, owner);
         }
       }
     } catch {
@@ -232,6 +234,7 @@ export const makeElevenLabsSpeaker = (
 
   const speak = (sentence: string) => {
     const mine = generation;
+    const owner = tag;
     // Requested now, played after the sentences before it.
     const opened = open(sentence, previous, controller.signal);
     opened.catch(() => undefined);
@@ -239,7 +242,7 @@ export const makeElevenLabsSpeaker = (
     inFlight += 1;
     const before = tail;
     tail = before
-      .then(() => (mine === generation && !dead ? play(opened, mine) : undefined))
+      .then(() => (mine === generation && !dead ? play(opened, mine, owner) : undefined))
       .catch((error: unknown) => {
         if (mine !== generation || dead) return;
         fail(error instanceof SpeakerFailure ? error.reason : "invalid");
@@ -267,8 +270,9 @@ export const makeElevenLabsSpeaker = (
     }
   };
 
-  const push = (text: string) => {
+  const push = (text: string, next = tag) => {
     if (dead || text === "") return;
+    tag = next;
     pending += text;
     drain(false);
     clearTimer();

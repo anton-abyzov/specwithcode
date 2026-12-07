@@ -101,38 +101,33 @@ export type EndedBy = VoiceLiveEndResult["endedBy"];
 
 /** GPT-Live's own answer audio held while ElevenLabs has not spoken yet: 20 s at most. */
 const HELD_GPT_AUDIO_MAX_BYTES = 20 * 48_000;
-/**
- * GPT-Live sends no "answer done": answer audio or text after this much quiet
- * starts a new answer. The same quiet after the person's last words ends the
- * dropping of an answer they spoke over.
- */
+/** GPT-Live sends no "answer done": answer audio or text after this much quiet starts a new answer. */
 export const ANSWER_GAP_MS = 1_000;
-const SENTENCE_BREAK = /[.!?…。！？]+["'”’»)\]]*\s+/;
 
 /**
  * ElevenLabs speaking GPT-Live's answers (1705 AC-03), tracked per answer.
- * GPT-Live's own audio for an answer is held until ElevenLabs speaks, then
- * dropped; it plays only when ElevenLabs fails before it said anything in that
- * answer. A failure after ElevenLabs spoke ends that answer there, never a
- * switch of voice mid-sentence or a repeat. After any failure the session is
- * GPT-Live's voice (`fallback`).
+ * ElevenLabs follows GPT-Live's own turn-taking: what GPT-Live would say in
+ * its own voice, ElevenLabs says, and the interrupt squelch drops both alike.
+ * GPT-Live's own audio for an answer is held until the phone gets ElevenLabs
+ * audio for that answer, then dropped; it plays only when ElevenLabs fails
+ * before that. A failure after it ends that answer there, never a switch of
+ * voice mid-sentence or a repeat. After any failure the session is GPT-Live's
+ * voice (`fallback`).
  */
 export interface ElevenLabsVoiceOut {
   readonly speaker: ElevenLabsSpeaker;
   /** Bumped each time the person speaks; ElevenLabs audio queued before it is dropped. */
   epoch: number;
-  /** ElevenLabs spoke in the current answer. */
+  /** The current answer; ElevenLabs audio carries the answer its text came from. */
+  answer: number;
+  /** The phone got ElevenLabs audio for the current answer. */
   spoke: boolean;
   held: Array<string>;
   heldBytes: number;
   /** ElevenLabs failed after it spoke: the rest of this answer is not played. */
   muted: boolean;
-  /** The person spoke over an answer: its late text and audio are dropped. */
-  discarding: boolean;
   /** When GPT-Live last sent answer audio or text. */
   lastOutputAt: number;
-  /** When the person last spoke or interrupted. */
-  lastInputAt: number;
   fallback: boolean;
 }
 
@@ -274,10 +269,12 @@ export const stopLiveSession = (session: LiveSession, by: EndedBy) =>
   });
 
 /** Answer audio for the phone. Dropped while nobody listens or a slow phone is far behind. */
+/** True when any of it went to the phone. */
 const offerAnswerAudio = (session: LiveSession, base64: string) =>
   Effect.gen(function* () {
     const relay = session.relay;
-    if (relay.finished) return;
+    let sent = false;
+    if (relay.finished) return sent;
     for (const piece of downlinkPieces(base64)) {
       const at = yield* Clock.currentTimeMillis;
       const step = onAnswerAudio(relay.downlink, piece.length, at);
@@ -288,26 +285,27 @@ const offerAnswerAudio = (session: LiveSession, base64: string) =>
       if (!relay.attached || relay.queuedAudioMs + ms > MAX_QUEUED_AUDIO_MS) continue;
       relay.queuedAudioMs += ms;
       yield* Queue.offer(session.downlink, { audio: { pcm: toBase64(piece) } });
+      sent = true;
     }
+    return sent;
   });
 
 /** A new answer: nothing held, nothing muted. */
 const newAnswer = (out: ElevenLabsVoiceOut) => {
+  out.answer += 1;
   out.spoke = false;
   out.held = [];
   out.heldBytes = 0;
   out.muted = false;
 };
 
-/** The person spoke: ElevenLabs stops, the held GPT-Live audio goes, the rest of the answer is dropped. */
-const resetVoiceOut = (session: LiveSession, at: number) => {
+/** The person spoke: ElevenLabs stops and the held GPT-Live audio goes; what follows is a new answer. */
+const resetVoiceOut = (session: LiveSession) => {
   const out = session.relay.voiceOut;
   if (out === null) return;
   out.speaker.cancel();
   out.epoch += 1;
   newAnswer(out);
-  out.discarding = !out.fallback;
-  out.lastInputAt = at;
 };
 
 /** Drops queued answer audio and keeps everything else, in order. */
@@ -346,7 +344,7 @@ export const receiveUplink = (
         const at = yield* Clock.currentTimeMillis;
         relay.downlink = onInterrupt(relay.downlink, at);
         relay.lastActivityAt = at;
-        resetVoiceOut(session, at);
+        resetVoiceOut(session);
         yield* dropQueuedAudio(session);
       } else {
         yield* Effect.forkIn(endLiveSession(session, "phone"), session.scope);
@@ -583,19 +581,19 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
           (event.type === "session.output_audio.delta" ||
             event.type === "session.output_transcript.delta")
         ) {
-          if (at - out.lastOutputAt > ANSWER_GAP_MS) {
-            newAnswer(out);
-            out.discarding = false;
-          }
+          if (at - out.lastOutputAt > ANSWER_GAP_MS) newAnswer(out);
           out.lastOutputAt = at;
         }
+        // After an interrupt GPT-Live's late output is dropped for a moment
+        // (`INTERRUPT_SQUELCH_MS`); its text, which ElevenLabs would speak, too.
+        const squelched = at < relay.downlink.squelchUntil;
         if (event.type === "session.output_audio.delta") {
           if (typeof event.delta !== "string") return;
-          if (out !== null && (out.muted || (elevenLabsSpeaks && out.discarding))) {
+          if (out !== null && (out.muted || (elevenLabsSpeaks && squelched))) {
             relay.lastActivityAt = at;
             return;
           }
-          if (!elevenLabsSpeaks) return yield* offerAnswerAudio(session, event.delta);
+          if (!elevenLabsSpeaks) return void (yield* offerAnswerAudio(session, event.delta));
           // Held only until ElevenLabs speaks this answer, as its fallback.
           if (!out.spoke) {
             out.held.push(event.delta);
@@ -612,19 +610,11 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
           event.type === "session.output_transcript.delta" &&
           typeof event.delta === "string"
         ) {
-          let text = event.delta;
-          if (out.discarding) {
-            // The answer the person spoke over keeps coming: drop it while they
-            // speak, then pick up only from its next sentence, never mid-sentence.
-            const cut = at - out.lastInputAt < ANSWER_GAP_MS ? null : SENTENCE_BREAK.exec(text);
-            text = cut === null ? "" : text.slice(cut.index + cut[0].length);
-            if (cut !== null) out.discarding = false;
-          }
-          if (text !== "") out.speaker.push(text);
+          if (!squelched) out.speaker.push(event.delta, out.answer);
         }
         if (event.type === "session.input_transcript.delta" && typeof event.delta === "string") {
           const text = event.delta.trim();
-          if (text !== "") resetVoiceOut(session, at);
+          if (text !== "") resetVoiceOut(session);
           if (text !== "" && relay.attached) {
             const step = onHeard(relay.downlink);
             relay.downlink = step.state;
@@ -640,13 +630,18 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
     // queue, so audio reaches the phone in order and after the person's words.
     if (session.elevenLabs !== null) {
       type SpeakerEvent =
-        | { readonly type: "audio"; readonly pcm: Uint8Array; readonly epoch: number }
+        | {
+            readonly type: "audio";
+            readonly pcm: Uint8Array;
+            readonly epoch: number;
+            readonly answer: number;
+          }
         | { readonly type: "failed"; readonly reason: string };
       const speakerEvents = yield* Queue.unbounded<SpeakerEvent>();
       // The speaker calls back only after a request resolves, once `out` exists.
       const speaker = makeElevenLabsSpeaker(session.elevenLabs, {
-        audio: (pcm) =>
-          void Queue.offerUnsafe(speakerEvents, { type: "audio", pcm, epoch: out.epoch }),
+        audio: (pcm, answer) =>
+          void Queue.offerUnsafe(speakerEvents, { type: "audio", pcm, epoch: out.epoch, answer }),
         // Answers end by GPT-Live's quiet (`ANSWER_GAP_MS`), not by ElevenLabs catching up.
         idle: () => undefined,
         failed: (reason) => void Queue.offerUnsafe(speakerEvents, { type: "failed", reason }),
@@ -654,13 +649,12 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
       const out: ElevenLabsVoiceOut = {
         speaker,
         epoch: 0,
+        answer: 0,
         spoke: false,
         held: [],
         heldBytes: 0,
         muted: false,
-        discarding: false,
         lastOutputAt: 0,
-        lastInputAt: 0,
         fallback: false,
       };
       relay.voiceOut = out;
@@ -675,15 +669,18 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
             if (next.type === "audio") {
               // Audio for an answer the person has since spoke over, or after a failure.
               if (next.epoch !== out.epoch || out.fallback || out.muted) return;
-              out.spoke = true;
-              out.held = [];
-              out.heldBytes = 0;
-              yield* offerAnswerAudio(session, toBase64(next.pcm));
+              const heard = yield* offerAnswerAudio(session, toBase64(next.pcm));
+              // Only audio the phone got for this answer replaces its fallback:
+              // a slow earlier answer's, or audio squelched or not sent, does not.
+              if (heard && next.answer === out.answer) {
+                out.spoke = true;
+                out.held = [];
+                out.heldBytes = 0;
+              }
             } else {
               // GPT-Live's voice from the next answer on. This answer plays in it
               // too when ElevenLabs said nothing yet; otherwise it ends here.
               out.fallback = true;
-              out.discarding = false;
               yield* Effect.logWarning("voice.live.elevenlabs.failed", { reason: next.reason });
               const held = out.spoke ? [] : out.held;
               out.muted = out.spoke;
