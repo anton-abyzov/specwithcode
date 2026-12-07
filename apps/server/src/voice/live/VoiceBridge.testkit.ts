@@ -32,6 +32,7 @@ import {
   type GptLiveServerEvent,
   type GptLiveShape,
 } from "./gptLivePort.ts";
+import { LiveVoices, type LiveVoicesShape } from "./liveVoices.ts";
 import * as LiveBudget from "./liveBudget.ts";
 import { layer as voiceBridgeLayer, type VoiceBridgeShape } from "./VoiceBridge.ts";
 import { VoiceKeyStore, type VoiceKeyStoreShape } from "./VoiceKeyStore.ts";
@@ -92,6 +93,8 @@ export const makeHarness = (options: {
   readonly limitedBy?: "session-limit" | "monthly-cap";
   /** A spend store whose reservation takes this long, as behind a slow lock. */
   readonly reserveDelayMs?: number;
+  /** The machine's voice list and ElevenLabs key (1705); absent: GPT-Live voices only. */
+  readonly liveVoices?: LiveVoicesShape;
 }) =>
   Effect.gen(function* () {
     const sent: Array<{
@@ -302,6 +305,9 @@ export const makeHarness = (options: {
       Layer.succeed(GptLive)(gptLive),
       Layer.succeed(LiveBudget.VoiceLiveBudget)(budget),
       Layer.succeed(VoiceKeyStore)(keys),
+      options.liveVoices === undefined
+        ? Layer.empty
+        : Layer.succeed(LiveVoices)(options.liveVoices),
       Layer.succeed(ThreadManagementService)(threads),
       Layer.succeed(ProjectStore.ProjectStoreV2)({
         list: () => Effect.succeed(options.projects ?? [percyRow]),

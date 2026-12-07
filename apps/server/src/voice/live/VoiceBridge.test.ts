@@ -263,8 +263,10 @@ describe("GPT-Live: starting a session", () => {
           endsAt: "1970-01-01T00:20:00.000Z",
           monthlySpentUsd: 1.25,
           monthlyCapUsd: 10,
+          voice: "gpt:marin",
         });
         expect(JSON.stringify(started)).not.toContain(KEY);
+        expect(harness.connects[0]!.session.voice).toBe("marin");
         expect(Redacted.value(harness.connects[0]!.key)).toBe(KEY);
         expect(harness.connects[0]!.session.instructions).toContain("driving right now");
       }).pipe(Effect.provide(harness.layer));

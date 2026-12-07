@@ -61,6 +61,47 @@ import SWCWatchCore
     #expect(found.matches?.first?.target.environmentId == "new")
   }
 
+  /// Persi's live voice (1705 AC-05): listed from the iPhone, changed from the watch.
+  @Test func theWatchListsAndChoosesTheLiveVoice() async {
+    let (_, bridge, _) = await make()
+    #expect(bridge.snapshot().voices == nil, "No voices before the app wires them")
+    #expect(await bridge.handle(.chooseVoice("gpt:cedar")).ok == false)
+
+    let choices = [
+      WatchVoice(id: "elevenlabs:sarah", name: "Sarah", provider: "ElevenLabs", detail: "American, female"),
+      WatchVoice(id: "gpt:marin", name: "Marin", provider: "GPT-Live"),
+    ]
+    var chosen: String? = "gpt:marin"
+    bridge.voices = { (choices, chosen) }
+    bridge.chooseVoice = { chosen = $0 }
+
+    #expect(bridge.snapshot().voices == choices)
+    #expect(bridge.snapshot().voiceId == "gpt:marin")
+    let picked = await bridge.handle(.chooseVoice("elevenlabs:sarah"))
+    #expect(picked.ok)
+    #expect(chosen == "elevenlabs:sarah")
+    #expect(picked.snapshot?.voiceId == "elevenlabs:sarah")
+    // A voice the computer no longer offers is refused and changes nothing.
+    let gone = await bridge.handle(.chooseVoice("elevenlabs:gone"))
+    #expect(!gone.ok)
+    #expect(chosen == "elevenlabs:sarah")
+    // Nil goes back to the computer's default.
+    #expect(await bridge.handle(.chooseVoice(nil)).ok)
+    #expect(chosen == nil)
+  }
+
+  @Test func aSnapshotAsksTheComputerForVoicesAndPushesNewOnes() async {
+    let (_, bridge, _) = await make()
+    var choices: [WatchVoice] = []
+    bridge.voices = { (choices, nil) }
+    bridge.refreshVoices = { choices = [WatchVoice(id: "gpt:cedar", name: "Cedar", provider: "GPT-Live")] }
+    var pushed: [WatchSnapshot] = []
+    bridge.onPush = { if case let .snapshot(snapshot) = $0 { pushed.append(snapshot) } }
+    _ = await bridge.handle(.snapshot)
+    await wait { pushed.contains { $0.voices?.first?.id == "gpt:cedar" } }
+    #expect(pushed.contains { $0.voices?.first?.id == "gpt:cedar" })
+  }
+
   @Test func emptyPhoneSaysToAddAComputer() async {
     let (_, bridge, _) = await make(.empty)
     #expect(bridge.snapshot().emptyReason == "Add a computer in SpecWithCode on your iPhone.")

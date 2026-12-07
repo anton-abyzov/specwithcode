@@ -6,8 +6,24 @@ struct SettingsView: View {
 
   var body: some View {
     @Bindable var settings = store.settings
+    @Bindable var store = store
     NavigationStack {
       List {
+        Section("Persi's voice") {
+          Button { store.showsVoices = true } label: {
+            HStack {
+              VStack(alignment: .leading, spacing: 1) {
+                Text(chosenVoice?.name ?? "Default")
+                Text(chosenVoice?.provider ?? "Your computer's voice")
+                  .font(.caption2)
+                  .foregroundStyle(WatchTheme.muted)
+              }
+              Spacer()
+              Image(systemName: "chevron.right").font(.footnote).foregroundStyle(WatchTheme.muted)
+            }
+          }
+          .accessibilityIdentifier("watch-voice")
+        }
         Section("Talk to") {
           if store.snapshot.coordinators.isEmpty {
             Text(store.snapshot.emptyReason ?? "No project to talk to yet.").font(.footnote).foregroundStyle(WatchTheme.muted)
@@ -58,13 +74,67 @@ struct SettingsView: View {
         }
       }
       .navigationTitle("Settings")
+      .navigationDestination(isPresented: $store.showsVoices) { VoicePickerView(store: store) }
       .task { await store.refresh() }
     }
+  }
+
+  private var chosenVoice: WatchVoice? {
+    store.snapshot.voices?.first { $0.id == store.snapshot.voiceId }
   }
 
   private var machines: String {
     let total = store.snapshot.machinesTotal
     if total == 0 { return "No computers" }
     return "\(store.snapshot.machinesOnline) of \(total) computer\(total == 1 ? "" : "s") online"
+  }
+}
+
+/// Persi's live voice (1705 AC-05): ElevenLabs voices first, then GPT-Live's.
+struct VoicePickerView: View {
+  let store: WatchStore
+
+  var body: some View {
+    List {
+      let voices = store.snapshot.voices ?? []
+      if voices.isEmpty {
+        Text("Default voice. Your computer lists more once live voice is set up.")
+          .font(.footnote)
+          .foregroundStyle(WatchTheme.muted)
+      }
+      ForEach(["ElevenLabs", "GPT-Live"], id: \.self) { provider in
+        let group = voices.filter { $0.provider == provider }
+        if !group.isEmpty {
+          Section(provider) {
+            ForEach(group) { voice in
+              Button {
+                Task { await store.chooseVoice(voice.id) }
+              } label: {
+                HStack {
+                  VStack(alignment: .leading, spacing: 1) {
+                    Text(voice.name)
+                    if let detail = voice.detail {
+                      Text(detail).font(.caption2).foregroundStyle(WatchTheme.muted).lineLimit(2)
+                    }
+                  }
+                  Spacer()
+                  if voice.id == store.snapshot.voiceId {
+                    Image(systemName: "checkmark").foregroundStyle(WatchTheme.iris)
+                  }
+                }
+              }
+              .accessibilityIdentifier("watch-voice-\(voice.id)")
+            }
+          }
+        }
+      }
+      if let problem = store.voiceProblem {
+        Text(problem).font(.caption2).foregroundStyle(WatchTheme.warn)
+      }
+      Text("Live with Persi speaks in this voice on this watch and your iPhone.")
+        .font(.caption2)
+        .foregroundStyle(WatchTheme.muted)
+    }
+    .navigationTitle("Voice")
   }
 }

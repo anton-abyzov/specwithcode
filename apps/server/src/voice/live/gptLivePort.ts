@@ -31,7 +31,6 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 const GPT_LIVE_MODEL = "gpt-live-1.1";
-const GPT_LIVE_VOICE = "marin";
 const GPT_LIVE_SAMPLE_RATE = 24_000;
 /** OpenAI accepts at most 128 history messages. */
 const MAX_HISTORY = 128;
@@ -51,6 +50,8 @@ export interface GptLiveSessionConfig {
   readonly instructions: string;
   /** Earlier turns, so a session reopened later still knows what was said. */
   readonly history: ReadonlyArray<GptLiveHistoryTurn>;
+  /** A built-in voice name (1705); `marin` when absent. */
+  readonly voice?: string;
 }
 
 /**
@@ -130,7 +131,7 @@ export const sessionStartEvent = (session: GptLiveSessionConfig) => ({
     instructions: session.instructions,
     audio: {
       format: { type: "audio/pcm", rate: GPT_LIVE_SAMPLE_RATE },
-      output: { voice: GPT_LIVE_VOICE },
+      output: { voice: session.voice ?? "marin" },
     },
     delegation: { type: "client" },
     ...(session.history.length === 0

@@ -28,7 +28,7 @@ final class WatchLiveBridge {
       channel = relay
       armExpiry(.seconds(30))
       do {
-        let info = try await relay.open(.init(turnId: id.uuidString, locale: locale, surface: .watch)) { [weak self] event in
+        let info = try await relay.open(.init(turnId: id.uuidString, locale: locale, surface: .watch, voice: VoiceSettings.shared.liveVoiceId)) { [weak self] event in
           guard self?.active == id else { return }
           self?.receive(event)
         }
