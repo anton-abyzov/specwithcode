@@ -22,6 +22,8 @@ targets:
     dependencies:
       - package: SWCKit
         product: SWCWatchCore
+      - package: SWCKit
+        product: SWCLiveAudio
       - target: SpecWithCodeWatchWidgets
     settings:
       base:
@@ -32,7 +34,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: SpecWithCode
         INFOPLIST_KEY_WKApplication: YES
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: Records what you say so your iPhone can turn it into a message. The recording goes only to your iPhone and is not kept.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Dictate messages through your iPhone or talk live with Persi using OpenAI through your computer.
         INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.specwithcode.ios
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         CODE_SIGN_ENTITLEMENTS: ""

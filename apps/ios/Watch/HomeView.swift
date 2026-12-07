@@ -8,6 +8,10 @@ struct HomeView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 8) {
         talkButton
+        NavigationLink { WatchLiveView() } label: {
+          Label("Live with Persi", systemImage: "waveform.circle")
+        }
+        .accessibilityIdentifier("watch-live")
         if !store.isReachable {
           Label(PhoneLinkCopy.looking, systemImage: "iphone.slash")
             .font(.footnote)

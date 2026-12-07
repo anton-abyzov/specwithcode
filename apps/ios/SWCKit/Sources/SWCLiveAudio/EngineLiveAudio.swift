@@ -1,4 +1,4 @@
-#if os(iOS)
+#if os(iOS) || os(watchOS)
 import AVFoundation
 import Foundation
 
@@ -12,6 +12,7 @@ public final class EngineLiveAudio: LiveMicrophone, LivePlayback {
   private let player = AVAudioPlayerNode()
   private let wire = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: Double(PCMFramer.sampleRate), channels: 1, interleaved: true)!
   private let playFormat = AVAudioFormat(standardFormatWithSampleRate: Double(PCMFramer.sampleRate), channels: 1)!
+  private var tapped = false
   private var queued = 0
   private var generation = 0
 
@@ -36,13 +37,14 @@ public final class EngineLiveAudio: LiveMicrophone, LivePlayback {
       guard !samples.isEmpty else { return }
       Task { @MainActor in onSamples(samples) }
     }
+    tapped = true
     engine.prepare()
-    try engine.start()
+    do { try engine.start() } catch { stop(); throw error }
     player.play()
   }
 
   public func stop() {
-    engine.inputNode.removeTap(onBus: 0)
+    if tapped { engine.inputNode.removeTap(onBus: 0); tapped = false }
     flush()
     engine.stop()
   }
@@ -73,7 +75,7 @@ public final class EngineLiveAudio: LiveMicrophone, LivePlayback {
     for (index, sample) in samples.enumerated() { channel[index] = Float(sample) / Float(Int16.max) }
     queued += 1
     let started = generation
-    player.scheduleBuffer(buffer) { [weak self] in
+    player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
       Task { @MainActor in
         guard let self, self.generation == started else { return }
         self.queued = max(0, self.queued - 1)

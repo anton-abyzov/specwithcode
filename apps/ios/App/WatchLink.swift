@@ -12,6 +12,7 @@ import WatchConnectivity
 final class WatchLink: NSObject {
   static let shared = WatchLink()
 
+  private var live: WatchLiveBridge?
   private var bridge: WatchBridge?
   private var engine: (any AppEngine)?
   private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
@@ -25,6 +26,7 @@ final class WatchLink: NSObject {
     let bridge = WatchBridge(model: model)
     bridge.onPush = { [weak self] in self?.push($0) }
     bridge.transcriber = { audio, language, hints in await WatchTranscriber.transcribe(audio, language: language, hints: hints) }
+    self.live = WatchLiveBridge(model: model)
     self.bridge = bridge
     engine = model.engine
     bridge.start()
@@ -43,6 +45,10 @@ final class WatchLink: NSObject {
 
   private func answer(_ data: Data) async -> Data {
     guard let bridge else { return WatchCoding.encode(WatchReply.refused("Open SpecWithCode on your iPhone.")) }
+    if let live, data.starts(with: Data("bplist".utf8)), let packet = try? PropertyListDecoder().decode(WatchLivePacket.self, from: data) {
+      keepEngineUpInBackground()
+      return (try? PropertyListEncoder().encode(await live.handle(packet))) ?? Data()
+    }
     guard let command = WatchCoding.decode(WatchCommand.self, from: data) else {
       return WatchCoding.encode(WatchReply.refused("Update SpecWithCode on your iPhone."))
     }
@@ -57,7 +63,7 @@ final class WatchLink: NSObject {
     guard UIApplication.shared.applicationState == .background else { return }
     if backgroundTask == .invalid {
       backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "watch") { [weak self] in
-        MainActor.assumeIsolated { self?.endBackgroundWindow() }
+        MainActor.assumeIsolated { self?.live?.end(); self?.endBackgroundWindow() }
       }
       // No background time granted: leave the engine as the scene left it.
       guard backgroundTask != .invalid else { return }
@@ -101,6 +107,7 @@ extension WatchLink: WCSessionDelegate {
 
   // Another watch took over: activate again for it.
   nonisolated func sessionDidDeactivate(_ session: WCSession) {
+    Task { @MainActor in self.live?.end() }
     session.activate()
   }
 
