@@ -1,5 +1,6 @@
 import { scopedProjectKey, scopeProjectRef } from "../environment/scoped.ts";
 import {
+  personalAssistantDisplayName,
   repositoryGroupingDisplayNameOf,
   repositoryGroupingKeyOf,
   type EnvironmentId,
@@ -419,16 +420,17 @@ export function buildProjectGroups<TProject extends EnvironmentProject>(input: {
           )?.project
         : null) ??
       members[0]!.project;
+    const title =
+      identities.get(key.replace(/^logical-project:/, ""))?.title ??
+      (members.length > 1
+        ? deriveProjectGroupLabel({
+            representative,
+            members: members.map((member) => member.project),
+          })
+        : representative.title);
     return {
       key,
-      label:
-        identities.get(key.replace(/^logical-project:/, ""))?.title ??
-        (members.length > 1
-          ? deriveProjectGroupLabel({
-              representative,
-              members: members.map((member) => member.project),
-            })
-          : representative.title),
+      label: isPersonal ? personalAssistantDisplayName(title) : title,
       representative,
       members,
       memberProjectRefs: [

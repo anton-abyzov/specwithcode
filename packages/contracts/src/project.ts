@@ -21,6 +21,7 @@ import {
   TrimmedString,
   type UnknownUnionMember,
 } from "./baseSchemas.ts";
+import { logicalProjectTitle, type LogicalProject } from "./logicalProject.ts";
 import { decodeProjectFolderWire, encodeProjectFolderWire } from "./projectFolderWire.ts";
 
 const PROJECT_SEARCH_ENTRIES_MAX_LIMIT = 200;
@@ -122,6 +123,28 @@ export const PERSONAL_ASSISTANT_DESCRIPTION =
   "Your own agent with memory, routines and tools. No Git required.";
 /** The name a new assistant starts with. It is a display name the owner can change. */
 export const DEFAULT_PERSONAL_ASSISTANT_NAME = "Persi";
+
+/** Read-only display alias for the former defaults. Stored titles keep their original values. */
+export function personalAssistantDisplayName(title: string): string {
+  return title === "Percy" || title === "Persy" ? DEFAULT_PERSONAL_ASSISTANT_NAME : title;
+}
+
+/** Show the logical name of a linked project, with the display alias limited to personal projects. */
+export function projectDisplayTitle(project: {
+  readonly title: string;
+  readonly workspaceSettings?:
+    | {
+        readonly kind?: string | undefined;
+        readonly logicalProject?: Pick<LogicalProject, "title"> | null | undefined;
+      }
+    | null
+    | undefined;
+}): string {
+  const title = logicalProjectTitle(project);
+  return project.workspaceSettings?.kind === "personal"
+    ? personalAssistantDisplayName(title)
+    : title;
+}
 /**
  * Default names earlier releases gave a new assistant. A personal project whose
  * title is still exactly one of these never had a name chosen for it, so it is

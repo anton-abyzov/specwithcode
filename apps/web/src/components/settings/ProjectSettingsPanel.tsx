@@ -1,7 +1,7 @@
 import { useTx } from "../../i18n";
 import { useComposerMenuState } from "../chat/useComposerMenuState";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { AuthOrchestrationOperateScope, logicalProjectTitle } from "@specweave-studio/contracts";
+import { AuthOrchestrationOperateScope, projectDisplayTitle } from "@specweave-studio/contracts";
 import { useEnvironmentsWithScope, readEnvironmentScope } from "../../state/session";
 import {
   isAtomCommandInterrupted,
@@ -243,7 +243,7 @@ function ProjectDetail({
             : null))
     : null;
   const canEditName = ownership ? nameProblem === null : canEditGroup;
-  const displayName = nameOwner ? logicalProjectTitle(nameOwner) : group.displayName;
+  const displayName = nameOwner ? projectDisplayTitle(nameOwner) : group.displayName;
   const representative =
     group.memberProjects.find(
       (member) => environmentById.get(member.environmentId)?.serverConfig != null,

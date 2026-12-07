@@ -123,6 +123,40 @@ function settings(
 }
 
 describe("buildProjectGroups", () => {
+  it("aliases saved default names only on personal project rows", () => {
+    const personalSettings = { ...DEFAULT_PROJECT_WORKSPACE_SETTINGS, kind: "personal" as const };
+    const linked = makeProject("linked", null, {
+      title: "Persi",
+      workspaceSettings: {
+        ...personalSettings,
+        logicalProject: {
+          id: "linked-assistant",
+          title: "Persy",
+          coordinatorId: "coordinator",
+          members: [],
+        },
+      },
+    });
+    const unjoined = makeProject("unjoined", null, {
+      title: "Percy",
+      workspaceSettings: personalSettings,
+    });
+    const custom = makeProject("custom", null, {
+      title: "Percy Notes",
+      workspaceSettings: personalSettings,
+    });
+    const code = makeProject("code", null, { title: "Percy" });
+
+    const groups = buildProjectGroups({
+      projects: [linked, unjoined, custom, code],
+      settings: settings("separate"),
+    });
+
+    expect(groups.map(({ label }) => label)).toEqual(["Persi", "Persi", "Percy Notes", "Percy"]);
+    expect(linked.workspaceSettings?.logicalProject?.title).toBe("Persy");
+    expect(unjoined.title).toBe("Percy");
+  });
+
   it("preserves every physical clone as a selectable member in repository modes", () => {
     const projects = [
       makeProject("studio", "/work/studio"),
