@@ -257,9 +257,11 @@ vi.mock("./ProjectFolderChange", () => ({
   ProjectFolderChange: ({
     disabled,
     blockedReason,
+    detach,
   }: {
     disabled: boolean;
     blockedReason?: string | null;
+    detach?: React.ReactNode;
   }) => (
     <section
       className="project-setting-row"
@@ -267,7 +269,8 @@ vi.mock("./ProjectFolderChange", () => ({
       data-folder-blocked={blockedReason ?? ""}
     >
       <div>
-        <h3>Project folder</h3>
+        <h3>Where it runs</h3>
+        {detach}
       </div>
     </section>
   ),
@@ -496,7 +499,7 @@ describe("Detach folder (1646)", () => {
     await render("general", true, { kind: "code" });
     const text = container.textContent ?? "";
     expect(container.querySelector("[data-folder-detach]")).not.toBeNull();
-    expect(text.indexOf("Project folder")).toBeLessThan(text.indexOf("Detach folder"));
+    expect(text.indexOf("Where it runs")).toBeLessThan(text.indexOf("Detach folder"));
     expect(text.indexOf("Detach folder")).toBeLessThan(text.indexOf("Goal"));
 
     // An older server, and the personal assistant, never offer it.
@@ -527,7 +530,7 @@ describe("project with no folder (1646)", () => {
 });
 
 describe("project folder placement", () => {
-  it("puts Project folder right under Name and icon, before Goal and Machines for workers", async () => {
+  it("puts Where it runs right under Name and icon, before Goal and Machines for workers", async () => {
     state.fleet = twoMachineFleet();
     await render("general", true, { kind: "code" });
     const text = container.textContent ?? "";
@@ -536,18 +539,18 @@ describe("project folder placement", () => {
       expect(index, label).toBeGreaterThanOrEqual(0);
       return index;
     };
-    expect(at("Name and icon")).toBeLessThan(at("Project folder"));
-    expect(at("Project folder")).toBeLessThan(at("Goal"));
-    expect(at("Project folder")).toBeLessThan(at("Machines for workers"));
+    expect(at("Name and icon")).toBeLessThan(at("Where it runs"));
+    expect(at("Where it runs")).toBeLessThan(at("Goal"));
+    expect(at("Where it runs")).toBeLessThan(at("Machines for workers"));
   });
-  it("shows the project's Use worktrees switch under Project folder, scoped to this project", async () => {
+  it("shows the project's Use worktrees switch under Where it runs, scoped to this project", async () => {
     await render("general", true, { kind: "code" });
     const text = container.textContent ?? "";
     const row = container.querySelector("[data-use-worktrees]");
     expect(row?.closest("[data-settings-project]")?.getAttribute("data-settings-project")).toBe(
       "atlas",
     );
-    expect(text.indexOf("Project folder")).toBeLessThan(text.indexOf("Use worktrees"));
+    expect(text.indexOf("Where it runs")).toBeLessThan(text.indexOf("Use worktrees"));
     expect(text.indexOf("Use worktrees")).toBeLessThan(text.indexOf("Goal"));
   });
   it("says topics and Persi for the personal assistant, threads and the coordinator for a project", async () => {
@@ -574,10 +577,10 @@ describe("project folder placement", () => {
     expect(code).toContain("Recommended model for threads");
     expect(code).toContain("Delete project and threads");
   });
-  it("has no Project folder for a personal project", async () => {
+  it("has no Where it runs for a personal project", async () => {
     await render("general", true, { kind: "personal" });
     expect(container.textContent).toContain("Name and icon");
-    expect(container.textContent).not.toContain("Project folder");
+    expect(container.textContent).not.toContain("Where it runs");
     expect(container.querySelector("[data-use-worktrees]")).toBeNull();
   });
   it("lists the General search rows in the order the tab renders them", async () => {
@@ -1554,7 +1557,7 @@ it("keeps the header focused on identity and folder management in General", asyn
   expect(heading.querySelector("details")).toBeNull();
   expect(heading.textContent).not.toContain(project.workspaceRoot);
   await click("General");
-  expect(container.textContent).toContain("Project folder");
+  expect(container.textContent).toContain("Where it runs");
 });
 
 it("keeps folder removal reversible and saves only the remaining environment draft", async () => {

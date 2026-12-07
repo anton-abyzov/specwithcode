@@ -62,10 +62,12 @@ export const PROJECT_SETTINGS_SEARCH_ROWS: readonly ProjectSettingsSearchRow[] =
   },
   {
     id: "project-folder",
-    title: "Project folder",
+    title: "Where it runs (folder, optional)",
     tab: "general",
-    anchors: ["Project folder"],
-    searchTerms: ["move path workspace root attach detach repository"],
+    anchors: ["Where it runs"],
+    searchTerms: [
+      "project folder move path workspace root attach detach repository machine optional",
+    ],
   },
   {
     id: "project-use-worktrees",

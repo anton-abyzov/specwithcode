@@ -94,7 +94,16 @@ const umbrellaLayout = {
 } as const;
 const button = (name: string) =>
   [...container.querySelectorAll("button")].find((b) => b.textContent === name)!;
+/** Opens the path box behind Change… or Attach folder… when it is closed (1700). */
+async function openForm() {
+  if (container.querySelector('[aria-label="New project folder"]')) return;
+  const opener = [...container.querySelectorAll("button")].find(
+    (b) => b.textContent === "Change…" || b.textContent === "Attach folder…",
+  );
+  if (opener) await act(async () => opener.click());
+}
 async function typeFolder(value: string) {
+  await openForm();
   const input = container.querySelector<HTMLInputElement>('[aria-label="New project folder"]')!;
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   await act(async () => {
@@ -109,6 +118,36 @@ async function click(name: string) {
 }
 
 describe("ProjectFolderChange", () => {
+  it("presents the folder as optional, with the path box closed until asked (1700)", async () => {
+    render();
+    expect(container.querySelector("h3")?.textContent).toBe("Where it runs");
+    expect(container.querySelector("[data-folder-optional]")?.textContent).toMatch(
+      /^A folder is optional\./u,
+    );
+    expect(container.textContent).not.toContain("Project folder");
+    expect(container.querySelector('[aria-label="New project folder"]')).toBeNull();
+    expect(button("Change…").getAttribute("aria-expanded")).toBe("false");
+    await click("Change…");
+    expect(container.querySelector('[aria-label="New project folder"]')).not.toBeNull();
+    await click("Close");
+    expect(container.querySelector('[aria-label="New project folder"]')).toBeNull();
+  });
+
+  it("offers Attach folder… and names the managed workspace when there is no folder", () => {
+    act(() =>
+      root.render(
+        <ProjectFolderChange
+          project={{ ...project, workspaceRoot: null }}
+          disabled={false}
+          onChanged={onChanged}
+        />,
+      ),
+    );
+    expect(container.textContent).toContain("No folder · app-managed workspace");
+    expect(button("Attach folder…")).toBeDefined();
+    expect(container.querySelector('[aria-label="New project folder"]')).toBeNull();
+  });
+
   it("says a repository's threads keep running in place when moving up to the umbrella", async () => {
     state.folderCheck.mockResolvedValue({
       _tag: "Success",
@@ -137,7 +176,9 @@ describe("ProjectFolderChange", () => {
       "The current folder has no Git remote; the new one is github.com/sample-project/sample-project. The current folder is inside the new one.",
     );
     expect(container.textContent).toContain("14 threads move with the project");
-    expect(container.textContent).not.toMatch(/Import SpecWeave|workspace/u);
+    expect(container.querySelector('[aria-label="Folder check"]')?.textContent).not.toMatch(
+      /Import SpecWeave|workspace/u,
+    );
     expect(button("Change folder").disabled).toBe(true);
 
     await act(async () => {
@@ -174,7 +215,7 @@ describe("ProjectFolderChange", () => {
         />,
       ),
     );
-    expect(container.textContent).toContain("This project has no folder yet.");
+    expect(container.textContent).toContain("A folder is optional.");
     expect(container.textContent).toContain("No folder");
     await typeFolder(parent);
     await click("Check");
@@ -579,6 +620,7 @@ describe("ProjectFolderChange", () => {
 
   it("says why the folder is locked while the settings form has unsaved edits", async () => {
     render("Save or discard your unsaved changes to change the folder.");
+    await openForm();
     expect(container.querySelector("[data-folder-blocked]")?.textContent).toBe(
       "Save or discard your unsaved changes to change the folder.",
     );

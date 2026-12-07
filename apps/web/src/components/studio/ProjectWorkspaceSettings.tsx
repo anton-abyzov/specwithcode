@@ -572,7 +572,9 @@ export function ProjectWorkspaceSettings({
                     </div>
                     {icon.blocked ? <p className="project-muted">{icon.blocked}</p> : null}
                   </div>
-                  {/* The folder decides where every thread runs, so it sits right under the name. */}
+                  {/* Where it runs: each machine's optional folder, right under the name (1700).
+                      Detach sits in this machine's row; only servers that keep projects with no
+                      folder take it. */}
                   {snapshot.settings.kind !== "personal" ? (
                     <SettingsScopeProvider search={limitScope} onChange={keepProjectScope}>
                       <WithProjectWorktreesSwitch>
@@ -589,23 +591,25 @@ export function ProjectWorkspaceSettings({
                             onChanged={onSaved}
                             useWorktrees={worktrees.on}
                             onUseWorktreesChange={worktrees.set}
+                            detach={
+                              project.workspaceRoot !== null &&
+                              supportsFolderlessProjects(hostConfig) ? (
+                                <ProjectFolderDetach
+                                  project={project}
+                                  disabled={disabled}
+                                  blockedReason={
+                                    dirty
+                                      ? "Save or discard your unsaved changes to change the folder."
+                                      : null
+                                  }
+                                  onDetached={onSaved}
+                                />
+                              ) : null
+                            }
                           />
                         )}
                       </WithProjectWorktreesSwitch>
                     </SettingsScopeProvider>
-                  ) : null}
-                  {/* Detach sits by the folder; only servers that keep projects with no folder take it. */}
-                  {snapshot.settings.kind !== "personal" &&
-                  project.workspaceRoot !== null &&
-                  supportsFolderlessProjects(hostConfig) ? (
-                    <ProjectFolderDetach
-                      project={project}
-                      disabled={disabled}
-                      blockedReason={
-                        dirty ? "Save or discard your unsaved changes to change the folder." : null
-                      }
-                      onDetached={onSaved}
-                    />
                   ) : null}
                   {/* Where threads run, next to the folder; the same setting as Settings > Projects.
                       A project with no folder has no checkout to make worktrees of. */}

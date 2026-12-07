@@ -295,7 +295,7 @@ export function ProjectEnvironment({
         </p>
       )}
       <dl className="project-environment">
-        <dt>{kind === "personal" ? "Managed project storage" : "Project folder"}</dt>
+        <dt>{kind === "personal" ? "Managed project storage" : "Folder on this machine"}</dt>
         <dd>
           <ProjectLocation path={project.workspaceRoot} />
         </dd>
