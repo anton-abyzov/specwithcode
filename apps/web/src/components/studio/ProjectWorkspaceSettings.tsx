@@ -21,6 +21,7 @@ import {
   PERSONAL_ASSISTANT_LABEL,
   ProjectEnvironmentEntryRef as ProjectEnvironmentEntryRefSchema,
   projectAssistantAccess,
+  providerEnforcesNoShell,
   projectWorkerMachineOrder,
   PROJECT_GOAL_MAX_LENGTH,
   PROJECT_INSTRUCTIONS_MAX_LENGTH,
@@ -35,6 +36,7 @@ import {
 } from "@specweave-studio/shared/projectSettings";
 import { useEnvironment } from "../../state/environments";
 import { projectEnvironment } from "../../state/projects";
+import { AssistantReachControl } from "./AssistantReachControl";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Dialog, DialogPopup, DialogTitle, DialogDescription } from "../ui/dialog";
 import { COORDINATOR_RECOMMENDED_TRAITS } from "../../studio/shellModel";
@@ -216,6 +218,9 @@ export function ProjectWorkspaceSettings({
   const [autoResume, setAutoResume] = useState(snapshot.settings.autoResume);
   const [assistantAccess, setAssistantAccess] = useState(projectAssistantAccess(snapshot.settings));
   const [sharedOrWork, setSharedOrWork] = useState(snapshot.settings.sharedOrWork === true);
+  const [narrowConversations, setNarrowConversations] = useState(
+    snapshot.settings.narrowConversations === true,
+  );
   const [workerMachines, setWorkerMachines] = useState<ReadonlyArray<ProjectWorkerMachine>>(() =>
     projectWorkerMachineOrder(snapshot.settings, project.environmentId),
   );
@@ -354,6 +359,9 @@ export function ProjectWorkspaceSettings({
           sharedOrWork === (snapshot.settings.sharedOrWork === true)
             ? {}
             : { assistantAccess, sharedOrWork }),
+          ...(narrowConversations === (snapshot.settings.narrowConversations === true)
+            ? {}
+            : { narrowConversations }),
           ...(environmentEdited ? { environment } : {}),
           ...workerMachinesPatch(workerMachines),
         },
@@ -910,7 +918,35 @@ export function ProjectWorkspaceSettings({
                 {/* Use worktrees comes from the project's scoped setting, the one General
                     shows and launches read, never the old project column. */}
                 {personal ? (
-                  environmentPanel(null)
+                  <>
+                    <label className="project-checkbox">
+                      <input
+                        type="checkbox"
+                        checked={narrowConversations}
+                        disabled={disabled}
+                        onChange={(e) => change(setNarrowConversations, e.target.checked)}
+                      />
+                      Narrow conversations
+                    </label>
+                    <p className="project-muted">
+                      {providerEnforcesNoShell(
+                        hostConfig?.providers?.find(
+                          (p) => p.instanceId === (coordinator ?? inheritedCoordinator)?.instanceId,
+                        )?.driver,
+                      )
+                        ? "Persi's conversations run with no shell tool and write files only inside Persi's own folder. Workers Persi starts keep shell and files in the approved folders, but lose the Gmail, Calendar, Drive and connection tools: Persi reads those itself."
+                        : "Persi's current provider cannot enforce this. Conversations keep today's folder rule until Persi runs on Claude; workers still lose the Gmail, Calendar, Drive and connection tools."}
+                    </p>
+                    <AssistantReachControl
+                      environmentId={project.environmentId}
+                      projectId={project.id}
+                      reach={snapshot.settings.reach}
+                      revision={snapshot.settings.revision}
+                      disabled={disabled}
+                      onSaved={onSaved}
+                    />
+                    {environmentPanel(null)}
+                  </>
                 ) : (
                   <SettingsScopeProvider search={limitScope} onChange={keepProjectScope}>
                     <WithProjectWorktreesSwitch>
@@ -1000,6 +1036,7 @@ export function ProjectWorkspaceSettings({
                   setAutoResume(snapshot.settings.autoResume);
                   setAssistantAccess(projectAssistantAccess(snapshot.settings));
                   setSharedOrWork(snapshot.settings.sharedOrWork === true);
+                  setNarrowConversations(snapshot.settings.narrowConversations === true);
                   setEnvironment(
                     snapshot.settings.environment ?? { additionalFolders: [], repositories: [] },
                   );

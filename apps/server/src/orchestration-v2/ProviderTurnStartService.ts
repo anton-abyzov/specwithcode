@@ -1,4 +1,5 @@
 import * as HandoffMode from "../handoff/HandoffMode.ts";
+import { isProviderContinuationMessage, noteTurnPolicy } from "../project/narrowTurns.ts";
 import {
   childContinuationContext,
   childContinuationPointer,
@@ -247,6 +248,39 @@ export function nativeSessionHasAcceptedTurn(
       acceptedAttemptIds.has(attempt.id),
   );
 }
+
+/**
+ * Wraps a session so a turn the provider accepted is recorded as narrow or
+ * not (1687 AC-06). Built outside the layer's run scope and given only ids,
+ * so the run worker that keeps this session never holds the startup thread
+ * history alive.
+ */
+const markNarrowTurns = (
+  session: ProviderAdapterV2SessionRuntime,
+  threadId: string,
+  runId: string,
+  noShell: boolean,
+): ProviderAdapterV2SessionRuntime => {
+  const noteStarted = <A, E, R>(
+    turnInput: Parameters<ProviderAdapterV2SessionRuntime["startTurn"]>[0],
+    started: Effect.Effect<A, E, R>,
+  ) =>
+    started.pipe(
+      Effect.tap(() =>
+        Effect.sync(() =>
+          noteTurnPolicy(threadId, runId, noShell && !isProviderContinuationMessage(turnInput.message)),
+        ),
+      ),
+    );
+  const compactThread = session.compactThread;
+  return {
+    ...session,
+    startTurn: (turnInput) => noteStarted(turnInput, session.startTurn(turnInput)),
+    ...(compactThread === undefined
+      ? {}
+      : { compactThread: (turnInput) => noteStarted(turnInput, compactThread(turnInput)) }),
+  };
+};
 
 export const layer: Layer.Layer<
   ProviderTurnStartServiceV2,
@@ -740,6 +774,10 @@ export const layer: Layer.Layer<
         thread: projection.thread,
         modelSelection: run.modelSelection,
       });
+      // All-projects reach trusts only a turn the provider started without a
+      // shell (1687 AC-06). Until the start succeeds the run counts as not
+      // narrow: a process from the previous turn can still be alive and call.
+      noteTurnPolicy(projection.thread.id, run.id, false);
       // Synchronize with any in-flight board move on this project or checkout
       // before opening the provider session or reading SpecWeave state. Because
       // this run is already persisted as `starting` in SQLite, any board move
@@ -1295,6 +1333,7 @@ export const layer: Layer.Layer<
           (source) =>
             source.ordinal < run.ordinal &&
             source.startedAt !== null &&
+            source.status !== "rolled_back" &&
             source.providerThreadId === providerThread.id,
         )?.modelSelection;
       const sameSelection =
@@ -1935,11 +1974,23 @@ export const layer: Layer.Layer<
         !noteContinuation
           ? contextSession
           : makeDeliverySession(contextSession, startWithHandoffs);
+      // Marked narrow only once the provider accepted the turn under the
+      // no-shell policy: a Claude process from before is then replaced, or the
+      // start was refused while its background work runs (1687 AC-06).
+      // A provider continuation (a background result waking the live query)
+      // keeps the process it drains, whatever policy it started with, so it
+      // never counts as narrow.
+      const markedSession = markNarrowTurns(
+        deliverySession,
+        projection.thread.id,
+        run.id,
+        resolvedRuntimePolicy.noShell !== undefined,
+      );
       yield* runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,
         providerSessionId,
-        session: deliverySession,
+        session: markedSession,
         run: runningRun,
         rootNode: runningRootNode,
         checkpointScope,

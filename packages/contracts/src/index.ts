@@ -105,6 +105,8 @@ export * from "./resourceTelemetry.ts";
 export * from "./provision.ts";
 export * from "./machineTools.ts";
 export * from "./cloudEnvironment.ts";
+export * from "./voice.ts";
+export * from "./voiceMethods.ts";
 export * from "./projectCredentials.ts";
 export * from "./projectSync.ts";
 export * from "./documentSession.ts";

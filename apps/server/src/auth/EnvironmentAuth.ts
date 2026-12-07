@@ -433,7 +433,9 @@ export class EnvironmentAuth extends Context.Service<
         | "proofKeyThumbprint"
         | "deviceKey"
         | "boundDevice"
-      >,
+      > &
+        // Absent for a watcher that never holds a voice login, such as an MCP client's.
+        Partial<Pick<AuthenticatedSession, "scopes">>,
     ) => Effect.Effect<Effect.Effect<void>, never, Scope.Scope>;
     readonly issueWebSocketTicket: (
       session: Pick<AuthenticatedSession, "sessionId" | "boundDevice">,
@@ -1258,6 +1260,17 @@ export const make = Effect.gen(function* () {
                 if (grantedScopes.length === 0) {
                   return yield* new ServerAuthScopeNotGrantedError({});
                 }
+                // A voice-only login (1690) is only for a phone this machine approves now:
+                // a pairing credential minted before the phone was removed gets nothing.
+                if (
+                  EnvironmentAuthPolicy.isVoiceOnlyScopes(grantedScopes) &&
+                  !(yield* approvedProofKey(input?.proofKeyThumbprint))
+                ) {
+                  return yield* new ServerAuthInvalidCredentialError({
+                    diagnostic: "device_not_approved",
+                    deviceRefusal: "device_not_approved",
+                  });
+                }
                 // A bad or absent proof is no error: the session is the plain pairing it was.
                 const desktopOwner =
                   input?.desktopOwnerProof !== undefined &&
@@ -1286,7 +1299,7 @@ export const make = Effect.gen(function* () {
                       ...(input?.proofKeyThumbprint
                         ? {
                             proofKeyThumbprint: input.proofKeyThumbprint,
-                            ttl: Duration.hours(1),
+                            ttl: EnvironmentAuthPolicy.dpopSessionTtl(grantedScopes),
                           }
                         : {}),
                       // Desktop restarts forget the previous bearer token. Replace
@@ -1630,10 +1643,21 @@ export const make = Effect.gen(function* () {
       Option.isSome(binding) && binding.value.subject === "cloud-connect"
         ? binding.value.proofKeyThumbprint
         : null;
-    const revoked = yield* revokeSession(targetSessionId);
     if (connectProofKeyThumbprint === null) {
-      return { revoked, connectProofKeyThumbprint };
+      return { revoked: yield* revokeSession(targetSessionId), connectProofKeyThumbprint };
     }
+    // Before the owner hears "removed": the relay never tells this machine about
+    // its own removal, so this Mac forgets the phone here (1690). Approval goes
+    // first: if that write fails nothing has changed and a retry is safe, and no
+    // step after it can leave an approved phone with its sessions gone.
+    yield* deviceTrust
+      .remove(ConnectDeviceTrust.deviceKeyOfThumbprint(connectProofKeyThumbprint))
+      .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
+    // A code minted for its key before now can no longer be spent.
+    yield* bootstrapCredentials
+      .revokeByProofKey(connectProofKeyThumbprint)
+      .pipe(Effect.mapError((cause) => new ServerAuthPairingLinkRevocationError({ cause })));
+    const revoked = yield* revokeSession(targetSessionId);
     const revokedWithKey = yield* revokeSessionsByProofKeyThumbprints([connectProofKeyThumbprint]);
     return { revoked: revoked || revokedWithKey > 0, connectProofKeyThumbprint };
   });
@@ -1753,11 +1777,17 @@ export const make = Effect.gen(function* () {
   // Browser-cookie sockets end at expiry because re-pairing replaces the session.
   // Relay/mobile/hosted clients renew hourly DPoP tokens, and desktop clients cache
   // bearers. Their sockets end on revoke or replacement; reconnect needs a valid token.
+  // A locked phone's voice login (1690 D-09) cannot renew, so its socket ends at
+  // its 7-day expiry too, not only on revoke.
   const watchSessionEnd: EnvironmentAuth["Service"]["watchSessionEnd"] = (session) =>
     sessions
       .watchEnd({
         sessionId: session.sessionId,
-        expiresAt: session.method === "browser-session-cookie" ? session.expiresAt : undefined,
+        expiresAt:
+          session.method === "browser-session-cookie" ||
+          (session.scopes !== undefined && EnvironmentAuthPolicy.isVoiceOnlyScopes(session.scopes))
+            ? session.expiresAt
+            : undefined,
       })
       .pipe(
         Effect.map((ended) => {
@@ -1846,6 +1876,12 @@ export const make = Effect.gen(function* () {
 
   const issueRefused = (message: string) =>
     Effect.fail(new ServerAuthSessionTokenIssueError({ cause: new Error(message) }));
+
+  /** Whether this machine approves the device holding this proof key now. */
+  const approvedProofKey = (proofKeyThumbprint: string | undefined) =>
+    proofKeyThumbprint === undefined || proofKeyThumbprint.trim() === ""
+      ? Effect.succeed(false)
+      : deviceTrust.isApproved(ConnectDeviceTrust.deviceKeyOfThumbprint(proofKeyThumbprint));
 
   /** A key this machine removed or denied gets no new session, whatever its subject (1327). */
   const refuseTurnedAwayKey = (proofKeyThumbprint: string | undefined) =>

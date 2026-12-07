@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
-import { projectMutationOperation } from "./ProjectMutation.ts";
+import { projectMutationOperation, touchesPersonOnlySettings } from "./ProjectMutation.ts";
 import { ProjectFolderChangeError, type ProjectService } from "./ProjectService.ts";
 
 const projectId = ProjectId.make("project:mutation-mapping");
@@ -221,3 +221,47 @@ it.effect("takes an older client's echo of the folder it was sent for a project 
     assert.equal(yield* Ref.get(updates), 2);
   }),
 );
+
+it("resolves the temporary session for every person-only workspace setting (1687)", () => {
+  const update = (workspaceSettings: Record<string, unknown>) =>
+    ({
+      type: "project.update",
+      commandId: CommandId.make("command:person-only"),
+      projectId,
+      workspaceSettings,
+    }) as never;
+  // Each stripped field alone must trigger the lookup, or the strip is skipped.
+  for (const workspaceSettings of [
+    { origin: "local" },
+    { notifications: "all" },
+    { secretFiles: [] },
+    { assistantAccess: true },
+    { sharedOrWork: false },
+    { narrowConversations: false },
+    { reach: "folders" },
+  ])
+    assert.isTrue(
+      touchesPersonOnlySettings(update(workspaceSettings)),
+      JSON.stringify(workspaceSettings),
+    );
+  assert.isTrue(
+    touchesPersonOnlySettings({
+      type: "project.create",
+      commandId: CommandId.make("command:person-only"),
+      projectId,
+      title: "Created",
+      workspaceRoot: "/work/created",
+      defaultModelSelection: null,
+      scripts: [],
+    } as never),
+  );
+  assert.isFalse(touchesPersonOnlySettings(update({ expectedRevision: 1 })));
+  assert.isFalse(
+    touchesPersonOnlySettings({
+      type: "project.update",
+      commandId: CommandId.make("command:person-only"),
+      projectId,
+      title: "Renamed",
+    } as never),
+  );
+});

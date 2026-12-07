@@ -315,12 +315,18 @@ describe("personOnlyAnswerRefusal (1550 AC-06): the composer's typed answer", ()
   });
 
   it("shows the note instead of sending a typed approval to a project-action card", () => {
-    expect(refusal("project-action:add-folder:1", { q: "Approve, go ahead" })).toBe(NOTE);
+    // A typed reply answers the card's deciding question under its own id.
+    expect(refusal("project-action:add-folder:1", { approval: "Approve, go ahead" })).toBe(NOTE);
+    // Values outside the approval question decide nothing (1687 reach card).
+    expect(
+      refusal("project-action:assistant_reach:1", { projects: ["project:a"], approval: "Decline" }),
+    ).toBeNull();
+    expect(refusal("project-action:assistant_reach:1", { projects: ["project:a"] })).toBeNull();
   });
 
   it("still sends the card's decline", () => {
     expect(refusal("gmail-send:draft-1", { q: GMAIL_SEND_DECLINE })).toBeNull();
-    expect(refusal("project-action:add-folder:1", { q: "Decline" })).toBeNull();
+    expect(refusal("project-action:add-folder:1", { approval: "Decline" })).toBeNull();
   });
 
   it("sends anything off a blocked route, and every other question", () => {

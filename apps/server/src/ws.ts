@@ -157,6 +157,7 @@ import * as ThreadMoveService from "./orchestration-v2/ThreadMoveService.ts";
 import * as ThreadWorkspaceRestore from "./orchestration-v2/ThreadWorkspaceRestore.ts";
 import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts";
 import * as CardAnswerIntake from "./orchestration-v2/CardAnswerIntake.ts";
+import * as ConnectDeviceTrust from "./fleet/ConnectDeviceTrust.ts";
 import { arrivedFromThisMachine } from "./auth/deviceApprover.ts";
 import * as IdAllocator from "./orchestration-v2/IdAllocator.ts";
 import * as ScheduledTaskRpc from "./scheduledTasks/ScheduledTaskRpc.ts";
@@ -248,7 +249,7 @@ import {
   type UnnamedLaunchModel,
 } from "./project/TracksLaunch.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
-import { projectMutationOperation } from "./project/ProjectMutation.ts";
+import { projectMutationOperation, touchesPersonOnlySettings } from "./project/ProjectMutation.ts";
 import * as ProjectActionRequests from "./project/ProjectActionRequests.ts";
 import { ProjectFolderService } from "./project/ProjectFolderChange.ts";
 import * as ProjectSetupScriptRunner from "./project/ProjectSetupScriptRunner.ts";
@@ -2074,11 +2075,7 @@ const layerWsRpc = (
             detachFolder: projectFolders.detach,
           },
           mutation,
-          mutation.type === "project.create" ||
-            (mutation.type === "project.update" &&
-              (mutation.workspaceSettings?.origin !== undefined ||
-                mutation.workspaceSettings?.notifications !== undefined ||
-                mutation.workspaceSettings?.secretFiles !== undefined))
+          touchesPersonOnlySettings(mutation)
             ? yield* TemporaryProjects.temporarySessionIdFor(currentSessionId).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
               )
@@ -3762,6 +3759,8 @@ const inferredWebSocketLayer = Layer.unwrap(
     const designLayers = yield* ProjectWorkspaceRpc.DesignWsHandlers;
     const skillsActionsHandlers = yield* ProjectSkillsActionsRpc.makeSkillsActionsRpcHandlers;
     const answerProvenanceOf = yield* CardAnswerIntake.makeAnswerProvenanceResolver;
+    // The real device list, in context here as for card answers: voice-only calls check it (1690).
+    const deviceTrust = yield* ConnectDeviceTrust.ConnectDeviceTrust;
     return HttpRouter.add(
       "GET",
       "/ws",
@@ -3772,7 +3771,12 @@ const inferredWebSocketLayer = Layer.unwrap(
             Effect.provideService(RpcServer.Protocol, withTerminalOutputWindow(protocol)),
             Effect.provide(
               Layer.mergeAll(
-                RpcAuthorization.layer(session.scopes, session.principal, session.deviceKey),
+                RpcAuthorization.layer(
+                  session.scopes,
+                  session.principal,
+                  session.deviceKey,
+                  deviceTrust,
+                ),
                 rpcDeadlineLayer,
                 rpcInstrumentationLayer,
                 CardAnswerIntake.reservedCommandIdsLayer,

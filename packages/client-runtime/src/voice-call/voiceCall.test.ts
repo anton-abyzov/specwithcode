@@ -6,7 +6,7 @@ import {
   type VoiceCallDependencies,
   type VoiceCallState,
 } from "./controller.ts";
-import { speakableText } from "./speakableText.ts";
+import { speakableText } from "@specweave-studio/shared/speakableText";
 
 const RATE = 16_000;
 const FRAME = 320; // 20 ms

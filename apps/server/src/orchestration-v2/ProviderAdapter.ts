@@ -101,6 +101,13 @@ export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
   claudeAdvisor: Schema.optional(ProviderAdapterV2ClaudeAdvisor),
   /** The thread is its project's coordinator: it routes work instead of doing it. */
   isCoordinator: Schema.optional(Schema.Boolean),
+  /**
+   * A narrow personal-assistant conversation (1687 AC-05): the session runs
+   * with no shell tool, and file writes are denied outside `writableRoot`
+   * (the assistant's own folder), in every permission mode. Set only for
+   * providers that can enforce it (`providerEnforcesNoShell`).
+   */
+  noShell: Schema.optional(Schema.Struct({ writableRoot: Schema.String })),
 });
 export type ProviderAdapterV2RuntimePolicy = typeof ProviderAdapterV2RuntimePolicy.Type;
 

@@ -30,8 +30,12 @@ const approved =
   (key: string) =>
     Effect.succeed(keys.includes(key) ? "Work laptop" : null);
 
+/** What a full Connect or phone session holds; a person's device can read this machine. */
+const READ = ["orchestration:read", "orchestration:operate"] as const;
+
 const connect = {
   subject: "cloud-connect",
+  scopes: READ,
   proofKeyThumbprint: THUMBPRINT,
   principal: { kind: "device" },
   clientLabel: "Work laptop",
@@ -130,7 +134,7 @@ describe("personDeviceOf", () => {
   it.effect("admits a phone link that proved an approved key", () =>
     Effect.gen(function* () {
       const outcome = yield* personDeviceOf(
-        { subject: "phone-link:hub1:abc", proofKeyThumbprint: THUMBPRINT },
+        { scopes: READ, subject: "phone-link:hub1:abc", proofKeyThumbprint: THUMBPRINT },
         approved(KEY),
       );
       expect(outcome).toMatchObject({ device: { key: KEY, kind: "phone" } });
@@ -141,13 +145,13 @@ describe("personDeviceOf", () => {
     ["a Connect key that is not on the list", { ...connect, deviceKey: undefined }, "not_approved"],
     [
       "a Connect session with no key",
-      { subject: "cloud-connect", principal: { kind: "device" } },
+      { scopes: READ, subject: "cloud-connect", principal: { kind: "device" } },
       "no_device_key",
     ],
-    ["a phone link with no key", { subject: "phone-link:hub1:abc" }, "no_device_key"],
+    ["a phone link with no key", { scopes: READ, subject: "phone-link:hub1:abc" }, "no_device_key"],
     [
       "a management key",
-      { subject: "fleet-invitation", principal: { kind: "coordinator" } },
+      { scopes: READ, subject: "fleet-invitation", principal: { kind: "coordinator" } },
       "coordinator",
     ],
     [
@@ -155,19 +159,40 @@ describe("personDeviceOf", () => {
       { ...connect, principal: { kind: "coordinator" } },
       "coordinator",
     ],
-    ["an MCP client", { subject: "mcp-client", deviceKey: KEY }, "not_a_device_sign_in"],
-    ["the local command line", { subject: "local-cli-owner" }, "not_a_device_sign_in"],
     [
-      "a pairing code",
-      { subject: "one-time-token", principal: { kind: "device" }, proofKeyThumbprint: THUMBPRINT },
+      "an MCP client",
+      { scopes: READ, subject: "mcp-client", deviceKey: KEY },
       "not_a_device_sign_in",
     ],
-    ["the startup link", { subject: "administrative-bootstrap" }, "not_a_device_sign_in"],
-    ["a dev token", { subject: "reusable-dev-token" }, "not_a_device_sign_in"],
-    ["a child dev token", { subject: "reusable-dev-token-child" }, "not_a_device_sign_in"],
+    [
+      "the local command line",
+      { scopes: READ, subject: "local-cli-owner" },
+      "not_a_device_sign_in",
+    ],
+    [
+      "a pairing code",
+      {
+        scopes: READ,
+        subject: "one-time-token",
+        principal: { kind: "device" },
+        proofKeyThumbprint: THUMBPRINT,
+      },
+      "not_a_device_sign_in",
+    ],
+    [
+      "the startup link",
+      { scopes: READ, subject: "administrative-bootstrap" },
+      "not_a_device_sign_in",
+    ],
+    ["a dev token", { scopes: READ, subject: "reusable-dev-token" }, "not_a_device_sign_in"],
+    [
+      "a child dev token",
+      { scopes: READ, subject: "reusable-dev-token-child" },
+      "not_a_device_sign_in",
+    ],
     [
       "this machine's own app",
-      { subject: "desktop-bootstrap", principal: { kind: "device" } },
+      { scopes: READ, subject: "desktop-bootstrap", principal: { kind: "device" } },
       "not_a_device_sign_in",
     ],
     [
@@ -181,6 +206,8 @@ describe("personDeviceOf", () => {
       "acts_for_another",
     ],
     ["a bot", { ...connect, clientDeviceType: "bot" }, "bot"],
+    // A locked phone's voice credential (1690): its own key, but not the person at it.
+    ["a voice-only session", { ...connect, scopes: ["voice:converse"] }, "voice_only"],
   ];
 
   for (const [name, session, reason] of refused)

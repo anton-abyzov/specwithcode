@@ -36,6 +36,7 @@ import {
 import { FileOffers, type OfferCaller } from "../../../fleet/fileTransfer/offers.ts";
 import { newReceivingKey, seal, unseal } from "../../../fleet/fileTransfer/seal.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
+import { refuseNarrowProjectFileTransfer } from "../../../project/assistantAccess.ts";
 import { mayReturnToOrigin, projectInGrant } from "../../../fleet/workGrantPolicy.ts";
 import * as ProjectActionRequests from "../../../project/ProjectActionRequests.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -443,6 +444,9 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
       const thread = context.caller;
       if (thread === undefined)
         return yield* invalid("Only an agent in a SpecWithCode thread can move a file this way.");
+      // A transfer reads and writes approved folders here and on another
+      // machine, both outside a narrow conversation's own folder (1687 AC-05).
+      yield* refuseNarrowProjectFileTransfer(thread.projectId);
       if (input.transferId !== undefined) {
         const running = jobs.get(input.transferId);
         if (running === undefined || running.threadId !== thread.id)

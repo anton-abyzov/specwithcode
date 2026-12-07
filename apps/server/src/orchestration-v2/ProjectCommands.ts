@@ -134,6 +134,12 @@ export interface ProjectMetaUpdateCommand {
     readonly mark: ProjectFirstFeatureGuideMark;
     readonly at: string;
   };
+  /**
+   * Internal (1687 AC-07): the person answered the all-projects confirmation
+   * card. "accepted" turns reach to "all" (with narrow conversations on);
+   * "declined" only records the answer. Never read from a settings patch.
+   */
+  readonly assistantReach?: "accepted" | "declined";
   readonly type: "project.meta.update";
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
@@ -784,6 +790,9 @@ export function planProjectCommand(input: {
           workspaceSettings: {
             ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
             kind: command.kind ?? "code",
+            // A new personal assistant starts narrow (1687 AC-05); an existing
+            // one stays as it was until the person turns the mode on.
+            ...(command.kind === "personal" ? { narrowConversations: true } : {}),
             ...(command.initialLogicalProject
               ? { logicalProject: command.initialLogicalProject }
               : {}),
@@ -898,6 +907,7 @@ export function planProjectCommand(input: {
         sample: _sample,
         firstFeatureGuide: _guide,
         sharedSettingsUpdatedAt: _sharedStamp,
+        reachCardAnswered: _reachAnswered,
         ...settingsPatch
       } = (command.workspaceSettings ?? {}) as ProjectWorkspacePatch & {
         sharedSettingsUpdatedAt?: unknown;
@@ -906,7 +916,10 @@ export function planProjectCommand(input: {
         iconSeedTitle?: unknown;
         sample?: unknown;
         firstFeatureGuide?: unknown;
+        reachCardAnswered?: unknown;
       };
+      // A patch only narrows the reach; "all" comes from the card alone (1687 AC-06).
+      if ((settingsPatch.reach as string | undefined) === "all") delete settingsPatch.reach;
       const renamedIdentity =
         command.title !== undefined &&
         previousSettings.logicalProject &&
@@ -930,6 +943,7 @@ export function planProjectCommand(input: {
         sharedStamp !== undefined ||
         command.workspaceSettings ||
         command.coordinatorThreadId ||
+        command.assistantReach ||
         command.ownership ||
         guideChanged ||
         renamedIdentity ||
@@ -942,6 +956,12 @@ export function planProjectCommand(input: {
               ...(command.coordinatorThreadId
                 ? { coordinatorThreadId: command.coordinatorThreadId }
                 : {}),
+              // The card's answer, applied by the server itself (1687 AC-07).
+              ...(command.assistantReach === "accepted"
+                ? { reach: "all" as const, narrowConversations: true, reachCardAnswered: true }
+                : command.assistantReach === "declined"
+                  ? { reachCardAnswered: true }
+                  : {}),
               ...(renamedIdentity ? { logicalProject: renamedIdentity } : {}),
               ...(iconSeedTitle === undefined ? {} : { iconSeedTitle }),
               ...(guideChanged ? { firstFeatureGuide: nextGuide } : {}),

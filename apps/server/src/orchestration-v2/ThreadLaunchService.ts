@@ -23,6 +23,7 @@ import {
   type ProviderInteractionMode,
   type Project,
   ProjectId,
+  providerEnforcesNoShell,
   type RunId,
   type RuntimeMode,
   type ScheduledTaskId,
@@ -63,6 +64,7 @@ import {
 import { prepareWorktreeSetFolder } from "../worktreePlacement.ts";
 import type { WorktreeSetMember } from "../worktreeSet.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import { projectKeepsConversationsNarrow } from "../project/assistantNarrowMode.ts";
 import { emptyThreadFolderLaunch } from "../mcp/toolkits/project/launchWorkspace.ts";
 import {
   discoverProjectRepositories,
@@ -907,8 +909,10 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
       }
       yield* setupTracker.stageStatus(threadId, "setup-script", "running");
+      // A narrow project's setup scripts never run (1687 AC-05): its
+      // conversations have no shell, so a saved script would be the shell.
       const setup = yield* (
-        createdSet?.members.length === 0
+        createdSet?.members.length === 0 || projectKeepsConversationsNarrow(project)
           ? Effect.succeed({ status: "no-script" as const })
           : setupScripts.runForThread({
               threadId,
@@ -1228,6 +1232,32 @@ const make = Effect.gen(function* () {
           input,
           "resolve-project",
         )("Resume or restore the project before starting new threads.");
+      }
+      // A launch makes a conversation-classified thread. In a narrow project
+      // an agent's launch holds to providers that enforce the no-shell mode,
+      // however the model was resolved - routing, room checks or defaults - so
+      // no agent can mint a full-shell conversation (1687 AC-05). A person's
+      // own launch stays their choice; the setting then says it is not narrow.
+      if (input.createdBy === "agent" && projectKeepsConversationsNarrow(project)) {
+        const driver = (yield* providerRegistry.getProviders.pipe(Effect.orElseSucceed(() => [])))
+          .find((provider) => provider.instanceId === input.modelSelection.instanceId)?.driver;
+        if (!providerEnforcesNoShell(driver))
+          return yield* mapError(
+            input,
+            "resolve-project",
+          )(
+            "This personal assistant's narrow mode holds only on providers that enforce it, so an agent's launch cannot start a conversation elsewhere. Leave the model choice out and keep the project's enforcing default, or ask the user to pick one.",
+          );
+        // The write boundary of a narrow conversation is the assistant's own
+        // folder, so an agent's launch may not bind another checkout to the
+        // thread or make a worktree that would become that boundary.
+        if (input.workspaceStrategy.type !== "root")
+          return yield* mapError(
+            input,
+            "resolve-project",
+          )(
+            "This personal assistant writes files only inside its own folder, so an agent's launch cannot bind another checkout or make a worktree for a conversation. Leave the workspace choice out.",
+          );
       }
       // Reject an unknown repository before the thread exists, so the caller
       // sees why instead of a thread that fails during preparation.

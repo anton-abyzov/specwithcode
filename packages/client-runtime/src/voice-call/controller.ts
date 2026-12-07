@@ -6,7 +6,7 @@ import {
   VOICE_CALL_SAMPLE_RATE,
   type UtteranceDetectorOptions,
 } from "./audio.ts";
-import { speakableText } from "./speakableText.ts";
+import { speakableText } from "@specweave-studio/shared/speakableText";
 
 export type VoiceCallPhase =
   | "idle"

@@ -11,17 +11,14 @@ import {
   type QuotaAlertExpectedReset,
   describeQuotaAlert,
   driftedQuotaAlertPeriods,
+  quotaAlertAccountKey,
   quotaAlertId,
   quotaAlerts,
   trackAccountPriorities,
   visibleQuotaAlerts,
 } from "@specweave-studio/shared/quotaAlerts";
 import { liveQuotaBoosts, quotaBoostEnd } from "@specweave-studio/shared/quotaBoost";
-import {
-  type LimitAccount,
-  collectLimitAccounts,
-  limitAccountKey,
-} from "@specweave-studio/shared/usageLimits";
+import { type LimitAccount, collectLimitAccounts } from "@specweave-studio/shared/usageLimits";
 import { windowTitle } from "@specweave-studio/shared/usageWindows";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
@@ -58,20 +55,31 @@ const LIMITS_VIEW_KEY = "specwithcode:usage-limits-view";
 
 /**
  * "Codex Pro": the provider and plan; the alert sentence adds the machine. A plan that
- * already names the provider ("Claude Ultra Subscription") is not prefixed again, and
- * "subscription" says nothing in a sentence about one.
+ * already names the provider ("Claude Ultra Subscription") is not prefixed again,
+ * "subscription" and "account" say nothing in a sentence about one, and a plan made only
+ * of words the provider name holds ("Grok account" under "Grok Build") is no plan at all.
  */
 export function planLabel(provider: string, plan: string | undefined): string {
-  const named = (plan ?? "").trim().replace(/\s+subscription$/i, "");
-  if (named === "") return provider;
-  return named.toLowerCase().startsWith(provider.toLowerCase()) ? named : `${provider} ${named}`;
+  const named = (plan ?? "").trim().replace(/\s+(subscription|account)$/i, "");
+  if (named === "" || /^(subscription|account)$/i.test(named)) return provider;
+  if (named.toLowerCase().startsWith(provider.toLowerCase())) return named;
+  const own = new Set(provider.toLowerCase().split(/\s+/));
+  return named
+    .toLowerCase()
+    .split(/\s+/)
+    .every((word) => own.has(word))
+    ? provider
+    : `${provider} ${named}`;
 }
 
 export function alertLabel(account: LimitAccount | undefined, alert: QuotaAlert): string {
   // A registry account reads as its agent (GitHub Copilot, Gemini CLI), never "ACP Registry" (1571).
-  const provider = providerDisplayLabel(
-    account ?? { driver: alert.driver as LimitAccount["driver"] },
-  );
+  const agent = providerDisplayLabel(account ?? { driver: alert.driver as LimitAccount["driver"] });
+  // The instance's own name when it only adds to the agent's ("GitHub Copilot Enterprise"),
+  // so two instances of one agent can be told apart.
+  const own = account?.displayName?.trim();
+  const provider =
+    own !== undefined && own.toLowerCase().startsWith(agent.toLowerCase()) ? own : agent;
   return planLabel(provider, account?.limits.planLabel?.trim() || account?.plan?.trim());
 }
 
@@ -264,7 +272,7 @@ export function QuotaAlertBanner({
       ref={actions}
       className="mx-2 mb-2 flex flex-col gap-1.5 rounded-lg border border-warning/40 bg-warning/8 p-2.5 text-xs"
       role="status"
-      aria-label="Quota about to reset"
+      aria-label="Subscription limits"
       data-quota-alert-banner=""
     >
       {boosts.map((boost) => (
@@ -319,10 +327,13 @@ export function QuotaAlertBanner({
           </ul>
           <button
             type="button"
-            className="-m-1 rounded-sm p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label="Dismiss until the next reset"
-            // Only what was read: an alert behind the count shows once these are gone.
-            onClick={() => onDismiss(shown)}
+            className="-m-1.5 shrink-0 rounded-sm p-1.5 text-muted-foreground outline-none hover:bg-warning/16 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label="Hide until these reset"
+            title="Hide until these reset"
+            data-quota-alert-dismiss=""
+            // Every line, the counted ones too: one click clears the banner. Each line comes
+            // back only with its next period, so nothing is hidden for good.
+            onClick={() => onDismiss(alerts)}
           >
             <XIcon className="size-3.5" aria-hidden />
           </button>
@@ -429,8 +440,27 @@ function LiveQuotaAlerts({
   const accounts = collectLimitAccounts(presentations, { machineName: nickname });
   const byKey = new Map<string, LimitAccount>();
   for (const account of accounts) {
-    const key = limitAccountKey(account.driver, account.email, account.limits);
-    if (key !== null) byKey.set(key, account);
+    const key = quotaAlertAccountKey(account.driver, account.email, account.limits);
+    if (key === null) continue;
+    // Two instances on one subscription are one account: a reading that is online names it
+    // over an offline one, and it is held on the machines of both.
+    const first = byKey.get(key);
+    if (first === undefined) {
+      byKey.set(key, account);
+      continue;
+    }
+    const newer = Date.parse(account.limits.checkedAt) > Date.parse(first.limits.checkedAt);
+    const base =
+      (first.offline && !account.offline) || (first.offline === account.offline && newer)
+        ? account
+        : first;
+    byKey.set(key, {
+      ...base,
+      environments: [...first.environments, ...account.environments].filter(
+        (environment, index, all) =>
+          all.findIndex((other) => other.environmentId === environment.environmentId) === index,
+      ),
+    });
   }
   const periods = ledger?.periods ?? [];
   const early: QuotaAlertEarlyReset[] = periods.flatMap((period) =>
@@ -446,7 +476,48 @@ function LiveQuotaAlerts({
         ]
       : [],
   );
-  const rows = subscriptionRows(accounts, periods, renewalDays ?? {}, now);
+  // A row with no account key goes by its subscription (Copilot), as `quotaAlertAccountKey`
+  // names it; a provider that keeps running past a spent account-wide window says so.
+  // Two instances signed in to one subscription (Copilot and Copilot Enterprise on one
+  // login) are one row, on the machines of both.
+  const rows = Array.from(
+    subscriptionRows(accounts, periods, renewalDays ?? {}, now)
+      .map((row) => ({
+        ...row,
+        accountKey: row.accountKey ?? row.renewalKey,
+        stillRuns: !row.atLimit,
+      }))
+      .reduce((merged, row) => {
+        const key = row.accountKey ?? row.key;
+        const first = merged.get(key);
+        // An online reading speaks over an offline one, which raises nothing, and of two in
+        // the same state the newer one: an older read may be short of a limit now spent.
+        const base =
+          first === undefined ||
+          (first.offline && !row.offline) ||
+          (first.offline === row.offline && (row.checkedAt ?? 0) > (first.checkedAt ?? 0))
+            ? row
+            : first;
+        merged.set(
+          key,
+          first === undefined
+            ? row
+            : {
+                ...base,
+                // The machines of the online readings; an offline one is not named.
+                machines: [
+                  ...new Set(
+                    [first, row]
+                      .filter((entry) => entry.offline === base.offline)
+                      .flatMap((entry) => entry.machines),
+                  ),
+                ],
+              },
+        );
+        return merged;
+      }, new Map<string, ReturnType<typeof subscriptionRows>[number] & { stillRuns: boolean }>())
+      .values(),
+  );
   // Posts the main machine read from the announcement feed, re-read as often as the ledger.
   const feed = useResetAnnouncements(here, Math.floor(now / LEDGER_REFRESH_MS));
   // Only the verified feed warns and notifies; a post an agent recorded is listed, unverified.
@@ -519,7 +590,7 @@ function LiveQuotaAlerts({
     }
     for (const provider of mainProviders) {
       if (!usable(provider)) continue;
-      const key = limitAccountKey(provider.driver, provider.auth.email, provider.usageLimits);
+      const key = quotaAlertAccountKey(provider.driver, provider.auth.email, provider.usageLimits);
       if (key !== alert.accountKey) continue;
       const model = modelOn(provider);
       if (model !== null) return { instanceId: provider.instanceId, model };
@@ -553,7 +624,7 @@ function LiveQuotaAlerts({
     const signedInAs =
       provider === undefined
         ? null
-        : limitAccountKey(provider.driver, provider.auth.email, provider.usageLimits);
+        : quotaAlertAccountKey(provider.driver, provider.auth.email, provider.usageLimits);
     const model = provider !== undefined && usable(provider) ? modelOn(provider) : null;
     if (model === null || (signedInAs !== null && signedInAs !== accountKey)) {
       boostFixes[accountKey] = null;
@@ -596,8 +667,14 @@ function LiveQuotaAlerts({
     return here !== null && (holders[0] ?? connected[0]) === String(here);
   };
   const warnings = warn ? resetExpiryAccounts(presentations, now) : [];
+  // A spent limit is shown, never notified: there is nothing to act on until it is back.
   const pending = alerts
-    .filter((alert) => speaksFor(alert.accountKey) && !replacesBankedNotice(alert, warnings))
+    .filter(
+      (alert) =>
+        alert.kind !== "spent" &&
+        speaksFor(alert.accountKey) &&
+        !replacesBankedNotice(alert, warnings),
+    )
     .map((alert) => ({
       key: alert.key,
       periodEnd: alert.periodEnd,
@@ -615,7 +692,7 @@ function LiveQuotaAlerts({
   const drivers = new Set(
     accounts
       .filter((account) => {
-        const key = limitAccountKey(account.driver, account.email, account.limits);
+        const key = quotaAlertAccountKey(account.driver, account.email, account.limits);
         return key !== null && trackPriorities.has(key);
       })
       .map((account) => String(account.driver)),

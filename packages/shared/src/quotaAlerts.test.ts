@@ -7,6 +7,7 @@ import {
   driftedQuotaAlertPeriods,
   describeQuotaAlert,
   projectedUnusedPercent,
+  quotaAlertAccountKey,
   quotaAlertId,
   quotaAlerts,
   quotaGoingUnused,
@@ -698,5 +699,192 @@ describe("trackAccountPriorities and track-scoped quotaAlerts", () => {
       "codex:me@example.com|early:a-window",
       "codex:me@example.com|early:z-window",
     ]);
+  });
+});
+
+describe("spent limits (1697)", () => {
+  const SUB = `copilot:sha256:${"a".repeat(64)}`;
+
+  it("says a model family's limit is used up and when it comes back, with no time to act needed", () => {
+    const claude = account({
+      accountKey: "claudeAgent:me@example.com",
+      driver: "claudeAgent",
+      machines: ["m1"],
+      windows: [
+        { id: "seven_day", title: "Weekly", leftPercent: 28, resetsAt: now + 5 * DAY, long: true },
+        {
+          id: "seven_day_fable",
+          title: "Fable weekly",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 5 * DAY,
+          long: true,
+          scoped: true,
+        },
+      ],
+    });
+    const [alert, ...rest] = quotaAlerts([claude], [], now);
+    expect(rest).toEqual([]);
+    expect(alert).toMatchObject({
+      key: "claudeAgent:me@example.com|spent:seven_day_fable",
+      kind: "spent",
+      periodEnd: now + 5 * DAY,
+      scoped: true,
+    });
+    expect(describeQuotaAlert(alert!, "Claude Max", now)).toBe(
+      "Claude Max on m1: Fable weekly limit used up, back in 5 days",
+    );
+  });
+
+  it("prefers the account-wide window and names Copilot's included models", () => {
+    const copilot = account({
+      accountKey: `acpRegistry:subscription:${SUB}`,
+      driver: "acpRegistry",
+      machines: [],
+      stillRuns: true,
+      windows: [
+        {
+          id: "premium_interactions",
+          title: "Premium requests",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 17 * DAY,
+          long: true,
+        },
+      ],
+    });
+    const [alert] = quotaAlerts([copilot], [], now);
+    expect(describeQuotaAlert(alert!, "GitHub Copilot Enterprise", now)).toBe(
+      "GitHub Copilot Enterprise: premium requests used up, back in 17 days; included models still run",
+    );
+    const both = account({
+      windows: [
+        {
+          id: "a",
+          title: "Fable weekly",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 6 * DAY,
+          long: true,
+          scoped: true,
+        },
+        {
+          id: "b",
+          title: "Weekly",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 2 * DAY,
+          long: true,
+        },
+      ],
+    });
+    expect(quotaAlerts([both], [], now)[0]?.windowId).toBe("b");
+  });
+
+  it("never calls a rounded 0% left, a short window or Cursor's Overall spent", () => {
+    const rounded = account({
+      windows: [{ id: "w", title: "Weekly", leftPercent: 0, resetsAt: now + 3 * DAY, long: true }],
+    });
+    expect(quotaAlerts([rounded], [], now)).toEqual([]);
+    const short = account({
+      windows: [
+        {
+          id: "s",
+          title: "5-hour",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 3 * HOUR,
+          long: false,
+        },
+      ],
+    });
+    expect(quotaAlerts([short], [], now)).toEqual([]);
+    const overall = account({
+      stillRuns: true,
+      windows: [
+        {
+          id: "overall",
+          title: "Overall",
+          leftPercent: 0,
+          spent: true,
+          accountWide: false,
+          resetsAt: now + 3 * DAY,
+          long: true,
+        },
+      ],
+    });
+    expect(quotaAlerts([overall], [], now)).toEqual([]);
+  });
+
+  it("shows one line for one subscription read by two instances", () => {
+    const copy = account({
+      accountKey: "claudeAgent:me@example.com",
+      windows: [
+        {
+          id: "w",
+          title: "Weekly",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 3 * DAY,
+          long: true,
+        },
+      ],
+    });
+    expect(quotaAlerts([copy, { ...copy, machines: ["m2"] }], [], now)).toHaveLength(1);
+  });
+
+  it("stays quiet when the limit is back within the hour, and sorts after losses", () => {
+    const soon = account({
+      windows: [
+        {
+          id: "w",
+          title: "Weekly",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 30 * 60_000,
+          long: true,
+        },
+      ],
+    });
+    expect(quotaAlerts([soon], [], now)).toEqual([]);
+    const spent = account({
+      accountKey: "codex:b@example.com",
+      windows: [
+        {
+          id: "w",
+          title: "Weekly",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 3 * HOUR,
+          long: true,
+        },
+      ],
+    });
+    expect(quotaAlerts([spent, account()], [], now).map((alert) => alert.kind)).toEqual([
+      "window",
+      "spent",
+    ]);
+  });
+
+  it("keys a Copilot account by its subscription, so it can be on a track", () => {
+    const copilot = provider("acpRegistry_github_copilot", "acpRegistry", "", ["gpt-6.2-sol"], {
+      auth: { status: "authenticated" },
+      usageLimits: { subscriptionKey: SUB, windows: [] },
+    } as unknown as Partial<ServerProvider>);
+    expect(quotaAlertAccountKey(copilot.driver, copilot.auth.email, copilot.usageLimits)).toBe(
+      `acpRegistry:subscription:${SUB}`,
+    );
+    expect(quotaAlertAccountKey(copilot.driver, "Me@Example.com", copilot.usageLimits)).toBe(
+      "acpRegistry:me@example.com",
+    );
+    const priorities = trackAccountPriorities({
+      providerLists: [[copilot]],
+      modelLanes: {
+        routine: [{ instanceId: copilot.instanceId, model: "gpt-6.2-sol" }],
+        complex: [],
+      },
+      now,
+    });
+    expect(priorities.has(`acpRegistry:subscription:${SUB}`)).toBe(true);
   });
 });

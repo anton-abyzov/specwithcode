@@ -143,6 +143,18 @@ export const FirstFeatureGuide = Schema.Struct({
 });
 export type FirstFeatureGuide = typeof FirstFeatureGuide.Type;
 
+/** How far a personal assistant reaches: its approved folders, or every project (1687 AC-06). */
+export const AssistantReach = Schema.Literals(["folders", "all"]);
+export type AssistantReach = typeof AssistantReach.Type;
+/** "Use all my projects" in the assistant's Environment settings (1687 AC-07). */
+export const ProjectAssistantReachProposeInput = Schema.Struct({ projectId: ProjectId });
+export type ProjectAssistantReachProposeInput = typeof ProjectAssistantReachProposeInput.Type;
+export const ProjectAssistantReachProposeResult = Schema.Struct({
+  requestId: Schema.String,
+  /** Where the card shows: the assistant's conversation. */
+  coordinatorThreadId: ThreadId,
+});
+export type ProjectAssistantReachProposeResult = typeof ProjectAssistantReachProposeResult.Type;
 export const ProjectWorkspaceSettings = Schema.Struct({
   /** Server-managed identity and transfer fence; absent on legacy independent projects. */
   logicalProject: Schema.optional(LogicalProject),
@@ -221,6 +233,30 @@ export const ProjectWorkspaceSettings = Schema.Struct({
    * Marked by the person, never guessed. Only a person changes it.
    */
   sharedOrWork: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Narrow conversations (1687 AC-05), personal assistants only: the
+   * assistant's conversations run with no shell tool and writes kept inside
+   * the assistant's own folder, on providers that can enforce it
+   * (`providerEnforcesNoShell`). On for a new personal project; absent (off)
+   * on an existing one until the person turns it on. Only a person changes it.
+   */
+  narrowConversations: Schema.optionalKey(Schema.Boolean),
+  /**
+   * How far the personal assistant reaches (1687 AC-06), personal assistants
+   * only. Absent or "folders": only projects whose folder lies inside the
+   * assistant's approved folders. "all": every project the person has not
+   * switched off is a route target, from narrow conversations only. Set to
+   * "all" only by the server applying an accepted confirmation card (AC-07);
+   * a settings patch may only turn it back to "folders".
+   */
+  reach: Schema.optionalKey(AssistantReach),
+  /**
+   * Server-managed, personal assistants only (1687 AC-07): the person answered
+   * the all-projects confirmation card. Once set, `studio_route_reach_propose`
+   * does not raise the card again; only the person can, from the assistant's
+   * Environment settings. No settings patch can set or clear it.
+   */
+  reachCardAnswered: Schema.optionalKey(Schema.Boolean),
 });
 export type ProjectWorkspaceSettings = typeof ProjectWorkspaceSettings.Type;
 /** Whether the personal assistant may read and send work to a project with these settings. */
@@ -257,6 +293,9 @@ export const ProjectWorkspacePatch = Schema.Struct({
   localOnlyMemoryFiles: Schema.optional(Schema.Array(ProjectMemoryName)),
   assistantAccess: Schema.optional(Schema.Boolean),
   sharedOrWork: Schema.optional(Schema.Boolean),
+  narrowConversations: Schema.optional(Schema.Boolean),
+  /** A patch only narrows the reach; "all" is set by the card alone (1687 AC-06). */
+  reach: Schema.optional(Schema.Literal("folders")),
 });
 export type ProjectWorkspacePatch = typeof ProjectWorkspacePatch.Type;
 export const ProjectWorkspaceReadInput = Schema.Struct({ projectId: ProjectId });

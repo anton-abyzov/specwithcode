@@ -118,6 +118,28 @@ const readSecretString = (name: string) =>
     Effect.orElseSucceed(() => null),
   );
 
+/**
+ * The relay URL and environment credential, null only when confirmed not
+ * linked, failing when the store cannot be read: for a step that must not
+ * mistake a passing read error for "not linked" (a phone's removal, 1690).
+ */
+export const readRelayConnectionStrictly = Effect.gen(function* () {
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const read = (name: string) =>
+    secrets
+      .get(name)
+      .pipe(
+        Effect.map((bytes) =>
+          Option.isSome(bytes) && bytes.value.length > 0
+            ? new TextDecoder().decode(bytes.value)
+            : null,
+        ),
+      );
+  const url = yield* read(RELAY_URL_SECRET);
+  const environmentCredential = yield* read(RELAY_ENVIRONMENT_CREDENTIAL_SECRET);
+  return url && environmentCredential ? { url, environmentCredential } : null;
+});
+
 /** The relay URL and environment credential, or null when not linked to Studio Connect. */
 export const readRelayConnection = Effect.all(
   [readSecretString(RELAY_URL_SECRET), readSecretString(RELAY_ENVIRONMENT_CREDENTIAL_SECRET)],

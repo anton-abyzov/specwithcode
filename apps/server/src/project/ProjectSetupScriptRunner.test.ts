@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it, vi } from "@effect/vitest";
-import { ProjectId } from "@specweave-studio/contracts";
+import { DEFAULT_PROJECT_WORKSPACE_SETTINGS, ProjectId } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -117,5 +117,67 @@ it.effect("resolves setup scripts through the standalone project service", () =>
     });
     assert.deepEqual(lines, ["Downloading 10%", "Downloading 20%", "Done"]);
     yield* listener({ type: "closed", threadId: "thread-1", terminalId: "setup-setup" });
+  }).pipe(Effect.provide(layer));
+});
+
+// A narrow project's setup scripts never run, whoever prepares the thread: a
+// saved script would hand its no-shell conversations a shell (1687 AC-05).
+it.effect("returns no-script for a narrow personal project, even a supplied partial one", () => {
+  const open = vi.fn(() => Effect.die("setup script must not open a terminal"));
+  const projectId = ProjectId.make("project:percy");
+  const stored = {
+    id: projectId,
+    title: "Percy",
+    workspaceRoot: "/percy",
+    repositoryIdentity: null,
+    faviconPath: null,
+    defaultModelSelection: null,
+    workspaceSettings: {
+      ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+      kind: "personal" as const,
+      narrowConversations: true,
+    },
+    scripts: [
+      {
+        id: "setup",
+        name: "Setup",
+        command: "vp install",
+        icon: "configure" as const,
+        runOnWorktreeCreate: true,
+      },
+    ],
+    createdAt: "2026-06-20T00:00:00.000Z",
+    updatedAt: "2026-06-20T00:00:00.000Z",
+    deletedAt: null,
+  };
+  const layer = ProjectSetupScriptRunner.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.mock(ProjectService.ProjectService)({
+          getById: () => Effect.succeed(Option.some(stored)),
+        }),
+        Layer.mock(TerminalManager.TerminalManager)({ open: open as never }),
+        ServerSettings.layerTest(),
+        NodeCrypto.layer,
+      ),
+    ),
+  );
+  return Effect.gen(function* () {
+    const runner = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
+    const byId = yield* runner.runForThread({
+      threadId: "thread-1",
+      projectId,
+      worktreePath: "/percy-worktree",
+    });
+    assert.deepEqual(byId, { status: "no-script" });
+    // A worktree handoff or pull-request checkout supplies a partial project
+    // without settings; the stored narrow mode still holds.
+    const supplied = yield* runner.runForThread({
+      threadId: "thread-1",
+      worktreePath: "/percy-worktree",
+      project: { id: stored.id, workspaceRoot: stored.workspaceRoot, scripts: stored.scripts },
+    });
+    assert.deepEqual(supplied, { status: "no-script" });
+    assert.equal(open.mock.calls.length, 0);
   }).pipe(Effect.provide(layer));
 });

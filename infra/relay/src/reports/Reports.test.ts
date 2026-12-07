@@ -367,7 +367,9 @@ describe("site events", () => {
         ),
       );
       expect(response.status).toBe(202);
-      const line = harness.logs.find((entry) => entry.message[0] === Reports.SITE_EVENT_LOG_MESSAGE);
+      const line = harness.logs.find(
+        (entry) => entry.message[0] === Reports.SITE_EVENT_LOG_MESSAGE,
+      );
       expect(line?.message[1]).toEqual({
         log: "site_event",
         event: "referral_landing",

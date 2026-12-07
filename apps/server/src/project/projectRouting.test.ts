@@ -63,7 +63,9 @@ describe("project routing access", () => {
       target: "Vskill",
     });
     expect(message).toContain("The user can add that folder");
-    expect(message).toContain("do not ask for or add it yourself");
+    expect(message).toContain("Do not ask for or add a folder yourself");
+    // The one way an agent can widen the reach: the card the user decides on (1687 AC-07).
+    expect(message).toContain("studio_route_reach_propose");
   });
 });
 
