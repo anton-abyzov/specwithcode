@@ -208,6 +208,7 @@ vi.mock("../state/environments", () => ({
   useEnvironmentIds: () => state.environmentIds,
   usePrimaryEnvironmentId: () => state.primary,
   useUnreachableEnvironmentIds: () => new Set<string>(),
+  useEnvironments: () => ({ environments: [] }),
   useEnvironment: () =>
     state.environmentLabel === undefined ? null : { label: state.environmentLabel },
 }));

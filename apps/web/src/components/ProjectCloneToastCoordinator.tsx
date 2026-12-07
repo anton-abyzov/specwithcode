@@ -15,6 +15,7 @@ import {
 import { useCallback, useEffect, useRef } from "react";
 
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
+import { projectAlertsAllowedHere, useNotificationProjectScope } from "../notificationProjectScope";
 import { useRemoveClonedProject } from "../hooks/useRemoveClonedProject";
 import { useEnvironments } from "../state/environments";
 import { useEnvironmentProjectClones } from "../state/projectClones";
@@ -52,6 +53,7 @@ function renderKey(clone: ProjectCloneSnapshot): string {
 }
 
 function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentId }) {
+  const scope = useNotificationProjectScope();
   const clones = useEnvironmentProjectClones(environmentId);
   const handleNewThread = useNewThreadHandler();
   const { draftId: routeDraftId } = useParams({ strict: false });
@@ -115,7 +117,10 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
         toastManager.close(current.toastId);
         toasts.current.delete(clone.projectId);
       };
-      if (isViewingProjectDraft(clone.projectId)) {
+      if (
+        isViewingProjectDraft(clone.projectId) ||
+        (scope === "local" && !projectAlertsAllowedHere(environmentId, clone.projectId))
+      ) {
         closeToast();
         continue;
       }
@@ -226,6 +231,7 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
     removeClonedProject,
     retryClone,
     runCloneAction,
+    scope,
   ]);
 
   useEffect(

@@ -13,17 +13,28 @@ import {
   sendNotificationTest,
   useNotificationsConnected,
 } from "../../notificationConnection";
+import {
+  setNotificationProjectScope,
+  useNotificationProjectScope,
+  type NotificationProjectScope,
+} from "../../notificationProjectScope";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SettingsRow } from "./settingsLayout";
 import { searchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
+const PROJECT_SCOPE_LABELS: Record<NotificationProjectScope, string> = {
+  all: "All connected projects",
+  local: "Projects on this machine",
+};
+
 export function NotificationSettings() {
   const tx = useTx();
   const mode = useScopedSettings((settings) => settings.notificationMode);
   const updateSettings = useUpdateScopedSettings();
   const connected = useNotificationsConnected();
+  const projectScope = useNotificationProjectScope();
   const [availability, setAvailability] = useState(notificationAvailability);
   const [message, setMessage] = useState<string | null>(null);
   const [requesting, setRequesting] = useState(false);
@@ -171,6 +182,35 @@ export function NotificationSettings() {
           {message}
         </p>
       ) : null}
+      <SettingsRow
+        {...searchableSetting("notification-project-scope")}
+        description={tx(
+          "Toasts, system notifications and sounds on this device. Needs you, counts and your phone still cover every project.",
+        )}
+        control={
+          <Select
+            value={projectScope}
+            onValueChange={(value) => {
+              if (value === "all" || value === "local") setNotificationProjectScope(value);
+            }}
+          >
+            <SelectTrigger
+              size="sm"
+              className="w-full sm:w-56"
+              aria-label={tx("Projects that alert this device")}
+            >
+              <SelectValue>{tx(PROJECT_SCOPE_LABELS[projectScope])}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {(Object.keys(PROJECT_SCOPE_LABELS) as NotificationProjectScope[]).map((value) => (
+                <SelectItem key={value} hideIndicator value={value}>
+                  {tx(PROJECT_SCOPE_LABELS[value])}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        }
+      />
       <SettingsRow
         title={tx("Other thread alerts")}
         description="Choose alerts for completions, failures and stalls. Input-needed alerts have their own switch below. Disconnect turns off all system alerts."
