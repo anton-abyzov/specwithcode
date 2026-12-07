@@ -119,7 +119,8 @@ vi.mock("../../state/entities", () => ({
   useThreadShells: () => [],
   useServerConfigs: () => new Map(),
 }));
-vi.mock("../../state/session", () => ({
+vi.mock(import("../../state/session"), async (importOriginal) => ({
+  ...(await importOriginal()),
   useEnvironmentScope: () => true,
   readEnvironmentScope: () => true,
 }));

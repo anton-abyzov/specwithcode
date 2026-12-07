@@ -178,7 +178,10 @@ export function FinderDictationStatus({
     return (
       <div
         role="alert"
-        className={cn("flex items-start gap-1 px-2 py-1 text-destructive text-xs", className)}
+        className={cn(
+          "flex items-start gap-1 px-2 py-1 text-destructive-foreground text-xs",
+          className,
+        )}
       >
         <span className="min-w-0 flex-1">{dictation.error}</span>
         {/Sound settings|System Settings/.test(dictation.error ?? "") ? (
