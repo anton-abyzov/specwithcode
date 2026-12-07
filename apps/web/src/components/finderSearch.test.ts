@@ -1,0 +1,146 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  applyMeaningRanks,
+  type FinderContentMatch,
+  rankProjectsByMeaning,
+  rankThreadsByMeaning,
+  threadActiveInWindow,
+} from "./finderSearch";
+
+// Frozen clock: Monday, December 7, 2026, noon local time.
+const NOW = new Date(2026, 11, 7, 12);
+const at = (month: number, day: number) => new Date(2026, month - 1, day, 10).toISOString();
+
+const thread = (id: string, title: string, created: string, updated = created) => ({
+  environmentId: "env-a",
+  id,
+  title,
+  createdAt: created,
+  updatedAt: updated,
+});
+
+// Synthetic histories: the target, a same-topic distractor from September,
+// an unrelated thread from last week, and two threads found only by content.
+const target = thread("t-fix", "Fix iPhone notification badge", at(12, 2), at(12, 3));
+const oldDistractor = thread("t-old", "iPhone notification design", at(9, 10), at(9, 12));
+const unrelated = thread("t-android", "Android build cache", at(12, 3));
+const contentRecent = thread("t-triage", "Morning triage", at(12, 1));
+const contentOld = thread("t-cleanup", "Old cleanup", at(8, 4));
+const threads = [unrelated, oldDistractor, contentOld, target, contentRecent];
+
+const match = (threadId: string, projectId: string, messageAt: string): FinderContentMatch => ({
+  environmentId: "env-a",
+  threadId,
+  projectId,
+  messageCreatedAt: messageAt,
+});
+// Server order, as returned: the old one first, to prove the time clue reorders and nothing else does.
+const contentMatches = [
+  match("t-cleanup", "p-app", at(8, 4)),
+  match("t-triage", "p-app", at(12, 1)),
+];
+
+describe("rankThreadsByMeaning", () => {
+  it("finds the thread a spoken sentence describes, ahead of an older thread on the same topic", () => {
+    const ranked = rankThreadsByMeaning({
+      threads,
+      query: "the thread where we fixed the iPhone notifications last week",
+      now: NOW,
+      contentMatches,
+    });
+    expect(ranked.map((entry) => entry.id)).toEqual(["t-fix", "t-triage", "t-old", "t-cleanup"]);
+  });
+
+  it("without a time clue keeps title meaning first and the server's content order after it", () => {
+    const ranked = rankThreadsByMeaning({
+      threads,
+      query: "iphone notifications",
+      now: NOW,
+      contentMatches,
+    });
+    // Both titles carry both words (stems): input order breaks the tie; content keeps server order.
+    expect(ranked.map((entry) => entry.id)).toEqual(["t-old", "t-fix", "t-cleanup", "t-triage"]);
+  });
+
+  it("does not match a sentence on one stray word", () => {
+    const ranked = rankThreadsByMeaning({
+      threads,
+      query: "where did we fix the android notifications on iphone",
+      now: NOW,
+    });
+    // "Android build cache" shares only "android" of four meaningful words.
+    expect(ranked.map((entry) => entry.id)).not.toContain("t-android");
+  });
+
+  it("leaves out exact matches the caller lists first, and threads it does not list", () => {
+    const ranked = rankThreadsByMeaning({
+      threads: [target, contentRecent],
+      query: "iphone notifications",
+      now: NOW,
+      contentMatches: [...contentMatches, match("t-hidden", "p-app", at(12, 2))],
+      exclude: new Set(["env-a\u0000t-fix"]),
+    });
+    expect(ranked.map((entry) => entry.id)).toEqual(["t-triage"]);
+  });
+
+  it("lists the threads active in the window for a time-only query", () => {
+    const ranked = rankThreadsByMeaning({ threads, query: "last week", now: NOW });
+    expect(ranked.map((entry) => entry.id)).toEqual(["t-android", "t-fix", "t-triage"]);
+  });
+});
+
+describe("threadActiveInWindow", () => {
+  it("counts a thread whose life overlaps the window", () => {
+    const window = { fromMs: Date.parse(at(12, 1)), toMs: Date.parse(at(12, 6)) };
+    expect(threadActiveInWindow(thread("x", "x", at(11, 20), at(12, 2)), window)).toBe(true);
+    expect(threadActiveInWindow(thread("x", "x", at(11, 20), at(11, 25)), window)).toBe(false);
+    expect(
+      threadActiveInWindow({ ...thread("x", "x", "not a date"), updatedAt: undefined }, window),
+    ).toBe(false);
+  });
+});
+
+describe("rankProjectsByMeaning", () => {
+  const projects = [
+    { key: "p-umb", name: "specweave-umb" },
+    { key: "p-app", name: "SpecWithCode app" },
+    { key: "p-football", name: "Football sim" },
+  ];
+  const rank = (query: string, matches: ReadonlyArray<FinderContentMatch> = []) =>
+    rankProjectsByMeaning({
+      projects,
+      query,
+      now: NOW,
+      name: (project) => project.name,
+      memberKeys: (project) => [`env-a:${project.key}`],
+      contentMatches: matches,
+    }).map((project) => project.key);
+
+  it("finds a project named in a sentence", () => {
+    expect(rank("open the football project")).toEqual(["p-football"]);
+  });
+
+  it("adds projects whose threads the query reaches, after name matches", () => {
+    expect(rank("football and iphone notifications", contentMatches)).toEqual([
+      "p-football",
+      "p-app",
+    ]);
+  });
+
+  it("finds nothing for unrelated words", () => {
+    expect(rank("quarterly tax return")).toEqual([]);
+  });
+});
+
+describe("applyMeaningRanks", () => {
+  it("ranks the reached items below every word match, in the order given", () => {
+    const items = [{ value: "a" }, { value: "b" }, { value: "c" }];
+    const ranked = applyMeaningRanks(items, ["c", "a"]);
+    expect(ranked[1]).toBe(items[1]);
+    const rankOf = (value: string) =>
+      (ranked.find((item) => item.value === value) as { meaningRank?: number }).meaningRank!;
+    expect(rankOf("c")).toBeGreaterThan(rankOf("a"));
+    expect(rankOf("a")).toBeLessThan(0);
+  });
+});

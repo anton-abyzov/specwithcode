@@ -336,22 +336,26 @@ export function useVoiceDictation(
     stopRef.current = stop;
   });
 
+  /** Microphone off now and nothing queued lands afterward (a finder closing, the page leaving). */
+  const cancel = useCallback(() => {
+    attempt.current += 1;
+    const current = session.current;
+    session.current = null;
+    if (current) {
+      current.dropped = true;
+      closeMicrophone(current);
+    }
+    setPhase("idle");
+    setWriting(false);
+    release();
+  }, [release]);
+  const cancelRef = useRef(cancel);
+  useLayoutEffect(() => {
+    cancelRef.current = cancel;
+  });
+
   // Leaving the project or the page: microphone off now, nothing lands afterward.
-  useEffect(
-    () => () => {
-      attempt.current += 1;
-      const current = session.current;
-      session.current = null;
-      if (current) {
-        current.dropped = true;
-        closeMicrophone(current);
-      }
-      setPhase("idle");
-      setWriting(false);
-      release();
-    },
-    [scope],
-  );
+  useEffect(() => () => cancelRef.current(), [scope]);
 
   const start = useCallback(async () => {
     if (!bridge || isVoiceCallLive()) return;
@@ -391,6 +395,7 @@ export function useVoiceDictation(
     setupBytes,
     start,
     stop,
+    cancel,
     allow,
     cancelConsent: useCallback(() => setConsentOpen(false), []),
     dismiss: useCallback(() => {

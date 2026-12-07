@@ -278,6 +278,12 @@ import {
   useSidebarView,
 } from "./sidebar/SidebarProjectTree";
 import { ThreadSearchMatchExcerpt } from "./ThreadSearchMatch";
+import {
+  FinderDictationButton,
+  FinderDictationStatus,
+  useFinderDictation,
+} from "./FinderDictation";
+import { projectMemberKey, rankProjectsByMeaning } from "./finderSearch";
 import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
 import { ProviderInstanceIcon } from "./chat/ProviderInstanceIcon";
 import { providerIconIdentity } from "./chat/providerIconIdentity";
@@ -2699,16 +2705,47 @@ export default function Sidebar() {
   // row, not a searchable entry: it heads the list while the query is empty and
   // drops out while filtering, so it can't outrank a project match under
   // autoHighlight and no-hit queries reach the empty state.
-  const filteredProjectScopeItems = useMemo(
-    () =>
-      filterSidebarProjectScopeItems({
-        items: menuProjectScopeItems,
-        query: projectScopeMenuState.query,
-        matches: (item, query) =>
-          projectScopeFilter.contains(item, query, (candidate) => candidate.label),
-      }),
-    [projectScopeFilter, menuProjectScopeItems, projectScopeMenuState.query],
+  const projectScopeSearchInputRef = useRef<HTMLInputElement>(null);
+  const projectScopeDictation = useFinderDictation({
+    inputRef: projectScopeSearchInputRef,
+    onChange: (query) => dispatchProjectScopeMenu({ type: "query-changed", query }),
+    open: projectScopeMenuState.open,
+    scope: "sidebar-project-scope",
+  });
+  // "Projects from related work": the projects whose threads the query reaches.
+  const projectScopeSearchEnvironmentIds = useConnectedEnvironmentIds();
+  const projectScopeThreadSearch = useThreadSearch(
+    projectScopeSearchEnvironmentIds,
+    projectScopeMenuState.open ? projectScopeMenuState.query : "",
   );
+  const filteredProjectScopeItems = useMemo(() => {
+    const exact = filterSidebarProjectScopeItems({
+      items: menuProjectScopeItems,
+      query: projectScopeMenuState.query,
+      matches: (item, query) =>
+        projectScopeFilter.contains(item, query, (candidate) => candidate.label),
+    });
+    if (projectScopeMenuState.query.trim().length === 0) return exact;
+    const listed = new Set(exact);
+    const byMeaning = rankProjectsByMeaning({
+      projects: menuProjectScopeItems,
+      query: projectScopeMenuState.query,
+      name: (item) => item.label,
+      memberKeys: (item) =>
+        (projectGroupByScopeKey.get(item.value)?.memberProjects ?? []).map((member) =>
+          projectMemberKey(member.environmentId, member.id),
+        ),
+      contentMatches: projectScopeThreadSearch.matches,
+      exclude: (item) => item.value === "all" || item.unavailable !== undefined || listed.has(item),
+    });
+    return [...exact, ...byMeaning];
+  }, [
+    projectScopeFilter,
+    menuProjectScopeItems,
+    projectScopeMenuState.query,
+    projectGroupByScopeKey,
+    projectScopeThreadSearch.matches,
+  ]);
   const scopedProjectGroup = useMemo(
     () =>
       projectScopeKey === null
@@ -2962,6 +2999,15 @@ export default function Sidebar() {
   const threadSearchInputRef = useRef<HTMLInputElement>(null);
   const [threadSearchQuery, setThreadSearchQuery] = useState("");
   const [activeSearchResultIndex, setActiveSearchResultIndex] = useState(0);
+  const threadSearchDictation = useFinderDictation({
+    inputRef: threadSearchInputRef,
+    onChange: (value) => {
+      setThreadSearchQuery(value);
+      setActiveSearchResultIndex(0);
+    },
+    open: true,
+    scope: "sidebar-thread-search",
+  });
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const searchableThreads = useMemo(
     () => [
@@ -2987,8 +3033,11 @@ export default function Sidebar() {
         searchableThreads,
         threadSearchQuery,
         new Set(threadSearchMatchByKey.keys()),
+        // Spoken sentences and paraphrases: meaning matches after exact ones,
+        // server-ranked content matches in the server's order.
+        { contentMatches: threadSearch.matches },
       ),
-    [searchableThreads, threadSearchQuery, threadSearchMatchByKey],
+    [searchableThreads, threadSearchQuery, threadSearchMatchByKey, threadSearch.matches],
   );
   const threadSearchResultOrderKey = threadSearchResults
     .map((thread) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)))
@@ -3289,10 +3338,13 @@ export default function Sidebar() {
     [clearSelection, isMobile, router, setOpenMobile],
   );
 
+  const cancelThreadSearchDictation = threadSearchDictation.cancel;
+  // Clearing the search or picking a result closes the finder: the microphone goes off with it.
   const clearThreadSearch = useCallback(() => {
+    cancelThreadSearchDictation();
     setThreadSearchQuery("");
     setActiveSearchResultIndex(0);
-  }, []);
+  }, [cancelThreadSearchDictation]);
   const selectThreadSearchResult = useCallback(
     (thread: EnvironmentThreadShell) => {
       clearThreadSearch();
@@ -5246,6 +5298,10 @@ export default function Sidebar() {
                     className="max-w-[min(18rem,var(--available-width))] overflow-hidden"
                   >
                     <ComboboxSearchInput
+                      ref={projectScopeSearchInputRef}
+                      accessory={
+                        <FinderDictationButton dictation={projectScopeDictation} label="projects" />
+                      }
                       aria-label="Search projects"
                       placeholder="Search projects..."
                       value={projectScopeMenuState.query}
@@ -5273,6 +5329,7 @@ export default function Sidebar() {
                         })
                       }
                     />
+                    <FinderDictationStatus dictation={projectScopeDictation} />
                     <ComboboxEmpty>No matching projects.</ComboboxEmpty>
                     <ComboboxList>
                       {(item: (typeof projectScopeItems)[number]) => {
@@ -5370,6 +5427,10 @@ export default function Sidebar() {
               searchResultCount={threadSearchResults.length}
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
+              searchAccessory={
+                <FinderDictationButton dictation={threadSearchDictation} label="threads" />
+              }
+              searchStatus={<FinderDictationStatus dictation={threadSearchDictation} />}
             />
           </SidebarGroup>
         }

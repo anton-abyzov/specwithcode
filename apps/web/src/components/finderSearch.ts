@@ -1,0 +1,226 @@
+/**
+ * Meaning search for the desktop finders (sidebar thread search, project
+ * scope menu, command palette). A typed or spoken query is ranked the same
+ * way: exact matches keep their place, then names that carry the query's
+ * meaningful words, then the threads whose messages the server matched, in
+ * the order the server returned them. A time clue ("last week") moves the
+ * results inside its window ahead of the ones outside it; nothing is hidden
+ * because of it. Only items the caller already lists are ranked, so a finder
+ * never shows a thread or project it would not show for a typed query.
+ */
+import {
+  matchesSearchTerms,
+  meaningfulSearchTerms,
+  minimumSearchTermMatches,
+  searchTimeWindow,
+} from "@specweave-studio/shared/meaningfulSearch";
+
+export interface FinderTimeWindow {
+  readonly fromMs: number;
+  readonly toMs: number;
+}
+
+/** What a finder needs from the server's ordered thread search matches. */
+export interface FinderContentMatch {
+  readonly environmentId: string;
+  readonly threadId: string;
+  readonly projectId: string;
+  readonly messageCreatedAt: string | null;
+}
+
+export interface FinderThread {
+  readonly environmentId: string;
+  readonly id: string;
+  readonly title: string;
+  readonly createdAt?: string | undefined;
+  readonly updatedAt?: string | undefined;
+  readonly latestUserMessageAt?: string | null | undefined;
+}
+
+export interface FinderQuery {
+  readonly terms: ReadonlyArray<string>;
+  readonly window: FinderTimeWindow | null;
+}
+
+export function parseFinderQuery(query: string, now: Date): FinderQuery {
+  const trimmed = query.trim();
+  if (trimmed.length === 0) return { terms: [], window: null };
+  return { terms: meaningfulSearchTerms(trimmed), window: searchTimeWindow(trimmed, now) };
+}
+
+export function finderThreadKey(environmentId: string, threadId: string): string {
+  return `${environmentId}\u0000${threadId}`;
+}
+
+function parseMs(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+/** A thread was active in the window when its life (created to last update) overlaps it. */
+export function threadActiveInWindow(thread: FinderThread, window: FinderTimeWindow): boolean {
+  const created = parseMs(thread.createdAt);
+  const latest = Math.max(
+    parseMs(thread.updatedAt) ?? Number.NEGATIVE_INFINITY,
+    parseMs(thread.latestUserMessageAt) ?? Number.NEGATIVE_INFINITY,
+    created ?? Number.NEGATIVE_INFINITY,
+  );
+  if (created === null || !Number.isFinite(latest)) return false;
+  return created <= window.toMs && latest >= window.fromMs;
+}
+
+function messageInWindow(match: FinderContentMatch, window: FinderTimeWindow): boolean {
+  const at = parseMs(match.messageCreatedAt);
+  return at !== null && at >= window.fromMs && at <= window.toMs;
+}
+
+/** Stable: the in-window entries keep their order, then the rest keep theirs. */
+function windowFirst<T>(items: ReadonlyArray<T>, inWindow: (item: T) => boolean): T[] {
+  const inside: T[] = [];
+  const outside: T[] = [];
+  for (const item of items) (inWindow(item) ? inside : outside).push(item);
+  return [...inside, ...outside];
+}
+
+/**
+ * Threads the query reaches by meaning, best first, leaving out `exclude`
+ * (the exact matches the caller already lists first). Title matches by
+ * meaningful words come before server content matches, which keep the
+ * server's order. A query made only of a time clue lists the threads active
+ * in that window.
+ */
+export function rankThreadsByMeaning<T extends FinderThread>(input: {
+  readonly threads: ReadonlyArray<T>;
+  readonly query: string;
+  /** Defaults to the current time; tests pass a frozen one. */
+  readonly now?: Date;
+  readonly contentMatches?: ReadonlyArray<FinderContentMatch>;
+  readonly exclude?: ReadonlySet<string>;
+}): T[] {
+  const { terms, window } = parseFinderQuery(input.query, input.now ?? new Date());
+  const exclude = input.exclude ?? new Set<string>();
+  const byKey = new Map<string, T>();
+  for (const thread of input.threads)
+    byKey.set(finderThreadKey(thread.environmentId, thread.id), thread);
+
+  type Candidate = { readonly thread: T; readonly inWindow: boolean };
+  const seen = new Set<string>(exclude);
+  const titleCandidates: Array<Candidate & { readonly score: number; readonly index: number }> = [];
+  if (terms.length > 0) {
+    // Same bar as the server and iPhone: all of one or two words, else half.
+    const needed = minimumSearchTermMatches(terms.length);
+    input.threads.forEach((thread, index) => {
+      const key = finderThreadKey(thread.environmentId, thread.id);
+      if (seen.has(key)) return;
+      const score = matchesSearchTerms(thread.title, terms);
+      if (score < needed) return;
+      titleCandidates.push({
+        thread,
+        score,
+        index,
+        inWindow: window !== null && threadActiveInWindow(thread, window),
+      });
+    });
+    titleCandidates.sort((left, right) => right.score - left.score || left.index - right.index);
+  } else if (window !== null) {
+    for (const thread of input.threads) {
+      const key = finderThreadKey(thread.environmentId, thread.id);
+      if (!seen.has(key) && threadActiveInWindow(thread, window)) {
+        titleCandidates.push({ thread, score: 0, index: 0, inWindow: true });
+      }
+    }
+  }
+  for (const candidate of titleCandidates) {
+    seen.add(finderThreadKey(candidate.thread.environmentId, candidate.thread.id));
+  }
+
+  const contentCandidates: Candidate[] = [];
+  for (const match of input.contentMatches ?? []) {
+    const key = finderThreadKey(match.environmentId, match.threadId);
+    const thread = byKey.get(key);
+    if (!thread || seen.has(key)) continue;
+    seen.add(key);
+    contentCandidates.push({
+      thread,
+      inWindow:
+        window !== null && (messageInWindow(match, window) || threadActiveInWindow(thread, window)),
+    });
+  }
+
+  const ordered: Candidate[] = [...titleCandidates, ...contentCandidates];
+  return (window === null ? ordered : windowFirst(ordered, (candidate) => candidate.inWindow)).map(
+    (candidate) => candidate.thread,
+  );
+}
+
+/**
+ * Projects the query reaches by meaning: names that carry its meaningful
+ * words first (most words matched first), then projects whose threads the
+ * server matched ("related work"), in the order of their first match.
+ * `memberKeys` gives the `environmentId:projectId` keys a listed project
+ * stands for, since one row can group the same project on several machines.
+ */
+export function rankProjectsByMeaning<P>(input: {
+  readonly projects: ReadonlyArray<P>;
+  readonly query: string;
+  /** Defaults to the current time; tests pass a frozen one. */
+  readonly now?: Date;
+  readonly name: (project: P) => string;
+  readonly memberKeys: (project: P) => ReadonlyArray<string>;
+  readonly contentMatches?: ReadonlyArray<FinderContentMatch>;
+  readonly exclude?: (project: P) => boolean;
+}): P[] {
+  const { terms } = parseFinderQuery(input.query, input.now ?? new Date());
+  const candidates = input.projects.filter((project) => !input.exclude?.(project));
+  const named: Array<{ readonly project: P; readonly score: number; readonly index: number }> = [];
+  if (terms.length > 0) {
+    // Project names are short: one meaningful word of a spoken sentence is enough.
+    candidates.forEach((project, index) => {
+      const score = matchesSearchTerms(input.name(project), terms);
+      if (score > 0) named.push({ project, score, index });
+    });
+    named.sort((left, right) => right.score - left.score || left.index - right.index);
+  }
+  const result = named.map((entry) => entry.project);
+  const listed = new Set<P>(result);
+
+  const projectByKey = new Map<string, P>();
+  for (const project of candidates) {
+    for (const key of input.memberKeys(project)) projectByKey.set(key, project);
+  }
+  for (const match of input.contentMatches ?? []) {
+    const project = projectByKey.get(projectMemberKey(match.environmentId, match.projectId));
+    if (project === undefined || listed.has(project)) continue;
+    listed.add(project);
+    result.push(project);
+  }
+  return result;
+}
+
+export function projectMemberKey(environmentId: string, projectId: string): string {
+  return `${environmentId}:${projectId}`;
+}
+
+/**
+ * Command palette rank for meaning matches: below every word match (those
+ * rank 0 and up), in the order given.
+ */
+export function meaningRank(index: number): number {
+  return -1 - index / 1_000;
+}
+
+/** Marks the items the query reaches by meaning; items it does not reach are returned as they were. */
+export function applyMeaningRanks<I extends { readonly value: string }>(
+  items: ReadonlyArray<I>,
+  rankedValues: ReadonlyArray<string>,
+): I[] {
+  if (rankedValues.length === 0) return [...items];
+  const rankByValue = new Map(
+    rankedValues.map((value, index) => [value, meaningRank(index)] as const),
+  );
+  return items.map((item) => {
+    const rank = rankByValue.get(item.value);
+    return rank === undefined ? item : { ...item, meaningRank: rank };
+  });
+}
