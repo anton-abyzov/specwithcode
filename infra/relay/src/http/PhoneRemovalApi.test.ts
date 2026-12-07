@@ -5,6 +5,7 @@ import { verifyToken } from "@clerk/backend";
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -648,6 +649,72 @@ describe("phone removal over HTTP", () => {
             proofKeyThumbprint: "key-phone",
           })).status,
         ).toBe(401);
+      }),
+    ),
+  );
+
+  it.live("never lets a Mac's replayed removal sign out the phone's later sign-in", () =>
+    withClerk(
+      Effect.gen(function* () {
+        const relay = yield* makeRelay;
+        const now = yield* Clock.currentTimeMillis;
+        relay.sessionCreatedAt.set("sess_phone", now - 60 * 60_000);
+        const phone = { sid: "sess_phone", key: "key-phone" };
+        expect(
+          (yield* relay.connect({ ...phone, token: yield* relay.accessToken(phone) })).status,
+        ).toBe(200);
+
+        // The owner revokes the phone on the Mac; the relay records it but the
+        // Mac never hears back, so it keeps the removal to retry.
+        const requestedAt = DateTime.formatIso(DateTime.makeUnsafe(now));
+        const removal = {
+          proofKeyThumbprint: "key-phone",
+          requestedAt,
+          operationId: `key-phone@${requestedAt}`,
+        };
+        expect(
+          yield* relay.serverRequest(
+            "POST",
+            "/v1/environments/env-mac/client-keys/remove",
+            removal,
+          ),
+        ).toEqual({ status: 200, body: { removed: true } });
+        expect(relay.revokedSessions).toEqual(["sess_phone"]);
+
+        // A repeat while the removal stands changes nothing.
+        expect(
+          yield* relay.serverRequest(
+            "POST",
+            "/v1/environments/env-mac/client-keys/remove",
+            removal,
+          ),
+        ).toEqual({ status: 200, body: { removed: true } });
+        expect(relay.revokedSessions).toEqual(["sess_phone"]);
+        expect(relay.notified).toHaveLength(1);
+
+        // The phone signs in again, then the Mac's retry arrives.
+        relay.sessionCreatedAt.set("sess_fresh", now + 60_000);
+        const fresh = { sid: "sess_fresh", key: "key-phone" };
+        const freshToken = yield* relay.accessToken(fresh);
+        expect((yield* relay.connect({ ...fresh, token: freshToken })).status).toBe(200);
+        expect(
+          yield* relay.serverRequest(
+            "POST",
+            "/v1/environments/env-mac/client-keys/remove",
+            removal,
+          ),
+        ).toEqual({ status: 200, body: { removed: false, superseded: true } });
+        expect(relay.revokedSessions).toEqual(["sess_phone"]);
+        expect(relay.notified).toHaveLength(1);
+        expect((yield* relay.connect({ ...fresh, token: freshToken })).status).toBe(200);
+
+        // A Mac without the cutoff (an older build) removes it as before.
+        expect(
+          yield* relay.serverRequest("POST", "/v1/environments/env-mac/client-keys/remove", {
+            proofKeyThumbprint: "key-phone",
+          }),
+        ).toEqual({ status: 200, body: { removed: true } });
+        expect(relay.revokedSessions).toEqual(["sess_phone", "sess_fresh"]);
       }),
     ),
   );

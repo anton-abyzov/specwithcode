@@ -827,6 +827,7 @@ it.effect("revoking a Connect phone ends its other sessions and removes it from 
     const phoneSession = yield* auth.issueSession(phone);
     const samePhone = yield* auth.issueSession(phone);
     const connectBrowser = yield* auth.issueSession({ ...phone, proofKeyThumbprint: "web-key" });
+    const unrecordedPhone = yield* auth.issueSession({ ...phone, proofKeyThumbprint: "lost-key" });
     const browser = yield* auth.issueSession({ subject: "one-time-token", label: "Browser" });
     const removedAtRelay: Array<string> = [];
     const routes = HttpApiBuilder.layer(AuthTestApi).pipe(
@@ -839,9 +840,11 @@ it.effect("revoking a Connect phone ends its other sessions and removes it from 
           // The relay being down, or answering that a key is not a phone's,
           // never fails the local revoke; the owner hears how far it reached.
           removeAtRelay: (proofKeyThumbprint) =>
-            Effect.sync(() => removedAtRelay.push(proofKeyThumbprint)).pipe(
-              Effect.as(proofKeyThumbprint === "phone-key" ? "pending" : "none"),
-            ),
+            proofKeyThumbprint === "lost-key"
+              ? Effect.fail(new ConnectPhoneRevocation.PhoneRemovalNotRecordedError({}))
+              : Effect.sync(() => removedAtRelay.push(proofKeyThumbprint)).pipe(
+                  Effect.as(proofKeyThumbprint === "phone-key" ? "pending" : "none"),
+                ),
         }),
       ),
       Layer.provide(layerConfig),
@@ -887,6 +890,14 @@ it.effect("revoking a Connect phone ends its other sessions and removes it from 
           });
           expect(removedAtRelay).toEqual(["phone-key", "web-key"]);
 
+          // Neither sent nor kept to retry: an error, never a quiet success.
+          const unrecorded = await revoke(unrecordedPhone.sessionId);
+          expect(unrecorded.status).toBe(500);
+          expect(await unrecorded.json()).toMatchObject({
+            code: "internal_error",
+            reason: "phone_removal_not_recorded",
+          });
+
           const revokedBrowser = await revoke(browser.sessionId);
           expect(await revokedBrowser.json()).toEqual({ revoked: true });
           // A session that never came through Connect stays off the relay.
@@ -896,7 +907,7 @@ it.effect("revoking a Connect phone ends its other sessions and removes it from 
     );
     const remaining = (yield* auth.listSessions()).map((session) => session.sessionId);
     expect(remaining).toContain(management.sessionId);
-    for (const ended of [phoneSession, samePhone, connectBrowser, browser]) {
+    for (const ended of [phoneSession, samePhone, connectBrowser, unrecordedPhone, browser]) {
       expect(remaining).not.toContain(ended.sessionId);
     }
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),

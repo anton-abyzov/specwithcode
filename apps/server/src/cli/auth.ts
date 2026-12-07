@@ -400,22 +400,28 @@ const sessionRevokeCommand = Command.make("revoke", {
             OFFLINE_CLI_CALLER,
             flags.sessionId,
           );
-          const atRelay =
+          // The relay removes only a sign-in from before this moment.
+          const removal =
             connectProofKeyThumbprint === null
+              ? null
+              : {
+                  proofKeyThumbprint: connectProofKeyThumbprint,
+                  requestedAt: DateTime.formatIso(yield* DateTime.now),
+                };
+          const atRelay =
+            removal === null
               ? null
               : yield* ServerEnvironment.ServerEnvironmentIdentity.pipe(
                   Effect.flatMap((identity) => identity.getEnvironmentId),
-                  Effect.flatMap((environmentId) =>
-                    removeClientKeyAtRelay(connectProofKeyThumbprint, environmentId),
-                  ),
+                  Effect.flatMap((environmentId) => removeClientKeyAtRelay(removal, environmentId)),
                   Effect.provide(FetchHttpClient.layer),
                 );
           // The relay missed it: kept here for the service to send at its next start.
           const accountWide =
             atRelay === "removed"
               ? "removed"
-              : atRelay === "failed" && connectProofKeyThumbprint !== null
-                ? yield* keepPendingPhoneRemoval(connectProofKeyThumbprint).pipe(
+              : atRelay === "failed" && removal !== null
+                ? yield* keepPendingPhoneRemoval(removal).pipe(
                     Effect.as("pending" as const),
                     Effect.orElseSucceed(() => "failed" as const),
                   )

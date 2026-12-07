@@ -911,9 +911,9 @@ export const layer = HttpApiBuilder.group(
               args.payload.sessionId,
             );
             // A Connect phone is also removed from the account, or it would mint
-            // itself a new session through the relay. Never fails the revoke: the
-            // owner hears how far it reached, and a removal the relay missed is
-            // kept on this machine and retried (1690).
+            // itself a new session through the relay. The owner hears how far it
+            // reached: a removal the relay missed is kept on this machine and
+            // retried, and one that could not even be kept is an error (1690).
             if (connectProofKeyThumbprint !== null && Option.isSome(phoneRevocation)) {
               const accountWide =
                 yield* phoneRevocation.value.removeAtRelay(connectProofKeyThumbprint);
@@ -924,6 +924,8 @@ export const layer = HttpApiBuilder.group(
           Effect.catchTags({
             ServerAuthForbiddenOperationError: () =>
               failEnvironmentOperationForbidden("current_session_revoke_not_allowed"),
+            PhoneRemovalNotRecordedError: (error) =>
+              failEnvironmentInternal("phone_removal_not_recorded", error),
           }),
           Effect.catchIf(Schema.is(SessionStore.SessionCredentialInternalError), (error) =>
             failEnvironmentInternal("client_session_revoke_failed", error),
