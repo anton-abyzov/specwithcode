@@ -284,11 +284,17 @@ const stepVoiceOut = (
     if (out === null) return;
     yield* out.lock.withPermits(1)(
       Effect.gen(function* () {
-        for (const action of step(out.voice)) {
+        const actions = [...step(out.voice)];
+        for (let index = 0; index < actions.length; index += 1) {
+          const action = actions[index]!;
           switch (action.type) {
-            case "play":
-              yield* offerAnswerAudio(session, action.pcm);
+            case "play": {
+              const sent = yield* offerAnswerAudio(session, action.pcm);
+              // ElevenLabs audio counts once the phone has it, not when it was dropped.
+              if (sent && action.heard !== undefined)
+                actions.push(...out.voice.elHeard(action.heard));
               break;
+            }
             case "speak":
               out.speaker.push(action.text, action.answer);
               break;

@@ -28,7 +28,8 @@ export const ANSWERS_KEPT = 8;
 const HELD_MAX_BYTES = 15 * 64_000;
 
 export type VoiceOutAction =
-  | { readonly type: "play"; readonly pcm: string }
+  /** `heard`: ElevenLabs audio of that answer; report `elHeard` once the phone got it. */
+  | { readonly type: "play"; readonly pcm: string; readonly heard?: number }
   | { readonly type: "speak"; readonly text: string; readonly answer: number }
   | { readonly type: "cancel" }
   | { readonly type: "stop"; readonly reason: string };
@@ -64,6 +65,8 @@ export interface VoiceOut {
   readonly personSpoke: () => Array<VoiceOutAction>;
   readonly elRequested: (answer: number, epoch: number) => Array<VoiceOutAction>;
   readonly elAudio: (pcm: string, answer: number, epoch: number) => Array<VoiceOutAction>;
+  /** The phone got ElevenLabs audio of this answer: its held GPT-Live audio goes. */
+  readonly elHeard: (answer: number) => Array<VoiceOutAction>;
   readonly elDrained: (answer: number, pushes: number, epoch: number) => Array<VoiceOutAction>;
   readonly elFailed: (reason: string) => Array<VoiceOutAction>;
   readonly tick: (at: number) => Array<VoiceOutAction>;
@@ -156,7 +159,9 @@ export const makeVoiceOut = (): VoiceOut => {
       return pump([]);
     },
     gptText: (text, at, squelched) => {
+      if (text === "") return [];
       const answer = output(at);
+      if (answers.length > ANSWERS_KEPT) return fallBack("behind");
       if (squelched) {
         if (answer.phase === "pending" && answer.pushes === 0) answer.phase = "own";
         return pump([]);
@@ -187,12 +192,15 @@ export const makeVoiceOut = (): VoiceOut => {
         if (earlier.phase === "pending" && !earlier.busy) earlier.phase = "own";
       }
       const out = pump([]);
-      if (answer.phase === "pending") {
-        answer.phase = "eleven";
-        take(answer);
-      }
-      out.push({ type: "play", pcm });
+      out.push({ type: "play", pcm, heard: answer.id });
       return out;
+    },
+    elHeard: (id) => {
+      const answer = find(id);
+      if (fallback || answer?.phase !== "pending") return [];
+      answer.phase = "eleven";
+      take(answer);
+      return pump([]);
     },
     elDrained: (id, pushes, from) => {
       if (from !== epoch) return [];
@@ -206,11 +214,14 @@ export const makeVoiceOut = (): VoiceOut => {
       let earlierBusy = false;
       for (const answer of answers) {
         if (answer.phase === "pending") {
-          if (answer.requested) {
+          if (answer.requested && answer.busy) {
             if (!earlierBusy) {
               answer.headSince ??= at;
               if (at - answer.headSince > SLOW_MS) return fallBack("slow");
             }
+          } else if (answer.requested) {
+            // ElevenLabs spoke all of it and the phone heard none (it was away): its own voice.
+            answer.phase = "own";
           } else if (!answer.busy && answer.firstAt !== null && at - answer.firstAt > NO_TEXT_MS) {
             answer.phase = "own";
           }
