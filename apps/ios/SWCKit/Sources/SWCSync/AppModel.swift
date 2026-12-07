@@ -962,6 +962,16 @@ public final class AppModel {
     if startingCoordinator || sessionViewers[session.id] == nil { session.startsCoordinator = startingCoordinator }
     sessionViewers[session.id, default: 0] += 1
     engine.open(session)
+    clearDeliveredNotifications(for: session.id)
+  }
+
+  /// Removes the thread's notifications from Notification Center: called when
+  /// the person opens it, answers it or resolves it.
+  public func clearDeliveredNotifications(for target: ChatTarget) {
+    let thread: ThreadRef?
+    if case let .thread(ref) = target { thread = ref } else { thread = shownThread(for: target) }
+    guard let thread else { return }
+    Task { await DeliveredNotifications.clear(thread) }
   }
 
   /// The engine stops following a chat only when its last viewer goes.

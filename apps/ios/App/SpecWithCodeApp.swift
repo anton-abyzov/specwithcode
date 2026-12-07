@@ -25,9 +25,20 @@ struct SpecWithCodeApp: App {
     WindowGroup {
       RootView(model: model)
         .onOpenURL { AppBootstrap.handle(url: $0, model: model) }
+        .task(id: NotificationReconcileKey(active: scenePhase == .active, loading: model.isLoading, unloaded: model.unloadedShells)) {
+          if scenePhase == .active, !model.isLoading { await AppBootstrap.reconcileNotifications(model: model) }
+        }
     }
     .onChange(of: scenePhase) { _, phase in
       EngineHolds.shared.scene(phase)
     }
   }
+}
+
+/// Notifications are reconciled again whenever the app comes to the front or
+/// a machine's threads finish loading.
+private struct NotificationReconcileKey: Equatable {
+  let active: Bool
+  let loading: Bool
+  let unloaded: Set<String>
 }
