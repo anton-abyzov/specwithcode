@@ -89,6 +89,8 @@ export const BrowserExtensionPeer = Schema.Struct({
   machine: Schema.String,
   /** The name its grant signed in with. */
   label: Schema.String,
+  /** Optional for compatibility with servers that predate machine identity. */
+  environmentId: Schema.optionalKey(Schema.String),
   state: Schema.Literals(["pending", "allowed", "declined"]),
   requestedAt: Schema.String,
 });

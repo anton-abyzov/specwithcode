@@ -57,6 +57,7 @@ import { ModelReplaceSync } from "../components/settings/ModelReplaceSync";
 import { ProviderUpdateLaunchNotification } from "../components/ProviderUpdateLaunchNotification";
 import { FleetJoinNotice } from "../components/FleetJoinNotice";
 import { LegacyThreadMigrationToast } from "../components/LegacyThreadMigrationToast";
+import { ChromePeerNotifications } from "../components/ChromePeerNotifications";
 import { ThreadNotificationCoordinator } from "../components/ThreadNotificationCoordinator";
 import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
 import { ProjectCloneToastCoordinator } from "../components/ProjectCloneToastCoordinator";
@@ -371,6 +372,7 @@ function RootRouteView() {
           <SshPasswordPromptDialog />
           <SnapShotCoordinator />
           <ThreadNotificationCoordinator />
+          <ChromePeerNotifications />
           <ReopenClosedViewShortcut />
           <ConfirmDialogHost />
           <SignInViewerHost />

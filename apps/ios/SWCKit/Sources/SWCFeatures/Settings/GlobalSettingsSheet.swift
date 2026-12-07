@@ -347,7 +347,7 @@ struct VoiceSettingsCard: View {
       WeaveToggleRow(
         "Talk while locked",
         subtitle: VoiceSettings.lockedSubtitle,
-        symbol: "lock",
+        symbol: "iphone",
         isOn: settings.lockedPhoneReady ? $settings.worksWhenLocked : .constant(false)
       )
       .disabled(!settings.lockedPhoneReady)

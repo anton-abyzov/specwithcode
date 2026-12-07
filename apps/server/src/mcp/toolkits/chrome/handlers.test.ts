@@ -578,7 +578,8 @@ describe("chrome_peer", () => {
       const a = machineA(b);
       // A thread id no other test used, so no machine is remembered for it.
       const first = yield* a.exit("t-approval", "chrome_open", { url: "https://example.com/" });
-      expect(JSON.stringify(first)).toContain("waits for the owner to allow this machine");
+      expect(JSON.stringify(first)).toContain("Waiting for approval");
+      expect(JSON.stringify(first)).toContain("Settings › Chrome");
       expect(b.extension.status().peers).toEqual([
         expect.objectContaining({ id: "grant", machine: "Studio A", state: "pending" }),
       ]);
@@ -606,7 +607,7 @@ describe("chrome_peer", () => {
       const a = machineA(machineB(false));
       const listed = yield* a.call("t-ask-profiles", "chrome_profiles");
       expect(listed.profiles).toEqual([]);
-      expect(listed.hint).toContain("waits for the owner to allow this machine");
+      expect(listed.hint).toContain("Waiting for approval");
     }),
   );
 

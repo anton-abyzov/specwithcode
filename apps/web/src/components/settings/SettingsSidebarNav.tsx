@@ -63,6 +63,8 @@ import {
 import { useAvailableSettingsSearchItems } from "./useAvailableSettingsSearchItems";
 import { validateSettingsScopeSearch } from "./settingsScope";
 import { useTx } from "../../i18n";
+import { Badge } from "../ui/badge";
+import { usePendingChromePeerCount } from "../chromePeerCount";
 import { settingsAreaEntry, settingsAreaForPath, settingsSearchablePages } from "./settingsAreas";
 
 const SnapShotIcon = createLucideIcon("snap-shot", [
@@ -130,6 +132,7 @@ function SettingsSectionIcon({ to }: { to: SettingsPath }) {
 
 export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const tx = useTx();
+  const pendingChromePeers = usePendingChromePeerCount();
   const navigate = useNavigate();
   const currentHash = useLocation({ select: (location) => location.hash });
   const currentSearch = useLocation({ select: (location) => location.search });
@@ -378,6 +381,15 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                         >
                           <Icon />
                           <span className="truncate">{tx(area.label)}</span>
+                          {area.paths.includes("/settings/chrome") && pendingChromePeers > 0 ? (
+                            <Badge
+                              variant="warning"
+                              className="ms-auto shrink-0"
+                              aria-label={`${pendingChromePeers} Chrome access requests need an answer`}
+                            >
+                              {pendingChromePeers}
+                            </Badge>
+                          ) : null}
                         </SidebarMenuButton>
                       </SidebarMenuItem>
                     );

@@ -1,6 +1,6 @@
 # SpecWithCode for Android
 
-Native Android app, written in Kotlin with Jetpack Compose (Material 3). It replaces the Expo app in `apps/mobile` on Android: package `com.specwithcode.android`, versionCode 4, versionName 0.2.2, minSdk 26, target and compile SDK 36.
+Native Android app, written in Kotlin with Jetpack Compose (Material 3). It replaces the Expo app in `apps/mobile` on Android: package `com.specwithcode.android`, versionCode 4 and versionName 0.2.2 by default (`-PswcVersionCode`, `-PswcVersionName`), minSdk 26, target and compile SDK 36.
 
 The protocol is described in [docs/PROTOCOL.md](docs/PROTOCOL.md). The module layout follows the iOS app in `apps/ios/SWCKit`.
 
@@ -56,7 +56,7 @@ Nothing in the build starts or stops a server. To try the live engine end to end
 
 ```sh
 ./gradlew :app:bundleRelease                         # app/build/outputs/bundle/release/app-release.aab
-./gradlew :app:bundleRelease -PswcVersionCode=5      # override versionCode (default 4)
+./gradlew :app:bundleRelease -PswcVersionName=1.0.0 -PswcVersionCode=5   # release version (defaults 0.2.2 and 4)
 ```
 
 Release builds are minified with R8 and shrink resources; the keep rules are in `app/proguard-rules.pro` and the mapping file lands in `app/build/outputs/mapping/release/mapping.txt`.
@@ -69,7 +69,7 @@ Instrumented tests run through the AndroidX Test Orchestrator with `clearPackage
 
 ### CI and Play listing
 
-`.github/workflows/android.yml` runs `test`, `:app:lintDebug`, `:app:assembleDebug` and an unsigned `:app:bundleRelease` on Ubuntu with JDK 21, then the smoke UI test on API 34 and 35 x86_64 emulators. Play Store text lives in `play/listing/en-US/` (title, short and full description, release notes per version); paste it into Play Console.
+`.github/workflows/android.yml` runs `test`, `:app:lintDebug`, `:app:assembleDebug` and `:app:bundleRelease` on Ubuntu with JDK 21, then the smoke UI test on API 34 and 35 x86_64 emulators. That bundle is unsigned; a signed one comes only from a manual run on `main` in the protected `android-release` environment, and nothing is uploaded. The Play listing (text, screenshots, feature graphic), the data safety answers and the account-deletion note are in `play/listing/en-US/`, and the release steps only the owner can take in `docs/RELEASE.md`.
 
 ## Layout
 
@@ -83,7 +83,7 @@ Instrumented tests run through the AndroidX Test Orchestrator with `clearPackage
 Tests:
 
 - `wire/src/test` decodes the shared JSON fixtures in `wire/src/test/resources/fixtures` and checks that commands encode correctly and that unknown or malformed input is tolerated.
-- `sync/src/test` ports the iOS reducer and transcript tests (`ShellReducerTest`, `ThreadReducerTest`, `TranscriptMapperTest`) over the recorded fixtures, runs `LiveEngine` against a fake machine (snapshot then resume by sequence, thread stream, send with a stable command id, reconnect with a fresh snapshot), runs `FixtureEngine` under `kotlinx-coroutines-test`, ports the iOS model picker and options tests (`ModelPickerTest`), checks the composer's model draft (`ModelDraftTest`), and drives handoff (one attempt, journaled before it goes out), increment reads and withheld output against the fake machine. On the fake machine `LiveEngineTest` also covers project settings, Persi setup (`percyIsSetUp...`), the cached shell for offline start, the fleet roster, server paging of older history (`aBoundedThreadPagesItsOlderHistoryFromTheMachine`), archived thread links and the coordinator model; `ThreadHistoryTest` ports the merge rules of `threadHistoryMerge.ts`.
+- `sync/src/test` ports the iOS reducer and transcript tests (`ShellReducerTest`, `ThreadReducerTest`, `TranscriptMapperTest`) over the recorded fixtures, runs `LiveEngine` against a fake machine (snapshot then resume by sequence, thread stream, send with a stable command id, reconnect with a fresh snapshot), runs `FixtureEngine` under `kotlinx-coroutines-test`, ports the iOS model picker and options tests (`ModelPickerTest`), checks the composer's model draft (`ModelDraftTest`), and drives handoff (one attempt, journaled before it goes out), increment reads and withheld output against the fake machine. On the fake machine `LiveEngineTest` also covers project settings, Persi setup (`percyIsSetUp...`), the cached shell for offline start, the fleet roster, server paging of older history (`aBoundedThreadPagesItsOlderHistoryFromTheMachine`), successive history pages (`successiveHistoryPagesFollowTheMachinesCursors`), Persi refused while another machine has not answered (`percyIsNotSetUpWhileAnotherMachineHasNotAnswered`), archived thread links and the coordinator model; `ThreadHistoryTest` ports the merge rules of `threadHistoryMerge.ts`. The activity card is covered by `AgentActivityRulesTest` (app) and its registration switch by `ConnectEngineTest.theActivityCardIsAskedForWithATokenAndTheSwitchRegistersAgain`.
 - `app/src/test` runs the view models against `FixtureEngine` on the JVM (chat send, stop and queue, photos and dictation in the composer, approvals, offline sending, pairing, new thread, overview counts, sample-data switching, sign-in), the sealed credential store, the Connect sign-in against a fake account service, the DPoP key's raw signatures, plus pairing input and deep links, the Markdown parser and the Weave contrast checks, and the thread controls (`ThreadControlsTest`: model and options sent with the next message, access, the increment pill, withheld output, the saved handoff journal and every provider mark).
 - `DeviceViewerTest` (JVM) checks the stream document's escaping and configuration, the bridge message parser and the viewer's retry rules; `DeviceViewerSmokeTest` opens the viewer from a thread and from a machine on sample data and checks its controls.
 - `app/src/androidTest/.../HomeLayoutSmokeTest.kt` covers drawer search, row actions, a project's Threads screen, a rotation and the phone settings; `WideLayoutTest` lays Home out at 900 and 759 dp on any emulator.
