@@ -137,10 +137,31 @@ const VoiceLocale = VoiceLanguage;
  * same phone and turn get the session already open. `surface` defaults to
  * `phone`.
  */
+/**
+ * A live voice (1705): `gpt:<name>` for a GPT-Live built-in voice, or
+ * `elevenlabs:<voiceId>` for a voice in the owner's ElevenLabs account, which
+ * the machine speaks GPT-Live's answers in.
+ */
+export const VoiceLiveVoiceId = Schema.String.check(
+  Schema.isPattern(/^(?:gpt|elevenlabs):[A-Za-z0-9_-]{1,100}$/),
+);
+export type VoiceLiveVoiceId = typeof VoiceLiveVoiceId.Type;
+
+/** One voice the phone may pick for a live session (1705 AC-01). */
+export const VoiceLiveVoice = Schema.Struct({
+  id: VoiceLiveVoiceId,
+  name: bounded(1, 100),
+  provider: Schema.Literals(["gptLive", "elevenLabs"]),
+  description: Schema.optionalKey(bounded(1, 200)),
+});
+export type VoiceLiveVoice = typeof VoiceLiveVoice.Type;
+
 export const VoiceLiveStartInput = Schema.Struct({
   turnId: VoiceUtteranceId,
   locale: Schema.optionalKey(VoiceLocale),
   surface: Schema.optionalKey(VoiceSurface),
+  /** Absent, unknown or not usable now: the default voice (1705 AC-02). */
+  voice: Schema.optionalKey(VoiceLiveVoiceId),
 });
 export type VoiceLiveStartInput = typeof VoiceLiveStartInput.Type;
 
@@ -157,6 +178,8 @@ export const VoiceLiveStartResult = Schema.Struct({
   endsAt: Schema.String,
   monthlySpentUsd: Schema.Number,
   monthlyCapUsd: Schema.Number,
+  /** The voice the session speaks in (1705 AC-02). */
+  voice: Schema.optionalKey(VoiceLiveVoiceId),
 });
 export type VoiceLiveStartResult = typeof VoiceLiveStartResult.Type;
 
@@ -212,6 +235,8 @@ export const VoiceStatus = Schema.Struct({
   /** Whether this machine mints `voice:converse` credentials for a locked phone (default off). */
   lockedPhoneVoice: Schema.Boolean,
   percy: VoicePercyState,
+  /** Voices a live session can use, GPT-Live's first (1705 AC-01). */
+  voices: Schema.optionalKey(Schema.Array(VoiceLiveVoice).check(Schema.isMaxLength(200))),
 });
 export type VoiceStatus = typeof VoiceStatus.Type;
 

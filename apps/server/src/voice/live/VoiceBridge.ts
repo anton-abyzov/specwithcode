@@ -39,6 +39,8 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
@@ -64,6 +66,7 @@ import {
   type EndedBy,
   type LiveSession,
 } from "./liveSession.ts";
+import { gptLiveVoices, LiveVoices, resolveLiveVoice } from "./liveVoices.ts";
 import { findPercy, observePercy, percyState, sendToPercy } from "./percyLink.ts";
 import { VoiceKeyStore } from "./VoiceKeyStore.ts";
 import { voiceRefusal } from "./voiceRefusal.ts";
@@ -168,6 +171,8 @@ const make = Effect.gen(function* () {
   const gptLive = yield* GptLive;
   const budget = yield* VoiceLiveBudget;
   const keys = yield* VoiceKeyStore;
+  /** Absent in tests that do not need it: GPT-Live's voices only (1705). */
+  const liveVoices = Option.getOrNull(yield* Effect.serviceOption(LiveVoices));
   const bridgeScope = yield* Effect.scope;
   const starting = yield* Semaphore.make(1);
   /**
@@ -266,6 +271,7 @@ const make = Effect.gen(function* () {
         sessionLimitMinutes: snapshot.preferences.sessionLimitMinutes,
         lockedPhoneVoice: snapshot.preferences.lockedPhoneVoice,
         percy,
+        voices: liveVoices === null ? gptLiveVoices : yield* liveVoices.list,
       } satisfies VoiceStatus;
     }),
   );
@@ -281,6 +287,7 @@ const make = Effect.gen(function* () {
       endsAt: DateTime.formatIso(DateTime.makeUnsafe(endsAt)),
       monthlySpentUsd: session.monthlySpentUsd,
       monthlyCapUsd: session.monthlyCapUsd,
+      voice: session.voice,
     };
   };
 
@@ -306,6 +313,8 @@ const make = Effect.gen(function* () {
           if (previous !== undefined) yield* endLiveSession(previous, "phone");
 
           const surface = input.surface ?? "phone";
+          const elevenLabsKey = liveVoices === null ? null : yield* liveVoices.elevenLabsKey;
+          const voice = resolveLiveVoice(input.voice, elevenLabsKey !== null);
           // From the reservation on, nothing stops halfway (the phone dropping
           // or cancelling the call): the start either fails with the scope
           // closed and the reservation committed, or leaves a session in `live`
@@ -369,6 +378,7 @@ const make = Effect.gen(function* () {
                   session: {
                     instructions: liveInstructions(surface),
                     history: history.get(device) ?? [],
+                    voice: voice.gptVoice,
                   },
                   // The record's closer: drops the socket at any stage, even after
                   // OpenAI acknowledged it and before admission.
@@ -400,6 +410,17 @@ const make = Effect.gen(function* () {
                   const session = yield* makeLiveSession({
                     device,
                     turnId: input.turnId,
+                    voice: voice.id,
+                    elevenLabs:
+                      voice.elevenLabsVoiceId === null || elevenLabsKey === null
+                        ? null
+                        : {
+                            apiKey: Redacted.value(elevenLabsKey),
+                            voiceId: voice.elevenLabsVoiceId,
+                            ...(liveVoices?.request === undefined
+                              ? {}
+                              : { request: liveVoices.request }),
+                          },
                     startedAt,
                     reservation,
                     scope,
@@ -437,6 +458,7 @@ const make = Effect.gen(function* () {
               }
               yield* Effect.logInfo("voice.live.started", {
                 surface,
+                voice: voice.elevenLabsVoiceId === null ? voice.id : "elevenlabs",
                 grantedSeconds: reservation.grantedSeconds,
               });
               return startResult(session, startedAt);
