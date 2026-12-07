@@ -182,6 +182,25 @@ describe("buildRemoteSheetModel", () => {
     ]);
   });
 
+  it("finds threads and projects from a spoken sentence, exact typed search unchanged", () => {
+    const spoken = buildRemoteSheetModel({
+      checkouts,
+      threads,
+      query: "the thread where we were ordering the match cards",
+    });
+    expect(spoken.threads.map((row) => row.title)).toEqual(["Complete match card ordering"]);
+    expect(
+      buildRemoteSheetModel({
+        checkouts,
+        threads,
+        query: "open the easychamp project",
+      }).projects.map((project) => project.name),
+    ).toEqual(["EasyChamp"]);
+    expect(
+      buildRemoteSheetModel({ checkouts, threads, query: "greet" }).threads.map((row) => row.title),
+    ).toEqual(["Fix greeting"]);
+  });
+
   it("is empty without projects or threads", () => {
     expect(buildRemoteSheetModel({ checkouts: [], threads: [] })).toEqual({
       projects: [],

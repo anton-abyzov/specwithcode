@@ -212,6 +212,7 @@ import {
 } from "./FinderDictation";
 import {
   applyMeaningRanks,
+  finderContentLookupQuery,
   projectMemberKey,
   rankProjectsByMeaning,
   rankThreadsByMeaning,
@@ -1116,7 +1117,20 @@ function OpenCommandPaletteDialog(props: {
         .map((environment) => environment.environmentId),
     [environments],
   );
-  const threadSearchQuery = currentView === null && !isActionsOnly ? deferredQuery : "";
+  // The "New thread in…" project picker: a project finder, so it takes voice and meaning too.
+  const isProjectPickerView =
+    currentView !== null &&
+    currentView.groups.length === 1 &&
+    currentView.groups[0]?.value === "projects";
+  // The root keeps its message search as before; the project picker asks
+  // only when the query has a meaningful word (related work for projects).
+  const threadSearchQuery = isActionsOnly
+    ? ""
+    : currentView === null
+      ? deferredQuery
+      : isProjectPickerView
+        ? finderContentLookupQuery(deferredQuery)
+        : "";
   const threadSearch = useThreadSearch(environmentIds, threadSearchQuery);
   const threadContentMatchByKey = useMemo(
     () =>
@@ -1531,7 +1545,8 @@ function OpenCommandPaletteDialog(props: {
     (isBrowsing || currentView?.addFolder === true);
   // Voice search lives on the palette's own search: not in submenus, forms or folder paths.
   const paletteSearchesByVoice =
-    currentView === null &&
+    (currentView === null ||
+      (currentView.groups.length === 1 && currentView.groups[0]?.value === "projects")) &&
     newProjectFlow === null &&
     addProjectCloneFlow === null &&
     !isAddFolder &&
@@ -1943,31 +1958,27 @@ function OpenCommandPaletteDialog(props: {
       ranked.map((thread) => `thread:${thread.id}`),
     );
   }, [allThreadItems, threadSearch.matches, threadSearchQuery, threads]);
-  const meaningProjectItems = useMemo(() => {
-    if (threadSearchQuery.trim().length < 2) return projectSearchItems;
-    const ranked = rankProjectsByMeaning({
-      projects: listedPickerProjects,
-      query: threadSearchQuery,
-      name: (project) => project.displayName,
-      memberKeys: (project) =>
-        (
-          projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`)?.memberProjects ?? [
-            project,
-          ]
-        ).map((member) => projectMemberKey(member.environmentId, member.id)),
-      contentMatches: threadSearch.matches,
-    });
-    return applyMeaningRanks(
-      projectSearchItems,
-      ranked.map((project) => `project:${project.environmentId}:${project.id}`),
-    );
-  }, [
-    listedPickerProjects,
-    projectGroupByTargetKey,
-    projectSearchItems,
-    threadSearch.matches,
-    threadSearchQuery,
-  ]);
+  const rankProjectsForQuery = useCallback(
+    (prefix: string) => {
+      if (threadSearchQuery.trim().length < 2) return [];
+      return rankProjectsByMeaning({
+        projects: listedPickerProjects,
+        query: threadSearchQuery,
+        name: (project) => project.displayName,
+        memberKeys: (project) =>
+          (
+            projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`)
+              ?.memberProjects ?? [project]
+          ).map((member) => projectMemberKey(member.environmentId, member.id)),
+        contentMatches: threadSearch.matches,
+      }).map((project) => `${prefix}:${project.environmentId}:${project.id}`);
+    },
+    [listedPickerProjects, projectGroupByTargetKey, threadSearch.matches, threadSearchQuery],
+  );
+  const meaningProjectItems = useMemo(
+    () => applyMeaningRanks(projectSearchItems, rankProjectsForQuery("project")),
+    [projectSearchItems, rankProjectsForQuery],
+  );
 
   const pushPaletteView = useCallback(
     (view: CommandPaletteView): void => {
@@ -3541,23 +3552,31 @@ function OpenCommandPaletteDialog(props: {
             })),
           },
         ]
-      : currentView?.groups[0]?.value === WHITEBOARD_PICKER_GROUP
-        ? whiteboardPickerGroups
-        : currentView?.groups[0]?.value === "themes"
-          ? changeThemeItem.groups
-          : currentView?.groups[0]?.value === "appearance"
-            ? changeAppearanceItem.groups
-            : (currentView?.groups ??
-              (deferredQuery.trim() === "" || whiteboardItems.length === 0
-                ? rootGroups
-                : [
-                    ...rootGroups,
-                    {
-                      value: WHITEBOARD_SEARCH_GROUP,
-                      label: "Whiteboards",
-                      items: whiteboardItems,
-                    },
-                  ]));
+      : isProjectPickerView && currentView
+        ? currentView.groups.map((group) => ({
+            ...group,
+            items: applyMeaningRanks(
+              group.items as ReadonlyArray<CommandPaletteActionItem>,
+              rankProjectsForQuery("new-thread-in"),
+            ),
+          }))
+        : currentView?.groups[0]?.value === WHITEBOARD_PICKER_GROUP
+          ? whiteboardPickerGroups
+          : currentView?.groups[0]?.value === "themes"
+            ? changeThemeItem.groups
+            : currentView?.groups[0]?.value === "appearance"
+              ? changeAppearanceItem.groups
+              : (currentView?.groups ??
+                (deferredQuery.trim() === "" || whiteboardItems.length === 0
+                  ? rootGroups
+                  : [
+                      ...rootGroups,
+                      {
+                        value: WHITEBOARD_SEARCH_GROUP,
+                        label: "Whiteboards",
+                        items: whiteboardItems,
+                      },
+                    ]));
 
   const filteredGroups = limitGroupItems(
     filterCommandPaletteGroups({

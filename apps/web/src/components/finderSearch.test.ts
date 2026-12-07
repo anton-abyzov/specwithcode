@@ -2,6 +2,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   applyMeaningRanks,
+  filterByFinderQuery,
+  finderContentLookupQuery,
+  finderThreadKeys,
   type FinderContentMatch,
   rankProjectsByMeaning,
   rankThreadsByMeaning,
@@ -148,5 +151,104 @@ describe("applyMeaningRanks", () => {
       (ranked.find((item) => item.value === value) as { meaningRank?: number }).meaningRank!;
     expect(rankOf("c")).toBeGreaterThan(rankOf("a"));
     expect(rankOf("a")).toBeLessThan(0);
+  });
+});
+
+describe("filterByFinderQuery", () => {
+  const rows = [
+    { title: "Android build cache", project: "SpecWithCode app" },
+    { title: "Fix iPhone notification badge", project: "SpecWithCode app" },
+    { title: "Morning triage", project: "specweave-umb" },
+  ];
+  const find = (query: string, contentTitles: ReadonlyArray<string> = []) =>
+    filterByFinderQuery(rows, query, {
+      kind: "thread",
+      texts: (row) => [row.title, row.project],
+      contentMatch: (row) => contentTitles.includes(row.title),
+    }).map((row) => row.title);
+
+  it("keeps an exact typed result as it was, and reaches by meaning, then content, otherwise", () => {
+    expect(find("triage", ["Fix iPhone notification badge"])).toEqual(["Morning triage"]);
+    expect(find("where we fixed the iphone notifications", ["Morning triage"])).toEqual([
+      "Fix iPhone notification badge",
+      "Morning triage",
+    ]);
+  });
+
+  it("lists everything for an empty query and nothing for unrelated words", () => {
+    expect(find("  ")).toHaveLength(3);
+    expect(find("quarterly tax return")).toEqual([]);
+  });
+});
+
+describe("finderThreadKeys", () => {
+  it("keeps title matches and meaning matches, including in-window threads for a time-only query", () => {
+    expect(finderThreadKeys({ threads, query: "" })).toBeNull();
+    const keys = finderThreadKeys({ threads, query: "last week", now: NOW })!;
+    expect([...keys].map((key) => key.split("\u0000")[1]).toSorted()).toEqual([
+      "t-android",
+      "t-fix",
+      "t-triage",
+    ]);
+    const spoken = finderThreadKeys({
+      threads,
+      query: "the thread where we fixed the iPhone notifications",
+      now: NOW,
+      contentMatches,
+    })!;
+    expect(spoken.has("env-a\u0000t-fix")).toBe(true);
+    expect(spoken.has("env-a\u0000t-android")).toBe(false);
+  });
+});
+
+describe("filler-only queries", () => {
+  const filler = ["the thread where we", "the one we talked about", "can you find the thing"];
+
+  it("match no thread, project or flat row, and ask the server nothing", () => {
+    for (const query of filler) {
+      expect(rankThreadsByMeaning({ threads, query, now: NOW }), query).toEqual([]);
+      expect(finderThreadKeys({ threads, query, now: NOW }), query).toEqual(new Set());
+      expect(
+        rankProjectsByMeaning({
+          projects: [{ name: "Football sim" }, { name: "The thread app" }],
+          query,
+          now: NOW,
+          name: (project) => project.name,
+          memberKeys: () => [],
+        }),
+        query,
+      ).toEqual([]);
+      expect(
+        filterByFinderQuery([{ title: "Find the thread" }, { title: "Old cleanup" }], query, {
+          kind: "thread",
+          texts: (row) => [row.title],
+        }),
+        query,
+      ).toEqual([]);
+      expect(finderContentLookupQuery(query), query).toBe("");
+    }
+  });
+
+  it("still lets server message matches through for a typed exact phrase", () => {
+    // Filler-only text that appears verbatim in a message is an exact hit, listed as before.
+    expect(
+      rankThreadsByMeaning({
+        threads,
+        query: "the thread where we",
+        now: NOW,
+        contentMatches: [
+          { environmentId: "env-a", threadId: "t-old", projectId: "p", messageCreatedAt: null },
+        ],
+      }).map((entry) => entry.id),
+    ).toEqual(["t-old"]);
+  });
+
+  it("sends a lookup only with a meaningful word, phrases only where one word stays exact", () => {
+    expect(finderContentLookupQuery("x")).toBe("");
+    expect(finderContentLookupQuery("notifications")).toBe("notifications");
+    expect(finderContentLookupQuery("notifications", { phrasesOnly: true })).toBe("");
+    expect(finderContentLookupQuery(" iphone notifications ", { phrasesOnly: true })).toBe(
+      "iphone notifications",
+    );
   });
 });

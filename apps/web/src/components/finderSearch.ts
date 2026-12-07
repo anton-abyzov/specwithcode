@@ -229,3 +229,107 @@ export function applyMeaningRanks<I extends { readonly value: string }>(
     return rank === undefined ? item : { ...item, meaningRank: rank };
   });
 }
+
+/** Whether a name carries enough of the query's meaningful words (see rankThreadsByMeaning and rankProjectsByMeaning). */
+function nameReachedByMeaning(
+  name: string,
+  terms: ReadonlyArray<string>,
+  kind: "thread" | "project",
+): boolean {
+  if (terms.length === 0 || name.length === 0) return false;
+  const needed = minimumSearchTermMatches(terms.length);
+  const score = matchesSearchTerms(name, [...terms]);
+  if (kind === "thread") return score >= needed;
+  const nameWords = Math.max(1, Math.ceil(meaningfulSearchTerms(name).length / 2));
+  return score > 0 && score >= Math.min(needed, nameWords);
+}
+
+/**
+ * A finder over a flat list (threads or projects): items whose texts contain
+ * the query, exactly as before. When nothing contains it (a spoken sentence,
+ * a paraphrase), items whose name the query reaches by meaning, then items
+ * the caller marks as content matches (`contentMatch`, e.g. server thread
+ * search). Each part keeps the input order; nothing outside `items` is ever
+ * listed. A one-word query only matches exactly, as these finders always did.
+ */
+export function filterByFinderQuery<T>(
+  items: ReadonlyArray<T>,
+  query: string,
+  options: {
+    /** Texts the exact (substring) match looks at, as the finder did before. */
+    readonly texts: (item: T) => ReadonlyArray<string | null | undefined>;
+    /** The name the meaning match reads; defaults to the first text. */
+    readonly name?: (item: T) => string;
+    readonly kind: "thread" | "project";
+    readonly contentMatch?: (item: T) => boolean;
+  },
+): T[] {
+  const needle = query.trim().toLocaleLowerCase();
+  if (needle.length === 0) return [...items];
+  // One typed word (a name, a folder) stays the exact search it always was;
+  // meaning starts with phrases, which is what dictation produces.
+  const terms = /\s/.test(needle) ? meaningfulSearchTerms(query.trim()) : [];
+  const nameOf = options.name ?? ((item: T) => options.texts(item)[0] ?? "");
+  const exact: T[] = [];
+  const meaning: T[] = [];
+  const content: T[] = [];
+  for (const item of items) {
+    if (options.texts(item).some((text) => text?.toLocaleLowerCase().includes(needle))) {
+      exact.push(item);
+    } else if (nameReachedByMeaning(nameOf(item), terms, options.kind)) {
+      meaning.push(item);
+    } else if (options.contentMatch?.(item)) {
+      content.push(item);
+    }
+  }
+  // A typed query that already finds something keeps its exact result.
+  return exact.length > 0 ? exact : [...meaning, ...content];
+}
+
+/**
+ * The threads a filtering finder keeps for a query (titles containing it,
+ * plus the threads `rankThreadsByMeaning` reaches), as `finderThreadKey`s.
+ * For lists that keep their own grouping and sort, such as a project's
+ * thread pane; null when the query is empty.
+ */
+export function finderThreadKeys<T extends FinderThread>(input: {
+  readonly threads: ReadonlyArray<T>;
+  readonly query: string;
+  readonly now?: Date;
+  readonly contentMatches?: ReadonlyArray<FinderContentMatch>;
+}): ReadonlySet<string> | null {
+  const needle = input.query.trim().toLocaleLowerCase();
+  if (needle.length === 0) return null;
+  const keys = new Set<string>();
+  for (const thread of input.threads) {
+    if (thread.title.toLocaleLowerCase().includes(needle)) {
+      keys.add(finderThreadKey(thread.environmentId, thread.id));
+    }
+  }
+  // As in filterByFinderQuery: one typed word, or a query that already finds
+  // titles, stays an exact title search.
+  if (!/\s/.test(needle) || keys.size > 0) return keys;
+  for (const thread of rankThreadsByMeaning({ ...input, exclude: keys })) {
+    keys.add(finderThreadKey(thread.environmentId, thread.id));
+  }
+  return keys;
+}
+
+/**
+ * The query a finder sends to the server's message search, or "" to send
+ * none. A message lookup costs about a second per 100,000 messages, so a
+ * finder only asks when it can use the answer: at least two characters and
+ * one meaningful word (filler alone, "the thread where we", asks nothing).
+ * `phrasesOnly` is for finders that keep one typed word an exact title
+ * search and so would drop the answer. `useThreadSearch` adds its own
+ * 200 ms debounce on top, so typing and dictated phrases settle first.
+ */
+export function finderContentLookupQuery(
+  query: string,
+  options: { readonly phrasesOnly?: boolean } = {},
+): string {
+  const trimmed = query.trim();
+  if (trimmed.length < 2) return "";
+  if (options.phrasesOnly && !/\s/.test(trimmed)) return "";
+  return meaningfulSearchTerms(trimmed).length > 0 ? trimmed : "";
+}

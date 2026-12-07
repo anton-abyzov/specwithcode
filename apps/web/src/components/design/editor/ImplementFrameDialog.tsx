@@ -1,6 +1,6 @@
 import type { DesignThreadBinding } from "@specweave-studio/contracts";
 import { SearchIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -14,6 +14,12 @@ import {
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
+import {
+  FinderDictationButton,
+  FinderDictationStatus,
+  useFinderDictation,
+} from "~/components/FinderDictation";
+import { filterByFinderQuery } from "~/components/finderSearch";
 import type { DesignCodingThread } from "./backend";
 import type { ImplementTarget as Target } from "./handoff";
 
@@ -47,11 +53,20 @@ export function ImplementFrameDialog({
   const [query, setQuery] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const findRef = useRef<HTMLInputElement>(null);
+  // Closing the dialog turns the microphone off.
+  const dictation = useFinderDictation({
+    inputRef: findRef,
+    onChange: setQuery,
+    open,
+    scope: "implement-frame-thread",
+  });
   const shown = useMemo(
     () =>
-      threads
-        .filter((thread) => thread.title.toLowerCase().includes(query.toLowerCase()))
-        .slice(0, 50),
+      filterByFinderQuery(threads, query, {
+        kind: "thread",
+        texts: (thread) => [thread.title],
+      }).slice(0, 50),
     [threads, query],
   );
   const send = async () => {
@@ -99,14 +114,21 @@ export function ImplementFrameDialog({
                     <SearchIcon aria-hidden className="size-3" />
                   </InputGroupAddon>
                   <InputGroupInput
+                    ref={findRef}
                     size="compact"
                     placeholder="Find a thread"
                     aria-label="Find a thread"
                     value={query}
                     onChange={(event) => setQuery(event.currentTarget.value)}
                   />
+                  {dictation.available ? (
+                    <InputGroupAddon align="inline-end">
+                      <FinderDictationButton dictation={dictation} label="threads" />
+                    </InputGroupAddon>
+                  ) : null}
                 </InputGroup>
               )}
+              {threads.length > 6 && <FinderDictationStatus dictation={dictation} />}
               <div className="flex max-h-64 flex-col gap-1 overflow-y-auto">
                 {shown.map((thread) => (
                   <Option

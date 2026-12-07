@@ -216,6 +216,12 @@ vi.mock("../../state/environments", () => ({
   useEnvironmentIds: () => mockedEnvironmentIds(),
   useUnreachableEnvironmentIds: () => NO_UNREACHABLE_ENVIRONMENTS,
 }));
+// Finder dictation needs the desktop speech bridge; these tests cover the list itself.
+vi.mock("../FinderDictation", () => ({
+  useFinderDictation: () => ({ available: false, phase: "idle", cancel: () => undefined }),
+  FinderDictationButton: () => null,
+  FinderDictationStatus: () => null,
+}));
 vi.mock("../../state/session", () => ({
   useEnvironmentsWithScope: () => new Set(["host-local", "host-worker"]),
   // Increment progress needs file access; these sessions show their todo lists only.

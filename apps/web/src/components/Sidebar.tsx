@@ -283,7 +283,7 @@ import {
   FinderDictationStatus,
   useFinderDictation,
 } from "./FinderDictation";
-import { projectMemberKey, rankProjectsByMeaning } from "./finderSearch";
+import { finderContentLookupQuery, projectMemberKey, rankProjectsByMeaning } from "./finderSearch";
 import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
 import { ProviderInstanceIcon } from "./chat/ProviderInstanceIcon";
 import { providerIconIdentity } from "./chat/providerIconIdentity";
@@ -2716,7 +2716,7 @@ export default function Sidebar() {
   const projectScopeSearchEnvironmentIds = useConnectedEnvironmentIds();
   const projectScopeThreadSearch = useThreadSearch(
     projectScopeSearchEnvironmentIds,
-    projectScopeMenuState.open ? projectScopeMenuState.query : "",
+    projectScopeMenuState.open ? finderContentLookupQuery(projectScopeMenuState.query) : "",
   );
   const filteredProjectScopeItems = useMemo(() => {
     const exact = filterSidebarProjectScopeItems({

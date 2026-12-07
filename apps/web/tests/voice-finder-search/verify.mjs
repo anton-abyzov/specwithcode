@@ -1,8 +1,11 @@
 // Headless check of voice search in the desktop finders (1702 T-02).
 // Usage: node verify.mjs <evidence dir> [base URL]
 import { chromium } from "../../../desktop/node_modules/playwright-core/index.mjs";
-import { mkdir, writeFile } from "node:fs/promises";
-import assert from "node:assert/strict";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeAssert from "node:assert/strict";
+
+const { mkdir, writeFile } = NodeFSP;
+const assert = NodeAssert;
 
 const out = process.argv[2];
 const base = process.argv[3] ?? "http://127.0.0.1:18424";
@@ -16,7 +19,7 @@ const checks = [];
 const errors = [];
 
 async function open(query = "") {
-  const context = await browser.newContext({ viewport: { width: 860, height: 520 } });
+  const context = await browser.newContext({ viewport: { width: 1320, height: 640 } });
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(`${query}: ${error.message}`));
   await page.goto(`${base}/?${query}`);
@@ -98,6 +101,80 @@ try {
     assert.equal(await page.evaluate(() => document.body.dataset.voiceActive), "false");
     await page.screenshot({ path: `${out}/palette-closed-microphone-off.png` });
     checks.push({ finder: "palette", projects, threads, closeStopsMicrophone: true });
+    await context.close();
+  }
+
+  // 4. Real palette chrome (CommandPaletteContent): spoken words fill its input; Escape closes it and the microphone.
+  {
+    const { page, context } = await open("mode=darwin");
+    const pane = page.locator('[data-pane="real-palette"]');
+    await pane
+      .getByRole("button", { name: "Search threads, projects and commands by voice" })
+      .click();
+    await pane.getByRole("status").filter({ hasText: "Listening" }).waitFor();
+    await page.evaluate(() => window.speak());
+    await page.waitForFunction(() =>
+      document
+        .querySelector('[data-pane="real-palette"] input[data-slot=autocomplete-input]')
+        ?.value.includes("iPhone"),
+    );
+    const items = await ids(page, '[data-results="real-palette"] li', "data-item");
+    assert.equal(items[0], "thread:t-fix", "real palette first result");
+    await page.screenshot({ path: `${out}/real-palette-spoken.png` });
+    await pane.locator("input[data-slot=autocomplete-input]").press("Escape");
+    await page.locator("[data-real-palette-closed]").waitFor();
+    await page.waitForFunction(() => document.body.dataset.microphone === "closed");
+    checks.push({ finder: "real-palette", items, escapeStopsMicrophone: true });
+    await context.close();
+  }
+
+  // 5. Real combobox search field (the project scope menu's): voice in the popup, closing stops it.
+  {
+    const { page, context } = await open(
+      "mode=darwin&say=" +
+        encodeURIComponent("the football project where we did goal celebrations"),
+    );
+    await page.getByLabel("Filter threads by project").click();
+    const field = page.getByRole("combobox", { name: "Search projects" });
+    await field.waitFor();
+    await page.getByRole("button", { name: "Search projects by voice" }).click();
+    await page.getByRole("status").filter({ hasText: "Listening" }).waitFor();
+    await page.evaluate(() => window.speak());
+    await page.waitForFunction(() =>
+      document.querySelector('[aria-label="Search projects"]')?.value.includes("football"),
+    );
+    const projects = await ids(page, "[data-project]", "data-project");
+    assert.deepEqual(projects, ["p-football"], "combobox meaning result");
+    await page.screenshot({ path: `${out}/real-combobox-spoken.png` });
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.body.dataset.microphone === "closed");
+    assert.equal(await page.evaluate(() => document.body.dataset.voiceActive), "false");
+    checks.push({ finder: "real-combobox", projects, closeStopsMicrophone: true });
+    await context.close();
+  }
+
+  // 6. Real ImplementFrameDialog "Find a thread": voice filters, Cancel stops the microphone.
+  {
+    const { page, context } = await open(
+      "mode=darwin&say=" + encodeURIComponent("where we fixed the iphone notifications"),
+    );
+    await page.getByRole("button", { name: "Implement frame" }).click();
+    const dialog = page.getByTestId("implement-frame-dialog");
+    await dialog.getByRole("button", { name: "Search threads by voice" }).click();
+    await dialog.getByRole("status").filter({ hasText: "Listening" }).waitFor();
+    await page.evaluate(() => window.speak());
+    await page.waitForFunction(() =>
+      document.querySelector('[aria-label="Find a thread"]')?.value.includes("iphone"),
+    );
+    const titles = await dialog
+      .getByRole("radio")
+      .evaluateAll((nodes) => nodes.map((node) => node.textContent));
+    assert.ok(titles.some((title) => title.includes("Fix iPhone notification badge")));
+    assert.ok(!titles.some((title) => title.includes("Android build cache")));
+    await page.screenshot({ path: `${out}/real-implement-frame-spoken.png` });
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await page.waitForFunction(() => document.body.dataset.microphone === "closed");
+    checks.push({ finder: "real-implement-frame", titles, cancelStopsMicrophone: true });
     await context.close();
   }
 

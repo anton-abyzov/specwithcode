@@ -23,6 +23,17 @@ import { searchSidebarThreads } from "../../src/components/Sidebar.logic";
 import { SidebarThreadHeader } from "../../src/components/sidebar/SidebarThreadHeader";
 import { SidebarProvider } from "../../src/components/ui/sidebar";
 import { TooltipProvider } from "../../src/components/ui/tooltip";
+import { CommandPaletteContent } from "../../src/components/CommandPaletteContent";
+import {
+  Combobox,
+  ComboboxEmpty,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxPopup,
+  ComboboxSearchInput,
+  ComboboxTrigger,
+} from "../../src/components/ui/combobox";
+import { ImplementFrameDialog } from "../../src/components/design/editor/ImplementFrameDialog";
 import { mode } from "./mocks";
 import "./fixture.css";
 
@@ -241,12 +252,198 @@ function PaletteFinder() {
   );
 }
 
+/** The real palette chrome (CommandPaletteContent) wired the way CommandPalette wires it. */
+function RealPalette() {
+  const fieldRef = useRef<HTMLInputElement | null>(null);
+  const [open, setOpen] = useState(true);
+  const [query, setQuery] = useState("");
+  const dictation = useFinderDictation({
+    inputRef: fieldRef,
+    onChange: setQuery,
+    open,
+    scope: "real-palette",
+  });
+  const items = useMemo(() => {
+    const matches = serverMatches(query);
+    const ranked = rankThreadsByMeaning({
+      threads: THREADS,
+      query,
+      now: NOW,
+      contentMatches: matches,
+    });
+    const groups = filterCommandPaletteGroups({
+      activeGroups: [],
+      query,
+      isInSubmenu: false,
+      projectSearchItems: [],
+      threadSearchItems: applyMeaningRanks(
+        THREADS.map((entry) => ({
+          kind: "action" as const,
+          value: `thread:${entry.id}`,
+          title: entry.title,
+          searchTerms: [entry.title],
+          icon: null,
+          run: async () => undefined,
+        })),
+        ranked.map((entry) => `thread:${entry.id}`),
+      ),
+    });
+    return groups.flatMap((group) => group.items);
+  }, [query]);
+  if (!open)
+    return (
+      <button type="button" data-real-palette-closed onClick={() => setOpen(true)}>
+        Palette closed
+      </button>
+    );
+  return (
+    <section data-pane="real-palette" className="w-96 rounded-lg border border-border">
+      <CommandPaletteContent
+        aria-label="Command palette"
+        mode="none"
+        items={items.map((item) => item.value)}
+        value={query}
+        onValueChange={(value) => setQuery(String(value))}
+        fieldRef={fieldRef}
+        inputAccessory={
+          <FinderDictationButton
+            dictation={dictation}
+            label="threads, projects and commands"
+            className="absolute inset-e-2.5 top-1/2 -translate-y-1/2"
+          />
+        }
+        inputStatus={<FinderDictationStatus dictation={dictation} className="px-4" />}
+        inputProps={{
+          placeholder: "Search threads, projects and commands",
+          className: "*:data-[slot=autocomplete-input]:pe-10!",
+          onKeyDown: (event) => {
+            if (event.key === "Escape") setOpen(false);
+          },
+        }}
+      >
+        <ol data-results="real-palette" className="p-2 text-sm">
+          {items.map((item) => (
+            <li key={item.value} data-item={item.value}>
+              {item.title}
+            </li>
+          ))}
+        </ol>
+      </CommandPaletteContent>
+    </section>
+  );
+}
+
+type ScopeItem = { readonly value: string; readonly label: string };
+const SCOPE_ITEMS: ScopeItem[] = PROJECTS.map((project) => ({
+  value: project.id,
+  label: project.name,
+}));
+
+/** The real combobox search field with its accessory, as the sidebar's project scope menu uses it. */
+function RealProjectCombobox() {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const dictation = useFinderDictation({ inputRef, onChange: setQuery, open, scope: "real-scope" });
+  const filtered = useMemo(() => {
+    const exact = SCOPE_ITEMS.filter((item) =>
+      item.label.toLowerCase().includes(query.trim().toLowerCase()),
+    );
+    if (query.trim() === "") return SCOPE_ITEMS;
+    const listed = new Set(exact);
+    return [
+      ...exact,
+      ...rankProjectsByMeaning({
+        projects: SCOPE_ITEMS,
+        query,
+        now: NOW,
+        name: (item) => item.label,
+        memberKeys: (item) => [`${env}:${item.value}`],
+        contentMatches: serverMatches(query),
+        exclude: (item) => listed.has(item),
+      }),
+    ];
+  }, [query]);
+  return (
+    <section data-pane="real-combobox" className="w-72 rounded-lg border border-border p-2">
+      <Combobox
+        items={SCOPE_ITEMS}
+        filteredItems={filtered}
+        autoHighlight
+        itemToStringLabel={(item: ScopeItem) => item.label}
+        isItemEqualToValue={(a: ScopeItem, b: ScopeItem) => a.value === b.value}
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          setQuery("");
+        }}
+        onValueChange={() => undefined}
+      >
+        <ComboboxTrigger render={<button type="button" aria-label="Filter threads by project" />}>
+          Projects
+        </ComboboxTrigger>
+        <ComboboxPopup align="start">
+          <ComboboxSearchInput
+            ref={inputRef}
+            accessory={<FinderDictationButton dictation={dictation} label="projects" />}
+            aria-label="Search projects"
+            placeholder="Search projects..."
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <FinderDictationStatus dictation={dictation} />
+          <ComboboxEmpty>No matching projects.</ComboboxEmpty>
+          <ComboboxList>
+            {(item: ScopeItem) => (
+              <ComboboxItem key={item.value} value={item} data-project={item.value}>
+                {item.label}
+              </ComboboxItem>
+            )}
+          </ComboboxList>
+        </ComboboxPopup>
+      </Combobox>
+    </section>
+  );
+}
+
+const CODING_THREADS = [
+  ...THREADS,
+  thread("t-x1", "Release notes", "specweave-umb", day(11, 1)),
+  thread("t-x2", "Docs cleanup", "specweave-umb", day(11, 2)),
+  thread("t-x3", "Pricing page", "SpecWithCode app", day(11, 3)),
+].map((entry) => ({ binding: { environmentId: env, threadId: entry.id }, title: entry.title }));
+
+/** The real ImplementFrameDialog (its "Find a thread" finder shows past six threads). */
+function RealImplementFrame() {
+  const [open, setOpen] = useState(false);
+  return (
+    <section data-pane="real-implement">
+      <button type="button" onClick={() => setOpen(true)}>
+        Implement frame
+      </button>
+      <ImplementFrameDialog
+        open={open}
+        onOpenChange={setOpen}
+        frameName="Hero"
+        threads={CODING_THREADS as never}
+        canStartNew
+        onSend={async () => undefined}
+      />
+    </section>
+  );
+}
+
 createRoot(document.getElementById("root")!).render(
   <SidebarProvider>
     <TooltipProvider>
       <div id="ready" className="flex gap-4 bg-background p-4 text-foreground">
         <SidebarFinder />
         <PaletteFinder />
+        <div className="flex flex-col gap-4">
+          <RealPalette />
+          <RealProjectCombobox />
+          <RealImplementFrame />
+        </div>
       </div>
     </TooltipProvider>
   </SidebarProvider>,
