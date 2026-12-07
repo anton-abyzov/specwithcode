@@ -249,6 +249,39 @@ export function nativeSessionHasAcceptedTurn(
   );
 }
 
+/**
+ * Wraps a session so a turn the provider accepted is recorded as narrow or
+ * not (1687 AC-06). Built outside the layer's run scope and given only ids,
+ * so the run worker that keeps this session never holds the startup thread
+ * history alive.
+ */
+const markNarrowTurns = (
+  session: ProviderAdapterV2SessionRuntime,
+  threadId: string,
+  runId: string,
+  noShell: boolean,
+): ProviderAdapterV2SessionRuntime => {
+  const noteStarted = <A, E, R>(
+    turnInput: Parameters<ProviderAdapterV2SessionRuntime["startTurn"]>[0],
+    started: Effect.Effect<A, E, R>,
+  ) =>
+    started.pipe(
+      Effect.tap(() =>
+        Effect.sync(() =>
+          noteTurnPolicy(threadId, runId, noShell && !isProviderContinuationMessage(turnInput.message)),
+        ),
+      ),
+    );
+  const compactThread = session.compactThread;
+  return {
+    ...session,
+    startTurn: (turnInput) => noteStarted(turnInput, session.startTurn(turnInput)),
+    ...(compactThread === undefined
+      ? {}
+      : { compactThread: (turnInput) => noteStarted(turnInput, compactThread(turnInput)) }),
+  };
+};
+
 export const layer: Layer.Layer<
   ProviderTurnStartServiceV2,
   never,
@@ -1947,32 +1980,12 @@ export const layer: Layer.Layer<
       // A provider continuation (a background result waking the live query)
       // keeps the process it drains, whatever policy it started with, so it
       // never counts as narrow.
-      const noteStarted = <A, E, R>(
-        turnInput: Parameters<ProviderAdapterV2SessionRuntime["startTurn"]>[0],
-        started: Effect.Effect<A, E, R>,
-      ) =>
-        started.pipe(
-          Effect.tap(() =>
-            Effect.sync(() =>
-              noteTurnPolicy(
-                projection.thread.id,
-                run.id,
-                resolvedRuntimePolicy.noShell !== undefined &&
-                  !isProviderContinuationMessage(turnInput.message),
-              ),
-            ),
-          ),
-        );
-      const markedSession: ProviderAdapterV2SessionRuntime = {
-        ...deliverySession,
-        startTurn: (turnInput) => noteStarted(turnInput, deliverySession.startTurn(turnInput)),
-        ...(deliverySession.compactThread === undefined
-          ? {}
-          : {
-              compactThread: (turnInput) =>
-                noteStarted(turnInput, deliverySession.compactThread!(turnInput)),
-            }),
-      };
+      const markedSession = markNarrowTurns(
+        deliverySession,
+        projection.thread.id,
+        run.id,
+        resolvedRuntimePolicy.noShell !== undefined,
+      );
       yield* runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,

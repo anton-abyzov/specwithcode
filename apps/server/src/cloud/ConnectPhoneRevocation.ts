@@ -161,6 +161,35 @@ const withoutEntry = (
   );
 
 /**
+ * The outbox without this phone's removals revoked at or before `at`: a
+ * direct removal that succeeded at `at` fulfilled them. Left queued, one could
+ * replay after the phone signed in again and sign it out (1690). A removal
+ * queued later stays.
+ */
+const withoutFulfilled = (
+  entries: ReadonlyArray<PendingPhoneRemoval>,
+  proofKeyThumbprint: string,
+  at: string,
+): ReadonlyArray<PendingPhoneRemoval> =>
+  entries.filter(
+    (pending) =>
+      pending.proofKeyThumbprint !== proofKeyThumbprint ||
+      Date.parse(pending.requestedAt) > Date.parse(at),
+  );
+
+/**
+ * Drops this phone's queued removals a direct removal at `at` fulfilled, for
+ * the CLI while no server runs.
+ */
+export const forgetFulfilledPhoneRemovals = (proofKeyThumbprint: string, at: string) =>
+  Effect.gen(function* () {
+    const secrets = yield* ServerSecretStore.ServerSecretStore;
+    const entries = yield* readPendingRemovals(secrets);
+    const next = withoutFulfilled(entries, proofKeyThumbprint, at);
+    if (next.length !== entries.length) yield* writePendingRemovals(secrets, next);
+  });
+
+/**
  * Keeps a phone's account-wide removal for the service to retry, for the CLI
  * while no server runs. The service sends it at its next start.
  */
@@ -416,7 +445,17 @@ const make = Effect.gen(function* () {
       // The first send carries no cutoff: the relay removes the phone as it is
       // now. Only a replay from the outbox asks whether it signed in since.
       const result = yield* removeOnce({ proofKeyThumbprint });
-      if (result === "removed") return "removed" as const;
+      if (result === "removed") {
+        // Earlier revokes still queued are fulfilled: never replayed later.
+        yield* changePending((entries) =>
+          withoutFulfilled(entries, proofKeyThumbprint, entry.requestedAt),
+        ).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not drop the fulfilled phone removals", { cause }),
+          ),
+        );
+        return "removed" as const;
+      }
       if (result !== "failed") return "none" as const;
       yield* changePending((entries) => withEntry(entries, entry)).pipe(
         Effect.mapError((cause) => new PhoneRemovalNotRecordedError({ cause })),
