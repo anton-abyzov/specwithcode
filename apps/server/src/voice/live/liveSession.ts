@@ -137,6 +137,8 @@ export interface LiveSession {
   readonly connection: GptLiveConnection;
   /** When the socket was dropped, if it was; the wall-clock charge ends there. */
   readonly closedAt: () => number | null;
+  /** A cutoff that closed the socket before the session ran its own stop (1690). */
+  readonly cutBy: () => EndedBy | null;
 }
 
 export interface LiveSessionDeps {
@@ -158,6 +160,7 @@ export const makeLiveSession = (input: {
   readonly scope: Scope.Closeable;
   readonly connection: GptLiveConnection;
   readonly closedAt?: () => number | null;
+  readonly cutBy?: () => EndedBy | null;
 }): Effect.Effect<LiveSession> =>
   Effect.gen(function* () {
     return {
@@ -189,6 +192,7 @@ export const makeLiveSession = (input: {
       scope: input.scope,
       connection: input.connection,
       closedAt: input.closedAt ?? (() => null),
+      cutBy: input.cutBy ?? (() => null),
     };
   });
 
@@ -286,12 +290,15 @@ export const subscribeDownlink = (session: LiveSession) =>
     if (relay.replaced !== null) yield* Deferred.succeed(relay.replaced, undefined);
     const replaced = yield* Deferred.make<void>();
     relay.replaced = replaced;
+    // Attached first: a grace timer that already fired has claimed the session
+    // and finishes it whatever happens here; one still waiting sees this.
+    relay.attached = true;
     if (relay.grace !== null) {
       const grace = relay.grace;
       relay.grace = null;
-      yield* Fiber.interrupt(grace);
+      // Cancels only the wait; never waits on a finish already under way.
+      yield* Effect.forkDetach(Fiber.interrupt(grace));
     }
-    relay.attached = true;
     const detached = Effect.suspend(() =>
       generation !== relay.subscriber || relay.finished
         ? Effect.void
@@ -343,6 +350,8 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
      * store does next, and the wall clock ends at that drop.
      */
     const finish = (finalUsage: GptLiveUsage | null) =>
+      // One step from claim to `done` (1690): an interrupted caller (a phone
+      // reconnecting as its grace runs out) never leaves it half done.
       Effect.gen(function* () {
         if (relay.finished) return;
         relay.finished = true;
@@ -369,25 +378,32 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
         );
         // Ends every timer and Persi wait, and closes the socket.
         yield* Effect.forkDetach(Scope.close(scope, Exit.void));
-      });
+      }).pipe(Effect.uninterruptible);
 
-    /** Drops the socket now: a limit or the locked-phone switch, never waiting on OpenAI. */
+    /**
+     * Every cutoff (a limit, the switch, idle, the grace): the socket is
+     * dropped first, waiting on nothing, then the session is charged and
+     * ended, all in one step nothing interrupts.
+     */
     const stop = (by: EndedBy) =>
       Effect.gen(function* () {
         if (relay.finished) return;
         yield* endAs(session, by);
-        // Best effort: asks OpenAI to end too; the socket closes with the scope anyway.
+        // Asks OpenAI to end too, in the same step: a write on the socket, no wait.
         yield* session.connection
           .send({ type: "session.close", event_id: `stop_${session.sessionId}` })
           .pipe(Effect.ignore);
         yield* finish(null);
-      });
+      }).pipe(Effect.uninterruptible);
     relay.stop = stop;
 
     // The grant ran out before the session could start (a stalled spend write):
     // it ends now, as the limit, before anything else runs.
     const deadline = session.startedAt + session.grantedSeconds * 1000 - LIMIT_MARGIN_MS;
     if ((yield* now) >= deadline) return yield* stop(deps.reservation.limitedBy);
+    // Cut between admission and here (the switch, the deadline): it ends as that.
+    const cut = session.cutBy();
+    if (cut !== null) return yield* stop(cut);
 
     const percyResult = (delegationId: string, outcome: PercyOutcome) =>
       Effect.flatMap(now, (at) => offer({ type: "percy", delegationId, outcome, at }));
@@ -510,7 +526,7 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
           const next = yield* Queue.take(session.input);
           if (next.type === "socket-ended") {
             if (!(yield* Ref.get(session.conversation)).open || relay.finished) return;
-            yield* endAs(session, "error");
+            yield* endAs(session, session.cutBy() ?? "error");
             return yield* finish(null);
           }
           const step = stepLiveConversation(yield* Ref.get(session.conversation), next);

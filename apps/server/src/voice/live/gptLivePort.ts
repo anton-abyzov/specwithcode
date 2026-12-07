@@ -103,10 +103,11 @@ export class GptLiveError extends Schema.TaggedError<GptLiveError>()("GptLiveErr
 export interface GptLiveShape {
   /**
    * Opens the session and waits for `session.started`. The socket closes with
-   * the scope. `cancel` closes it at once, even mid-handshake, and the connect
-   * fails as `refused`; once cancelled, the session setup (and its history) is
-   * never sent. `onSocket` runs when the socket is created, which is where a
-   * cancelled start's charge begins (1690).
+   * the scope. `cancel` closes it at once at any stage: mid-handshake the
+   * connect fails as `refused`, after it the event stream ends. Once
+   * cancelled, the session setup (and its history) is never sent. `onSocket`
+   * runs when the socket is created, where a cancelled start's charge begins
+   * (1690).
    */
   readonly connect: (input: {
     readonly key: Redacted.Redacted<string>;
@@ -195,7 +196,20 @@ export const makeSocketGptLive = (openSocket: WebSocketFactory = nodeWebSocket):
             resume(Effect.fail(new GptLiveError({ reason })));
           };
           // Called directly, not by interruption: the acquire is uninterruptible.
-          cancel?.addEventListener("abort", () => fail("refused"), { once: true });
+          // After `session.started` too: the owner of the session (the bridge)
+          // drops it through this one signal at any stage, admitted or not (1690).
+          cancel?.addEventListener(
+            "abort",
+            () => {
+              if (!settled) return fail("refused");
+              try {
+                socket.close();
+              } catch {
+                // Already closed.
+              }
+            },
+            { once: true },
+          );
           socket.addEventListener("open", () => {
             // Cancelled while connecting: no setup, no history leaves this machine.
             if (settled || cancel?.aborted === true) return;

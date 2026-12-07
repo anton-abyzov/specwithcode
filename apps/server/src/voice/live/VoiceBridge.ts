@@ -60,6 +60,7 @@ import {
   runLiveSession,
   stopLiveSession,
   subscribeDownlink,
+  type EndedBy,
   type LiveSession,
 } from "./liveSession.ts";
 import { findPercy, observePercy, percyState, sendToPercy } from "./percyLink.ts";
@@ -114,6 +115,47 @@ export class VoiceBridge extends Context.Service<VoiceBridge, VoiceBridgeShape>(
 const deviceTag = (device: string) =>
   NodeCrypto.createHash("sha256").update(device, "utf8").digest("hex").slice(0, 16);
 
+/**
+ * One start's socket, from the start's first step to its end (1690): the one
+ * owner every cutoff goes through. `closeSocket` is synchronous and
+ * idempotent; the first cutoff's reason wins.
+ */
+interface LiveStartRecord {
+  readonly lockedPhone: boolean;
+  readonly abort: AbortController;
+  /** The first cutoff, if any. */
+  cutBy: EndedBy | null;
+  socketCreatedAt: number | null;
+  socketClosedAt: number | null;
+  readonly socketCreated: () => void;
+  readonly now: () => number;
+  /** Set when admitted; from then the session's own stop runs the cutoffs. */
+  session: LiveSession | null;
+}
+
+const makeLiveStartRecord = (clock: Clock.Clock, lockedPhone: boolean): LiveStartRecord => {
+  const record: LiveStartRecord = {
+    lockedPhone,
+    abort: new AbortController(),
+    cutBy: null,
+    socketCreatedAt: null,
+    socketClosedAt: null,
+    socketCreated: () => {
+      record.socketCreatedAt ??= clock.currentTimeMillisUnsafe();
+    },
+    now: () => clock.currentTimeMillisUnsafe(),
+    session: null,
+  };
+  return record;
+};
+
+/** Drops the socket now, at any stage, and notes when; never waits on anything. */
+const closeSocket = (record: LiveStartRecord, by: EndedBy) => {
+  record.cutBy ??= by;
+  if (record.socketCreatedAt !== null) record.socketClosedAt ??= record.now();
+  record.abort.abort();
+};
+
 const make = Effect.gen(function* () {
   const services = yield* Effect.context<
     | ThreadManagementService
@@ -133,8 +175,13 @@ const make = Effect.gen(function* () {
    * ends it, or sees the switch off and never goes live.
    */
   const admission = yield* Semaphore.make(1);
-  /** Locked-phone starts still connecting; the switch going off cancels them. */
-  const pendingLocked = new Set<AbortController>();
+  /**
+   * Every start from its first step until it is live or refused: what the
+   * switch-off sweep reaches before admission (1690). Live sessions are in
+   * `live`; a start stays here until its call returns, so a sweep never
+   * misses one in between.
+   */
+  const starts = new Set<LiveStartRecord>();
   const live = new Map<string, LiveSession>();
   const ended = new Map<string, { readonly device: string; readonly result: VoiceLiveEndResult }>();
   const history = new Map<string, ReadonlyArray<GptLiveHistoryTurn>>();
@@ -263,12 +310,12 @@ const make = Effect.gen(function* () {
           // closed and the reservation committed, or leaves a session in `live`
           // with its limit, idle and grace timers running, which a retry with
           // the same turn picks up. The wait is bounded by the 20 s start limit.
-          const voiceOnly = yield* VoiceOnlyCaller;
-          // A locked phone's start is cancellable from here on, before the spend
-          // write: the switch going off aborts it, and an aborted start never
-          // opens a socket, or closes the one it has mid-handshake.
-          const cancel = voiceOnly ? new AbortController() : null;
-          if (cancel !== null) pendingLocked.add(cancel);
+          //
+          // One record owns the session's socket from the first step (1690):
+          // every cutoff (the switch, the deadline, and once live, idle, grace
+          // and the phone) closes it through the record's one closer, at once.
+          const record = makeLiveStartRecord(yield* Clock.Clock, yield* VoiceOnlyCaller);
+          starts.add(record);
           return yield* Effect.uninterruptible(
             Effect.gen(function* () {
               // The deadline counts from here, before the spend write and the connect.
@@ -276,35 +323,45 @@ const make = Effect.gen(function* () {
               const reservation = yield* budget.reserve;
               const scope = yield* Scope.fork(bridgeScope);
               const deadline = startedAt + reservation.grantedSeconds * 1000 - LIMIT_MARGIN_MS;
-              const socket = {
-                launchedAt: startedAt,
-                created: false,
-                closedAt: null as number | null,
-                running: false,
-              };
+              // Armed before any socket exists and kept through the handshake,
+              // the spend write and admission; a live session ends as its limit.
+              yield* Effect.forkIn(
+                Effect.flatMap(Clock.currentTimeMillis, (at) =>
+                  Effect.sleep(Math.max(0, deadline - at)),
+                ).pipe(Effect.andThen(cutOff(record, reservation.limitedBy))),
+                scope,
+              );
               // Nothing went live: the socket closes and the reservation is released,
               // charged from the socket's creation to its close, if it had one.
               const abandon = Effect.gen(function* () {
+                closeSocket(record, "error");
                 yield* Scope.close(scope, Exit.void);
-                const closedAt = socket.closedAt ?? (yield* Clock.currentTimeMillis);
+                const charged = record.socketCreatedAt;
                 yield* budget.commit(reservation.id, {
                   usage: null,
-                  final: !socket.created,
-                  wallSeconds: socket.created
-                    ? Math.max(0, (closedAt - socket.launchedAt) / 1000)
-                    : 0,
+                  final: charged === null,
+                  wallSeconds:
+                    charged === null
+                      ? 0
+                      : Math.max(0, ((record.socketClosedAt ?? charged) - charged) / 1000),
                 });
               });
-              const switchedOff = Effect.gen(function* () {
-                if (cancel === null) return false;
-                return cancel.signal.aborted || !(yield* lockedPhoneVoice);
-              });
-              // Launched only in the switch change's turn: off now, nothing opens.
-              if (yield* admission.withPermits(1)(switchedOff)) {
+              // A start cut before it went live; the month's limit says so.
+              const refused = (by: EndedBy | null) =>
+                voiceRefusal(by === "monthly-cap" ? "monthly-cap" : "live-unavailable");
+              // Launched only in the switch change's turn, and only with time left.
+              const cutBeforeOpen = yield* admission.withPermits(1)(
+                Effect.gen(function* () {
+                  if (yield* switchedOff(record)) return "locked-phone-off" as const;
+                  if ((yield* Clock.currentTimeMillis) >= deadline) return reservation.limitedBy;
+                  return record.cutBy;
+                }),
+              );
+              if (cutBeforeOpen !== null) {
+                closeSocket(record, cutBeforeOpen);
                 yield* abandon;
-                return yield* voiceRefusal("live-unavailable");
+                return yield* refused(cutBeforeOpen);
               }
-              socket.launchedAt = yield* Clock.currentTimeMillis;
               const opened = yield* gptLive
                 .connect({
                   key,
@@ -312,43 +369,33 @@ const make = Effect.gen(function* () {
                     instructions: liveInstructions(surface),
                     history: history.get(device) ?? [],
                   },
-                  ...(cancel === null ? {} : { cancel: cancel.signal }),
-                  onSocket: () => void (socket.created = true),
+                  // The record's closer: drops the socket at any stage, even after
+                  // OpenAI acknowledged it and before admission.
+                  cancel: record.abort.signal,
+                  onSocket: () => record.socketCreated(),
                 })
                 .pipe(Scope.provide(scope), Effect.exit);
               if (Exit.isFailure(opened)) {
-                const cancelled = cancel?.signal.aborted === true;
-                // A failed connect opened nothing billable, unless the switch cut it.
-                if (!cancelled) socket.created = false;
+                const cut = record.cutBy;
+                // A failed connect opened nothing billable, unless a cutoff closed it.
+                if (cut === null) record.socketCreatedAt = null;
                 yield* abandon;
-                return yield* voiceRefusal(cancelled ? "live-unavailable" : "upstream");
+                return yield* cut === null ? voiceRefusal("upstream") : refused(cut);
               }
-              // Drops the socket at once and notes when, for the charge.
+              // Dropped through the record's closer, which notes when, for the charge.
               const connection: GptLiveConnection = {
                 ...opened.value,
-                close: Effect.gen(function* () {
-                  socket.closedAt ??= yield* Clock.currentTimeMillis;
-                  yield* opened.value.close;
-                }),
-              };
-              // The hard stop, armed as soon as the socket exists: a stalled spend
-              // write or admission below never holds it open past the grant. Once
-              // the session runs, its own limit timer takes over.
-              yield* Effect.forkIn(
-                Effect.flatMap(Clock.currentTimeMillis, (at) =>
-                  Effect.sleep(Math.max(0, deadline - at)),
-                ).pipe(
-                  Effect.andThen(
-                    Effect.suspend(() => (socket.running ? Effect.void : connection.close)),
-                  ),
+                close: Effect.andThen(
+                  Effect.sync(() => closeSocket(record, "error")),
+                  opened.value.close,
                 ),
-                scope,
-              );
+              };
               yield* budget.opened(reservation.id, connection.sessionId);
               const admitted = yield* admission.withPermits(1)(
                 Effect.gen(function* () {
-                  // Checked again in the switch change's turn.
-                  if (yield* switchedOff) return null;
+                  // Checked again in the switch change's turn; any cutoff so far wins.
+                  if (yield* switchedOff(record)) closeSocket(record, "locked-phone-off");
+                  if (record.cutBy !== null) return null;
                   const session = yield* makeLiveSession({
                     device,
                     turnId: input.turnId,
@@ -356,20 +403,20 @@ const make = Effect.gen(function* () {
                     reservation,
                     scope,
                     connection,
-                    closedAt: () => socket.closedAt,
+                    closedAt: () => record.socketClosedAt,
+                    cutBy: () => record.cutBy,
                   });
-                  if (voiceOnly) session.relay.lockedPhone = true;
+                  if (record.lockedPhone) session.relay.lockedPhone = true;
+                  record.session = session;
                   live.set(device, session);
                   return session;
                 }),
               );
               if (admitted === null) {
-                yield* connection.close;
                 yield* abandon;
-                return yield* voiceRefusal("live-unavailable");
+                return yield* refused(record.cutBy);
               }
               const session = admitted;
-              socket.running = true;
               yield* runLiveSession(session, {
                 surface,
                 percy,
@@ -388,15 +435,28 @@ const make = Effect.gen(function* () {
               });
               return startResult(session, startedAt);
             }),
-          ).pipe(
-            Effect.ensuring(
-              Effect.sync(() => {
-                if (cancel !== null) pendingLocked.delete(cancel);
-              }),
-            ),
-          );
+          ).pipe(Effect.ensuring(Effect.sync(() => void starts.delete(record))));
         }),
       ),
+    );
+
+  /** A locked phone's start with the switch now off. */
+  const switchedOff = (record: LiveStartRecord) =>
+    Effect.gen(function* () {
+      if (!record.lockedPhone) return false;
+      return record.cutBy === "locked-phone-off" || !(yield* lockedPhoneVoice);
+    });
+
+  /**
+   * A cutoff, whatever the stage: a live session is stopped (socket dropped,
+   * then charged and ended, as one step nothing interrupts); before that the
+   * socket is closed at once and the start sees it and is refused.
+   */
+  const cutOff = (record: LiveStartRecord, by: EndedBy) =>
+    Effect.suspend(() =>
+      record.session !== null && record.session.relay.stop !== null
+        ? stopLiveSession(record.session, by).pipe(Effect.asVoid)
+        : Effect.sync(() => closeSocket(record, by)),
     );
 
   /**
@@ -469,9 +529,19 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  /** Starts still connecting are cancelled too: their socket closes and nothing goes live. */
+  /**
+   * Starts not yet live are cut too, at any stage (reserving, connecting,
+   * acknowledged by OpenAI, writing the spend): their socket closes at once
+   * and nothing goes live. Runs in admission's turn.
+   */
   const cancelLockedPhoneStarts = Effect.sync(() => {
-    for (const cancel of pendingLocked) cancel.abort();
+    for (const record of starts) {
+      // Admitted but not yet running: its own stop is not set, so it is cut here
+      // and stops as switched off as soon as it runs.
+      if (record.lockedPhone && (record.session === null || record.session.relay.stop === null)) {
+        closeSocket(record, "locked-phone-off");
+      }
+    }
   });
 
   const updatePreferences: VoiceBridgeShape["updatePreferences"] = (patch) =>

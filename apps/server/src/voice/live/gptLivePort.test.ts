@@ -138,6 +138,30 @@ describe("the GPT-Live WebSocket port", () => {
     }),
   );
 
+  it.effect("a cancel after OpenAI started the session still drops the socket at once", () =>
+    Effect.gen(function* () {
+      const { port, sockets } = portWith();
+      const cancel = new AbortController();
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const connecting = yield* Effect.forkChild(
+            port.connect({ key: Redacted.make(KEY), session, cancel: cancel.signal }),
+          );
+          yield* Effect.yieldNow;
+          const socket = sockets[0]!;
+          socket.emit("open");
+          socket.emit("message", { type: "session.started", session: { id: "live_1" } });
+          const connection = yield* Fiber.join(connecting);
+          // Started and billing, not yet admitted: the switch goes off.
+          cancel.abort();
+          expect(socket.closed).toBe(true);
+          socket.emit("close");
+          expect(Array.from(yield* Stream.runCollect(connection.events))).toEqual([]);
+        }),
+      );
+    }),
+  );
+
   it.effect("an already cancelled start never opens a socket", () =>
     Effect.gen(function* () {
       const { port, sockets } = portWith();
