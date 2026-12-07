@@ -67,6 +67,8 @@ const state = vi.hoisted(() => ({
   executionMachineLabel: undefined as string | undefined,
   environmentLabel: undefined as string | undefined,
   ownerMachineId: undefined as string | undefined,
+  // 1701: environments that are sandboxes on this device.
+  desktopLocal: [] as string[],
 }));
 
 const SHELL_NOW = DateTime.makeUnsafe("2026-09-13T09:00:00.000Z");
@@ -210,6 +212,14 @@ vi.mock("../state/environments", () => ({
   useEnvironmentIds: () => state.environmentIds,
   usePrimaryEnvironmentId: () => state.primary,
   useUnreachableEnvironmentIds: () => new Set<string>(),
+  useEnvironments: () => ({
+    environments: state.desktopLocal.map((environmentId) => ({
+      environmentId,
+      entry: {
+        target: { _tag: "BearerConnectionTarget", connectionId: `local:${environmentId}` },
+      },
+    })),
+  }),
   useEnvironment: () =>
     state.environmentLabel === undefined ? null : { label: state.environmentLabel },
 }));
@@ -240,6 +250,7 @@ vi.mock("./ui/toast", () => ({
 
 import { __resetNotificationOwnerForTests, setNotificationBadge } from "../threadNotifications";
 import { setNotificationsConnected } from "../notificationConnection";
+import { setNotificationProjectScope } from "../notificationProjectScope";
 import { __resetNotificationHistoryForTests } from "../notificationHistory";
 import { ThreadNotificationCoordinator } from "./ThreadNotificationCoordinator";
 
@@ -309,10 +320,12 @@ beforeEach(() => {
     executionMachineLabel: undefined,
     environmentLabel: undefined,
     ownerMachineId: undefined,
+    desktopLocal: [],
   });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("window", new EventTarget());
   setNotificationsConnected(true);
+  setNotificationProjectScope("all");
   vi.stubGlobal("document", {
     get visibilityState() {
       return state.visible;
@@ -1569,3 +1582,146 @@ it.each(["plan"] as const)(
     expect(state.add).toHaveBeenCalledTimes(2);
   },
 );
+
+describe("projects on this machine (1701)", () => {
+  const target = (clientId: string | null) => () =>
+    Promise.resolve({
+      status: "known",
+      target: clientId === null ? null : { clientId, reason: "foreground" },
+      ownerAppConnected: clientId !== null,
+    });
+
+  async function ask(focused: boolean) {
+    state.mode = "notifications-and-sound";
+    state.focused = focused;
+    await render();
+    state.input = true;
+    await render();
+  }
+
+  beforeEach(() => {
+    // This window runs on env-2; the thread's project lives only on env-1.
+    state.primary = "env-2";
+    state.environmentIds = ["env-1"];
+    state.targetRead = target("client-self");
+  });
+
+  it.each([true, false])(
+    "by default a remote-only project still alerts with focus=%s",
+    async (focused) => {
+      await ask(focused);
+      expect(state.sound).toHaveBeenCalledTimes(1);
+      if (focused) expect(state.add).toHaveBeenCalledTimes(1);
+      else expect(state.notification).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([true, false])(
+    "keeps a remote-only project quiet in local mode with focus=%s",
+    async (focused) => {
+      setNotificationProjectScope("local");
+      await ask(focused);
+      expect(state.add).not.toHaveBeenCalled();
+      expect(state.notification).not.toHaveBeenCalled();
+      expect(state.sound).not.toHaveBeenCalled();
+    },
+  );
+
+  it("posts natively for a local project and not for a remote-only one in local mode", async () => {
+    const showThreadNotification = vi.fn(async (_input: unknown) => true);
+    Object.assign(window, { desktopBridge: { showThreadNotification } });
+    setNotificationProjectScope("local");
+    await ask(false);
+    expect(showThreadNotification).not.toHaveBeenCalled();
+
+    await act(() => renderer?.unmount());
+    renderer = undefined;
+    vi.clearAllMocks();
+    __resetNotificationHistoryForTests();
+    state.input = false;
+    state.requestId = "request-2";
+    state.primary = "env-1";
+    await ask(false);
+    expect(showThreadNotification).toHaveBeenCalledTimes(1);
+    expect(state.sound).toHaveBeenCalledTimes(1);
+  });
+
+  it("alerts for a remote checkout the sidebar lists with a copy here", async () => {
+    // The sidebar's group: the thread's project on env-1 and a linked or same-repository
+    // checkout on this machine (env-2).
+    state.groups = [
+      {
+        environmentPresence: "mixed",
+        allRemoteMembersAreDesktopLocal: false,
+        someRemoteMembersAreDesktopLocal: false,
+        memberProjects: [
+          { environmentId: "env-2", id: "project-9" },
+          { environmentId: "env-1", id: "project-1" },
+        ],
+        memberProjectRefs: [
+          { environmentId: "env-2", projectId: "project-9" },
+          { environmentId: "env-1", projectId: "project-1" },
+        ],
+      },
+    ];
+    setNotificationProjectScope("local");
+    await ask(false);
+    expect(state.notification).toHaveBeenCalledTimes(1);
+  });
+
+  it("alerts for a project in a sandbox on this device", async () => {
+    state.desktopLocal = ["env-1"];
+    setNotificationProjectScope("local");
+    await ask(true);
+    expect(state.add).toHaveBeenCalledTimes(1);
+  });
+
+  /** A target read that stays open until the returned function answers it. */
+  function heldRead() {
+    let answer: (value: unknown) => void = () => undefined;
+    state.targetRead = () => new Promise((resolve) => (answer = resolve));
+    return () => act(async () => answer(await target("client-self")()));
+  }
+
+  it("respects a switch to local made while the delivery waits", async () => {
+    const answer = heldRead();
+    await ask(false);
+    expect(state.targetReads).toEqual(["env-1"]);
+    setNotificationProjectScope("local");
+    await answer();
+    expect(state.notification).not.toHaveBeenCalled();
+    expect(state.sound).not.toHaveBeenCalled();
+  });
+
+  it("respects a switch back to all projects made while the delivery waits", async () => {
+    setNotificationProjectScope("local");
+    const answer = heldRead();
+    await ask(false);
+    setNotificationProjectScope("all");
+    await answer();
+    expect(state.notification).toHaveBeenCalledTimes(1);
+    expect(state.sound).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the owner machine's badge for a quiet project", async () => {
+    // This machine (env-2) owns the remote worker; another app is elected to pop it up.
+    state.ownerMachineId = "env-2";
+    setNotificationProjectScope("local");
+    state.targetRead = target("client-other");
+    await ask(false);
+    expect(vi.mocked(setNotificationBadge)).toHaveBeenLastCalledWith(1);
+    expect(state.notification).not.toHaveBeenCalled();
+  });
+
+  it("does not ask the serving machine again for a quiet question on later updates", async () => {
+    setNotificationProjectScope("local");
+    await ask(false);
+    expect(state.targetReads).toEqual(["env-1"]);
+    state.revision = "2026-09-13T09:05:00.000Z";
+    await render();
+    state.revision = "2026-09-13T09:06:00.000Z";
+    await render();
+    expect(state.targetReads).toEqual(["env-1"]);
+    expect(state.notification).not.toHaveBeenCalled();
+  });
+});

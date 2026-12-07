@@ -327,6 +327,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["notification sound alert completion input approval desktop"],
   },
   {
+    id: "notification-project-scope",
+    title: "Projects that alert this device",
+    to: "/settings/general",
+    searchTerms: [
+      "notification alert toast sound projects this machine local other machines remote quiet",
+    ],
+  },
+  {
     id: "input-needed-alerts",
     title: "Alert when a thread needs you",
     to: "/settings/general",
