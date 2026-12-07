@@ -1338,6 +1338,8 @@ export const layerServerApi = HttpApiBuilder.group(
             environmentId: params.environmentId,
             environmentPublicKey: principal.environmentPublicKey,
             proofKeyThumbprint: payload.proofKeyThumbprint,
+            requestedAt: payload.requestedAt,
+            operationId: payload.operationId,
           });
         }, mapRelayCommonApiErrors("not_authorized")),
       )

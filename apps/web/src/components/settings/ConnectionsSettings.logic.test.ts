@@ -7,6 +7,7 @@ import {
   isQrShareableEndpoint,
   isWslSettingsRowVisible,
   resolveTailscaleHttpsRowState,
+  revokeClientNotice,
   revokeClientSessions,
   revokeUnusedClients,
   selectQrEndpointOption,
@@ -486,5 +487,27 @@ describe("revokeUnusedClients", () => {
     const { result, revoke } = run({ lists: [[session("a")], null], confirm: true });
     expect(await result).toEqual({ revoked: 0, failed: 0, skipped: 1, error: null });
     expect(revoke).not.toHaveBeenCalled();
+  });
+});
+
+describe("revokeClientNotice", () => {
+  it("says a phone's removal on the other Macs is still pending", () => {
+    expect(revokeClientNotice({ accountWide: "pending" })).toEqual({
+      type: "warning",
+      title: "Phone access revoked",
+      description: "Removed on this Mac. Removal on your other Macs is pending and will retry.",
+    });
+  });
+
+  it("says when the phone left every Mac", () => {
+    expect(revokeClientNotice({ accountWide: "removed" })).toMatchObject({
+      type: "success",
+      description: "Removed on this Mac and your other Macs.",
+    });
+  });
+
+  it("stays quiet for a sign-in that was never a phone", () => {
+    expect(revokeClientNotice({ accountWide: "none" })).toBeNull();
+    expect(revokeClientNotice({})).toBeNull();
   });
 });

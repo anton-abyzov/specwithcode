@@ -222,6 +222,9 @@ export const EnvironmentInternalErrorReason = Schema.Literals([
   "pairing_link_revoke_failed",
   "client_sessions_load_failed",
   "client_session_revoke_failed",
+  // Revoked on this machine, but the phone's account-wide removal could be
+  // neither sent nor kept to retry (1690).
+  "phone_removal_not_recorded",
   "project_snapshot_failed",
   "project_mutation_failed",
   "orchestration_snapshot_failed",

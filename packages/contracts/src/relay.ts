@@ -169,11 +169,21 @@ export type RelayRemovePhoneResponse = typeof RelayRemovePhoneResponse.Type;
 /** A Mac revoking a Connect phone it knows only by its DPoP key thumbprint. */
 export const RelayRemoveClientKeyRequest = Schema.Struct({
   proofKeyThumbprint: TrimmedNonEmptyString,
+  /**
+   * When the owner revoked the phone on the Mac (1690). The relay removes
+   * only a sign-in from before it, so a retried request never signs out the
+   * phone signed in again since. Absent from older Macs: removed as before.
+   */
+  requestedAt: Schema.optionalKey(Schema.String),
+  /** The same for every retry of one removal; a repeat changes nothing. */
+  operationId: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type RelayRemoveClientKeyRequest = typeof RelayRemoveClientKeyRequest.Type;
 
 export const RelayRemoveClientKeyResponse = Schema.Struct({
   removed: Schema.Boolean,
+  /** The phone signed in again after `requestedAt`; that sign-in was left alone. */
+  superseded: Schema.optionalKey(Schema.Boolean),
 });
 export type RelayRemoveClientKeyResponse = typeof RelayRemoveClientKeyResponse.Type;
 
