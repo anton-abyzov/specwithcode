@@ -131,6 +131,15 @@ public final class WatchBridge {
       guard !audio.isEmpty, audio.count <= WatchLimits.audioBytes else { return .refused("That recording was too long. Say it in a shorter phrase.") }
       return await transcriber(audio, language, listeningHints())
 
+    case let .answerQuestions(requestId, answers, target):
+      guard let chat = chatTarget(target), session?.id == chat,
+            let card = conversation()?.approval, card.requestId == requestId,
+            card.accepts(answers) else { return .refused("That question has changed. Open it again.") }
+      do {
+        try await model.engine.answerQuestions(answers, requestId: requestId, in: chat)
+        return WatchReply(ok: true, conversation: conversation())
+      } catch { return .refused(error.localizedDescription) }
+
     case let .answer(requestId, decision, target):
       guard let chat = chatTarget(target) else { return .refused(Self.goneMessage) }
       guard let choice = ApprovalDecision(rawValue: decision) else { return .refused("Answer this one on your iPhone.") }
@@ -263,7 +272,8 @@ public final class WatchBridge {
       case let .approval(requestId, prompt, resolved, kind, options) where approval == nil && !resolved:
         approval = Self.approval(requestId: requestId, prompt: prompt, kind: kind, options: options, machine: session.machineLabel)
       case let .question(requestId, prompt, resolved) where approval == nil && !resolved:
-        approval = WatchApproval(requestId: requestId, title: "Question", summary: WatchText.cap(WatchText.firstLine(prompt), WatchLimits.summary), details: WatchText.cap(prompt, WatchLimits.details), choices: [])
+        let fits = (try? JSONEncoder().encode(row.questions).count).map { $0 <= 32_000 } ?? false
+        approval = WatchApproval(requestId: requestId, title: "Question", summary: WatchText.cap(WatchText.firstLine(prompt), WatchLimits.summary), details: WatchText.cap(prompt, WatchLimits.details), choices: [], questions: fits && !row.questions.isEmpty ? row.questions : nil)
       case let .access(request) where approval == nil && request.awaitsAnswerHere:
         approval = WatchApproval(requestId: request.itemId, title: "Access request", summary: WatchText.cap(request.headline(agent: nil), WatchLimits.summary), details: WatchText.cap([request.reason, request.note].filter { !$0.isEmpty }.joined(separator: "\n\n"), WatchLimits.details), choices: [])
       default:

@@ -394,6 +394,7 @@ public struct TranscriptRow: Identifiable, Hashable, Sendable {
 
   public let id: String
   public var kind: Kind
+  public var questions: [UserInputQuestion] = []
 
   public init(id: String, kind: Kind) {
     self.id = id
@@ -687,6 +688,7 @@ public protocol AppEngine: AnyObject {
   func archivedThreadLinkMachines() async -> [ThreadLinkResolver.Machine]
   /// Stops the active run and holds the queue.
   func stop(_ target: ChatTarget) async throws
+  func answerQuestions(_ answers: [String: UserInputAnswer], requestId: String, in target: ChatTarget) async throws
   func respond(to requestId: String, in target: ChatTarget, decision: ApprovalDecision) async throws
   /// Answers an access request card with `access.answerRequest`.
   func answerAccess(_ request: AccessRequestRow, in target: ChatTarget, answer: AccessAnswer) async throws

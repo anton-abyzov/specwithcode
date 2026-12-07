@@ -26,7 +26,7 @@ let package = Package(
     .target(name: "SWCWire"),
     .target(name: "SWCTransport", dependencies: ["SWCWire"]),
     // What the iPhone app and the watch app share; the only target the watch builds.
-    .target(name: "SWCWatchCore"),
+    .target(name: "SWCWatchCore", dependencies: ["SWCWire"]),
     .target(name: "SWCSync", dependencies: ["SWCWire", "SWCTransport", "SWCWatchCore"]),
     // Voice with Persi on the phone and in the car (1690): one controller for
     // the Talk button, App Shortcuts and CarPlay.

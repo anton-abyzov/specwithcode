@@ -335,6 +335,17 @@ final class WatchStore {
     }
   }
 
+  func answerQuestions(_ answers: [String: WatchAnswer], card: WatchApproval) async -> Bool {
+    guard let session, !session.isAnswering, session.state.conversation?.approval?.requestId == card.requestId else { return false }
+    session.isAnswering = true
+    defer { session.isAnswering = false }
+    let reply = await link.send(.answerQuestions(requestId: card.requestId, answers: answers, in: session.target))
+    guard self.session === session else { return false }
+    if let chat = reply.conversation { apply(chat, to: session) }
+    if !reply.ok { session.state.failed(reply.message ?? PhoneLinkCopy.noAnswer) }
+    return reply.ok
+  }
+
   func answer(_ choice: WatchChoice, to approval: WatchApproval) async {
     guard let session, !session.isAnswering else { return }
     session.isAnswering = true

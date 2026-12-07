@@ -207,6 +207,19 @@ import SWCWire
     } throws: { $0.localizedDescription == "Acme's rules allow up to Auto, so Full access is not available." }
   }
 
+  @Test func watchQuestionDispatchesAnswersToTheMatchingThreadAndRequest() async throws {
+    let h = try await harness()
+    #expect(await loaded(h))
+    let thread = ChatTarget.thread(ThreadRef(environmentId: env, threadId: "thr_1"))
+    try await h.engine.answerQuestions(["review": .text("canvas"), "formats": .choices(["pdf", "png"])], requestId: "ask-17", in: thread)
+    let command = try #require(h.machine.payloads("orchestration.dispatchCommand").last)
+    #expect(command["type"] == .string("runtime-request.respond"))
+    #expect(command["requestId"] == .string("ask-17"))
+    #expect(command["threadId"] == .string("thr_1"))
+    #expect(command["answers"] == .object(["review": .string("canvas"), "formats": .array([.string("pdf"), .string("png")])]))
+    #expect(command["decision"] == nil)
+  }
+
   @Test func answerAccessRequestCallsTheAccessRpc() async throws {
     let h = try await harness()
     #expect(await loaded(h))
