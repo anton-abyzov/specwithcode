@@ -296,9 +296,13 @@ export const removeClientKeyForEnvironment = Effect.fn(
   return superseded && !removed ? { removed: false, superseded: true } : { removed };
 });
 
+/** How far a Mac's clock may be off Clerk's before a replay's cutoff is trusted. */
+export const REPLAY_CLOCK_SKEW_MS = 5 * 60_000;
+
 /**
  * A Mac retries a removal until the relay answers, so one can arrive again
  * after the relay recorded it and after the phone signed in afresh (1690).
+ * Only a replay carries a cutoff: a Mac's first send removes the phone as is.
  * A removal still in force makes the repeat a no-op: no sessions ended or
  * Macs told twice. A key now used by a Clerk session created after the owner
  * revoked it is a later sign-in, left alone. Otherwise it is removed.
@@ -322,7 +326,9 @@ const settleReplayedRemoval = Effect.fnUntraced(function* (input: {
   const sessions = yield* ClerkSessions.ClerkSessions;
   // An unreadable session might be the old one: removing is the safe side.
   const createdAt = yield* sessions.getCreatedAt(sessionId).pipe(Effect.orElseSucceed(() => null));
-  return createdAt !== null && createdAt > input.requestedAt
+  // The cutoff is the Mac's clock and `createdAt` Clerk's: only a sign-in well
+  // after it counts as later. One within the allowance is removed, the safe side.
+  return createdAt !== null && createdAt > input.requestedAt + REPLAY_CLOCK_SKEW_MS
     ? ("superseded" as const)
     : ("remove" as const);
 });

@@ -403,8 +403,11 @@ describe("ConnectPhoneRevocation relay calls", () => {
           request.url.endsWith("/client-keys/remove"),
         );
         expect(removals.length).toBeGreaterThanOrEqual(3);
-        // Every retry is the same operation, bound to the time of the revoke.
-        for (const request of removals) {
+        // The first send carries no cutoff: the relay removes the phone as it is,
+        // whatever this Mac's clock says.
+        expect(yield* requestJson(removals[0]!)).toEqual({ proofKeyThumbprint: "phone-key-1" });
+        // Every replay is the same operation, bound to the time of the revoke.
+        for (const request of removals.slice(1)) {
           expect(yield* requestJson(request)).toEqual({
             proofKeyThumbprint: "phone-key-1",
             requestedAt: "1970-01-01T00:00:00.000Z",
@@ -414,6 +417,88 @@ describe("ConnectPhoneRevocation relay calls", () => {
       }).pipe(Effect.provide(harness.layer));
     },
   );
+
+  it.effect("a phone revoked again after signing in again is removed by the later revoke", () => {
+    const T1 = "1970-01-01T00:00:00.000Z";
+    const T3 = "1970-01-01T00:10:00.000Z";
+    let relayUp = false;
+    const sent: Array<unknown> = [];
+    const harness = makeHarness({
+      respond: (request) => {
+        if (!relayUp) return new Response("down", { status: 503 });
+        const body = JSON.parse(
+          new TextDecoder().decode((request.body as { body: Uint8Array }).body),
+        );
+        sent.push(body);
+        // The phone signed in again at T2, between the two revokes.
+        return Response.json(
+          body.requestedAt === T1 ? { removed: false, superseded: true } : { removed: true },
+        );
+      },
+    });
+    const pending = () => {
+      const raw = harness.values.get(ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET);
+      return raw === undefined ? null : JSON.parse(new TextDecoder().decode(raw));
+    };
+    return Effect.gen(function* () {
+      const revocation = yield* ConnectPhoneRevocation.ConnectPhoneRevocation;
+      expect(yield* revocation.removeAtRelay("phone-key-1")).toBe("pending");
+      yield* TestClock.adjust("10 minutes");
+      expect(yield* revocation.removeAtRelay("phone-key-1")).toBe("pending");
+      // The later revoke replaces the earlier one.
+      expect(pending()).toEqual([{ proofKeyThumbprint: "phone-key-1", requestedAt: T3 }]);
+
+      relayUp = true;
+      expect(yield* revocation.retryPendingRemovals()).toBe(0);
+      expect(sent).toEqual([
+        { proofKeyThumbprint: "phone-key-1", requestedAt: T3, operationId: `phone-key-1@${T3}` },
+      ]);
+      expect(pending()).toBeNull();
+    }).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("a revoke queued while an older one is in flight is never dropped with it", () => {
+    const T1 = "1970-01-01T00:00:00.000Z";
+    const T3 = "1970-01-01T00:10:00.000Z";
+    const later = JSON.stringify([{ proofKeyThumbprint: "phone-key-1", requestedAt: T3 }]);
+    const sent: Array<string> = [];
+    let harness: ReturnType<typeof makeHarness>;
+    harness = makeHarness({
+      secrets: [
+        ...linkedSecrets,
+        [
+          ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET,
+          JSON.stringify([{ proofKeyThumbprint: "phone-key-1", requestedAt: T1 }]),
+        ],
+      ],
+      respond: (request) => {
+        const body = JSON.parse(
+          new TextDecoder().decode((request.body as { body: Uint8Array }).body),
+        );
+        sent.push(body.requestedAt);
+        if (body.requestedAt !== T1) return Response.json({ removed: true });
+        // The owner revokes the phone again while the T1 replay is on the wire.
+        harness.values.set(
+          ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET,
+          new TextEncoder().encode(later),
+        );
+        return Response.json({ removed: false, superseded: true });
+      },
+    });
+    return Effect.gen(function* () {
+      const revocation = yield* ConnectPhoneRevocation.ConnectPhoneRevocation;
+      expect(yield* revocation.retryPendingRemovals()).toBe(0);
+      // The T1 answer removed only the T1 entry; the T3 one is still kept.
+      expect(
+        new TextDecoder().decode(
+          harness.values.get(ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET),
+        ),
+      ).toBe(later);
+      expect(yield* revocation.retryPendingRemovals()).toBe(0);
+      expect(sent).toEqual([T1, T3]);
+      expect(harness.values.has(ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET)).toBe(false);
+    }).pipe(Effect.provide(harness.layer));
+  });
 
   it.effect("keeps a removal while the relay link cannot be read, never as not linked", () => {
     const harness = makeHarness({ respond: () => Response.json({ removed: true }) });

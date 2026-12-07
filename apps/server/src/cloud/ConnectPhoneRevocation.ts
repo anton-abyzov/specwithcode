@@ -81,6 +81,12 @@ export interface PendingPhoneRemoval {
   readonly requestedAt: string;
 }
 
+/** A removal sent to the relay: a first send has no cutoff, a replay its entry's. */
+export interface PhoneRemovalRequest {
+  readonly proofKeyThumbprint: string;
+  readonly requestedAt?: string | undefined;
+}
+
 /** What the relay did with a phone key. */
 type RelayPhoneRemoval = "removed" | "not-a-phone" | "superseded" | "not-linked" | "failed";
 
@@ -128,13 +134,31 @@ const writePendingRemovals = (
     ? secrets.remove(PENDING_PHONE_REMOVALS_SECRET)
     : secrets.set(PENDING_PHONE_REMOVALS_SECRET, new TextEncoder().encode(JSON.stringify(entries)));
 
+/**
+ * The outbox with this removal in it. A phone revoked again replaces its
+ * earlier entry with the later cutoff: the phone may have signed in again in
+ * between, and only the later revoke removes that sign-in (1690).
+ */
 const withEntry = (
   entries: ReadonlyArray<PendingPhoneRemoval>,
   entry: PendingPhoneRemoval,
+): ReadonlyArray<PendingPhoneRemoval> => {
+  const kept = entries.find((pending) => pending.proofKeyThumbprint === entry.proofKeyThumbprint);
+  if (kept === undefined) return [...entries, entry];
+  if (Date.parse(kept.requestedAt) >= Date.parse(entry.requestedAt)) return entries;
+  return entries.map((pending) => (pending === kept ? entry : pending));
+};
+
+/** The outbox without this exact entry; a newer one for the same phone stays. */
+const withoutEntry = (
+  entries: ReadonlyArray<PendingPhoneRemoval>,
+  entry: PendingPhoneRemoval,
 ): ReadonlyArray<PendingPhoneRemoval> =>
-  entries.some((kept) => kept.proofKeyThumbprint === entry.proofKeyThumbprint)
-    ? entries
-    : [...entries, entry];
+  entries.filter(
+    (pending) =>
+      pending.proofKeyThumbprint !== entry.proofKeyThumbprint ||
+      pending.requestedAt !== entry.requestedAt,
+  );
 
 /**
  * Keeps a phone's account-wide removal for the service to retry, for the CLI
@@ -324,9 +348,9 @@ const make = Effect.gen(function* () {
       Effect.provideService(HttpClient.HttpClient, httpClient),
     );
 
-  const removeOnce = (entry: PendingPhoneRemoval) =>
+  const removeOnce = (removal: PhoneRemovalRequest) =>
     environment.getEnvironmentId.pipe(
-      Effect.flatMap((environmentId) => removeClientKeyAtRelay(entry, environmentId)),
+      Effect.flatMap((environmentId) => removeClientKeyAtRelay(removal, environmentId)),
       Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
       Effect.provideService(HttpClient.HttpClient, httpClient),
     );
@@ -356,9 +380,8 @@ const make = Effect.gen(function* () {
               left += 1;
               continue;
             }
-            yield* changePending((entries) =>
-              entries.filter((kept) => kept.proofKeyThumbprint !== entry.proofKeyThumbprint),
-            );
+            // Only the entry sent: a later revoke queued meanwhile is kept.
+            yield* changePending((entries) => withoutEntry(entries, entry));
           }
           if (pending.length > left) {
             yield* Effect.logInfo(
@@ -390,7 +413,9 @@ const make = Effect.gen(function* () {
         proofKeyThumbprint,
         requestedAt: DateTime.formatIso(yield* DateTime.now),
       };
-      const result = yield* removeOnce(entry);
+      // The first send carries no cutoff: the relay removes the phone as it is
+      // now. Only a replay from the outbox asks whether it signed in since.
+      const result = yield* removeOnce({ proofKeyThumbprint });
       if (result === "removed") return "removed" as const;
       if (result !== "failed") return "none" as const;
       yield* changePending((entries) => withEntry(entries, entry)).pipe(
@@ -449,7 +474,7 @@ export const layer = Layer.effect(ConnectPhoneRevocation, make);
  * needs only this home's relay link and the environment's id.
  */
 export const removeClientKeyAtRelay = Effect.fn("environment.cloud.removeClientKeyAtRelay")(
-  function* (removal: PendingPhoneRemoval, environmentId: EnvironmentId) {
+  function* (removal: PhoneRemovalRequest, environmentId: EnvironmentId) {
     // A store that cannot be read now fails, below: only a confirmed unlink is "not-linked".
     const connection = yield* readRelayConnectionStrictly;
     if (connection === null) {
@@ -464,9 +489,14 @@ export const removeClientKeyAtRelay = Effect.fn("environment.cloud.removeClientK
         params: { environmentId },
         payload: {
           proofKeyThumbprint: removal.proofKeyThumbprint,
-          // A retry is the same operation; the relay removes only sign-ins before it.
-          requestedAt: removal.requestedAt,
-          operationId: `${removal.proofKeyThumbprint}@${removal.requestedAt}`,
+          // A replay is the same operation; the relay leaves a sign-in made
+          // well after the cutoff alone.
+          ...(removal.requestedAt === undefined
+            ? {}
+            : {
+                requestedAt: removal.requestedAt,
+                operationId: `${removal.proofKeyThumbprint}@${removal.requestedAt}`,
+              }),
         },
       })
       .pipe(Effect.timeout(RELAY_REQUEST_TIMEOUT));

@@ -135,7 +135,8 @@ export class PhoneRemovals extends Context.Service<
       input: PhoneRequestSelector,
     ) => Effect.Effect<void, PhoneRemovalPersistenceError>;
     /**
-     * The Clerk session a phone's DPoP key was last exchanged for, or null:
+     * The Clerk session a phone's DPoP key was last exchanged for, or null
+     * (also for a key no phone holds):
      * a removal replayed from a Mac checks it was not a later sign-in (1690).
      */
     readonly findClientKeySession: (input: {
@@ -500,11 +501,12 @@ export const make = Effect.gen(function* () {
     }),
     findClientKeySession: Effect.fn("relay.phone_removals.find_client_key_session")(
       function* (input) {
-        const [key] = yield* findKeys({
+        // A phone's only, as `remove` with `onlyPhones`: a browser's key is no phone.
+        const key = (yield* findKeys({
           userId: input.userId,
           deviceIds: [],
           proofKeyThumbprints: [input.proofKeyThumbprint],
-        });
+        })).find((row) => row.clientId === RelayMobileClientId);
         return key?.clerkSessionId ?? null;
       },
     ),

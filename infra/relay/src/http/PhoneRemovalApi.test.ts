@@ -52,6 +52,7 @@ import {
 } from "../persistence/schema.ts";
 import { layerSqliteRelayDb } from "../testing/sqliteD1.ts";
 import * as RelayHttpApi from "./Api.ts";
+import { REPLAY_CLOCK_SKEW_MS } from "./PhoneRemovalApi.ts";
 
 vi.mock("@clerk/backend", () => ({
   createClerkClient: vi.fn(),
@@ -692,8 +693,8 @@ describe("phone removal over HTTP", () => {
         expect(relay.revokedSessions).toEqual(["sess_phone"]);
         expect(relay.notified).toHaveLength(1);
 
-        // The phone signs in again, then the Mac's retry arrives.
-        relay.sessionCreatedAt.set("sess_fresh", now + 60_000);
+        // The phone signs in again well after the revoke, then the Mac's retry arrives.
+        relay.sessionCreatedAt.set("sess_fresh", now + REPLAY_CLOCK_SKEW_MS + 60_000);
         const fresh = { sid: "sess_fresh", key: "key-phone" };
         const freshToken = yield* relay.accessToken(fresh);
         expect((yield* relay.connect({ ...fresh, token: freshToken })).status).toBe(200);
@@ -715,6 +716,73 @@ describe("phone removal over HTTP", () => {
           }),
         ).toEqual({ status: 200, body: { removed: true } });
         expect(relay.revokedSessions).toEqual(["sess_phone", "sess_fresh"]);
+      }),
+    ),
+  );
+
+  it.live("removes the phone when the Mac's clock is behind Clerk's", () =>
+    withClerk(
+      Effect.gen(function* () {
+        const relay = yield* makeRelay;
+        const now = yield* Clock.currentTimeMillis;
+        // The phone signed in at Clerk's `now`; the Mac's clock is 30 s behind.
+        relay.sessionCreatedAt.set("sess_phone", now);
+        const phone = { sid: "sess_phone", key: "key-phone" };
+        const token = yield* relay.accessToken(phone);
+        expect((yield* relay.connect({ ...phone, token })).status).toBe(200);
+        const macNow = DateTime.formatIso(DateTime.makeUnsafe(now - 30_000));
+
+        // A replay whose cutoff is inside the skew allowance still removes it.
+        expect(
+          yield* relay.serverRequest("POST", "/v1/environments/env-mac/client-keys/remove", {
+            proofKeyThumbprint: "key-phone",
+            requestedAt: macNow,
+            operationId: `key-phone@${macNow}`,
+          }),
+        ).toEqual({ status: 200, body: { removed: true } });
+        expect(relay.revokedSessions).toEqual(["sess_phone"]);
+        expect(yield* relay.connect({ ...phone, token })).toMatchObject({
+          status: 401,
+          body: removedError,
+        });
+      }),
+    ),
+  );
+
+  it.live("a Mac's first send carries no cutoff and removes the phone whatever its clock", () =>
+    withClerk(
+      Effect.gen(function* () {
+        const relay = yield* makeRelay;
+        const now = yield* Clock.currentTimeMillis;
+        relay.sessionCreatedAt.set("sess_phone", now + REPLAY_CLOCK_SKEW_MS + 60_000);
+        const phone = { sid: "sess_phone", key: "key-phone" };
+        const token = yield* relay.accessToken(phone);
+        expect((yield* relay.connect({ ...phone, token })).status).toBe(200);
+        expect(
+          yield* relay.serverRequest("POST", "/v1/environments/env-mac/client-keys/remove", {
+            proofKeyThumbprint: "key-phone",
+          }),
+        ).toEqual({ status: 200, body: { removed: true } });
+        expect(relay.revokedSessions).toEqual(["sess_phone"]);
+      }),
+    ),
+  );
+
+  it.live("a replay never reads a browser's session as a phone's later sign-in", () =>
+    withClerk(
+      Effect.gen(function* () {
+        const relay = yield* makeRelay;
+        const now = yield* Clock.currentTimeMillis;
+        relay.sessionCreatedAt.set("sess_web", now + REPLAY_CLOCK_SKEW_MS + 60_000);
+        const requestedAt = DateTime.formatIso(DateTime.makeUnsafe(now));
+        yield* relay.accessToken({ sid: "sess_web", key: "key-web", clientId: "studio-web" });
+        expect(
+          yield* relay.serverRequest("POST", "/v1/environments/env-mac/client-keys/remove", {
+            proofKeyThumbprint: "key-web",
+            requestedAt,
+            operationId: `key-web@${requestedAt}`,
+          }),
+        ).toEqual({ status: 200, body: { removed: false } });
       }),
     ),
   );
