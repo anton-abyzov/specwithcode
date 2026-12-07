@@ -25,6 +25,8 @@ public enum VoiceMethod {
 /// Why GPT-Live cannot run a turn now. Each one falls back to built-in voice.
 public enum LiveUnavailable: String, Error, Codable, Hashable, Sendable {
   case notSetUp
+  case phoneUnreachable
+  case phoneIncompatible
   case unreachable
   case spendLimit
   case sessionLimit
