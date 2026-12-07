@@ -39,6 +39,9 @@ import SWCWire
     var released: [LiveUnavailable?] = []
     var openError: Error?
     var readyCalls = 0
+    /// Holds the locked route like a cold wake still loading Persi's machine.
+    var holdReady = false
+    var waiting: CheckedContinuation<Void, Never>?
     let full = FakeVoiceRpc()
     let voice = FakeVoiceRpc()
   }
@@ -50,7 +53,11 @@ import SWCWire
         isLocked: { world.locked },
         full: { world.hasPersi ? world.full : nil },
         lockedEnabled: { world.enabled },
-        lockedReady: { world.readyCalls += 1; return world.hasLogin ? world.voice : nil },
+        lockedReady: {
+          world.readyCalls += 1
+          if world.holdReady { await withCheckedContinuation { world.waiting = $0 } }
+          return world.hasLogin ? world.voice : nil
+        },
         lockedEnded: { world.released.append($0) }
       ),
       selectedVoice: { world.voiceId },
@@ -174,5 +181,77 @@ import SWCWire
     let (relay, world) = make()
     world.hasPersi = false
     #expect(failed(await relay.handle(.start(UUID(), locale: "en_US"))) == .unreachable)
+  }
+
+  /// Starts a locked session whose route is still loading; returns once it waits.
+  func coldStart(_ relay: WatchLiveRelay, _ world: World, _ id: UUID) async -> Task<WatchLiveAnswer, Never> {
+    world.locked = true
+    world.holdReady = true
+    let start = Task { await relay.handle(.start(id, locale: "en_US")) }
+    for _ in 0..<2_000 where world.waiting == nil { await Task.yield() }
+    #expect(world.waiting != nil)
+    return start
+  }
+
+  func loaded(_ world: World) {
+    world.waiting?.resume()
+    world.waiting = nil
+  }
+
+  @Test func aSecondStartDuringAColdWakeIsRefusedAndOnlyOneSessionOpens() async {
+    let (relay, world) = make()
+    let first = await coldStart(relay, world, UUID())
+    #expect(relay.isActive, "Reserved before the wait")
+    #expect(failed(await relay.handle(.start(UUID(), locale: "en_US"))) == .unreachable)
+    #expect(world.readyCalls == 1, "The second start never asks for a route")
+    loaded(world)
+    #expect(started(await first.value) == "live-voice")
+    #expect(world.opened.map(\.login) == ["voice"])
+  }
+
+  @Test func theWatchEndingDuringAColdWakeOpensNothing() async {
+    let (relay, world) = make()
+    let id = UUID()
+    let start = await coldStart(relay, world, id)
+    _ = await relay.handle(.end(id))
+    loaded(world)
+    #expect(failed(await start.value) == .unreachable)
+    #expect(world.opened.isEmpty && world.released.isEmpty, "No call was made, so nothing to let go")
+    #expect(!relay.isActive)
+    world.holdReady = false
+    #expect(started(await relay.handle(.start(UUID(), locale: "en_US"))) == "live-voice", "A fresh start works")
+  }
+
+  @Test func iOSSuspendingDuringAColdWakeOpensNothingAndSaysSo() async {
+    let (relay, world) = make()
+    let id = UUID()
+    let start = await coldStart(relay, world, id)
+    relay.suspend()
+    loaded(world)
+    #expect(failed(await start.value) == .phoneSuspended)
+    #expect(world.opened.isEmpty)
+    #expect(failed(await relay.handle(.exchange(id, []))) == .unreachable, "Said once, on the start")
+  }
+
+  @Test func turningTalkWhileLockedOffDuringAColdWakeDropsTheStaleRoute() async {
+    let (relay, world) = make()
+    let start = await coldStart(relay, world, UUID())
+    world.enabled = false
+    loaded(world)
+    #expect(failed(await start.value) == .lockedDisabled)
+    #expect(world.opened.isEmpty)
+    #expect(!relay.isActive)
+  }
+
+  @Test func turningTalkWhileLockedOffEndsALockedSession() async {
+    let (relay, world) = make()
+    world.locked = true
+    let id = UUID()
+    _ = await relay.handle(.start(id, locale: "en_US"))
+    world.enabled = false
+    #expect(failed(await relay.handle(.exchange(id, [.interrupt]))) == .lockedDisabled)
+    #expect(world.opened[0].sent == [.close], "Nothing more goes over the voice login")
+    #expect(world.released.count == 1)
+    #expect(!relay.isActive)
   }
 }

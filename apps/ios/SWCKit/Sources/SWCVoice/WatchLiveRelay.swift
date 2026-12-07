@@ -51,6 +51,8 @@ public final class WatchLiveRelay {
   private var quietUntil = ContinuousClock.now
   /// The session iOS suspended, reported once on its next exchange.
   private var suspended: UUID?
+  /// The session waiting for its route, reserved so nothing else starts.
+  private var starting: UUID?
 
   public init(routes: Routes, selectedVoice: @escaping () -> String?, makeChannel: @escaping (any VoiceRpc) -> any LiveRelayChannel = { RpcLiveRelayChannel(rpc: $0) }) {
     self.selectedVoice = selectedVoice
@@ -61,8 +63,12 @@ public final class WatchLiveRelay {
   public func handle(_ packet: WatchLivePacket) async -> WatchLiveAnswer {
     switch packet {
     case let .start(id, locale):
-      guard active == nil else { return .failed(.unreachable) }
+      // One session at a time, reserved before any wait, so a second start,
+      // an end or iOS suspending during a cold wake never opens a stray one.
+      guard active == nil, starting == nil else { return .failed(.unreachable) }
       suspended = nil
+      starting = id
+      defer { if starting == id { starting = nil } }
       let locked = routes.isLocked()
       let rpc: any VoiceRpc
       if locked {
@@ -70,12 +76,22 @@ public final class WatchLiveRelay {
         guard routes.lockedEnabled() else { return .failed(.lockedDisabled) }
         // A cold wake may still be loading Persi's machine; wait briefly for
         // the saved login's route, never for the full session (1702 T-08).
-        guard let voice = await routes.lockedReady() else { return .failed(.needsUnlock) }
+        // Getting the route makes no call, so an abandoned start holds nothing.
+        let voice = await routes.lockedReady()
+        // Ended or suspended while waiting: nothing opens.
+        guard starting == id else {
+          if suspended == id { suspended = nil; return .failed(.phoneSuspended) }
+          return .failed(.unreachable)
+        }
+        // Turned off while waiting: the stale route is not used.
+        guard routes.lockedEnabled() else { return .failed(.lockedDisabled) }
+        guard let voice else { return .failed(.needsUnlock) }
         rpc = voice
       } else {
         guard let full = routes.full() else { return .failed(.unreachable) }
         rpc = full
       }
+      starting = nil
       let relay = makeChannel(rpc)
       active = id
       activeIsLocked = locked
@@ -107,6 +123,8 @@ public final class WatchLiveRelay {
       // Opened on the full session and now locked: never carried over to
       // the voice-only login. It ends; the watch may start a fresh one.
       if !activeIsLocked, routes.isLocked() { end(); return .failed(.needsUnlock) }
+      // Talk while locked turned off during a locked session: it ends now.
+      if activeIsLocked, !routes.lockedEnabled() { end(); return .failed(.lockedDisabled) }
       armExpiry(.seconds(8))
       for message in messages {
         if case .interrupt = message {
@@ -126,16 +144,22 @@ public final class WatchLiveRelay {
       return .messages(batch)
     case let .end(id):
       if active == id { end() }
+      if starting == id { starting = nil }
       return .messages([])
     }
   }
 
-  public var isActive: Bool { active != nil }
+  public var isActive: Bool { active != nil || starting != nil }
 
   /// iOS is taking the iPhone's background time back: end the session
   /// cleanly and tell the watch on its next exchange (1702 T-08). Never
   /// extends background time.
   public func suspend() {
+    if let id = starting {
+      starting = nil
+      suspended = id
+      return
+    }
     guard let id = active else { return }
     end()
     suspended = id
@@ -160,6 +184,7 @@ public final class WatchLiveRelay {
   }
 
   public func end() {
+    starting = nil
     expiry?.cancel()
     expiry = nil
     let wasActive = active != nil

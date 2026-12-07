@@ -34,6 +34,9 @@ final class WatchLink: NSObject {
     bridge.voices = { VoiceSettings.shared.watchVoices }
     bridge.chooseVoice = { VoiceSettings.shared.liveVoiceId = $0 }
     bridge.refreshVoices = { [weak model] in
+      // The voice list comes over the full session, so never while locked:
+      // the watch keeps the last list and the chosen voice (1702 T-08).
+      guard !VoiceTalk.shared.isLocked() else { return }
       guard let model, let seat = model.aide, let engine = model.engine as? LiveEngine else { return }
       await VoiceSettings.shared.refresh(from: RpcVoiceStatusSource(rpc: engine.voiceRpc(seat.ref.environmentId)))
     }
