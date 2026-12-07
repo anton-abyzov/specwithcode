@@ -33,7 +33,10 @@ export const CLAUDE_DISABLE_ADVISOR_ENV = "CLAUDE_CODE_DISABLE_ADVISOR_TOOL";
  * outcome for the next process, and the route a `model` value took (null for
  * `disable`). Past `contextLimit` tokens the thread uses the studio-code
  * advisor instead, so Claude's own is switched off; it comes back under half
- * the limit. An unknown size keeps the previous route.
+ * the limit. An unknown size keeps the previous route. When `preserveWarmRoute`
+ * is true and a previous route exists, the session keeps that route until its
+ * prompt cache goes cold so flipping the `advisor` tool does not bust a warm
+ * cache mid-session.
  */
 export function resolveClaudeSessionAdvisor(input: {
   readonly claudeAdvisor:
@@ -42,6 +45,7 @@ export function resolveClaudeSessionAdvisor(input: {
     | undefined;
   readonly contextTokens: number | null | undefined;
   readonly previousRoute: AdvisorRoute | null | undefined;
+  readonly preserveWarmRoute?: boolean;
 }): {
   readonly outcome: ClaudeSessionAdvisorOutcome | undefined;
   readonly route: AdvisorRoute | null;
@@ -49,11 +53,14 @@ export function resolveClaudeSessionAdvisor(input: {
   const advisor = input.claudeAdvisor;
   if (advisor === undefined) return { outcome: undefined, route: null };
   if (advisor.kind === "disable") return { outcome: { kind: "disable" }, route: null };
-  const route = advisorRouteForContext({
-    contextTokens: input.contextTokens,
-    limit: advisor.contextLimit,
-    previous: input.previousRoute,
-  });
+  const route =
+    input.preserveWarmRoute === true && input.previousRoute != null
+      ? input.previousRoute
+      : advisorRouteForContext({
+          contextTokens: input.contextTokens,
+          limit: advisor.contextLimit,
+          previous: input.previousRoute,
+        });
   return {
     outcome: route === "built-in" ? { kind: "model", model: advisor.model } : { kind: "disable" },
     route,
