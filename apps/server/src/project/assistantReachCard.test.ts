@@ -89,6 +89,17 @@ describe("reachAnswerSwitchChanges", () => {
       { projectId: "off-turned-on", assistantAccess: true },
     ]);
   });
+
+  it("keeps a project off that was switched off after the card opened it ticked", () => {
+    // Marked shared or work while the card was open: accepting the card's
+    // default tick does not turn it back on (1687 AC-04, AC-07).
+    const changes = reachAnswerSwitchChanges({
+      listed: [{ id: "shared-since", title: "A", ticked: true }],
+      selectedIds: new Set(["shared-since"]),
+      accessOf: () => false,
+    });
+    expect(changes).toEqual([]);
+  });
 });
 
 describe("reachSelectedIds", () => {

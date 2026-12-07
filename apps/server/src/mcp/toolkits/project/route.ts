@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import { turnStartedNarrow } from "../../../project/narrowTurns.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 import {
@@ -131,7 +132,12 @@ const reachesAllProjects = Effect.fn("mcp.route.reachesAllProjects")(function* (
   const driver = providers.find(
     (provider) => provider.instanceId === caller.providerInstanceId,
   )?.driver;
-  return conversationIsNarrow({ project: assistant, thread: caller, driver });
+  // The live setting is not enough: a turn that started before narrow mode
+  // was turned on keeps its shell until it ends.
+  return (
+    conversationIsNarrow({ project: assistant, thread: caller, driver }) &&
+    turnStartedNarrow(caller.id, caller.activeRunId)
+  );
 });
 
 interface Evaluated {
