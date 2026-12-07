@@ -1,5 +1,5 @@
 import * as HandoffMode from "../handoff/HandoffMode.ts";
-import { noteTurnPolicy } from "../project/narrowTurns.ts";
+import { isProviderContinuationMessage, noteTurnPolicy } from "../project/narrowTurns.ts";
 import {
   childContinuationContext,
   childContinuationPointer,
@@ -1944,20 +1944,33 @@ export const layer: Layer.Layer<
       // Marked narrow only once the provider accepted the turn under the
       // no-shell policy: a Claude process from before is then replaced, or the
       // start was refused while its background work runs (1687 AC-06).
-      const runStartedNarrow = resolvedRuntimePolicy.noShell !== undefined;
-      const noteStarted = <A, E, R>(started: Effect.Effect<A, E, R>) =>
+      // A provider continuation (a background result waking the live query)
+      // keeps the process it drains, whatever policy it started with, so it
+      // never counts as narrow.
+      const noteStarted = <A, E, R>(
+        turnInput: Parameters<ProviderAdapterV2SessionRuntime["startTurn"]>[0],
+        started: Effect.Effect<A, E, R>,
+      ) =>
         started.pipe(
           Effect.tap(() =>
-            Effect.sync(() => noteTurnPolicy(projection.thread.id, run.id, runStartedNarrow)),
+            Effect.sync(() =>
+              noteTurnPolicy(
+                projection.thread.id,
+                run.id,
+                resolvedRuntimePolicy.noShell !== undefined &&
+                  !isProviderContinuationMessage(turnInput.message),
+              ),
+            ),
           ),
         );
       const markedSession: ProviderAdapterV2SessionRuntime = {
         ...deliverySession,
-        startTurn: (turnInput) => noteStarted(deliverySession.startTurn(turnInput)),
+        startTurn: (turnInput) => noteStarted(turnInput, deliverySession.startTurn(turnInput)),
         ...(deliverySession.compactThread === undefined
           ? {}
           : {
-              compactThread: (turnInput) => noteStarted(deliverySession.compactThread!(turnInput)),
+              compactThread: (turnInput) =>
+                noteStarted(turnInput, deliverySession.compactThread!(turnInput)),
             }),
       };
       yield* runExecution.startRootRun({

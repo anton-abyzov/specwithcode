@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { clearNarrowTurns, noteTurnPolicy, turnStartedNarrow } from "./narrowTurns.ts";
+import {
+  clearNarrowTurns,
+  isProviderContinuationMessage,
+  noteTurnPolicy,
+  turnStartedNarrow,
+} from "./narrowTurns.ts";
 
 describe("narrowTurns (1687 AC-06)", () => {
   beforeEach(() => clearNarrowTurns());
@@ -20,5 +25,15 @@ describe("narrowTurns (1687 AC-06)", () => {
     expect(turnStartedNarrow("thread-a", "run-1")).toBe(false);
     noteTurnPolicy("thread-a", "run-1", true);
     expect(turnStartedNarrow("thread-a", "run-1")).toBe(true);
+  });
+
+  it("treats a provider wake as a continuation and a person's message as a new turn", () => {
+    expect(isProviderContinuationMessage({ createdBy: "agent", creationSource: "provider" })).toBe(
+      true,
+    );
+    expect(isProviderContinuationMessage({ createdBy: "user", creationSource: "web" })).toBe(false);
+    expect(isProviderContinuationMessage({ createdBy: "agent", creationSource: "mcp" })).toBe(
+      false,
+    );
   });
 });

@@ -29,6 +29,18 @@ export function turnStartedNarrow(threadId: string, runId: string | null | undef
   return narrowRuns.get(key(threadId, runId)) === true;
 }
 
+/**
+ * A turn that drains output a live provider process already produced (a
+ * background result waking it). It keeps that process and its policy, so it
+ * is never recorded as narrow.
+ */
+export function isProviderContinuationMessage(message: {
+  readonly createdBy: string;
+  readonly creationSource?: string | undefined;
+}): boolean {
+  return message.createdBy === "agent" && message.creationSource === "provider";
+}
+
 /** Tests only. */
 export function clearNarrowTurns(): void {
   narrowRuns.clear();
