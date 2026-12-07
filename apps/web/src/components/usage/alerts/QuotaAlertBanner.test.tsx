@@ -1,5 +1,7 @@
 import { quotaAlerts, visibleQuotaAlerts } from "@specweave-studio/shared/quotaAlerts";
+import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { create } from "react-test-renderer";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { QuotaAlertBanner, alertLabel, planLabel } from "./QuotaAlertBanner";
@@ -36,7 +38,7 @@ describe("QuotaAlertBanner", () => {
     const html = render(quotaAlerts([account("codex:a@x.dev", 9 * HOUR, 62)], [], now));
     expect(html).toContain("Codex Pro on m4: 62% of its weekly quota resets in 9 h");
     expect(html).toContain("See subscriptions");
-    expect(html).toContain('aria-label="Dismiss until the next reset"');
+    expect(html).toContain('aria-label="Hide until these reset"');
     expect(html).toContain('role="status"');
   });
 
@@ -82,7 +84,7 @@ describe("QuotaAlertBanner", () => {
       />,
     );
     expect(html).toContain("New worker threads use Codex Pro until");
-    expect(html).not.toContain("Dismiss until the next reset");
+    expect(html).not.toContain("Hide until these reset");
   });
 
   it("says a promised reset is expected and links its source", () => {
@@ -102,6 +104,12 @@ describe("QuotaAlertBanner", () => {
     expect(planLabel("Claude", "Claude Ultra Subscription")).toBe("Claude Ultra");
     expect(planLabel("Codex", "Pro")).toBe("Codex Pro");
     expect(planLabel("Claude", undefined)).toBe("Claude");
+    // 1697: an auth label is not a plan.
+    expect(planLabel("Grok Build", "Grok account")).toBe("Grok Build");
+    expect(planLabel("Grok Build", "Account")).toBe("Grok Build");
+    expect(planLabel("Claude", "Max")).toBe("Claude Max");
+    expect(planLabel("GitHub Copilot Enterprise", undefined)).toBe("GitHub Copilot Enterprise");
+    expect(planLabel("Codex", "Pro subscription")).toBe("Codex Pro");
   });
 
   it("shows the two soonest and counts the rest", () => {
@@ -118,6 +126,67 @@ describe("QuotaAlertBanner", () => {
     expect(html.indexOf("80%")).toBeLessThan(html.indexOf("62%"));
     expect(html).not.toContain("45%");
     expect(html).toContain("and 1 more subscription");
+  });
+
+  it("hides every line, the counted ones too, with one click (1697)", () => {
+    const alerts = quotaAlerts(
+      [
+        account("codex:a@x.dev", 9 * HOUR, 62),
+        account("codex:b@x.dev", 3 * HOUR, 80),
+        account("codex:c@x.dev", 20 * HOUR, 45),
+      ],
+      [],
+      now,
+    );
+    let dismissed: readonly unknown[] = [];
+    let tree: ReturnType<typeof create> | undefined;
+    act(() => {
+      tree = create(
+        <QuotaAlertBanner
+          alerts={alerts}
+          labelOf={() => "Codex Pro"}
+          now={now}
+          onOpen={() => undefined}
+          onDismiss={(all) => {
+            dismissed = all;
+          }}
+        />,
+      );
+    });
+    const button = tree!.root.findByProps({ "data-quota-alert-dismiss": "" });
+    expect(button.props.title).toBe("Hide until these reset");
+    act(() => button.props.onClick());
+    expect(dismissed).toHaveLength(3);
+    const saved = Object.fromEntries(alerts.map((alert) => [alert.key, alert.periodEnd]));
+    expect(visibleQuotaAlerts(alerts, saved)).toEqual([]);
+  });
+
+  it("says a spent limit and when it is back (1697)", () => {
+    const html = render(
+      quotaAlerts(
+        [
+          {
+            ...account("claudeAgent:a@x.dev", 5 * 24 * HOUR, 28),
+            driver: "claudeAgent",
+            windows: [
+              {
+                id: "seven_day_fable",
+                title: "Fable weekly",
+                leftPercent: 0,
+                spent: true,
+                resetsAt: now + 5 * 24 * HOUR,
+                long: true,
+                scoped: true,
+              },
+            ],
+          },
+        ],
+        [],
+        now,
+      ),
+    );
+    expect(html).toContain("Codex Pro on m4: Fable weekly limit used up, back in 5 days");
+    expect(html).not.toContain("Use it for new worker threads");
   });
 
   it("renders nothing with no alert, or once every alert is dismissed for its period", () => {
@@ -189,7 +258,10 @@ describe("alertLabel (1571)", () => {
       iconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/github-copilot-cli.svg",
       limits: { windows: [] },
     } as unknown as Parameters<typeof alertLabel>[0];
-    expect(alertLabel(account, alert)).toBe("GitHub Copilot");
+    expect(alertLabel(account, alert)).toBe("GitHub Copilot Enterprise");
+    expect(alertLabel({ ...account!, displayName: "Work agent" } as typeof account, alert)).toBe(
+      "GitHub Copilot",
+    );
     expect(alertLabel(undefined, alert)).toBe("Registry agent");
     expect(alertLabel(undefined, { driver: "codex" } as typeof alert)).toBe("Codex");
   });

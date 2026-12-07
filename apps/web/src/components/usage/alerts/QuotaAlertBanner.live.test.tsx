@@ -256,6 +256,116 @@ describe("LiveQuotaAlerts wiring", () => {
     expect(notifiedKeys).not.toContain("announcement|https://x.com/xai/status/1");
   });
 
+  it("warns for a Copilot account with no email, and does not notify a spent limit (1697)", () => {
+    const copilot = {
+      instanceId: ProviderInstanceId.make("acpRegistry_github_copilot_2"),
+      driver: "acpRegistry",
+      provider: "acpRegistry",
+      displayName: "GitHub Copilot Enterprise",
+      iconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/github-copilot-cli.svg",
+      enabled: true,
+      installed: true,
+      status: "ready",
+      auth: { status: "authenticated", login: "example-user" },
+      models: [{ slug: "gpt-6.2-sol", name: "gpt-6.2-sol", isCustom: false }],
+      usageLimits: {
+        status: "ok",
+        checkedAt: new Date(NOW).toISOString(),
+        subscriptionKey: `copilot:sha256:${"b".repeat(64)}`,
+        ordinaryUsageAllowed: true,
+        windows: [
+          {
+            id: "premium_interactions",
+            kind: "monthly",
+            label: "Premium requests",
+            usedPercent: 100,
+            resetsAt: new Date(NOW + 25 * 24 * HOUR).toISOString(),
+          },
+        ],
+      },
+    } as unknown as ServerProvider;
+    state.settings.modelLanes = {
+      routine: [{ instanceId: copilot.instanceId, model: "gpt-6.2-sol" }],
+      complex: [],
+    };
+    const text = mount([copilot]);
+    expect(text).toContain(
+      "GitHub Copilot Enterprise on m4: premium requests used up, back in 25 days; included models still run",
+    );
+    expect(state.notify).not.toHaveBeenCalled();
+    act(() => renderer!.unmount());
+    renderer = null;
+    // The plain instance on the same login: one subscription, one line.
+    const twin = {
+      ...copilot,
+      instanceId: ProviderInstanceId.make("acpRegistry_github_copilot"),
+      displayName: "GitHub Copilot",
+    } as unknown as ServerProvider;
+    const both = mount([copilot, twin]);
+    expect(both.split("premium requests used up")).toHaveLength(2);
+    expect(both).not.toContain("more subscription");
+    act(() => renderer!.unmount());
+    renderer = null;
+    // The same subscription on a machine that went offline first in the list: the online
+    // reading still speaks, named on its own machine.
+    const ENV_A = EnvironmentId.make("env-a-offline");
+    state.presentations = new Map<EnvironmentId, unknown>([
+      [
+        ENV_A,
+        {
+          entry: { target: { label: "a-box" } },
+          connection: { phase: "disconnected" },
+          serverConfig: { providers: [twin] },
+        },
+      ],
+      [
+        ENV_M4,
+        {
+          entry: { target: { label: "m4" } },
+          connection: { phase: "connected" },
+          serverConfig: { providers: [copilot] },
+        },
+      ],
+    ]);
+    act(() => {
+      renderer = create(<QuotaAlerts />);
+    });
+    expect(renderText(renderer!)).toContain("premium requests used up");
+    act(() => renderer!.unmount());
+    renderer = null;
+    // Both online: an older 99% read that sorts first gives way to the newer spent one.
+    const older = {
+      ...twin,
+      usageLimits: {
+        ...copilot.usageLimits,
+        checkedAt: new Date(NOW - HOUR).toISOString(),
+        windows: [{ ...copilot.usageLimits!.windows[0]!, usedPercent: 99 }],
+      },
+    } as unknown as ServerProvider;
+    state.presentations = new Map<EnvironmentId, unknown>([
+      [
+        ENV_A,
+        {
+          entry: { target: { label: "a-box" } },
+          connection: { phase: "connected" },
+          serverConfig: { providers: [older] },
+        },
+      ],
+      [
+        ENV_M4,
+        {
+          entry: { target: { label: "m4" } },
+          connection: { phase: "connected" },
+          serverConfig: { providers: [copilot] },
+        },
+      ],
+    ]);
+    act(() => {
+      renderer = create(<QuotaAlerts />);
+    });
+    expect(renderText(renderer!)).toContain("premium requests used up");
+  });
+
   it("suppresses a track-serving subscription when subscriptionTargets keeps its planned share low", () => {
     const claude = makeProvider(
       "claudeAgent",
