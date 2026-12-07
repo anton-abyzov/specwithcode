@@ -76,6 +76,10 @@ struct VoiceSearchRankingTests {
     #expect(byWork.threads.map(\.ref.threadId) == ["offline"])
     let byName = SearchResults(query: "the documentation project", projects: projects, threads: threads, now: now)
     #expect(byName.projects.map(\.title) == ["Docs site"])
+    // The desktop's examples: a short name needs fewer of a sentence's terms.
+    let named = [project(app, "specweave-umb"), project(recipes, "SpecWithCode app"), project(docs, "Football sim")]
+    #expect(SearchResults(query: "the football project where we did goal celebrations", projects: named, threads: [], now: now).projects.map(\.title) == ["Football sim"])
+    #expect(SearchResults(query: "fix login", projects: named, threads: [], now: now).projects.isEmpty)
   }
 
   @Test func exactTypedMatchesStayFirstAndInTheirOrder() {

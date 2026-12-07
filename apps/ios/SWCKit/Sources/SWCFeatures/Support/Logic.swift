@@ -106,18 +106,27 @@ nonisolated struct SearchResults: Equatable {
       self.projects = exactProjects
       return
     }
-    // A project named like the query, or one whose threads the query found.
-    let shown = Set(exactProjects.map(\.ref))
-    var related: [(project: ProjectSummary, rank: Int)] = []
-    for project in listed where !shown.contains(project.ref) {
-      let refs = Set([project.ref] + project.members.map(\.ref))
-      if let rank = ranked.firstIndex(where: { $0.projectRef.map(refs.contains) ?? false }) {
-        related.append((project, rank))
-      } else if !meaning.terms.isEmpty, meaning.matchedTerms(in: [project.title]) >= meaning.requiredMatches {
-        related.append((project, ranked.count))
-      }
+    // As the desktop finders: projects named like the query, then projects
+    // whose threads it found, in the order of their first found thread. A
+    // short name needs fewer of a long sentence's terms ("the football
+    // project where we did goal celebrations" finds "Football sim").
+    var shown = Set(exactProjects.map(\.ref))
+    let named = meaning.terms.isEmpty ? [] : listed.filter { project in
+      guard !shown.contains(project.ref) else { return false }
+      let nameTerms = MeaningSearch.terms(project.title).count
+      let needed = min(meaning.requiredMatches, max(1, (nameTerms + 1) / 2))
+      return meaning.matchedTerms(in: [project.title]) >= needed
     }
-    self.projects = exactProjects + related.enumerated().sorted { ($0.element.rank, $0.offset) < ($1.element.rank, $1.offset) }.map(\.element.project)
+    shown.formUnion(named.map(\.ref))
+    var related: [ProjectSummary] = []
+    for thread in ranked {
+      guard let ref = thread.projectRef,
+        let project = listed.first(where: { $0.ref == ref || $0.members.contains { $0.ref == ref } }),
+        !shown.contains(project.ref) else { continue }
+      shown.insert(project.ref)
+      related.append(project)
+    }
+    self.projects = exactProjects + named + related
   }
 
   var isEmpty: Bool { projects.isEmpty && threads.isEmpty }
