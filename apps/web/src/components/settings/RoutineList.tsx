@@ -14,6 +14,7 @@ import {
   type ScheduledTask,
   type ScheduledTaskId,
   resolveEnvironmentMachineKind,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import {
   isAtomCommandInterrupted,
@@ -321,7 +322,7 @@ export function RoutineList({
           environmentId: environment.environmentId,
           machineLabel: environment.label,
           task,
-          projectLabel: project?.title ?? "Unknown project",
+          projectLabel: project ? projectDisplayTitle(project, project.title) : "Unknown project",
           providerKey: instanceId,
           providerLabel: source.providerLabels.get(instanceId)?.label ?? instanceId,
           providerIdentity: source.providerLabels.get(instanceId),

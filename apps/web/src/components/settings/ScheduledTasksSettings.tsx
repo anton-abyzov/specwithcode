@@ -21,6 +21,7 @@ import {
   ProviderInstanceId,
   WS_METHODS,
   resolveEnvironmentMachineKind,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import {
   createEnvironmentRpcCommand,
@@ -712,7 +713,7 @@ function ScheduledTaskEditorDialog({
     if (unavailableProject) {
       reportFailure(
         "Choose another project",
-        `${unavailableProject.project.title}: ${ineligibleProjectLabel(unavailableProject.reason)}.`,
+        `${projectDisplayTitle(unavailableProject.project, unavailableProject.project.title)}: ${ineligibleProjectLabel(unavailableProject.reason)}.`,
       );
       return;
     }
@@ -923,13 +924,22 @@ function ScheduledTaskEditorDialog({
                 >
                   <SelectTrigger size="sm" id="scheduled-task-project">
                     <SelectValue placeholder={tx("Select a project")}>
-                      {selectedProject?.title ?? unavailableProject?.project.title}
+                      {selectedProject
+                        ? projectDisplayTitle(selectedProject, selectedProject.title)
+                        : unavailableProject &&
+                          projectDisplayTitle(
+                            unavailableProject.project,
+                            unavailableProject.project.title,
+                          )}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
                     {unavailableProject ? (
                       <SelectItem value={unavailableProject.project.id} disabled>
-                        {unavailableProject.project.title}
+                        {projectDisplayTitle(
+                          unavailableProject.project,
+                          unavailableProject.project.title,
+                        )}
                         <span className="ms-2 text-muted-foreground text-xs">
                           {ineligibleProjectLabel(unavailableProject.reason)}
                         </span>
@@ -937,7 +947,7 @@ function ScheduledTaskEditorDialog({
                     ) : null}
                     {projects.map((project) => (
                       <SelectItem key={project.id} value={project.id}>
-                        {project.title}
+                        {projectDisplayTitle(project, project.title)}
                         {isPersonalAssistantProject(project) ? (
                           <span className="ms-2 text-muted-foreground text-xs">
                             {tx(PERSONAL_ASSISTANT_LABEL)}

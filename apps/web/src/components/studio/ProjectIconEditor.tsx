@@ -6,6 +6,7 @@ import {
 import {
   AuthOrchestrationOperateScope,
   type ProjectIconOverride,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import { useMemo, useState, type ReactElement, type ReactNode } from "react";
 
@@ -154,7 +155,7 @@ export function useProjectIconEditor({
           {...(pickExternal ? { onPickExternal: () => pickExternal(folder) } : {})}
           onSelect={(path) => void save({ faviconPath: path, projectIcon: null })}
           open
-          projectName={project.title}
+          projectName={projectDisplayTitle(project, project.title)}
         />
       ) : null}
     </>
@@ -214,7 +215,7 @@ export function ProjectIconButton({
         <button
           type="button"
           className="project-icon-button"
-          aria-label={`Change the icon for ${project.title}`}
+          aria-label={`Change the icon for ${projectDisplayTitle(project, project.title)}`}
         >
           {icon}
         </button>,

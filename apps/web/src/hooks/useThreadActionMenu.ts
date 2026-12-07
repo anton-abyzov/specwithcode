@@ -26,6 +26,7 @@ import {
   type ContextMenuItem,
   type ScopedThreadRef,
   type ThreadId,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { useCallback, useMemo } from "react";
@@ -308,7 +309,10 @@ export function useThreadActionMenu(input: {
               logicalProjectKeyByPhysicalKey.get(derivePhysicalProjectKey(project)) ??
               deriveLogicalProjectKeyFromSettings(project, projectGroupingSettings);
             if (action === "open-project-window") {
-              void openProjectWindow({ projectKey, title: project.title });
+              void openProjectWindow({
+                projectKey,
+                title: projectDisplayTitle(project, project.title),
+              });
               return;
             }
             void router.navigate({

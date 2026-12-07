@@ -25,7 +25,6 @@ import {
   projectWorkerMachineOrder,
   PROJECT_GOAL_MAX_LENGTH,
   PROJECT_INSTRUCTIONS_MAX_LENGTH,
-  personalAssistantDisplayName,
   projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state/runtime";
@@ -200,10 +199,7 @@ export function ProjectWorkspaceSettings({
   }, [initialRow, initialTab, jumpToRow]);
   const limitScope = useMemo(() => ({ project: projectKey }), [projectKey]);
   const projectTitle = projectDisplayTitle(project);
-  const confirmationTitle =
-    project.workspaceSettings?.kind === "personal"
-      ? personalAssistantDisplayName(project.title)
-      : project.title;
+  const confirmationTitle = projectDisplayTitle(project, project.title);
   const [title, setTitle] = useState(projectTitle);
   const [titleEdited, setTitleEdited] = useState(false);
   const ownsName =

@@ -1,4 +1,4 @@
-"use client";
+("use client");
 
 import { ProjectCreationAction } from "./studio/ProjectCreationAction";
 import { NewProjectFolderDisclosure } from "./studio/NewProjectFolderDisclosure";
@@ -62,6 +62,7 @@ import {
   PERSONAL_ASSISTANT_LABEL,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   resolveEnvironmentMachineKind,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import { useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import * as Option from "effect/Option";
@@ -1187,7 +1188,10 @@ function OpenCommandPaletteDialog(props: {
     () =>
       projects
         .filter((project) => project.environmentId === newProjectEnvironmentId)
-        .map((project) => ({ workspaceRoot: project.workspaceRoot, title: project.title })),
+        .map((project) => ({
+          workspaceRoot: project.workspaceRoot,
+          title: projectDisplayTitle(project, project.title),
+        })),
     [projects, newProjectEnvironmentId],
   );
   const newProjectPlaces = useMemo(
@@ -1545,7 +1549,10 @@ function OpenCommandPaletteDialog(props: {
     [projects],
   );
   const projectTitleById = useMemo(
-    () => new Map<ProjectId, string>(projects.map((project) => [project.id, project.title])),
+    () =>
+      new Map<ProjectId, string>(
+        projects.map((project) => [project.id, projectDisplayTitle(project, project.title)]),
+      ),
     [projects],
   );
 
@@ -2374,7 +2381,7 @@ function OpenCommandPaletteDialog(props: {
                 disabled: item.disabled || !offered,
                 description: option.isConnected
                   ? assistant
-                    ? `Open ${assistant.title}`
+                    ? `Open ${projectDisplayTitle(assistant)}`
                     : offered
                       ? "Set up its assistant"
                       : "Personal assistant is turned off on this machine"
@@ -2724,7 +2731,7 @@ function OpenCommandPaletteDialog(props: {
       "topics",
     ],
     title: assistantDisplayTitle(
-      assistant.title,
+      projectDisplayTitle(assistant),
       environmentLabelById.get(assistant.environmentId),
       environments.length,
     ),
@@ -3745,7 +3752,7 @@ function OpenCommandPaletteDialog(props: {
       ? projects.filter(isPersonalAssistantProject).map((project) => ({
           icon: project.projectIcon,
           label: assistantDisplayTitle(
-            project.title,
+            projectDisplayTitle(project),
             environmentLabelById.get(project.environmentId),
             environmentLabelById.size,
           ),
@@ -4454,7 +4461,10 @@ function OpenCommandPaletteDialog(props: {
     () =>
       projects
         .filter((project) => project.environmentId === browseEnvironmentId)
-        .map((project) => ({ workspaceRoot: project.workspaceRoot, title: project.title })),
+        .map((project) => ({
+          workspaceRoot: project.workspaceRoot,
+          title: projectDisplayTitle(project, project.title),
+        })),
     [projects, browseEnvironmentId],
   );
   const addFolderProjectsFolder = browseEnvironment?.serverConfig?.suggestedProjectsRoot ?? null;

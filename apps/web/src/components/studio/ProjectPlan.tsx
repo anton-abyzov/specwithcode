@@ -6,6 +6,7 @@ import {
   type ProjectPlanSnapshot,
   type ProjectPlanTask,
   type ThreadId,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
 import {
@@ -218,7 +219,7 @@ export function ProjectPlan({
         <div className="project-surface project-plan-dialog">
           <div className="project-plan-heading">
             <div>
-              <p className="project-eyebrow">{project.title}</p>
+              <p className="project-eyebrow">{projectDisplayTitle(project, project.title)}</p>
               <DialogTitle>Project plan</DialogTitle>
               <DialogDescription>
                 Optional shared spec, assignments, and verification evidence. Chat and delegation

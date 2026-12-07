@@ -129,18 +129,20 @@ export function personalAssistantDisplayName(title: string): string {
   return title === "Percy" || title === "Persy" ? DEFAULT_PERSONAL_ASSISTANT_NAME : title;
 }
 
-/** Show the logical name of a linked project, with the display alias limited to personal projects. */
-export function projectDisplayTitle(project: {
-  readonly title: string;
-  readonly workspaceSettings?:
-    | {
-        readonly kind?: string | undefined;
-        readonly logicalProject?: Pick<LogicalProject, "title"> | null | undefined;
-      }
-    | null
-    | undefined;
-}): string {
-  const title = logicalProjectTitle(project);
+/** Show a project title with the display alias limited to personal projects. */
+export function projectDisplayTitle(
+  project: {
+    readonly title: string;
+    readonly workspaceSettings?:
+      | {
+          readonly kind?: string | undefined;
+          readonly logicalProject?: Pick<LogicalProject, "title"> | null | undefined;
+        }
+      | null
+      | undefined;
+  },
+  title = logicalProjectTitle(project),
+): string {
   return project.workspaceSettings?.kind === "personal"
     ? personalAssistantDisplayName(title)
     : title;

@@ -7,6 +7,7 @@ import {
   AuthSettingsWriteScope,
   AuthProvidersManageScope,
   AuthOrchestrationReadScope,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { useAtomValue } from "@effect/atom-react";
@@ -549,7 +550,11 @@ export function EnvironmentProviderSettings({
   const projects = projectPickerMembers(
     useProjects().filter((project) => project.environmentId === environmentId),
     () => scratchRoot,
-  );
+  ).map((project) => ({
+    id: project.id,
+    workspaceRoot: project.workspaceRoot,
+    title: projectDisplayTitle(project, project.title),
+  }));
   const refreshServerProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
