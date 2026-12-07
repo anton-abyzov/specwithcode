@@ -449,6 +449,37 @@ describe("ConnectPhoneRevocation relay calls", () => {
     }).pipe(Effect.provide(harness.layer));
   });
 
+  it.effect("a direct removal drops the earlier queued one, so it never replays later", () => {
+    let relayUp = false;
+    const sent: Array<unknown> = [];
+    const harness = makeHarness({
+      respond: (request) => {
+        if (!relayUp) return new Response("down", { status: 503 });
+        sent.push(
+          JSON.parse(new TextDecoder().decode((request.body as { body: Uint8Array }).body)),
+        );
+        return Response.json({ removed: true });
+      },
+    });
+    return Effect.gen(function* () {
+      const revocation = yield* ConnectPhoneRevocation.ConnectPhoneRevocation;
+      // T0: the relay is down, the removal is queued.
+      expect(yield* revocation.removeAtRelay("phone-key-1")).toBe("pending");
+      expect(harness.values.has(ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET)).toBe(true);
+      // T0 + 30 s: the relay is back and a second revoke removes the phone directly.
+      yield* TestClock.adjust("30 seconds");
+      relayUp = true;
+      expect(yield* revocation.removeAtRelay("phone-key-1")).toBe("removed");
+      // The T0 entry it fulfilled is gone.
+      expect(harness.values.has(ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET)).toBe(false);
+      // T0 + 60 s: the phone signs in again; a retry runs and sends nothing.
+      yield* TestClock.adjust("30 seconds");
+      expect(yield* revocation.retryPendingRemovals()).toBe(0);
+      yield* TestClock.adjust("10 minutes");
+      expect(sent).toEqual([{ proofKeyThumbprint: "phone-key-1" }]);
+    }).pipe(Effect.provide(harness.layer), Effect.scoped);
+  });
+
   it.effect("a revoke queued while an older one is in flight is never dropped with it", () => {
     const T1 = "1970-01-01T00:00:00.000Z";
     const T3 = "1970-01-01T00:10:00.000Z";

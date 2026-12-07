@@ -23,6 +23,7 @@ import { FetchHttpClient, type HttpClient } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import {
+  forgetFulfilledPhoneRemovals,
   keepPendingPhoneRemoval,
   removeClientKeyAtRelay,
 } from "../cloud/ConnectPhoneRevocation.ts";
@@ -428,6 +429,19 @@ const sessionRevokeCommand = Command.make("revoke", {
           // The relay missed it: kept here for the service to send at its next start.
           // Not while a service has started meanwhile: it owns the outbox then, and
           // the owner is told to remove the phone again instead (1690).
+          // Removed now: earlier revokes of this phone still queued are fulfilled and
+          // dropped, so none replays after it signs in again. Again only with no service.
+          if (atRelay === "removed" && removal !== null) {
+            yield* refuseWhileServiceRuns({
+              dbPath: config.dbPath,
+              serverRuntimeStatePath: config.serverRuntimeStatePath,
+            }).pipe(
+              Effect.andThen(
+                forgetFulfilledPhoneRemovals(removal.proofKeyThumbprint, removal.requestedAt),
+              ),
+              Effect.ignore,
+            );
+          }
           const accountWide =
             atRelay === "removed"
               ? "removed"
