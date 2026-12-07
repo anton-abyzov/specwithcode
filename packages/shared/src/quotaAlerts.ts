@@ -2,8 +2,9 @@
  * Use-it-or-lose-it alerts: quota that is about to be lost, as plain data.
  * Four things raise one: a window that resets soon with much of it unused, a
  * banked reset about to expire, a subscription renewing with quota unused,
- * and a window the provider reset early. Each alert names one period, so it
- * shows, notifies and is dismissed once per period.
+ * and a window the provider reset early. A fifth says a limit is used up and
+ * when it comes back. Each alert names one period, so it shows, notifies and
+ * is dismissed once per period.
  *
  * @module quotaAlerts
  */
@@ -39,7 +40,13 @@ export const EXPECTED_RESET_WINDOW_MS = 24 * HOUR;
 /** An early reset is news for this long. */
 export const EARLY_RESET_NOTICE_MS = 6 * HOUR;
 
-export type QuotaAlertKind = "window" | "bankedReset" | "renewal" | "earlyReset" | "expectedReset";
+export type QuotaAlertKind =
+  | "window"
+  | "bankedReset"
+  | "renewal"
+  | "earlyReset"
+  | "expectedReset"
+  | "spent";
 
 export interface QuotaAlertWindow {
   readonly id: string;
@@ -110,6 +117,8 @@ export interface QuotaAlertAccount {
     /** When the reading that holds this balance was taken; a balance is one per account. */
     readonly checkedAt?: number | null;
   } | null;
+  /** The provider keeps running ordinary turns with an account-wide window spent (Copilot's included models). */
+  readonly stillRuns?: boolean;
 }
 
 /** A period the provider ended before its announced time, from the reset ledger. */
@@ -157,6 +166,28 @@ export interface QuotaAlert {
   readonly count?: number;
   /** When the banked-reset balance was read. */
   readonly checkedAt?: number;
+  /** A spent limit on one model family, so other models still run. */
+  readonly scoped?: boolean;
+  /** A spent account-wide limit the provider still runs ordinary turns past. */
+  readonly stillRuns?: boolean;
+}
+
+/**
+ * The key an alert, a dismissal and a track priority go by: the account key
+ * where there is one, else the subscription the provider names
+ * (`<driver>:subscription:<subscriptionKey>`, the renewal key's form). Copilot
+ * reports a GitHub login and a subscription key but no email, and without this
+ * it could never warn. `limitAccountKey` itself stays as it is: history, the
+ * reset ledger and renewal days are saved under it.
+ */
+export function quotaAlertAccountKey(
+  driver: ServerProvider["driver"],
+  email: string | undefined,
+  limits: ServerProvider["usageLimits"] | undefined,
+): string | null {
+  const key = limitAccountKey(driver, email, limits);
+  if (key !== null) return key;
+  return limits?.subscriptionKey ? `${driver}:subscription:${limits.subscriptionKey}` : null;
 }
 
 /** `key` at `periodEnd`, for a list key. Not a period identity: see `coversQuotaAlertPeriod`. */
@@ -228,7 +259,7 @@ export function trackAccountPriorities(input: TrackAccountPriorityInput): Map<st
     const record = (selection: ModelSelection, rank: number) => {
       const provider = byInstance.get(selection.instanceId);
       if (provider === undefined || !canServeSubscriptionModel(provider, selection.model)) return;
-      const key = limitAccountKey(provider.driver, provider.auth.email, provider.usageLimits);
+      const key = quotaAlertAccountKey(provider.driver, provider.auth.email, provider.usageLimits);
       if (key === null) return;
       const previous = priorities.get(key);
       if (previous === undefined || rank < previous) {
@@ -380,6 +411,34 @@ export function quotaAlerts(
         ...(endsWithRenewal && renewsAt !== null ? { renewsAt } : {}),
       });
     }
+    // A limit used up: what is gone and when it comes back. An account-wide window speaks
+    // before a model family's, and of those the one that comes back last.
+    const spent = account.windows
+      .filter(
+        (window) =>
+          window.leftPercent <= 0 &&
+          window.resetsAt !== null &&
+          window.resetsAt - now >= QUOTA_ALERT_MIN_TIME_TO_ACT_MS,
+      )
+      .toSorted(
+        (left, right) =>
+          Number(left.scoped === true) - Number(right.scoped === true) ||
+          (right.resetsAt ?? 0) - (left.resetsAt ?? 0),
+      )[0];
+    if (spent !== undefined && spent.resetsAt !== null) {
+      alerts.push({
+        ...base,
+        key: `${accountKey}|spent:${spent.id}`,
+        periodEnd: spent.resetsAt,
+        kind: "spent",
+        windowId: spent.id,
+        windowResetsAt: spent.resetsAt,
+        windowTitle: spent.title,
+        leftPercent: 0,
+        ...(spent.scoped === true ? { scoped: true } : {}),
+        ...(spent.scoped !== true && account.stillRuns === true ? { stillRuns: true } : {}),
+      });
+    }
   }
   for (const reset of earlyResets) {
     if (reset.endedAt > now || now - reset.endedAt > EARLY_RESET_NOTICE_MS) continue;
@@ -396,9 +455,10 @@ export function quotaAlerts(
       windowTitle: reset.windowTitle,
     });
   }
-  // Imminent losses come before early-reset news; within each, higher-priority tracks
-  // come first, then what is about to be lost soonest.
-  const isNews = (alert: QuotaAlert) => (alert.kind === "earlyReset" ? 1 : 0);
+  // Imminent losses come first, then spent limits, then early-reset news; within each,
+  // higher-priority tracks come first, then what is about to be lost soonest.
+  const isNews = (alert: QuotaAlert) =>
+    alert.kind === "earlyReset" ? 2 : alert.kind === "spent" ? 1 : 0;
   const trackRank = (alert: QuotaAlert) =>
     trackPriorities?.get(alert.accountKey) ?? Number.MAX_SAFE_INTEGER;
   const timeRank = (alert: QuotaAlert) =>
@@ -494,6 +554,16 @@ export function describeQuotaAlert(alert: QuotaAlert, label: string, now: number
       return `${where}: renews in ${duration((alert.renewsAt ?? alert.periodEnd) - now)} with ${left}% of its ${window} quota unused`;
     case "earlyReset":
       return `${where} reset early: ${window} back to 100%`;
+    case "spent": {
+      // "Fable weekly" keeps its model name; "Weekly" reads mid-sentence; requests are
+      // their own noun ("premium requests used up").
+      const title = alert.windowTitle ?? "";
+      const named = alert.scoped === true ? title : title.charAt(0).toLowerCase() + title.slice(1);
+      const what = /requests$/i.test(named) ? named : `${named} limit`;
+      return `${where}: ${what} used up, back in ${inTime}${
+        alert.stillRuns === true ? "; included models still run" : ""
+      }`;
+    }
     case "expectedReset":
       return `${label} reset expected today: ${left}% left${
         alert.machines.length === 0 ? "" : ` on ${alert.machines.join(", ")}`

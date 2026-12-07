@@ -256,6 +256,45 @@ describe("LiveQuotaAlerts wiring", () => {
     expect(notifiedKeys).not.toContain("announcement|https://x.com/xai/status/1");
   });
 
+  it("warns for a Copilot account with no email, and does not notify a spent limit (1697)", () => {
+    const copilot = {
+      instanceId: ProviderInstanceId.make("acpRegistry_github_copilot_2"),
+      driver: "acpRegistry",
+      provider: "acpRegistry",
+      displayName: "GitHub Copilot Enterprise",
+      iconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/github-copilot-cli.svg",
+      enabled: true,
+      installed: true,
+      status: "ready",
+      auth: { status: "authenticated", login: "example-user" },
+      models: [{ slug: "gpt-6.2-sol", name: "gpt-6.2-sol", isCustom: false }],
+      usageLimits: {
+        status: "ok",
+        checkedAt: new Date(NOW).toISOString(),
+        subscriptionKey: `copilot:sha256:${"b".repeat(64)}`,
+        ordinaryUsageAllowed: true,
+        windows: [
+          {
+            id: "premium_interactions",
+            kind: "monthly",
+            label: "Premium requests",
+            usedPercent: 100,
+            resetsAt: new Date(NOW + 25 * 24 * HOUR).toISOString(),
+          },
+        ],
+      },
+    } as unknown as ServerProvider;
+    state.settings.modelLanes = {
+      routine: [{ instanceId: copilot.instanceId, model: "gpt-6.2-sol" }],
+      complex: [],
+    };
+    const text = mount([copilot]);
+    expect(text).toContain(
+      "GitHub Copilot Enterprise on m4: premium requests used up, back in 25 days; included models still run",
+    );
+    expect(state.notify).not.toHaveBeenCalled();
+  });
+
   it("suppresses a track-serving subscription when subscriptionTargets keeps its planned share low", () => {
     const claude = makeProvider(
       "claudeAgent",
