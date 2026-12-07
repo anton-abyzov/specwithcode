@@ -92,6 +92,10 @@ export function reachApprovalText(input: {
 /**
  * What the approved answer changes on the listed projects: each project's own
  * switch follows its tick, and only where it differs from the switch today.
+ * A project the card opened ticked that has been switched off since (marked
+ * shared or work, or turned off in its settings) stays off: the card's
+ * default tick predates that choice, so only a tick the person added against
+ * an unticked default turns a project back on.
  */
 export function reachAnswerSwitchChanges(input: {
   readonly listed: ReadonlyArray<ReachCardProject>;
@@ -103,7 +107,9 @@ export function reachAnswerSwitchChanges(input: {
     const access = input.accessOf(entry.id);
     if (access === undefined) return [];
     const wanted = input.selectedIds.has(entry.id);
-    return wanted === access ? [] : [{ projectId: entry.id, assistantAccess: wanted }];
+    if (wanted === access) return [];
+    if (wanted && entry.ticked) return [];
+    return [{ projectId: entry.id, assistantAccess: wanted }];
   });
 }
 

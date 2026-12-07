@@ -1,4 +1,5 @@
 import * as HandoffMode from "../handoff/HandoffMode.ts";
+import { noteTurnPolicy } from "../project/narrowTurns.ts";
 import {
   childContinuationContext,
   childContinuationPointer,
@@ -740,6 +741,8 @@ export const layer: Layer.Layer<
         thread: projection.thread,
         modelSelection: run.modelSelection,
       });
+      // All-projects reach trusts only a turn that started without a shell (1687 AC-06).
+      noteTurnPolicy(projection.thread.id, run.id, resolvedRuntimePolicy.noShell !== undefined);
       // Synchronize with any in-flight board move on this project or checkout
       // before opening the provider session or reading SpecWeave state. Because
       // this run is already persisted as `starting` in SQLite, any board move

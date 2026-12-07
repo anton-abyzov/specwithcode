@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import { clearNarrowTurns, noteTurnPolicy } from "../../../project/narrowTurns.ts";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -1131,8 +1132,14 @@ it.effect("refuses to replay an old user request from an agent-triggered turn", 
   );
 });
 
-/** Turns the all-projects reach on (1687 AC-06); narrowness comes from the caller's driver. */
-const enableReach = (w: ReturnType<typeof world>) => {
+/**
+ * Turns the all-projects reach on (1687 AC-06); narrowness comes from the
+ * caller's driver and, unless `turnNarrow` is false, from the turn having
+ * started under the no-shell policy.
+ */
+const enableReach = (w: ReturnType<typeof world>, turnNarrow = true) => {
+  clearNarrowTurns();
+  noteTurnPolicy("project-coordinator:aide", "run:aide:1", turnNarrow);
   const aide = w.projects.get("aide")!;
   w.projects.set("aide", {
     ...aide,
@@ -1210,6 +1217,32 @@ it.effect("keeps the folder rule in a conversation the provider cannot run narro
       expect(routed).toMatchObject({ code: "invalid_request" });
       expect(String(routed.message)).toContain("outside Persi's approved folders");
       expect(String(routed.message)).toContain("studio_route_reach_propose");
+      expect(w.sends).toHaveLength(0);
+    }),
+  );
+});
+
+it.effect("keeps the folder rule for a turn that started before narrow mode was on", () => {
+  // Narrow mode and the reach were accepted mid-turn: this turn still has its
+  // shell, so it gets no reach until the next turn starts narrow (1687 AC-06).
+  const w = world({
+    callerDriver: "claudeAgent",
+    turnReply: "Yes, ask Hackathon to plan the opening.",
+  });
+  return run(
+    w,
+    Effect.gen(function* () {
+      yield* w.seed;
+      enableReach(w, false);
+      const listed = yield* w.call("studio_route_targets", {});
+      const targets = listed.targets as unknown as Array<Record<string, unknown>>;
+      expect(targets.map((target) => target.title)).not.toContain("Hackathon");
+      const routed = yield* w.call("studio_project_route", {
+        projectId: "outside",
+        userAsked: "ask Hackathon to plan the opening",
+      });
+      expect(routed).toMatchObject({ code: "invalid_request" });
+      expect(String(routed.message)).toContain("outside Persi's approved folders");
       expect(w.sends).toHaveLength(0);
     }),
   );
