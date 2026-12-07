@@ -113,6 +113,14 @@ struct VoiceSearchRankingTests {
     #expect(MeaningSearch.stem("stopped") == "stop")
     #expect(MeaningSearch.stem("ios") == "ios")
     #expect(MeaningSearch.stem("installed") == "install")
+    // The shared matcher's examples (packages/shared/src/meaningfulSearch.test.ts).
+    #expect(MeaningSearch.stem("dependencies") == "dependenc")
+    #expect(MeaningSearch.stem("notified") == "notif")
+    #expect(MeaningSearch.stem("query") == "quer")
+    #expect(MeaningSearch.stem("notify") == "notif")
+    #expect(MeaningSearch.stem("play") == "play")
+    #expect(MeaningSearch.terms("thread").isEmpty)
+    #expect(MeaningSearch.terms("the one where we").isEmpty)
     // A whole-word root from a synonym never matches inside a longer word.
     #expect(MeaningQuery("desktop").matchedTerms(in: ["Machine settings"]) == 0)
     #expect(MeaningQuery("desktop").matchedTerms(in: ["Mac build"]) == 1)

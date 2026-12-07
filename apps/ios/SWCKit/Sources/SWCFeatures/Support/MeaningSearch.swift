@@ -63,7 +63,7 @@ nonisolated enum MeaningSearch {
     ["test", "vitest", "e2e"],
     ["docs", "documentation", "readme"],
     ["login", "signin", "auth", "credential", "password"],
-    ["search", "lookup", "query", "finder"],
+    ["search", "lookup", "quer", "finder"],
     ["voice", "speech", "dictat", "microphone", "mic", "transcri"],
     ["slow", "perf", "latency", "lag", "speed"],
     ["delet", "remov"],
@@ -97,9 +97,20 @@ nonisolated enum MeaningSearch {
   }
 
   /// A light English stem: "notifications" → "notification", "fixed" → "fix".
+  /// A consonant + "y" ending is dropped so "query", "queries" and "querying"
+  /// all become "quer", a prefix of every form in message text.
   static func stem(_ word: String) -> String {
     if word.count <= 3 || word.contains(where: \.isNumber) { return word }
-    if word.hasSuffix("ies"), word.count > 4 { return String(word.dropLast(3)) + "y" }
+    return dropFinalY(stripSuffix(word))
+  }
+
+  private static func dropFinalY(_ stem: String) -> String {
+    guard stem.count > 4, stem.hasSuffix("y"), let before = stem.dropLast().last, !"aeiouy".contains(before) else { return stem }
+    return String(stem.dropLast())
+  }
+
+  private static func stripSuffix(_ word: String) -> String {
+    if word.hasSuffix("ies") || word.hasSuffix("ied"), word.count > 5 { return String(word.dropLast(3)) }
     if word.hasSuffix("ing"), word.count >= 6 { return undouble(String(word.dropLast(3))) }
     if word.hasSuffix("ed"), word.count >= 5 { return undouble(String(word.dropLast(2))) }
     if ["xes", "ches", "shes", "sses"].contains(where: word.hasSuffix) { return String(word.dropLast(2)) }
@@ -116,16 +127,13 @@ nonisolated enum MeaningSearch {
 
   /// The meaningful terms of a query: without filler words or time phrases,
   /// stemmed, at most eight. Words under three characters stay only when they
-  /// are digits or a known short root (db, pr). If every word is filler and
-  /// there is no time phrase, the plain words stay so "thread" still searches.
+  /// are digits or a known short root (db, pr). Filler alone ("the one where
+  /// we") has no terms; exact matching still covers a typed "thread".
   static func terms(_ query: String) -> [String] {
     let folded = fold(query)
     let all = words(stripTimePhrases(folded.replacingOccurrences(of: "'", with: "")))
     let keep: (String) -> Bool = { $0.count >= 3 || $0.allSatisfy(\.isNumber) || shortRoots.contains($0) }
-    var candidates = all.filter { keep($0) && !stopWords.contains($0) }
-    if candidates.isEmpty, !timeRules.contains(where: { $0.regex.firstMatch(in: folded, range: folded.nsRange) != nil }) {
-      candidates = all.filter(keep)
-    }
+    let candidates = all.filter { keep($0) && !stopWords.contains($0) }
     var terms: [String] = []
     for word in candidates {
       let term = stem(word)
@@ -252,7 +260,7 @@ nonisolated enum MeaningSearch {
       return span(c.dayStart(-back).addingTimeInterval(-3 * hour), min(c.now, c.dayStart(-back + 1).addingTimeInterval(3 * hour)))
     },
     // Month names need a lead word: "may" and "march" are also verbs.
-    TimeRule(#"\b(in|during|last|this|back in|since)\s+(\#(months.joined(separator: "|")))\b"#) { m, c in
+    TimeRule(#"\b(in|during|from|last|this|back in|since)\s+(\#(months.joined(separator: "|")))\b"#) { m, c in
       let target = months.firstIndex(of: m[2] ?? "") ?? 0
       var year = c.year
       if target > c.month || (target == c.month && m[1] == "last") { year -= 1 }
