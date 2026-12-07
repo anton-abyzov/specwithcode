@@ -9,6 +9,7 @@ struct HomeView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 8) {
         talkButton
+        quickQuestions
         NavigationLink { WatchLiveView() } label: {
           Label("Live with Persi", systemImage: "waveform.circle")
         }
@@ -74,6 +75,22 @@ struct HomeView: View {
     .disabled(store.coordinator == nil && !needsChoice)
     .opacity(store.coordinator == nil && !needsChoice ? 0.45 : 1)
     .accessibilityIdentifier("talk")
+  }
+
+  /// One tap asks; the answer is short whether or not it is read aloud.
+  @ViewBuilder
+  private var quickQuestions: some View {
+    if store.coordinator != nil {
+      ForEach(WatchQuickQuestions.all) { question in
+        Button { store.ask(question) } label: {
+          Label(question.label, systemImage: question.symbol)
+            .font(.footnote)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+        }
+        .accessibilityIdentifier("quick-\(question.symbol)")
+      }
+    }
   }
 
   @ViewBuilder

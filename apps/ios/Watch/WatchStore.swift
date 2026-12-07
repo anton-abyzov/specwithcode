@@ -184,6 +184,14 @@ final class WatchStore {
     open(coordinator.target, title: coordinator.title, listening: listening)
   }
 
+  /// A daily question from Home: asks the chosen coordinator without the
+  /// microphone, and the answer comes back like any other (1702 AC-07).
+  func ask(_ question: WatchQuickQuestions.Question) {
+    guard coordinator != nil else { return }
+    talk(listening: false)
+    Task { await say(question.words) }
+  }
+
   func open(_ thread: WatchThread) {
     open(thread.target, title: thread.title, listening: false)
   }
@@ -296,7 +304,7 @@ final class WatchStore {
     if earlier == nil { settings.unconfirmed.append(UnconfirmedSend(target: session.target, words: words, id: id, at: now)) }
     run(session.state.willSend(words))
     Haptics.play(.sent)
-    let reply = await link.send(.say(text: words, to: session.target, spoken: settings.speaksReplies && settings.shortAnswers, id: id))
+    let reply = await link.send(.say(text: words, to: session.target, spoken: WatchQuickQuestions.asksShortAnswer(shortAnswers: settings.shortAnswers, speaksReplies: settings.speaksReplies), id: id))
     // Forgotten only once the outcome is known: it ran, or this was its first
     // attempt and it certainly did not leave. A refusal of a later attempt
     // says nothing about an earlier one that may have run.

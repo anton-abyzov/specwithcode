@@ -71,7 +71,7 @@ public enum SpokenText {
   /// What a spoken message carries so the answer suits the ear, in the language of the message.
   public static func listeningNote(for text: String) -> String {
     more(for: text) == moreInRussian
-      ? "(Сказано голосом с Apple Watch. Ответь двумя-тремя короткими фразами, которые удобно слушать.)"
+      ? "(Сказано голосом с Apple Watch. Сначала ответь двумя-тремя короткими фразами, которые удобно слушать; подробности давай, только когда попросят. Если просят найти тред или проект, найди его и назови лучшее совпадение или задай один уточняющий вопрос.)"
       : listeningNote
   }
 
@@ -127,6 +127,7 @@ public enum SpokenText {
   }
 
   /// A note for the assistant, added to a message sent by voice, so the answer
-  /// itself is short enough to listen to.
-  public static let listeningNote = "(Sent by voice from Apple Watch. Answer in two or three short sentences that work read aloud.)"
+  /// itself is short enough to listen to or glance at, with detail on request
+  /// (1702 AC-07). The same words as the server's `listeningNote` in `percyLink.ts`.
+  public static let listeningNote = "(Sent by voice from Apple Watch. Answer first in two or three short sentences that work read aloud; give detail only when asked. To find a thread or project, search for it, then name the best match or ask one clarifying question.)"
 }

@@ -210,7 +210,7 @@ import SWCWire
     _ = await talk.talk(model: await model())
     await talk.waitUntilDone()
     #expect(!routed && rpc.methods.isEmpty)
-    #expect(said().contains(VoiceLockedPhone.unlockNotice))
+    #expect(said().contains(VoiceLockedPhone.offNotice))
   }
 
   @Test func lockedTurnsUseTheVoiceLoginWithoutReadingStatus() async throws {
@@ -252,7 +252,7 @@ import SWCWire
     talk.isLocked = { true }
     let said = spoken(talk)
     await talk.ask(VoiceTalk.whatNeedsMe, model: await model())
-    #expect(said().contains(VoiceLockedPhone.unlockNotice))
+    #expect(said().contains(VoiceLockedPhone.offNotice))
     #expect(!talk.isRunning)
   }
 
@@ -272,5 +272,206 @@ import SWCWire
     await talk.waitUntilDone()
     #expect(ended == [.lockedOff])
     #expect(said().contains(VoiceLockedPhone.switchedOffNotice))
+  }
+}
+
+/// `voice.ask` and `voice.reply` as the machine answers them over the voice-only login.
+@MainActor final class AskReplyRpc: VoiceRpc {
+  var methods: [String] = []
+  var asked: [VoiceAskInput] = []
+  /// Answers to `voice.reply`, in order; the last one repeats.
+  var replies: [Result<JSONValue, Error>] = [.success(AskReplyRpc.done("Best match: Fix iPhone notification badges, from last Tuesday."))]
+  var askError: Error?
+  var liveError: Error?
+
+  static func done(_ spoken: String, more: Bool = false) -> JSONValue {
+    .object(["state": .string("done"), "spoken": .string(spoken), "more": .bool(more)])
+  }
+  static let working: JSONValue = .object(["state": .string("working"), "spoken": .null, "more": .bool(false)])
+
+  func call(_ method: String, _ payload: JSONValue) async throws -> JSONValue {
+    methods.append(method)
+    switch method {
+    case VoiceMethod.ask:
+      if let askError { throw askError }
+      let input = try payload.decode(VoiceAskInput.self)
+      asked.append(input)
+      return .object(["requestId": .string("voice:phone:\(input.utteranceId)"), "delivery": .string("started")])
+    case VoiceMethod.reply:
+      let next = replies.count > 1 ? replies.removeFirst() : replies[0]
+      return try next.get()
+    case VoiceMethod.liveStart:
+      throw liveError ?? ServerError(kind: .other(tag: "RpcMethodNotFound"), message: "No.")
+    default: return .object([:])
+    }
+  }
+
+  func stream(_ method: String, _ payload: JSONValue) async throws -> AsyncThrowingStream<JSONValue, Error> {
+    methods.append(method)
+    return AsyncThrowingStream { $0.finish() }
+  }
+}
+
+@MainActor final class HeardWords: VoiceListening {
+  let words: String
+  init(_ words: String) { self.words = words }
+  func listen(locale: Locale, hints: [String]) async throws -> String { words }
+  func cancel() {}
+}
+
+/// A daily question or a find request through Siri on a locked phone, on the
+/// built-in engine over the voice-only login (1702 AC-06).
+@MainActor @Suite struct VoiceTalkLockedTests {
+  static let findWords = "Find the thread where we fixed iPhone notifications last week"
+
+  func model() async -> AppModel {
+    let engine = FixtureEngine(scenario: .default)
+    engine.latency = .milliseconds(5)
+    engine.streamDelay = .zero
+    let model = AppModel(engine: engine, defaults: UserDefaults(suiteName: "voice-locked-\(UUID().uuidString)")!)
+    for _ in 0..<200 where model.isLoading { try? await Task.sleep(for: .milliseconds(5)) }
+    return model
+  }
+
+  /// A locked phone with Talk while locked on and the given login.
+  func talk(_ voice: AskReplyRpc?, engine: VoiceEngineChoice = .builtIn, words: String = findWords) -> (VoiceTalk, () -> [String], () -> [LiveUnavailable?]) {
+    let talk = VoiceTalk()
+    talk.settings = VoiceSettings(defaults: UserDefaults(suiteName: "voice-locked-settings-\(UUID().uuidString)")!)
+    talk.settings.engine = engine
+    talk.settings.worksWhenLocked = true
+    talk.isLocked = { true }
+    talk.liveRoute = { _ in Issue.record("The full session is unreadable while locked"); return nil }
+    talk.liveAudio = { SilentLiveAudio() }
+    talk.lockedRoute = { _ in voice }
+    talk.lockedPrepare = { _, _ in Issue.record("No mint while locked") }
+    talk.listener = { HeardWords(words) }
+    var ended: [LiveUnavailable?] = []
+    talk.lockedEnded = { _, problem in ended.append(problem) }
+    var said: [String] = []
+    talk.hooks.phase = { _, words in if let words, said.last != words { said.append(words) } }
+    return (talk, { said }, { ended })
+  }
+
+  @Test func aFindRequestGoesOverTheVoiceLoginAndTheBestMatchIsSpoken() async {
+    let voice = AskReplyRpc()
+    voice.replies = [.success(AskReplyRpc.working), .success(AskReplyRpc.done("Best match: Fix iPhone notification badges, from last Tuesday."))]
+    let (talk, said, ended) = talk(voice)
+    let words = await talk.talk(model: await model())
+    await talk.waitUntilDone()
+    #expect(words == Self.findWords)
+    #expect(voice.methods == [VoiceMethod.ask, VoiceMethod.reply, VoiceMethod.reply])
+    #expect(voice.asked.first?.text == Self.findWords, "The machine adds its own note; the words go as heard")
+    #expect(voice.asked.first?.surface == .siri)
+    #expect(said().contains("Best match: Fix iPhone notification badges, from last Tuesday."))
+    #expect(ended() == [nil], "The voice connection is let go once")
+    #expect(!talk.isRunning)
+  }
+
+  @Test func aClarifyingQuestionIsSpokenAsTheAnswer() async {
+    let voice = AskReplyRpc()
+    voice.replies = [.success(AskReplyRpc.done("Two threads fit: badges or the lock screen sound. Which one?"))]
+    let (talk, said, _) = talk(voice)
+    _ = await talk.talk(model: await model())
+    await talk.waitUntilDone()
+    #expect(said().contains("Two threads fit: badges or the lock screen sound. Which one?"))
+  }
+
+  @Test func aLongAnswerSaysTheRestWaitsForTheAsking() async {
+    let voice = AskReplyRpc()
+    voice.replies = [.success(AskReplyRpc.done("Best match: Fix iPhone notification badges. The rest is on your phone.", more: true))]
+    let (talk, said, _) = talk(voice)
+    _ = await talk.talk(model: await model())
+    await talk.waitUntilDone()
+    #expect(said().last?.hasSuffix("The rest is on your phone.") == true)
+  }
+
+  @Test func whatNeedsMeRunsLockedWithoutAMicrophone() async {
+    let voice = AskReplyRpc()
+    voice.replies = [.success(AskReplyRpc.done("Two threads need you."))]
+    let (talk, said, ended) = talk(voice)
+    talk.hooks.phase = { phase, words in #expect(phase != .listening) ; _ = words }
+    await talk.ask(VoiceTalk.whatNeedsMe, model: await model())
+    await talk.waitUntilDone()
+    #expect(voice.asked.map(\.text) == [VoiceTalk.whatNeedsMe])
+    #expect(ended() == [nil])
+    _ = said
+  }
+
+  @Test func noSavedLoginSaysHowToRenewIt() async {
+    let (talk, said, _) = talk(nil)
+    _ = await talk.talk(model: await model())
+    await talk.waitUntilDone()
+    #expect(said().contains(VoiceLockedPhone.renewNotice))
+    #expect(!talk.isRunning)
+  }
+
+  @Test func aRefusedLoginSaysHowToRenewAndIsDropped() async {
+    let voice = AskReplyRpc()
+    voice.askError = ServerError(kind: .authorization(requiredScope: "voice:converse"), message: "No.")
+    let (talk, said, ended) = talk(voice)
+    _ = await talk.talk(model: await model())
+    await talk.waitUntilDone()
+    #expect(said().contains(VoiceLockedPhone.renewNotice))
+    #expect(ended() == [.needsUnlock])
+  }
+
+  @Test func theSwitchOffOnTheMachineSaysSo() async {
+    let voice = AskReplyRpc()
+    voice.replies = [.failure(ServerError(kind: .authorization(requiredScope: nil), message: VoiceLockedPhone.switchedOffNotice))]
+    let (talk, said, ended) = talk(voice)
+    _ = await talk.talk(model: await model())
+    await talk.waitUntilDone()
+    #expect(said().contains(VoiceLockedPhone.switchedOffNotice))
+    #expect(ended() == [.lockedOff])
+  }
+
+  @Test func aLostConnectionSaysToAskAgainAndKeepsTheLogin() async {
+    let voice = AskReplyRpc()
+    voice.askError = TransportError.unreachable("No voice connection")
+    let (talk, said, ended) = talk(voice)
+    _ = await talk.talk(model: await model())
+    await talk.waitUntilDone()
+    #expect(said().contains(VoiceLockedPhone.retryNotice))
+    #expect(ended() == [.unreachable], "Only a refused login is dropped")
+  }
+
+  @Test func persiOffOnTheMachineSaysTheMachinesOwnWords() async {
+    let voice = AskReplyRpc()
+    let message = "Persi is turned off on this machine. Turn it on in Settings."
+    voice.askError = ServerError(kind: .other(tag: "VoiceConverseError"), message: message, raw: .object(["reason": .string("percy-off"), "message": .string(message)]))
+    let (talk, said, _) = talk(voice)
+    _ = await talk.talk(model: await model())
+    await talk.waitUntilDone()
+    #expect(said().contains(message))
+  }
+
+  @Test func gptLiveWithoutAKeyCarriesOnBuiltInOverTheSameLogin() async {
+    let voice = AskReplyRpc()
+    voice.liveError = ServerError(kind: .other(tag: "VoiceConverseError"), message: "Live voice needs an OpenAI key saved on this machine.", raw: .object(["reason": .string("no-live-key"), "message": .string("Live voice needs an OpenAI key saved on this machine."), "fallback": .string("builtin")]))
+    let (talk, said, _) = talk(voice, engine: .gptLive)
+    _ = await talk.talk(model: await model())
+    await talk.waitUntilDone()
+    #expect(voice.methods.first == VoiceMethod.liveStart)
+    #expect(voice.methods.contains(VoiceMethod.ask))
+    #expect(said().contains("Best match: Fix iPhone notification badges, from last Tuesday."))
+  }
+
+  /// Siri started the app cold: machines still loading. With the voice login
+  /// ready the turn does not wait for the rest of the model.
+  @Test func aColdLockedStartDoesNotWaitForTheWholeModel() async {
+    let model = await model()
+    model.isLoading = true
+    let voice = AskReplyRpc()
+    let (talk, said, _) = talk(voice)
+    talk.loadWait = .seconds(5)
+    let start = ContinuousClock.now
+    var asked: ContinuousClock.Instant?
+    talk.hooks.phase = { phase, _ in if phase == .thinking, asked == nil { asked = .now } }
+    _ = await talk.talk(model: model)
+    await talk.waitUntilDone()
+    let toAsk = asked.map { start.duration(to: $0) }
+    print("1702 cold locked start: words sent after \(toAsk.map { "\($0)" } ?? "never")")
+    #expect(toAsk.map { $0 < .seconds(1) } == true)
+    _ = said
   }
 }

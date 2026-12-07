@@ -88,3 +88,28 @@ import Testing
     #expect(SpokenText.forListening("Done. The label says Привет мир.\n(code block)") == "Done. The label says Привет мир. The rest is on your iPhone.")
   }
 }
+
+/// Short answers on Apple Watch do not depend on reading aloud (1702 AC-07).
+@Suite struct WatchQuickQuestionsTests {
+  @Test func shortAnswersAreAskedForEvenWhenTheWatchIsMuted() {
+    #expect(WatchQuickQuestions.asksShortAnswer(shortAnswers: true, speaksReplies: false))
+    #expect(WatchQuickQuestions.asksShortAnswer(shortAnswers: true, speaksReplies: true))
+    #expect(!WatchQuickQuestions.asksShortAnswer(shortAnswers: false, speaksReplies: true))
+  }
+
+  @Test func theNoteAsksForTheAnswerFirstAndDetailOnlyWhenAsked() {
+    for note in [SpokenText.listeningNote, SpokenText.listeningNote(for: "Что сейчас запущено?")] {
+      #expect(note.count < 400)
+    }
+    #expect(SpokenText.listeningNote.contains("Answer first"))
+    #expect(SpokenText.listeningNote.contains("give detail only when asked"))
+    #expect(SpokenText.listeningNote.contains("name the best match or ask one clarifying question"))
+    #expect(SpokenText.listeningNote(for: "Что сейчас запущено?").contains("подробности давай, только когда попросят"))
+  }
+
+  @Test func quickQuestionsAreFewAndShort() {
+    #expect((1...4).contains(WatchQuickQuestions.all.count))
+    #expect(Set(WatchQuickQuestions.all.map(\.id)).count == WatchQuickQuestions.all.count)
+    #expect(WatchQuickQuestions.all.allSatisfy { $0.label.count <= 22 && !$0.words.isEmpty })
+  }
+}

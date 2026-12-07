@@ -54,9 +54,13 @@ const SURFACE_NAME: Record<VoiceSurface, string> = {
   watch: "Apple Watch",
 };
 
-/** Mirrors the Watch's note (`SWCWatchCore/VoiceText.swift`), so answers are short to hear. */
-const listeningNote = (surface: VoiceSurface) =>
-  `(Sent by voice from ${SURFACE_NAME[surface]}. Answer in two or three short sentences that work read aloud.)`;
+/**
+ * Mirrors the Watch's note (`SWCWatchCore/VoiceText.swift`): answers are short
+ * to hear, detail comes on request, and a find request names one match or asks
+ * one question (1702 AC-06, AC-07).
+ */
+export const listeningNote = (surface: VoiceSurface) =>
+  `(Sent by voice from ${SURFACE_NAME[surface]}. Answer first in two or three short sentences that work read aloud; give detail only when asked. To find a thread or project, search for it, then name the best match or ask one clarifying question.)`;
 
 const commandIdOf = (key: string) => CommandId.make(`voice:${key}`);
 const messageIdOf = (key: string) => MessageId.make(`voice-message:${key}`);

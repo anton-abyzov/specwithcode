@@ -9,12 +9,13 @@ struct AskPercyIntent: AudioRecordingIntent {
   static let description = IntentDescription("Talk to Persi, your SpecWithCode assistant, and hear the answer.")
   static let openAppWhenRun = false
   // Runs locked: the turn uses the voice-only login when the owner allowed
-  // talk while locked, and otherwise says to unlock (1690 AC-02).
+  // talk while locked, on either engine, and otherwise says how to turn it on
+  // or renew it (1690 AC-02, 1702 AC-06). Never opens the app or a finder.
   static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
   @MainActor
   func perform() async throws -> some IntentResult {
-    guard let model = AppLaunch.model else { return .result() }
+    guard let model = AppLaunch.model else { throw VoiceIntentError.notReady }
     await VoiceTalk.shared.talk(model: model)
     await VoiceTalk.shared.waitUntilDone()
     return .result()
@@ -26,15 +27,26 @@ struct WhatNeedsMeIntent: AudioRecordingIntent {
   static let title: LocalizedStringResource = "What Needs Me"
   static let description = IntentDescription("Asks Persi what needs you and reads the answer.")
   static let openAppWhenRun = false
-  // Built-in only: says to unlock when the phone is locked.
+  // Locked: asks over the voice-only login when Talk while locked is on, and
+  // otherwise says how to turn it on or renew it (1702 AC-06).
   static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
   @MainActor
   func perform() async throws -> some IntentResult {
-    guard let model = AppLaunch.model else { return .result() }
+    guard let model = AppLaunch.model else { throw VoiceIntentError.notReady }
     await VoiceTalk.shared.ask(VoiceTalk.whatNeedsMe, model: model)
     await VoiceTalk.shared.waitUntilDone()
     return .result()
+  }
+}
+
+/// What Siri says when the app could not start a turn at all, as on a cold
+/// start before the app has ever opened (1702 AC-06): never a silent end.
+enum VoiceIntentError: Error, CustomLocalizedStringResourceConvertible {
+  case notReady
+
+  var localizedStringResource: LocalizedStringResource {
+    "SpecWithCode is still starting. Open it once, then ask again."
   }
 }
 

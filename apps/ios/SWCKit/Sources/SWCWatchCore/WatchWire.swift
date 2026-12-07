@@ -198,7 +198,8 @@ public enum WatchCommand: Codable, Hashable, Sendable {
   case findThreads(String)
   case open(WatchTarget)
   case close(WatchTarget)
-  /// `spoken` asks for an answer short enough to listen to.
+  /// `spoken` asks for an answer short enough to listen to or glance at,
+  /// with detail on request; sent whether or not the watch reads it aloud.
   /// `id` names this one utterance: a command delivered twice is run once.
   case say(text: String, to: WatchTarget, spoken: Bool, id: String? = nil)
   case answerQuestions(requestId: String, answers: [String: WatchAnswer], in: WatchTarget)

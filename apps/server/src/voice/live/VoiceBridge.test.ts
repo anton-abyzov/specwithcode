@@ -74,6 +74,42 @@ describe("built-in engine: ask and reply", () => {
   );
 
   it.effect(
+    "a find request from Siri asks for one named match, answer first, detail on request",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({});
+        yield* Effect.gen(function* () {
+          const bridge = yield* VoiceBridge;
+          const asked = yield* bridge.ask(PHONE, {
+            utteranceId: "utterance-find-1",
+            text: "Find the thread where we fixed iPhone notifications last week",
+            surface: "siri",
+          });
+          const sent = harness.sent[0]!.text;
+          expect(sent).toContain("(Sent by voice from Siri.");
+          expect(sent).toContain("Answer first");
+          expect(sent).toContain("give detail only when asked");
+          expect(sent).toContain("name the best match or ask one clarifying question");
+
+          // A long answer is cut for the ear; the rest waits for the person to ask.
+          const answer = [
+            "Best match: Fix iPhone notification badges, in SpecWithCode, from last Tuesday.",
+            "It changed the push registration and the badge count.",
+            ...Array.from(
+              { length: 30 },
+              (_, index) => `Detail line ${index + 1} about the change.`,
+            ),
+          ].join(" ");
+          harness.percyAnswers(harness.sent[0]!.messageId, answer);
+          const done = yield* bridge.reply(PHONE, { requestId: asked.requestId, waitMs: 0 });
+          expect(done.state).toBe("done");
+          expect(done.spoken).toMatch(/^Best match: Fix iPhone notification badges/);
+          expect(done.more).toBe(true);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect(
     "reads the answer back, shortened for listening, and only to the phone that asked",
     () =>
       Effect.gen(function* () {

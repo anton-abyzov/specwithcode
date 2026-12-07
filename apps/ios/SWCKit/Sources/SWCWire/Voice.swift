@@ -243,6 +243,12 @@ public enum VoiceLockedPhone {
   public static let switchedOff = "Locked-phone voice is turned off on this machine."
   public static let switchedOffNotice = "Locked-phone voice is turned off on this machine. Unlock your phone to talk to Persi."
   public static let unlockNotice = "Unlock your phone to talk to Persi."
+  /// Talk while locked is off on this phone (1702 AC-06): how to turn it on.
+  public static let offNotice = "Talk while locked is off. Unlock your phone to talk to Persi, or turn on Talk while locked in SpecWithCode's voice settings."
+  /// No voice login saved, or it expired or was refused: how to renew it.
+  public static let renewNotice = "Talk while locked needs renewing. Unlock your phone and open SpecWithCode once, then ask again."
+  /// The computer did not answer: nothing was lost, ask again.
+  public static let retryNotice = "Lost the connection to your computer. Ask again in a moment."
 
   /// True when a voice-only login was refused because the switch is off: stop
   /// retrying it until the phone is unlocked, then use the full session.
