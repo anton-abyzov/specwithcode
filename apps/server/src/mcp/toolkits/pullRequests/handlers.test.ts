@@ -17,10 +17,12 @@ import * as Stream from "effect/Stream";
 import type { Tool } from "effect/ai";
 
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import {
   type PullRequestTestThread,
   v2PullRequestThread,
 } from "../../../orchestration-v2/testkit/pullRequestFixtures.ts";
+import { NARROW_WORKER_THREADS_MESSAGE } from "../../../project/assistantAccess.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -596,4 +598,71 @@ it("keeps failure diagnostics as the cause rather than exposing them in the tool
   const failure = new PullRequestLinkFailedError({ cause });
   expect(failure.message).toBe("Could not link the pull request.");
   expect(failure.cause).toBe(cause);
+});
+
+// A Percy narrow-mode worker changes no thread's pull requests but its own
+// (1687 AC-05): a watch on the conversation thread would wake it with
+// external comment text on the next sweep. Review round 3 found the local
+// writesThread wrapper unguarded.
+it.effect("refuses a narrow-mode worker changing another thread's pull requests", () => {
+  const callerId = ThreadId.make("narrow-worker");
+  const targetId = ThreadId.make("conversation");
+  const services = Layer.mergeAll(
+    Layer.succeed(McpInvocationContext.McpInvocationContext, {
+      ...invocation(["pull-requests"]),
+      thread: {
+        threadId: callerId,
+        providerSessionId: "provider-session-1",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+      },
+    }),
+    Layer.mock(ThreadManagement.ThreadManagementService)({
+      getThreadShell: (id) =>
+        Effect.succeed({
+          ...McpToolAccessTestkit.liveThreadShell(id),
+          projectId: ProjectId.make("project-percy"),
+          creationSource: "mcp" as const,
+          lineage: {
+            rootThreadId: targetId,
+            parentThreadId: targetId,
+            relationshipToParent: "subagent" as const,
+          },
+        }),
+    }),
+    Layer.mock(ProjectService.ProjectService)({
+      getById: () =>
+        Effect.succeed(
+          Option.some({
+            workspaceSettings: { kind: "personal", narrowConversations: true },
+          } as never),
+        ),
+    }),
+    Layer.mock(Orchestrator.OrchestratorV2)({
+      getThreadShell: () => Effect.die("Narrow worker's pull request change reached the engine"),
+      dispatch: () => Effect.die("Narrow worker's pull request change dispatched"),
+    }),
+    Layer.succeed(Crypto.Crypto, testCrypto),
+  );
+  const target = { threadId: targetId, url: "https://github.com/studiotools/studio/pull/9" };
+  return Effect.gen(function* () {
+    const toolkit = yield* PullRequestsToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(PullRequestsHandlers.layer).pipe(
+          Layer.provide(services),
+        ),
+      ),
+    );
+    for (const tool of [
+      "watch_pull_request",
+      "unwatch_pull_request",
+      "link_pull_request",
+      "unlink_pull_request",
+    ] as const) {
+      const error = yield* toolkit
+        .handle(tool, target as never)
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.flip);
+      expect(error).toMatchObject({ _tag: "OrchestratorMcpFailure", code: "capability_denied" });
+      expect((error as { message?: string }).message).toContain(NARROW_WORKER_THREADS_MESSAGE);
+    }
+  }).pipe(Effect.provide(services));
 });

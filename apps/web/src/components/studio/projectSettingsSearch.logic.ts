@@ -140,14 +140,14 @@ export const PROJECT_SETTINGS_SEARCH_ROWS: readonly ProjectSettingsSearchRow[] =
     title: "Persi can read and send work here",
     tab: "general",
     anchors: ["Persi can read and send work here"],
-    searchTerms: ["personal assistant percy access route status reach project switch"],
+    searchTerms: ["personal assistant persi percy access route status reach project switch"],
   },
   {
     id: "project-shared-or-work",
     title: "Shared or work project",
     tab: "general",
     anchors: ["Shared or work project"],
-    searchTerms: ["shared work employer team personal assistant percy access"],
+    searchTerms: ["shared work employer team personal assistant persi percy access"],
   },
   {
     id: "project-worker-machine",
@@ -211,6 +211,13 @@ export const PROJECT_SETTINGS_SEARCH_ROWS: readonly ProjectSettingsSearchRow[] =
     tab: "memory",
     anchors: ["Project knowledge"],
     searchTerms: ["search mode index library rebuild rag"],
+  },
+  {
+    id: "project-narrow-conversations",
+    title: "Narrow conversations",
+    tab: "environment",
+    anchors: ["Narrow conversations"],
+    searchTerms: ["percy no shell narrow mode writes folder personal assistant safety"],
   },
   {
     id: "project-additional-folders",

@@ -87,6 +87,7 @@ import {
 import type { ProviderContinuationRequest } from "../ProviderContinuationRequests.ts";
 import type { PromptSuggestionOffer } from "../PromptSuggestions.ts";
 import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
+import { CLAUDE_SHELL_TOOLS } from "./ClaudeNoShellHook.ts";
 import type { AdvisorRoute } from "@specweave-studio/shared/advisor";
 import {
   CLAUDE_DISABLE_ADVISOR_ENV,
@@ -215,6 +216,28 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.include(options.settings, { enableWorkflows: true, ultracode: true });
     assert.equal(options.systemPrompt.snapshot, false);
     assert.deepEqual(options.settingSources, ["user", "project", "local"]);
+  });
+
+  // Loaded project or local settings could hand a no-shell session hooks and
+  // commands a narrow conversation wrote earlier; a discovered .mcp.json, tools.
+  it("makeClaudeQueryOptions narrows settings and MCP discovery under noShell", () => {
+    const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "no-shell",
+      resume: false,
+      cwd: "/workspace",
+      noShell: true,
+    });
+    assert.deepEqual(options.settingSources, ["user"]);
+    assert.equal(options.strictMcpConfig, true);
+    const open = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "no-shell-off",
+      resume: false,
+      cwd: "/workspace",
+    });
+    assert.deepEqual(open.settingSources, ["user", "project", "local"]);
+    assert.isUndefined(open.strictMcpConfig);
   });
 
   it("makeClaudeQueryOptions keeps per-session sections out of a worker's system prompt", () => {
@@ -835,6 +858,31 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
       permissionMode: "bypassPermissions",
       allowDangerouslySkipPermissions: true,
       installPermissionCallback: false,
+    });
+  });
+
+  it("removes the shell tools from a narrow conversation in every permission mode", () => {
+    const policyFor = (runtimeMode: "full-access" | "approval-required") =>
+      ClaudeAdapterV2.claudeRuntimeQueryPolicyForRuntimePolicy(
+        ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode,
+          interactionMode: "default",
+          cwd: "/assistant",
+          noShell: { writableRoot: "/assistant" },
+        }),
+      );
+
+    // Full access still bypasses prompts, yet the shell tools are gone.
+    assert.deepEqual(policyFor("full-access"), {
+      permissionMode: "bypassPermissions",
+      disallowedTools: CLAUDE_SHELL_TOOLS,
+      allowDangerouslySkipPermissions: true,
+      installPermissionCallback: false,
+    });
+    assert.deepEqual(policyFor("approval-required"), {
+      permissionMode: "default",
+      disallowedTools: CLAUDE_SHELL_TOOLS,
+      installPermissionCallback: true,
     });
   });
 
