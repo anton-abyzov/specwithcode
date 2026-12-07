@@ -16,6 +16,17 @@ struct ApprovalCardView: View {
   }
 
   var body: some View {
+    Group {
+      if let questions = approval.questions, !questions.isEmpty {
+        WatchQuestionView(store: store, session: session, card: approval, questions: questions)
+          .id(approval.requestId)
+      } else {
+        approvalView
+      }
+    }
+  }
+
+  private var approvalView: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 8) {
         VStack(alignment: .leading, spacing: 6) {
@@ -31,7 +42,8 @@ struct ApprovalCardView: View {
             .foregroundStyle(WatchTheme.muted)
             .lineLimit(1)
           Button("Show details") { showsDetails = true }
-            .font(.caption)
+            .font(.footnote.weight(.medium))
+            .frame(minHeight: 44)
             .buttonStyle(.plain)
             .foregroundStyle(WatchTheme.iris)
             .accessibilityIdentifier("show-details")
@@ -86,7 +98,8 @@ struct ApprovalCardView: View {
         VStack(alignment: .leading, spacing: 6) {
           Text(approval.title).font(.caption.weight(.semibold)).foregroundStyle(WatchTheme.warn)
           Text(approval.details)
-            .font(.system(.footnote, design: .monospaced))
+            .font(.body)
+            .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(WatchTheme.ink)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -1,4 +1,8 @@
 import Foundation
+import SWCWire
+
+public typealias WatchQuestion = UserInputQuestion
+public typealias WatchAnswer = UserInputAnswer
 
 // What the iPhone app and the watch app say to each other over
 // WatchConnectivity. The watch holds no session of its own: every command
@@ -116,15 +120,33 @@ public struct WatchApproval: Codable, Hashable, Sendable, Identifiable {
   /// The whole request, capped.
   public var details: String
   /// Empty when the watch cannot answer it; the card then says to use the iPhone.
+  public var questions: [WatchQuestion]?
   public var choices: [WatchChoice]
   public var id: String { requestId }
 
-  public init(requestId: String, title: String, summary: String, details: String, choices: [WatchChoice]) {
+  public init(requestId: String, title: String, summary: String, details: String, choices: [WatchChoice], questions: [WatchQuestion]? = nil) {
     self.requestId = requestId
     self.title = title
     self.summary = summary
     self.details = details
+    self.questions = questions
     self.choices = choices
+  }
+
+  public func accepts(_ answers: [String: WatchAnswer]) -> Bool {
+    guard let questions, !questions.isEmpty, Set(questions.map(\.id)) == Set(answers.keys) else { return false }
+    return questions.allSatisfy { question in
+      let options = Set(question.options.map(\.answerValue))
+      switch answers[question.id] {
+      case let .text(value):
+        guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return (question.multiSelect != true && options.contains(value)) || question.allowCustomAnswer != false
+      case let .choices(values):
+        return question.multiSelect == true && (!values.isEmpty || question.required == false)
+          && Set(values).count == values.count && Set(values).isSubset(of: options)
+      default: return false
+      }
+    }
   }
 
   public var answersOnWatch: Bool { !choices.isEmpty }
@@ -166,11 +188,13 @@ public struct WatchConversation: Codable, Hashable, Sendable {
 /// What the watch asks the iPhone app to do.
 public enum WatchCommand: Codable, Hashable, Sendable {
   case snapshot
+  case findThreads(String)
   case open(WatchTarget)
   case close(WatchTarget)
   /// `spoken` asks for an answer short enough to listen to.
   /// `id` names this one utterance: a command delivered twice is run once.
   case say(text: String, to: WatchTarget, spoken: Bool, id: String? = nil)
+  case answerQuestions(requestId: String, answers: [String: WatchAnswer], in: WatchTarget)
   case answer(requestId: String, decision: String, in: WatchTarget)
   /// A few seconds of recorded speech for the iPhone to turn into words.
   /// `language` is a locale such as "ru-RU"; nil follows the iPhone.
@@ -185,6 +209,7 @@ public struct WatchReply: Codable, Hashable, Sendable {
   public var snapshot: WatchSnapshot?
   public var conversation: WatchConversation?
   /// The words the iPhone heard in a recording.
+  public var matches: [WatchThread]?
   public var heard: String?
   /// A refused message may have run all the same: say it again under the same id.
   public var unsure: Bool?

@@ -523,6 +523,14 @@ public final class FixtureEngine: AppEngine {
     refresh(target)
   }
 
+  public func answerQuestions(_ answers: [String: UserInputAnswer], requestId: String, in target: ChatTarget) async throws {
+    guard var rows = transcripts[target], let index = rows.firstIndex(where: { Self.requestId(of: $0) == requestId }),
+          case let .question(id, prompt, false) = rows[index].kind else { throw SyncError.requestGone }
+    rows[index].kind = .question(requestId: id, prompt: prompt, resolved: true)
+    transcripts[target] = rows
+    refresh(target)
+  }
+
   public func respond(to requestId: String, in target: ChatTarget, decision: ApprovalDecision) async throws {
     guard var rows = transcripts[target], let index = rows.firstIndex(where: { Self.requestId(of: $0) == requestId }) else {
       throw FixtureFailure("That request is no longer waiting for an answer.")

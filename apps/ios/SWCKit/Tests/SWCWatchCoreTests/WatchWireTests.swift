@@ -5,6 +5,21 @@ import Testing
 @Suite struct WatchWireTests {
   let thread = WatchTarget(kind: .thread, environmentId: "env-1", itemId: "t-1")
 
+  @Test func questionChoicesUseWireValuesAndRequireAllAnswers() throws {
+    let single = WatchQuestion(id: "mode", header: "Export", question: "Which format?", options: [
+      .init(label: "Portable document", description: "Share a PDF.", value: "pdf")
+    ], allowCustomAnswer: false)
+    let multi = WatchQuestion(id: "pages", header: "Pages", question: "Which pages?", multiSelect: true, required: false)
+    let card = WatchApproval(requestId: "request", title: "Question", summary: "", details: "", choices: [], questions: [single, multi])
+    let answers: [String: WatchAnswer] = ["mode": .text("pdf"), "pages": .choices([])]
+    #expect(card.accepts(answers))
+    #expect(!card.accepts(["mode": .text("Portable document"), "pages": .choices([])]))
+    #expect(!card.accepts(["mode": .text("pdf")]))
+    let target = WatchTarget(kind: .thread, environmentId: "m1", itemId: "thread")
+    let command = WatchCommand.answerQuestions(requestId: card.requestId, answers: answers, in: target)
+    #expect(WatchCoding.decode(WatchCommand.self, from: WatchCoding.encode(command)) == command)
+  }
+
   @Test func commandsSurviveCoding() {
     let commands: [WatchCommand] = [
       .snapshot, .open(thread), .close(thread), .say(text: "Ship it", to: thread, spoken: true),

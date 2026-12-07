@@ -35,6 +35,11 @@ struct SessionView: View {
       }
     }
     .navigationBarBackButtonHidden()
+    .task(id: session.answeredQuestionId) {
+      guard session.answeredQuestionId != nil else { return }
+      try? await Task.sleep(for: .seconds(4))
+      if !Task.isCancelled { session.answeredQuestionId = nil }
+    }
     .onChange(of: session.listenRequests) {
       Dictation.present { words in store.heard(words) }
     }
@@ -81,7 +86,10 @@ struct SessionView: View {
 
   /// One line under the state: a problem, the reply, or the connection.
   @ViewBuilder private var caption: some View {
-    if !store.isReachable {
+    if session.answeredQuestionId != nil {
+      Label("Answer sent", systemImage: "checkmark.circle.fill")
+        .font(.footnote.weight(.medium)).foregroundStyle(WatchTheme.pass)
+    } else if !store.isReachable {
       Text(PhoneLinkCopy.looking).font(.caption2).foregroundStyle(WatchTheme.warn)
     } else if let problem = state.problem {
       Text(problem).font(.caption2).foregroundStyle(WatchTheme.warn).lineLimit(3).multilineTextAlignment(.center)

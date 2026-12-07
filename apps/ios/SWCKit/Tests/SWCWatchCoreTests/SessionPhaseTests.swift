@@ -11,6 +11,18 @@ import Testing
 
   let approval = WatchApproval(requestId: "r1", title: "Command approval", summary: "git push", details: "git push origin HEAD", choices: [WatchChoice(decision: "approve", label: "Approve"), WatchChoice(decision: "deny", label: "Deny")])
 
+  @Test func recoveredPhoneClearsItsWarningAndPreservesANewerWatchError() {
+    var state = SessionState()
+    let warning = chat(problem: "M1 is offline.")
+    _ = state.apply(warning, speaks: false)
+    _ = state.apply(chat(), speaks: false)
+    #expect(state.problem == nil)
+    _ = state.apply(warning, speaks: false)
+    state.failed("No words were heard.")
+    _ = state.apply(chat(), speaks: false)
+    #expect(state.problem == "No words were heard.")
+  }
+
   @Test func anOldReplyIsNeverSpoken() {
     var state = SessionState()
     #expect(state.apply(chat(replyId: "a1", reply: "Earlier answer"), speaks: true) == nil)

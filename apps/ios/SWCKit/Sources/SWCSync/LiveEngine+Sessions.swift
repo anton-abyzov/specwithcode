@@ -728,6 +728,13 @@ extension LiveEngine {
     try await dispatch(command, on: target.environmentId)
   }
 
+  public func answerQuestions(_ answers: [String: UserInputAnswer], requestId: String, in target: ChatTarget) async throws {
+    guard let entry = machines[target.environmentId], let threadId = threadId(for: target, entry: entry) else { throw SyncError.requestGone }
+    guard entry.canOperate else { throw SyncError.sendBlocked(Self.readOnlyReason) }
+    let response = RuntimeRequestRespondCommand(commandId: Self.newId(), threadId: threadId, requestId: requestId, answers: answers)
+    try await dispatch(.runtimeRequestRespond(response), on: target.environmentId)
+  }
+
   public func respond(to requestId: String, in target: ChatTarget, decision: ApprovalDecision) async throws {
     guard let entry = machines[target.environmentId] else { throw SyncError.unknownMachine }
     guard let threadId = threadId(for: target, entry: entry) else { throw SyncError.requestGone }

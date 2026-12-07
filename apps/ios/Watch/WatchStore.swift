@@ -13,6 +13,7 @@ final class WatchSessionModel: Identifiable, Hashable {
   var state = SessionState()
   /// An answer to a request is on its way.
   var isAnswering = false
+  var answeredQuestionId: String?
   /// When what was heard is sent by itself; nil waits for a tap.
   var sendsAt: Date?
   @ObservationIgnored var countdown: Task<Void, Never>?
@@ -40,6 +41,8 @@ final class WatchSessionModel: Identifiable, Hashable {
 final class WatchStore {
   var snapshot = WatchSnapshot(isLoading: true)
   var isReachable = false
+  private(set) var phoneAnswered = false
+  private var connectionRevision = 0
   var session: WatchSessionModel?
   var showsSettings = false
   let settings: WatchSettings
@@ -62,6 +65,8 @@ final class WatchStore {
   static let replyWait: Duration = .seconds(20)
   /// How many times it looks again before leaving it to pushes (10 minutes).
   static let replyLooks = 30
+
+  func findThreads(_ query: String) async -> WatchReply { await link.send(.findThreads(query)) }
 
   init(link: any PhoneLinking, speaker: any Speaking, settings: WatchSettings, recorder: any VoiceRecording = NoRecorder(), listensByItself: Bool = true, isStill: Bool = false) {
     self.recorder = recorder
@@ -90,7 +95,10 @@ final class WatchStore {
 
   func refresh() async {
     guard link.isReachable else { return }
+    let revision = connectionRevision
     let reply = await link.send(.snapshot)
+    guard revision == connectionRevision, link.isReachable else { return }
+    phoneAnswered = reply.ok
     if let fresh = reply.snapshot { took(fresh) }
   }
 
@@ -105,7 +113,9 @@ final class WatchStore {
   }
 
   private func reachabilityChanged(_ reachable: Bool) {
+    connectionRevision += 1
     isReachable = reachable
+    phoneAnswered = false
     guard reachable else { return }
     Task {
       await refresh()
@@ -328,6 +338,18 @@ final class WatchStore {
     }
   }
 
+  func answerQuestions(_ answers: [String: WatchAnswer], card: WatchApproval) async -> Bool {
+    guard let session, !session.isAnswering, session.state.conversation?.approval?.requestId == card.requestId else { return false }
+    session.isAnswering = true
+    defer { session.isAnswering = false }
+    let reply = await link.send(.answerQuestions(requestId: card.requestId, answers: answers, in: session.target))
+    guard self.session === session else { return false }
+    if let chat = reply.conversation { apply(chat, to: session) }
+    if reply.ok { session.answeredQuestionId = card.requestId }
+    else { session.state.failed(reply.message ?? PhoneLinkCopy.noAnswer) }
+    return reply.ok
+  }
+
   func answer(_ choice: WatchChoice, to approval: WatchApproval) async {
     guard let session, !session.isAnswering else { return }
     session.isAnswering = true
@@ -423,6 +445,7 @@ final class WatchStore {
     }
     guard let audio = recorder.finish() else {
       session.state.stopListening()
+      session.state.failed("The watch couldn’t capture that recording. Tap to try again.")
       return
     }
     let turn = session.listenTurn

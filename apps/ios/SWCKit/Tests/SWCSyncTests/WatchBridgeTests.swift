@@ -35,6 +35,32 @@ import SWCWatchCore
     #expect(snapshot.emptyReason == nil)
   }
 
+  @Test func oneCurrentRowPerThreadAndSearchBeyondTheHomeLimit() async throws {
+    let (model, bridge, _) = await make()
+    let now = Date()
+    func row(_ id: String, _ machine: String, _ age: Double) -> ThreadSummary {
+      ThreadSummary(ref: ThreadRef(environmentId: machine, threadId: id), title: "ElevenLabs CLI",
+                    activity: .idle, updatedAt: now.addingTimeInterval(-age), machineLabel: machine, machineOnline: true)
+    }
+    var stale = row("cli", "old", 500)
+    stale.waitsOnUser = true
+    let fresh = row("cli", "new", 100)
+    let separate = row("another", "new", 110)
+    let filler = (0..<WatchLimits.listRows).map { i in
+      var thread = row("filler-\(i)", "new", Double(i))
+      thread.title = "Recent thread"
+      return thread
+    }
+    model.recentThreads = [stale, stale] + filler
+    model.threadsByProject = [ProjectRef(environmentId: "new", projectId: "p"): [fresh, separate]]
+    let snapshot = bridge.snapshot()
+    #expect(snapshot.needsYou.isEmpty)
+    #expect(snapshot.recent.count == WatchLimits.listRows)
+    let found = await bridge.handle(.findThreads("elevenlabs"))
+    #expect(found.matches?.map(\.target.itemId) == ["cli", "another"])
+    #expect(found.matches?.first?.target.environmentId == "new")
+  }
+
   @Test func emptyPhoneSaysToAddAComputer() async {
     let (_, bridge, _) = await make(.empty)
     #expect(bridge.snapshot().emptyReason == "Add a computer in SpecWithCode on your iPhone.")

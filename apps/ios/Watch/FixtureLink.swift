@@ -3,7 +3,7 @@ import SWCWatchCore
 
 /// Screens the watch app can open on sample data: `-SWCWatchFixture <name>`.
 enum WatchFixture: String, CaseIterable {
-  case home, empty, looking, ready, listening, heard, thinking, talking, reply, approval, details, phoneOnly = "phone-only", settings
+  case home, empty, looking, ready, listening, heard, thinking, talking, reply, question, approval, details, phoneOnly = "phone-only", settings
   /// Plays the whole flow by itself, for a screen recording.
   case demo
 }
@@ -89,6 +89,13 @@ final class FixtureLink: PhoneLinking {
     if let known = chats[target] { return known }
     var chat = WatchConversation(target: target, title: snapshot.coordinators.first { $0.target == target }?.title ?? (snapshot.needsYou + snapshot.recent).first { $0.target == target }?.title ?? "Thread")
     switch target {
+    case Self.release where fixture == .question:
+      chat.title = "SketchMate review"
+      let question = WatchQuestion(id: "review", header: "SketchMate review", question: "Which changes should I review?", options: [
+        .init(label: "Canvas gestures", description: "Check pinch, pan and undo on the drawing canvas.", value: "canvas"),
+        .init(label: "Export settings", description: "Review the new size and format options.", value: "export")
+      ], allowCustomAnswer: false)
+      chat.approval = WatchApproval(requestId: "review", title: "Question", summary: question.question, details: question.question, choices: [], questions: [question])
     case Self.release:
       chat.isRunning = true
       chat.replyId = "a-release"
@@ -114,6 +121,10 @@ final class FixtureLink: PhoneLinking {
   func send(_ command: WatchCommand) async -> WatchReply {
     guard isReachable else { return .refused(PhoneLinkCopy.outOfReach) }
     switch command {
+    case let .findThreads(query):
+      var reply = WatchReply(ok: true)
+      reply.matches = (snapshot.needsYou + snapshot.recent).filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }
+      return reply
     case .snapshot:
       return WatchReply(ok: true, snapshot: snapshot)
     case let .open(target):
@@ -128,6 +139,12 @@ final class FixtureLink: PhoneLinking {
       return WatchReply(ok: true, conversation: running)
     case .transcribe:
       return WatchReply(ok: true, heard: "ask field notes app to publish spec weave 3.1")
+    case let .answerQuestions(id, answers, target):
+      var updated = chat(target)
+      guard let card = updated.approval, card.requestId == id, card.accepts(answers) else { return .refused("Question changed.") }
+      updated.approval = nil
+      chats[target] = updated
+      return WatchReply(ok: true, conversation: updated)
     case let .answer(_, decision, target):
       var answered = chat(target)
       answered.approval = nil

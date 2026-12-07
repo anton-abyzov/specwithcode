@@ -33,29 +33,51 @@ final class LivePhoneLink: NSObject, PhoneLinking, WCSessionDelegate {
 
   func start() {
     guard WCSession.isSupported() else { return }
-    WCSession.default.delegate = self
-    WCSession.default.activate()
+    let session = WCSession.default
+    session.delegate = self
+    if session.activationState == .notActivated { session.activate() }
+    updateReachability()
   }
 
   func send(_ command: WatchCommand) async -> WatchReply {
     let session = WCSession.default
-    guard session.activationState == .activated, session.isReachable else { return .refused(PhoneLinkCopy.outOfReach) }
-    return await Self.exchange(WatchCoding.encode(command), over: session)
+    // A cached list can open before WCSession completes activation on the watch.
+    let deadline = ContinuousClock.now + .seconds(4)
+    while session.activationState != .activated && ContinuousClock.now < deadline {
+      do { try await Task.sleep(for: .milliseconds(100)) }
+      catch { return .refused(PhoneLinkCopy.noAnswer) }
+    }
+    updateReachability()
+    guard session.activationState == .activated else {
+      return .refused("The watch is waiting for its iPhone session to start.")
+    }
+    // Ask WatchConnectivity to deliver once. A sampled reachability flag is
+    // not a delivery result, and a Watch message can wake the iPhone app.
+    return await Self.exchange(WatchCoding.encode(command))
   }
 
   /// WatchConnectivity calls these handlers on its own queue, so they must
   /// not inherit the main actor.
-  private nonisolated static func exchange(_ data: Data, over session: WCSession) async -> WatchReply {
+  private nonisolated static func exchange(_ data: Data) async -> WatchReply {
     await withCheckedContinuation { continuation in
-      session.sendMessageData(data) { answer in
+      WCSession.default.sendMessageData(data) { answer in
         continuation.resume(returning: WatchCoding.decode(WatchReply.self, from: answer) ?? .refused(PhoneLinkCopy.noAnswer))
-      } errorHandler: { _ in
-        continuation.resume(returning: .refused(PhoneLinkCopy.noAnswer))
+      } errorHandler: { error in
+        let failure = error as NSError
+        let message = failure.domain == WCErrorDomain && failure.code == WCError.Code.notReachable.rawValue
+          ? PhoneLinkCopy.outOfReach : failure.localizedDescription
+        var refusal = WatchReply.refused(message)
+        // A missing reply cannot establish whether the phone received a send.
+        refusal.unsure = true
+        continuation.resume(returning: refusal)
       }
     }
   }
 
-  private func reachabilityChanged(_ reachable: Bool) {
+  private func updateReachability() {
+    let session = WCSession.default
+    let reachable = session.activationState == .activated && session.isReachable
+    guard reachable != isReachable else { return }
     isReachable = reachable
     onReachability?(reachable)
   }
@@ -66,17 +88,15 @@ final class LivePhoneLink: NSObject, PhoneLinking, WCSessionDelegate {
   }
 
   nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: (any Error)?) {
-    let reachable = session.isReachable
     let context = session.receivedApplicationContext[WatchCoding.contextKey] as? Data
     Task { @MainActor in
       if let context { self.received(context) }
-      self.reachabilityChanged(reachable)
+      self.updateReachability()
     }
   }
 
   nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
-    let reachable = session.isReachable
-    Task { @MainActor in self.reachabilityChanged(reachable) }
+    Task { @MainActor in self.updateReachability() }
   }
 
   nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {

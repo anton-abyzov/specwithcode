@@ -93,7 +93,7 @@ public struct SessionState: Hashable, Sendable {
     }
     if let trouble = update.problem {
       problem = trouble
-    } else if (update.isRunning && !stoppedLooking) || newReply {
+    } else if (update.isRunning && !stoppedLooking) || newReply || (before?.problem != nil && problem == before?.problem) {
       // The chat moved on: what went wrong before is no longer the news.
       problem = nil
     }

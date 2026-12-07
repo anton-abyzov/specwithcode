@@ -56,7 +56,7 @@ struct SpecWithCodeWatchApp: App {
     case .thinking, .talking, .reply:
       store.talk()
       await store.say("What is running?")
-    case .approval, .details:
+    case .approval, .details, .question:
       if let waiting = store.snapshot.needsYou.first { store.open(waiting) }
     case .phoneOnly:
       if let waiting = store.snapshot.needsYou.dropFirst().first { store.open(waiting) }
