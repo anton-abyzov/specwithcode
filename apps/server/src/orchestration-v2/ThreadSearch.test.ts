@@ -11,6 +11,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -54,7 +55,11 @@ const createProject = (projectId: ProjectId) =>
 const thread = (
   threadId: ThreadId,
   projectId: ProjectId,
-  overrides: { readonly archivedAt?: DateTime.Utc; readonly deletedAt?: DateTime.Utc } = {},
+  overrides: {
+    readonly archivedAt?: DateTime.Utc;
+    readonly deletedAt?: DateTime.Utc;
+    readonly title?: string;
+  } = {},
 ): OrchestrationV2DomainEvent => ({
   id: EventId.make(`created:${threadId}`),
   type: "thread.created",
@@ -66,7 +71,7 @@ const thread = (
     creationSource: "web",
     id: threadId,
     projectId,
-    title: threadId,
+    title: overrides.title ?? threadId,
     providerInstanceId,
     modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
     runtimeMode: "full-access",
@@ -91,13 +96,17 @@ const message = (
   id: string,
   role: "user" | "assistant" | "system",
   text: string,
-  options: { readonly minute?: number; readonly streaming?: boolean } = {},
+  options: {
+    readonly minute?: number;
+    readonly streaming?: boolean;
+    readonly createdAt?: DateTime.Utc;
+  } = {},
 ): OrchestrationV2DomainEvent => ({
   id: EventId.make(`message:${id}`),
   type: "message.updated",
   threadId,
   providerInstanceId,
-  occurredAt: at(options.minute ?? 1),
+  occurredAt: options.createdAt ?? at(options.minute ?? 1),
   payload: {
     createdBy: role === "user" ? "user" : "agent",
     creationSource: role === "user" ? "web" : "provider",
@@ -109,8 +118,8 @@ const message = (
     text,
     attachments: [],
     streaming: options.streaming ?? false,
-    createdAt: at(options.minute ?? 1),
-    updatedAt: at(options.minute ?? 1),
+    createdAt: options.createdAt ?? at(options.minute ?? 1),
+    updatedAt: options.createdAt ?? at(options.minute ?? 1),
   },
 });
 
@@ -196,6 +205,112 @@ it.layer(layerTest)("ThreadSearch", (it) => {
 
       const error = yield* Effect.flip(search.search({ query: "0260927" }));
       assert.equal(error.operation, "decode");
+    }),
+  );
+
+  it.effect("finds threads by meaning, paraphrase and spoken time", () =>
+    Effect.gen(function* () {
+      // Frozen "now": Monday, December 7, 2026, 15:00 UTC.
+      yield* TestClock.setTime(Date.UTC(2026, 11, 7, 15));
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const search = yield* ThreadSearch.ThreadSearch;
+      const project = ProjectId.make("project:meaning");
+      yield* createProject(project);
+      const on = (month: number, day: number, hour = 12) =>
+        DateTime.makeUnsafe(Date.UTC(2026, month, day, hour));
+
+      const lastWeekFix = ThreadId.make("thread:ios-alerts-last-week");
+      const octoberFix = ThreadId.make("thread:iphone-notifications-october");
+      const androidBuild = ThreadId.make("thread:android-build");
+      const dashboard = ThreadId.make("thread:dashboard-notifications");
+      const dictation = ThreadId.make("thread:finder-dictation");
+      const skillSearch = ThreadId.make("thread:skill-search");
+      const archived = ThreadId.make("thread:archived-ios-alerts");
+      const events: ReadonlyArray<OrchestrationV2DomainEvent> = [
+        thread(lastWeekFix, project, { title: "Phone alerts" }),
+        message(
+          lastWeekFix,
+          "lw-user",
+          "user",
+          "Push alerts stopped showing on iOS after the update",
+          {
+            createdAt: on(11, 2),
+          },
+        ),
+        message(
+          lastWeekFix,
+          "lw-assistant",
+          "assistant",
+          "Fixed: the APNs token was dropped on relaunch.",
+          {
+            createdAt: on(11, 2, 13),
+          },
+        ),
+        thread(octoberFix, project),
+        message(octoberFix, "oct-user", "user", "iPhone notifications are broken again", {
+          createdAt: on(9, 5),
+        }),
+        message(
+          octoberFix,
+          "oct-assistant",
+          "assistant",
+          "I fixed the notification permission prompt.",
+          {
+            createdAt: on(9, 5, 13),
+          },
+        ),
+        thread(androidBuild, project),
+        message(androidBuild, "android", "user", "Fix the Android build on CI", {
+          createdAt: on(11, 3),
+        }),
+        thread(dashboard, project),
+        message(dashboard, "dashboard", "user", "Notification badges for the web dashboard", {
+          createdAt: on(11, 1),
+        }),
+        thread(dictation, project),
+        message(
+          dictation,
+          "dictation",
+          "user",
+          "Add microphone dictation to the project finder so I can speak a query",
+          { createdAt: on(10, 20) },
+        ),
+        thread(skillSearch, project),
+        message(skillSearch, "skill-search", "user", "Improve the skill search ranking", {
+          createdAt: on(11, 6),
+        }),
+        thread(archived, project, { archivedAt: on(11, 3) }),
+        message(archived, "archived-alerts", "user", "Fixed iOS alerts", { createdAt: on(11, 2) }),
+      ];
+      yield* Effect.forEach(events, projections.apply, { discard: true });
+      const ids = (query: string) =>
+        search
+          .search({ query })
+          .pipe(Effect.map((result) => result.matches.map((m) => m.threadId)));
+
+      // The spoken time clue puts last week's fix above October's, and drops
+      // threads that share only one word (Android "fix", dashboard
+      // "notification") as well as the archived thread.
+      assert.deepEqual(yield* ids("The thread where we fixed the iPhone notifications last week"), [
+        lastWeekFix,
+        octoberFix,
+      ]);
+      assert.deepEqual(yield* ids("iphone notifications in October"), [octoberFix, lastWeekFix]);
+      // An exact phrase stays first; meaning matches follow it.
+      assert.deepEqual(yield* ids("iPhone notifications"), [octoberFix, lastWeekFix]);
+      // A paraphrase with none of the thread's own words for "dictation" or "finder".
+      assert.deepEqual(yield* ids("where did we talk about speaking into the search box"), [
+        dictation,
+      ]);
+      const voice = yield* search.search({ query: "voice search" });
+      assert.deepEqual(
+        voice.matches.map((m) => [m.threadId, m.snippet]),
+        [[dictation, "Add microphone dictation to the project finder so I can speak a query"]],
+      );
+      // A time-only query lists that day's threads.
+      assert.deepEqual(yield* ids("what was I doing yesterday"), [skillSearch]);
+      // Filler alone finds nothing new.
+      assert.deepEqual(yield* ids("the one where we"), []);
     }),
   );
 });
