@@ -138,6 +138,77 @@ waiting. Read CPU together with page faults:
   file writes.
 - Many `involuntaryContextSwitches` mean other processes were competing for the CPU.
 
+### Server Lifecycle Record
+
+The event loop monitor runs on the loop it measures, so it reports nothing about a loop that never
+comes back, and a span cannot record the process dying. Those events go to a plain file instead:
+`<logsDir>/server-lifecycle.ndjson`, one JSON line each, capped at 1 MiB (the older half is dropped
+when the server starts and before a line of its own would leave less than 64 KiB under the cap;
+that room is for the exit helper's line, which is added without a check). It stays on the machine. Error text is
+written without secrets, emails or the home folder. Read it with `specweave-studio doctor`, which
+lists the lines in its window and fails when there are any. Without `--since` that window is the
+last 24 hours, so an old line does not fail every later run. The file and the samples folder are
+cut back at every server start, whether or not the watchdog runs.
+
+| `kind`            | Written when                                                                                          | Written by                 |
+| ----------------- | ----------------------------------------------------------------------------------------------------- | -------------------------- |
+| `fatal`           | An uncaught error, an unhandled rejection or a failure of the server program is about to end it.      | The process, synchronously |
+| `exit-unexpected` | The process exits with a non-zero code and nobody asked it to stop.                                   | The process, synchronously |
+| `forced-exit`     | The process began to exit, or was asked to stop, and did not finish.                                  | The exit deadline helper   |
+| `stall`           | The event loop has not run for 10 s. Written while it is still stalled.                               | The stall watchdog thread  |
+| `stall-recovered` | A recorded stall ended. `stalledMs` is how long it lasted.                                            | The stall watchdog thread  |
+| `stall-exit`      | Only with `STUDIO_STALL_EXIT_MS` set: no event-loop turn for that long. The process then ends itself. | The stall watchdog thread  |
+
+Two guards write those lines and end a process that can no longer do work, so that whatever
+supervises it (the desktop app, launchd, systemd) starts a new one:
+
+- **Exit deadline** (`apps/server/src/observability/ProcessExitGuard.ts`). A Node process can run
+  its `exit` event and then never finish its native teardown. It is then alive, does no work and
+  ignores `SIGTERM`. When the process begins to exit, the guard starts a small detached `/bin/sh`
+  helper that ends it with `SIGKILL` after 5 s if it is still there. A stop request (`SIGTERM`,
+  `SIGINT`) gets 120 s. The helper checks its own parent process, never the pid alone, so it cannot
+  signal a process that reused the pid. The guard's `exit` listener runs before every listener
+  registered earlier, so one that never returns cannot keep the helper from starting. On macOS the
+  helper first takes a 1 s sample of the process for `<logsDir>/stalls/<time>-exit-<pid>.sample.txt`:
+  the main thread's frames there name the step that never returned. The process waits at most 3 s
+  for it. On a loaded machine the sampler needs longer to write the file, so it is left to finish
+  after the process is ended (up to 30 s more) and the file can appear a moment after the
+  `forced-exit` line.
+- **Stall watchdog** (`apps/server/src/observability/StallWatchdog.ts`). A second thread in the
+  server process watches a counter the event loop advances every second. After 10 s without a beat
+  it writes the `stall` line and, on macOS, a 2 s process sample to
+  `<logsDir>/stalls/<time>-stall-<pid>.sample.txt` (newest 10 kept). The sample shows the native and
+  JavaScript frames the main thread is stuck in. On Linux the line carries the main thread's state
+  from `/proc`. By default it only records: a silent event loop is also what long synchronous work
+  looks like, and the records are what will show whether ending the process can be the default.
+  With `STUDIO_STALL_EXIT_MS` set it ends the process with `SIGKILL` after that long. It starts
+  counting once the server is ready, so startup work does not count. When the watchdog thread did not run either (the
+  computer slept, the process was paused) or the clock moved, the count starts over, so a server
+  gets the full time again after a wake. A heap snapshot write and an attached debugger do not
+  count. The debugger is noticed within a second of attaching; to pause on a breakpoint sooner than
+  that, start the server with `STUDIO_STALL_EXIT_MS=0`.
+
+Neither guard runs on Windows. There the desktop app's check below is the only one.
+
+- `STUDIO_STALL_RECORD_MS`: stall time before the `stall` line and sample, default `10000`. Neither
+  this nor the exit time goes below `2000`: the thread looks once a second, and one beat that came
+  a moment late is what a shorter stall looks like
+- `STUDIO_STALL_EXIT_MS`: unset, the watchdog only records; a number of milliseconds (`60000`) ends
+  the process after a stall that long; `0` turns the watchdog off
+
+The desktop app has its own check from outside
+(`apps/desktop/src/backend/backendLiveness.ts`): once its backend is ready it asks for
+`/.well-known/studio/environment` every 10 s with a 5 s timeout. A backend that misses 9 checks in
+a row is reported in the desktop log ("backend stopped answering"), once per outage. By default it
+is left running, for the same reason the watchdog only records. `STUDIO_BACKEND_LIVENESS=restart`
+in the app's environment makes the app end and restart it; the restart is then logged in
+`server-child.log` with the reason `unresponsive` and the backend's last output. Misses do not add
+up across a gap in the checks (the computer slept), and not during a heap snapshot write.
+`STUDIO_BACKEND_LIVENESS=0` turns the check off, for a debugger session on the backend.
+
+What always acts is the exit deadline: a process that began to exit is past saving, so ending it
+costs nothing.
+
 ### Related Artifacts
 
 Provider event NDJSON files still exist for provider runtime streams. Those are separate from the main server trace file.
@@ -706,8 +777,10 @@ open it, use the Memory tab in Chrome DevTools and select Load.
 Before you take one:
 
 - The server stops while it writes the file. For a large heap this can take a minute or more.
-  Connected clients can reconnect during the pause, and an event loop monitor, if the server has
-  one, records the pause as a stall. Send the signal once. A second signal sent during a write
+  Connected clients can reconnect during the pause, and the event loop monitor records the pause
+  as a stall. The stall watchdog does not count it, and the desktop app does not restart the
+  backend for it: the server leaves a `server-hold` marker in `<home>/runtime` for as long as the
+  write takes. Send the signal once. A second signal sent during a write
   takes another snapshot after the first one finishes.
 - The write needs about as much free memory as the heap uses. On a machine that is already
   swapping, it can make the problem worse or crash the server.

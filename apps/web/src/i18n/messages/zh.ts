@@ -108,7 +108,7 @@ export const zh: Messages = {
   "wizard.access.keepSupervised": "保持受监督",
   "wizard.access.keepCurrent": "保持当前权限",
   "wizard.access.saving": "正在保存…",
-  "wizard.access.askedOnce": "只询问一次。可在 设置 > 通用 中更改。",
+  "wizard.access.askedOnce": "只询问一次。可在 设置 > 项目 > 会话 中更改。",
   "wizard.access.saveFailed": "完全访问未保存。请检查连接后重试。",
   "wizard.access.calloutTitle": "推荐：完全访问",
   "wizard.access.calloutIntroSupervised":
@@ -119,9 +119,9 @@ export const zh: Messages = {
   "wizard.access.calloutNote": "适用于此聊天和新聊天。只询问一次；可随时在这里更改。",
   "wizard.access.close": "关闭",
   "wizard.access.onTitle": "完全访问已开启",
-  "wizard.access.onDescription": "适用于此聊天和新聊天。可在消息框或 设置 > 通用 中更改。",
+  "wizard.access.onDescription": "适用于此聊天和新聊天。可在消息框或 设置 > 项目 > 会话 中更改。",
   "wizard.access.undo": "撤销",
-  "wizard.access.undoFailed": "无法撤销。请在 设置 > 通用 中更改。",
+  "wizard.access.undoFailed": "无法撤销。请在 设置 > 项目 > 会话 中更改。",
 
   "update.downloadFailed": "无法下载更新",
   "update.startFailed": "无法开始下载更新",
@@ -162,7 +162,7 @@ export const zh: Messages = {
   "limit.reset.at": "已于 {clock} 重置",
   "limit.next.waiting": "很快就会重置，因此此会话会在这里等待并继续，而不是切换。",
   "limit.next.resumingNow": "限制已重置，正在这里继续。",
-  "limit.next.continuesAtReset": "此会话会在重置时自动继续。",
+  "limit.next.continuesAtReset": "此会话会在重置时自动继续；如果限制提前解除，会更早继续。",
   "limit.next.continuingNow": "限制已重置，正在继续。",
   "limit.next.byRule": "按项目规则使用 {label} 继续。",
   "limit.title.credits": "API 额度已用完",
@@ -182,8 +182,9 @@ export const zh: Messages = {
   "limit.project.hint": "同时继续此项目中已在等待限制重置的会话。",
   "limit.project.label": "限制重置时自动继续此项目的会话",
   "limit.noReset.withHandoffs":
-    "提供方没有说明此限制何时重置，因此会话无法自动继续。你可以现在切换到其他模型或电脑，或在重置后发送消息。",
-  "limit.noReset": "提供方没有说明此限制何时重置，因此会话无法自动继续。请在重置后发送消息。",
+    "提供方没有说明此限制何时重置。开启自动继续后，会话会自行重试几次，并在其账号重新登录后立即重试。你可以现在切换到其他模型或电脑，或在重置后发送消息。",
+  "limit.noReset":
+    "提供方没有说明此限制何时重置。开启自动继续后，会话会自行重试几次，并在其账号重新登录后立即重试。请在重置后发送消息。",
   "limit.orElsewhere": "或者现在切换到其他模型或电脑：",
   "limit.insteadOfWaiting": "不等待，切换到其他模型或电脑：",
   "limit.fallback.hint": "将此会话切换到 {label}（{model}），并带着对话继续已停止的回合",
@@ -191,6 +192,7 @@ export const zh: Messages = {
   "limit.otherModelsAria": "其他备用模型",
   "limit.otherModels": "其他模型",
   "limit.chooseModel": "选择模型",
+  "limit.chooseAnyModel": "选择任意模型…",
   "limit.device.hint":
     "在 {label}（{model}）上开启一个会话，并附上此对话的书面摘要。未从此设备推送的更改不会一起带过去。",
   "limit.device.fresh": "在 {label} 上重新开始（仅摘要）",

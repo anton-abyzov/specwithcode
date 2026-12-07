@@ -132,7 +132,7 @@ export const de: Messages = {
   "wizard.access.keepSupervised": "Beaufsichtigt lassen",
   "wizard.access.keepCurrent": "Aktuellen Zugriff behalten",
   "wizard.access.saving": "Wird gespeichert…",
-  "wizard.access.askedOnce": "Nur einmal gefragt. Ändern unter Einstellungen > Allgemein.",
+  "wizard.access.askedOnce": "Nur einmal gefragt. Ändern unter Einstellungen > Projekte > Threads.",
   "wizard.access.saveFailed":
     "Voller Zugriff wurde nicht gespeichert. Prüfe die Verbindung und versuche es erneut.",
   "wizard.access.calloutTitle": "Empfohlen: voller Zugriff",
@@ -146,10 +146,10 @@ export const de: Messages = {
   "wizard.access.close": "Schließen",
   "wizard.access.onTitle": "Voller Zugriff ist an",
   "wizard.access.onDescription":
-    "Für diesen Chat und neue Chats. Ändern im Nachrichtenfeld oder unter Einstellungen > Allgemein.",
+    "Für diesen Chat und neue Chats. Ändern im Nachrichtenfeld oder unter Einstellungen > Projekte > Threads.",
   "wizard.access.undo": "Rückgängig",
   "wizard.access.undoFailed":
-    "Konnte nicht rückgängig gemacht werden. Ändere es unter Einstellungen > Allgemein.",
+    "Konnte nicht rückgängig gemacht werden. Ändere es unter Einstellungen > Projekte > Threads.",
 
   "update.downloadFailed": "Update konnte nicht heruntergeladen werden",
   "update.startFailed": "Update-Download konnte nicht gestartet werden",
@@ -191,7 +191,8 @@ export const de: Messages = {
   "limit.next.waiting":
     "Das Zurücksetzen steht kurz bevor, daher wartet dieser Thread und macht hier weiter, statt zu wechseln.",
   "limit.next.resumingNow": "Das Limit wurde zurückgesetzt, es geht hier weiter.",
-  "limit.next.continuesAtReset": "Dieser Thread macht beim Zurücksetzen von selbst weiter.",
+  "limit.next.continuesAtReset":
+    "Dieser Thread macht beim Zurücksetzen von selbst weiter, oder früher, wenn das Limit vorher frei wird.",
   "limit.next.continuingNow": "Das Limit wurde zurückgesetzt, es geht weiter.",
   "limit.next.byRule": "Weiter mit {label} laut Projektregel.",
   "limit.title.credits": "API-Guthaben aufgebraucht",
@@ -215,9 +216,9 @@ export const de: Messages = {
   "limit.project.label":
     "Threads dieses Projekts automatisch fortsetzen, wenn Limits zurückgesetzt werden",
   "limit.noReset.withHandoffs":
-    "Der Anbieter hat nicht angegeben, wann dieses Limit zurückgesetzt wird, daher kann der Thread nicht von selbst weitermachen. Wechsle jetzt zu einem anderen Modell oder Rechner oder sende nach dem Zurücksetzen eine Nachricht.",
+    "Der Anbieter hat nicht angegeben, wann dieses Limit zurückgesetzt wird. Mit automatischem Fortsetzen versucht es der Thread einige Male von selbst erneut, und sofort, wenn sein Konto wieder angemeldet wird. Wechsle jetzt zu einem anderen Modell oder Rechner oder sende nach dem Zurücksetzen eine Nachricht.",
   "limit.noReset":
-    "Der Anbieter hat nicht angegeben, wann dieses Limit zurückgesetzt wird, daher kann der Thread nicht von selbst weitermachen. Sende nach dem Zurücksetzen eine Nachricht.",
+    "Der Anbieter hat nicht angegeben, wann dieses Limit zurückgesetzt wird. Mit automatischem Fortsetzen versucht es der Thread einige Male von selbst erneut, und sofort, wenn sein Konto wieder angemeldet wird. Sende nach dem Zurücksetzen eine Nachricht.",
   "limit.orElsewhere": "Oder jetzt zu einem anderen Modell oder Rechner wechseln:",
   "limit.insteadOfWaiting": "Statt zu warten zu einem anderen Modell oder Rechner wechseln:",
   "limit.fallback.hint":
@@ -226,6 +227,7 @@ export const de: Messages = {
   "limit.otherModelsAria": "Andere Fallback-Modelle",
   "limit.otherModels": "Andere Modelle",
   "limit.chooseModel": "Modell wählen",
+  "limit.chooseAnyModel": "Beliebiges Modell wählen…",
   "limit.device.hint":
     "Starte einen Thread auf {label} ({model}) mit einer schriftlichen Zusammenfassung dieser Unterhaltung. Änderungen, die nicht von diesem Gerät gepusht wurden, kommen nicht mit.",
   "limit.device.fresh": "Neu starten auf {label} (nur Zusammenfassung)",

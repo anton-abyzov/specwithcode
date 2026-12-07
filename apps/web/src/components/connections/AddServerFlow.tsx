@@ -550,7 +550,7 @@ export function AddServerFlow({
             </ul>
             <p className="text-xs text-muted-foreground" data-testid="add-tools-line">
               {tx(
-                "Each tool keeps its own list. A thread sees this server when the tool it runs on is ticked. Grok threads read Claude Code's list.",
+                "Each tool keeps its own list. A thread sees this server when the tool it runs on is ticked. Grok Build threads read Claude Code's list.",
               )}
             </p>
             <p className="text-xs text-muted-foreground">

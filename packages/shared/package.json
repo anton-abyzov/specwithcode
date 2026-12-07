@@ -4,6 +4,14 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    "./destructiveCloudAction": {
+      "types": "./src/destructiveCloudAction.ts",
+      "import": "./src/destructiveCloudAction.ts"
+    },
+    "./systemSettingsLinks": {
+      "types": "./src/systemSettingsLinks.ts",
+      "import": "./src/systemSettingsLinks.ts"
+    },
     "./signInSeal": {
       "types": "./src/signInSeal.ts",
       "import": "./src/signInSeal.ts"
@@ -275,6 +283,10 @@
     "./routineBrief": {
       "types": "./src/routineBrief.ts",
       "import": "./src/routineBrief.ts"
+    },
+    "./projectMemoryMeta": {
+      "types": "./src/projectMemoryMeta.ts",
+      "import": "./src/projectMemoryMeta.ts"
     },
     "./routineTemplates": {
       "types": "./src/routineTemplates.ts",

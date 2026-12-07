@@ -20,6 +20,8 @@ import type {
 import {
   PERSONAL_ASSISTANT_LABEL,
   ProjectEnvironmentEntryRef as ProjectEnvironmentEntryRefSchema,
+  projectAssistantAccess,
+  providerEnforcesNoShell,
   projectWorkerMachineOrder,
   PROJECT_GOAL_MAX_LENGTH,
   PROJECT_INSTRUCTIONS_MAX_LENGTH,
@@ -56,6 +58,8 @@ import {
   Clock3Icon,
 } from "lucide-react";
 import { ProjectFolderChange } from "./ProjectFolderChange";
+import { ProjectFolderDetach } from "./ProjectFolderDetach";
+import { supportsFolderlessProjects } from "../../studio/folderlessProjects";
 import { ProjectSpecweaveSetting } from "./ProjectSpecweaveSetting";
 import { useProjectDeletionWorktrees } from "./ProjectDeletionWorktrees";
 import { ProjectThreadsDeletion } from "./ProjectThreadsDeletion";
@@ -200,7 +204,7 @@ export function ProjectWorkspaceSettings({
     !project.workspaceSettings?.logicalProject ||
     project.workspaceSettings.coordinatorBinding?.state === "active";
   const personal = snapshot.settings.kind === "personal";
-  // Percy calls its threads topics, and itself Percy where a project says the coordinator.
+  // Persi calls its threads topics, and itself Persi where a project says the coordinator.
   const say = paneWords(personal);
   const [goal, setGoal] = useState(snapshot.settings.goal);
   const [instructions, setInstructions] = useState(snapshot.settings.instructions);
@@ -211,6 +215,11 @@ export function ProjectWorkspaceSettings({
     snapshot.settings.environment ?? { additionalFolders: [], repositories: [] },
   );
   const [autoResume, setAutoResume] = useState(snapshot.settings.autoResume);
+  const [assistantAccess, setAssistantAccess] = useState(projectAssistantAccess(snapshot.settings));
+  const [sharedOrWork, setSharedOrWork] = useState(snapshot.settings.sharedOrWork === true);
+  const [narrowConversations, setNarrowConversations] = useState(
+    snapshot.settings.narrowConversations === true,
+  );
   const [workerMachines, setWorkerMachines] = useState<ReadonlyArray<ProjectWorkerMachine>>(() =>
     projectWorkerMachineOrder(snapshot.settings, project.environmentId),
   );
@@ -322,7 +331,7 @@ export function ProjectWorkspaceSettings({
     if (titleEdited && title.trim() !== projectTitle && !ownsName) {
       setError(
         personal
-          ? "Rename Percy from the machine it runs on."
+          ? "Rename Persi from the machine it runs on."
           : "Open the active coordinator to rename this project. This checkout does not own its name.",
       );
       return false;
@@ -344,6 +353,14 @@ export function ProjectWorkspaceSettings({
           instructions,
           coordinatorModelSelection: coordinator,
           autoResume,
+          // Sent only when changed, so a project keeps following the default until then.
+          ...(assistantAccess === projectAssistantAccess(snapshot.settings) &&
+          sharedOrWork === (snapshot.settings.sharedOrWork === true)
+            ? {}
+            : { assistantAccess, sharedOrWork }),
+          ...(narrowConversations === (snapshot.settings.narrowConversations === true)
+            ? {}
+            : { narrowConversations }),
           ...(environmentEdited ? { environment } : {}),
           ...workerMachinesPatch(workerMachines),
         },
@@ -408,7 +425,7 @@ export function ProjectWorkspaceSettings({
   const tabs = projectSettingsTabs(personal);
   // A remembered or linked tab this project does not have.
   if (!tabs.includes(tab)) setTab("general");
-  // Percy has no Use worktrees switch, so its Environment names none.
+  // Persi has no Use worktrees switch, so its Environment names none.
   const environmentPanel = (useWorktrees: boolean | null) => (
     <ProjectEnvironment
       useWorktrees={useWorktrees}
@@ -576,8 +593,22 @@ export function ProjectWorkspaceSettings({
                       </WithProjectWorktreesSwitch>
                     </SettingsScopeProvider>
                   ) : null}
-                  {/* Where threads run, next to the folder; the same setting as Settings > Projects. */}
-                  {snapshot.settings.kind !== "personal" ? (
+                  {/* Detach sits by the folder; only servers that keep projects with no folder take it. */}
+                  {snapshot.settings.kind !== "personal" &&
+                  project.workspaceRoot !== null &&
+                  supportsFolderlessProjects(hostConfig) ? (
+                    <ProjectFolderDetach
+                      project={project}
+                      disabled={disabled}
+                      blockedReason={
+                        dirty ? "Save or discard your unsaved changes to change the folder." : null
+                      }
+                      onDetached={onSaved}
+                    />
+                  ) : null}
+                  {/* Where threads run, next to the folder; the same setting as Settings > Projects.
+                      A project with no folder has no checkout to make worktrees of. */}
+                  {snapshot.settings.kind !== "personal" && project.workspaceRoot !== null ? (
                     <SettingsScopeProvider search={limitScope} onChange={keepProjectScope}>
                       <SettingsSection
                         id="project-use-worktrees"
@@ -607,8 +638,8 @@ export function ProjectWorkspaceSettings({
                   </label>
                   <ProjectModels
                     environmentId={project.environmentId}
-                    label={personal ? "Percy's model" : "Coordinator model"}
-                    title={personal ? "Percy's model" : "Coordinator model"}
+                    label={personal ? "Persi's model" : "Coordinator model"}
+                    title={personal ? "Persi's model" : "Coordinator model"}
                     coordinator
                     recommendedTraits={COORDINATOR_RECOMMENDED_TRAITS}
                     value={coordinator ?? inheritedCoordinator}
@@ -619,7 +650,7 @@ export function ProjectWorkspaceSettings({
                     {coordinator
                       ? say("The coordinator runs on this model.")
                       : personal
-                        ? "No override saved: Percy keeps the model it runs on now, and a new Percy starts on the recommended model for topics, then the Settings > Defaults model or, without either, this host's default (Opus 5.5 on a Claude subscription when it is signed in). Pick a model to pin it."
+                        ? "No override saved: Persi keeps the model it runs on now, and a new Persi starts on the recommended model for topics, then the Settings > Defaults model or, without either, this host's default (Opus 5.5 on a Claude subscription when it is signed in). Pick a model to pin it."
                         : "No override saved: an existing coordinator keeps its thread model, and a new one starts on the recommended model for threads, then the Settings > Defaults model or, without either, this host's default (Opus 5.5 on a Claude subscription when it is signed in). Pick a model to pin it."}
                   </p>
                   {/* One scope for the project's model rules: what new threads start on, then
@@ -698,7 +729,7 @@ export function ProjectWorkspaceSettings({
                       onChange={(e) => change(setAutoResume, e.target.checked)}
                     />
                     {personal
-                      ? "Auto-continue Percy's topics when limits reset"
+                      ? "Auto-continue Persi's topics when limits reset"
                       : "Auto-continue this project's threads when limits reset"}
                   </label>
                   <p className="project-muted">
@@ -706,13 +737,51 @@ export function ProjectWorkspaceSettings({
                       "Threads stopped on a usage limit continue by themselves at the reset, including threads already waiting, unless you turned a thread's own auto-continue off. This never changes accounts or enables paid overage.",
                     )}
                   </p>
+                  {personal ? null : (
+                    <>
+                      <label className="project-checkbox">
+                        <input
+                          type="checkbox"
+                          checked={assistantAccess}
+                          disabled={disabled}
+                          onChange={(e) => change(setAssistantAccess, e.target.checked)}
+                        />
+                        Persi can read and send work here
+                      </label>
+                      <p className="project-muted">
+                        Your personal assistant may list this project, read its threads to report
+                        status and pass your requests to its coordinator. Off, it does neither. It
+                        never gets this project's files, and work here runs under this project's own
+                        permissions.
+                      </p>
+                      <label className="project-checkbox">
+                        <input
+                          type="checkbox"
+                          checked={sharedOrWork}
+                          disabled={disabled}
+                          onChange={(e) => {
+                            change(setSharedOrWork, e.target.checked);
+                            // Other people's text lives in a shared project: Persi stays out
+                            // until you turn it back on above.
+                            if (e.target.checked) setAssistantAccess(false);
+                          }}
+                        />
+                        Shared or work project
+                      </label>
+                      <p className="project-muted">
+                        Mark a project you share with other people or that belongs to your employer.
+                        Marking it turns Persi off here until you turn it on again.
+                      </p>
+                    </>
+                  )}
                   <ProjectWorkerMachines
                     choices={machineChoices}
                     list={workerMachines}
                     disabled={disabled}
                     onChange={(list) => change(setWorkerMachines, list)}
                   />
-                  {snapshot.settings.kind !== "personal" ? (
+                  {/* SpecWeave lives in the folder: offered once one is attached. */}
+                  {snapshot.settings.kind !== "personal" && project.workspaceRoot !== null ? (
                     <ProjectSpecweaveSetting
                       project={project}
                       specweave={snapshot.specweave}
@@ -726,7 +795,7 @@ export function ProjectWorkspaceSettings({
                       <h3>{snapshot.settings.paused ? "Resume project" : "Pause new work"}</h3>
                       <p className="project-muted">
                         {personal
-                          ? "Blocks new work from Percy and its routines. Running native turns retain their existing controls."
+                          ? "Blocks new work from Persi and its routines. Running native turns retain their existing controls."
                           : "Blocks new coordinator and routine dispatch. Running native turns retain their existing controls."}
                       </p>
                     </div>
@@ -766,7 +835,7 @@ export function ProjectWorkspaceSettings({
                     <h4>Delete project</h4>
                     <p>
                       {personal
-                        ? "Permanently delete Percy and all of its topics. This cannot be undone."
+                        ? "Permanently delete Persi and all of its topics. This cannot be undone."
                         : "Permanently delete this project and all of its threads. This cannot be undone."}
                     </p>
                     <p className="project-muted">
@@ -796,7 +865,7 @@ export function ProjectWorkspaceSettings({
                       }
                       onClick={() => void deleteProject()}
                     >
-                      {personal ? "Delete Percy and topics" : "Delete project and threads"}
+                      {personal ? "Delete Persi and topics" : "Delete project and threads"}
                     </button>
                   </section>
                 </section>
@@ -806,7 +875,7 @@ export function ProjectWorkspaceSettings({
                   <h2>Project instructions</h2>
                   <p className="project-muted">
                     {personal
-                      ? "Standing context supplied to Percy. Native topic histories and compaction stay with each provider."
+                      ? "Standing context supplied to Persi. Native topic histories and compaction stay with each provider."
                       : "Standing context supplied to coordinator turns. Native thread histories and compaction stay with each provider."}
                   </p>
                   <textarea
@@ -848,7 +917,27 @@ export function ProjectWorkspaceSettings({
                 {/* Use worktrees comes from the project's scoped setting, the one General
                     shows and launches read, never the old project column. */}
                 {personal ? (
-                  environmentPanel(null)
+                  <>
+                    <label className="project-checkbox">
+                      <input
+                        type="checkbox"
+                        checked={narrowConversations}
+                        disabled={disabled}
+                        onChange={(e) => change(setNarrowConversations, e.target.checked)}
+                      />
+                      Narrow conversations
+                    </label>
+                    <p className="project-muted">
+                      {providerEnforcesNoShell(
+                        hostConfig?.providers?.find(
+                          (p) => p.instanceId === (coordinator ?? inheritedCoordinator)?.instanceId,
+                        )?.driver,
+                      )
+                        ? "Percy's conversations run with no shell tool and write files only inside Percy's own folder. Workers Percy starts keep shell and files in the approved folders, but lose the Gmail, Calendar, Drive and connection tools: Percy reads those itself."
+                        : "Percy's current provider cannot enforce this. Conversations keep today's folder rule until Percy runs on Claude; workers still lose the Gmail, Calendar, Drive and connection tools."}
+                    </p>
+                    {environmentPanel(null)}
+                  </>
                 ) : (
                   <SettingsScopeProvider search={limitScope} onChange={keepProjectScope}>
                     <WithProjectWorktreesSwitch>
@@ -895,6 +984,8 @@ export function ProjectWorkspaceSettings({
                   projectKey={projectKey}
                   canOperate={!disabled}
                   admissionBlocked={snapshot.settings.paused || snapshot.settings.archived}
+                  // The model a template's routine runs on: the coordinator's, as the picker shows it.
+                  modelSelection={coordinator ?? inheritedCoordinator ?? null}
                   onOpenThread={(id, environmentId) => {
                     if (dirty || memoryDirty || environmentDraftDirty || connectionDirty) {
                       setCloseWarning(true);
@@ -934,6 +1025,9 @@ export function ProjectWorkspaceSettings({
                   setCoordinator(snapshot.settings.coordinatorModelSelection);
                   setWorker(undefined);
                   setAutoResume(snapshot.settings.autoResume);
+                  setAssistantAccess(projectAssistantAccess(snapshot.settings));
+                  setSharedOrWork(snapshot.settings.sharedOrWork === true);
+                  setNarrowConversations(snapshot.settings.narrowConversations === true);
                   setEnvironment(
                     snapshot.settings.environment ?? { additionalFolders: [], repositories: [] },
                   );

@@ -1,6 +1,6 @@
 // @effect-diagnostics anyUnknownInErrorContext:off -- the seat kit stubs services with loosely typed fakes.
 /**
- * The one Percy joining across several seats, end to end in process (1448
+ * The one Persi joining across several seats, end to end in process (1448
  * T-14, D-15, D-16): each seat runs the reconciler and then `LinkedPeerSync`
  * every minute, as the server does. A join saves its copies once per series,
  * merges without loss, writes the link last and is safe to repeat; a lapse
@@ -58,7 +58,7 @@ const trio = Effect.gen(function* () {
   return { desktop, laptop, tower, all };
 });
 
-describe("PersonalShare: several seats join one Percy", () => {
+describe("PersonalShare: several seats join one Persi", () => {
   it.effect(
     "ends with the same files everywhere, both clashing notes kept, nothing renamed on the starter",
     () =>
@@ -82,7 +82,7 @@ describe("PersonalShare: several seats join one Percy", () => {
         assert.include(onDesktop["MEMORY.md"]!, laptopNotes);
         // Only the joiner renamed anything.
         assert.isFalse(Object.keys(onDesktop).some((name) => name.includes("desktop")));
-        assert.strictEqual(desktop.current().title, "Percy");
+        assert.strictEqual(desktop.current().title, "Persi");
         // One before-link point and one database copy per seat for this series.
         for (const seat of all) {
           assert.strictEqual(beforeLink(seat), 1, seat.label);
@@ -149,7 +149,7 @@ describe("PersonalShare: several seats join one Percy", () => {
       const { desktop, laptop, tower, all } = yield* trio;
       yield* serverRounds(all, 6);
       const settled = yield* desktop.contents;
-      // The owner turns Percy off on Laptop: the switch goes off, then the seat leaves.
+      // The owner turns Persi off on Laptop: the switch goes off, then the seat leaves.
       laptop.switchOff();
       yield* laptop.unlink;
       yield* serverRounds(all, 3);

@@ -981,7 +981,7 @@ export function useThreadOutboxDrain(): void {
     async (
       queuedMessage: QueuedThreadMessage,
       creation: QueuedThreadCreation,
-      projectCwd: string,
+      projectCwd: string | null,
     ) => {
       const hasAccess = () =>
         readEnvironmentScope(queuedMessage.environmentId, AuthOrchestrationOperateScope);
@@ -1282,11 +1282,13 @@ export function useThreadOutboxDrain(): void {
       // The live project shell is preferred for the workspace path, with the
       // snapshot taken at enqueue time as the fallback so a task never dies
       // just because its project shell is not loaded.
+      const creationProject =
+        creation !== undefined ? findCreationProject(projects, nextQueuedMessage) : undefined;
+      // A live project without a folder starts locally; it is not a missing project.
+      const creationIsFolderless = creationProject?.workspaceRoot === null;
       const creationProjectCwd =
         creation !== undefined
-          ? (findCreationProject(projects, nextQueuedMessage)?.workspaceRoot ??
-            creation.projectCwd ??
-            null)
+          ? (creationProject?.workspaceRoot ?? creation.projectCwd ?? null)
           : null;
       // An incomplete pending task (e.g. worktree mode without a branch) stays
       // queued until the user finishes it in the editor.
@@ -1358,7 +1360,7 @@ export function useThreadOutboxDrain(): void {
               recoverEditedCreationAfterDelivery(nextQueuedMessage)
             : removeQueuedMessage("[thread-outbox] failed to remove message for a missing thread")
           : creation !== undefined
-            ? creationProjectCwd !== null
+            ? creationProjectCwd !== null || creationIsFolderless
               ? sendQueuedCreation(nextQueuedMessage, creation, creationProjectCwd)
               : removeQueuedMessage("[thread-outbox] dropped pending task for a missing project")
             : thread !== undefined

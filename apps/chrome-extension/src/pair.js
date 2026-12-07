@@ -106,6 +106,7 @@ export function wirePairForm(doc, { onPaired, onRename } = {}) {
 
 const PHASE_TEXT = {
   connecting: "Connecting…",
+  reconnecting: "Reconnecting…",
   connected: "Paired. Agents can use this profile now.",
   disconnected: "Paired, but SpecWithCode is not reachable. Is the app running on this computer?",
   rejected: "Not connected: SpecWithCode did not accept this code.",

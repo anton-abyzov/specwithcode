@@ -13,6 +13,7 @@ import type {
   ProjectId,
   ServerSettings,
 } from "@specweave-studio/contracts";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -84,6 +85,8 @@ export interface MemberState {
 export interface Assessment {
   readonly group: FolderGroup;
   readonly decision: FinishedWorktreeDecision;
+  /** True when the folder's chats are all finished and past the 2-day reopen window. */
+  readonly dependenciesPrunable: boolean;
   readonly members: ReadonlyArray<MemberState>;
   /** The quickly changing facts; any difference at removal keeps the folder. */
   readonly fingerprint: string;
@@ -222,7 +225,11 @@ export function makeMemberFacts(deps: {
     const classified =
       ignored === null
         ? null
-        : yield* Effect.tryPromise(() => classifyIgnored(state.path, ignored.entries)).pipe(
+        : yield* Effect.tryPromise((signal) =>
+            classifyIgnored(state.path, ignored.entries, undefined, signal),
+          ).pipe(
+            Effect.timeoutOption(Duration.seconds(30)),
+            Effect.map((option) => Option.getOrNull(option)),
             Effect.orElseSucceed(() => null),
           );
     state.media = classified?.media ?? [];

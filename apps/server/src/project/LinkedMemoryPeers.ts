@@ -64,7 +64,7 @@ export const makeReceiver = Effect.gen(function* () {
 
   const selfEnvironmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
   const state = yield* Effect.serviceOption(LinkedPeerSyncState);
-  // A linked Percy seat moves no memory while the owner's switch is off here (1448 D-12).
+  // A linked Persi seat moves no memory while the owner's switch is off here (1448 D-12).
   const switchGuard = personalSwitchGuard(
     yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
   );

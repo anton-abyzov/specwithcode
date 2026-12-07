@@ -30,6 +30,19 @@ import * as ProjectCoordinator from "../../../project/ProjectCoordinatorService.
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import {
+  personTyped,
+  projectNamedIn,
+  isCleanStudioTool,
+  straightThroughRefusal,
+  turnItemsAreClean,
+} from "../../../project/routeGuards.ts";
+import {
+  routeApproval,
+  routeCardId,
+  type RouteCardContent,
+  settleRouteCard,
+} from "../../../project/routeApproval.ts";
+import {
   assistantFolders,
   grantingFolder,
   routeRefusalMessage,
@@ -39,6 +52,9 @@ import {
   userAskedIn,
 } from "../../../project/projectRouting.ts";
 import { workerFollowUpText } from "../../../project/workerFollowUp.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { toolCallsSince } from "../../RunToolLog.ts";
+import { studioToolName } from "../../studioReadOnlyTools.ts";
 import {
   assertTargetWithinLimits,
   type Caller,
@@ -106,7 +122,9 @@ const evaluate = (
   project: Project,
 ) =>
   Effect.gen(function* () {
-    const real = yield* realPathOrNull(project.workspaceRoot);
+    // A project with no folder is reached through no folder grant.
+    const real =
+      project.workspaceRoot === null ? null : yield* realPathOrNull(project.workspaceRoot);
     const grantedBy = real === null ? null : grantingFolder(folders, real);
     const refusal =
       routeStateRefusal(assistant, project) ?? (grantedBy === null ? "outside_folders" : null);
@@ -122,6 +140,30 @@ const turnMessageId = (threads: Caller["threads"], threadId: ThreadId, activeRun
       .pipe(Effect.mapError(unavailable));
     return runs.find((run) => run.id === activeRunId)?.userMessageId;
   });
+
+/**
+ * True when the live turn has called nothing that could bring outside text in:
+ * mail, a page, a connection, a file, a shell, another thread or a worker's
+ * report. Read from the server's own log of this thread's tool calls and from
+ * the turn's saved items; when either cannot be read, the turn is not clean.
+ */
+const turnIsClean = (threads: Caller["threads"], threadId: ThreadId, activeRunId: RunId | null) =>
+  Effect.gen(function* () {
+    if (activeRunId === null) return false;
+    const records = yield* threads.getThreadRecords(threadId, ["runs", "turnItems"], {
+      turnItemRunId: activeRunId,
+    });
+    const run = records.runs.find((candidate) => candidate.id === activeRunId);
+    if (run === undefined) return false;
+    const since = DateTime.toEpochMillis(run.requestedAt);
+    return (
+      toolCallsSince(threadId, since).every(isCleanStudioTool) &&
+      turnItemsAreClean(
+        records.turnItems.filter((item) => item.runId === activeRunId),
+        studioToolName,
+      )
+    );
+  }).pipe(Effect.orElseSucceed(() => false));
 
 export const routeTargets = Effect.fn("mcp.route.targets")(function* () {
   const context = yield* loadCaller();
@@ -165,7 +207,8 @@ export const routeTargets = Effect.fn("mcp.route.targets")(function* () {
           projectId: project.id,
           title: project.title,
           kind: settings?.kind ?? "code",
-          workspaceRoot: project.workspaceRoot,
+          // A target was granted through its folder, so it has one.
+          workspaceRoot: project.workspaceRoot ?? grantedBy!,
           grantedBy: grantedBy!,
           goal:
             goal.length > GOAL_PREVIEW_CHARS ? `${goal.slice(0, GOAL_PREVIEW_CHARS - 1)}…` : goal,
@@ -181,8 +224,9 @@ export const routeTargets = Effect.fn("mcp.route.targets")(function* () {
     assistant: assistant.title,
     turnMessageId: turnMessage ?? null,
     targets,
+    // A project switched off for the assistant is not named to it at all.
     unavailable: rows
-      .filter((row) => row.refusal !== null)
+      .filter((row) => row.refusal !== null && row.refusal !== "assistant_off")
       .map(({ project, refusal }) => ({
         projectId: project.id,
         title: project.title,
@@ -310,8 +354,12 @@ export const routeToProject = Effect.fn("mcp.route.toProject")(function* (input:
   const target = Option.getOrUndefined(
     yield* projects.getById(input.projectId).pipe(Effect.mapError(unavailable)),
   );
-  const names = { assistant: assistant.title, target: target?.title ?? "That project" };
   const stateRefusal = routeStateRefusal(assistant, target);
+  const names = {
+    assistant: assistant.title,
+    target:
+      target === undefined || stateRefusal === "assistant_off" ? "That project" : target.title,
+  };
   if (stateRefusal !== null || target === undefined)
     return yield* failure(
       "invalid_request",
@@ -350,13 +398,44 @@ export const routeToProject = Effect.fn("mcp.route.toProject")(function* (input:
   const words = (workerFollowUpText(message) ?? message.text).trim();
   if (words === "" && message.attachments.length === 0)
     return yield* failure("invalid_request", "That message has nothing to route.");
-  // The assistant's chat stays apart from project chats: it posts into one only
-  // when the user asked, in the routed message or in the reply that started this
-  // turn (a yes to an offer to send it).
+  const note = routedMessageNote(input.note);
+  const key = routeKey({
+    threadId: caller.id,
+    messageId: forwardMessageId,
+    projectId: target.id,
+  });
+  const card: RouteCardContent = {
+    threadId: caller.id,
+    routeKey: key,
+    projectId: target.id,
+    projectTitle: target.title,
+    words,
+    note,
+    attachmentNames: message.attachments.map((attachment) => attachment.name),
+  };
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  const cardInput = { assistantTitle: assistant.title, forwardMessageId };
+  const { runtimeRequests } = yield* context.threads
+    .getThreadRecords(caller.id, ["runtimeRequests"])
+    .pipe(Effect.mapError(unavailable));
+  const approval = routeApproval(routeCardId(card), runtimeRequests);
+  // A card that is waiting or was refused answers the call by itself.
+  if (approval === "pending" || approval === "declined")
+    yield* settleRouteCard(scope, card, cardInput);
+  // A person who confirmed this exact project, text and note on the card has asked.
+  const confirmed = approval === "approved";
   const reply = userWrote(turnMessage);
-  const asked = [words, ...(reply === undefined ? [] : [workerFollowUpText(reply) ?? reply.text])];
-  if (reply === undefined || !userAskedIn(input.userAsked, asked))
-    return yield* failure("invalid_request", ROUTE_NOT_ASKED_MESSAGE);
+  if (!confirmed) {
+    // The assistant's chat stays apart from project chats: it posts into one only
+    // when the user asked, in the routed message or in the reply that started this
+    // turn (a yes to an offer to send it).
+    const asked = [
+      words,
+      ...(reply === undefined ? [] : [workerFollowUpText(reply) ?? reply.text]),
+    ];
+    if (reply === undefined || !userAskedIn(input.userAsked, asked))
+      return yield* failure("invalid_request", ROUTE_NOT_ASKED_MESSAGE);
+  }
 
   const coordinator = yield* ProjectCoordinator.ProjectCoordinatorService;
   const modes = yield* coordinator
@@ -376,13 +455,23 @@ export const routeToProject = Effect.fn("mcp.route.toProject")(function* (input:
     ),
   );
 
-  const key = routeKey({
-    threadId: caller.id,
-    messageId: forwardMessageId,
-    projectId: target.id,
-  });
+  if (!confirmed) {
+    // Straight through only for the message the person just typed, when it names
+    // this project, nothing is added and the turn read nothing else (1687). The
+    // model chose the project, the message and the note; those are not evidence.
+    const snapshot = yield* projects.snapshot.pipe(Effect.mapError(unavailable));
+    const reason = straightThroughRefusal({
+      forwardsTurnMessage: forwardMessageId === turnMessage,
+      typed: personTyped(message),
+      named: projectNamedIn(words, target, snapshot.projects),
+      hasNote: note !== undefined,
+      turnIsClean: yield* turnIsClean(context.threads, caller.id, caller.activeRunId),
+    });
+    // Fails with the card's refusal unless a person already confirmed it.
+    if (reason !== null) yield* settleRouteCard(scope, card, cardInput);
+  }
+
   const attachments = yield* restageAttachments(key, message.attachments);
-  const note = routedMessageNote(input.note);
   const result = yield* coordinator
     .route({
       projectId: target.id,

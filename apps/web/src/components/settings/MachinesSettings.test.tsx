@@ -90,6 +90,7 @@ vi.mock("../ui/tooltip", () => ({
   TooltipPopup: () => null,
 }));
 vi.mock("../../confirmDialog", () => ({ requestConfirmDialog: vi.fn(async () => true) }));
+vi.mock("./CloudEnvironmentsSection", () => ({ CloudEnvironmentsSection: () => null }));
 vi.mock("./HandoffModeSettings", () => ({ HandoffModeSettings: () => null }));
 // Access requests poll every connected machine; they have their own tests.
 vi.mock("../away/AwayAccessRequests", () => ({ AwayAccessRequestsAll: () => null }));
@@ -215,6 +216,7 @@ vi.mock("./ConnectionsSettings", () => ({
 }));
 // The summary, the next step and the phone card read SpecWithCode Connect; they have their own tests.
 vi.mock("./MachineSummary", () => ({
+  MachineHardwareLoadLine: () => null,
   MachineSetupState: ({ children }: { children: (setup: unknown) => ReactNode }) =>
     children({ step: { kind: runtime.step }, connect: { kind: runtime.connectKind } }),
   MachineSummary: ({ rows }: { rows: readonly unknown[] }) => (

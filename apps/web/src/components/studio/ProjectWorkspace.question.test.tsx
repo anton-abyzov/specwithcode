@@ -251,6 +251,32 @@ it.each(["live", "cached", "synchronizing"])(
       expect(state.shellRefresh).toHaveBeenCalledOnce();
     } else {
       expect(state.shellRefresh).not.toHaveBeenCalled();
+      // Not yet known either way: it says so and offers nothing to open.
+      const notice = container.querySelector('[data-coordinator-attention="input"]');
+      expect(notice?.textContent).toContain("The coordinator asked you a question. Loading it…");
+      expect(notice?.querySelector("button")).toBeNull();
     }
   },
 );
+
+it("loads a question whose card current detail lacks, instead of opening an empty list", async () => {
+  // The request is pending on the host, but its card is not in this window (1676).
+  ask();
+  state.turnItems = [];
+  state.shells = state.shells.map((s) => ({ ...s, hasPendingUserInput: true }));
+  await render();
+  const notice = container.querySelector('[data-coordinator-attention="input"]');
+  expect(notice?.textContent).toContain("but it did not load here");
+  expect(container.textContent).not.toContain("Answer the coordinator");
+  expect(state.shellRefresh).not.toHaveBeenCalled();
+  await act(async () => notice!.querySelector("button")!.click());
+  expect(state.detailReload).toHaveBeenCalledOnce();
+  expect(container.querySelector("[data-coordinator-review]")).toBeNull();
+  // The card arrives: the page shows the question itself.
+  ask();
+  await render();
+  expect(container.querySelector('[data-coordinator-attention="input"]')).toBeNull();
+  expect(container.querySelector("[data-coordinator-question]")?.textContent).toContain(
+    "Which repository binding should the app use?",
+  );
+});

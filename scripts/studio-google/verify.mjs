@@ -3,7 +3,7 @@
 // Runs the real server in a new private home with STUDIO_GOOGLE_API_URL
 // pointed at a local fake Google (consent screen, token, revoke). Saves an
 // OAuth client from Settings > Google account, signs in through the fake consent
-// redirect, checks Percy (the personal assistant) is listed apart from projects
+// redirect, checks Persi (the personal assistant) is listed apart from projects
 // with its Proactive briefing, turns Gmail on for a regular project, opens the
 // morning briefing template, signs in again by pasting the redirect address, adds a second
 // account with a label and makes it a project's default, removes it again,
@@ -372,7 +372,7 @@ try {
   await page.getByRole("button", { name: "Connect Google" }).waitFor({ timeout: 15000 });
 
   // Untick Drive, then sign in: the consent tab redirects back to the host's callback.
-  await page.getByRole("checkbox", { name: "Ask Google for Drive" }).click();
+  await page.getByRole("checkbox", { name: "Ask Google for Read Drive" }).click();
   const [consent] = await Promise.all([
     context.waitForEvent("page"),
     page.getByRole("button", { name: "Connect Google" }).click(),
@@ -411,15 +411,16 @@ try {
     { projectId: project.projectId, services: ["gmail", "calendar"] },
   ]);
   NodeAssert.equal(
-    await page.getByRole("switch", { name: "Drive for Errands" }).isDisabled(),
+    await page.getByRole("switch", { name: "Read Drive for Errands" }).isDisabled(),
     true,
   );
-  const gmail = page.getByRole("switch", { name: "Gmail for Errands" });
+  const gmail = page.getByRole("switch", { name: "Read mail for Errands" });
   await gmail.click();
   await page.waitForFunction(
     () =>
-      document.querySelector('[aria-label="Gmail for Errands"]')?.getAttribute("aria-checked") ===
-      "false",
+      document
+        .querySelector('[aria-label="Read mail for Errands"]')
+        ?.getAttribute("aria-checked") === "false",
     null,
     { timeout: 15000 },
   );
@@ -429,15 +430,19 @@ try {
   await gmail.click();
   await page.waitForFunction(
     () =>
-      document.querySelector('[aria-label="Gmail for Errands"]')?.getAttribute("aria-checked") ===
-      "true",
+      document
+        .querySelector('[aria-label="Read mail for Errands"]')
+        ?.getAttribute("aria-checked") === "true",
     null,
     { timeout: 15000 },
   );
-  // Percy has its own group, without a "(personal)" suffix, and its row opens the routine the
+  // Persi has its own group, without a "(personal)" suffix, and its row opens the routine the
   // host sets up for it instead of proposing a second briefing.
-  const aideGroup = page.getByRole("region", { name: "Percy", exact: true });
-  NodeAssert.equal(await aideGroup.getByRole("switch", { name: "Gmail for Errands" }).count(), 1);
+  const aideGroup = page.getByRole("region", { name: "Persi", exact: true });
+  NodeAssert.equal(
+    await aideGroup.getByRole("switch", { name: "Read mail for Errands" }).count(),
+    1,
+  );
   NodeAssert.equal(await aideGroup.getByText("(personal)", { exact: false }).count(), 0);
   const proactive = aideGroup.getByRole("link", { name: "Proactive briefing", exact: true });
   await proactive.waitFor({ timeout: 15000 });
@@ -453,15 +458,19 @@ try {
     if (await showAutomated.isVisible()) await showAutomated.click();
     return link;
   };
-  const researchGmail = page.getByRole("switch", { name: "Gmail for Research" });
+  const researchGmail = page.getByRole("switch", { name: "Read mail for Research" });
   await researchGmail.or(showAutomated).first().waitFor({ timeout: 15000 });
   if (await showAutomated.isVisible()) await showAutomated.click();
-  NodeAssert.equal(await aideGroup.getByRole("switch", { name: "Gmail for Research" }).count(), 0);
+  NodeAssert.equal(
+    await aideGroup.getByRole("switch", { name: "Read mail for Research" }).count(),
+    0,
+  );
   await researchGmail.click();
   await page.waitForFunction(
     () =>
-      document.querySelector('[aria-label="Gmail for Research"]')?.getAttribute("aria-checked") ===
-      "true",
+      document
+        .querySelector('[aria-label="Read mail for Research"]')
+        ?.getAttribute("aria-checked") === "true",
     null,
     { timeout: 15000 },
   );

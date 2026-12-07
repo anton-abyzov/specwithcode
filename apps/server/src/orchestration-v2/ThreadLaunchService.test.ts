@@ -495,6 +495,134 @@ it.effect("returns a visible preparing message while provisioning is still block
   }),
 );
 
+// A narrow project's saved setup script never runs at launch (1687 AC-05):
+// its conversations have no shell, so the script would be the shell.
+it.effect("skips setup scripts when the project keeps conversations narrow", () =>
+  Effect.gen(function* () {
+    const harness = makeHarness({
+      project: {
+        ...project,
+        workspaceSettings: {
+          ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+          kind: "personal" as const,
+          narrowConversations: true,
+        },
+      },
+    });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const launched = yield* launches.launch(
+        launchInput({
+          command: "command:launch:narrow-skip",
+          thread: "thread:launch:narrow-skip",
+          message: "Plan my week",
+        }),
+      );
+      // Preparation, setup stage included, has finished once the run leaves "preparing".
+      yield* waitUntil(() =>
+        threads
+          .getThreadProjection(launched.threadId)
+          .pipe(Effect.map((projection) => projection.runs[0]?.status !== "preparing")),
+      );
+      assert.equal(harness.runSetup.mock.calls.length, 0);
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+// An agent's launch in a narrow project holds to enforcing providers,
+// whatever routing resolved; a person's identical launch stays their
+// choice (1687 AC-05, round 7).
+it.effect("refuses an agent launch of a narrow conversation on a non-enforcing provider", () =>
+  Effect.gen(function* () {
+    const narrowProvider = (driver: string) =>
+      ({
+        instanceId: modelSelection.instanceId,
+        driver: ProviderDriverKind.make(driver),
+        enabled: true,
+        installed: true,
+        version: null,
+        status: "ready",
+        auth: { status: "authenticated" },
+        checkedAt: "2026-07-28T00:00:00.000Z",
+        availability: "available",
+        models: [],
+        slashCommands: [],
+        skills: [],
+      }) as const;
+    const narrowProject = {
+      ...project,
+      workspaceSettings: {
+        ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+        kind: "personal" as const,
+        narrowConversations: true,
+      },
+    };
+    const agentLaunch = (thread: string) => ({
+      ...launchInput({ command: `command:${thread}`, thread, message: "Plan my week" }),
+      createdBy: "agent" as const,
+      creationSource: "mcp" as const,
+    });
+    const refused = makeHarness({
+      project: narrowProject,
+      providers: [narrowProvider("codex")],
+    });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const error = yield* launches
+        .launch(agentLaunch("thread:launch:narrow-agent-refused"))
+        .pipe(Effect.flip);
+      assert.equal(error.operation, "resolve-project");
+      assert.include(String(error.cause), "narrow mode holds only on providers that enforce it");
+      assert.equal(
+        yield* threads.getThreadShell(ThreadId.make("thread:launch:narrow-agent-refused")),
+        null,
+      );
+      // The same launch made by a person stays the person's choice.
+      yield* launches.launch({
+        ...agentLaunch("thread:launch:narrow-person-kept"),
+        createdBy: "user" as const,
+        creationSource: "web" as const,
+      });
+    }).pipe(Effect.provide(refused.layer));
+    const enforcing = makeHarness({
+      project: narrowProject,
+      providers: [narrowProvider("claudeAgent")],
+    });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      yield* launches.launch(agentLaunch("thread:launch:narrow-agent-kept"));
+    }).pipe(Effect.provide(enforcing.layer));
+    // Even on the enforcing provider an agent's launch may not bind another
+    // checkout or make a worktree: the thread's folder would become the
+    // conversation's write boundary (1687 AC-05, round 8).
+    const boundCheckout = makeHarness({
+      project: narrowProject,
+      providers: [narrowProvider("claudeAgent")],
+    });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const error = yield* launches
+        .launch({
+          ...agentLaunch("thread:launch:narrow-agent-worktree"),
+          workspaceStrategy: {
+            type: "existing_worktree" as const,
+            worktreePath: "/elsewhere/checkout",
+          },
+        })
+        .pipe(Effect.flip);
+      assert.equal(error.operation, "resolve-project");
+      assert.include(String(error.cause), "cannot bind another checkout");
+      assert.equal(
+        yield* threads.getThreadShell(ThreadId.make("thread:launch:narrow-agent-worktree")),
+        null,
+      );
+    }).pipe(Effect.provide(boundCheckout.layer));
+  }),
+);
+
 it.effect("provisions independent launches concurrently instead of behind a global semaphore", () =>
   Effect.gen(function* () {
     const setupCount = yield* Ref.make(0);

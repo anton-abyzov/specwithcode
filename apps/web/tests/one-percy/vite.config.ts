@@ -5,7 +5,7 @@ import * as NodeURL from "node:url";
 
 const { fileURLToPath } = NodeURL;
 
-// The real StudioSidebar, Percy switch and confirmation, Threads pane and
+// The real StudioSidebar, Persi switch and confirmation, Threads pane and
 // offline line; only stores, routing, settings and RPC hooks are simulated.
 const MOCKED =
   /\/(state\/(entities|environments|projects|server|session|threads|use-atom-command|use-orchestration-command)|hooks\/(useSettings|useScratchProject|useThreadActions)|lib\/chatThreadActions|threadRoutes|settings\/useSettingsProjectGroups|sidebar\/(SidebarPlanProgress|SidebarChrome)|shell\/ModelBadge|ThreadMoveDialog|studio\/(personalShareCommands|machineChecking|useThreadIncrementProgress))$/;

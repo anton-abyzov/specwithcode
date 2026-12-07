@@ -76,7 +76,7 @@ nonisolated struct SearchResults: Equatable {
 
   init(query: String, projects: [ProjectSummary], threads: [ThreadSummary], threadLimit: Int = 30) {
     let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-    // Every project is listed before anything is typed, Percy and pinned first
+    // Every project is listed before anything is typed, Persi and pinned first
     // (pins keep their own order), then the most recently active; typing only
     // narrows that list.
     let listed = Self.recentFirst(projects.filter { !$0.archived && !$0.isAutomated }, threads: threads)
@@ -144,6 +144,8 @@ nonisolated enum DeepLink: Equatable, Sendable {
   case pair(link: String?)
   /// specwithcode://thread/<environmentId>/<threadId>
   case thread(ThreadRef)
+  /// specwithcode://talk starts a voice turn with Percy.
+  case talk
 
   init?(url: URL) {
     guard url.scheme?.lowercased() == "specwithcode" else { return nil }
@@ -158,6 +160,8 @@ nonisolated enum DeepLink: Equatable, Sendable {
     case "thread":
       guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
       self = .thread(ThreadRef(environmentId: parts[0], threadId: parts[1]))
+    case "talk":
+      self = .talk
     default:
       return nil
     }
@@ -183,7 +187,7 @@ nonisolated enum LaunchRoute: String, Sendable, CaseIterable {
 /// Options read from launch arguments:
 /// `-SWCFixture [default|empty|running|fleet|m4-blip|minis-blip]`, `-SWCAppearance light|dark|system`,
 /// `-SWCRoute overview|settings|projectSettings|machines|pair|thread|drawer|search|coordinator|orchestrator|device`,
-/// `-SWCAide on|off` (sample data shows Percy unless it is `off`).
+/// `-SWCAide on|off` (sample data shows Persi unless it is `off`).
 /// How the "Allow this phone" block starts in sample data, for screenshots.
 nonisolated enum ApprovalLaunchState: String, Sendable {
   case hidden, confirm

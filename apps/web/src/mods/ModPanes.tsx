@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import {
   Dialog,
@@ -9,11 +10,26 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../components/ui/dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "../components/ui/table";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
 import { cn } from "../lib/utils";
 import { MOD_STAT_TONE_CLASS, ModStatGlyph } from "./ModStatGlyph";
 import { type ModPane, useModsStore } from "./modsStore";
-import { MOD_STAT_GLYPHS, type ModNode, type ModStat, type ModTone } from "./protocol";
+import {
+  MOD_STAT_GLYPHS,
+  type ModBadgeNode,
+  type ModNode,
+  type ModStat,
+  type ModTableCell,
+  type ModTone,
+} from "./protocol";
 
 const TONE_CLASS: Record<ModTone, string> = {
   default: "text-foreground",
@@ -23,6 +39,65 @@ const TONE_CLASS: Record<ModTone, string> = {
   warning: "text-warning-foreground",
   danger: "text-destructive-foreground",
 };
+
+const BADGE_VARIANT = {
+  default: "secondary",
+  muted: "outline",
+  strong: "default",
+  success: "success",
+  warning: "warning",
+  danger: "error",
+} as const satisfies Record<ModTone, string>;
+
+const BAR_CLASS: Record<ModTone, string> = {
+  default: "bg-primary",
+  muted: "bg-muted-foreground",
+  strong: "bg-foreground",
+  success: "bg-success",
+  warning: "bg-warning",
+  danger: "bg-destructive",
+};
+
+const LINE_CLASS: Record<ModTone, string> = {
+  default: "text-primary",
+  muted: "text-muted-foreground",
+  strong: "text-foreground",
+  success: "text-success-foreground",
+  warning: "text-warning-foreground",
+  danger: "text-destructive-foreground",
+};
+
+function ModBadge({ node }: { node: ModBadgeNode }) {
+  return <Badge variant={BADGE_VARIANT[node.tone]}>{node.text}</Badge>;
+}
+
+function ModCell({ cell }: { cell: ModTableCell }) {
+  return typeof cell === "string" ? cell : <ModBadge node={cell} />;
+}
+
+const SPARKLINE_WIDTH = 120;
+const SPARKLINE_HEIGHT = 24;
+
+/** The points of a line through `values`, scaled to the box; drawn only from numbers. */
+export function sparklinePoints(values: ReadonlyArray<number>): string {
+  if (values.length === 0) return "";
+  // Halved before they are subtracted: the distance between two very large
+  // points is past what a number holds, and between their halves it is not.
+  const low = Math.min(...values) / 2;
+  const span = Math.max(...values) / 2 - low;
+  const step = values.length > 1 ? SPARKLINE_WIDTH / (values.length - 1) : 0;
+  const points = values.map((value, index) => {
+    const share = span > 0 ? (value / 2 - low) / span : 0.5;
+    const y = Number.isFinite(share)
+      ? 1 + (1 - Math.min(1, Math.max(0, share))) * (SPARKLINE_HEIGHT - 2)
+      : SPARKLINE_HEIGHT / 2;
+    return `${(index * step).toFixed(1)},${y.toFixed(1)}`;
+  });
+  // One point is a flat line across the box, so it is still visible.
+  return values.length === 1
+    ? `0,${points[0]!.split(",")[1]} ${SPARKLINE_WIDTH},${points[0]!.split(",")[1]}`
+    : points.join(" ");
+}
 
 const GAP_CLASS = ["gap-0", "gap-1", "gap-2", "gap-3", "gap-4", "gap-5", "gap-6"] as const;
 
@@ -35,6 +110,105 @@ export function ModTree({
   onPress: (handler: number) => void;
 }): ReactNode {
   if (typeof node === "string") return node;
+  switch (node.type) {
+    case "Badge":
+      return <ModBadge node={node} />;
+    case "Progress": {
+      const percent = Math.round(node.value * 100);
+      return (
+        <div className="flex min-w-24 flex-1 flex-col gap-1">
+          {node.label === null ? null : (
+            <span className="text-xs text-muted-foreground">{node.label}</span>
+          )}
+          <div
+            className="h-1.5 w-full overflow-hidden rounded-full bg-muted/60"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+            aria-label={node.label ?? "Progress"}
+          >
+            <div
+              className={cn("h-full rounded-full", BAR_CLASS[node.tone])}
+              style={{ width: `${percent}%` }}
+            />
+          </div>
+        </div>
+      );
+    }
+    case "Sparkline":
+      return (
+        <svg
+          viewBox={`0 0 ${SPARKLINE_WIDTH} ${SPARKLINE_HEIGHT}`}
+          className={cn("h-6 w-30 shrink-0", LINE_CLASS[node.tone])}
+          role="img"
+          aria-label={node.label ?? "Trend"}
+          preserveAspectRatio="none"
+        >
+          <polyline
+            points={sparklinePoints(node.values)}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+      );
+    case "Table":
+      return (
+        <Table>
+          {node.columns.length === 0 ? null : (
+            <TableHeader>
+              <TableRow>
+                {node.columns.map((column, index) => (
+                  // Columns carry no keys; order is the identity within one draw.
+                  // oxlint-disable-next-line react/no-array-index-key
+                  <TableHead key={index}>{column}</TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+          )}
+          <TableBody>
+            {node.rows.map((row, rowIndex) => {
+              const handler = row.handler;
+              const cells = row.cells.map((cell, index) => (
+                // Cells carry no keys; order is the identity within one draw.
+                // oxlint-disable-next-line react/no-array-index-key
+                <TableCell key={index}>
+                  <ModCell cell={cell} />
+                </TableCell>
+              ));
+              return handler === null ? (
+                // Rows carry no keys; order is the identity within one draw.
+                // oxlint-disable-next-line react/no-array-index-key
+                <TableRow key={rowIndex}>{cells}</TableRow>
+              ) : (
+                <TableRow
+                  // Rows carry no keys; order is the identity within one draw.
+                  // oxlint-disable-next-line react/no-array-index-key
+                  key={rowIndex}
+                  role="button"
+                  tabIndex={0}
+                  className="cursor-pointer"
+                  onClick={() => onPress(handler)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    event.preventDefault();
+                    onPress(handler);
+                  }}
+                >
+                  {cells}
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      );
+    default:
+      break;
+  }
   const children = node.children.map((child, index) => (
     // Mod trees carry no keys; order is the identity within one draw.
     // oxlint-disable-next-line react/no-array-index-key

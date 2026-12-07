@@ -8,6 +8,7 @@ import { SourceControlPublishFailureReason } from "./sourceControl.ts";
 import {
   CommandId,
   EnvironmentId,
+  FilesystemPathString,
   ForwardCompatibleUnion,
   isUnknownUnionMember,
   IsoDateTime,
@@ -20,6 +21,7 @@ import {
   TrimmedString,
   type UnknownUnionMember,
 } from "./baseSchemas.ts";
+import { decodeProjectFolderWire, encodeProjectFolderWire } from "./projectFolderWire.ts";
 
 const PROJECT_SEARCH_ENTRIES_MAX_LIMIT = 200;
 const PROJECT_SEARCH_CONTENTS_MAX_LIMIT = 500;
@@ -119,7 +121,7 @@ export const PERSONAL_ASSISTANT_LABEL = "Personal assistant";
 export const PERSONAL_ASSISTANT_DESCRIPTION =
   "Your own agent with memory, routines and tools. No Git required.";
 /** The name a new assistant starts with. It is a display name the owner can change. */
-export const DEFAULT_PERSONAL_ASSISTANT_NAME = "Percy";
+export const DEFAULT_PERSONAL_ASSISTANT_NAME = "Persi";
 /**
  * Default names earlier releases gave a new assistant. A personal project whose
  * title is still exactly one of these never had a name chosen for it, so it is
@@ -186,10 +188,9 @@ export const ReceivedProjectIcon = ForwardCompatibleUnion(projectIconMembers, "k
   ),
 );
 
-export const Project = Schema.Struct({
+const projectSharedFields = {
   id: ProjectId,
   title: TrimmedNonEmptyString,
-  workspaceRoot: TrimmedNonEmptyString,
   repositoryIdentity: Schema.optional(Schema.NullOr(RepositoryIdentity)),
   faviconPath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   projectIcon: Schema.optional(Schema.NullOr(ReceivedProjectIcon)),
@@ -202,7 +203,35 @@ export const Project = Schema.Struct({
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   deletedAt: Schema.NullOr(IsoDateTime),
+} as const;
+
+/**
+ * A project as clients and the server work with it. `workspaceRoot` is `null` when no
+ * folder is attached; `managedWorkspaceRoot` is then the app-managed folder its threads
+ * run in, when the server said where that is.
+ */
+export const ProjectStruct = Schema.Struct({
+  ...projectSharedFields,
+  workspaceRoot: Schema.NullOr(TrimmedNonEmptyString),
+  managedWorkspaceRoot: Schema.optional(TrimmedNonEmptyString),
 });
+
+const ProjectWire = Schema.Struct({
+  ...projectSharedFields,
+  workspaceRoot: Schema.NullOr(TrimmedNonEmptyString),
+  folderless: Schema.optional(Schema.Boolean),
+});
+
+/** Encodes a project with no folder in the form older clients read; see projectFolderWire. */
+export const Project = ProjectWire.pipe(
+  Schema.decodeTo(
+    Schema.toType(ProjectStruct),
+    SchemaTransformation.transform<typeof ProjectStruct.Type, typeof ProjectWire.Type>({
+      decode: (wire) => decodeProjectFolderWire(wire),
+      encode: (project) => encodeProjectFolderWire(project),
+    }),
+  ),
+);
 export type Project = typeof Project.Type;
 
 export const ProjectSnapshot = Schema.Struct({
@@ -224,7 +253,8 @@ export type ProjectChange = typeof ProjectChange.Type;
 export const ProjectCreatePayload = Schema.Struct({
   kind: Schema.optional(Schema.Literals(["code", "personal"])),
   title: TrimmedNonEmptyString,
-  workspaceRoot: TrimmedNonEmptyString,
+  /** The folder to attach; null makes a project with no folder. */
+  workspaceRoot: Schema.NullOr(TrimmedNonEmptyString),
   createWorkspaceRootIfMissing: Schema.optional(Schema.Boolean),
   defaultModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   scripts: Schema.optional(Schema.Array(ProjectScript)),
@@ -240,6 +270,12 @@ export type ProjectCreatePayload = typeof ProjectCreatePayload.Type;
  * caller checks its `projectCreateOptions` feature first.
  */
 export const ProjectCreateToolOptions = Schema.Struct({
+  noFolder: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "true: a project with no folder, with just its title. Nothing is made on disk, no Git repository and no SpecWeave; its threads run in its own app folder and it keeps goal, instructions, memory and artifacts. Attach a folder later with studio_project_request change_folder. Not with workspaceRoot, parentPath, github or kind personal.",
+    }),
+  ),
   machine: Schema.optional(
     TrimmedNonEmptyString.check(Schema.isMaxLength(80)).annotate({
       description:
@@ -247,7 +283,7 @@ export const ProjectCreateToolOptions = Schema.Struct({
     }),
   ),
   parentPath: Schema.optional(
-    TrimmedNonEmptyString.annotate({
+    FilesystemPathString.annotate({
       description:
         "An existing folder on that machine (absolute, or ~ for its home) to make the project in, as <parentPath>/<slug>. Omitted: that machine's projects folder, such as ~/Projects. Not with workspaceRoot.",
     }),
@@ -342,6 +378,16 @@ export const ProjectMutation = Schema.Union([
     /** The user accepted that plan cards will read another SpecWeave planning root. */
     confirmPlanningImpact: Schema.optional(Schema.Boolean),
   }),
+  /**
+   * Detach the project's folder: the project keeps its threads, goal,
+   * instructions and memory, and its threads run in its app folder. Nothing on
+   * disk is deleted. Refused while threads run. Only servers with `folderlessProjects`.
+   */
+  Schema.Struct({
+    type: Schema.Literal("project.folder.detach"),
+    commandId: CommandId,
+    projectId: ProjectId,
+  }),
 ]);
 export type ProjectMutation = typeof ProjectMutation.Type;
 
@@ -391,6 +437,11 @@ export const ProjectFolderCheck = Schema.Struct({
   targetRoot: Schema.String,
   unchanged: Schema.Boolean,
   targetExists: Schema.Boolean,
+  /**
+   * The project has no folder yet, so this attaches one: `currentRoot` is its
+   * internal app folder, never shown or offered as an undo. Absent from older servers.
+   */
+  attaching: Schema.optionalKey(Schema.Boolean),
   /** Canonical remote of each folder, or null when it has none. */
   currentRepository: Schema.NullOr(Schema.String),
   targetRepository: Schema.NullOr(Schema.String),
@@ -965,8 +1016,8 @@ export type ProjectEnsureScratchResult = typeof ProjectEnsureScratchResult.Type;
  * the chosen folder itself when that is already a project.
  */
 export const ProjectCreateNewInput = Schema.Struct({
-  /** Existing parent on the destination machine; omitted by legacy clients. */
-  parentPath: Schema.optional(TrimmedNonEmptyString),
+  /** Existing parent on the destination machine, spelled exactly; omitted by legacy clients. */
+  parentPath: Schema.optional(FilesystemPathString),
   kind: Schema.optional(Schema.Literals(["code", "personal"])),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
   /**
@@ -990,6 +1041,14 @@ export const ProjectCreateNewInput = Schema.Struct({
    * `existing: true`. Send only to servers with `firstFeatureSample`.
    */
   sample: Schema.optional(Schema.Literal("first-feature")),
+  /**
+   * Make a project with no folder: nothing is made on disk, no Git and no
+   * SpecWeave; its threads run in its app-managed folder until a folder is
+   * attached. With `parentPath`, `specweave: true`, `sample` or kind
+   * `personal` the create is refused. Send only to servers with
+   * `folderlessProjects`.
+   */
+  noFolder: Schema.optional(Schema.Boolean),
 });
 export type ProjectCreateNewInput = typeof ProjectCreateNewInput.Type;
 
@@ -1017,7 +1076,7 @@ export type ProjectCreateFailureReason = typeof ProjectCreateFailureReason.Type;
 export const ProjectCreateFailure = Schema.Struct({
   reason: ProjectCreateFailureReason,
   /** The folder the failure is about: the parent, or the project folder. */
-  folder: Schema.optionalKey(TrimmedNonEmptyString),
+  folder: Schema.optionalKey(FilesystemPathString),
   /** The tool's own words, such as git's error line. */
   detail: Schema.optionalKey(TrimmedNonEmptyString),
 });
@@ -1025,7 +1084,8 @@ export type ProjectCreateFailure = typeof ProjectCreateFailure.Type;
 
 export const ProjectCreateNewResult = Schema.Struct({
   projectId: ProjectId,
-  workspaceRoot: TrimmedNonEmptyString,
+  /** Null for a project made with `noFolder`. */
+  workspaceRoot: Schema.NullOr(FilesystemPathString),
   /** Why the first commit failed. The project and its files exist either way. */
   commitError: Schema.optionalKey(TrimmedNonEmptyString),
   /** The chosen folder was already a project and was used as-is. */

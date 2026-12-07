@@ -127,7 +127,7 @@ export function reduceCommandPaletteUiState(
 
 /**
  * Whether the palette offers to set up a personal assistant: only while it is on, a
- * machine can hold one and this machine has none yet. Once it has one, the Percy entry
+ * machine can hold one and this machine has none yet. Once it has one, the Persi entry
  * opens it instead.
  */
 export function personalAssistantActionOffered(input: {
@@ -160,7 +160,7 @@ interface PaletteAssistantCandidate {
 }
 
 /**
- * The palette's Percy entries: each machine's own assistant, this machine's first. An
+ * The palette's Persi entries: each machine's own assistant, this machine's first. An
  * archived assistant or a duplicate from before one assistant per machine is left out;
  * the sidebar still lists those.
  */
@@ -328,7 +328,11 @@ export function buildCommandPaletteProjectMetadata(input: {
 
   for (const project of input.projects) {
     const label = input.locationByEnvironmentId.get(project.environmentId)?.label ?? "Remote";
-    searchTerms.push(project.title, project.workspaceRoot, label);
+    searchTerms.push(
+      project.title,
+      ...(project.workspaceRoot !== null ? [project.workspaceRoot] : []),
+      label,
+    );
     environmentLabels.add(label);
   }
 
@@ -350,11 +354,11 @@ export function buildProjectActionItems(input: {
     searchTerms: [
       project.displayName,
       project.title,
-      project.workspaceRoot,
+      ...(project.workspaceRoot !== null ? [project.workspaceRoot] : []),
       ...(input.searchTerms?.(project) ?? []),
     ],
     title: project.displayName,
-    description: input.renderDescription?.(project) ?? project.workspaceRoot,
+    description: input.renderDescription?.(project) ?? project.workspaceRoot ?? "No folder",
     icon: input.icon(project),
     ...(input.shortcutCommand !== undefined ? { shortcutCommand: input.shortcutCommand } : {}),
     run: async () => {
@@ -516,6 +520,7 @@ export function filterCommandPaletteGroups(input: {
   isInSubmenu: boolean;
   projectSearchItems: ReadonlyArray<CommandPaletteActionItem>;
   settingsSearchItems?: ReadonlyArray<CommandPaletteActionItem>;
+  settingsSearchPreFiltered?: boolean;
   threadSearchItems: ReadonlyArray<CommandPaletteActionItem>;
 }): CommandPaletteGroup[] {
   const isActionsFilter = input.query.startsWith(">");
@@ -566,6 +571,23 @@ export function filterCommandPaletteGroups(input: {
   }
 
   return searchableGroups.flatMap((group) => {
+    if (group.value === "settings-search" && input.settingsSearchPreFiltered) {
+      const items = group.items
+        .map((item, index) => ({ item, index }))
+        .toSorted(
+          (left, right) =>
+            Number(left.item.secondary ?? false) - Number(right.item.secondary ?? false) ||
+            left.index - right.index,
+        )
+        .map((entry) => entry.item);
+
+      if (items.length === 0) {
+        return [];
+      }
+
+      return [{ value: group.value, label: group.label, items }];
+    }
+
     const items = Arr.filterMap(group.items, (item, index) => {
       const haystack = normalizeSearchText(item.searchTerms.join(" "));
       if (!queryTokens.every((token) => haystack.includes(token))) {
@@ -698,7 +720,7 @@ export function buildRootGroups(input: {
   projectItems: ReadonlyArray<CommandPaletteActionItem>;
   actionItems: ReadonlyArray<CommandPaletteActionItem | CommandPaletteSubmenuItem>;
   recentThreadItems: ReadonlyArray<CommandPaletteActionItem>;
-  /** Percy's own entry, apart from projects. */
+  /** Persi's own entry, apart from projects. */
   assistantItems?: ReadonlyArray<CommandPaletteActionItem> | undefined;
 }): CommandPaletteGroup[] {
   const groups: CommandPaletteGroup[] = [];
@@ -713,7 +735,7 @@ export function buildRootGroups(input: {
     groups.push({ value: "actions", label: "Actions", items: input.actionItems });
   }
   if (input.assistantItems && input.assistantItems.length > 0) {
-    groups.push({ value: "assistant", label: "Percy", items: input.assistantItems });
+    groups.push({ value: "assistant", label: "Persi", items: input.assistantItems });
   }
   if (input.recentThreadItems.length > 0) {
     groups.push({

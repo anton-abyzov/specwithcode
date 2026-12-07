@@ -511,7 +511,7 @@ describe("DesktopLifecycle", () => {
             assert.equal(tray.quitLabel, "Quit SpecWithCode");
             assert.deepEqual(
               tray.items?.map((item) => item.label),
-              ["Leave This Machine...", "Bring Work Back"],
+              ["Quick Ask", "Leave This Machine...", "Bring Work Back"],
             );
             assert.equal(yield* Queue.size(quits), 0, "the backend and its threads keep running");
 

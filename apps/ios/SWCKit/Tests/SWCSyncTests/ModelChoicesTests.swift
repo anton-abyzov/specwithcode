@@ -29,8 +29,12 @@ import SWCWire
     let current = ModelSelection(instanceId: "grok", model: "grok-4.7")
     let choices = ModelChoice.available(providers: try Self.providers(), current: current)
     #expect(choices.map(\.id) == ["grok/grok-4.7", "claudeAgent/claude-opus-5-5", "claudeAgent/claude-sonnet-5-5"])
-    #expect(choices.map(\.provider) == ["Grok", "Claude Code", "Claude Code"])
-    #expect(ModelChoice.grouped(choices).map(\.provider) == ["Grok", "Claude Code"])
+    #expect(choices.map(\.provider) == ["Grok Build", "Claude Code", "Claude Code"])
+    #expect(ModelChoice.grouped(choices).map(\.provider) == ["Grok Build", "Claude Code"])
+    // Cursor became Grok Build: the list tells its two connections apart.
+    let cursor = ModelChoice.available(providers: try Self.providers(), current: ModelSelection(instanceId: "cursor", model: "composer-2"))
+    #expect(cursor.first { $0.instanceId == "cursor" }?.provider == "Grok Build (Cursor account)")
+    #expect(cursor.first { $0.instanceId == "grok" }?.provider == "Grok Build")
   }
 
   @Test func keepsTheThreadsOwnModelWhenItsProviderIsNotReady() throws {
@@ -74,7 +78,7 @@ import SWCWire
   @Test func threadSummaryCarriesItsChoicesAndModel() throws {
     var thread = try TestData.thread()
     thread.modelSelection = ModelSelection(instanceId: "grok", model: "grok-4.7")
-    let summary = ShellSummaries.threadSummary(thread, environmentId: "env", projectTitle: "Percy", machineLabel: "M1", machineOnline: true, providers: try Self.providers())
+    let summary = ShellSummaries.threadSummary(thread, environmentId: "env", projectTitle: "Persi", machineLabel: "M1", machineOnline: true, providers: try Self.providers())
     #expect(summary.modelChoices.count == 3)
     #expect(summary.modelSelection == thread.modelSelection)
     #expect(summary.modelSelectionIdentity?.model == "Grok 4.7")

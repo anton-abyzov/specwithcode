@@ -16,7 +16,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
-import { Cursor, InMemoryCredentialStore } from "./cursorSdk.ts";
+import { cursorSdk } from "./cursorSdk.ts";
 import type { ProviderAuthController } from "./ProviderAuthService.ts";
 
 const AUTH_TIMEOUT_MS = 300_000;
@@ -169,7 +169,7 @@ export const makeCursorAuth = Effect.fn("makeCursorAuth")(function* (options: Cu
     Effect.gen(function* () {
       yield* stopSessions.pipe(Effect.ensuring(stopSessionsWithCredentials));
       // The SDK first writes into memory. Cancellation must not save a late login result.
-      const pendingStore = new InMemoryCredentialStore();
+      const pendingStore = new (cursorSdk().InMemoryCredentialStore)();
       const urls = yield* Queue.unbounded<string>();
       yield* Queue.take(urls).pipe(
         Effect.flatMap((authorizationUrl) =>
@@ -190,7 +190,7 @@ export const makeCursorAuth = Effect.fn("makeCursorAuth")(function* (options: Cu
       );
       yield* Effect.tryPromise({
         try: (signal) =>
-          (options.login ?? Cursor.auth.login)({
+          (options.login ?? cursorSdk().Cursor.auth.login)({
             openBrowser: false,
             store: pendingStore,
             signal,

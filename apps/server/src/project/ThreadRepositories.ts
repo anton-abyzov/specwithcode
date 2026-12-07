@@ -273,6 +273,13 @@ export const makeRpc = Effect.gen(function* () {
         yield* projects.value.getById(projectId).pipe(Effect.orElseSucceed(() => Option.none())),
       );
       if (thread === null || project === null) return yield* refused(projectId, "not_found", "");
+      const projectRoot = project.workspaceRoot;
+      if (projectRoot === null)
+        return yield* refused(
+          projectId,
+          "invalid",
+          "This project has no folder. Attach a folder first.",
+        );
       const settings = yield* settingsService.value.getSettings.pipe(
         Effect.mapError(() => refused(projectId, "preparation_failed", "")),
       );
@@ -290,8 +297,8 @@ export const makeRpc = Effect.gen(function* () {
           worktreePath: thread.worktreePath,
           branch: thread.branch,
           usesWorktrees: projectUsesWorktrees(resolved),
-          projectRoot: project.workspaceRoot,
-          checkouts: projectRepositoryCheckouts(project),
+          projectRoot,
+          checkouts: projectRepositoryCheckouts({ ...project, workspaceRoot: projectRoot }),
           repository,
           startFromOrigin: settings.newWorktreesStartFromOrigin,
           submodules: resolved.settings.worktreeSubmodules,

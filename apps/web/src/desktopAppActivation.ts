@@ -12,7 +12,7 @@ import type {
 export interface DesktopAppActivationProject {
   readonly id: ProjectId;
   readonly environmentId: EnvironmentId;
-  readonly workspaceRoot: string;
+  readonly workspaceRoot: string | null;
 }
 
 export interface DesktopAppActivationTarget {

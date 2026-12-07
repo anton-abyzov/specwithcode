@@ -93,6 +93,25 @@ export function ProjectMachineChoice({
   onSelect: (environmentId: string) => void;
 }) {
   const reasonId = useId();
+  const only = machines.length === 1 ? machines[0] : undefined;
+  // One machine to choose from is no choice: one line says where it goes (1642).
+  if (
+    only !== undefined &&
+    only.environmentId === selectedId &&
+    only.isConnected &&
+    !only.unavailableReason
+  ) {
+    return (
+      <section aria-label="Machine" className="mx-4 mt-2" data-slot="project-machine-single">
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span>On</span>
+          {only.icon}
+          <span className="font-medium text-foreground">{only.label}</span>
+          {only.isPrimary ? <span>(this device)</span> : null}
+        </p>
+      </section>
+    );
+  }
   return (
     <section aria-label="Machine" className="mx-4 mt-2">
       <p className="text-sm font-medium">Machine</p>
@@ -177,12 +196,15 @@ export function ProjectCreationPreview({
   root,
   machine,
   icon,
+  withoutFolder = false,
 }: {
   kind: NewProjectKind;
   name: string;
   path: string | null;
   root: string | null;
   machine: string | null;
+  /** The project starts with no folder (1646), so no location is asked for. */
+  withoutFolder?: boolean;
   /** The icon a new assistant will get, chosen below the preview. */
   icon?: AssistantLucideIcon | null;
 }) {
@@ -209,9 +231,11 @@ export function ProjectCreationPreview({
                 : "Press Enter to keep this name, or type your own"
               : !name
                 ? "Type a project name in the field above"
-                : root === null
-                  ? "Choose where it goes below"
-                  : "A code project in the location chosen below"}
+                : withoutFolder
+                  ? "New project, no folder yet"
+                  : root === null
+                    ? "Choose where it goes below"
+                    : "New code project"}
             {machine === null ? "" : ` on ${machine}`}
           </span>
           {kind === "code" && newProjectNameNotice(name) ? (

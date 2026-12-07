@@ -114,6 +114,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.projectsIncrementsList]: AuthFilesystemReadScope,
   [WS_METHODS.projectsBoard]: AuthFilesystemReadScope,
   [WS_METHODS.projectsBoardIncrement]: AuthFilesystemReadScope,
+  [WS_METHODS.projectsBoardMove]: AuthFilesystemWriteScope,
   [WS_METHODS.projectsThreadIncrementLink]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsCoordinatorMessages]: AuthOrchestrationReadScope,
   [WS_METHODS.projectsThreadReportSave]: AuthFilesystemWriteScope,
@@ -168,6 +169,8 @@ export const RPC_REQUIRED_SCOPES = {
   // Approved mods run in every client, so every reader of this host loads them.
   [WS_METHODS.modsList]: AuthOrchestrationReadScope,
   [WS_METHODS.modsSpecweave]: AuthOrchestrationReadScope,
+  [WS_METHODS.modsUsage]: AuthOrchestrationReadScope,
+  [WS_METHODS.modsGit]: AuthOrchestrationReadScope,
   [WS_METHODS.composerDraftsGet]: AuthOrchestrationReadScope,
   // Refresh reads public status feeds and this host's checks; it changes nothing.
   [WS_METHODS.statusPageSnapshot]: AuthOrchestrationReadScope,
@@ -400,7 +403,7 @@ export const PERSONAL_DATA_RPC_METHODS: ReadonlyArray<string> = [
   WS_METHODS.personalLinkPreview,
   WS_METHODS.personalLinkLeave,
   WS_METHODS.personalLinkSetRoutineOwner,
-  // The switch that lets this machine join the account's Percy, and its undo.
+  // The switch that lets this machine join the account's Persi, and its undo.
   WS_METHODS.personalLinkSetShared,
   WS_METHODS.personalLinkShareStatus,
   WS_METHODS.personalLinkUndo,
@@ -458,6 +461,9 @@ const OWNER_ONLY_RPC_METHODS: ReadonlySet<string> = new Set([
   // The kept messages between this project's coordinators and every linked machine are
   // for the owner's window; a peer's key reads its own copy on its own machine.
   WS_METHODS.projectsCoordinatorMessages,
+  // Approving a mod lets its code run in every window of this machine: a person's
+  // call, never another machine's key that learned the mod's name and hash.
+  WS_METHODS.modsApprove,
   ...SIGN_IN_VIEW_RPC_METHODS,
   ...PERSONAL_DATA_RPC_METHODS,
   ...TEAM_USAGE_OWNER_RPC_METHODS,
@@ -470,13 +476,15 @@ const ownerOnlyRpcMessage = (method: string) =>
       ? "Only a person running the copy can send this machine's secret files."
       : method === WS_METHODS.projectsCoordinatorMessages
         ? "Only this machine's owner can read the messages between its coordinators."
-        : SIGN_IN_VIEW_RPC_METHODS.includes(method)
-          ? "Only this machine's owner can open or drive a sign-in view here."
-          : TEAM_USAGE_OWNER_RPC_METHODS.includes(method)
-            ? "Only a person on this machine can change what it shares with a team."
-            : PERSONAL_DATA_RPC_METHODS.includes(method)
-              ? "Only this machine's owner can see or change personal data access here."
-              : "Only this machine's owner can start, stop or change Away here.";
+        : method === WS_METHODS.modsApprove
+          ? "Only a person using this machine can approve a mod."
+          : SIGN_IN_VIEW_RPC_METHODS.includes(method)
+            ? "Only this machine's owner can open or drive a sign-in view here."
+            : TEAM_USAGE_OWNER_RPC_METHODS.includes(method)
+              ? "Only a person on this machine can change what it shares with a team."
+              : PERSONAL_DATA_RPC_METHODS.includes(method)
+                ? "Only this machine's owner can see or change personal data access here."
+                : "Only this machine's owner can start, stop or change Away here.";
 
 export const refusesOwnerOnlyRpc = (method: string, principal: AuthPrincipal | undefined) =>
   principal?.kind === "coordinator" && OWNER_ONLY_RPC_METHODS.has(method);

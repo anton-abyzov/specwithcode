@@ -1,4 +1,5 @@
 import { maskEmail } from "@specweave-studio/shared/maskEmail";
+import { noModelsReason } from "./unlistedCustomModel";
 import { renderRich } from "../../i18n/rich";
 import { useTx } from "../../i18n";
 import type { ProviderInstanceEntry } from "../../providerInstances";
@@ -49,7 +50,8 @@ export function describeProviderRow(
   if (entry) {
     lines.push(subProvider ? `${entry.displayName} · ${subProvider}` : entry.displayName);
     const auth = entry.snapshot.auth;
-    if (auth.status === "authenticated") {
+    // An unverified sign-in still names its credential (Vertex AI, a saved API key).
+    if (auth.status !== "unauthenticated") {
       const account = [auth.label, maskEmail(auth.email) ?? auth.email].filter(Boolean).join(" · ");
       if (account) lines.push(account);
     }
@@ -66,8 +68,8 @@ export function describeProviderRow(
 const HARNESSES: Record<string, { name: string; protocol: string }> = {
   codex: { name: "Codex", protocol: "app-server" },
   claudeAgent: { name: "Claude Code", protocol: "Agent SDK" },
-  cursor: { name: "Cursor", protocol: "Cursor SDK" },
-  grok: { name: "Grok", protocol: "ACP" },
+  cursor: { name: "Grok Build", protocol: "Cursor SDK" },
+  grok: { name: "Grok Build", protocol: "ACP" },
   acpRegistry: { name: "Configured agent", protocol: "ACP" },
   opencode: { name: "OpenCode", protocol: "HTTP API and event stream" },
   pi: { name: "Pi", protocol: "JSONL RPC and app extension" },
@@ -88,7 +90,8 @@ export function describeHarness(entry: ProviderInstanceEntry) {
         ? "Runtime unavailable. Open provider setup to check its executable or server."
         : entry.status !== "ready" || !entry.isAvailable
           ? (entry.snapshot.message ?? "Runtime is not ready. Open provider setup.")
-          : "Runtime ready. Model access and billing follow this instance's configuration.",
+          : (noModelsReason(entry.snapshot) ??
+            "Runtime ready. Model access and billing follow this instance's configuration."),
   };
 }
 

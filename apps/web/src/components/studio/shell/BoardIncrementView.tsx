@@ -43,14 +43,18 @@ import {
   taskIsClosed,
   threadTaskLabel,
   threadsAtWork,
+  threadsBusy,
   viewCoordinatorPrompt,
   viewPrimaryAction,
   viewTaskOrder,
   viewThreadSections,
 } from "../../../studio/boardIncrementModel";
 import {
-  BOARD_COLUMN_LABELS,
+  BOARD_GROUP_LABELS,
+  boardCardGroup,
+  boardCardNeedsYou,
   boardCardPaused,
+  boardCardShelf,
   boardCardTitle,
   boardNoteText,
   boardProgress,
@@ -61,6 +65,7 @@ import {
   pullRequestLabel,
   threadIsLive,
 } from "../../../studio/projectBoardModel";
+import { boardCardWaits } from "../../../studio/boardNeedsYou";
 import { projectWorkspace } from "../../../studio/projectWorkspace";
 import { useTx } from "../../../i18n";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
@@ -72,6 +77,7 @@ import {
   boardReportsOpening,
 } from "./BoardIncrementReports";
 import { parentPath, pathInside } from "./boardPaths";
+import { BoardNeedsYouBlock } from "./BoardNeedsYouBlock";
 import { BoardMachineMark, type BoardThread } from "./BoardThreads";
 
 export interface BoardViewFile {
@@ -221,11 +227,19 @@ export function BoardIncrementView(props: BoardIncrementViewProps) {
   const abandoned = detail?.abandoned === true;
   const done = card?.column === "done";
   const paused = card !== null && boardCardPaused(card) && !done;
+  const needsFix = paused && card !== null && boardCardShelf(card) === "needsFix";
   // A removed increment has nothing left to start, resume or open.
   const primary =
     card && !missing
-      ? viewPrimaryAction({ card, abandoned, liveThreads: liveThreads.length })
+      ? viewPrimaryAction({
+          card,
+          abandoned,
+          liveThreads: liveThreads.length,
+          busyThreads: threadsBusy(threads),
+        })
       : null;
+  // What the work waits on the person for, one row per waiting thread.
+  const waits = card && !missing && boardCardNeedsYou(card, threads) ? boardCardWaits(threads) : [];
   const progress = card ? boardProgress(card.tasks) : null;
   const criteria = detail?.criteria ?? [];
   const metCriteria = criteria.filter((entry) => entry.met).length;
@@ -322,9 +336,13 @@ export function BoardIncrementView(props: BoardIncrementViewProps) {
           {card ? (
             <span
               className="sws-chip sws-board-view-column"
-              data-column={abandoned ? "abandoned" : card.column}
+              data-column={abandoned ? "abandoned" : waits.length > 0 ? "needsYou" : card.column}
             >
-              {abandoned ? "Abandoned" : BOARD_COLUMN_LABELS[card.column]}
+              {abandoned
+                ? "Abandoned"
+                : waits.length > 0
+                  ? BOARD_GROUP_LABELS.needsYou
+                  : BOARD_GROUP_LABELS[boardCardGroup(card)]}
             </span>
           ) : null}
           {stateLine ? <span className="sws-board-view-age">{stateLine}</span> : null}
@@ -474,11 +492,12 @@ export function BoardIncrementView(props: BoardIncrementViewProps) {
           </p>
         ) : null}
 
+        <BoardNeedsYouBlock entries={waits} place="view" onOpenThread={props.onOpenThread} />
         {paused && card && !missing ? (
-          <div className="sws-board-view-blocker" data-kind="paused">
+          <div className="sws-board-view-blocker" data-kind={needsFix ? "needsFix" : "paused"}>
             <strong className="sws-board-view-blocker-title">
-              <PauseIcon aria-hidden />
-              Paused
+              {needsFix ? <TriangleAlertIcon aria-hidden /> : <PauseIcon aria-hidden />}
+              {needsFix ? "Needs fix" : "Paused"}
             </strong>
             <p className="sws-board-view-blocker-reason">
               {boardNoteText(card.pausedReason ?? "") ||
@@ -554,10 +573,16 @@ export function BoardIncrementView(props: BoardIncrementViewProps) {
           </div>
         ) : null}
 
+        {card && !why && waits.length === 0 && card.column === "review" ? (
+          <p className="sws-board-view-why">
+            In <strong>{BOARD_GROUP_LABELS.review}</strong>. Nothing here waits on you: an agent
+            verifies the criteria and closes it with specweave complete.
+          </p>
+        ) : null}
         {why ? (
           <p className="sws-board-view-why">
             In <strong>{why.column}</strong> because {why.because}. Its status file still says{" "}
-            {why.status}.
+            {why.status}.{why.next && waits.length === 0 ? ` ${why.next}` : ""}
           </p>
         ) : null}
 

@@ -53,6 +53,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../config.ts";
+import { projectRuntimeRoot } from "../ProjectRuntimeRoot.ts";
 import { parseJson, stringifyJson } from "../../json.ts";
 import { sha256 } from "../../nodeCrypto.ts";
 import * as DiskSpaceMonitor from "../../observability/DiskSpaceMonitor.ts";
@@ -61,6 +62,11 @@ import { registerLiveDatabase } from "../../persistence/liveDatabaseGuard.ts";
 import * as OrchestrationEventStore from "../../persistence/OrchestrationEventStore.ts";
 import { forkParked } from "../../serverActivation.ts";
 import * as WorkspaceSensitivePaths from "../../workspace/WorkspaceSensitivePaths.ts";
+import {
+  memoryMetaOf,
+  memoryStatusOn,
+  type ProjectMemoryStatus,
+} from "@specweave-studio/shared/projectMemoryMeta";
 import { chunkKnowledgeText, markdownTitle, type KnowledgeChunk } from "./knowledgeChunker.ts";
 import {
   isDamagedIndexError,
@@ -70,9 +76,11 @@ import {
   type KnowledgeDocument,
   type KnowledgeDocumentRow,
   type KnowledgeIndex,
+  type KnowledgeStoredDocument,
   type KnowledgeWrite,
 } from "./knowledgeIndex.ts";
 import { knowledgeMatchExpression } from "./knowledgeQuery.ts";
+import { rankKnowledgeCandidates } from "./knowledgeRanking.ts";
 import {
   inlineKnowledgeLength,
   type KnowledgeInlineDocument,
@@ -348,8 +356,23 @@ function documentFor(candidate: Candidate, content: string, digest: string): Kno
     characters: content.length,
     modifiedAt: candidate.modifiedAt,
     content,
+    ...(memory ? { memory: memoryFields(candidate.name, content) } : {}),
   };
 }
+
+/** What a memory file's frontmatter says, as the index stores it. */
+function memoryFields(name: string, content: string) {
+  const meta = memoryMetaOf(name, content);
+  return {
+    status: meta.status,
+    memoryKind: meta.kind,
+    expiresAt: meta.expiresAt ?? "",
+    supersedes: meta.supersedes.join(","),
+    supersededBy: meta.supersededBy ?? "",
+  };
+}
+
+const splitNames = (value: string) => value.split(",").filter((name) => name !== "");
 
 /**
  * Memory files and hub artifacts go inline while they fit, with a lower bar
@@ -361,6 +384,8 @@ function chooseView(
   index: KnowledgeIndex,
   root: string,
   previous: ProjectKnowledgeMode | null,
+  /** YYYY-MM-DD; notes past their last day are not sent inline. */
+  today: string,
 ): {
   mode: ProjectKnowledgeMode;
   view: KnowledgeView | null;
@@ -369,9 +394,8 @@ function chooseView(
   const rows = index.totals();
   const documents = rows.reduce((sum, row) => sum + row.documents, 0);
   const characters = rows.reduce((sum, row) => sum + row.characters, 0);
-  const curatedCharacters = rows
-    .filter((row) => row.kind !== "library")
-    .reduce((sum, row) => sum + row.characters, 0);
+  // Replaced and expired notes are never sent inline, so they do not count toward its size.
+  const curatedCharacters = index.curatedCharacters(today);
   const limit =
     previous === "search"
       ? PROJECT_KNOWLEDGE_INLINE_RETURN_CHARACTER_LIMIT
@@ -380,7 +404,7 @@ function chooseView(
   const curated: KnowledgeInlineDocument[] | null =
     curatedCharacters > 0 && curatedCharacters <= limit
       ? index
-          .curatedDocuments()
+          .curatedDocuments(today)
           .map((document) => ({
             id: document.id,
             title: document.title,
@@ -456,6 +480,14 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const config = yield* ServerConfig.ServerConfig;
+  const projectKnowledgeFolder = (project: {
+    readonly projectId: string;
+    readonly workspaceRoot: string | null;
+  }) =>
+    projectRuntimeRoot(config.baseDir, {
+      id: project.projectId,
+      workspaceRoot: project.workspaceRoot,
+    });
   const events = yield* OrchestrationEventStore.OrchestrationEventStore;
   const guard = yield* WorkspaceSensitivePaths.sensitivePathGuard;
   const disk = yield* Effect.serviceOption(DiskSpaceMonitor.DiskSpaceMonitor);
@@ -790,9 +822,10 @@ const make = Effect.gen(function* () {
         revision: number;
         updatedAt: string;
         byteLength: number;
-      }>`SELECT name, revision, updated_at AS "updatedAt", byte_length AS "byteLength" FROM project_memory WHERE project_id = ${projectId} AND name <> 'MEMORY.md' ORDER BY updated_at DESC, name`;
+      }>`SELECT name, revision, updated_at AS "updatedAt", byte_length AS "byteLength" FROM project_memory WHERE project_id = ${projectId} AND name NOT IN ('MEMORY.md', 'CORE.md') ORDER BY updated_at DESC, name`;
       const scan = yield* Effect.tryPromise(() =>
-        scanKnowledgeFiles(project.value.workspaceRoot, guard),
+        // A project with no folder indexes what its app-managed folder holds.
+        scanKnowledgeFiles(projectKnowledgeFolder(project.value), guard),
       ).pipe(Effect.orElseSucceed((): KnowledgeScan => ({ files: [], complete: false })));
       const files = scan.files;
       const problem = scan.complete ? null : SCAN_PROBLEM;
@@ -886,7 +919,12 @@ const make = Effect.gen(function* () {
       }
       yield* writer.finish;
 
-      const chosen = chooseView(index, project.value.workspaceRoot, entry.mode);
+      const chosen = chooseView(
+        index,
+        projectKnowledgeFolder(project.value),
+        entry.mode,
+        isoAt(startedAt).slice(0, 10),
+      );
       const totals: Totals = {
         ...chosen.totals,
         bytes,
@@ -1076,18 +1114,32 @@ const make = Effect.gen(function* () {
         PROJECT_KNOWLEDGE_SEARCH_DEFAULT_RESULTS,
         PROJECT_KNOWLEDGE_SEARCH_MAX_RESULTS,
       );
-      const pattern = withinPattern(input.within, project.workspaceRoot);
+      const pattern = withinPattern(input.within, projectKnowledgeFolder(project));
+      const now = yield* Clock.currentTimeMillis;
+      const today = isoAt(now).slice(0, 10);
+      // How often agents here read each memory file; search still works without the counts.
+      const reads = new Map(
+        (yield* sql<{
+          name: string;
+          readCount: number;
+        }>`SELECT name, read_count AS "readCount" FROM project_memory_stats WHERE project_id = ${input.projectId}`.pipe(
+          Effect.orElseSucceed(() => []),
+        )).map((row) => [row.name, row.readCount] as const),
+      );
       // One synchronous step, so the queue cannot close the index between the search and its reads.
       const found = yield* timed(input.projectId, "search", () => {
         const index = openIndex(input.projectId, entry, false);
         if (index === null) return null;
         // One row past the limit says whether more passages matched.
-        const picked = index.search(match, pattern, {
-          candidates: pattern === "%" ? SEARCH_CANDIDATES : -1,
-          perDocument: CHUNKS_PER_DOCUMENT,
-          limit: limit + 1,
-        });
-        const documents = new Map<string, KnowledgeDocument | undefined>();
+        const picked = rankKnowledgeCandidates(
+          index.search(match, pattern, {
+            candidates: pattern === "%" ? SEARCH_CANDIDATES : -1,
+            includeHidden: input.status === "all",
+            today,
+          }),
+          { now, reads, perDocument: CHUNKS_PER_DOCUMENT, limit: limit + 1 },
+        );
+        const documents = new Map<string, KnowledgeStoredDocument | undefined>();
         for (const candidate of picked.slice(0, limit))
           if (!documents.has(candidate.documentId))
             documents.set(candidate.documentId, index.document(candidate.documentId));
@@ -1119,6 +1171,21 @@ const make = Effect.gen(function* () {
           offset: candidate.start,
           modifiedAt: document.modifiedAt,
           score: Math.round(-candidate.score * 10_000) / 10_000,
+          ...(document.kind === "memory"
+            ? {
+                status: memoryStatusOn(
+                  {
+                    status: document.status as ProjectMemoryStatus,
+                    expiresAt: document.expiresAt === "" ? null : document.expiresAt,
+                  },
+                  today,
+                ),
+                ...(document.supersedes === ""
+                  ? {}
+                  : { supersedes: splitNames(document.supersedes) }),
+                ...(document.supersededBy === "" ? {} : { supersededBy: document.supersededBy }),
+              }
+            : {}),
         });
       }
       return { ...empty, results, truncated: found.picked.length > limit };

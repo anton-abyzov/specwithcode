@@ -26,6 +26,22 @@ import { Button } from "../ui/button";
 const DAYS = Array.from({ length: 28 }, (_, index) => index + 1);
 
 /** "Every 2 hours", "Every hour", "Every 30 minutes". */
+const WEEKDAY_NAMES = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
+
+/** "Every day", or the days a weekly template runs on. */
+export function fixedTimeLabel(weekdays: ReadonlyArray<number> | null): string {
+  if (weekdays === null || weekdays.length === 0 || weekdays.length === 7) return "Every day";
+  return `Every ${weekdays.map((day) => WEEKDAY_NAMES[day] ?? "day").join(", ")}`;
+}
+
 export function everyLabel(everyMs: number): string {
   const minutes = Math.round(everyMs / 60_000);
   if (minutes % 60 === 0) {
@@ -62,6 +78,11 @@ export function RoutineQuickForm({
   const [output, setOutput] = useState(template.output ?? "");
   const suggested = template.suggestedCadence;
   const daily = suggested?.type === "fixed_time";
+  // A template for one day of the week keeps its days; without them it would run every day.
+  const weekdays =
+    suggested?.type === "fixed_time" && suggested.weekdays && suggested.weekdays.length > 0
+      ? suggested.weekdays
+      : null;
   const everyMs = suggested?.type === "interval" ? suggested.everyMs : null;
   const [scheduled, setScheduled] = useState(template.cadenceOnByDefault === true);
   const [dayOfMonth, setDayOfMonth] = useState(
@@ -92,7 +113,7 @@ export function RoutineQuickForm({
       : everyMs !== null
         ? { type: "interval", everyMs }
         : daily
-          ? { type: "fixed_time", timeOfDay }
+          ? { type: "fixed_time", timeOfDay, ...(weekdays ? { weekdays: [...weekdays] } : {}) }
           : { type: "monthly", dayOfMonth, timeOfDay };
     setSaving(true);
     setError(null);
@@ -204,7 +225,11 @@ export function RoutineQuickForm({
             checked={scheduled}
             onChange={() => setScheduled(true)}
           />
-          {everyMs !== null ? everyLabel(everyMs) : daily ? "Every day" : "Every month"}
+          {everyMs !== null
+            ? everyLabel(everyMs)
+            : daily
+              ? fixedTimeLabel(weekdays)
+              : "Every month"}
         </label>
         {scheduled && everyMs === null ? (
           <div className="sws-routine-when">

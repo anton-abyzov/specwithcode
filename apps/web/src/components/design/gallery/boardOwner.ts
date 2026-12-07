@@ -62,7 +62,7 @@ export function missingFolderProjects(
   projects: readonly {
     readonly id: ProjectId;
     readonly title: string;
-    readonly workspaceRoot?: string | undefined;
+    readonly workspaceRoot?: string | null | undefined;
   }[],
 ): ReadonlyMap<ProjectId, string> {
   const missing = new Map<ProjectId, string>();
@@ -179,7 +179,11 @@ export function withMissingFolders<P extends OwnerProject>(
 
 /** Leaves out projects whose folder the design list could not find. */
 export function withoutMissingFolders<
-  P extends { readonly id: ProjectId; readonly title: string; readonly workspaceRoot?: string },
+  P extends {
+    readonly id: ProjectId;
+    readonly title: string;
+    readonly workspaceRoot?: string | null;
+  },
 >(projects: readonly P[], problems: readonly OwnerProblem[]): P[] {
   const missing = missingFolderProjects(problems, projects);
   return projects.filter((project) => !missing.has(project.id));

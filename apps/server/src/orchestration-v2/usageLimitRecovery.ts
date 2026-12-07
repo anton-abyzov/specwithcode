@@ -16,6 +16,7 @@ import {
   providerUsedPercent,
   usageResetAt,
 } from "@specweave-studio/shared/providerFallback";
+import { windowAppliesToModel } from "@specweave-studio/shared/usageWindows";
 import * as DateTime from "effect/DateTime";
 import { nativeQuotaDenied } from "../studio/capacitySnapshot.ts";
 import { isBlockingRuntimeRequest } from "./blockingRuntimeRequest.ts";
@@ -248,6 +249,136 @@ export function accountChangeOf(commandId: string): number | null {
   // no fresh proof of a change.
   if (commandId.slice(0, at).lastIndexOf(LIMIT_RESUME_PREFIX) !== 0) return null;
   const match = /^(\d+):/.exec(commandId.slice(at + ACCOUNT_CHANGE_MARK.length));
+  return match ? Number(match[1]) : null;
+}
+
+/** How far a window's reset may sit from the stop's reported reset and still be the window that stopped it. */
+export const EARLY_ROOM_RESET_MATCH_MS = 5 * 60_000;
+/**
+ * The most a cleared window may still read. A limit that really cleared
+ * early reads near 0%; a rounded or lagging 99% from a window Claude still
+ * refuses must not start a turn.
+ */
+export const EARLY_ROOM_MAX_USED_PERCENT = 90;
+
+/**
+ * The windows of `provider` that stop a turn on `model` and were spent after
+ * `stopMs`: what a later early-room proof must see again with room, even if a
+ * later read leaves one out.
+ */
+export function spentWindowIdsForModel(
+  provider: ServerProvider | undefined,
+  stopMs: number,
+  nowMs: number,
+  model?: string | null,
+): ReadonlyArray<string> {
+  return (provider?.usageLimits?.windows ?? [])
+    .filter((window) => {
+      const resetMs = Date.parse(window.resetsAt ?? "");
+      return (
+        window.usedPercent >= 100 &&
+        windowAppliesToModel(window, model) &&
+        Number.isFinite(resetMs) &&
+        resetMs > Math.max(stopMs, nowMs)
+      );
+    })
+    .map((window) => window.id);
+}
+
+/**
+ * Whether the same subscription now has room for a stop before its reported
+ * reset: a limit cleared early (a redeemed reset, a refill). The proof is a
+ * valid read taken after the stop, at most LIMIT_CHECK_INTERVAL_MS old, that
+ * `limitReadShowsRoom` calls "room" for the stopped model, and that still
+ * shows the window that stopped it, now at most EARLY_ROOM_MAX_USED_PERCENT: one that applies to the
+ * model with a reset within EARLY_ROOM_RESET_MATCH_MS of the stop's, plus
+ * every window in `spentIds` (the ones this process saw spent for the stop;
+ * none means no proof). A read that leaves one out, or one made after another
+ * account signed in, proves nothing. Returns the read's time, or
+ * null.
+ */
+export function earlyRoomShowsRoom(input: {
+  readonly provider: ServerProvider | undefined;
+  readonly stopMs: number;
+  readonly resetMs: number;
+  readonly nowMs: number;
+  readonly model?: string | null | undefined;
+  readonly spentIds?: ReadonlyArray<string> | undefined;
+}): number | null {
+  const { provider, stopMs, resetMs, nowMs, model } = input;
+  const limits = provider?.usageLimits;
+  if (!limits || limits.unavailable !== undefined || !Number.isFinite(resetMs) || resetMs <= nowMs)
+    return null;
+  // Only windows this process saw spent for the stop can prove it cleared. With
+  // none (a restart after the limit already cleared, or a read that never showed
+  // it spent) the stop waits for its reset: a sparse event read that leaves a
+  // model's own weekly out must never pass for room.
+  const spentIds = input.spentIds ?? [];
+  if (spentIds.length === 0) return null;
+  // Another account signed in since the stop is the account-change path's to
+  // resume (its approval setting, pacing and complete-read proof), never this one.
+  const changedMs = Date.parse(limits.accountChangedAt ?? "");
+  if (Number.isFinite(changedMs) && changedMs > stopMs) return null;
+  const readMs = Date.parse(limits.checkedAt);
+  if (
+    !Number.isFinite(readMs) ||
+    readMs <= stopMs ||
+    nowMs - readMs > LIMIT_CHECK_INTERVAL_MS ||
+    limitReadShowsRoom(provider, stopMs, nowMs, model) !== "room"
+  )
+    return null;
+  const applying = limits.windows.filter((window) => windowAppliesToModel(window, model));
+  const stopping = applying.some((window) => {
+    const at = Date.parse(window.resetsAt ?? "");
+    return (
+      Number.isFinite(at) &&
+      Math.abs(at - resetMs) <= EARLY_ROOM_RESET_MATCH_MS &&
+      window.usedPercent <= EARLY_ROOM_MAX_USED_PERCENT
+    );
+  });
+  const seenAgain = spentIds.every((id) =>
+    applying.some(
+      (window) => window.id === id && window.usedPercent <= EARLY_ROOM_MAX_USED_PERCENT,
+    ),
+  );
+  return stopping && seenAgain ? readMs : null;
+}
+
+const EARLY_ROOM_MARK = ":room:";
+
+/** The id mark of a resume sent because the same subscription has room again, keyed on the stop. */
+export function earlyRoomMark(stopMs: number): string {
+  return `${EARLY_ROOM_MARK}${stopMs}`;
+}
+
+/** The stop an early-room resume was sent for, read from its id, or null for any other resume. */
+export function earlyRoomOf(commandId: string): number | null {
+  const at = commandId.indexOf(EARLY_ROOM_MARK);
+  if (at < 0) return null;
+  // Like accountChangeOf: a mark inside a refused id carried as a request id is no proof.
+  if (commandId.slice(0, at).lastIndexOf(LIMIT_RESUME_PREFIX) !== 0) return null;
+  const match = /^(\d+):/.exec(commandId.slice(at + EARLY_ROOM_MARK.length));
+  return match ? Number(match[1]) : null;
+}
+
+const SIGN_IN_MARK = ":signin:";
+
+/**
+ * The id mark of a resume sent because the stopped instance was signed in
+ * again after a stop that names no usable reset (see `signInWatch.ts`), keyed
+ * on when the sign-in was seen.
+ */
+export function signInMark(signedInMs: number): string {
+  return `${SIGN_IN_MARK}${signedInMs}`;
+}
+
+/** When the sign-in was seen, read from a resume's id, or null for any other resume. */
+export function signInOf(commandId: string): number | null {
+  const at = commandId.indexOf(SIGN_IN_MARK);
+  if (at < 0) return null;
+  // Like accountChangeOf: a mark inside a refused id carried as a request id is no proof.
+  if (commandId.slice(0, at).lastIndexOf(LIMIT_RESUME_PREFIX) !== 0) return null;
+  const match = /^(\d+):/.exec(commandId.slice(at + SIGN_IN_MARK.length));
   return match ? Number(match[1]) : null;
 }
 

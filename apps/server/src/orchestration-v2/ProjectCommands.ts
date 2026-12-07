@@ -95,7 +95,8 @@ export interface ProjectCreateCommand {
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
   readonly title: string;
-  readonly workspaceRoot: string;
+  /** The folder to attach; null makes a project with no folder. */
+  readonly workspaceRoot: string | null;
   readonly scripts?: ReadonlyArray<ProjectScript>;
   /** Internal handoff seed; public create payloads cannot supply this field. */
   readonly initialWorkerModelSelection?: ModelSelection | null;
@@ -137,7 +138,8 @@ export interface ProjectMetaUpdateCommand {
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
   readonly title?: string;
-  readonly workspaceRoot?: string;
+  /** A folder to attach, or null to detach the folder; absent leaves it as it is. */
+  readonly workspaceRoot?: string | null;
   readonly defaultModelSelection?: ModelSelection | null;
   /** Internal automatic initialization must not replace a concurrent user choice. */
   readonly onlyIfDefaultModelUnset?: boolean;
@@ -723,8 +725,11 @@ export function planProjectCommand(input: {
       }),
     );
   const activeProject = state.project?.deletedAt === null ? state.project : undefined;
-  const requireWorkspaceAvailable = (workspaceRoot: string) =>
-    state.workspaceOwner === undefined || state.workspaceOwner.projectId === command.projectId
+  // A project with no folder owns no folder, so it never conflicts with another.
+  const requireWorkspaceAvailable = (workspaceRoot: string | null) =>
+    workspaceRoot === null ||
+    state.workspaceOwner === undefined ||
+    state.workspaceOwner.projectId === command.projectId
       ? undefined
       : new ProjectWorkspaceConflictError({
           workspaceRoot,
@@ -779,6 +784,9 @@ export function planProjectCommand(input: {
           workspaceSettings: {
             ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
             kind: command.kind ?? "code",
+            // A new personal assistant starts narrow (1687 AC-05); an existing
+            // one stays as it was until the person turns the mode on.
+            ...(command.kind === "personal" ? { narrowConversations: true } : {}),
             ...(command.initialLogicalProject
               ? { logicalProject: command.initialLogicalProject }
               : {}),
@@ -950,6 +958,15 @@ export function planProjectCommand(input: {
               revision: previousSettings.revision + 1,
             }
           : undefined;
+      // Marking a project shared or work turns the assistant off there until the
+      // person turns it on again (1687): an earlier "on" does not survive the mark.
+      if (
+        workspaceSettings !== undefined &&
+        settingsPatch.sharedOrWork === true &&
+        previousSettings.sharedOrWork !== true &&
+        settingsPatch.assistantAccess === undefined
+      )
+        delete (workspaceSettings as { assistantAccess?: boolean }).assistantAccess;
       if (command.scripts !== undefined) {
         // Persisted IDs predate shortcut validation. Let users edit or remove them
         // without allowing another invalid ID to enter the project.

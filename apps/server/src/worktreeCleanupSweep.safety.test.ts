@@ -1,10 +1,20 @@
+// @effect-diagnostics nodeBuiltinImport:off - tests simulate concurrent OS-level mutations inside async probeOpenFiles callbacks.
+import * as NodeFSP from "node:fs/promises";
 import { describe, expect } from "@effect/vitest";
-import type { OrchestrationV2ThreadShell, TerminalSummary } from "@specweave-studio/contracts";
+import {
+  ThreadId,
+  type OrchestrationV2ThreadShell,
+  type TerminalSummary,
+} from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import type * as FileSystem from "effect/FileSystem";
 import * as TestClock from "effect/testing/TestClock";
 
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import { createWorktreeSet, resolveWorktreeSetRepositories } from "./git/worktreeSetGit.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
+import { pruneStagedDependencyInstalls } from "./worktreeCleanupRemoval.ts";
 import { reflogOnlyCommits } from "./worktreeCleanupSweep.ts";
 import { at, HOUR_MS, NOW_MS, sweepFixture, sweepTest } from "./worktreeCleanupSweep.testkit.ts";
 import { worktreeSetManifestPath } from "./worktreeSet.ts";
@@ -83,7 +93,13 @@ describe("the worktree sweep keeps what it cannot prove safe", () => {
     Effect.gen(function* () {
       const f = yield* sweepFixture;
       const victim = yield* f.addWorktree("victim-linked");
-      yield* f.addChat({ id: "victim", folder: victim, branch: "victim-linked", state: "open" });
+      yield* f.addChat({
+        id: "victim",
+        folder: victim,
+        branch: "victim-linked",
+        state: "open",
+        shell: { latestRunCompletedAt: at(-HOUR_MS) },
+      });
       const folder = yield* setWithExtraMember(f, "set-linked", "linked");
       yield* f.fs.symlink(victim, f.path.join(folder, "linked"));
       yield* f.addChat({ id: "set", folder, branch: "feature/set-linked", state: "settled" });
@@ -98,7 +114,13 @@ describe("the worktree sweep keeps what it cannot prove safe", () => {
     Effect.gen(function* () {
       const f = yield* sweepFixture;
       const victim = yield* f.addWorktree("victim-outside");
-      yield* f.addChat({ id: "victim", folder: victim, branch: "victim-outside", state: "open" });
+      yield* f.addChat({
+        id: "victim",
+        folder: victim,
+        branch: "victim-outside",
+        state: "open",
+        shell: { latestRunCompletedAt: at(-HOUR_MS) },
+      });
       const folder = yield* setWithExtraMember(f, "set-climbs", "../victim-outside");
       yield* f.addChat({ id: "set", folder, branch: "feature/set-climbs", state: "settled" });
       const result = yield* f.sweep("apply");
@@ -312,7 +334,7 @@ describe("the worktree sweep keeps what it cannot prove safe", () => {
         folder,
         branch: "reopened",
         state: "open",
-        shell: { latestRunCompletedAt: at(-7 * HOUR_MS) },
+        shell: { latestRunCompletedAt: at(-49 * HOUR_MS) },
       });
       const answers: Array<"closed" | "open"> = ["closed", "open"];
       let asked = 0;
@@ -338,7 +360,7 @@ describe("the worktree sweep keeps what it cannot prove safe", () => {
         branch: "merged-open",
         state: "open",
         shell: {
-          latestRunCompletedAt: at(-7 * HOUR_MS),
+          latestRunCompletedAt: at(-49 * HOUR_MS),
           pullRequests: [
             { snapshot: { state: "merged" } },
           ] as unknown as OrchestrationV2ThreadShell["pullRequests"],
@@ -394,5 +416,418 @@ describe("the worktree sweep keeps what it cannot prove safe", () => {
       yield* f.fs.writeFileString(f.path.resolve(detached, log), "");
       expect(yield* reflogOnlyCommits(git, detached)).toBe(1);
     }),
+  );
+
+  sweepTest(
+    "never prunes symlinked node_modules, nested git repositories, locked or in-use worktrees",
+    () =>
+      Effect.gen(function* () {
+        const f = yield* sweepFixture;
+        yield* f.fs.writeFileString(
+          f.path.join(f.repo, ".git", "info", "exclude"),
+          "node_modules/\n",
+        );
+
+        // Symlinked node_modules pointing outside the worktree must never be followed or removed.
+        const externalTarget = f.path.join(f.config.baseDir, "shared-node-modules");
+        yield* f.fs.makeDirectory(f.path.join(externalTarget, "dep"), { recursive: true });
+        yield* f.fs.writeFileString(f.path.join(externalTarget, "dep", "keep.txt"), "keep");
+        const linked = yield* f.addWorktree("dep-symlink");
+        yield* f.commit(linked, "local.txt");
+        yield* f.fs.symlink(externalTarget, f.path.join(linked, "node_modules"));
+        yield* f.addChat({
+          id: "dep-symlink",
+          folder: linked,
+          branch: "dep-symlink",
+          state: "settled",
+          shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
+        });
+
+        // Nested git repository inside node_modules must keep that node_modules directory.
+        const nestedGit = yield* f.addWorktree("dep-nested-git");
+        yield* f.commit(nestedGit, "local.txt");
+        yield* f.fs.makeDirectory(f.path.join(nestedGit, "node_modules", "fork", ".git"), {
+          recursive: true,
+        });
+        yield* f.addChat({
+          id: "dep-nested-git",
+          folder: nestedGit,
+          branch: "dep-nested-git",
+          state: "settled",
+          shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
+        });
+
+        // Locked worktree must never prune dependencies.
+        const locked = yield* f.addWorktree("dep-locked");
+        yield* f.commit(locked, "local.txt");
+        yield* f.fs.makeDirectory(f.path.join(locked, "node_modules", "dep"), { recursive: true });
+        yield* f.run(f.repo, ["worktree", "lock", locked]);
+        yield* f.addChat({
+          id: "dep-locked",
+          folder: locked,
+          branch: "dep-locked",
+          state: "settled",
+          shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
+        });
+
+        // Worktree with a live process cwd must never prune dependencies.
+        const busy = yield* f.addWorktree("dep-in-use");
+        yield* f.commit(busy, "local.txt");
+        yield* f.fs.makeDirectory(f.path.join(busy, "node_modules", "dep"), { recursive: true });
+        f.hooks.processCwds = [busy];
+        yield* f.addChat({
+          id: "dep-in-use",
+          folder: busy,
+          branch: "dep-in-use",
+          state: "settled",
+          shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
+        });
+
+        yield* f.sweep("apply");
+        expect(yield* f.fs.exists(f.path.join(externalTarget, "dep", "keep.txt"))).toBe(true);
+        expect(yield* f.fs.exists(f.path.join(linked, "node_modules"))).toBe(true);
+        expect(yield* f.fs.exists(f.path.join(nestedGit, "node_modules", "fork", ".git"))).toBe(
+          true,
+        );
+        expect(yield* f.fs.exists(f.path.join(locked, "node_modules", "dep"))).toBe(true);
+        expect(yield* f.fs.exists(f.path.join(busy, "node_modules", "dep"))).toBe(true);
+      }),
+  );
+
+  sweepTest("keeps node_modules when a process holds an open file inside it", () =>
+    Effect.gen(function* () {
+      if (HostProcessPlatform.defaultValue() === "win32") return;
+      const f = yield* sweepFixture;
+      yield* f.fs.writeFileString(
+        f.path.join(f.repo, ".git", "info", "exclude"),
+        "node_modules/\n",
+      );
+      const folder = yield* f.addWorktree("dep-open-file");
+      yield* f.commit(folder, "local.txt");
+      const openTarget = f.path.join(folder, "node_modules", "dep", "index.js");
+      yield* f.fs.makeDirectory(f.path.dirname(openTarget), { recursive: true });
+      yield* f.fs.writeFileString(openTarget, "module.exports = 1;\n");
+      yield* f.addChat({
+        id: "dep-open-file",
+        folder,
+        branch: "dep-open-file",
+        state: "settled",
+        shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
+      });
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* f.fs.open(openTarget, { flag: "r" });
+          yield* f.sweep("apply");
+          expect(yield* f.fs.exists(openTarget)).toBe(true);
+        }),
+      );
+
+      // Once the file handle is released, the next sweep prunes node_modules cleanly.
+      yield* f.sweep("apply");
+      expect(yield* f.fs.exists(f.path.join(folder, "node_modules"))).toBe(false);
+      expect(yield* f.fs.exists(folder)).toBe(true);
+    }),
+  );
+
+  sweepTest(
+    "keeps every node_modules in a member when any install holds a secret, an open sub-chat exists, or the platform cannot verify open files",
+    () =>
+      Effect.gen(function* () {
+        const f = yield* sweepFixture;
+        yield* f.fs.writeFileString(
+          f.path.join(f.repo, ".git", "info", "exclude"),
+          "node_modules/\n",
+        );
+
+        // Secret inside one workspace package's node_modules must abort pruning for the whole member.
+        const withSecret = yield* f.addWorktree("dep-nested-secret");
+        yield* f.commit(withSecret, "local.txt");
+        yield* f.fs.makeDirectory(f.path.join(withSecret, "node_modules", "dep"), {
+          recursive: true,
+        });
+        yield* f.fs.writeFileString(
+          f.path.join(withSecret, "node_modules", "dep", "index.js"),
+          "1",
+        );
+        yield* f.fs.makeDirectory(f.path.join(withSecret, "apps", "web", "node_modules", "pkg"), {
+          recursive: true,
+        });
+        yield* f.fs.writeFileString(
+          f.path.join(withSecret, "apps", "web", "node_modules", "pkg", ".env"),
+          "TOKEN=secret\n",
+        );
+        yield* f.addChat({
+          id: "dep-nested-secret",
+          folder: withSecret,
+          branch: "dep-nested-secret",
+          state: "settled",
+          shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
+        });
+
+        // A settled parent with a still-open sub-chat on the same folder vetoes dependency pruning.
+        const withOpenSub = yield* f.addWorktree("dep-open-subchat");
+        yield* f.commit(withOpenSub, "local.txt");
+        yield* f.fs.makeDirectory(f.path.join(withOpenSub, "node_modules", "dep"), {
+          recursive: true,
+        });
+        yield* f.fs.writeFileString(
+          f.path.join(withOpenSub, "node_modules", "dep", "index.js"),
+          "1",
+        );
+        yield* f.addChat({
+          id: "dep-parent",
+          folder: withOpenSub,
+          branch: "dep-open-subchat",
+          state: "settled",
+          shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
+        });
+        yield* f.addChat({
+          id: "dep-sub",
+          folder: withOpenSub,
+          branch: "dep-open-subchat",
+          state: "open",
+          shell: {
+            latestRunCompletedAt: at(-72 * HOUR_MS),
+            lineage: {
+              rootThreadId: ThreadId.make("dep-parent"),
+              parentThreadId: ThreadId.make("dep-parent"),
+              relationshipToParent: "subagent",
+            },
+          },
+        });
+
+        yield* f.sweep("apply");
+        expect(yield* f.fs.exists(f.path.join(withSecret, "node_modules", "dep", "index.js"))).toBe(
+          true,
+        );
+        expect(
+          yield* f.fs.exists(f.path.join(withSecret, "apps", "web", "node_modules", "pkg", ".env")),
+        ).toBe(true);
+        // Atomic staging rollback must leave no `.specwithcode-prune-*` sibling directories behind.
+        expect(
+          (yield* f.fs.readDirectory(withSecret)).filter((name) =>
+            name.startsWith(".specwithcode-prune-"),
+          ),
+        ).toEqual([]);
+        expect(
+          (yield* f.fs.readDirectory(f.path.join(withSecret, "apps", "web"))).filter((name) =>
+            name.startsWith(".specwithcode-prune-"),
+          ),
+        ).toEqual([]);
+        expect(
+          yield* f.fs.exists(f.path.join(withOpenSub, "node_modules", "dep", "index.js")),
+        ).toBe(true);
+
+        // Whole-worktree removal also keeps a finished chat worktree when node_modules holds a secret or nested repo.
+        const removeBlocked = yield* f.addWorktree("remove-nm-secret");
+        yield* f.fs.makeDirectory(f.path.join(removeBlocked, "node_modules", "pkg"), {
+          recursive: true,
+        });
+        yield* f.fs.writeFileString(
+          f.path.join(removeBlocked, "node_modules", "pkg", "credentials.json"),
+          "{}\n",
+        );
+        yield* f.addChat({
+          id: "remove-nm-secret",
+          folder: removeBlocked,
+          branch: "remove-nm-secret",
+          state: "settled",
+          shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
+        });
+        const blockedResult = yield* f.sweep("apply");
+        expect(f.reasons(blockedResult.items, [removeBlocked])).toEqual(["keep:ignored-files"]);
+        expect(
+          yield* f.fs.exists(f.path.join(removeBlocked, "node_modules", "pkg", "credentials.json")),
+        ).toBe(true);
+
+        // On Windows (where verified open-file probing is unavailable), dependency pruning fails closed.
+        const winFolder = yield* f.addWorktree("dep-win-fail-closed");
+        yield* f.commit(winFolder, "local.txt");
+        yield* f.fs.makeDirectory(f.path.join(winFolder, "node_modules", "dep"), {
+          recursive: true,
+        });
+        yield* f.fs.writeFileString(f.path.join(winFolder, "node_modules", "dep", "index.js"), "1");
+        yield* f.addChat({
+          id: "dep-win-fail-closed",
+          folder: winFolder,
+          branch: "dep-win-fail-closed",
+          state: "settled",
+          shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
+        });
+        yield* f.sweep("apply").pipe(Effect.provideService(HostProcessPlatform, "win32"));
+        expect(yield* f.fs.exists(f.path.join(winFolder, "node_modules", "dep", "index.js"))).toBe(
+          true,
+        );
+      }),
+  );
+
+  sweepTest(
+    "restores staged node_modules on late holder, late .env mutation, or fiber interruption",
+    () =>
+      Effect.gen(function* () {
+        const f = yield* sweepFixture;
+        const platform = yield* HostProcessPlatform;
+        const inside = (root: string, target: string) => {
+          const rel = f.path.relative(root, target);
+          return rel !== "" && !rel.startsWith("..") && !f.path.isAbsolute(rel);
+        };
+
+        // 1) Late holder discovered on the post-walk final probe restores node_modules cleanly.
+        const holderFolder = yield* f.addWorktree("staged-late-holder");
+        const holderNm = f.path.join(holderFolder, "node_modules", "dep", "index.js");
+        yield* f.fs.makeDirectory(f.path.dirname(holderNm), { recursive: true });
+        yield* f.fs.writeFileString(holderNm, "module.exports = 1;");
+        let probeCount = 0;
+        const holderPruned = yield* pruneStagedDependencyInstalls({
+          realMember: yield* f.fs.realPath(holderFolder),
+          installs: ["node_modules"],
+          fs: f.fs,
+          path: f.path,
+          platform,
+          inside,
+          stillSafe: Effect.succeed(true),
+          probeOpenFiles: async () => {
+            probeCount += 1;
+            return probeCount < 3 ? [] : ["node"];
+          },
+        });
+        expect(probeCount).toBe(3);
+        expect(holderPruned).toBe(0);
+        expect(yield* f.fs.exists(holderNm)).toBe(true);
+        const holderEntries = yield* f.fs.readDirectory(holderFolder);
+        expect(holderEntries.some((name) => name.startsWith(".specwithcode-prune-"))).toBe(false);
+
+        // 2) Late .env written inside staged node_modules during the post-walk probe invalidates the snapshot and rolls back.
+        const raceFolder = yield* f.addWorktree("staged-late-env");
+        const raceReal = yield* f.fs.realPath(raceFolder);
+        const raceNm = f.path.join(raceFolder, "node_modules", "dep", "index.js");
+        yield* f.fs.makeDirectory(f.path.dirname(raceNm), { recursive: true });
+        yield* f.fs.writeFileString(raceNm, "module.exports = 1;");
+        let raceProbeCount = 0;
+        const racePruned = yield* pruneStagedDependencyInstalls({
+          realMember: raceReal,
+          installs: ["node_modules"],
+          fs: f.fs,
+          path: f.path,
+          platform,
+          inside,
+          stillSafe: Effect.succeed(true),
+          probeOpenFiles: async () => {
+            raceProbeCount += 1;
+            if (raceProbeCount === 3) {
+              const entries = await NodeFSP.readdir(raceReal);
+              const stagedName = entries.find((name) => name.startsWith(".specwithcode-prune-"));
+              if (stagedName !== undefined) {
+                await NodeFSP.writeFile(
+                  f.path.join(raceReal, stagedName, "dep", ".env"),
+                  "TOKEN=preserve-me",
+                );
+              }
+            }
+            return [];
+          },
+        });
+        expect(raceProbeCount).toBe(3);
+        expect(racePruned).toBe(0);
+        expect(yield* f.fs.exists(f.path.join(raceFolder, "node_modules", "dep", ".env"))).toBe(
+          true,
+        );
+
+        // 3) Interrupting the fiber while staged restores node_modules via Effect.ensuring.
+        const interruptFolder = yield* f.addWorktree("staged-interrupt");
+        const interruptReal = yield* f.fs.realPath(interruptFolder);
+        const interruptNm = f.path.join(interruptFolder, "node_modules", "dep", "index.js");
+        yield* f.fs.makeDirectory(f.path.dirname(interruptNm), { recursive: true });
+        yield* f.fs.writeFileString(interruptNm, "module.exports = 1;");
+        let interruptProbeCount = 0;
+        let wasStagedBeforeInterrupt = false;
+        let releaseEntered!: () => void;
+        const enteredProbe = new Promise<void>((resolve) => {
+          releaseEntered = resolve;
+        });
+        const fiber = yield* Effect.forkChild(
+          pruneStagedDependencyInstalls({
+            realMember: interruptReal,
+            installs: ["node_modules"],
+            fs: f.fs,
+            path: f.path,
+            platform,
+            inside,
+            stillSafe: Effect.succeed(true),
+            probeOpenFiles: async () => {
+              interruptProbeCount += 1;
+              if (interruptProbeCount === 1) return [];
+              const entries = await NodeFSP.readdir(interruptReal);
+              wasStagedBeforeInterrupt = entries.some((name) =>
+                name.startsWith(".specwithcode-prune-"),
+              );
+              releaseEntered();
+              return await new Promise<ReadonlyArray<string>>(() => undefined);
+            },
+          }),
+        );
+        yield* Effect.promise(() => enteredProbe);
+        expect(wasStagedBeforeInterrupt).toBe(true);
+        yield* Fiber.interrupt(fiber);
+        expect(yield* f.fs.exists(interruptNm)).toBe(true);
+        const afterInterrupt = yield* f.fs.readDirectory(interruptFolder);
+        expect(afterInterrupt.some((name) => name.startsWith(".specwithcode-prune-"))).toBe(false);
+
+        // 4) Writing `.env` into a second staged install while the first is being recursively
+        // removed must be caught at the second install's own removal boundary and restored.
+        const multiFolder = yield* f.addWorktree("staged-multi-race");
+        const multiReal = yield* f.fs.realPath(multiFolder);
+        const pkgANm = f.path.join(multiFolder, "packages", "a", "node_modules", "dep", "index.js");
+        const pkgBNm = f.path.join(multiFolder, "packages", "b", "node_modules", "dep", "index.js");
+        yield* f.fs.makeDirectory(f.path.dirname(pkgANm), { recursive: true });
+        yield* f.fs.makeDirectory(f.path.dirname(pkgBNm), { recursive: true });
+        yield* f.fs.writeFileString(pkgANm, "module.exports = 'a';");
+        yield* f.fs.writeFileString(pkgBNm, "module.exports = 'b';");
+        let removeCalls = 0;
+        const racingFs: FileSystem.FileSystem = {
+          ...f.fs,
+          remove: (targetPath, options) =>
+            Effect.gen(function* () {
+              removeCalls += 1;
+              if (removeCalls === 1) {
+                const pkgBParent = f.path.join(multiReal, "packages", "b");
+                const entries = yield* Effect.promise(() => NodeFSP.readdir(pkgBParent));
+                const stagedB = entries.find((name) => name.startsWith(".specwithcode-prune-"));
+                if (stagedB !== undefined) {
+                  yield* Effect.promise(() =>
+                    NodeFSP.writeFile(
+                      f.path.join(pkgBParent, stagedB, "dep", ".env"),
+                      "LATE_SECRET=keep-me",
+                    ),
+                  );
+                }
+              }
+              return yield* f.fs.remove(targetPath, options);
+            }),
+        };
+        const multiPruned = yield* pruneStagedDependencyInstalls({
+          realMember: multiReal,
+          installs: ["packages/a/node_modules", "packages/b/node_modules"],
+          fs: racingFs,
+          path: f.path,
+          platform,
+          inside,
+          stillSafe: Effect.succeed(true),
+          probeOpenFiles: async () => [],
+        });
+        expect(removeCalls).toBe(1);
+        expect(multiPruned).toBe(1);
+        expect(yield* f.fs.exists(f.path.join(multiFolder, "packages", "a", "node_modules"))).toBe(
+          false,
+        );
+        expect(
+          yield* f.fs.exists(
+            f.path.join(multiFolder, "packages", "b", "node_modules", "dep", ".env"),
+          ),
+        ).toBe(true);
+        const pkgBEntries = yield* f.fs.readDirectory(f.path.join(multiFolder, "packages", "b"));
+        expect(pkgBEntries.some((name) => name.startsWith(".specwithcode-prune-"))).toBe(false);
+      }),
   );
 });

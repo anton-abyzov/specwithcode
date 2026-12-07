@@ -1,4 +1,5 @@
 import type { PhraseCatalog } from "../phrases";
+import { settingsAreasZh } from "./settingsAreas/zh";
 import { syncZh } from "./sync/zh";
 import { handoffZh } from "./handoff/zh";
 import { iphoneZh } from "./iphone/zh";
@@ -16,9 +17,12 @@ import { mcpSignInZh } from "./mcpSignIn/zh";
 import { deviceStepsZh } from "./deviceSteps/zh";
 import { previewUnreachableZh } from "./previewUnreachable/zh";
 import { guidedAddZh } from "./guidedAdd/zh";
+import { starNoticeZh } from "./starNotice/zh";
+import { featureLoadZh } from "./featureLoad/zh";
 
 /** Simplified Chinese Settings titles and labels. "会话" for thread, as in the message catalog. */
 export const zh: PhraseCatalog = {
+  ...settingsAreasZh,
   ...syncZh,
   ...skillInstallScopeZh,
   ...accountConnectorsZh,
@@ -26,6 +30,8 @@ export const zh: PhraseCatalog = {
   ...deviceStepsZh,
   ...previewUnreachableZh,
   ...guidedAddZh,
+  ...starNoticeZh,
+  ...featureLoadZh,
   ...handoffZh,
   ...iphoneZh,
   ...machineLabelsZh,
@@ -40,7 +46,6 @@ export const zh: PhraseCatalog = {
   "Accent color": "强调色",
   Account: "账户",
   "Account name": "账户名称",
-  "Accounts & integrations": "账户与集成",
   Actions: "操作",
   "Add a device with a code": "用代码添加设备",
   "Add this project on another machine. Every machine runs its own coordinator.":
@@ -119,7 +124,6 @@ export const zh: PhraseCatalog = {
   "Claude in Chrome (optional)": "Chrome 中的 Claude（可选）",
   "Claude workflow mode": "Claude 工作流模式",
   "Claude workflows": "Claude 工作流",
-  "Code & machines": "代码与电脑",
   "Code font": "代码字体",
   "Codex runtime": "Codex 运行时",
   "Collapse composer on scroll": "滚动时收起输入框",
@@ -464,8 +468,6 @@ export const zh: PhraseCatalog = {
     "会话运行时阻止空闲休眠，让这台电脑上的轮次继续运行。合上盖子仍会休眠。",
   "Include text and controls when the app makes them available.": "在应用提供时包含文本和控件。",
   "Install and manage Antigravity.": "安装并管理 Antigravity。",
-  "Install or update the official registry agent on this environment. Your provider settings and sign-in are kept.":
-    "在此环境中安装或更新官方注册表中的智能体。你的提供方设置和登录会保留。",
   "Keep branch and worktree controls below the composer after a thread starts.":
     "会话开始后，仍在输入框下方保留分支和工作树控件。",
   "Keep every chat's raw event log (replay detail) this many days. Older activity folds into the chat itself: messages, steps, titles and pull request links stay readable. Chats linked to another machine or still working are never folded. 7 days by default.":
@@ -558,8 +560,8 @@ export const zh: PhraseCatalog = {
   "Set whether the diff panel ignores whitespace-only edits by default.":
     "设置差异面板是否默认忽略仅空白的修改。",
   "Shared Codex config, sessions, and state.": "共享的 Codex 配置、会话和状态。",
-  "Show Percy, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
-    "在侧边栏和命令面板中显示 Percy（你的私人助手）。“关闭”会隐藏它，但不删除其聊天。",
+  "Show Persi, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
+    "在侧边栏和命令面板中显示 Persi（你的私人助手）。“关闭”会隐藏它，但不删除其聊天。",
   "Show a gentle cue on the captured window.": "在截取的窗口上显示轻微提示。",
   "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.":
     "当此应用处于焦点时，若其他会话完成、失败或需要输入或批准，显示一条提示。",
@@ -694,8 +696,8 @@ export const zh: PhraseCatalog = {
   Unavailable: "不可用",
   "Waiting for the server to report installation and authentication details.":
     "正在等待服务器报告安装和登录信息。",
-  "Cursor is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
-    "Cursor 在这台电脑上已关闭，因此不会查找账号模型。启用它并完成设置即可查看可用模型。",
+  "Grok Build (Cursor account) is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
+    "Grok Build (Cursor account) 在这台电脑上已关闭，因此不会查找账号模型。启用它并完成设置即可查看可用模型。",
   "{reach}: favorites, visibility and order. These preferences follow the provider instance ID, including matching default slots on other machines.":
     "{reach}：收藏、可见性和顺序。这些偏好跟随提供方实例 ID，包括其他电脑上对应的默认槽位。",
   "{name} cleared because the server address changed. Enter it again to use it there.":
@@ -983,8 +985,15 @@ export const zh: PhraseCatalog = {
   "Add an account or configure a provider on {environmentLabel}.":
     "在 {environmentLabel} 上添加账户或配置提供方。",
   "Built-in providers": "内置提供方",
-  "Grok runs the grok CLI already on {environmentLabel}. No CLI there? Add Grok Build below instead; it installs Grok as its own registry agent.":
-    "Grok 运行 {environmentLabel} 上已安装的 grok CLI。那里没有 CLI？请在下方添加 Grok Build，它会把 Grok 安装为独立的注册表智能体。",
+  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
+    "Grok Build CLI 运行 {environmentLabel} 上已安装的 grok CLI。那里没有 CLI？请在下方添加注册表智能体 Grok Build，它会安装自己的副本。",
+  "How to connect": "连接方式",
+  "Grok Build CLI": "Grok Build CLI",
+  "Cursor account (SDK)": "Cursor 账号 (SDK)",
+  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
+    "在这台电脑上运行 grok 命令，使用它自己的登录或 xAI API 密钥。",
+  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
+    "适用于 Cursor 套餐或 Cursor API 密钥。使用 Cursor SDK，无需 CLI。",
   "Enter an official registry ID and any local executable or auth override.":
     "输入官方注册表 ID，以及任何本地可执行文件或认证覆盖设置。",
   "Search registry": "搜索注册表",
@@ -1034,8 +1043,8 @@ export const zh: PhraseCatalog = {
     "混合。输入指令以应用到所有选中的目标。",
   "Add project conventions, goals, and verification rules.": "添加项目约定、目标和验证规则。",
   "Add your working preferences and shared rules.": "添加你的工作偏好和共享规则。",
-  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Cursor, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
-    "SpecWithCode 会在这些指令之后加入自己的规则（回复风格、安全和编排）；编辑或清空此文本永远不会移除它们。原生项目指令仍会包含在内。这些指令会传达给 Claude Code、Codex、Cursor、OpenCode 和 ACP 智能体中的每个协调者和工作者，以及 Claude 工作流工作者。新会话和恢复的轮次使用已保存的规则；正在运行的工作者保持其启动上下文。",
+  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Grok Build, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
+    "SpecWithCode 会在这些指令之后加入自己的规则（回复风格、安全和编排）；编辑或清空此文本永远不会移除它们。原生项目指令仍会包含在内。这些指令会传达给 Claude Code、Codex、Grok Build、OpenCode 和 ACP 智能体中的每个协调者和工作者，以及 Claude 工作流工作者。新会话和恢复的轮次使用已保存的规则；正在运行的工作者保持其启动上下文。",
   "Effective instructions preview": "生效指令预览",
   "Global instructions": "全局指令",
   "Global instructions + project additions": "全局指令 + 项目补充",
@@ -1071,8 +1080,8 @@ export const zh: PhraseCatalog = {
   "You are on {b}. This sets up Chrome on {b2}, a different computer; its pairing code does not work in Chrome here.":
     "你当前在 {b} 上。这里设置的是另一台电脑 {b2} 上的 Chrome；它的配对码在这里的 Chrome 中无效。",
   "Set up Chrome on {thisComputer}": "在 {thisComputer} 上设置 Chrome",
-  "Every chat, project thread and Percy on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
-    "{machine} 上的每个对话、项目会话和 Percy，无论使用哪个提供方，都同时使用已配对的 Chrome 配置文件。每个都在自己的标签页中工作，位于蓝色的 SpecWithCode 标签组内。在这里允许你的其他已连接电脑后，那些电脑上的会话也可以使用它。",
+  "Every chat, project thread and Persi on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
+    "{machine} 上的每个对话、项目会话和 Persi，无论使用哪个提供方，都同时使用已配对的 Chrome 配置文件。每个都在自己的标签页中工作，位于蓝色的 SpecWithCode 标签组内。在这里允许你的其他已连接电脑后，那些电脑上的会话也可以使用它。",
   "Test connection": "测试连接",
   Reconnect: "重新连接",
   "This device can view {machine}'s Chrome but not pair or test it.":
@@ -1603,9 +1612,6 @@ export const zh: PhraseCatalog = {
   "The SpecWithCode service this app is connected to (version {serverVersion}) is older than Google account support. Update that service to use it.":
     "此应用连接的 SpecWithCode 服务（版本 {serverVersion}）早于 Google 账户支持。请更新该服务以使用此功能。",
   "Your own OAuth client": "你自己的 OAuth 客户端",
-  "{value}In Google Cloud Console, enable the Gmail, Google Calendar and Google Drive APIs, set up the consent screen, then create credentials of type {span} and application type {span2}. Paste its ID and secret here.":
-    "{value}在 Google Cloud Console 中启用 Gmail、Google Calendar 和 Google Drive API，设置同意屏幕，然后创建类型为 {span}、应用类型为 {span2} 的凭据。将其 ID 和密钥粘贴到这里。",
-  "OAuth client ID": "OAuth 客户端 ID",
   "Desktop app": "桌面应用",
   "Google OAuth client ID": "Google OAuth 客户端 ID",
   "Google OAuth client secret": "Google OAuth 客户端密钥",
@@ -1617,12 +1623,8 @@ export const zh: PhraseCatalog = {
   "not connected": "未连接",
   "Label, such as Work or Personal": "标签，例如工作或个人",
   "Save label": "保存标签",
-  "Signed in as {span}. SpecWithCode can read {value}.":
-    "已登录为 {span}。SpecWithCode 可以读取 {value}。",
   "your account": "你的账户",
   "Connect your Google account": "连接你的 Google 账户",
-  "Pick what SpecWithCode may read. Gmail drafts lets your assistant save replies and send an exact copy only after you choose Send on its review card. The original draft stays in Gmail. Google asks you to confirm access in your browser.":
-    "选择 SpecWithCode 可以读取的内容。Gmail 草稿让助手可以保存回复，并且只有在你于审核卡片上选择“发送”后才发送完全相同的副本。原始草稿保留在 Gmail 中。Google 会让你在浏览器中确认访问。",
   "Connect Google": "连接 Google",
   "Add another Google account": "添加另一个 Google 账户",
   "If Google says it has not verified SpecWithCode yet, choose Advanced, then Go to SpecWithCode.":
@@ -1634,21 +1636,13 @@ export const zh: PhraseCatalog = {
     "Google 会返回到 {redirectUri}。如果 SpecWithCode 运行在另一台电脑上，该页面将无法加载：请从浏览器复制地址并粘贴到这里。",
   "Address Google sent you to": "Google 将你转到的地址",
   "Finish sign-in": "完成登录",
-  "Projects that may read each account": "可读取每个账户的项目",
-  "Projects that may read it": "可读取它的项目",
-  "Let Percy and the projects you choose read your Gmail, Calendar and Drive, so Percy can brief you on your day, find a document or check who is coming to a meeting.":
-    "让 Percy 和你选择的项目读取你的 Gmail、Calendar 和 Drive，这样 Percy 就能为你简报当天安排、查找文档或查看谁会参加会议。",
-  "Agents in a project see only the services you turn on for it.":
-    "项目中的智能体只能看到你为它开启的服务。",
   "Agents use the default account unless asked for another, and may read every account turned on here.":
     "除非被要求使用其他账户，智能体会使用默认账户，并且可以读取这里开启的所有账户。",
-  "Your personal assistant. It starts with access when you connect an account.":
-    "你的个人助手。连接账户后它就能立即访问。",
   "Hidden on this machine. You can still turn its access off here.":
     "已在这台电脑上隐藏。你仍可以在这里关闭它的访问权限。",
   "Proactive briefing": "主动简报",
-  "No projects yet. Percy above can already use this account.":
-    "还没有项目。上方的 Percy 已经可以使用这个账户。",
+  "No projects yet. Persi above can already use this account.":
+    "还没有项目。上方的 Persi 已经可以使用这个账户。",
   "No projects yet. Add one to let its agents read this account.":
     "还没有项目。添加一个项目，让它的智能体读取这个账户。",
   "Enable {service} for all active projects": "为所有活跃项目启用 {service}",
@@ -1656,10 +1650,8 @@ export const zh: PhraseCatalog = {
   "{service} for {title}": "{title} 的 {service}",
   "Make {account} the default for {title}": "将 {account} 设为 {title} 的默认账户",
   "this account": "这个账户",
-  "Percy is opened from its own entry, not as a project":
-    "Percy 从它自己的入口打开，而不是作为项目",
-  "Agents read. With Gmail drafts on they save reply drafts, and send one only when you choose Send for it on a reply card; they never change or delete anything. SpecWithCode talks Google from this machine, keeps the sign-in in a private file on this machine, and gives a project nothing until you turn it on below. Only Percy starts with access.":
-    "智能体只读取。开启 Gmail 草稿后，它们会保存回复草稿，只有当你在回复卡片上选择“发送”时才会发送；它们从不更改或删除任何内容。SpecWithCode 从这台电脑与 Google 通信，将登录信息保存在这台电脑上的私有文件中，在你于下方开启之前不会向任何项目提供访问。只有 Percy 一开始就有访问权限。",
+  "Persi is opened from its own entry, not as a project":
+    "Persi 从它自己的入口打开，而不是作为项目",
   "Enable for all active projects": "为所有活跃项目启用",
   "Not now": "暂不",
   "{span} · {onCount} of {length} active": "{span} · {length} 个活跃中的 {onCount} 个",
@@ -2190,8 +2182,8 @@ export const zh: PhraseCatalog = {
   "Reading connected execution environments.": "正在读取已连接的执行环境。",
   "Refresh provider status": "刷新提供方状态",
   "Refreshing providers": "正在刷新提供方",
-  "Configure agents on {environmentLabel}. Add Copilot, Grok, Gemini or another agent, complete setup, then choose its models in chat.":
-    "在 {environmentLabel} 上配置智能体。添加 Copilot、Grok、Gemini 或其他智能体，完成设置，然后在对话中选择其模型。",
+  "Configure agents on {environmentLabel}. Add Copilot, Grok Build, Gemini or another agent, complete setup, then choose its models in chat.":
+    "在 {environmentLabel} 上配置智能体。添加 Copilot、Grok Build、Gemini 或其他智能体，完成设置，然后在对话中选择其模型。",
   "This provider instance is no longer available on this device.":
     "此提供方实例在此设备上已不可用。",
   "No providers configured.": "未配置提供方。",
@@ -2966,6 +2958,7 @@ export const zh: PhraseCatalog = {
   Access: "权限",
   "Show fewer notices": "显示更少通知",
   Notices: "通知",
+  "Nothing else needs you right now": "目前没有其他需要你处理的内容",
   "Show notice details": "显示通知详情",
   "Notice details": "通知详情",
   "Dismiss notice": "关闭通知",
@@ -3390,6 +3383,9 @@ export const zh: PhraseCatalog = {
   "Merge this conversation back into its source": "将此对话合并回其源对话",
   "Stop {childNoun}": "停止{childNoun}",
   "Agent replies in this project": "此项目中的智能体回复",
+  "Lead with the result in a few plain sentences": "先给出结果，用几句简单的话说明",
+  "Explain the steps behind the result": "解释得出结果的步骤",
+  "This project's checkouts use different styles": "此项目的各个检出使用不同的风格",
   "This connection cannot change project settings.": "此连接无法更改项目设置。",
   "Conversation shows": "会话显示",
   "Applies to": "应用于",
@@ -3811,10 +3807,8 @@ export const zh: PhraseCatalog = {
   "See it from here, then let agents work on it.": "在这里查看它，然后让代理在上面工作。",
   "Open Machines": "打开机器",
   "Agent device": "代理设备",
-  Gmail: "Gmail",
   Calendar: "日历",
   Drive: "云端硬盘",
-  "Gmail drafts": "Gmail 草稿",
   "Keybinding for {command}": "{command} 的快捷键",
   "Actions for {command}": "{command} 的操作",
   "No models reported yet. Refresh provider status after completing setup.":
@@ -3849,8 +3843,8 @@ export const zh: PhraseCatalog = {
   "Signed in": "已登录",
   "Not reported": "未报告",
   "Set up here": "在此设置",
-  "Percy is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
-    "在每台已开启的机器上，Percy 都是同一个。聊天会留在开始它的那台机器上。",
+  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
+    "在每台已开启的机器上，Persi 都是同一个。聊天会留在开始它的那台机器上。",
   "This assistant lives on {name}.": "此助手位于 {name}。",
   "Open this machine's assistant": "打开本机的助手",
   "Optional. Reach this computer from your phone and other machines.":
@@ -3963,8 +3957,6 @@ export const zh: PhraseCatalog = {
     "更新最多等待 30 分钟，直到 {machine} 上没有运行中的工作。如果仍在忙，{machine} 会保持当前版本，直到下一次更新。“立即更新”仍会马上安装。",
   "An update waits for {machine} to have no running work. A Mac keeps waiting as long as that takes; a Linux machine waits up to 30 minutes and, if still busy, stays on its version until the next update. Update now still installs right away.":
     "更新会等到 {machine} 上没有运行中的工作。Mac 会一直等下去；Linux 机器最多等待 30 分钟，如果仍在忙，会保持当前版本，直到下一次更新。“立即更新”仍会马上安装。",
-  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > General.":
-    "{machine} 上关闭了“重启后继续会话”时此设置无效：暂停的轮次不会继续，所以更新会等到没有工作时再进行。请在 设置 > 通用 中开启。",
   "{machine} is unreachable, so this setting cannot be changed now.":
     "无法连接 {machine}，暂时不能更改此设置。",
   "This connection cannot change settings on {machine}.": "此连接不能更改 {machine} 上的设置。",
@@ -3983,7 +3975,8 @@ export const zh: PhraseCatalog = {
     "在 {coordinatorLabel} 上打开 {machineLabel} 后，即可向其添加项目副本。在项目的机器菜单中选择“{addAction}”。新建聊天时，在“{runOn}”下选择 {machineLabel}。",
   "Signed in as {account}": "已登录为 {account}",
   "Loading sign-in…": "正在加载登录…",
-  "One account for all your machines and your phone.": "一个账户，用于你所有的电脑和手机。",
+  "New here? This also creates your account, one for all your machines and your phone.":
+    "第一次使用？这里也会创建你的账户，所有电脑和手机共用一个账户。",
   "On {hereLabel}, open Settings > Machines > Join one of your machines, pick {coordinatorLabel} and copy the line. On {coordinatorLabel}, open Settings > Machines > Add a machine, paste it, then choose Allow on {hereLabel}'s card.":
     "在 {hereLabel} 上打开“设置 > 机器 > 加入你的一台电脑”，选择 {coordinatorLabel} 并复制该行。在 {coordinatorLabel} 上打开“设置 > 机器 > 添加电脑”，粘贴该行，然后在 {hereLabel} 的卡片上选择“允许”。",
   "Join one of your machines": "加入你的一台电脑",
@@ -4228,6 +4221,7 @@ export const zh: PhraseCatalog = {
   "Connect: checking…": "Connect：正在检查…",
   "Connect: could not check": "Connect：无法检查",
   "Connect: linked as {account}": "Connect：已关联为 {account}",
+  "Connect: linked to another account": "Connect：已关联到另一个账户",
   "Connect: not in this build": "Connect：此版本不包含",
   "Connect: not signed in": "Connect：未登录",
   "Connect: off by your team's rules": "Connect：已被团队规则关闭",
@@ -4411,10 +4405,10 @@ export const zh: PhraseCatalog = {
   "{machine} offline": "{machine} 离线",
   coordinator: "协调者",
   "Link them below to make one project.": "在下方关联即可合并为一个项目。",
-  "{value}Messages go to Percy. {value2}": "{value}消息会发送给 Percy。{value2}",
+  "{value}Messages go to Persi. {value2}": "{value}消息会发送给 Persi。{value2}",
   "Show only topics that need you in {project}": "只显示 {project} 中需要你处理的主题",
   "New topic in {title}": "在 {title} 中新建主题",
-  Percy: "Percy",
+  Persi: "Persi",
   "Ask again": "再次询问",
   "Asking macOS to install its developer tools, which carry Git. This is its log.":
     "正在请求 macOS 安装其开发者工具，其中包含 Git。以下是日志。",
@@ -4556,8 +4550,8 @@ export const zh: PhraseCatalog = {
   "Nothing to choose on this machine yet.": "这台电脑上还没有可选的内容。",
   "Off: agents on {machine} can start work here, but cannot create, change, run or delete scheduled routines on this machine. Turn it on if {machine} should set up recurring work here.":
     "关闭时：{machine} 上的智能体可以在这里开始工作，但不能创建、更改、运行或删除这台电脑上的定时例行任务。如果 {machine} 需要在这里设置周期性工作，请开启。",
-  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Revoke under Who can run work here in Settings > Machines.":
-    "现在 {coordinatorLabel} 上的智能体可以选择这台电脑。请在这里保持 SpecWithCode 打开；这台电脑睡眠或应用关闭时，它在那里会显示为无响应。要停止，请在 设置 > 机器 的“谁可以在这里运行工作”下选择“撤销”。",
+  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Stop under Who can run work here in Settings > Machines.":
+    "现在 {coordinatorLabel} 上的智能体可以选择这台电脑。请在这里保持 SpecWithCode 打开；这台电脑睡眠或应用关闭时，它在那里会显示为无响应。要停止，请在 设置 > 机器 的“谁可以在这里运行工作”下选择“停止”。",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "开启时：{machine} 上的智能体可以在它可用的项目中，创建、更改、运行和删除这台电脑上的定时例行任务。关闭后，它们仍可在这里开始工作，但不会动定时任务。",
   "Opening {label} through SpecWithCode Connect…": "正在通过 SpecWithCode Connect 打开 {label}…",
@@ -4977,10 +4971,10 @@ export const zh: PhraseCatalog = {
     "此会话的功能完成后，由另一家族的模型审查其工作。",
   "Remove worktrees whose chats are resolved or archived and have been inactive for this many days. Branches and chat history are kept.":
     "删除其聊天已解决或已归档且已闲置这么多天的工作树。分支和聊天记录会保留。",
-  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed. A chat that is still open loses its folder after 6 quiet hours; a chat that is running or waiting always keeps it. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
-    "删除拉取请求已合并且提交已包含在默认分支中，或未合并即关闭且所有提交都已推送的工作树。仍打开的聊天在 6 小时无活动后会失去其文件夹；正在运行或等待的聊天始终保留。分支会保留，因此重新打开的聊天会找回其文件夹。也会删除代理在没有聊天时创建的、干净且已推送的工作树，前提是其拉取请求已合并或关闭且已闲置一天。",
-  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch.":
-    "删除已解决或已归档聊天中分支没有超出默认分支的提交的工作树。",
+  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed, after 2 quiet days. A chat that is running or waiting always keeps its folder. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
+    "在 2 天无活动后，删除拉取请求已合并且提交已包含在默认分支中，或未合并即关闭且所有提交都已推送的工作树。正在运行或等待的聊天始终保留其文件夹。分支会保留，因此重新打开的聊天会找回其文件夹。也会删除代理在没有聊天时创建的、干净且已推送的工作树，前提是其拉取请求已合并或关闭且已闲置一天。",
+  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch, after 2 quiet days.":
+    "在 2 天无活动后，删除已解决或已归档聊天中分支没有超出默认分支的提交的工作树。",
   "What cleanup would remove": "清理会删除的内容",
   "Chat worktrees and leftover downloads": "聊天工作树和下载残留",
   "Shows what the cleanup would remove and what it keeps, and why. The check asks the Git host about each finished folder, so it runs only when you press Check.":
@@ -5003,8 +4997,8 @@ export const zh: PhraseCatalog = {
   "The check could not finish.": "检查未能完成。",
   "This connection cannot change this machine's storage.": "此连接无法更改这台机器的存储。",
   "Delete worktrees of resolved chats": "删除已解决聊天的工作树",
-  "Removes the worktree of a resolved or archived chat once everything in it is committed and pushed. The branch stays, so a reopened chat gets its folder back.":
-    "当已解决或已归档聊天的工作树中的所有内容都已提交并推送后，将其删除。分支会保留，因此重新打开的聊天会找回其文件夹。",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
+    "在 2 天无活动后，当已解决或已归档聊天的工作树中的所有内容都已提交并推送时，将其删除，包括经验证的 Git 忽略构建产物（dist、dist-electron、.astro、.build、.generated、plugins/*/lib、*.tsbuildinfo）。当项目启用自动工作树清理时，保留的已完成工作树在 2 天无活动后仍会清理闲置的 Git 忽略 node_modules（重新打开时请重新安装依赖）。分支会保留，因此重新打开的聊天会找回其文件夹。",
   "Its pull request merged.": "其拉取请求已合并。",
   "Its pull request closed and every commit is on the remote.":
     "其拉取请求已关闭，且所有提交都在远程。",
@@ -5017,12 +5011,13 @@ export const zh: PhraseCatalog = {
   "Leftover files of stopped downloads.": "中断下载的残留文件。",
   "Work in it has not finished.": "其中的工作尚未完成。",
   "A chat that is still open works in it or near it.": "仍在打开的聊天正在其中或其附近工作。",
-  "It was used less than 6 hours ago.": "它在不到 6 小时前被使用过。",
+  "It was used less than 2 days ago.": "它在不到 2 天前被使用过。",
   "It has uncommitted changes.": "有未提交的更改。",
   "It has files Git does not track.": "有 Git 未跟踪的文件。",
   "It has commits that exist only on this machine.": "有只存在于这台机器上的提交。",
   "A stash was made on its branch.": "其分支上有 stash。",
-  "It has ignored files that may hold data.": "有可能包含数据的被忽略文件。",
+  "It has ignored files outside verified build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) that may hold data.":
+    "存在经验证的构建产物（dist、dist-electron、.astro、.build、.generated、plugins/*/lib、*.tsbuildinfo）之外、可能包含数据的被忽略文件。",
   "It holds more media than is copied automatically.": "其中的媒体超过了自动复制的上限。",
   "Something is working in it, or it is locked.": "有东西正在其中工作，或它已被锁定。",
   "Its Git registration is broken. Check it by hand.": "其 Git 注册已损坏。请手动检查。",
@@ -5405,7 +5400,6 @@ export const zh: PhraseCatalog = {
   "New chats start with Full access.": "新聊天以完全访问开始。",
   "New chats stay Supervised.": "新聊天保持受监督。",
   "New chats keep their current access.": "新聊天保持当前权限。",
-  "Change it in Settings > General.": "可在 设置 > 通用 中更改。",
   "Files and commands": "文件和命令",
   "Not changed": "未更改",
   Change: "更改",
@@ -5497,8 +5491,6 @@ export const zh: PhraseCatalog = {
   "Already allowed on this Mac.": "此 Mac 上已允许。",
   "You can skip this. It is also in Settings › Machines, and agents ask when a task needs it.":
     "可以跳过。它也在 设置 › 机器 中，任务需要时智能体会询问。",
-  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > General.":
-    "在终端中也可以使用 claude、codex 和 specweave。会在你的 shell 启动文件中添加一个带标记的块；随时可在 设置 > 通用 中关闭。",
   "Your Connect sign-in ends at {time}": "你的 Connect 登录将于 {time} 结束",
   "Sign in again to keep reaching {machines} from this window.":
     "请重新登录，以便继续从此窗口访问 {machines}。",
@@ -5845,4 +5837,9 @@ export const zh: PhraseCatalog = {
   "On the source machine, open Hand off with /away. Choose the destination and review the threads before confirming. Follow their progress in the handoff view.":
     "在源设备上用 /away 打开交接。选择目标设备，核对线程后确认。在交接界面查看进度。",
   "Quick guides": "快速指南",
+  "Change it in Settings > Projects > Threads.": "可在 设置 > 项目 > 会话 中更改。",
+  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > Machines > Updates.":
+    "{machine} 上关闭了“重启后继续会话”时此设置无效：暂停的轮次不会继续，所以更新会等到没有工作时再进行。请在 设置 > 电脑 > 更新 中开启。",
+  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > Machines > Updates.":
+    "在终端中也可以使用 claude、codex 和 specweave。会在你的 shell 启动文件中添加一个带标记的块；随时可在 设置 > 电脑 > 更新 中关闭。",
 };

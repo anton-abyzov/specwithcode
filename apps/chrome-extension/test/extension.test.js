@@ -267,14 +267,28 @@ describe("status text", () => {
       timingText({ phase: "rejected", lastConnectedAt: now - 1, nextRetryAt: now + 300_000, now }),
     ).toMatch(/^Last connected at .+\. Next try at .+\.$/);
     expect(timingText({ phase: "connected", lastConnectedAt: now, now })).toBe("");
+    expect(badgeFor("reconnecting").text).toBe("…");
+    expect(titleFor({ phase: "reconnecting" })).toMatch(/reconnecting/i);
+    expect(timingText({ phase: "reconnecting", nextRetryAt: now + 3_000, now })).toBe(
+      "Reconnecting in 3 s.",
+    );
   });
 
-  it("the popup reads the worker's state and loads without errors", async () => {
+  it("the popup reads real state, has one-time inline rename and collapsible re-pairing", async () => {
     const html = NodeFS.readFileSync(NodePath.join(root, "src/popup.html"), "utf8");
     expect(html).toContain('id="timing"');
+    expect(html).toContain('id="rename-form"');
+    expect(html).toContain('id="rename-toggle"');
+    expect(html).toContain('id="rename-save"');
+    expect(html).toContain('<details id="repair-details"');
+    expect(html).toContain('id="repair-summary"');
     const popup = NodeFS.readFileSync(NodePath.join(root, "src/popup.js"), "utf8");
     expect(popup).toMatch(/function send\(/);
     expect(popup).toContain('from "./status.js"');
+    expect(popup).toContain('reconnecting: "Reconnecting…"');
+    // Uses real state.phase (not shownPhase) so Reconnecting… is shown even during badge grace.
+    expect(popup).toContain('const phase = state.phase ?? "not_paired"');
+    expect(popup).not.toContain("state.shownPhase");
   });
 });
 

@@ -440,6 +440,7 @@ export function useTraitsEffortControl(
     fast: fastDescriptor
       ? {
           on: fastDescriptor.currentValue === true,
+          ...(fastDescriptor.description ? { description: fastDescriptor.description } : {}),
           toggle: () =>
             updateDescriptors(
               replaceDescriptorCurrentValue(
@@ -707,7 +708,7 @@ export const TraitsMenuContent = memo(function TraitsMenuContentImpl({
             <MenuGroup>
               <div className="px-2 py-1.5 font-medium text-muted-foreground text-xs">
                 {descriptor.label}
-                {descriptor.id === "ultracode" && descriptor.description ? (
+                {descriptor.description ? (
                   <div className="font-normal">{descriptor.description}</div>
                 ) : null}
                 {selectedValue === "" ? (

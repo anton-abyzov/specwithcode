@@ -49,7 +49,11 @@ export const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => []),
     Effect.map(
       (rows) =>
-        new Map<string, string>(rows.map((row) => [row.projectId, row.workspaceRoot] as const)),
+        new Map<string, string>(
+          rows.flatMap((row) =>
+            row.workspaceRoot === null ? [] : [[row.projectId, row.workspaceRoot] as const],
+          ),
+        ),
     ),
   );
   return ProjectRuntimeAccess.of({

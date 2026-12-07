@@ -103,6 +103,13 @@ import {
   retiredStandbyMethods,
 } from "./EqualCoordinatorMigration.ts";
 import { fingerprintFolder } from "./projectFingerprint.ts";
+import {
+  adoptedKeptContent,
+  EMPTY_LINK_FINGERPRINT,
+  FOLDERLESS_LINK_NEEDS_UPDATE,
+  folderlessLinkRoot,
+  folderlessMismatchDetail,
+} from "./folderlessLink.ts";
 import { LinkedPeerSyncState } from "./LinkedPeerSyncState.ts";
 import { RoutineCopies } from "../scheduledTasks/ScheduledTaskCopies.ts";
 import { ScheduledTaskTransfer } from "../scheduledTasks/ScheduledTaskTransfer.ts";
@@ -358,7 +365,9 @@ const make = Effect.gen(function* () {
           project.workspaceSettings?.coordinatorThreadId ??
           ThreadId.make(`project-coordinator:${project.id}`),
       };
-      return project.workspaceRoot.length <= LOGICAL_PROJECT_MEMBER_ROOT_MAX_LENGTH
+      // A project with no folder lists no folder for its copy.
+      return project.workspaceRoot !== null &&
+        project.workspaceRoot.length <= LOGICAL_PROJECT_MEMBER_ROOT_MAX_LENGTH
         ? { ...member, workspaceRoot: project.workspaceRoot }
         : member;
     });
@@ -455,6 +464,26 @@ const make = Effect.gen(function* () {
     );
 
   const fingerprintOf = (workspaceRoot: string) => fingerprintFolder(workspaceRoot);
+  /** The folder a fingerprint reads; a project with no folder has none. */
+  const folderOf = (project: Pick<Project, "workspaceRoot">) =>
+    project.workspaceRoot === null
+      ? fail("invalid", "This project has no folder. Attach a folder first.")
+      : Effect.succeed(project.workspaceRoot);
+  /** What a link shows of a copy: its folder and fingerprint, or a placeholder and none (1647). */
+  const linkSideOf = (project: Pick<Project, "id" | "workspaceRoot">) => {
+    const root = project.workspaceRoot;
+    return root === null
+      ? Effect.succeed({
+          workspaceRoot: folderlessLinkRoot(project.id),
+          fingerprint: EMPTY_LINK_FINGERPRINT,
+          folderless: { folderless: true as const },
+        })
+      : Effect.map(fingerprintOf(root), (fingerprint) => ({
+          workspaceRoot: root,
+          fingerprint,
+          folderless: {},
+        }));
+  };
 
   const fingerprint: ProjectLink["Service"]["fingerprint"] = (input) =>
     Effect.gen(function* () {
@@ -462,7 +491,7 @@ const make = Effect.gen(function* () {
         return yield* fail("invalid", "Give a project or a folder.");
       const workspaceRoot =
         input.projectId !== undefined
-          ? (yield* load(input.projectId)).workspaceRoot
+          ? yield* folderOf(yield* load(input.projectId))
           : input.workspaceRoot!;
       return { workspaceRoot, fingerprint: yield* fingerprintOf(workspaceRoot) };
     });
@@ -555,6 +584,7 @@ const make = Effect.gen(function* () {
       const project = yield* load(projectId);
       // Another machine never reads a personal assistant's goal, instructions or notes.
       yield* refusePersonal(project);
+      const side = yield* linkSideOf(project);
       const member = yield* selfMember(project);
       const { goal, instructions, notes, notesTruncated } = yield* readContent(projectId);
       const binding = project.workspaceSettings?.coordinatorBinding;
@@ -571,10 +601,11 @@ const make = Effect.gen(function* () {
       return {
         member,
         title: project.workspaceSettings?.logicalProject?.title ?? project.title,
-        workspaceRoot: project.workspaceRoot,
+        workspaceRoot: side.workspaceRoot,
         logicalProject: project.workspaceSettings?.logicalProject ?? null,
         coordinatorBinding: project.workspaceSettings?.coordinatorBinding ?? null,
-        fingerprint: yield* fingerprintOf(project.workspaceRoot),
+        fingerprint: side.fingerprint,
+        ...side.folderless,
         goal,
         instructions,
         notes: notes.map((note) => ({
@@ -598,9 +629,13 @@ const make = Effect.gen(function* () {
       input.projectId,
       Effect.gen(function* () {
         const project = yield* load(input.projectId);
+        const side = yield* linkSideOf(project);
         const kept = yield* selfMember(project);
         if (input.joining.environmentId === kept.environmentId) return yield* fail("same_machine");
         yield* requireEqualPeer(input);
+        // Before anything is written: an older joining machine would refuse half-way (1647).
+        if (project.workspaceRoot === null && input.optionalProjectFolder !== true)
+          return yield* fail("needs_update", FOLDERLESS_LINK_NEEDS_UPDATE);
         const refusal = linkRefusals(project, false).keep;
         if (refusal) return yield* fail(refusal);
         const binding: ProjectCoordinatorBinding = project.workspaceSettings
@@ -631,9 +666,18 @@ const make = Effect.gen(function* () {
           // As commit will list it, so the joining copy records the kept copy's folder too.
           logicalProject: withOwnRoot(logicalProject, kept),
           coordinatorBinding: binding,
-          fingerprint: yield* fingerprintOf(project.workspaceRoot),
+          fingerprint: side.fingerprint,
           adopted,
           ...(sharedIcon ? { sharedIcon } : {}),
+          ...(project.workspaceRoot === null
+            ? {
+                folderless: true as const,
+                keptContent: {
+                  goal: project.workspaceSettings?.goal ?? "",
+                  instructions: project.workspaceSettings?.instructions ?? "",
+                },
+              }
+            : {}),
         };
       }),
     );
@@ -668,11 +712,19 @@ const make = Effect.gen(function* () {
         const shell = yield* coordinatorShell(self);
         const refusal = linkRefusals(project, shell?.activeRunId != null).join;
         if (refusal) return yield* fail(refusal);
-        if (options?.copiedFromKept !== true) {
-          const own = yield* fingerprintOf(project.workspaceRoot);
+        // A copy with no folder links only with another (1647); two of them share no repository.
+        const ownRoot = project.workspaceRoot;
+        if ((ownRoot === null) !== (input.keptFolderless === true))
+          return yield* fail("repository_mismatch", folderlessMismatchDetail(ownRoot === null));
+        if (ownRoot !== null && options?.copiedFromKept !== true) {
+          const own = yield* fingerprintOf(ownRoot);
           if (!compareFingerprints(own, input.keptFingerprint).rootMatches)
             return yield* fail("repository_mismatch", rootSummary(own, input.keptFingerprint));
         }
+        const adopted =
+          ownRoot === null
+            ? adoptedKeptContent(project.workspaceSettings ?? {}, input.keptContent)
+            : undefined;
         // This link names the membership: an unlink of an earlier one never ends it.
         const joinedAs: LogicalProjectMember = {
           ...self,
@@ -690,12 +742,18 @@ const make = Effect.gen(function* () {
         };
         // This copy keeps its own coordinator: every machine runs one (EqualCoordinatorMigration).
         const joined = joinedBinding(input.operationId, input.coordinatorBinding.epoch);
-        yield* writeOwnership(project, "project-link-join", input.operationId, {
-          mode: "join-as-member",
-          joinExpectedLogicalProjectId: current?.id ?? null,
-          logicalProject,
-          coordinatorBinding: joined,
-        });
+        yield* writeOwnership(
+          project,
+          "project-link-join",
+          input.operationId,
+          {
+            mode: "join-as-member",
+            joinExpectedLogicalProjectId: current?.id ?? null,
+            logicalProject,
+            coordinatorBinding: joined,
+          },
+          adopted,
+        );
         // A project shares one icon. This never fails the link: the icon only decorates it.
         const sharedIcon = input.sharedIcon && sharedIconOf(input.sharedIcon);
         if (sharedIcon && !hasSavedProjectIcon(project)) {
@@ -1319,7 +1377,7 @@ export const layerRpcHandlers = WsProjectLinkRpcGroup.middleware(RpcInstrumentat
             Effect.fail(
               new ProjectLinkError({
                 code: "needs_update",
-                detail: "This machine cannot move routines.",
+                detail: "This machine cannot move routines. Update SpecWithCode on it.",
               }),
             ),
           onSome: (service) => service.moveForLink(input),

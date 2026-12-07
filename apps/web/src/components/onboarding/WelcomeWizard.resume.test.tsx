@@ -210,7 +210,7 @@ it("after reopening, Files and commands shows the saved answer without Change", 
   await render();
   expect(step()).toBe("access");
   const files = document.querySelector("[data-access-row='files']");
-  expect(files?.textContent).toContain("Settings > General");
+  expect(files?.textContent).toContain("Settings > Projects > Threads");
   const buttons = [...(files?.querySelectorAll("button") ?? [])].map((b) => b.textContent?.trim());
   expect(buttons).not.toContain("Change");
 });
@@ -231,7 +231,7 @@ it("after reopening, Files and commands waits for settings before it shows", asy
   mocks.hydrated = true;
   await render();
   expect(document.querySelector("[data-access-row='files']")?.textContent).toContain(
-    "Settings > General",
+    "Settings > Projects > Threads",
   );
 });
 

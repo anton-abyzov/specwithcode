@@ -52,7 +52,7 @@ export const WORKTREE_OWNER_SESSIONS_SQL = `
 `;
 
 export interface WorktreeOwnerRows {
-  readonly projects: ReadonlyArray<{ readonly workspace_root: string }>;
+  readonly projects: ReadonlyArray<{ readonly workspace_root: string | null }>;
   readonly threads: ReadonlyArray<{
     readonly thread_id: string;
     readonly payload_json: string;
@@ -308,6 +308,8 @@ export const decodeWorktreeBindings = Effect.fn("WorktreeOwnership.decodeBinding
 ) {
   const projects: Array<WorktreeProjectOwner> = [];
   for (const row of rows.projects) {
+    // A project with no folder owns no checkout.
+    if (row.workspace_root === null) continue;
     const paths = yield* pathSpellings(row.workspace_root);
     projects.push({ kind: "project", workspaceRoot: row.workspace_root, path: paths[0]!, paths });
   }

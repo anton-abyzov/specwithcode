@@ -130,6 +130,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   cleanOldAppVersions: Schema.optionalKey(Schema.Boolean),
   /** Server answers `server.getStorageCleanupPlan` and `server.runStorageCleanup`. */
   storageCleanupPlan: Schema.optionalKey(Schema.Boolean),
+  /** Server answers `cloudEnvironments.*` (Settings > Machines > Cloud environments). */
+  cloudEnvironments: Schema.optionalKey(Schema.Boolean),
   projectWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
   /** Purge of deleted threads and archived threads' event log (storageCleanup). */
   threadHistoryRetention: Schema.optionalKey(Schema.Boolean),
@@ -364,6 +366,9 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Server answers `mods.specweave`, the summary behind the `specweave:read`
       mod permission. Absent on older servers. */
   studioModsSpecweave: Schema.optionalKey(Schema.Boolean),
+  /** Server answers `mods.usage` and `mods.git`, the summaries behind the
+      `usage:read` and `git:read` mod permissions. Absent on older servers. */
+  studioModsSummaries: Schema.optionalKey(Schema.Boolean),
   /** Server runs the Telegram channel (`telegramChannel.*`). Absent on older
       servers, where clients say the service predates it. */
   telegramChannel: Schema.optionalKey(Schema.Boolean),
@@ -412,6 +417,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** A linked copy adopts its coordinator's member list (`projectLink.syncMembers`),
       so machines linked after it joined are members there too. Absent on older servers. */
   linkedMembersSync: Schema.optionalKey(Schema.Boolean),
+  /** Links a project with no folder to its copy on another machine: metadata and
+      memory only, no clone or folder copy (1647). Absent on older servers, which
+      refuse such a link, so callers ask to update that machine first. */
+  optionalProjectFolder: Schema.optionalKey(Schema.Boolean),
   /** Has the per-machine "Pause running work for updates" setting
       (`pauseWorkForUpdates`). Absent on older servers, which drop the key and
       still pause work after their wait, so clients show no value for them. */

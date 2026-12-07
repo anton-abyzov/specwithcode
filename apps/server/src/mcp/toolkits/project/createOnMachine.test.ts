@@ -58,6 +58,7 @@ const setup = (
     readonly origin?: WorkOrigin;
     /** M1 knows studio_project_create's specweave (1396). */
     readonly m1Specweave?: boolean;
+    readonly m1NoFolder?: boolean;
     /** M1 used an existing folder as it is. */
     readonly m1Existing?: boolean;
     /** What the local create decides for a parentPath. */
@@ -112,6 +113,7 @@ const setup = (
                   scheduledTasks: true,
                   projectCreateOptions: true,
                   ...(options.m1Specweave ? { projectCreateSpecweave: true } : {}),
+                  ...(options.m1NoFolder ? { projectCreateNoFolder: true } : {}),
                 },
           });
         if (input.tool === "studio_project_create") {
@@ -265,6 +267,29 @@ describe("studio_project_create on another machine", () => {
     });
   });
 
+  it.effect("refuses noFolder on a machine that would make a folder instead (1646)", () => {
+    const older = setup();
+    const current = setup({ m1NoFolder: true });
+    return Effect.gen(function* () {
+      const refused = yield* older.create({
+        title: "Pinball Stats",
+        machine: "M1",
+        noFolder: true,
+      });
+      expect(refused).toMatchObject({ code: "machine_unsupported" });
+      expect(String(refused.message)).toContain("cannot create a project with no folder");
+      expect(older.calls.map((call) => call.tool)).toEqual(["orchestrator_capabilities"]);
+      const created = yield* current.create({
+        title: "Pinball Stats",
+        machine: "M1",
+        noFolder: true,
+      });
+      expect(current.calls[1]!.arguments).toMatchObject({ noFolder: true });
+      // No folder, so no SpecWeave and no note blaming the machine's version.
+      expect(created.specweave).toBeUndefined();
+    });
+  });
+
   it.effect("names the fix for an unknown machine and for a refusal there", () => {
     return Effect.gen(function* () {
       const unknown = yield* setup().create({ title: "X", machine: "Mini" });
@@ -400,7 +425,7 @@ describe("studio_project_create's specweave (1396 AC-17)", () => {
   it.effect("a personal assistant is never given SpecWeave", () => {
     const { create, localInputs } = setup();
     return Effect.gen(function* () {
-      const result = yield* create({ title: "Percy", kind: "personal" });
+      const result = yield* create({ title: "Persi", kind: "personal" });
       expect(localInputs[0]!.specweave).toBeUndefined();
       expect(result.specweave).toBeUndefined();
     });

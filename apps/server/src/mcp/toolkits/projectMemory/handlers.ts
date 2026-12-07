@@ -8,6 +8,12 @@ import {
   type ProjectWorkspaceError,
   type ProjectWorkspaceReadResult,
 } from "@specweave-studio/contracts";
+import {
+  memoryMetaProblem,
+  PROJECT_MEMORY_CORE_CHARACTER_LIMIT,
+  PROJECT_MEMORY_CORE_NAME,
+  PROJECT_MEMORY_INDEX_NAME,
+} from "@specweave-studio/shared/projectMemoryMeta";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as MachineHandoff from "../../../fleet/MachineHandoff.ts";
@@ -68,7 +74,7 @@ const LOCAL_PATH =
 const MAX_LOCAL_PATHS = 3;
 /** Why a thread may not create this file, or undefined when it reads as lasting knowledge. */
 export function runRecordRefusal(name: string, content: string): string | undefined {
-  if (name === "MEMORY.md") return undefined;
+  if (name === PROJECT_MEMORY_INDEX_NAME || name === PROJECT_MEMORY_CORE_NAME) return undefined;
   if (DATED_NAME.test(name)) {
     return `${name} carries a date. Memory keeps one file per subject: list memory with a query for the subject and update that file, or name a new subject without a date. A run's status belongs in your report.`;
   }
@@ -76,6 +82,19 @@ export function runRecordRefusal(name: string, content: string): string | undefi
     return `${name} reads as a run receipt with many local paths. Put receipts and evidence paths in your report or the increment's reports/ folder, and keep memory to lasting facts and decisions.`;
   }
   return undefined;
+}
+/**
+ * Why an agent may not save this text under this name, on a new file or an
+ * existing one. Sync from another machine and the person's own edits are not
+ * checked: the context bounds whatever CORE.md holds.
+ */
+export function memoryWriteRefusal(name: string, content: string): string | undefined {
+  if (name === PROJECT_MEMORY_CORE_NAME && content.length > PROJECT_MEMORY_CORE_CHARACTER_LIMIT) {
+    const limit = PROJECT_MEMORY_CORE_CHARACTER_LIMIT.toLocaleString("en-US");
+    return `${PROJECT_MEMORY_CORE_NAME} is sent to every thread and holds at most ${limit} characters; this is ${content.length.toLocaleString("en-US")}. Keep only standing rules in it, one line each, and move detail into a topic file that search finds.`;
+  }
+  const problem = memoryMetaProblem(content);
+  return problem === undefined ? undefined : `${name} was not saved: ${problem}`;
 }
 export const MEMORY_LIST_PAGE = 200;
 export const MEMORY_LIST_MAX_PAGE = 1_000;
@@ -112,9 +131,14 @@ export const layer = Access.toLayer(ProjectMemoryToolkit, {
   ),
   studio_project_memory_read: Access.reads((input) =>
     Effect.gen(function* () {
-      const { projectId } = yield* boundProject(input.projectId);
+      const { projectId, context } = yield* boundProject(input.projectId);
       const workspace = yield* Workspace.ProjectWorkspaceService;
-      return yield* workspace.readMemory({ ...input, projectId }).pipe(Effect.mapError(failure));
+      const found = yield* workspace
+        .readMemory({ ...input, projectId })
+        .pipe(Effect.mapError(failure));
+      // An agent's read, not a person browsing the Memory panel, is what ranks search.
+      if (context.caller) yield* workspace.noteMemoryRead({ projectId, name: found.name });
+      return found;
     }),
   ),
   studio_project_memory_write: Access.writes((input) =>
@@ -124,10 +148,10 @@ export const layer = Access.toLayer(ProjectMemoryToolkit, {
       // Revisions start at 1, so a missing value or 0 can only mean "create this file".
       const expectedRevision = input.expectedRevision || null;
       // Only new files from threads: updating an existing file, imports and sync stay open.
-      const refusal =
-        context.caller && expectedRevision === null
-          ? runRecordRefusal(input.name, input.content)
-          : undefined;
+      const refusal = context.caller
+        ? ((expectedRevision === null ? runRecordRefusal(input.name, input.content) : undefined) ??
+          memoryWriteRefusal(input.name, input.content))
+        : undefined;
       if (refusal) {
         return yield* new OrchestratorMcpFailure({ code: "invalid_request", message: refusal });
       }

@@ -1462,10 +1462,10 @@ export const useEnvironments = () => ({
   environments: reachFixture
     ? REACH_ENVIRONMENTS
     : overridesFixture
-    ? OVERRIDES_ENVIRONMENTS
-    : new URLSearchParams(location.search).has("attention")
-      ? [{ environmentId: "host", label: "Fixture host", connection: { phase: "connected" } }]
-      : [],
+      ? OVERRIDES_ENVIRONMENTS
+      : new URLSearchParams(location.search).has("attention")
+        ? [{ environmentId: "host", label: "Fixture host", connection: { phase: "connected" } }]
+        : [],
   presentationById: new Map(),
 });
 export const usePrimaryEnvironmentId = () => (fallbackFixture ? "this-mac" : "host");
@@ -1830,3 +1830,6 @@ export const useProviderQuickSetup = () => ({
 });
 // state/server: the update action for a host too old to connect; never run here.
 export const updateOutdatedServer = fixtureAnything("updateOutdatedServer");
+
+/** state/threads: the page reloads a thread whose pending question has no card (1676). */
+export const useReloadEnvironmentThread = () => () => {};

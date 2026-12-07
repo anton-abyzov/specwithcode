@@ -1,8 +1,12 @@
 import { isElectron } from "~/env";
 import { DESIGN_FEATURES } from "~/components/design/designFeatures";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
-import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@specweave-studio/contracts";
-import type { EnvironmentId } from "@specweave-studio/contracts";
+import {
+  STATIC_KEYBINDING_COMMANDS,
+  type EnvironmentId,
+  type KeybindingCommand,
+  type SystemSettingsPane,
+} from "@specweave-studio/contracts";
 import type { EnvironmentConnectionPhase } from "@specweave-studio/client-runtime/connection";
 import { DEFAULT_KEYBINDINGS } from "@specweave-studio/shared/keybindings";
 import { commandLabel } from "./KeybindingsSettings.logic";
@@ -14,6 +18,9 @@ import {
 import { searchSettingsGrouped, type GroupedSettingsSearchResult } from "./settingsSearchModel";
 
 export type SettingsPath =
+  | "/settings/percy"
+  | "/settings/threads"
+  | "/settings/updates"
   | "/settings/projects"
   | "/settings/skills"
   | "/settings/general"
@@ -23,6 +30,7 @@ export type SettingsPath =
   | "/settings/design-systems"
   | "/settings/keybindings"
   | "/settings/snap-shot"
+  | "/settings/quick-ask"
   | "/settings/providers"
   | "/settings/models"
   | "/settings/integrations"
@@ -56,8 +64,12 @@ export interface SettingsSearchItem {
   readonly title: string;
   readonly to: SettingsPath;
   readonly targetId?: string;
+  /** Opens a macOS System Settings pane directly instead of navigating to a Settings route. */
+  readonly systemSettingsPane?: SystemSettingsPane;
   /** Descriptions, option labels, and aliases people may remember instead of the title. */
   readonly searchTerms?: ReadonlyArray<string>;
+  /** Exact intent phrases that should rank like a primary title match for this row. */
+  readonly primaryTerms?: ReadonlyArray<string>;
   readonly scope?: SettingsSearchScope;
   // Its row only renders in the desktop app, so a browser result would land on
   // an anchor that isn't there.
@@ -104,53 +116,59 @@ export interface SettingsSearchAvailability {
  * subtitles both render from this record, so each label exists once.
  */
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
-  "/settings/projects": "Project",
-  "/settings/skills": "Skills",
-  "/settings/general": "General",
-  "/settings/appearance": "Appearance",
-  "/settings/design-systems": "Design systems",
-  "/settings/keybindings": "Keybindings",
-  "/settings/snap-shot": "SnapShots",
-  "/settings/privacy": "Data & privacy",
-  "/settings/archived": "Archive",
+  "/settings/percy": "Persi",
+  "/settings/google": "Google account",
+  "/settings/messaging": "Messaging",
+  "/settings/machines": "Machines",
+  "/settings/updates": "Updates",
+  "/settings/storage": "Storage",
+  "/settings/chrome": "Chrome",
+  "/settings/connections": "Advanced connections",
+  // Owners of SpecWithCode Connect only; the sidebar hides it from everyone else.
+  "/settings/connect-admin": "Connect admin",
   "/settings/agents": "Agents",
   "/settings/providers": "Providers",
   "/settings/models": "Models",
-  "/settings/scheduled-tasks": "Routines",
-  "/settings/mods": "Mods",
-  "/settings/source-control": "Source Control",
-  "/settings/storage": "Storage",
-  "/settings/connections": "Advanced connections",
-  "/settings/machines": "Machines",
-  "/settings/chrome": "Chrome",
   "/settings/integrations": "Integrations",
-  "/settings/messaging": "Messaging",
-  "/settings/google": "Google account",
-  // Owners of SpecWithCode Connect only; the sidebar hides it from everyone else.
-  "/settings/connect-admin": "Connect admin",
+  "/settings/skills": "Skills",
+  "/settings/mods": "Mods",
+  "/settings/projects": "Project",
+  "/settings/threads": "Threads",
+  "/settings/source-control": "Source Control",
+  "/settings/scheduled-tasks": "Routines",
+  "/settings/archived": "Archive",
+  "/settings/design-systems": "Design systems",
+  "/settings/general": "General",
+  "/settings/appearance": "Appearance",
+  "/settings/keybindings": "Keybindings",
+  "/settings/snap-shot": "SnapShots",
+  "/settings/quick-ask": "Quick ask",
+  "/settings/privacy": "Data & privacy",
 };
 
 /**
- * Sidebar sections grouped by what they configure: the picked project, this
- * app, agents, code and machines, then outside accounts. Every path appears
- * exactly once.
+ * The five areas of Settings, each one sidebar entry whose pages are its tabs,
+ * in tab order. Each area answers one question: Persi (what the assistant can
+ * do, hear and reach), Machines (which computers are mine and what each may
+ * do), Agents (which AI tools and plans do the work), Projects (how project
+ * work behaves) and App (how the window looks and behaves). Every path appears
+ * exactly once. Advanced connections, Diagnostics and Open source licenses
+ * open from a page and belong to its area (`settingsAreas.ts`).
  */
 export const SETTINGS_NAV_GROUPS: ReadonlyArray<{
   readonly label: string;
   readonly paths: readonly SettingsPath[];
 }> = [
-  { label: "Project", paths: ["/settings/projects", "/settings/skills"] },
+  { label: "Persi", paths: ["/settings/percy", "/settings/google", "/settings/messaging"] },
   {
-    label: "App",
+    label: "Machines",
     paths: [
-      "/settings/general",
-      "/settings/appearance",
-      // Shown once the server wires the design-system import (designFeatures.ts).
-      ...(DESIGN_FEATURES.designSystems ? (["/settings/design-systems"] as const) : []),
-      "/settings/keybindings",
-      "/settings/snap-shot",
-      "/settings/privacy",
-      "/settings/archived",
+      "/settings/machines",
+      "/settings/updates",
+      "/settings/storage",
+      "/settings/chrome",
+      "/settings/connections",
+      "/settings/connect-admin",
     ],
   },
   {
@@ -159,27 +177,32 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<{
       "/settings/agents",
       "/settings/providers",
       "/settings/models",
-      "/settings/scheduled-tasks",
+      "/settings/integrations",
+      "/settings/skills",
       "/settings/mods",
     ],
   },
   {
-    label: "Code & machines",
+    label: "Projects",
     paths: [
+      "/settings/projects",
+      "/settings/threads",
       "/settings/source-control",
-      "/settings/storage",
-      "/settings/connections",
-      "/settings/machines",
-      "/settings/chrome",
+      "/settings/scheduled-tasks",
+      "/settings/archived",
+      // Shown once the server wires the design-system import (designFeatures.ts).
+      ...(DESIGN_FEATURES.designSystems ? (["/settings/design-systems"] as const) : []),
     ],
   },
   {
-    label: "Accounts & integrations",
+    label: "App",
     paths: [
-      "/settings/integrations",
-      "/settings/messaging",
-      "/settings/google",
-      "/settings/connect-admin",
+      "/settings/general",
+      "/settings/appearance",
+      "/settings/keybindings",
+      "/settings/snap-shot",
+      "/settings/quick-ask",
+      "/settings/privacy",
     ],
   },
 ];
@@ -320,7 +343,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "project-defaults",
     title: "Project defaults and overrides",
-    to: "/settings/general",
+    to: "/settings/threads",
     scope: "project-defaults",
     searchTerms: ["model workspace environments projects inheritance checkout"],
   },
@@ -342,14 +365,14 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "default-model",
     title: "Default model",
-    to: "/settings/general",
+    to: "/settings/agents",
     scope: "project-defaults",
     searchTerms: ["new thread project provider reasoning effort"],
   },
   {
     id: "default-permissions",
     title: "Permissions",
-    to: "/settings/general",
+    to: "/settings/threads",
     scope: "project-defaults",
     searchTerms: [
       "new thread default runtime mode supervised approvals auto accept edits full access",
@@ -484,13 +507,13 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "snooze-limited-threads",
     title: "Snooze limited threads",
-    to: "/settings/general",
+    to: "/settings/threads",
     searchTerms: ["usage quota rate limit reset wake recover continue"],
   },
   {
     id: "auto-resume-limited-threads",
     title: "Auto-resume limited threads",
-    to: "/settings/general",
+    to: "/settings/threads",
     searchTerms: ["usage quota rate limit reset recover continue"],
   },
   {
@@ -502,7 +525,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "auto-settle-merged-threads",
     title: "Auto-resolve verified merged threads",
-    to: "/settings/general",
+    to: "/settings/threads",
     searchTerms: [
       "auto-settle auto-resolve resolve resolved reopen settle settled pull request merge checks review automatically sidebar",
     ],
@@ -532,14 +555,14 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "keep-awake",
     title: "Keep awake while sessions work",
-    to: "/settings/general",
+    to: "/settings/updates",
     searchTerms: ["sleep idle power caffeinate mac laptop running turns background"],
     desktopOnly: true,
   },
   {
     id: "keep-awake-battery",
     title: "Keep awake on battery",
-    to: "/settings/general",
+    to: "/settings/updates",
     searchTerms: ["battery drain power adapter unplugged laptop sleep hand off"],
     desktopOnly: true,
   },
@@ -560,7 +583,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "voice-calls",
     title: "Voice calls with the coordinator",
-    to: "/settings/general",
+    to: "/settings/percy",
     searchTerms: ["voice call talk speak microphone mic dictation speech audio phone"],
     desktopOnly: true,
     notOnWindows: true,
@@ -568,7 +591,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "dictation-language",
     title: "Dictation language",
-    to: "/settings/general",
+    to: "/settings/percy",
     searchTerms: ["dictation dictate voice speech microphone mic language locale whisper"],
     desktopOnly: true,
     notOnWindows: true,
@@ -576,7 +599,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "dictation-mode",
     title: "Dictation shortcut",
-    to: "/settings/general",
+    to: "/settings/percy",
     searchTerms: ["dictation dictate hotkey shortcut keybinding hold to talk push to talk toggle"],
     desktopOnly: true,
     notOnWindows: true,
@@ -597,19 +620,19 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "hide-whitespace-changes",
     title: "Hide whitespace changes",
-    to: "/settings/general",
+    to: "/settings/threads",
     searchTerms: ["diff ignore spaces edits default"],
   },
   {
     id: "default-diff-file-state",
     title: "Default diff file state",
-    to: "/settings/general",
+    to: "/settings/threads",
     searchTerms: ["collapsed expanded collapse expand files pull request pr code tab"],
   },
   {
     id: "diff-layout",
     title: "Diff layout",
-    to: "/settings/general",
+    to: "/settings/threads",
     searchTerms: ["stacked split side by side unified inline view"],
   },
   {
@@ -651,7 +674,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "follow-up-behavior",
     title: "Follow-up behavior",
-    to: "/settings/general",
+    to: "/settings/threads",
     searchTerms: ["queue steer running turn send default behavior composer"],
   },
   {
@@ -675,14 +698,14 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "provider-update-checks",
     title: "Provider update checks",
-    to: "/settings/general",
+    to: "/settings/updates",
     searchTerms: ["installed cli versions newer available codex claude cursor grok opencode"],
     scope: "environment-defaults",
   },
   {
     id: "terminal-commands",
     title: "Use these commands in Terminal",
-    to: "/settings/general",
+    to: "/settings/updates",
     searchTerms: [
       "terminal shell path command not found claude codex specweave node gh zprofile zshrc bashrc bash_profile startup file",
     ],
@@ -691,7 +714,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "continue-threads-after-server-update",
     title: "Continue threads after restarts",
-    to: "/settings/general",
+    to: "/settings/updates",
     scope: "project-defaults",
     searchTerms: [
       "resume running active interrupted work restart reboot machine crash desktop update automatically",
@@ -700,7 +723,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "background-activity",
     title: "Background activity",
-    to: "/settings/general",
+    to: "/settings/updates",
     scope: "environment-defaults",
     searchTerms: [
       "balanced performance battery saver advanced git fetch provider health refresh host power monitor idle policy",
@@ -709,7 +732,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "new-threads",
     title: "New threads",
-    to: "/settings/general",
+    to: "/settings/threads",
     scope: "project-defaults",
     searchTerms: [
       "default workspace mode draft local worktree use worktrees coordinator new projects",
@@ -718,21 +741,21 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "worktree-submodules",
     title: "Submodules",
-    to: "/settings/general",
+    to: "/settings/threads",
     scope: "project-defaults",
     searchTerms: ["git submodule init recursive top-level none worktree specweave-studio.json"],
   },
   {
     id: "start-from-origin",
     title: "Start from origin",
-    to: "/settings/general",
+    to: "/settings/threads",
     scope: "project-defaults",
     searchTerms: ["new worktrees latest matching remote branch local"],
   },
   {
     id: "add-project-starts-in",
     title: "Add project starts in",
-    to: "/settings/general",
+    to: "/settings/threads",
     scope: "environment-defaults",
     searchTerms: ["base directory folder browser path home"],
   },
@@ -764,14 +787,14 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "text-generation-model",
     title: "Text generation model",
-    to: "/settings/general",
+    to: "/settings/agents",
     scope: "project-defaults",
     searchTerms: ["generated thread titles source control content default provider"],
   },
   {
     id: "app-updates",
     title: "Check for updates automatically",
-    to: "/settings/general",
+    to: "/settings/updates",
     searchTerms: [
       "updates upgrade release version install download background service self-update",
     ],
@@ -780,7 +803,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "pause-work-for-updates",
     title: "Pause running work for updates",
-    to: "/settings/general",
+    to: "/settings/updates",
     searchTerms: [
       "force update busy machine interrupt running turns wait quiet service update install automatically pause work",
     ],
@@ -813,7 +836,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "diagnostics",
     title: "Diagnostics",
-    to: "/settings/general",
+    to: "/settings/updates",
     searchTerms: ["logs traces processes resource history failures spans cpu memory"],
   },
   {
@@ -825,14 +848,16 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "aide-enabled",
     title: "Personal assistant",
-    to: "/settings/general",
-    searchTerms: ["percy aide assistant private routines briefing show hide"],
+    to: "/settings/percy",
+    searchTerms: ["persi percy aide assistant private routines briefing show hide"],
   },
   {
     id: "percy-shared",
-    title: "Use my Percy on this machine",
-    to: "/settings/general",
-    searchTerms: ["percy assistant same every machine connect account link join merge undo memory"],
+    title: "Use my Persi on this machine",
+    to: "/settings/percy",
+    searchTerms: [
+      "persi percy assistant same every machine connect account link join merge undo memory",
+    ],
   },
   {
     id: "legacy-plan-mode",
@@ -859,6 +884,56 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["keyboard shortcuts hotkeys commands bindings json"],
   },
   ...KEYBINDING_SEARCH_ITEMS,
+  {
+    id: "quick-ask-enabled",
+    title: "Quick ask",
+    searchTerms: [
+      "pop-up popup quick entry ask anywhere global shortcut hotkey spotlight persi percy",
+    ],
+    to: "/settings/quick-ask",
+  },
+  {
+    id: "quick-ask-shortcut",
+    title: "Quick ask shortcut",
+    to: "/settings/quick-ask",
+    targetId: "quick-ask-enabled",
+    searchTerms: ["global hotkey keyboard open pop-up"],
+  },
+  {
+    id: "quick-ask-target",
+    title: "Send to",
+    to: "/settings/quick-ask",
+    targetId: "quick-ask-enabled",
+    searchTerms: ["quick ask default persi percy personal assistant plain chat"],
+  },
+  {
+    id: "quick-ask-machine",
+    title: "Quick ask machine",
+    to: "/settings/quick-ask",
+    targetId: "quick-ask-enabled",
+    searchTerms: ["default machine run on"],
+  },
+  {
+    id: "quick-ask-position",
+    title: "Quick ask position",
+    to: "/settings/quick-ask",
+    targetId: "quick-ask-enabled",
+    searchTerms: ["where pop-up opens upper third center last place"],
+  },
+  {
+    id: "quick-ask-size",
+    title: "Quick ask size",
+    to: "/settings/quick-ask",
+    targetId: "quick-ask-enabled",
+    searchTerms: ["width compact regular large"],
+  },
+  {
+    id: "quick-ask-glass",
+    title: "Quick ask glass",
+    to: "/settings/quick-ask",
+    targetId: "quick-ask-enabled",
+    searchTerms: ["translucent blur vibrancy acrylic transparency background"],
+  },
   {
     id: "snap-shot-enabled",
     title: "SnapShots",
@@ -1355,20 +1430,22 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "machines",
+    title: "Machines",
+    to: "/settings/machines",
+    targetId: "machines",
+    primaryTerms: ["sharing", "share", "remote login", "ssh", "file transfer"],
+    searchTerms: [
+      "machines fleet see connect both ways pairing link workers allowed shared projects coordinator runs workers folder accounts also on",
+      "file transfer send move share files between machines sharing remote login ssh scp rsync sftp airdrop",
+    ],
+  },
+  {
     id: "remote-environments",
     title: "Saved connections",
     to: "/settings/machines",
     searchTerms: [
       "environments remote add pair backend host code ssh config agent tunnel saved specweave-studio connect",
-    ],
-  },
-  {
-    id: "machines",
-    title: "Machines",
-    to: "/settings/machines",
-    targetId: "machines",
-    searchTerms: [
-      "machines fleet see connect both ways pairing link workers allowed shared projects coordinator runs workers folder accounts also on",
     ],
   },
   {
@@ -1384,6 +1461,18 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "GitHub sharing",
     to: "/settings/machines",
     searchTerms: ["pull request trusted environments shared credentials permissions read actions"],
+  },
+  {
+    id: "macos-sharing-remote-login",
+    title: "Open macOS Sharing (Remote Login)",
+    to: "/settings/machines",
+    systemSettingsPane: "sharing",
+    desktopOnly: true,
+    macOnly: true,
+    secondary: true,
+    searchTerms: [
+      "macos system settings general sharing remote login ssh sftp file sharing screen sharing",
+    ],
   },
   {
     id: "mods",
@@ -1402,7 +1491,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "Google account",
     to: "/settings/google",
     searchTerms: [
-      "gmail calendar drive google email percy aide assistant personal agent briefing proactive morning oauth sign in projects access",
+      "gmail calendar drive google email persi percy aide assistant personal agent briefing proactive morning oauth sign in projects access",
     ],
   },
   ...(DESIGN_FEATURES.designSystems
@@ -1430,6 +1519,9 @@ export type SettingsSearchItemId = (typeof SETTINGS_SEARCH_ITEMS)[number]["id"];
 const SEARCH_ITEMS_BY_ID = new Map(SETTINGS_SEARCH_ITEMS.map((item) => [item.id, item] as const));
 
 const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScope | null>> = {
+  "/settings/percy": null,
+  "/settings/threads": null,
+  "/settings/updates": null,
   "/settings/projects": "project",
   // With no project picked it shows the machine's user-level skills.
   "/settings/skills": null,
@@ -1438,6 +1530,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/appearance": null,
   "/settings/design-systems": null,
   "/settings/snap-shot": null,
+  "/settings/quick-ask": null,
   // Keybindings fan out to the selection; Providers shows the representative
   // environment at any selection. Neither needs a particular scope to render.
   "/settings/keybindings": null,

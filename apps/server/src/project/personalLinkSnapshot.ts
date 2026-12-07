@@ -149,7 +149,7 @@ export interface PersonalLinkSnapshotterDeps {
 }
 
 /**
- * Copies the Percy project's rows of the live database (1505 D-01: never the
+ * Copies the Persi project's rows of the live database (1505 D-01: never the
  * whole database) into `<state>/backups/personal-link/<operation>.sqlite`,
  * beside the database and outside every project folder. Never opens the live
  * files through `node:fs`.

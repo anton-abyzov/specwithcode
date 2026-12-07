@@ -107,6 +107,7 @@ import { createGitDiffFileContentsLoader } from "../lib/diffFileContents";
 import { useReviewFilePatches } from "./diffs/useReviewFilePatches";
 import { DiffFileLoadingBoundary } from "./diffs/DiffFileLoadingBoundary";
 import { DiffFileHeaderSuffix } from "./diffs/DiffFileHeaderSuffix";
+import { ProjectAttachFolderEmptyState } from "./studio/AttachFolderEmptyState";
 
 type DiffThemeType = "light" | "dark";
 const AUTOMATIC_BASE_REF = "__automatic_base_ref__";
@@ -376,7 +377,10 @@ export default function DiffPanel({
         }
       : null,
   );
-  const activeCwd = activeThread?.worktreePath ?? activeProject?.workspaceRoot;
+  const activeCwd = activeThread?.worktreePath ?? activeProject?.workspaceRoot ?? undefined;
+  // A project with no folder has no repository to diff until one is attached (1646).
+  const withoutFolder =
+    activeThread != null && !activeThread.worktreePath && activeProject?.workspaceRoot === null;
   const activeRepositoryRoot = activeThread?.worktreePath
     ? undefined
     : activeProject?.repositoryIdentity?.rootPath;
@@ -1394,6 +1398,13 @@ export default function DiffPanel({
         <div className="flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground">
           Select a thread to inspect turn diffs.
         </div>
+      ) : withoutFolder && activeProject ? (
+        <ProjectAttachFolderEmptyState
+          project={activeProject}
+          className="flex-1"
+          title="No folder yet"
+          body="This project has no folder or repository, so there are no changes to review. Attach one to see Git changes and turn diffs here."
+        />
       ) : !isGitRepo ? (
         <div className="flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground">
           Turn diffs are unavailable because this project is not a git repository.

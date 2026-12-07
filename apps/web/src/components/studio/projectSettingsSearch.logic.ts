@@ -65,7 +65,7 @@ export const PROJECT_SETTINGS_SEARCH_ROWS: readonly ProjectSettingsSearchRow[] =
     title: "Project folder",
     tab: "general",
     anchors: ["Project folder"],
-    searchTerms: ["move path workspace root"],
+    searchTerms: ["move path workspace root attach detach repository"],
   },
   {
     id: "project-use-worktrees",
@@ -85,7 +85,7 @@ export const PROJECT_SETTINGS_SEARCH_ROWS: readonly ProjectSettingsSearchRow[] =
     id: "project-coordinator-model",
     title: "Coordinator model",
     tab: "general",
-    anchors: ["Coordinator model", "Percy's model"],
+    anchors: ["Coordinator model", "Persi's model"],
     searchTerms: ["provider reasoning thinking effort advanced"],
   },
   {
@@ -132,8 +132,22 @@ export const PROJECT_SETTINGS_SEARCH_ROWS: readonly ProjectSettingsSearchRow[] =
     id: "project-auto-resume",
     title: "Auto-continue when limits reset",
     tab: "general",
-    anchors: ["Auto-continue this project's threads", "Auto-continue Percy's topics"],
+    anchors: ["Auto-continue this project's threads", "Auto-continue Persi's topics"],
     searchTerms: ["resume quota limit stop auto-continue recovery"],
+  },
+  {
+    id: "project-assistant-access",
+    title: "Persi can read and send work here",
+    tab: "general",
+    anchors: ["Persi can read and send work here"],
+    searchTerms: ["personal assistant persi percy access route status reach project switch"],
+  },
+  {
+    id: "project-shared-or-work",
+    title: "Shared or work project",
+    tab: "general",
+    anchors: ["Shared or work project"],
+    searchTerms: ["shared work employer team personal assistant persi percy access"],
   },
   {
     id: "project-worker-machine",
@@ -197,6 +211,13 @@ export const PROJECT_SETTINGS_SEARCH_ROWS: readonly ProjectSettingsSearchRow[] =
     tab: "memory",
     anchors: ["Project knowledge"],
     searchTerms: ["search mode index library rebuild rag"],
+  },
+  {
+    id: "project-narrow-conversations",
+    title: "Narrow conversations",
+    tab: "environment",
+    anchors: ["Narrow conversations"],
+    searchTerms: ["percy no shell narrow mode writes folder personal assistant safety"],
   },
   {
     id: "project-additional-folders",

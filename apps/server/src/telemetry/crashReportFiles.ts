@@ -38,6 +38,11 @@ import {
 } from "@specweave-studio/shared/teamRules";
 
 import packageJson from "../../package.json" with { type: "json" };
+import {
+  appendServerLifecycleSync,
+  serverLifecycleErrorFields,
+  serverLifecycleRole,
+} from "../observability/serverLifecycleLog.ts";
 
 export const CRASH_INSTALL_ID_FILE = "crash-install-id";
 export const PENDING_CRASH_REPORTS_DIR = "crash-reports";
@@ -320,14 +325,45 @@ export function recordFatalCrashReportSync(input: {
   }
 }
 
+/**
+ * The local `fatal` line, then the stored crash report, for an error that is
+ * about to end the process. Never throws: a record must never change how the
+ * process dies.
+ */
+export function recordFatalSync(
+  error: unknown,
+  kind: "uncaught_exception" | "unhandled_rejection",
+  proc: NodeJS.Process = process,
+  homeDir: string = NodeOS.homedir(),
+): void {
+  try {
+    const paths = resolveCrashReportPathsSync({ argv: proc.argv, env: proc.env, homeDir });
+    // The local record comes first and does not depend on the crash report
+    // switch: it never leaves the machine, and without it nothing here says
+    // which error ended the process.
+    appendServerLifecycleSync(NodePath.join(paths.stateDir, "logs"), {
+      pid: proc.pid,
+      kind: "fatal",
+      role: serverLifecycleRole(proc.argv),
+      ...serverLifecycleErrorFields(error),
+    });
+    recordFatalCrashReportSync({ kind, error, paths, env: proc.env });
+  } catch {
+    // Nothing to do: the process is ending either way.
+  }
+}
+
 let fatalMonitorInstalled = false;
 
 /**
- * Stores a report for an uncaught exception or unhandled rejection that is
- * about to end the process. `uncaughtExceptionMonitor` only observes: Node
- * still crashes the process exactly as before, and no `unhandledRejection`
- * listener is added (see `provider/cursorSdk.ts`, which relies on counting
- * those listeners).
+ * Stores a report for an uncaught exception that is about to end the process.
+ * `uncaughtExceptionMonitor` only observes: Node still crashes the process
+ * exactly as before, and no `unhandledRejection` listener is added (see
+ * `provider/cursorSdk.ts`, which relies on counting those listeners).
+ *
+ * Node raises the monitor for a rejection only while the process has no
+ * `unhandledRejection` listener, and `provider/cursorSdk.ts` always adds one.
+ * That listener calls {@link recordFatalSync} itself before it exits.
  */
 export function installFatalCrashReportMonitor(
   proc: NodeJS.Process = process,
@@ -336,16 +372,11 @@ export function installFatalCrashReportMonitor(
   if (fatalMonitorInstalled) return;
   fatalMonitorInstalled = true;
   proc.on("uncaughtExceptionMonitor", (error, origin) => {
-    try {
-      const paths = resolveCrashReportPathsSync({ argv: proc.argv, env: proc.env, homeDir });
-      recordFatalCrashReportSync({
-        kind: origin === "unhandledRejection" ? "unhandled_rejection" : "uncaught_exception",
-        error,
-        paths,
-        env: proc.env,
-      });
-    } catch {
-      // A crash report must never change how the process dies.
-    }
+    recordFatalSync(
+      error,
+      origin === "unhandledRejection" ? "unhandled_rejection" : "uncaught_exception",
+      proc,
+      homeDir,
+    );
   });
 }

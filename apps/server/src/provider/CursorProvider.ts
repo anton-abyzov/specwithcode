@@ -7,6 +7,7 @@ import type {
   ServerProviderModel,
   ServerProviderState,
 } from "@specweave-studio/contracts";
+import { GROK_BUILD_CURSOR_ACCOUNT_NAME } from "@specweave-studio/contracts";
 import { createModelCapabilities } from "@specweave-studio/shared/model";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -24,7 +25,7 @@ import {
 import * as CursorSdkCatalog from "./CursorSdkCatalog.ts";
 
 const CURSOR_PRESENTATION = {
-  displayName: "Cursor",
+  displayName: GROK_BUILD_CURSOR_ACCOUNT_NAME,
   supportsConversationRollback: false,
   showInteractionModeToggle: true,
 } as const;

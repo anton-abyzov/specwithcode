@@ -1,0 +1,7 @@
+{
+  "name": "verify-watch",
+  "version": "1.0.0",
+  "description": "Which SpecWeave increments last verified red or green, and when, red first",
+  "main": "./register.js",
+  "permissions": ["specweave:read"]
+}

@@ -27,3 +27,131 @@ export function compareIncrementFoldersNewestFirst(left: string, right: string):
 export function isParkedIncrementStatus(status: string): boolean {
   return /^(planned|backlog|paused)$/iu.test(status.trim());
 }
+
+/**
+ * A pause that waits on fixes a review asked for, not a deliberate deferral:
+ * `pauseKind: "fix-first"` in `metadata.json`, or a `pausedReason` that starts
+ * with "Fix first" (how reviews and triage have written it so far).
+ */
+export function isFixFirstPause(pause: {
+  readonly pauseKind?: string | null | undefined;
+  readonly pausedReason?: string | null | undefined;
+}): boolean {
+  const kind = (pause.pauseKind ?? "")
+    .trim()
+    .toLowerCase()
+    .replaceAll(/[_\s]+/gu, "-");
+  if (kind !== "") return kind === "fix-first";
+  return /^fix[\s_-]*first\b/iu.test((pause.pausedReason ?? "").trim());
+}
+
+/** The reason without its leading "Fix first:", for a line already labelled so. */
+export function fixFirstReasonText(pausedReason: string): string {
+  return pausedReason.trim().replace(/^fix[\s_-]*first\b\s*[:,.;-]?\s*/iu, "");
+}
+
+/**
+ * Where an increment sits when it is off the sprint columns: `needsFix` for a
+ * fix-first pause, `parked` for any other pause and for backlog. Null for
+ * everything else, `planned` included: that is the queue of what is next.
+ */
+export type IncrementShelf = "parked" | "needsFix";
+export function incrementShelf(
+  status: string,
+  pause: {
+    readonly pauseKind?: string | null | undefined;
+    readonly pausedReason?: string | null | undefined;
+  } = {},
+): IncrementShelf | null {
+  const normalized = status.trim().toLowerCase();
+  if (normalized === "backlog") return "parked";
+  if (normalized !== "paused") return null;
+  return isFixFirstPause(pause) ? "needsFix" : "parked";
+}
+
+/** High-level workstream kind for Board filtering. */
+export const BOARD_CARD_KINDS = ["engineering", "marketing"] as const;
+export type BoardCardKind = (typeof BOARD_CARD_KINDS)[number];
+
+const EXPLICIT_ENGINEERING_KINDS: ReadonlySet<string> = new Set([
+  "engineering",
+  "eng",
+  "code",
+  "infra",
+  "infrastructure",
+  "security",
+  "platform",
+  "backend",
+  "frontend",
+]);
+
+const EXPLICIT_MARKETING_KINDS: ReadonlySet<string> = new Set([
+  "marketing",
+  "growth",
+  "social",
+  "content",
+  "campaign",
+  "outreach",
+  "promo",
+  "promotion",
+  "posting",
+]);
+
+const MARKETING_TAGS: ReadonlySet<string> = new Set([
+  ...EXPLICIT_MARKETING_KINDS,
+  "linkedin",
+  "threads",
+  "instagram",
+  "youtube",
+  "tiktok",
+  "newsletter",
+  "x",
+  "postiz",
+  "blotato",
+]);
+
+/**
+ * Conservative whole-word/hyphen-token fallback for legacy increments without
+ * explicit `kind` metadata. Intentionally excludes generic words like `launch`
+ * or `post` so engineering slugs (`neon-to-hetzner-postgres-migration`,
+ * `studio-first-launch-onboarding-polish`) never false-positive.
+ */
+const MARKETING_SLUG_OR_TITLE =
+  /(?:^|[\s/_:-])(?:marketing|social|linkedin|instagram|tiktok|newsletter|outreach|promotion|promo|campaign|postiz|blotato|viral|x-promotion|demo-video|reels?|blog-post|content-calendar)(?=$|[\s/_:.,;!?-])/iu;
+
+function normalizeKindToken(value: string | null | undefined): string {
+  return (value ?? "")
+    .trim()
+    .toLowerCase()
+    .replaceAll(/[_\s]+/gu, "-");
+}
+
+/**
+ * Classify a Board card as `engineering` or `marketing`.
+ * Explicit `kind` or `category` metadata always wins (including explicit
+ * `engineering`), followed by marketing `type`/`tags`, then a conservative
+ * slug/title fallback. Shared by server and client so legacy cards without
+ * server-populated `kind` classify identically in All and filtered views.
+ */
+export function classifyBoardCardKind(input: {
+  readonly kind?: string | null | undefined;
+  readonly category?: string | null | undefined;
+  readonly type?: string | null | undefined;
+  readonly tags?: ReadonlyArray<string> | null | undefined;
+  readonly incrementId?: string | null | undefined;
+  readonly title?: string | null | undefined;
+}): BoardCardKind {
+  for (const raw of [input.kind, input.category]) {
+    const token = normalizeKindToken(raw);
+    if (token === "") continue;
+    if (EXPLICIT_ENGINEERING_KINDS.has(token)) return "engineering";
+    if (EXPLICIT_MARKETING_KINDS.has(token)) return "marketing";
+  }
+  const typeToken = normalizeKindToken(input.type);
+  if (EXPLICIT_MARKETING_KINDS.has(typeToken)) return "marketing";
+  for (const tag of input.tags ?? []) {
+    if (MARKETING_TAGS.has(normalizeKindToken(tag))) return "marketing";
+  }
+  const text = `${input.incrementId ?? ""} ${input.title ?? ""}`;
+  return MARKETING_SLUG_OR_TITLE.test(text) ? "marketing" : "engineering";
+}

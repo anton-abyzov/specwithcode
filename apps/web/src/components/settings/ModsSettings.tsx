@@ -10,6 +10,8 @@ import { PuzzleIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useModsList, useModsSupport } from "../../mods/ModsHost";
+import { ModApproveAction, modApproveBlocked } from "../../mods/ModApproveAction";
+import { useEnvironmentCardAnswerPresence } from "../../state/session";
 import { useModsStore } from "../../mods/modsStore";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
@@ -34,6 +36,12 @@ const PERMISSION_COPY: Record<ModPermission, string> = {
   "threads:open": "Open a session, only right after you use the mod",
   "specweave:read":
     "See SpecWeave increment titles, acceptance criteria, task titles and progress in this host's projects (never files, paths or who claimed a task)",
+  "usage:read":
+    "See each provider's kind (Claude, Codex), used percent, reset time and whether it is signed in (never the name you gave it, the account, plan or tokens)",
+  "git:read":
+    "See the branch names and pull request titles of every project on this machine, with ahead and behind counts, number of changed files and pull request state (never files, paths or diffs)",
+  "artifacts:read":
+    "See the names and kinds of what the open session produced (never paths, addresses, contents or messages; the session's title only with access to session titles)",
 };
 
 const STATUS_COPY: Record<
@@ -122,6 +130,8 @@ export function ModsSettingsPanel() {
   const { support, serverVersion } = useModsSupport(environmentId);
   const approveMod = useAtomCommand(serverEnvironment.approveMod, { reportFailure: false });
   const disableMod = useAtomCommand(serverEnvironment.disableMod, { reportFailure: false });
+  // Who the machine says this window's session is; only a person's may approve.
+  const approveBlocked = modApproveBlocked(useEnvironmentCardAnswerPresence(environmentId));
   const [reviewing, setReviewing] = useState<ModEntry | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -238,8 +248,9 @@ export function ModsSettingsPanel() {
             <AlertDialogClose render={<Button variant="outline" />}>
               {tx("Cancel")}
             </AlertDialogClose>
-            <Button
-              onClick={() => {
+            <ModApproveAction
+              blocked={approveBlocked}
+              onApprove={() => {
                 const mod = reviewing;
                 setReviewing(null);
                 if (mod === null || environmentId === null || mod.sha256 === undefined) return;
@@ -248,9 +259,7 @@ export function ModsSettingsPanel() {
                   approveMod({ environmentId, input: { name: mod.name, sha256 } }),
                 );
               }}
-            >
-              {tx("Approve")}
-            </Button>
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

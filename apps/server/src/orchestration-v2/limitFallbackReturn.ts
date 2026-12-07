@@ -31,6 +31,7 @@ import {
   PROVIDER_FALLBACK_CONTINUE_TEXT,
   threadIsFree,
 } from "./unopenableFallback.ts";
+import { accountChangeShowsRoom } from "./usageLimitRecovery.ts";
 
 export {
   API_CREDIT_MESSAGE_PREFIX,
@@ -274,15 +275,28 @@ export function limitFallbackReturnCommand(
   // spent, and a Claude read can carry the account's windows without the
   // spent model's own (Fable's weekly), so room there proves nothing (1579).
   const sameAccountMove = origin.modelSelection.instanceId === thread.providerInstanceId;
-  const resetAhead = Number.isFinite(resetMs) && resetMs > nowMs;
+  // Home was signed in to another subscription since it stopped the thread (and
+  // since any way back that stopped there), and a complete read of that one
+  // shows room. The recorded reset, the spent model window and the failed way
+  // back all describe the account that was signed out, so none of them holds
+  // the thread any longer (1684).
+  const evidenceAtMs = Math.max(
+    origin.stoppedAtMs ?? Number.NaN,
+    origin.stoppedOnWayBack === true ? (origin.wayBackStoppedAtMs ?? Number.NaN) : -Infinity,
+  );
+  const lifted =
+    Number.isFinite(evidenceAtMs) &&
+    accountChangeShowsRoom(home, evidenceAtMs, nowMs, origin.modelSelection.model);
+  const resetAhead = !lifted && Number.isFinite(resetMs) && resetMs > nowMs;
   // A way back that already hit the limit again proved an account reading
   // wrong: from then on only the home model's own window, or the recorded
   // reset, sends the thread home, so a read that omits the spent window
   // cannot loop it (1579).
   const needsModelWindow =
-    sameAccountMove ||
-    origin.stoppedOnWayBack === true ||
-    (resetAhead && home.driver === "claudeAgent");
+    !lifted &&
+    (sameAccountMove ||
+      origin.stoppedOnWayBack === true ||
+      (resetAhead && home.driver === "claudeAgent"));
   const readsHomeModel =
     !needsModelWindow ||
     (limits?.windows.some(
@@ -301,6 +315,7 @@ export function limitFallbackReturnCommand(
   // thread back (1579).
   const wayBackStoppedAtMs = origin.wayBackStoppedAtMs ?? Number.NaN;
   const readAfterWayBack =
+    lifted ||
     origin.stoppedOnWayBack !== true ||
     !Number.isFinite(wayBackStoppedAtMs) ||
     (Date.parse(limits?.checkedAt ?? "") > wayBackStoppedAtMs &&

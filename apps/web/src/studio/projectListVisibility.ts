@@ -26,7 +26,7 @@ import {
 export interface ProjectListMember {
   readonly environmentId: EnvironmentId;
   readonly id: ProjectId;
-  readonly workspaceRoot?: string | undefined;
+  readonly workspaceRoot?: string | null | undefined;
   readonly scratch?: boolean | undefined;
   readonly workspaceSettings?:
     | {
@@ -51,7 +51,7 @@ export type ScratchRootLookup = (environmentId: EnvironmentId) => string | null 
 
 export function isScratchMember(member: ProjectListMember, scratchRootFor: ScratchRootLookup) {
   return (
-    member.workspaceRoot !== undefined &&
+    member.workspaceRoot != null &&
     isScratchProject(
       { workspaceRoot: member.workspaceRoot, scratch: member.scratch },
       scratchRootFor(member.environmentId),
@@ -350,7 +350,7 @@ const INELIGIBLE_PROJECT_LABELS: Record<IneligibleProjectReason, string> = {
   archived: "Archived project, not available here",
   automated: "Automated project, not available here",
   "not-code": "Not a code project, not available here",
-  assistant: "Percy is opened from its own entry, not as a project",
+  assistant: "Persi is opened from its own entry, not as a project",
 };
 
 /** What a picker says beside a current selection it does not offer. */
@@ -443,7 +443,7 @@ export function membersToToggle<M extends ProjectListMember>(
 
 export interface NamedProjectGroup {
   readonly projectKey: string;
-  readonly workspaceRoot?: string | undefined;
+  readonly workspaceRoot?: string | null | undefined;
   readonly environmentPresence?: "local-only" | "remote-only" | "mixed" | undefined;
   readonly remoteEnvironmentLabels?: ReadonlyArray<string> | undefined;
 }

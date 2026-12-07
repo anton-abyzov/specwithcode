@@ -251,7 +251,7 @@ export default function StudioSidebar() {
   const providerEntries = useProviderEntriesByEnvironment();
   const { isMobile, setOpenMobile } = useSidebar();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { scratchEnvironmentId, startScratchThread, reportNoChatMachine } = useScratchProject();
+  const { startNewChat } = useScratchProject();
   const actions = useThreadActions();
   const now = nowFromMinute(useNowMinute());
   const onOverview = useLocation({ select: (location) => location.pathname === "/" });
@@ -366,7 +366,7 @@ export default function StudioSidebar() {
   const displayedCheckouts = useMemo(() => {
     const map = new Map<string, SidebarProjectGroupMember>();
     for (const group of projectGroups) {
-      // As the page picks it: a linked Percy opens on this window's own seat (1448 AC-20).
+      // As the page picks it: a linked Persi opens on this window's own seat (1448 AC-20).
       const ownSeat = ownSeatOfLinkedAssistant(group.memberProjects, primaryEnvironmentId);
       const { member } = chooseCoordinatorView({
         members: group.memberProjects,
@@ -724,11 +724,7 @@ export default function StudioSidebar() {
         : routeTarget?.kind === "draft"
           ? useComposerDraftStore.getState().getDraftSession(routeTarget.draftId)?.environmentId
           : selectedProject?.environmentId;
-    const environmentId = scratchEnvironmentId(
-      (currentEnvironment ?? primaryEnvironmentId) as EnvironmentId | null,
-    );
-    if (environmentId === null) reportNoChatMachine();
-    else void startScratchThread(environmentId);
+    void startNewChat((currentEnvironment ?? primaryEnvironmentId) as EnvironmentId | null);
   };
   const openChat = (thread: EnvironmentThreadShell) => {
     closeMobile();
@@ -970,7 +966,7 @@ export default function StudioSidebar() {
   };
   const moveProjectTo = (projectKey: string, target: ProjectDropTarget) =>
     saveRevealing(projectKey, moveProject(projectOrder, listedKeys, projectKey, target));
-  // With the switch off here: "Use my Percy on <machine>" opens it (1448 AC-11).
+  // With the switch off here: "Use my Persi on <machine>" opens it (1448 AC-11).
   const personalSeats = projectGroups.filter(isPersonalGroup).flatMap((g) => g.memberProjects);
   // Set-aside projects the sidebar still lists: the open one, and any project checks
   // made that waits on the person (a folder-name guess may be real work), so its count

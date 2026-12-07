@@ -171,7 +171,7 @@ it.layer(layer)("Project context durable delivery", (it) => {
           expectedRevision: null,
         });
         const recreated = yield* service.prepare({ ...input, runId: "recreate" });
-        assert.include(recreated.text, "revision 2");
+        assert.include(recreated.text, "[memory_index]");
         assert.include(recreated.text, "Decision A");
       }),
   );
@@ -305,10 +305,7 @@ it.layer(layer)("Project context durable delivery", (it) => {
             .length,
           1,
         );
-        assert.equal(
-          (yield* service.restore(input).pipe(Effect.flip)).code,
-          "not_found",
-        );
+        assert.equal((yield* service.restore(input).pipe(Effect.flip)).code, "not_found");
       }),
   );
   it.effect("sends a MEMORY.md edit as the changed lines, which rebuild the new index", () =>
@@ -316,7 +313,10 @@ it.layer(layer)("Project context durable delivery", (it) => {
       const input = yield* seed("index-diff");
       const service = yield* Delivery.ProjectContextDelivery;
       const memory = yield* Workspace.ProjectWorkspaceService;
-      const lines = Array.from({ length: 80 }, (_, n) => `- [Topic ${n}](topic-${n}.md) - fact ${n}`);
+      const lines = Array.from(
+        { length: 80 },
+        (_, n) => `- [Topic ${n}](topic-${n}.md) - fact ${n}`,
+      );
       yield* memory.writeMemory({
         projectId: input.projectId,
         name: "MEMORY.md",
@@ -444,30 +444,154 @@ it.layer(layer)("Project context durable delivery", (it) => {
       assert.notInclude(resumed.text, "line changes to the previous");
     }),
   );
-  it.effect("detects edits beyond the bounded file inventory", () =>
+  it.effect("sends nothing again when a topic file is written", () =>
     Effect.gen(function* () {
-      const input = yield* seed("inventory");
+      const input = yield* seed("topic-files");
       const service = yield* Delivery.ProjectContextDelivery;
       const memory = yield* Workspace.ProjectWorkspaceService;
-      for (let n = 0; n < 25; n++)
+      const first = (yield* service.prepare(input)).text;
+      assert.notInclude(first, "[memory_inventory]");
+      yield* (yield* service.prepare(input)).accepted;
+      for (let n = 0; n < 3; n++)
         yield* memory.writeMemory({
           projectId: input.projectId,
-          name: `${String(n).padStart(2, "0")}-${"a".repeat(95)}.md`,
+          name: `decision_topic_${n}.md`,
           content: "x",
           expectedRevision: null,
         });
+      const late = (yield* service.prepare({ ...input, runId: "late-edit" })).text;
+      assert.notInclude(late, "[memory_index]");
+      assert.notInclude(late, "[memory_core]");
+      assert.notInclude(late, "[memory_inventory]");
+    }),
+  );
+  it.effect("replaces the index with CORE.md once the project has one", () =>
+    Effect.gen(function* () {
+      const input = yield* seed("core");
+      const service = yield* Delivery.ProjectContextDelivery;
+      const memory = yield* Workspace.ProjectWorkspaceService;
       yield* (yield* service.prepare(input)).accepted;
       yield* memory.writeMemory({
         projectId: input.projectId,
-        name: `24-${"a".repeat(95)}.md`,
-        content: "changed",
-        expectedRevision: 1,
+        name: "CORE.md",
+        content: "- Never force an update on a busy machine.",
+        expectedRevision: null,
       });
-      const late = (yield* service.prepare({ ...input, runId: "late-edit" })).text;
-      assert.include(late, "[memory_inventory]");
-      assert.include(late, "a memory file beyond this list changed");
-      assert.notInclude(late, "Inventory revision");
+      const changed = (yield* service.prepare({ ...input, runId: "core-added" })).text;
+      assert.include(changed, "[memory_core]");
+      assert.include(changed, "Never force an update on a busy machine.");
+      assert.include(changed, "[memory_index]\n(empty; previous content removed)");
+      assert.include(changed, "keep no index");
     }),
+  );
+  it.effect("computes workspace contextSnapshot before opening the SQLite transaction", () =>
+    Effect.gen(function* () {
+      const input = yield* seed("tx-scope");
+      const baseSql = yield* SqlClient.SqlClient;
+      const baseWorkspace = yield* Workspace.ProjectWorkspaceService;
+      const events: Array<string> = [];
+
+      const instrumentedSql: SqlClient.SqlClient = Object.assign(
+        (...args: Parameters<SqlClient.SqlClient>) => baseSql(...args),
+        baseSql,
+        {
+          withTransaction: <R, E, A>(effect: Effect.Effect<A, E, R>) =>
+            Effect.sync(() => {
+              events.push("tx:start");
+            }).pipe(
+              Effect.andThen(baseSql.withTransaction(effect)),
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  events.push("tx:end");
+                }),
+              ),
+            ),
+        },
+      );
+      const instrumentedWorkspace: Workspace.ProjectWorkspaceService["Service"] = {
+        ...baseWorkspace,
+        contextSnapshot: (...args) =>
+          Effect.sync(() => {
+            events.push("snapshot:start");
+          }).pipe(
+            Effect.andThen(baseWorkspace.contextSnapshot(...args)),
+            Effect.tap(() =>
+              Effect.sync(() => {
+                events.push("snapshot:end");
+              }),
+            ),
+          ),
+      };
+
+      const instrumentedLayer = Layer.fresh(Delivery.layer).pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(SqlClient.SqlClient, instrumentedSql),
+            Layer.succeed(Workspace.ProjectWorkspaceService, instrumentedWorkspace),
+          ),
+        ),
+      );
+
+      const prepared = yield* Effect.gen(function* () {
+        return yield* (yield* Delivery.ProjectContextDelivery).prepare(input);
+      }).pipe(Effect.provide(instrumentedLayer));
+
+      assert.include(prepared.text, "Ship a useful project");
+      assert.deepStrictEqual(events, ["snapshot:start", "snapshot:end", "tx:start", "tx:end"]);
+    }),
+  );
+  it.effect(
+    "fails with not_found and does not recreate receipts if the project is deleted after contextSnapshot",
+    () =>
+      Effect.gen(function* () {
+        const input = yield* seed("delete-race");
+        const baseSql = yield* SqlClient.SqlClient;
+        const baseWorkspace = yield* Workspace.ProjectWorkspaceService;
+        const projectStore = yield* ProjectStore.ProjectStoreV2;
+
+        const racingWorkspace: Workspace.ProjectWorkspaceService["Service"] = {
+          ...baseWorkspace,
+          contextSnapshot: (...args) =>
+            baseWorkspace.contextSnapshot(...args).pipe(
+              Effect.tap(() =>
+                projectStore
+                  .apply({
+                    sequence: 2,
+                    eventId: EventId.make("delete-race-evt"),
+                    aggregateKind: "project",
+                    aggregateId: input.projectId,
+                    occurredAt: "now",
+                    commandId: null,
+                    causationEventId: null,
+                    correlationId: null,
+                    metadata: {},
+                    type: "project.deleted",
+                    payload: { projectId: input.projectId, deletedAt: "now" },
+                  })
+                  .pipe(Effect.orDie),
+              ),
+            ),
+        };
+
+        const racingLayer = Layer.fresh(Delivery.layer).pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(SqlClient.SqlClient, baseSql),
+              Layer.succeed(Workspace.ProjectWorkspaceService, racingWorkspace),
+            ),
+          ),
+        );
+
+        const error = yield* Effect.gen(function* () {
+          return yield* (yield* Delivery.ProjectContextDelivery).prepare(input);
+        }).pipe(Effect.provide(racingLayer), Effect.flip);
+
+        assert.equal(error.code, "not_found");
+        assert.deepEqual(
+          yield* baseSql`SELECT * FROM project_context_deliveries WHERE project_id=${input.projectId}`,
+          [],
+        );
+      }),
   );
 });
 

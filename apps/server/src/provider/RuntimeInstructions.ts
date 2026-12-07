@@ -137,6 +137,17 @@ Run full lint, typecheck and test suites only through \`specweave-studio checks 
 </heavy_checks>`;
 
 /**
+ * On December 6, 2026 an assistant thread shut down the owner's Google Cloud
+ * project in their Chrome as "cleanup" and the provider mailed a deletion
+ * warning. Every agent on every provider gets this on every turn, with or
+ * without the studio-code tools; chrome_click also holds such a click for the
+ * person (cloudDeleteApproval.ts). RuntimeInstructions.test.ts caps its length.
+ */
+export const STUDIO_CLOUD_RESOURCES_INSTRUCTIONS = `<cloud_resources>
+Never delete, shut down or close a cloud project, account, billing account, organization, domain or OAuth app (Google Cloud, Cloudflare, Hetzner, AWS, Apple, Clerk and the like) by any route (browser, computer use, CLI or API) without the user's approval, through ask_user when you have it. This holds for one you created minutes ago and one that can be restored; "cleanup" is not approval. Otherwise leave it and name it in your report. Pass this rule to agents you delegate to.
+</cloud_resources>`;
+
+/**
  * The thread's own branch pull request is detected by ThreadPullRequestService,
  * so only pull requests the server cannot see need the tool.
  */
@@ -280,7 +291,7 @@ export function buildRuntimeInstructions(runtime: {
     agentInstructions.length === 0
       ? ""
       : `<agent_instructions>\n${agentInstructions}\n</agent_instructions>\n\n`;
-  return `${agentBlock}<runtime_info>You are running in SpecWithCode through the ${harness} harness${modelInfo}${effortInfo}; mention it only if asked. ${STUDIO_MEDIA_INSTRUCTIONS}</runtime_info>\n\n${responseStyleInstructions(runtime.responseStyle)}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}\n\n${STUDIO_HEADLESS_INSTRUCTIONS}\n\n${STUDIO_HEAVY_CHECKS_INSTRUCTIONS}${advisorBlock}`;
+  return `${agentBlock}<runtime_info>You are running in SpecWithCode through the ${harness} harness${modelInfo}${effortInfo}; mention it only if asked. ${STUDIO_MEDIA_INSTRUCTIONS}</runtime_info>\n\n${responseStyleInstructions(runtime.responseStyle)}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}\n\n${STUDIO_HEADLESS_INSTRUCTIONS}\n\n${STUDIO_CLOUD_RESOURCES_INSTRUCTIONS}\n\n${STUDIO_HEAVY_CHECKS_INSTRUCTIONS}${advisorBlock}`;
 }
 
 function toSingleLine(value: string): string {

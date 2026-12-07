@@ -142,7 +142,7 @@ const openScratchDatabase = (dbPath: string, rows: number) =>
       );
       for (let i = 0; i < rows; i++) {
         insert.run(PERCY_ID, `file-${i}.md`, `body ${i}`);
-        // Another project's rows never reach Percy's copy.
+        // Another project's rows never reach Persi's copy.
         insert.run("another-project", `file-${i}.md`, `other ${i}`);
       }
       return holder;
@@ -192,7 +192,7 @@ describe("PersonalLinkSnapshot layerLive", () => {
           );
           assert.isTrue(NodeFS.existsSync(path));
           assert.strictEqual(countRows(path), 5);
-          // Only Percy's rows: the other project's five are not in the copy.
+          // Only Persi's rows: the other project's five are not in the copy.
           const copy = new NodeSqlite.DatabaseSync(path, { readOnly: true });
           try {
             assert.strictEqual(

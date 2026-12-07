@@ -94,6 +94,9 @@ public final class LiveEngine: AppEngine {
   /// Pairing order, for the machines list.
   var machineOrder: [String] = []
   var controllers: [ChatTarget: SessionController] = [:]
+  /// Utterances already handed to a machine once. Said again, one shows no second
+  /// "sending" row: the machine may hold the first, and its chat will show it.
+  var attemptedUtterances: Set<String> = []
   /// Thread state of recently closed conversations, so reopening one resumes
   /// with `afterSequence` instead of downloading the snapshot again.
   var retainedThreads: [ChatTarget: RetainedThread] = [:]
@@ -550,7 +553,7 @@ public final class LiveEngine: AppEngine {
     // The name machines list for this phone: Connect's, frozen when it started.
     assign(model, \.thisPhoneName, connect?.clientLabel ?? options.clientLabel())
     assign(model, \.thisPhoneShortID, connect?.shortID)
-    // Percy is a switch in the desktop's settings; any machine saying so shows it.
+    // Persi is a switch in the desktop's settings; any machine saying so shows it.
     let aideEnabled = AideSetting.visible(entries.map { aideMachine($0, nicknames: nicknames) }, previous: model.aideEnabled)
     assign(model, \.aideEnabled, aideEnabled)
     assign(model, \.replyStyles, entries.reduce(into: [:]) { styles, entry in

@@ -16,6 +16,7 @@ import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { useEnvironmentScope } from "../state/session";
 import { deriveSessions } from "../studio/overviewModel";
+import { useModDataFeeds } from "./ModDataFeeds";
 import { ModPanes } from "./ModPanes";
 import { useModsStore } from "./modsStore";
 import { decideModRequest, parseFrameMessage, ToastBudget } from "./protocol";
@@ -135,6 +136,10 @@ function ModFrame({ environmentId, mod }: { environmentId: EnvironmentId; mod: M
   // specweave.list calls that arrived before the first summary; answered once it does.
   const waitingSpecweaveRef = useRef<number[]>([]);
   const sentSpecweaveRef = useRef<ModSpecweaveResult | null>(null);
+  // Usage, Git and artifact summaries, each only with its permission.
+  const dataFeeds = useModDataFeeds(environmentId, mod.permissions, frameRef);
+  const dataFeedsRef = useRef(dataFeeds);
+  dataFeedsRef.current = dataFeeds;
   const srcDoc = useMemo(() => buildModSrcdoc(mod.source ?? ""), [mod.source]);
   const name = mod.name;
   // The frame loads its document once. Any later load means it navigated,
@@ -197,6 +202,7 @@ function ModFrame({ environmentId, mod }: { environmentId: EnvironmentId; mod: M
             sentSpecweaveRef.current = specweaveRef.current.data;
             post({ type: "event", event: "specweave.changed", e: specweaveRef.current.data });
           }
+          dataFeedsRef.current.started();
           return;
         case "error":
           state.setError(name, message.message);
@@ -232,6 +238,7 @@ function ModFrame({ environmentId, mod }: { environmentId: EnvironmentId; mod: M
             respond(message.requestId, { ok: false, error: decision.reason ?? "Not allowed." });
             return;
           }
+          if (dataFeedsRef.current.answer(message.method, message.requestId)) return;
           if (message.method === "threads.list") {
             respond(message.requestId, { ok: true, value: threadsRef.current });
             return;

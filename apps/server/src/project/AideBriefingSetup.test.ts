@@ -19,6 +19,7 @@ import {
   briefingSetupStep,
   EARLY_BRIEFINGS_ENDED_AT,
   earlyBriefingReplacement,
+  fullAccessBriefingDowngrade,
   runOnce,
 } from "./AideBriefingSetup.ts";
 
@@ -66,7 +67,7 @@ describe("briefingSetupStep", () => {
   });
 
   it.each<[string, Partial<BriefingSetupInput>]>([
-    ["Percy is off", { aideEnabled: false }],
+    ["Persi is off", { aideEnabled: false }],
     ["no account is connected", { google: { ...base.google, email: null } }],
     [
       "it was set up before for this account",
@@ -158,6 +159,11 @@ const harness = (
             Effect.succeed(byId(other)),
           );
           if (step === null) return "left" as const;
+          if (step.kind === "update") {
+            upserts.push({ ...step.input, id });
+            upsertOptions.push({ appOwnSave: true });
+            return "replaced" as const;
+          }
           if (step.kind === "replace") {
             upserts.push(step.input);
             upsertOptions.push({ appOwnSave: true });
@@ -318,7 +324,10 @@ it.effect("replaces the early briefing once, before anything else", () => {
   return Effect.gen(function* () {
     yield* runOnce;
     expect(h.upserts).toEqual([
-      expect.objectContaining({ commandId: "aide-briefing:aide", runtimeMode: "full-access" }),
+      expect.objectContaining({
+        commandId: "aide-briefing:aide",
+        runtimeMode: "auto-accept-edits",
+      }),
     ]);
     // The app's own save: it keeps the early thread, and its run's raise names no one (1550).
     expect(h.upsertOptions).toEqual([{ appOwnSave: true }]);
@@ -375,8 +384,41 @@ it.effect("waits for an update hold to end before replacing or creating anything
     yield* Ref.set(held, false);
     yield* runOnce.pipe(Effect.provide(holdLayer(held)));
     expect(h.upserts).toEqual([
-      expect.objectContaining({ commandId: "aide-briefing:aide", runtimeMode: "full-access" }),
+      expect.objectContaining({
+        commandId: "aide-briefing:aide",
+        runtimeMode: "auto-accept-edits",
+      }),
     ]);
     expect(h.deleted).toEqual(["scheduled-task:assistant-setup:4c5387ce"]);
   }).pipe(Effect.provide(h.layer));
 });
+
+it.effect(
+  "downgrades an app-created full-access briefing to auto-accept-edits, never a user-saved one",
+  () => {
+    const existingFullAccess = {
+      ...EARLY,
+      id: "scheduled-task:aide-briefing:aide",
+      runtimeMode: "full-access",
+    } as never as Parameters<typeof fullAccessBriefingDowngrade>[0];
+    expect(
+      fullAccessBriefingDowngrade(existingFullAccess, "auto-accept-edits", undefined),
+    ).toMatchObject({
+      id: "scheduled-task:aide-briefing:aide",
+      runtimeMode: "auto-accept-edits",
+    });
+    expect(fullAccessBriefingDowngrade(existingFullAccess, "auto-accept-edits", person)).toBeNull();
+    const h = harness([existingFullAccess as never], ["aide"]);
+    return Effect.gen(function* () {
+      yield* runOnce;
+      expect(h.upserts).toEqual([
+        expect.objectContaining({
+          id: "scheduled-task:aide-briefing:aide",
+          runtimeMode: "auto-accept-edits",
+        }),
+      ]);
+      expect(h.deleted).toEqual([]);
+      expect(h.upsertOptions).toEqual([{ appOwnSave: true }]);
+    }).pipe(Effect.provide(h.layer));
+  },
+);

@@ -1,15 +1,15 @@
 /**
- * Simulated stores, routing, settings and RPC hooks for the one-Percy fixture.
+ * Simulated stores, routing, settings and RPC hooks for the one-Persi fixture.
  * StudioSidebar, the assistant rules (assistantEntries.ts, personalAssistant.ts),
  * PercySharedSetting and its confirmation, ThreadsPane and the offline line are
  * the real ones. Every machine and project is fictional.
  *
  * `?view=` picks the scenario:
- *   sidebar   Percy linked over Studio, Laptop and Desktop; Tower's Percy not joined
+ *   sidebar   Persi linked over Studio, Laptop and Desktop; Tower's Persi not joined
  *   settings  the switch on, with the machines table and Undo
  *   dialog    the switch off; Laptop is listed under the Connect account, Desktop
  *             is connected to this window but not listed (a LAN or team pairing)
- *   chats     Percy's one chat list over the joined machines, Tower offline
+ *   chats     Persi's one chat list over the joined machines, Tower offline
  */
 import type { PropsWithChildren } from "react";
 import { createContext, useSyncExternalStore } from "react";
@@ -72,7 +72,7 @@ const accountMachines = view === "dialog" ? ["studio", "laptop"] : ["studio", "l
 // Projects: one personal assistant per machine; linked seats share a logical project.
 const link = {
   id: "logical:percy:fixture",
-  title: "Percy",
+  title: "Persi",
   members: [
     { environmentId: "studio", projectId: "percy-studio" },
     { environmentId: "laptop", projectId: "percy-laptop" },
@@ -86,7 +86,7 @@ const seat = (environmentId: string, linked: boolean, createdAt: string) => ({
   id: `percy-${environmentId}`,
   projectIcon: linked ? LINKED_ICON : OWN_ICON,
   environmentId,
-  title: "Percy",
+  title: "Persi",
   workspaceRoot: `/fixtures/assistants/${environmentId}`,
   createdAt,
   updatedAt: createdAt,
@@ -136,7 +136,7 @@ export const projects =
 const GROUPS = [
   {
     projectKey: "logical-project:logical:percy:fixture",
-    displayName: "Percy",
+    displayName: "Persi",
     memberProjects: projects.filter((p) => "logicalProject" in p.workspaceSettings),
   },
   ...projects
@@ -199,7 +199,7 @@ const shareStatus = {
   connectLinked: true,
   linkId: "logical:percy:fixture",
   projectId: "percy-studio",
-  assistantName: "Percy",
+  assistantName: "Persi",
   linked: view !== "dialog",
   members: view === "dialog" ? [] : link.members,
   routineOwner: false,
@@ -405,6 +405,7 @@ export const persistClientSettingsPatch = async () => {};
 export const useScratchProject = () => ({
   scratchEnvironmentId: (environmentId: string | null) => environmentId,
   startScratchThread: async () => true,
+  startNewChat: async () => true,
   openScratchProject: async () => null,
   scratchWorkspaceRootFor: (environmentId: string) => `/scratch/${environmentId}`,
 });
@@ -447,3 +448,6 @@ export const useProjectThreadIncrementProgress = () => ({
   unplanned: new Set<string>(),
   answered: true,
 });
+
+/** state/threads: the page reloads a thread whose pending question has no card (1676). */
+export const useReloadEnvironmentThread = () => () => {};

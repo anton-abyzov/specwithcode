@@ -75,7 +75,7 @@ export const ComputerScreenshotTool = Tool.make("computer_screenshot", {
 const ComputerClickTool = action(
   "computer_click",
   "Click on computer",
-  `Computer use: click on the user's desktop. ${COORDINATES} Pass count 2 for a double click and button "right" for a context menu.`,
+  `Computer use: click on the user's desktop. ${COORDINATES} Pass count 2 for a double click and button "right" for a context menu. Ask the user with ask_user before a click that deletes, shuts down or closes a cloud project, account, billing account, domain or OAuth app.`,
   ComputerToolClickInput,
   true,
 );

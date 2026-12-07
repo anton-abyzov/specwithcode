@@ -37,7 +37,7 @@ const personalCopy = (options: {
 }): Project =>
   ({
     id: SELF_SEAT,
-    title: "Percy",
+    title: "Persi",
     deletedAt: null,
     workspaceSettings: {
       kind: "personal",

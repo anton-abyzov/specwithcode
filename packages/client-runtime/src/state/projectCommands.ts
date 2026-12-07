@@ -25,10 +25,12 @@ import {
   type ChangeProjectFolderInput,
   type CreateProjectInput,
   type DeleteProjectInput,
+  type DetachProjectFolderInput,
   type UpdateProjectInput,
   changeProjectFolder,
   createProject,
   deleteProject,
+  detachProjectFolder,
   updateProject,
 } from "../operations/commands.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
@@ -37,6 +39,7 @@ export type {
   ChangeProjectFolderInput,
   CreateProjectInput,
   DeleteProjectInput,
+  DetachProjectFolderInput,
   UpdateProjectInput,
 } from "../operations/commands.ts";
 
@@ -147,6 +150,12 @@ export function createProjectEnvironmentAtoms<R, E>(
     changeFolder: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:project:change-folder",
       execute: (input: ChangeProjectFolderInput) => changeProjectFolder(input),
+      scheduler: projectScheduler,
+      concurrency: projectConcurrency,
+    }),
+    detachFolder: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:project:detach-folder",
+      execute: (input: DetachProjectFolderInput) => detachProjectFolder(input),
       scheduler: projectScheduler,
       concurrency: projectConcurrency,
     }),

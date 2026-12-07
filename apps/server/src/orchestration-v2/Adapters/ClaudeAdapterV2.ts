@@ -8,6 +8,7 @@ import { stringifyJson } from "../../json.ts";
 import { sha256 } from "../../nodeCrypto.ts";
 import { makeProjectContextHooks } from "../../project/ProjectContextHooks.ts";
 import { makeSubagentLaunchHooks } from "./ClaudeSubagentLaunchHook.ts";
+import { CLAUDE_SHELL_TOOLS, makeNoShellHooks } from "./ClaudeNoShellHook.ts";
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
 import { outageProgress } from "../SubagentSettlement.ts";
 import {
@@ -450,6 +451,14 @@ const CLAUDE_CODE_PRESET_TOOLS = {
   type: "preset",
   preset: "claude_code",
 } satisfies NonNullable<ClaudeQueryOptions["tools"]>;
+
+/** Appends the narrow-conversation hooks (1687 AC-05) when the policy carries `noShell`. */
+function withNoShellHooks(
+  noShell: { readonly writableRoot: string } | undefined,
+  hooks: NonNullable<ClaudeQueryOptions["hooks"]>,
+): NonNullable<ClaudeQueryOptions["hooks"]> {
+  return noShell === undefined ? hooks : makeNoShellHooks(noShell.writableRoot).install(hooks);
+}
 
 export type ClaudeAgentSdkQueryToolList = ReadonlyArray<string>;
 export interface ClaudeAgentSdkQueryPresetTools {
@@ -1233,6 +1242,13 @@ export function makeClaudeQueryOptions(input: {
    * threads keep "1h".
    */
   readonly promptCacheTtl?: Exclude<ClaudePromptCacheTtl, "off">;
+  /**
+   * The session runs with the narrow no-shell policy (1687 AC-05): project
+   * and local settings stay unloaded and only explicitly passed MCP servers
+   * connect, so a written `.claude/settings.local.json` or `.mcp.json` cannot
+   * hand a later session hooks, commands or tools.
+   */
+  readonly noShell?: boolean | undefined;
 }): ClaudeAgentSdkQueryOptions {
   const compiledSelection = compileClaudeModelSelection(
     input.modelSelection,
@@ -1328,7 +1344,8 @@ export function makeClaudeQueryOptions(input: {
     includePartialMessages: true,
     // A predicted next prompt after each reply, nearly free on the parent's cache.
     ...(input.promptSuggestions === true ? { promptSuggestions: true } : {}),
-    settingSources: ["user", "project", "local"],
+    settingSources: input.noShell === true ? ["user"] : ["user", "project", "local"],
+    ...(input.noShell === true ? { strictMcpConfig: true } : {}),
     ...(compiledSelection.effort === undefined
       ? {}
       : {
@@ -1539,6 +1556,8 @@ function textFromClaudeContent(content: SDKAssistantMessage["message"]["content"
 // `active_goal` event is remote-only): synthetic command output names the
 // goal, and each unmet evaluator check returns as Stop hook feedback.
 const CLAUDE_GOAL_SET_PREFIX = "Goal set: ";
+/** Longest evaluator reason kept on the goal; the rest is dropped with an ellipsis. */
+const CLAUDE_GOAL_REASON_MAX = 500;
 const CLAUDE_GOAL_ACTIVE = /^Goal active: ([\s\S]+?) \((?:not yet evaluated|(\d+) turns?)\)/u;
 
 /**
@@ -1583,11 +1602,15 @@ function nextClaudeGoal(
       ? content
       : content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
   if (!text.startsWith(prefix)) return undefined;
+  const reason = text.slice(prefix.length).trim();
   return {
     ...current,
     status: "active",
     checks: (current.checks ?? 0) + 1,
-    lastCheck: text.slice(prefix.length).trim(),
+    lastCheck:
+      reason.length > CLAUDE_GOAL_REASON_MAX
+        ? `${reason.slice(0, CLAUDE_GOAL_REASON_MAX - 1).trimEnd()}…`
+        : reason,
   };
 }
 
@@ -2083,6 +2106,7 @@ export interface ClaudeRuntimeQueryPolicy {
   readonly permissionMode: PermissionMode;
   readonly tools?: ClaudeAgentSdkQueryTools;
   readonly allowedTools?: ReadonlyArray<string>;
+  readonly disallowedTools?: ReadonlyArray<string>;
   readonly allowDangerouslySkipPermissions?: true;
   readonly installPermissionCallback: boolean;
 }
@@ -2091,6 +2115,11 @@ export function claudeRuntimeQueryPolicyForRuntimePolicy(
   runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
 ): ClaudeRuntimeQueryPolicy {
   const permissionMode = permissionModeForClaudeRuntimePolicy(runtimePolicy);
+  // A narrow assistant conversation has no shell (1687 AC-05). The preset
+  // tool list stays (an explicit list would drop ToolSearch and the
+  // connectors); `disallowedTools` removes the shell tools from the session,
+  // and the no-shell hooks hold as the backstop in every permission mode.
+  const noShellDisallowed = runtimePolicy.noShell === undefined ? undefined : CLAUDE_SHELL_TOOLS;
   const readOnlyTools =
     sandboxPolicyKindForClaudeRuntimePolicy(runtimePolicy) === "readOnly"
       ? CLAUDE_READ_ONLY_ALLOWED_TOOLS
@@ -2112,6 +2141,7 @@ export function claudeRuntimeQueryPolicyForRuntimePolicy(
       permissionMode,
       ...(readOnlyTools === undefined ? {} : { tools: readOnlyTools }),
       ...(allowedTools === undefined ? {} : { allowedTools }),
+      ...(noShellDisallowed === undefined ? {} : { disallowedTools: noShellDisallowed }),
       installPermissionCallback,
     };
   }
@@ -2120,6 +2150,7 @@ export function claudeRuntimeQueryPolicyForRuntimePolicy(
     permissionMode,
     ...(readOnlyTools === undefined ? {} : { tools: readOnlyTools }),
     ...(allowedTools === undefined ? {} : { allowedTools }),
+    ...(noShellDisallowed === undefined ? {} : { disallowedTools: noShellDisallowed }),
     ...(permissionMode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
     installPermissionCallback,
   };
@@ -2141,6 +2172,7 @@ function claudeRuntimeQueryPolicyKey(policy: ClaudeRuntimeQueryPolicy): string {
     permissionMode: policy.permissionMode,
     tools: policy.tools,
     allowedTools: policy.allowedTools,
+    disallowedTools: policy.disallowedTools,
     allowDangerouslySkipPermissions: policy.allowDangerouslySkipPermissions,
     installPermissionCallback: policy.installPermissionCallback,
   });
@@ -8932,6 +8964,9 @@ export function makeClaudeAdapterV2(
               turnInput.runtimePolicy.manualWorktreesBlocked,
             ),
             tools: queryPolicy.tools ?? CLAUDE_CODE_PRESET_TOOLS,
+            ...(queryPolicy.disallowedTools === undefined
+              ? {}
+              : { disallowedTools: queryPolicy.disallowedTools }),
             ...mcpOverrides,
             permissionMode: queryPolicy.permissionMode,
             ...(queryPolicy.allowDangerouslySkipPermissions === undefined
@@ -8946,6 +8981,7 @@ export function makeClaudeAdapterV2(
             claudeAdvisor: sessionAdvisor.outcome,
             advisorGuidance: turnInput.runtimePolicy.advisorGuidance,
             promptCacheTtl,
+            noShell: turnInput.runtimePolicy.noShell !== undefined,
           });
           const querySession = yield* queryRunner
             .open({
@@ -8955,16 +8991,19 @@ export function makeClaudeAdapterV2(
               onOutputEnd: forms.outputEnded,
               options: {
                 ...queryOptions,
-                hooks: subagentLaunchHooks(
-                  turnInput.threadId,
-                  projectContextHooks.hooks(nativeThreadId, queryOptions.hooks),
-                  // The run a launch belongs to, for the per-run subagent cap.
-                  () => {
-                    const turn = Effect.runSync(Ref.get(activeTurn));
-                    return turn?.input.threadId === turnInput.threadId
-                      ? turn.input.runId
-                      : undefined;
-                  },
+                hooks: withNoShellHooks(
+                  turnInput.runtimePolicy.noShell,
+                  subagentLaunchHooks(
+                    turnInput.threadId,
+                    projectContextHooks.hooks(nativeThreadId, queryOptions.hooks),
+                    // The run a launch belongs to, for the per-run subagent cap.
+                    () => {
+                      const turn = Effect.runSync(Ref.get(activeTurn));
+                      return turn?.input.threadId === turnInput.threadId
+                        ? turn.input.runId
+                        : undefined;
+                    },
+                  ),
                 ),
               },
             })

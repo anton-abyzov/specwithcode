@@ -11,8 +11,6 @@ import { isRestoredStart } from "../../lib/lastSessionLocation";
 import { type ThreadId } from "@specweave-studio/contracts";
 import { useSettingsProjectGroups } from "../settings/useSettingsProjectGroups";
 import {
-  derivePhysicalProjectKey,
-  deriveLogicalProjectKey,
   deriveUnlinkedProjectKey,
   LOGICAL_PROJECT_KEY_PREFIX,
   selectProjectGroupingSettings,
@@ -33,17 +31,13 @@ import {
   useUpdateClientSettings,
 } from "../../hooks/useSettings";
 import {
-  checkoutAnsweredMissing,
   checkoutKeyEnvironmentId,
   checkoutUnavailableReason,
-  chooseCoordinatorView,
   coordinatorMachineKey,
-  heldCheckoutKey,
   type CheckoutUnavailableReason,
   type HeldCheckout,
   orchestratorCopies,
-  pageMachineKey,
-  unloadedMachineRef,
+  resolveProjectPageCheckout,
   unloadedMachineRefs,
   UNCONFIRMED_COORDINATOR_PROBLEM,
   unconfirmedCoordinatorProblem,
@@ -60,30 +54,7 @@ import type { WhiteboardRequest } from "../office/whiteboard/quickWhiteboard";
 import { KeptProjectPages } from "./KeptProjectPages";
 import { MoveDialogHold } from "../../studio/moveDialogHold";
 import { useRetiredMachineRecords } from "../settings/useReplacedMachineRecords";
-
-export function findProjectGroup<
-  G extends {
-    projectKey: string;
-    memberProjects: ReadonlyArray<Parameters<typeof derivePhysicalProjectKey>[0]>;
-  },
->(groups: ReadonlyArray<G>, projectKey: string): G | undefined {
-  return (
-    groups.find((g) => g.projectKey === projectKey) ??
-    groups.find((g) => g.memberProjects.some((m) => derivePhysicalProjectKey(m) === projectKey)) ??
-    groups
-      .filter((g) =>
-        g.memberProjects.some(
-          (m) =>
-            "repositoryIdentity" in m &&
-            deriveLogicalProjectKey({
-              ...m,
-              workspaceSettings: undefined,
-            } as EnvironmentProject) === projectKey,
-        ),
-      )
-      .filter((_g, _index, matches) => matches.length === 1)[0]
-  );
-}
+import { findProjectGroup } from "../../studio/findProjectGroup";
 
 type LinkedOfferMember = Parameters<typeof deriveUnlinkedProjectKey>[0];
 type GroupingSettings = Parameters<typeof deriveUnlinkedProjectKey>[1];
@@ -226,43 +197,33 @@ export function ProjectWorkspace({
   const savedChoice: string | undefined = savedMachines[projectKey];
   const savedEnvironmentId = savedChoice ? checkoutKeyEnvironmentId(savedChoice) : null;
   const savedProjectsLive = useEnvironmentShellLive(savedEnvironmentId);
-  // A checkout its machine answers it does not have is dropped (checkoutAnsweredMissing).
-  const answeredMissing = (key: string | null | undefined, projectsLive: boolean) =>
-    checkoutAnsweredMissing({ key, projects, environments, unreachable, projectsLive });
-  const routeCheckout = answeredMissing(checkoutKey, checkoutProjectsLive) ? null : checkoutKey;
-  // A saved choice whose machine still has a copy here is honored by that copy.
-  const savedChoiceGone =
-    answeredMissing(savedChoice, savedProjectsLive) &&
-    !members.some((candidate) => candidate.environmentId === savedEnvironmentId);
-  const lastChoice = savedChoiceGone ? undefined : savedChoice;
+  // An open move dialog keeps its checkout on screen until it closes (see heldCheckoutKey).
+  const [held, setHeld] = useState<HeldCheckout | null>(null);
+  // The linked Persi opens on this window's own seat, so a new chat starts on the
+  // machine the person sits at (1448 AC-20); other machines' chats are in its one list.
+  const ownAssistantSeat = ownSeatOfLinkedAssistant(members, primaryEnvironmentId);
+  // Which checkout is on screen, by the rules thread.nextNeedsYou also reads it with.
+  const { savedChoiceGone, view, unknownRef } = resolveProjectPageCheckout({
+    projectKey,
+    members,
+    checkoutKey,
+    savedChoice,
+    projects,
+    environments,
+    unreachable,
+    checkoutProjectsLive,
+    savedProjectsLive,
+    primaryEnvironmentId,
+    ownSeat: ownAssistantSeat,
+    held,
+  });
   useEffect(() => {
     if (!savedChoiceGone || !machinesLoaded) return;
     const kept = Object.entries(savedMachines).filter(([key]) => key !== projectKey);
     void updateClientSettings({ projectCoordinatorMachines: Object.fromEntries(kept) });
   }, [machinesLoaded, projectKey, savedChoiceGone, savedMachines, updateClientSettings]);
-  // An open move dialog keeps its checkout on screen until it closes (see heldCheckoutKey).
-  const [held, setHeld] = useState<HeldCheckout | null>(null);
-  // The linked Percy opens on this window's own seat, so a new chat starts on the
-  // machine the person sits at (1448 AC-20); other machines' chats are in its one list.
-  const ownAssistantSeat = ownSeatOfLinkedAssistant(members, primaryEnvironmentId);
-  const view = chooseCoordinatorView({
-    members,
-    checkoutKey: routeCheckout ?? heldCheckoutKey(held, projectKey, members),
-    lastViewed: ownAssistantSeat ? coordinatorMachineKey(ownAssistantSeat) : lastChoice,
-    primaryEnvironmentId,
-    unreachable,
-  });
   const { member, missing: savedMachineMissing, problem: ownershipProblem } = view;
-  // A linked machine this device never synced has nothing to show: say so, never a stand-in.
-  // The own Percy seat is loaded, so a saved choice of an unreachable machine never wins over it.
-  const unknownRef = unloadedMachineRef(
-    members,
-    pageMachineKey({
-      routeCheckout,
-      ownSeatKey: ownAssistantSeat ? coordinatorMachineKey(ownAssistantSeat) : null,
-      lastChoice,
-    }),
-  );
+
   const nickname = useMachineNicknames();
   const checkoutName = (checkout: EnvironmentProject & { environmentLabel?: string | null }) =>
     nickname(checkout.environmentId, checkout.environmentLabel);
@@ -472,7 +433,7 @@ export function ProjectWorkspace({
                   >
                     {/* A full folder path wraps inside the button instead of widening the page. */}
                     <span className="min-w-0 wrap-anywhere">
-                      Use {checkoutName(checkout)} · {checkout.workspaceRoot}
+                      Use {checkoutName(checkout)} · {checkout.workspaceRoot ?? "No folder"}
                     </span>
                   </Button>
                 ))

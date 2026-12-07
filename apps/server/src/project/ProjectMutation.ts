@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import type { ProjectFolderService } from "./ProjectFolderChange.ts";
+import { namesFolderlessProject } from "./ProjectRuntimeRoot.ts";
 import { ProjectFolderChangeError, type ProjectService } from "./ProjectService.ts";
 
 type ProjectMutations = Pick<
@@ -11,6 +12,8 @@ type ProjectMutations = Pick<
 > & {
   /** Absent where the folder service cannot run, such as the offline CLI. */
   readonly changeFolder?: ProjectFolderService["Service"]["change"];
+  /** Absent with `changeFolder`. */
+  readonly detachFolder?: ProjectFolderService["Service"]["detach"];
 };
 
 /** The same folder, ignoring surrounding spaces and trailing separators. */
@@ -49,8 +52,8 @@ export const projectMutationOperation = Effect.fn("projectMutationOperation")(fu
       });
 
     case "project.update": {
-      // Which list a project sits in, how loudly it alerts and which files a copy
-      // treats as secrets are the person's choices; a temporary agent token cannot
+      // Which list a project sits in, how loudly it alerts, which files a copy treats
+      // as secrets and whether the personal assistant reaches it are the person's choices; a temporary agent token cannot
       // change them.
       const workspaceSettings =
         temporarySessionId === undefined || mutation.workspaceSettings === undefined
@@ -59,6 +62,9 @@ export const projectMutationOperation = Effect.fn("projectMutationOperation")(fu
               origin: _origin,
               notifications: _notifications,
               secretFiles: _secretFiles,
+              assistantAccess: _assistantAccess,
+              sharedOrWork: _sharedOrWork,
+              narrowConversations: _narrowConversations,
               ...rest
             }) => rest)(mutation.workspaceSettings);
       // Moving the folder keeps threads in place, confirms a different repository or
@@ -69,7 +75,10 @@ export const projectMutationOperation = Effect.fn("projectMutationOperation")(fu
         const current = yield* projects.getById(mutation.projectId);
         if (
           Option.isSome(current) &&
-          !sameRoot(current.value.workspaceRoot, mutation.workspaceRoot)
+          (current.value.workspaceRoot === null
+            ? // An older client echoes the folder it was sent for a project with none.
+              !namesFolderlessProject(mutation.workspaceRoot, mutation.projectId)
+            : !sameRoot(current.value.workspaceRoot, mutation.workspaceRoot))
         )
           return yield* new ProjectFolderChangeError({
             projectId: mutation.projectId,
@@ -125,6 +134,19 @@ export const projectMutationOperation = Effect.fn("projectMutationOperation")(fu
           : { confirmPlanningImpact: mutation.confirmPlanningImpact }),
       });
       return changed.project;
+    }
+
+    case "project.folder.detach": {
+      if (projects.detachFolder === undefined)
+        return yield* new ProjectFolderChangeError({
+          projectId: mutation.projectId,
+          reason: "folder_missing",
+          detail: "Start SpecWithCode to detach a project's folder.",
+        });
+      return yield* projects.detachFolder({
+        commandId: mutation.commandId,
+        projectId: mutation.projectId,
+      });
     }
   }
 });

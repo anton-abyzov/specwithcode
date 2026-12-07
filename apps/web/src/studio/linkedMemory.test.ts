@@ -193,7 +193,7 @@ describe("linked memory sync", () => {
     expect(groups.map((group) => group.map((entry) => entry.projectId))).toEqual([
       ["kept", "joined"],
     ]);
-    // The pairs the window would ask the servers about hold no Percy seat either.
+    // The pairs the window would ask the servers about hold no Persi seat either.
     expect(
       drivenPairs(groups, "memory").flatMap((pair) => [pair.driver.projectId, pair.peer.projectId]),
     ).toEqual(["kept", "joined"]);

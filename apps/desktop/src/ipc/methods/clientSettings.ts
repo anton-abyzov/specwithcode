@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
+import * as QuickEntry from "../../quickEntry/QuickEntryWindow.ts";
 import * as DesktopSnapShot from "../../snapShot/DesktopSnapShot.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
@@ -31,11 +32,18 @@ export const setClientSettings = DesktopIpc.makeIpcMethod({
     const electronWindow = yield* ElectronWindow.ElectronWindow;
     yield* clientSettings.set(settings);
     yield* snapShot.configure(settings);
+    // Optional so the handler still runs where the pop-up is not part of the app.
+    const quickEntry = yield* Effect.serviceOption(QuickEntry.QuickEntry);
+    if (Option.isSome(quickEntry)) yield* quickEntry.value.configure(settings);
     // Each app window keeps its own copy of the settings, so a change made in
     // one window is handed to the others. The window that made the change
     // already has it.
     const encoded = yield* encodeClientSettings(settings);
-    for (const window of yield* electronWindow.appWindows) {
+    // The quick pop-up is not an app window, and keeps its own copy too.
+    const quickWindow = Option.isSome(quickEntry)
+      ? Option.toArray(yield* quickEntry.value.window)
+      : [];
+    for (const window of [...(yield* electronWindow.appWindows), ...quickWindow]) {
       yield* Effect.try(() => {
         if (window.isDestroyed() || window.webContents.id === event?.sender.id) return;
         window.webContents.send(IpcChannels.CLIENT_SETTINGS_CHANGED_CHANNEL, encoded);

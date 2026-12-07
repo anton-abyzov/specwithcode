@@ -353,6 +353,51 @@ describe("RPC scope middleware", () => {
   );
 });
 
+describe("Board move authorization", () => {
+  const group = WsRpcGroup.omit(
+    ...[...WsRpcGroup.requests.keys()].filter(
+      (
+        tag,
+      ): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof WS_METHODS.projectsBoardMove> =>
+        tag !== WS_METHODS.projectsBoardMove,
+    ),
+  );
+
+  it("requires filesystem:write on both server and client RPC tables", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.projectsBoardMove)).toBe(AuthFilesystemWriteScope);
+    expect(clientRpcRequiredScopes(WS_METHODS.projectsBoardMove, undefined)).toEqual([
+      AuthFilesystemWriteScope,
+    ]);
+  });
+
+  it.effect("refuses board moves without filesystem:write before the handler runs", () =>
+    Effect.gen(function* () {
+      const handled: Array<string> = [];
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(WS_METHODS.projectsBoardMove, () =>
+              Effect.sync(() => handled.push("move")).pipe(Effect.andThen(Effect.never)),
+            ),
+            RpcAuthorization.layer([AuthFilesystemReadScope, AuthOrchestrationReadScope]),
+          ),
+        ),
+      );
+      expect(
+        yield* client[WS_METHODS.projectsBoardMove]({
+          projectId: ProjectId.make("project-1"),
+          incrementId: "0042-demo",
+          target: "paused",
+        } as never).pipe(Effect.flip),
+      ).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+        requiredPermission: AuthFilesystemWriteScope,
+      });
+      expect(handled).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+});
+
 describe("Delivered report authorization (1456)", () => {
   const group = WsRpcGroup.omit(
     ...[...WsRpcGroup.requests.keys()].filter(

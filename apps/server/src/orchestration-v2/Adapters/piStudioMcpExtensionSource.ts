@@ -12,6 +12,7 @@ import { studioOrchestrationInstructionsForRole } from "../../provider/StudioOrc
 import {
   STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS,
   STUDIO_DETAILED_RESPONSE_STYLE_INSTRUCTIONS,
+  STUDIO_CLOUD_RESOURCES_INSTRUCTIONS,
   STUDIO_HEADLESS_INSTRUCTIONS,
   STUDIO_MEDIA_INSTRUCTIONS,
 } from "../../provider/RuntimeInstructions.ts";
@@ -62,6 +63,7 @@ const ADVISOR_GUIDANCE_ENV = ${JSON.stringify(STUDIO_PI_ADVISOR_GUIDANCE_ENV)};
 const CONCISE_RESPONSE_STYLE = ${JSON.stringify(STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS)};
 const DETAILED_RESPONSE_STYLE = ${JSON.stringify(STUDIO_DETAILED_RESPONSE_STYLE_INSTRUCTIONS)};
 const HEADLESS_INSTRUCTIONS = ${JSON.stringify(STUDIO_HEADLESS_INSTRUCTIONS)};
+const CLOUD_RESOURCES_INSTRUCTIONS = ${JSON.stringify(STUDIO_CLOUD_RESOURCES_INSTRUCTIONS)};
 const MEDIA_INSTRUCTIONS = ${JSON.stringify(STUDIO_MEDIA_INSTRUCTIONS)};
 const PROTOCOL = "2025-06-18";
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
@@ -313,7 +315,7 @@ export default async function studioMcpExtension(pi: ExtensionAPI) {
   const token = env(TOKEN_ENV);
   const hasStudioMcp = endpoint !== undefined && token !== undefined;
 
-  // Deliver the response style, media and headless rules (always) and orchestration guidance (with the
+  // Deliver the response style, media, headless and cloud-resource rules (always) and orchestration guidance (with the
   // SpecWithCode MCP server) through pi's real system-prompt channel. Wrapping the
   // first user message instead would stop it from starting with "/" and
   // silently break slash-command expansion.
@@ -323,6 +325,7 @@ export default async function studioMcpExtension(pi: ExtensionAPI) {
       responseStyleInstructions(),
       MEDIA_INSTRUCTIONS,
       HEADLESS_INSTRUCTIONS,
+      CLOUD_RESOURCES_INSTRUCTIONS,
       ...(hasStudioMcp
         ? [
             env(COORDINATOR_ENV) === "1" ? COORDINATOR_ORCHESTRATION_INSTRUCTIONS : ORCHESTRATION_INSTRUCTIONS,

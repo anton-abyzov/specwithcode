@@ -48,6 +48,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
+import { projectBoardLeaseKey, withWorkspaceLease } from "../workspace/workspaceLease.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
@@ -651,7 +652,9 @@ export const layer: Layer.Layer<
             Effect.map(Option.getOrUndefined),
             Effect.orElseSucceed(() => undefined),
           );
-          if (project === undefined) return undefined;
+          // A worktree of a project with no folder has no repository to come back from.
+          if (project === undefined || project.workspaceRoot === null) return undefined;
+          const workspaceRoot = project.workspaceRoot;
           recreateAttempted = true;
           yield* Effect.logWarning("provider turn start recreating missing worktree", {
             threadId: projection.thread.id,
@@ -662,7 +665,7 @@ export const layer: Layer.Layer<
             threadId: projection.thread.id,
             worktreePath,
             branch,
-            workspaceRoot: project.workspaceRoot,
+            workspaceRoot,
           }).pipe(Effect.provide(worktreeRestoreContext));
         });
         // The cleanup sweep removes a folder under the lease on its resolved and
@@ -737,6 +740,19 @@ export const layer: Layer.Layer<
         thread: projection.thread,
         modelSelection: run.modelSelection,
       });
+      // Synchronize with any in-flight board move on this project or checkout
+      // before opening the provider session or reading SpecWeave state. Because
+      // this run is already persisted as `starting` in SQLite, any board move
+      // acquiring the lease afterwards will observe the active run and reject.
+      const turnCwd = resolvedRuntimePolicy.cwd?.trim();
+      yield* withWorkspaceLease(
+        projectBoardLeaseKey(projection.thread.projectId),
+        turnCwd
+          ? withWorktreeFolderLease(turnCwd, Effect.void).pipe(
+              Effect.provide(worktreeRestoreContext),
+            )
+          : Effect.void,
+      );
       const existingSessionProjection = projection.providerSessions.find(
         (candidate) => candidate.id === providerSessionId,
       );

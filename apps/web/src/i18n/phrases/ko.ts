@@ -1,4 +1,5 @@
 import type { PhraseCatalog } from "../phrases";
+import { settingsAreasKo } from "./settingsAreas/ko";
 import { syncKo } from "./sync/ko";
 import { handoffKo } from "./handoff/ko";
 import { iphoneKo } from "./iphone/ko";
@@ -16,9 +17,12 @@ import { mcpSignInKo } from "./mcpSignIn/ko";
 import { deviceStepsKo } from "./deviceSteps/ko";
 import { previewUnreachableKo } from "./previewUnreachable/ko";
 import { guidedAddKo } from "./guidedAdd/ko";
+import { starNoticeKo } from "./starNotice/ko";
+import { featureLoadKo } from "./featureLoad/ko";
 
 /** Korean Settings titles and labels. "스레드" for thread, as in the message catalog. */
 export const ko: PhraseCatalog = {
+  ...settingsAreasKo,
   ...syncKo,
   ...skillInstallScopeKo,
   ...accountConnectorsKo,
@@ -26,6 +30,8 @@ export const ko: PhraseCatalog = {
   ...deviceStepsKo,
   ...previewUnreachableKo,
   ...guidedAddKo,
+  ...starNoticeKo,
+  ...featureLoadKo,
   ...handoffKo,
   ...iphoneKo,
   ...machineLabelsKo,
@@ -40,7 +46,6 @@ export const ko: PhraseCatalog = {
   "Accent color": "강조 색상",
   Account: "계정",
   "Account name": "계정 이름",
-  "Accounts & integrations": "계정 및 연동",
   Actions: "작업",
   "Add a device with a code": "코드로 기기 추가",
   "Add this project on another machine. Every machine runs its own coordinator.":
@@ -119,7 +124,6 @@ export const ko: PhraseCatalog = {
   "Claude in Chrome (optional)": "Chrome의 Claude(선택 사항)",
   "Claude workflow mode": "Claude 워크플로 모드",
   "Claude workflows": "Claude 워크플로",
-  "Code & machines": "코드 및 컴퓨터",
   "Code font": "코드 글꼴",
   "Codex runtime": "Codex 런타임",
   "Collapse composer on scroll": "스크롤 시 입력창 접기",
@@ -474,8 +478,6 @@ export const ko: PhraseCatalog = {
   "Include text and controls when the app makes them available.":
     "앱이 제공하는 경우 텍스트와 컨트롤을 포함합니다.",
   "Install and manage Antigravity.": "Antigravity를 설치하고 관리합니다.",
-  "Install or update the official registry agent on this environment. Your provider settings and sign-in are kept.":
-    "이 환경에 공식 레지스트리 에이전트를 설치하거나 업데이트합니다. 제공업체 설정과 로그인은 유지됩니다.",
   "Keep branch and worktree controls below the composer after a thread starts.":
     "스레드가 시작된 후에도 입력창 아래에 브랜치와 워크트리 컨트롤을 유지합니다.",
   "Keep every chat's raw event log (replay detail) this many days. Older activity folds into the chat itself: messages, steps, titles and pull request links stay readable. Chats linked to another machine or still working are never folded. 7 days by default.":
@@ -572,8 +574,8 @@ export const ko: PhraseCatalog = {
   "Set whether the diff panel ignores whitespace-only edits by default.":
     "diff 패널에서 공백만 바뀐 수정을 기본적으로 무시할지 설정합니다.",
   "Shared Codex config, sessions, and state.": "공유되는 Codex 구성, 세션, 상태입니다.",
-  "Show Percy, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
-    "개인 비서 Percy를 사이드바와 명령 팔레트에 표시합니다. 끄면 채팅을 삭제하지 않고 숨깁니다.",
+  "Show Persi, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
+    "개인 비서 Persi를 사이드바와 명령 팔레트에 표시합니다. 끄면 채팅을 삭제하지 않고 숨깁니다.",
   "Show a gentle cue on the captured window.": "캡처한 창에 은은한 신호를 표시합니다.",
   "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.":
     "이 앱에 포커스가 있을 때 다른 스레드가 끝나거나, 실패하거나, 입력이나 승인이 필요하면 토스트를 표시합니다.",
@@ -710,8 +712,8 @@ export const ko: PhraseCatalog = {
   Unavailable: "사용할 수 없음",
   "Waiting for the server to report installation and authentication details.":
     "서버가 설치 및 인증 정보를 보고하기를 기다리는 중입니다.",
-  "Cursor is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
-    "이 컴퓨터에서 Cursor가 꺼져 있어 계정 모델을 찾지 않습니다. 켜고 설정을 마치면 사용 가능한 모델을 확인할 수 있습니다.",
+  "Grok Build (Cursor account) is turned off on this machine, so account model discovery is not running. Enable it and complete setup to check available models.":
+    "이 컴퓨터에서 Grok Build (Cursor account)가 꺼져 있어 계정 모델을 찾지 않습니다. 켜고 설정을 마치면 사용 가능한 모델을 확인할 수 있습니다.",
   "{reach}: favorites, visibility and order. These preferences follow the provider instance ID, including matching default slots on other machines.":
     "{reach}: 즐겨찾기, 표시 여부, 순서. 이 설정은 제공업체 인스턴스 ID를 따르며, 다른 컴퓨터의 일치하는 기본 슬롯에도 적용됩니다.",
   "{name} cleared because the server address changed. Enter it again to use it there.":
@@ -1005,8 +1007,15 @@ export const ko: PhraseCatalog = {
   "Add an account or configure a provider on {environmentLabel}.":
     "{environmentLabel}에 계정을 추가하거나 제공업체를 구성하세요.",
   "Built-in providers": "기본 제공 제공업체",
-  "Grok runs the grok CLI already on {environmentLabel}. No CLI there? Add Grok Build below instead; it installs Grok as its own registry agent.":
-    "Grok은 {environmentLabel}에 이미 있는 grok CLI를 실행합니다. CLI가 없나요? 아래에서 Grok Build를 추가하세요. Grok을 별도의 레지스트리 에이전트로 설치합니다.",
+  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
+    "Grok Build CLI는 {environmentLabel}에 이미 있는 grok CLI를 실행합니다. CLI가 없나요? 아래에서 레지스트리 에이전트 Grok Build를 추가하세요. 자체 사본을 설치합니다.",
+  "How to connect": "연결 방법",
+  "Grok Build CLI": "Grok Build CLI",
+  "Cursor account (SDK)": "Cursor 계정 (SDK)",
+  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
+    "이 컴퓨터에서 grok 명령을 실행합니다. 자체 로그인이나 xAI API 키를 사용합니다.",
+  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
+    "Cursor 요금제나 Cursor API 키용입니다. Cursor SDK를 사용하므로 CLI가 필요 없습니다.",
   "Enter an official registry ID and any local executable or auth override.":
     "공식 레지스트리 ID와 필요한 경우 로컬 실행 파일 또는 인증 재정의를 입력하세요.",
   "Search registry": "레지스트리 검색",
@@ -1058,8 +1067,8 @@ export const ko: PhraseCatalog = {
   "Add project conventions, goals, and verification rules.":
     "프로젝트 규칙, 목표, 검증 규칙을 추가하세요.",
   "Add your working preferences and shared rules.": "작업 선호 사항과 공통 규칙을 추가하세요.",
-  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Cursor, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
-    "SpecWithCode는 이 지침 뒤에 자체 규칙(응답 스타일, 안전, 오케스트레이션)을 추가하며, 이 텍스트를 편집하거나 지워도 그 규칙은 제거되지 않습니다. 네이티브 프로젝트 지침도 계속 포함됩니다. 이 지침은 Claude Code, Codex, Cursor, OpenCode, ACP 에이전트의 모든 코디네이터와 워커, 그리고 Claude 워크플로 워커에 전달됩니다. 새 세션과 재개된 턴은 저장된 규칙을 사용하고, 실행 중인 워커는 시작 컨텍스트를 유지합니다.",
+  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Grok Build, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
+    "SpecWithCode는 이 지침 뒤에 자체 규칙(응답 스타일, 안전, 오케스트레이션)을 추가하며, 이 텍스트를 편집하거나 지워도 그 규칙은 제거되지 않습니다. 네이티브 프로젝트 지침도 계속 포함됩니다. 이 지침은 Claude Code, Codex, Grok Build, OpenCode, ACP 에이전트의 모든 코디네이터와 워커, 그리고 Claude 워크플로 워커에 전달됩니다. 새 세션과 재개된 턴은 저장된 규칙을 사용하고, 실행 중인 워커는 시작 컨텍스트를 유지합니다.",
   "Effective instructions preview": "적용되는 지침 미리보기",
   "Global instructions": "전역 지침",
   "Global instructions + project additions": "전역 지침 + 프로젝트 추가 지침",
@@ -1098,8 +1107,8 @@ export const ko: PhraseCatalog = {
   "You are on {b}. This sets up Chrome on {b2}, a different computer; its pairing code does not work in Chrome here.":
     "지금은 {b}에 있습니다. 여기서는 다른 컴퓨터인 {b2}의 Chrome을 설정합니다. 그 페어링 코드는 이곳의 Chrome에서 작동하지 않습니다.",
   "Set up Chrome on {thisComputer}": "{thisComputer}에서 Chrome 설정",
-  "Every chat, project thread and Percy on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
-    "{machine}의 모든 채팅, 프로젝트 스레드, Percy는 제공업체와 관계없이 페어링된 Chrome 프로필을 동시에 사용합니다. 각각 파란색 SpecWithCode 탭 그룹 안의 자기 탭에서 작업합니다. 여기서 해당 컴퓨터를 허용하면 연결된 다른 컴퓨터의 스레드도 사용할 수 있습니다.",
+  "Every chat, project thread and Persi on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
+    "{machine}의 모든 채팅, 프로젝트 스레드, Persi는 제공업체와 관계없이 페어링된 Chrome 프로필을 동시에 사용합니다. 각각 파란색 SpecWithCode 탭 그룹 안의 자기 탭에서 작업합니다. 여기서 해당 컴퓨터를 허용하면 연결된 다른 컴퓨터의 스레드도 사용할 수 있습니다.",
   "Test connection": "연결 테스트",
   Reconnect: "다시 연결",
   "This device can view {machine}'s Chrome but not pair or test it.":
@@ -1644,9 +1653,6 @@ export const ko: PhraseCatalog = {
   "The SpecWithCode service this app is connected to (version {serverVersion}) is older than Google account support. Update that service to use it.":
     "이 앱이 연결된 SpecWithCode 서비스(버전 {serverVersion})는 Google 계정 지원 이전 버전입니다. 사용하려면 해당 서비스를 업데이트하세요.",
   "Your own OAuth client": "자체 OAuth 클라이언트",
-  "{value}In Google Cloud Console, enable the Gmail, Google Calendar and Google Drive APIs, set up the consent screen, then create credentials of type {span} and application type {span2}. Paste its ID and secret here.":
-    "{value}Google Cloud Console에서 Gmail, Google Calendar, Google Drive API를 사용 설정하고 동의 화면을 설정한 뒤, 유형이 {span}이고 애플리케이션 유형이 {span2}인 사용자 인증 정보를 만드세요. 그 ID와 비밀번호를 여기에 붙여 넣으세요.",
-  "OAuth client ID": "OAuth 클라이언트 ID",
   "Desktop app": "데스크톱 앱",
   "Google OAuth client ID": "Google OAuth 클라이언트 ID",
   "Google OAuth client secret": "Google OAuth 클라이언트 비밀번호",
@@ -1658,12 +1664,8 @@ export const ko: PhraseCatalog = {
   "not connected": "연결 안 됨",
   "Label, such as Work or Personal": "레이블(예: 업무 또는 개인)",
   "Save label": "레이블 저장",
-  "Signed in as {span}. SpecWithCode can read {value}.":
-    "{span}(으)로 로그인됨. SpecWithCode가 {value}을(를) 읽을 수 있습니다.",
   "your account": "내 계정",
   "Connect your Google account": "Google 계정 연결",
-  "Pick what SpecWithCode may read. Gmail drafts lets your assistant save replies and send an exact copy only after you choose Send on its review card. The original draft stays in Gmail. Google asks you to confirm access in your browser.":
-    "SpecWithCode가 읽을 수 있는 항목을 고르세요. Gmail 초안을 사용하면 어시스턴트가 답장을 저장하고, 검토 카드에서 보내기를 선택한 후에만 똑같은 사본을 보냅니다. 원래 초안은 Gmail에 남습니다. Google이 브라우저에서 액세스를 확인하도록 요청합니다.",
   "Connect Google": "Google 연결",
   "Add another Google account": "다른 Google 계정 추가",
   "If Google says it has not verified SpecWithCode yet, choose Advanced, then Go to SpecWithCode.":
@@ -1675,21 +1677,13 @@ export const ko: PhraseCatalog = {
     "Google은 {redirectUri}(으)로 돌아옵니다. SpecWithCode가 다른 컴퓨터에서 실행 중이면 그 페이지가 열리지 않습니다. 브라우저에서 주소를 복사해 여기에 붙여 넣으세요.",
   "Address Google sent you to": "Google이 보낸 주소",
   "Finish sign-in": "로그인 마치기",
-  "Projects that may read each account": "각 계정을 읽을 수 있는 프로젝트",
-  "Projects that may read it": "읽을 수 있는 프로젝트",
-  "Let Percy and the projects you choose read your Gmail, Calendar and Drive, so Percy can brief you on your day, find a document or check who is coming to a meeting.":
-    "Percy와 선택한 프로젝트가 Gmail, Calendar, Drive를 읽도록 허용하면, Percy가 하루 일정을 브리핑하고, 문서를 찾고, 회의 참석자를 확인할 수 있습니다.",
-  "Agents in a project see only the services you turn on for it.":
-    "프로젝트의 에이전트는 그 프로젝트에 켠 서비스만 볼 수 있습니다.",
   "Agents use the default account unless asked for another, and may read every account turned on here.":
     "에이전트는 다른 계정을 요청받지 않는 한 기본 계정을 사용하며, 여기에서 켠 모든 계정을 읽을 수 있습니다.",
-  "Your personal assistant. It starts with access when you connect an account.":
-    "내 개인 어시스턴트입니다. 계정을 연결하면 바로 액세스할 수 있습니다.",
   "Hidden on this machine. You can still turn its access off here.":
     "이 컴퓨터에서 숨겨져 있습니다. 여기에서 액세스를 끌 수는 있습니다.",
   "Proactive briefing": "프로액티브 브리핑",
-  "No projects yet. Percy above can already use this account.":
-    "아직 프로젝트가 없습니다. 위의 Percy는 이미 이 계정을 사용할 수 있습니다.",
+  "No projects yet. Persi above can already use this account.":
+    "아직 프로젝트가 없습니다. 위의 Persi는 이미 이 계정을 사용할 수 있습니다.",
   "No projects yet. Add one to let its agents read this account.":
     "아직 프로젝트가 없습니다. 프로젝트를 추가하면 해당 에이전트가 이 계정을 읽을 수 있습니다.",
   "Enable {service} for all active projects": "모든 활성 프로젝트에 {service} 사용",
@@ -1697,10 +1691,8 @@ export const ko: PhraseCatalog = {
   "{service} for {title}": "{title}의 {service}",
   "Make {account} the default for {title}": "{account}을(를) {title}의 기본값으로 설정",
   "this account": "이 계정",
-  "Percy is opened from its own entry, not as a project":
-    "Percy는 프로젝트가 아니라 전용 항목에서 엽니다",
-  "Agents read. With Gmail drafts on they save reply drafts, and send one only when you choose Send for it on a reply card; they never change or delete anything. SpecWithCode talks Google from this machine, keeps the sign-in in a private file on this machine, and gives a project nothing until you turn it on below. Only Percy starts with access.":
-    "에이전트는 읽기만 합니다. Gmail 초안을 켜면 답장 초안을 저장하고, 답장 카드에서 보내기를 선택했을 때만 하나를 보냅니다. 아무것도 변경하거나 삭제하지 않습니다. SpecWithCode는 이 컴퓨터에서 Google과 통신하고, 로그인 정보를 이 컴퓨터의 비공개 파일에 보관하며, 아래에서 켜기 전까지 프로젝트에 아무것도 주지 않습니다. 처음부터 액세스 권한이 있는 것은 Percy뿐입니다.",
+  "Persi is opened from its own entry, not as a project":
+    "Persi는 프로젝트가 아니라 전용 항목에서 엽니다",
   "Enable for all active projects": "모든 활성 프로젝트에 사용",
   "Not now": "나중에",
   "{span} · {onCount} of {length} active": "{span} · 활성 {length}개 중 {onCount}개",
@@ -2250,8 +2242,8 @@ export const ko: PhraseCatalog = {
   "Reading connected execution environments.": "연결된 실행 환경을 읽는 중입니다.",
   "Refresh provider status": "제공업체 상태 새로 고침",
   "Refreshing providers": "제공업체를 새로 고치는 중",
-  "Configure agents on {environmentLabel}. Add Copilot, Grok, Gemini or another agent, complete setup, then choose its models in chat.":
-    "{environmentLabel}에서 에이전트를 구성하세요. Copilot, Grok, Gemini 또는 다른 에이전트를 추가하고 설정을 마친 다음 채팅에서 모델을 고르세요.",
+  "Configure agents on {environmentLabel}. Add Copilot, Grok Build, Gemini or another agent, complete setup, then choose its models in chat.":
+    "{environmentLabel}에서 에이전트를 구성하세요. Copilot, Grok Build, Gemini 또는 다른 에이전트를 추가하고 설정을 마친 다음 채팅에서 모델을 고르세요.",
   "This provider instance is no longer available on this device.":
     "이 제공업체 인스턴스는 이 기기에서 더 이상 사용할 수 없습니다.",
   "No providers configured.": "구성된 제공업체가 없습니다.",
@@ -3042,6 +3034,7 @@ export const ko: PhraseCatalog = {
   Access: "권한",
   "Show fewer notices": "알림 적게 보기",
   Notices: "알림",
+  "Nothing else needs you right now": "지금 확인이 필요한 다른 항목이 없습니다",
   "Show notice details": "알림 세부 정보 보기",
   "Notice details": "알림 세부 정보",
   "Dismiss notice": "알림 닫기",
@@ -3476,6 +3469,9 @@ export const ko: PhraseCatalog = {
   "Merge this conversation back into its source": "이 대화를 원래 대화로 다시 병합",
   "Stop {childNoun}": "{childNoun} 중지",
   "Agent replies in this project": "이 프로젝트의 에이전트 답장",
+  "Lead with the result in a few plain sentences": "결과부터 짧고 쉬운 문장으로 전달",
+  "Explain the steps behind the result": "결과에 이르는 단계를 설명",
+  "This project's checkouts use different styles": "이 프로젝트의 체크아웃마다 스타일이 다릅니다",
   "This connection cannot change project settings.":
     "이 연결로는 프로젝트 설정을 변경할 수 없습니다.",
   "Conversation shows": "대화에 표시",
@@ -3912,10 +3908,8 @@ export const ko: PhraseCatalog = {
     "여기서 확인한 다음 에이전트가 그 머신에서 작업하게 하세요.",
   "Open Machines": "머신 열기",
   "Agent device": "에이전트 기기",
-  Gmail: "Gmail",
   Calendar: "캘린더",
   Drive: "드라이브",
-  "Gmail drafts": "Gmail 임시보관함",
   "Keybinding for {command}": "{command} 단축키",
   "Actions for {command}": "{command} 작업",
   "No models reported yet. Refresh provider status after completing setup.":
@@ -3951,8 +3945,8 @@ export const ko: PhraseCatalog = {
   "Signed in": "로그인됨",
   "Not reported": "보고되지 않음",
   "Set up here": "여기에서 설정",
-  "Percy is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
-    "Percy는 켜 둔 모든 컴퓨터에서 동일합니다. 채팅은 시작한 컴퓨터에 남습니다.",
+  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
+    "Persi는 켜 둔 모든 컴퓨터에서 동일합니다. 채팅은 시작한 컴퓨터에 남습니다.",
   "This assistant lives on {name}.": "이 어시스턴트는 {name}에 있습니다.",
   "Open this machine's assistant": "이 컴퓨터의 어시스턴트 열기",
   "Optional. Reach this computer from your phone and other machines.":
@@ -4068,8 +4062,6 @@ export const ko: PhraseCatalog = {
     "업데이트는 {machine}에 실행 중인 작업이 없어질 때까지 최대 30분 기다립니다. 그래도 작업 중이면 {machine}은 다음 업데이트까지 현재 버전에 머뭅니다. 지금 업데이트는 여전히 바로 설치합니다.",
   "An update waits for {machine} to have no running work. A Mac keeps waiting as long as that takes; a Linux machine waits up to 30 minutes and, if still busy, stays on its version until the next update. Update now still installs right away.":
     "업데이트는 {machine}에 실행 중인 작업이 없어질 때까지 기다립니다. Mac은 필요한 만큼 기다리고, Linux 컴퓨터는 최대 30분 기다린 뒤 그래도 작업 중이면 다음 업데이트까지 현재 버전에 머뭅니다. 지금 업데이트는 여전히 바로 설치합니다.",
-  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > General.":
-    "{machine}에서 “다시 시작한 후 스레드 계속”이 꺼져 있으면 효과가 없습니다. 일시 중지된 턴이 이어지지 않으므로 업데이트는 작업이 끝날 때까지 기다립니다. 설정 > 일반에서 켜세요.",
   "{machine} is unreachable, so this setting cannot be changed now.":
     "{machine}에 연결할 수 없어 지금은 이 설정을 바꿀 수 없습니다.",
   "This connection cannot change settings on {machine}.":
@@ -4089,7 +4081,8 @@ export const ko: PhraseCatalog = {
     "{coordinatorLabel}에서 {machineLabel}에 연결하면 프로젝트 사본을 추가할 수 있습니다. 프로젝트의 컴퓨터 메뉴에서 ‘{addAction}’을 선택하세요. 새 채팅의 ‘{runOn}’에서 {machineLabel}을(를) 선택하세요.",
   "Signed in as {account}": "{account}(으)로 로그인됨",
   "Loading sign-in…": "로그인 불러오는 중…",
-  "One account for all your machines and your phone.": "모든 컴퓨터와 휴대폰을 하나의 계정으로.",
+  "New here? This also creates your account, one for all your machines and your phone.":
+    "처음이신가요? 여기서 계정도 만들어집니다. 모든 컴퓨터와 휴대폰에서 쓰는 하나의 계정입니다.",
   "On {hereLabel}, open Settings > Machines > Join one of your machines, pick {coordinatorLabel} and copy the line. On {coordinatorLabel}, open Settings > Machines > Add a machine, paste it, then choose Allow on {hereLabel}'s card.":
     "{hereLabel}에서 설정 > 머신 > ‘내 컴퓨터 중 하나에 연결’을 열고 {coordinatorLabel}을 선택한 뒤 줄을 복사하세요. {coordinatorLabel}에서 설정 > 머신 > ‘컴퓨터 추가’를 열어 줄을 붙여넣고 {hereLabel} 카드에서 ‘허용’을 선택하세요.",
   "Join one of your machines": "내 컴퓨터 중 하나에 연결",
@@ -4347,6 +4340,7 @@ export const ko: PhraseCatalog = {
   "Connect: checking…": "Connect: 확인 중…",
   "Connect: could not check": "Connect: 확인하지 못함",
   "Connect: linked as {account}": "Connect: {account}(으)로 연결됨",
+  "Connect: linked to another account": "Connect: 다른 계정에 연결됨",
   "Connect: not in this build": "Connect: 이 빌드에 없음",
   "Connect: not signed in": "Connect: 로그인 안 됨",
   "Connect: off by your team's rules": "Connect: 팀 규칙으로 꺼짐",
@@ -4535,10 +4529,10 @@ export const ko: PhraseCatalog = {
   "{machine} offline": "{machine} 오프라인",
   coordinator: "코디네이터",
   "Link them below to make one project.": "아래에서 연결하면 하나의 프로젝트가 됩니다.",
-  "{value}Messages go to Percy. {value2}": "{value}메시지는 Percy에게 전달됩니다. {value2}",
+  "{value}Messages go to Persi. {value2}": "{value}메시지는 Persi에게 전달됩니다. {value2}",
   "Show only topics that need you in {project}": "{project}에서 응답이 필요한 주제만 보기",
   "New topic in {title}": "{title}에서 새 주제",
-  Percy: "Percy",
+  Persi: "Persi",
   "Ask again": "다시 요청",
   "Asking macOS to install its developer tools, which carry Git. This is its log.":
     "macOS에 Git이 포함된 개발자 도구 설치를 요청하는 중입니다. 아래는 그 로그입니다.",
@@ -4685,8 +4679,8 @@ export const ko: PhraseCatalog = {
   "Nothing to choose on this machine yet.": "아직 이 컴퓨터에서 선택할 항목이 없습니다.",
   "Off: agents on {machine} can start work here, but cannot create, change, run or delete scheduled routines on this machine. Turn it on if {machine} should set up recurring work here.":
     "꺼짐: {machine}의 에이전트가 여기서 작업을 시작할 수 있지만 이 컴퓨터의 예약된 루틴을 만들거나 변경, 실행, 삭제할 수는 없습니다. {machine}이(가) 여기서 반복 작업을 설정해야 한다면 켜세요.",
-  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Revoke under Who can run work here in Settings > Machines.":
-    "이제 {coordinatorLabel}의 에이전트가 이 컴퓨터를 선택할 수 있습니다. 여기서 SpecWithCode를 열어 두세요. 이 컴퓨터가 잠자기 상태이거나 앱이 닫혀 있으면 그곳에 응답 없음으로 표시됩니다. 중지하려면 설정 > 머신의 '여기서 작업을 실행할 수 있는 사람'에서 취소를 선택하세요.",
+  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Stop under Who can run work here in Settings > Machines.":
+    "이제 {coordinatorLabel}의 에이전트가 이 컴퓨터를 선택할 수 있습니다. 여기서 SpecWithCode를 열어 두세요. 이 컴퓨터가 잠자기 상태이거나 앱이 닫혀 있으면 그곳에 응답 없음으로 표시됩니다. 중지하려면 설정 > 머신의 '여기서 작업을 실행할 수 있는 사람'에서 중지를 선택하세요.",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "켜짐: {machine}의 에이전트가 사용할 수 있는 프로젝트에서 이 컴퓨터의 예약된 루틴을 만들고 변경, 실행, 삭제할 수 있습니다. 여기서 작업은 시작하되 일정은 건드리지 않게 하려면 끄세요.",
   "Opening {label} through SpecWithCode Connect…":
@@ -5115,10 +5109,10 @@ export const ko: PhraseCatalog = {
     "이 스레드의 기능이 완성되면 다른 계열의 모델이 작업을 검토하게 합니다.",
   "Remove worktrees whose chats are resolved or archived and have been inactive for this many days. Branches and chat history are kept.":
     "채팅이 해결되었거나 보관되었고 이 일수 동안 비활성인 워크트리를 삭제합니다. 브랜치와 채팅 기록은 유지됩니다.",
-  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed. A chat that is still open loses its folder after 6 quiet hours; a chat that is running or waiting always keeps it. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
-    "풀 리퀘스트가 병합되고 커밋이 기본 브랜치에 포함되었거나, 병합 없이 닫혔고 모든 커밋이 푸시된 워크트리를 삭제합니다. 아직 열려 있는 채팅은 6시간 동안 활동이 없으면 폴더를 잃습니다. 실행 중이거나 대기 중인 채팅은 항상 폴더를 유지합니다. 브랜치는 남으므로 다시 연 채팅은 폴더를 되찾습니다. 에이전트가 채팅 없이 만든 깨끗하고 푸시된 워크트리도 풀 리퀘스트가 병합되거나 닫히고 하루 동안 유휴 상태이면 삭제합니다.",
-  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch.":
-    "해결되었거나 보관된 채팅 중 브랜치에 기본 브랜치 이후의 커밋이 없는 워크트리를 삭제합니다.",
+  "Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed, after 2 quiet days. A chat that is running or waiting always keeps its folder. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day.":
+    "풀 리퀘스트가 병합되고 커밋이 기본 브랜치에 포함되었거나, 병합 없이 닫혔고 모든 커밋이 푸시된 워크트리를 2일간 활동이 없으면 삭제합니다. 실행 중이거나 대기 중인 채팅은 항상 폴더를 유지합니다. 브랜치는 남으므로 다시 연 채팅은 폴더를 되찾습니다. 에이전트가 채팅 없이 만든 깨끗하고 푸시된 워크트리도 풀 리퀘스트가 병합되거나 닫히고 하루 동안 유휴 상태이면 삭제합니다.",
+  "Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch, after 2 quiet days.":
+    "해결되었거나 보관된 채팅 중 브랜치에 기본 브랜치 이후의 커밋이 없는 워크트리를 2일간 활동이 없으면 삭제합니다.",
   "What cleanup would remove": "정리로 삭제될 항목",
   "Chat worktrees and leftover downloads": "채팅 워크트리와 다운로드 잔여 파일",
   "Shows what the cleanup would remove and what it keeps, and why. The check asks the Git host about each finished folder, so it runs only when you press Check.":
@@ -5142,8 +5136,8 @@ export const ko: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "이 연결로는 이 컴퓨터의 저장 공간을 변경할 수 없습니다.",
   "Delete worktrees of resolved chats": "해결된 채팅의 워크트리 삭제",
-  "Removes the worktree of a resolved or archived chat once everything in it is committed and pushed. The branch stays, so a reopened chat gets its folder back.":
-    "해결되었거나 보관된 채팅의 워크트리를 그 안의 모든 내용이 커밋되고 푸시되면 삭제합니다. 브랜치는 남으므로 다시 연 채팅은 폴더를 되찾습니다.",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
+    "해결되었거나 보관된 채팅의 워크트리를 검증된 Git 무시 빌드 출력(dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo)을 포함해 모든 내용이 커밋되고 푸시된 뒤 2일간 활동이 없으면 삭제합니다. 프로젝트에서 자동 워크트리 정리가 켜져 있으면 유지되는 완료된 워크트리도 2일간 활동이 없을 때 유휴 Git 무시 node_modules를 정리합니다(다시 열면 의존성을 다시 설치하세요). 브랜치는 남으므로 다시 연 채팅은 폴더를 되찾습니다.",
   "Its pull request merged.": "풀 리퀘스트가 병합되었습니다.",
   "Its pull request closed and every commit is on the remote.":
     "풀 리퀘스트가 닫혔고 모든 커밋이 원격에 있습니다.",
@@ -5157,12 +5151,13 @@ export const ko: PhraseCatalog = {
   "Work in it has not finished.": "그 안의 작업이 아직 끝나지 않았습니다.",
   "A chat that is still open works in it or near it.":
     "아직 열려 있는 채팅이 그 안이나 근처에서 작업 중입니다.",
-  "It was used less than 6 hours ago.": "마지막으로 사용한 지 6시간이 지나지 않았습니다.",
+  "It was used less than 2 days ago.": "마지막으로 사용한 지 2일이 지나지 않았습니다.",
   "It has uncommitted changes.": "커밋하지 않은 변경 사항이 있습니다.",
   "It has files Git does not track.": "Git이 추적하지 않는 파일이 있습니다.",
   "It has commits that exist only on this machine.": "이 컴퓨터에만 있는 커밋이 있습니다.",
   "A stash was made on its branch.": "브랜치에서 stash가 만들어졌습니다.",
-  "It has ignored files that may hold data.": "데이터가 들어 있을 수 있는 무시된 파일이 있습니다.",
+  "It has ignored files outside verified build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) that may hold data.":
+    "검증된 빌드 출력(dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) 외에 데이터가 들어 있을 수 있는 무시된 파일이 있습니다.",
   "It holds more media than is copied automatically.":
     "자동으로 복사되는 양보다 많은 미디어가 있습니다.",
   "Something is working in it, or it is locked.": "무언가가 그 안에서 작업 중이거나 잠겨 있습니다.",
@@ -5565,7 +5560,6 @@ export const ko: PhraseCatalog = {
   "New chats start with Full access.": "새 채팅은 전체 권한으로 시작합니다.",
   "New chats stay Supervised.": "새 채팅은 감독 상태로 유지됩니다.",
   "New chats keep their current access.": "새 채팅은 현재 권한을 유지합니다.",
-  "Change it in Settings > General.": "설정 > 일반에서 바꿀 수 있습니다.",
   "Files and commands": "파일과 명령",
   "Not changed": "변경 안 함",
   Change: "변경",
@@ -5665,8 +5659,6 @@ export const ko: PhraseCatalog = {
   "Already allowed on this Mac.": "이 Mac에서는 이미 허용되어 있습니다.",
   "You can skip this. It is also in Settings › Machines, and agents ask when a task needs it.":
     "건너뛰어도 됩니다. 설정 › 머신에도 있으며, 작업에 필요하면 에이전트가 묻습니다.",
-  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > General.":
-    "터미널에서도 claude, codex, specweave를 사용하세요. 셸 시작 파일에 표시된 블록 하나를 추가하며, 설정 > 일반에서 언제든 끌 수 있습니다.",
   "Your Connect sign-in ends at {time}": "Connect 로그인이 {time}에 끝납니다",
   "Sign in again to keep reaching {machines} from this window.":
     "이 창에서 {machines}에 계속 접근하려면 다시 로그인하세요.",
@@ -6031,4 +6023,9 @@ export const ko: PhraseCatalog = {
   "On the source machine, open Hand off with /away. Choose the destination and review the threads before confirming. Follow their progress in the handoff view.":
     "출발 기기에서 /away로 인계 창을 여세요. 대상과 스레드를 검토한 뒤 확인하세요. 인계 화면에서 진행 상황을 볼 수 있습니다.",
   "Quick guides": "빠른 가이드",
+  "Change it in Settings > Projects > Threads.": "설정 > 프로젝트 > 스레드에서 바꿀 수 있습니다.",
+  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > Machines > Updates.":
+    "{machine}에서 “다시 시작한 후 스레드 계속”이 꺼져 있으면 효과가 없습니다. 일시 중지된 턴이 이어지지 않으므로 업데이트는 작업이 끝날 때까지 기다립니다. 설정 > 컴퓨터 > 업데이트에서 켜세요.",
+  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > Machines > Updates.":
+    "터미널에서도 claude, codex, specweave를 사용하세요. 셸 시작 파일에 표시된 블록 하나를 추가하며, 설정 > 컴퓨터 > 업데이트에서 언제든 끌 수 있습니다.",
 };

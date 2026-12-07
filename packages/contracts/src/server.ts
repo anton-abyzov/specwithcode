@@ -368,6 +368,10 @@ export const ServerProvider = Schema.Struct({
   lastKnownAuth: Schema.optionalKey(ServerProviderAuth),
   checkedAt: IsoDateTime,
   message: Schema.optional(TrimmedNonEmptyString),
+  /** Set until the background check of sign-in and models has answered. */
+  probing: Schema.optionalKey(Schema.Boolean),
+  /** Why a connected agent's session offered no models. */
+  noModelsReason: Schema.optionalKey(TrimmedNonEmptyString),
   // Optional for back-compat: every legacy producer omits this field and
   // an absent value is interpreted as `"available"` by consumers (see
   // `isProviderAvailable`). New `ProviderInstanceRegistry` outputs set it
@@ -393,6 +397,12 @@ export const ServerProvider = Schema.Struct({
   // Absent when the driver has no notion of subscription usage.
   usageLimits: Schema.optional(ServerProviderUsageLimits),
   versionAdvisory: Schema.optionalKey(ServerProviderVersionAdvisory),
+  /**
+   * ACP Registry agents only: the registry's version when it is newer than
+   * the prepared install, so Install / update agent can say "Update to vX".
+   * Absent when the install is current, and on older servers.
+   */
+  registryAvailableVersion: Schema.optionalKey(TrimmedNonEmptyString),
   compatibilityAdvisory: Schema.optionalKey(ServerProviderCompatibilityAdvisory),
   updateState: Schema.optionalKey(ServerProviderUpdateState),
 });
@@ -900,6 +910,12 @@ export const ServerConfig = Schema.Struct({
    * feature offer and never send `sample`.
    */
   firstFeatureSample: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Whether this server keeps projects with no folder: projects.createNew takes
+   * `noFolder` and `project.folder.detach` exists (1646). Without it clients
+   * always ask for a folder.
+   */
+  folderlessProjects: Schema.optionalKey(Schema.Boolean),
   /**
    * A first feature guide on this machine ended `finished` (1398 AC-21), in a
    * project that may since have been removed. The offer is then gone for good;

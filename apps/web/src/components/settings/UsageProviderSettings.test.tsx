@@ -100,7 +100,7 @@ vi.mock("./settingsLayout", () => ({
 }));
 
 import { UsageProviderSettings } from "./UsageProviderSettings";
-import { UsageLimitsSection } from "../usage/UsageLimits";
+import { UsageLimitsSection } from "../usage/UsageLimitsSection";
 import { searchSettings } from "./settingsSearch";
 
 const environmentId = EnvironmentId.make("host");

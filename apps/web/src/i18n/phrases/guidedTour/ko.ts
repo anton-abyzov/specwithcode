@@ -15,12 +15,6 @@ export const guidedTourKo: PhraseCatalog = {
     "14단계로 스킬, 다른 컴퓨터, 모델 트랙, 설정이 어디 있는지 보여 주며, 보는 동안 아무것도 바뀌지 않습니다.",
   "Each project keeps its chats here, and a chat's menu holds Project settings for it.":
     "각 프로젝트의 채팅은 여기 모이고, 채팅 메뉴에 Project settings가 있습니다.",
-  "Settings for one project": "프로젝트별 설정",
-  "Pages under {project} change one project at a time, never all of them.":
-    "{project} 아래 페이지는 한 번에 프로젝트 하나만 바꾸며, 모두를 바꾸지는 않습니다.",
-  "Global settings": "전체 설정",
-  "{app} and the groups below it apply to the whole app or one machine, and each section says This project, This machine or This device.":
-    "{app}과 그 아래 그룹은 앱 전체나 컴퓨터 한 대에 적용되며, 각 섹션에 이 프로젝트, 이 컴퓨터, 이 기기 중 하나가 표시됩니다.",
   "{skills} lists what each agent loads on one machine, and Across machines compares them.":
     "{skills}에서는 컴퓨터 한 대에서 각 에이전트가 불러오는 것을 보고, 컴퓨터 간 비교로 비교할 수 있습니다.",
   "Find and install a skill": "스킬 찾기와 설치",
@@ -45,4 +39,10 @@ export const guidedTourKo: PhraseCatalog = {
   "Take it again": "다시 보기",
   "Start this tour again here or from Quick guides on Overview.":
     "이 투어는 여기나 개요의 빠른 가이드에서 다시 시작할 수 있습니다.",
+  "Settings for projects": "프로젝트 설정",
+  "{projects} sets how project work behaves, and its Project tab changes one project at a time, never all of them.":
+    "{projects}에서 프로젝트 작업 방식을 정하고, Project 탭은 한 번에 프로젝트 하나만 바꾸며 전부를 바꾸지 않습니다.",
+  "Five areas": "다섯 영역",
+  "{percy}, {machines}, {agents}, {projects} and {app} each open one page with tabs, and each page says This project, This machine or This device.":
+    "{percy}, {machines}, {agents}, {projects}, {app}은 각각 탭이 있는 페이지 하나를 열고, 페이지마다 이 프로젝트, 이 컴퓨터 또는 이 기기라고 표시합니다.",
 };

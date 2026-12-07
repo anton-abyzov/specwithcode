@@ -69,7 +69,49 @@ describe("SpecWithCode orchestration provider instructions", () => {
     // permitted" into the Full Disk Access card instead of a text blocker.
     // The SpecWeave setup sentence (about 25 tokens) raises the setup card
     // instead of planting an increment where SpecWeave is not set up (1396).
-    assert.isAtMost(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS.length, 3_205);
+    // The no-SSH / Remote Login clause + macOS System Settings deep-link line
+    // (about 95 tokens) stop agents asking users to enable SSH between fleet
+    // machines and give one-click allowlisted System Settings links (1670).
+    // The review line (about 65 tokens) is the one tool rule repeated here:
+    // a harness may shorten the tool descriptions that carry it (1677).
+    assert.isAtMost(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS.length, 3_940);
+  });
+
+  it("tells every provider and both roles never to put a review round to the user (1677)", () => {
+    for (const isCoordinator of [false, true]) {
+      const system = studioOrchestrationSystemPrompt(true, isCoordinator) ?? "";
+      const firstPrompt = studioOrchestrationPromptForFirstRun({
+        prompt: "Review PR 605",
+        runOrdinal: 1,
+        hasStudioMcp: true,
+        isCoordinator,
+      });
+      const acp = studioAcpPromptWithInstructions({
+        prompt: "Review PR 605",
+        state: { interactionMode: "default", hasStudioMcp: true, isCoordinator },
+      });
+      for (const text of [
+        studioOrchestrationInstructionsForRole(isCoordinator),
+        system,
+        firstPrompt,
+        acp,
+      ]) {
+        assert.include(text, "only for a decision that is theirs alone");
+        assert.include(
+          text,
+          "Never ask the user to approve a review, a re-review, merging a green pull request, a retry or planned work",
+        );
+        assert.include(text, "Every review round starts by itself with `delegate_task`");
+        assert.include(text, "the project's Review track");
+        // Nothing sends a review to a person.
+        assert.notMatch(text, /round[^.]*\bis the (owner|user)'s call/iu);
+        assert.notMatch(text, /ask (the owner|the user|them)[^.]*\b(review|round)[^.]*approv/iu);
+        assert.notMatch(
+          text,
+          /(review|round)[^.]*\b(needs|requires) (the owner's|the user's|your) approval/iu,
+        );
+      }
+    }
   });
 
   it("asks for thread titles that name the lasting goal and follow a scope change", () => {
@@ -130,9 +172,11 @@ describe("SpecWithCode orchestration provider instructions", () => {
     for (const phrase of [
       "rebuild it when its sources and toolchain are here",
       "`studio_file_transfer`, never SSH, chat or logs",
+      "never ask to enable SSH, Remote Login, Tailscale, AirDrop",
       "the only route for secrets",
       "ahead of a launch or move",
       "your coordinator sends it",
+      "x-apple.systempreferences:",
     ])
       assert.include(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, phrase);
   });

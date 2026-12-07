@@ -211,6 +211,7 @@ export const useUpdatePrimarySettings = () => () => {};
 export const useScratchProject = () => ({
   scratchEnvironmentId: (environmentId: string | null) => environmentId,
   startScratchThread: async () => true,
+  startNewChat: async () => true,
 });
 const noop = async () => {};
 export const useThreadActions = () => ({

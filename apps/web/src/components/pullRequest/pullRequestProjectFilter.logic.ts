@@ -11,7 +11,7 @@ import type { AssignableProject } from "./pullRequestProjectAssignment.logic";
 
 interface FilterProject extends AssignableProject {
   readonly title: string;
-  readonly workspaceRoot: string;
+  readonly workspaceRoot: string | null;
 }
 
 function distinguishTitles<Project extends FilterProject>(
@@ -47,7 +47,7 @@ export function pullRequestFilterProjects<Project extends FilterProject>(
     [...byIdentity.values()],
     (project) => environmentLabels.get(project.environmentId) ?? project.environmentId,
   );
-  const byPath = distinguishTitles(byServer, (project) => project.workspaceRoot);
+  const byPath = distinguishTitles(byServer, (project) => project.workspaceRoot ?? "No folder");
   // Separate environments can share both their display name and their checkout path.
   const byEnvironment = distinguishTitles(byPath, (project) => project.environmentId);
   return distinguishTitles(byEnvironment, (project) => project.id).toSorted((left, right) =>

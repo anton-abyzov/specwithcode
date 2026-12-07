@@ -14,14 +14,14 @@ interface AssistantCandidate {
 }
 
 /**
- * The one line for anyone asking where Percy lives or how to move it (1448
- * AC-23): Percy belongs to the Connect account, and a chat stays where it began.
+ * The one line for anyone asking where Persi lives or how to move it (1448
+ * AC-23): Persi belongs to the Connect account, and a chat stays where it began.
  */
 export const PERSONAL_ASSISTANT_SHARED_LINE =
-  "Percy is the same on each machine where you turned it on. A chat stays on the machine it was started on.";
+  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.";
 
 /**
- * One machine's seat of the personal assistant: the project that holds Percy
+ * One machine's seat of the personal assistant: the project that holds Persi
  * on that machine. A duplicate from before one seat per machine keeps its
  * history; the earliest one is the machine's seat.
  */
@@ -69,7 +69,7 @@ export function machineNeedsAssistantSetup<T extends AssistantCandidate>(input: 
 
 export type PersonalAssistantSidebarOffer =
   | {
-      /** Opens the switch "Use my Percy on <machine>" in Settings > General. */
+      /** Opens the switch "Use my Persi on <machine>" in Settings > Persi. */
       readonly kind: "share";
       readonly machine: string;
       readonly label: string;
@@ -77,11 +77,11 @@ export type PersonalAssistantSidebarOffer =
   | { readonly kind: "create"; readonly label: string };
 
 /** The switch's name, with its machine: the sidebar offer and Settings say the same words. */
-export const USE_MY_PERCY_PHRASE = "Use my Percy on {machine}";
+export const USE_MY_PERCY_PHRASE = "Use my Persi on {machine}";
 
 /**
  * The sidebar's assistant offer (1448 AC-11). While this machine's switch is
- * off and an assistant exists on another machine, it offers the switch: Percy
+ * off and an assistant exists on another machine, it offers the switch: Persi
  * belongs to the Connect account, so nothing separate is set up here. With no
  * assistant anywhere, Set up makes the first one.
  */
@@ -121,7 +121,7 @@ export type PersonalAssistantSetupStep<T> =
 /**
  * What Set up does: on this window's own machine, or without one the machine
  * in context (or the only connected one), open its assistant or make it one.
- * Looking at another machine's project never turns Percy into that machine's.
+ * Looking at another machine's project never turns Persi into that machine's.
  * Otherwise the user picks the machine.
  */
 export function personalAssistantSetupStep<T extends AssistantCandidate>(input: {
@@ -145,7 +145,7 @@ export function personalAssistantSetupStep<T extends AssistantCandidate>(input: 
   return assistant ? { kind: "open", assistant } : { kind: "create", environmentId: target };
 }
 
-/** "Percy · Anna's MacBook" once more than one machine is connected; the plain name otherwise. */
+/** "Persi · Anna's MacBook" once more than one machine is connected; the plain name otherwise. */
 export function assistantDisplayTitle(
   title: string,
   machineLabel: string | null | undefined,
@@ -170,7 +170,7 @@ export function visibleWithAide<T extends Parameters<typeof isPersonalAssistantP
 /**
  * `visibleWithAide` for a picker that has a saved choice: a hidden personal
  * project stays listed while it is the one saved or selected (`keepIds`), so
- * hiding Percy never silently changes or blanks what a setting points at.
+ * hiding Persi never silently changes or blanks what a setting points at.
  */
 export function visibleWithAideKeeping<
   T extends Parameters<typeof isPersonalAssistantProject>[0] & { readonly id: string },
@@ -210,7 +210,7 @@ export function threadsVisibleWithAide<
 /**
  * Whether Set up may make an assistant on this machine. The switch is saved on
  * each machine, and a change reaches only the machines connected at the time,
- * so machines can disagree: only one whose own settings turn Percy on (or that
+ * so machines can disagree: only one whose own settings turn Persi on (or that
  * already has its assistant, which is then opened) is offered.
  */
 export function machineOffersAssistant<T extends AssistantCandidate>(input: {
@@ -224,14 +224,14 @@ export function machineOffersAssistant<T extends AssistantCandidate>(input: {
   );
 }
 
-/** Why Set up was refused, naming the machine that keeps Percy off. */
+/** Why Set up was refused, naming the machine that keeps Persi off. */
 export function personalAssistantDisabledMessage(machineLabel: string | null | undefined): string {
   return machineLabel
-    ? `The personal assistant is turned off on ${machineLabel}. Turn it on in Settings > General while ${machineLabel} is connected.`
-    : "The personal assistant is turned off on this machine. Turn it on in Settings > General.";
+    ? `The personal assistant is turned off on ${machineLabel}. Turn it on in Settings > Persi while ${machineLabel} is connected.`
+    : "The personal assistant is turned off on this machine. Turn it on in Settings > Persi.";
 }
 
-/** Whether a failed create is the server refusing a personal assistant because Percy is off there. */
+/** Whether a failed create is the server refusing a personal assistant because Persi is off there. */
 export function isPersonalAssistantDisabledError(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
   const reason = (error as { readonly reason?: unknown }).reason;

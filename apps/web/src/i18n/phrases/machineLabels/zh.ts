@@ -3,6 +3,7 @@ import type { PhraseCatalog } from "../../phrases";
 /** Which machine the window, the coordinator and its messages are on (1427). */
 export const machineLabelsZh: PhraseCatalog = {
   "Window on {machine}": "窗口在 {machine}",
+  "This window runs on {machine}": "此窗口运行在 {machine} 上",
   "{machine}'s coordinator": "{machine} 的协调器",
   "Showing {machine}'s coordinator. This window runs on {window}.":
     "正在显示 {machine} 的协调器。此窗口运行在 {window}。",
@@ -40,4 +41,17 @@ export const machineLabelsZh: PhraseCatalog = {
     "不在 {machine} 旁边？在 {machine} 已允许的手机或电脑上的 SpecWithCode 中输入此代码。",
   "Away from a machine? Type its code in SpecWithCode on a phone or computer that machine already allows.":
     "不在某台机器旁边？在该机器已允许的手机或电脑上的 SpecWithCode 中输入它的代码。",
+  // Machine hardware specs and live load summary (1610).
+  "{cores} cores": "{cores} 核",
+  "{memory} GB RAM": "{memory} GB 内存",
+  Busy: "繁忙",
+  "Busy: {reasons}": "繁忙：{reasons}",
+  "{count} running · {memory} GB free": "{count} 个运行中 · 可用 {memory} GB",
+  "{count} running": "{count} 个运行中",
+  "Idle · {memory} GB free": "空闲 · 可用 {memory} GB",
+  "No active runs": "空闲",
+  "low disk ({memory} GB free)": "磁盘空间不足（可用 {memory} GB）",
+  "low memory ({memory} GB free)": "内存不足（可用 {memory} GB）",
+  "high CPU load ({load}/core)": "CPU 负载过高（{load}/核）",
+  "{active}/{cap} active runs": "{active}/{cap} 个运行中",
 };

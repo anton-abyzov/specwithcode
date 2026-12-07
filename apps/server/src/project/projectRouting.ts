@@ -1,6 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodePath from "node:path";
-import { projectCoordinatorIsFenced, type Project } from "@specweave-studio/contracts";
+import {
+  projectAssistantAccess,
+  projectCoordinatorIsFenced,
+  type Project,
+} from "@specweave-studio/contracts";
 
 /**
  * Which projects a personal assistant may hand work to. The evidence is the
@@ -16,6 +20,7 @@ export type RouteRefusal =
   | "archived"
   | "paused"
   | "transferred"
+  | "assistant_off"
   | "outside_folders";
 
 type RoutingProject = Pick<Project, "id" | "title" | "workspaceRoot" | "deletedAt"> & {
@@ -36,7 +41,7 @@ export function isWithinFolder(root: string, path: string): boolean {
 /** The assistant's folders that count as access evidence: its own and its approved ones. */
 export function assistantFolders(assistant: RoutingProject): ReadonlyArray<string> {
   return [
-    assistant.workspaceRoot,
+    ...(assistant.workspaceRoot === null ? [] : [assistant.workspaceRoot]),
     ...(assistant.workspaceSettings?.environment.additionalFolders ?? []),
   ];
 }
@@ -66,11 +71,12 @@ export function routeStateRefusal(
   if (projectCoordinatorIsFenced(settings)) return "transferred";
   if (settings?.archived) return "archived";
   if (settings?.paused) return "paused";
+  if (!projectAssistantAccess(settings)) return "assistant_off";
   return null;
 }
 
 /** The words alone, lowercased and space-separated, so punctuation and quote styles never matter. */
-function comparable(text: string): string {
+export function comparable(text: string): string {
   return ` ${(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ")} `;
 }
 
@@ -104,6 +110,8 @@ export function routeRefusalMessage(
       return `${names.target} is paused. Only the user can resume it; tell them and do not start its work elsewhere.`;
     case "transferred":
       return `${names.target}'s coordinator moved to another machine; route the work there.`;
+    case "assistant_off":
+      return `${names.target} is switched off for ${names.assistant}: the user turned off "Persi can read and send work here" in that project's settings, or marked it a shared or work project. Only they can turn it on; tell them, and do not start its work elsewhere.`;
     case "outside_folders":
       return `${names.target}'s folder is outside ${names.assistant}'s approved folders, so ${names.assistant} cannot hand it work. The user can add that folder under ${names.assistant}'s project settings > Environment; do not ask for or add it yourself, and do not start its work in another project.`;
   }

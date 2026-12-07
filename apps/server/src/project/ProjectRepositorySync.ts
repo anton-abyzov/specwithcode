@@ -164,7 +164,7 @@ export const makeRepositorySyncRuntime = Effect.gen(function* () {
 
   const sync = (
     turn: ProviderAdapterV2TurnInput,
-    project: Project,
+    project: Project & { readonly workspaceRoot: string },
     providerInstanceId: ProviderInstanceId,
   ) =>
     Effect.gen(function* () {
@@ -228,8 +228,11 @@ export const makeRepositorySyncRuntime = Effect.gen(function* () {
         // "No project" and assistants hold no project repositories. What is in their folder
         // belongs to other chats, which this thread has nothing to do with.
         if (isPersonalAssistantProject(project.value)) return;
-        if (isScratchWorkspaceRoot(config.baseDir, project.value.workspaceRoot)) return;
-        yield* sync(turn, project.value, providerInstanceId);
+        // A project with no folder has no repositories to sync.
+        const workspaceRoot = project.value.workspaceRoot;
+        if (workspaceRoot === null) return;
+        if (isScratchWorkspaceRoot(config.baseDir, workspaceRoot)) return;
+        yield* sync(turn, { ...project.value, workspaceRoot }, providerInstanceId);
       });
     return {
       ...session,

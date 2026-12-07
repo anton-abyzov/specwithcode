@@ -32,6 +32,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AuthSessions from "../persistence/AuthSessions.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as DpopReplayStore from "./DpopReplayStore.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
@@ -501,8 +502,8 @@ it.layer(NodeServices.layer)("worker grant renewal", (it) => {
             Effect.tryPromise(async () => {
               const requestContext = Context.make(Crypto.Crypto, crypto).pipe(
                 Context.add(
-                  ServerSecretStore.ServerSecretStore,
-                  Context.get(context, ServerSecretStore.ServerSecretStore),
+                  DpopReplayStore.DpopReplayStore,
+                  Context.get(context, DpopReplayStore.DpopReplayStore),
                 ),
               );
               const call = (token?: string, body = request(expiredToken)) =>

@@ -187,7 +187,7 @@ import {
 } from "./chat/shellCodeBlocks";
 import { RenderErrorBoundary } from "./RenderErrorBoundary";
 import { remarkDocumentReadability } from "./chat/documentReadability";
-import { MermaidDiagram } from "./chat/MermaidDiagram";
+import { lazyFeature } from "./LazyFeature";
 import { structuredFenceView } from "./chat/StructuredBlocks";
 import { STRUCTURED_FENCE_LANGUAGES } from "./chat/structuredBlocks.logic";
 import { useTheme } from "../hooks/useTheme";
@@ -220,6 +220,8 @@ import {
   type MarkdownFileLinkMeta,
 } from "../markdown-links";
 import { isMarkdownFileLinkLabel } from "@specweave-studio/client-runtime/markdown-links";
+import { isElectron } from "../env";
+import { parseAllowlistedSystemSettingsHref } from "@specweave-studio/shared/systemSettingsLinks";
 import { readLocalApi } from "../localApi";
 import { useExistingFileLinks } from "./chat/useExistingFileLinks";
 import {
@@ -228,7 +230,7 @@ import {
   type MarkdownDocumentTarget,
 } from "./chat/MarkdownDocumentReader";
 import { useAssetUrlRefresh, useAssetUrlState } from "../assets/assetUrls";
-import { cn } from "../lib/utils";
+import { cn, isMacPlatform } from "../lib/utils";
 import { useRemoteOpenResolution, type RemoteOpenMode } from "../remoteOpen";
 import { useRightPanelStore } from "../rightPanelStore";
 import { openFileInFront, stepOutOfViewerOverlay, viewerOverlayInFront } from "~/lib/openInFront";
@@ -276,6 +278,8 @@ interface ChatMarkdownProps {
   pullRequestPanelRef?: ScopedThreadRef | undefined;
   /** Environment that owns non-thread markdown, such as a pull request panel. */
   environmentId?: EnvironmentId | undefined;
+  /** Environment that authored System Settings links when different from the file-link environment. */
+  systemSettingsEnvironmentId?: EnvironmentId | undefined;
   onTaskListChange?: ((input: { markerOffset: number; checked: boolean }) => void) | undefined;
   isStreaming?: boolean;
   skills?: ReadonlyArray<Pick<ServerProviderSkill, "name" | "displayName">>;
@@ -631,6 +635,7 @@ const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
       "studio",
       "studio-citation",
       "studio-context",
+      "x-apple.systempreferences",
     ],
     src: [...(defaultSchema.protocols?.src ?? []), "file", "studio-context"],
   },
@@ -1480,6 +1485,11 @@ function buildFileLinkParentSuffixByPath(filePaths: ReadonlyArray<string>): Map<
   return suffixByPath;
 }
 
+// Diagram code (and its SVG sanitizer) loads with the first mermaid block; the
+// block's boundary shows the source if it cannot load.
+const MermaidDiagram = lazyFeature(() =>
+  import("./chat/MermaidDiagram").then((module) => module.MermaidDiagram),
+);
 const MessageFileViewer = lazy(() =>
   import("./chat/ThreadArtifacts").then((module) => ({ default: module.MessageFileViewer })),
 );
@@ -2643,6 +2653,7 @@ function useChatMarkdownState({
   threadRef,
   pullRequestPanelRef,
   environmentId: explicitEnvironmentId,
+  systemSettingsEnvironmentId: explicitSystemSettingsEnvironmentId,
   onTaskListChange,
   isStreaming = false,
   skills = EMPTY_MARKDOWN_SKILLS,
@@ -2690,16 +2701,30 @@ function useChatMarkdownState({
   });
   const pullRequestLinking = usePullRequestLinking(threadRef?.environmentId);
   const environmentId = threadRef?.environmentId ?? explicitEnvironmentId ?? null;
+  const systemSettingsEnvironmentId = explicitSystemSettingsEnvironmentId ?? environmentId;
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const canOperateSystemSettingsHost = useEnvironmentScope(
+    systemSettingsEnvironmentId,
+    AuthOrchestrationOperateScope,
+  );
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
   const remoteOpen = useRemoteOpenResolution(environmentId);
+  const systemSettingsRemoteOpen = useRemoteOpenResolution(systemSettingsEnvironmentId);
   // Paths in a thread's messages are on that thread's machine; on another
   // machine than this one, chips name it and say when it is offline.
   const remoteFileMachine = useRemoteFileMachine(environmentId);
   const machineName = useMachineName(environmentId);
+  const systemSettingsMachineName = useMachineName(systemSettingsEnvironmentId);
   const canUseShellActions =
     canOperateHost &&
     canUseMarkdownFileShellActions(environmentId, remoteOpen.state.mode, remoteOpen.isResolved);
+  const canUseSystemSettingsShellActions =
+    canOperateSystemSettingsHost &&
+    canUseMarkdownFileShellActions(
+      systemSettingsEnvironmentId,
+      systemSettingsRemoteOpen.state.mode,
+      systemSettingsRemoteOpen.isResolved,
+    );
   const preparedConnection = usePreparedConnection(environmentId);
   const openMarkdownMedia = useCallback(
     (
@@ -2906,6 +2931,7 @@ function useChatMarkdownState({
   const markdownUrlTransform = useCallback((href: string) => {
     if (parseAssistantCitationHref(href)) return href;
     if (parseComposerContextHref(href)) return href;
+    if (parseAllowlistedSystemSettingsHref(href) !== null) return href;
     // Every thread link renders as a chip below; one that names no thread says so.
     if (href.startsWith(STUDIO_THREAD_HREF_PREFIX)) return href;
     if (isWindowsDrivePathHref(href)) return href;
@@ -3289,9 +3315,19 @@ function useChatMarkdownState({
     canUseShellActions && typeof window !== "undefined"
       ? window.desktopBridge?.startFileDrag
       : undefined;
+  const canOpenLocalMacSystemSettings =
+    (systemSettingsEnvironmentId === null
+      ? canOperateSystemSettingsHost
+      : canUseSystemSettingsShellActions) &&
+    isElectron &&
+    typeof navigator !== "undefined" &&
+    isMacPlatform(navigator.platform) &&
+    readLocalApi() !== undefined;
   const componentState = useMemo(
     () => ({
       canOperateHost,
+      canOpenLocalMacSystemSettings,
+      machineName: systemSettingsMachineName,
       startFileDrag,
       canOperatePreview,
       cwd,
@@ -3326,6 +3362,8 @@ function useChatMarkdownState({
     }),
     [
       canOperateHost,
+      canOpenLocalMacSystemSettings,
+      systemSettingsMachineName,
       startFileDrag,
       canOperatePreview,
       cwd,
@@ -3491,6 +3529,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
   a: function MarkdownAnchor({ node, href, children, title: _title, ...props }) {
     const {
       canOperateHost,
+      canOpenLocalMacSystemSettings,
+      machineName,
       canOperatePreview,
       cwd,
       environmentId,
@@ -3554,6 +3594,50 @@ const CHAT_MARKDOWN_COMPONENTS = {
     // no thread; never let it fall through to an empty `<a href="">`.
     if (href?.startsWith(STUDIO_THREAD_HREF_PREFIX))
       return <DeadThreadLinkChip label={hastPlainTextDeep(node) || "Thread"} reason="missing" />;
+    const systemSettingsLink = href ? parseAllowlistedSystemSettingsHref(href) : null;
+    if (systemSettingsLink !== null) {
+      const label = hastPlainTextDeep(node) || `Open ${systemSettingsLink.macPath}`;
+      if (canOpenLocalMacSystemSettings) {
+        return (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 align-baseline text-xs font-medium text-primary underline decoration-primary/40 underline-offset-2 transition-colors hover:bg-primary/10 hover:decoration-primary cursor-pointer"
+                  data-system-settings-pane={systemSettingsLink.pane}
+                  onClick={() => {
+                    void readLocalApi()?.shell.openSystemSettings(systemSettingsLink.pane);
+                  }}
+                >
+                  {label}
+                </button>
+              }
+            />
+            <TooltipPopup>{systemSettingsLink.macPath}</TooltipPopup>
+          </Tooltip>
+        );
+      }
+      const unavailableHint = machineName
+        ? `Open on ${machineName}: ${systemSettingsLink.macPath}`
+        : `Open on macOS: ${systemSettingsLink.macPath}`;
+      return (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span
+                className="inline-flex items-center gap-1 rounded bg-muted/60 px-1.5 py-0.5 align-baseline text-xs font-medium text-muted-foreground"
+                data-system-settings-pane={systemSettingsLink.pane}
+                data-system-settings-unavailable="true"
+              >
+                {label}
+              </span>
+            }
+          />
+          <TooltipPopup>{unavailableHint}</TooltipPopup>
+        </Tooltip>
+      );
+    }
     const normalizedHref = href ? normalizeMarkdownLinkHrefKey(href) : "";
     const fileLinkMeta = normalizedHref
       ? (markdownFileLinkMetaByHref.get(normalizedHref) ??

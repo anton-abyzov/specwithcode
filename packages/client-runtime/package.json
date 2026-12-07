@@ -428,6 +428,10 @@
       "types": "./src/state/managedUpdates.ts",
       "default": "./src/state/managedUpdates.ts"
     },
+    "./state/cloudEnvironments": {
+      "types": "./src/state/cloudEnvironments.ts",
+      "default": "./src/state/cloudEnvironments.ts"
+    },
     "./state/projectAttention": {
       "types": "./src/state/projectAttention.ts",
       "default": "./src/state/projectAttention.ts"

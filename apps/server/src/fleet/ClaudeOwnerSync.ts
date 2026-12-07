@@ -82,8 +82,16 @@ export class ClaudeOwnerStore extends Context.Service<
   }
 >()("specweave-studio/fleet/ClaudeOwnerSync/ClaudeOwnerStore") {}
 
-/** The store over `<stateDir>`: the report's owner file is read, never written, here. */
-export const storeLayer = Layer.effect(
+/**
+ * The store over `<stateDir>`: the report's owner file is read, never written, here.
+ * Typed in full, so the server layer that provides it never depends on the checker
+ * having inferred it first.
+ */
+export const storeLayer: Layer.Layer<
+  ClaudeOwnerStore,
+  never,
+  ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path
+> = Layer.effect(
   ClaudeOwnerStore,
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
@@ -144,29 +152,38 @@ export const syncClaudeOwners = (input: {
 const refusal = (status: number, error: string) =>
   HttpServerResponse.jsonUnsafe({ error }, { status, headers: { "cache-control": "no-store" } });
 
-/** The receiving half: a paired server's management token holds settings write here. */
-export const routeLayer = HttpRouter.add(
-  "POST",
-  CLAUDE_OWNERS_PATH,
+/**
+ * The receiving half: a paired server's management token holds settings write here.
+ * The store is read when the route is built, so it is an ordinary layer requirement
+ * the server provides, not a per-request one.
+ */
+export const routeLayer = Layer.unwrap(
   Effect.gen(function* () {
-    const request = yield* HttpServerRequest.HttpServerRequest;
-    const auth = yield* EnvironmentAuth.EnvironmentAuth;
-    const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
-    if (Option.isNone(session)) return refusal(401, "unauthorized");
-    if (!session.value.scopes.includes(AuthSettingsWriteScope)) return refusal(403, "forbidden");
-    const body = yield* request.json.pipe(
-      Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(MAX_BODY_BYTES)),
-      Effect.option,
-    );
-    const incoming = Option.flatMap(body, (value) =>
-      Option.fromNullishOr(decodeSharedOwners((value as { owners?: unknown } | null)?.owners)),
-    );
-    if (Option.isNone(incoming)) return refusal(400, "invalid_request");
     const store = yield* ClaudeOwnerStore;
-    yield* store.merge(incoming.value);
-    return HttpServerResponse.jsonUnsafe(
-      { owners: encodeSharedOwners(yield* store.outgoing) },
-      { headers: { "cache-control": "no-store" } },
+    return HttpRouter.add(
+      "POST",
+      CLAUDE_OWNERS_PATH,
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
+        if (Option.isNone(session)) return refusal(401, "unauthorized");
+        if (!session.value.scopes.includes(AuthSettingsWriteScope))
+          return refusal(403, "forbidden");
+        const body = yield* request.json.pipe(
+          Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(MAX_BODY_BYTES)),
+          Effect.option,
+        );
+        const incoming = Option.flatMap(body, (value) =>
+          Option.fromNullishOr(decodeSharedOwners((value as { owners?: unknown } | null)?.owners)),
+        );
+        if (Option.isNone(incoming)) return refusal(400, "invalid_request");
+        yield* store.merge(incoming.value);
+        return HttpServerResponse.jsonUnsafe(
+          { owners: encodeSharedOwners(yield* store.outgoing) },
+          { headers: { "cache-control": "no-store" } },
+        );
+      }),
     );
   }),
 );

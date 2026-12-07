@@ -47,7 +47,7 @@ function deriveRepositoryRelativeProjectPath(
   project: Pick<EnvironmentProject, "workspaceRoot" | "repositoryIdentity">,
 ): string | null {
   const rootPath = project.repositoryIdentity?.rootPath?.trim();
-  if (!rootPath) {
+  if (!rootPath || project.workspaceRoot === null) {
     return null;
   }
 
@@ -74,26 +74,30 @@ export function derivePhysicalProjectKeyFromPath(environmentId: string, cwd: str
   return `${environmentId}:${normalizeProjectPathForComparison(cwd)}`;
 }
 
+/** A project with no folder keys by its id: two folderless projects are never the same folder. */
 export function derivePhysicalProjectKey(
-  project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
+  project: Pick<EnvironmentProject, "environmentId" | "id" | "workspaceRoot">,
 ): string {
+  if (project.workspaceRoot === null) {
+    return scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
+  }
   return derivePhysicalProjectKeyFromPath(project.environmentId, project.workspaceRoot);
 }
 
 export function deriveProjectGroupingOverrideKey(
-  project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
+  project: Pick<EnvironmentProject, "environmentId" | "id" | "workspaceRoot">,
 ): string {
   return derivePhysicalProjectKey(project);
 }
 
 export function getProjectOrderKey(
-  project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
+  project: Pick<EnvironmentProject, "environmentId" | "id" | "workspaceRoot">,
 ): string {
   return derivePhysicalProjectKey(project);
 }
 
 export function resolveProjectGroupingMode(
-  project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
+  project: Pick<EnvironmentProject, "environmentId" | "id" | "workspaceRoot">,
   settings: ProjectGroupingSettings,
 ): SidebarProjectGroupingMode {
   return (
@@ -106,9 +110,10 @@ function deriveRepositoryScopedKey(
   project: Pick<EnvironmentProject, "workspaceRoot" | "repositoryIdentity">,
   groupingMode: SidebarProjectGroupingMode,
 ): string | null {
-  const canonicalKey = project.repositoryIdentity
-    ? repositoryGroupingKeyOf(project.repositoryIdentity)
-    : null;
+  const canonicalKey =
+    project.repositoryIdentity && project.workspaceRoot !== null
+      ? repositoryGroupingKeyOf(project.repositoryIdentity)
+      : null;
   if (!canonicalKey) {
     return null;
   }
@@ -211,6 +216,7 @@ export function deriveProjectGroupLabel(input: {
     input.members.map((member) => {
       const title = member.title.trim();
       if (sharedDisplayNames.includes(title) || sharedRepositoryNames.includes(title)) return null;
+      if (member.workspaceRoot === null) return title;
       const path = normalizeProjectPathForComparison(member.workspaceRoot);
       const windowsPath = isWindowsAbsolutePath(path);
       const folderName = path.slice(path.lastIndexOf(windowsPath ? "\\" : "/") + 1);

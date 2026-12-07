@@ -94,10 +94,13 @@ defaults to `studio.service`.
 
 The **Release macOS** workflow (`.github/workflows/release-macos.yml`) runs `release.sh --ci` on
 the self-hosted **M1** release Mac, so a release needs neither the M4 nor anyone at it. This is
-how releases are made; ask for one with:
+how releases are made. `main` is released four times a day by itself (Release scheduled, 05:07,
+11:07, 17:07 and 23:07 UTC; [release-train](./release-train.md)), so after a merge there is
+nothing to ask for:
 
 ```bash
-bash scripts/release/request-release.sh --by "<who asks>"   # joins the waiting run, or dispatches one with no version
+bash scripts/release/request-release.sh --by "<who asks>"   # dispatches nothing; prints the next window
+bash scripts/release/request-release.sh --by "<who asks>" --urgent "<reason>"   # releases now: joins the waiting run, or dispatches one with no version
 bash scripts/release/request-release.sh --released <commit>   # exit 0 once a release holds the commit
 bash scripts/release/request-release.sh --dry-run             # what a run would decide now; dispatches nothing
 ```
@@ -297,6 +300,24 @@ running for the candidate with retries on is restarted without them (and one run
 `RELEASE_RETRY_MAX_FILES` change the two limits. No other stage is retried: publishing, the fleet,
 the desktop and the merge have side effects, and the rest are deterministic. Releases 1.0.39 and
 1.0.40 lost about 40 minutes to four such flakes, most of it waiting for someone to run `--resume`.
+
+A run that dies with the runner ("The self-hosted runner lost communication with the server") leaves
+its lock in the staging folder, and every later run stops in seconds with `release.sh X.Y.Z has a
+stale lock (pid N); review and remove that lock before resuming`. Nothing reaps that lock on its
+own. To free it without a shell on the release Mac, dispatch **Release unstick**
+(`.github/workflows/release-unstick.yml`) with that version and that pid:
+
+```sh
+gh workflow run release-unstick.yml -R anton-abyzov/specwithcode -f version=X.Y.Z -f pid=N
+```
+
+It waits its turn in the release queue, then runs `scripts/release/release_unstick.py` on the
+release Mac, which removes the lock only when it names exactly that pid, that process is gone and no
+`release.sh` for the version is running; otherwise it refuses and changes nothing. It gets no
+release secret. Then ask for the release again with `scripts/release/request-release.sh --urgent "<reason>"`: when
+`main` moved since the lost attempt and that attempt holds no fix of its own, the version starts
+over from `main`; an attempt that would continue unchanged a second time needs the version and
+`resume`, as its refusal says.
 
 Fix the cause in the build tree and commit there; the commit is the new candidate. Then run
 `--resume`. The candidate stages run again for it: stage 1 runs the jobs that failed last time
@@ -950,4 +971,4 @@ Inspect the plan with `python3 scripts/release/staging_retention.py --root ~/.sp
 
 ## Requesting a release (agent summary)
 
-There is one release channel (docs/studio/release-train.md). Every requested release is published as a GitHub prerelease and becomes Latest by itself as soon as its Windows and Linux files are attached, 20 to 60 minutes later; there is no soak, no daily limit and no hotfix path. `release-daily.yml` requests a release of main once a day (15:00 UTC) when main holds unreleased commits; request one yourself at any time when a fix should not wait. Never make a release Latest by hand. Requesting: `bash scripts/release/request-release.sh --by "<session or thread>"`. It joins the run already waiting for its turn, or dispatches Release macOS with no version; the workflow picks the version, runs wait in one queue, and a run that finds main already released ends green, so never choose a version or check for a running release first, and never dispatch a version you computed. Confirm a change shipped with `bash scripts/release/request-release.sh --released <commit>`; `--dry-run` prints what a run would decide, and `--wait` (in the background) stays until the run ends. Pass a version only to continue a failed release (`-f version=X.Y.Z -f resume=true`). `bash scripts/release/release.sh <version>` on a Mac is the fallback when Actions cannot run, with nothing queued or running in Release macOS. The runbook is docs/studio/releasing.md.
+There is one release channel (docs/studio/release-train.md). Every requested release is published as a GitHub prerelease and becomes Latest by itself as soon as its Windows and Linux files are attached, 20 to 60 minutes later; there is no soak, no daily limit and no hotfix path. `release-daily.yml` (Release scheduled) requests a release of main four times a day (05:07, 11:07, 17:07 and 23:07 UTC) when main holds unreleased commits, so merged work goes out together at the next window; do not request a release after a merge. Never make a release Latest by hand. Only an urgent fix (a broken install or update, data loss, security, a crash or a blocker, or the owner asks) is requested in between: `bash scripts/release/request-release.sh --by "<session or thread>" --urgent "<reason>"`. A plain request dispatches nothing and prints the next window. An urgent one joins the run already waiting for its turn, or dispatches Release macOS with no version; the workflow picks the version, runs wait in one queue, and a run that finds main already released ends green, so never choose a version or check for a running release first, and never dispatch a version you computed. Confirm a change shipped with `bash scripts/release/request-release.sh --released <commit>`; `--dry-run` prints what a run would decide, and `--wait` with `--urgent` (in the background) stays until the run ends. Pass a version only to continue a failed release (`-f version=X.Y.Z -f resume=true`). `bash scripts/release/release.sh <version>` on a Mac is the fallback when Actions cannot run, with nothing queued or running in Release macOS. The runbook is docs/studio/releasing.md.

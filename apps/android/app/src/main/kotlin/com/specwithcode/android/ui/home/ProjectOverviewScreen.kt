@@ -159,7 +159,7 @@ fun ProjectOverviewScreen(
                     } else {
                         EmptyState(
                             if (isAssistant) "No topics yet" else "No threads yet",
-                            if (isAssistant) "Topics you ask Percy for show up here." else "Threads this project starts show up here.",
+                            if (isAssistant) "Topics you ask Persi for show up here." else "Threads this project starts show up here.",
                         )
                     }
                 }

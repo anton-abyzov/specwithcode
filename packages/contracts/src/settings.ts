@@ -280,6 +280,27 @@ const DEFAULT_SNAP_SHOT_SHORTCUT: SnapShotShortcut = {
   kind: "both-shift-keys",
 };
 
+/** Quick ask: the pop-up a global shortcut opens over any app (1678). */
+export const DEFAULT_QUICK_ASK_SHORTCUT: SnapShotKeyChord = {
+  // A key is stored trimmed, so Space is spelled out.
+  key: "space",
+  metaKey: false,
+  ctrlKey: false,
+  shiftKey: true,
+  altKey: true,
+  modKey: false,
+};
+/** Where a pop-up message goes: the personal assistant, or a chat with no memory. */
+export const QuickAskTarget = Schema.Literals(["assistant", "chat"]);
+export type QuickAskTarget = typeof QuickAskTarget.Type;
+export const QuickAskPosition = Schema.Literals(["upper-third", "center", "last"]);
+export type QuickAskPosition = typeof QuickAskPosition.Type;
+export const QuickAskSize = Schema.Literals(["compact", "regular", "large"]);
+export type QuickAskSize = typeof QuickAskSize.Type;
+/** The pop-up's top-left corner where it was last dragged, in screen points. */
+export const QuickAskPoint = Schema.Struct({ x: Schema.Int, y: Schema.Int });
+export type QuickAskPoint = typeof QuickAskPoint.Type;
+
 export const NotificationMode = Schema.Literals([
   "off",
   "notifications",
@@ -849,6 +870,23 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   snapShotFlash: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   snapShotAnimations: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  quickAskEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  quickAskShortcut: SnapShotKeyChord.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_QUICK_ASK_SHORTCUT)),
+  ),
+  quickAskTarget: QuickAskTarget.pipe(Schema.withDecodingDefault(Effect.succeed("assistant"))),
+  /** The environment id of the machine a pop-up conversation starts on; null is this machine. */
+  quickAskMachine: Schema.NullOr(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  quickAskPosition: QuickAskPosition.pipe(
+    Schema.withDecodingDefault(Effect.succeed("upper-third")),
+  ),
+  quickAskLastPosition: Schema.NullOr(QuickAskPoint).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  quickAskSize: QuickAskSize.pipe(Schema.withDecodingDefault(Effect.succeed("regular"))),
+  quickAskGlass: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   wordWrap: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type ClientSettings = typeof ClientSettingsSchema.Type;
@@ -1917,7 +1955,7 @@ const NULLABLE_PROJECT_SETTINGS_OVERRIDES: ReadonlySet<ProjectScopedServerSettin
 export const PromptSuggestionsMode = Schema.Literals(["all", "native", "off"]);
 export type PromptSuggestionsMode = typeof PromptSuggestionsMode.Type;
 
-/** The most machines one machine's owner can confirm for the shared Percy. */
+/** The most machines one machine's owner can confirm for the shared Persi. */
 export const PERSONAL_ASSISTANT_SHARED_MAX_MACHINES = 32;
 
 /**
@@ -2135,13 +2173,13 @@ export const ServerSettings = Schema.Struct({
    */
   enableDeviceSupport: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /**
-   * Whether the personal assistant (Percy) is shown. On by default. Off hides
+   * Whether the personal assistant (Persi) is shown. On by default. Off hides
    * every way into it on the desktop, web and iPhone, and stops new assistants
    * from being created. Existing assistants and their threads are kept.
    */
   aideEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /**
-   * "Use my Percy on this machine" (1448 D-12). Off by default and never
+   * "Use my Persi on this machine" (1448 D-12). Off by default and never
    * turned on by an update. Deliberately absent from `ServerSettingsPatch`:
    * only `personalLink.setShared` and the local command line change it.
    */
@@ -3021,6 +3059,14 @@ export const ClientSettingsPatch = Schema.Struct({
   snapShotSound: Schema.optionalKey(SnapShotSound),
   snapShotFlash: Schema.optionalKey(Schema.Boolean),
   snapShotAnimations: Schema.optionalKey(Schema.Boolean),
+  quickAskEnabled: Schema.optionalKey(Schema.Boolean),
+  quickAskShortcut: Schema.optionalKey(SnapShotKeyChord),
+  quickAskTarget: Schema.optionalKey(QuickAskTarget),
+  quickAskMachine: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+  quickAskPosition: Schema.optionalKey(QuickAskPosition),
+  quickAskLastPosition: Schema.optionalKey(Schema.NullOr(QuickAskPoint)),
+  quickAskSize: Schema.optionalKey(QuickAskSize),
+  quickAskGlass: Schema.optionalKey(Schema.Boolean),
   wordWrap: Schema.optionalKey(Schema.Boolean),
 });
 export type ClientSettingsPatch = typeof ClientSettingsPatch.Type;

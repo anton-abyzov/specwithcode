@@ -11,6 +11,9 @@ import * as Random from "effect/Random";
 import * as Semaphore from "effect/Semaphore";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as StorageCleanupRpc from "./storageCleanupRpc.ts";
+import * as CloudEnvironments from "./cloudEnvironments/CloudEnvironments.ts";
+import * as CloudEnvironmentsRpc from "./cloudEnvironments/rpc.ts";
+import * as CloudEnvironmentsBroker from "./cloudEnvironments/brokerRoute.ts";
 import * as StorageMaintenance from "./persistence/StorageMaintenance.ts";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchReactor.ts";
@@ -43,7 +46,7 @@ import * as ServerConfig from "./config.ts";
 import { withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
 import { layerApiBodyLimit } from "./httpBodyLimit.ts";
-import { guardHttpResponseWriteErrors } from "./httpResponseErrorGuard.ts";
+import { guardHttpResponseWriteErrors, holdEarlyHttpRequests } from "./httpResponseErrorGuard.ts";
 import { HostProcessEnvironment, HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import { fixPath } from "./os-jank.ts";
 import { noteServerPathRead } from "./serverPath.ts";
@@ -115,6 +118,7 @@ import * as StatusMonitor from "./statusPage/StatusMonitor.ts";
 import * as GoogleAccountService from "./integrations/google/GoogleAccountService.ts";
 import * as GoogleApi from "./integrations/google/GoogleApi.ts";
 import * as GoogleOAuthRoute from "./integrations/google/googleOAuthRoute.ts";
+import * as GoogleSendApproval from "./mcp/toolkits/google/sendApproval.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
@@ -171,6 +175,12 @@ import * as SourceControlRepositoryService from "./sourceControl/SourceControlRe
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as Observability from "./observability/Observability.ts";
 import * as HeapSnapshot from "./observability/HeapSnapshot.ts";
+import * as ProcessExitGuard from "./observability/ProcessExitGuard.ts";
+import {
+  appendServerLifecycleSync,
+  serverLifecycleErrorFields,
+} from "./observability/serverLifecycleLog.ts";
+import * as StallWatchdog from "./observability/StallWatchdog.ts";
 import * as DiskSpaceMonitor from "./observability/DiskSpaceMonitor.ts";
 import * as EventLoopMonitor from "./observability/EventLoopMonitor.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
@@ -264,6 +274,7 @@ import * as CoordinatorSuspendRoute from "./project/CoordinatorSuspendRoute.ts";
 import * as SubagentLaunchCheckpoints from "./orchestration-v2/SubagentLaunchCheckpoints.ts";
 import * as ScheduledTaskRunReactor from "./scheduledTasks/ScheduledTaskRunReactor.ts";
 import * as AideBriefingSetup from "./project/AideBriefingSetup.ts";
+import * as MemoryDreamSetup from "./project/MemoryDreamSetup.ts";
 import * as PersonalShare from "./project/PersonalShare.ts";
 import * as LaunchedWorkerWake from "./project/LaunchedWorkerWake.ts";
 import * as ImportedThreadTitleRepair from "./project/ImportedThreadTitleRepair.ts";
@@ -330,6 +341,8 @@ const HTTP_PREEMPTIVE_SHUTDOWN_GRACE_MS = 0;
 const layerResourceAttribution = ResourceAttribution.layer;
 const layerApplicationObservability = Layer.mergeAll(
   EventLoopMonitor.layer,
+  // An exit that starts must also finish; see ProcessExitGuard.
+  ProcessExitGuard.layer,
   // A full disk stalls the event loop long before writes fail outright, so
   // clients get one storage status instead of a cascade of timeouts.
   DiskSpaceMonitor.layer,
@@ -399,7 +412,10 @@ const layerRelayClient = Layer.unwrap(
 const layerHttpServer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
-    return NodeHttpServer.layer(() => guardHttpResponseWriteErrors(NodeHttp.createServer()), {
+    // Requests that arrive before the routes are attached are answered then, not dropped.
+    const createServer = () =>
+      holdEarlyHttpRequests(guardHttpResponseWriteErrors(NodeHttp.createServer()));
+    return NodeHttpServer.layer(createServer, {
       host: config.host ?? "127.0.0.1",
       port: config.port,
       gracefulShutdownTimeout: HTTP_PREEMPTIVE_SHUTDOWN_GRACE_MS,
@@ -726,7 +742,7 @@ const layerProviderInstallationRefresh = Layer.effectDiscard(
   }),
 );
 
-// The one Percy per Connect account (1448 T-14): one engine and one set of peer
+// The one Persi per Connect account (1448 T-14): one engine and one set of peer
 // states for the peer route, the linked-sync loop and the owner's switch.
 const layerPersonalShareProvided = RuntimeLayer.layerPersonalShare.pipe(
   Layer.provide(HandoffPeers.layer),
@@ -868,7 +884,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // Linked copies kept in step between machines without an open app window:
   // the peer route's side, and the loop that drives the pairs this server owns.
   LinkedMemoryPeers.layerReceiver,
-  // Answers the personal-share path and links the one Percy; PersonalShare reads its states.
+  // Answers the personal-share path and links the one Persi; PersonalShare reads its states.
   layerPersonalShareProvided,
   CoordinatorMessageReceiver.layerLive.pipe(Layer.provide(ThreadManagementService.layer)),
   LinkedPeerRoute.layer.pipe(
@@ -927,6 +943,11 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provideMerge(StorageCleanup.layerStart),
     Layer.provide(ProjectionStoreV2.layer),
   ),
+  // Cloud environments (1648): Settings > Machines, the VM broker's service, idle sleep.
+  Layer.mergeAll(CloudEnvironmentsRpc.layerRpcHandlers, CloudEnvironments.layerIdleSweep).pipe(
+    Layer.provideMerge(CloudEnvironments.layer),
+    Layer.provide(RemoteWorkers.layerFleetWorkers),
+  ),
   // After an app update, installs missing machine tools once the machine is quiet.
   ReadinessSweep.layerStart,
   // Deletes superseded event history every six hours, never during an update.
@@ -983,9 +1004,23 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provideMerge(StatusMonitor.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
   ),
   // Read-only Gmail, Calendar and Drive for the projects the person turns them on for.
-  // Gives this machine's assistant its daily briefing once it may read mail or calendar.
-  Layer.effectDiscard(AideBriefingSetup.start).pipe(
+  // Gives this machine's assistant its daily briefing once it may read mail or calendar,
+  // and cleans up declined/dismissed or expired Gmail send-approval snapshots promptly.
+  Layer.effectDiscard(
+    Effect.all(
+      [
+        AideBriefingSetup.start,
+        GoogleSendApproval.startSendApprovalCleanup,
+        // A project whose memory has grown large gets its weekly consolidation routine.
+        MemoryDreamSetup.start,
+      ],
+      { discard: true },
+    ),
+  ).pipe(
     Layer.provideMerge(GoogleAccountService.layer.pipe(Layer.provide(GoogleApi.layer))),
+    Layer.provide(ThreadManagementService.layer),
+    Layer.provide(ProjectionStoreV2.layer),
+    Layer.provide(RuntimeLayer.layerEventSink),
   ),
   // Subscribes to `account.rate-limits.updated` so usage bars track live
   // telemetry instead of waiting for the next status probe.
@@ -1196,6 +1231,7 @@ const layerMakeRoutes = Layer.mergeAll(
     FolderTransferRoute.layer,
     HandoffRoute.layer,
     AwayAccessRoute.layer,
+    CloudEnvironmentsBroker.routeLayer,
     AwayIntentRoute.layer,
     AwayHandoverRoute.layer,
     AwayRoutinesRoute.layer,
@@ -1207,6 +1243,7 @@ const layerMakeRoutes = Layer.mergeAll(
     WindowVouchHttp.routeLayer,
     GitHubCredentialRoute.routeLayer,
     GoogleOAuthRoute.layer,
+    GoogleOAuthRoute.pickerLayer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     ScreenShareHttp.routeLayer,
@@ -1697,13 +1734,15 @@ const layerMakeServer = Layer.unwrap(
       // Forgets the link of a machine its owner deregistered from another device.
       ConnectLinkWatch.layerWatch,
       HeapSnapshot.layer,
+      // Watches the event loop from another thread; arms once the server is active.
+      StallWatchdog.layer,
     );
 
     // @effect-diagnostics-next-line anyUnknownInErrorContext:off
     return layerServerApplication.pipe(
       // The connect routes and the startup/shutdown link work share one instance.
       Layer.provide(
-        // The owner's Percy switch reads the Connect account from the same instance.
+        // The owner's Persi switch reads the Connect account from the same instance.
         PersonalShare.layer.pipe(
           Layer.provide(FleetTargets.layer),
           Layer.provideMerge(Layer.mergeAll(CloudLink.layer, ConnectPhoneRevocation.layer)),
@@ -1749,6 +1788,14 @@ export const runServer: Effect.Effect<
       ? Effect.void
       : Effect.gen(function* () {
           const config = yield* ServerConfig.ServerConfig;
+          // The local record first: it does not depend on the crash report
+          // switch, and a failure of the server program never reaches the
+          // process-level hook that writes it for an uncaught error.
+          appendServerLifecycleSync(config.logsDir, {
+            kind: "fatal",
+            role: "server",
+            ...serverLifecycleErrorFields(Cause.squash(cause)),
+          });
           recordFatalCrashReportSync({
             kind: "fatal",
             category: "server_program",

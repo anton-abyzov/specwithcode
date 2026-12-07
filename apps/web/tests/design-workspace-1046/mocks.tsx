@@ -500,6 +500,7 @@ const SCRATCH = {
   scratchEnvironmentId: () => ENVIRONMENT,
   openScratchProject: async () => undefined,
   startScratchThread: async () => undefined,
+  startNewChat: async () => undefined,
 };
 export const useScratchProject = () => SCRATCH;
 

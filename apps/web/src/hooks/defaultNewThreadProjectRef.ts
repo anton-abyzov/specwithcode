@@ -8,7 +8,7 @@ import { legacyProjectCwdPreferenceKey } from "../uiStateStore";
 type OrderableProject = Parameters<typeof getProjectOrderKey>[0] & {
   readonly environmentId: EnvironmentId;
   readonly id: ProjectId;
-  readonly workspaceRoot: string;
+  readonly workspaceRoot: string | null;
   readonly kind?: string | undefined;
   readonly workspaceSettings?: { readonly kind?: string | undefined } | null | undefined;
 };
@@ -16,7 +16,7 @@ type OrderableProject = Parameters<typeof getProjectOrderKey>[0] & {
 /**
  * Where New thread lands with no chat or project in context (Cmd+N, the
  * palette on Overview): the first project in sidebar order. A personal assistant
- * is never it, on or off: Percy has its own entry, so a new chat never opens there.
+ * is never it, on or off: Persi has its own entry, so a new chat never opens there.
  */
 export function defaultNewThreadProjectRef<T extends OrderableProject>(input: {
   readonly projects: readonly T[];
@@ -28,7 +28,9 @@ export function defaultNewThreadProjectRef<T extends OrderableProject>(input: {
     getId: getProjectOrderKey,
     getPreferenceIds: (project) => [
       getProjectOrderKey(project),
-      legacyProjectCwdPreferenceKey(project.workspaceRoot),
+      ...(project.workspaceRoot !== null
+        ? [legacyProjectCwdPreferenceKey(project.workspaceRoot)]
+        : []),
     ],
   });
   const first = ordered[0];

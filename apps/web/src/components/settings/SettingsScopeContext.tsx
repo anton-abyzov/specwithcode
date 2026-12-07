@@ -26,6 +26,11 @@ function useMemberProjectFiles(scope: ReturnType<typeof resolveSettingsScope>) {
         Atom.make((get) => {
           const files = new Map<string, StudioProjectFile | null>();
           for (const member of members) {
+            // A project with no folder has no project file.
+            if (member.workspaceRoot === null) {
+              files.set(member.physicalProjectKey, null);
+              continue;
+            }
             const result = get(
               getProjectFileQueryAtom(
                 member.environmentId,

@@ -15,12 +15,6 @@ export const guidedTourRu: PhraseCatalog = {
     "Четырнадцать остановок покажут, где навыки, другие машины, треки моделей и настройки, и пока вы смотрите, ничего не меняется.",
   "Each project keeps its chats here, and a chat's menu holds Project settings for it.":
     "Здесь у каждого проекта его чаты, а в меню чата есть Project settings для него.",
-  "Settings for one project": "Настройки одного проекта",
-  "Pages under {project} change one project at a time, never all of them.":
-    "Страницы в разделе {project} меняют по одному проекту, а не все сразу.",
-  "Global settings": "Общие настройки",
-  "{app} and the groups below it apply to the whole app or one machine, and each section says This project, This machine or This device.":
-    "{app} и группы ниже действуют на всё приложение или на одну машину, и у каждого раздела указано: Этот проект, Эта машина или Это устройство.",
   "{skills} lists what each agent loads on one machine, and Across machines compares them.":
     "В разделе {skills} видно, что загружает каждый агент на одной машине, а По всем компьютерам сравнивает их.",
   "Find and install a skill": "Найти и установить навык",
@@ -45,4 +39,10 @@ export const guidedTourRu: PhraseCatalog = {
   "Take it again": "Пройти снова",
   "Start this tour again here or from Quick guides on Overview.":
     "Запустите эту экскурсию снова здесь или из Краткие руководства в Обзоре.",
+  "Settings for projects": "Настройки проектов",
+  "{projects} sets how project work behaves, and its Project tab changes one project at a time, never all of them.":
+    "В разделе {projects} задаётся, как идёт работа в проектах, а вкладка Project меняет по одному проекту, а не все сразу.",
+  "Five areas": "Пять разделов",
+  "{percy}, {machines}, {agents}, {projects} and {app} each open one page with tabs, and each page says This project, This machine or This device.":
+    "{percy}, {machines}, {agents}, {projects} и {app} открывают по одной странице с вкладками, и на каждой странице указано: Этот проект, Эта машина или Это устройство.",
 };

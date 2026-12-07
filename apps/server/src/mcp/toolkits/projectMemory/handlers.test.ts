@@ -10,6 +10,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Workspace from "../../../project/ProjectWorkspaceService.ts";
 import * as Projects from "../../../orchestration-v2/ProjectStore.ts";
 import * as Threads from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -64,6 +65,7 @@ it("refuses run receipts as new memory files and keeps lasting notes", () => {
     .join(" and ");
   expect(Handlers.runRecordRefusal("project_disk_cleanup.md", receipt)).toContain("run receipt");
   expect(Handlers.runRecordRefusal("MEMORY.md", receipt)).toBeUndefined();
+  expect(Handlers.runRecordRefusal("CORE.md", receipt)).toBeUndefined();
   expect(
     Handlers.runRecordRefusal(
       "decision_release_policy.md",
@@ -189,6 +191,49 @@ it.effect(
         totalFiles: 0,
         files: [],
       });
+      // CORE.md goes to every thread, so an agent cannot grow it past its limit.
+      const save = (name: string, content: string, expectedRevision?: number) =>
+        toolkit.handle("studio_project_memory_write", { name, content, expectedRevision }).pipe(
+          Stream.unwrap,
+          Stream.runCollect,
+          Effect.map((parts) => parts.at(-1)?.result),
+        );
+      expect(yield* save("CORE.md", "- rule\n".repeat(700))).toMatchObject({
+        _tag: "OrchestratorMcpFailure",
+        code: "invalid_request",
+        message: expect.stringContaining("move detail into a topic file"),
+      });
+      expect(yield* save("CORE.md", "x".repeat(4_500))).toMatchObject({ revision: 1 });
+      expect(yield* save("CORE.md", "x".repeat(4_501), 1)).toMatchObject({
+        message: expect.stringContaining("at most 4,500 characters; this is 4,501"),
+      });
+      // A status or date search could not read is refused, on new files and on updates.
+      expect(yield* save("decision_a.md", "---\nstatus: retired\n---\nOld")).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining('status "retired"'),
+      });
+      expect(yield* save("rounding.md", "---\nexpires_at: soon\n---\nx", 1)).toMatchObject({
+        message: expect.stringContaining("YYYY-MM-DD"),
+      });
+      expect(
+        yield* save(
+          "rounding.md",
+          "---\nstatus: superseded\nsuperseded_by: owners.md\n---\ntwo decimals",
+          1,
+        ),
+      ).toMatchObject({ revision: 2 });
+      // Reads by agents are counted on this machine; a missing file leaves no row.
+      for (const name of ["owners.md", "owners.md", "missing.md"])
+        yield* toolkit
+          .handle("studio_project_memory_read", { name })
+          .pipe(Stream.unwrap, Stream.runCollect);
+      const sql = yield* SqlClient.SqlClient;
+      expect(
+        yield* sql`SELECT name, read_count AS "readCount" FROM project_memory_stats WHERE project_id = ${caller.projectId} ORDER BY name`,
+      ).toEqual([
+        { name: "MEMORY.md", readCount: 1 },
+        { name: "owners.md", readCount: 2 },
+      ]);
       const foreign = yield* toolkit
         .handle("studio_project_memory_read", {
           projectId: ProjectId.make("foreign"),

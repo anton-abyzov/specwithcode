@@ -19,6 +19,8 @@ const runtime = vi.hoisted(() => ({
   detail: null as unknown,
   detailError: null as string | null,
   refresh: vi.fn(),
+  moveCalls: [] as Array<{ environmentId: string; input: Record<string, unknown> }>,
+  moveResult: { _tag: "Success" as const, value: undefined } as unknown,
   openLink: vi.fn(async (_url: string) => undefined),
   viewed: [] as string[],
   working: {
@@ -49,7 +51,15 @@ vi.mock("../../../studio/projectWorkspace", () => ({
       runtime.detailInputs.push(input);
       return { kind: "increment", input };
     },
+    boardMove: { label: "Move increment" },
   },
+}));
+vi.mock("../../../state/use-atom-command", () => ({
+  useAtomCommand:
+    () => async (payload: { environmentId: string; input: Record<string, unknown> }) => {
+      runtime.moveCalls.push(payload);
+      return runtime.moveResult;
+    },
 }));
 vi.mock("../../../state/query", () => ({
   useEnvironmentQuery: (atom: { kind: string } | null) =>
@@ -89,6 +99,7 @@ vi.mock("./LibraryFileViewer", () => ({
 const { BoardPane } = await import("./BoardPane");
 
 const projectId = ProjectId.make("atlas");
+const FOLDED_KEY = "studio:project-board-folded:v1";
 const card = (
   incrementId: string,
   column: ProjectBoardCard["column"],
@@ -176,6 +187,8 @@ describe("BoardPane", () => {
     runtime.detail = null;
     runtime.detailError = null;
     runtime.refresh.mockClear();
+    runtime.moveCalls.length = 0;
+    runtime.moveResult = { _tag: "Success", value: undefined };
     runtime.openLink.mockClear();
     runtime.working = threadsOn([]);
     opened.length = 0;
@@ -252,7 +265,7 @@ describe("BoardPane", () => {
     container.querySelector<HTMLElement>(`article[data-increment="${id}"]`)!;
   const view = () => container.querySelector<HTMLElement>("section.sws-board-view");
 
-  it("shows the groups with their counts and cards, Blocked first", async () => {
+  it("shows the four lifecycle groups with their counts and cards, keeping blocked cards in place", async () => {
     runtime.reply = board(
       [
         card("0001-plan", "planned", { tasks: { total: 0, done: 0 } }),
@@ -266,26 +279,20 @@ describe("BoardPane", () => {
       { done: 558 },
     );
     await render();
-    // Stacked, the stuck work comes first, then the work in motion, then the backlog.
-    expect(groupOrder()).toEqual(["blocked", "active", "review", "planned", "done"]);
+    // Stacked: Active, Ready to close, Planned, Done; Needs you only while something waits.
+    expect(groupOrder()).toEqual(["active", "review", "planned", "done"]);
     expect(headings()).toEqual([
-      "Blocked1 increment",
-      "Active0 increments",
-      "In review1 increment",
+      "Active1 increment",
+      "Ready to close1 increment",
       "Planned1 increment",
       "Done558 increments",
     ]);
-    const blocked = group("blocked");
-    expect(blocked.textContent).toContain("0002");
-    expect(blocked.textContent).toContain("Title 0002-build");
-    expect(blocked.textContent).toContain("1/4 tasks done");
-    expect(blocked.textContent).toContain("Blocked");
-    expect(blocked.textContent).toContain("#371");
-    // Under Blocked the card still says where the work stands.
-    expect(article("0002-build").querySelector(".sws-board-card-state")?.textContent).toBe(
-      "Active",
-    );
-    expect(article("0003-check").querySelector(".sws-board-card-state")).toBeNull();
+    const active = group("active");
+    expect(active.textContent).toContain("0002");
+    expect(active.textContent).toContain("Title 0002-build");
+    expect(active.textContent).toContain("1/4 tasks done");
+    expect(active.textContent).toContain("Blocked");
+    expect(active.textContent).toContain("#371");
     // No tasks yet: no meter and no count, only the offer to plan them.
     expect(group("planned").textContent).not.toContain("tasks done");
     expect(article("0001-plan").querySelector(".sws-board-meter")).toBeNull();
@@ -355,19 +362,19 @@ describe("BoardPane", () => {
     expect(container.querySelector(".sws-board-behind")).toBeNull();
   });
 
-  it("puts Blocked before the columns in the order work moves when side by side", async () => {
+  it("lays out the four columns in the order work moves when side by side", async () => {
     runtime.reply = board([
       card("0001-plan", "planned"),
       card("0002-build", "active", { blocked: true, blockedTasks: 1 }),
     ]);
     await render({ columns: true });
-    expect(groupOrder()).toEqual(["blocked", "planned", "active", "review", "done"]);
+    expect(groupOrder()).toEqual(["planned", "active", "review", "done"]);
     expect(container.querySelector(".sws-board-columns")!.getAttribute("data-layout")).toBe(
       "columns",
     );
     // With the increment view open beside it the board is a stacked list again.
     await act(async () => button("Open 0001 Title 0001-plan")!.click());
-    expect(groupOrder()).toEqual(["blocked", "active", "review", "planned", "done"]);
+    expect(groupOrder()).toEqual(["active", "review", "planned", "done"]);
     expect(container.querySelector(".sws-board-columns")!.getAttribute("data-layout")).toBe(
       "stack",
     );
@@ -416,7 +423,7 @@ describe("BoardPane", () => {
     const line = article("0002-build").querySelector<HTMLButtonElement>(
       'button[aria-label="Open thread Thread t1, Working"]',
     )!;
-    expect(line.textContent).toContain("Working");
+    expect(line.closest("li")?.textContent).toContain("Working");
     await act(async () => line.click());
     expect(opened).toEqual(["t1"]);
     expect(view()).toBeNull();
@@ -554,9 +561,11 @@ describe("BoardPane", () => {
     expect(asked[0]).not.toContain("Check first");
     asked.length = 0;
     expect(action("0005-unplanned")).toEqual(["Plan the tasks"]);
-    // The first thread that can be opened, not the first in the list.
+    // A thread that waits on the person: the card's Needs you block opens it,
+    // with no second "Open thread" beside it.
     expect(action("0004-two")).toEqual(["Open thread"]);
-    await act(async () => button("Open thread Thread t5 on 0004")!.click());
+    expect(article("0004-two").querySelector(".sws-board-needs-you")).not.toBeNull();
+    await act(async () => button("Open thread Thread t5")!.click());
     expect(opened).toEqual(["t5"]);
     expect(asked).toEqual([]);
   });
@@ -569,7 +578,9 @@ describe("BoardPane", () => {
     await render();
     const trigger = button("3 PRs on 0002: choose one to open")!;
     expect(trigger.textContent).toBe("3 PRs");
-    const items = [...article("0002-build").querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    const items = [
+      ...trigger.nextElementSibling!.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ];
     expect(items.map((item) => item.textContent)).toEqual(["#524", "#76", "#75"]);
     await act(async () => items[1]!.click());
     expect(runtime.openLink).toHaveBeenCalledWith(pull(76));
@@ -692,18 +703,22 @@ describe("BoardPane", () => {
         ["0008-h", [working("t8", "working")]],
       ]);
       await render();
-      expect(cardIds("planned")).toEqual(["0005-e", "0007-g"]);
-      expect(cardIds("blocked")).toEqual(["0008-h"]);
-      expect(cardIds("active").toSorted()).toEqual([
-        "0001-a",
-        "0002-b",
-        "0003-c",
-        "0004-d",
-        "0006-f",
-      ]);
-      expect([heading("planned"), heading("active")]).toEqual([
-        "Planned2 increments",
-        "Active5 increments",
+      // Backlog and paused work is in the Parked drawer, folded, and a thread never moves it.
+      // A waiting thread surfaces its open increment in Needs you.
+      expect(cardIds("planned")).toEqual(["0005-e"]);
+      expect(cardIds("parked")).toEqual([]);
+      expect(cardIds("needsYou")).toEqual(["0002-b"]);
+      expect(cardIds("active").toSorted()).toEqual(["0001-a", "0003-c", "0004-d", "0006-f"]);
+      expect([
+        heading("planned"),
+        heading("parked"),
+        heading("active"),
+        heading("needsYou"),
+      ]).toEqual([
+        "Planned1 increment",
+        "Parked2 increments",
+        "Active4 increments",
+        "Needs you1 increment",
       ]);
     });
 
@@ -856,7 +871,7 @@ describe("BoardPane", () => {
         [...container.querySelectorAll<HTMLElement>("article[data-blocked]")].map(
           (entry) => entry.dataset.increment,
         ),
-      ).toEqual(["0011-both", "0012-paused", "0013-one", "0014-many", "0015-old"]);
+      ).toEqual(["0011-both", "0013-one", "0014-many", "0015-old"]);
     });
 
     it("shows a blocked task's missing reason and offers Resume for a paused card", async () => {
@@ -878,70 +893,215 @@ describe("BoardPane", () => {
     });
   });
 
-  describe("the Blocked group", () => {
-    const blockedBoard = () =>
+  describe("health strip and guarded moves", () => {
+    const mixedBoard = () =>
       board([
-        card("0001-plan", "planned", { blocked: true, paused: true, pausedReason: "Later" }),
-        card("0002-plan", "planned"),
+        // As an older server sends a pause: `blocked`, and no `shelf`.
+        card("0001-plan", "planned", {
+          status: "paused",
+          tasks: { total: 3, done: 0 },
+          blocked: true,
+          paused: true,
+          pausedReason: "Later",
+        }),
+        card("0007-review", "planned", {
+          status: "paused",
+          blocked: true,
+          paused: true,
+          pausedReason: "Fix first: review high at a.ts:12",
+        }),
+        card("0008-old", "planned", { status: "backlog" }),
+        card("0002-plan", "planned", { status: "planned", tasks: { total: 2, done: 0 } }),
         card("0003-build", "active", { blocked: true, blockedTasks: 1 }),
-        card("0004-build", "active"),
+        card("0004-zero", "active", {
+          tasks: { total: 2, done: 0 },
+          hasTaskEvents: false,
+          updatedAt: "2026-10-01T09:00:00.000Z",
+        }),
         card("0005-check", "review", { tasks: { total: 2, done: 2 } }),
         card("0006-shipped", "done"),
       ]);
-    const allIds = () => ["blocked", "active", "review", "planned", "done"].flatMap(cardIds);
+    const allIds = () =>
+      ["active", "review", "needsFix", "planned", "parked", "done"].flatMap(cardIds);
+    const pill = (id: string) =>
+      container.querySelector<HTMLButtonElement>(`.sws-board-health-pill[data-health="${id}"]`)!;
 
-    it("takes every stuck card out of its column, and the counts still add up", async () => {
-      runtime.reply = blockedBoard();
+    it("keeps Planned for what is next, with paused and backlog work in two folded drawers", async () => {
+      runtime.reply = mixedBoard();
       await render();
-      expect(cardIds("blocked")).toEqual(["0001-plan", "0003-build"]);
+      expect(groupOrder()).toEqual(["active", "review", "needsFix", "planned", "parked", "done"]);
       expect(cardIds("planned")).toEqual(["0002-plan"]);
-      expect(cardIds("active")).toEqual(["0004-build"]);
+      expect(cardIds("active")).toEqual(["0003-build", "0004-zero"]);
+      // Folded until opened: the count is on the bar, the cards are not in the document.
       expect(headings()).toEqual([
-        "Blocked2 increments",
-        "Active1 increment",
-        "In review1 increment",
+        "Active2 increments",
+        "Ready to close1 increment",
+        "Needs fix1 increment",
         "Planned1 increment",
+        "Parked2 increments",
         "Done1 increment",
       ]);
-      expect(
-        ["0001-plan", "0003-build"].map(
-          (id) => article(id).querySelector(".sws-board-card-state")?.textContent,
-        ),
-      ).toEqual(["Planned", "Active"]);
-      // Every card is on the board once.
-      expect(allIds().toSorted()).toHaveLength(6);
-      expect(new Set(allIds()).size).toBe(6);
-    });
-
-    it("has no switch, note or heading button for blocked work any more", async () => {
-      runtime.reply = blockedBoard();
-      await render();
-      expect(container.querySelector(".sws-board-filter")).toBeNull();
-      expect(container.querySelector(".sws-board-filter-note")).toBeNull();
-      expect(container.querySelector(".sws-board-column-blocked")).toBeNull();
-      expect(container.textContent).not.toContain("Blocked only");
-    });
-
-    it("counts a card that is paused and has blocked tasks once", async () => {
-      runtime.reply = board([
-        card("0001-both", "active", { blocked: true, paused: true, blockedTasks: 2 }),
+      expect([bar("needsFix"), bar("parked")].map((node) => node.ariaExpanded)).toEqual([
+        "false",
+        "false",
       ]);
-      await render();
-      expect(heading("blocked")).toBe("Blocked1 increment");
-      expect(heading("active")).toBe("Active0 increments");
+      expect(allIds()).toHaveLength(5);
+
+      // Blocked is a blocked task, never a pause; Not started is the Planned queue.
+      expect(pill("blocked").textContent).toBe("Blocked1");
+      expect(pill("needsFix").textContent).toBe("Needs fix1");
+      expect(pill("unstarted").textContent).toBe("Not started2");
+      expect(pill("ready").textContent).toContain("Ready to close");
+      // Nothing waits on the person here: no Needs you pill (an empty pill is not drawn).
+      expect(container.querySelector('[data-health="needsYou"]')).toBeNull();
+      expect(pill("stalled").textContent).toContain("Stalled");
+
+      await act(async () => pill("blocked").click());
+      expect(pill("blocked").getAttribute("aria-pressed")).toBe("true");
+      expect(allIds()).toEqual(["0003-build"]);
+      // A drawer the filter leaves empty is not drawn.
+      expect(groupOrder()).toEqual(["active", "review", "planned", "done"]);
+      // Clicking the active pill again clears the filter.
+      await act(async () => pill("blocked").click());
+      expect(pill("blocked").getAttribute("aria-pressed")).toBe("false");
+
+      // The Needs fix filter opens its drawer and shows only those cards.
+      await act(async () => pill("needsFix").click());
+      expect(allIds()).toEqual(["0007-review"]);
+      expect(groupOrder()).toEqual(["active", "review", "needsFix", "planned", "done"]);
+      const fix = container.querySelector<HTMLElement>('[data-increment="0007-review"]')!;
+      expect(fix.dataset.shelf).toBe("needsFix");
+      expect(fix.querySelector(".sws-board-stuck")?.textContent).toBe("Needs fix");
+      expect(fix.querySelector(".sws-board-reason")?.textContent).toBe(
+        "Fix first: review high at a.ts:12",
+      );
+      expect(button("Fix it 0007 Title 0007-review with the coordinator")).not.toBeNull();
+      await act(async () => pill("needsFix").click());
+      expect(cardIds("needsFix")).toEqual([]);
+
+      // Opening Parked is remembered for the project; folding it again forgets.
+      await act(async () => bar("parked").click());
+      expect(cardIds("parked")).toEqual(["0001-plan", "0008-old"]);
+      expect(group("parked").querySelector(".sws-board-shelf-note")?.textContent).toContain(
+        "Backlog and paused work",
+      );
+      expect(
+        container.querySelector('[data-increment="0001-plan"] .sws-board-reasons')?.textContent,
+      ).toBe("Paused: Later");
+      expect(Object.values(JSON.parse(localStorage.getItem(FOLDED_KEY)!))).toEqual([
+        ["parked:open"],
+      ]);
+      await act(async () => bar("parked").click());
+      expect(JSON.parse(localStorage.getItem(FOLDED_KEY)!)).toEqual({});
     });
 
-    it("is not shown when no card is blocked, and goes when the last one clears", async () => {
-      runtime.reply = board([card("0001-plan", "planned"), card("0002-build", "active")]);
+    it("draws no drawer for a board with nothing shelved, and both above the columns side by side", async () => {
+      runtime.reply = board([card("0001-a", "planned"), card("0002-b", "active")]);
+      await render({ columns: true });
+      expect(groupOrder()).toEqual(["planned", "active", "review", "done"]);
+      expect(container.querySelector(".sws-board-shelves")).toBeNull();
+      await act(async () => root.unmount());
+      root = createRoot(container);
+      // The server's own word and counts, as a current one sends them.
+      runtime.reply = board(
+        [
+          card("0001-a", "planned"),
+          card("0003-fix", "planned", { status: "paused", paused: true, shelf: "needsFix" }),
+          card("0004-old", "planned", { status: "backlog", shelf: "parked" }),
+        ],
+        { parked: 1, needsFix: 1 },
+      );
+      await render({ columns: true });
+      expect(groupOrder()).toEqual(["needsFix", "parked", "planned", "active", "review", "done"]);
+      expect(
+        [...container.querySelectorAll<HTMLElement>(".sws-board-shelves > [data-group]")].map(
+          (node) => node.dataset.group,
+        ),
+      ).toEqual(["needsFix", "parked"]);
+      expect([heading("needsFix"), heading("planned"), heading("parked")]).toEqual([
+        "Needs fix1 increment",
+        "Planned1 increment",
+        "Parked1 increment",
+      ]);
+    });
+
+    it("moves a card through its Move menu and refreshes the board", async () => {
+      runtime.reply = mixedBoard();
       await render();
-      expect(groupOrder()).toEqual(["active", "review", "planned", "done"]);
-      runtime.reply = blockedBoard();
+      const moveItems = [
+        ...article("0004-zero")
+          .querySelector(".sws-board-card-status")!
+          .querySelectorAll<HTMLElement>('[role="menuitem"]'),
+      ];
+      expect(moveItems.map((entry) => entry.textContent)).toEqual(["Move to Planned", "Pause"]);
+      await act(async () => moveItems[0]!.click());
+      expect(runtime.moveCalls).toEqual([
+        {
+          environmentId: "host",
+          input: { projectId, incrementId: "0004-zero", target: "planned" },
+        },
+      ]);
+      expect(runtime.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows a dismissible notice when a move fails or a drag drop is refused", async () => {
+      runtime.reply = mixedBoard();
       await render();
-      expect(groupOrder()[0]).toBe("blocked");
-      runtime.reply = board([card("0002-plan", "planned"), card("0004-build", "active")]);
-      await render();
-      expect(groupOrder()).toEqual(["active", "review", "planned", "done"]);
-      expect(allIds()).toEqual(["0004-build", "0002-plan"]);
+      // An Active card with recorded work can still be dragged: onto Parked, to pause it.
+      expect(article("0003-build").getAttribute("draggable")).toBe("true");
+      expect(article("0006-shipped").getAttribute("draggable")).toBe("false");
+      // Planned card is draggable, and dropping it onto Done is refused with a notice.
+      const cardEl = article("0002-plan");
+      expect(cardEl.getAttribute("draggable")).toBe("true");
+      const doneGroup = group("done");
+      const dataTransfer = {
+        data: new Map<string, string>(),
+        effectAllowed: "",
+        dropEffect: "",
+        setData(type: string, value: string) {
+          this.data.set(type, value);
+        },
+        getData(type: string) {
+          return this.data.get(type) ?? "";
+        },
+      };
+      await act(async () => {
+        const start = new Event("dragstart", { bubbles: true, cancelable: true });
+        Object.defineProperty(start, "dataTransfer", { value: dataTransfer });
+        cardEl.dispatchEvent(start);
+      });
+      await act(async () => {
+        const drop = new Event("drop", { bubbles: true, cancelable: true });
+        Object.defineProperty(drop, "dataTransfer", { value: dataTransfer });
+        doneGroup.dispatchEvent(drop);
+      });
+      expect(runtime.moveCalls).toEqual([]);
+      const notice = container.querySelector(".sws-board-move-notice");
+      expect(notice?.textContent).toContain("specweave complete");
+      await act(async () =>
+        container.querySelector<HTMLButtonElement>(".sws-board-move-dismiss")!.click(),
+      );
+      expect(container.querySelector(".sws-board-move-notice")).toBeNull();
+
+      // A real browser never fires drop on a refused group (dropEffect "none"):
+      // letting go over it still explains why, from dragend.
+      await act(async () => {
+        const start = new Event("dragstart", { bubbles: true, cancelable: true });
+        Object.defineProperty(start, "dataTransfer", { value: dataTransfer });
+        cardEl.dispatchEvent(start);
+      });
+      await act(async () => {
+        const over = new Event("dragover", { bubbles: true, cancelable: true });
+        Object.defineProperty(over, "dataTransfer", { value: dataTransfer });
+        doneGroup.dispatchEvent(over);
+      });
+      await act(async () => {
+        cardEl.dispatchEvent(new Event("dragend", { bubbles: true, cancelable: true }));
+      });
+      expect(runtime.moveCalls).toEqual([]);
+      expect(container.querySelector(".sws-board-move-notice")?.textContent).toContain(
+        "specweave complete",
+      );
     });
   });
 
@@ -967,7 +1127,7 @@ describe("BoardPane", () => {
       expect(heading("done")).toBe("Done45 increments");
       expect(group("done").hasAttribute("data-folded")).toBe(true);
       // The others are untouched.
-      expect(cardIds("active")).toEqual(["0002-build"]);
+      expect(cardIds("active")).toEqual(["0002-build", "0003-stuck"]);
       await act(async () => bar("done").click());
       expect(cardIds("done")).toHaveLength(40);
     });
@@ -975,25 +1135,25 @@ describe("BoardPane", () => {
     it("remembers the folds of each project across a reload", async () => {
       runtime.reply = some();
       await render();
-      await act(async () => bar("blocked").click());
+      await act(async () => bar("planned").click());
       await act(async () => bar("done").click());
       await act(async () => root.unmount());
       root = createRoot(container);
       await render();
-      expect(bar("blocked").getAttribute("aria-expanded")).toBe("false");
+      expect(bar("planned").getAttribute("aria-expanded")).toBe("false");
       expect(bar("done").getAttribute("aria-expanded")).toBe("false");
       expect(bar("active").getAttribute("aria-expanded")).toBe("true");
       // Another project's board starts open.
       await act(async () => root.unmount());
       root = createRoot(container);
       await render({ project: "other" });
-      expect(bar("blocked").getAttribute("aria-expanded")).toBe("true");
+      expect(bar("planned").getAttribute("aria-expanded")).toBe("true");
       expect(bar("done").getAttribute("aria-expanded")).toBe("true");
       // Unfolding everything leaves nothing stored for the project.
       await act(async () => root.unmount());
       root = createRoot(container);
       await render();
-      await act(async () => bar("blocked").click());
+      await act(async () => bar("planned").click());
       await act(async () => bar("done").click());
       expect(JSON.parse(localStorage.getItem("studio:project-board-folded:v1")!)).toEqual({});
     });
@@ -1006,10 +1166,10 @@ describe("BoardPane", () => {
       await type("build");
       expect(bar("active").getAttribute("aria-expanded")).toBe("true");
       expect(bar("active").getAttribute("aria-disabled")).toBe("true");
-      expect(cardIds("active")).toEqual(["0002-build"]);
+      expect(cardIds("active")).toEqual(["0002-build", "0003-stuck"]);
       // Locked while searching: a press changes nothing and stores nothing.
       await act(async () => bar("active").click());
-      expect(cardIds("active")).toEqual(["0002-build"]);
+      expect(cardIds("active")).toEqual(["0002-build", "0003-stuck"]);
       await type("");
       expect(bar("active").getAttribute("aria-expanded")).toBe("false");
       expect(bar("active").hasAttribute("aria-disabled")).toBe(false);
@@ -1060,7 +1220,7 @@ describe("BoardPane", () => {
       );
     const entry = (id: string) =>
       legend()!.querySelector<HTMLButtonElement>(`.sws-board-legend-entry[data-machine="${id}"]`)!;
-    const shown = () => ["blocked", "active", "review", "planned", "done"].flatMap(cardIds);
+    const shown = () => ["active", "review", "planned", "done"].flatMap(cardIds);
 
     it("says what the edge colors mean, in the colors the cards carry", async () => {
       runtime.reply = cards();
@@ -1117,9 +1277,8 @@ describe("BoardPane", () => {
       expect(entry("desk").getAttribute("aria-pressed")).toBe("true");
       expect(shown()).toEqual(["0001-a", "0002-b"]);
       expect(headings()).toEqual([
-        "Blocked0 increments",
         "Active2 increments",
-        "In review0 increments",
+        "Ready to close0 increments",
         "Planned0 increments",
         "Done1 increment",
       ]);
@@ -1138,7 +1297,7 @@ describe("BoardPane", () => {
           .click(),
       );
       expect(shown()).toHaveLength(5);
-      expect(heading("blocked")).toBe("Blocked1 increment");
+      expect(heading("active")).toBe("Active3 increments");
     });
 
     it("leaves finished work out while a machine is chosen, and says so", async () => {
@@ -1307,7 +1466,7 @@ describe("BoardPane", () => {
       await render();
       expect(entries()).toEqual(["All", "Desk1 card", "No thread3 cards"]);
       await act(async () => entry("no-thread").click());
-      expect(shown()).toEqual(["0003-c", "0002-b", "0004-d"]);
+      expect(shown()).toEqual(["0002-b", "0003-c", "0004-d"]);
       await act(async () => entry("no-thread").click());
       // Every open card on the one machine: a single entry, with nothing to press.
       runtime.reply = board([card("0001-a", "active"), card("0005-e", "done")]);

@@ -3,6 +3,7 @@ import type { PhraseCatalog } from "../../phrases";
 /** Which machine the window, the coordinator and its messages are on (1427). */
 export const machineLabelsKo: PhraseCatalog = {
   "Window on {machine}": "창: {machine}",
+  "This window runs on {machine}": "이 창은 {machine}에서 실행 중입니다",
   "{machine}'s coordinator": "{machine}의 코디네이터",
   "Showing {machine}'s coordinator. This window runs on {window}.":
     "{machine}의 코디네이터를 보고 있습니다. 이 창은 {window}에서 실행됩니다.",
@@ -41,4 +42,17 @@ export const machineLabelsKo: PhraseCatalog = {
     "{machine}에서 멀리 있나요? {machine}이 이미 허용한 휴대폰이나 컴퓨터의 SpecWithCode에서 코드를 입력하세요.",
   "Away from a machine? Type its code in SpecWithCode on a phone or computer that machine already allows.":
     "기기에서 멀리 있나요? 그 기기가 이미 허용한 휴대폰이나 컴퓨터의 SpecWithCode에서 해당 코드를 입력하세요.",
+  // Machine hardware specs and live load summary (1610).
+  "{cores} cores": "{cores}코어",
+  "{memory} GB RAM": "{memory} GB RAM",
+  Busy: "바쁨",
+  "Busy: {reasons}": "바쁨: {reasons}",
+  "{count} running · {memory} GB free": "{count}개 실행 중 · {memory} GB 여유",
+  "{count} running": "{count}개 실행 중",
+  "Idle · {memory} GB free": "여유 · {memory} GB 여유",
+  "No active runs": "여유",
+  "low disk ({memory} GB free)": "디스크 공간 부족 ({memory} GB 여유)",
+  "low memory ({memory} GB free)": "메모리 부족 ({memory} GB 여유)",
+  "high CPU load ({load}/core)": "CPU 부하 높음 ({load}/코어)",
+  "{active}/{cap} active runs": "{active}/{cap}개 실행 중",
 };

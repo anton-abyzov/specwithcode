@@ -2571,7 +2571,9 @@ export default function Sidebar() {
         getId: getProjectOrderKey,
         getPreferenceIds: (project) => [
           getProjectOrderKey(project),
-          legacyProjectCwdPreferenceKey(project.workspaceRoot),
+          ...(project.workspaceRoot !== null
+            ? [legacyProjectCwdPreferenceKey(project.workspaceRoot)]
+            : []),
         ],
       }),
     [projectOrder, projects],
@@ -2599,7 +2601,7 @@ export default function Sidebar() {
   );
   const projectGroupsRef = useRef(projectGroups);
   projectGroupsRef.current = projectGroups;
-  // Percy is a link of its own above the project tree, never one of its rows.
+  // Persi is a link of its own above the project tree, never one of its rows.
   const assistantLinks = useMemo(
     () => legacySidebarAssistantLinks(projectGroups, primaryEnvironmentId),
     [primaryEnvironmentId, projectGroups],

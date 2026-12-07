@@ -18,6 +18,9 @@ import { bestLinkCopy, linkCandidateGroups } from "../../studio/linkCandidateGro
 import {
   defaultKeptSide,
   fingerprintSummary,
+  folderlessAcceptFields,
+  folderlessPrepareFields,
+  previewMatch,
   LINK_REFUSAL_WORDS,
   linkIsResuming,
   looksLikeSameProject,
@@ -161,7 +164,11 @@ export function ProjectLinkDialog({
     : null;
   const groups = linkCandidateGroups({ ranked, project, namedKey });
   const target = candidates.find((item) => keyOf(item) === selected);
-  const hereProblem = machines.problem(project.environmentId);
+  // A project with no folder also needs each machine, this one included, to link one (1647).
+  const problemOf = (environmentId: EnvironmentId) =>
+    machines.problem(environmentId) ??
+    (project.workspaceRoot === null ? machines.folderlessProblem(environmentId) : null);
+  const hereProblem = problemOf(project.environmentId);
   const hereLabel = machines.label(project.environmentId);
   const thereLabel = target ? machines.label(target.environmentId) : "the other machine";
 
@@ -244,7 +251,7 @@ export function ProjectLinkDialog({
   // Once the folders are read, the best copy is selected, unless a caller named one or the
   // person already picked. It is chosen once, so a row never changes under the pointer.
   const best = scanned
-    ? bestLinkCopy(groups.copies, (environmentId) => machines.problem(environmentId) === null)
+    ? bestLinkCopy(groups.copies, (environmentId) => problemOf(environmentId) === null)
     : null;
   const bestKey = best ? keyOf(best.project) : null;
   useEffect(() => {
@@ -275,9 +282,7 @@ export function ProjectLinkDialog({
     [previews, kept],
   );
   const shownRows = rows.filter((row) => row.kind === "copy" || row.kind === "conflict");
-  const match = sides
-    ? fingerprintSummary(sides.joining.fingerprint, sides.kept.fingerprint)
-    : null;
+  const match = sides ? previewMatch(sides.joining, sides.kept) : null;
   const refusal = sides
     ? sides.kept.keepRefusal
       ? tx(LINK_REFUSAL_WORDS[sides.kept.keepRefusal], { machine: sides.keptLabel })
@@ -285,7 +290,7 @@ export function ProjectLinkDialog({
         ? tx(LINK_REFUSAL_WORDS[sides.joining.joinRefusal], { machine: sides.joiningLabel })
         : null
     : null;
-  const machineProblem = hereProblem ?? (target ? machines.problem(target.environmentId) : null);
+  const machineProblem = hereProblem ?? (target ? problemOf(target.environmentId) : null);
   const ready =
     sides !== null &&
     refusal === null &&
@@ -391,6 +396,8 @@ export function ProjectLinkDialog({
             joining: sides.joining.member,
             // `ready` holds both machines to the equal-coordinators capability.
             equalCoordinators: true,
+            // And, for a project with no folder, to optionalProjectFolder (1647).
+            ...folderlessPrepareFields(sides.kept),
           },
         });
         if (prepared._tag === "Failure") throw squashAtomCommandFailure(prepared);
@@ -407,6 +414,7 @@ export function ProjectLinkDialog({
             keptFingerprint: prepared.value.fingerprint,
             ...(prepared.value.sharedIcon ? { sharedIcon: prepared.value.sharedIcon } : {}),
             equalCoordinators: true,
+            ...folderlessAcceptFields(prepared.value),
           },
         });
         if (accepted._tag === "Failure") throw squashAtomCommandFailure(accepted);
@@ -619,7 +627,7 @@ export function ProjectLinkDialog({
                   }}
                   scanned={scanned}
                   machineLabel={machines.label}
-                  machineProblem={machines.problem}
+                  machineProblem={problemOf}
                 />
               )}
             </fieldset>
@@ -787,7 +795,9 @@ function LinkReview({
                   {side === "here" ? hereLabel : thereLabel}
                 </span>
                 <span className="block break-all text-xs text-muted-foreground">
-                  {previews[side].workspaceRoot}
+                  {previews[side].folderless === true
+                    ? tx("No folder")
+                    : previews[side].workspaceRoot}
                 </span>
                 <span className="block text-xs text-muted-foreground">
                   {activity(previews[side].lastCoordinatorActivityAt)}

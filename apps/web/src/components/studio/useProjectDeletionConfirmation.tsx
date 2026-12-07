@@ -17,7 +17,7 @@ import {
 
 type Target = {
   title: string;
-  workspaceRoot: string;
+  workspaceRoot: string | null;
   environmentLabel?: string | null;
   /** With both, the dialog offers to delete the project's worktrees too. */
   id?: ProjectId;
@@ -111,7 +111,7 @@ export function useProjectDeletionConfirmation() {
           {target && (
             <div className="grid gap-3">
               <p className="break-all text-sm text-muted-foreground">
-                {target.workspaceRoot}
+                {target.workspaceRoot ?? "No folder"}
                 {target.environmentLabel ? ` · ${target.environmentLabel}` : ""}
               </p>
               <label className="grid gap-2 text-sm">

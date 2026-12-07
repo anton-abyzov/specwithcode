@@ -36,7 +36,12 @@ import type {
 import { AuthAccessTokenResult, AuthSessionState, AuthWebSocketTicketResult } from "./auth.ts";
 import { AdvertisedEndpoint } from "./remoteAccess.ts";
 import { ExecutionEnvironmentDescriptor } from "./environment.ts";
-import { type ClientSettings, type QuitConfirmationMode, SnapShotShortcut } from "./settings.ts";
+import {
+  type ClientSettings,
+  type QuitConfirmationMode,
+  type SnapShotKeyChord,
+  SnapShotShortcut,
+} from "./settings.ts";
 import type { EditorId } from "./editor.ts";
 import type { ExternalBrowser, OpenInExternalBrowserInput } from "./externalBrowser.ts";
 import type { PreviewForwardedShortcut } from "./keybindings.ts";
@@ -203,6 +208,33 @@ export const DesktopSnapShotState = Schema.Struct({
   message: Schema.NullOr(Schema.String),
 });
 export type DesktopSnapShotState = typeof DesktopSnapShotState.Type;
+
+/** The quick pop-up as the desktop shell has it now (1678). */
+export const DesktopQuickAskState = Schema.Struct({
+  enabled: Schema.Boolean,
+  /** False when the shortcut is off, refused, or this desktop cannot register one. */
+  shortcutRegistered: Schema.Boolean,
+  /** False where the desktop gives an app no shortcut at all (Wayland): nothing to change. */
+  shortcutSupported: Schema.Boolean,
+  shortcutMessage: Schema.NullOr(Schema.String),
+  /** Whether the window is drawn on system glass now (setting, platform and accessibility). */
+  glass: Schema.Boolean,
+  /** Whether this platform has a glass material at all, for the settings page. */
+  glassSupported: Schema.Boolean,
+  /** Milliseconds from the last request to show the pop-up until it was on screen. */
+  lastShowMs: Schema.NullOr(Schema.Number),
+});
+export type DesktopQuickAskState = typeof DesktopQuickAskState.Type;
+
+/** The conversation a pop-up hands to the main window. */
+export const DesktopQuickAskThreadTarget = Schema.Struct({
+  environmentId: Schema.String,
+  threadId: Schema.String,
+});
+export type DesktopQuickAskThreadTarget = typeof DesktopQuickAskThreadTarget.Type;
+
+/** The main window's menu action that opens a pop-up conversation: this prefix, then `<environment>/<thread>`. */
+export const DESKTOP_QUICK_ASK_OPEN_ACTION_PREFIX = "quick-ask-open:";
 
 export const DesktopSnapShotShortcutAvailability = Schema.Struct({
   available: Schema.Boolean,
@@ -1110,6 +1142,7 @@ export const SystemSettingsPaneSchema = Schema.Literals([
   "screen-recording",
   "accessibility",
   "automation",
+  "sharing",
 ]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
@@ -1216,7 +1249,7 @@ export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsB
    * Which kind of app window this client runs in. Absent on desktop builds
    * that only have a main window.
    */
-  getWindowRole?: () => "main" | "project" | "artifact-app" | "screen-viewer";
+  getWindowRole?: () => "main" | "project" | "artifact-app" | "screen-viewer" | "quick-ask";
   /** The project a project window was opened for; null in the main window. */
   getWindowProjectKey?: () => string | null;
   /**
@@ -1391,6 +1424,22 @@ export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsB
     shortcut: SnapShotShortcut,
   ) => Promise<DesktopSnapShotShortcutAvailability>;
   setSnapShotShortcutSuppressed?: (suppressed: boolean) => Promise<void>;
+  /** The quick pop-up (1678). Optional: older desktop builds have none. */
+  getQuickAskState?: () => Promise<DesktopQuickAskState>;
+  checkQuickAskShortcut?: (
+    shortcut: SnapShotKeyChord,
+  ) => Promise<DesktopSnapShotShortcutAvailability>;
+  /** Shows the pop-up, as its shortcut would. */
+  showQuickAsk?: () => Promise<void>;
+  /** The four below answer the pop-up's own window only. */
+  hideQuickAsk?: () => Promise<void>;
+  /** Tall once a conversation is on screen, short while only the input is. */
+  setQuickAskExpanded?: (expanded: boolean) => Promise<void>;
+  /** Keeps the pop-up open while a system dialog it opened has the focus. */
+  setQuickAskHeld?: (held: boolean) => Promise<void>;
+  openQuickAskInApp?: (target: DesktopQuickAskThreadTarget) => Promise<void>;
+  onQuickAskShown?: (listener: () => void) => () => void;
+  onQuickAskStateChanged?: (listener: (state: DesktopQuickAskState) => void) => () => void;
   listPendingSnapShots?: () => Promise<readonly DesktopPendingSnapShot[]>;
   readSnapShot?: (id: string) => Promise<DesktopSnapShot>;
   setSnapShotAnimationDestination?: (

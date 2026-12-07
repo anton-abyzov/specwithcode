@@ -13,6 +13,7 @@ import {
   syncDocumentWindowControlsOverlayClass,
 } from "./lib/windowControlsOverlay";
 import { AppRoot } from "./AppRoot";
+import { whenLocaleReady } from "./i18n";
 import { applyPlatform, platformOf } from "./lib/platformConventions";
 import { reloadOnceForChunkLoadError } from "./lib/chunkReloadGuard";
 import { restoreLastLocation, trackLastLocation } from "./lib/lastSessionLocation";
@@ -54,6 +55,7 @@ const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string
 // A failed split-chunk fetch usually means the hashed assets went stale under
 // a deploy; one guarded reload per build picks up the fresh index.html.
 let reloadScheduled = false;
+const STARTUP_LOCALE_WAIT_MS = 3_000;
 window.addEventListener("vite:preloadError", (event) => {
   if (reloadOnceForChunkLoadError()) {
     reloadScheduled = true;
@@ -84,11 +86,15 @@ const connectAccountMenuModule = managedAuthShellModule
 // clears it. Resolve everything that first commit needs, the selected
 // managed-auth runtime and the initial route's split chunks, before
 // rendering, so the splash holds until real UI paints instead of dropping to
-// a blank window while chunks download.
+// a blank window while chunks download. A language other than English loads
+// its text as a split chunk too, so the first paint is already translated. A
+// download that stalls gives up the wait after a few seconds: the app paints in
+// English and switches when the text arrives.
 export const startup = Promise.all([
   managedAuthShellModule?.then((module) => module.default) ?? null,
   router.load(),
   connectAccountMenuModule,
+  whenLocaleReady(STARTUP_LOCALE_WAIT_MS),
 ])
   .then(([ManagedAuthShell]) => {
     // A route chunk failure still resolves router.load(): the error is parked in

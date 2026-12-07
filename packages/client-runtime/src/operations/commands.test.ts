@@ -41,6 +41,7 @@ import {
   archiveThread,
   cancelQueuedRun,
   createProject,
+  detachProjectFolder,
   dismissThreadUserInput,
   editQueuedRun,
   forkThreadFromRun,
@@ -274,6 +275,25 @@ describe("V2 environment commands", () => {
           commandId: "00000000-0000-4000-8000-000000000000",
           projectId,
           title: "Renamed",
+        },
+      ]);
+    }).pipe(Effect.provide(layerTestCrypto)),
+  );
+
+  it.effect("detaches a project's folder with project.folder.detach", () =>
+    Effect.gen(function* () {
+      const projects: ProjectMutation[] = [];
+      const supervisor = yield* makeSupervisor({ commands: [], projects });
+      const projectId = ProjectId.make("project-1");
+      yield* detachProjectFolder({ projectId }).pipe(
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+      );
+
+      expect(projects).toEqual([
+        {
+          type: "project.folder.detach",
+          commandId: "00000000-0000-4000-8000-000000000000",
+          projectId,
         },
       ]);
     }).pipe(Effect.provide(layerTestCrypto)),

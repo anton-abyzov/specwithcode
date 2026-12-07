@@ -53,7 +53,7 @@ export function projectExecutionScopes(
 }
 
 /**
- * The seats a linked Percy lists that have left its link by their own view
+ * The seats a linked Persi lists that have left its link by their own view
  * (1448 D-20), as `environmentId:projectId` keys. A member list can be stale:
  * a seat that left (undo, switch off) gets a fresh identity at once, while the
  * other seats hear of it only at their next sync. So another machine's seat

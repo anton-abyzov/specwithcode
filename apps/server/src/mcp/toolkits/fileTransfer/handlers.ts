@@ -36,6 +36,7 @@ import {
 import { FileOffers, type OfferCaller } from "../../../fleet/fileTransfer/offers.ts";
 import { newReceivingKey, seal, unseal } from "../../../fleet/fileTransfer/seal.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
+import { refuseNarrowProjectFileTransfer } from "../../../project/assistantAccess.ts";
 import { mayReturnToOrigin, projectInGrant } from "../../../fleet/workGrantPolicy.ts";
 import * as ProjectActionRequests from "../../../project/ProjectActionRequests.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -116,7 +117,8 @@ const offerCaller = Effect.gen(function* () {
   const roots = yield* io(() =>
     realRoots([
       ...covered.flatMap((shell) => [
-        shell.workspaceRoot,
+        // A project with no folder offers no folder of its own.
+        ...(shell.workspaceRoot === null ? [] : [shell.workspaceRoot]),
         ...(shell.workspaceSettings?.environment?.additionalFolders ?? []),
       ]),
       // These hold every project's checkouts, so they belong to a grant over all of them.
@@ -155,7 +157,7 @@ const localRoots = (thread: {
         ...(project === undefined
           ? []
           : [
-              project.workspaceRoot,
+              ...(project.workspaceRoot === null ? [] : [project.workspaceRoot]),
               ...(project.workspaceSettings?.environment?.additionalFolders ?? []),
             ]),
         ...(thread.worktreePath ? [thread.worktreePath] : []),
@@ -442,6 +444,9 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
       const thread = context.caller;
       if (thread === undefined)
         return yield* invalid("Only an agent in a SpecWithCode thread can move a file this way.");
+      // A transfer reads and writes approved folders here and on another
+      // machine, both outside a narrow conversation's own folder (1687 AC-05).
+      yield* refuseNarrowProjectFileTransfer(thread.projectId);
       if (input.transferId !== undefined) {
         const running = jobs.get(input.transferId);
         if (running === undefined || running.threadId !== thread.id)

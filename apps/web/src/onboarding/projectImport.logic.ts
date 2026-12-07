@@ -1,5 +1,9 @@
 import { findProjectByPath } from "@specweave-studio/client-runtime/state/projects";
-import type { AgentSessionProjectCandidate, EnvironmentId, ProjectId } from "@specweave-studio/contracts";
+import type {
+  AgentSessionProjectCandidate,
+  EnvironmentId,
+  ProjectId,
+} from "@specweave-studio/contracts";
 
 const RECENT_PROJECT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 /** One or two threads in a directory is usually a one-off question, not a project. */
@@ -106,7 +110,7 @@ export function resolveOnboardingProjectId(
   projects: ReadonlyArray<{
     readonly id: ProjectId;
     readonly environmentId: EnvironmentId;
-    readonly workspaceRoot: string;
+    readonly workspaceRoot: string | null;
   }>,
   environmentId: EnvironmentId,
   candidate: Pick<AgentSessionProjectCandidate, "path" | "projectId">,

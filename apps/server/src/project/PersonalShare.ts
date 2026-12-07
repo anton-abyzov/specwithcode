@@ -1,5 +1,5 @@
 /**
- * "Use my Percy on this machine" (1448 D-12): the owner's switch that lets
+ * "Use my Persi on this machine" (1448 D-12): the owner's switch that lets
  * this machine join the one personal assistant of its SpecWithCode Connect
  * account, what the machine knows about that link, and undo.
  *
@@ -47,11 +47,11 @@ import * as ProjectService from "./ProjectService.ts";
 
 /** Said when the switch is turned on on a machine that is not linked to Connect. */
 export const PERSONAL_SHARE_NOT_CONNECTED_MESSAGE =
-  "This machine is not linked to SpecWithCode Connect, so it cannot use your Percy. Link it in Settings > Machines > SpecWithCode Connect (or run `specwithcode connect` in a terminal), then turn Percy on.";
+  "This machine is not linked to SpecWithCode Connect, so it cannot use your Persi. Link it in Settings > Machines > SpecWithCode Connect (or run `specwithcode connect` in a terminal), then turn Persi on.";
 
 /** Said when the switch is turned on while Settings keeps the assistant off. */
 export const PERSONAL_SHARE_ASSISTANT_OFF_MESSAGE =
-  "The personal assistant is turned off on this machine. Turn it on in Settings > General, then turn Percy on.";
+  "The personal assistant is turned off on this machine. Turn it on in Settings > Persi, then turn Persi on.";
 
 /** What the reconciler last learned about one other machine. */
 export interface PersonalSharePeerState {
@@ -81,7 +81,7 @@ export class PersonalSharePeers extends Context.Service<
 export class PersonalShare extends Context.Service<
   PersonalShare,
   {
-    /** This machine's part in the account's Percy; reads only. */
+    /** This machine's part in the account's Persi; reads only. */
     readonly status: Effect.Effect<PersonalShareStatus, PersonalLinkError>;
     /**
      * Turns the switch on or off. On needs a Connect link and the assistant
@@ -92,7 +92,7 @@ export class PersonalShare extends Context.Service<
     readonly setShared: (
       input: PersonalLinkSetSharedInput,
     ) => Effect.Effect<PersonalShareStatus, PersonalLinkError>;
-    /** Puts this machine's Percy back to a restore point (D-16). */
+    /** Puts this machine's Persi back to a restore point (D-16). */
     readonly undo: (
       input: PersonalLinkUndoInput,
     ) => Effect.Effect<PersonalShareStatus, PersonalLinkError>;
@@ -100,7 +100,7 @@ export class PersonalShare extends Context.Service<
 >()("specweave-studio/project/PersonalShare") {}
 
 const NO_RESTORE_POINT_MESSAGE =
-  "This machine has no saved copy of Percy to go back to. Nothing was changed.";
+  "This machine has no saved copy of Persi to go back to. Nothing was changed.";
 
 /** How many older copies a refused undo names. */
 const OLDER_COPIES_NAMED = 3;
@@ -116,7 +116,7 @@ export const noSeriesPointMessage = (older: ReadonlyArray<{ readonly id: string 
     .join(", ");
   const more =
     older.length > OLDER_COPIES_NAMED ? ", and more that `specwithcode percy status` lists" : "";
-  return `This machine has no copy of Percy saved before its current link, so nothing was changed. Older copies are on this machine: ${named}${more}. Run \`specwithcode percy undo --restore-point <id>\` to go back to one of them.`;
+  return `This machine has no copy of Persi saved before its current link, so nothing was changed. Older copies are on this machine: ${named}${more}. Run \`specwithcode percy undo --restore-point <id>\` to go back to one of them.`;
 };
 
 const refuse = (code: PersonalLinkError["code"], message: string, detail?: string) =>
@@ -273,12 +273,12 @@ const make = Effect.gen(function* () {
     if (sameShared(current, next)) return Effect.void;
     const write = settings.setPersonalAssistantShared;
     if (write === undefined)
-      return Effect.fail(refuse("storage_failed", "This server cannot store the Percy switch."));
+      return Effect.fail(refuse("storage_failed", "This server cannot store the Persi switch."));
     return write(next).pipe(
       Effect.mapError((cause) =>
         refuse(
           "storage_failed",
-          "Could not save the Percy switch on this machine.",
+          "Could not save the Persi switch on this machine.",
           cause.message.slice(0, 500),
         ),
       ),
@@ -325,7 +325,7 @@ const make = Effect.gen(function* () {
         if (machines.length > PERSONAL_ASSISTANT_SHARED_MAX_MACHINES)
           return yield* refuse(
             "invalid",
-            `Percy can be shared with at most ${PERSONAL_ASSISTANT_SHARED_MAX_MACHINES} other machines.`,
+            `Persi can be shared with at most ${PERSONAL_ASSISTANT_SHARED_MAX_MACHINES} other machines.`,
           );
         const name = input.name ?? stored.name;
         // Turning the switch on is the owner's word: it clears an older removal of this machine.
@@ -359,7 +359,7 @@ const make = Effect.gen(function* () {
     );
 
   /**
-   * Puts this machine's Percy back to a saved copy (D-16): the one the
+   * Puts this machine's Persi back to a saved copy (D-16): the one the
    * current join series saved before it linked (`seriesPointOf`, the series
    * start the join uses), or the one named. Older copies are never picked by
    * themselves. The switch goes off first, so nothing links this seat again,
@@ -392,7 +392,7 @@ const make = Effect.gen(function* () {
           return yield* refuse(
             "no_restore_point",
             input.restorePointId !== undefined
-              ? "That saved copy of Percy is not on this machine. Nothing was changed."
+              ? "That saved copy of Persi is not on this machine. Nothing was changed."
               : points.length === 0
                 ? NO_RESTORE_POINT_MESSAGE
                 : noSeriesPointMessage(points),

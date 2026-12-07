@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 const mocks = vi.hoisted(() => ({
   canManage: true,
   auth: { data: null as { phase: string } | null, error: null as Error | null },
-  start: vi.fn(),
+  start: vi.fn(async () => ({ _tag: "Success", value: { flowId: "flow-1" } })),
   claude: vi.fn(),
   appSignIn: vi.fn(),
   copy: vi.fn(),

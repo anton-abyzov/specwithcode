@@ -81,9 +81,24 @@ const radio = (text: string) =>
   [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((element) =>
     element.textContent?.startsWith(text),
   );
-async function open(props: Parameters<typeof TimelineDetailMenu>[0]) {
+async function render(props: Parameters<typeof TimelineDetailMenu>[0]) {
   await act(async () => root.render(<TimelineDetailMenu {...props} />));
+}
+async function open(props: Parameters<typeof TimelineDetailMenu>[0]) {
+  await render(props);
   await act(async () => trigger().click());
+}
+/** The tooltip's lines, opened by keyboard focus as a hover would after its delay. */
+async function tooltip() {
+  await act(async () => trigger().focus());
+  const popup = await vi.waitFor(() => {
+    const found = document.querySelector<HTMLElement>("[data-timeline-detail-tooltip]");
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  return [...popup.querySelectorAll<HTMLElement>(":scope > div > div")].map(
+    (line) => line.textContent,
+  );
 }
 
 const checked = () =>
@@ -94,7 +109,6 @@ const checked = () =>
 describe("the header reply and view menu", () => {
   it("names the project's reply style and saves a change to that project", async () => {
     await open({ appearance: "project", threadKey: "host:worker", project });
-    expect(trigger().textContent).toBe("Concise · Folded steps");
     expect(trigger().getAttribute("aria-label")).toBe("Agent replies: Concise. Show: Folded steps");
     expect(state.scopes.at(-1)).toBe("atlas-key");
     await act(async () => radio("Detailed")!.click());
@@ -158,11 +172,46 @@ describe("the header reply and view menu", () => {
     expect(client.persist).toHaveBeenLastCalledWith({ threadTimelineDetail: {} });
   });
 
-  it("keeps the reply style and view level in the wide chip", async () => {
-    state.responseStyle = "detailed";
-    await open({ appearance: "project", threadKey: "host:worker", project });
-    expect(trigger().textContent).toBe("Detailed · Folded steps");
-    expect(trigger().querySelector("svg")).not.toBeNull();
+  it.each(["project", "chat"] as const)(
+    "is an icon with no text in the %s header, sized like its neighbours",
+    async (appearance) => {
+      state.responseStyle = "detailed";
+      await render({ appearance, threadKey: "host:worker", project });
+      expect(trigger().textContent).toBe("");
+      expect(trigger().querySelector("svg")).not.toBeNull();
+      expect(trigger().querySelector("[data-timeline-detail-label]")).toBeNull();
+      // No width override: the project header's icon buttons are all one size.
+      expect(trigger().style.width).toBe("");
+      expect(trigger().getAttribute("aria-label")).toBe(
+        "Agent replies: Detailed. Show: Folded steps",
+      );
+    },
+  );
+
+  it("explains both settings and their current values on hover", async () => {
+    await render({ appearance: "project", threadKey: "host:worker", project });
+    expect(await tooltip()).toEqual([
+      "Agent replies in this project: Concise",
+      "Lead with the result in a few plain sentences",
+      "Conversation shows: Folded steps",
+      "Fold finished turns and tool groups",
+    ]);
+  });
+
+  it("says in the tooltip when the level is this thread's own", async () => {
+    client.settings.threadTimelineDetail = { "host:worker": "concise" };
+    await render({ threadKey: "host:worker", project });
+    const lines = await tooltip();
+    expect(lines).toContain("Conversation shows: Results only");
+    expect(lines.at(-1)).toBe("Applies to: This thread");
+  });
+
+  it("explains only what the conversation shows without a project", async () => {
+    await render({ threadKey: "host:worker", project: null });
+    expect(await tooltip()).toEqual([
+      "Conversation shows: Folded steps",
+      "Fold finished turns and tool groups",
+    ]);
   });
 
   it("cycles the visible worker without changing the hidden coordinator's default", async () => {
@@ -219,10 +268,14 @@ describe("the header reply and view menu", () => {
 
   it("says Mixed when the project's checkouts disagree", async () => {
     state.mixed = true;
-    await open({ project });
-    expect(trigger().textContent).toBe("Replies mixed · Folded steps");
+    await render({ project });
+    expect(trigger().textContent).toBe("");
     expect(trigger().getAttribute("aria-label")).toBe("Agent replies: Mixed. Show: Folded steps");
     expect(trigger().dataset.responseStyle).toBe("mixed");
+    expect((await tooltip()).slice(0, 2)).toEqual([
+      "Agent replies in this project: Mixed",
+      "This project's checkouts use different styles",
+    ]);
   });
 
   it("offers the reply style read-only when this connection cannot change settings", async () => {
@@ -234,7 +287,7 @@ describe("the header reply and view menu", () => {
 
   it("shows only the view levels without a project, and no scope without a thread", async () => {
     await open({ threadKey: "host:worker", project: null });
-    expect(trigger().textContent).toBe("Folded steps");
+    expect(trigger().textContent).toBe("");
     expect(trigger().getAttribute("aria-label")).toBe("Show: Folded steps");
     expect(radio("Concise")).toBeUndefined();
     expect(radio("This thread")).toBeDefined();

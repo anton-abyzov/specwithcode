@@ -71,15 +71,15 @@ describe("settings scope notice projects", () => {
     expect(archived).toEqual([]);
   });
 
-  it("lists Percy first, as itself", () => {
+  it("lists Persi first, as itself", () => {
     const aide = group(
       "aide",
-      "Percy",
+      "Persi",
       [member("aide", "/assistants/aide", laptop, { kind: "personal" })],
       { kind: "personal" },
     );
     const { listed } = settingsScopeNoticeProjects([...groups, aide], scratchRootFor, undefined);
-    expect(listed.map((entry) => entry.label)).toEqual(["Percy", "App", "Check"]);
+    expect(listed.map((entry) => entry.label)).toEqual(["Persi", "App", "Check"]);
     expect(listed[0]?.detail).toBe("Personal assistant");
   });
 
@@ -127,14 +127,14 @@ describe("settings scope notice checkouts", () => {
 });
 
 describe("machine project groups", () => {
-  it("keeps each project's checkouts on the machine and never lists Percy", () => {
+  it("keeps each project's checkouts on the machine and never lists Persi", () => {
     const aide = group(
       "aide",
-      "Percy",
+      "Persi",
       [member("aide", "/home/aide", laptop, { kind: "personal" })],
       { kind: "personal" },
     );
-    const archivedAide = group("aide-old", "Percy", [
+    const archivedAide = group("aide-old", "Persi", [
       member("aide-old", "/home/aide-old", laptop, { kind: "personal", archived: true }),
     ]);
     const onLaptop = machineProjectGroups([...groups, aide, archivedAide], laptop);

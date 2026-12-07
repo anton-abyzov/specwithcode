@@ -40,6 +40,8 @@ import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { isProjectActionRequestId } from "../../../project/projectActionRequestId.ts";
 import { mcpCallerProvenance } from "../../../orchestration-v2/CardAnswerGate.ts";
+import { isCloudDeleteRequestId } from "../chrome/cloudDeleteApproval.ts";
+import { isProjectRouteRequestId } from "../../../project/routeApproval.ts";
 import { isGmailSendRequestId } from "../google/sendApproval.ts";
 import {
   assertAccountInGrant,
@@ -49,6 +51,13 @@ import {
   workGrantOf,
 } from "../../workGrantAccess.ts";
 import { refuseOthersRoutine } from "../../routineOwnership.ts";
+import {
+  refuseNarrowConversationProviderPick,
+  refuseNarrowForkOfWorker,
+  refuseNarrowProjectRoutineCheck,
+  refuseNarrowWorkerThreadControl,
+} from "../../../project/assistantAccess.ts";
+import { threadIsConversation } from "../../../project/assistantNarrowMode.ts";
 import { ThreadToolkit } from "./tools.ts";
 
 function queueEntry(
@@ -145,6 +154,17 @@ const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A,
       Effect.gen(function* () {
         const { caller, projection } = yield* readThread(params.threadId);
         yield* assertPersonalChatBoundary(caller?.projectId, projection.thread.projectId);
+        // A narrow-mode worker drives no thread but its own (1687 AC-05); its
+        // own delegate_task children stay writable so it can settle them.
+        if (
+          caller !== undefined &&
+          projection.thread.id !== caller.id &&
+          !(
+            projection.thread.lineage?.parentThreadId === caller.id &&
+            projection.thread.lineage.relationshipToParent === "subagent"
+          )
+        )
+          yield* refuseNarrowWorkerThreadControl(caller);
         return yield* handle(params);
       }),
   );
@@ -164,6 +184,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       // Another machine's work runs this machine's routines only when its grant allows routines,
       // and then only in a project the grant covers.
       yield* refuseGrantRoutineChange(yield* readCaller(), undefined);
+      // A routine's run is a conversation-classified thread (1687 AC-05).
+      yield* refuseNarrowWorkerThreadControl((yield* readCaller()).caller);
       const scheduler = yield* ScheduledTasks.ScheduledTaskService;
       const { tasks } = yield* scheduler.list().pipe(Effect.mapError(unavailable));
       const task = tasks.find((task) => task.id === input.taskId);
@@ -172,6 +194,9 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           code: "invalid_request",
           message: "The scheduled task was not found.",
         });
+      // A pre-existing check of a narrow project's routine would run on this
+      // machine's shell (1687 AC-05); the scheduler also refuses it at fire time.
+      yield* refuseNarrowProjectRoutineCheck(task.projectId, task.check != null);
       const context = yield* readCaller();
       const work = yield* refuseGrantRoutineChange(context, task.projectId);
       // Under a grant, only a routine that grant made: the owner's routines here stay the owner's.
@@ -255,7 +280,13 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   ),
   studio_thread_fork: writesThread((input) =>
     Effect.gen(function* () {
-      const { threads, projection } = yield* readThread(input.threadId);
+      const { threads, projection, caller } = yield* readThread(input.threadId);
+      // A fork is a new conversation-classified thread: a narrow-mode worker
+      // may not make one, not even of itself (1687 AC-05).
+      yield* refuseNarrowWorkerThreadControl(caller);
+      // And a worker of a narrow project may not be forked: the fork would be
+      // a conversation on the worker's full-shell provider.
+      yield* refuseNarrowForkOfWorker(projection.thread);
       const commandId = yield* newCommandId();
       const targetThreadId = ThreadId.make(`${commandId}:fork`);
       const result = yield* threads
@@ -279,6 +310,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       Effect.gen(function* () {
         const context = yield* readThread(input.targetThreadId);
         const source = yield* readThread(input.sourceThreadId);
+        // Merging context into another thread is thread control (1687 AC-05).
+        yield* refuseNarrowWorkerThreadControl(context.caller);
         yield* assertPersonalChatBoundary(
           context.caller?.projectId,
           context.projection.thread.projectId,
@@ -336,6 +369,14 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         threads,
         projection: { thread },
       } = yield* readThread(input.threadId);
+      // An agent changing a conversation's provider would move it off the one
+      // that enforces the narrow mode (1687 AC-05). Same-provider model
+      // changes stay allowed; the user switches providers in the model picker.
+      if (
+        input.modelSelection.instanceId !== thread.providerInstanceId &&
+        threadIsConversation(thread)
+      )
+        yield* refuseNarrowConversationProviderPick(thread.projectId, true);
       // Another machine's work moves a thread only onto a sign-in its grant allows.
       yield* assertAccountInGrant(
         yield* workGrantOf(yield* readCaller()),
@@ -428,6 +469,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       if (
         isProjectActionRequestId(input.requestId) ||
         isGmailSendRequestId(input.requestId) ||
+        isCloudDeleteRequestId(input.requestId) ||
+        isProjectRouteRequestId(input.requestId) ||
         target.runtimeRequests.some(
           (request) => request.id === input.requestId && request.kind === "mcp-elicitation",
         )

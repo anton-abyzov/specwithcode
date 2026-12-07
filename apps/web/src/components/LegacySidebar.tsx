@@ -294,16 +294,17 @@ function formatProjectMemberActionLabel(
     return member.title;
   }
 
-  return member.environmentLabel
-    ? `${member.environmentLabel} — ${member.workspaceRoot}`
-    : member.workspaceRoot;
+  const folder = member.workspaceRoot ?? "No folder";
+  return member.environmentLabel ? `${member.environmentLabel} — ${folder}` : folder;
 }
 
 function projectExpansionPreferenceKeys(project: SidebarProjectSnapshot): string[] {
   return [
     project.projectKey,
     ...project.memberProjects.map((member) => member.physicalProjectKey),
-    ...project.memberProjects.map((member) => legacyProjectCwdPreferenceKey(member.workspaceRoot)),
+    ...project.memberProjects.flatMap((member) =>
+      member.workspaceRoot !== null ? [legacyProjectCwdPreferenceKey(member.workspaceRoot)] : [],
+    ),
   ];
 }
 
@@ -1632,7 +1633,8 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
                 openProjectGroupingDialog(member);
                 return;
               case "copy-path":
-                copyPathToClipboard(member.workspaceRoot, { path: member.workspaceRoot });
+                if (member.workspaceRoot !== null)
+                  copyPathToClipboard(member.workspaceRoot, { path: member.workspaceRoot });
                 return;
               case "delete":
                 return handleRemoveProject(member);
@@ -1695,7 +1697,9 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
                 !readEnvironmentScope(member.environmentId, AuthOrchestrationOperateScope),
             }),
             buildTargetedItem("grouping", "Group into..."),
-            buildTargetedItem("copy-path", "Copy Path"),
+            buildTargetedItem("copy-path", "Copy Path", {
+              isDisabled: (member) => member.workspaceRoot === null,
+            }),
             { id: "project-settings", label: "Project settings", icon: "settings" },
             buildTargetedItem("delete", "Remove", {
               destructive: true,
@@ -2512,7 +2516,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
           <DialogHeader>
             <DialogTitle>Rename project</DialogTitle>
             <DialogDescription>
-              {projectRenameTarget
+              {projectRenameTarget?.workspaceRoot
                 ? `Update the title for ${projectRenameTarget.workspaceRoot}.`
                 : "Update the project title."}
             </DialogDescription>
@@ -2567,7 +2571,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
           <DialogHeader>
             <DialogTitle>Project grouping</DialogTitle>
             <DialogDescription>
-              {projectGroupingTarget
+              {projectGroupingTarget?.workspaceRoot
                 ? `Choose how ${projectGroupingTarget.workspaceRoot} should be grouped in the sidebar.`
                 : "Choose how this project should be grouped in the sidebar."}
             </DialogDescription>
@@ -2963,7 +2967,7 @@ interface SidebarProjectsContentProps {
   suppressProjectClickForContextMenuRef: React.RefObject<boolean>;
   attachProjectListAutoAnimateRef: (node: HTMLElement | null) => void;
   projectsLength: number;
-  /** Percy's own links above the Projects list. */
+  /** Persi's own links above the Projects list. */
   assistantLinks: readonly LegacySidebarAssistantLink[];
 }
 
@@ -3330,7 +3334,9 @@ export default function LegacySidebar() {
       getId: getProjectOrderKey,
       getPreferenceIds: (project) => [
         getProjectOrderKey(project),
-        legacyProjectCwdPreferenceKey(project.workspaceRoot),
+        ...(project.workspaceRoot !== null
+          ? [legacyProjectCwdPreferenceKey(project.workspaceRoot)]
+          : []),
       ],
     });
   }, [projectOrder, projects]);

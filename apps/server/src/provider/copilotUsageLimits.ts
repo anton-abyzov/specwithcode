@@ -58,8 +58,13 @@ const GH_ENVIRONMENT_TOKEN_KEYS = [
 ] as const;
 const HTTP_TIMEOUT = "10 seconds";
 const GH_TIMEOUT_MS = 5_000;
-/** How long one read is reused before GitHub is asked again. */
-export const COPILOT_USAGE_CACHE_TTL_MS = 5 * 60 * 1_000;
+/**
+ * How long one read is reused before GitHub is asked again. Well under
+ * FALLBACK_USAGE_MAX_AGE_MS (five minutes): with both at five a reused reading
+ * turned "usage unknown" the moment its reuse ended, before any check could
+ * replace it, and Copilot reviewers were passed over.
+ */
+export const COPILOT_USAGE_CACHE_TTL_MS = 2 * 60 * 1_000;
 
 const OptionalNumber = Schema.optional(Schema.NullOr(Schema.Number));
 const OptionalBoolean = Schema.optional(Schema.NullOr(Schema.Boolean));
@@ -263,7 +268,7 @@ function ghEnvironment(environment: NodeJS.ProcessEnv): Record<string, string | 
   return env;
 }
 
-const runGh = (args: ReadonlyArray<string>, environment: NodeJS.ProcessEnv) => {
+export const runGh = (args: ReadonlyArray<string>, environment: NodeJS.ProcessEnv) => {
   const env = ghEnvironment(environment);
   return Effect.gen(function* () {
     const spawnCommand = yield* resolveSpawnCommand("gh", args, { env });
@@ -357,9 +362,15 @@ export interface CopilotUsageInput {
   readonly instanceEnvironment: Readonly<Record<string, string | undefined>>;
   /** The environment the Copilot CLI and `gh` run with (HOME, PATH, COPILOT_HOME). */
   readonly processEnvironment: NodeJS.ProcessEnv;
+  /**
+   * The login this instance is pinned to when its CLI holds no sign-in of its
+   * own (see CopilotAccountPin). Read on each call, since the pin is made on
+   * the first check or run.
+   */
+  readonly pinnedLogin?: () => string | undefined;
 }
 
-const environmentTokenOf = (input: CopilotUsageInput) =>
+export const environmentTokenOf = (input: CopilotUsageInput) =>
   [input.instanceEnvironment, input.processEnvironment]
     .flatMap((environment) => TOKEN_ENVIRONMENT_KEYS.map((key) => environment[key]?.trim()))
     .find((value): value is string => Boolean(value));
@@ -395,7 +406,7 @@ export function resolveCopilotHome(
     : configuredHome;
 }
 
-const readCopilotConfigUser = (input: CopilotUsageInput) =>
+export const readCopilotConfigUser = (input: CopilotUsageInput) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -480,11 +491,13 @@ export const readCopilotUsage = Effect.fn("readCopilotUsage")(function* (
     let token = environmentToken;
     let expectedLogin: string | undefined;
     if (token === undefined) {
-      // With no stored sign-in the Copilot CLI falls back to gh's active
-      // account, so its usage is that account's.
+      // With no stored sign-in and no pin the Copilot CLI falls back to gh's
+      // active account, so its usage is that account's.
+      // A pinned login stands in for it, so a gh account switch never
+      // moves the reading to another account.
       const user = (yield* readCopilotConfigUser(input)) ?? {
         host: GITHUB_HOST,
-        login: undefined,
+        login: input.pinnedLogin?.(),
       };
       knownLogin = user.login;
       const unavailable = (limits: ServerProviderUsageLimits): CopilotUsageReading => ({

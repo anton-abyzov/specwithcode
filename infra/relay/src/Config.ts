@@ -1,5 +1,6 @@
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -73,10 +74,88 @@ export const connectFreeTunnelLimitConfig = optionalPositiveIntegerConfig(
   "RELAY_CONNECT_FREE_TUNNEL_LIMIT",
 ).pipe(Config.map((value) => value ?? DEFAULT_CONNECT_FREE_TUNNEL_LIMIT));
 
-/** Total managed machines across all accounts; unset means no global cap. */
+/**
+ * Total managed tunnels; unset means no global cap. Checked against this
+ * stage's allocations and against the cron's count of every tunnel in the
+ * Cloudflare account. Required on the prod stage.
+ */
 export const globalManagedTunnelCapConfig = optionalPositiveIntegerConfig(
   "RELAY_GLOBAL_MANAGED_TUNNEL_CAP",
 );
+
+/**
+ * Free managed links across all accounts, founders included: the shared free
+ * pool. Paid and granted links sit outside it. Unset means no free-pool cap.
+ * Required on the prod stage, and never above the global cap.
+ */
+export const freeManagedTunnelCapConfig = optionalPositiveIntegerConfig(
+  "RELAY_FREE_MANAGED_TUNNEL_CAP",
+);
+
+/** The kill switch: "true" refuses every new managed link and keeps existing ones. */
+export const managedLinksDisabledConfig = Config.String("RELAY_MANAGED_LINKS_DISABLED").pipe(
+  Config.withDefault(""),
+  Config.map((raw) => ["true", "1", "yes", "on"].includes(raw.trim().toLowerCase())),
+);
+
+/**
+ * From this date a second free account linking a managed machine from an
+ * install that already has one is refused; before it, the relay only logs it.
+ */
+export const DEFAULT_INSTALL_GUARD_ENFORCE_AFTER = "2027-01-04T00:00:00.000Z";
+
+const decodeIsoDate = Schema.decodeUnknownEffect(Schema.DateTimeUtcFromString);
+
+export const installGuardEnforceAfterConfig = Config.String(
+  "RELAY_INSTALL_GUARD_ENFORCE_AFTER",
+).pipe(
+  Config.withDefault(""),
+  Config.mapEffect((raw) =>
+    decodeIsoDate(raw.trim() || DEFAULT_INSTALL_GUARD_ENFORCE_AFTER).pipe(
+      Effect.map(DateTime.formatIso),
+      Effect.mapError((error) => new Config.ConfigError(error)),
+    ),
+  ),
+);
+
+export class ProductionTunnelCapsMissing extends Schema.TaggedError<ProductionTunnelCapsMissing>()(
+  "ProductionTunnelCapsMissing",
+  { detail: Schema.String },
+) {
+  override get message(): string {
+    return `Production relay deploy refused: ${this.detail}`;
+  }
+}
+
+/**
+ * The prod stage must not run without caps: free users could otherwise grow
+ * the Cloudflare tunnel count past what is included.
+ */
+export function checkProductionTunnelCaps(input: {
+  readonly stage: string;
+  readonly globalCap: number | undefined;
+  readonly freeCap: number | undefined;
+  readonly cleanupMode: ManagedEndpointCleanupMode;
+}): ProductionTunnelCapsMissing | undefined {
+  if (input.stage !== "prod") return undefined;
+  if (input.globalCap === undefined) {
+    return new ProductionTunnelCapsMissing({ detail: "RELAY_GLOBAL_MANAGED_TUNNEL_CAP is unset" });
+  }
+  if (input.freeCap === undefined) {
+    return new ProductionTunnelCapsMissing({ detail: "RELAY_FREE_MANAGED_TUNNEL_CAP is unset" });
+  }
+  if (input.freeCap > input.globalCap) {
+    return new ProductionTunnelCapsMissing({
+      detail: "RELAY_FREE_MANAGED_TUNNEL_CAP is above RELAY_GLOBAL_MANAGED_TUNNEL_CAP",
+    });
+  }
+  if (input.cleanupMode !== "enabled") {
+    return new ProductionTunnelCapsMissing({
+      detail: "RELAY_TUNNEL_CLEANUP_MODE must be enabled on prod",
+    });
+  }
+  return undefined;
+}
 
 const decodeAdminUserIds = Schema.decodeUnknownEffect(
   Schema.Array(Schema.String.pipe(Schema.check(Schema.isPattern(/^user_[A-Za-z0-9]+$/u)))),
@@ -148,6 +227,14 @@ export class RelayConfiguration extends Context.Service<
     readonly connectFreeTunnelLimit?: number;
     /** New managed machine allocations stop at this total. Unset means no cap. */
     readonly globalManagedTunnelCap?: number;
+    /** New free links stop at this total across all accounts. Unset means no cap. */
+    readonly freeManagedTunnelCap?: number;
+    /** The kill switch: no new managed link at all. */
+    readonly managedLinksDisabled?: boolean;
+    /** From this ISO time the one-free-account-per-install guard refuses instead of logging. */
+    readonly installGuardEnforceAfter?: string;
+    /** Peppers the per-install hash the relay stores; unset means it stores none. */
+    readonly installIdentityPepper?: Redacted.Redacted<string>;
     /** Owners who may use the admin routes. Unset or empty means nobody. */
     readonly adminUserIds?: ReadonlyArray<string>;
   }

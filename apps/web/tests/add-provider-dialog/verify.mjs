@@ -64,7 +64,9 @@ try {
       await page.screenshot({
         path: NodePath.join(output, `${width}x${height}-${theme}-closed.png`),
       });
-      await dialog.getByRole("radio", { name: "Cursor" }).click();
+      // Grok Build opens the connection choice, the tallest state of the first step.
+      await dialog.getByRole("radio", { name: "Grok Build", exact: true }).click();
+      await dialog.getByText("How to connect").waitFor();
       const next = dialog.getByRole("button", { name: "Next", exact: true });
       await dialog.getByRole("button", { name: /More agents/ }).click();
       await dialog.getByLabel("Search ACP Registry").waitFor();
@@ -118,11 +120,36 @@ try {
     await dialog.getByRole("button", { name: "Add Grok Build", exact: true }).count(),
     0,
   );
-  await dialog.getByRole("radio", { name: "Grok" }).click();
+  // Cursor became Grok Build: one tile, and the connection is asked inside it.
+  NodeAssert.equal(await dialog.getByRole("radio", { name: "Cursor", exact: true }).count(), 0);
+  NodeAssert.equal(await dialog.getByRole("radio", { name: "Grok", exact: true }).count(), 0);
+  NodeAssert.equal(await dialog.getByText("How to connect").count(), 0);
+  await dialog.getByRole("radio", { name: "Grok Build", exact: true }).click();
+  await dialog.getByText("How to connect").waitFor();
+  const cli = dialog.getByRole("radio", { name: /^Grok Build CLI/ });
+  const cursorAccount = dialog.getByRole("radio", { name: /^Cursor account \(SDK\)/ });
+  NodeAssert.equal(await cli.getAttribute("aria-checked"), "true");
   await dialog.getByRole("button", { name: "Add Grok Build", exact: true }).waitFor();
   await dialog.getByText("No CLI there?").waitFor();
   await page.screenshot({ path: NodePath.join(output, "1440-grok-selected.png") });
-  checks.push("Grok Build installer appears only with the built-in Grok selected");
+  checks.push("One Grok Build tile; the CLI connection offers the registry installer");
+  await cursorAccount.click();
+  NodeAssert.equal(await cursorAccount.getAttribute("aria-checked"), "true");
+  NodeAssert.equal(
+    await dialog
+      .getByRole("radio", { name: "Grok Build", exact: true })
+      .getAttribute("aria-checked"),
+    "true",
+  );
+  NodeAssert.equal(
+    await dialog.getByRole("button", { name: "Add Grok Build", exact: true }).count(),
+    0,
+  );
+  await page.screenshot({ path: NodePath.join(output, "1440-grok-cursor-account.png") });
+  checks.push(
+    "The Cursor account connection keeps the Grok Build tile picked, with no CLI installer",
+  );
+  await cli.click();
   await dialog.getByLabel("Search ACP Registry").fill("codex");
   await dialog.getByText("Codex is built in").waitFor();
   await page.screenshot({ path: NodePath.join(output, "1440-search-built-in.png") });

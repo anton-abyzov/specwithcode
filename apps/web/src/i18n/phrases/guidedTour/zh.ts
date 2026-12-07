@@ -15,12 +15,6 @@ export const guidedTourZh: PhraseCatalog = {
     "十四个站点展示技能、其他电脑、模型轨道和设置在哪里，浏览时不会更改任何内容。",
   "Each project keeps its chats here, and a chat's menu holds Project settings for it.":
     "每个项目的聊天都在这里，聊天菜单中有它的 Project settings。",
-  "Settings for one project": "单个项目的设置",
-  "Pages under {project} change one project at a time, never all of them.":
-    "{project} 下的页面一次只更改一个项目，不会同时更改所有项目。",
-  "Global settings": "全局设置",
-  "{app} and the groups below it apply to the whole app or one machine, and each section says This project, This machine or This device.":
-    "{app} 及其下方的分组适用于整个应用或一台电脑，每个部分都会注明 此项目、这台电脑 或 此设备。",
   "{skills} lists what each agent loads on one machine, and Across machines compares them.":
     "{skills} 列出一台电脑上每个代理加载的内容，跨计算机 可以进行比较。",
   "Find and install a skill": "查找并安装技能",
@@ -45,4 +39,10 @@ export const guidedTourZh: PhraseCatalog = {
   "Take it again": "再看一次",
   "Start this tour again here or from Quick guides on Overview.":
     "可以在这里或 概览 的 快速指南 中重新开始此导览。",
+  "Settings for projects": "项目设置",
+  "{projects} sets how project work behaves, and its Project tab changes one project at a time, never all of them.":
+    "{projects} 决定项目工作的方式，其中的 Project 标签页每次只改一个项目，不会改动全部。",
+  "Five areas": "五个区域",
+  "{percy}, {machines}, {agents}, {projects} and {app} each open one page with tabs, and each page says This project, This machine or This device.":
+    "{percy}、{machines}、{agents}、{projects} 和 {app} 各打开一个带标签页的页面，每个页面都会注明此项目、此电脑或此设备。",
 };

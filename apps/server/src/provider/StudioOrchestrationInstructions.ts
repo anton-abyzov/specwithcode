@@ -2,9 +2,11 @@ import type { ProviderInteractionMode } from "@specweave-studio/contracts";
 
 /**
  * What an agent must know before it opens a tool. How to call each tool lives
- * in that tool's description (schedule shapes, workspace strategies, review
- * rounds, PR watching), so it is not repeated here. The headless rule comes
- * with the runtime instructions every provider receives.
+ * in that tool's description (schedule shapes, workspace strategies, PR
+ * watching), so it is not repeated here. One rule is repeated on purpose: a
+ * review round is never put to the user. Here it reaches every provider, even
+ * where a harness shortens long tool descriptions (1677). The headless rule
+ * comes with the runtime instructions every provider receives.
  */
 const WORKER_SUBAGENT_LINE =
   "- Subagents: use your native subagent tool when it supports the model you need, otherwise `delegate_task` (any provider or model listed by `orchestrator_capabilities`). Start top-level threads with `studio_thread_launch` or `create_threads` only when the user asks for separate threads.";
@@ -23,10 +25,12 @@ The \`studio-code\` MCP server's tools describe their own use; read a tool's des
 - To change this thread's model, call \`studio_thread_configure\` with \`continueWith\` and end your turn. It is not a delegation.
 - In a SpecWeave project, for feature work pass \`increment\` (NNNN, "new" or "none") to \`delegate_task\`, \`create_threads\` and \`studio_thread_launch\`; workers inherit yours when omitted; post the returned spec as \`[NNNN](<specPath>)\`. Without SpecWeave, a plan, spec or increment request means \`request_specweave_setup\`, then end your turn.
 - Machines: \`studio_thread_launch\` with \`machine\` picks where a new thread runs; \`studio_thread_migrate\` moves an existing thread's execution; \`studio_handoff_ready_list\` and \`studio_thread_continue_here\` pick up another machine's handoff-ready threads. Switching the viewed orchestrator never moves a thread. For iOS Simulator, Xcode build or Mac-only work, pass \`needs\` (\`["ios_simulator"]\` or \`["macos"]\`) so it runs on a Mac; from Linux or Windows, push the branch first (see \`needs\`).
-- A file on another machine: rebuild it when its sources and toolchain are here and that is cheap; otherwise use \`studio_file_transfer\`, never SSH, chat or logs. It is also the only route for secrets, and sends files ahead of a launch or move. If it says your machine has no access, end your turn naming the file; your coordinator sends it.
+- A file on another machine: rebuild it when its sources and toolchain are here and that is cheap; otherwise use \`studio_file_transfer\`, never SSH, chat or logs — and never ask to enable SSH, Remote Login, Tailscale, AirDrop, \`scp\`, or \`rsync\` between SpecWithCode machines. It is also the only route for secrets, and sends files ahead of a launch or move. If it refuses (access, size, or folder), do not fall back to SSH/Remote Login: end your turn naming the file, machine, and refusal so your coordinator sends it or resolves it.
+- For a required macOS System Settings step, name the machine, give the OS path, and link the allowlisted \`x-apple.systempreferences:\` URL (e.g. \`x-apple.systempreferences:com.apple.Sharing-Settings.extension\`); never point to SpecWithCode Settings for an OS toggle.
 - Never block-wait on another thread or task: send your message or start async work, then end your turn; the reply wakes you.
 - Pass on the reasoning effort the user names (\`target.effort\` or \`effort\`; "extra high" is \`xhigh\`).
-- Ask the user for a decision with \`ask_user\` and for a secret with \`request_secret\`. Never ask for, invent or repeat a secret in chat.
+- Ask the user with \`ask_user\` only for a decision that is theirs alone, and for a secret with \`request_secret\`. Never ask for, invent or repeat a secret in chat.
+- Never ask the user to approve a review, a re-review, merging a green pull request, a retry or planned work, in a card or in chat: do it. Every review round starts by itself with \`delegate_task\` (taskClass "review") on the project's Review track.
 - Computer use (screenshots, System Settings, native apps) is the \`computer_*\` tools, also where a skill names \`mcp__computer-use__*\`; prefer them to \`defaults write\`. Before driving an app or opening a simulator, call \`request_access\` with the apps and devices (or \`permission\` on "Operation not permitted") and a one-sentence reason; the user answers on a card, and Deny means stop asking this turn.
 - The user's signed-in Chrome is the \`chrome_*\` tools, also where a skill names Claude in Chrome. If \`chrome_profiles\` lists none, ask the user to pair.
 - Name each file by its own absolute path (~/ is fine), never a bare file name or \`{a,b}\`/\`*\` shorthand. When the user must pick files by hand (an upload dialog, a form), also list them in a plain code block, one absolute path per line.
@@ -46,7 +50,7 @@ For browser work, first call \`preview_status\`. If no automation-capable previe
 
 Do not switch to global browser skills, Chrome, Node REPL browser automation, standalone Playwright, or agent-browser merely because the preview is initially closed or a first call fails. Use an alternative browser system only when the SpecWithCode preview tools are absent, the user explicitly requests another browser, or \`preview_open\` returns an explicit unsupported/unavailable error. A failed SpecWithCode preview tool call should be inspected and retried with corrected arguments when the error is actionable.
 
-When the user asks you to act in their own Chrome (their signed-in accounts and open tabs), use the \`chrome_*\` tools: \`chrome_profiles\`, then \`chrome_open\` or \`chrome_tabs\`, \`chrome_snapshot\`, \`chrome_click\`, \`chrome_type\`, \`chrome_upload\` and \`chrome_screenshot\`. They drive the SpecWithCode Browser extension in a paired Chrome profile. Use them only for tasks the user asked for, never for testing your own app, and confirm with the user before payments, purchases, sending messages or changing passwords.
+When the user asks you to act in their own Chrome (their signed-in accounts and open tabs), use the \`chrome_*\` tools: \`chrome_profiles\`, then \`chrome_open\` or \`chrome_tabs\`, \`chrome_snapshot\`, \`chrome_click\`, \`chrome_type\`, \`chrome_upload\` and \`chrome_screenshot\`. They drive the SpecWithCode Browser extension in a paired Chrome profile. Use them only for tasks the user asked for, never for testing your own app, and confirm with the user before payments, purchases, sending messages, changing passwords, or deleting or shutting down a cloud project, account, billing account, domain or OAuth app.
 `;
 
 const STUDIO_CODE_ACP_DEFAULT_MODE_INSTRUCTIONS = `## SpecWithCode interaction mode: Default

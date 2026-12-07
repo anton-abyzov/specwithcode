@@ -29,7 +29,7 @@ import {
   type ThreadFileArtifact,
 } from "../../src/threadArtifacts";
 import { ArtifactShelfList } from "../../src/components/chat/ArtifactShelfList";
-import { ArtifactViewer } from "../../src/components/chat/ThreadArtifacts";
+import { ArtifactViewer } from "../../src/components/chat/ArtifactViewer";
 import { structuredFenceView } from "../../src/components/chat/StructuredBlocks";
 import { RightPanelTabs } from "../../src/components/RightPanelTabs";
 import { ViewerOverlayHost } from "../../src/components/ViewerOverlayHost";

@@ -1,6 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off -- Installed before the SDK loads, outside an Effect runtime. stderr must match Node's default unhandled-rejection print.
 import * as NodeModule from "node:module";
 
+import { recordFatalSync } from "../telemetry/crashReportFiles.ts";
+
 /**
  * The Cursor Agent SDK runs in this process and spawns a shell for tool
  * calls. The command is Cursor's sandbox wrapper (`dump_zsh_state`,
@@ -57,6 +59,9 @@ function installCursorShellSpawnGuard(): void {
       return;
     }
     console.error(reason);
+    // While this listener exists Node never raises `uncaughtExceptionMonitor`
+    // for a rejection, so the fatal record is written here, before the exit.
+    recordFatalSync(reason, "unhandled_rejection");
     process.exit(1);
   });
 }
@@ -67,14 +72,14 @@ installCursorShellSpawnGuard();
 // Cursor's Webpack chunks and local helpers must stay beside the SDK entry.
 // createRequire also loads that disk-backed package from a Node SEA executable.
 const requireCursorSdk = NodeModule.createRequire(import.meta.url);
-export const {
-  Agent,
-  AuthenticationError,
-  ConfigurationError,
-  createAgentPlatform,
-  Cursor,
-  CursorSdkError,
-  InMemoryCredentialStore,
-  RateLimitError,
-  UnknownAgentError,
-} = requireCursorSdk("@cursor/sdk") as typeof import("@cursor/sdk");
+
+type CursorSdkModule = typeof import("@cursor/sdk");
+let loadedCursorSdk: CursorSdkModule | undefined;
+
+/**
+ * The Cursor Agent SDK, loaded on first use. Requiring it takes about 90 ms
+ * of processor time, and a server start that never talks to Cursor should not
+ * pay for it.
+ */
+export const cursorSdk = (): CursorSdkModule =>
+  (loadedCursorSdk ??= requireCursorSdk("@cursor/sdk") as CursorSdkModule);

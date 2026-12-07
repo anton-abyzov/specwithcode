@@ -27,11 +27,14 @@ import {
 // The two statements behind 95% of the slow-statement warnings on a large
 // install: the update readiness look for background work and the thread shell
 // list. This builds a database of that size, checks the current reads return
-// the rows the previous statements returned, and holds each statement under
-// SLOW_STATEMENT_BUDGET_MS at p95.
+// the rows the previous statements returned, verifies index usage and paging,
+// asserts relative speedup against the pre-074 baseline on the same runner,
+// and bounds per-statement latency with CI-aware ceilings.
 
 const THREAD_COUNT = 3_600;
 const SLOW_STATEMENT_BUDGET_MS = 50;
+const P50_BUDGET_MS = process.env.CI ? SLOW_STATEMENT_BUDGET_MS * 3 : SLOW_STATEMENT_BUDGET_MS;
+const P95_BUDGET_MS = process.env.CI ? SLOW_STATEMENT_BUDGET_MS * 5 : SLOW_STATEMENT_BUDGET_MS * 2;
 const PAGE_SIZE = 200;
 const INDEX_NAMES = [
   "orchestration_v2_projection_nodes_live_subagent_idx",
@@ -498,6 +501,9 @@ it.effect(
       const pagePlan = yield* plan(pageStatement as string, ["[]"]);
       for (const name of INDEX_NAMES.slice(1)) assert.include(pagePlan, name);
       assert.match(pagePlan, /SEARCH t USING INDEX \S+ \(thread_id=\?\)/);
+      const oneThreadPlan = yield* plan(oneThreadStatement as string, ["thread:slow:missing"]);
+      for (const name of INDEX_NAMES.slice(1)) assert.include(oneThreadPlan, name);
+      assert.match(oneThreadPlan, /SEARCH t USING INDEX \S+ \(thread_id=\?\)/);
 
       const listStatementMs: Array<number> = [];
       const listTotalMs: Array<number> = [];
@@ -545,9 +551,28 @@ it.effect(
       };
       yield* Effect.logInfo(`slow query timings ${JSON.stringify(report)}`);
 
-      assert.isBelow(percentile(listStatementMs, 0.95), SLOW_STATEMENT_BUDGET_MS);
-      assert.isBelow(percentile(oneThreadMs, 0.95), SLOW_STATEMENT_BUDGET_MS);
-      assert.isBelow(percentile(busyMs, 0.95), SLOW_STATEMENT_BUDGET_MS);
+      assert.strictEqual(
+        listStatementMs.length / listTotalMs.length,
+        1 + Math.ceil(sizes.listed / PAGE_SIZE),
+      );
+
+      const previousListP50 = percentile(previousListMs, 0.5);
+      const previousBusyP50 = percentile(previousBusyMs, 0.5);
+      const listStatementP50 = percentile(listStatementMs, 0.5);
+      const oneThreadP50 = percentile(oneThreadMs, 0.5);
+      const busyP50 = percentile(busyMs, 0.5);
+
+      assert.isBelow(listStatementP50, previousListP50 / 3);
+      assert.isBelow(oneThreadP50, previousListP50 / 10);
+      assert.isBelow(busyP50, previousBusyP50 / 2);
+
+      assert.isBelow(listStatementP50, P50_BUDGET_MS);
+      assert.isBelow(oneThreadP50, P50_BUDGET_MS);
+      assert.isBelow(busyP50, P50_BUDGET_MS);
+
+      assert.isBelow(percentile(listStatementMs, 0.95), P95_BUDGET_MS);
+      assert.isBelow(percentile(oneThreadMs, 0.95), P95_BUDGET_MS);
+      assert.isBelow(percentile(busyMs, 0.95), P95_BUDGET_MS);
     }).pipe(Effect.provide(layerTest)),
   { timeout: 300_000 },
 );

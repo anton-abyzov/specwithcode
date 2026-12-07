@@ -2146,14 +2146,8 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
         },
       ]);
 
-      const title = yield* outbox.claimNext({
-        workerId: "title-lane-worker",
-        leaseDurationMs: 30_000,
-      });
-      assert.isTrue(Option.isSome(title));
-      if (Option.isNone(title)) return;
-      assert.equal(title.value.id, titleEffectId);
-
+      // Interactive turn work claims ahead of freshly enqueued title work
+      // across the two independent per-thread lanes.
       const provider = yield* outbox.claimNext({
         workerId: "critical-lane-worker",
         leaseDurationMs: 30_000,
@@ -2161,6 +2155,14 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
       assert.isTrue(Option.isSome(provider));
       if (Option.isNone(provider)) return;
       assert.equal(provider.value.id, providerEffectId);
+
+      const title = yield* outbox.claimNext({
+        workerId: "title-lane-worker",
+        leaseDurationMs: 30_000,
+      });
+      assert.isTrue(Option.isSome(title));
+      if (Option.isNone(title)) return;
+      assert.equal(title.value.id, titleEffectId);
 
       assert.isTrue(
         Option.isNone(

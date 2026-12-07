@@ -24,6 +24,73 @@ export function dpopFailureMessage(message: string, reason: DpopFailureReason | 
   return `${message} ${dpopFailureHint(reason)}`;
 }
 
+/**
+ * Checkout for an extra managed link runs on the web, never in the app, and
+ * stays off until the owner approves a payment flow (1649 D-05). While it is
+ * off the at-limit choices do not mention buying a link.
+ */
+export const CONNECT_EXTRA_LINK_CHECKOUT_ENABLED = false;
+
+export interface ConnectAtLimitChoice {
+  readonly id: "own_route" | "unlink" | "extra_link";
+  readonly label: string;
+  readonly detail: string;
+}
+
+/** What a person can do when their account is at its managed link limit. */
+export function connectAtLimitChoices(
+  options: { readonly checkoutEnabled?: boolean } = {},
+): ReadonlyArray<ConnectAtLimitChoice> {
+  const choices: Array<ConnectAtLimitChoice> = [
+    {
+      id: "own_route",
+      label: "Use your own route",
+      detail:
+        "Link the machine with Tailscale or your own Cloudflare tunnel; it takes no managed link. Tailscale's free Personal plan is for non-commercial use, and your own tunnel needs a domain you control.",
+    },
+    {
+      id: "unlink",
+      label: "Unlink a machine",
+      detail: "Unlink a machine you no longer use to free its managed link.",
+    },
+  ];
+  if (options.checkoutEnabled ?? CONNECT_EXTRA_LINK_CHECKOUT_ENABLED) {
+    choices.push({
+      id: "extra_link",
+      label: "Get an extra link",
+      detail: "$8 a month or $80 a year per extra managed link, bought on the web.",
+    });
+  }
+  return choices;
+}
+
+type LinkLimitError = Extract<
+  RelayProtectedError,
+  { readonly _tag: "RelayEnvironmentLinkLimitExceededError" }
+>;
+
+function connectLinkLimitMessage(error: LinkLimitError): string {
+  switch (error.detail) {
+    case "links_disabled":
+      return "SpecWithCode Connect is not taking new machines right now. Machines already linked keep working. You can still link this one with your own route, such as Tailscale.";
+    case "free_pool_full":
+      return "All free SpecWithCode Connect links are in use right now, so new free links wait. Machines already linked keep working. Link this one with your own route, such as Tailscale or your own Cloudflare tunnel, or try again later.";
+    case "email_unverified":
+      return "SpecWithCode Connect needs a verified email address on your account before it gives you a managed link. Verify your email, then try again.";
+    case "second_free_account":
+      return "This computer already has free managed links under another SpecWithCode account. Sign in with that account, or link this machine with your own route.";
+    case undefined:
+      break;
+  }
+  if (error.reason === "service_capacity") {
+    return "SpecWithCode Connect is at capacity and is not accepting new machines right now. Machines already linked keep working. Try again later.";
+  }
+  const choices = connectAtLimitChoices()
+    .map((choice) => `${choice.label}: ${choice.detail}`)
+    .join(" ");
+  return `This account already has its maximum of ${error.maxTunnels} managed tunnels. ${choices}`;
+}
+
 export function relayProtectedErrorMessage(error: RelayProtectedError): string {
   switch (error._tag) {
     case "RelayAuthInvalidError":
@@ -58,9 +125,7 @@ export function relayProtectedErrorMessage(error: RelayProtectedError): string {
     case "RelayEnvironmentLinkUnavailableError":
       return `Relay cannot provision the managed endpoint (${error.reason}).`;
     case "RelayEnvironmentLinkLimitExceededError":
-      return error.reason === "service_capacity"
-        ? "SpecWithCode Connect is at capacity and is not accepting new machines right now. Machines already linked keep working. Try again later."
-        : `Relay refused the link: this account already has its maximum of ${error.maxTunnels} managed tunnels. Unlink an environment to free one up.`;
+      return connectLinkLimitMessage(error);
     case "RelayAgentActivityPublishProofExpiredError":
       return "Relay rejected an expired agent activity publish proof.";
     case "RelayAgentActivityPublishProofInvalidError":

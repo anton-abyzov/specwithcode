@@ -597,7 +597,7 @@ it.effect("refuses a personal sample", () =>
       const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
       const projects = yield* ProjectService.ProjectService;
       const refused = yield* Effect.flip(
-        folders.createNamedProject({ name: "Percy", kind: "personal", sample: "first-feature" }),
+        folders.createNamedProject({ name: "Persi", kind: "personal", sample: "first-feature" }),
       );
       assert.equal(refused._tag, "NamedProjectFolderError");
       assert.equal((yield* projects.snapshot).projects.length, 0);

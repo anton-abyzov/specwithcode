@@ -59,8 +59,8 @@ export type ProjectBoardBlocker = typeof ProjectBoardBlocker.Type;
 /**
  * Why a card sits in its column: `status` is what `metadata.json` says;
  * `tasks` means every task is done or skipped; `ledger` means the status file
- * still says planned but the ledger shows work (a task done or blocked, or a
- * claim inside its lease).
+ * still says planned but the ledger shows live work (a blocked task, or a
+ * claim inside its lease). Finished tasks alone do not: that is history.
  */
 export const ProjectBoardColumnReason = Schema.Literals(["status", "tasks", "ledger"]);
 export type ProjectBoardColumnReason = typeof ProjectBoardColumnReason.Type;
@@ -110,9 +110,21 @@ export const ProjectBoardCardReview = Schema.Struct({
 });
 export type ProjectBoardCardReview = typeof ProjectBoardCardReview.Type;
 
+/** Where a card sits when it is off the sprint columns (specweaveIncrement.ts `incrementShelf`). */
+export const PROJECT_BOARD_SHELVES = ["needsFix", "parked"] as const;
+export const ProjectBoardShelf = Schema.Literals(PROJECT_BOARD_SHELVES);
+export type ProjectBoardShelf = typeof ProjectBoardShelf.Type;
+
+/** High-level workstream kind for filtering the Board. */
+export const PROJECT_BOARD_CARD_KINDS = ["engineering", "marketing"] as const;
+export const ProjectBoardCardKind = Schema.Literals(PROJECT_BOARD_CARD_KINDS);
+export type ProjectBoardCardKind = typeof ProjectBoardCardKind.Type;
+
 export const ProjectBoardCard = Schema.Struct({
   incrementId: TrimmedNonEmptyString,
   title: Schema.NullOr(Schema.String),
+  /** Workstream kind (`engineering` or `marketing`); absent from older servers. */
+  kind: Schema.optional(ProjectBoardCardKind),
   /** `metadata.json` status, lower case; `unknown` when it has none. */
   status: Schema.String,
   column: ProjectBoardColumn,
@@ -125,7 +137,7 @@ export const ProjectBoardCard = Schema.Struct({
     /** Tasks done, skipped ones left out; absent from older servers. */
     finished: Schema.optional(Schema.Int),
   }),
-  /** A task is blocked, or the increment is paused. */
+  /** A task is blocked and the increment is not planned, backlog or paused. Older servers also set it for a pause. */
   blocked: Schema.Boolean,
   /** The increment is paused. Absent from older servers, like the fields below. */
   paused: Schema.optional(Schema.Boolean),
@@ -137,9 +149,20 @@ export const ProjectBoardCard = Schema.Struct({
   blockers: Schema.optional(
     Schema.Array(ProjectBoardBlocker).check(Schema.isMaxLength(PROJECT_BOARD_CARD_BLOCKERS)),
   ),
+  /**
+   * Set when the card is off the sprint columns: `parked` for backlog and for
+   * a pause that is not fix-first, `needsFix` for a fix-first pause. Its
+   * `column` stays `planned`, where a client that does not know shelves lists
+   * it. Absent for every other card, and from older servers.
+   */
+  shelf: Schema.optional(ProjectBoardShelf),
   columnReason: Schema.optional(ProjectBoardColumnReason),
   /** The last change SpecWeave recorded, as an ISO time. */
   updatedAt: Schema.NullOr(Schema.String),
+  /** The last ledger event time, as an ISO time; null when the ledger has none. Absent from older servers. */
+  ledgerAt: Schema.optional(Schema.NullOr(Schema.String)),
+  /** True when the ledger records any task work event (claim, done, skip, block, release). Absent from older servers. */
+  hasTaskEvents: Schema.optional(Schema.Boolean),
   /** GitHub pull requests the ledger links, newest first. */
   pullRequests: Schema.Array(Schema.String).check(Schema.isMaxLength(PROJECT_BOARD_PULL_REQUESTS)),
   /** `spec.md` as an absolute path on the machine that answered; null when it has none. */
@@ -169,6 +192,10 @@ export const ProjectBoardResult = Schema.Struct({
     active: Schema.Int,
     review: Schema.Int,
     done: Schema.Int,
+    /** Of `planned`, the cards on the Parked shelf. Absent from older servers, like `needsFix`. */
+    parked: Schema.optional(Schema.Int),
+    /** Of `planned`, the cards on the Needs fix shelf. */
+    needsFix: Schema.optional(Schema.Int),
   }),
   /** The server answers `projects.boardIncrement`; absent from older servers. */
   detail: Schema.optional(Schema.Boolean),
@@ -236,3 +263,29 @@ export const ProjectBoardIncrementResult = Schema.Struct({
   increment: Schema.NullOr(ProjectBoardIncrement),
 });
 export type ProjectBoardIncrementResult = typeof ProjectBoardIncrementResult.Type;
+
+/**
+ * Guarded status transitions allowed from the board. Every transition delegates
+ * to the guarded `specweave` CLI (`plan`, `start`, `resume`, `pause`, or
+ * `complete --yes` for `done`). Ready to close is derived from task completion.
+ */
+export const PROJECT_BOARD_MOVE_TARGETS = ["planned", "active", "paused", "done"] as const;
+export const ProjectBoardMoveTarget = Schema.Literals(PROJECT_BOARD_MOVE_TARGETS);
+export type ProjectBoardMoveTarget = typeof ProjectBoardMoveTarget.Type;
+
+export const ProjectBoardMoveInput = Schema.Struct({
+  projectId: ProjectId,
+  incrementId: TrimmedNonEmptyString.check(Schema.isMaxLength(160)),
+  target: ProjectBoardMoveTarget,
+  /** Optional reason when pausing an increment. */
+  reason: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
+});
+export type ProjectBoardMoveInput = typeof ProjectBoardMoveInput.Type;
+
+export const ProjectBoardMoveResult = Schema.Struct({
+  projectId: ProjectId,
+  incrementId: TrimmedNonEmptyString,
+  status: Schema.String,
+  column: ProjectBoardColumn,
+});
+export type ProjectBoardMoveResult = typeof ProjectBoardMoveResult.Type;

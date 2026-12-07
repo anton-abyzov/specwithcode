@@ -1,0 +1,7 @@
+{
+  "name": "quota-trend",
+  "version": "1.0.0",
+  "description": "A line of each provider's usage since the app started, with an estimate of when the limit fills at this pace",
+  "main": "./register.js",
+  "permissions": ["usage:read"]
+}

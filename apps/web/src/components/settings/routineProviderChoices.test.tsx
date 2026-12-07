@@ -73,7 +73,8 @@ describe("routineProviderChoices", () => {
       claudeAgent: ["claude", null],
       copilot: ["copilot", null],
       gemini: ["gemini", null],
-      cursor: ["cursor", "Off"],
+      // Cursor became Grok Build, which wears the Grok mark.
+      cursor: ["grok", "Off"],
       pi: ["pi", "Not installed"],
       "gone-instance": ["initials:GA", null],
     });

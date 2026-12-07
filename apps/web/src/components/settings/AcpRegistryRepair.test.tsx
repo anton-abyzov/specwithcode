@@ -139,7 +139,7 @@ describe("AcpRegistryRepair", () => {
       environmentId,
       input: { instanceId, refreshModels: true },
     });
-    expect(JSON.stringify(render())).toContain("Agent v2.3.4 installed");
+    expect(JSON.stringify(render())).toContain("Installed v2.3.4");
     expect(instance.config).toEqual({ agentId: "github-copilot-cli" });
   });
 

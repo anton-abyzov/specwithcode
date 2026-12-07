@@ -1,6 +1,6 @@
 // @effect-diagnostics anyUnknownInErrorContext:off -- the seat kit stubs services with loosely typed fakes.
 /**
- * A seat that turned Percy off, or undid, and left (1448 C1, AC-18): with a
+ * A seat that turned Persi off, or undid, and left (1448 C1, AC-18): with a
  * one-way grant the seat still on the link cannot call it to learn that, so
  * the leaving seat's own reconciler call says so. Only that seat is dropped,
  * recorded as its departure; nothing is ever added.
@@ -59,7 +59,7 @@ const seats = (options: { readonly tower?: boolean; readonly twoWay?: boolean } 
     return { laptop, desktop, tower, all };
   });
 
-/** The owner turns Percy off on `seat`, which leaves the link, as `PersonalShare.setShared` does. */
+/** The owner turns Persi off on `seat`, which leaves the link, as `PersonalShare.setShared` does. */
 const turnOff = (seat: ShareSeat) =>
   Effect.gen(function* () {
     seat.switchOff();
@@ -127,7 +127,7 @@ describe("PersonalShareEngine: a departed seat that the others cannot call", () 
     }),
   );
 
-  it.effect("the seat joins again once its owner turns Percy on there again", () =>
+  it.effect("the seat joins again once its owner turns Persi on there again", () =>
     Effect.gen(function* () {
       const { laptop, desktop, tower, all } = yield* seats({ tower: true });
       yield* turnOff(laptop);

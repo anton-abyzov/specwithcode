@@ -89,6 +89,8 @@ export const BrowserExtensionPeer = Schema.Struct({
   machine: Schema.String,
   /** The name its grant signed in with. */
   label: Schema.String,
+  /** Optional for compatibility with servers that predate machine identity. */
+  environmentId: Schema.optionalKey(Schema.String),
   state: Schema.Literals(["pending", "allowed", "declined"]),
   requestedAt: Schema.String,
 });
@@ -441,6 +443,12 @@ export const ChromePeerInput = Schema.Struct({
     threadId: Schema.String.check(Schema.isMaxLength(200)),
     title: Schema.String.check(Schema.isMaxLength(200)),
   }),
+  /**
+   * The held cloud-console click the calling machine's person allowed on a
+   * card there (1679). Set by that machine's server, never by an agent:
+   * `ChromeClickInput` has no such field.
+   */
+  approvedCloudAction: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
 });
 export type ChromePeerInput = typeof ChromePeerInput.Type;
 export const ChromePeerResult = Schema.Record(Schema.String, Schema.Unknown);

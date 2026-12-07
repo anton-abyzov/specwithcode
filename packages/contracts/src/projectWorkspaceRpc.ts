@@ -94,6 +94,8 @@ import {
   ProjectBoardIncrementInput,
   ProjectBoardIncrementResult,
   ProjectBoardInput,
+  ProjectBoardMoveInput,
+  ProjectBoardMoveResult,
   ProjectBoardResult,
 } from "./projectBoard.ts";
 import {
@@ -198,6 +200,7 @@ export const PROJECT_WORKSPACE_RPC_METHODS = {
   projectsIncrementsList: "projects.incrementsList",
   projectsBoard: "projects.board",
   projectsBoardIncrement: "projects.boardIncrement",
+  projectsBoardMove: "projects.boardMove",
   projectsThreadIncrementLink: "projects.threadIncrementLink",
   projectsCoordinatorMessages: "projects.coordinatorMessages",
 } as const;
@@ -443,6 +446,11 @@ export const projectPlanningRpcs = [
   Rpc.make(PROJECT_WORKSPACE_RPC_METHODS.projectsBoardIncrement, {
     payload: ProjectBoardIncrementInput,
     success: ProjectBoardIncrementResult,
+    error,
+  }),
+  Rpc.make(PROJECT_WORKSPACE_RPC_METHODS.projectsBoardMove, {
+    payload: ProjectBoardMoveInput,
+    success: ProjectBoardMoveResult,
     error,
   }),
   Rpc.make(PROJECT_WORKSPACE_RPC_METHODS.projectsThreadIncrementLink, {

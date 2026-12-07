@@ -383,7 +383,9 @@ describe("RemoteWorkers", () => {
         projectId: ProjectId.make("local-project"),
         probe: true,
       });
-      expect(before.local).toEqual({ id: "local", label: "M4", environmentId: "env-m4" });
+      expect(before.local).toMatchObject({ id: "local", label: "M4", environmentId: "env-m4" });
+      expect(before.local.hardware).toBeDefined();
+      expect(before.local.load).toBeDefined();
       expect(before.machines).toMatchObject([{ id: "m1", status: "needs_grant", access: null }]);
       yield* allow();
       const after = yield* workers.listMachines({

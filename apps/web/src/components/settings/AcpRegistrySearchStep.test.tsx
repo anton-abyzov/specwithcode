@@ -415,6 +415,6 @@ describe("AcpRegistrySearchStep", () => {
       visitElements(tree, (element) => element.props["aria-label"] === "Add Codex"),
     ).toBeNull();
     expect(JSON.stringify(tree)).toContain("Built-in providers");
-    expect(JSON.stringify(tree)).toContain("Codex, Cursor");
+    expect(JSON.stringify(tree)).toContain("Codex, Grok Build");
   });
 });

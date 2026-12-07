@@ -112,7 +112,12 @@ describe("model and provider names", () => {
   });
   it("still names a provider whose host has not answered yet", () => {
     expect(providerShortLabel(null, "claudeAgent")).toBe("Claude Code");
-    expect(providerShortLabel(null, "grok")).toBe("Grok");
+    expect(providerShortLabel(null, "grok")).toBe("Grok Build");
+    // Cursor became Grok Build: either connection is the one harness in a thread label.
+    expect(providerShortLabel(null, "cursor")).toBe("Grok Build");
+    expect(providerShortLabel({ driverKind: "cursor", displayName: "Cursor" }, "cursor")).toBe(
+      "Grok Build",
+    );
     expect(providerShortLabel(null, "team-a")).toBe("team-a");
   });
   it("does not say the provider twice", () => {
@@ -126,7 +131,7 @@ describe("model and provider names", () => {
       model: "Opus 5.5",
       full: "Claude Code · Opus 5.5",
     });
-    expect(modelLabel(null, "grok", "grok-code-fast-2").model).toBe("Code Fast 2");
+    expect(modelLabel(null, "grok", "grok-code-fast-2").model).toBe("Grok Code Fast 2");
     expect(modelLabel(null, "codex", "gpt-6-astra").full).toBe("Codex · GPT-6 Astra");
     // A draft with no provider yet never shows the placeholder id.
     expect(modelLabel(null, "studio_no_provider", "")).toEqual({
@@ -137,10 +142,27 @@ describe("model and provider names", () => {
     // A model named only for its provider keeps its name.
     expect(modelLabel(null, "grok", "grok").model).toBe("Grok");
     expect(modelLabel(null, "grok", "grok-5")).toEqual({
-      provider: "Grok",
+      provider: "Grok Build",
       model: "Grok 5",
-      full: "Grok 5",
+      full: "Grok Build · Grok 5",
     });
+    // The built-in model, and an older host or CLI that still calls it "Grok Build":
+    // never the same words twice (1639 AC-03).
+    const grok = (name: string) => ({
+      driverKind: "grok",
+      displayName: "Grok Build",
+      models: [{ slug: "grok-build", name }],
+    });
+    expect(modelLabel(grok("Default"), "grok", "grok-build")).toEqual({
+      provider: "Grok Build",
+      model: "Default",
+      full: "Grok Build · Default",
+    });
+    expect(modelLabel(grok("Grok Build"), "grok", "grok-build").full).toBe("Grok Build · Default");
+    expect(modelLabel(null, "grok", "grok-build").full).toBe("Grok Build · Default");
+    expect(
+      modelLabel({ driverKind: "cursor", displayName: "Cursor" }, "cursor", "composer-2.5").full,
+    ).toBe("Grok Build · Composer 2.5");
   });
   it("names the harness apart from the model's maker", () => {
     const copilot = {

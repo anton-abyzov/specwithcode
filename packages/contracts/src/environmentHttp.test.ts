@@ -74,7 +74,7 @@ describe("actionable project rejection messages", () => {
     ["project_environment_invalid", "approved folders"],
     [
       "project_assistant_disabled",
-      "The personal assistant is turned off. Turn it on in Settings > General.",
+      "The personal assistant is turned off. Turn it on in Settings > Persi.",
     ],
   ] as const)("retains a safe message for %s", (reason, message) => {
     const failure = new EnvironmentRequestInvalidError({

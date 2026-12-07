@@ -12,6 +12,8 @@ import {
 import { isScratchProject } from "@specweave-studio/client-runtime/state/projects";
 import { isAutomatedProject } from "@specweave-studio/shared/projectOrigin";
 import type {
+  OrchestratorMcpMachineHardware,
+  OrchestratorMcpMachineLoad,
   StudioFleetMachine,
   StudioFleetSnapshot,
   StudioFleetWorkers,
@@ -67,7 +69,7 @@ export interface MachineProjectInput {
   readonly environmentId: EnvironmentId;
   readonly id: string;
   readonly title: string;
-  readonly workspaceRoot: string;
+  readonly workspaceRoot: string | null;
   readonly repositoryIdentity?: RepositoryIdentity | null | undefined;
   readonly workspaceSettings?:
     | {
@@ -278,7 +280,7 @@ export function isSharedProject(project: MachineProjectInput): boolean {
 }
 
 function repositoryKeyOf(project: MachineProjectInput): string | null {
-  if (!project.repositoryIdentity) return null;
+  if (!project.repositoryIdentity || project.workspaceRoot === null) return null;
   const inside = repositoryRelativePathOf(
     project.workspaceRoot,
     project.repositoryIdentity.rootPath,
@@ -925,4 +927,116 @@ export function rejoinedMachineOf(
     fleet: input.fleet?.filter((machine) => machine.environmentId !== id) ?? null,
   });
   return replaced.get(id) ?? null;
+}
+
+export type MachineTextTranslator = (
+  text: string,
+  values?: Readonly<Record<string, string | number>>,
+) => string;
+
+function roundMachineMemoryGb(value: number): number {
+  return value < 10 ? Math.round(value * 10) / 10 : Math.round(value);
+}
+
+const LOW_DISK_REASON_RE = /^low disk \(([\d.]+) GB free\)$/;
+const LOW_MEMORY_REASON_RE = /^low memory \(([\d.]+) GB free\)$/;
+const HIGH_LOAD_REASON_RE = /^high CPU load \(([\d.]+)\/core\)$/;
+const ACTIVE_RUNS_REASON_RE = /^(\d+)\/(\d+) active runs$/;
+
+function formatBusyReason(reason: string, tx: MachineTextTranslator): string {
+  const diskMatch = LOW_DISK_REASON_RE.exec(reason);
+  if (diskMatch) {
+    const memory = Number(diskMatch[1]);
+    if (Number.isFinite(memory)) return tx("low disk ({memory} GB free)", { memory });
+  }
+  const memoryMatch = LOW_MEMORY_REASON_RE.exec(reason);
+  if (memoryMatch) {
+    const memory = Number(memoryMatch[1]);
+    if (Number.isFinite(memory)) return tx("low memory ({memory} GB free)", { memory });
+  }
+  const loadMatch = HIGH_LOAD_REASON_RE.exec(reason);
+  if (loadMatch) {
+    const load = Number(loadMatch[1]);
+    if (Number.isFinite(load)) return tx("high CPU load ({load}/core)", { load });
+  }
+  const runsMatch = ACTIVE_RUNS_REASON_RE.exec(reason);
+  if (runsMatch) {
+    const active = Number(runsMatch[1]);
+    const cap = Number(runsMatch[2]);
+    if (Number.isFinite(active) && Number.isFinite(cap)) {
+      return tx("{active}/{cap} active runs", { active, cap });
+    }
+  }
+  return reason;
+}
+
+/**
+ * Concise hardware specs line for Settings > Machines, e.g.
+ * "Apple M5 Max · 16 cores · 64 GB RAM". Returns null when absent.
+ */
+export function formatMachineHardware(
+  hardware: OrchestratorMcpMachineHardware | undefined,
+  tx: MachineTextTranslator,
+): string | null {
+  if (!hardware) return null;
+  const parts: string[] = [];
+  const cpuModel = hardware.cpuModel?.trim();
+  if (cpuModel) parts.push(cpuModel);
+  if (hardware.cpuCores > 0) {
+    parts.push(tx("{cores} cores", { cores: hardware.cpuCores }));
+  }
+  if (hardware.memoryGiB > 0) {
+    parts.push(tx("{memory} GB RAM", { memory: roundMachineMemoryGb(hardware.memoryGiB) }));
+  }
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+export interface FormattedMachineLoad {
+  readonly busy: boolean;
+  readonly text: string;
+}
+
+/**
+ * Concise live load / busy badge text for Settings > Machines. Returns null
+ * when live load is unavailable (older peers or unreachable machines).
+ */
+export function formatMachineLoad(
+  load: OrchestratorMcpMachineLoad | undefined,
+  tx: MachineTextTranslator,
+): FormattedMachineLoad | null {
+  if (!load) return null;
+  if (load.busy) {
+    const reasons = load.busyReasons
+      .map((reason) => reason.trim())
+      .filter((reason) => reason.length > 0)
+      .map((reason) => formatBusyReason(reason, tx))
+      .join(", ");
+    return {
+      busy: true,
+      text: reasons.length > 0 ? tx("Busy: {reasons}", { reasons }) : tx("Busy"),
+    };
+  }
+  const freeMemory =
+    load.memoryAvailableGiB !== undefined && load.memoryAvailableGiB >= 0
+      ? roundMachineMemoryGb(load.memoryAvailableGiB)
+      : null;
+  if (load.activeRuns > 0) {
+    return {
+      busy: false,
+      text:
+        freeMemory !== null
+          ? tx("{count} running · {memory} GB free", {
+              count: load.activeRuns,
+              memory: freeMemory,
+            })
+          : tx("{count} running", { count: load.activeRuns }),
+    };
+  }
+  return {
+    busy: false,
+    text:
+      freeMemory !== null
+        ? tx("Idle · {memory} GB free", { memory: freeMemory })
+        : tx("No active runs"),
+  };
 }

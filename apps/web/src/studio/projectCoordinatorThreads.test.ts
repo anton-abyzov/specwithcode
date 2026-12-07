@@ -61,6 +61,23 @@ describe("coordinatorAttention", () => {
       "failed",
     );
   });
+  it("offers no button to an empty list while the question's card is not here", () => {
+    const asked = (questionCard: Coordinator["questionCard"]) =>
+      coordinatorAttention(
+        coordinator({ hasPendingUserInput: true, ...(questionCard ? { questionCard } : {}) }),
+      );
+    expect(asked("loading")).toEqual({
+      reason: "input",
+      message: "The coordinator asked you a question. Loading it…",
+      action: null,
+    });
+    expect(asked("unreachable")?.action).toBeNull();
+    // Current detail lacks the card: the button fetches it instead.
+    expect(asked("missing")).toMatchObject({ action: "Load the question", opens: "reload" });
+    expect(asked(undefined)?.action).toBe("Answer the coordinator");
+    // Nothing is asked: a missing card alone raises no notice.
+    expect(coordinatorAttention(coordinator({ questionCard: "loading" }))).toBeNull();
+  });
   it("says when messages to the coordinator wait in a held queue", () => {
     expect(coordinatorAttention(coordinator({ heldQueuedCount: 2 }))).toEqual({
       reason: "held",

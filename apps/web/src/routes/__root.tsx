@@ -57,6 +57,7 @@ import { ModelReplaceSync } from "../components/settings/ModelReplaceSync";
 import { ProviderUpdateLaunchNotification } from "../components/ProviderUpdateLaunchNotification";
 import { FleetJoinNotice } from "../components/FleetJoinNotice";
 import { LegacyThreadMigrationToast } from "../components/LegacyThreadMigrationToast";
+import { ChromePeerNotifications } from "../components/ChromePeerNotifications";
 import { ThreadNotificationCoordinator } from "../components/ThreadNotificationCoordinator";
 import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
 import { ProjectCloneToastCoordinator } from "../components/ProjectCloneToastCoordinator";
@@ -71,7 +72,10 @@ import { useEnvironmentThemeSync } from "../hooks/useEnvironmentTheme";
 import { Button } from "../components/ui/button";
 import { MorphIcon } from "~/components/MorphIcon";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
-import { isArtifactAppWindow, isScreenViewerWindow } from "../lib/projectWindow";
+import { isArtifactAppWindow, isQuickAskWindow, isScreenViewerWindow } from "../lib/projectWindow";
+import { QuickAskLayout } from "../components/quickAsk/QuickAskLayout";
+import { SidebarProvider } from "../components/ui/sidebar";
+import { UnreachableHostsProvider } from "../studio/unreachableHosts";
 import {
   AnchoredToastProvider,
   stackedThreadToast,
@@ -151,7 +155,9 @@ export const Route = createRootRoute({
       getDesktopSnapShotBridge() &&
       shouldResumeSnapShotSetupOnStartup() &&
       location.pathname !== "/settings/snap-shot" &&
-      // An installed page's or a screen's window never takes over the main window's setup.
+      // An installed page's or a screen's window never takes over the main window's setup,
+      // and neither does the quick pop-up.
+      !isQuickAskWindow() &&
       !location.pathname.startsWith(ARTIFACT_APP_PATH_PREFIX) &&
       !location.pathname.startsWith(SCREEN_VIEWER_PATH_PREFIX)
     ) {
@@ -234,6 +240,12 @@ function RootRouteView() {
         />
       </StandalonePage>
     );
+  }
+
+  // The quick pop-up: one conversation under a slim bar. It reads the same machines and
+  // threads as the main window and has none of that window's duties.
+  if (isQuickAskWindow()) {
+    return <QuickAskWindowLayout authenticated={primaryEnvironmentAuthenticated} />;
   }
 
   if (pathname.startsWith(SCREEN_VIEWER_PATH_PREFIX)) {
@@ -360,6 +372,7 @@ function RootRouteView() {
           <SshPasswordPromptDialog />
           <SnapShotCoordinator />
           <ThreadNotificationCoordinator />
+          <ChromePeerNotifications />
           <ReopenClosedViewShortcut />
           <ConfirmDialogHost />
           <SignInViewerHost />
@@ -429,6 +442,49 @@ function ArtifactAppLayout({ authenticated }: { readonly authenticated: boolean 
 }
 
 /** Follows the palette the primary environment's machine publishes, if any. */
+/**
+ * The quick pop-up's window (1678). It keeps what a conversation needs: the theme, toasts,
+ * the connections to the account's other machines, the dialogs a composer can raise and
+ * the server's welcome. No sidebar, palette, onboarding, captures, notifications or
+ * keep-awake: those belong to the main window, which is running beside it.
+ */
+function QuickAskWindowLayout({ authenticated }: { readonly authenticated: boolean }) {
+  if (!authenticated) {
+    return (
+      <StandalonePage tone="brand">
+        <StandalonePageHeader
+          eyebrow={APP_DISPLAY_NAME}
+          title="Quick ask needs SpecWithCode"
+          description="Open SpecWithCode and finish signing in, then press the shortcut again."
+        />
+      </StandalonePage>
+    );
+  }
+  return (
+    <ToastProvider>
+      <AnchoredToastProvider>
+        <ContrastAppearanceSync />
+        <EnvironmentThemeSync />
+        <GlassAppearanceSync />
+        <FontAppearanceSync />
+        <AutoConnectPrivateMachines />
+        <ConfirmDialogHost />
+        <ChatSettingsDialogHost />
+        <SshPasswordPromptDialog />
+        {/* Never follows the welcome into a thread: the pop-up opens its own draft. */}
+        <EventRouter skipInitialBootstrapNavigation />
+        <UnreachableHostsProvider>
+          <SidebarProvider defaultOpen={false}>
+            <QuickAskLayout>
+              <Outlet />
+            </QuickAskLayout>
+          </SidebarProvider>
+        </UnreachableHostsProvider>
+      </AnchoredToastProvider>
+    </ToastProvider>
+  );
+}
+
 function EnvironmentThemeSync() {
   useEnvironmentThemeSync();
   // Ordered after the palette sync so a first-run client adopting the

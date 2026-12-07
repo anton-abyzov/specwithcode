@@ -101,7 +101,7 @@ export function ProjectThreadHeader(props: {
   /** Opens a subagent's read-only transcript over this thread. */
   onPeekSubagent: (threadId: ThreadId) => void;
   providerEntry: Parameters<typeof ModelBadge>[0]["entry"];
-  projectCwd: string;
+  projectCwd: string | null;
   /** Whether this thread's handoff can be acted on from here; that runs on this machine. */
   canChange: boolean;
   /** Why this thread cannot be renamed from here, or null when it can. */
@@ -313,7 +313,10 @@ export function ProjectThreadHeader(props: {
           Resolved
         </span>
       ) : null}
-      <ThreadArtifactsMenu threadRef={threadRef} cwd={thread.worktreePath ?? props.projectCwd} />
+      <ThreadArtifactsMenu
+        threadRef={threadRef}
+        cwd={thread.worktreePath ?? props.projectCwd ?? undefined}
+      />
       <TimelineDetailMenu
         appearance="project"
         threadKey={scopedThreadKey(threadRef)}

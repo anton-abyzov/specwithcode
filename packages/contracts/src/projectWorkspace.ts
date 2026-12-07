@@ -209,8 +209,32 @@ export const ProjectWorkspaceSettings = Schema.Struct({
    * changed. Linked seats keep the newest; no settings patch can set it.
    */
   sharedSettingsUpdatedAt: Schema.optionalKey(Schema.String),
+  /**
+   * "Persi can read and send work here" (1687): whether the personal assistant
+   * may list this project, read its threads and route the person's requests to
+   * it. Absent: on, unless `sharedOrWork` is set. Only a person changes it.
+   */
+  assistantAccess: Schema.optionalKey(Schema.Boolean),
+  /**
+   * "Shared or work project" (1687): other people's text lives here, so the
+   * personal assistant stays out until the person turns `assistantAccess` on.
+   * Marked by the person, never guessed. Only a person changes it.
+   */
+  sharedOrWork: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Narrow conversations (1687 AC-05), personal assistants only: the
+   * assistant's conversations run with no shell tool and writes kept inside
+   * the assistant's own folder, on providers that can enforce it
+   * (`providerEnforcesNoShell`). On for a new personal project; absent (off)
+   * on an existing one until the person turns it on. Only a person changes it.
+   */
+  narrowConversations: Schema.optionalKey(Schema.Boolean),
 });
 export type ProjectWorkspaceSettings = typeof ProjectWorkspaceSettings.Type;
+/** Whether the personal assistant may read and send work to a project with these settings. */
+export const projectAssistantAccess = (
+  settings: Pick<ProjectWorkspaceSettings, "assistantAccess" | "sharedOrWork"> | null | undefined,
+): boolean => settings?.assistantAccess ?? settings?.sharedOrWork !== true;
 export const DEFAULT_PROJECT_WORKSPACE_SETTINGS: ProjectWorkspaceSettings = {
   kind: "code",
   environment: DEFAULT_PROJECT_ENVIRONMENT,
@@ -239,6 +263,9 @@ export const ProjectWorkspacePatch = Schema.Struct({
   notifications: Schema.optional(ProjectNotificationLevel),
   secretFiles: Schema.optional(ProjectSecretFiles),
   localOnlyMemoryFiles: Schema.optional(Schema.Array(ProjectMemoryName)),
+  assistantAccess: Schema.optional(Schema.Boolean),
+  sharedOrWork: Schema.optional(Schema.Boolean),
+  narrowConversations: Schema.optional(Schema.Boolean),
 });
 export type ProjectWorkspacePatch = typeof ProjectWorkspacePatch.Type;
 export const ProjectWorkspaceReadInput = Schema.Struct({ projectId: ProjectId });

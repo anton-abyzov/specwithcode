@@ -18,10 +18,14 @@ export const SETTINGS_PROJECT_PATHS: ReadonlySet<string> = new Set([
 
 export const SETTINGS_GLOBAL_PATHS: ReadonlySet<string> = new Set([
   "/settings/general",
+  // General's rows that moved to their areas keep General's reach.
+  "/settings/percy",
+  "/settings/threads",
   "/settings/appearance",
   "/settings/design-systems",
   "/settings/keybindings",
   "/settings/snap-shot",
+  "/settings/quick-ask",
   "/settings/privacy",
   "/settings/archived",
   "/settings/agents",
@@ -38,6 +42,12 @@ export const SETTINGS_SINGLE_MACHINE_PATHS: ReadonlySet<string> = new Set([
   "/settings/providers",
   "/settings/models",
   "/settings/skills",
+  "/settings/google",
+  // Updates, restarts, Terminal commands, background work and disk cleanup
+  // suit each machine differently (a laptop, an always-on desktop), so they
+  // are set one machine at a time and never show machines that disagree (1685).
+  "/settings/updates",
+  "/settings/storage",
   // Agent access, MCP servers and devices are set up machine by machine.
   ...INTEGRATIONS_MACHINE_TAB_PATHS,
 ]);
@@ -46,7 +56,12 @@ export const SETTINGS_SINGLE_MACHINE_PATHS: ReadonlySet<string> = new Set([
 const SETTINGS_SET_UP_PATHS: ReadonlySet<string> = new Set(["/settings/skills"]);
 
 /** Pages with no project to pick: "Set up on <machine>". */
-const SETTINGS_SET_UP_MACHINE_PATHS: ReadonlySet<string> = new Set(INTEGRATIONS_MACHINE_TAB_PATHS);
+const SETTINGS_SET_UP_MACHINE_PATHS: ReadonlySet<string> = new Set([
+  "/settings/google",
+  "/settings/updates",
+  "/settings/storage",
+  ...INTEGRATIONS_MACHINE_TAB_PATHS,
+]);
 
 export interface SettingsPageScopeOptions {
   /** One machine at a time: the picker offers no "All environments". */

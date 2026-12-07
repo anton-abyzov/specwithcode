@@ -14,8 +14,6 @@ import { takeProjectSettingsRequest } from "../../../studio/projectSettingsReque
 const state = vi.hoisted(() => ({
   navigate: vi.fn(),
   start: vi.fn(async () => true),
-  noChatMachine: vi.fn(),
-  scratchOffered: true,
   settle: vi.fn(),
   requestMove: vi.fn(async () => undefined),
   pathname: "/",
@@ -34,12 +32,12 @@ const state = vi.hoisted(() => ({
   groups: [] as Array<{
     projectKey: string;
     displayName: string;
-    workspaceRoot?: string;
+    workspaceRoot?: string | null;
     memberProjects: Array<{
       environmentId: string;
       id: string;
       title?: string;
-      workspaceRoot?: string;
+      workspaceRoot?: string | null;
       createdAt?: string;
       workspaceSettings?:
         | {
@@ -168,10 +166,8 @@ vi.mock("../../../hooks/useSettings", () => ({
 }));
 vi.mock("../../../hooks/useScratchProject", () => ({
   useScratchProject: () => ({
-    scratchEnvironmentId: (environmentId: string | null) =>
-      state.scratchOffered ? environmentId : null,
-    startScratchThread: state.start,
-    reportNoChatMachine: state.noChatMachine,
+    // The hook decides whether the chat can start and says why when it cannot.
+    startNewChat: state.start,
   }),
 }));
 vi.mock("../../../hooks/useThreadActions", () => ({
@@ -265,8 +261,6 @@ beforeEach(() => {
   localStorage.clear();
   state.navigate.mockReset();
   state.start.mockClear();
-  state.noChatMachine.mockClear();
-  state.scratchOffered = true;
   state.pathname = "/";
   state.params = {};
   state.search = {};
@@ -941,7 +935,7 @@ describe("projects and chats sidebar", () => {
       ...state.groups,
       {
         projectKey: "host:/aide",
-        displayName: "Percy",
+        displayName: "Persi",
         memberProjects: [
           { environmentId: "host", id: "p3", workspaceSettings: { kind: "personal" } },
         ],
@@ -955,10 +949,10 @@ describe("projects and chats sidebar", () => {
     ).toBe(false);
     expect(
       container.querySelector('.sws-side-actions [aria-label="Personal assistant"]')?.textContent,
-    ).toContain("Percy");
+    ).toContain("Persi");
     expect(
       container.querySelector('[aria-labelledby="sws-side-projects"]')?.textContent,
-    ).not.toContain("Percy");
+    ).not.toContain("Persi");
     expect(
       container.querySelector('[aria-labelledby="sws-side-projects"]')?.textContent,
     ).not.toContain("Personal assistant");
@@ -973,7 +967,7 @@ describe("projects and chats sidebar", () => {
       })),
       {
         projectKey: "host:/aide",
-        displayName: "Percy",
+        displayName: "Persi",
         memberProjects: [
           { environmentId: "host", id: "aide", workspaceSettings: { kind: "personal" } },
         ],
@@ -981,13 +975,13 @@ describe("projects and chats sidebar", () => {
     ];
     await render();
     const pinned = container.querySelector('.sws-side-actions [aria-label="Personal assistant"]');
-    expect(pinned?.textContent).toContain("Percy");
+    expect(pinned?.textContent).toContain("Persi");
     const projects = container.querySelector('[aria-labelledby="sws-side-projects"]')!;
-    expect(projects.textContent).not.toContain("Percy");
+    expect(projects.textContent).not.toContain("Persi");
     expect(projects.querySelectorAll(".sws-project-row")).toHaveLength(7);
     expect(projects.textContent).toContain("Show 3 more");
   });
-  it("shows linked seats as one Percy with no machine name, and a count that sums the seats'", async () => {
+  it("shows linked seats as one Persi with no machine name, and a count that sums the seats'", async () => {
     state.percyShared = true;
     state.environments = [
       { environmentId: "host", label: "Studio" },
@@ -996,7 +990,7 @@ describe("projects and chats sidebar", () => {
     ];
     const link = {
       id: "logical:percy:fixture",
-      title: "Percy",
+      title: "Persi",
       coordinatorId: "coord",
       members: [
         { environmentId: "host", projectId: "aide" },
@@ -1006,19 +1000,19 @@ describe("projects and chats sidebar", () => {
     const seat = (environmentId: string, id: string, linked: boolean) => ({
       environmentId,
       id,
-      title: "Percy",
+      title: "Persi",
       workspaceSettings: { kind: "personal", ...(linked ? { logicalProject: link } : {}) },
     });
     state.groups = [
       ...state.groups,
       {
         projectKey: "logical-project:logical:percy:fixture",
-        displayName: "Percy",
+        displayName: "Persi",
         memberProjects: [seat("host", "aide", true), seat("laptop", "aide-laptop", true)],
       },
       {
         projectKey: "tower:/aide",
-        displayName: "Percy",
+        displayName: "Persi",
         memberProjects: [seat("tower", "aide-tower", false)],
       },
     ] as never;
@@ -1043,19 +1037,19 @@ describe("projects and chats sidebar", () => {
       count: row.querySelector(".sws-count-waiting")?.textContent ?? null,
     }));
     expect(rows).toEqual([
-      { label: "Percy", hint: null, count: "22 need you" },
-      { label: "Percy on Tower", hint: "not joined", count: null },
+      { label: "Persi", hint: null, count: "22 need you" },
+      { label: "Persi on Tower", hint: "not joined", count: null },
     ]);
     // The linked row names no machine anywhere, read aloud or not.
     const linked = container.querySelector(
       '[data-project-key="logical-project:logical:percy:fixture"]',
     )!;
     expect(linked.textContent).not.toMatch(/Studio|Laptop|Tower/);
-    // No wizard is offered, and nothing separate is set up beside the linked Percy.
+    // No wizard is offered, and nothing separate is set up beside the linked Persi.
     expect(container.textContent).not.toContain("Link assistants");
     expect(container.querySelector("[data-assistant-offer]")).toBeNull();
   });
-  it("offers the switch in Settings while it is off here and Percy exists on another machine", async () => {
+  it("offers the switch in Settings while it is off here and Persi exists on another machine", async () => {
     state.environments = [
       { environmentId: "host", label: "Studio" },
       { environmentId: "laptop", label: "Laptop" },
@@ -1064,7 +1058,7 @@ describe("projects and chats sidebar", () => {
       ...state.groups,
       {
         projectKey: "laptop:/aide",
-        displayName: "Percy",
+        displayName: "Persi",
         memberProjects: [
           {
             environmentId: "laptop",
@@ -1077,8 +1071,8 @@ describe("projects and chats sidebar", () => {
     ];
     await render();
     const offer = container.querySelector<HTMLAnchorElement>('[data-assistant-offer="share"]')!;
-    expect(offer.textContent).toBe("Use my Percy on Studio");
-    expect(offer.getAttribute("href")).toBe("/settings/general");
+    expect(offer.textContent).toBe("Use my Persi on Studio");
+    expect(offer.getAttribute("href")).toBe("/settings/percy");
     expect(offer.getAttribute("hash")).toBe("percy-shared");
     expect(container.querySelector('[data-assistant-offer="create"]')).toBeNull();
     // On: the offer goes; this machine's seat is the server's to make.
@@ -1087,7 +1081,7 @@ describe("projects and chats sidebar", () => {
       ...state.groups,
       {
         projectKey: "host:/aide",
-        displayName: "Percy",
+        displayName: "Persi",
         memberProjects: [
           {
             environmentId: "host",
@@ -1101,13 +1095,13 @@ describe("projects and chats sidebar", () => {
     await render();
     expect(container.querySelector("[data-assistant-offer]")).toBeNull();
   });
-  it("hides the personal assistant, its chats and the setup row while Percy is off", async () => {
+  it("hides the personal assistant, its chats and the setup row while Persi is off", async () => {
     state.aideEnabled = false;
     state.groups = [
       ...state.groups,
       {
         projectKey: "host:/aide",
-        displayName: "Percy",
+        displayName: "Persi",
         memberProjects: [
           { environmentId: "host", id: "aide", workspaceSettings: { kind: "personal" } },
         ],
@@ -1124,14 +1118,14 @@ describe("projects and chats sidebar", () => {
         b.textContent?.startsWith("Personal assistant"),
       ),
     ).toBe(false);
-    expect(container.textContent).not.toContain("Percy");
+    expect(container.textContent).not.toContain("Persi");
     expect(chats()).toEqual(["Chat atlas"]);
     // Turning it back on shows the same assistant and its chat: nothing was deleted.
     state.aideEnabled = true;
     await render();
     expect(
       container.querySelector('.sws-side-actions [aria-label="Personal assistant"]')?.textContent,
-    ).toContain("Percy");
+    ).toContain("Persi");
     expect(chats()).toContain("Chat private");
   });
   it("starts an independent chat even when several projects are available", async () => {
@@ -1161,8 +1155,7 @@ describe("projects and chats sidebar", () => {
     await act(async () => plus.click());
     expect(state.start).toHaveBeenCalledWith("host");
   });
-  it("says why when no machine can start a chat, from the row and the Chats plus", async () => {
-    state.scratchOffered = false;
+  it("leaves whether the chat can start to one function, from the row and the Chats plus", async () => {
     await render();
     const row = [...container.querySelectorAll("button")].find((b) =>
       b.textContent?.startsWith("New chat"),
@@ -1172,8 +1165,8 @@ describe("projects and chats sidebar", () => {
     )!;
     await act(async () => row.click());
     await act(async () => plus.click());
-    expect(state.start).not.toHaveBeenCalled();
-    expect(state.noChatMachine).toHaveBeenCalledTimes(2);
+    // Both hand over the machine the page belongs to and decide nothing themselves.
+    expect(state.start.mock.calls).toEqual([["host"], ["host"]]);
   });
   it("keeps independent chat attention out of the project's badge", async () => {
     state.shells = [
@@ -1635,7 +1628,7 @@ describe("cleaning up the projects list", () => {
   it("lists an archived personal assistant only in its own entry, with no count", async () => {
     state.groups.push({
       projectKey: "host:/aide",
-      displayName: "Percy",
+      displayName: "Persi",
       memberProjects: [
         {
           environmentId: "host",
@@ -1654,12 +1647,12 @@ describe("cleaning up the projects list", () => {
     const labels = [...container.querySelectorAll("button")].map((b) => b.textContent ?? "");
     expect(labels.some((label) => label.startsWith("Archived ("))).toBe(false);
     const entry = container.querySelector('.sws-side-actions [aria-label="Personal assistant"]')!;
-    expect(entry.textContent).toContain("Percy");
+    expect(entry.textContent).toContain("Persi");
     expect(entry.querySelector(".sws-project-row")?.hasAttribute("data-archived")).toBe(true);
     expect(entry.querySelector(".sws-count-waiting")).toBeNull();
     expect(
       container.querySelector('[aria-labelledby="sws-side-projects"]')?.textContent,
-    ).not.toContain("Percy");
+    ).not.toContain("Persi");
   });
 
   it("archives and restores a project through its row menu", async () => {

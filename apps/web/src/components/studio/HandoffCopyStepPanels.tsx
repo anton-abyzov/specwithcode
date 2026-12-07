@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
 import type {
   EnvironmentId,
   FolderCopyChoice,
@@ -14,6 +13,7 @@ import type {
 } from "@specweave-studio/contracts";
 import type { LeftOnSource } from "./HandoffSourceChanges";
 import type { CopyLinkOutcome } from "../../studio/projectLink";
+import type { FolderProject } from "../../studio/sendToMachine";
 import { formatBytes } from "../../studio/folderCopy";
 import { HandoffSecretsStep, SecretsUnreadStep } from "./HandoffSecretsStep";
 import { CopyCredentialsChecklist } from "./CopyCredentialsChecklist";
@@ -106,7 +106,7 @@ export function HandoffCopyStepPanels({
   onViewLast,
 }: {
   readonly stage: CopyStage;
-  readonly project: EnvironmentProject;
+  readonly project: FolderProject;
   readonly scope: ReturnType<typeof useCopyScope>;
   readonly sourceLabel: string;
   readonly targetLabel: string;

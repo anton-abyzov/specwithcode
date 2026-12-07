@@ -386,13 +386,17 @@ export async function acquireHeavyCheckLock(options: AcquireOptions): Promise<Ac
 /**
  * Takes the lock only if it is free and nobody waits for it; never waits and
  * never takes over. Null means someone else holds it or is in line.
+ * Pass `skipQueuePrune: true` when the caller already checked the queue in a
+ * strictly non-mutating way and must never delete unreadable or stale tickets.
  */
 export function tryAcquireHeavyCheckLock(
-  options: Pick<AcquireOptions, "paths" | "label" | "command" | "cwd" | "env" | "probe">,
+  options: Pick<AcquireOptions, "paths" | "label" | "command" | "cwd" | "env" | "probe"> & {
+    readonly skipQueuePrune?: boolean;
+  },
 ): HeavyCheckRecord | null {
   const { paths } = options;
   NodeFS.mkdirSync(paths.queueDir, { recursive: true });
-  if (readQueue(paths, options.probe).length > 0) return null;
+  if (!options.skipQueuePrune && readQueue(paths, options.probe).length > 0) return null;
   const record: HeavyCheckRecord = {
     id: NodeCrypto.randomUUID(),
     pid: process.pid,
@@ -445,6 +449,10 @@ export interface RunOptions extends Omit<AcquireOptions, "onWait"> {
   /** Where waiting and failure lines go. */
   readonly log?: (line: string) => void;
   readonly stdio?: NodeChildProcess.StdioOptions;
+  /** Runs right before spawning the command, once the gate is held. */
+  readonly beforeSpawn?: () => void;
+  /** Runs right after the command exits, while the gate is still held. */
+  readonly afterExit?: (result: Pick<RunResult, "exitCode" | "signal">) => void;
 }
 
 export interface RunResult {
@@ -503,7 +511,9 @@ export async function runUnderHeavyCheckGate(options: RunOptions): Promise<RunRe
   if (options.command.length === 0) throw new Error("checks run needs a command after --");
 
   if (insideHeavyCheckGate(paths, env)) {
+    options.beforeSpawn?.();
     const result = await spawnAndWait(options, env, () => {});
+    options.afterExit?.(result);
     return { ...result, nested: true, timedOut: false };
   }
 
@@ -533,6 +543,7 @@ export async function runUnderHeavyCheckGate(options: RunOptions): Promise<RunRe
   };
   process.on("exit", onExit);
   try {
+    options.beforeSpawn?.();
     const result = await spawnAndWait(
       options,
       { ...env, [HEAVY_CHECK_LOCK_ID_ENV]: record.id },
@@ -549,6 +560,7 @@ export async function runUnderHeavyCheckGate(options: RunOptions): Promise<RunRe
         });
       },
     );
+    options.afterExit?.(result);
     return { ...result, nested: false, timedOut: false };
   } finally {
     childRunning = false;

@@ -65,7 +65,8 @@ interface CommandMetadata {
 export interface CreateProjectInput extends CommandMetadata {
   readonly projectId: ProjectId;
   readonly title: string;
-  readonly workspaceRoot: string;
+  /** Null makes a project with no folder; its threads run in an app-managed folder. */
+  readonly workspaceRoot: string | null;
   readonly createWorkspaceRootIfMissing?: boolean;
   readonly defaultModelSelection?: ModelSelection | null;
   readonly scripts?: ReadonlyArray<ProjectScript>;
@@ -89,6 +90,11 @@ export interface ChangeProjectFolderInput extends CommandMetadata {
   readonly workspaceRoot: string;
   readonly confirmDifferentRepository?: boolean;
   readonly confirmPlanningImpact?: boolean;
+}
+
+/** Detaches a project's folder; nothing on disk is deleted (servers with `folderlessProjects`). */
+export interface DetachProjectFolderInput extends CommandMetadata {
+  readonly projectId: ProjectId;
 }
 
 export interface DeleteProjectInput extends CommandMetadata {
@@ -594,7 +600,7 @@ const mutateProject = Effect.fn("EnvironmentCommands.mutateProject")(function* (
         readonly commandId: CommandId;
         readonly projectId: ProjectId;
         readonly title: string;
-        readonly workspaceRoot: string;
+        readonly workspaceRoot: string | null;
         readonly createWorkspaceRootIfMissing?: boolean;
         readonly defaultModelSelection?: ModelSelection | null;
         readonly scripts?: ReadonlyArray<ProjectScript>;
@@ -620,6 +626,11 @@ const mutateProject = Effect.fn("EnvironmentCommands.mutateProject")(function* (
         readonly workspaceRoot: string;
         readonly confirmDifferentRepository?: boolean;
         readonly confirmPlanningImpact?: boolean;
+      }
+    | {
+        readonly type: "project.folder.detach";
+        readonly commandId: CommandId;
+        readonly projectId: ProjectId;
       },
 ) {
   return yield* request(WS_METHODS.projectsMutate, mutation);
@@ -683,6 +694,20 @@ export const changeProjectFolder = Effect.fn("EnvironmentCommands.changeProjectF
     ...(input.confirmPlanningImpact === undefined
       ? {}
       : { confirmPlanningImpact: input.confirmPlanningImpact }),
+  });
+});
+
+/**
+ * Detaches the project's folder: the project keeps its threads, goal, instructions and
+ * memory, and its threads run in its app folder. Nothing on disk is deleted.
+ */
+export const detachProjectFolder = Effect.fn("EnvironmentCommands.detachProjectFolder")(function* (
+  input: DetachProjectFolderInput,
+) {
+  return yield* mutateProject({
+    type: "project.folder.detach",
+    commandId: yield* allocateCommandId(input),
+    projectId: input.projectId,
   });
 });
 

@@ -59,7 +59,7 @@ describe("project routing access", () => {
 
   it("tells the assistant the user adds folders, never itself", () => {
     const message = routeRefusalMessage("outside_folders", {
-      assistant: "Percy",
+      assistant: "Persi",
       target: "Vskill",
     });
     expect(message).toContain("The user can add that folder");

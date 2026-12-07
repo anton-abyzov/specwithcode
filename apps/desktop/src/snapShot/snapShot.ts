@@ -528,6 +528,7 @@ export function findAccessibleWindow<
 
 const ELECTRON_KEY_NAMES: Readonly<Record<string, string>> = {
   " ": "Space",
+  space: "Space",
   "+": "Plus",
   ArrowDown: "Down",
   ArrowLeft: "Left",

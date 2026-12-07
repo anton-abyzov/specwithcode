@@ -1,0 +1,377 @@
+import Foundation
+import Observation
+import SWCWatchCore
+
+/// Serves the Apple Watch app from the model this phone already keeps.
+///
+/// The watch holds no session and no key. It sends a `WatchCommand`; this
+/// bridge runs it through the phone's own engine and answers with plain
+/// values. It follows one open chat at a time and pushes changes as they come.
+@MainActor
+public final class WatchBridge {
+  private let model: AppModel
+  private var session: ChatSession?
+  private var lastSnapshot: WatchSnapshot?
+  private var lastConversation: WatchConversation?
+  private var pending: Task<Void, Never>?
+  /// Problems of the open chat that came from the watch's own commands.
+  private var commandProblem: String?
+  /// Utterances already handed to the engine, by the watch's id, so one
+  /// delivered twice (a lost reply, a repeated message) runs once.
+  private var sends: [String: Task<WatchReply, Never>] = [:]
+  private var sendOrder: [String] = []
+  static let rememberedSends = 32
+  private var revision = 0
+  private var lookedAt = Date.distantPast
+  /// The open chat is asked for again at most this often.
+  static let lookAgain: TimeInterval = 15
+
+  /// Numbers a picture of the chat as it leaves, always upwards, also across
+  /// a restart of the app, so the watch can drop one that arrives late.
+  private func stamped(_ chat: WatchConversation?) -> WatchConversation? {
+    guard var chat else { return nil }
+    revision = max(revision + 1, Int(Date().timeIntervalSince1970 * 1000))
+    chat.revision = revision
+    return chat
+  }
+
+  /// Turns a recording into words: audio, locale, words worth knowing. The
+  /// app sets it; without it the watch falls back to its own dictation.
+  public var transcriber: ((Data, String?, [String]) async -> WatchReply)?
+
+  /// Words a recognizer should know: the product's own and this person's projects and chats.
+  public func listeningHints() -> [String] {
+    let snapshot = snapshot()
+    let own = snapshot.coordinators.map(\.title) + (snapshot.needsYou + snapshot.recent).map(\.title)
+    var seen = Set<String>()
+    return (HeardText.hints + own).filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }.prefix(80).map(\.self)
+  }
+
+  /// Called with each change worth sending to the watch.
+  public var onPush: ((WatchPush) -> Void)?
+  /// How long changes are gathered before one push.
+  public var pushDelay: Duration = .milliseconds(200)
+
+  public init(model: AppModel) {
+    self.model = model
+  }
+
+  /// Starts following the model. Safe to call again.
+  public func start() {
+    observe()
+  }
+
+  // MARK: Commands
+
+  public func handle(_ command: WatchCommand) async -> WatchReply {
+    var reply = await run(command)
+    reply.conversation = stamped(reply.conversation)
+    return reply
+  }
+
+  private func run(_ command: WatchCommand) async -> WatchReply {
+    switch command {
+    case .snapshot:
+      dropChatIfGone()
+      return WatchReply(ok: true, snapshot: snapshot(), conversation: conversation())
+
+    case let .open(target):
+      guard let chat = chatTarget(target) else { return .refused(Self.goneMessage) }
+      // Looking again at the chat already open asks its machine again: a
+      // subscription that went quiet must not leave the watch waiting.
+      if let session, session.id == chat, session.isLoaded, Date().timeIntervalSince(lookedAt) > Self.lookAgain {
+        lookedAt = Date()
+        model.engine.reload(session)
+      }
+      open(chat)
+      return WatchReply(ok: true, conversation: conversation())
+
+    case let .close(target):
+      if let session, Self.watchTarget(session.id) == target { close() }
+      return WatchReply(ok: true)
+
+    case let .say(text, target, spoken, id):
+      guard let chat = chatTarget(target) else { return .refused(Self.goneMessage) }
+      var words = WatchText.cap(text, WatchLimits.said)
+      guard !words.isEmpty else { return .refused("Nothing to send.") }
+      if spoken { words += "\n\n" + SpokenText.listeningNote(for: words) }
+      if let id, let earlier = sends[id] {
+        // The same utterance again while the first is on its way or done: answer with how that went.
+        var reply = await earlier.value
+        if reply.ok { reply.conversation = conversation() }
+        return reply
+      }
+      open(chat)
+      commandProblem = nil
+      let sending = Task { [model] () -> WatchReply in
+        do {
+          // Under the watch's id, so the machine too runs it once.
+          if let id { try await model.engine.send(words, utterance: id, to: chat) } else { try await model.engine.send(words, to: chat) }
+          return WatchReply(ok: true)
+        } catch {
+          var refusal = WatchReply.refused(error.localizedDescription)
+          // Blocked before it left is certain. Anything else may have run all the same.
+          if case SyncError.sendBlocked = error {} else { refusal.unsure = true }
+          return refusal
+        }
+      }
+      if let id { remember(sending, as: id) }
+      var reply = await sending.value
+      if reply.ok {
+        reply.conversation = conversation()
+      } else if let id {
+        // Said again under the same id, it must reach the machine, which
+        // knows whether it ran.
+        forget(id)
+      }
+      return reply
+
+    case let .transcribe(audio, language):
+      guard let transcriber else { return .refused(Self.noListeningMessage) }
+      guard !audio.isEmpty, audio.count <= WatchLimits.audioBytes else { return .refused("That recording was too long. Say it in a shorter phrase.") }
+      return await transcriber(audio, language, listeningHints())
+
+    case let .answer(requestId, decision, target):
+      guard let chat = chatTarget(target) else { return .refused(Self.goneMessage) }
+      guard let choice = ApprovalDecision(rawValue: decision) else { return .refused("Answer this one on your iPhone.") }
+      open(chat)
+      // Only a request that is waiting in this chat now, with that choice on offer.
+      guard let waiting = conversation()?.approval, waiting.requestId == requestId, waiting.choices.contains(where: { $0.decision == decision }) else {
+        return .refused("That request is no longer waiting for an answer.")
+      }
+      do {
+        try await model.engine.respond(to: requestId, in: chat, decision: choice)
+        return WatchReply(ok: true, conversation: conversation())
+      } catch {
+        return .refused(error.localizedDescription)
+      }
+    }
+  }
+
+  static let goneMessage = "That chat is not on your iPhone any more."
+  public nonisolated static let noListeningMessage = "This iPhone cannot recognize speech for the watch."
+
+  private func forget(_ id: String) {
+    sends[id] = nil
+    sendOrder.removeAll { $0 == id }
+  }
+
+  private func remember(_ send: Task<WatchReply, Never>, as id: String) {
+    sends[id] = send
+    sendOrder.append(id)
+    while sendOrder.count > Self.rememberedSends { sends[sendOrder.removeFirst()] = nil }
+  }
+
+  /// Closes the open chat when the phone no longer offers it (Persi turned
+  /// off, a project paused or removed) and tells the watch to leave it.
+  private func dropChatIfGone() {
+    guard let session, let target = Self.watchTarget(session.id), chatTarget(target) == nil else { return }
+    close()
+    onPush?(.closed(target))
+  }
+
+  private func open(_ chat: ChatTarget) {
+    if session?.id == chat { return }
+    close()
+    let next = model.session(for: chat)
+    // Looking never starts a coordinator; a message does.
+    model.openSession(next, startingCoordinator: false)
+    session = next
+    commandProblem = nil
+    observe()
+  }
+
+  private func close() {
+    guard let session else { return }
+    model.closeSession(session)
+    self.session = nil
+    lastConversation = nil
+    commandProblem = nil
+  }
+
+  // MARK: Snapshot
+
+  public func snapshot() -> WatchSnapshot {
+    var coordinators: [WatchCoordinator] = []
+    if model.aideEnabled, let aide = model.aide {
+      coordinators.append(Self.coordinator(aide, kind: .aide))
+    }
+    let pinned = model.pinnedProjects
+    for project in (pinned.isEmpty ? model.otherProjects : pinned) where !project.paused {
+      coordinators.append(Self.coordinator(project, kind: .project))
+    }
+
+    var seen = Set<ThreadRef>()
+    var all: [ThreadSummary] = []
+    for thread in model.recentThreads + model.threadsByProject.values.flatMap(\.self) where seen.insert(thread.ref).inserted {
+      all.append(thread)
+    }
+    let waiting = all.filter { ($0.waitsOnUser || $0.activity == .needsYou) && !$0.isResolved }
+      .sorted { $0.activityAt > $1.activityAt }
+    let waitingRefs = Set(waiting.map(\.ref))
+    let recent = model.recentThreads.filter { !waitingRefs.contains($0.ref) }
+
+    return WatchSnapshot(
+      machinesOnline: model.machines.filter(\.status.isOnline).count,
+      machinesTotal: model.machines.count,
+      isLoading: model.isLoading,
+      coordinators: Array(coordinators.prefix(WatchLimits.coordinators)),
+      needsYou: waiting.prefix(WatchLimits.listRows).map(Self.row),
+      recent: recent.prefix(WatchLimits.listRows).map(Self.row)
+    )
+  }
+
+  private static func coordinator(_ project: ProjectSummary, kind: WatchTarget.Kind) -> WatchCoordinator {
+    WatchCoordinator(
+      target: WatchTarget(kind: kind, environmentId: project.ref.environmentId, itemId: project.ref.projectId),
+      title: WatchText.cap(project.title, WatchLimits.title),
+      machine: WatchText.cap(project.machineLabel, WatchLimits.title),
+      online: project.machineOnline
+    )
+  }
+
+  private static func row(_ thread: ThreadSummary) -> WatchThread {
+    let place = [thread.projectTitle, thread.machineLabel].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
+    return WatchThread(
+      target: WatchTarget(kind: .thread, environmentId: thread.ref.environmentId, itemId: thread.ref.threadId),
+      title: WatchText.cap(thread.title, WatchLimits.title),
+      subtitle: WatchText.cap(place, WatchLimits.title),
+      needsYou: thread.waitsOnUser || thread.activity == .needsYou,
+      working: thread.activity == .working,
+      updatedAt: thread.activityAt
+    )
+  }
+
+  // MARK: Conversation
+
+  /// The open chat, numbered for sending.
+  public func numberedConversation() -> WatchConversation? { stamped(conversation()) }
+
+  /// The open chat as the watch shows it; nil when none is open.
+  public func conversation() -> WatchConversation? {
+    // Checked on every read: a chat the phone stopped offering is not shown.
+    guard let session, let target = Self.watchTarget(session.id), chatTarget(target) != nil else { return nil }
+    var replyId: String?
+    var reply: String?
+    var approval: WatchApproval?
+    for row in session.rows.reversed() {
+      switch row.kind {
+      case let .assistant(markdown, _) where reply == nil:
+        replyId = row.id
+        reply = WatchText.cap(WatchText.plain(markdown: markdown), WatchLimits.reply)
+      case let .approval(requestId, prompt, resolved, kind, options) where approval == nil && !resolved:
+        approval = Self.approval(requestId: requestId, prompt: prompt, kind: kind, options: options, machine: session.machineLabel)
+      case let .question(requestId, prompt, resolved) where approval == nil && !resolved:
+        approval = WatchApproval(requestId: requestId, title: "Question", summary: WatchText.cap(WatchText.firstLine(prompt), WatchLimits.summary), details: WatchText.cap(prompt, WatchLimits.details), choices: [])
+      case let .access(request) where approval == nil && request.awaitsAnswerHere:
+        approval = WatchApproval(requestId: request.itemId, title: "Access request", summary: WatchText.cap(request.headline(agent: nil), WatchLimits.summary), details: WatchText.cap([request.reason, request.note].filter { !$0.isEmpty }.joined(separator: "\n\n"), WatchLimits.details), choices: [])
+      default:
+        break
+      }
+      if reply != nil, approval != nil { break }
+    }
+    // A request older than the latest reply was already dealt with elsewhere
+    // only when it is resolved, so an open one always shows.
+    let problem = commandProblem ?? session.sendBlockedReason ?? session.loadError ?? session.lastError
+    return WatchConversation(
+      target: target,
+      title: WatchText.cap(session.title, WatchLimits.title),
+      subtitle: WatchText.cap(session.subtitle, WatchLimits.title),
+      isLoaded: session.isLoaded,
+      isRunning: session.showsRunning,
+      machineOnline: session.machineOnline,
+      replyId: replyId,
+      reply: reply,
+      approval: approval,
+      problem: problem.map { WatchText.cap($0, WatchLimits.summary * 2) }
+    )
+  }
+
+  private static func approval(requestId: String, prompt: String, kind: String?, options: [ApprovalChoice], machine: String) -> WatchApproval {
+    let name = switch kind {
+    case "command": "Command approval"
+    case "file-read": "File read approval"
+    case "file-change": "File change approval"
+    case "mcp-elicitation": "App access approval"
+    case "permission": "App permission approval"
+    default: "Approval needed"
+    }
+    // The watch answers only what it can show whole and what it knows: a
+    // command or a file request, with the choices the machine listed. A form
+    // or link a person must fill, a request with no listed choice, and one
+    // too long to read here are answered on the iPhone.
+    let answersHere = ["command", "file-read", "file-change"].contains(kind ?? "") && prompt.count <= WatchLimits.details
+    let choices = answersHere
+      ? options.map { WatchChoice(decision: $0.decision.rawValue, label: WatchText.cap($0.label, 40), warning: $0.warning.map { WatchText.cap($0, WatchLimits.summary) }) }
+      : []
+    return WatchApproval(
+      requestId: requestId,
+      title: machine.isEmpty ? name : "\(name) on \(machine)",
+      summary: WatchText.cap(WatchText.firstLine(prompt), WatchLimits.summary),
+      details: WatchText.cap(prompt, WatchLimits.details),
+      choices: choices
+    )
+  }
+
+  // MARK: Targets
+
+  /// A watch target as a chat, only when this phone offers it now: the
+  /// assistant while it is on, a project by its own reference while it is
+  /// listed and not paused, a thread the phone knows.
+  func chatTarget(_ target: WatchTarget) -> ChatTarget? {
+    switch target.kind {
+    case .aide:
+      let ref = ProjectRef(environmentId: target.environmentId, projectId: target.itemId)
+      return model.aideEnabled && model.isAideSeat(ref) ? .aide(ref) : nil
+    case .project:
+      let ref = ProjectRef(environmentId: target.environmentId, projectId: target.itemId)
+      return model.projects.contains { $0.ref == ref && !$0.paused } ? .project(ref) : nil
+    case .thread:
+      let ref = ThreadRef(environmentId: target.environmentId, threadId: target.itemId)
+      return model.thread(ref) == nil ? nil : .thread(ref)
+    }
+  }
+
+  static func watchTarget(_ target: ChatTarget) -> WatchTarget? {
+    switch target {
+    case let .aide(ref): WatchTarget(kind: .aide, environmentId: ref.environmentId, itemId: ref.projectId)
+    case let .project(ref): WatchTarget(kind: .project, environmentId: ref.environmentId, itemId: ref.projectId)
+    case let .thread(ref): WatchTarget(kind: .thread, environmentId: ref.environmentId, itemId: ref.threadId)
+    }
+  }
+
+  // MARK: Following changes
+
+  private func observe() {
+    withObservationTracking {
+      _ = snapshot()
+      _ = conversation()
+    } onChange: { [weak self] in
+      Task { @MainActor [weak self] in self?.changed() }
+    }
+  }
+
+  private func changed() {
+    observe()
+    guard pending == nil else { return }
+    pending = Task { [weak self] in
+      try? await Task.sleep(for: self?.pushDelay ?? .zero)
+      self?.pending = nil
+      self?.pushChanges()
+    }
+  }
+
+  /// Sends whatever differs from what the watch last got.
+  public func pushChanges() {
+    dropChatIfGone()
+    let now = snapshot()
+    if now != lastSnapshot {
+      lastSnapshot = now
+      onPush?(.snapshot(now))
+    }
+    if let chat = conversation(), chat != lastConversation {
+      lastConversation = chat
+      if let numbered = stamped(chat) { onPush?(.conversation(numbered)) }
+    }
+  }
+}

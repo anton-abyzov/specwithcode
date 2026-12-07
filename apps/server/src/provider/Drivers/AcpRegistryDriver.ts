@@ -17,7 +17,6 @@ import { createModelCapabilities } from "@specweave-studio/shared/model";
 import { compareSemverVersions } from "@specweave-studio/shared/semver";
 import * as Clock from "effect/Clock";
 import * as Crypto from "effect/Crypto";
-import type * as Duration from "effect/Duration";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as DateTime from "effect/DateTime";
@@ -41,9 +40,6 @@ import type { TextGeneration } from "../../textGeneration/TextGeneration.ts";
 import { ProviderDriverError } from "../Errors.ts";
 import { makeManagedServerProvider } from "../makeManagedServerProvider.ts";
 import {
-  COPILOT_USAGE_AGENT_ID,
-  type CachedCopilotUsage,
-  type CopilotUsageReading,
   makeCachedCopilotUsageLimits,
   readCopilotSignedInLogin,
   readCopilotUsage,
@@ -57,6 +53,14 @@ import {
   type ProviderInstance,
 } from "../ProviderDriver.ts";
 import { providerModelsFromSettings } from "../providerSnapshot.ts";
+import { withRegistryAvailableVersion } from "../acp/AcpRegistryAvailableVersion.ts";
+import { mergeSessionModelsIntoCatalog } from "../acp/AcpSessionModelMerge.ts";
+import { readGeminiAuthSource, withGeminiAuthSource } from "../acp/GeminiAuthSource.ts";
+import {
+  readCopilotAccountPinState,
+  readCopilotProbeEnvironment,
+  withCopilotAccountWarning,
+} from "../acp/CopilotAccountPin.ts";
 import { makeManualOnlyProviderMaintenanceCapabilities } from "../providerMaintenance.ts";
 import {
   haveProviderSnapshotSettingsChanged,
@@ -428,6 +432,9 @@ function baseSnapshot(
       : input.settings.agentId === "gemini" && (input.probe?.probe.models.length ?? 0) > 0
         ? { message: GEMINI_CATALOG_ACCESS_NOTE }
         : {}),
+    ...(readsCopilotUsage(input.settings) && input.probe?.probe.models.length === 0
+      ? { noModelsReason: COPILOT_NO_MODELS_MESSAGE }
+      : {}),
     models: withProviderListedFacts(
       modelsFromDiscovery(
         input.probe?.probe,
@@ -469,17 +476,23 @@ export function applyAcpRegistryLiveConfiguration(
   settings: Pick<AcpRegistrySettings, "customModels" | "agentId">,
   providerListed: ReadonlyArray<GeminiApiListedModel> = [],
 ): ServerProvider {
-  const { message: _staleProbeMessage, ...snapshot } = provider;
+  const { message: _staleProbeMessage, noModelsReason: _staleReason, ...snapshot } = provider;
+  const models = mergeSessionModelsIntoCatalog(
+    modelsFromDiscovery(configuration, settings.customModels, settings.agentId, providerListed),
+    configuration.models.length > 0,
+    provider.models,
+  );
+  const listsModels = models.some((model) => !model.isCustom && model.name !== "Default");
   return {
     ...snapshot,
     status: provider.enabled ? "ready" : provider.status,
     ...(settings.agentId === "gemini" && configuration.models.length > 0
       ? { message: GEMINI_CATALOG_ACCESS_NOTE }
       : {}),
-    models: withProviderListedFacts(
-      modelsFromDiscovery(configuration, settings.customModels, settings.agentId, providerListed),
-      providerListed,
-    ),
+    ...(readsCopilotUsage(settings) && !listsModels
+      ? { noModelsReason: COPILOT_NO_MODELS_MESSAGE }
+      : {}),
+    models: withProviderListedFacts(models, providerListed),
   };
 }
 
@@ -513,6 +526,10 @@ const buildInitialAcpRegistrySnapshot = Effect.fn("AcpRegistryDriver.buildInitia
     });
   },
 );
+
+/** Copilot opened a session without naming a model: the picker can offer only "Default". */
+export const COPILOT_NO_MODELS_MESSAGE =
+  "Copilot opened a session but sent no list of models, so only Default can be picked. Check that this profile uses the GitHub account you expect and that its plan or company allows models, then sign in again or check the status.";
 
 /** Gemini CLI's Google sign-in, which Google closed to free personal accounts in November 2026. */
 const GEMINI_GOOGLE_SIGN_IN = "oauth-personal";
@@ -557,44 +574,47 @@ export function buildCheckedAcpRegistrySnapshot(
             ? `Set ${advertisedAuthMethod.envVarNames!.join(", ")} under this instance's environment variables in provider settings. SpecWithCode will detect it on the next provider refresh.`
             : `Sign in in provider settings using "${advertisedAuthMethod.name}".`
       : undefined;
-  return baseSnapshot({
-    ...input,
-    ...(input.inspection.status === "ready" && input.inspection.documentationUrl
-      ? { documentationUrl: input.inspection.documentationUrl }
-      : {}),
-    installed: readiness.installed,
-    version: readiness.version,
-    // A failed discovery probe on a ready installation is a warning, not an
-    // outage: the agent binary is present and a real turn may still work
-    // (for example after the user completes authentication).
-    status: probeFailed ? "warning" : readiness.status,
-    auth: input.probe
-      ? {
-          // Discovery sessions and an empty auth-method list do not prove sign-in.
-          status: "unknown",
-          canLogout: input.probe.probe.sessionManagement.canLogout,
-          // The configured sign-in says how turns are billed: Gemini's
-          // "vertex-ai" bills a Google Cloud project per token.
-          ...(input.settings.authMethodId ? { type: input.settings.authMethodId } : {}),
-        }
-      : input.probeError?.reason === "authentication_failed"
-        ? {
-            status: "unauthenticated",
-            ...(advertisedAuthMethod
-              ? { type: advertisedAuthMethod.type, label: advertisedAuthMethod.name }
-              : {}),
-            ...(input.probeError.authAction === undefined
-              ? {}
-              : { action: input.probeError.authAction }),
-            ...(refusal === undefined ? {} : { refusal }),
-          }
-        : { status: "unknown" },
-    ...(input.probeError
-      ? { message: authenticationMessage ?? input.probeError.message }
-      : readiness.message
-        ? { message: readiness.message }
+  return withRegistryAvailableVersion(
+    input.inspection,
+    baseSnapshot({
+      ...input,
+      ...(input.inspection.status === "ready" && input.inspection.documentationUrl
+        ? { documentationUrl: input.inspection.documentationUrl }
         : {}),
-  });
+      installed: readiness.installed,
+      version: readiness.version,
+      // A failed discovery probe on a ready installation is a warning, not an
+      // outage: the agent binary is present and a real turn may still work
+      // (for example after the user completes authentication).
+      status: probeFailed ? "warning" : readiness.status,
+      auth: input.probe
+        ? {
+            // Discovery sessions and an empty auth-method list do not prove sign-in.
+            status: "unknown",
+            canLogout: input.probe.probe.sessionManagement.canLogout,
+            // The configured sign-in says how turns are billed: Gemini's
+            // "vertex-ai" bills a Google Cloud project per token.
+            ...(input.settings.authMethodId ? { type: input.settings.authMethodId } : {}),
+          }
+        : input.probeError?.reason === "authentication_failed"
+          ? {
+              status: "unauthenticated",
+              ...(advertisedAuthMethod
+                ? { type: advertisedAuthMethod.type, label: advertisedAuthMethod.name }
+                : {}),
+              ...(input.probeError.authAction === undefined
+                ? {}
+                : { action: input.probeError.authAction }),
+              ...(refusal === undefined ? {} : { refusal }),
+            }
+          : { status: "unknown" },
+      ...(input.probeError
+        ? { message: authenticationMessage ?? input.probeError.message }
+        : readiness.message
+          ? { message: readiness.message }
+          : {}),
+    }),
+  );
 }
 
 export const checkAcpRegistryProviderStatus = Effect.fn("AcpRegistryDriver.checkProviderStatus")(
@@ -667,116 +687,19 @@ export function withLastProbedSignOut(
     : placeholder;
 }
 
-/**
- * Shows the account a Copilot instance is signed in as. A signed-out
- * instance shows none, even when its CLI still remembers the last login.
- */
-export function withCopilotLogin(
-  provider: ServerProvider,
-  login: string | undefined,
-): ServerProvider {
-  const trimmed = login?.trim();
-  if (trimmed && provider.auth.status !== "unauthenticated") {
-    return provider.auth.login === trimmed
-      ? provider
-      : { ...provider, auth: { ...provider.auth, login: trimmed } };
-  }
-  if (provider.auth.login === undefined) return provider;
-  const { login: _login, ...auth } = provider.auth;
-  return { ...provider, auth };
-}
-
-/**
- * Picks the Copilot login to show after a usage read. The login in the
- * CLI's config.json wins, because the usage read may be cached from before
- * the user switched accounts. Without one, the read's login is used, then
- * the last known one.
- */
-export function resolveCopilotLogin(input: {
-  readonly configLogin: string | undefined;
-  readonly readingLogin: string | undefined;
-  readonly known: string | undefined;
-}): string | undefined {
-  return input.configLogin ?? input.readingLogin ?? input.known;
-}
-
-/** How long a status check waits on a Copilot usage read before it moves on. */
-export const COPILOT_USAGE_CHECK_BUDGET = "6 seconds";
-
-/**
- * The cache key of a Copilot usage reading: the CLI's sign-in folder, the
- * login it last signed in as and a stamp of gh's sign-in. A switch to another
- * account, in the CLI or through gh, changes the key, so the previous
- * account's quota and subscription are never shown for it.
- */
-export function copilotUsageCacheKey(input: {
-  readonly copilotHome: string;
-  readonly login: string | undefined;
-  /** Changes when gh's sign-in changes (see `readCopilotAccountStamp`). */
-  readonly accountStamp?: string | undefined;
-}): string {
-  return JSON.stringify([
-    input.copilotHome,
-    input.login?.trim().toLowerCase() ?? null,
-    input.accountStamp ?? null,
-  ]);
-}
-
-/**
- * Whether an instance's usage is read from GitHub: every Copilot CLI
- * instance, including one the user installed (source "local"), which signs
- * in the same way as a SpecWithCode-managed one.
- */
-export const readsCopilotUsage = (config: { readonly agentId?: string | undefined }): boolean =>
-  config.agentId === COPILOT_USAGE_AGENT_ID;
-
-/**
- * Adds a Copilot instance's usage to its status. The reading is keyed by the
- * account the CLI signs in as, so a new sign-in or another COPILOT_HOME
- * reads afresh. The check waits at most `budget`; a slower read keeps
- * running and fills the cache for the next check, and until then the last
- * good bars stay (a probeFailed reading keeps them).
- */
-export const withCopilotUsage = <R>(input: {
-  readonly provider: ServerProvider;
-  readonly cache: CachedCopilotUsage<CopilotUsageReading, R>;
-  readonly copilotHome: string;
-  /** The login in the CLI's config.json on this status check, if any. */
-  readonly configLogin: Ref.Ref<string | undefined>;
-  /** The login shown for the instance. */
-  readonly login: Ref.Ref<string | undefined>;
-  /** gh's sign-in stamp on this status check, if read. */
-  readonly accountStamp?: Ref.Ref<string | undefined>;
-  readonly budget?: Duration.Input;
-}): Effect.Effect<ServerProvider, never, R> =>
-  Effect.gen(function* () {
-    const { provider } = input;
-    if (!provider.enabled || !provider.installed || provider.auth.status === "unauthenticated") {
-      return provider;
-    }
-    const configLogin = yield* Ref.get(input.configLogin);
-    const accountStamp =
-      input.accountStamp === undefined ? undefined : yield* Ref.get(input.accountStamp);
-    const reading = yield* input.cache
-      .get(
-        copilotUsageCacheKey({ copilotHome: input.copilotHome, login: configLogin, accountStamp }),
-      )
-      .pipe(Effect.timeoutOption(input.budget ?? COPILOT_USAGE_CHECK_BUDGET));
-    let usageLimits: ServerProvider["usageLimits"];
-    if (Option.isSome(reading)) {
-      yield* Ref.update(input.login, (known) =>
-        resolveCopilotLogin({ configLogin, readingLogin: reading.value.login, known }),
-      );
-      usageLimits = reading.value.limits;
-    } else {
-      usageLimits = {
-        checkedAt: DateTime.formatIso(yield* DateTime.now),
-        windows: [],
-        unavailable: { reason: "probeFailed" },
-      };
-    }
-    return withCopilotLogin({ ...provider, usageLimits }, yield* Ref.get(input.login));
-  });
+export {
+  COPILOT_USAGE_CHECK_BUDGET,
+  copilotUsageCacheKey,
+  readsCopilotUsage,
+  resolveCopilotLogin,
+  withCopilotLogin,
+  withCopilotUsage,
+} from "../acp/CopilotInstanceStatus.ts";
+import {
+  readsCopilotUsage,
+  withCopilotLogin,
+  withCopilotUsage,
+} from "../acp/CopilotInstanceStatus.ts";
 
 /**
  * What an explicit fresh refresh clears: the Copilot usage reading and the
@@ -786,6 +709,17 @@ export const invalidateAcpRegistryCaches = (input: {
   readonly copilotUsage: Effect.Effect<void>;
   readonly enrichment: Effect.Effect<void>;
 }): Effect.Effect<void> => input.copilotUsage.pipe(Effect.andThen(input.enrichment));
+
+/** A probe skipped because the agent was starting for a person runs once it is free. */
+export const probeWhenFree = <A, E, R>(
+  probe: Effect.Effect<Option.Option<A>, E, R>,
+  attempts = 50,
+): Effect.Effect<Option.Option<A>, E, R> =>
+  Effect.flatMap(probe, (answer) =>
+    Option.isSome(answer) || attempts <= 1
+      ? Effect.succeed(answer)
+      : Effect.sleep("500 millis").pipe(Effect.andThen(probeWhenFree(probe, attempts - 1))),
+  );
 
 /** Publishes local executable readiness without starting an ACP process. */
 export const checkAcpRegistryProviderReadiness = Effect.fn(
@@ -816,6 +750,7 @@ export const checkAcpRegistryProviderReadiness = Effect.fn(
     ? {
         ...snapshot,
         message: "Checking ACP authentication, models, and commands in the background...",
+        probing: true,
       }
     : snapshot;
 });
@@ -910,18 +845,43 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       const readProviderListedModels = Ref.get(providerListedModels).pipe(
         Effect.map((current) => current.models),
       );
+      // The login this instance is pinned to when its CLI has no sign-in of its own.
+      let copilotPinnedLogin: string | undefined;
       const copilotUsageInput = {
         instanceEnvironment: Object.fromEntries(
           (environment ?? []).map((variable) => [variable.name, variable.value]),
         ),
         processEnvironment,
+        pinnedLogin: () => copilotPinnedLogin,
       };
+      // Set while gh's active account is not the pinned one.
+      const copilotAccountWarning = yield* Ref.make<string | undefined>(undefined);
+      // Set while gh no longer holds the pinned account.
+      const copilotAccountMissing = yield* Ref.make<string | undefined>(undefined);
       // The GitHub account this Copilot instance's CLI is signed in as.
       const copilotLogin = yield* Ref.make<string | undefined>(undefined);
       // The login read from config.json on the latest status check, if any.
       const copilotConfigLogin = yield* Ref.make<string | undefined>(undefined);
       // gh's sign-in stamp on the latest status check, so a gh account switch reads afresh.
       const copilotAccountStamp = yield* Ref.make<string | undefined>(undefined);
+      const copilotPinKey = {
+        stateDir: serverConfig.stateDir,
+        instanceId,
+        copilotHome: isCopilotInstance ? resolveCopilotHome(copilotUsageInput, path) : "",
+      };
+      const refreshCopilotPin = readCopilotAccountPinState(copilotPinKey, processEnvironment).pipe(
+        Effect.flatMap(({ pinned, warning }) => {
+          copilotPinnedLogin = pinned;
+          return Effect.all([
+            Ref.set(copilotConfigLogin, pinned),
+            Ref.set(copilotLogin, pinned),
+            Ref.set(copilotAccountWarning, warning),
+          ]);
+        }),
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
       const refreshCopilotLogin = isCopilotInstance
         ? readCopilotSignedInLogin(copilotUsageInput).pipe(
             Effect.tap(() =>
@@ -931,17 +891,37 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
             ),
             Effect.provideService(FileSystem.FileSystem, fileSystem),
             Effect.provideService(Path.Path, path),
+            // A token in the environment decides the account (the usage read
+            // reports its login); a CLI sign-in names it; with neither the CLI
+            // would follow gh's active account, so it is pinned instead.
             Effect.flatMap((signedIn) =>
-              // A token in the environment decides the account; the usage
-              // read reports its login.
-              signedIn.fromEnvironmentToken
-                ? Ref.set(copilotConfigLogin, undefined)
-                : Ref.set(copilotConfigLogin, signedIn.login).pipe(
-                    Effect.andThen(Ref.set(copilotLogin, signedIn.login)),
-                  ),
+              !signedIn.fromEnvironmentToken && signedIn.login === undefined
+                ? Effect.asVoid(refreshCopilotPin)
+                : Effect.all([
+                    Effect.sync(() => {
+                      copilotPinnedLogin = undefined;
+                    }),
+                    Ref.set(copilotAccountWarning, undefined),
+                    Ref.set(copilotAccountMissing, undefined),
+                    Ref.set(copilotConfigLogin, signedIn.login),
+                    signedIn.fromEnvironmentToken
+                      ? Effect.void
+                      : Ref.set(copilotLogin, signedIn.login),
+                  ]).pipe(Effect.asVoid),
             ),
           )
         : Effect.void;
+      // Applied last: live configuration resets status and message.
+      const withCurrentCopilotAccountWarning = (provider: ServerProvider) =>
+        isCopilotInstance
+          ? Effect.all([Ref.get(copilotAccountMissing), Ref.get(copilotAccountWarning)]).pipe(
+              Effect.map(([missing, warning]) =>
+                missing !== undefined && provider.enabled
+                  ? { ...provider, status: "error" as const, message: missing }
+                  : withCopilotAccountWarning(provider, warning),
+              ),
+            )
+          : Effect.succeed(provider);
       const withLiveRuntimeState = (input: ServerProvider) =>
         Effect.gen(function* () {
           if (input.auth.status === "unauthenticated") yield* confirmedAuthentication.set(false);
@@ -954,7 +934,9 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
               : input;
           const provider = isCopilotInstance
             ? withCopilotLogin(confirmed, yield* Ref.get(copilotLogin))
-            : confirmed;
+            : effectiveConfig.agentId === "gemini" && confirmed.auth.status !== "unauthenticated"
+              ? withGeminiAuthSource(confirmed, readGeminiAuthSource(processEnvironment))
+              : confirmed;
           return yield* Option.isNone(runtimeCoordinator)
             ? Effect.succeed(provider)
             : Effect.all({
@@ -978,7 +960,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                   return applyAcpRegistryUrlAuthAction(withConfiguration, authAction);
                 }),
               );
-        });
+        }).pipe(Effect.flatMap(withCurrentCopilotAccountWarning));
       const lastProbedAuth = yield* Ref.make<ServerProvider["auth"]["status"] | null>(null);
       const checkProvider = refreshCopilotLogin.pipe(
         Effect.andThen(checkAcpRegistryProviderReadiness(readinessInput)),
@@ -1002,7 +984,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
             ),
           )
         : undefined;
-      const copilotHome = isCopilotInstance ? resolveCopilotHome(copilotUsageInput, path) : "";
+      const copilotHome = copilotPinKey.copilotHome;
       const invalidateCopilotUsage = cachedCopilotUsage?.invalidate ?? Effect.void;
       const checkProviderWithUsage =
         cachedCopilotUsage === undefined
@@ -1029,21 +1011,40 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                 baseUrl: processEnvironment.GOOGLE_GEMINI_BASE_URL,
               }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient)),
             );
-      const enrichProvider = refreshProviderListedModels.pipe(
-        Effect.flatMap((listed) =>
-          checkAcpRegistryProviderStatus(
-            {
-              ...readinessInput,
-              cwd: serverConfig.cwd,
-              providerListedModels: listed,
-            },
-            probeAcpRegistryConfiguration,
+      // The model probe runs as the account sessions run as, so the picker
+      // lists that account's models (see CopilotAccountPin).
+      const copilotEnvironment = isCopilotInstance
+        ? readCopilotProbeEnvironment(copilotPinKey, copilotUsageInput).pipe(
+            Effect.tap(({ missing }) => Ref.set(copilotAccountMissing, missing)),
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          )
+        : Effect.succeed({ environment: processEnvironment, missing: undefined });
+      const enrichProvider = (baseSnapshot: ServerProvider) =>
+        Effect.all([refreshProviderListedModels, copilotEnvironment]).pipe(
+          Effect.flatMap(([listed, { environment, missing }]) =>
+            // Never probe as another account: say which one is missing instead.
+            missing !== undefined
+              ? Effect.succeed<ServerProvider>({
+                  ...baseSnapshot,
+                  status: "error",
+                  message: missing,
+                })
+              : checkAcpRegistryProviderStatus(
+                  {
+                    ...readinessInput,
+                    environment,
+                    cwd: serverConfig.cwd,
+                    providerListedModels: listed,
+                  },
+                  probeAcpRegistryConfiguration,
+                ),
           ),
-        ),
-        Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog),
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Effect.provideService(Crypto.Crypto, crypto),
-      );
+          Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provideService(Crypto.Crypto, crypto),
+        );
       const enrichmentCache = yield* Ref.make<{
         readonly generation: number;
         readonly entry: {
@@ -1071,7 +1072,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
               generation: cacheState.generation,
             };
           }
-          const enriched = yield* enrichProvider;
+          const enriched = yield* enrichProvider(baseSnapshot);
           if (enriched.status === "ready") {
             yield* Ref.update(enrichmentCache, (current) =>
               current.generation === cacheState.generation
@@ -1103,42 +1104,54 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         ...(installedCommand
           ? { installProbe: { command: installedCommand, environment: processEnvironment } }
           : {}),
+        waitForEnrichment: true,
         enrichSnapshot: (input) =>
           Effect.flatMap(currentTeamRules, (rules) => {
             // The probe starts the agent, and a hold must not revive one the rules blocked.
             if (teamRulesDriverRefusal(rules, "acpRegistry") !== null) return Effect.void;
             const { snapshot, getSnapshot, publishSnapshot } = input;
             if (!snapshot.installed) return Effect.void;
+            const coordinator = Option.getOrUndefined(runtimeCoordinator);
             const publishEnrichment = (
-              Option.isSome(runtimeCoordinator)
-                ? runtimeCoordinator.value.runBackgroundProbe(
-                    effectiveConfig.source === "local"
-                      ? `local:${instanceId}`
-                      : effectiveConfig.agentId,
-                    enrichProviderCached(snapshot),
+              coordinator
+                ? probeWhenFree(
+                    coordinator.runBackgroundProbe(
+                      effectiveConfig.source === "local"
+                        ? `local:${instanceId}`
+                        : effectiveConfig.agentId,
+                      // Asked again here: a hold that landed while the probe waited must stop it.
+                      Effect.flatMap(currentTeamRules, (now) =>
+                        teamRulesDriverRefusal(now, "acpRegistry") !== null
+                          ? Effect.succeed(null)
+                          : enrichProviderCached(snapshot),
+                      ),
+                    ),
                   )
                 : enrichProviderCached(snapshot).pipe(Effect.map(Option.some))
             ).pipe(
               Effect.flatMap(
                 Option.match({
                   onNone: () => Effect.void,
-                  onSome: ({ provider, generation }) =>
-                    liveSnapshotSemaphore.withPermit(
-                      Ref.get(enrichmentCache).pipe(
-                        Effect.flatMap((current) =>
-                          current.generation === generation
-                            ? Ref.set(lastProbedAuth, provider.auth.status).pipe(
-                                Effect.andThen(withLiveRuntimeState(provider)),
-                                Effect.flatMap(publishSnapshot),
-                              )
-                            : Effect.void,
+                  onSome: (answer) =>
+                    answer === null
+                      ? Effect.void
+                      : liveSnapshotSemaphore.withPermit(
+                          Ref.get(enrichmentCache).pipe(
+                            Effect.flatMap((current) =>
+                              current.generation === answer.generation
+                                ? Ref.set(lastProbedAuth, answer.provider.auth.status).pipe(
+                                    Effect.andThen(withLiveRuntimeState(answer.provider)),
+                                    Effect.flatMap(publishSnapshot),
+                                  )
+                                : Effect.void,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
                 }),
               ),
             );
             if (Option.isNone(runtimeCoordinator)) return publishEnrichment;
+            const checked = publishEnrichment.pipe(Effect.tap(() => input.settled));
 
             const publishLiveCommands = runtimeCoordinator.value.watchAvailableCommands(
               instanceId,
@@ -1161,7 +1174,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                 liveSnapshotSemaphore.withPermit(
                   Effect.all({ current: getSnapshot, listed: readProviderListedModels }).pipe(
                     Effect.flatMap(({ current, listed }) =>
-                      publishSnapshot(
+                      withCurrentCopilotAccountWarning(
                         applyAcpRegistryLiveConfiguration(
                           current,
                           configuration,
@@ -1170,6 +1183,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                         ),
                       ),
                     ),
+                    Effect.flatMap(publishSnapshot),
                   ),
                 ),
             );
@@ -1187,12 +1201,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                 ),
             );
             return Effect.all(
-              [
-                publishEnrichment,
-                publishLiveCommands,
-                publishLiveConfiguration,
-                publishUrlAuthAction,
-              ],
+              [checked, publishLiveCommands, publishLiveConfiguration, publishUrlAuthAction],
               {
                 concurrency: "unbounded",
                 discard: true,
@@ -1350,24 +1359,40 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         textGeneration: makeUnsupportedTextGeneration(),
         acpSessionManagement: {
           listSessions: ({ cwd, cursor }) =>
-            provideAcpManagementServices(
-              listAcpRegistrySessions({
-                instanceId,
-                settings: effectiveConfig,
-                cwd,
-                environment: processEnvironment,
-                ...(cursor === undefined ? {} : { cursor }),
-              }),
+            copilotEnvironment.pipe(
+              Effect.flatMap(({ environment, missing }) =>
+                missing !== undefined
+                  ? Effect.fail(
+                      new AcpRegistryOperationError({ reason: "probe_failed", message: missing }),
+                    )
+                  : provideAcpManagementServices(
+                      listAcpRegistrySessions({
+                        instanceId,
+                        settings: effectiveConfig,
+                        cwd,
+                        environment,
+                        ...(cursor === undefined ? {} : { cursor }),
+                      }),
+                    ),
+              ),
             ),
           deleteSession: ({ cwd, sessionId }) =>
-            provideAcpManagementServices(
-              deleteAcpRegistrySession({
-                instanceId,
-                settings: effectiveConfig,
-                cwd,
-                environment: processEnvironment,
-                sessionId,
-              }),
+            copilotEnvironment.pipe(
+              Effect.flatMap(({ environment, missing }) =>
+                missing !== undefined
+                  ? Effect.fail(
+                      new AcpRegistryOperationError({ reason: "probe_failed", message: missing }),
+                    )
+                  : provideAcpManagementServices(
+                      deleteAcpRegistrySession({
+                        instanceId,
+                        settings: effectiveConfig,
+                        cwd,
+                        environment,
+                        sessionId,
+                      }),
+                    ),
+              ),
             ),
           listProviders: (cwd) =>
             provideAcpManagementServices(

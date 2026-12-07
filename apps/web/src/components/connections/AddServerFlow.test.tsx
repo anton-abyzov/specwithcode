@@ -485,7 +485,7 @@ it("says which tools get a web address and why one cannot", async () => {
   expect(box("Claude Desktop").props.checked).toBe(false);
   expect(text()).toContain("SpecWithCode cannot add web addresses to Claude Desktop");
   expect(words(rendered("add-tools-line")[0]!)).toContain(
-    "A thread sees this server when the tool it runs on is ticked. Grok threads read Claude Code's list.",
+    "A thread sees this server when the tool it runs on is ticked. Grok Build threads read Claude Code's list.",
   );
   expect(text()).toContain("appear here once they are installed on Laptop.");
   expect(byTestId("add-program-note")).toEqual([]);

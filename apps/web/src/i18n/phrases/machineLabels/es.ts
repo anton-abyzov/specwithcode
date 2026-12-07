@@ -3,6 +3,7 @@ import type { PhraseCatalog } from "../../phrases";
 /** Which machine the window, the coordinator and its messages are on (1427). */
 export const machineLabelsEs: PhraseCatalog = {
   "Window on {machine}": "Ventana en {machine}",
+  "This window runs on {machine}": "Esta ventana se ejecuta en {machine}",
   "{machine}'s coordinator": "Coordinador de {machine}",
   "Showing {machine}'s coordinator. This window runs on {window}.":
     "Se muestra el coordinador de {machine}. Esta ventana se ejecuta en {window}.",
@@ -41,4 +42,17 @@ export const machineLabelsEs: PhraseCatalog = {
     "¿Lejos de {machine}? Escribe el código en SpecWithCode en un teléfono u ordenador que {machine} ya permita.",
   "Away from a machine? Type its code in SpecWithCode on a phone or computer that machine already allows.":
     "¿Lejos de una máquina? Escribe su código en SpecWithCode en un teléfono u ordenador que esa máquina ya permita.",
+  // Machine hardware specs and live load summary (1610).
+  "{cores} cores": "{cores} núcleos",
+  "{memory} GB RAM": "{memory} GB de RAM",
+  Busy: "Ocupada",
+  "Busy: {reasons}": "Ocupada: {reasons}",
+  "{count} running · {memory} GB free": "{count} en curso · {memory} GB libres",
+  "{count} running": "{count} en curso",
+  "Idle · {memory} GB free": "Libre · {memory} GB libres",
+  "No active runs": "Libre",
+  "low disk ({memory} GB free)": "poco espacio en disco ({memory} GB libres)",
+  "low memory ({memory} GB free)": "poca memoria ({memory} GB libres)",
+  "high CPU load ({load}/core)": "carga alta de CPU ({load}/núcleo)",
+  "{active}/{cap} active runs": "{active}/{cap} ejecuciones activas",
 };

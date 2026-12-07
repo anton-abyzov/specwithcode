@@ -5,6 +5,7 @@ import {
   folderOutcome,
   outcomeFromServer,
   pathCrumbs,
+  projectFolderNameProblem,
   projectPlaces,
   recentParents,
   typeAheadIndex,
@@ -123,5 +124,17 @@ describe("outcomeFromServer", () => {
       path: "/p/app",
       note: null,
     });
+  });
+});
+
+describe("projectFolderNameProblem", () => {
+  it("refuses a project folder whose own name has a space at either end, and only that", () => {
+    expect(projectFolderNameProblem("/Users/me/trip notes ")).toContain(
+      "begins or ends with a space",
+    );
+    expect(projectFolderNameProblem("/Users/me/ trip")).toContain("' trip'");
+    expect(projectFolderNameProblem("/Users/me/trip notes /")).toContain("'trip notes '");
+    expect(projectFolderNameProblem("/Users/me/trip notes /quorum")).toBeNull();
+    expect(projectFolderNameProblem("/Users/me/inner  spaces")).toBeNull();
   });
 });

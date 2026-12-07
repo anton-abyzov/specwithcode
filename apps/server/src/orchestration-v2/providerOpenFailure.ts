@@ -148,6 +148,11 @@ export interface ApiCreditOrigin {
   readonly stoppedOnWayBack?: boolean;
   /** When that way back stopped (epoch ms): only a reading taken after it counts. */
   readonly wayBackStoppedAtMs?: number;
+  /**
+   * When the stopped run ended (epoch ms). The reset, the hold and every read
+   * from before it describe the account signed in then (1684).
+   */
+  readonly stoppedAtMs?: number;
 }
 
 /**
@@ -232,6 +237,9 @@ export function apiCreditOrigin(
           continuedByRunId: run.id,
           modelSelection: stopped.modelSelection,
           resetAt: null,
+          ...(Number.isFinite(epochMs(stopped.completedAt))
+            ? { stoppedAtMs: epochMs(stopped.completedAt) }
+            : {}),
           ...(started(stopped).startsWith(LIMIT_RETURN_MESSAGE_PREFIX)
             ? { stoppedOnWayBack: true, wayBackStoppedAtMs: epochMs(stopped.completedAt) }
             : {}),

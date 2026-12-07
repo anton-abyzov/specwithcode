@@ -738,7 +738,7 @@ it.effect("starts a project from just a title when workspaceRoot is omitted", ()
       Layer.mock(Project.ProjectService)({
         create: (input) =>
           Effect.sync(() => {
-            registered.push(input.workspaceRoot);
+            registered.push(input.workspaceRoot!);
             return { ...createdProject, id: input.projectId, workspaceRoot: input.workspaceRoot };
           }),
         getById: (projectId) =>
@@ -790,7 +790,7 @@ it.effect("starts a project from just a title when workspaceRoot is omitted", ()
     expect(kinds).toEqual([undefined]);
 
     // A personal one keeps its kind, so this machine's assistant is returned, not a code project.
-    yield* handle({ title: "Second Percy", kind: "personal" });
+    yield* handle({ title: "Second Persi", kind: "personal" });
     expect(kinds).toEqual([undefined, "personal"]);
     named.pop();
 

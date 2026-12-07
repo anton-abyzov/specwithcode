@@ -102,7 +102,16 @@ function DesignRoute() {
     ) {
       void navigate({ to: "/", replace: true });
     }
-  }, [decoded, environmentId, projectSnapshotsReady, loaded.initial, loaded.isPending, loaded.movedTo, loaded.notFound, navigate]);
+  }, [
+    decoded,
+    environmentId,
+    projectSnapshotsReady,
+    loaded.initial,
+    loaded.isPending,
+    loaded.movedTo,
+    loaded.notFound,
+    navigate,
+  ]);
   // A design that moved into a project answers its old link with where it went.
   useMovedDesignRedirect(loaded.movedTo);
   const ownerLabel =
@@ -123,9 +132,7 @@ function DesignRoute() {
           again.
         </Message>
       ) : (
-        <Message title="Connecting">
-          Waiting for this machine to connect.
-        </Message>
+        <Message title="Connecting">Waiting for this machine to connect.</Message>
       );
   else if (loaded.movedTo !== null)
     body = (

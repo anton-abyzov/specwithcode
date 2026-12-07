@@ -19,6 +19,7 @@ import { loadRepoEnv } from "../../scripts/lib/public-config";
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
 import { tailwindPlugins } from "./vite/tailwind";
 import { excalidrawAssetsPlugin } from "./vite/excalidrawAssets";
+import { localModulePreloadPlugin } from "./vite/localModulePreload";
 import { studioModulePreloadDependencies } from "./scripts/studio-module-preload";
 
 const repoEnv = loadRepoEnv();
@@ -81,7 +82,11 @@ const unitTestProject = {
   extends: true,
   test: {
     name: "unit",
-    include: ["src/**/*.test.{ts,tsx}", "scripts/studio-module-preload.test.ts"],
+    include: [
+      "src/**/*.test.{ts,tsx}",
+      "scripts/studio-module-preload.test.ts",
+      "vite/localModulePreload.test.ts",
+    ],
     // The web runtime suite exercises auth bootstrap, saved environments,
     // and websocket subscription lifecycles. Under the full monorepo test
     // run, those async tests can exceed Vitest's default 5s budget.
@@ -192,6 +197,7 @@ export default defineConfig(() => {
       }),
       tailwindPlugins(bundledDev),
       excalidrawAssetsPlugin(NodeURL.fileURLToPath(new URL(".", import.meta.url))),
+      localModulePreloadPlugin(),
     ],
     optimizeDeps: {
       include: [
@@ -302,6 +308,20 @@ export default defineConfig(() => {
         input: {
           main: NodeURL.fileURLToPath(new URL("./index.html", import.meta.url)),
           whiteboard: NodeURL.fileURLToPath(new URL("./whiteboard.html", import.meta.url)),
+        },
+        output: {
+          // An icon several chunks use is otherwise its own file: about 230
+          // requests of 400 bytes on the first screen. Icons only one chunk
+          // uses stay in that chunk, so the full set a picker loads stays lazy.
+          codeSplitting: {
+            groups: [
+              {
+                name: "icons",
+                test: /node_modules[\\/]lucide-react[\\/]/,
+                minShareCount: 2,
+              },
+            ],
+          },
         },
       },
       manifest: true,

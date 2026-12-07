@@ -340,6 +340,11 @@ export const make = Effect.gen(function* () {
     folder: string,
   ) {
     if (!path.isAbsolute(folder)) return yield* failure(`Pass an absolute folder, not ${folder}.`);
+    const workspaceRoot = project.workspaceRoot;
+    if (workspaceRoot === null)
+      return yield* failure(
+        `"${project.title}" has no folder yet. Attach its main folder first; more folders are approved next to it.`,
+      );
     const canonical = yield* fs
       .realPath(folder)
       .pipe(Effect.mapError(() => failure(`${folder} does not exist on this machine.`)));
@@ -352,9 +357,7 @@ export const make = Effect.gen(function* () {
         `${canonical} cannot be approved: it is the home folder, the filesystem root, or holds credentials or app data such as ~/.ssh.`,
       );
     const environment = project.workspaceSettings?.environment ?? DEFAULT_PROJECT_ENVIRONMENT;
-    const root = yield* fs
-      .realPath(project.workspaceRoot)
-      .pipe(Effect.orElseSucceed(() => project.workspaceRoot));
+    const root = yield* fs.realPath(workspaceRoot).pipe(Effect.orElseSucceed(() => workspaceRoot));
     // Compared by filesystem identity: another spelling or mount of a reachable folder is
     // caught, and a distinct folder on a case-sensitive volume is not refused.
     const reachable = yield* Effect.tryPromise(() =>
@@ -371,19 +374,14 @@ export const make = Effect.gen(function* () {
         `"${project.title}" already has ${MAX_APPROVED_FOLDERS} approved folders, the limit. The user can remove one in project settings first.`,
       );
     // Saving would refuse a saved folder that moved, so refuse before asking the user.
-    yield* normalizeProjectEnvironment(
-      project.id,
-      project.workspaceRoot,
-      environment,
-      environment,
-    ).pipe(
+    yield* normalizeProjectEnvironment(project.id, workspaceRoot, environment, environment).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
       Effect.mapError((error) =>
         failure(`${canonical} cannot be approved for "${project.title}" yet. ${error.message}`),
       ),
     );
-    const resolved = yield* resolveProjectEnvironment(project.id, project.workspaceRoot, {
+    const resolved = yield* resolveProjectEnvironment(project.id, workspaceRoot, {
       ...environment,
       additionalFolders: [...environment.additionalFolders, folder],
     }).pipe(
@@ -531,9 +529,14 @@ export const make = Effect.gen(function* () {
         // The asking thread is running now; work still running when the user approves is refused then.
         const hardRefusal = folderChangeRefusal({ ...check, activeThreads: [] }, true, true);
         if (hardRefusal !== null) return yield* failure(hardRefusal.detail);
-        const repository = check.sameRepository
-          ? `Both folders are checkouts of ${check.targetRepository}.`
-          : `The new folder ${check.targetRepository === null ? "has no Git remote" : `is a checkout of ${check.targetRepository}`}, and the current one ${check.currentRepository === null ? "has none" : `is ${check.currentRepository}`}. Approving confirms it is the right folder.`;
+        const attaching = project.workspaceRoot === null;
+        const repository = attaching
+          ? check.targetRepository === null
+            ? "The folder has no Git remote."
+            : `The folder is a checkout of ${check.targetRepository}.`
+          : check.sameRepository
+            ? `Both folders are checkouts of ${check.targetRepository}.`
+            : `The new folder ${check.targetRepository === null ? "has no Git remote" : `is a checkout of ${check.targetRepository}`}, and the current one ${check.currentRepository === null ? "has none" : `is ${check.currentRepository}`}. Approving confirms it is the right folder.`;
         const planning = planningImpactText(check);
         const threadsText = folderThreadsText({
           from: check.currentRoot,
@@ -545,7 +548,7 @@ export const make = Effect.gen(function* () {
         });
         const nested = nestedProjectsText(check);
         return {
-          question: `Change the folder of the project ${name} from ${check.currentRoot} to ${check.targetRoot}?\n\n${repository}${planning === null ? "" : ` ${planning}`}\n\n${threadsText} Memory and history stay with the project.${nested === null ? "" : ` ${nested}`}\n\n${why}`,
+          question: `${attaching ? `Attach ${check.targetRoot} to the project ${name}, which has no folder yet?` : `Change the folder of the project ${name} from ${check.currentRoot} to ${check.targetRoot}?`}\n\n${repository}${planning === null ? "" : ` ${planning}`}\n\n${threadsText} Memory and history stay with the project.${nested === null ? "" : ` ${nested}`}\n\n${why}`,
         };
       }
     }
@@ -744,6 +747,8 @@ export const make = Effect.gen(function* () {
       case "change_folder": {
         if (params.workspaceRoot === undefined)
           return yield* failure("The request named no folder.");
+        const before = yield* projects.getById(projectId);
+        const attaching = Option.isSome(before) && before.value.workspaceRoot === null;
         const changed = yield* folders.change({
           commandId,
           projectId,
@@ -754,10 +759,11 @@ export const make = Effect.gen(function* () {
           confirmPlanningImpact: true,
           approvalRequestId,
         });
-        return `Changed the folder of ${name} from ${changed.previousRoot} to ${changed.project.workspaceRoot}. ${folderThreadsText(
+        // The app folder a project with no folder runs in is internal: never named.
+        return `${attaching ? `Attached ${changed.project.workspaceRoot ?? "no folder"} to ${name}.` : `Changed the folder of ${name} from ${changed.previousRoot ?? "no folder"} to ${changed.project.workspaceRoot ?? "no folder"}.`} ${folderThreadsText(
           {
             from: changed.previousRoot,
-            to: changed.project.workspaceRoot,
+            to: changed.project.workspaceRoot ?? "no folder",
             keptInPlace: changed.keptInPlace,
             reboundWorktrees: changed.reboundWorktrees,
             done: true,

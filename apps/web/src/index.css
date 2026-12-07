@@ -14,6 +14,7 @@
 @import "./components/documents/documents.css";
 @import "./components/onboarding/setupMotion.css";
 @import "./components/studio/firstFeature/firstFeature.css";
+@import "./components/quickAsk/quickAsk.css";
 
 :root {
   color-scheme: light;

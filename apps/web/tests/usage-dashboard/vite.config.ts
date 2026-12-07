@@ -19,6 +19,7 @@ const stubs = new Set(
     "studio/machineIdentity",
     "localApi",
     "components/usage/UsageLimits",
+    "components/usage/UsageLimitsSection",
     "components/usage/UsagePriceOverrides",
     "components/ui/sidebar",
   ].map((path) => resolve(appSource, path)),

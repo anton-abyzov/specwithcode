@@ -405,8 +405,9 @@ describe("coordinator image attachments", () => {
     );
     expect(container.querySelectorAll(".sws-attachment")).toHaveLength(1);
     await act(async () => sendButton().click());
+    // Sent as typed, apart from the whitespace after the last word (increment 1681).
     expect(state.send.mock.calls[0]![0].input).toMatchObject({
-      prompt: "  Review this screenshot\nwith exact whitespace  ",
+      prompt: "  Review this screenshot\nwith exact whitespace",
       attachments: [{ name: "shot.png" }],
     });
     expect(state.uploadsReleased).toEqual(state.uploadsStarted);
@@ -458,6 +459,45 @@ describe("coordinator image attachments", () => {
     );
     expect(container.querySelector(".sws-attachments")).toBeNull();
     expect(sendButton().disabled).toBe(false);
+  });
+  it("says a send is on its way, and a space typed meanwhile does not send it twice", async () => {
+    let finish!: (result: unknown) => void;
+    state.send.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await render();
+    await prompt("Install it on the watch.");
+    await act(async () => sendButton().click());
+    expect(container.querySelector("[data-composer-sending]")?.textContent).toBe("Sending…");
+    expect(sendButton().disabled).toBe(true);
+    // A second click and a second Enter while the host is slow.
+    await act(async () => sendButton().click());
+    await act(async () => container.querySelector("form")!.requestSubmit());
+    // The extra key of December 6.
+    await prompt("Install it on the watch. ");
+    await act(async () =>
+      finish({ _tag: "Success", value: { threadId: "coord", created: false } }),
+    );
+    expect(container.querySelector("[data-composer-sending]")).toBeNull();
+    expect(container.querySelector<HTMLTextAreaElement>("#project-prompt")!.value).toBe("");
+    expect(sendButton().disabled).toBe(true);
+    await act(async () => container.querySelector("form")!.requestSubmit());
+    expect(state.send).toHaveBeenCalledTimes(1);
+    expect(state.send.mock.calls[0]![0].input.prompt).toBe("Install it on the watch.");
+  });
+  it("sends an unconfirmed message again under the same command when a space was added", async () => {
+    state.send.mockResolvedValueOnce({ _tag: "Failure", error: new Error("Host went away") });
+    await render();
+    await prompt("Install it on the watch.");
+    await act(async () => sendButton().click());
+    await prompt("Install it on the watch. ");
+    await act(async () => sendButton().click());
+    expect(state.send).toHaveBeenCalledTimes(2);
+    expect(state.send.mock.calls[1]![0]).toEqual(state.send.mock.calls[0]![0]);
+    expect(container.querySelector<HTMLTextAreaElement>("#project-prompt")!.value).toBe("");
   });
   it("finishes image preparation into the retained project draft while settings are open", async () => {
     let finish!: (value: unknown) => void;

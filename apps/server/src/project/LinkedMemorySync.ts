@@ -17,6 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { PROJECT_MEMORY_CORE_NAME } from "@specweave-studio/shared/projectMemoryMeta";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
 import * as LinkedMemoryHistory from "./LinkedMemoryHistory.ts";
@@ -84,9 +85,12 @@ interface LocalRead {
   readonly files: ReadonlyMap<string, LocalMemoryFile>;
 }
 type ExportEntry = readonly [name: string, file: { readonly updatedAt: string }];
-/** `MEMORY.md` first, then the most recently written, so a cut-short export keeps what matters. */
+/** The files every thread receives lead: `CORE.md`, then `MEMORY.md`. */
+const exportRank = (name: string) =>
+  name === PROJECT_MEMORY_CORE_NAME ? 2 : name === MEMORY_INDEX_NAME ? 1 : 0;
+/** Those first, then the most recently written, so a cut-short export keeps what matters. */
 const exportOrder = ([leftName, left]: ExportEntry, [rightName, right]: ExportEntry) =>
-  Number(rightName === MEMORY_INDEX_NAME) - Number(leftName === MEMORY_INDEX_NAME) ||
+  exportRank(rightName) - exportRank(leftName) ||
   Date.parse(right.updatedAt) - Date.parse(left.updatedAt) ||
   (leftName < rightName ? -1 : 1);
 /**
@@ -148,18 +152,23 @@ const make = Effect.gen(function* () {
     Effect.map((descriptor): string | undefined => descriptor.label),
   );
 
-  // Every note write bumps its revision, so a known revision never needs hashing again.
-  const hashes = new Map<string, { readonly revision: number; readonly sha: string }>();
-  const hashOf = (
+  // Every note write bumps its revision, so a known revision never needs hashing or secret scanning again.
+  const hashes = new Map<
+    string,
+    { readonly revision: number; readonly sha: string; readonly hasSecret: boolean }
+  >();
+  const inspectLocalFile = (
     projectId: ProjectId,
     file: { readonly name: string; readonly revision: number; readonly content: string },
   ) => {
     const key = `${projectId}\0${file.name}`;
     const known = hashes.get(key);
-    if (known?.revision === file.revision) return known.sha;
-    const sha = LinkedMemoryHistory.memoryContentHash(file.content);
-    hashes.set(key, { revision: file.revision, sha });
-    return sha;
+    if (known?.revision === file.revision) return known;
+    const hasSecret = containsMemorySecret(file.content);
+    const sha = hasSecret ? "" : LinkedMemoryHistory.memoryContentHash(file.content);
+    const entry = { revision: file.revision, sha, hasSecret };
+    hashes.set(key, entry);
+    return entry;
   };
 
   /** Every syncable memory file with its hash and the versions it has had here. */
@@ -172,8 +181,10 @@ const make = Effect.gen(function* () {
         .readMemoryFiles({ projectId })
         .pipe(Effect.mapError(storageFailed))) {
         // Local-only files and files containing secrets never enter linked export or digest.
-        if (localOnly.has(found.name) || containsMemorySecret(found.content)) continue;
-        const sha = hashOf(projectId, found);
+        if (localOnly.has(found.name)) continue;
+        const inspected = inspectLocalFile(projectId, found);
+        if (inspected.hasSecret) continue;
+        const sha = inspected.sha;
         const view = localFileView(state.files[found.name], {
           sha,
           updatedAt: found.updatedAt,

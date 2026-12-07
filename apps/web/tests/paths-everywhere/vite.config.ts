@@ -21,6 +21,7 @@ const STUBS: Record<string, Record<string, string>> = {
   "/components/chat/ViewerLinkedPane.tsx": FILE_READS,
   "/components/chat/MarkdownDocumentReader.tsx": FILE_READS,
   "/components/chat/ThreadArtifacts.tsx": FILE_READS,
+  "/components/chat/ArtifactViewer.tsx": FILE_READS,
   "/components/chat/fileMachines.ts": MACHINES,
 };
 

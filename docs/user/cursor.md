@@ -1,4 +1,11 @@
-# Cursor
+# Grok Build with a Cursor account
+
+Cursor was renamed Grok Build on November 30, 2026. SpecWithCode shows it as one provider,
+**Grok Build**, with two ways to connect: the `grok` CLI (see
+[GitHub Copilot, Grok Build and Gemini](../studio/copilot-and-grok.md)) and a Cursor account
+through the SDK, which this page covers. In lists that can hold both, this connection reads
+**Grok Build (Cursor account)**. An existing Cursor provider keeps its sign-in, settings and
+threads; only the name and logo changed.
 
 Cursor V2 runs through the official [`@cursor/sdk`](https://cursor.com/docs/api/sdk/typescript)
 TypeScript package. It does not use Cursor's ACP transport for V2 execution.
@@ -6,7 +13,7 @@ TypeScript package. It does not use Cursor's ACP transport for V2 execution.
 ## Prerequisites
 
 - Node.js 22.13 or newer. The repository's supported Node version satisfies this requirement.
-- Sign in with Cursor in **Settings > Providers > Cursor**, or provide a Cursor API key in
+- Sign in with Cursor in **Settings > Providers > Grok Build (Cursor account)**, or provide a Cursor API key in
   `CURSOR_API_KEY`.
 - A model accepted by the Cursor SDK. `auto` is sent to the SDK as its `default` model selection.
 

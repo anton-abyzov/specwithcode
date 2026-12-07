@@ -10,6 +10,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import { describe, expect } from "vite-plus/test";
 
@@ -345,4 +346,66 @@ it.effect("never overwrites a record it cannot read, and keeps entries it cannot
       assert.isTrue((yield* fs.stat(recordPath)).type === "Directory");
     }),
   ),
+);
+
+it.effect("pendingIfReadable distinguishes a missing file from corrupt or unreadable files", () =>
+  withStore(({ recordPath, store }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      // Missing file: readable and empty.
+      const missing = yield* store.pendingIfReadable!;
+      assert.isTrue(Option.isSome(missing));
+      assert.deepEqual(Option.getOrThrow(missing), []);
+
+      // Valid file: readable with pending entries.
+      assert.isTrue(yield* store.record([entry("q1")]));
+      const valid = yield* store.pendingIfReadable!;
+      assert.isTrue(Option.isSome(valid));
+      assert.deepEqual(
+        Option.getOrThrow(valid).map((pending) => pending.requestId),
+        ["q1"],
+      );
+
+      // Corrupt JSON: unavailable.
+      yield* fs.makeDirectory(path.dirname(recordPath), { recursive: true });
+      yield* fs.writeFileString(recordPath, "{not json");
+      assert.isTrue(Option.isNone(yield* store.pendingIfReadable!));
+
+      // Read error (directory at recordPath): unavailable.
+      yield* fs.remove(recordPath);
+      yield* fs.makeDirectory(recordPath);
+      assert.isTrue(Option.isNone(yield* store.pendingIfReadable!));
+    }),
+  ),
+);
+
+it.effect(
+  "snapshotIfReadable changes fingerprint across a full record and markReopened cycle",
+  () =>
+    withStore(({ recordPath, store }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const before = Option.getOrThrow(yield* store.snapshotIfReadable!);
+        assert.deepEqual(before.pending, []);
+
+        assert.isTrue(yield* store.record([entry("q1")]));
+        const recorded = Option.getOrThrow(yield* store.snapshotIfReadable!);
+        assert.deepEqual(
+          recorded.pending.map((pending) => pending.requestId),
+          ["q1"],
+        );
+        assert.notEqual(recorded.fingerprint, before.fingerprint);
+
+        assert.isTrue(yield* store.markReopened([{ requestId: "q1", by: "card" }]));
+        const after = Option.getOrThrow(yield* store.snapshotIfReadable!);
+        assert.deepEqual(after.pending, []);
+        assert.notEqual(after.fingerprint, before.fingerprint);
+        assert.notEqual(after.fingerprint, recorded.fingerprint);
+
+        // Unreadable file returns Option.none().
+        yield* fs.writeFileString(recordPath, "{not json");
+        assert.isTrue(Option.isNone(yield* store.snapshotIfReadable!));
+      }),
+    ),
 );

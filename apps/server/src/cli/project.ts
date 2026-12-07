@@ -37,11 +37,13 @@ import * as StudioProjectFileLoader from "../project/StudioProjectFileLoader.ts"
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { type CliAuthLocationFlags, projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import { type LiveServiceAccess, liveServiceAccess } from "./liveService.ts";
+import { withStudioMcp } from "./studioMcpClient.ts";
+import { listProjects, printJson, reportToolErrors, table, toolFlags } from "./toolCommand.ts";
 
 type ProjectMutationTarget = {
   readonly id: ProjectId;
   readonly title: string;
-  readonly workspaceRoot: string;
+  readonly workspaceRoot: string | null;
 };
 
 type ProjectCommandExecutionMode = "live" | "offline";
@@ -613,7 +615,10 @@ const projectRenameCommand = Command.make("rename", {
           snapshot,
           identifier: flags.project,
         });
-        const nextTitle = yield* resolveProjectTitle(project.workspaceRoot, flags.title);
+        const nextTitle = yield* resolveProjectTitle(
+          project.workspaceRoot ?? project.title,
+          flags.title,
+        );
         if (nextTitle === project.title) {
           return `Project ${project.id} is already named ${nextTitle}.`;
         }
@@ -872,9 +877,35 @@ const makeProjectArchiveCommand = (archived: boolean) =>
     ),
   );
 
+/** Lists through the running app, as the thread and routine verbs resolve `--project`. */
+const projectListCommand = Command.make("list", toolFlags).pipe(
+  Command.withDescription(
+    "List projects with their ids, titles and folders. Needs the app running.",
+  ),
+  Command.withHandler(
+    Effect.fn("cli.project.list")(function* (flags) {
+      return yield* withStudioMcp(flags, (session) =>
+        Effect.gen(function* () {
+          const projects = yield* listProjects(session);
+          if (flags.json) return yield* printJson({ projects });
+          return yield* Console.log(
+            projects.length === 0
+              ? "No projects."
+              : table(
+                  ["PROJECT", "TITLE", "FOLDER"],
+                  projects.map((project) => [project.id, project.title, project.workspaceRoot]),
+                ),
+          );
+        }),
+      );
+    }, reportToolErrors),
+  ),
+);
+
 export const projectCommand = Command.make("project").pipe(
   Command.withDescription("Manage projects."),
   Command.withSubcommands([
+    projectListCommand,
     projectAddCommand,
     projectRemoveCommand,
     projectRenameCommand,

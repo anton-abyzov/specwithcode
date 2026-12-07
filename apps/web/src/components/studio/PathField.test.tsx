@@ -90,10 +90,12 @@ it("cleans up a pasted path and replaces what was there", async () => {
   expect(field().value).toBe("/Users/you/My Project");
 });
 
-it("Enter confirms the trimmed path and Escape leaves", async () => {
-  await typeTo("~/x ");
+// A folder's own name can end in a space (1642): only leading blanks and a
+// pasted line break are dropped.
+it("Enter confirms the path as typed, without leading blanks, and Escape leaves", async () => {
+  await typeTo("  ~/trip notes \n");
   await key("Enter");
-  expect(onSubmit).toHaveBeenCalledWith("~/x");
+  expect(onSubmit).toHaveBeenCalledWith("~/trip notes ");
   await key("Escape");
   expect(onCancel).toHaveBeenCalledTimes(1);
 });

@@ -11,6 +11,7 @@ import {
   RuntimeMode,
   ProviderInteractionMode,
   Project,
+  ProjectStruct,
   ProjectCreatePayload,
   ProjectCreateToolOptions,
   ProjectCreateToolResultFields,
@@ -104,7 +105,7 @@ const ProjectReadTool = Tool.make("studio_project_read", {
     "Read a registered project in this environment, including its workspace and saved scripts. specweaveState says whether SpecWeave is on, unfinished (plans written before setup) or off; for a plan in a project that is not on, call request_specweave_setup.",
   parameters: Schema.Struct({ projectId: ProjectId }),
   success: Schema.Struct({
-    ...Project.fields,
+    ...ProjectStruct.fields,
     /** 1396: on, unfinished or off; older machines leave it out. */
     specweaveState: Schema.optional(SpecweaveState),
   }),
@@ -136,12 +137,12 @@ const ProjectCreateTool = Tool.make("studio_project_create", {
     "Start a project the way the New project dialog does, or register an existing folder. With just title: a new Git repository with a README, an icon and a first commit, in <parentPath>/<slug> (a -2, -3 suffix when taken; the result has the final workspaceRoot), parentPath defaulting to the machine's projects folder such as ~/Projects. A parentPath that already is a project, or holds a project of that name, is used as it is. github:true (or {account}) then publishes a private GitHub repository with that machine's GitHub sign-in; published, repository, publishFailure and publishError say how it went, and a failed publish keeps the project. commitError says why a commit failed; the project exists either way. machine creates it on another machine in the fleet (id or label from studio_machine_list), under that machine's worker grant covering all its projects (parentPath works there; github does not, because publishing uses that machine's own sign-in and is its user's to do): it lives there only, and the result's next is the studio_thread_launch call that starts work there. With workspaceRoot instead, an existing folder is registered (createWorkspaceRootIfMissing makes it); a folder that is already a project returns that project, and defaultModelSelection there is the model the new project's threads start on (a project started from its title takes none: its threads start from the machine's model tracks). existing:true means nothing was made. A new code project starts with SpecWeave unless specweave:false; an existing folder never gets it here, and the result's specweave says \"SpecWeave set up.\" or why not. Clone separately with studio_project_clone when needed. Create a project only for the user's own work. A check, test, acceptance run or fixture rarely needs one: use studio_thread_launch with scratch:true, or a test server with its own home. When a check must drive a real project, pass origin:\"automated\" with its workspaceRoot; the sidebar then lists it under Automated, never among the user's projects. Delete it with studio_project_request when the check ends.",
   parameters: Schema.Struct({
     ...ProjectCreatePayload.fields,
-    workspaceRoot: Schema.optional(ProjectCreatePayload.fields.workspaceRoot),
+    workspaceRoot: Schema.optional(TrimmedNonEmptyString),
     ...ProjectCreateToolOptions.fields,
     ...ProjectCreateSpecweaveOption,
   }),
   success: Schema.Struct({
-    ...Project.fields,
+    ...ProjectStruct.fields,
     ...ProjectCreateToolResultFields,
     ...ProjectCreateSpecweaveResult,
   }),
@@ -231,7 +232,7 @@ const ProjectCloneTool = Tool.make("studio_project_clone", {
 const ProjectAddToMachineTool = Tool.make("studio_project_add_to_machine", {
   ...shared,
   description:
-    "Put a project on another machine in the owner's fleet and register it there, linked to the project here, so studio_thread_launch can run work on that machine. Pass projectId to put a project from here there, or cloneUrl for any repository. A project with a Git remote is cloned there (its fork's clone URL is used) with that machine's own git credentials; only the repository's tracked files arrive, so ignored files such as .env stay here. A project with no Git remote, or one that is not a Git repository, is copied there as a folder instead, into a folder that must not exist yet (or be empty): everything but secret files and rebuildable folders (dependencies, build output); the answer's leftOut lists them. Either way, send any secret file the work needs with studio_file_transfer, which asks the owner. That machine needs a worker grant that covers all of its projects; otherwise it refuses and the user widens the grant there. Returns the project's id on that machine: launch with machine and machineProjectId set to it. For a branch of a cloned project, launch with workspaceStrategy {type:\"worktree\",baseRef:branch,startFromOrigin:true}.",
+    "Put a project on another machine in the owner's fleet and register it there, linked to the project here, so studio_thread_launch can run work on that machine. Pass projectId to put a project from here there, or cloneUrl for any repository. A project with a Git remote is cloned there (its fork's clone URL is used) with that machine's own git credentials; only the repository's tracked files arrive, so ignored files such as .env stay here. A project with no Git remote, or one that is not a Git repository, is copied there as a folder instead, into a folder that must not exist yet (or be empty): everything but secret files and rebuildable folders (dependencies, build output); the answer's leftOut lists them. A project with no folder gets a copy with no folder there, linked to this one: its goal, instructions and memory follow, nothing is cloned or copied, and that machine must run a SpecWithCode that links such projects (omit destinationPath, branch and protocol). Either way, send any secret file the work needs with studio_file_transfer, which asks the owner. That machine needs a worker grant that covers all of its projects; otherwise it refuses and the user widens the grant there. Returns the project's id on that machine: launch with machine and machineProjectId set to it. For a branch of a cloned project, launch with workspaceStrategy {type:\"worktree\",baseRef:branch,startFromOrigin:true}.",
   parameters: Schema.Struct({
     machine: OrchestratorMcpMachineTarget.annotate({
       description:
@@ -274,7 +275,9 @@ const ProjectAddToMachineTool = Tool.make("studio_project_add_to_machine", {
       description: "The project's id on that machine. Pass it as machineProjectId.",
     }),
     title: Schema.String,
-    workspaceRoot: Schema.String,
+    workspaceRoot: Schema.NullOr(Schema.String).annotate({
+      description: "The project's folder on that machine; null when that project has no folder.",
+    }),
     remoteUrl: Schema.optional(
       Schema.String.annotate({ description: "The URL that machine cloned; absent for a copy." }),
     ),
@@ -354,7 +357,7 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
     machine: Schema.optional(
       OrchestratorMcpMachineTarget.annotate({
         description:
-          'Run the thread on another machine in the owner\'s fleet: its id or label from studio_machine_list, or "local" for this one; a named machine that cannot take it is refused, never substituted, so call studio_machine_list first and name only a machine whose status is "ready" with a project that matches this one (any other status is refused, and its allow step is the user\'s to take). Omitted means the project\'s worker machine when a project coordinator calls (this machine when that one is unreachable, not granted or lacks the model; placement.skipped says why), otherwise this machine. The thread runs in the matching project there, with no broader modes than the user allowed for that machine; its completion wakes the caller unless reportBack is false.',
+          'Run the thread on another machine in the owner\'s fleet: its id or label from studio_machine_list, or "local" for this one; a named machine that cannot take it is refused, never substituted, and never skipped for load, so call studio_machine_list first and name only a machine whose status is "ready" with a project that matches this one (any other status is refused, and its allow step is the user\'s to take). Omitted means the project\'s worker machines in saved order when a project coordinator calls (skipping unreachable, ungranted, model-lacking, or currently busy machines to the next free machine in order, and reporting why in placement.skipped and placement.note), otherwise this machine. The thread runs in the matching project there, with no broader modes than the user allowed for that machine; its completion wakes the caller unless reportBack is false.',
       }),
     ),
     machineProjectId: Schema.optional(
@@ -495,6 +498,11 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
           description: "Set by SpecWithCode between machines; ignore it.",
         }),
       ),
+      loadObservedAt: Schema.optional(
+        Schema.String.annotate({
+          description: "Set by SpecWithCode between machines; ignore it.",
+        }),
+      ),
       placement: Schema.optional(
         Schema.Struct({
           machine: Schema.String,
@@ -565,7 +573,7 @@ const RouteTargetsTool = Tool.make("studio_route_targets", {
 const ProjectRouteTool = Tool.make("studio_project_route", {
   ...shared,
   description:
-    "Personal assistant coordinators only. Only when the user's words ask to start, change, stop or steer work in a project, hand one message the user wrote in this conversation to the coordinator of the project that owns it; that coordinator starts or reuses its own workers. A question, a review or a status request is answered in the assistant's own topic instead, and it is refused here unless userAsked quotes the user asking for that project's work. The user's message that started this turn is routed (or pass forwardMessageId for an earlier one): their words and files arrive unchanged, shown as theirs and routed by you. The project must be one studio_route_targets lists; nothing here grants a folder or account. Routing the same message to the same project again delivers it once. For a request that spans projects, route it once to each, with a note naming that project's part. Answer the user in one line with the returned coordinatorLink copied verbatim.",
+    "Personal assistant coordinators only. Only when the user's words ask to start, change, stop or steer work in a project, hand one message the user wrote in this conversation to the coordinator of the project that owns it; that coordinator starts or reuses its own workers. A question, a review or a status request is answered in the assistant's own topic instead, and it is refused here unless userAsked quotes the user asking for that project's work. The user's message that started this turn is routed (or pass forwardMessageId for an earlier one): their words and files arrive unchanged, shown as theirs and routed by you. The project must be one studio_route_targets lists; nothing here grants a folder or account. Routing the same message to the same project again delivers it once. For a request that spans projects, route it once to each. It is sent at once only when it is the message the user just typed, that message names the project, you add no note and this turn called no other tool first; otherwise the user is shown a card with the project and the exact text, and this call is refused until they answer: end your turn, and after they answer Send repeat the call as the refusal says. Only the user answers that card. Answer the user in one line with the returned coordinatorLink copied verbatim.",
   parameters: Schema.Struct({
     projectId: ProjectId,
     forwardMessageId: Schema.optional(
@@ -577,7 +585,7 @@ const ProjectRouteTool = Tool.make("studio_project_route", {
     note: Schema.optional(
       Schema.String.check(Schema.isMaxLength(500)).annotate({
         description:
-          "One line from you for the target coordinator, such as which part of a multi-project request is theirs. Never restate the user's words or add work they did not ask for.",
+          "Usually omitted. One line from you for the target coordinator, such as which part of a multi-project request is theirs. A note is shown to the user on a confirm card before anything is sent. Never restate the user's words or add work they did not ask for.",
       }),
     ),
     userAsked: Schema.String.check(Schema.isMaxLength(500)).annotate({

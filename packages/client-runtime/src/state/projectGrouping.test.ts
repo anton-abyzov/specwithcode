@@ -95,7 +95,7 @@ const repositoryIdentity = {
 
 function makeProject(
   id: string,
-  workspaceRoot: string,
+  workspaceRoot: string | null,
   overrides: Partial<EnvironmentProject> = {},
 ): EnvironmentProject {
   return {
@@ -340,6 +340,25 @@ describe("buildProjectGroups", () => {
     ]);
   });
 
+  it("keeps two folderless projects apart in every grouping mode", () => {
+    const first = makeProject("notes", null, { repositoryIdentity: null });
+    const second = makeProject("ideas", null, { repositoryIdentity: null });
+    expect(derivePhysicalProjectKey(first)).not.toBe(derivePhysicalProjectKey(second));
+
+    for (const mode of ["repository", "repository_path", "separate"] as const) {
+      const groups = buildProjectGroups({ projects: [first, second], settings: settings(mode) });
+      expect(groups.map((group) => group.label).toSorted()).toEqual(["ideas", "notes"]);
+    }
+  });
+
+  it("never groups a folderless project under a repository identity", () => {
+    const groups = buildProjectGroups({
+      projects: [makeProject("studio", "/work/studio"), makeProject("loose", null)],
+      settings: settings("repository"),
+    });
+    expect(groups).toHaveLength(2);
+  });
+
   it("dedupes stale registrations at one physical path using the freshest project", () => {
     const stale = makeProject("stale", "/work/studio", {
       repositoryIdentity: null,
@@ -525,13 +544,13 @@ describe("linked personal assistant seat selection", () => {
   };
   const logical = {
     id: "personal:percy",
-    title: "Percy",
+    title: "Persi",
     coordinatorId: "coordinator:percy",
     members: [m4Ref, m5Ref],
   };
   const m4Seat = makeProject("percy-m4", "/m4/percy", {
     environmentId: EnvironmentId.make("env-m4"),
-    title: "Percy",
+    title: "Persi",
     createdAt: "2026-11-01T00:00:00.000Z",
     workspaceSettings: {
       ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
@@ -542,7 +561,7 @@ describe("linked personal assistant seat selection", () => {
   });
   const m5Seat = makeProject("percy-m5", "/m5/percy", {
     environmentId: EnvironmentId.make("env-m5"),
-    title: "Percy",
+    title: "Persi",
     createdAt: "2026-11-02T00:00:00.000Z",
     workspaceSettings: {
       ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,

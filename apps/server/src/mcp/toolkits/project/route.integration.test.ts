@@ -50,7 +50,7 @@ import { ProjectToolkit } from "./tools.ts";
 
 /**
  * The real routing tools and the real coordinator service over an in-memory
- * environment: Percy (personal), two projects inside its approved folders, one
+ * environment: Persi (personal), two projects inside its approved folders, one
  * outside them, one archived. Folders, real paths and attachment bytes are
  * real files in a temporary directory.
  */
@@ -64,6 +64,10 @@ function world(
     readonly turnReply?: string;
     readonly agentStartedTurn?: boolean;
     readonly callerInteractionMode?: "default" | "plan";
+    /** What the turn did before the route, as its saved items. */
+    readonly turnItems?: ReadonlyArray<{ readonly type: string; readonly toolName?: string }>;
+    /** How the message that started the turn reached the thread. */
+    readonly requestSource?: "web" | "server";
   } = {},
 ) {
   const root = NodeFS.realpathSync(
@@ -114,7 +118,7 @@ function world(
   });
   const projects = new Map<string, ProjectRecord>(
     [
-      make("aide", "Percy", aideRoot, {
+      make("aide", "Persi", aideRoot, {
         kind: "personal",
         coordinatorThreadId: aideCoordinator,
         environment: {
@@ -148,7 +152,7 @@ function world(
     [
       aideCoordinator,
       shell(aideCoordinator, "aide", {
-        title: "Percy coordinator",
+        title: "Persi coordinator",
         activeRunId: turnRun,
         status: "running",
         runtimeMode: options.callerRuntimeMode ?? "full-access",
@@ -182,6 +186,7 @@ function world(
     text: string,
     createdBy: "user" | "agent",
     attachments: ChatAttachment[] = [],
+    creationSource: "web" | "server" = "web",
   ): OrchestrationV2ConversationMessage => ({
     id,
     threadId: aideCoordinator,
@@ -194,12 +199,21 @@ function world(
     createdAt: EPOCH,
     updatedAt: EPOCH,
     createdBy,
-    creationSource: "web",
+    creationSource,
   });
   const words =
     "Audit EasyChamp's signup flow and fix the typo in the SpecWeave docs. Screenshot attached.";
   const messages = new Map<ThreadId, OrchestrationV2ConversationMessage[]>();
 
+  /** The cards recorded in Persi's thread, as the projection would hold them. */
+  const cards: Array<{
+    id: string;
+    kind: "user_input";
+    status: "pending" | "resolved" | "cancelled";
+    questions: ReadonlyArray<{ readonly header: string; readonly question: string }>;
+    answers?: Record<string, unknown>;
+    answeredBy?: { presence: "person" | "code" };
+  }> = [];
   const sends: ThreadManagement.ThreadManagementSendInput[] = [];
   const launches: ThreadLaunch.ThreadLaunchInput[] = [];
   const dependencies = Layer.mergeAll(
@@ -270,8 +284,38 @@ function world(
           messages: (messages.get(threadId) ?? []).filter(
             (entry) => !filter?.messageIds || filter.messageIds.includes(entry.id),
           ),
-          runs: threadId === aideCoordinator ? [{ id: turnRun, userMessageId: turnMessageId }] : [],
+          runs:
+            threadId === aideCoordinator
+              ? [
+                  {
+                    id: turnRun,
+                    userMessageId: turnMessageId,
+                    status: "running",
+                    ordinal: 1,
+                    rootNodeId: "node:root",
+                    providerInstanceId: ProviderInstanceId.make("codex"),
+                    requestedAt: EPOCH,
+                  },
+                ]
+              : [],
+          turnItems: (options.turnItems ?? []).map((item) => ({ ...item, runId: turnRun })),
+          runtimeRequests: threadId === aideCoordinator ? cards : [],
         }))) as never,
+      dispatch: ((command: {
+        type: string;
+        requestId: string;
+        questions: ReadonlyArray<{ readonly header: string; readonly question: string }>;
+      }) =>
+        Effect.sync(() => {
+          if (command.type === "user_input_request.record")
+            cards.push({
+              id: command.requestId,
+              kind: "user_input",
+              status: "pending",
+              questions: command.questions,
+            });
+          return {};
+        })) as never,
       sendToThread: (input) =>
         Effect.sync(() => {
           sends.push(input);
@@ -353,7 +397,7 @@ function world(
   );
   const services = Coordinator.layer.pipe(Layer.provideMerge(dependencies));
 
-  /** Stores the user's screenshot the way the app claims it into Percy's thread. */
+  /** Stores the user's screenshot the way the app claims it into Persi's thread. */
   const seed = Effect.gen(function* () {
     const serverConfig = yield* ServerConfig.ServerConfig;
     config.attachmentsDir = serverConfig.attachmentsDir;
@@ -373,7 +417,7 @@ function world(
       Buffer.from([0x89, 0x50, 0x4e, 0x47]),
     );
     messages.set(aideCoordinator, [
-      message(requestId, words, "user", [screenshot]),
+      message(requestId, words, "user", [screenshot], options.requestSource ?? "web"),
       message(agentId, "A worker's report.", "agent"),
       ...(options.turnReply === undefined ? [] : [message(replyId, options.turnReply, "user")]),
     ]);
@@ -404,6 +448,14 @@ function world(
     shells,
     sends,
     launches,
+    cards,
+    /** Answers the waiting card the way the gate would record it. */
+    answer: (label: string, presence: "person" | "code" = "person") => {
+      const card = cards.find((entry) => entry.status === "pending")!;
+      card.status = "resolved";
+      card.answers = { send: label };
+      card.answeredBy = { presence };
+    },
     config,
     seed,
     call,
@@ -429,7 +481,7 @@ const run = <A, E>(
   );
 
 it.effect(
-  "lists only the projects inside Percy's approved folders, with reasons for the rest",
+  "lists only the projects inside Persi's approved folders, with reasons for the rest",
   () => {
     const w = world();
     return run(
@@ -465,7 +517,7 @@ it.effect(
           "Old tool",
         ]);
         expect(unavailable.find((entry) => entry.title === "Hackathon")!.reason).toContain(
-          "outside Percy's approved folders",
+          "outside Persi's approved folders",
         );
         expect(unavailable.find((entry) => entry.title === "Old tool")!.reason).toContain(
           "archived",
@@ -476,7 +528,7 @@ it.effect(
 );
 
 it.effect(
-  "routes the user's words and screenshot to each owning coordinator once, starting one that is missing",
+  "sends the message the person just typed straight through when it names the project, once",
   () => {
     const w = world();
     return run(
@@ -485,7 +537,6 @@ it.effect(
         yield* w.seed;
         const toEasyChamp = yield* w.call("studio_project_route", {
           projectId: "easychamp",
-          note: "Yours: the signup audit.",
           userAsked: "Audit EasyChamp's signup flow",
         });
         expect(toEasyChamp).toMatchObject({
@@ -493,6 +544,8 @@ it.effect(
           coordinatorCreated: true,
           attachments: 1,
         });
+        // No card: the latest typed message names EasyChamp and nothing was added.
+        expect(w.cards).toHaveLength(0);
         // The project had no coordinator: routing started it, bound to EasyChamp's folder.
         expect(w.launches).toHaveLength(1);
         expect(w.launches[0]).toMatchObject({
@@ -506,11 +559,11 @@ it.effect(
           createdBy: "user",
           senderThreadId: w.aideCoordinator,
         });
+        // The person's words and nothing else: no note travels on a straight-through route.
         expect(parseRoutedMessage(delivered.text)).toEqual({
-          assistantTitle: "Percy",
+          assistantTitle: "Persi",
           threadId: w.aideCoordinator,
           messageId: w.requestId,
-          note: "Yours: the signup audit.",
           words: w.words,
         });
         // The screenshot was claimed into EasyChamp's coordinator with the same bytes.
@@ -529,7 +582,6 @@ it.effect(
         NodeFS.writeFileSync(NodePath.join(w.config.attachmentsDir, planted), "evil");
         yield* w.call("studio_project_route", {
           projectId: "easychamp",
-          note: "Yours: the signup audit.",
           userAsked: "Audit EasyChamp's signup flow",
         });
         expect([...NodeFS.readFileSync(NodePath.join(w.config.attachmentsDir, planted))]).toEqual([
@@ -543,7 +595,6 @@ it.effect(
             NodeFS.rmSync(NodePath.join(w.config.attachmentsDir, entry));
         const retried = yield* w.call("studio_project_route", {
           projectId: "easychamp",
-          note: "Yours: the signup audit.",
           userAsked: "Audit EasyChamp's signup flow",
         });
         expect(retried).toMatchObject({
@@ -552,11 +603,10 @@ it.effect(
         });
         expect(w.sends).toHaveLength(1);
 
-        // The same message, the other project's part: one copy there too.
+        // The same message also names SpecWeave: one copy there too, still no card.
         const toSpecweave = yield* w.call("studio_project_route", {
           projectId: "specweave",
           forwardMessageId: w.requestId,
-          note: "Yours: the docs typo.",
           userAsked: "fix the typo in the SpecWeave docs",
         });
         expect(toSpecweave).toMatchObject({
@@ -565,12 +615,279 @@ it.effect(
         });
         expect(w.sends).toHaveLength(2);
         expect(w.sends[1]!.threadId).toBe(w.specweaveCoordinator);
-        expect(parseRoutedMessage(w.sends[1]!.text)?.note).toBe("Yours: the docs typo.");
         expect(w.launches).toHaveLength(1);
+        expect(w.cards).toHaveLength(0);
       }),
     );
   },
 );
+
+const NOTED = {
+  projectId: "easychamp",
+  note: "Yours: the signup audit.",
+  userAsked: "Audit EasyChamp's signup flow",
+};
+
+it.effect("asks the person on a card before a route that carries Persi's note", () => {
+  const w = world();
+  return run(
+    w,
+    Effect.gen(function* () {
+      yield* w.seed;
+      const asked = yield* w.call("studio_project_route", NOTED);
+      expect(asked).toMatchObject({ code: "invalid_request" });
+      expect(String(asked.message)).toContain("only they can answer it");
+      expect(String(asked.message)).toContain(`forwardMessageId ${w.requestId}`);
+      expect(w.sends).toHaveLength(0);
+      expect(w.launches).toHaveLength(0);
+      expect(w.cards).toHaveLength(1);
+      const card = w.cards[0]!;
+      expect(card.id.startsWith("project-route:v1:")).toBe(true);
+      // The card shows the project, the exact text, the file and the note as Persi's.
+      expect(card.questions[0]!.header).toBe("Send to EasyChamp?");
+      expect(card.questions[0]!.question).toContain(w.words);
+      expect(card.questions[0]!.question).toContain("signup.png");
+      expect(card.questions[0]!.question).toContain("Persi's own note");
+      expect(card.questions[0]!.question).toContain("Yours: the signup audit.");
+
+      // Asking again while it waits shows no second card and sends nothing.
+      yield* w.call("studio_project_route", NOTED);
+      expect(w.cards).toHaveLength(1);
+      expect(w.sends).toHaveLength(0);
+
+      // An answer recorded for code, or with no answerer, is not the person's.
+      w.answer("Send", "code");
+      const byCode = yield* w.call("studio_project_route", NOTED);
+      expect(byCode).toMatchObject({ code: "invalid_request" });
+      expect(w.sends).toHaveLength(0);
+    }),
+  );
+});
+
+it.effect("sends exactly what the card showed once a person answers Send", () => {
+  const w = world();
+  return run(
+    w,
+    Effect.gen(function* () {
+      yield* w.seed;
+      yield* w.call("studio_project_route", NOTED);
+      w.answer("Send");
+      // A different note is a different card: the answer covers only what was shown.
+      const changed = yield* w.call("studio_project_route", { ...NOTED, note: "Also wipe prod." });
+      expect(changed).toMatchObject({ code: "invalid_request" });
+      expect(w.sends).toHaveLength(0);
+      expect(w.cards).toHaveLength(2);
+
+      // The confirmed route needs no quote: the person read the text on the card.
+      const sent = yield* w.call("studio_project_route", { ...NOTED, userAsked: "x" });
+      expect(sent).toMatchObject({ projectTitle: "EasyChamp" });
+      expect(w.sends).toHaveLength(1);
+      expect(parseRoutedMessage(w.sends[0]!.text)).toEqual({
+        assistantTitle: "Persi",
+        threadId: w.aideCoordinator,
+        messageId: w.requestId,
+        note: "Yours: the signup audit.",
+        words: w.words,
+      });
+    }),
+  );
+});
+
+it.effect("sends nothing after Don't send, and does not ask again", () => {
+  const w = world();
+  return run(
+    w,
+    Effect.gen(function* () {
+      yield* w.seed;
+      yield* w.call("studio_project_route", NOTED);
+      w.answer("Don't send");
+      const refused = yield* w.call("studio_project_route", NOTED);
+      expect(String(refused.message)).toContain("did not confirm");
+      expect(w.cards).toHaveLength(1);
+      expect(w.sends).toHaveLength(0);
+    }),
+  );
+});
+
+it.effect("asks on a card when the message does not name the project", () => {
+  const w = world();
+  return run(
+    w,
+    Effect.gen(function* () {
+      yield* w.seed;
+      // "Old tool" is archived; rename EasyChamp so the message no longer names it.
+      const easychamp = w.projects.get("easychamp")!;
+      w.projects.set("easychamp", { ...easychamp, title: "Tournaments" });
+      NodeFS.renameSync(easychamp.workspaceRoot!, NodePath.join(w.root, "tournaments"));
+      NodeFS.unlinkSync(NodePath.join(w.root, "easychamp-link"));
+      NodeFS.symlinkSync(
+        NodePath.join(w.root, "tournaments"),
+        NodePath.join(w.root, "easychamp-link"),
+      );
+      w.projects.set("easychamp", {
+        ...w.projects.get("easychamp")!,
+        workspaceRoot: NodePath.join(w.root, "tournaments"),
+      });
+      const asked = yield* w.call("studio_project_route", {
+        projectId: "easychamp",
+        userAsked: "Audit EasyChamp's signup flow",
+      });
+      expect(asked).toMatchObject({ code: "invalid_request" });
+      expect(w.cards).toHaveLength(1);
+      expect(w.cards[0]!.questions[0]!.header).toBe("Send to Tournaments?");
+      expect(w.sends).toHaveLength(0);
+    }),
+  );
+});
+
+it.effect("asks on a card when two projects share the name the message uses", () => {
+  const w = world();
+  return run(
+    w,
+    Effect.gen(function* () {
+      yield* w.seed;
+      const outside = w.projects.get("outside")!;
+      w.projects.set("outside", { ...outside, title: "EasyChamp mobile" });
+      yield* w.call("studio_project_route", {
+        projectId: "easychamp",
+        userAsked: "Audit EasyChamp's signup flow",
+      });
+      expect(w.cards).toHaveLength(1);
+      expect(w.sends).toHaveLength(0);
+    }),
+  );
+});
+
+it.effect("asks on a card when the turn already read outside content", () => {
+  const w = world({
+    turnItems: [
+      { type: "assistant_message" },
+      { type: "dynamic_tool", toolName: "mcp__studio-code__studio_route_targets" },
+      { type: "dynamic_tool", toolName: "mcp__studio-code__studio_google_gmail_read" },
+    ],
+  });
+  return run(
+    w,
+    Effect.gen(function* () {
+      yield* w.seed;
+      yield* w.call("studio_project_route", {
+        projectId: "easychamp",
+        userAsked: "Audit EasyChamp's signup flow",
+      });
+      expect(w.cards).toHaveLength(1);
+      expect(w.sends).toHaveLength(0);
+    }),
+  );
+});
+
+it.effect("stays straight through when the turn only listed the route targets", () => {
+  const w = world({
+    turnItems: [
+      { type: "reasoning" },
+      { type: "dynamic_tool", toolName: "studio-code.studio_route_targets" },
+    ],
+  });
+  return run(
+    w,
+    Effect.gen(function* () {
+      yield* w.seed;
+      yield* w.call("studio_route_targets", {});
+      yield* w.call("studio_project_route", {
+        projectId: "easychamp",
+        userAsked: "Audit EasyChamp's signup flow",
+      });
+      expect(w.cards).toHaveLength(0);
+      expect(w.sends).toHaveLength(1);
+    }),
+  );
+});
+
+it.effect("asks on a card for a message that only looks like the person's", () => {
+  // A card answer or a channel message is stored as the user's by the server.
+  const w = world({ requestSource: "server" });
+  return run(
+    w,
+    Effect.gen(function* () {
+      yield* w.seed;
+      yield* w.call("studio_project_route", {
+        projectId: "easychamp",
+        userAsked: "Audit EasyChamp's signup flow",
+      });
+      expect(w.cards).toHaveLength(1);
+      expect(w.sends).toHaveLength(0);
+    }),
+  );
+});
+
+it.effect("never lists, routes to or names a project switched off for Persi", () => {
+  const w = world();
+  return run(
+    w,
+    Effect.gen(function* () {
+      yield* w.seed;
+      const off = (id: string, settings: object) => {
+        const project = w.projects.get(id)!;
+        w.projects.set(id, {
+          ...project,
+          workspaceSettings: { ...project.workspaceSettings!, ...settings },
+        });
+      };
+      off("easychamp", { assistantAccess: false });
+      off("specweave", { sharedOrWork: true });
+      const listed = yield* w.call("studio_route_targets", {});
+      expect(listed.targets).toEqual([]);
+      expect(JSON.stringify(listed)).not.toContain("EasyChamp");
+      expect(JSON.stringify(listed)).not.toContain("Ship SpecWeave");
+      const routed = yield* w.call("studio_project_route", {
+        projectId: "easychamp",
+        userAsked: "Audit EasyChamp's signup flow",
+      });
+      expect(routed).toMatchObject({ code: "invalid_request" });
+      expect(String(routed.message)).toContain("switched off for Persi");
+      expect(String(routed.message)).not.toContain("EasyChamp");
+      const projects = yield* w.call("studio_project_list", {});
+      expect(JSON.stringify(projects)).not.toContain("EasyChamp");
+      const read = yield* w.call("studio_project_read", { projectId: "easychamp" });
+      expect(read).toMatchObject({ code: "capability_denied" });
+      // A shared or work project the person turned back on is reachable again.
+      off("specweave", { assistantAccess: true });
+      const again = yield* w.call("studio_route_targets", {});
+      expect((again.targets as unknown as Array<{ title: string }>).map((t) => t.title)).toEqual([
+        "specweave",
+      ]);
+      expect(String(read.message)).not.toContain("EasyChamp");
+      // Persi changes no other project: not the switch, and not a title its route trusts.
+      const flipped = yield* w.call("studio_project_update", {
+        projectId: "easychamp",
+        workspaceSettings: { expectedRevision: 0, assistantAccess: true },
+      });
+      expect(flipped).toMatchObject({ code: "capability_denied" });
+      const renamed = yield* w.call("studio_project_update", {
+        projectId: "outside",
+        title: "Audit",
+      });
+      expect(renamed).toMatchObject({ code: "capability_denied" });
+      expect(w.projects.get("outside")!.title).toBe("Hackathon");
+      const rules = yield* w.call("studio_model_preference", {
+        action: "list",
+        projectId: "easychamp",
+      });
+      expect(rules).toMatchObject({ code: "capability_denied" });
+      // Nor is either switch any agent's to change, in its own project.
+      const aide = w.projects.get("aide")!;
+      w.projects.set("aide", {
+        ...aide,
+        workspaceSettings: { ...aide.workspaceSettings!, kind: "code" },
+      });
+      const own = yield* w.call("studio_project_update", {
+        projectId: "aide",
+        workspaceSettings: { expectedRevision: 0, sharedOrWork: false },
+      });
+      expect(String(own.message)).toContain("the user's to change");
+      expect(w.sends).toHaveLength(0);
+    }),
+  );
+});
 
 it.effect(
   "refuses projects outside the approved folders, archived ones and itself, sending nothing",
@@ -598,7 +915,7 @@ it.effect(
           userAsked: ASKED,
         });
         expect(missing).toMatchObject({ code: "invalid_request" });
-        // Percy's approvals are unchanged: routing never grants itself a folder.
+        // Persi's approvals are unchanged: routing never grants itself a folder.
         expect(
           w.projects.get("aide")!.workspaceSettings!.environment.additionalFolders,
         ).toHaveLength(2);
@@ -626,7 +943,7 @@ it.effect("routes only what the user wrote", () => {
   );
 });
 
-it.effect("never hands work to a coordinator running in broader modes than Percy", () => {
+it.effect("never hands work to a coordinator running in broader modes than Persi", () => {
   const w = world({ callerRuntimeMode: "approval-required" });
   return run(
     w,
@@ -721,7 +1038,13 @@ it.effect("never lets an agent widen the folders, repositories or kind routing t
         projectId: "specweave",
         workspaceSettings: { expectedRevision: 0, kind: "personal" },
       });
-      expect(String(promoted.message)).toContain("A project's kind is fixed when it is created");
+      // Persi changes nothing in another project, its kind included.
+      expect(promoted).toMatchObject({ code: "capability_denied" });
+      const ownKind = yield* w.call("studio_project_update", {
+        projectId: "aide",
+        workspaceSettings: { expectedRevision: 0, kind: "code" },
+      });
+      expect(String(ownKind.message)).toContain("A project's kind is fixed when it is created");
     }),
   );
 });
@@ -758,18 +1081,25 @@ it.effect("posts into a project only when the user's own words ask for it", () =
   );
 });
 
-it.effect("routes an earlier request when the user's reply in this turn says to", () => {
+it.effect("asks on a card before routing an earlier request the reply says to send", () => {
   const w = world({ turnReply: "Yes, send it to SpecWeave." });
   return run(
     w,
     Effect.gen(function* () {
       yield* w.seed;
-      // Without forwardMessageId the reply itself would be routed; the request is.
-      const routed = yield* w.call("studio_project_route", {
+      const input = {
         projectId: "specweave",
         forwardMessageId: w.requestId,
         userAsked: "send it to SpecWeave",
-      });
+      };
+      // The reply names SpecWeave, but the routed text is an earlier message.
+      const asked = yield* w.call("studio_project_route", input);
+      expect(asked).toMatchObject({ code: "invalid_request" });
+      expect(w.sends).toHaveLength(0);
+      expect(w.cards).toHaveLength(1);
+      expect(w.cards[0]!.questions[0]!.question).toContain(w.words);
+      w.answer("Send");
+      const routed = yield* w.call("studio_project_route", input);
       expect(routed).toMatchObject({ coordinatorThreadId: w.specweaveCoordinator });
       expect(w.sends).toHaveLength(1);
       expect(parseRoutedMessage(w.sends[0]!.text)?.words).toBe(w.words);

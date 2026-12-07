@@ -10,7 +10,7 @@ import {
 import { EnvironmentId, ThreadId } from "@specweave-studio/contracts";
 
 import { ExpandedImageDialog } from "../../src/components/chat/ExpandedImageDialog";
-import { ArtifactViewer } from "../../src/components/chat/ThreadArtifacts";
+import { ArtifactViewer } from "../../src/components/chat/ArtifactViewer";
 import { ViewerOverlayHost } from "../../src/components/ViewerOverlayHost";
 import { TooltipProvider } from "../../src/components/ui/tooltip";
 import { AnchoredToastProvider, ToastProvider } from "../../src/components/ui/toast";

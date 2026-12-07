@@ -4,6 +4,7 @@ import {
   HEADLESS_BROWSER_ENVIRONMENT,
   headlessChildProcessEnvironment,
   responseStyleInstructions,
+  STUDIO_CLOUD_RESOURCES_INSTRUCTIONS,
   STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS,
   STUDIO_DETAILED_RESPONSE_STYLE_INSTRUCTIONS,
   STUDIO_HEADLESS_INSTRUCTIONS,
@@ -15,7 +16,11 @@ import {
   STUDIO_WRITING_INSTRUCTIONS,
   withHeadlessBrowserEnvironment,
 } from "./RuntimeInstructions.ts";
+import { ChromeToolkit } from "../mcp/toolkits/chrome/tools.ts";
+import { ComputerToolkit } from "../mcp/toolkits/computer/tools.ts";
+import { OrchestratorToolkit } from "../mcp/toolkits/orchestrator/tools.ts";
 import { ThreadToolkit } from "../mcp/toolkits/thread/tools.ts";
+import { STUDIO_CODE_BROWSER_TOOL_INSTRUCTIONS } from "./StudioOrchestrationInstructions.ts";
 import { ADVISOR_GUIDANCE } from "@specweave-studio/shared/advisor";
 
 describe("headless browser environment", () => {
@@ -75,6 +80,34 @@ describe("buildRuntimeInstructions", () => {
     expect(STUDIO_HEADLESS_INSTRUCTIONS).toContain("headless: true");
     expect(STUDIO_HEADLESS_INSTRUCTIONS).toContain("without the user's approval");
     expect(HEADLESS_BROWSER_ENVIRONMENT).toEqual({ PWDEBUG: "0", PLAYWRIGHT_HTML_OPEN: "never" });
+  });
+
+  it("tells every harness never to delete a cloud project or account unasked (1679)", () => {
+    for (const harness of ["Claude Code", "Codex", "Cursor", "OpenCode", "Grok", "Gemini"]) {
+      for (const responseStyle of ["concise", "detailed"] as const) {
+        const instructions = buildRuntimeInstructions({ harness, responseStyle });
+        expect(instructions.match(/<cloud_resources>/g)).toHaveLength(1);
+        expect(instructions).toContain(STUDIO_CLOUD_RESOURCES_INSTRUCTIONS);
+      }
+    }
+    const rule = STUDIO_CLOUD_RESOURCES_INSTRUCTIONS;
+    expect(rule).toContain("Never delete, shut down or close");
+    for (const resource of [
+      "cloud project",
+      "account",
+      "billing account",
+      "organization",
+      "domain",
+      "OAuth app",
+    ])
+      expect(rule).toContain(resource);
+    expect(rule).toContain("without the user's approval");
+    expect(rule).toContain("ask_user");
+    expect(rule).toContain("created minutes ago");
+    expect(rule).toContain("can be restored");
+    expect(rule).toContain("Pass this rule to agents you delegate to.");
+    // Every turn of every agent carries it.
+    expect(rule.length).toBeLessThanOrEqual(570);
   });
 
   it("sends full suites through the heavy-check gate in the one verification copy", () => {
@@ -303,13 +336,14 @@ describe("buildRuntimeInstructions", () => {
     // The reports rule added about 100 (November 13, 2026): 5,509 then.
     // The closure protocol moved to studio_thread_record_delivery (November 14, 2026): 4,695.
     // The step-names-its-machine clause added about 20 tokens (1427, November 19, 2026): 4,770.
+    // The cloud-resources rule added about 125 tokens (1679, December 6, 2026): 5,335.
     for (const responseStyle of ["concise", "detailed"] as const) {
       const instructions = buildRuntimeInstructions({
         harness: "Claude Code",
         model: "claude-opus-5-5",
         responseStyle,
       });
-      expect(instructions.length).toBeLessThanOrEqual(4_775);
+      expect(instructions.length).toBeLessThanOrEqual(5_340);
     }
   });
 
@@ -413,4 +447,21 @@ describe("advisor guidance", () => {
     expect(buildRuntimeInstructions({ ...base, advisorGuidance: undefined })).toBe(off);
     expect(buildRuntimeInstructions({ ...base, advisorGuidance: "  \n " })).toBe(off);
   });
+});
+
+// The rule every agent gets is repeated where the act happens (1679): the card
+// tool, the browser instructions and the two click tools.
+it("names deleting a cloud project or account where an agent asks and where it clicks", () => {
+  const ask = OrchestratorToolkit.tools.ask_user.description ?? "";
+  expect(ask).toContain(
+    "deleting or shutting down a cloud project, account, billing account, domain or OAuth app (even one you just created)",
+  );
+  expect(STUDIO_CODE_BROWSER_TOOL_INSTRUCTIONS).toContain(
+    "deleting or shutting down a cloud project, account, billing account, domain or OAuth app",
+  );
+  const chromeClick = ChromeToolkit.tools.chrome_click.description ?? "";
+  expect(chromeClick).toContain("without the user's approval");
+  expect(chromeClick).toContain("shows the user a confirm card");
+  const computerClick = ComputerToolkit.tools.computer_click.description ?? "";
+  expect(computerClick).toContain("Ask the user with ask_user before a click that deletes");
 });

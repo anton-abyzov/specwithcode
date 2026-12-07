@@ -54,7 +54,7 @@ describe("ProjectEnvironment", () => {
           {
             id: ProjectId.make("project-percy"),
             environmentId: EnvironmentId.make("env-m5"),
-            title: "Percy",
+            title: "Persi",
             workspaceRoot: "/Users/sample/.specwithcode/personal",
             scripts: [],
           } as any
@@ -98,7 +98,7 @@ describe("ProjectEnvironment", () => {
           {
             id: ProjectId.make("project-percy"),
             environmentId: EnvironmentId.make("env-m5"),
-            title: "Percy",
+            title: "Persi",
             workspaceRoot: "/Users/sample/.specwithcode/personal",
             scripts: [],
           } as any

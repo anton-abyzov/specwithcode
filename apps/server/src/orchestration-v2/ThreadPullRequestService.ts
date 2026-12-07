@@ -67,7 +67,7 @@ function pullRequestMatchesProject(
 export const resolveProjectForPullRequestDiscovery = Effect.fn(
   "ThreadPullRequestServiceV2.resolveProject",
 )(function* (
-  project: OrchestrationProjectShell,
+  project: OrchestrationProjectShell & { readonly workspaceRoot: string },
   repositoryIdentities: RepositoryIdentityResolver.RepositoryIdentityResolver["Service"],
   options?: { readonly refresh?: boolean },
 ) {
@@ -189,8 +189,10 @@ export const make = Effect.gen(function* () {
       (group) =>
         Effect.gen(function* () {
           const first = group[0]!;
-          const project = projects.get(first.projectId);
-          if (project === undefined) return finishBackfill(group);
+          const shell = projects.get(first.projectId);
+          // A project with no folder has no checkout, so it has no branch pull request to find.
+          if (shell === undefined || shell.workspaceRoot === null) return finishBackfill(group);
+          const project = { ...shell, workspaceRoot: shell.workspaceRoot };
           const { project: resolvedProject, repository } =
             yield* resolveProjectForPullRequestDiscovery(project, repositoryIdentities, {
               refresh: request.refresh,
