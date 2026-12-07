@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import SWCSync
+import SWCTransport
 import SWCWatchCore
 import SWCWire
 @testable import SWCVoice
@@ -16,11 +17,12 @@ import SWCWire
     var enabled = true
     var released: [LiveUnavailable?] = []
     var pushes: [WatchPush] = []
+    var routeCalls = 0
   }
 
   func make(_ rpc: AskReplyVoiceRpc?) -> (LockedWatchPersi, Box) {
     let box = Box()
-    let adapter = LockedWatchPersi(isLocked: { box.locked }, enabled: { box.enabled }, route: { rpc }, released: { box.released.append($0) })
+    let adapter = LockedWatchPersi(isLocked: { box.locked }, enabled: { box.enabled }, route: { box.routeCalls += 1; return rpc }, released: { box.released.append($0) })
     adapter.onPush = { box.pushes.append($0) }
     return (adapter, box)
   }
@@ -101,14 +103,53 @@ import SWCWire
     #expect(box.released.count == 2)
   }
 
-  @Test func aRefusedLoginIsDroppedWhenTheChatEnds() async {
+  @Test func aRefusedLoginIsDroppedAtOnceAndTheNextAttemptStartsOver() async {
     let rpc = AskReplyVoiceRpc()
     rpc.askError = ServerError(kind: .authorization(requiredScope: "voice:converse"), message: "No.")
     let (adapter, box) = make(rpc)
     _ = await adapter.handle(.open(persi))
     let reply = await adapter.handle(.say(text: "What needs me?", to: persi, spoken: true, id: nil))
     #expect(reply?.message == VoiceLockedPhone.renewNotice)
+    #expect(box.released == [.needsUnlock], "Released, and so forgotten, on the refusal itself")
+    let routes = box.routeCalls
+    _ = await adapter.handle(.say(text: "What needs me?", to: persi, spoken: true, id: nil))
+    #expect(box.routeCalls == routes + 1, "The dead link is not reused")
+  }
+
+  @Test func theSwitchOffOnTheMachineLetsTheLinkGo() async {
+    let rpc = AskReplyVoiceRpc()
+    rpc.askError = ServerError(kind: .authorization(requiredScope: nil), message: VoiceLockedPhone.switchedOffNotice)
+    let (adapter, box) = make(rpc)
+    let reply = await adapter.handle(.say(text: "Hi", to: persi, spoken: true, id: nil))
+    #expect(reply?.message == VoiceLockedPhone.switchedOffNotice)
+    #expect(box.released == [.lockedOff])
+  }
+
+  @Test func anOfflineComputerKeepsTheLinkForARetry() async {
+    let rpc = AskReplyVoiceRpc()
+    rpc.askError = TransportError.unreachable("No voice connection")
+    let (adapter, box) = make(rpc)
+    let reply = await adapter.handle(.say(text: "Hi", to: persi, spoken: true, id: nil))
+    #expect(reply?.message == VoiceLockedPhone.retryNotice)
+    #expect(box.released.isEmpty)
+  }
+
+  @Test func theSwitchOffOnThisIPhoneIsSaidWithoutWaiting() async {
+    let (adapter, box) = make(AskReplyVoiceRpc())
+    box.enabled = false
+    let reply = await adapter.handle(.say(text: "Hi", to: persi, spoken: true, id: nil))
+    #expect(reply?.message == VoiceLockedPhone.offNotice)
+    #expect(box.routeCalls == 0)
+  }
+
+  @Test func aLateAnswerFromAClosedChatIsNotShown() async {
+    let rpc = AskReplyVoiceRpc()
+    rpc.replies = [.success(AskReplyVoiceRpc.answer("working", nil))]
+    let (adapter, box) = make(rpc)
+    _ = await adapter.handle(.say(text: "Hi", to: persi, spoken: true, id: nil))
     _ = await adapter.handle(.close(persi))
-    #expect(box.released == [.needsUnlock])
+    let pushes = box.pushes.count
+    for _ in 0..<200 { await Task.yield() }
+    #expect(box.pushes.count == pushes)
   }
 }

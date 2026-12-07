@@ -35,6 +35,7 @@ import SWCWire
     var opened: [FakeLiveChannel] = []
     var released: [LiveUnavailable?] = []
     var openError: Error?
+    var readyCalls = 0
     let full = FakeVoiceRpc()
     let voice = FakeVoiceRpc()
   }
@@ -46,7 +47,7 @@ import SWCWire
         isLocked: { world.locked },
         full: { world.hasPersi ? world.full : nil },
         lockedEnabled: { world.enabled },
-        locked: { world.hasLogin ? world.voice : nil },
+        lockedReady: { world.readyCalls += 1; return world.hasLogin ? world.voice : nil },
         lockedEnded: { world.released.append($0) }
       ),
       makeChannel: { rpc in
@@ -86,12 +87,26 @@ import SWCWire
     #expect(world.released.count == 1 && world.released[0] == nil, "The voice connection is let go once")
   }
 
-  @Test func lockedWithTheSwitchOffOnThisIPhoneAsksToUnlock() async {
+  @Test func lockedWithTheSwitchOffOnThisIPhoneSaysSoWithoutWaiting() async {
     let (relay, world) = make()
     world.locked = true
     world.enabled = false
-    #expect(failed(await relay.handle(.start(UUID(), locale: "en_US"))) == .needsUnlock)
+    #expect(failed(await relay.handle(.start(UUID(), locale: "en_US"))) == .lockedDisabled)
+    #expect(world.readyCalls == 0, "No wait for a login when the switch is off")
     #expect(world.opened.isEmpty && world.released.isEmpty)
+  }
+
+  @Test func iOSSuspendingTheIPhoneEndsTheSessionAndSaysSoOnce() async {
+    let (relay, world) = make()
+    world.locked = true
+    let id = UUID()
+    _ = await relay.handle(.start(id, locale: "en_US"))
+    relay.suspend()
+    #expect(world.opened[0].sent.last == .close)
+    #expect(world.released.count == 1)
+    #expect(failed(await relay.handle(.exchange(id, []))) == .phoneSuspended)
+    #expect(failed(await relay.handle(.exchange(id, []))) == .unreachable, "Said once")
+    #expect(started(await relay.handle(.start(UUID(), locale: "en_US"))) == "live-voice", "A fresh session starts at once")
   }
 
   @Test func lockedWithNoSavedLoginAsksToUnlockAndNeverFallsBackToTheFullSession() async {

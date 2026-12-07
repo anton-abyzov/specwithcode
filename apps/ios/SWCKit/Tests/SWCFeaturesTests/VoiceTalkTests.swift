@@ -97,13 +97,16 @@ import SWCWire
   var methods: [String] = []
   var live = true
   var streams: [AsyncThrowingStream<JSONValue, Error>.Continuation] = []
+  var startedSurface: String?
 
   func call(_ method: String, _ payload: JSONValue) async throws -> JSONValue {
     methods.append(method)
     switch method {
     case VoiceMethod.status:
       return try .from(VoiceStatus(liveKeySaved: true, liveAvailable: live, monthlySpentUsd: 1, monthlyCapUsd: 10, sessionLimitMinutes: 20, lockedPhoneVoice: true))
-    case VoiceMethod.liveStart: return try .from(LiveSessionInfo(sessionId: "live-1", secondsLeft: 1200))
+    case VoiceMethod.liveStart:
+      startedSurface = payload["surface"]?.stringValue
+      return try .from(LiveSessionInfo(sessionId: "live-1", secondsLeft: 1200))
     case VoiceMethod.liveSend: return .object(["nextSeq": .number(0)])
     default: return .object([:])
     }
@@ -159,6 +162,16 @@ import SWCWire
     rpc.streams[0].yield(try .from(LiveDownlink.ended(reason: nil)))
     for _ in 0..<1000 where talk.isRunning { await Task.yield() }
     #expect(!talk.isRunning && !audio.listening && ended == 1)
+  }
+
+  @Test func liveTurnsNameTheirEntrySurface() async {
+    for surface in [VoiceSurface.siri, .carplay, .phone] {
+      let rpc = ScriptedVoiceRpc()
+      let talk = talk(rpc, audio: SilentLiveAudio())
+      _ = await talk.talk(model: await model(), surface: surface)
+      #expect(rpc.startedSurface == surface.rawValue)
+      talk.stop()
+    }
   }
 
   @Test func tappingAgainHangsUp() async throws {
@@ -362,7 +375,7 @@ import SWCWire
     #expect(words == Self.findWords)
     #expect(voice.methods == [VoiceMethod.ask, VoiceMethod.reply, VoiceMethod.reply])
     #expect(voice.asked.first?.text == Self.findWords, "The machine adds its own note; the words go as heard")
-    #expect(voice.asked.first?.surface == .siri)
+    #expect(voice.asked.first?.surface == .phone, "Called with no entry named: the Talk button")
     #expect(said().contains("Best match: Fix iPhone notification badges, from last Tuesday."))
     #expect(ended() == [nil], "The voice connection is let go once")
     #expect(!talk.isRunning)
@@ -476,6 +489,16 @@ import SWCWire
     #expect(!talk.holdsEngine)
     talk.isLocked = { false }
     #expect(talk.holdsEngine)
+  }
+
+  @Test func eachEntryNamesItsOwnSurface() async {
+    for surface in [VoiceSurface.siri, .carplay, .phone] {
+      let voice = AskReplyRpc()
+      let (talk, _, _) = talk(voice)
+      _ = await talk.talk(model: await model(), surface: surface)
+      await talk.waitUntilDone()
+      #expect(voice.asked.first?.surface == surface)
+    }
   }
 
   /// Siri started the app cold: machines still loading. With the voice login

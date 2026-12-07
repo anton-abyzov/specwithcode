@@ -53,6 +53,13 @@ final class EngineHolds {
     if applied != true { tell(true) }
   }
 
+  /// Tells the engine to keep its sockets closed now, as at a cold launch
+  /// with the phone locked. A hold or the foreground opens them again.
+  func park() {
+    guard !isActive else { return }
+    tell(false)
+  }
+
   func release(_ reason: String) {
     guard holds.remove(reason) != nil else { return }
     if !isActive, applied != false { tell(false) }

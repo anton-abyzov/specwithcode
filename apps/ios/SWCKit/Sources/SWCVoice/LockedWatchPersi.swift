@@ -16,15 +16,16 @@ public final class LockedWatchPersi {
   private let isLocked: () -> Bool
   /// Whether Talk while locked is on for this iPhone.
   private let enabled: () -> Bool
-  /// The voice calls over the voice-only login; nil with none saved or no route.
-  private let route: () -> (any VoiceRpc)?
+  /// The voice calls over the voice-only login, waiting a bounded moment on a
+  /// cold wake for Persi's machine to load; nil with none saved or no route.
+  private let route: () async -> (any VoiceRpc)?
   /// After the chat closes or the iPhone unlocks: lets the connection go, and a refused login with it.
   private let released: (LiveUnavailable?) -> Void
   private var link: LockedPercyLink?
   private var target: WatchTarget?
   private var last: WatchConversation?
 
-  public init(isLocked: @escaping () -> Bool, enabled: @escaping () -> Bool, route: @escaping () -> (any VoiceRpc)?, released: @escaping (LiveUnavailable?) -> Void) {
+  public init(isLocked: @escaping () -> Bool, enabled: @escaping () -> Bool, route: @escaping () async -> (any VoiceRpc)?, released: @escaping (LiveUnavailable?) -> Void) {
     self.isLocked = isLocked
     self.enabled = enabled
     self.route = route
@@ -41,7 +42,7 @@ public final class LockedWatchPersi {
     switch command {
     case let .open(target) where target.kind == .aide:
       if let last, target == self.target { return WatchReply(ok: true, conversation: last) }
-      if let refusal = start(target) { return refusal }
+      if let refusal = await start(target) { return refusal }
       let chat = await link?.open()
       last = chat
       return WatchReply(ok: chat != nil, conversation: chat)
@@ -49,11 +50,16 @@ public final class LockedWatchPersi {
       // The machine adds its own short-answer note, and leaves it out for
       // "tell me more", so the watch's choice is already honoured there.
       if self.target != target || link == nil {
-        if let refusal = start(target) { return refusal }
+        if let refusal = await start(target) { return refusal }
         last = await link?.open()
       }
       guard let link else { return .refused(VoiceLockedPhone.renewNotice) }
-      return await link.say(text, utterance: id ?? UUID().uuidString)
+      let reply = await link.say(text, utterance: id ?? UUID().uuidString)
+      if let chat = reply.conversation { last = chat }
+      // A refused or switched-off login is let go now, and dropped when
+      // refused; the next attempt starts over instead of reusing it (1702 T-08).
+      if !reply.ok, link.problem == .needsUnlock || link.problem == .lockedOff { end() }
+      return reply
     case let .close(target) where target.kind == .aide && target == self.target:
       end()
       return WatchReply(ok: true)
@@ -63,14 +69,17 @@ public final class LockedWatchPersi {
   }
 
   /// Opens a link for `target`, or says what to do when it cannot.
-  private func start(_ target: WatchTarget) -> WatchReply? {
+  private func start(_ target: WatchTarget) async -> WatchReply? {
     end()
+    // Off on this iPhone: said at once, with no wait for anything to load.
     guard enabled() else { return .refused(VoiceLockedPhone.offNotice) }
-    guard let rpc = route() else { return .refused(VoiceLockedPhone.renewNotice) }
+    guard let rpc = await route() else { return .refused(VoiceLockedPhone.renewNotice) }
     let link = LockedPercyLink(rpc: rpc, surface: .watch, target: target)
-    link.onConversation = { [weak self] chat in
-      self?.last = chat
-      self?.onPush?(.conversation(chat))
+    link.onConversation = { [weak self, weak link] chat in
+      // A late answer from a link already let go is never shown.
+      guard let self, let link, self.link === link else { return }
+      self.last = chat
+      self.onPush?(.conversation(chat))
     }
     self.link = link
     self.target = target

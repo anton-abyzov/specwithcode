@@ -133,6 +133,20 @@ import SWCWire
     #expect(link.problem == nil, "Persi off is not a refused login")
   }
 
+  @Test func anAnswerStillWorkingAfterEveryLookEndsTheWait() async {
+    let rpc = AskReplyVoiceRpc()
+    rpc.replies = [.success(AskReplyVoiceRpc.answer("working", nil))]
+    let link = LockedPercyLink(rpc: rpc)
+    link.replyRounds = 3
+    var pictures: [WatchConversation] = []
+    link.onConversation = { pictures.append($0) }
+    _ = await link.say("Hi there", utterance: "voice-0123456789")
+    for _ in 0..<2_000 where pictures.isEmpty { await Task.yield() }
+    #expect(rpc.waits.count == 3)
+    #expect(pictures.last?.isRunning == false)
+    #expect(pictures.last?.problem == LockedPercyLink.stillWorking)
+  }
+
   @Test func utteranceIdsFitTheMachinesPattern() {
     #expect(LockedPercyLink.utteranceId("voice-0123456789") == "voice-0123456789")
     let odd = LockedPercyLink.utteranceId("a b")

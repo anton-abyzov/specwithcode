@@ -92,7 +92,11 @@ private final class WatchLiveRun {
     case .phoneIncompatible: "Update SpecWithCode on your iPhone and Watch."
     case .spendLimit: "Your Mac’s monthly voice budget is used up."
     case .sessionLimit: "The session reached its time limit."
-    case .needsUnlock, .lockedOff: "Unlock your iPhone and open SpecWithCode."
+    // Each says what to do; built-in Talk on Home still works (1702 T-08).
+    case .lockedDisabled: "Talk while locked is off on your iPhone. Unlock it, or turn it on in SpecWithCode’s voice settings."
+    case .lockedOff: "Locked-phone voice is off on Persi’s Mac. Unlock your iPhone, or turn it on in SpecWithCode on the Mac."
+    case .needsUnlock: "Locked voice needs renewing. Unlock your iPhone and open SpecWithCode once."
+    case .phoneSuspended: "Your iPhone paused live voice in the background. Start again to continue."
     case .unreachable: "Your iPhone answered. Persi’s Mac may be offline or out of date."
     case .unsupported: "Live audio is unavailable. Check your audio route and your Mac’s app version."
     }

@@ -55,7 +55,8 @@ public final class VoiceTalk {
 
   /// One voice turn with Persi. Returns the words heard.
   @discardableResult
-  public func talk(model: AppModel) async -> String {
+  public func talk(model: AppModel, surface: VoiceSurface = .phone) async -> String {
+    self.surface = surface
     // A second tap while the microphone is open ends the turn; during a
     // reply it speaks over it and starts a new one.
     if isRunning, phase == .listening || liveTurn != nil { stop(); return "" }
@@ -85,13 +86,19 @@ public final class VoiceTalk {
 
   public static let whatNeedsMe = "What needs me right now?"
 
+  /// Where the running turn came from: the Talk button (phone), Siri or
+  /// CarPlay. Sent to the computer as the turn's surface; it changes the
+  /// listening note and live instructions only, never what the turn may do.
+  public private(set) var surface: VoiceSurface = .phone
+
   /// Whether a turn should hold the engine's machine connections up. Not
   /// while locked: their logins are unreadable then, and a locked turn opens
   /// only its own voice-only connection (1702, review finding 2).
   public var holdsEngine: Bool { !isLocked() }
 
   /// Asks Persi fixed words, as "What needs me in SpecWithCode" does.
-  public func ask(_ words: String, model: AppModel) async {
+  public func ask(_ words: String, model: AppModel, surface: VoiceSurface = .phone) async {
+    self.surface = surface
     var voice = controller(for: model)
     let wasRunning = isRunning
     isRunning = true
@@ -165,7 +172,7 @@ public final class VoiceTalk {
       self.liveEnded(problem, model: model, locked: locked)
     }
     do {
-      _ = try await turn.start(LiveSessionRequest(turnId: UUID().uuidString.lowercased(), locale: Locale.current.identifier, surface: .phone))
+      _ = try await turn.start(LiveSessionRequest(turnId: UUID().uuidString.lowercased(), locale: Locale.current.identifier, surface: surface))
     } catch let reason as LiveUnavailable {
       return reason
     } catch {
@@ -283,14 +290,35 @@ public final class VoiceTalk {
   @ObservationIgnored public var loadWait: Duration = .seconds(10)
 
   private func waitForModel(_ model: AppModel, locked: Bool = false) async {
+    // Locked, only the voice login matters, and the full session's machines
+    // cannot finish loading: never wait for them (1702 T-08).
+    if locked { _ = await lockedRouteWhenReady(model); return }
     let clock = ContinuousClock()
     let deadline = clock.now.advanced(by: loadWait)
-    // Locked, only the voice login matters: once it can reach Persi's
-    // machine, nothing else the model loads is used (cold Siri start).
     while (model.isLoading || (model.aideEnabled && model.aide == nil && !model.allMachinesLoaded)), clock.now < deadline, !Task.isCancelled {
-      if locked, settings.worksWhenLocked, lockedRoute(model) != nil { return }
       try? await Task.sleep(for: .milliseconds(100))
     }
+  }
+
+  /// How long a locked request waits for Persi's machine to load from the
+  /// saved list on a cold start, before saying how to recover.
+  @ObservationIgnored public var lockedWait: Duration = .seconds(3)
+
+  /// The voice-only login's calls for a locked request: nil at once with
+  /// Talk while locked off, or once Persi's machine is known and has no saved
+  /// login; otherwise waits up to `lockedWait` for a cold start to load it.
+  /// Never opens or waits for the full session (1702 T-08).
+  public func lockedRouteWhenReady(_ model: AppModel) async -> (any VoiceRpc)? {
+    guard settings.worksWhenLocked else { return nil }
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: lockedWait)
+    while !Task.isCancelled {
+      if let rpc = lockedRoute(model) { return rpc }
+      // Persi's machine is known and still no route: no login to wait for.
+      if model.aide != nil || clock.now >= deadline { return nil }
+      try? await Task.sleep(for: .milliseconds(50))
+    }
+    return nil
   }
 
   private func controller(for model: AppModel) -> PercyVoiceController {
@@ -308,7 +336,7 @@ public final class VoiceTalk {
   private func lockedController(_ model: AppModel, rpc: any VoiceRpc) -> PercyVoiceController {
     lockedVoice?.controller.end()
     self.model = model
-    let link = LockedPercyLink(rpc: rpc)
+    let link = LockedPercyLink(rpc: rpc, surface: surface)
     let voice = makeController(model, link: link, hints: { HeardText.hints })
     lockedVoice = (voice, link)
     return voice

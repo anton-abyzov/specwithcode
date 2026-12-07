@@ -80,14 +80,21 @@ public final class LockedPercyLink: PercyVoiceLink {
           return
         }
       }
+      // Still working after every look: end the wait with a picture that
+      // says so, never leaving the watch on Thinking (1702 T-08).
+      guard !Task.isCancelled else { return }
+      self.onConversation?(self.picture(running: false, problem: Self.stillWorking))
     }
   }
 
-  private func picture(running: Bool, replyId: String? = nil, reply: String? = nil) -> WatchConversation {
+  /// Said when the answer did not come within the link's looks.
+  public static let stillWorking = "No answer yet. Persi is still working; ask again in a moment or check your phone."
+
+  private func picture(running: Bool, replyId: String? = nil, reply: String? = nil, problem: String? = nil) -> WatchConversation {
     // Numbered as `WatchBridge` numbers them, so a watch that saw the full
     // session's pictures before the iPhone locked never takes these for old.
     revision = max(revision + 1, Int(Date().timeIntervalSince1970 * 1000))
-    var chat = WatchConversation(target: target, title: "Persi", isLoaded: true, isRunning: running, replyId: replyId, reply: reply)
+    var chat = WatchConversation(target: target, title: "Persi", isLoaded: true, isRunning: running, replyId: replyId, reply: reply, problem: problem)
     chat.revision = revision
     return chat
   }

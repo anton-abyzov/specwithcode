@@ -35,7 +35,7 @@ final class WatchLink: NSObject {
     let locked = LockedWatchPersi(
       isLocked: { talk.isLocked() },
       enabled: { talk.settings.worksWhenLocked },
-      route: { talk.lockedRoute(model) },
+      route: { await talk.lockedRouteWhenReady(model) },
       released: { talk.lockedEnded(model, $0) }
     )
     locked.onPush = { [weak self] in self?.push($0) }
@@ -77,12 +77,16 @@ final class WatchLink: NSObject {
   private func keepEngineUpInBackground() {
     guard UIApplication.shared.applicationState == .background else { return }
     if backgroundTask == .invalid {
+      // iOS takes the time back when it ends: a live session says so to the
+      // watch, which can start again; the time is never extended (1702 T-08).
       backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "watch") { [weak self] in
-        MainActor.assumeIsolated { self?.live?.end(); self?.endBackgroundWindow() }
+        MainActor.assumeIsolated { self?.live?.suspend(); self?.endBackgroundWindow() }
       }
       // No background time granted: leave the engine as the scene left it.
       guard backgroundTask != .invalid else { return }
-      EngineHolds.shared.hold("watch")
+      // Locked, the full session's logins are unreadable: its machines stay
+      // parked; locked requests open only the voice-only connection.
+      if !VoiceTalk.shared.isLocked() { EngineHolds.shared.hold("watch") }
     }
     windDown?.cancel()
     windDown = Task { [weak self] in
@@ -96,6 +100,7 @@ final class WatchLink: NSObject {
     windDown?.cancel()
     windDown = nil
     guard backgroundTask != .invalid else { return }
+    // A no-op when the window opened locked and took no hold.
     EngineHolds.shared.release("watch")
     UIApplication.shared.endBackgroundTask(backgroundTask)
     backgroundTask = .invalid

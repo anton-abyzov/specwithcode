@@ -17,7 +17,7 @@ struct AskPercyIntent: AudioRecordingIntent {
   @MainActor
   func perform() async throws -> some IntentResult {
     guard let model = AppLaunch.model else { throw VoiceIntentError.notReady }
-    await VoiceTalk.shared.talk(model: model)
+    await VoiceTalk.shared.talk(model: model, surface: .siri)
     await VoiceTalk.shared.waitUntilDone()
     return .result()
   }
@@ -35,7 +35,7 @@ struct WhatNeedsMeIntent: AudioRecordingIntent {
   @MainActor
   func perform() async throws -> some IntentResult {
     guard let model = AppLaunch.model else { throw VoiceIntentError.notReady }
-    await VoiceTalk.shared.ask(VoiceTalk.whatNeedsMe, model: model)
+    await VoiceTalk.shared.ask(VoiceTalk.whatNeedsMe, model: model, surface: .siri)
     await VoiceTalk.shared.waitUntilDone()
     return .result()
   }
@@ -59,7 +59,7 @@ struct AskPersiQuestionIntent: AudioRecordingIntent {
     guard let model = AppLaunch.model else { throw VoiceIntentError.notReady }
     let words = question.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !words.isEmpty else { throw $question.needsValueError("What would you like to ask Persi?") }
-    await VoiceTalk.shared.ask(HeardText.corrected(words), model: model)
+    await VoiceTalk.shared.ask(HeardText.corrected(words), model: model, surface: .siri)
     await VoiceTalk.shared.waitUntilDone()
     return .result()
   }

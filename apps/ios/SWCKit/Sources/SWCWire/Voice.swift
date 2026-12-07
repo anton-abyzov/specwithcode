@@ -35,6 +35,11 @@ public enum LiveUnavailable: String, Error, Codable, Hashable, Sendable {
   case lockedOff
   /// The phone is locked and has no voice login to use.
   case needsUnlock
+  /// The phone is locked and Talk while locked is off on it (1702 T-08).
+  case lockedDisabled
+  /// iOS ended the iPhone's background time during a Watch live session; a
+  /// new one may start at once (1702 T-08).
+  case phoneSuspended
 
   /// The `ended` reason as a cause; nil is a normal end. Tolerates both the
   /// camel-case and the dashed spellings of the limit reasons.

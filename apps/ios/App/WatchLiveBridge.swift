@@ -17,7 +17,7 @@ final class WatchLiveBridge {
       isLocked: { talk.isLocked() },
       full: { model.aideEnabled ? talk.liveRoute(model) : nil },
       lockedEnabled: { talk.settings.worksWhenLocked },
-      locked: { model.aideEnabled ? talk.lockedRoute(model) : nil },
+      lockedReady: { await talk.lockedRouteWhenReady(model) },
       lockedEnded: { talk.lockedEnded(model, $0) }
     ))
   }
@@ -25,5 +25,8 @@ final class WatchLiveBridge {
   func handle(_ packet: WatchLivePacket) async -> WatchLiveAnswer { await relay.handle(packet) }
 
   func end() { relay.end() }
+
+  /// iOS ended background time: end the session and tell the watch.
+  func suspend() { relay.suspend() }
 }
 #endif
