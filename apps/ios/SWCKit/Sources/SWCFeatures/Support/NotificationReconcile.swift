@@ -3,9 +3,9 @@ import SWCSync
 
 /// What to clear from Notification Center and what the app badge should read,
 /// from the threads the app has loaded. A machine is trusted only once its
-/// thread list finished catching up after `since` (when the app last went to
-/// the background): until then the list may predate requests that came in
-/// while the app was away. A trusted machine's listed threads that do not need the
+/// thread list finished catching up after `since` (when the app last came
+/// back from the background): until then the list may predate requests that
+/// came in while the app was away. A trusted machine's listed threads that do not need the
 /// person lose their notifications. The badge is the Needs-you count the
 /// Threads list shows, set only when every paired machine is trusted;
 /// otherwise the relay's count stays.

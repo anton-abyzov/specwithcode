@@ -8,12 +8,14 @@ struct SpecWithCodeApp: App {
   @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
   @State private var model: AppModel
   @Environment(\.scenePhase) private var scenePhase
-  /// When the app last went to the background (or launched). Notifications
-  /// are judged only on thread lists that caught up after it: earlier ones
-  /// may predate requests that came in while the app was away. A trip to
-  /// Control Center keeps the app inactive, not in the background, so its live
-  /// lists stay trusted.
-  @State private var awaySince = Date()
+  /// When the app last came back to the front from the background (or
+  /// launched). Notifications are judged only on thread lists that caught up
+  /// after it: a list from before, even one that caught up while the app was
+  /// in the background, may predate requests that came in since. A trip to
+  /// Control Center keeps the app inactive, not in the background, so it
+  /// moves nothing and live lists stay trusted.
+  @State private var backSince = Date()
+  @State private var wasInBackground = false
 
   init() {
     // The device name is read at each pairing, so a rename needs no relaunch.
@@ -32,11 +34,15 @@ struct SpecWithCodeApp: App {
       RootView(model: model)
         .onOpenURL { AppBootstrap.handle(url: $0, model: model) }
         .task(id: NotificationReconcileKey(active: scenePhase == .active, loading: model.isLoading, unloaded: model.unloadedShells, caughtUp: model.machines.map(\.caughtUpAt))) {
-          if scenePhase == .active, !model.isLoading { await AppBootstrap.reconcileNotifications(model: model, since: awaySince) }
+          if scenePhase == .active, !model.isLoading { await AppBootstrap.reconcileNotifications(model: model, since: backSince) }
         }
     }
     .onChange(of: scenePhase) { _, phase in
-      if phase == .background { awaySince = Date() }
+      if phase == .background { wasInBackground = true }
+      if phase == .active, wasInBackground {
+        wasInBackground = false
+        backSince = Date()
+      }
       EngineHolds.shared.scene(phase)
     }
   }
