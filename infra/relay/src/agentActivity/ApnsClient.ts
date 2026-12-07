@@ -46,8 +46,9 @@ interface ApnsLiveActivityRequest {
 interface ApnsPushNotificationRequest {
   readonly token: string;
   readonly priority: "10";
-  // Sent as apns-collapse-id. Null for grouped alerts that name no thread.
-  readonly collapseId: string | null;
+  // Sent as apns-collapse-id. Absent or null for grouped alerts and relay
+  // notices that name no thread.
+  readonly collapseId?: string | null;
   readonly payload: unknown;
 }
 
@@ -340,9 +341,7 @@ export const make = Effect.gen(function* () {
           "apns-priority": input.request.priority,
           "apns-push-type": "alert",
           "apns-topic": input.credentials.bundleId,
-          ...(input.request.collapseId === null
-            ? {}
-            : { "apns-collapse-id": input.request.collapseId }),
+          ...(input.request.collapseId ? { "apns-collapse-id": input.request.collapseId } : {}),
         }),
         HttpClientRequest.bodyJson(input.request.payload),
         Effect.flatMap(httpClient.execute),
