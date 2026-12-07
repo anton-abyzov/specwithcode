@@ -6,6 +6,7 @@ import {
   PROJECT_CREDENTIALS_RPC_METHODS,
   DOCUMENT_SESSION_RPC_METHODS,
   PROJECT_SYNC_RPC_METHODS,
+  VOICE_RPC_METHODS,
   WS_METHODS,
   type WsRpcGroup,
 } from "@specweave-studio/contracts";
@@ -287,6 +288,16 @@ const RPC_AGGREGATES = {
   [WS_METHODS.statusPageSnapshot]: "statusPage",
   [WS_METHODS.statusPageRefresh]: "statusPage",
   [WS_METHODS.voiceSynthesize]: "voice",
+  [VOICE_RPC_METHODS.ask]: "voice",
+  [VOICE_RPC_METHODS.reply]: "voice",
+  [VOICE_RPC_METHODS.liveStart]: "voice",
+  [VOICE_RPC_METHODS.liveStream]: "voice",
+  [VOICE_RPC_METHODS.liveSend]: "voice",
+  [VOICE_RPC_METHODS.liveEnd]: "voice",
+  [VOICE_RPC_METHODS.status]: "voice",
+  [VOICE_RPC_METHODS.setLiveKey]: "voice",
+  [VOICE_RPC_METHODS.clearLiveKey]: "voice",
+  [VOICE_RPC_METHODS.updatePreferences]: "voice",
   [WS_METHODS.telegramChannelStatus]: "telegramChannel",
   [WS_METHODS.telegramChannelConfigure]: "telegramChannel",
   [WS_METHODS.telegramChannelUnpair]: "telegramChannel",
@@ -511,6 +522,8 @@ const RPC_METHODS_WITH_TRACING_DISABLED: ReadonlySet<string> = new Set([
   WS_METHODS.serverGetProcessDiagnostics,
   WS_METHODS.serverGetProcessResourceHistory,
   WS_METHODS.serverSignalProcess,
+  // Live voice audio (1690): about ten calls a second, each a few frames.
+  VOICE_RPC_METHODS.liveSend,
 ]);
 
 /**

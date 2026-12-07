@@ -15,6 +15,7 @@ import * as StorageCleanupRpc from "./storageCleanupRpc.ts";
 import * as CloudEnvironments from "./cloudEnvironments/CloudEnvironments.ts";
 import * as CloudEnvironmentsRpc from "./cloudEnvironments/rpc.ts";
 import * as CloudEnvironmentsBroker from "./cloudEnvironments/brokerRoute.ts";
+import * as VoiceLive from "./voice/live/layer.ts";
 import * as StorageMaintenance from "./persistence/StorageMaintenance.ts";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchReactor.ts";
@@ -938,8 +939,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.effectDiscard(
     TemporaryProjects.make.pipe(Effect.flatMap((sweeper) => sweeper.start())),
   ).pipe(Layer.provide(Layer.merge(ProjectionStoreV2.layer, AuthSessions.layer))),
-  // Settings > Storage's plan and "Clean up now" read the same cleanup service the
-  // sweeps run on, so a button press never starts a second, parallel sweeper.
+  // Settings > Storage uses the sweeps' own cleanup service: never a second sweeper.
   StorageCleanupRpc.layerRpcHandlers.pipe(
     Layer.provideMerge(StorageCleanup.layerStart),
     Layer.provide(ProjectionStoreV2.layer),
@@ -1000,13 +1000,13 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* service.start();
     }),
   ).pipe(Layer.provideMerge(TelegramChannel.layer), Layer.provide(TelegramBotApi.layer)),
+  VoiceLive.layer, // Voice for Persi from the phone, CarPlay and Siri (1690).
   // Status page checks: public provider feeds and this host's services, in the background.
   StatusMonitor.layerStart.pipe(
     Layer.provideMerge(StatusMonitor.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
   ),
-  // Read-only Gmail, Calendar and Drive for the projects the person turns them on for.
-  // Gives this machine's assistant its daily briefing once it may read mail or calendar,
-  // and cleans up declined/dismissed or expired Gmail send-approval snapshots promptly.
+  // Read-only Gmail, Calendar and Drive for the projects the person turns them on for; the
+  // assistant's daily briefing; prompt cleanup of stale Gmail send-approval snapshots.
   Layer.effectDiscard(
     Effect.all(
       [

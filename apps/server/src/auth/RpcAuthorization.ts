@@ -34,6 +34,8 @@ import {
   EnvironmentAuthorizationError,
   rpcAllowedByVoiceScope,
   RpcScopeAuthorization,
+  VOICE_RPC_METHODS,
+  VOICE_RPC_SCOPES,
   WS_METHODS,
   WsRpcGroup,
 } from "@specweave-studio/contracts";
@@ -51,6 +53,8 @@ type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
  */
 export const RPC_REQUIRED_SCOPES = {
   ...CLIENT_GUARDED_RPC_SCOPES,
+  // Voice for Persi (1690); a voice:converse session is allowed its five calls separately.
+  ...VOICE_RPC_SCOPES,
   // Hosting computer use answers agents' desktop actions on this machine.
   [WS_METHODS.computerUseHost]: AuthTerminalOperateScope,
   [WS_METHODS.computerUseRespond]: AuthTerminalOperateScope,
@@ -448,6 +452,21 @@ export const SIGN_IN_VIEW_RPC_METHODS: ReadonlyArray<string> = [
   WS_METHODS.browserSignInEnd,
 ];
 
+/**
+ * Voice for Persi (1690): talking to this machine's Persi and its voice key
+ * and limits. Another machine's coordinator key never speaks for the owner
+ * here, and never spends the owner's OpenAI key.
+ */
+const VOICE_OWNER_RPC_METHODS: ReadonlyArray<string> = [
+  VOICE_RPC_METHODS.ask,
+  VOICE_RPC_METHODS.liveStart,
+  VOICE_RPC_METHODS.liveStream,
+  VOICE_RPC_METHODS.liveSend,
+  VOICE_RPC_METHODS.setLiveKey,
+  VOICE_RPC_METHODS.clearLiveKey,
+  VOICE_RPC_METHODS.updatePreferences,
+];
+
 const OWNER_ONLY_RPC_METHODS: ReadonlySet<string> = new Set([
   WS_METHODS.awayDecideAccess,
   // Away moves this machine's threads, routines and coordinator to another
@@ -474,6 +493,7 @@ const OWNER_ONLY_RPC_METHODS: ReadonlySet<string> = new Set([
   ...SIGN_IN_VIEW_RPC_METHODS,
   ...PERSONAL_DATA_RPC_METHODS,
   ...TEAM_USAGE_OWNER_RPC_METHODS,
+  ...VOICE_OWNER_RPC_METHODS,
 ]);
 
 const ownerOnlyRpcMessage = (method: string) =>
@@ -493,7 +513,9 @@ const ownerOnlyRpcMessage = (method: string) =>
                 ? "Only a person on this machine can change what it shares with a team."
                 : PERSONAL_DATA_RPC_METHODS.includes(method)
                   ? "Only this machine's owner can see or change personal data access here."
-                  : "Only this machine's owner can start, stop or change Away here.";
+                  : VOICE_OWNER_RPC_METHODS.includes(method)
+                    ? "Only this machine's owner can talk to its Persi by voice or change its voice settings."
+                    : "Only this machine's owner can start, stop or change Away here.";
 
 export const refusesOwnerOnlyRpc = (method: string, principal: AuthPrincipal | undefined) =>
   principal?.kind === "coordinator" && OWNER_ONLY_RPC_METHODS.has(method);
@@ -586,9 +608,13 @@ export const VOICE_PHONE_NOT_APPROVED_MESSAGE =
  * (1690): a removed phone's voice login is refused on its next call, even if
  * its session row outlived the removal.
  */
-const voiceOnlyCall = <A, E, R>(effect: Effect.Effect<A, E, R>, deviceKey: string | undefined) =>
+const voiceOnlyCall = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  deviceKey: string | undefined,
+  deviceTrust: ConnectDeviceTrust.ConnectDeviceTrustShape | undefined,
+) =>
   Effect.gen(function* () {
-    const trust = yield* ConnectDeviceTrust.ConnectDeviceTrust;
+    const trust = deviceTrust ?? (yield* ConnectDeviceTrust.ConnectDeviceTrust);
     if (deviceKey === undefined || !(yield* trust.isApproved(deviceKey))) {
       return yield* new EnvironmentAuthorizationError({
         message: VOICE_PHONE_NOT_APPROVED_MESSAGE,
@@ -604,6 +630,11 @@ export const layer = (
   principal?: AuthPrincipal | undefined,
   /** The approved device behind this connection (1327); what its calls mint is bound to it. */
   deviceKey?: string | undefined,
+  /**
+   * This machine's device list, for the voice-only check (1690). The socket
+   * passes the one it was built with; without it the context's is read.
+   */
+  deviceTrust?: ConnectDeviceTrust.ConnectDeviceTrustShape,
 ) =>
   Layer.succeed(RpcScopeAuthorization)((call, { rpc, payload }) => {
     const effect =
@@ -631,7 +662,11 @@ export const layer = (
       // A voice-only session: its handlers apply the locked-phone switch.
       return scopes.includes(AuthOrchestrationReadScope)
         ? effect
-        : voiceOnlyCall(effect.pipe(Effect.provideService(VoiceOnlyCaller, true)), deviceKey);
+        : voiceOnlyCall(
+            effect.pipe(Effect.provideService(VoiceOnlyCaller, true)),
+            deviceKey,
+            deviceTrust,
+          );
     }
     if (voice === "refuse") return Effect.fail(rpcAuthorizationError(AuthOrchestrationReadScope));
     const requiredScopes = requiredScopesForRpcCall(rpc._tag, payload);
