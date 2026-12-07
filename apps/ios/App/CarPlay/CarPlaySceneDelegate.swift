@@ -48,7 +48,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
   private func talk() {
     guard let model = model() else { return }
     let talk = voiceTalk
-    Task { await talk.talk(model: model) }
+    Task { await talk.talk(model: model, surface: .carplay) }
   }
 
   /// Re-plans on every change of the voice turn or Persi's availability.

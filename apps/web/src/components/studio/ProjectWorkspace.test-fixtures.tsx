@@ -12,6 +12,8 @@ import { afterEach, beforeEach, expect, vi } from "vite-plus/test";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 vi.mock("../../state/queries", () => ({
   useTurnItemDetail: () => ({ data: undefined, isPending: false, error: null }),
+  // The threads pane's find asks for message matches; these tests list titles only.
+  useThreadSearch: () => ({ matches: [], query: "", isPending: false }),
 }));
 
 // Keep exported fixture mock signatures portable in composite TypeScript declarations.

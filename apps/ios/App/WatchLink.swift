@@ -1,6 +1,7 @@
 // Compiled only into the build that carries the watch app (project-watch.yml).
 #if SWC_WATCH
 import Foundation
+import SWCFeatures
 import SWCSync
 import SWCVoice
 import SWCWatchCore
@@ -14,6 +15,8 @@ final class WatchLink: NSObject {
   static let shared = WatchLink()
 
   private var live: WatchLiveBridge?
+  /// Persi's chat while this iPhone is locked, over the voice-only login (1702 AC-07).
+  private var locked: LockedWatchPersi?
   private var bridge: WatchBridge?
   private var engine: (any AppEngine)?
   private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
@@ -31,10 +34,22 @@ final class WatchLink: NSObject {
     bridge.voices = { VoiceSettings.shared.watchVoices }
     bridge.chooseVoice = { VoiceSettings.shared.liveVoiceId = $0 }
     bridge.refreshVoices = { [weak model] in
+      // The voice list comes over the full session, so never while locked:
+      // the watch keeps the last list and the chosen voice (1702 T-08).
+      guard !VoiceTalk.shared.isLocked() else { return }
       guard let model, let seat = model.aide, let engine = model.engine as? LiveEngine else { return }
       await VoiceSettings.shared.refresh(from: RpcVoiceStatusSource(rpc: engine.voiceRpc(seat.ref.environmentId)))
     }
     self.live = WatchLiveBridge(model: model)
+    let talk = VoiceTalk.shared
+    let locked = LockedWatchPersi(
+      isLocked: { talk.isLocked() },
+      enabled: { talk.settings.worksWhenLocked },
+      route: { await talk.lockedRouteWhenReady(model) },
+      released: { talk.lockedEnded(model, $0) }
+    )
+    locked.onPush = { [weak self] in self?.push($0) }
+    self.locked = locked
     self.bridge = bridge
     engine = model.engine
     bridge.start()
@@ -61,6 +76,8 @@ final class WatchLink: NSObject {
       return WatchCoding.encode(WatchReply.refused("Update SpecWithCode on your iPhone."))
     }
     keepEngineUpInBackground()
+    // Locked in a pocket: Persi answers over the voice-only login; the rest waits for an unlock.
+    if let locked, let reply = await locked.handle(command) { return WatchCoding.encode(reply) }
     return WatchCoding.encode(await bridge.handle(command))
   }
 
@@ -70,12 +87,16 @@ final class WatchLink: NSObject {
   private func keepEngineUpInBackground() {
     guard UIApplication.shared.applicationState == .background else { return }
     if backgroundTask == .invalid {
+      // iOS takes the time back when it ends: a live session says so to the
+      // watch, which can start again; the time is never extended (1702 T-08).
       backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "watch") { [weak self] in
-        MainActor.assumeIsolated { self?.live?.end(); self?.endBackgroundWindow() }
+        MainActor.assumeIsolated { self?.live?.suspend(); self?.endBackgroundWindow() }
       }
       // No background time granted: leave the engine as the scene left it.
       guard backgroundTask != .invalid else { return }
-      EngineHolds.shared.hold("watch")
+      // Locked, the full session's logins are unreadable: its machines stay
+      // parked; locked requests open only the voice-only connection.
+      if !VoiceTalk.shared.isLocked() { EngineHolds.shared.hold("watch") }
     }
     windDown?.cancel()
     windDown = Task { [weak self] in
@@ -89,6 +110,7 @@ final class WatchLink: NSObject {
     windDown?.cancel()
     windDown = nil
     guard backgroundTask != .invalid else { return }
+    // A no-op when the window opened locked and took no hold.
     EngineHolds.shared.release("watch")
     UIApplication.shared.endBackgroundTask(backgroundTask)
     backgroundTask = .invalid

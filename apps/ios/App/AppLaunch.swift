@@ -19,6 +19,11 @@ enum AppLaunch {
     VoiceTurnActivity.install()
     let engine = model.engine
     EngineHolds.shared.setActive = { engine.setActive($0) }
+    // Started locked (Siri or the watch, with no window): the full session's
+    // logins are unreadable, so its machines stay parked until the app comes
+    // to the front or a hold asks while unlocked. The engine loads its saved
+    // machines before any socket would open (1702 T-08).
+    if VoiceTalk.shared.isLocked() { EngineHolds.shared.park() }
     #if SWC_WATCH
     WatchLink.shared.start(model: model)
     #endif

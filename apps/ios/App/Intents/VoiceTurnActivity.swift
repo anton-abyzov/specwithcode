@@ -18,7 +18,9 @@ enum VoiceTurnActivity {
   }
 
   private static func began() {
-    EngineHolds.shared.hold("voice")
+    // Locked, the full session's logins are unreadable: waking its machine
+    // connections only stalls them. The turn opens its own voice-only one.
+    if VoiceTalk.shared.holdsEngine { EngineHolds.shared.hold("voice") }
     guard activity == nil, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
     let state = VoiceTurnAttributes.ContentState(phase: SessionPhase.listening.label, listening: true)
     activity = try? Activity.request(attributes: VoiceTurnAttributes(title: "Persi"), content: .init(state: state, staleDate: nil))
@@ -33,6 +35,7 @@ enum VoiceTurnActivity {
   }
 
   private static func ended() {
+    // A no-op when the turn began locked and took no hold.
     EngineHolds.shared.release("voice")
     guard let current = activity else { return }
     self.activity = nil

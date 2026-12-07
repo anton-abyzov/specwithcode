@@ -216,6 +216,12 @@ vi.mock("../../state/environments", () => ({
   useEnvironmentIds: () => mockedEnvironmentIds(),
   useUnreachableEnvironmentIds: () => NO_UNREACHABLE_ENVIRONMENTS,
 }));
+// Finder dictation needs the desktop speech bridge; these tests cover the list itself.
+vi.mock("../FinderDictation", () => ({
+  useFinderDictation: () => ({ available: false, phase: "idle", cancel: () => undefined }),
+  FinderDictationButton: () => null,
+  FinderDictationStatus: () => null,
+}));
 vi.mock("../../state/session", () => ({
   useEnvironmentsWithScope: () => new Set(["host-local", "host-worker"]),
   // Increment progress needs file access; these sessions show their todo lists only.
@@ -884,6 +890,78 @@ describe("deliberate native session entry", () => {
     expect(container.querySelectorAll(".studio-session-item")).toHaveLength(1);
     expect(container.querySelector(".studio-session-item")?.textContent).toContain("Fix login");
   });
+  it.each(["Persi", "Percy"])(
+    "finds an assistant chat by its displayed or saved name %s",
+    async (name) => {
+      const projects = state.projects;
+      state.projects = projects.map((project) =>
+        project.id === "project-worker" ? { ...project, title: "Percy" } : project,
+      );
+      state.workerPersonal = true;
+      state.shells = [
+        shell("reminders", { title: "Morning reminders" }),
+        shell("other", {
+          title: "Release notes",
+          environmentId: "host-local",
+          projectId: "project-local",
+        } as Partial<EnvironmentThreadShell>),
+      ];
+      try {
+        await render();
+        const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+        await act(async () => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+            input,
+            name,
+          );
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        const rows = container.querySelectorAll(".studio-session-item");
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.textContent).toContain("Morning reminders");
+      } finally {
+        state.projects = projects;
+      }
+    },
+  );
+
+  it("filters recent chats by a date alone, typed or dictated, keeping exact titles first (T-12)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 7, 12)); // Monday, so yesterday was last week.
+    const daysAgo = (days: number) => {
+      const at = new Date();
+      at.setDate(at.getDate() - days);
+      at.setHours(12, 0, 0, 0);
+      return at.toISOString();
+    };
+    state.shells = [
+      shell("yday", { title: "Release checklist", createdAt: daysAgo(1), updatedAt: daysAgo(1) }),
+      shell("old", { title: "Pricing page", createdAt: daysAgo(30), updatedAt: daysAgo(30) }),
+      shell("named", { title: "Yesterday notes", createdAt: daysAgo(40), updatedAt: daysAgo(40) }),
+    ];
+    await render();
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const type = async (value: string) => {
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+        setter.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      return [...container.querySelectorAll(".studio-session-item")].map((row) =>
+        row.textContent?.includes("Release checklist")
+          ? "yday"
+          : row.textContent?.includes("Yesterday notes")
+            ? "named"
+            : "other",
+      );
+    };
+    // An exact title match stays the typed result.
+    expect(await type("yesterday")).toEqual(["named"]);
+    // Dictation writes "Last week." with a capital and a full stop: the chats active then.
+    expect(await type("Last week.")).toEqual(["yday"]);
+    expect(await type("the thread where we")).toEqual([]);
+  });
+
   it("groups Needs you by what each chat needs, the most blocking first", async () => {
     state.shells = [
       shell("plan", { hasActionableProposedPlan: true, updatedAt: "2026-10-07T17:59:00Z" }),

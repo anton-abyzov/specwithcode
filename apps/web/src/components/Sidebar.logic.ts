@@ -9,6 +9,7 @@ import {
 } from "@specweave-studio/client-runtime/state/runtime";
 import { defaultAnimateLayoutChanges, type AnimateLayoutChanges } from "@dnd-kit/sortable";
 import { threadSearchMatchKey } from "@specweave-studio/client-runtime/state/thread-search";
+import { type FinderContentMatch, finderThreadKey, rankThreadsByMeaning } from "./finderSearch";
 import type { ContextMenuItem, EnvironmentId, ThreadId } from "@specweave-studio/contracts";
 import type {
   SidebarProjectSortOrder,
@@ -579,9 +580,7 @@ export function buildMultiSelectThreadContextMenuItems(input: {
 export function isSidebarSubagentThread(
   thread: Pick<SidebarThreadSummary, "lineage"> & Partial<Pick<SidebarThreadSummary, "source">>,
 ): boolean {
-  return (
-    thread.lineage.relationshipToParent === "subagent" || thread.source?.purpose === "advisor"
-  );
+  return thread.lineage.relationshipToParent === "subagent" || thread.source?.purpose === "advisor";
 }
 
 export function filterSidebarV2VisibleThreads<
@@ -1116,11 +1115,15 @@ export function searchSidebarThreads<
     readonly environmentId: EnvironmentId;
     readonly id: ThreadId;
     readonly title: string;
+    readonly createdAt?: string | undefined;
+    readonly updatedAt?: string | undefined;
+    readonly latestUserMessageAt?: string | null | undefined;
   } & Parameters<typeof threadPullRequestSearchTerms>[0],
 >(
   threads: readonly T[],
   query: string,
   contentMatchKeys: ReadonlySet<string> = EMPTY_CONTENT_MATCH_KEYS,
+  meaning?: { readonly now?: Date; readonly contentMatches: ReadonlyArray<FinderContentMatch> },
 ): T[] {
   const normalizedQuery = query.trim().toLowerCase();
   if (normalizedQuery.length === 0) return [];
@@ -1132,6 +1135,8 @@ export function searchSidebarThreads<
     );
     if (matchesTitle) {
       titleMatches.push(thread);
+    } else if (meaning) {
+      continue;
     } else if (
       contentMatchKeys.size > 0 &&
       contentMatchKeys.has(
@@ -1140,6 +1145,17 @@ export function searchSidebarThreads<
     ) {
       contentMatches.push(thread);
     }
+  }
+  if (meaning) {
+    // Exact title matches first, then meaning matches in finderSearch's order
+    // (server-ranked content matches keep the server's order).
+    const exact = new Set(
+      titleMatches.map((thread) => finderThreadKey(thread.environmentId, thread.id)),
+    );
+    return [
+      ...titleMatches,
+      ...rankThreadsByMeaning({ threads, query, ...meaning, exclude: exact }),
+    ];
   }
   return [...titleMatches, ...contentMatches];
 }

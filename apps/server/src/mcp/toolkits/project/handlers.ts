@@ -64,7 +64,6 @@ import {
 import {
   assertAssistantMayRead,
   assertAssistantMayReadId,
-  assistantMayReach,
   NARROW_CONVERSATION_PROVIDER_MESSAGE,
   NARROW_CONVERSATION_ROUTING_MESSAGE,
   refuseAssistantChangingOtherProject,
@@ -85,6 +84,7 @@ import {
   assertAccountInGrant,
   assertProjectInGrant,
   assertProjectReadable,
+  callerListedProjects,
   recordLaunchOrigin,
   refuseRevoked,
   workGrantOf,
@@ -1243,20 +1243,10 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       const context = yield* readCaller();
       const work = yield* workGrantOf(context);
       // The assistant is not a project: only its own threads see it, as themselves. A
-      // project's threads and a caller with no project never list it.
-      const ownProjectId = context.caller?.projectId;
-      // A project switched off for the assistant is not listed to its threads (1687).
-      const assistantCaller = snapshot.projects.some(
-        (project) => project.id === ownProjectId && isPersonalAssistantProject(project),
-      );
-      const rows = snapshot.projects.filter(
-        (project) =>
-          project.deletedAt === null &&
-          (!isPersonalAssistantProject(project) || project.id === ownProjectId) &&
-          (!assistantCaller || project.id === ownProjectId || assistantMayReach(project)) &&
-          (work === undefined ||
-            projectInGrant(work.grant.projects, work.grant.coordinatorEnvironmentId, project)),
-      );
+      // project's threads and a caller with no project never list it. A project switched
+      // off for the assistant is not listed to its threads (1687). studio_thread_search
+      // reads the same list.
+      const rows = callerListedProjects(snapshot.projects, context.caller?.projectId, work);
       const start = input.cursor ?? 0,
         end = start + (input.limit ?? 20);
       const page = rows.slice(start, end);

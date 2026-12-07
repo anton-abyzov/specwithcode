@@ -10,6 +10,7 @@
  * found again after a server restart without any memory here.
  */
 import {
+  VOICE_REPLY_MAX_CHARACTERS,
   CommandId,
   MessageId,
   type OrchestrationV2Run,
@@ -54,9 +55,38 @@ const SURFACE_NAME: Record<VoiceSurface, string> = {
   watch: "Apple Watch",
 };
 
-/** Mirrors the Watch's note (`SWCWatchCore/VoiceText.swift`), so answers are short to hear. */
-const listeningNote = (surface: VoiceSurface) =>
-  `(Sent by voice from ${SURFACE_NAME[surface]}. Answer in two or three short sentences that work read aloud.)`;
+/**
+ * Mirrors the Watch's note (`SWCWatchCore/VoiceText.swift`): answers are short
+ * to hear, detail comes on request, and a find request names one match or asks
+ * one question (1702 AC-06, AC-07).
+ */
+export const listeningNote = (surface: VoiceSurface) =>
+  `(Sent by voice from ${SURFACE_NAME[surface]}. Answer first in two or three short sentences that work read aloud; give detail only when asked. To find a thread or project, search for it, then name the best match or ask one clarifying question.)`;
+
+/**
+ * Words that ask for the full answer: such a message goes without the
+ * listening note, so the detail is not cut short again (1702 AC-07). The same
+ * phrases as `SpokenText.detailPhrases` in `SWCWatchCore/VoiceText.swift`.
+ */
+const DETAIL_PHRASES = [
+  "tell me more",
+  "more detail",
+  "in detail",
+  "full answer",
+  "whole answer",
+  "explain",
+  "elaborate",
+  "подробнее",
+  "подробно",
+  "расскажи больше",
+  "объясни",
+  "полный ответ",
+];
+
+export const asksForDetail = (text: string): boolean => {
+  const lowered = text.toLowerCase();
+  return DETAIL_PHRASES.some((phrase) => lowered.includes(phrase));
+};
 
 const commandIdOf = (key: string) => CommandId.make(`voice:${key}`);
 const messageIdOf = (key: string) => MessageId.make(`voice-message:${key}`);
@@ -106,7 +136,9 @@ export const sendToPercy = (
         threadId: target.threadId,
         commandId: commandIdOf(input.key),
         messageId: messageIdOf(input.key),
-        text: `${input.text}\n\n${listeningNote(input.surface)}`,
+        text: asksForDetail(input.text)
+          ? input.text
+          : `${input.text}\n\n${listeningNote(input.surface)}`,
         attachments: [],
         // Voice never interrupts work in progress.
         mode: "queue",
@@ -130,8 +162,15 @@ export const sendToPercy = (
     };
   });
 
-const spokenOf = (text: string): { readonly spoken: string; readonly more: boolean } => {
-  const spoken = speakableText(text, undefined, ON_YOUR_PHONE);
+const spokenOf = (
+  text: string,
+  question: string,
+): { readonly spoken: string; readonly more: boolean } => {
+  // Leave room for the ellipsis, separating space and omission notice.
+  const limit = asksForDetail(question)
+    ? VOICE_REPLY_MAX_CHARACTERS - ON_YOUR_PHONE.more.length - 2
+    : undefined;
+  const spoken = speakableText(text, limit, ON_YOUR_PHONE);
   return {
     spoken,
     more: spoken.endsWith(ON_YOUR_PHONE.more) || spoken === ON_YOUR_PHONE.none,
@@ -141,6 +180,7 @@ const spokenOf = (text: string): { readonly spoken: string; readonly more: boole
 const finished = (
   target: PercyTarget,
   run: OrchestrationV2Run,
+  question: string,
 ): Effect.Effect<VoiceReplyResult, VoiceConverseError, ThreadManagementService> =>
   Effect.gen(function* () {
     const threads = yield* ThreadManagementService;
@@ -151,7 +191,8 @@ const finished = (
       })
       .pipe(Effect.mapError(() => voiceRefusal("not-found")));
     const text = answers.messages.at(-1)?.text?.trim() ?? "";
-    if (run.status === "completed" && text !== "") return { state: "done", ...spokenOf(text) };
+    if (run.status === "completed" && text !== "")
+      return { state: "done", ...spokenOf(text, question) };
     if (run.status === "completed") return { state: "done", spoken: null, more: false };
     return {
       state: "failed",
@@ -199,8 +240,9 @@ export const observePercy = (
     const sent = yield* threads
       .getProjectThreadRecords(target, ["messages"], { messageIds: [messageIdOf(input.key)] })
       .pipe(Effect.mapError(() => voiceRefusal("not-found")));
-    const runId: RunId | null = sent.messages[0]?.runId ?? null;
-    if (runId === null) return yield* voiceRefusal("not-found");
+    const question = sent.messages[0];
+    const runId: RunId | null = question?.runId ?? null;
+    if (!question || runId === null) return yield* voiceRefusal("not-found");
     const current = yield* threads
       .getProjectThreadRecords(target, ["runs"], { runIds: [runId] })
       .pipe(Effect.mapError(() => voiceRefusal("not-found")));
@@ -215,7 +257,7 @@ export const observePercy = (
         .pipe(Effect.orElseSucceed(() => ({ run: null })));
       run = waited.run ?? run;
     }
-    if (isTerminalRunStatus(run.status)) return yield* finished(target, run);
+    if (isTerminalRunStatus(run.status)) return yield* finished(target, run, question.text);
     if (yield* waitingForCard(target, run)) {
       return { state: "needs-you", spoken: NEEDS_YOU_LINE, more: false };
     }

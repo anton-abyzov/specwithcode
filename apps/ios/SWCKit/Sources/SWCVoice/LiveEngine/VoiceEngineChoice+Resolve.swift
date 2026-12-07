@@ -19,6 +19,8 @@ public enum VoiceEngineResolver {
     case .unsupported: "GPT-Live is not available on this iPhone yet. Using built-in voice."
     case .lockedOff: VoiceLockedPhone.switchedOffNotice
     case .needsUnlock: VoiceLockedPhone.unlockNotice
+    case .lockedDisabled: VoiceLockedPhone.offNotice
+    case .phoneSuspended: "Your iPhone paused live voice in the background. Using built-in voice."
     }
   }
 
@@ -31,7 +33,8 @@ public enum VoiceEngineResolver {
     case .lockedOff: VoiceLockedPhone.switchedOffNotice
     case .needsUnlock: VoiceLockedPhone.unlockNotice
     case .unreachable: "Lost the connection to your computer."
-    case .notSetUp, .unsupported, .phoneUnreachable, .phoneIncompatible: nil
+    case .lockedDisabled: VoiceLockedPhone.offNotice
+    case .notSetUp, .unsupported, .phoneUnreachable, .phoneIncompatible, .phoneSuspended: nil
     }
   }
 

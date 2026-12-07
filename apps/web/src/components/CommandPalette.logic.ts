@@ -211,6 +211,12 @@ export interface CommandPaletteItem {
   readonly shortcutCommand?: KeybindingCommand;
   /** Sorts after every other match in its group; see `SettingsSearchItem.secondary`. */
   readonly secondary?: boolean;
+  /**
+   * Set when the current query reaches this item by meaning (a spoken
+   * sentence, a paraphrase, a server content match) rather than by its words:
+   * the item is listed even without every query word, below word matches.
+   */
+  readonly meaningRank?: number;
 }
 
 export interface CommandPaletteActionItem extends CommandPaletteItem {
@@ -591,7 +597,8 @@ export function filterCommandPaletteGroups(input: {
     const items = Arr.filterMap(group.items, (item, index) => {
       const haystack = normalizeSearchText(item.searchTerms.join(" "));
       if (!queryTokens.every((token) => haystack.includes(token))) {
-        return Result.failVoid;
+        if (item.meaningRank === undefined) return Result.failVoid;
+        return Result.succeed({ item, index, rank: item.meaningRank });
       }
 
       return Result.succeed({

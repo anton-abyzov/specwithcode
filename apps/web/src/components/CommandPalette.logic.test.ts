@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { applyMeaningRanks } from "./finderSearch";
 import {
   EnvironmentId,
   ProjectId,
@@ -1183,4 +1184,87 @@ it("retains an explicit machine through the add-project intent", () => {
       { _tag: "OpenAddProject", environmentId: target },
     ).openIntent,
   ).toEqual({ kind: "add-project", environmentId: target });
+});
+
+describe("filterCommandPaletteGroups meaning matches", () => {
+  const item = (value: string, title: string, extra: Record<string, unknown> = {}) => ({
+    kind: "action" as const,
+    value,
+    title,
+    searchTerms: [title],
+    icon: null,
+    run: async () => undefined,
+    ...extra,
+  });
+
+  it("lists items reached by meaning after word matches, in their ranked order", () => {
+    const query = "the thread where we fixed the iPhone notifications last week";
+    const [threadsGroup] = filterCommandPaletteGroups({
+      activeGroups: [],
+      query,
+      isInSubmenu: false,
+      projectSearchItems: [],
+      threadSearchItems: applyMeaningRanks(
+        [
+          item("thread:old", "iPhone notification design", { searchRecency: 3 }),
+          item("thread:fix", "Fix iPhone notification badge", { searchRecency: 1 }),
+          item("thread:other", "Android build cache", { searchRecency: 9 }),
+        ],
+        ["thread:fix", "thread:old"],
+      ),
+    });
+    // Recency would put "old" first; the meaning order (time clue) wins, and "other" stays out.
+    expect(threadsGroup?.items.map((entry) => entry.value)).toEqual(["thread:fix", "thread:old"]);
+  });
+
+  it("keeps exact typed matches ahead of meaning matches", () => {
+    const [threadsGroup] = filterCommandPaletteGroups({
+      activeGroups: [],
+      query: "badge",
+      isInSubmenu: false,
+      projectSearchItems: [],
+      threadSearchItems: applyMeaningRanks(
+        [
+          item("thread:content", "Morning triage"),
+          item("thread:fix", "Fix iPhone notification badge"),
+        ],
+        ["thread:content"],
+      ),
+    });
+    expect(threadsGroup?.items.map((entry) => entry.value)).toEqual([
+      "thread:fix",
+      "thread:content",
+    ]);
+  });
+});
+
+describe("filterCommandPaletteGroups meaning ranks and recency", () => {
+  it("still breaks ties between word matches by recency when both also carry a meaning rank", () => {
+    const item = (value: string, title: string, searchRecency: number) => ({
+      kind: "action" as const,
+      value,
+      title,
+      searchTerms: [title],
+      searchRecency,
+      icon: null,
+      run: async () => undefined,
+    });
+    const [threadsGroup] = filterCommandPaletteGroups({
+      activeGroups: [],
+      query: "notification",
+      isInSubmenu: false,
+      projectSearchItems: [],
+      threadSearchItems: applyMeaningRanks(
+        [
+          item("thread:older", "iPhone notification design", 1),
+          item("thread:newer", "Fix iPhone notification badge", 5),
+        ],
+        ["thread:older", "thread:newer"],
+      ),
+    });
+    expect(threadsGroup?.items.map((entry) => entry.value)).toEqual([
+      "thread:newer",
+      "thread:older",
+    ]);
+  });
 });

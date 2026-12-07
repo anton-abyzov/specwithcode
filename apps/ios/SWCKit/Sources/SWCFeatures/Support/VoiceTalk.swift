@@ -43,6 +43,8 @@ public final class VoiceTalk {
   public private(set) var phase: SessionPhase = .ready
   public private(set) var isRunning = false
   @ObservationIgnored private var controller: PercyVoiceController?
+  /// The locked built-in turn's controller and link, for this turn only (1702 AC-06).
+  @ObservationIgnored private var lockedVoice: (controller: PercyVoiceController, link: LockedPercyLink)?
   @ObservationIgnored private weak var model: AppModel?
   @ObservationIgnored private var settle: Task<Void, Never>?
 
@@ -53,21 +55,25 @@ public final class VoiceTalk {
 
   /// One voice turn with Persi. Returns the words heard.
   @discardableResult
-  public func talk(model: AppModel) async -> String {
+  public func talk(model: AppModel, surface: VoiceSurface = .phone) async -> String {
+    self.surface = surface
     // A second tap while the microphone is open ends the turn; during a
     // reply it speaks over it and starts a new one.
     if isRunning, phase == .listening || liveTurn != nil { stop(); return "" }
-    let voice = controller(for: model)
+    var voice = controller(for: model)
     let wasRunning = isRunning
     isRunning = true
     settle?.cancel()
     if !wasRunning { hooks.began() }
-    await waitForModel(model)
     let locked = isLocked()
+    await waitForModel(model, locked: locked)
     if !locked { prepareLocked(model) }
     switch await startLive(model, locked: locked) {
     case .running: return ""
     case let .builtIn(notice): if let notice { await voice.announce(notice) }
+    case let .lockedBuiltIn(rpc, notice):
+      voice = lockedController(model, rpc: rpc)
+      if let notice { await voice.announce(notice) }
     case let .stopped(notice):
       await voice.announce(notice)
       finish()
@@ -80,39 +86,69 @@ public final class VoiceTalk {
 
   public static let whatNeedsMe = "What needs me right now?"
 
+  /// Where the running turn came from: the Talk button (phone), Siri or
+  /// CarPlay. Sent to the computer as the turn's surface; it changes the
+  /// listening note and live instructions only, never what the turn may do.
+  public private(set) var surface: VoiceSurface = .phone
+
+  /// Whether a turn should hold the engine's machine connections up. Not
+  /// while locked: their logins are unreadable then, and a locked turn opens
+  /// only its own voice-only connection (1702, review finding 2).
+  public var holdsEngine: Bool { !isLocked() }
+
   /// Asks Persi fixed words, as "What needs me in SpecWithCode" does.
-  public func ask(_ words: String, model: AppModel) async {
-    let voice = controller(for: model)
+  public func ask(_ words: String, model: AppModel, surface: VoiceSurface = .phone) async {
+    self.surface = surface
+    var voice = controller(for: model)
     let wasRunning = isRunning
     isRunning = true
     settle?.cancel()
     if !wasRunning { hooks.began() }
-    await waitForModel(model)
-    // Built-in voice needs the full session, unreadable while locked.
-    if isLocked() {
-      await voice.announce(VoiceLockedPhone.unlockNotice)
-      return finish()
+    let locked = isLocked()
+    await waitForModel(model, locked: locked)
+    // Locked, the full session is unreadable: the question goes over the
+    // voice-only login when Talk while locked is on (1702 AC-06).
+    if locked {
+      switch lockedStart(model) {
+      case let .stopped(notice):
+        await voice.announce(notice)
+        return finish()
+      case let .lockedBuiltIn(rpc, _):
+        voice = lockedController(model, rpc: rpc)
+      case .running, .builtIn:
+        break
+      }
     }
     await voice.ask(words)
     finishWhenQuiet(voice)
   }
 
-  enum LiveStart: Equatable { case running, builtIn(notice: String?), stopped(notice: String) }
+  enum LiveStart { case running, builtIn(notice: String?), lockedBuiltIn(any VoiceRpc, notice: String?), stopped(notice: String) }
+
+  /// A locked phone: the voice-only login when Talk while locked is on and
+  /// saved, else what to do, each with its own words (1702 AC-06).
+  private func lockedStart(_ model: AppModel) -> LiveStart {
+    guard settings.worksWhenLocked else { return .stopped(notice: VoiceLockedPhone.offNotice) }
+    guard let rpc = lockedRoute(model) else { return .stopped(notice: VoiceLockedPhone.renewNotice) }
+    return .lockedBuiltIn(rpc, notice: nil)
+  }
 
   /// With GPT-Live chosen and ready on Persi's machine, runs the turn there;
   /// otherwise built-in runs it, with what is said first (1690 AC-04). A
   /// locked phone talks only over its voice login, and says why when it can't.
   private func startLive(_ model: AppModel, locked: Bool) async -> LiveStart {
     if locked {
-      guard settings.worksWhenLocked, settings.engine == .gptLive, let rpc = lockedRoute(model) else {
-        return .stopped(notice: VoiceLockedPhone.unlockNotice)
-      }
+      let start = lockedStart(model)
+      guard case let .lockedBuiltIn(rpc, _) = start, settings.engine == .gptLive else { return start }
       // No status read: the Mac answers liveStart with the reason if it can't.
       switch await runLive(rpc, model: model, locked: true) {
       case nil: return .running
+      case let problem? where problem == .notSetUp || problem == .spendLimit || problem == .unsupported:
+        // GPT-Live cannot run, built-in can: carry on over the same login.
+        return .lockedBuiltIn(rpc, notice: Self.notice(problem))
       case let problem?:
         lockedEnded(model, problem)
-        return .stopped(notice: VoiceEngineResolver.endNotice(for: problem) ?? VoiceLockedPhone.unlockNotice)
+        return .stopped(notice: VoiceEngineResolver.endNotice(for: problem) ?? VoiceLockedPhone.renewNotice)
       }
     }
     guard settings.engine == .gptLive else { return .builtIn(notice: nil) }
@@ -136,7 +172,11 @@ public final class VoiceTalk {
       self.liveEnded(problem, model: model, locked: locked)
     }
     do {
-      _ = try await turn.start(LiveSessionRequest(turnId: UUID().uuidString.lowercased(), locale: Locale.current.identifier, surface: .phone, voice: settings.liveVoiceId))
+      let request = LiveSessionRequest(
+        turnId: UUID().uuidString.lowercased(), locale: Locale.current.identifier,
+        surface: surface, voice: settings.liveVoiceId
+      )
+      _ = try await turn.start(request)
     } catch let reason as LiveUnavailable {
       return reason
     } catch {
@@ -244,6 +284,7 @@ public final class VoiceTalk {
     // Ends the live session; its onEnd lets the audio go.
     liveTurn?.stop()
     controller?.interrupt()
+    lockedVoice?.controller.interrupt()
     finish()
   }
 
@@ -252,7 +293,10 @@ public final class VoiceTalk {
   /// after `loadWait`.
   @ObservationIgnored public var loadWait: Duration = .seconds(10)
 
-  private func waitForModel(_ model: AppModel) async {
+  private func waitForModel(_ model: AppModel, locked: Bool = false) async {
+    // Locked, only the voice login matters, and the full session's machines
+    // cannot finish loading: never wait for them (1702 T-08).
+    if locked { _ = await lockedRouteWhenReady(model); return }
     let clock = ContinuousClock()
     let deadline = clock.now.advanced(by: loadWait)
     while (model.isLoading || (model.aideEnabled && model.aide == nil && !model.allMachinesLoaded)), clock.now < deadline, !Task.isCancelled {
@@ -260,26 +304,68 @@ public final class VoiceTalk {
     }
   }
 
+  /// How long a locked request waits for Persi's machine to load from the
+  /// saved list on a cold start, before saying how to recover.
+  @ObservationIgnored public var lockedWait: Duration = .seconds(3)
+
+  /// The voice-only login's calls for a locked request: nil at once with
+  /// Talk while locked off, or once Persi's machine is known and has no saved
+  /// login; otherwise waits up to `lockedWait` for a cold start to load it.
+  /// Never opens or waits for the full session (1702 T-08).
+  public func lockedRouteWhenReady(_ model: AppModel) async -> (any VoiceRpc)? {
+    guard settings.worksWhenLocked else { return nil }
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: lockedWait)
+    while !Task.isCancelled {
+      if let rpc = lockedRoute(model) { return rpc }
+      // Persi's machine is known and still no route: no login to wait for.
+      if model.aide != nil || clock.now >= deadline { return nil }
+      try? await Task.sleep(for: .milliseconds(50))
+    }
+    return nil
+  }
+
   private func controller(for model: AppModel) -> PercyVoiceController {
     if let controller, self.model === model { return controller }
     controller?.end()
     self.model = model
     let link = BridgePercyLink(model: model)
+    let voice = makeController(model, link: link, hints: { link.hints() })
+    controller = voice
+    return voice
+  }
+
+  /// A controller for one locked turn, over the voice-only login. The
+  /// recognizer gets only the product's words: the person's names are not readable.
+  private func lockedController(_ model: AppModel, rpc: any VoiceRpc) -> PercyVoiceController {
+    lockedVoice?.controller.end()
+    self.model = model
+    let link = LockedPercyLink(rpc: rpc, surface: surface)
+    let voice = makeController(model, link: link, hints: { HeardText.hints })
+    lockedVoice = (voice, link)
+    return voice
+  }
+
+  /// Listener `nil` uses the device's own; sample data hears scripted words.
+  @ObservationIgnored public var listener: (@MainActor () -> any VoiceListening)?
+
+  private func makeController(_ model: AppModel, link: any PercyVoiceLink, hints: @escaping () -> [String]) -> PercyVoiceController {
     let voice: PercyVoiceController
-    if model.engine is FixtureEngine {
-      voice = PercyVoiceController(link: link, listener: ScriptedListener(words: Self.fixtureWords), speaker: QuietSpeaker(), audio: { _ in }, hints: { link.hints() })
+    if let listener {
+      voice = PercyVoiceController(link: link, listener: listener(), speaker: QuietSpeaker(), audio: { _ in }, hints: hints)
+    } else if model.engine is FixtureEngine {
+      voice = PercyVoiceController(link: link, listener: ScriptedListener(words: Self.fixtureWords), speaker: QuietSpeaker(), audio: { _ in }, hints: hints)
     } else {
       #if os(iOS)
-      voice = PercyVoiceController(link: link, listener: AppleVoiceListener(), speaker: SystemVoiceSpeaker(), audio: { try? VoiceAudioPolicy.apply($0) }, hints: { link.hints() })
+      voice = PercyVoiceController(link: link, listener: AppleVoiceListener(), speaker: SystemVoiceSpeaker(), audio: { try? VoiceAudioPolicy.apply($0) }, hints: hints)
       #else
-      voice = PercyVoiceController(link: link, listener: ScriptedListener(words: ""), speaker: QuietSpeaker(), audio: { _ in }, hints: { link.hints() })
+      voice = PercyVoiceController(link: link, listener: ScriptedListener(words: ""), speaker: QuietSpeaker(), audio: { _ in }, hints: hints)
       #endif
     }
     voice.onPhase = { [weak self, weak voice] phase in
       self?.phase = phase
       self?.hooks.phase(phase, voice?.lastSpoken)
     }
-    controller = voice
     return voice
   }
 
@@ -299,7 +385,15 @@ public final class VoiceTalk {
     settle = nil
     guard isRunning else { return }
     isRunning = false
-    phase = controller?.phase ?? .ready
+    if let locked = lockedVoice {
+      // The locked turn is over: its connection goes, and a refused login with it.
+      lockedVoice = nil
+      phase = locked.controller.phase
+      locked.controller.end()
+      if let model { lockedEnded(model, locked.link.problem) }
+    } else {
+      phase = controller?.phase ?? .ready
+    }
     hooks.ended()
   }
 }

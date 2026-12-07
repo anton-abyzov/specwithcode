@@ -14,9 +14,11 @@ export const settingsAreasPt: PhraseCatalog = {
   "Photo approval": "Aprovação de fotos",
   "Whether photos you send Persi need your approval will be set here.":
     "Aqui se escolherá se as fotos que você envia ao Persi precisam da sua aprovação.",
-  "More voice settings": "Mais configurações de voz",
-  "Who you talk to, the voice engine (Built-in, GPT-Live or Gemini Live) with its key and monthly spend limit, how replies are spoken, and voice on a locked iPhone will be set here.":
-    "Aqui se escolherá com quem você fala, o mecanismo de voz (Built-in, GPT-Live ou Gemini Live) com sua chave e limite de gasto mensal, como as respostas são faladas e a voz com o iPhone bloqueado.",
+  "Live voice with OpenAI": "Voz ao vivo com a OpenAI",
+  "Built-in speech is the default. It has no voice charge and needs no API key. Your agent account handles Persi’s answers.":
+    "A voz integrada é a opção padrão. Não há cobrança pelo uso da voz nem é necessária uma chave de API. As respostas da Persi são processadas pela sua conta de agente.",
+  "Optional GPT-Live sends audio to OpenAI. OpenAI bills your API account separately from your ChatGPT or coding agent subscription.":
+    "Ao ativar o GPT-Live, o áudio é enviado à OpenAI. A OpenAI cobra da sua conta de API separadamente da sua assinatura do ChatGPT ou do agente de programação.",
   "Dictation keyboard shortcut": "Atalho de teclado para ditado",
   "Set with the other shortcuts on the Keybindings page.":
     "Defina com os outros atalhos na página Keybindings.",

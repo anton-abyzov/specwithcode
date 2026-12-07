@@ -17,8 +17,8 @@ public protocol PercyVoiceLink: AnyObject {
 /// A note for Persi, added to words said by voice on the phone or in the car,
 /// so the answer is short enough to listen to.
 public enum PhoneVoiceNote {
-  public static let english = "(Sent by voice from iPhone. Answer in two or three short sentences that work read aloud.)"
-  public static let russian = "(Сказано голосом с iPhone. Ответь двумя-тремя короткими фразами, которые удобно слушать.)"
+  public static let english = "(Sent by voice from iPhone. Answer first in two or three short sentences that work read aloud; give detail only when asked. To find a thread or project, search for it, then name the best match or ask one clarifying question.)"
+  public static let russian = "(Сказано голосом с iPhone. Сначала ответь двумя-тремя короткими фразами, которые удобно слушать; подробности давай, только когда попросят. Если просят найти тред или проект, найди его и назови лучшее совпадение или задай один уточняющий вопрос.)"
 
   public static func note(for words: String) -> String {
     let letters = words.unicodeScalars.filter { CharacterSet.letters.contains($0) }
@@ -58,7 +58,8 @@ public final class BridgePercyLink: PercyVoiceLink {
     guard let target else { return .refused("Turn on Persi in SpecWithCode first.") }
     let trimmed = words.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return .refused("Nothing to send.") }
-    let text = trimmed + "\n\n" + PhoneVoiceNote.note(for: trimmed)
+    // Asked for more: the whole answer, without the note that keeps it short (1702 AC-07).
+    let text = SpokenText.asksForDetail(trimmed) ? trimmed : trimmed + "\n\n" + PhoneVoiceNote.note(for: trimmed)
     return await bridge.handle(.say(text: text, to: target, spoken: false, id: utterance))
   }
 

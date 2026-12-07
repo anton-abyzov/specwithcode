@@ -821,7 +821,11 @@
       "import": "./src/coordinatorReplySources.ts"
     },
     "./threadList.cases.json": "./src/threadList.cases.json",
-    "./transcriptDetail.cases.json": "./src/transcriptDetail.cases.json"
+    "./transcriptDetail.cases.json": "./src/transcriptDetail.cases.json",
+    "./meaningfulSearch": {
+      "types": "./src/meaningfulSearch.ts",
+      "import": "./src/meaningfulSearch.ts"
+    }
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

@@ -61,13 +61,15 @@ export const VoiceReplyInput = Schema.Struct({
 });
 export type VoiceReplyInput = typeof VoiceReplyInput.Type;
 
+export const VOICE_REPLY_MAX_CHARACTERS = 4_000;
+
 /**
  * `spoken` is already shortened for reading aloud. `needs-you`: Persi waits
  * for an answer on the phone, which voice never gives.
  */
 export const VoiceReplyResult = Schema.Struct({
   state: Schema.Literals(["working", "done", "needs-you", "failed"]),
-  spoken: Schema.NullOr(bounded(0, 4000)),
+  spoken: Schema.NullOr(bounded(0, VOICE_REPLY_MAX_CHARACTERS)),
   more: Schema.Boolean,
 });
 export type VoiceReplyResult = typeof VoiceReplyResult.Type;

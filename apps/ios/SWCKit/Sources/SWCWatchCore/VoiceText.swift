@@ -71,13 +71,14 @@ public enum SpokenText {
   /// What a spoken message carries so the answer suits the ear, in the language of the message.
   public static func listeningNote(for text: String) -> String {
     more(for: text) == moreInRussian
-      ? "(Сказано голосом с Apple Watch. Ответь двумя-тремя короткими фразами, которые удобно слушать.)"
+      ? "(Сказано голосом с Apple Watch. Сначала ответь двумя-тремя короткими фразами, которые удобно слушать; подробности давай, только когда попросят. Если просят найти тред или проект, найди его и назови лучшее совпадение или задай один уточняющий вопрос.)"
       : listeningNote
   }
 
   /// Whole sentences up to `limit` characters. Code blocks and link addresses
   /// are left out; when something was cut, the last sentence says where it is.
-  public static func forListening(_ reply: String, limit: Int = limit) -> String {
+  public static func forListening(_ reply: String, limit briefLimit: Int = limit, answering question: String? = nil) -> String {
+    let limit = question.map(asksForDetail) == true ? WatchLimits.reply : briefLimit
     var cut = false
     var lines: [String] = []
     // Words this adds are in the reply's language, so one voice reads it all.
@@ -126,7 +127,21 @@ public enum SpokenText {
     return out
   }
 
+  /// Words that ask for the full answer: such a message goes without the
+  /// listening note, so the detail is not cut short again (1702 AC-07). The
+  /// same phrases as `asksForDetail` in the server's `percyLink.ts`.
+  public static let detailPhrases = [
+    "tell me more", "more detail", "in detail", "full answer", "whole answer", "explain", "elaborate",
+    "подробнее", "подробно", "расскажи больше", "объясни", "полный ответ",
+  ]
+
+  public static func asksForDetail(_ text: String) -> Bool {
+    let lowered = text.lowercased()
+    return detailPhrases.contains { lowered.contains($0) }
+  }
+
   /// A note for the assistant, added to a message sent by voice, so the answer
-  /// itself is short enough to listen to.
-  public static let listeningNote = "(Sent by voice from Apple Watch. Answer in two or three short sentences that work read aloud.)"
+  /// itself is short enough to listen to or glance at, with detail on request
+  /// (1702 AC-07). The same words as the server's `listeningNote` in `percyLink.ts`.
+  public static let listeningNote = "(Sent by voice from Apple Watch. Answer first in two or three short sentences that work read aloud; give detail only when asked. To find a thread or project, search for it, then name the best match or ask one clarifying question.)"
 }

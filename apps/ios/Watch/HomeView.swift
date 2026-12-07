@@ -9,6 +9,7 @@ struct HomeView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 8) {
         talkButton
+        quickQuestions
         NavigationLink { WatchLiveView() } label: {
           Label("Live with Persi", systemImage: "waveform.circle")
         }
@@ -55,10 +56,13 @@ struct HomeView: View {
   }
 
   private var talkButton: some View {
-    Button { store.talk() } label: {
+    let needsChoice = store.coordinator == nil && !store.snapshot.coordinators.isEmpty
+    return Button {
+      if needsChoice { store.showsSettings = true } else { store.talk() }
+    } label: {
       HStack(spacing: 6) {
         Image(systemName: "waveform")
-        Text(store.coordinator.map { "Talk to \($0.title)" } ?? "Talk")
+        Text(store.coordinator.map { "Talk to \($0.title)" } ?? (needsChoice ? "Choose who to talk to" : "Talk"))
           .lineLimit(1)
           .minimumScaleFactor(0.75)
       }
@@ -68,9 +72,25 @@ struct HomeView: View {
       .background(WatchTheme.tile, in: Capsule())
     }
     .buttonStyle(.plain)
-    .disabled(store.coordinator == nil)
-    .opacity(store.coordinator == nil ? 0.45 : 1)
+    .disabled(store.coordinator == nil && !needsChoice)
+    .opacity(store.coordinator == nil && !needsChoice ? 0.45 : 1)
     .accessibilityIdentifier("talk")
+  }
+
+  /// One tap asks; the answer is short whether or not it is read aloud.
+  @ViewBuilder
+  private var quickQuestions: some View {
+    if store.coordinator != nil {
+      ForEach(WatchQuickQuestions.all) { question in
+        Button { store.ask(question) } label: {
+          Label(question.label, systemImage: question.symbol)
+            .font(.footnote)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+        }
+        .accessibilityIdentifier("quick-\(question.symbol)")
+      }
+    }
   }
 
   @ViewBuilder

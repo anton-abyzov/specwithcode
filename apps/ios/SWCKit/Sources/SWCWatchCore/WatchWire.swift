@@ -89,6 +89,13 @@ public struct WatchSnapshot: Codable, Hashable, Sendable {
     self.recent = recent
   }
 
+  /// An explicitly chosen project or the personal assistant. Snapshot order
+  /// changes as machines connect and must never pick the recipient of speech.
+  public func talkDestination(selectedId: String?) -> WatchCoordinator? {
+    if let selectedId { return coordinators.first { $0.id == selectedId } }
+    return coordinators.first { $0.target.kind == .aide }
+  }
+
   /// One line for Home when there is nothing to talk to; nil when there is.
   public var emptyReason: String? {
     if isLoading && coordinators.isEmpty { return "Loading from iPhone…" }
@@ -213,7 +220,8 @@ public enum WatchCommand: Codable, Hashable, Sendable {
   case findThreads(String)
   case open(WatchTarget)
   case close(WatchTarget)
-  /// `spoken` asks for an answer short enough to listen to.
+  /// `spoken` asks for an answer short enough to listen to or glance at,
+  /// with detail on request; sent whether or not the watch reads it aloud.
   /// `id` names this one utterance: a command delivered twice is run once.
   case say(text: String, to: WatchTarget, spoken: Bool, id: String? = nil)
   case answerQuestions(requestId: String, answers: [String: WatchAnswer], in: WatchTarget)

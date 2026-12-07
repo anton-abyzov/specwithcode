@@ -206,6 +206,18 @@ import {
   waitForProject,
 } from "../state/entities";
 import { useThreadSearch } from "../state/queries";
+import {
+  FinderDictationButton,
+  FinderDictationStatus,
+  useFinderDictation,
+} from "./FinderDictation";
+import {
+  applyMeaningRanks,
+  finderContentLookupQuery,
+  projectMemberKey,
+  rankProjectsByMeaning,
+  rankThreadsByMeaning,
+} from "./finderSearch";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
 import {
   ensureBrowseDirectoryPath,
@@ -1106,7 +1118,20 @@ function OpenCommandPaletteDialog(props: {
         .map((environment) => environment.environmentId),
     [environments],
   );
-  const threadSearchQuery = currentView === null && !isActionsOnly ? deferredQuery : "";
+  // The "New thread in…" project picker: a project finder, so it takes voice and meaning too.
+  const isProjectPickerView =
+    currentView !== null &&
+    currentView.groups.length === 1 &&
+    currentView.groups[0]?.value === "projects";
+  // The root keeps its message search as before; the project picker asks
+  // only when the query has a meaningful word (related work for projects).
+  const threadSearchQuery = isActionsOnly
+    ? ""
+    : currentView === null
+      ? deferredQuery
+      : isProjectPickerView
+        ? finderContentLookupQuery(deferredQuery)
+        : "";
   const threadSearch = useThreadSearch(environmentIds, threadSearchQuery);
   const threadContentMatchByKey = useMemo(
     () =>
@@ -1522,6 +1547,21 @@ function OpenCommandPaletteDialog(props: {
     newProjectFlow === null &&
     !isRemoteProjectCloneFlow &&
     (isBrowsing || currentView?.addFolder === true);
+  // Voice search lives on the palette's own search: not in submenus, forms or folder paths.
+  const paletteSearchesByVoice =
+    (currentView === null ||
+      (currentView.groups.length === 1 && currentView.groups[0]?.value === "projects")) &&
+    newProjectFlow === null &&
+    addProjectCloneFlow === null &&
+    !isAddFolder &&
+    !isActionsOnly;
+  const paletteInputRef = useRef<HTMLInputElement | null>(null);
+  const paletteDictation = useFinderDictation({
+    inputRef: paletteInputRef,
+    onChange: (value) => handleQueryChange(value),
+    open: paletteSearchesByVoice,
+    scope: "command-palette-search",
+  });
   const getAddProjectInitialQueryForEnvironment = useCallback(
     (environmentId: EnvironmentId | null): string => {
       const environment = environments.find(
@@ -1911,6 +1951,49 @@ function OpenCommandPaletteDialog(props: {
     ],
   );
   const recentThreadItems = allThreadItems.slice(0, RECENT_THREAD_LIMIT);
+  // Typed and spoken queries alike: threads and projects the query reaches by
+  // meaning are listed after word matches, server content matches in server order.
+  const meaningThreadItems = useMemo(() => {
+    if (threadSearchQuery.trim().length < 2) return allThreadItems;
+    const ranked = rankThreadsByMeaning({
+      threads,
+      query: threadSearchQuery,
+      contentMatches: threadSearch.matches,
+    });
+    return applyMeaningRanks(
+      allThreadItems,
+      ranked.map((thread) => `thread:${thread.id}`),
+    );
+  }, [allThreadItems, threadSearch.matches, threadSearchQuery, threads]);
+  const rankProjectsForQuery = useCallback(
+    (prefix: string) => {
+      if (threadSearchQuery.trim().length < 2) return [];
+      return rankProjectsByMeaning({
+        projects: listedPickerProjects,
+        query: threadSearchQuery,
+        name: (project) => project.displayName,
+        memberKeys: (project) =>
+          (
+            projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`)
+              ?.memberProjects ?? [project]
+          ).map((member) => projectMemberKey(member.environmentId, member.id)),
+        contentMatches: threadSearch.matches,
+        // "yesterday", "last week": projects with a thread active then, server or not.
+        threads,
+      }).map((project) => `${prefix}:${project.environmentId}:${project.id}`);
+    },
+    [
+      listedPickerProjects,
+      projectGroupByTargetKey,
+      threadSearch.matches,
+      threadSearchQuery,
+      threads,
+    ],
+  );
+  const meaningProjectItems = useMemo(
+    () => applyMeaningRanks(projectSearchItems, rankProjectsForQuery("project")),
+    [projectSearchItems, rankProjectsForQuery],
+  );
 
   const pushPaletteView = useCallback(
     (view: CommandPaletteView): void => {
@@ -3484,30 +3567,38 @@ function OpenCommandPaletteDialog(props: {
             })),
           },
         ]
-      : currentView?.groups[0]?.value === WHITEBOARD_PICKER_GROUP
-        ? whiteboardPickerGroups
-        : currentView?.groups[0]?.value === "themes"
-          ? changeThemeItem.groups
-          : currentView?.groups[0]?.value === "appearance"
-            ? changeAppearanceItem.groups
-            : (currentView?.groups ??
-              (deferredQuery.trim() === "" || whiteboardItems.length === 0
-                ? rootGroups
-                : [
-                    ...rootGroups,
-                    {
-                      value: WHITEBOARD_SEARCH_GROUP,
-                      label: "Whiteboards",
-                      items: whiteboardItems,
-                    },
-                  ]));
+      : isProjectPickerView && currentView
+        ? currentView.groups.map((group) => ({
+            ...group,
+            items: applyMeaningRanks(
+              group.items as ReadonlyArray<CommandPaletteActionItem>,
+              rankProjectsForQuery("new-thread-in"),
+            ),
+          }))
+        : currentView?.groups[0]?.value === WHITEBOARD_PICKER_GROUP
+          ? whiteboardPickerGroups
+          : currentView?.groups[0]?.value === "themes"
+            ? changeThemeItem.groups
+            : currentView?.groups[0]?.value === "appearance"
+              ? changeAppearanceItem.groups
+              : (currentView?.groups ??
+                (deferredQuery.trim() === "" || whiteboardItems.length === 0
+                  ? rootGroups
+                  : [
+                      ...rootGroups,
+                      {
+                        value: WHITEBOARD_SEARCH_GROUP,
+                        label: "Whiteboards",
+                        items: whiteboardItems,
+                      },
+                    ]));
 
   const filteredGroups = limitGroupItems(
     filterCommandPaletteGroups({
       activeGroups,
       query: deferredQuery,
       isInSubmenu: currentView !== null,
-      projectSearchItems: projectSearchItems,
+      projectSearchItems: meaningProjectItems,
       settingsSearchItems,
       settingsSearchPreFiltered: true,
       threadSearchItems:
@@ -3523,7 +3614,7 @@ function OpenCommandPaletteDialog(props: {
                 });
               },
             })
-          : allThreadItems,
+          : meaningThreadItems,
     }),
     WHITEBOARD_SEARCH_GROUP,
     WHITEBOARD_SEARCH_LIMIT,
@@ -4520,7 +4611,13 @@ function OpenCommandPaletteDialog(props: {
   });
 
   const inputAccessory =
-    newProjectFlow !== null ? null : addProjectCloneFlow?.step === "repository" ? (
+    newProjectFlow !== null ? null : paletteSearchesByVoice ? (
+      <FinderDictationButton
+        dictation={paletteDictation}
+        label="threads, projects and commands"
+        className="absolute inset-e-2.5 top-1/2 -translate-y-1/2"
+      />
+    ) : addProjectCloneFlow?.step === "repository" ? (
       <Tooltip>
         <TooltipTrigger
           render={
@@ -4579,6 +4676,12 @@ function OpenCommandPaletteDialog(props: {
       autoHighlight={autoHighlightsFirstRow ? "always" : false}
       footerActionLabel={footerActionLabel}
       inputAccessory={inputAccessory}
+      fieldRef={paletteInputRef}
+      inputStatus={
+        paletteSearchesByVoice ? (
+          <FinderDictationStatus dictation={paletteDictation} className="px-4" />
+        ) : null
+      }
       primaryAction={
         newProjectFlow !== null ? (
           <ProjectCreationAction
@@ -4601,11 +4704,13 @@ function OpenCommandPaletteDialog(props: {
         // The submit button is absolutely positioned over the field, so the
         // inner input must reserve enough room for the full action label.
         className:
-          addProjectCloneFlow?.step === "repository"
-            ? "*:data-[slot=autocomplete-input]:pe-32!"
-            : isAddFolder && inDesktopApp
-              ? "*:data-[slot=autocomplete-input]:pe-28!"
-              : undefined,
+          paletteSearchesByVoice && paletteDictation.available
+            ? "*:data-[slot=autocomplete-input]:pe-10!"
+            : addProjectCloneFlow?.step === "repository"
+              ? "*:data-[slot=autocomplete-input]:pe-32!"
+              : isAddFolder && inDesktopApp
+                ? "*:data-[slot=autocomplete-input]:pe-28!"
+                : undefined,
         placeholder: inputPlaceholder,
         ...(newProjectFlow !== null
           ? {

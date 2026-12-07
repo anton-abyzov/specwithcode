@@ -47,6 +47,12 @@ import {
 } from "react";
 import { openCommandPalette } from "../../commandPaletteBus";
 import { QuickGuides } from "./QuickGuides";
+import {
+  FinderDictationButton,
+  FinderDictationStatus,
+  useFinderDictation,
+} from "../FinderDictation";
+import { filterByFinderQuery } from "../finderSearch";
 import { FirstFeatureOffer } from "./firstFeature/FirstFeatureOffer";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { isElectron } from "../../env";
@@ -263,6 +269,15 @@ export function StudioOverview() {
   const [projectScope, setProjectScope] = useState<string | null>(null);
   const pageRef = useRef<HTMLElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
+  const chatDictation = useFinderDictation({
+    inputRef: filterRef,
+    onChange: (value) => {
+      setChatQuery(value);
+      setRecentLimit(RECENT_PAGE);
+    },
+    open: true,
+    scope: "overview-chat-filter",
+  });
   const revealFrom = useRef<number | null>(null);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -435,14 +450,17 @@ export function StudioOverview() {
     open: recentOf("open").length,
     done: recentOf("done").length,
   };
-  const recent = recentOf(recentTab).filter(
-    (s) =>
-      !query ||
-      (s.thread.title ?? "").toLowerCase().includes(query) ||
-      (s.project !== null &&
-        (s.project.title.toLowerCase().includes(query) ||
-          projectDisplayTitle(s.project, s.project.title).toLowerCase().includes(query))),
-  );
+  // Typed or spoken: title and project matches first as before, then titles reached by meaning.
+  const recent = filterByFinderQuery(recentOf(recentTab), query, {
+    kind: "thread",
+    texts: (s) => [
+      s.thread.title,
+      s.project?.title,
+      s.project && projectDisplayTitle(s.project, s.project.title),
+    ],
+    // "yesterday", "last week": the chats active then.
+    activity: (s) => [s.thread.createdAt, s.thread.updatedAt, s.thread.latestUserMessageAt],
+  });
   const recentShown = recent.slice(0, recentLimit);
   // Machines whose chats this page cannot currently vouch for.
   const staleMachines = watched.filter(
@@ -1042,7 +1060,9 @@ export function StudioOverview() {
                             setRecentLimit(RECENT_PAGE);
                           }}
                         />
+                        <FinderDictationButton dictation={chatDictation} label="chats" />
                       </label>
+                      <FinderDictationStatus dictation={chatDictation} />
                     </>
                   }
                 />

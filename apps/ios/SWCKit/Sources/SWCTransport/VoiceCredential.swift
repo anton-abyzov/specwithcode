@@ -4,9 +4,9 @@ import Synchronization
 import SWCWire
 
 /// The voice-only credential for one machine (1690 AC-02): it lets the phone
-/// talk to Persi while locked and nothing else. Bound to the phone's existing,
-/// approved DPoP key (a second key would be a new device); only the token is
-/// separate, so losing it exposes no cards, threads or settings.
+/// call the voice service while locked. Persi answers with the capabilities
+/// of the owner's conversation. The token is separate from the full session
+/// and bound to the same approved device key.
 public struct VoiceCredential: Sendable, Hashable, Codable {
   public var environmentId: String
   public var token: String

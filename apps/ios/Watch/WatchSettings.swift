@@ -18,7 +18,7 @@ struct UnconfirmedSend: Codable, Hashable {
 final class WatchSettings {
   @ObservationIgnored private let defaults: UserDefaults
 
-  /// Who "Talk to" reaches; nil follows the iPhone's first coordinator.
+  /// Who "Talk to" reaches; nil uses Persi.
   var coordinatorId: String? { didSet { defaults.set(coordinatorId, forKey: "coordinatorId") } }
   var speaksReplies: Bool { didSet { defaults.set(speaksReplies, forKey: "speaksReplies") } }
   /// Listen again after a spoken reply, without a tap.

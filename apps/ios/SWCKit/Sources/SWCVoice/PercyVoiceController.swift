@@ -185,7 +185,7 @@ public final class PercyVoiceController {
   private func run(_ effect: SessionState.Effect?) {
     switch effect {
     case let .speak(text, _):
-      say(SpokenText.forListening(text, limit: Self.spokenLimit))
+      say(SpokenText.forListening(text, limit: Self.spokenLimit, answering: state.said))
     case .stopSpeaking:
       speaker.stop()
       if audioUse == .speaking, !state.awaitingRun { use(.idle) }

@@ -15,6 +15,7 @@ import { VoiceOnlyCaller } from "../../auth/voiceOnlyCaller.ts";
 import { makeKeychainToken } from "../../cloudEnvironments/keychainToken.ts";
 import { GptLiveError, type GptLiveServerEvent, type GptLiveShape } from "./gptLivePort.ts";
 import { NEEDS_YOU_LINE } from "./liveConversation.ts";
+import { asksForDetail } from "./percyLink.ts";
 import { GRACE_MS, LIMIT_MARGIN_MS } from "./liveSession.ts";
 import { VoiceBridge } from "./VoiceBridge.ts";
 import { makeVoiceKeyStore } from "./VoiceKeyStore.ts";
@@ -69,6 +70,76 @@ describe("built-in engine: ask and reply", () => {
         expect(harness.sent[0]!.text).toContain("What needs me?");
         expect(harness.sent[0]!.text).toContain("(Sent by voice from CarPlay.");
         expect(asked.requestId).not.toContain(PHONE);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect(
+    "a find request from Siri asks for one named match, answer first, detail on request",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({});
+        yield* Effect.gen(function* () {
+          const bridge = yield* VoiceBridge;
+          const asked = yield* bridge.ask(PHONE, {
+            utteranceId: "utterance-find-1",
+            text: "Find the thread where we fixed iPhone notifications last week",
+            surface: "siri",
+          });
+          const sent = harness.sent[0]!.text;
+          expect(sent).toContain("(Sent by voice from Siri.");
+          expect(sent).toContain("Answer first");
+          expect(sent).toContain("give detail only when asked");
+          expect(sent).toContain("name the best match or ask one clarifying question");
+
+          // A long answer is cut for the ear; the rest waits for the person to ask.
+          const answer = [
+            "Best match: Fix iPhone notification badges, in SpecWithCode, from last Tuesday.",
+            "It changed the push registration and the badge count.",
+            ...Array.from(
+              { length: 30 },
+              (_, index) => `Detail line ${index + 1} about the change.`,
+            ),
+          ].join(" ");
+          harness.percyAnswers(harness.sent[0]!.messageId, answer);
+          const done = yield* bridge.reply(PHONE, { requestId: asked.requestId, waitMs: 0 });
+          expect(done.state).toBe("done");
+          expect(done.spoken).toMatch(/^Best match: Fix iPhone notification badges/);
+          expect(done.more).toBe(true);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect("asking for more reads the detailed answer within the wire limit", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({});
+      yield* Effect.gen(function* () {
+        const bridge = yield* VoiceBridge;
+        const asked = yield* bridge.ask(PHONE, {
+          utteranceId: "utterance-more-1",
+          text: "Tell me more",
+          surface: "watch",
+        });
+        const sent = harness.sent[0]!;
+        expect(sent.text).toBe("Tell me more");
+        const answer =
+          "Registration now waits for the device token. ".repeat(24) + "The next push succeeds.";
+        harness.percyAnswers(sent.messageId, answer);
+        const detailed = yield* bridge.reply(PHONE, { requestId: asked.requestId, waitMs: 0 });
+        expect(detailed).toEqual({ state: "done", spoken: answer, more: false });
+
+        const again = yield* bridge.ask(PHONE, {
+          utteranceId: "utterance-more-2",
+          text: "Explain in detail",
+          surface: "siri",
+        });
+        harness.percyAnswers(harness.sent[1]!.messageId, "word ".repeat(2000));
+        const bounded = yield* bridge.reply(PHONE, { requestId: again.requestId, waitMs: 0 });
+        expect(bounded.more).toBe(true);
+        expect(bounded.spoken!.length).toBeGreaterThan(700);
+        expect(bounded.spoken!.length).toBeLessThanOrEqual(4000);
+        expect(asksForDetail("Расскажи подробнее")).toBe(true);
+        expect(asksForDetail("What is going on with the release?")).toBe(false);
       }).pipe(Effect.provide(harness.layer));
     }),
   );

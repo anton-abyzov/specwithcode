@@ -79,11 +79,8 @@ public final class WatchBridge {
   private func run(_ command: WatchCommand) async -> WatchReply {
     switch command {
     case let .findThreads(query):
-      let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
       var reply = WatchReply(ok: true)
-      reply.matches = currentThreads().lazy.filter {
-        text.isEmpty || $0.title.localizedCaseInsensitiveContains(text) || $0.projectTitle?.localizedCaseInsensitiveContains(text) == true
-      }.prefix(WatchLimits.listRows).map(Self.row)
+      reply.matches = await findThreads(query).map(Self.row)
       return reply
     case .snapshot:
       dropChatIfGone()
@@ -184,6 +181,74 @@ public final class WatchBridge {
       } catch {
         return .refused(error.localizedDescription)
       }
+    }
+  }
+
+  /// Counts finder queries; a newer one makes an older one skip the machines.
+  private var findGeneration = 0
+  /// How long the finder waits for the machines' message matches.
+  public var contentWait: Duration = .seconds(3)
+
+  /// The watch's thread finder, as the phone's finders search: titles and
+  /// projects that contain the words first, in their usual order, then
+  /// threads that match by meaning, including what the machines found in
+  /// their messages. Only threads this phone lists can come back, each as
+  /// the machine that holds it, and only `WatchLimits.listRows` of them. The
+  /// watch debounces typing; a query overtaken by a newer one answers from
+  /// the phone's own lists without waiting for the machines.
+  func findThreads(_ query: String) async -> [ThreadSummary] {
+    let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    findGeneration += 1
+    let generation = findGeneration
+    let candidates = currentThreads()
+    guard !text.isEmpty else { return Array(candidates.prefix(WatchLimits.listRows)) }
+    let exact = candidates.filter {
+      $0.title.localizedCaseInsensitiveContains(text) || $0.projectTitle?.localizedCaseInsensitiveContains(text) == true
+    }
+    let meaning = MeaningQuery(text)
+    guard exact.count < WatchLimits.listRows, meaning.isMeaningful else { return Array(exact.prefix(WatchLimits.listRows)) }
+    var content: [ThreadContentMatch] = []
+    if ThreadContentMatch.query(text) != nil {
+      content = await contentMatches(text)
+      // Overtaken while the machines answered: the newer query decides.
+      if generation != findGeneration { content = [] }
+    }
+    // Recomputed after the wait: the lists may have changed.
+    let current = generation == findGeneration ? currentThreads() : candidates
+    let exactNow = current.filter { thread in exact.contains { $0.ref == thread.ref } }
+    let ranked = ThreadMeaningRank.rank(current, query: meaning, content: content, excluding: Set(exactNow.map(\.ref)))
+    return Array((exactNow + ranked).prefix(WatchLimits.listRows))
+  }
+
+  /// The machines' matches, or none when they take longer than `contentWait`.
+  private func contentMatches(_ text: String) async -> [ThreadContentMatch] {
+    let answer = Answer()
+    let model = model
+    let wait = contentWait
+    let search = Task { @MainActor in answer.give(await model.engine.searchThreadContent(text)) }
+    let timer = Task { @MainActor in
+      try? await Task.sleep(for: wait)
+      answer.give([])
+    }
+    let result = await answer.value()
+    search.cancel()
+    timer.cancel()
+    return result
+  }
+
+  /// The first of the machines' answer and the time limit.
+  @MainActor private final class Answer {
+    private var result: [ThreadContentMatch]?
+    private var waiting: CheckedContinuation<[ThreadContentMatch], Never>?
+    func give(_ matches: [ThreadContentMatch]) {
+      guard result == nil else { return }
+      result = matches
+      waiting?.resume(returning: matches)
+      waiting = nil
+    }
+    func value() async -> [ThreadContentMatch] {
+      if let result { return result }
+      return await withCheckedContinuation { waiting = $0 }
     }
   }
 

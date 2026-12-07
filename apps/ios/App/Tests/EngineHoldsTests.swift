@@ -32,6 +32,17 @@ nonisolated final class EngineHoldsTests: XCTestCase {
     XCTAssertEqual(told(), [true, false])
   }
 
+  @MainActor func testALockedColdLaunchParksUntilAHoldOrTheForeground() {
+    // 1702 T-08: started locked, the full session stays closed.
+    let (holds, told) = make()
+    holds.park()
+    XCTAssertEqual(told(), [false])
+    holds.scene(.active)
+    XCTAssertEqual(told(), [false, true])
+    holds.park()
+    XCTAssertEqual(told(), [false, true], "Never parks a running foreground")
+  }
+
   @MainActor func testAColdLaunchWithNoWindowConnectsForTheHold() {
     // CarPlay or Siri start the process with no phone window in front.
     let (holds, told) = make()

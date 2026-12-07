@@ -13,6 +13,7 @@ struct ProjectOverviewView: View {
   @Environment(StackNavigator.self) private var nav
   @State private var searching = false
   @State private var query = ""
+  @State private var finder = FinderSearch()
   @State private var showResolved = false
   /// The machine the threads are narrowed to, by name, or nil for all of them.
   @State private var machine: String?
@@ -23,9 +24,12 @@ struct ProjectOverviewView: View {
     let summary = model.project(project)
     let machines = summary.map { model.threadMachines(of: $0, threads: all) } ?? []
     let picked = ThreadMachineFilter.active(machine, in: machines)
-    let groups = ThreadGroups(picked.map { name in all.filter { $0.runs(on: name) } } ?? all, query: searching ? query : "")
+    let groups = ThreadGroups(picked.map { name in all.filter { $0.runs(on: name) } } ?? all, query: searching ? query : "", content: searching ? finder.content : [])
     List {
-      if searching { searchField.plainListRow() }
+      if searching {
+        searchField.plainListRow()
+        FinderMicError(finder: finder).plainListRow()
+      }
       // Every seat of a linked Persi answers for itself: no coordinator to be unreachable.
       if !isAssistant {
         LinkedCoordinatorBanner(project: project)
@@ -74,6 +78,8 @@ struct ProjectOverviewView: View {
       }
     }
     .listStyle(.plain)
+    .onChange(of: query) { _, query in finder.queryChanged(query, engine: model.engine) }
+    .onDisappear { finder.close() }
     .scrollContentBackground(.hidden)
     .scrollDismissesKeyboard(.interactively)
     .environment(\.defaultMinListRowHeight, 0)
@@ -94,7 +100,10 @@ struct ProjectOverviewView: View {
         WeaveIconButton(searching ? "xmark" : "magnifyingglass", label: searching ? "Close search" : "Search threads") {
           withAnimation(.snappy) {
             searching.toggle()
-            if !searching { query = "" }
+            if !searching {
+              finder.close()
+              query = ""
+            }
           }
           searchFocused = searching
         }
@@ -149,7 +158,7 @@ struct ProjectOverviewView: View {
   }
 
   private func row(_ thread: ThreadSummary, showsMachine: Bool) -> some View {
-    WeaveRow(thread.title, subtitle: thread.identity.label, note: Self.note(thread, showsMachine: showsMachine), styledNote: Self.styledNote(thread, showsMachine: showsMachine), titleLineLimit: 1, subtitleLineLimit: 1, insets: WeaveRowInsets.list, action: { nav.push(.chat(.thread(thread.ref))) }) {
+    WeaveRow(thread.title, subtitle: thread.identity.label, note: Self.note(thread, showsMachine: showsMachine), styledNote: Self.styledNote(thread, showsMachine: showsMachine), titleLineLimit: 1, subtitleLineLimit: 1, insets: WeaveRowInsets.list, action: { finder.close(); nav.push(.chat(.thread(thread.ref))) }) {
       ThreadIdentityMarks(identity: thread.identity)
     } trailing: {
       HStack(spacing: WeaveSpacing.s2) {
@@ -290,8 +299,10 @@ struct ProjectOverviewView: View {
         .focused($searchFocused)
         .submitLabel(.search)
         .autocorrectionDisabled()
+        .accessibilityLabel("Search threads")
+      FinderMicButton(finder: finder, query: $query)
     }
-    .padding(.horizontal, WeaveSpacing.s4)
+    .padding(.leading, WeaveSpacing.s4)
     .frame(minHeight: WeaveSize.control)
     .weaveGlass(in: Capsule())
     // The whole capsule focuses the field, not just its text line, so it can

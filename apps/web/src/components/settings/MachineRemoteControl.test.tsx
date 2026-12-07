@@ -18,6 +18,12 @@ vi.mock("../../state/environments", () => ({
     environments: [{ environmentId: "remote", connection: { phase: state.phase } }],
   }),
 }));
+// Finder dictation needs the desktop speech bridge; these tests cover the list itself.
+vi.mock("../FinderDictation", () => ({
+  useFinderDictation: () => ({ available: false, phase: "idle", cancel: () => undefined }),
+  FinderDictationButton: () => null,
+  FinderDictationStatus: () => null,
+}));
 vi.mock("../../state/session", () => ({
   useEnvironmentScope: (_id: string, scope: string) =>
     scope === "orchestration:operate" ? state.operate : state.read,
