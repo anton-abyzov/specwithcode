@@ -148,6 +148,8 @@ export interface ProjectUpdateInput extends Omit<ProjectUpdatePayload, "workspac
     readonly mark: ProjectFirstFeatureGuideMark;
     readonly at: string;
   };
+  /** Internal (1687 AC-07): the all-projects card's answer; see ProjectMetaUpdateCommand. */
+  readonly assistantReach?: "accepted" | "declined";
   /**
    * Internal: the approval card that asked for this change. Its own pending
    * request does not count as active work in the thread that asked.
@@ -1006,6 +1008,7 @@ export const make = Effect.gen(function* () {
         ...(input.firstFeatureGuideMark === undefined
           ? {}
           : { firstFeatureGuideMark: input.firstFeatureGuideMark }),
+        ...(input.assistantReach === undefined ? {} : { assistantReach: input.assistantReach }),
         ...(input.title === undefined ? {} : { title: input.title }),
         ...(workspaceRoot === previousRoot ? {} : { workspaceRoot }),
         ...(input.defaultModelSelection === undefined

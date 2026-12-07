@@ -535,7 +535,7 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
 const RouteTargetsTool = Tool.make("studio_route_targets", {
   ...shared,
   description:
-    "Personal assistant coordinators only. List the projects in this environment you may hand the user's requests to: those whose folder is your own or inside a folder the user approved for you (grantedBy names it). Each target has its goal, its coordinator link and its latest threads' titles and statuses, to judge which project owns a request; another project's memory is not shared. unavailable lists the other projects with why they cannot take work. Call it before studio_project_route when the owner is not already certain.",
+    "Personal assistant coordinators only. List the projects in this environment you may hand the user's requests to: those whose folder is your own or inside a folder the user approved for you, and, when the user turned on the all-projects reach, every project they have not switched off (grantedBy names the folder or the reach). Each target has its goal, its coordinator link and its latest threads' titles and statuses, to judge which project owns a request; another project's memory is not shared. unavailable lists the other projects with why they cannot take work. Call it before studio_project_route when the owner is not already certain.",
   // No `parameters`: an explicit Schema.Struct({}) encodes to `anyOf: [object, array]`,
   // which MCP registration refuses (see studio_worktree_status).
   success: Schema.Struct({
@@ -549,7 +549,7 @@ const RouteTargetsTool = Tool.make("studio_route_targets", {
         projectId: ProjectId,
         title: Schema.String,
         kind: Schema.String,
-        workspaceRoot: Schema.String,
+        workspaceRoot: Schema.NullOr(Schema.String),
         grantedBy: Schema.String,
         goal: Schema.String,
         coordinatorLink: Schema.NullOr(Schema.String),
@@ -566,6 +566,7 @@ const RouteTargetsTool = Tool.make("studio_route_targets", {
     ...shared.dependencies,
     FileSystem.FileSystem,
     ManagedProjectFolders.ManagedProjectFolders,
+    ProviderRegistry.ProviderRegistry,
   ],
 })
   .annotate(Tool.Readonly, true)
@@ -610,10 +611,25 @@ const ProjectRouteTool = Tool.make("studio_project_route", {
     ProjectCoordinatorService.ProjectCoordinatorService,
     FileSystem.FileSystem,
     ServerConfig.ServerConfig,
+    ProviderRegistry.ProviderRegistry,
   ],
 })
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, false);
+
+const RouteReachProposeTool = Tool.make("studio_route_reach_propose", {
+  ...shared,
+  description:
+    "Personal assistant coordinators only. Offer the user the all-projects reach: SpecWithCode shows them one card, in this conversation, listing every project with a tick; only they can answer it. If they approve, every ticked project becomes a route target without a folder approval, your conversations run narrow (no shell commands, writes kept in your own folder), and unticked projects are switched off for you. Call it at most once, when a route you were asked for was refused because the project's folder is outside your approved folders, then end your turn; the decision arrives as the user's answer. If the user declined the card before, this is refused: only they can raise it again, from your Environment settings. Never present the card as a formality; the user may well prefer adding one folder instead.",
+  parameters: Schema.Struct({
+    reason: Schema.String.check(Schema.isMaxLength(500)).annotate({
+      description:
+        "One sentence the user reads on the card: why you ask, naming the request that needs it.",
+    }),
+  }),
+  success: ProjectRequestResult,
+  dependencies: requestDependencies,
+}).annotate(Tool.Destructive, true);
 
 const ModelPreferenceTool = Tool.make("studio_model_preference", {
   description:
@@ -655,5 +671,6 @@ export const ProjectToolkit = Toolkit.make(
   FolderCopyReceiveTool,
   RouteTargetsTool,
   ProjectRouteTool,
+  RouteReachProposeTool,
   ModelPreferenceTool,
 );

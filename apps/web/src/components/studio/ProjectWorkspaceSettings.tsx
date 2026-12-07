@@ -36,6 +36,7 @@ import {
 } from "@specweave-studio/shared/projectSettings";
 import { useEnvironment } from "../../state/environments";
 import { projectEnvironment } from "../../state/projects";
+import { AssistantReachControl } from "./AssistantReachControl";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Dialog, DialogPopup, DialogTitle, DialogDescription } from "../ui/dialog";
 import { COORDINATOR_RECOMMENDED_TRAITS } from "../../studio/shellModel";
@@ -933,9 +934,17 @@ export function ProjectWorkspaceSettings({
                           (p) => p.instanceId === (coordinator ?? inheritedCoordinator)?.instanceId,
                         )?.driver,
                       )
-                        ? "Percy's conversations run with no shell tool and write files only inside Percy's own folder. Workers Percy starts keep shell and files in the approved folders, but lose the Gmail, Calendar, Drive and connection tools: Percy reads those itself."
-                        : "Percy's current provider cannot enforce this. Conversations keep today's folder rule until Percy runs on Claude; workers still lose the Gmail, Calendar, Drive and connection tools."}
+                        ? "Persi's conversations run with no shell tool and write files only inside Persi's own folder. Workers Persi starts keep shell and files in the approved folders, but lose the Gmail, Calendar, Drive and connection tools: Persi reads those itself."
+                        : "Persi's current provider cannot enforce this. Conversations keep today's folder rule until Persi runs on Claude; workers still lose the Gmail, Calendar, Drive and connection tools."}
                     </p>
+                    <AssistantReachControl
+                      environmentId={project.environmentId}
+                      projectId={project.id}
+                      reach={snapshot.settings.reach}
+                      revision={snapshot.settings.revision}
+                      disabled={disabled}
+                      onSaved={onSaved}
+                    />
                     {environmentPanel(null)}
                   </>
                 ) : (

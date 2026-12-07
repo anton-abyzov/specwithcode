@@ -474,6 +474,10 @@ const STUDIO_MCP_TOOLS: Readonly<Record<string, StudioMcpToolDefinition>> = {
     ["Route", "Routing", "Routed", "a request to a project"],
     "thread-send",
   ),
+  studio_route_reach_propose: tool(
+    ["Propose", "Proposing", "Proposed", "the all-projects reach"],
+    "project-update",
+  ),
   studio_model_preference: tool(
     ["Manage", "Managing", "Managed", "project model preferences"],
     "project-update",

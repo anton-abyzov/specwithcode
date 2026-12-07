@@ -95,10 +95,7 @@ try {
     const text = await banner.innerText();
     assert.match(text, /Codex Pro on mini: 62% of its weekly quota resets in 9 h/);
     assert.match(text, /reset early: weekly back to 100%/);
-    assert.equal(
-      await banner.getByRole("button", { name: "Dismiss until the next reset" }).count(),
-      1,
-    );
+    assert.equal(await banner.getByRole("button", { name: "Hide until these reset" }).count(), 1);
     await banner.screenshot({ path: join(output, "quota-alert-banner-dark.png") });
   });
   await check(
@@ -201,41 +198,50 @@ try {
     assert.equal(await claude.getByRole("button", { name: "Set day" }).count(), 1);
     assert.match(await claude.innerText(), /Lost at last reset: 4%/);
   });
-  await check("the header line counts subscriptions, limits, the next reset and rows without a reading", async () => {
-    assert.equal(
-      await page.locator("[data-subscriptions-summary]").innerText(),
-      "4 subscriptions · 0 at a limit · next reset in 2h 10m · 2 without a reading",
-    );
-  });
-  await check("Copilot shows its amounts, its monthly note and the day set under its subscription", async () => {
-    const copilot = page.locator('[data-subscription-row="copilot"]');
-    const text = await copilot.innerText();
-    assert.match(text, /Premium requests/);
-    assert.doesNotMatch(text, /0-hour/);
-    assert.match(text, /41% left \(885 of 1,500 premium requests\)/);
-    assert.match(text, /Monthly allowance\. Resets on the first of the month at 00:00 UTC/);
-    assert.match(text, /Renews Nov 28 \(set by you\)/);
-    assert.equal(await copilot.getByRole("button", { name: "Change" }).count(), 1);
-    await copilot.screenshot({ path: join(output, "subscription-row-copilot-light.png") });
-  });
-  await check("rows without a reading come last, with the reason and no renewal editor", async () => {
-    const unread = page.locator("[data-no-reading-row]");
-    assert.equal(await unread.count(), 2);
-    const devin = await unread.nth(0).innerText();
-    assert.match(devin, /Devin/);
-    assert.match(devin, /Usage not reported by Devin/);
-    assert.match(devin, /A renewal day can be set once this account reports usage/);
-    const signedOut = await unread.nth(1).innerText();
-    assert.match(signedOut, /Codex/);
-    assert.match(signedOut, /Signed out/);
-    assert.match(signedOut, /offline/);
-    assert.equal(await unread.getByRole("button", { name: "Set day" }).count(), 0);
-    await page
-      .locator("[data-subscription-row], [data-no-reading-row]")
-      .first()
-      .locator("..")
-      .screenshot({ path: join(output, "subscription-rows-light.png") });
-  });
+  await check(
+    "the header line counts subscriptions, limits, the next reset and rows without a reading",
+    async () => {
+      assert.equal(
+        await page.locator("[data-subscriptions-summary]").innerText(),
+        "4 subscriptions · 0 at a limit · next reset in 2h 10m · 2 without a reading",
+      );
+    },
+  );
+  await check(
+    "Copilot shows its amounts, its monthly note and the day set under its subscription",
+    async () => {
+      const copilot = page.locator('[data-subscription-row="copilot"]');
+      const text = await copilot.innerText();
+      assert.match(text, /Premium requests/);
+      assert.doesNotMatch(text, /0-hour/);
+      assert.match(text, /41% left \(885 of 1,500 premium requests\)/);
+      assert.match(text, /Monthly allowance\. Resets on the first of the month at 00:00 UTC/);
+      assert.match(text, /Renews Nov 28 \(set by you\)/);
+      assert.equal(await copilot.getByRole("button", { name: "Change" }).count(), 1);
+      await copilot.screenshot({ path: join(output, "subscription-row-copilot-light.png") });
+    },
+  );
+  await check(
+    "rows without a reading come last, with the reason and no renewal editor",
+    async () => {
+      const unread = page.locator("[data-no-reading-row]");
+      assert.equal(await unread.count(), 2);
+      const devin = await unread.nth(0).innerText();
+      assert.match(devin, /Devin/);
+      assert.match(devin, /Usage not reported by Devin/);
+      assert.match(devin, /A renewal day can be set once this account reports usage/);
+      const signedOut = await unread.nth(1).innerText();
+      assert.match(signedOut, /Codex/);
+      assert.match(signedOut, /Signed out/);
+      assert.match(signedOut, /offline/);
+      assert.equal(await unread.getByRole("button", { name: "Set day" }).count(), 0);
+      await page
+        .locator("[data-subscription-row], [data-no-reading-row]")
+        .first()
+        .locator("..")
+        .screenshot({ path: join(output, "subscription-rows-light.png") });
+    },
+  );
   await check(
     "an offline machine keeps its reading, its age, and an upper-bound loss",
     async () => {
@@ -357,6 +363,45 @@ try {
     );
     await emptyColumn.blur();
     await dashboard.getByRole("button", { name: "4W", exact: true }).click();
+  });
+
+  // 1697: spent limits for Claude and Copilot Enterprise, a tidy Grok label, and one X.
+  for (const theme of ["light", "dark"]) {
+    for (const only of ["claude", "copilot-enterprise"]) {
+      await page.setViewportSize({ width: 420, height: 400 });
+      await page.goto(`${origin}/?case=limits&theme=${theme}&only=${only}`);
+      await page.locator("[data-fixture-ready]").waitFor();
+      await check(`limits ${theme}: ${only} line`, async () => {
+        const text = await page.locator("[data-quota-alert-banner]").innerText();
+        assert.match(
+          text,
+          only === "claude"
+            ? /Claude Max on studio-mac: Fable weekly limit used up, back in 5 days/
+            : /GitHub Copilot Enterprise on studio-mac: premium requests used up, back in 25 days; included models still run/,
+        );
+        await page
+          .locator("[data-fixture-banner]")
+          .screenshot({ path: join(output, `quota-banner-${only}-${theme}.png`) });
+      });
+    }
+  }
+  await page.setViewportSize({ width: 420, height: 400 });
+  await page.goto(`${origin}/?case=limits&theme=light`);
+  await page.locator("[data-fixture-ready]").waitFor();
+  await check("limits: Grok reads once, losses first, and the X hides every line", async () => {
+    const banner = page.locator("[data-quota-alert-banner]");
+    const text = await banner.innerText();
+    assert.match(text, /^Grok Build \(one account, signed in on 2 machines\): 98% of its weekly/m);
+    assert.doesNotMatch(text, /Grok account/);
+    assert.match(text, /and 1 more subscription/);
+    await page
+      .locator("[data-fixture-banner]")
+      .screenshot({ path: join(output, "quota-banner-all-light.png") });
+    const x = banner.getByRole("button", { name: "Hide until these reset" });
+    assert.equal(await x.getAttribute("title"), "Hide until these reset");
+    await x.click();
+    assert.equal(await page.locator("[data-quota-alert-banner]").count(), 0);
+    assert.equal(await page.locator("[data-fixture-dismissed]").innerText(), "3 dismissed");
   });
 
   await open("empty", "light", 1280);

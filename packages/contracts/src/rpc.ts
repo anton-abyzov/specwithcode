@@ -52,6 +52,7 @@ import {
   projectPlanningRpcs,
   projectKnowledgeRpcs,
   projectSkillsActionRpcs,
+  ProjectAssistantReachProposeRpc,
   ProjectCoordinatorMessagesRpc,
   projectWorkspaceRpcs,
 } from "./projectWorkspaceRpc.ts";
@@ -2627,6 +2628,11 @@ export const WsCoordinatorMessagesRpcGroup = RpcGroup.make(
   ProjectCoordinatorMessagesRpc,
 ).middleware(RpcScopeAuthorization);
 
+/** The assistant's "Use all my projects" card (1687); its own group for the same depth reason. */
+export const WsAssistantReachRpcGroup = RpcGroup.make(ProjectAssistantReachProposeRpc).middleware(
+  RpcScopeAuthorization,
+);
+
 export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsNativeConnectionsRpcGroup)
   .merge(WsStatusPageRpcGroup)
@@ -2667,4 +2673,5 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsAppVersionsRpcGroup)
   .merge(WsStorageCleanupRpcGroup)
   .merge(WsCoordinatorMessagesRpcGroup)
+  .merge(WsAssistantReachRpcGroup)
   .merge(WsDocumentSessionRpcGroup);

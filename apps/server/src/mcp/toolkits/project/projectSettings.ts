@@ -123,12 +123,13 @@ export const updateProject = (input: { readonly projectId: ProjectId } & Project
     if (
       lifecycle?.assistantAccess !== undefined ||
       lifecycle?.sharedOrWork !== undefined ||
-      lifecycle?.narrowConversations !== undefined
+      lifecycle?.narrowConversations !== undefined ||
+      lifecycle?.reach !== undefined
     )
       return yield* new OrchestratorMcpFailure({
         code: "invalid_request",
         message:
-          "Whether the personal assistant can read and send work to a project, whether it is a shared or work project, and the assistant's narrow-conversation mode are the user's to change in settings.",
+          "Whether the personal assistant can read and send work to a project, whether it is a shared or work project, the assistant's narrow-conversation mode, and how far it reaches are the user's to change in settings.",
       });
     // The context labels these the user's own instructions, ranked above agent memory;
     // an agent that could rewrite them could raise its own text to that rank.
