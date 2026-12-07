@@ -90,7 +90,7 @@ final class WatchStore {
 
   /// The coordinator "Talk to" reaches: the chosen one while the iPhone still lists it.
   var coordinator: WatchCoordinator? {
-    snapshot.coordinators.first { $0.id == settings.coordinatorId } ?? snapshot.coordinators.first
+    snapshot.talkDestination(selectedId: settings.coordinatorId)
   }
 
   func refresh() async {
@@ -189,6 +189,7 @@ final class WatchStore {
   }
 
   private func open(_ target: WatchTarget, title: String, listening: Bool) {
+    wantsTalk = false
     if let session, session.target != target { end() }
     let next = WatchSessionModel(target: target, title: title)
     session = next
@@ -432,7 +433,17 @@ final class WatchStore {
   private func stopRecording(in session: WatchSessionModel) {
     recorder.cancel()
     session.listenTurn += 1
+    session.isRecognizing = false
     session.state.stopListening()
+  }
+
+  /// Abandon the phone attempt before presenting Watch dictation. A late
+  /// transcript belongs to the abandoned turn and must never be sent.
+  func useWatchDictation(_ session: WatchSessionModel) {
+    guard self.session === session, session.isRecognizing else { return }
+    stopRecording(in: session)
+    session.usesDictation = true
+    session.listenRequests += 1
   }
 
   /// The phrase ended: the iPhone turns the recording into words, which then wait on screen as "Heard".
@@ -450,7 +461,7 @@ final class WatchStore {
     }
     let turn = session.listenTurn
     session.isRecognizing = true
-    defer { session.isRecognizing = false }
+    defer { if session.listenTurn == turn { session.isRecognizing = false } }
     let reply = await link.send(.transcribe(audio: audio, language: settings.language))
     // An answer for a phrase that was dropped meanwhile is dropped too.
     guard self.session === session, session.listenTurn == turn else { return }
@@ -460,11 +471,12 @@ final class WatchStore {
       session.state.stopListening()
       session.state.failed(reply.message ?? PhoneLinkCopy.noAnswer)
       // The iPhone cannot recognize speech at all: dictate on the watch from now on.
-      if reply.message == PhoneLinkCopy.noListening || reply.message == PhoneLinkCopy.allowSpeech { session.usesDictation = true }
+      if [PhoneLinkCopy.noListening, PhoneLinkCopy.allowSpeech, WatchRecognition.timedOut].contains(reply.message ?? "") { session.usesDictation = true }
     }
   }
 
   private func apply(_ chat: WatchConversation, to session: WatchSessionModel) {
+    guard chat.target == session.target else { return }
     if !chat.title.isEmpty { session.title = chat.title }
     let before = session.state.phase
     let effect = session.state.apply(chat, speaks: settings.speaksReplies)
@@ -514,7 +526,10 @@ final class WatchStore {
   func handle(url: URL) {
     guard url.host() == "talk" else { return }
     showsSettings = false
-    guard session == nil else { return }
+    if let session {
+      if session.target == coordinator?.target { return }
+      end()
+    }
     // Before the first list arrives there is nobody to talk to yet: remember the ask.
     if coordinator == nil { wantsTalk = true } else { talk() }
   }

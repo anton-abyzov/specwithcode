@@ -83,6 +83,13 @@ public struct WatchSnapshot: Codable, Hashable, Sendable {
     self.recent = recent
   }
 
+  /// An explicitly chosen project or the personal assistant. Snapshot order
+  /// changes as machines connect and must never pick the recipient of speech.
+  public func talkDestination(selectedId: String?) -> WatchCoordinator? {
+    if let selectedId { return coordinators.first { $0.id == selectedId } }
+    return coordinators.first { $0.target.kind == .aide }
+  }
+
   /// One line for Home when there is nothing to talk to; nil when there is.
   public var emptyReason: String? {
     if isLoading && coordinators.isEmpty { return "Loading from iPhone…" }

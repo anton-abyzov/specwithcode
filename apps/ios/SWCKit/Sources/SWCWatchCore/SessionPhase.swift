@@ -62,7 +62,7 @@ public struct SessionState: Hashable, Sendable {
 
   /// The reply to show under the mark: the latest one, unless a newer
   /// message of the person's is still waiting for its answer.
-  public var shownReply: String? { awaitingRun ? nil : conversation?.reply }
+  public var shownReply: String? { isListening || awaitingRun ? nil : conversation?.reply }
 
   /// A new picture of the chat from the phone.
   public mutating func apply(_ update: WatchConversation, speaks: Bool) -> Effect? {

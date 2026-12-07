@@ -2,6 +2,7 @@
 #if SWC_WATCH
 import Foundation
 import Speech
+import UIKit
 import SWCSync
 import SWCWatchCore
 
@@ -14,6 +15,11 @@ enum WatchTranscriber {
   static func transcribe(_ audio: Data, language: String?, hints: [String]) async -> WatchReply {
     var status = SFSpeechRecognizer.authorizationStatus()
     if status == .notDetermined {
+      // A Watch request can wake a locked phone. A permission sheet there
+      // cannot be answered; let the Watch offer system dictation immediately.
+      guard await MainActor.run(body: { UIApplication.shared.applicationState == .active }) else {
+        return .refused(allowMessage)
+      }
       status = await withCheckedContinuation { continuation in
         SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
       }

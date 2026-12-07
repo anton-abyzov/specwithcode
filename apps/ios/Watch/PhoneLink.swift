@@ -53,24 +53,32 @@ final class LivePhoneLink: NSObject, PhoneLinking, WCSessionDelegate {
     }
     // Ask WatchConnectivity to deliver once. A sampled reachability flag is
     // not a delivery result, and a Watch message can wake the iPhone app.
-    return await Self.exchange(WatchCoding.encode(command))
+    let data = WatchCoding.encode(command)
+    if case .transcribe = command {
+      return await WatchRecognition.reply { finish in Self.sendData(data, finish: finish) }
+    }
+    return await Self.exchange(data)
   }
 
   /// WatchConnectivity calls these handlers on its own queue, so they must
   /// not inherit the main actor.
   private nonisolated static func exchange(_ data: Data) async -> WatchReply {
     await withCheckedContinuation { continuation in
-      WCSession.default.sendMessageData(data) { answer in
-        continuation.resume(returning: WatchCoding.decode(WatchReply.self, from: answer) ?? .refused(PhoneLinkCopy.noAnswer))
-      } errorHandler: { error in
-        let failure = error as NSError
-        let message = failure.domain == WCErrorDomain && failure.code == WCError.Code.notReachable.rawValue
-          ? PhoneLinkCopy.outOfReach : failure.localizedDescription
-        var refusal = WatchReply.refused(message)
-        // A missing reply cannot establish whether the phone received a send.
-        refusal.unsure = true
-        continuation.resume(returning: refusal)
-      }
+      sendData(data) { continuation.resume(returning: $0) }
+    }
+  }
+
+  private nonisolated static func sendData(_ data: Data, finish: @escaping @Sendable (WatchReply) -> Void) {
+    WCSession.default.sendMessageData(data) { answer in
+      finish(WatchCoding.decode(WatchReply.self, from: answer) ?? .refused(PhoneLinkCopy.noAnswer))
+    } errorHandler: { error in
+      let failure = error as NSError
+      let message = failure.domain == WCErrorDomain && failure.code == WCError.Code.notReachable.rawValue
+        ? PhoneLinkCopy.outOfReach : failure.localizedDescription
+      var refusal = WatchReply.refused(message)
+      // A missing reply cannot establish whether the phone received a send.
+      refusal.unsure = true
+      finish(refusal)
     }
   }
 
