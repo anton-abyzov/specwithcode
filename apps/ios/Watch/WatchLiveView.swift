@@ -87,11 +87,13 @@ private final class WatchLiveRun {
 
   private static func message(_ problem: LiveUnavailable) -> String {
     switch problem {
-    case .notSetUp: "Set up GPT-Live in voice settings on your Mac."
+    case .notSetUp: "No live voice key on Persi’s Mac. Add one in Voice settings."
+    case .phoneUnreachable: "Your iPhone didn’t answer. Bring it nearby and open SpecWithCode."
+    case .phoneIncompatible: "Update SpecWithCode on your iPhone and Watch."
     case .spendLimit: "Your Mac’s monthly voice budget is used up."
     case .sessionLimit: "The session reached its time limit."
     case .needsUnlock, .lockedOff: "Unlock your iPhone and open SpecWithCode."
-    case .unreachable: "Open SpecWithCode on your iPhone and check that Persi’s Mac is online."
+    case .unreachable: "Your iPhone answered. Persi’s Mac may be offline or out of date."
     case .unsupported: "Live audio is unavailable. Check your audio route and your Mac’s app version."
     }
   }
