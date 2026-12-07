@@ -441,7 +441,8 @@ function LiveQuotaAlerts({
   const byKey = new Map<string, LimitAccount>();
   for (const account of accounts) {
     const key = quotaAlertAccountKey(account.driver, account.email, account.limits);
-    if (key !== null) byKey.set(key, account);
+    // Two instances on one subscription: the first names it, as its rows merge below.
+    if (key !== null && !byKey.has(key)) byKey.set(key, account);
   }
   const periods = ledger?.periods ?? [];
   const early: QuotaAlertEarlyReset[] = periods.flatMap((period) =>
@@ -459,11 +460,28 @@ function LiveQuotaAlerts({
   );
   // A row with no account key goes by its subscription (Copilot), as `quotaAlertAccountKey`
   // names it; a provider that keeps running past a spent account-wide window says so.
-  const rows = subscriptionRows(accounts, periods, renewalDays ?? {}, now).map((row) => ({
-    ...row,
-    accountKey: row.accountKey ?? row.renewalKey,
-    stillRuns: !row.atLimit,
-  }));
+  // Two instances signed in to one subscription (Copilot and Copilot Enterprise on one
+  // login) are one row, on the machines of both.
+  const rows = Array.from(
+    subscriptionRows(accounts, periods, renewalDays ?? {}, now)
+      .map((row) => ({
+        ...row,
+        accountKey: row.accountKey ?? row.renewalKey,
+        stillRuns: !row.atLimit,
+      }))
+      .reduce((merged, row) => {
+        const key = row.accountKey ?? row.key;
+        const first = merged.get(key);
+        merged.set(
+          key,
+          first === undefined
+            ? row
+            : { ...first, machines: [...new Set([...first.machines, ...row.machines])] },
+        );
+        return merged;
+      }, new Map<string, ReturnType<typeof subscriptionRows>[number] & { stillRuns: boolean }>())
+      .values(),
+  );
   // Posts the main machine read from the announcement feed, re-read as often as the ledger.
   const feed = useResetAnnouncements(here, Math.floor(now / LEDGER_REFRESH_MS));
   // Only the verified feed warns and notifies; a post an agent recorded is listed, unverified.

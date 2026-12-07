@@ -293,6 +293,17 @@ describe("LiveQuotaAlerts wiring", () => {
       "GitHub Copilot Enterprise on m4: premium requests used up, back in 25 days; included models still run",
     );
     expect(state.notify).not.toHaveBeenCalled();
+    act(() => renderer!.unmount());
+    renderer = null;
+    // The plain instance on the same login: one subscription, one line.
+    const twin = {
+      ...copilot,
+      instanceId: ProviderInstanceId.make("acpRegistry_github_copilot"),
+      displayName: "GitHub Copilot",
+    } as unknown as ServerProvider;
+    const both = mount([copilot, twin]);
+    expect(both.split("premium requests used up")).toHaveLength(2);
+    expect(both).not.toContain("more subscription");
   });
 
   it("suppresses a track-serving subscription when subscriptionTargets keeps its planned share low", () => {

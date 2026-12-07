@@ -173,6 +173,7 @@ describe("QuotaAlertBanner", () => {
                 id: "seven_day_fable",
                 title: "Fable weekly",
                 leftPercent: 0,
+                spent: true,
                 resetsAt: now + 5 * 24 * HOUR,
                 long: true,
                 scoped: true,

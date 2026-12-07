@@ -60,6 +60,13 @@ export interface QuotaAlertWindow {
   readonly durationMs?: number | null;
   /** A weekly or monthly window. A short one refills many times before a renewal, so it never ends with one. */
   readonly long: boolean;
+  /** Fully used (`usedPercent` at 100), not rounded down to nothing left. */
+  readonly spent?: boolean;
+  /**
+   * Caps the whole account. False for a combined figure that is neither the account's
+   * nor one model's (Cursor's "Overall"); such a window never says it is spent.
+   */
+  readonly accountWide?: boolean;
 }
 
 /**
@@ -411,20 +418,23 @@ export function quotaAlerts(
         ...(endsWithRenewal && renewsAt !== null ? { renewsAt } : {}),
       });
     }
-    // A limit used up: what is gone and when it comes back. An account-wide window speaks
-    // before a model family's, and of those the one that comes back last.
-    const spent = account.windows
-      .filter(
-        (window) =>
-          window.leftPercent <= 0 &&
-          window.resetsAt !== null &&
-          window.resetsAt - now >= QUOTA_ALERT_MIN_TIME_TO_ACT_MS,
-      )
-      .toSorted(
-        (left, right) =>
-          Number(left.scoped === true) - Number(right.scoped === true) ||
-          (right.resetsAt ?? 0) - (left.resetsAt ?? 0),
-      )[0];
+    // A weekly or monthly limit used up: what is gone and when it comes back. A short
+    // window refills within hours, and under an hour to the reset there is no news. While
+    // an account-wide window is spent it speaks (the one back last), since a model
+    // family's spent limit changes nothing then; otherwise a model family's does.
+    const spentWindows = account.windows.filter(
+      (window) =>
+        window.spent === true &&
+        window.long &&
+        (window.scoped === true || window.accountWide !== false) &&
+        window.resetsAt !== null &&
+        window.resetsAt - now >= QUOTA_ALERT_MIN_TIME_TO_ACT_MS,
+    );
+    const spent = spentWindows.toSorted(
+      (left, right) =>
+        Number(left.scoped === true) - Number(right.scoped === true) ||
+        (right.resetsAt ?? 0) - (left.resetsAt ?? 0),
+    )[0];
     if (spent !== undefined && spent.resetsAt !== null) {
       alerts.push({
         ...base,
@@ -467,7 +477,15 @@ export function quotaAlerts(
         ? alert.periodEnd
         : Number.MAX_SAFE_INTEGER
       : (alert.expectedUntil ?? alert.periodEnd);
-  return [...alerts].sort(
+  // Two instances signed in to one subscription (Copilot and Copilot Enterprise on one
+  // login) are one account: its line shows once, the first reading speaking.
+  const seen = new Set<string>();
+  const unique = alerts.filter((alert) => {
+    if (seen.has(alert.key)) return false;
+    seen.add(alert.key);
+    return true;
+  });
+  return unique.sort(
     (left, right) =>
       isNews(left) - isNews(right) ||
       trackRank(left) - trackRank(right) ||

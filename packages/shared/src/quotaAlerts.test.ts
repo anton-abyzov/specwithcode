@@ -716,6 +716,7 @@ describe("spent limits (1697)", () => {
           id: "seven_day_fable",
           title: "Fable weekly",
           leftPercent: 0,
+          spent: true,
           resetsAt: now + 5 * DAY,
           long: true,
           scoped: true,
@@ -746,6 +747,7 @@ describe("spent limits (1697)", () => {
           id: "premium_interactions",
           title: "Premium requests",
           leftPercent: 0,
+          spent: true,
           resetsAt: now + 17 * DAY,
           long: true,
         },
@@ -761,26 +763,102 @@ describe("spent limits (1697)", () => {
           id: "a",
           title: "Fable weekly",
           leftPercent: 0,
+          spent: true,
           resetsAt: now + 6 * DAY,
           long: true,
           scoped: true,
         },
-        { id: "b", title: "Weekly", leftPercent: 0, resetsAt: now + 2 * DAY, long: true },
+        {
+          id: "b",
+          title: "Weekly",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 2 * DAY,
+          long: true,
+        },
       ],
     });
     expect(quotaAlerts([both], [], now)[0]?.windowId).toBe("b");
   });
 
+  it("never calls a rounded 0% left, a short window or Cursor's Overall spent", () => {
+    const rounded = account({
+      windows: [{ id: "w", title: "Weekly", leftPercent: 0, resetsAt: now + 3 * DAY, long: true }],
+    });
+    expect(quotaAlerts([rounded], [], now)).toEqual([]);
+    const short = account({
+      windows: [
+        {
+          id: "s",
+          title: "5-hour",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 3 * HOUR,
+          long: false,
+        },
+      ],
+    });
+    expect(quotaAlerts([short], [], now)).toEqual([]);
+    const overall = account({
+      stillRuns: true,
+      windows: [
+        {
+          id: "overall",
+          title: "Overall",
+          leftPercent: 0,
+          spent: true,
+          accountWide: false,
+          resetsAt: now + 3 * DAY,
+          long: true,
+        },
+      ],
+    });
+    expect(quotaAlerts([overall], [], now)).toEqual([]);
+  });
+
+  it("shows one line for one subscription read by two instances", () => {
+    const copy = account({
+      accountKey: "claudeAgent:me@example.com",
+      windows: [
+        {
+          id: "w",
+          title: "Weekly",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 3 * DAY,
+          long: true,
+        },
+      ],
+    });
+    expect(quotaAlerts([copy, { ...copy, machines: ["m2"] }], [], now)).toHaveLength(1);
+  });
+
   it("stays quiet when the limit is back within the hour, and sorts after losses", () => {
     const soon = account({
       windows: [
-        { id: "w", title: "Weekly", leftPercent: 0, resetsAt: now + 30 * 60_000, long: true },
+        {
+          id: "w",
+          title: "Weekly",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 30 * 60_000,
+          long: true,
+        },
       ],
     });
     expect(quotaAlerts([soon], [], now)).toEqual([]);
     const spent = account({
       accountKey: "codex:b@example.com",
-      windows: [{ id: "w", title: "Weekly", leftPercent: 0, resetsAt: now + 3 * HOUR, long: true }],
+      windows: [
+        {
+          id: "w",
+          title: "Weekly",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 3 * HOUR,
+          long: true,
+        },
+      ],
     });
     expect(quotaAlerts([spent, account()], [], now).map((alert) => alert.kind)).toEqual([
       "window",
