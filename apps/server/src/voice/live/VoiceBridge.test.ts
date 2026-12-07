@@ -110,17 +110,34 @@ describe("built-in engine: ask and reply", () => {
       }),
   );
 
-  it.effect("asking for more sends the words without the short-answer note", () =>
+  it.effect("asking for more reads the detailed answer within the wire limit", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({});
       yield* Effect.gen(function* () {
         const bridge = yield* VoiceBridge;
-        yield* bridge.ask(PHONE, {
+        const asked = yield* bridge.ask(PHONE, {
           utteranceId: "utterance-more-1",
           text: "Tell me more",
           surface: "watch",
         });
-        expect(harness.sent[0]!.text).toBe("Tell me more");
+        const sent = harness.sent[0]!;
+        expect(sent.text).toBe("Tell me more");
+        const answer =
+          "Registration now waits for the device token. ".repeat(24) + "The next push succeeds.";
+        harness.percyAnswers(sent.messageId, answer);
+        const detailed = yield* bridge.reply(PHONE, { requestId: asked.requestId, waitMs: 0 });
+        expect(detailed).toEqual({ state: "done", spoken: answer, more: false });
+
+        const again = yield* bridge.ask(PHONE, {
+          utteranceId: "utterance-more-2",
+          text: "Explain in detail",
+          surface: "siri",
+        });
+        harness.percyAnswers(harness.sent[1]!.messageId, "word ".repeat(2000));
+        const bounded = yield* bridge.reply(PHONE, { requestId: again.requestId, waitMs: 0 });
+        expect(bounded.more).toBe(true);
+        expect(bounded.spoken!.length).toBeGreaterThan(700);
+        expect(bounded.spoken!.length).toBeLessThanOrEqual(4000);
         expect(asksForDetail("Расскажи подробнее")).toBe(true);
         expect(asksForDetail("What is going on with the release?")).toBe(false);
       }).pipe(Effect.provide(harness.layer));

@@ -3,6 +3,13 @@ import Testing
 @testable import SWCWatchCore
 
 @Suite struct VoiceTextTests {
+  @Test func detailRequestReadsPastBothWatchAndPhoneBriefLimits() {
+    let reply = String(repeating: "Registration now waits for the device token. ", count: 24) + "The next push succeeds."
+    #expect(SpokenText.forListening(reply, answering: "Tell me more") == reply)
+    #expect(SpokenText.forListening(reply, limit: 700, answering: "Расскажи подробнее") == reply)
+    #expect(SpokenText.forListening(reply, answering: "What needs me?").hasSuffix(SpokenText.more))
+  }
+
   @Test func productWordsAreSpelledRight() {
     #expect(HeardText.corrected("ask percy to open a work tree in spec weave") == "ask Persi to open a worktree in SpecWeave")
     #expect(HeardText.corrected("Spec with code and spec wave use two work trees") == "SpecWithCode and SpecWeave use two worktrees")

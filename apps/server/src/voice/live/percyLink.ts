@@ -10,6 +10,7 @@
  * found again after a server restart without any memory here.
  */
 import {
+  VOICE_REPLY_MAX_CHARACTERS,
   CommandId,
   MessageId,
   type OrchestrationV2Run,
@@ -161,8 +162,15 @@ export const sendToPercy = (
     };
   });
 
-const spokenOf = (text: string): { readonly spoken: string; readonly more: boolean } => {
-  const spoken = speakableText(text, undefined, ON_YOUR_PHONE);
+const spokenOf = (
+  text: string,
+  question: string,
+): { readonly spoken: string; readonly more: boolean } => {
+  // Leave room for the ellipsis, separating space and omission notice.
+  const limit = asksForDetail(question)
+    ? VOICE_REPLY_MAX_CHARACTERS - ON_YOUR_PHONE.more.length - 2
+    : undefined;
+  const spoken = speakableText(text, limit, ON_YOUR_PHONE);
   return {
     spoken,
     more: spoken.endsWith(ON_YOUR_PHONE.more) || spoken === ON_YOUR_PHONE.none,
@@ -172,6 +180,7 @@ const spokenOf = (text: string): { readonly spoken: string; readonly more: boole
 const finished = (
   target: PercyTarget,
   run: OrchestrationV2Run,
+  question: string,
 ): Effect.Effect<VoiceReplyResult, VoiceConverseError, ThreadManagementService> =>
   Effect.gen(function* () {
     const threads = yield* ThreadManagementService;
@@ -182,7 +191,8 @@ const finished = (
       })
       .pipe(Effect.mapError(() => voiceRefusal("not-found")));
     const text = answers.messages.at(-1)?.text?.trim() ?? "";
-    if (run.status === "completed" && text !== "") return { state: "done", ...spokenOf(text) };
+    if (run.status === "completed" && text !== "")
+      return { state: "done", ...spokenOf(text, question) };
     if (run.status === "completed") return { state: "done", spoken: null, more: false };
     return {
       state: "failed",
@@ -230,8 +240,9 @@ export const observePercy = (
     const sent = yield* threads
       .getProjectThreadRecords(target, ["messages"], { messageIds: [messageIdOf(input.key)] })
       .pipe(Effect.mapError(() => voiceRefusal("not-found")));
-    const runId: RunId | null = sent.messages[0]?.runId ?? null;
-    if (runId === null) return yield* voiceRefusal("not-found");
+    const question = sent.messages[0];
+    const runId: RunId | null = question?.runId ?? null;
+    if (!question || runId === null) return yield* voiceRefusal("not-found");
     const current = yield* threads
       .getProjectThreadRecords(target, ["runs"], { runIds: [runId] })
       .pipe(Effect.mapError(() => voiceRefusal("not-found")));
@@ -246,7 +257,7 @@ export const observePercy = (
         .pipe(Effect.orElseSucceed(() => ({ run: null })));
       run = waited.run ?? run;
     }
-    if (isTerminalRunStatus(run.status)) return yield* finished(target, run);
+    if (isTerminalRunStatus(run.status)) return yield* finished(target, run, question.text);
     if (yield* waitingForCard(target, run)) {
       return { state: "needs-you", spoken: NEEDS_YOU_LINE, more: false };
     }

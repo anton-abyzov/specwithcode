@@ -77,7 +77,8 @@ public enum SpokenText {
 
   /// Whole sentences up to `limit` characters. Code blocks and link addresses
   /// are left out; when something was cut, the last sentence says where it is.
-  public static func forListening(_ reply: String, limit: Int = limit) -> String {
+  public static func forListening(_ reply: String, limit briefLimit: Int = limit, answering question: String? = nil) -> String {
+    let limit = question.map(asksForDetail) == true ? WatchLimits.reply : briefLimit
     var cut = false
     var lines: [String] = []
     // Words this adds are in the reply's language, so one voice reads it all.

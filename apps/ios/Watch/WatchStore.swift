@@ -505,7 +505,7 @@ final class WatchStore {
   private func run(_ effect: SessionState.Effect?) {
     switch effect {
     case let .speak(text, _):
-      let spoken = SpokenText.forListening(text)
+      let spoken = SpokenText.forListening(text, answering: session?.state.said)
       // Nothing to read aloud (a reply that is all code): the turn is over.
       if spoken.isEmpty { speechFinished() } else { speaker.speak(spoken, rate: settings.rate) }
     case .stopSpeaking: speaker.stop()
