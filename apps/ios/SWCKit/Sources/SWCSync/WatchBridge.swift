@@ -217,7 +217,8 @@ public final class WatchBridge {
       isLoading: model.isLoading,
       coordinators: Array(coordinators.prefix(WatchLimits.coordinators)),
       needsYou: waiting.prefix(WatchLimits.listRows).map(Self.row),
-      recent: recent.prefix(WatchLimits.listRows).map(Self.row)
+      recent: recent.prefix(WatchLimits.listRows).map(Self.row),
+      signedOut: model.connect.map { !$0.isSignedIn }
     )
   }
 
