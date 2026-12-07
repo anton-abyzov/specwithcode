@@ -14,6 +14,7 @@ struct VoiceWireTests {
     "live-send.request", "live-send.result", "live-start.error.monthly-cap", "live-start.error.no-live-key",
     "live-start.request", "live-start.result", "live-stream.request", "reply.request", "reply.result",
     "status.result", "uplink.audio", "uplink.close", "uplink.interrupt",
+    "live-start.request.voice", "live-start.result.voice", "status.result.voices",
   ]
 
   func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
@@ -29,7 +30,7 @@ struct VoiceWireTests {
 
   @Test func everyServerFixtureIsHere() throws {
     for name in Self.names { _ = try Fixture.data("voice.\(name).json") }
-    #expect(Self.names.count == 24)
+    #expect(Self.names.count == 27)
   }
 
   @Test func uplinkDecodesAndEncodesUnchanged() throws {
@@ -72,6 +73,27 @@ struct VoiceWireTests {
     #expect(try decode(LiveSendResult.self, "live-send.result").nextSeq == 2)
     let end = try decode(LiveEndResult.self, "live-end.result")
     #expect(end.endedBy == "session-limit" && end.spentUsd == 0.05)
+  }
+
+  /// Persi's live voice (1705): the phone sends its choice and reads the computer's list.
+  @Test func liveVoicesTravelBothWays() throws {
+    let request = try decode(LiveSessionRequest.self, "live-start.request.voice")
+    #expect(request == LiveSessionRequest(turnId: "turn-7f3a2c11", locale: "en_US", surface: .watch, voice: "elevenlabs:EXAVITQu4vr4xnSDxMaL"))
+    #expect(try roundTrips(LiveSessionRequest.self, "live-start.request.voice"))
+    // No voice chosen: nothing extra is sent to an older computer.
+    #expect(try roundTrips(LiveSessionRequest.self, "live-start.request"))
+    #expect(try decode(LiveSessionInfo.self, "live-start.result.voice").voice == "elevenlabs:EXAVITQu4vr4xnSDxMaL")
+    #expect(try decode(LiveSessionInfo.self, "live-start.result").voice == nil)
+    let status = try decode(VoiceStatus.self, "status.result.voices")
+    #expect(status.voices?.map(\.id) == ["gpt:marin", "gpt:cedar", "elevenlabs:EXAVITQu4vr4xnSDxMaL"])
+    #expect(status.voices?.last?.provider == .elevenLabs)
+    #expect(status.voices?.first?.description == "Warm and natural. The default.")
+    #expect(try decode(VoiceStatus.self, "status.result").voices == nil)
+  }
+
+  @Test func anUnknownVoiceProviderStillDecodes() throws {
+    let json = Data(#"{"id":"future:x","name":"X","provider":"someday"}"#.utf8)
+    #expect(try JSONDecoder().decode(LiveVoice.self, from: json).provider == .gptLive)
   }
 
   /// Turning locked-phone voice off ends voice-only sessions as `notSetUp`;

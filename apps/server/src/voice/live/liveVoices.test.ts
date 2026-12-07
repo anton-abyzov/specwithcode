@@ -39,16 +39,17 @@ test("a start's voice: GPT-Live by name, ElevenLabs only with a usable key", () 
   NodeAssert.equal(resolveLiveVoice("elevenlabs:EXAVITQu4vr4xnSDxMaL", false).id, "gpt:marin");
 });
 
-test("ElevenLabs voices: own voices first, labels as the description, bad rows skipped", () => {
+test("ElevenLabs voices: own voices first, a clean name and description, bad rows skipped", () => {
   const voices = elevenLabsVoicesFrom({
     voices: [
       {
         voice_id: "premade1",
-        name: "Sarah",
+        name: "Sarah - Mature, Reassuring, Confident",
         category: "premade",
         labels: { accent: "american", gender: "female", age: "young", use_case: "news" },
       },
       { voice_id: "own1", name: "Anton narrator", category: "cloned", description: "Calm." },
+      { voice_id: "bare", name: "Bare", category: "premade" },
       { voice_id: "../bad", name: "Bad" },
       { voice_id: "noname" },
     ],
@@ -59,8 +60,9 @@ test("ElevenLabs voices: own voices first, labels as the description, bad rows s
       id: "elevenlabs:premade1",
       name: "Sarah",
       provider: "elevenLabs",
-      description: "American, female, young, news",
+      description: "Mature, Reassuring, Confident · American, female",
     },
+    { id: "elevenlabs:bare", name: "Bare", provider: "elevenLabs" },
   ]);
   NodeAssert.deepEqual(elevenLabsVoicesFrom({ nothing: true }), []);
 });

@@ -3,7 +3,7 @@ import SWCWatchCore
 
 /// Screens the watch app can open on sample data: `-SWCWatchFixture <name>`.
 enum WatchFixture: String, CaseIterable {
-  case home, empty, looking, ready, listening, heard, thinking, talking, reply, question, approval, details, phoneOnly = "phone-only", settings
+  case home, empty, looking, ready, listening, heard, thinking, talking, reply, question, approval, details, phoneOnly = "phone-only", settings, voices
   /// Plays the whole flow by itself, for a screen recording.
   case demo
 }
@@ -48,6 +48,14 @@ final class FixtureLink: PhoneLinking {
   private let fixture: WatchFixture
   private var chats: [WatchTarget: WatchConversation] = [:]
   private var replyCount = 0
+  private var voiceId: String? = "elevenlabs:fixture-sarah"
+
+  static let voices = [
+    WatchVoice(id: "elevenlabs:fixture-sarah", name: "Sarah", provider: "ElevenLabs", detail: "American, female, professional"),
+    WatchVoice(id: "elevenlabs:fixture-george", name: "George", provider: "ElevenLabs", detail: "British, male, warm narrator"),
+    WatchVoice(id: "gpt:marin", name: "Marin", provider: "GPT-Live", detail: "Warm and natural. The default."),
+    WatchVoice(id: "gpt:cedar", name: "Cedar", provider: "GPT-Live", detail: "Deep, calm and natural."),
+  ]
 
   init(fixture: WatchFixture) {
     self.fixture = fixture
@@ -76,7 +84,9 @@ final class FixtureLink: PhoneLinking {
       recent: [
         WatchThread(target: Self.tests, title: "Fix flaky sync tests", subtitle: "Field Notes app · Mac mini", needsYou: false, working: true, updatedAt: now.addingTimeInterval(-2_400)),
         WatchThread(target: Self.docs, title: "Draft the changelog", subtitle: "Field Notes app · Laptop", needsYou: false, working: false, updatedAt: now.addingTimeInterval(-9_000)),
-      ]
+      ],
+      voices: Self.voices,
+      voiceId: voiceId
     )
   }
 
@@ -139,6 +149,9 @@ final class FixtureLink: PhoneLinking {
       return WatchReply(ok: true, conversation: running)
     case .transcribe:
       return WatchReply(ok: true, heard: "ask field notes app to publish spec weave 3.1")
+    case let .chooseVoice(id):
+      voiceId = id
+      return WatchReply(ok: true, snapshot: snapshot)
     case let .answerQuestions(id, answers, target):
       var updated = chat(target)
       guard let card = updated.approval, card.requestId == id, card.accepts(answers) else { return .refused("Question changed.") }

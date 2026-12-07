@@ -1,0 +1,24 @@
+{
+  "liveKeySaved": true,
+  "liveAvailable": true,
+  "monthlySpentUsd": 1.25,
+  "monthlyCapUsd": 10,
+  "sessionLimitMinutes": 20,
+  "lockedPhoneVoice": true,
+  "percy": "ready",
+  "voices": [
+    {
+      "id": "gpt:marin",
+      "name": "Marin",
+      "provider": "gptLive",
+      "description": "Warm and natural. The default."
+    },
+    { "id": "gpt:cedar", "name": "Cedar", "provider": "gptLive" },
+    {
+      "id": "elevenlabs:EXAVITQu4vr4xnSDxMaL",
+      "name": "Sarah",
+      "provider": "elevenLabs",
+      "description": "American, female, young, professional"
+    }
+  ]
+}

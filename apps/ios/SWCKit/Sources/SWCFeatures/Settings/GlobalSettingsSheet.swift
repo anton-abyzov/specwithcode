@@ -309,6 +309,25 @@ private struct MachineDefaultsCard: View {
   }
 }
 
+/// The live voices grouped by who speaks them (1705 AC-04).
+enum LiveVoicePicker {
+  struct Group { var title: String; var voices: [LiveVoice] }
+
+  static func sections(_ voices: [LiveVoice]) -> [Group] {
+    let eleven = voices.filter { $0.provider == .elevenLabs }
+    let gpt = voices.filter { $0.provider == .gptLive }
+    return [Group(title: "ElevenLabs", voices: eleven), Group(title: "GPT-Live", voices: gpt)].filter { !$0.voices.isEmpty }
+  }
+
+  @ViewBuilder static func label(_ voice: LiveVoice) -> some View {
+    if let description = voice.description {
+      Text(voice.name) + Text("  \(description)").foregroundStyle(.secondary)
+    } else {
+      Text(voice.name)
+    }
+  }
+}
+
 /// Voice with Persi on this phone and in the car (1690 AC-08): the engine,
 /// what GPT-Live sends where, this month's spend and the locked-phone switch.
 struct VoiceSettingsCard: View {
@@ -341,6 +360,35 @@ struct VoiceSettingsCard: View {
         .disabled(!settings.gptLiveReady)
         .accessibilityLabel("Voice engine, \(settings.engine.label)")
         .accessibilityIdentifier("settings.voice.engine")
+      }
+      WeaveRow("Persi's voice", stacksTrailing: true) {
+        WeaveRowSymbol("person.wave.2")
+      } trailing: {
+        Menu {
+          Picker("Persi's voice", selection: $settings.liveVoiceId) {
+            ForEach(LiveVoicePicker.sections(settings.voices), id: \.title) { section in
+              Section(section.title) {
+                ForEach(section.voices) { voice in
+                  LiveVoicePicker.label(voice).tag(Optional(voice.id))
+                }
+              }
+            }
+          }
+        } label: {
+          HStack(spacing: WeaveSpacing.s1) {
+            Text(settings.liveVoiceLabel).lineLimit(1)
+            Image(systemName: "chevron.up.chevron.down")
+              .font(.system(size: 12, weight: .medium))
+              .accessibilityHidden(true)
+          }
+          .font(.weave(.body))
+          .foregroundStyle(Color.weave.muted)
+          .frame(minHeight: WeaveSize.minTap)
+          .contentShape(Rectangle())
+        }
+        .disabled(settings.voices.isEmpty || !settings.gptLiveReady)
+        .accessibilityLabel("Persi's voice, \(settings.liveVoiceLabel)")
+        .accessibilityIdentifier("settings.voice.liveVoice")
       }
       WeaveRow("GPT-Live spend", subtitle: settings.spend?.label ?? VoiceSettings.noSpend, symbol: "dollarsign.circle")
         .accessibilityIdentifier("settings.voice.spend")

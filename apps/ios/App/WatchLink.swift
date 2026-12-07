@@ -2,6 +2,7 @@
 #if SWC_WATCH
 import Foundation
 import SWCSync
+import SWCVoice
 import SWCWatchCore
 import UIKit
 import WatchConnectivity
@@ -26,6 +27,13 @@ final class WatchLink: NSObject {
     let bridge = WatchBridge(model: model)
     bridge.onPush = { [weak self] in self?.push($0) }
     bridge.transcriber = { audio, language, hints in await WatchTranscriber.transcribe(audio, language: language, hints: hints) }
+    // Persi's live voice (1705): the iPhone keeps the choice; the watch shows and changes it.
+    bridge.voices = { VoiceSettings.shared.watchVoices }
+    bridge.chooseVoice = { VoiceSettings.shared.liveVoiceId = $0 }
+    bridge.refreshVoices = { [weak model] in
+      guard let model, let seat = model.aide, let engine = model.engine as? LiveEngine else { return }
+      await VoiceSettings.shared.refresh(from: RpcVoiceStatusSource(rpc: engine.voiceRpc(seat.ref.environmentId)))
+    }
     self.live = WatchLiveBridge(model: model)
     self.bridge = bridge
     engine = model.engine

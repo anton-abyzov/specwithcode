@@ -116,21 +116,37 @@ interface ElevenLabsVoiceRow {
 const text = (value: unknown, max: number): string | null =>
   typeof value === "string" && value.trim() !== "" ? value.trim().slice(0, max) : null;
 
-/** "American, female, conversational" from the voice's labels, else its description. */
-const describe = (row: ElevenLabsVoiceRow): string | null => {
+/** "American, female" from the voice's labels. */
+const labelsOf = (row: ElevenLabsVoiceRow): string | null => {
   const labels =
     typeof row.labels === "object" && row.labels !== null
       ? (row.labels as Record<string, unknown>)
       : {};
-  const parts = ["accent", "gender", "age", "descriptive", "description", "use_case", "use case"]
+  const parts = ["accent", "gender"]
     .map((key) => text(labels[key], 40)?.replaceAll("_", " "))
     .filter((part): part is string => part !== null && part !== undefined);
-  const unique = [...new Set(parts.map((part) => part.toLowerCase()))];
-  if (unique.length > 0) {
-    const joined = unique.join(", ");
-    return (joined.charAt(0).toUpperCase() + joined.slice(1)).slice(0, 200);
-  }
-  return text(row.description, 200);
+  if (parts.length === 0) return null;
+  const joined = parts.join(", ");
+  return joined.charAt(0).toUpperCase() + joined.slice(1);
+};
+
+/**
+ * ElevenLabs names ready-made voices "Sarah - Mature, Reassuring, Confident":
+ * the name is "Sarah" and the rest leads the description, then accent and
+ * gender ("Mature, Reassuring, Confident · American, female").
+ */
+export const elevenLabsVoiceText = (
+  row: ElevenLabsVoiceRow,
+): { readonly name: string; readonly description: string | null } | null => {
+  const full = text(row.name, 200);
+  if (full === null) return null;
+  const split = full.indexOf(" - ");
+  const name = (split > 0 ? full.slice(0, split) : full).trim().slice(0, 100);
+  const tagline = split > 0 ? full.slice(split + 3).trim() : null;
+  const parts = [tagline || text(row.description, 120), labelsOf(row)].filter(
+    (part): part is string => part !== null && part !== "",
+  );
+  return { name, description: parts.length === 0 ? null : parts.join(" · ").slice(0, 200) };
 };
 
 /** At most this many ElevenLabs voices are offered. */
@@ -151,9 +167,9 @@ export const elevenLabsVoicesFrom = (body: unknown): ReadonlyArray<VoiceLiveVoic
   const voices: Array<VoiceLiveVoice & { readonly own: boolean }> = [];
   for (const row of rows) {
     const id = text(row.voice_id, 100);
-    const name = text(row.name, 100);
-    if (id === null || name === null || !ELEVENLABS_VOICE_ID.test(id)) continue;
-    const description = describe(row);
+    const shown = elevenLabsVoiceText(row);
+    if (id === null || shown === null || !ELEVENLABS_VOICE_ID.test(id)) continue;
+    const { name, description } = shown;
     voices.push({
       id: `elevenlabs:${id}`,
       name,
