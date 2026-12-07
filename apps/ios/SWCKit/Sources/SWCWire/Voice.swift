@@ -248,7 +248,7 @@ public enum VoiceLockedPhone {
   /// No voice login saved, or it expired or was refused: how to renew it.
   public static let renewNotice = "Talk while locked needs renewing. Unlock your phone and open SpecWithCode once, then ask again."
   /// The computer did not answer: nothing was lost, ask again.
-  public static let retryNotice = "Lost the connection to your computer. Ask again in a moment."
+  public static let retryNotice = "Could not reach your computer with Persi. Check that it is awake and online, then ask again."
 
   /// True when a voice-only login was refused because the switch is off: stop
   /// retrying it until the phone is unlocked, then use the full session.

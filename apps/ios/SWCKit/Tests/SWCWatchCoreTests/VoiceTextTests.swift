@@ -113,3 +113,20 @@ import Testing
     #expect(WatchQuickQuestions.all.allSatisfy { $0.label.count <= 22 && !$0.words.isEmpty })
   }
 }
+
+/// Asking for more gets the whole answer (1702 AC-07).
+@Suite struct DetailRequestTests {
+  @Test func detailRequestsAreRecognized() {
+    for words in ["Tell me more", "Give me the full answer", "Explain the release failure", "Расскажи подробнее", "more detail please"] {
+      #expect(SpokenText.asksForDetail(words), "\(words)")
+    }
+    for words in ["What needs me?", "What is going on with the release?", "Find the notifications thread"] {
+      #expect(!SpokenText.asksForDetail(words), "\(words)")
+    }
+  }
+
+  @Test func aDetailRequestGoesWithoutTheShortNoteEvenWhenShortAnswersAreOn() {
+    #expect(!WatchQuickQuestions.asksShortAnswer(shortAnswers: true, speaksReplies: false, words: "Tell me more"))
+    #expect(WatchQuickQuestions.asksShortAnswer(shortAnswers: true, speaksReplies: false, words: "What needs me?"))
+  }
+}

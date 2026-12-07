@@ -304,7 +304,7 @@ final class WatchStore {
     if earlier == nil { settings.unconfirmed.append(UnconfirmedSend(target: session.target, words: words, id: id, at: now)) }
     run(session.state.willSend(words))
     Haptics.play(.sent)
-    let reply = await link.send(.say(text: words, to: session.target, spoken: WatchQuickQuestions.asksShortAnswer(shortAnswers: settings.shortAnswers, speaksReplies: settings.speaksReplies), id: id))
+    let reply = await link.send(.say(text: words, to: session.target, spoken: WatchQuickQuestions.asksShortAnswer(shortAnswers: settings.shortAnswers, speaksReplies: settings.speaksReplies, words: words), id: id))
     // Forgotten only once the outcome is known: it ran, or this was its first
     // attempt and it certainly did not leave. A refusal of a later attempt
     // says nothing about an earlier one that may have run.

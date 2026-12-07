@@ -18,9 +18,10 @@ public enum WatchQuickQuestions {
   ]
 
   /// Whether a message asks for an answer short enough to listen to or
-  /// glance at. Follows the Short answers setting only: a muted watch shows
-  /// the answer instead of reading it, and it stays as short (1702 AC-07).
-  public static func asksShortAnswer(shortAnswers: Bool, speaksReplies: Bool) -> Bool {
-    shortAnswers
+  /// glance at. Follows the Short answers setting, not reading aloud: a muted
+  /// watch shows the answer instead, and it stays as short. A message that
+  /// asks for more ("tell me more") gets the whole answer (1702 AC-07).
+  public static func asksShortAnswer(shortAnswers: Bool, speaksReplies: Bool, words: String = "") -> Bool {
+    shortAnswers && !SpokenText.asksForDetail(words)
   }
 }

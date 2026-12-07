@@ -456,6 +456,27 @@ import SWCWire
     #expect(said().contains("Best match: Fix iPhone notification badges, from last Tuesday."))
   }
 
+  @Test func aSiriQuestionIsAskedOnceWithoutTheMicrophone() async {
+    let voice = AskReplyRpc()
+    let (talk, said, ended) = talk(voice)
+    var listened = false
+    talk.hooks.phase = { phase, _ in if phase == .listening { listened = true } }
+    await talk.ask(Self.findWords, model: await model())
+    await talk.waitUntilDone()
+    #expect(!listened)
+    #expect(voice.asked.map(\.text) == [Self.findWords])
+    #expect(ended() == [nil])
+    _ = said
+  }
+
+  @Test func aLockedTurnDoesNotWakeTheFullSession() {
+    let talk = VoiceTalk()
+    talk.isLocked = { true }
+    #expect(!talk.holdsEngine)
+    talk.isLocked = { false }
+    #expect(talk.holdsEngine)
+  }
+
   /// Siri started the app cold: machines still loading. With the voice login
   /// ready the turn does not wait for the rest of the model.
   @Test func aColdLockedStartDoesNotWaitForTheWholeModel() async {

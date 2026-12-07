@@ -1,7 +1,9 @@
 // Compiled only into the build that carries the watch app (project-watch.yml).
 #if SWC_WATCH
 import Foundation
+import SWCFeatures
 import SWCSync
+import SWCVoice
 import SWCWatchCore
 import UIKit
 import WatchConnectivity
@@ -13,6 +15,8 @@ final class WatchLink: NSObject {
   static let shared = WatchLink()
 
   private var live: WatchLiveBridge?
+  /// Persi's chat while this iPhone is locked, over the voice-only login (1702 AC-07).
+  private var locked: LockedWatchPersi?
   private var bridge: WatchBridge?
   private var engine: (any AppEngine)?
   private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
@@ -27,6 +31,15 @@ final class WatchLink: NSObject {
     bridge.onPush = { [weak self] in self?.push($0) }
     bridge.transcriber = { audio, language, hints in await WatchTranscriber.transcribe(audio, language: language, hints: hints) }
     self.live = WatchLiveBridge(model: model)
+    let talk = VoiceTalk.shared
+    let locked = LockedWatchPersi(
+      isLocked: { talk.isLocked() },
+      enabled: { talk.settings.worksWhenLocked },
+      route: { talk.lockedRoute(model) },
+      released: { talk.lockedEnded(model, $0) }
+    )
+    locked.onPush = { [weak self] in self?.push($0) }
+    self.locked = locked
     self.bridge = bridge
     engine = model.engine
     bridge.start()
@@ -53,6 +66,8 @@ final class WatchLink: NSObject {
       return WatchCoding.encode(WatchReply.refused("Update SpecWithCode on your iPhone."))
     }
     keepEngineUpInBackground()
+    // Locked in a pocket: Persi answers over the voice-only login; the rest waits for an unlock.
+    if let locked, let reply = await locked.handle(command) { return WatchCoding.encode(reply) }
     return WatchCoding.encode(await bridge.handle(command))
   }
 

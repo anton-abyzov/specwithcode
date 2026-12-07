@@ -62,6 +62,31 @@ const SURFACE_NAME: Record<VoiceSurface, string> = {
 export const listeningNote = (surface: VoiceSurface) =>
   `(Sent by voice from ${SURFACE_NAME[surface]}. Answer first in two or three short sentences that work read aloud; give detail only when asked. To find a thread or project, search for it, then name the best match or ask one clarifying question.)`;
 
+/**
+ * Words that ask for the full answer: such a message goes without the
+ * listening note, so the detail is not cut short again (1702 AC-07). The same
+ * phrases as `SpokenText.detailPhrases` in `SWCWatchCore/VoiceText.swift`.
+ */
+const DETAIL_PHRASES = [
+  "tell me more",
+  "more detail",
+  "in detail",
+  "full answer",
+  "whole answer",
+  "explain",
+  "elaborate",
+  "подробнее",
+  "подробно",
+  "расскажи больше",
+  "объясни",
+  "полный ответ",
+];
+
+export const asksForDetail = (text: string): boolean => {
+  const lowered = text.toLowerCase();
+  return DETAIL_PHRASES.some((phrase) => lowered.includes(phrase));
+};
+
 const commandIdOf = (key: string) => CommandId.make(`voice:${key}`);
 const messageIdOf = (key: string) => MessageId.make(`voice-message:${key}`);
 
@@ -110,7 +135,9 @@ export const sendToPercy = (
         threadId: target.threadId,
         commandId: commandIdOf(input.key),
         messageId: messageIdOf(input.key),
-        text: `${input.text}\n\n${listeningNote(input.surface)}`,
+        text: asksForDetail(input.text)
+          ? input.text
+          : `${input.text}\n\n${listeningNote(input.surface)}`,
         attachments: [],
         // Voice never interrupts work in progress.
         mode: "queue",

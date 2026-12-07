@@ -1,5 +1,6 @@
 import AppIntents
 import SWCFeatures
+import SWCWatchCore
 
 /// "Ask SpecWithCode" and "Talk to SpecWithCode": one voice turn with Persi.
 /// An `AudioRecordingIntent`, so the microphone may stay open with the app in
@@ -40,6 +41,30 @@ struct WhatNeedsMeIntent: AudioRecordingIntent {
   }
 }
 
+/// "Ask a question in SpecWithCode": Siri takes the question itself, so a
+/// daily question or a find request is one exchange and the app never opens
+/// its microphone or a finder (1702 AC-06). The answer is read like any other.
+struct AskPersiQuestionIntent: AudioRecordingIntent {
+  static let title: LocalizedStringResource = "Ask Persi a Question"
+  static let description = IntentDescription("Ask Persi one question, such as what needs you or where a thread is, and hear the answer.")
+  static let openAppWhenRun = false
+  // As Ask Persi: the voice-only login while locked when the owner allowed it.
+  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+
+  @Parameter(title: "Question", requestValueDialog: "What would you like to ask Persi?")
+  var question: String
+
+  @MainActor
+  func perform() async throws -> some IntentResult {
+    guard let model = AppLaunch.model else { throw VoiceIntentError.notReady }
+    let words = question.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !words.isEmpty else { throw $question.needsValueError("What would you like to ask Persi?") }
+    await VoiceTalk.shared.ask(HeardText.corrected(words), model: model)
+    await VoiceTalk.shared.waitUntilDone()
+    return .result()
+  }
+}
+
 /// What Siri says when the app could not start a turn at all, as on a cold
 /// start before the app has ever opened (1702 AC-06): never a silent end.
 enum VoiceIntentError: Error, CustomLocalizedStringResourceConvertible {
@@ -57,6 +82,12 @@ struct SpecWithCodeShortcuts: AppShortcutsProvider {
       phrases: ["Ask \(.applicationName)", "Talk to \(.applicationName)", "Ask Persi in \(.applicationName)"],
       shortTitle: "Ask Persi",
       systemImageName: "mic"
+    )
+    AppShortcut(
+      intent: AskPersiQuestionIntent(),
+      phrases: ["Ask a question in \(.applicationName)", "Find a thread in \(.applicationName)"],
+      shortTitle: "Ask a Question",
+      systemImageName: "text.bubble"
     )
     AppShortcut(
       intent: WhatNeedsMeIntent(),

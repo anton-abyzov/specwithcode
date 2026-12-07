@@ -15,6 +15,7 @@ import { VoiceOnlyCaller } from "../../auth/voiceOnlyCaller.ts";
 import { makeKeychainToken } from "../../cloudEnvironments/keychainToken.ts";
 import { GptLiveError, type GptLiveServerEvent, type GptLiveShape } from "./gptLivePort.ts";
 import { NEEDS_YOU_LINE } from "./liveConversation.ts";
+import { asksForDetail } from "./percyLink.ts";
 import { GRACE_MS, LIMIT_MARGIN_MS } from "./liveSession.ts";
 import { VoiceBridge } from "./VoiceBridge.ts";
 import { makeVoiceKeyStore } from "./VoiceKeyStore.ts";
@@ -107,6 +108,23 @@ describe("built-in engine: ask and reply", () => {
           expect(done.more).toBe(true);
         }).pipe(Effect.provide(harness.layer));
       }),
+  );
+
+  it.effect("asking for more sends the words without the short-answer note", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({});
+      yield* Effect.gen(function* () {
+        const bridge = yield* VoiceBridge;
+        yield* bridge.ask(PHONE, {
+          utteranceId: "utterance-more-1",
+          text: "Tell me more",
+          surface: "watch",
+        });
+        expect(harness.sent[0]!.text).toBe("Tell me more");
+        expect(asksForDetail("Расскажи подробнее")).toBe(true);
+        expect(asksForDetail("What is going on with the release?")).toBe(false);
+      }).pipe(Effect.provide(harness.layer));
+    }),
   );
 
   it.effect(

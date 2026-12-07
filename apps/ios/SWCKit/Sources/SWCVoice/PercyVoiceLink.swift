@@ -58,7 +58,8 @@ public final class BridgePercyLink: PercyVoiceLink {
     guard let target else { return .refused("Turn on Persi in SpecWithCode first.") }
     let trimmed = words.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return .refused("Nothing to send.") }
-    let text = trimmed + "\n\n" + PhoneVoiceNote.note(for: trimmed)
+    // Asked for more: the whole answer, without the note that keeps it short (1702 AC-07).
+    let text = SpokenText.asksForDetail(trimmed) ? trimmed : trimmed + "\n\n" + PhoneVoiceNote.note(for: trimmed)
     return await bridge.handle(.say(text: text, to: target, spoken: false, id: utterance))
   }
 

@@ -85,6 +85,11 @@ public final class VoiceTalk {
 
   public static let whatNeedsMe = "What needs me right now?"
 
+  /// Whether a turn should hold the engine's machine connections up. Not
+  /// while locked: their logins are unreadable then, and a locked turn opens
+  /// only its own voice-only connection (1702, review finding 2).
+  public var holdsEngine: Bool { !isLocked() }
+
   /// Asks Persi fixed words, as "What needs me in SpecWithCode" does.
   public func ask(_ words: String, model: AppModel) async {
     var voice = controller(for: model)

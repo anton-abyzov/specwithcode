@@ -126,6 +126,19 @@ public enum SpokenText {
     return out
   }
 
+  /// Words that ask for the full answer: such a message goes without the
+  /// listening note, so the detail is not cut short again (1702 AC-07). The
+  /// same phrases as `asksForDetail` in the server's `percyLink.ts`.
+  public static let detailPhrases = [
+    "tell me more", "more detail", "in detail", "full answer", "whole answer", "explain", "elaborate",
+    "подробнее", "подробно", "расскажи больше", "объясни", "полный ответ",
+  ]
+
+  public static func asksForDetail(_ text: String) -> Bool {
+    let lowered = text.lowercased()
+    return detailPhrases.contains { lowered.contains($0) }
+  }
+
   /// A note for the assistant, added to a message sent by voice, so the answer
   /// itself is short enough to listen to or glance at, with detail on request
   /// (1702 AC-07). The same words as the server's `listeningNote` in `percyLink.ts`.

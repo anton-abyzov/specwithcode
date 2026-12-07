@@ -21,13 +21,16 @@ public final class LockedPercyLink: PercyVoiceLink {
 
   private let rpc: any VoiceRpc
   private let surface: VoiceSurface
-  private let target = WatchTarget(kind: .aide, environmentId: "locked-voice", itemId: "persi")
+  private let target: WatchTarget
   private var revision = 0
   private var following: Task<Void, Never>?
 
-  public init(rpc: any VoiceRpc, surface: VoiceSurface = .siri) {
+  /// `target` names Persi's chat in the pictures this link shows; a locked
+  /// turn reaches only Persi, whatever it says.
+  public init(rpc: any VoiceRpc, surface: VoiceSurface = .siri, target: WatchTarget = WatchTarget(kind: .aide, environmentId: "locked-voice", itemId: "persi")) {
     self.rpc = rpc
     self.surface = surface
+    self.target = target
   }
 
   public func open() async -> WatchConversation? {
@@ -81,7 +84,9 @@ public final class LockedPercyLink: PercyVoiceLink {
   }
 
   private func picture(running: Bool, replyId: String? = nil, reply: String? = nil) -> WatchConversation {
-    revision += 1
+    // Numbered as `WatchBridge` numbers them, so a watch that saw the full
+    // session's pictures before the iPhone locked never takes these for old.
+    revision = max(revision + 1, Int(Date().timeIntervalSince1970 * 1000))
     var chat = WatchConversation(target: target, title: "Persi", isLoaded: true, isRunning: running, replyId: replyId, reply: reply)
     chat.revision = revision
     return chat
