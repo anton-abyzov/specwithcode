@@ -88,6 +88,10 @@ export interface ElevenLabsSpeakerEvents {
   readonly idle: () => void;
   /** Once; the speaker then ignores everything. */
   readonly failed: (reason: ElevenLabsFailure) => void;
+  /** A request for text pushed with `tag` went out. */
+  readonly requested?: (tag: number) => void;
+  /** Everything pushed with `tag` so far (`pushes` pieces) is spoken, skipped or handed to a later tag. */
+  readonly drained?: (tag: number, pushes: number) => void;
 }
 
 export interface ElevenLabsSpeaker {
@@ -138,6 +142,23 @@ export const makeElevenLabsSpeaker = (
   let dead = false;
   /** The tag of the latest text; a sentence carries the tag current when it is cut. */
   let tag = 0;
+  /** Per tag: pieces pushed and sentences not yet played. */
+  let tags = new Map<number, { pushes: number; inFlight: number }>();
+  const tagState = (key: number) => {
+    let state = tags.get(key);
+    if (state === undefined) {
+      state = { pushes: 0, inFlight: 0 };
+      tags.set(key, state);
+    }
+    return state;
+  };
+  /** Reports a tag with nothing left to speak. */
+  const checkDrained = (key: number) => {
+    const state = tags.get(key);
+    if (dead || state === undefined || state.inFlight > 0) return;
+    if (key === tag && pending.trim() !== "") return;
+    events.drained?.(key, state.pushes);
+  };
 
   const clearTimer = () => {
     if (timer !== null) clearTimeout(timer);
@@ -235,8 +256,10 @@ export const makeElevenLabsSpeaker = (
   const speak = (sentence: string) => {
     const mine = generation;
     const owner = tag;
+    tagState(owner).inFlight += 1;
     // Requested now, played after the sentences before it.
     const opened = open(sentence, previous, controller.signal);
+    events.requested?.(owner);
     opened.catch(() => undefined);
     previous = `${previous} ${sentence}`.trim();
     inFlight += 1;
@@ -250,6 +273,9 @@ export const makeElevenLabsSpeaker = (
       .finally(() => {
         if (mine !== generation) return;
         inFlight -= 1;
+        const state = tags.get(owner);
+        if (state !== undefined) state.inFlight -= 1;
+        checkDrained(owner);
         if (inFlight === 0 && pending.trim() === "" && !dead) {
           firstOfAnswer = true;
           previous = "";
@@ -268,12 +294,17 @@ export const makeElevenLabsSpeaker = (
       firstOfAnswer = false;
       speak(sentence);
     }
+    checkDrained(tag);
   };
 
   const push = (text: string, next = tag) => {
     if (dead || text === "") return;
+    const before = tag;
     tag = next;
+    tagState(tag).pushes += 1;
     pending += text;
+    // Text left from the earlier tag is spoken with this one now.
+    if (before !== tag) checkDrained(before);
     drain(false);
     clearTimer();
     if (pending.trim() !== "") {
@@ -294,6 +325,7 @@ export const makeElevenLabsSpeaker = (
     previous = "";
     firstOfAnswer = true;
     inFlight = 0;
+    tags = new Map();
     tail = Promise.resolve();
   };
 

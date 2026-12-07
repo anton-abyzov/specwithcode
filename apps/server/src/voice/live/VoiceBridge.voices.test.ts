@@ -410,13 +410,93 @@ describe("ElevenLabs speaks the answers", () => {
     }),
   );
 
-  it.effect("answer audio that never gets text plays in GPT-Live's voice", () =>
+  it.effect("a short answer with no text, or only punctuation, plays in GPT-Live's voice", () =>
     Effect.gen(function* () {
-      const harness = yield* makeHarness({ liveVoices: elevenLabs({ fill: 5 }) });
+      const texts: Array<string> = [];
+      const harness = yield* makeHarness({ liveVoices: elevenLabs({ fill: 5, texts }) });
       yield* Effect.gen(function* () {
         const bridge = yield* VoiceBridge;
         const { sessionId } = yield* bridge.liveStart(PHONE, ELEVEN_VOICE);
         const phone = yield* listen(bridge, sessionId);
+        const gpt = (fill: number) =>
+          Queue.offer(
+            harness.openAi(),
+            event({
+              type: "session.output_audio.delta",
+              delta: base64(new Uint8Array(4_800).fill(fill)),
+            }),
+          );
+        yield* gpt(9);
+        yield* tick(1_000);
+        expect(audioFills(phone.heard)).toEqual([]);
+        yield* tick(1_000);
+        expect(audioFills(phone.heard)).toEqual([9]);
+        // The next answer says only "..." in text.
+        yield* tick(1_500);
+        yield* gpt(6);
+        yield* Queue.offer(
+          harness.openAi(),
+          event({ type: "session.output_transcript.delta", delta: "... " }),
+        );
+        yield* settle(30);
+        yield* tick(2_000);
+        expect(texts).toEqual([]);
+        expect(audioFills(phone.heard)).toEqual([9, 6]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("many answers behind a slow refused one all play, in order", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        liveVoices: elevenLabs({ fill: 5, limitOn: "One", slowOn: { One: 120 } }),
+      });
+      yield* Effect.gen(function* () {
+        const bridge = yield* VoiceBridge;
+        const { sessionId } = yield* bridge.liveStart(PHONE, ELEVEN_VOICE);
+        const phone = yield* listen(bridge, sessionId);
+        const words = ["One", "Two", "Three", "Four", "Five"];
+        for (const [index, word] of words.entries()) {
+          if (index > 0) yield* tick(1_100);
+          yield* Queue.offer(
+            harness.openAi(),
+            event({
+              type: "session.output_audio.delta",
+              delta: base64(new Uint8Array(4_800).fill(10 + index)),
+            }),
+          );
+          yield* Queue.offer(
+            harness.openAi(),
+            event({ type: "session.output_transcript.delta", delta: `${word}. ` }),
+          );
+        }
+        yield* settle(250);
+        expect(audioFills(phone.heard)).toEqual([10, 11, 12, 13, 14]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("an audio-only answer waits for the one before it", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        liveVoices: elevenLabs({ fill: 5, limitOn: "First", slowOn: { First: 120 } }),
+      });
+      yield* Effect.gen(function* () {
+        const bridge = yield* VoiceBridge;
+        const { sessionId } = yield* bridge.liveStart(PHONE, ELEVEN_VOICE);
+        const phone = yield* listen(bridge, sessionId);
+        yield* Queue.offer(
+          harness.openAi(),
+          event({
+            type: "session.output_audio.delta",
+            delta: base64(new Uint8Array(4_800).fill(7)),
+          }),
+        );
+        yield* Queue.offer(
+          harness.openAi(),
+          event({ type: "session.output_transcript.delta", delta: "First. " }),
+        );
+        yield* tick(1_100);
         for (let piece = 0; piece < 32; piece += 1) {
           yield* Queue.offer(
             harness.openAi(),
@@ -426,9 +506,11 @@ describe("ElevenLabs speaks the answers", () => {
             }),
           );
         }
-        yield* settle();
-        expect(audioFills(phone.heard).length).toBeGreaterThan(0);
-        expect(new Set(audioFills(phone.heard))).toEqual(new Set([9]));
+        // The second answer's no-text wait is over while the first is still with ElevenLabs.
+        yield* tick(1_600);
+        expect(audioFills(phone.heard)).toEqual([]);
+        yield* settle(200);
+        expect(audioFills(phone.heard)).toEqual([7, ...Array.from({ length: 32 }, () => 9)]);
       }).pipe(Effect.provide(harness.layer));
     }),
   );

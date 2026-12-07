@@ -1,0 +1,123 @@
+import { test } from "vite-plus/test";
+import * as NodeAssert from "node:assert/strict";
+
+import {
+  ANSWERS_KEPT,
+  makeVoiceOut,
+  NO_TEXT_MS,
+  SLOW_MS,
+  type VoiceOutAction,
+} from "./voiceOut.ts";
+
+const plays = (actions: ReadonlyArray<VoiceOutAction>) =>
+  actions.flatMap((action) => (action.type === "play" ? [action.pcm] : []));
+
+test("ElevenLabs audio replaces an answer's held GPT-Live audio", () => {
+  const voice = makeVoiceOut();
+  NodeAssert.deepEqual(voice.gptAudio("g1", 0, false), []);
+  NodeAssert.deepEqual(voice.gptText("Hi. ", 0, false), [
+    { type: "speak", text: "Hi. ", answer: 0 },
+  ]);
+  voice.elRequested(0, 0);
+  NodeAssert.deepEqual(plays(voice.elAudio("e1", 0, 0)), ["e1"]);
+  NodeAssert.deepEqual(voice.elDrained(0, 1, 0), []);
+  // A failure after it spoke: nothing of its GPT-Live audio plays.
+  NodeAssert.deepEqual(plays(voice.elFailed("limit")), []);
+  NodeAssert.deepEqual(voice.gptAudio("g2", 100, false), []);
+  // The next answer is GPT-Live's voice.
+  NodeAssert.deepEqual(plays(voice.gptAudio("g3", 2_000, false)), ["g3"]);
+});
+
+test("a failure plays every answer ElevenLabs had not started, oldest first", () => {
+  const voice = makeVoiceOut();
+  voice.gptAudio("a", 0, false);
+  voice.gptText("A. ", 0, false);
+  voice.elRequested(0, 0);
+  voice.gptAudio("b", 1_500, false);
+  voice.gptText("B. ", 1_500, false);
+  const out = voice.elFailed("limit");
+  NodeAssert.deepEqual(out[0], { type: "stop", reason: "limit" });
+  NodeAssert.deepEqual(plays(out), ["a", "b"]);
+});
+
+test("an earlier answer's ElevenLabs audio never settles a later one", () => {
+  const voice = makeVoiceOut();
+  voice.gptText("A. ", 0, false);
+  voice.gptAudio("b", 1_500, false);
+  voice.gptText("B. ", 1_500, false);
+  NodeAssert.deepEqual(plays(voice.elAudio("ea", 0, 0)), ["ea"]);
+  NodeAssert.deepEqual(plays(voice.elFailed("limit")), ["b"]);
+});
+
+test("an answer with no text, or text that came to nothing, plays in GPT-Live's voice", () => {
+  const voice = makeVoiceOut();
+  voice.gptAudio("g", 0, false);
+  NodeAssert.deepEqual(plays(voice.tick(NO_TEXT_MS)), []);
+  NodeAssert.deepEqual(plays(voice.tick(NO_TEXT_MS + 1)), ["g"]);
+  voice.gptAudio("p", 5_000, false);
+  voice.gptText("... ", 5_000, false);
+  voice.elDrained(1, 1, 0);
+  NodeAssert.deepEqual(plays(voice.tick(5_000 + NO_TEXT_MS + 1)), ["p"]);
+});
+
+test("text in the interrupt squelch makes its answer GPT-Live's voice", () => {
+  const voice = makeVoiceOut();
+  NodeAssert.deepEqual(voice.personSpoke(), [{ type: "cancel" }]);
+  NodeAssert.deepEqual(voice.gptText("Fresh. ", 900, true), []);
+  NodeAssert.deepEqual(plays(voice.gptAudio("g", 1_100, false)), ["g"]);
+  NodeAssert.deepEqual(voice.gptText("More. ", 1_200, false), []);
+});
+
+test("audio during the squelch is neither played nor held", () => {
+  const voice = makeVoiceOut();
+  voice.personSpoke();
+  voice.gptAudio("late", 100, true);
+  voice.gptText("New. ", 2_000, false);
+  NodeAssert.deepEqual(plays(voice.elFailed("refused")), []);
+});
+
+test("a later answer waits until the one before it is settled", () => {
+  const voice = makeVoiceOut();
+  voice.gptAudio("a", 0, false);
+  voice.gptText("A. ", 0, false);
+  voice.elRequested(0, 0);
+  voice.gptAudio("b", 1_500, false);
+  NodeAssert.deepEqual(plays(voice.tick(1_500 + NO_TEXT_MS + 1)), []);
+  NodeAssert.deepEqual(plays(voice.elAudio("ea", 0, 0)), ["ea"]);
+  // B plays once A has been spoken whole.
+  NodeAssert.deepEqual(plays(voice.elDrained(0, 1, 0)), ["b"]);
+});
+
+test("ElevenLabs too slow to start: the session falls back with everything in order", () => {
+  const voice = makeVoiceOut();
+  voice.gptAudio("a", 0, false);
+  voice.gptText("A. ", 0, false);
+  voice.elRequested(0, 0);
+  voice.tick(100);
+  NodeAssert.deepEqual(voice.tick(100 + SLOW_MS), []);
+  const out = voice.tick(101 + SLOW_MS);
+  NodeAssert.deepEqual(out[0], { type: "stop", reason: "slow" });
+  NodeAssert.deepEqual(plays(out), ["a"]);
+});
+
+test("old ElevenLabs events after the person spoke change nothing", () => {
+  const voice = makeVoiceOut();
+  voice.gptText("A. ", 0, false);
+  voice.personSpoke();
+  NodeAssert.deepEqual(voice.elAudio("old", 0, 0), []);
+  voice.gptAudio("b", 3_000, false);
+  voice.gptText("B. ", 3_000, false);
+  NodeAssert.deepEqual(plays(voice.elFailed("limit")), ["b"]);
+});
+
+test("too many answers waiting: the session falls back and plays them in order", () => {
+  const voice = makeVoiceOut();
+  let out: ReadonlyArray<VoiceOutAction> = [];
+  for (let index = 0; index <= ANSWERS_KEPT; index += 1) {
+    voice.gptText(`A${index}. `, index * 2_000, false);
+    out = voice.gptAudio(`a${index}`, index * 2_000, false);
+  }
+  NodeAssert.deepEqual(out[0], { type: "stop", reason: "behind" });
+  NodeAssert.equal(plays(out).length, ANSWERS_KEPT + 1);
+  NodeAssert.deepEqual(plays(out)[0], "a0");
+});

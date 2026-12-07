@@ -224,3 +224,28 @@ test("punctuation alone is never sent to ElevenLabs", async () => {
   NodeAssert.deepEqual(bodies, []);
   NodeAssert.deepEqual(out.failures, []);
 });
+
+test("each answer's text reports its request and when it is all spoken", async () => {
+  const out = collect();
+  const requested: Array<number> = [];
+  const drained: Array<[number, number]> = [];
+  const speaker = makeElevenLabsSpeaker(
+    { apiKey: "k", voiceId: "v", idleFlushMs: 20, request: fakeElevenLabs({}) },
+    {
+      ...out.events,
+      requested: (tag) => void requested.push(tag),
+      drained: (tag, pushes) => void drained.push([tag, pushes]),
+    },
+  );
+  speaker.push("One. Two", 3);
+  speaker.push(" more. ", 3);
+  await wait(40);
+  NodeAssert.deepEqual(requested, [3, 3]);
+  NodeAssert.deepEqual(drained.at(-1), [3, 2]);
+  // Punctuation only: nothing to request, drained at once.
+  speaker.push("... ", 4);
+  speaker.flush();
+  await wait(10);
+  NodeAssert.deepEqual(requested, [3, 3]);
+  NodeAssert.deepEqual(drained.at(-1), [4, 1]);
+});
