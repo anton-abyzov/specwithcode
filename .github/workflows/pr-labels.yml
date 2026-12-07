@@ -1,11 +1,16 @@
 name: PR Labels
 
-# Labels only, under pull_request_target with the base branch's workflow; nothing here runs PR
-# code. `size` sets one size:* label from the diff, test files excluded in mixed PRs (the labels
-# already exist in this repository). The vouch jobs set vouch:* for outside contributors' PRs.
+# Labels only; nothing here runs PR code. `size` sets one size:* label from the diff, test files
+# excluded in mixed PRs (the labels already exist in this repository). The vouch jobs set vouch:*
+# for outside contributors' PRs.
+#
+# GitHub blocks pull_request_target in public repositories by default since 2 December 2026, so
+# PR events come in as pull_request. Its token can write labels only on PRs from branches of this
+# repository, so `size` skips fork PRs, and outside contributors' PRs get their vouch:* label from
+# the scheduled sweep, a push to VOUCHED.td or a /recheck-vouch comment instead of their PR events.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
   issue_comment:
     types: [created]
@@ -15,6 +20,8 @@ on:
     paths:
       - .github/VOUCHED.td
       - .github/workflows/pr-labels.yml
+  schedule:
+    - cron: "23 */6 * * *"
 
 permissions:
   contents: read
@@ -23,7 +30,11 @@ jobs:
   size:
     name: Label PR size
     # Release PRs are opened by release.sh after the release is published and merged at once.
-    if: github.event_name == 'pull_request_target' && !startsWith(github.head_ref, 'release/')
+    # Fork PRs get a read-only token under pull_request, so they get no size label.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !startsWith(github.head_ref, 'release/')
     runs-on: ubuntu-24.04
     env:
       PR_SIZE_LABELS_JSON: |
@@ -67,7 +78,7 @@ jobs:
       group: pr-size-${{ github.event.pull_request.number }}
       cancel-in-progress: true
     steps:
-      # This pull_request_target job may fetch untrusted PR commits only as passive
+      # This job may fetch untrusted PR commits only as passive
       # git data. Do not add dependency installs, build/test scripts, or cache
       # actions here; use pull_request plus workflow_run for that pattern instead.
       - name: Checkout base repository
@@ -239,12 +250,8 @@ jobs:
     name: Collect PR targets
     permissions:
       contents: read
-    # Authors with write access are trusted without the VOUCHED list, and release PRs come from
-    # release.sh, so only outside contributors' PRs need a check.
-    if: >-
-      github.event_name != 'pull_request_target' ||
-      (!startsWith(github.head_ref, 'release/') &&
-      !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association))
+    # PR events can't write labels on outside contributors' fork PRs, so the sweeps cover those.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     outputs:
       targets: ${{ steps.collect.outputs.targets }}
@@ -253,12 +260,6 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            if (context.eventName === "pull_request_target") {
-              const pr = context.payload.pull_request;
-              core.setOutput("targets", JSON.stringify([{ number: pr.number, user: pr.user.login }]));
-              return;
-            }
-
             if (context.eventName === "issue_comment") {
               const issue = context.payload.issue;
               const body = context.payload.comment?.body ?? "";
@@ -281,10 +282,20 @@ jobs:
               per_page: 100,
             });
 
-            const targets = pulls.map((pull) => ({
-              number: pull.number,
-              user: pull.user.login,
-            }));
+            // Authors with write access are trusted without the VOUCHED list, and release PRs
+            // come from release.sh, so the scheduled sweep checks only outside contributors' PRs.
+            const trustedAssociations = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+            const targets = pulls
+              .filter(
+                (pull) =>
+                  context.eventName !== "schedule" ||
+                  (!pull.head.ref.startsWith("release/") &&
+                    !trustedAssociations.has(pull.author_association)),
+              )
+              .map((pull) => ({
+                number: pull.number,
+                user: pull.user.login,
+              }));
             core.setOutput("targets", JSON.stringify(targets));
 
   label:
