@@ -227,7 +227,7 @@ export interface ThreadSearchOptions {
 export const makeWith = (options: ThreadSearchOptions = {}) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const inProjects = (projectIds: ReadonlyArray<ProjectId> | null) =>
+    const inProjects = (projectIds: ReadonlyArray<string> | null) =>
       projectIds === null ? sql`1 = 1` : sql`threads.project_id IN ${sql.in(projectIds)}`;
 
     // One best match per thread: user messages outrank assistant ones, then the
