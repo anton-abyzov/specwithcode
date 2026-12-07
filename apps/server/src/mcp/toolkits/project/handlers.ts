@@ -79,12 +79,12 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { newCommandId, readCaller, resolveProjectId, unavailable } from "../../threadAccess.ts";
 import { launchOriginOf } from "../../threadOrigin.ts";
 import { projectInGrant } from "../../../fleet/workGrantPolicy.ts";
-import { callerListedProjects } from "../../callerProjects.ts";
 import {
   admitLaunch,
   assertAccountInGrant,
   assertProjectInGrant,
   assertProjectReadable,
+  callerListedProjects,
   recordLaunchOrigin,
   refuseRevoked,
   workGrantOf,

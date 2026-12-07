@@ -36,7 +36,6 @@ import {
   assertPersonalThreadReadable,
 } from "../../threadAccess.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
-import { callerReadableProjectIds } from "../../callerProjects.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { isProjectActionRequestId } from "../../../project/projectActionRequestId.ts";
@@ -47,6 +46,7 @@ import { isGmailSendRequestId } from "../google/sendApproval.ts";
 import {
   assertAccountInGrant,
   assertProjectReadable,
+  callerReadableProjectIds,
   projectReachable,
   refuseGrantRoutineChange,
   type WorkGrantContext,
