@@ -180,7 +180,7 @@ export const MEANINGFUL_SEARCH_SYNONYM_GROUPS: ReadonlyArray<ReadonlyArray<strin
   ["test", "vitest", "e2e"],
   ["docs", "documentation", "readme"],
   ["login", "signin", "auth", "credential", "password"],
-  ["search", "lookup", "query", "finder"],
+  ["search", "lookup", "quer", "finder"],
   ["voice", "speech", "dictat", "microphone", "mic", "transcri"],
   ["slow", "perf", "latency", "lag", "speed"],
   ["delet", "remov"],
@@ -407,7 +407,7 @@ const TIME_RULES: ReadonlyArray<TimeRule> = [
   {
     // Month names need a lead word: "may" and "march" are also verbs.
     pattern: new RegExp(
-      String.raw`\b(in|during|last|this|back in|since)\s+(${MONTHS.join("|")})\b`,
+      String.raw`\b(in|during|from|last|this|back in|since)\s+(${MONTHS.join("|")})\b`,
     ),
     window: (match, clock) => {
       const target = MONTHS.indexOf(match[2]!);
@@ -458,15 +458,27 @@ function stripTimePhrases(text: string): string {
   return result.replace(/\bago\b/g, " ");
 }
 
-/** Light English stemmer: plural, -ing, -ed and -ies endings. */
+/**
+ * Light English stemmer for plural, -ing, -ed, -ies and -y endings. A
+ * consonant + "y" ending is dropped so "query", "queries" and "querying" all
+ * become "quer", a prefix of every form in message text.
+ */
 export function stemSearchWord(word: string): string {
   if (word.length <= 3 || /\d/.test(word)) return word;
-  if (word.endsWith("ies") && word.length > 4) return `${word.slice(0, -3)}y`;
+  return dropFinalY(stripSuffix(word));
+}
+
+function stripSuffix(word: string): string {
+  if (/(?:ies|ied)$/.test(word) && word.length > 5) return word.slice(0, -3);
   if (word.endsWith("ing") && word.length >= 6) return trimDoubled(word.slice(0, -3));
   if (word.endsWith("ed") && word.length >= 5) return trimDoubled(word.slice(0, -2));
   if (/(?:xes|ches|shes|sses)$/.test(word)) return word.slice(0, -2);
   if (word.endsWith("s") && !/(?:ss|us|is|os)$/.test(word)) return word.slice(0, -1);
   return word;
+}
+
+function dropFinalY(stem: string): string {
+  return stem.length > 4 && /[^aeiouy]y$/.test(stem) ? stem.slice(0, -1) : stem;
 }
 
 function trimDoubled(stem: string): string {
@@ -481,17 +493,15 @@ function splitWords(text: string): string[] {
 /**
  * The meaningful terms of a query: lowercased and stemmed, without filler
  * words or time phrases, at most eight. Words under three characters are kept
- * only when they are digits or a known short root (ios, db, pr). If every word
- * is filler, the plain words are kept so a typed "thread" still searches.
+ * only when they are digits or a known short root (ios, db, pr). A query of
+ * filler words alone ("the one where we") has no terms; the exact phrase
+ * search and plain name matching still cover a typed "thread".
  */
 export function meaningfulSearchTerms(query: string): string[] {
   const folded = foldQuery(query);
   const words = splitWords(stripTimePhrases(folded.replace(/'/g, "")));
   const keep = (word: string) => word.length >= 3 || /^\d+$/.test(word) || SHORT_ROOTS.has(word);
-  let candidates = words.filter((word) => keep(word) && !MEANINGFUL_SEARCH_STOP_WORDS.has(word));
-  if (candidates.length === 0 && TIME_RULES.every((rule) => !rule.pattern.test(folded))) {
-    candidates = words.filter(keep);
-  }
+  const candidates = words.filter((word) => keep(word) && !MEANINGFUL_SEARCH_STOP_WORDS.has(word));
   const terms: string[] = [];
   for (const word of candidates) {
     const term = stemSearchWord(word);

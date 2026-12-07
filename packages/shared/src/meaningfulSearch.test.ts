@@ -32,15 +32,50 @@ describe("meaningfulSearchTerms", () => {
 
   it("keeps typed words, digits and short known roots", () => {
     expect(meaningfulSearchTerms("1702 db pr")).toEqual(["1702", "db", "pr"]);
-    expect(meaningfulSearchTerms("thread")).toEqual(["thread"]);
+    expect(meaningfulSearchTerms("thread")).toEqual([]);
+    expect(meaningfulSearchTerms("the one where we")).toEqual([]);
     expect(meaningfulSearchTerms("ne%le")).toEqual([]);
     expect(meaningfulSearchTerms("yesterday")).toEqual([]);
   });
 
   it("stems common endings", () => {
     expect(
-      ["fixes", "fixing", "fixed", "stopped", "queries", "installed", "status"].map(stemSearchWord),
-    ).toEqual(["fix", "fix", "fix", "stop", "query", "install", "status"]);
+      [
+        "fixes",
+        "fixing",
+        "fixed",
+        "stopped",
+        "queries",
+        "query",
+        "querying",
+        "dependencies",
+        "installed",
+        "status",
+        "play",
+      ].map(stemSearchWord),
+    ).toEqual([
+      "fix",
+      "fix",
+      "fix",
+      "stop",
+      "quer",
+      "quer",
+      "quer",
+      "dependenc",
+      "install",
+      "status",
+      "play",
+    ]);
+  });
+
+  it("matches every form of a stemmed word", () => {
+    expect(
+      matchesSearchTerms("bump the dependencies", meaningfulSearchTerms("update dependency")),
+    ).toBe(2);
+    expect(matchesSearchTerms("slow queries", meaningfulSearchTerms("query"))).toBe(1);
+    expect(
+      matchesSearchTerms("Where is the one config file", meaningfulSearchTerms("the one where we")),
+    ).toBe(0);
   });
 });
 

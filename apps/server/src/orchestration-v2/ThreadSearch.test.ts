@@ -279,6 +279,16 @@ it.layer(layerTest)("ThreadSearch", (it) => {
         message(skillSearch, "skill-search", "user", "Improve the skill search ranking", {
           createdAt: on(11, 6),
         }),
+        thread(ThreadId.make("thread:config-file"), project),
+        message(
+          ThreadId.make("thread:config-file"),
+          "config",
+          "user",
+          "Where is the one config file",
+          {
+            createdAt: on(11, 4),
+          },
+        ),
         thread(archived, project, { archivedAt: on(11, 3) }),
         message(archived, "archived-alerts", "user", "Fixed iOS alerts", { createdAt: on(11, 2) }),
       ];
@@ -311,6 +321,45 @@ it.layer(layerTest)("ThreadSearch", (it) => {
       assert.deepEqual(yield* ids("what was I doing yesterday"), [skillSearch]);
       // Filler alone finds nothing new.
       assert.deepEqual(yield* ids("the one where we"), []);
+    }),
+  );
+});
+
+it.layer(
+  Layer.mergeAll(
+    ThreadSearch.layerWith({ meaningScanLimit: 3 }),
+    ProjectionStore.layer,
+    ProjectStore.layer,
+  ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+)("ThreadSearch with a small scan limit", (it) => {
+  it.effect("reads messages in the spoken time window before newer ones", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.UTC(2026, 11, 7, 15));
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const search = yield* ThreadSearch.ThreadSearch;
+      const project = ProjectId.make("project:scan-limit");
+      yield* createProject(project);
+      const october = ThreadId.make("thread:october-release");
+      const recent = (index: number) => ThreadId.make(`thread:recent-release-${index}`);
+      const events: OrchestrationV2DomainEvent[] = [
+        thread(october, project),
+        message(october, "october", "user", "Release notes for the desktop build", {
+          createdAt: DateTime.makeUnsafe(Date.UTC(2026, 9, 8, 12)),
+        }),
+      ];
+      // Four newer threads match the same words and would fill the scan.
+      for (let index = 0; index < 4; index += 1) {
+        events.push(
+          thread(recent(index), project),
+          message(recent(index), `recent-${index}`, "user", "Release notes for the desktop build", {
+            createdAt: DateTime.makeUnsafe(Date.UTC(2026, 11, 1 + index, 12)),
+          }),
+        );
+      }
+      yield* Effect.forEach(events, projections.apply, { discard: true });
+
+      const result = yield* search.search({ query: "the desktop release notes from October" });
+      assert.equal(result.matches[0]?.threadId, october);
     }),
   );
 });
