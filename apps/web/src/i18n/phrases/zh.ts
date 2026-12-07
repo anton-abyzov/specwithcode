@@ -4585,7 +4585,7 @@ export const zh: PhraseCatalog = {
   "The same choice as in a chat.": "与对话中的选择相同。",
   "These machines are signed in to {account}, like this one. Pick whose agents may start work here.":
     "这些电脑和这台一样登录了 {account}。请选择谁的智能体可以在这里开始工作。",
-  "This machine has no projects yet. Add a project folder here, or hand a project off to it, then tick it.":
+  "This machine has no projects yet. Add a project here, or hand a project off to it, then tick it.":
     "这台电脑还没有项目。请在这里添加一个项目文件夹，或将项目交接给它，然后勾选。",
   "Until you stop it here or on {coordinatorLabel}. After Allow, this card says whether it renews by itself or ends on a date.":
     "直到你在这里或在 {coordinatorLabel} 上停止它。选择“允许”后，这张卡片会显示它是自动续期，还是在某个日期结束。",

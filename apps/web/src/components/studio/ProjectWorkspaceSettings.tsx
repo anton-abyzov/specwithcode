@@ -591,6 +591,7 @@ export function ProjectWorkspaceSettings({
                             onChanged={onSaved}
                             useWorktrees={worktrees.on}
                             onUseWorktreesChange={worktrees.set}
+                            startOpen={initialRow === "project-folder"}
                             detach={
                               project.workspaceRoot !== null &&
                               supportsFolderlessProjects(hostConfig) ? (

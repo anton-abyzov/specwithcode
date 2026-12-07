@@ -146,3 +146,13 @@ it("shows nothing for a project with a single copy", async () => {
   await show();
   expect(container.innerHTML).toBe("");
 });
+
+it("offers Attach folder… for a copy with no folder, as an optional attachment (1700)", async () => {
+  const bare = { ...m5, workspaceRoot: null } as unknown as EnvironmentProject;
+  state.projects = [here, bare];
+  await show();
+  expect(row("m5")?.textContent).toContain("No folder · app-managed workspace");
+  const attach = row("m5")!.querySelector("button")!;
+  expect(attach.textContent).toBe("Attach folder…");
+  expect(attach.getAttribute("aria-label")).toBe("Attach a folder on M5");
+});

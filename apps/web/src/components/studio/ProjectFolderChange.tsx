@@ -364,6 +364,7 @@ export function ProjectFolderChange({
   embedded = false,
   members,
   detach = null,
+  startOpen = false,
 }: {
   project: EnvironmentProject;
   /** Every copy the sidebar groups as this project, so unlinked copies list their folders too. */
@@ -380,6 +381,8 @@ export function ProjectFolderChange({
   embedded?: boolean;
   /** Detach folder, shown under this machine's row when the project has a folder. */
   detach?: ReactNode;
+  /** Opens the path box at once: a deep link to this row (Attach…, Relink…) asked for it. */
+  startOpen?: boolean;
 }) {
   const machine = useMachineNickname(project.environmentId);
   const [alsoSwitch, setAlsoSwitch] = useState(false);
@@ -394,7 +397,7 @@ export function ProjectFolderChange({
   const [stopped, setStopped] = useState<string | null>(null);
   // The path box stays closed until the person asks to attach or change a folder: a folder
   // is optional, so the section must not read like a required field (1700).
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   const formOpen =
     embedded ||
     open ||
@@ -713,7 +716,7 @@ export function ProjectFolderChange({
                     : displayFolder(project.workspaceRoot)}
                 </bdi>
               </span>
-              <small>This machine</small>
+              {machine ? <small>This machine</small> : null}
               <button
                 type="button"
                 className="project-control"

@@ -133,6 +133,16 @@ describe("ProjectFolderChange", () => {
     expect(container.querySelector('[aria-label="New project folder"]')).toBeNull();
   });
 
+  it("opens the path box at once when a deep link asks for it", () => {
+    act(() =>
+      root.render(
+        <ProjectFolderChange project={project} disabled={false} onChanged={onChanged} startOpen />,
+      ),
+    );
+    expect(container.querySelector('[aria-label="New project folder"]')).not.toBeNull();
+    expect(button("Close")).toBeDefined();
+  });
+
   it("offers Attach folder… and names the managed workspace when there is no folder", () => {
     act(() =>
       root.render(

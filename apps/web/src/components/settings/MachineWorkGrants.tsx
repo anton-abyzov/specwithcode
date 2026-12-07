@@ -502,7 +502,7 @@ export function MachineWorkGrantRow({
                   snapshot.projectsUnreadable === true
                     ? tx("Could not read this machine's projects. The grant keeps its choices.")
                     : tx(
-                        "This machine has no projects yet. Add a project folder here, or hand a project off to it, then tick it.",
+                        "This machine has no projects yet. Add a project here, or hand a project off to it, then tick it.",
                       )
                 }
                 nothingChosen={tx("Nothing allowed yet: tick a project or pick All projects")}

@@ -4764,7 +4764,7 @@ export const ru: PhraseCatalog = {
   "The same choice as in a chat.": "Тот же выбор, что и в чате.",
   "These machines are signed in to {account}, like this one. Pick whose agents may start work here.":
     "Эти машины, как и эта, вошли в {account}. Выберите, чьи агенты могут запускать здесь работу.",
-  "This machine has no projects yet. Add a project folder here, or hand a project off to it, then tick it.":
+  "This machine has no projects yet. Add a project here, or hand a project off to it, then tick it.":
     "На этой машине пока нет проектов. Добавьте здесь папку проекта или передайте ей проект, затем отметьте его.",
   "Until you stop it here or on {coordinatorLabel}. After Allow, this card says whether it renews by itself or ends on a date.":
     "Пока вы не остановите это здесь или на {coordinatorLabel}. После «Разрешить» карточка покажет, продлевается ли доступ сам или заканчивается в определённую дату.",
