@@ -3,6 +3,7 @@ import type {
   EnvironmentId,
   AuthBrowserSessionResult,
   AuthClientMetadata,
+  AuthClientSessionRevokeResult,
   AuthEnvironmentScope,
   AuthGrantScope,
   AuthPairingCredentialResult,
@@ -456,9 +457,12 @@ export async function revokeServerPairingLink(id: string): Promise<void> {
   }
 }
 
-export async function revokeServerClientSession(sessionId: AuthSessionId): Promise<void> {
+/** Revokes a sign-in; for a Connect phone the result says how far its removal reached. */
+export async function revokeServerClientSession(
+  sessionId: AuthSessionId,
+): Promise<AuthClientSessionRevokeResult> {
   try {
-    await runPrimaryHttp(
+    return await runPrimaryHttp(
       PrimaryEnvironmentHttpClient.pipe(
         Effect.flatMap((client) =>
           client.auth.revokeClient({ headers: {}, payload: { sessionId } }),

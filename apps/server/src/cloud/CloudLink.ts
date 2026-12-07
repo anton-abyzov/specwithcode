@@ -9,7 +9,6 @@ import { currentTeamRules } from "../teamRules/TeamRules.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto has no createPublicKey.
 import * as NodeCrypto from "node:crypto";
 import {
-  AuthStandardClientScopes,
   type EnvironmentCloudLinkStateResult,
   type EnvironmentCloudPreferencesRequest,
   type EnvironmentCloudRelayConfigResult,
@@ -139,6 +138,7 @@ import {
 } from "./linkChecks.ts";
 import { desktopUpdateRestartPending, pendingUpdateHandoffExists } from "./updateHandoff.ts";
 import { legacyReplayMarkerName, replayMarkerName } from "./cloudReplayMarkers.ts";
+import { lockedPhoneVoiceAt, mintAllowed, mintPairingOf } from "./voiceMint.ts";
 
 const CLOUD_MINT_NONCE_PREFIX = "cloud-mint-nonce-";
 const CLOUD_MINT_JTI_PREFIX = "cloud-mint-jti-";
@@ -1892,7 +1892,7 @@ const make = Effect.gen(function* () {
         proofOption.value.sub !== linkedCloudUserId ||
         proofOption.value.cnf.jkt !== proofOption.value.clientProofKeyThumbprint ||
         !hasBoundedCloudProofLifetime({ ...proofOption.value, nowSeconds }) ||
-        !hasExactScope({ scopes: proofOption.value.scope, expected: "environment:connect" })
+        !(yield* mintAllowed(proofOption.value.scope, lockedPhoneVoiceAt(config.stateDir)))
       ) {
         return yield* new CloudLinkProofRejectedError({ request: "mint" });
       }
@@ -1925,10 +1925,9 @@ const make = Effect.gen(function* () {
 
       const keyPair = yield* getOrCreateEnvironmentKeyPairFromSecretStore(secrets);
       const issued = yield* environmentAuth.createPairingLink({
-        scopes: AuthStandardClientScopes,
+        ...mintPairingOf(proof.scope),
         subject: "cloud-connect",
         ttl: Duration.minutes(2),
-        label: "SpecWithCode Connect connect",
         proofKeyThumbprint: proof.clientProofKeyThumbprint,
       });
       const responsePayload = {

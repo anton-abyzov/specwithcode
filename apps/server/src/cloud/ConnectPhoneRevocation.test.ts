@@ -19,6 +19,7 @@ import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/h
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
 import {
   CLOUD_LINKED_USER_ID,
   CLOUD_MINT_PUBLIC_KEY,
@@ -47,13 +48,30 @@ const alreadyExists = (name: string) =>
     }),
   });
 
-function makeMemorySecretStore(initial: ReadonlyArray<readonly [string, string]>) {
+/** Secrets that cannot be read, and whether writes fail, for now: a passing store fault. */
+interface StoreFaults {
+  readonly unreadable: Set<string>;
+  writesFail: boolean;
+}
+
+function makeMemorySecretStore(
+  initial: ReadonlyArray<readonly [string, string]>,
+  faults: StoreFaults = { unreadable: new Set(), writesFail: false },
+) {
   const values = new Map<string, Uint8Array>(
     initial.map(([name, value]) => [name, new TextEncoder().encode(value)] as const),
   );
   const store: ServerSecretStore.ServerSecretStore["Service"] = {
-    get: (name) => Effect.sync(() => Option.fromNullishOr(values.get(name))),
-    set: (name, value) => Effect.sync(() => void values.set(name, value)),
+    get: (name) =>
+      faults.unreadable.has(name)
+        ? Effect.fail(new ServerSecretStore.SecretStoreReadError({ resource: name, cause: "busy" }))
+        : Effect.sync(() => Option.fromNullishOr(values.get(name))),
+    set: (name, value) =>
+      faults.writesFail
+        ? Effect.fail(
+            new ServerSecretStore.SecretStorePersistError({ resource: name, cause: "full" }),
+          )
+        : Effect.sync(() => void values.set(name, value)),
     create: (name, value) =>
       values.has(name)
         ? Effect.fail(alreadyExists(name))
@@ -78,7 +96,8 @@ interface Harness {
 }
 
 const makeHarness = (input: Harness = {}) => {
-  const { store } = makeMemorySecretStore(input.secrets ?? linkedSecrets);
+  const faults: StoreFaults = { unreadable: new Set(), writesFail: false };
+  const { store, values } = makeMemorySecretStore(input.secrets ?? linkedSecrets, faults);
   const revokedKeys: Array<ReadonlyArray<string>> = [];
   const requests: Array<HttpClientRequest.HttpClientRequest> = [];
   const layer = ConnectPhoneRevocation.layer.pipe(
@@ -110,8 +129,14 @@ const makeHarness = (input: Harness = {}) => {
       ),
     ),
   );
-  return { layer, revokedKeys, requests };
+  return { layer, revokedKeys, requests, values, faults };
 };
+
+const requestJson = (request: HttpClientRequest.HttpClientRequest) =>
+  Effect.sync(() => {
+    const body = request.body;
+    return body._tag === "Uint8Array" ? JSON.parse(new TextDecoder().decode(body.body)) : null;
+  });
 
 // Proofs are dated by the Effect clock, which the service checks them against.
 const nowSeconds = Clock.currentTimeMillis.pipe(Effect.map((millis) => Math.floor(millis / 1_000)));
@@ -140,6 +165,69 @@ const signRevokeOrder = (
       },
     });
   });
+
+/** A device list that records which approvals were forgotten (1690). */
+const recordingTrust = () => {
+  const removed: Array<string> = [];
+  const trust = {
+    remove: (key: string) =>
+      Effect.sync(() => {
+        removed.push(key);
+        return null;
+      }),
+  } as unknown as ConnectDeviceTrust.ConnectDeviceTrustShape;
+  return { trust, removed };
+};
+
+describe("a removed phone's approval (1690)", () => {
+  it.effect("is forgotten with its sessions when the relay orders the removal", () => {
+    const harness = makeHarness();
+    const { trust, removed } = recordingTrust();
+    return Effect.gen(function* () {
+      const revocation = yield* ConnectPhoneRevocation.ConnectPhoneRevocation;
+      yield* revocation.revokeClientKeys({ proof: yield* signRevokeOrder() });
+      expect(removed).toEqual([
+        ConnectDeviceTrust.deviceKeyOfThumbprint("phone-key-1"),
+        ConnectDeviceTrust.deviceKeyOfThumbprint("phone-key-2"),
+      ]);
+    }).pipe(
+      Effect.provide(harness.layer),
+      Effect.provideService(ConnectDeviceTrust.ConnectDeviceTrust, trust),
+    );
+  });
+
+  it.effect("is forgotten by the catch-up when the relay's order was missed", () => {
+    const harness = makeHarness({
+      respond: () => Response.json({ proofKeyThumbprints: ["phone-key-3"] }),
+    });
+    const { trust, removed } = recordingTrust();
+    return Effect.gen(function* () {
+      const revocation = yield* ConnectPhoneRevocation.ConnectPhoneRevocation;
+      expect(yield* revocation.syncRemovedClientKeys()).toBe(1);
+      expect(harness.revokedKeys).toEqual([["phone-key-3"]]);
+      expect(removed).toEqual([ConnectDeviceTrust.deviceKeyOfThumbprint("phone-key-3")]);
+    }).pipe(
+      Effect.provide(harness.layer),
+      Effect.provideService(ConnectDeviceTrust.ConnectDeviceTrust, trust),
+    );
+  });
+
+  it.effect("still ends the sessions when the device list cannot be written", () => {
+    const harness = makeHarness();
+    const failing = {
+      remove: () => Effect.fail(new ConnectDeviceTrust.DeviceTrustError({ reason: "damaged" })),
+    } as unknown as ConnectDeviceTrust.ConnectDeviceTrustShape;
+    return Effect.gen(function* () {
+      const revocation = yield* ConnectPhoneRevocation.ConnectPhoneRevocation;
+      expect(yield* revocation.revokeClientKeys({ proof: yield* signRevokeOrder() })).toEqual({
+        revoked: 2,
+      });
+    }).pipe(
+      Effect.provide(harness.layer),
+      Effect.provideService(ConnectDeviceTrust.ConnectDeviceTrust, failing),
+    );
+  });
+});
 
 describe("ConnectPhoneRevocation.revokeClientKeys", () => {
   it.effect("ends every session bound to the ordered keys", () => {
@@ -232,7 +320,7 @@ describe("ConnectPhoneRevocation relay calls", () => {
     const harness = makeHarness({ respond: () => Response.json({ removed: true }) });
     return Effect.gen(function* () {
       const revocation = yield* ConnectPhoneRevocation.ConnectPhoneRevocation;
-      expect(yield* revocation.removeAtRelay("phone-key-1")).toBe(true);
+      expect(yield* revocation.removeAtRelay("phone-key-1")).toBe("removed");
       const [request] = harness.requests;
       expect(request?.method).toBe("POST");
       expect(request?.url).toBe(`${relayUrl}/v1/environments/${environmentId}/client-keys/remove`);
@@ -240,13 +328,13 @@ describe("ConnectPhoneRevocation relay calls", () => {
     }).pipe(Effect.provide(harness.layer));
   });
 
-  it.effect("answers false quietly when the relay finds no phone with the key", () => {
+  it.effect("answers none quietly when the relay finds no phone with the key", () => {
     const harness = makeHarness({ respond: () => Response.json({ removed: false }) });
     const levels: Array<string> = [];
     const logger = Logger.make(({ logLevel }) => void levels.push(logLevel));
     return Effect.gen(function* () {
       const revocation = yield* ConnectPhoneRevocation.ConnectPhoneRevocation;
-      expect(yield* revocation.removeAtRelay("web-key")).toBe(false);
+      expect(yield* revocation.removeAtRelay("web-key")).toBe("none");
       expect(harness.requests).toHaveLength(1);
       // A browser's key is not a failure: nothing is logged as a warning or error.
       expect(levels.filter((level) => level === "Warn" || level === "Error")).toEqual([]);
@@ -269,9 +357,193 @@ describe("ConnectPhoneRevocation relay calls", () => {
         Effect.flatMap((revocation) => revocation.removeAtRelay("phone-key-1")),
         Effect.provide(unlinked.layer),
       );
-      expect([fromFailing, fromUnlinked]).toEqual([false, false]);
+      expect([fromFailing, fromUnlinked]).toEqual(["pending", "none"]);
       expect(unlinked.requests).toEqual([]);
+      // Nothing to retry for a machine that is not linked.
+      expect(unlinked.values.has(ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET)).toBe(false);
     });
+  });
+
+  it.effect(
+    "keeps a removal the relay missed and sends it again until the relay records it",
+    () => {
+      let relayUp = false;
+      const harness = makeHarness({
+        respond: () =>
+          relayUp ? Response.json({ removed: true }) : new Response("down", { status: 503 }),
+      });
+      const pending = () => {
+        const raw = harness.values.get(ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET);
+        return raw === undefined ? null : new TextDecoder().decode(raw);
+      };
+      return Effect.gen(function* () {
+        const revocation = yield* ConnectPhoneRevocation.ConnectPhoneRevocation;
+        expect(yield* revocation.removeAtRelay("phone-key-1")).toBe("pending");
+        // Kept in this machine's outbox, which outlives a restart, with its cutoff.
+        const kept = JSON.stringify([
+          { proofKeyThumbprint: "phone-key-1", requestedAt: "1970-01-01T00:00:00.000Z" },
+        ]);
+        expect(pending()).toBe(kept);
+        // Still down: kept.
+        expect(yield* revocation.retryPendingRemovals()).toBe(1);
+        expect(pending()).toBe(kept);
+
+        relayUp = true;
+        expect(yield* revocation.retryPendingRemovals()).toBe(0);
+        expect(pending()).toBeNull();
+        const removals = harness.requests.filter((request) =>
+          request.url.endsWith("/client-keys/remove"),
+        );
+        expect(removals.length).toBeGreaterThanOrEqual(3);
+        // The first send carries no cutoff: the relay removes the phone as it is,
+        // whatever this Mac's clock says.
+        expect(yield* requestJson(removals[0]!)).toEqual({ proofKeyThumbprint: "phone-key-1" });
+        // Every replay is the same operation, bound to the time of the revoke.
+        for (const request of removals.slice(1)) {
+          expect(yield* requestJson(request)).toEqual({
+            proofKeyThumbprint: "phone-key-1",
+            requestedAt: "1970-01-01T00:00:00.000Z",
+            operationId: "phone-key-1@1970-01-01T00:00:00.000Z",
+          });
+        }
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect("a phone revoked again after signing in again is removed by the later revoke", () => {
+    const T1 = "1970-01-01T00:00:00.000Z";
+    const T3 = "1970-01-01T00:10:00.000Z";
+    let relayUp = false;
+    const sent: Array<unknown> = [];
+    const harness = makeHarness({
+      respond: (request) => {
+        if (!relayUp) return new Response("down", { status: 503 });
+        const body = JSON.parse(
+          new TextDecoder().decode((request.body as { body: Uint8Array }).body),
+        );
+        sent.push(body);
+        // The phone signed in again at T2, between the two revokes.
+        return Response.json(
+          body.requestedAt === T1 ? { removed: false, superseded: true } : { removed: true },
+        );
+      },
+    });
+    const pending = () => {
+      const raw = harness.values.get(ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET);
+      return raw === undefined ? null : JSON.parse(new TextDecoder().decode(raw));
+    };
+    return Effect.gen(function* () {
+      const revocation = yield* ConnectPhoneRevocation.ConnectPhoneRevocation;
+      expect(yield* revocation.removeAtRelay("phone-key-1")).toBe("pending");
+      yield* TestClock.adjust("10 minutes");
+      expect(yield* revocation.removeAtRelay("phone-key-1")).toBe("pending");
+      // The later revoke replaces the earlier one.
+      expect(pending()).toEqual([{ proofKeyThumbprint: "phone-key-1", requestedAt: T3 }]);
+
+      relayUp = true;
+      expect(yield* revocation.retryPendingRemovals()).toBe(0);
+      expect(sent).toEqual([
+        { proofKeyThumbprint: "phone-key-1", requestedAt: T3, operationId: `phone-key-1@${T3}` },
+      ]);
+      expect(pending()).toBeNull();
+    }).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("a revoke queued while an older one is in flight is never dropped with it", () => {
+    const T1 = "1970-01-01T00:00:00.000Z";
+    const T3 = "1970-01-01T00:10:00.000Z";
+    const later = JSON.stringify([{ proofKeyThumbprint: "phone-key-1", requestedAt: T3 }]);
+    const sent: Array<string> = [];
+    let harness: ReturnType<typeof makeHarness>;
+    harness = makeHarness({
+      secrets: [
+        ...linkedSecrets,
+        [
+          ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET,
+          JSON.stringify([{ proofKeyThumbprint: "phone-key-1", requestedAt: T1 }]),
+        ],
+      ],
+      respond: (request) => {
+        const body = JSON.parse(
+          new TextDecoder().decode((request.body as { body: Uint8Array }).body),
+        );
+        sent.push(body.requestedAt);
+        if (body.requestedAt !== T1) return Response.json({ removed: true });
+        // The owner revokes the phone again while the T1 replay is on the wire.
+        harness.values.set(
+          ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET,
+          new TextEncoder().encode(later),
+        );
+        return Response.json({ removed: false, superseded: true });
+      },
+    });
+    return Effect.gen(function* () {
+      const revocation = yield* ConnectPhoneRevocation.ConnectPhoneRevocation;
+      expect(yield* revocation.retryPendingRemovals()).toBe(0);
+      // The T1 answer removed only the T1 entry; the T3 one is still kept.
+      expect(
+        new TextDecoder().decode(
+          harness.values.get(ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET),
+        ),
+      ).toBe(later);
+      expect(yield* revocation.retryPendingRemovals()).toBe(0);
+      expect(sent).toEqual([T1, T3]);
+      expect(harness.values.has(ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET)).toBe(false);
+    }).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("keeps a removal while the relay link cannot be read, never as not linked", () => {
+    const harness = makeHarness({ respond: () => Response.json({ removed: true }) });
+    return Effect.gen(function* () {
+      const revocation = yield* ConnectPhoneRevocation.ConnectPhoneRevocation;
+      // The credential read fails for a moment: not the same as not linked.
+      harness.faults.unreadable.add(RELAY_ENVIRONMENT_CREDENTIAL_SECRET);
+      expect(yield* revocation.removeAtRelay("phone-key-1")).toBe("pending");
+      expect(yield* revocation.retryPendingRemovals()).toBe(1);
+      expect(harness.values.has(ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET)).toBe(true);
+      expect(harness.requests).toHaveLength(0);
+
+      harness.faults.unreadable.clear();
+      expect(yield* revocation.retryPendingRemovals()).toBe(0);
+      expect(harness.values.has(ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET)).toBe(false);
+      expect(harness.requests.map((request) => request.url)).toEqual([
+        `${relayUrl}/v1/environments/${environmentId}/client-keys/remove`,
+      ]);
+    }).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("fails as not recorded when the removal can be neither sent nor kept", () => {
+    const harness = makeHarness({ respond: () => new Response("down", { status: 503 }) });
+    return Effect.gen(function* () {
+      const revocation = yield* ConnectPhoneRevocation.ConnectPhoneRevocation;
+      harness.faults.writesFail = true;
+      const error = yield* Effect.flip(revocation.removeAtRelay("phone-key-1"));
+      expect(error._tag).toBe("PhoneRemovalNotRecordedError");
+      expect(harness.values.has(ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET)).toBe(false);
+    }).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("sends the kept removals at startup", () => {
+    const harness = makeHarness({
+      secrets: [
+        ...linkedSecrets,
+        [
+          ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET,
+          JSON.stringify([
+            { proofKeyThumbprint: "phone-key-1", requestedAt: "2026-12-06T10:00:00.000Z" },
+          ]),
+        ],
+      ],
+      respond: (request) =>
+        request.url.endsWith("/client-keys/remove")
+          ? Response.json({ removed: true })
+          : Response.json({ proofKeyThumbprints: [] }),
+    });
+    return Effect.gen(function* () {
+      yield* Layer.build(ConnectPhoneRevocation.layerStartupSync);
+      yield* Effect.sleep("200 millis").pipe(TestClock.withLive);
+      expect(harness.values.has(ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET)).toBe(false);
+    }).pipe(Effect.provide(harness.layer), Effect.scoped);
   });
 
   it.effect("ends the sessions of keys removed while this computer was offline", () => {

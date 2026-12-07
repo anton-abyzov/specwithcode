@@ -93,6 +93,7 @@ import {
   isQrShareableEndpoint,
   isWslSettingsRowVisible,
   resolveTailscaleHttpsRowState,
+  revokeClientNotice,
   selectQrEndpointOption,
   togglePairingScopeSelection,
   type UnusedClientCandidate,
@@ -2421,7 +2422,8 @@ export function ConnectionsSettings({
       setRevokingDesktopClientSessionId(sessionId);
       setDesktopAccessManagementMutationError(null);
       try {
-        await revokeServerClientSession(sessionId);
+        const notice = revokeClientNotice(await revokeServerClientSession(sessionId));
+        if (notice !== null) toastManager.add(notice);
       } catch (error) {
         const message = error instanceof Error ? error.message : "Failed to revoke client access.";
         setDesktopAccessManagementMutationError(message);

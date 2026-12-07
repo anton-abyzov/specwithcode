@@ -12,15 +12,21 @@ import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 import { FetchHttpClient, type HttpClient } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
-import { removeClientKeyAtRelay } from "../cloud/ConnectPhoneRevocation.ts";
+import {
+  keepPendingPhoneRemoval,
+  removeClientKeyAtRelay,
+} from "../cloud/ConnectPhoneRevocation.ts";
+import { refuseWhileServiceRuns } from "../persistence/liveServiceOwner.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 
 import {
@@ -58,11 +64,22 @@ import {
  */
 type OfflineServices = Layer.Success<typeof EnvironmentAuth.layerRuntime>;
 
+/** How far a phone's revoke reached beyond this machine, in the CLI's words (1690). */
+const accountWideNote = (accountWide: "removed" | "pending" | "failed" | "none") =>
+  accountWide === "removed"
+    ? " The phone was also removed from your SpecWithCode Connect account."
+    : accountWide === "pending"
+      ? " Your SpecWithCode Connect account could not be reached yet; this machine retries it, and until then the phone keeps access on your other machines."
+      : accountWide === "failed"
+        ? " Your SpecWithCode Connect account could not be reached, so the phone keeps access on your other machines. Remove it again once you are online."
+        : "";
+
 const runWithEnvironmentAuth = <A, E, A2, E2>(
   flags: CliAuthLocationFlags,
   offline: (
     environmentAuth: EnvironmentAuth.EnvironmentAuth["Service"],
-  ) => Effect.Effect<A, E, OfflineServices>,
+    config: ServerConfig.ServerConfig["Service"],
+  ) => Effect.Effect<A, E, OfflineServices | FileSystem.FileSystem | Path.Path>,
   live: (access: LiveServiceAccess) => Effect.Effect<A2, E2, HttpClient.HttpClient>,
   options?: {
     readonly quietLogs?: boolean;
@@ -78,7 +95,7 @@ const runWithEnvironmentAuth = <A, E, A2, E2>(
     const minimumLogLevel = options?.quietLogs ? "Error" : config.logLevel;
     return yield* Effect.gen(function* () {
       const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
-      return yield* offline(environmentAuth);
+      return yield* offline(environmentAuth, config);
     }).pipe(
       Effect.provide(
         Layer.mergeAll(EnvironmentAuth.layerRuntime).pipe(
@@ -378,7 +395,7 @@ const sessionRevokeCommand = Command.make("revoke", {
   Command.withHandler((flags) =>
     runWithEnvironmentAuth(
       flags,
-      (environmentAuth) =>
+      (environmentAuth, config) =>
         Effect.gen(function* () {
           // As the running service does: a Connect device's other sessions on its key
           // end too, and the phone leaves the account, or it would sign itself back in.
@@ -387,30 +404,60 @@ const sessionRevokeCommand = Command.make("revoke", {
             OFFLINE_CLI_CALLER,
             flags.sessionId,
           );
-          const removedAtRelay =
+          // Sent without its cutoff, as a first send; kept with it if the relay missed it.
+          const removal =
             connectProofKeyThumbprint === null
-              ? false
+              ? null
+              : {
+                  proofKeyThumbprint: connectProofKeyThumbprint,
+                  requestedAt: DateTime.formatIso(yield* DateTime.now),
+                };
+          const atRelay =
+            removal === null
+              ? null
               : yield* ServerEnvironment.ServerEnvironmentIdentity.pipe(
                   Effect.flatMap((identity) => identity.getEnvironmentId),
                   Effect.flatMap((environmentId) =>
-                    removeClientKeyAtRelay(connectProofKeyThumbprint, environmentId),
+                    removeClientKeyAtRelay(
+                      { proofKeyThumbprint: removal.proofKeyThumbprint },
+                      environmentId,
+                    ),
                   ),
                   Effect.provide(FetchHttpClient.layer),
                 );
+          // The relay missed it: kept here for the service to send at its next start.
+          // Not while a service has started meanwhile: it owns the outbox then, and
+          // the owner is told to remove the phone again instead (1690).
+          const accountWide =
+            atRelay === "removed"
+              ? "removed"
+              : atRelay === "failed" && removal !== null
+                ? yield* refuseWhileServiceRuns({
+                    dbPath: config.dbPath,
+                    serverRuntimeStatePath: config.serverRuntimeStatePath,
+                  }).pipe(
+                    Effect.andThen(keepPendingPhoneRemoval(removal)),
+                    Effect.as("pending" as const),
+                    Effect.orElseSucceed(() => "failed" as const),
+                  )
+                : "none";
           yield* Console.log(
             revoked
-              ? `Revoked session ${flags.sessionId}.${removedAtRelay ? " The phone was also removed from your SpecWithCode Connect account." : ""}\n`
+              ? `Revoked session ${flags.sessionId}.${accountWideNote(accountWide)}\n`
               : `No active session found for ${flags.sessionId}.\n`,
           );
         }),
       (access) =>
         Effect.gen(function* () {
-          const { revoked } = yield* callLive(access, "revoke the session", (client, headers) =>
-            client.auth.revokeClient({ headers, payload: { sessionId: flags.sessionId } }),
+          const { revoked, accountWide } = yield* callLive(
+            access,
+            "revoke the session",
+            (client, headers) =>
+              client.auth.revokeClient({ headers, payload: { sessionId: flags.sessionId } }),
           );
           yield* Console.log(
             revoked
-              ? `Revoked session ${flags.sessionId}.\n`
+              ? `Revoked session ${flags.sessionId}.${accountWideNote(accountWide ?? "none")}\n`
               : `No active session found for ${flags.sessionId}.\n`,
           );
         }),
