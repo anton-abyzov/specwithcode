@@ -1440,6 +1440,7 @@ private struct ChatScreen: View {
     Task {
       do {
         try await model.engine.respond(to: requestId, in: target, decision: decision)
+        model.clearDeliveredNotifications(for: target)
       } catch {
         router.showError(error)
       }
@@ -1454,6 +1455,7 @@ private struct ChatScreen: View {
     Task {
       do {
         try await model.engine.answerAccess(request, in: target, answer: answer)
+        model.clearDeliveredNotifications(for: target)
       } catch {
         router.showError(error)
       }
@@ -1465,6 +1467,7 @@ private struct ChatScreen: View {
     Task {
       do {
         try await model.engine.perform(action, on: thread)
+        if action == .resolve { model.clearDeliveredNotifications(for: .thread(thread)) }
         switch action {
         case .archive, .delete: leave()
         case .markUnread: router.toast = WeaveToastMessage("Marked unread", kind: .info, systemImage: "envelope.badge")

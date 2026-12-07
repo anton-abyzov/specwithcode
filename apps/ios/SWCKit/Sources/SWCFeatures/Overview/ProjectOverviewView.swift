@@ -318,6 +318,7 @@ struct ProjectOverviewView: View {
     Task {
       do {
         try await model.engine.perform(action, on: thread)
+        if action == .resolve { model.clearDeliveredNotifications(for: .thread(thread)) }
       } catch {
         router.showError(error)
       }

@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import { isTerminalPhase } from "./agentActivityPayloads.ts";
+import { isWaitingOnPerson } from "./notificationBadge.ts";
 
 export { isExpiredAgentActivityState } from "./agentActivityPayloads.ts";
 import * as AgentActivityRows from "./AgentActivityRows.ts";
@@ -58,6 +59,10 @@ export const make = Effect.gen(function* () {
     readonly deliveryUser: EnvironmentLinks.AgentAwarenessDeliveryUserRecord;
     readonly state: RelayAgentActivityState | null;
     readonly nowMs: number;
+    readonly claim: AgentActivityRows.ThreadAlertClaim | void;
+    readonly waitingChanged: boolean;
+    readonly environmentId: string;
+    readonly threadId: string;
   }) {
     const activeStates = input.deliveryUser.liveActivitiesEnabled
       ? yield* rows.listForUser({ userId: input.deliveryUser.userId })
@@ -69,10 +74,8 @@ export const make = Effect.gen(function* () {
           nowMs: input.nowMs,
         })
       : null;
-    const notificationOnlyAggregate =
-      input.deliveryUser.notificationsEnabled &&
-      !input.deliveryUser.liveActivitiesEnabled &&
-      input.state !== null
+    const publishedAggregate =
+      input.deliveryUser.notificationsEnabled && input.claim && input.state !== null
         ? makeAggregateState({
             activeStates: isTerminalPhase(input.state) ? [] : [input.state],
             terminalState: isTerminalPhase(input.state) ? input.state : null,
@@ -86,22 +89,39 @@ export const make = Effect.gen(function* () {
         if (target.platform === "android") {
           return [yield* fcmDeliveries.enqueue({ target, state: input.state })];
         }
-        return yield* Effect.all(
+        const deliveries = yield* Effect.all(
           [
             apnsDeliveries.sendForTarget({
               target,
               aggregate: liveActivityAggregate,
+              fallbackAggregate: input.deliveryUser.liveActivitiesEnabled
+                ? publishedAggregate
+                : null,
+              ...(input.claim && { claim: input.claim }),
               nowMs: input.nowMs,
             }),
-            notificationOnlyAggregate === null
+            input.deliveryUser.liveActivitiesEnabled || publishedAggregate === null
               ? Effect.succeed(null)
               : apnsDeliveries.sendPushNotificationForTarget({
                   target,
-                  aggregate: notificationOnlyAggregate,
+                  aggregate: publishedAggregate,
+                  ...(input.claim && { claim: input.claim }),
                 }),
           ],
           { concurrency: 2 },
         );
+        // A thread that started or stopped waiting always gets a badge-only
+        // push: a queued alert may still be skipped as stale at delivery, and
+        // the badge must not depend on it.
+        if (!input.waitingChanged) return deliveries;
+        return [
+          ...deliveries,
+          yield* apnsDeliveries.sendBadgeForTarget({
+            target,
+            environmentId: input.environmentId,
+            threadId: input.threadId,
+          }),
+        ];
       }),
       { concurrency: 4 },
     );
@@ -149,12 +169,34 @@ export const make = Effect.gen(function* () {
         "relay.thread_id": input.threadId,
         "relay.agent_activity.phase": input.state?.phase ?? "deleted",
       });
+      let claim: AgentActivityRows.ThreadAlertClaim | void = undefined;
+      // Read before the write: a thread that starts or stops waiting on the
+      // person changes the app badge even when no alert goes out (an answer,
+      // or an armed Live Activity carrying the attention instead).
+      const before = yield* DateTime.now;
+      const previous = yield* rows
+        .get({
+          environmentId: input.environmentId,
+          environmentPublicKey: input.environmentPublicKey,
+          threadId: input.threadId,
+        })
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("previous agent-activity read failed; badge push skipped", {
+              cause,
+            }).pipe(Effect.as(undefined)),
+          ),
+        );
+      const waitingChanged =
+        previous !== undefined &&
+        isWaitingOnPerson(previous, before.epochMilliseconds) !==
+          isWaitingOnPerson(input.state, before.epochMilliseconds);
       if (input.state) {
         // Terminal states are persisted too (pruned by the cron after they
         // age out) so a thread that finishes while other agents are active
         // stays visible as Done/Failed in subsequent aggregates instead of
         // silently vanishing from the Live Activity.
-        yield* rows.upsert({
+        claim = yield* rows.upsert({
           environmentPublicKey: input.environmentPublicKey,
           state: input.state,
         });
@@ -176,8 +218,12 @@ export const make = Effect.gen(function* () {
         (deliveryUser) =>
           publishForDeliveryUser({
             deliveryUser,
+            claim,
             state: input.state,
             nowMs: now.epochMilliseconds,
+            waitingChanged,
+            threadId: input.threadId,
+            environmentId: input.environmentId,
           }),
         { concurrency: 4 },
       );

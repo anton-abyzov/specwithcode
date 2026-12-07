@@ -93,6 +93,9 @@ public struct MachineSummary: Identifiable, Hashable, Sendable {
   /// back to the front is still inside the connecting grace (3 seconds), so
   /// it reads "Connecting" instead of offline. A failed attempt ends it at once.
   public var isSettling: Bool = false
+  /// When its thread list last finished catching up over a live connection;
+  /// nil while offline or before the first catch-up.
+  public var caughtUpAt: Date? = nil
   /// The computer is refusing sign-ins from this network for a while after
   /// too many failed attempts, usually from another device on the same Wi-Fi.
   public var isRefusingSignIns: Bool = false
@@ -962,6 +965,16 @@ public final class AppModel {
     if startingCoordinator || sessionViewers[session.id] == nil { session.startsCoordinator = startingCoordinator }
     sessionViewers[session.id, default: 0] += 1
     engine.open(session)
+    clearDeliveredNotifications(for: session.id)
+  }
+
+  /// Removes the thread's notifications from Notification Center: called when
+  /// the person opens it, answers it or resolves it.
+  public func clearDeliveredNotifications(for target: ChatTarget) {
+    let thread: ThreadRef?
+    if case let .thread(ref) = target { thread = ref } else { thread = shownThread(for: target) }
+    guard let thread else { return }
+    Task { await DeliveredNotifications.clear(thread) }
   }
 
   /// The engine stops following a chat only when its last viewer goes.

@@ -481,6 +481,7 @@ public final class LiveEngine: AppEngine {
     entry.snapshot = update.snapshot
     if update.snapshot != nil { entry.cachedSnapshot = nil }
     entry.isSynchronized = update.isSynchronized
+    if update.caughtUp { entry.caughtUpAt = Date() }
     if update.isSynchronized { saveShellIfDue(entry) }
     if update.snapshot != nil || update.isSynchronized { entry.answered = true }
     if first { pumpSessions(on: entry.environmentId) }
@@ -642,6 +643,7 @@ public final class LiveEngine: AppEngine {
     )
     result.isDisconnected = !entry.record.enabled
     result.isSettling = settling
+    result.caughtUpAt = entry.isOnline ? entry.caughtUpAt : nil
     if case .http(status: 429, code: _)? = entry.status.lastError { result.isRefusingSignIns = true }
     if case let .teamRules(message)? = entry.status.lastError { result.teamRulesRefusal = message }
     result.deviceApprovalCode = entry.approvalCode
@@ -717,6 +719,9 @@ final class MachineEntry {
   var lastSeenAt: Date?
   var shellSavedAt: ContinuousClock.Instant?
   var isSynchronized = false
+  /// When a shell subscription last finished catching up (a foreground resync
+  /// included), so the phone knows its thread list is current since then.
+  var caughtUpAt: Date?
   /// The machine answered once, or failed; `isLoading` waits for this.
   var answered = false
   /// Until then the machine, not connected yet, reads "Connecting" while its

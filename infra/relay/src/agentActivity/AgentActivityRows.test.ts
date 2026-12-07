@@ -60,7 +60,7 @@ describe("AgentActivityRows", () => {
     const failingDb = {
       insert: () => ({
         values: () => ({
-          onConflictDoUpdate: () => Effect.fail(cause),
+          onConflictDoUpdate: () => ({ returning: () => Effect.fail(cause) }),
         }),
       }),
       delete: () => ({
