@@ -304,6 +304,33 @@ describe("LiveQuotaAlerts wiring", () => {
     const both = mount([copilot, twin]);
     expect(both.split("premium requests used up")).toHaveLength(2);
     expect(both).not.toContain("more subscription");
+    act(() => renderer!.unmount());
+    renderer = null;
+    // The same subscription on a machine that went offline first in the list: the online
+    // reading still speaks, named on its own machine.
+    const ENV_A = EnvironmentId.make("env-a-offline");
+    state.presentations = new Map<EnvironmentId, unknown>([
+      [
+        ENV_A,
+        {
+          entry: { target: { label: "a-box" } },
+          connection: { phase: "disconnected" },
+          serverConfig: { providers: [twin] },
+        },
+      ],
+      [
+        ENV_M4,
+        {
+          entry: { target: { label: "m4" } },
+          connection: { phase: "connected" },
+          serverConfig: { providers: [copilot] },
+        },
+      ],
+    ]);
+    act(() => {
+      renderer = create(<QuotaAlerts />);
+    });
+    expect(renderText(renderer!)).toContain("premium requests used up");
   });
 
   it("suppresses a track-serving subscription when subscriptionTargets keeps its planned share low", () => {

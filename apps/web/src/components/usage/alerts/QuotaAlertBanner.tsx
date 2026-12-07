@@ -441,8 +441,22 @@ function LiveQuotaAlerts({
   const byKey = new Map<string, LimitAccount>();
   for (const account of accounts) {
     const key = quotaAlertAccountKey(account.driver, account.email, account.limits);
-    // Two instances on one subscription: the first names it, as its rows merge below.
-    if (key !== null && !byKey.has(key)) byKey.set(key, account);
+    if (key === null) continue;
+    // Two instances on one subscription are one account: a reading that is online names it
+    // over an offline one, and it is held on the machines of both.
+    const first = byKey.get(key);
+    if (first === undefined) {
+      byKey.set(key, account);
+      continue;
+    }
+    const base = first.offline && !account.offline ? account : first;
+    byKey.set(key, {
+      ...base,
+      environments: [...first.environments, ...account.environments].filter(
+        (environment, index, all) =>
+          all.findIndex((other) => other.environmentId === environment.environmentId) === index,
+      ),
+    });
   }
   const periods = ledger?.periods ?? [];
   const early: QuotaAlertEarlyReset[] = periods.flatMap((period) =>
@@ -472,11 +486,23 @@ function LiveQuotaAlerts({
       .reduce((merged, row) => {
         const key = row.accountKey ?? row.key;
         const first = merged.get(key);
+        // An online reading speaks over an offline one, which raises nothing.
+        const base = first === undefined || (first.offline && !row.offline) ? row : first;
         merged.set(
           key,
           first === undefined
             ? row
-            : { ...first, machines: [...new Set([...first.machines, ...row.machines])] },
+            : {
+                ...base,
+                // The machines of the online readings; an offline one is not named.
+                machines: [
+                  ...new Set(
+                    [first, row]
+                      .filter((entry) => entry.offline === base.offline)
+                      .flatMap((entry) => entry.machines),
+                  ),
+                ],
+              },
         );
         return merged;
       }, new Map<string, ReturnType<typeof subscriptionRows>[number] & { stillRuns: boolean }>())
