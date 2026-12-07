@@ -51,7 +51,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   CommandId,
-  logicalProjectTitle,
+  projectDisplayTitle,
   type ChatAttachment,
   type EnvironmentId,
   type ModelSelection,
@@ -331,7 +331,7 @@ export function ProjectWorkspaceSurface({
   whiteboardCheckoutGone?: boolean;
   setSelected: SelectProjectThread;
 }) {
-  const projectTitle = logicalProjectTitle(project);
+  const projectTitle = projectDisplayTitle(project);
   const environment = useEnvironment(project.environmentId);
   const machineName = useMachineNickname(project.environmentId, environment?.label);
   const machineIdentity = useMachineIdentity(project.environmentId, environment?.label);

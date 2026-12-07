@@ -4,7 +4,7 @@
  */
 import { useTx } from "../../i18n";
 import type { ServerProvider } from "@specweave-studio/contracts";
-import { PROVIDER_DISPLAY_NAMES } from "@specweave-studio/contracts";
+import { PROVIDER_DISPLAY_NAMES, projectDisplayTitle } from "@specweave-studio/contracts";
 import { Link } from "@tanstack/react-router";
 import { PlusIcon, SettingsIcon } from "lucide-react";
 import { Fragment, useEffect, type ComponentProps, type ReactNode } from "react";
@@ -183,7 +183,9 @@ export function ChatRow({
           <MachineMark machine={machine} />
           <span aria-hidden="true"> · </span>
           <span className="studio-session-project">
-            {s.project?.title ?? tx("Project unavailable")}
+            {s.project
+              ? projectDisplayTitle(s.project, s.project.title)
+              : tx("Project unavailable")}
           </span>
           <span aria-hidden="true"> · </span>
           {selection ? <ThreadModelBadge thread={s.thread} entries={entries} /> : provider}

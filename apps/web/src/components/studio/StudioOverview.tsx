@@ -13,7 +13,7 @@ import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAss
 import { useAideEnabled } from "../../hooks/useSettings";
 import { threadsVisibleWithAide, visibleWithAide } from "../../studio/personalAssistant";
 import { useNowMinute } from "../../hooks/useNowMinute";
-import { PERSONAL_ASSISTANT_LABEL } from "@specweave-studio/contracts";
+import { PERSONAL_ASSISTANT_LABEL, projectDisplayTitle } from "@specweave-studio/contracts";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { assistantGroupsOf, assistantMembersOf, sortAssistantGroups } from "./assistantEntries";
 import { isExtraAssistant } from "../../studio/personalAssistant";
@@ -453,7 +453,11 @@ export function StudioOverview() {
   // Typed or spoken: title and project matches first as before, then titles reached by meaning.
   const recent = filterByFinderQuery(recentOf(recentTab), query, {
     kind: "thread",
-    texts: (s) => [s.thread.title ?? "", s.project?.title ?? ""],
+    texts: (s) => [
+      s.thread.title,
+      s.project?.title,
+      s.project && projectDisplayTitle(s.project, s.project.title),
+    ],
     // "yesterday", "last week": the chats active then.
     activity: (s) => [s.thread.createdAt, s.thread.updatedAt, s.thread.latestUserMessageAt],
   });
@@ -1415,7 +1419,9 @@ function ProjectChoice({
   return (
     <span className="studio-project-choice">
       <ProjectFavicon project={project} className="studio-project-choice-icon" />
-      <span className="studio-project-choice-title">{project.title}</span>
+      <span className="studio-project-choice-title">
+        {projectDisplayTitle(project, project.title)}
+      </span>
       <Hinted className="studio-project-choice-host" hint={hint}>
         {host}
       </Hinted>

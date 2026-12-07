@@ -16,6 +16,7 @@ import {
   AuthSettingsWriteScope,
   type EnvironmentId,
   type PersonalShareStatus,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -259,7 +260,7 @@ export function PercySharedSetting() {
           ? [
               {
                 environmentId,
-                title: seat.title,
+                title: projectDisplayTitle(seat),
                 linked: (seat.workspaceSettings?.logicalProject?.members.length ?? 0) > 1,
                 memoryFileCount: counts?.[environmentId] ?? null,
               },

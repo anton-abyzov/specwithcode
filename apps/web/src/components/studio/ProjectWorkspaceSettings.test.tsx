@@ -365,6 +365,7 @@ beforeEach(() => {
         : [],
     },
   }));
+  Object.assign(project, { title: "Atlas" });
   delete (project as { workspaceSettings?: unknown }).workspaceSettings;
   state.prepare.mockResolvedValue({
     _tag: "Success",
@@ -1664,6 +1665,28 @@ describe("canonical project name in workspace settings", () => {
       input: { projectId: "project", force: true, confirmationTitle: "Atlas" },
     });
   });
+  it("shows Persi in both danger-zone prompts and confirms topic deletion with the stored title", async () => {
+    Object.assign(project, { title: "Percy", workspaceSettings: { kind: "personal" } });
+    await render();
+    expect(container.textContent?.match(/Type Persi to confirm/g)).toHaveLength(2);
+    const button = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent === "Delete 3 topics",
+    )!;
+    await input('[aria-label="Confirm deleting all topics"]', "Percy");
+    expect(button.disabled).toBe(true);
+    await input('[aria-label="Confirm deleting all topics"]', "Persi");
+    expect(button.disabled).toBe(false);
+    await click("Delete 3 topics");
+    expect(state.threadsDelete).toHaveBeenCalledWith({
+      environmentId: "host",
+      input: {
+        projectId: "project",
+        commandId: expect.stringMatching(/^delete-threads:/),
+        confirmationTitle: "Percy",
+      },
+    });
+  });
+
   it("rejects a predecessor name edit and keeps its draft without reporting success", async () => {
     bindName("transferred");
     await render("general", true, { kind: "code" });

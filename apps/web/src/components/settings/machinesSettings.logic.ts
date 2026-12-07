@@ -1,5 +1,5 @@
 import {
-  logicalProjectTitle,
+  projectDisplayTitle,
   repositoryGroupingKeyOf,
   repositoryRelativePathOf,
   type EnvironmentId,
@@ -517,7 +517,7 @@ function projectsOn(
           }));
       lists[projectListOf(project)].push({
         key: project.workspaceSettings?.logicalProject?.id ?? project.id,
-        title: logicalProjectTitle(project),
+        title: projectDisplayTitle(project),
         ...words,
         alsoOn: elsewhere.map((copy) => copy.name),
         elsewhere,
@@ -545,7 +545,7 @@ function projectsOn(
           : "own";
       lists[list].push({
         key: logical.id,
-        title: logicalProjectTitle(project),
+        title: projectDisplayTitle(project),
         role: null,
         roleLabel: "Connect to see its state",
         roleHelp:

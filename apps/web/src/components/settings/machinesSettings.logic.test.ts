@@ -601,6 +601,18 @@ describe("buildMachineRows project lists", () => {
     expect(row?.projects.archived.map((entry) => entry.title)).toEqual(["old", "old-check"]);
   });
 
+  it("shows the current display name for a saved personal seat on its machine", () => {
+    const saved = { ...project("seat", { kind: "personal" }), title: "Percy" };
+    const code = { ...project("code"), title: "Percy" };
+    const [row] = rowsFor([saved, code]);
+
+    expect(row?.projects.own.map((entry) => [entry.key, entry.title])).toEqual([
+      ["code", "Percy"],
+      ["seat", "Persi"],
+    ]);
+    expect(saved.title).toBe("Percy");
+  });
+
   it("labels an unlinked copy that exists elsewhere a separate project, also on that machine", () => {
     const identity = (rootPath: string) =>
       ({

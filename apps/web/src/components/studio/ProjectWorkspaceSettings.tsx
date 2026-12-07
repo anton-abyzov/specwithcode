@@ -25,7 +25,7 @@ import {
   projectWorkerMachineOrder,
   PROJECT_GOAL_MAX_LENGTH,
   PROJECT_INSTRUCTIONS_MAX_LENGTH,
-  logicalProjectTitle,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state/runtime";
 import * as Schema from "effect/Schema";
@@ -198,7 +198,8 @@ export function ProjectWorkspaceSettings({
     if (initialRow) jumpToRow(initialRow);
   }, [initialRow, initialTab, jumpToRow]);
   const limitScope = useMemo(() => ({ project: projectKey }), [projectKey]);
-  const projectTitle = logicalProjectTitle(project);
+  const projectTitle = projectDisplayTitle(project);
+  const confirmationTitle = projectDisplayTitle(project, project.title);
   const [title, setTitle] = useState(projectTitle);
   const [titleEdited, setTitleEdited] = useState(false);
   const ownsName =
@@ -403,12 +404,12 @@ export function ProjectWorkspaceSettings({
     onSaved();
   }
   async function deleteProject() {
-    if (disabled || confirmation !== project.title) return;
+    if (disabled || confirmation !== confirmationTitle) return;
     setBusy(true);
     setError(null);
     const result = await remove({
       environmentId: project.environmentId,
-      input: { projectId: project.id, force: true, confirmationTitle: confirmation },
+      input: { projectId: project.id, force: true, confirmationTitle: project.title },
     });
     setBusy(false);
     if (result._tag === "Failure") {
@@ -849,7 +850,7 @@ export function ProjectWorkspaceSettings({
                       branches stay intact. Active work must stop first.
                     </p>
                     <label>
-                      Type {project.title} to confirm
+                      Type {confirmationTitle} to confirm
                       <input
                         aria-label="Confirm project deletion"
                         autoComplete="off"
@@ -867,7 +868,7 @@ export function ProjectWorkspaceSettings({
                         memoryDirty ||
                         environmentDraftDirty ||
                         connectionDirty ||
-                        confirmation !== project.title
+                        confirmation !== confirmationTitle
                       }
                       onClick={() => void deleteProject()}
                     >
