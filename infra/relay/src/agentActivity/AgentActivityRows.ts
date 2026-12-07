@@ -88,6 +88,22 @@ export class AgentActivityRows extends Context.Service<
       readonly environmentId: string;
       readonly threadId: string;
     }) => Effect.Effect<RelayAgentActivityState | null, AgentActivityRowListPersistenceError>;
+    /** One machine's stored row for a thread, before a publish replaces it. */
+    readonly get: (input: {
+      readonly environmentId: string;
+      readonly environmentPublicKey: string;
+      readonly threadId: string;
+    }) => Effect.Effect<RelayAgentActivityState | null, AgentActivityRowListPersistenceError>;
+    /**
+     * The rows of every machine the user still links with notifications on,
+     * whether or not Live Activities are on: the source of the app badge.
+     */
+    readonly listNotifiedForUser: (input: {
+      readonly userId: string;
+    }) => Effect.Effect<
+      ReadonlyArray<RelayAgentActivityState>,
+      AgentActivityRowListPersistenceError
+    >;
   }
 >()("studio-relay/agentActivity/AgentActivityRows") {}
 
@@ -238,6 +254,72 @@ export const make = Effect.gen(function* () {
           ),
         );
     }),
+
+    get: Effect.fn("relay.agent_activity_rows.get")(function* (input) {
+      return yield* db
+        .select({ stateJson: relayAgentActivityRows.stateJson })
+        .from(relayAgentActivityRows)
+        .where(
+          and(
+            eq(relayAgentActivityRows.environmentId, input.environmentId),
+            eq(relayAgentActivityRows.environmentPublicKey, input.environmentPublicKey),
+            eq(relayAgentActivityRows.threadId, input.threadId),
+          ),
+        )
+        .pipe(
+          Effect.map((rows) => {
+            for (const row of rows) {
+              const decoded = decodeRelayAgentActivityState(row.stateJson);
+              if (Option.isSome(decoded)) return decoded.value;
+            }
+            return null;
+          }),
+          Effect.mapError(
+            (cause) =>
+              new AgentActivityRowListPersistenceError({
+                userId: `environment:${input.environmentId}`,
+                cause,
+              }),
+          ),
+        );
+    }),
+
+    listNotifiedForUser: Effect.fn("relay.agent_activity_rows.list_notified_for_user")(
+      function* (input) {
+        return yield* db
+          .select({ stateJson: relayAgentActivityRows.stateJson })
+          .from(relayAgentActivityRows)
+          .innerJoin(
+            relayEnvironmentLinks,
+            and(
+              eq(relayEnvironmentLinks.environmentId, relayAgentActivityRows.environmentId),
+              eq(
+                relayEnvironmentLinks.environmentPublicKey,
+                relayAgentActivityRows.environmentPublicKey,
+              ),
+            ),
+          )
+          .where(
+            and(
+              eq(relayEnvironmentLinks.userId, input.userId),
+              isNull(relayEnvironmentLinks.revokedAt),
+              eq(relayEnvironmentLinks.notificationsEnabled, true),
+            ),
+          )
+          .pipe(
+            Effect.map((rows) =>
+              rows.flatMap((row) => Option.toArray(decodeRelayAgentActivityState(row.stateJson))),
+            ),
+            Effect.mapError(
+              (cause) =>
+                new AgentActivityRowListPersistenceError({
+                  userId: input.userId,
+                  cause,
+                }),
+            ),
+          );
+      },
+    ),
 
     getForUserThread: Effect.fn("relay.agent_activity_rows.get_for_user_thread")(function* (input) {
       return yield* db

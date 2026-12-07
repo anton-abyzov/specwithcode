@@ -76,6 +76,8 @@ function makeAgentActivityRows(
     upsert: () => Effect.void,
     remove: () => Effect.void,
     pruneTerminal: () => Effect.void,
+    get: () => Effect.succeed(null),
+    listNotifiedForUser: () => Effect.succeed([]),
     listForUser: () => Effect.succeed([state]),
     getForUserThread: () => Effect.succeed(state),
     ...overrides,
@@ -113,6 +115,7 @@ function makeApnsDeliveries(
   return {
     sendForTarget: () => Effect.succeed(null),
     sendPushNotificationForTarget: () => Effect.succeed(null),
+    sendBadgeForTarget: () => Effect.succeed(null),
     sendLiveActivity: () =>
       Effect.succeed({
         deviceId: "device",
