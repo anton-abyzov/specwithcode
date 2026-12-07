@@ -98,7 +98,13 @@ it("shows a chat's machine, its own folder and model, and no project settings", 
   expect(text).toContain("minisforum");
   expect(text).toContain("/home/me/.specwithcode/m/scratch/2026-11-19-plan-a-trip-1a2b");
   expect(text).toContain("claude-opus-5-5");
-  for (const projectOnly of ["Project folder", "Use worktrees", "Goal", "Coordinator model"])
+  for (const projectOnly of [
+    "Project folder",
+    "Where it runs",
+    "Use worktrees",
+    "Goal",
+    "Coordinator model",
+  ])
     expect(text).not.toContain(projectOnly);
   expect(text).toContain("personal assistant");
 });

@@ -25,6 +25,11 @@ import { projectEnvironment } from "../../state/projects";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useMachineNickname } from "../../studio/machineNickname";
 import { ProjectFolderCopies } from "./ProjectFolderCopies";
+import { NO_FOLDER_LABEL } from "./ProjectLocation";
+
+/** Under "Where it runs": a folder is optional, per machine (1657 D-01, 1700). */
+export const FOLDER_OPTIONAL_TEXT =
+  "A folder is optional. Threads, goal, memory and history belong to the project on every machine. Attach a folder on a machine to use Git, worktrees, the board, file search and scripts there; without one, threads run in an app-managed workspace.";
 
 function plural(count: number, noun: string) {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -358,6 +363,8 @@ export function ProjectFolderChange({
   onUseWorktreesChange,
   embedded = false,
   members,
+  detach = null,
+  startOpen = false,
 }: {
   project: EnvironmentProject;
   /** Every copy the sidebar groups as this project, so unlinked copies list their folders too. */
@@ -372,6 +379,10 @@ export function ProjectFolderChange({
   onUseWorktreesChange?: ((on: boolean) => void) | undefined;
   /** Another machine's copy, changed from the list under this project's own folder. */
   embedded?: boolean;
+  /** Detach folder, shown under this machine's row when the project has a folder. */
+  detach?: ReactNode;
+  /** Opens the path box at once: a deep link to this row (Attach…, Relink…) asked for it. */
+  startOpen?: boolean;
 }) {
   const machine = useMachineNickname(project.environmentId);
   const [alsoSwitch, setAlsoSwitch] = useState(false);
@@ -384,6 +395,32 @@ export function ProjectFolderChange({
   const [done, setDone] = useState<string | null>(null);
   const [phase, setPhase] = useState<"idle" | "checking" | "stopping" | "changing">("idle");
   const [stopped, setStopped] = useState<string | null>(null);
+  // The path box stays closed until the person asks to attach or change a folder: a folder
+  // is optional, so the section must not read like a required field (1700).
+  const [open, setOpen] = useState(startOpen);
+  // A Stop whose reply is still due: Close waits for it, so its result is not lost.
+  const [stopPending, setStopPending] = useState(false);
+  const formOpen =
+    embedded ||
+    open ||
+    folder.length > 0 ||
+    check !== null ||
+    done !== null ||
+    error !== null ||
+    stopped !== null ||
+    stopPending ||
+    phase !== "idle";
+  function closeForm() {
+    generation.current += 1;
+    setOpen(false);
+    setFolder("");
+    setCheck(null);
+    setDone(null);
+    setError(null);
+    setStopped(null);
+    setBusy(false);
+    setPhase("idle");
+  }
   // Bumped whenever the folder or the check changes, so a Stop still waiting on its runs
   // stops polling once the person moved on, and after unmount.
   const generation = useRef(0);
@@ -457,6 +494,15 @@ export function ProjectFolderChange({
    * when they are idle, which still run once the wait runs out, or that it could not tell.
    */
   async function stopRuns() {
+    setStopPending(true);
+    try {
+      await stopRunsAndReport();
+    } finally {
+      setStopPending(false);
+    }
+  }
+
+  async function stopRunsAndReport() {
     if (locked || !check) return;
     const run = ++generation.current;
     const pressed = check;
@@ -668,24 +714,31 @@ export function ProjectFolderChange({
       <div>
         {embedded ? null : (
           <>
-            <h3 id="project-folder-title">
-              {machine ? `Project folder on ${machine}` : "Project folder"}
-            </h3>
-            <p className="project-muted">
-              {project.workspaceRoot === null
-                ? "This project has no folder yet. Attach a folder or repository to turn on Git, the board, file search and scripts. Its threads, memory and history stay with the project."
-                : "Point this project at another folder, such as the repository root after it moved. Its threads, memory and history stay with the project."}
+            <h3 id="project-folder-title">Where it runs</h3>
+            <p className="project-muted" data-folder-optional>
+              {FOLDER_OPTIONAL_TEXT}
             </p>
             <div className="project-folder-current" title={project.workspaceRoot ?? undefined}>
               <FolderGit2Icon size={15} aria-hidden="true" />
+              <b className="project-folder-copy-machine">{machine || "This machine"}</b>
               <span>
                 <bdi>
                   {project.workspaceRoot === null
-                    ? "No folder"
+                    ? NO_FOLDER_LABEL
                     : displayFolder(project.workspaceRoot)}
                 </bdi>
               </span>
-              <small>Current</small>
+              {machine ? <small>This machine</small> : null}
+              <button
+                type="button"
+                className="project-control"
+                disabled={formOpen ? busy || stopPending || phase !== "idle" : disabled}
+                aria-expanded={formOpen}
+                onClick={() => (formOpen ? closeForm() : setOpen(true))}
+              >
+                {formOpen ? "Close" : project.workspaceRoot === null ? "Attach folder…" : "Change…"}
+              </button>
+              {detach}
             </div>
             <ProjectFolderCopies
               project={project}
@@ -697,231 +750,235 @@ export function ProjectFolderChange({
             />
           </>
         )}
-        <div className="project-input-row">
-          <input
-            aria-label={embedded ? `New project folder on ${machine}` : "New project folder"}
-            placeholder="New folder path, for example ~/Projects/my-repo"
-            value={folder}
-            disabled={locked}
-            onChange={(e) => {
-              generation.current += 1;
-              setFolder(e.target.value);
-              setCheck(null);
-              setDone(null);
-              setStopped(null);
-              setBusy(false);
-              setPhase("idle");
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void inspect();
-            }}
-          />
-          {pickFolder && !embedded ? (
-            <button
-              type="button"
-              className="project-control"
-              disabled={locked}
-              onClick={() => void choose()}
-            >
-              <FolderOpenIcon aria-hidden="true" />
-              Choose…
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="project-control"
-            disabled={locked || folder.trim().length === 0}
-            onClick={() => void inspect()}
-          >
-            {phase === "checking" ? (
-              <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
-            ) : (
-              <ScanSearchIcon aria-hidden="true" />
-            )}
-            Check
-          </button>
-        </div>
-        {blockedReason ? (
-          <p className="project-muted" data-folder-blocked>
-            {blockedReason}
-          </p>
-        ) : null}
-        {error ? <CheckLine tone="error">{error}</CheckLine> : null}
-        {done ? <CheckLine tone="ok">{done}</CheckLine> : null}
-        {stopped ? (
-          <CheckLine tone="ok">
-            <span data-folder-stopped>
-              {stopped}
-              {stoppedNext ? ` ${stoppedNext}` : ""}
-            </span>
-          </CheckLine>
-        ) : null}
-        {check ? (
-          <div aria-label="Folder check">
-            {check.unchanged ? (
-              <CheckLine tone="info">The project already uses this folder.</CheckLine>
-            ) : refusal ? (
-              <CheckLine tone="error">
-                <span data-folder-refusal={check.refusal?.reason}>{refusal}</span>
+        {formOpen ? (
+          <>
+            <div className="project-input-row">
+              <input
+                aria-label={embedded ? `New project folder on ${machine}` : "New project folder"}
+                placeholder="New folder path, for example ~/Projects/my-repo"
+                value={folder}
+                disabled={locked}
+                onChange={(e) => {
+                  generation.current += 1;
+                  setFolder(e.target.value);
+                  setCheck(null);
+                  setDone(null);
+                  setStopped(null);
+                  setBusy(false);
+                  setPhase("idle");
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void inspect();
+                }}
+              />
+              {pickFolder && !embedded ? (
+                <button
+                  type="button"
+                  className="project-control"
+                  disabled={locked}
+                  onClick={() => void choose()}
+                >
+                  <FolderOpenIcon aria-hidden="true" />
+                  Choose…
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="project-control"
+                disabled={locked || folder.trim().length === 0}
+                onClick={() => void inspect()}
+              >
+                {phase === "checking" ? (
+                  <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <ScanSearchIcon aria-hidden="true" />
+                )}
+                Check
+              </button>
+            </div>
+            {blockedReason ? (
+              <p className="project-muted" data-folder-blocked>
+                {blockedReason}
+              </p>
+            ) : null}
+            {error ? <CheckLine tone="error">{error}</CheckLine> : null}
+            {done ? <CheckLine tone="ok">{done}</CheckLine> : null}
+            {stopped ? (
+              <CheckLine tone="ok">
+                <span data-folder-stopped>
+                  {stopped}
+                  {stoppedNext ? ` ${stoppedNext}` : ""}
+                </span>
               </CheckLine>
-            ) : !check.targetExists ? (
-              <CheckLine tone="error">
-                {check.targetRoot} does not exist. Create or clone it first.
-              </CheckLine>
-            ) : check.conflictingProject ? (
-              <CheckLine tone="error">
-                {check.targetRoot} belongs to the project "{check.conflictingProject.title}" (
-                {plural(check.conflictingProject.threadCount, "thread")}
-                {check.conflictingProject.archived ? ", archived" : ""}). Point that project at
-                another folder or delete it first.
-              </CheckLine>
-            ) : (
-              <>
-                <CheckLine tone={check.sameRepository ? "ok" : "warn"}>
-                  {repositorySummary(check, project.workspaceRoot === null)}{" "}
-                  {check.keptInPlaceCount > 0
-                    ? `${plural(check.threadCount, "thread")} stay in the project. ${pluralVerb(check.keptInPlaceCount, "thread", "keep")} running in ${check.currentRoot}, so their files and sessions do not change; new threads and the coordinator use the new folder`
-                    : `${plural(check.threadCount, "thread")} move with the project`}
-                  {check.reboundWorktreeCount > 0
-                    ? `; ${plural(check.reboundWorktreeCount, "thread checkout")} inside the old folder will point at the same place in the new one`
-                    : ""}
-                  .
-                </CheckLine>
-                {!check.sameRepository ? (
-                  <label className="project-checkbox">
-                    <input
-                      type="checkbox"
-                      checked={confirmRepository}
-                      disabled={locked}
-                      onChange={(e) => setConfirmRepository(e.target.checked)}
-                    />
-                    This is the right folder for this project
-                  </label>
-                ) : null}
-                {emptyTarget ? (
-                  <CheckLine tone="warn">
-                    <span data-folder-empty-target>{emptyTarget}</span>
+            ) : null}
+            {check ? (
+              <div aria-label="Folder check">
+                {check.unchanged ? (
+                  <CheckLine tone="info">The project already uses this folder.</CheckLine>
+                ) : refusal ? (
+                  <CheckLine tone="error">
+                    <span data-folder-refusal={check.refusal?.reason}>{refusal}</span>
                   </CheckLine>
-                ) : null}
-                {check.layout ? (
-                  <CheckLine tone="info">
-                    <span data-folder-layout={check.layout.kind}>
-                      {layoutSummary(check.layout)}
-                    </span>
+                ) : !check.targetExists ? (
+                  <CheckLine tone="error">
+                    {check.targetRoot} does not exist. Create or clone it first.
                   </CheckLine>
-                ) : null}
-                {repositoriesFound ? (
-                  <CheckLine tone="info">
-                    <span data-folder-repositories-found>{repositoriesFound}</span>
+                ) : check.conflictingProject ? (
+                  <CheckLine tone="error">
+                    {check.targetRoot} belongs to the project "{check.conflictingProject.title}" (
+                    {plural(check.conflictingProject.threadCount, "thread")}
+                    {check.conflictingProject.archived ? ", archived" : ""}). Point that project at
+                    another folder or delete it first.
                   </CheckLine>
-                ) : null}
-                {switchDiffers ? (
+                ) : (
                   <>
-                    <CheckLine tone="info">
-                      <span data-folder-switch-differs>
-                        {switchDiffers.text}
-                        {workspaceAdvice && switchDiffers.recommendedOn
-                          ? ` ${workspaceAdvice.text.replace(/^Recommended for this folder: on\.\s*/u, "")}`
-                          : ""}
-                      </span>
+                    <CheckLine tone={check.sameRepository ? "ok" : "warn"}>
+                      {repositorySummary(check, project.workspaceRoot === null)}{" "}
+                      {check.keptInPlaceCount > 0
+                        ? `${plural(check.threadCount, "thread")} stay in the project. ${pluralVerb(check.keptInPlaceCount, "thread", "keep")} running in ${check.currentRoot}, so their files and sessions do not change; new threads and the coordinator use the new folder`
+                        : `${plural(check.threadCount, "thread")} move with the project`}
+                      {check.reboundWorktreeCount > 0
+                        ? `; ${plural(check.reboundWorktreeCount, "thread checkout")} inside the old folder will point at the same place in the new one`
+                        : ""}
+                      .
                     </CheckLine>
-                    <label className="project-checkbox">
-                      <input
-                        type="checkbox"
-                        checked={alsoSwitch}
-                        disabled={locked}
-                        onChange={(e) => setAlsoSwitch(e.target.checked)}
-                      />
-                      {switchDiffers.offer}
-                    </label>
+                    {!check.sameRepository ? (
+                      <label className="project-checkbox">
+                        <input
+                          type="checkbox"
+                          checked={confirmRepository}
+                          disabled={locked}
+                          onChange={(e) => setConfirmRepository(e.target.checked)}
+                        />
+                        This is the right folder for this project
+                      </label>
+                    ) : null}
+                    {emptyTarget ? (
+                      <CheckLine tone="warn">
+                        <span data-folder-empty-target>{emptyTarget}</span>
+                      </CheckLine>
+                    ) : null}
+                    {check.layout ? (
+                      <CheckLine tone="info">
+                        <span data-folder-layout={check.layout.kind}>
+                          {layoutSummary(check.layout)}
+                        </span>
+                      </CheckLine>
+                    ) : null}
+                    {repositoriesFound ? (
+                      <CheckLine tone="info">
+                        <span data-folder-repositories-found>{repositoriesFound}</span>
+                      </CheckLine>
+                    ) : null}
+                    {switchDiffers ? (
+                      <>
+                        <CheckLine tone="info">
+                          <span data-folder-switch-differs>
+                            {switchDiffers.text}
+                            {workspaceAdvice && switchDiffers.recommendedOn
+                              ? ` ${workspaceAdvice.text.replace(/^Recommended for this folder: on\.\s*/u, "")}`
+                              : ""}
+                          </span>
+                        </CheckLine>
+                        <label className="project-checkbox">
+                          <input
+                            type="checkbox"
+                            checked={alsoSwitch}
+                            disabled={locked}
+                            onChange={(e) => setAlsoSwitch(e.target.checked)}
+                          />
+                          {switchDiffers.offer}
+                        </label>
+                      </>
+                    ) : workspaceAdvice ? (
+                      <CheckLine tone="info">
+                        <span data-folder-workspace-recommendation={workspaceAdvice.recommended}>
+                          {workspaceAdvice.text}
+                        </span>
+                      </CheckLine>
+                    ) : null}
+                    {nested ? (
+                      <CheckLine tone="warn">
+                        <span data-folder-nested-projects>{nested}</span>
+                      </CheckLine>
+                    ) : null}
+                    {planning ? (
+                      <>
+                        <CheckLine tone="warn">
+                          <span data-folder-planning="changes">
+                            {planning.change} {planning.broken ?? ""} {planning.undo}
+                          </span>
+                        </CheckLine>
+                        <label className="project-checkbox">
+                          <input
+                            type="checkbox"
+                            checked={confirmPlanning}
+                            disabled={locked}
+                            onChange={(e) => setConfirmPlanning(e.target.checked)}
+                          />
+                          Plan cards should read the new folder's increments
+                        </label>
+                      </>
+                    ) : null}
+                    {held ? (
+                      <CheckLine tone="info">
+                        <span data-folder-held>{held}</span>
+                      </CheckLine>
+                    ) : null}
+                    {check.activeThreads.length > 0 ? (
+                      <div className="project-notice" data-folder-active-work>
+                        <p>
+                          {phase === "stopping"
+                            ? `Stopping ${quotedTitles(check.activeThreads)}. This can take a minute or two; the folder can change once ${check.activeThreads.length === 1 ? "it has" : "they have"} stopped.`
+                            : `Stop the running work first: ${quotedTitles(check.activeThreads)}.`}
+                        </p>
+                        <button
+                          type="button"
+                          className="project-control"
+                          disabled={locked}
+                          aria-busy={phase === "stopping"}
+                          onClick={() => void stopRuns()}
+                        >
+                          {phase === "stopping" ? (
+                            <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+                          ) : (
+                            <SquareIcon aria-hidden="true" />
+                          )}
+                          {phase === "stopping"
+                            ? "Stopping…"
+                            : `Stop ${plural(check.activeThreads.length, "run")}`}
+                        </button>
+                      </div>
+                    ) : null}
                   </>
-                ) : workspaceAdvice ? (
-                  <CheckLine tone="info">
-                    <span data-folder-workspace-recommendation={workspaceAdvice.recommended}>
-                      {workspaceAdvice.text}
-                    </span>
-                  </CheckLine>
-                ) : null}
-                {nested ? (
-                  <CheckLine tone="warn">
-                    <span data-folder-nested-projects>{nested}</span>
-                  </CheckLine>
-                ) : null}
-                {planning ? (
-                  <>
-                    <CheckLine tone="warn">
-                      <span data-folder-planning="changes">
-                        {planning.change} {planning.broken ?? ""} {planning.undo}
-                      </span>
-                    </CheckLine>
-                    <label className="project-checkbox">
-                      <input
-                        type="checkbox"
-                        checked={confirmPlanning}
-                        disabled={locked}
-                        onChange={(e) => setConfirmPlanning(e.target.checked)}
-                      />
-                      Plan cards should read the new folder's increments
-                    </label>
-                  </>
-                ) : null}
-                {held ? (
-                  <CheckLine tone="info">
-                    <span data-folder-held>{held}</span>
-                  </CheckLine>
-                ) : null}
-                {check.activeThreads.length > 0 ? (
-                  <div className="project-notice" data-folder-active-work>
-                    <p>
-                      {phase === "stopping"
-                        ? `Stopping ${quotedTitles(check.activeThreads)}. This can take a minute or two; the folder can change once ${check.activeThreads.length === 1 ? "it has" : "they have"} stopped.`
-                        : `Stop the running work first: ${quotedTitles(check.activeThreads)}.`}
-                    </p>
+                )}
+                {!check.unchanged ? (
+                  <div className="project-actions">
                     <button
                       type="button"
-                      className="project-control"
-                      disabled={locked}
-                      aria-busy={phase === "stopping"}
-                      onClick={() => void stopRuns()}
+                      className="project-control project-control-strong"
+                      disabled={locked || blocked}
+                      aria-busy={phase === "changing"}
+                      onClick={() => void apply()}
                     >
-                      {phase === "stopping" ? (
+                      {phase === "changing" ? (
                         <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
                       ) : (
-                        <SquareIcon aria-hidden="true" />
+                        <FolderInputIcon aria-hidden="true" />
                       )}
-                      {phase === "stopping"
-                        ? "Stopping…"
-                        : `Stop ${plural(check.activeThreads.length, "run")}`}
+                      {phase === "changing"
+                        ? project.workspaceRoot === null
+                          ? "Attaching folder…"
+                          : "Changing folder…"
+                        : project.workspaceRoot === null
+                          ? "Attach folder"
+                          : "Change folder"}
                     </button>
                   </div>
                 ) : null}
-              </>
-            )}
-            {!check.unchanged ? (
-              <div className="project-actions">
-                <button
-                  type="button"
-                  className="project-control project-control-strong"
-                  disabled={locked || blocked}
-                  aria-busy={phase === "changing"}
-                  onClick={() => void apply()}
-                >
-                  {phase === "changing" ? (
-                    <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
-                  ) : (
-                    <FolderInputIcon aria-hidden="true" />
-                  )}
-                  {phase === "changing"
-                    ? project.workspaceRoot === null
-                      ? "Attaching folder…"
-                      : "Changing folder…"
-                    : project.workspaceRoot === null
-                      ? "Attach folder"
-                      : "Change folder"}
-                </button>
               </div>
             ) : null}
-          </div>
+          </>
         ) : null}
       </div>
     </Wrapper>

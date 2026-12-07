@@ -373,7 +373,7 @@ it("creates a project with no folder: noFolder only, no parent, publish or SpecW
     type: "success",
     title: "Created Research",
     description:
-      "No folder yet on M1Max. Attach a folder or repository anytime from Project settings > General.",
+      "No folder on M1Max, and none is needed. Attach a folder or repository anytime from Project settings > General.",
   });
   toastWith({
     title: "Research is ready",

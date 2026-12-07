@@ -232,7 +232,7 @@ export function ProjectCreationPreview({
               : !name
                 ? "Type a project name in the field above"
                 : withoutFolder
-                  ? "New project, no folder yet"
+                  ? "New project, no folder needed"
                   : root === null
                     ? "Choose where it goes below"
                     : "New code project"}

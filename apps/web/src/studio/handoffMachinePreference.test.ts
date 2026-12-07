@@ -74,13 +74,13 @@ describe("handoff machine preselection", () => {
 
   it("describes online state and whether the project folder is saved", () => {
     expect(handoffMachineStatus(machine("m1", { hasProjectFolder: true }))).toBe(
-      "Online · Project folder saved",
+      "Online · Folder attached",
     );
     expect(
       handoffMachineStatus(machine("m1", { online: false, unavailable: "Connect first" })),
-    ).toBe("Offline · No project folder yet");
+    ).toBe("Offline · No folder (optional)");
     expect(handoffMachineStatus(machine("m1", { unavailable: "Permission required" }))).toBe(
-      "Online · No project folder yet · Permission required",
+      "Online · No folder (optional) · Permission required",
     );
   });
 

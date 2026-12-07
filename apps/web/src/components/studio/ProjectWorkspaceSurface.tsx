@@ -2468,7 +2468,7 @@ export function ProjectWorkspaceSurface({
                   <FolderlessPane
                     tab="board"
                     bar={paneBar}
-                    title="No folder yet"
+                    title="No folder on this machine"
                     body="The board shows the plan kept in the project's folder or repository. Attach one to plan work and track it here."
                     onAttach={() => openSettingsAt("general", "project-folder")}
                     disabled={!canOperate}
@@ -2503,8 +2503,8 @@ export function ProjectWorkspaceSurface({
                   <FolderlessPane
                     tab="artifacts"
                     bar={paneBar}
-                    title="No folder yet"
-                    body="This project has no folder yet. Attach a folder or repository to keep and browse its artifacts here."
+                    title="No folder on this machine"
+                    body="Artifacts live in a folder. Attach a folder or repository on this machine to keep and browse them here."
                     onAttach={() => openSettingsAt("general", "project-folder")}
                     disabled={!canOperate}
                   />
@@ -2525,7 +2525,7 @@ export function ProjectWorkspaceSurface({
                   <FolderlessPane
                     tab="library"
                     bar={paneBar}
-                    title="No folder yet"
+                    title="No folder on this machine"
                     body="The library lists the files in the project's folder. Attach a folder or repository to browse them here."
                     onAttach={() => openSettingsAt("general", "project-folder")}
                     disabled={!canOperate}

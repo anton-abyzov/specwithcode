@@ -4796,8 +4796,8 @@ export const es: PhraseCatalog = {
   "The same choice as in a chat.": "La misma opción que en un chat.",
   "These machines are signed in to {account}, like this one. Pick whose agents may start work here.":
     "Estas máquinas tienen sesión iniciada en {account}, como esta. Elige cuáles de sus agentes pueden iniciar trabajo aquí.",
-  "This machine has no projects yet. Add a project folder here, or hand a project off to it, then tick it.":
-    "Esta máquina aún no tiene proyectos. Añade aquí una carpeta de proyecto, o pásale un proyecto, y luego márcalo.",
+  "This machine has no projects yet. Add a project here, or hand a project off to it, then tick it.":
+    "Esta máquina aún no tiene proyectos. Añade aquí un proyecto, o pásale un proyecto, y luego márcalo.",
   "Until you stop it here or on {coordinatorLabel}. After Allow, this card says whether it renews by itself or ends on a date.":
     "Hasta que lo detengas aquí o en {coordinatorLabel}. Después de Permitir, esta tarjeta indica si se renueva solo o termina en una fecha.",
   "Until you stop it here or on {coordinatorLabel}. It renews by itself.":
