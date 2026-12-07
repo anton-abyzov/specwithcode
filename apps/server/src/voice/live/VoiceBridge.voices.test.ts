@@ -351,4 +351,85 @@ describe("ElevenLabs speaks the answers", () => {
       }).pipe(Effect.provide(harness.layer));
     }),
   );
+  it.effect("when ElevenLabs refuses an earlier answer, every unspoken answer plays in order", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        liveVoices: elevenLabs({ fill: 5, limitOn: "Reply A", slowOn: { "Reply A": 80 } }),
+      });
+      yield* Effect.gen(function* () {
+        const bridge = yield* VoiceBridge;
+        const { sessionId } = yield* bridge.liveStart(PHONE, ELEVEN_VOICE);
+        const phone = yield* listen(bridge, sessionId);
+        const gpt = (fill: number) =>
+          Queue.offer(
+            harness.openAi(),
+            event({
+              type: "session.output_audio.delta",
+              delta: base64(new Uint8Array(4_800).fill(fill)),
+            }),
+          );
+        const says = (delta: string) =>
+          Queue.offer(harness.openAi(), event({ type: "session.output_transcript.delta", delta }));
+        yield* gpt(7);
+        yield* says("Reply A. ");
+        yield* tick(1_100);
+        yield* gpt(8);
+        yield* says("Reply B. ");
+        yield* settle(150);
+        expect(audioFills(phone.heard)).toEqual([7, 8]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("an answer whose text fell in the interrupt squelch plays in GPT-Live's voice", () =>
+    Effect.gen(function* () {
+      const texts: Array<string> = [];
+      const harness = yield* makeHarness({ liveVoices: elevenLabs({ fill: 5, texts }) });
+      yield* Effect.gen(function* () {
+        const bridge = yield* VoiceBridge;
+        const { sessionId } = yield* bridge.liveStart(PHONE, ELEVEN_VOICE);
+        const phone = yield* listen(bridge, sessionId);
+        yield* bridge.liveSend(PHONE, { sessionId, messages: [{ interrupt: {} }] });
+        yield* tick(900);
+        yield* Queue.offer(
+          harness.openAi(),
+          event({ type: "session.output_transcript.delta", delta: "Fresh reply. " }),
+        );
+        yield* tick(200);
+        yield* Queue.offer(
+          harness.openAi(),
+          event({
+            type: "session.output_audio.delta",
+            delta: base64(new Uint8Array(4_800).fill(6)),
+          }),
+        );
+        yield* settle();
+        expect(texts).toEqual([]);
+        expect(audioFills(phone.heard)).toEqual([6]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("answer audio that never gets text plays in GPT-Live's voice", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ liveVoices: elevenLabs({ fill: 5 }) });
+      yield* Effect.gen(function* () {
+        const bridge = yield* VoiceBridge;
+        const { sessionId } = yield* bridge.liveStart(PHONE, ELEVEN_VOICE);
+        const phone = yield* listen(bridge, sessionId);
+        for (let piece = 0; piece < 32; piece += 1) {
+          yield* Queue.offer(
+            harness.openAi(),
+            event({
+              type: "session.output_audio.delta",
+              delta: base64(new Uint8Array(4_800).fill(9)),
+            }),
+          );
+        }
+        yield* settle();
+        expect(audioFills(phone.heard).length).toBeGreaterThan(0);
+        expect(new Set(audioFills(phone.heard))).toEqual(new Set([9]));
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
 });
