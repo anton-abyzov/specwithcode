@@ -40,6 +40,8 @@ final class WatchSessionModel: Identifiable, Hashable {
 final class WatchStore {
   var snapshot = WatchSnapshot(isLoading: true)
   var isReachable = false
+  private(set) var phoneAnswered = false
+  private var connectionRevision = 0
   var session: WatchSessionModel?
   var showsSettings = false
   let settings: WatchSettings
@@ -90,7 +92,10 @@ final class WatchStore {
 
   func refresh() async {
     guard link.isReachable else { return }
+    let revision = connectionRevision
     let reply = await link.send(.snapshot)
+    guard revision == connectionRevision, link.isReachable else { return }
+    phoneAnswered = reply.ok
     if let fresh = reply.snapshot { took(fresh) }
   }
 
@@ -105,7 +110,9 @@ final class WatchStore {
   }
 
   private func reachabilityChanged(_ reachable: Bool) {
+    connectionRevision += 1
     isReachable = reachable
+    phoneAnswered = false
     guard reachable else { return }
     Task {
       await refresh()

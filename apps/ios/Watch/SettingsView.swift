@@ -49,8 +49,8 @@ struct SettingsView: View {
           }
         }
         Section("On this watch") {
-          Label(store.isReachable ? "iPhone connected" : PhoneLinkCopy.looking, systemImage: store.isReachable ? "iphone" : "iphone.slash")
-            .foregroundStyle(store.isReachable ? WatchTheme.pass : WatchTheme.warn)
+          Label(store.phoneAnswered ? "iPhone connected" : PhoneLinkCopy.looking, systemImage: store.phoneAnswered ? "iphone" : "iphone.slash")
+            .foregroundStyle(store.phoneAnswered ? WatchTheme.pass : WatchTheme.warn)
           Label(machines, systemImage: "desktopcomputer")
           Text("The watch works through SpecWithCode on your iPhone and keeps no sign-in of its own.")
             .font(.caption2)
@@ -58,6 +58,7 @@ struct SettingsView: View {
         }
       }
       .navigationTitle("Settings")
+      .task { await store.refresh() }
     }
   }
 
