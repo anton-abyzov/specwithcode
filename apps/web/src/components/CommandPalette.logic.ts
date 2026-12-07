@@ -611,10 +611,7 @@ export function filterCommandPaletteGroups(input: {
         (left, right) =>
           Number(left.item.secondary ?? false) - Number(right.item.secondary ?? false) ||
           right.rank - left.rank ||
-          // Meaning matches keep the order they were ranked in (server order for content).
-          (left.item.meaningRank !== undefined && right.item.meaningRank !== undefined
-            ? 0
-            : (right.item.searchRecency ?? 0) - (left.item.searchRecency ?? 0)) ||
+          (right.item.searchRecency ?? 0) - (left.item.searchRecency ?? 0) ||
           left.index - right.index,
       )
       .map((entry) => entry.item);

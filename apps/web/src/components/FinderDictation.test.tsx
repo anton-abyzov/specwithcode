@@ -169,3 +169,17 @@ describe("finder dictation", () => {
     expect(field().value).toBe("badge");
   });
 });
+
+describe("finder and composer share the microphone", () => {
+  it("a composer starting dictation stops a live finder", async () => {
+    const { stopOtherDictation } = await import("./studio/dictationShortcut");
+    await mount();
+    await act(async () => micButton()!.click());
+    await flush();
+    expect(dictation.active).toBe(true);
+    await act(async () => stopOtherDictation({}));
+    await flush();
+    expect(state.close).toHaveBeenCalled();
+    expect(dictation.active).toBe(false);
+  });
+});

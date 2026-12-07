@@ -128,6 +128,12 @@ describe("rankProjectsByMeaning", () => {
     ]);
   });
 
+  it("keeps a typed two-word query narrow", () => {
+    // Two typed words need both in the name, unless the name itself is one or two words long.
+    expect(rank("fix login")).toEqual([]);
+    expect(rank("specwithcode app")).toEqual(["p-app"]);
+  });
+
   it("finds nothing for unrelated words", () => {
     expect(rank("quarterly tax return")).toEqual([]);
   });

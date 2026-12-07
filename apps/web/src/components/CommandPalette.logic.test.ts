@@ -1237,3 +1237,34 @@ describe("filterCommandPaletteGroups meaning matches", () => {
     ]);
   });
 });
+
+describe("filterCommandPaletteGroups meaning ranks and recency", () => {
+  it("still breaks ties between word matches by recency when both also carry a meaning rank", () => {
+    const item = (value: string, title: string, searchRecency: number) => ({
+      kind: "action" as const,
+      value,
+      title,
+      searchTerms: [title],
+      searchRecency,
+      icon: null,
+      run: async () => undefined,
+    });
+    const [threadsGroup] = filterCommandPaletteGroups({
+      activeGroups: [],
+      query: "notification",
+      isInSubmenu: false,
+      projectSearchItems: [],
+      threadSearchItems: applyMeaningRanks(
+        [
+          item("thread:older", "iPhone notification design", 1),
+          item("thread:newer", "Fix iPhone notification badge", 5),
+        ],
+        ["thread:older", "thread:newer"],
+      ),
+    });
+    expect(threadsGroup?.items.map((entry) => entry.value)).toEqual([
+      "thread:newer",
+      "thread:older",
+    ]);
+  });
+});

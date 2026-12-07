@@ -17,6 +17,7 @@ import {
   useVoiceDictation,
   type VoiceDictation,
 } from "./studio/VoiceDictation";
+import { registerDictationTarget } from "./studio/dictationShortcut";
 import { VoiceConsentDialog } from "./studio/VoiceCall";
 import { Button } from "./ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
@@ -63,6 +64,23 @@ export function useFinderDictation(input: {
     },
     input.scope,
     { insert },
+  );
+  // Joins the composers' registry so a composer that starts dictating stops
+  // this finder, and the other way round: the desktop grants one microphone
+  // per window. The dictation shortcut never picks a finder.
+  const latest = useRef(dictation);
+  useLayoutEffect(() => {
+    latest.current = dictation;
+  });
+  useEffect(
+    () =>
+      registerDictationTarget({
+        root: { current: null },
+        // Never "available" to the shortcut's pick; still stopped by stopOtherDictation.
+        control: () => ({ ...latest.current, available: false }),
+        disabled: () => true,
+      }),
+    [],
   );
   const { cancel } = dictation;
   useEffect(() => {

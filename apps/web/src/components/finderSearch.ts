@@ -175,10 +175,15 @@ export function rankProjectsByMeaning<P>(input: {
   const candidates = input.projects.filter((project) => !input.exclude?.(project));
   const named: Array<{ readonly project: P; readonly score: number; readonly index: number }> = [];
   if (terms.length > 0) {
-    // Project names are short: one meaningful word of a spoken sentence is enough.
+    // The shared bar (all of one or two words, else half), capped by the
+    // name's own length: "Football sim" cannot carry half of a long sentence,
+    // so half of its own words is enough.
+    const needed = minimumSearchTermMatches(terms.length);
     candidates.forEach((project, index) => {
-      const score = matchesSearchTerms(input.name(project), terms);
-      if (score > 0) named.push({ project, score, index });
+      const name = input.name(project);
+      const nameWords = Math.max(1, Math.ceil(meaningfulSearchTerms(name).length / 2));
+      const score = matchesSearchTerms(name, terms);
+      if (score > 0 && score >= Math.min(needed, nameWords)) named.push({ project, score, index });
     });
     named.sort((left, right) => right.score - left.score || left.index - right.index);
   }
