@@ -72,7 +72,10 @@ public struct ProjectShell: Codable, Hashable, Sendable, Identifiable {
   }
 
   /// The logical project title when the project belongs to one.
-  public var displayTitle: String { workspaceSettings?.logicalProject?.title ?? title }
+  public var displayTitle: String {
+    let name = workspaceSettings?.logicalProject?.title ?? title
+    return isPersonal && name == "Percy" ? "Persi" : name
+  }
 
   public var createdDate: Date? { WireCoding.parseDate(createdAt) }
   public var updatedDate: Date? { WireCoding.parseDate(updatedAt) }
