@@ -243,7 +243,8 @@ public final class FixtureEngine: AppEngine {
       model.machines[1].displayName = "win"
       model.machines[1].platform = "Windows · x64"
       model.machines[1].color = .blue
-      waitingDevices = [WaitingDevice(id: UUID().uuidString, label: "Spare iPad", shortId: "K3PX", expiresAt: nil)]
+      let requestId = ProcessInfo.processInfo.environment["SWCNoticeRequestID"] ?? "request-tablet"
+      waitingDevices = [WaitingDevice(id: requestId, label: "Spare iPad", shortId: "K3PX", expiresAt: nil)]
     }
     if scenario == .teamRules {
       model.machines = FixtureTeamRules.apply(to: model.machines, limited: FixtureSample.studio, broken: FixtureSample.buildBox, refusing: FixtureSample.travel)

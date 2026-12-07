@@ -18,10 +18,11 @@ struct WaitingDeviceLinks: View {
   var body: some View {
     let ids = eligible
     let machines = ids.filter { waiting[$0]?.isEmpty == false }.compactMap { model.machine($0) }
-    Group {
+    VStack(spacing: 0) {
       if !machines.isEmpty {
         VStack(alignment: .leading, spacing: 0) {
           Label("Device requests", systemImage: "desktopcomputer")
+            .accessibilityAddTraits(.isHeader)
             .font(.caption.weight(.semibold))
             .foregroundStyle(.secondary)
             .padding(.leading, 12)
