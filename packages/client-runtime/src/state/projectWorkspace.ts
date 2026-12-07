@@ -297,6 +297,11 @@ export function createProjectWorkspaceAtoms<R, E>(
       label: "project-workspace:first-feature-guide",
       tag: WS_METHODS.projectsFirstFeatureGuide,
     }),
+    /** "Use all my projects" in the assistant's Environment settings (1687). */
+    assistantReachPropose: createEnvironmentRpcCommand(runtime, {
+      label: "project-workspace:assistant-reach-propose",
+      tag: WS_METHODS.projectsAssistantReachPropose,
+    }),
     /** Messages between this project's coordinators on linked machines (1427). */
     coordinatorMessages: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "project-workspace:coordinator-messages",

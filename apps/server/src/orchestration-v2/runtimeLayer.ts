@@ -424,7 +424,7 @@ const layerProjectFolderProvided = ProjectFolderChange.layer.pipe(
     ),
   ),
 );
-const layerProjectActionRequestsProvided = ProjectActionRequests.layer.pipe(
+export const layerProjectActionRequestsProvided = ProjectActionRequests.layer.pipe(
   Layer.provide(
     Layer.mergeAll(layerProjectFolderProvided, layerProjectService, layerThreadManagementProvided),
   ),

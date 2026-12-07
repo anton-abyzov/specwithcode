@@ -220,6 +220,13 @@ export const PROJECT_SETTINGS_SEARCH_ROWS: readonly ProjectSettingsSearchRow[] =
     searchTerms: ["percy no shell narrow mode writes folder personal assistant safety"],
   },
   {
+    id: "project-assistant-reach",
+    title: "Use all my projects",
+    tab: "environment",
+    anchors: ["Use all my projects"],
+    searchTerms: ["persi percy reach all projects route approved folders card"],
+  },
+  {
     id: "project-additional-folders",
     title: "Other folders agents can use",
     tab: "environment",

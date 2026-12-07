@@ -29,6 +29,9 @@ import * as ServerConfig from "../../../config.ts";
 import * as ProjectCoordinator from "../../../project/ProjectCoordinatorService.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import * as ProjectActionRequests from "../../../project/ProjectActionRequests.ts";
+import { conversationIsNarrow } from "../../../project/assistantNarrowMode.ts";
+import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import {
   personTyped,
   projectNamedIn,
@@ -110,6 +113,27 @@ const realPathOrNull = (path: string) =>
     Effect.orElseSucceed(() => null),
   );
 
+/** Named as the grant when the reach setting, not a folder, lets a route through. */
+export const REACH_GRANT_LABEL = "all my projects";
+
+/**
+ * All-projects reach (1687 AC-06): the assistant's reach is "all" and this
+ * conversation is verifiably narrow — no shell, writes kept in the assistant's
+ * own folder, on a provider that enforces it. From any other conversation the
+ * folder rule stands unchanged.
+ */
+const reachesAllProjects = Effect.fn("mcp.route.reachesAllProjects")(function* (
+  assistant: Project,
+  caller: NonNullable<Caller["caller"]>,
+) {
+  if (assistant.workspaceSettings?.reach !== "all") return false;
+  const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+  const driver = providers.find(
+    (provider) => provider.instanceId === caller.providerInstanceId,
+  )?.driver;
+  return conversationIsNarrow({ project: assistant, thread: caller, driver });
+});
+
 interface Evaluated {
   readonly project: Project;
   readonly refusal: RouteRefusal | null;
@@ -120,14 +144,18 @@ const evaluate = (
   assistant: Project,
   folders: ReadonlyArray<{ readonly folder: string; readonly real: string }>,
   project: Project,
+  allReach: boolean,
 ) =>
   Effect.gen(function* () {
     // A project with no folder is reached through no folder grant.
     const real =
       project.workspaceRoot === null ? null : yield* realPathOrNull(project.workspaceRoot);
     const grantedBy = real === null ? null : grantingFolder(folders, real);
-    const refusal =
-      routeStateRefusal(assistant, project) ?? (grantedBy === null ? "outside_folders" : null);
+    // The reach setting covers what a folder grant does not, except another
+    // personal assistant's project, which stays its own (1687 AC-06).
+    const reached =
+      grantedBy !== null || (allReach && project.workspaceSettings?.kind !== "personal");
+    const refusal = routeStateRefusal(assistant, project) ?? (reached ? null : "outside_folders");
     return { project, refusal, grantedBy } satisfies Evaluated;
   });
 
@@ -172,12 +200,13 @@ export const routeTargets = Effect.fn("mcp.route.targets")(function* () {
   const turnMessage = yield* turnMessageId(context.threads, caller.id, caller.activeRunId);
   const snapshot = yield* projects.snapshot.pipe(Effect.mapError(unavailable));
   const folders = yield* realFolders(assistant);
+  const allReach = yield* reachesAllProjects(assistant, caller);
   const managed = yield* ManagedProjectFolders.ManagedProjectFolders;
   const rows = yield* Effect.forEach(
     snapshot.projects.filter(
       (project) => project.deletedAt === null && project.id !== assistant.id,
     ),
-    (project) => evaluate(assistant, folders, project),
+    (project) => evaluate(assistant, folders, project, allReach),
   );
   const targets = yield* Effect.forEach(
     rows.filter((row) => row.refusal === null),
@@ -207,9 +236,10 @@ export const routeTargets = Effect.fn("mcp.route.targets")(function* () {
           projectId: project.id,
           title: project.title,
           kind: settings?.kind ?? "code",
-          // A target was granted through its folder, so it has one.
-          workspaceRoot: project.workspaceRoot ?? grantedBy!,
-          grantedBy: grantedBy!,
+          // Granted through its folder, or through the reach setting (grantedBy
+          // then names the reach, and a folderless project has no root).
+          workspaceRoot: project.workspaceRoot ?? grantedBy,
+          grantedBy: grantedBy ?? REACH_GRANT_LABEL,
           goal:
             goal.length > GOAL_PREVIEW_CHARS ? `${goal.slice(0, GOAL_PREVIEW_CHARS - 1)}…` : goal,
           coordinatorLink:
@@ -365,7 +395,8 @@ export const routeToProject = Effect.fn("mcp.route.toProject")(function* (input:
       "invalid_request",
       routeRefusalMessage(stateRefusal ?? "not_found", names),
     );
-  const evaluated = yield* evaluate(assistant, yield* realFolders(assistant), target);
+  const allReach = yield* reachesAllProjects(assistant, caller);
+  const evaluated = yield* evaluate(assistant, yield* realFolders(assistant), target, allReach);
   if (evaluated.refusal !== null)
     return yield* failure("invalid_request", routeRefusalMessage(evaluated.refusal, names));
 
@@ -441,19 +472,23 @@ export const routeToProject = Effect.fn("mcp.route.toProject")(function* (input:
   const modes = yield* coordinator
     .coordinatorModes(target.id)
     .pipe(Effect.mapError((error) => routeFailure(error, target.title)));
-  yield* assertTargetWithinLimits(context.limits, modes).pipe(
-    Effect.mapError((error) =>
-      error.code === "interaction_mode_escalation_denied"
-        ? failure(
-            "interaction_mode_escalation_denied",
-            `${target.title}'s coordinator runs in ${modes.interactionMode} mode, broader than this conversation's ${context.limits.interactionMode}. The user can send it there directly.`,
-          )
-        : failure(
-            "runtime_mode_escalation_denied",
-            `${target.title}'s coordinator runs in ${modes.runtimeMode} mode, broader than this conversation's ${context.limits.runtimeMode}. The user can send it there directly.`,
-          ),
-    ),
-  );
+  // Under the all-projects reach the caller's narrow conversation is not the
+  // ceiling (1687 AC-08): the user asked or confirmed the card, and the target
+  // runs in its own modes. Routed text arrives as a message either way.
+  if (!allReach)
+    yield* assertTargetWithinLimits(context.limits, modes).pipe(
+      Effect.mapError((error) =>
+        error.code === "interaction_mode_escalation_denied"
+          ? failure(
+              "interaction_mode_escalation_denied",
+              `${target.title}'s coordinator runs in ${modes.interactionMode} mode, broader than this conversation's ${context.limits.interactionMode}. The user can send it there directly.`,
+            )
+          : failure(
+              "runtime_mode_escalation_denied",
+              `${target.title}'s coordinator runs in ${modes.runtimeMode} mode, broader than this conversation's ${context.limits.runtimeMode}. The user can send it there directly.`,
+            ),
+      ),
+    );
 
   if (!confirmed) {
     // Straight through only for the message the person just typed, when it names
@@ -496,11 +531,50 @@ export const routeToProject = Effect.fn("mcp.route.toProject")(function* (input:
   return {
     projectId: target.id,
     projectTitle: target.title,
-    grantedBy: evaluated.grantedBy!,
+    grantedBy: evaluated.grantedBy ?? REACH_GRANT_LABEL,
     coordinatorThreadId: result.threadId,
     coordinatorLink: formatStudioThreadLink(result.threadId, title),
     coordinatorCreated: result.created,
     messageId: result.messageId,
     attachments: attachments.length,
+  };
+});
+
+/**
+ * Offers the all-projects reach (1687 AC-07): shows the person the one
+ * confirmation card, in this conversation, that can turn it on. Called when a
+ * route was refused for a folder outside the approved ones. The card is the
+ * person's alone; a declined card is not raised here again.
+ */
+export const routeReachPropose = Effect.fn("mcp.route.reachPropose")(function* (input: {
+  readonly reason: string;
+}) {
+  const context = yield* loadCaller();
+  const { caller, assistant } = yield* requireAssistant(context);
+  const settings = assistant.workspaceSettings;
+  if (settings?.reach === "all")
+    return yield* failure(
+      "invalid_request",
+      `${assistant.title} already reaches all the user's projects. Call studio_route_targets for what it may route to.`,
+    );
+  if (settings?.reachCardAnswered === true)
+    return yield* failure(
+      "invalid_request",
+      `The user already answered the all-projects card. Only they can raise it again, under ${assistant.title}'s settings > Environment. Do not ask again; work within the approved folders.`,
+    );
+  const requests = yield* ProjectActionRequests.ProjectActionRequests;
+  const { requestId } = yield* requests
+    .request({
+      threadId: caller.id,
+      projectId: assistant.id,
+      action: "assistant_reach",
+      reason: input.reason,
+    })
+    .pipe(Effect.mapError((error) => failure("invalid_request", error.message)));
+  return {
+    requestId,
+    status: "awaiting_user" as const,
+    message:
+      "The user sees the all-projects card in this conversation. End your turn now; their decision arrives as their answer.",
   };
 });

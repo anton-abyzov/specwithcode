@@ -65,6 +65,7 @@ export const projectMutationOperation = Effect.fn("projectMutationOperation")(fu
               assistantAccess: _assistantAccess,
               sharedOrWork: _sharedOrWork,
               narrowConversations: _narrowConversations,
+              reach: _reach,
               ...rest
             }) => rest)(mutation.workspaceSettings);
       // Moving the folder keeps threads in place, confirms a different repository or

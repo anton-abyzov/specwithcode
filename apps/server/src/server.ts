@@ -1,5 +1,6 @@
 import * as CoordinatorMessageOutbox from "./project/CoordinatorMessageOutbox.ts";
 import * as CoordinatorMessageRpc from "./project/CoordinatorMessageRpc.ts";
+import * as AssistantReachRpc from "./project/AssistantReachRpc.ts";
 import { teamRulesReachOff, teamRulesReachRefusal } from "@specweave-studio/shared/teamRules";
 import { currentTeamRules, watchTeamRules } from "./teamRules/TeamRules.ts";
 import * as Scheduler from "./scheduling/Scheduler.ts";
@@ -1175,6 +1176,18 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(PersonalDataStatus.layerRpcHandlers),
   Layer.provideMerge(AppVersionsRpc.layerRpcHandlers),
   Layer.provideMerge(CoordinatorMessageRpc.layerRpcHandlers),
+  // The assistant's "Use all my projects" button (1687). Provided the same request
+  // layer the orchestration runtime builds, so one instance answers both paths.
+  Layer.provideMerge(
+    AssistantReachRpc.layerRpcHandlers.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          RuntimeLayer.layerProjectActionRequestsProvided,
+          RuntimeLayer.layerProjectService,
+        ),
+      ),
+    ),
+  ),
   Layer.provideMerge(ComputerUseBroker.layer),
   Layer.provide(NetService.layer),
 );

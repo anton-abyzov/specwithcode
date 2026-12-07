@@ -117,7 +117,7 @@ import {
   invalidateThisMachineLoadCache,
   readThisMachineRunLoadMarker,
 } from "../../../fleet/thisMachineLoad.ts";
-import { routeTargets, routeToProject } from "./route.ts";
+import { routeReachPropose, routeTargets, routeToProject } from "./route.ts";
 import {
   holdsSeparateClones,
   launchWorkspaceDefault,
@@ -1233,6 +1233,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     () => [],
     (input) => routeToProject(input),
   ),
+  // Changes nothing itself: it shows the person the card that decides (1687 AC-07).
+  studio_route_reach_propose: McpToolAccess.actsAsCaller((input) => routeReachPropose(input)),
   studio_project_list: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const projects = yield* access;
