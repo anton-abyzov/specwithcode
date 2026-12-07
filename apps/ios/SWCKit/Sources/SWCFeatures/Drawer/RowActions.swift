@@ -54,6 +54,7 @@ struct ThreadRowActions: ViewModifier {
     Task {
       do {
         try await model.engine.perform(action, on: thread.ref)
+        if action == .resolve { model.clearDeliveredNotifications(for: .thread(thread.ref)) }
         switch action {
         case .markUnread: router.toast = WeaveToastMessage("Marked unread", kind: .info, systemImage: "envelope.badge")
         case .resolve: router.toast = WeaveToastMessage("Resolved", kind: .pass)

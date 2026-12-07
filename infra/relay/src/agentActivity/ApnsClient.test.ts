@@ -17,6 +17,7 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import type { ApnsCredentials } from "../Config.ts";
+import { notificationCollapseId } from "./notificationBadge.ts";
 import * as ApnsClient from "./ApnsClient.ts";
 import * as ApnsProviderTokens from "./ApnsProviderTokens.ts";
 
@@ -459,7 +460,7 @@ describe("ApnsClient", () => {
         }).collapseId;
 
       const first = collapseIdFor("env", "thread");
-      expect(first).toMatch(/^studio-thread:[A-Za-z0-9_-]{43}$/);
+      expect(first).toMatch(/^t-[0-9a-f]{16}$/);
       // Stable across repeats so a newer alert replaces the older one.
       expect(collapseIdFor("env", "thread")).toBe(first);
       // Scoped to the environment and the thread.
@@ -470,12 +471,8 @@ describe("ApnsClient", () => {
 
       const long = collapseIdFor("e".repeat(200), "\u{1F600}".repeat(100));
       expect(long).not.toBeNull();
-      expect(new TextEncoder().encode(long ?? "").byteLength).toBeLessThanOrEqual(
-        ApnsClient.APNS_COLLAPSE_ID_MAX_BYTES,
-      );
-      expect(new TextEncoder().encode(first ?? "").byteLength).toBeLessThanOrEqual(
-        ApnsClient.APNS_COLLAPSE_ID_MAX_BYTES,
-      );
+      expect(new TextEncoder().encode(long ?? "").byteLength).toBeLessThanOrEqual(64);
+      expect(new TextEncoder().encode(first ?? "").byteLength).toBeLessThanOrEqual(64);
 
       // A grouped alert naming no thread is never collapsed.
       expect(collapseIdFor("env", "")).toBeNull();
@@ -533,9 +530,7 @@ describe("ApnsClient", () => {
 
       expect(headers).toHaveLength(3);
       expect(headers[0]?.["apns-push-type"]).toBe("alert");
-      expect(headers[0]?.["apns-collapse-id"]).toBe(
-        ApnsClient.threadAlertCollapseId({ environmentId: "env", threadId: "thread" }),
-      );
+      expect(headers[0]?.["apns-collapse-id"]).toBe(notificationCollapseId("env", "thread"));
       expect(headers[1]?.["apns-collapse-id"]).toBe(headers[0]?.["apns-collapse-id"]);
       expect(headers[2]).not.toHaveProperty("apns-collapse-id");
     }).pipe(Effect.provide(layer));

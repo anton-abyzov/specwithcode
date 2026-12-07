@@ -1,6 +1,3 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto has no synchronous createHash.
-import * as NodeCrypto from "node:crypto";
-
 import type { RelayAgentActivityAggregateState } from "@specweave-studio/contracts/relay";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -14,6 +11,7 @@ import { ApnsEnvironment, type ApnsCredentials } from "../Config.ts";
 import type { ApnsLiveActivityAlert, ApnsNotificationPayload } from "./apnsDeliveryJobs.ts";
 import type { ApnsJwtEncodingError, ApnsJwtSigningError } from "./apnsJwt.ts";
 import * as ApnsProviderTokens from "./ApnsProviderTokens.ts";
+import { notificationCollapseId } from "./notificationBadge.ts";
 
 export { ApnsJwtEncodingError, ApnsJwtSigningError } from "./apnsJwt.ts";
 
@@ -45,16 +43,11 @@ interface ApnsLiveActivityRequest {
 
 interface ApnsPushNotificationRequest {
   readonly token: string;
-  readonly priority: "10";
-  // Sent as apns-collapse-id. Absent or null for grouped alerts and relay
-  // notices that name no thread.
+  readonly priority: "5" | "10";
+  /** At most 64 bytes; a newer alert with the same id replaces the older one. */
   readonly collapseId?: string | null;
   readonly payload: unknown;
 }
-
-// Apple rejects an apns-collapse-id longer than 64 bytes.
-export const APNS_COLLAPSE_ID_MAX_BYTES = 64;
-const THREAD_COLLAPSE_ID_PREFIX = "studio-thread:";
 
 export interface ApnsDeliveryResult {
   readonly ok: boolean;
@@ -184,33 +177,31 @@ function notificationThreadId(notification: ApnsNotificationPayload): string {
     : "studio-agent-alerts";
 }
 
-// A newer alert for the same thread replaces the older one in Notification
-// Center instead of stacking beside it. Environment and thread ids are free
-// length, so the id is a digest: always 57 ASCII bytes, stable per pair, and
-// scoped to the environment so equal thread ids on two machines stay apart.
-export function threadAlertCollapseId(notification: {
-  readonly environmentId: string;
-  readonly threadId: string;
-}): string | null {
-  if (notification.threadId.length === 0) {
-    return null;
-  }
-  const digest = NodeCrypto.createHash("sha256")
-    .update(notification.environmentId)
-    .update("\0")
-    .update(notification.threadId)
-    .digest("base64url");
-  return `${THREAD_COLLAPSE_ID_PREFIX}${digest}`;
-}
-
 function makePushNotificationRequest(input: {
   readonly token: string;
   readonly notification: ApnsNotificationPayload;
+  /** The person's waiting count; null leaves the app badge as it is. */
+  readonly badge?: number | null;
 }): ApnsPushNotificationRequest {
+  const badge = input.badge ?? null;
+  if (input.notification.badgeOnly === true) {
+    // Only sets the badge: no alert, no sound, nothing in Notification Center.
+    // Same priority as alerts, so APNs does not hold it behind a later alert
+    // and overwrite a newer count with this one.
+    return {
+      token: input.token,
+      priority: "10",
+      collapseId: null,
+      payload: { aps: { badge: badge ?? 0 } },
+    };
+  }
   return {
     token: input.token,
     priority: "10",
-    collapseId: threadAlertCollapseId(input.notification),
+    collapseId:
+      input.notification.threadId.length > 0
+        ? notificationCollapseId(input.notification.environmentId, input.notification.threadId)
+        : null,
     payload: {
       aps: {
         alert: {
@@ -218,6 +209,7 @@ function makePushNotificationRequest(input: {
           body: input.notification.body,
         },
         sound: "default",
+        ...(badge === null ? {} : { badge }),
         // Notification Center stacks alerts by thread so a chatty thread does
         // not bury the others; a grouped alert for several threads stays alone.
         "thread-id": notificationThreadId(input.notification),
@@ -341,7 +333,9 @@ export const make = Effect.gen(function* () {
           "apns-priority": input.request.priority,
           "apns-push-type": "alert",
           "apns-topic": input.credentials.bundleId,
-          ...(input.request.collapseId ? { "apns-collapse-id": input.request.collapseId } : {}),
+          ...(input.request.collapseId == null
+            ? {}
+            : { "apns-collapse-id": input.request.collapseId }),
         }),
         HttpClientRequest.bodyJson(input.request.payload),
         Effect.flatMap(httpClient.execute),

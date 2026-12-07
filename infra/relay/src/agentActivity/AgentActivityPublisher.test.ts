@@ -84,6 +84,8 @@ function makeAgentActivityRows(
     upsert: () => Effect.succeed<AgentActivityRows.ThreadAlertClaim>((_, enqueue) => enqueue),
     remove: () => Effect.void,
     pruneTerminal: () => Effect.void,
+    get: () => Effect.succeed(null),
+    listLinkedForUser: () => Effect.succeed([]),
     listForUser: () => Effect.succeed([state]),
     getForUserThread: () => Effect.succeed(state),
     ...overrides,
@@ -121,6 +123,7 @@ function makeApnsDeliveries(
   return {
     sendForTarget: () => Effect.succeed(null),
     sendPushNotificationForTarget: () => Effect.succeed(null),
+    sendBadgeForTarget: () => Effect.succeed(null),
     sendLiveActivity: () =>
       Effect.succeed({
         deviceId: "device",
@@ -162,6 +165,7 @@ describe("AgentActivityPublisher", () => {
       VALUES ('dev:alice', 'env', 'key', '', '', 'managed', '', '')`)
       .run();
     const pushes: string[] = [];
+    const badges: string[] = [];
     const preferences = {
       liveActivitiesEnabled: true,
       notificationsEnabled: true,
@@ -206,7 +210,7 @@ describe("AgentActivityPublisher", () => {
       Layer.mock(ApnsDeliveryQueue.ApnsDeliveryQueue, {
         enqueuePushNotification: ({ notification, deviceId }) =>
           Effect.sync(() => {
-            pushes.push(notification.threadId);
+            (notification.badgeOnly ? badges : pushes).push(notification.threadId);
             return {
               deviceId,
               kind: "push_notification" as const,
@@ -235,6 +239,7 @@ describe("AgentActivityPublisher", () => {
       for (let i = 0; i < 12; i++) yield* publish(other);
       yield* publish(null);
       expect(pushes).toEqual([waiting.threadId]);
+      expect(badges).toEqual([waiting.threadId]);
       yield* TestClock.adjust("30 seconds");
       yield* publish({ ...state, updatedAt: "1970-01-01T00:00:30.000Z" });
       yield* publish({ ...waiting, updatedAt: "1970-01-01T00:00:31.000Z" });

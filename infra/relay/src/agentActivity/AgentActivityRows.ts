@@ -10,7 +10,7 @@ import {
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 
 import * as RelayDb from "../db.ts";
 import { relayAgentActivityRows, relayEnvironmentLinks } from "../persistence/schema.ts";
@@ -96,6 +96,23 @@ export class AgentActivityRows extends Context.Service<
       readonly environmentId: string;
       readonly threadId: string;
     }) => Effect.Effect<RelayAgentActivityState | null, AgentActivityRowListPersistenceError>;
+    /** One machine's stored row for a thread, before a publish replaces it. */
+    readonly get: (input: {
+      readonly environmentId: string;
+      readonly environmentPublicKey: string;
+      readonly threadId: string;
+    }) => Effect.Effect<RelayAgentActivityState | null, AgentActivityRowListPersistenceError>;
+    /**
+     * The rows of every machine the user still links with notifications or
+     * Live Activities on: the source of the app badge. The same links get
+     * the badge refresh when a wait ends, so a counted wait can always clear.
+     */
+    readonly listLinkedForUser: (input: {
+      readonly userId: string;
+    }) => Effect.Effect<
+      ReadonlyArray<RelayAgentActivityState>,
+      AgentActivityRowListPersistenceError
+    >;
   }
 >()("studio-relay/agentActivity/AgentActivityRows") {}
 
@@ -271,6 +288,75 @@ export const make = Effect.gen(function* () {
           ),
         );
     }),
+
+    get: Effect.fn("relay.agent_activity_rows.get")(function* (input) {
+      return yield* db
+        .select({ stateJson: relayAgentActivityRows.stateJson })
+        .from(relayAgentActivityRows)
+        .where(
+          and(
+            eq(relayAgentActivityRows.environmentId, input.environmentId),
+            eq(relayAgentActivityRows.environmentPublicKey, input.environmentPublicKey),
+            eq(relayAgentActivityRows.threadId, input.threadId),
+          ),
+        )
+        .pipe(
+          Effect.map((rows) => {
+            for (const row of rows) {
+              const decoded = decodeRelayAgentActivityState(row.stateJson);
+              if (Option.isSome(decoded)) return decoded.value;
+            }
+            return null;
+          }),
+          Effect.mapError(
+            (cause) =>
+              new AgentActivityRowListPersistenceError({
+                userId: `environment:${input.environmentId}`,
+                cause,
+              }),
+          ),
+        );
+    }),
+
+    listLinkedForUser: Effect.fn("relay.agent_activity_rows.list_linked_for_user")(
+      function* (input) {
+        return yield* db
+          .select({ stateJson: relayAgentActivityRows.stateJson })
+          .from(relayAgentActivityRows)
+          .innerJoin(
+            relayEnvironmentLinks,
+            and(
+              eq(relayEnvironmentLinks.environmentId, relayAgentActivityRows.environmentId),
+              eq(
+                relayEnvironmentLinks.environmentPublicKey,
+                relayAgentActivityRows.environmentPublicKey,
+              ),
+            ),
+          )
+          .where(
+            and(
+              eq(relayEnvironmentLinks.userId, input.userId),
+              isNull(relayEnvironmentLinks.revokedAt),
+              or(
+                eq(relayEnvironmentLinks.notificationsEnabled, true),
+                eq(relayEnvironmentLinks.liveActivitiesEnabled, true),
+              ),
+            ),
+          )
+          .pipe(
+            Effect.map((rows) =>
+              rows.flatMap((row) => Option.toArray(decodeRelayAgentActivityState(row.stateJson))),
+            ),
+            Effect.mapError(
+              (cause) =>
+                new AgentActivityRowListPersistenceError({
+                  userId: input.userId,
+                  cause,
+                }),
+            ),
+          );
+      },
+    ),
 
     getForUserThread: Effect.fn("relay.agent_activity_rows.get_for_user_thread")(function* (input) {
       return yield* db
