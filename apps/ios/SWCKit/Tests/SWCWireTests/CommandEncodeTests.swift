@@ -137,7 +137,8 @@ struct CommandEncodeTests {
   }
 
   @Test func methodNames() {
-    #expect(RpcMethod.allCases.count == 22)
+    #expect(RpcMethod.allCases.count == 23)
+    #expect(RpcMethod.orchestrationSearchThreads.rawValue == "orchestration.searchThreads" && !RpcMethod.orchestrationSearchThreads.isStream)
     #expect(RpcMethod.subscribeDeviceState.rawValue == "subscribeDeviceState" && RpcMethod.subscribeDeviceState.isStream)
     #expect(RpcMethod.subscribeShell.rawValue == "orchestration.subscribeShell")
     #expect(RpcMethod.projectsMutate.rawValue == "projects.mutate")
