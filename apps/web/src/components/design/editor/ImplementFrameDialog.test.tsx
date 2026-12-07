@@ -22,6 +22,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.useRealTimers();
 });
 
 const existing = {
@@ -116,6 +117,8 @@ describe("ImplementFrameDialog thread finder dates (T-12)", () => {
   };
 
   it("finds the threads active on a spoken or typed date, exact titles first", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 7, 12)); // Monday, so yesterday was last week.
     shells.list = threads.map((thread, index) => ({
       environmentId: "env-a",
       id: thread.binding.threadId,

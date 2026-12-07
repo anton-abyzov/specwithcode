@@ -926,6 +926,8 @@ describe("deliberate native session entry", () => {
   );
 
   it("filters recent chats by a date alone, typed or dictated, keeping exact titles first (T-12)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 7, 12)); // Monday, so yesterday was last week.
     const daysAgo = (days: number) => {
       const at = new Date();
       at.setDate(at.getDate() - days);
