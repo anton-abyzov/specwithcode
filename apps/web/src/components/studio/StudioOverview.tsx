@@ -439,7 +439,9 @@ export function StudioOverview() {
     (s) =>
       !query ||
       (s.thread.title ?? "").toLowerCase().includes(query) ||
-      (s.project?.title ?? "").toLowerCase().includes(query),
+      (s.project !== null &&
+        (s.project.title.toLowerCase().includes(query) ||
+          projectDisplayTitle(s.project, s.project.title).toLowerCase().includes(query))),
   );
   const recentShown = recent.slice(0, recentLimit);
   // Machines whose chats this page cannot currently vouch for.

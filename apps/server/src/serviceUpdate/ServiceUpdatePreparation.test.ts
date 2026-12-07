@@ -39,7 +39,7 @@ const schema = [
   `CREATE TABLE orchestration_v2_effect_outbox (thread_id TEXT, status TEXT, command_id TEXT, effect_type TEXT)`,
   `CREATE TABLE orchestration_v2_projection_provider_sessions (thread_id TEXT, status TEXT)`,
   `CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, project_id TEXT)`,
-  `CREATE TABLE projection_projects (project_id TEXT, title TEXT)`,
+  `CREATE TABLE projection_projects (project_id TEXT, title TEXT, workspace_settings_json TEXT)`,
   `CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, provider_session_id TEXT)`,
   `CREATE TABLE orchestration_v2_projection_provider_turns (provider_thread_id TEXT, provider_turn_id TEXT, ordinal INTEGER, run_attempt_id TEXT)`,
 ];
@@ -98,7 +98,7 @@ const run = <E>(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     for (const statement of schema) yield* sql.unsafe(statement);
-    yield* sql`INSERT INTO projection_projects VALUES ('p1', 'EasyChamp')`;
+    yield* sql`INSERT INTO projection_projects (project_id, title) VALUES ('p1', 'EasyChamp')`;
     yield* sql`INSERT INTO orchestration_v2_projection_threads VALUES ('t1', 'Fix login', 'p1'), ('t2', 'Docs', 'p1')`;
     const mocks = Layer.mergeAll(
       Layer.mock(ThreadManagementService.ThreadManagementService)({
@@ -321,6 +321,29 @@ describe("summarizeBlockers", () => {
     ]);
   });
 });
+
+it.live("reports Persi for running work on a personal project with a former default", () =>
+  run(
+    newFixture(true),
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE projection_projects SET title = 'Percy', workspace_settings_json = '{"kind":"personal"}' WHERE project_id = 'p1'`;
+      yield* sql`INSERT INTO projection_projects (project_id, title) VALUES ('p2', 'Percy')`;
+      yield* sql`UPDATE orchestration_v2_projection_threads SET project_id = 'p2' WHERE thread_id = 't2'`;
+      yield* sql`INSERT INTO orchestration_v2_projection_provider_sessions VALUES ('t1', 'running'), ('t2', 'running')`;
+
+      const preparation = yield* Preparation.ServiceUpdatePreparation;
+      const status = yield* preparation.prepare({ stopWork: false });
+      assert.deepEqual(
+        status.blockers.map((blocker) => [blocker.projectId, blocker.projectTitle]),
+        [
+          ["p2", "Percy"],
+          ["p1", "Persi"],
+        ],
+      );
+    }),
+  ),
+);
 
 it.live(
   "cancels queued messages, interrupts running work and closes idle agents before reporting idle",

@@ -1,4 +1,4 @@
-("use client");
+"use client";
 
 import { ProjectCreationAction } from "./studio/ProjectCreationAction";
 import { NewProjectFolderDisclosure } from "./studio/NewProjectFolderDisclosure";

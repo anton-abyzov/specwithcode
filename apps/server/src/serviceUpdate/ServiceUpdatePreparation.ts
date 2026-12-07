@@ -75,6 +75,7 @@
  */
 import {
   CommandId,
+  personalAssistantDisplayName,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
@@ -387,8 +388,12 @@ export const makePartsWithTimings = (
           readonly title: string;
           readonly project_id: string | null;
           readonly project_title: string | null;
+          readonly project_kind: string | null;
         }>`
-          SELECT t.title AS title, t.project_id AS project_id, p.title AS project_title
+          SELECT t.title AS title, t.project_id AS project_id, p.title AS project_title,
+                 CASE WHEN json_valid(p.workspace_settings_json)
+                      THEN json_extract(p.workspace_settings_json, '$.kind')
+                  END AS project_kind
             FROM orchestration_v2_projection_threads t
             LEFT JOIN projection_projects p ON p.project_id = t.project_id
            WHERE t.thread_id = ${threadId}
@@ -398,7 +403,10 @@ export const makePartsWithTimings = (
           names.set(threadId, {
             title: row.title,
             projectId: row.project_id,
-            projectTitle: row.project_title,
+            projectTitle:
+              row.project_title !== null && row.project_kind === "personal"
+                ? personalAssistantDisplayName(row.project_title)
+                : row.project_title,
           });
       }
       return rows.map((row): BlockerRow => ({
