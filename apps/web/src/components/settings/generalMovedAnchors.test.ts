@@ -10,13 +10,13 @@ describe("old General links", () => {
     const rows = Object.entries(GENERAL_MOVED_ANCHORS).filter(([anchor]) =>
       items.some((item) => item.id === anchor),
     );
-    // 29 of General's 58 rows moved; the other 29 stay.
+    // 29 of General's 58 rows moved; the other 29 stay, and 1701 added one.
     expect(rows).toHaveLength(29);
     for (const [anchor, to] of rows) {
       expect(to).not.toBe("/settings/general");
       expect(items.find((item) => item.id === anchor)?.to).toBe(to);
     }
-    expect(items.filter((item) => item.to === "/settings/general")).toHaveLength(29);
+    expect(items.filter((item) => item.to === "/settings/general")).toHaveLength(30);
   });
 
   it("open the new page for a moved row or section, with or without #", () => {

@@ -57,6 +57,8 @@ import { useActiveNotificationThread } from "../hooks/useActiveNotificationThrea
 import { resolveThreadAlertStatus } from "./Sidebar.logic";
 import { notificationsConnected, useNotificationsConnected } from "../notificationConnection";
 import { deliverNotificationOnce } from "../notificationHistory";
+import { projectAlertsAllowedHere } from "../notificationProjectScope";
+import { usePublishLocalProjectMembership } from "../hooks/useNotificationProjectScope";
 import {
   decideNotificationDelivery,
   isNotificationTarget,
@@ -128,6 +130,8 @@ function questionGoesToLeadIn(
 
 export function ThreadNotificationCoordinator() {
   const environmentIds = useEnvironmentIds();
+  // "Projects on this machine" (1701): which projects may interrupt this device.
+  usePublishLocalProjectMembership();
   const connected = useNotificationsConnected();
   const mode = useClientSettings((settings) => settings.notificationMode);
   const inAppNotificationsEnabled = useClientSettings(
@@ -714,6 +718,10 @@ function EnvironmentNotifications({
                 return true;
               }
             }
+            // This device takes alerts only from projects on this machine (1701): read after
+            // every wait, so a change made meanwhile counts. The badge above keeps its rules.
+            // Handled, never retried: a quiet question asks the serving machine only once.
+            if (!projectAlertsAllowedHere(environmentId, thread.projectId)) return true;
             if (hasNotificationSound(mode) && soundChanged && !soundElsewhere) {
               void playNotificationSound(kind === "completion" ? "completion" : "input", () =>
                 hasNotificationSound(getClientSettings().notificationMode),

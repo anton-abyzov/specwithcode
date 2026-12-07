@@ -26,6 +26,7 @@ import {
 } from "../../studio/folderCopyActivity";
 import { toastManager } from "../ui/toast";
 import { notifyCopyReview } from "../../notificationConnection";
+import { projectAlertsAllowedHere } from "../../notificationProjectScope";
 import {
   folderCopyStorageKey,
   isFolderCopyNotFound,
@@ -701,7 +702,13 @@ export function HandoffFolderCopyWatcher({
         if (firstCheck && !(reviewOnly && destination.value.state !== "previewed")) {
           // Found waiting after a restart: nothing else says so, so the toast and a system
           // notification do, each with a way to the review.
-          if (activity?.waiting && !reviewOnly) {
+          // A project this device takes no alerts from (1701) keeps its banner and Review
+          // button in the sidebar; only the toast and the system notification stay quiet.
+          if (
+            activity?.waiting &&
+            !reviewOnly &&
+            projectAlertsAllowedHere(environmentId, ProjectId.make(projectId))
+          ) {
             const review = () => openCopyReview(activityKey);
             const title = copyActivityText(activity);
             addWithOpen(
@@ -740,16 +747,20 @@ export function HandoffFolderCopyWatcher({
         const summary = destination.value.state === "applied" ? await readSummary() : null;
         if (stopped) return false;
         const open = latest.current.onOpenDialog ?? copyDetailsOpener(activityKey);
-        announceCopy(
-          REOPEN,
-          destination.value,
-          machine,
-          summary,
-          sourceLabel,
-          open ? () => open() : null,
-          secretsSenderNow(environmentId, saved.environmentId),
-        );
-        if (destination.value.state === "previewed" && activity)
+        const reviewQuiet =
+          destination.value.state === "previewed" &&
+          !projectAlertsAllowedHere(environmentId, ProjectId.make(projectId));
+        if (!reviewQuiet)
+          announceCopy(
+            REOPEN,
+            destination.value,
+            machine,
+            summary,
+            sourceLabel,
+            open ? () => open() : null,
+            secretsSenderNow(environmentId, saved.environmentId),
+          );
+        if (destination.value.state === "previewed" && activity && !reviewQuiet)
           notifyCopyReview({
             tag: `folder-copy-review:${operationId}`,
             title: copyActivityText(activity),

@@ -20,6 +20,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { backgroundActivityClientId } from "../../lib/backgroundActivityReporter";
 import { notificationsConnected, useNotificationsConnected } from "../../notificationConnection";
 import { deliverNotificationOnce } from "../../notificationHistory";
+import { projectAlertsAllowedHere } from "../../notificationProjectScope";
 import {
   decideNotificationDelivery,
   ownerMachineReachable,
@@ -103,11 +104,12 @@ export function HandoffNotices({ environmentId }: { environmentId: EnvironmentId
     }
 
     async function deliver(thread: OrchestrationV2ThreadShell, notice: HandoffNotice) {
+      // The project's level, and whether this device takes its alerts at all (1701).
       const allowed = () =>
         projectAlertAllowed(
           latest.current.levels.get(thread.projectId) ?? projectNotificationLevel(null),
           { delegated: isDelegatedThread(thread), needsYou: false },
-        );
+        ) && projectAlertsAllowedHere(environmentId, thread.projectId);
       if (!isNotificationOwner() || !allowed()) return;
       const eventKey = JSON.stringify([
         environmentId,
@@ -161,6 +163,7 @@ export function HandoffNotices({ environmentId }: { environmentId: EnvironmentId
         });
         // Another device shows it, or it only badges: handled, never retried.
         if (delivery !== "post") return true;
+        if (!allowed()) return false;
         if (!notificationsConnected() || !hasDesktopNotifications(latest.current.mode))
           return false;
         const name = thread.title.trim() || notice.title;
