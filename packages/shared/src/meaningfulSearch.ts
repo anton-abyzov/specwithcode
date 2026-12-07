@@ -1,3 +1,4 @@
+// @effect-diagnostics globalDate:off -- Spoken time windows are wall-clock days in the user's zone; callers on the web and phone pass a plain Date.
 /**
  * Meaning-aware matching for spoken and typed finder queries.
  *

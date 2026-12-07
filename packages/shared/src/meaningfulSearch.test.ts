@@ -1,3 +1,4 @@
+// @effect-diagnostics globalDate:off -- Fixed wall-clock dates for time-window cases.
 import { describe, expect, it } from "vite-plus/test";
 
 import {
