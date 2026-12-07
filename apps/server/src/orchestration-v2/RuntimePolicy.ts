@@ -38,6 +38,8 @@ import {
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ServerConfig from "../config.ts";
 import { ensureProjectRuntimeRoot } from "../project/ProjectRuntimeRoot.ts";
+import { conversationIsNarrow, threadIsConversation } from "../project/assistantNarrowMode.ts";
+import { providerEnforcesNoShell } from "@specweave-studio/contracts";
 import * as ServerSettings from "../serverSettings.ts";
 import { projectUsesWorktrees } from "../mcp/toolkits/project/launchWorkspace.ts";
 
@@ -239,14 +241,16 @@ export const layerFromProjectStore: Layer.Layer<
         // folder, a coordinator) the agent may still make one itself.
         // A thread with its own folder outside the project folder gets a git
         // that refuses commits and branch switches in the project's clones.
-        const threadFolderProject =
+        const threadFolderProjectRead =
           worktreePath === null
-            ? null
+            ? { project: null, failed: false }
             : yield* projects.get(input.thread.projectId).pipe(
-                Effect.map(Option.getOrNull),
-                // Best effort: a store that cannot answer leaves the thread without the guard.
-                Effect.catchCause(() => Effect.succeed(null)),
+                Effect.map((found) => ({ project: Option.getOrNull(found), failed: false })),
+                // Best effort for the worktree guard below; the narrow check
+                // fails closed on a failed read instead (1687 AC-05).
+                Effect.catchCause(() => Effect.succeed({ project: null, failed: true })),
               );
+        const threadFolderProject = threadFolderProjectRead.project;
         const manualWorktreesBlocked =
           localProject !== null
             ? !projectUsesWorktrees(
@@ -308,6 +312,17 @@ export const layerFromProjectStore: Layer.Layer<
                       } as const);
               });
         const coordinatorProject = localProject ?? threadFolderProject;
+        // A narrow personal-assistant conversation runs with no shell and
+        // writes kept inside its own folder (1687 AC-05). Where the project
+        // could not be read the personal check fails closed: a conversation
+        // on an enforcing provider is treated as narrow rather than open.
+        const narrow = threadFolderProjectRead.failed
+          ? threadIsConversation(input.thread) && providerEnforcesNoShell(driver)
+          : conversationIsNarrow({
+              project: coordinatorProject,
+              thread: input.thread,
+              driver,
+            });
         return ProviderAdapterV2RuntimePolicy.make({
           runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
           interactionMode: input.thread.interactionMode,
@@ -339,6 +354,11 @@ export const layerFromProjectStore: Layer.Layer<
           responseStyle: projectOverrides?.responseStyle ?? settings.responseStyle,
           preferSpecWithCodeBrowser: settings.preferSpecWithCodeBrowser,
           manualWorktreesBlocked,
+          // The boundary is the assistant's own folder even when the thread
+          // carries another checkout, so a bound worktree never widens it.
+          ...(narrow
+            ? { noShell: { writableRoot: coordinatorProject?.workspaceRoot ?? cwd } }
+            : {}),
         });
       }),
     });

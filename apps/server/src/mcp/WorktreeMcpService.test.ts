@@ -105,6 +105,8 @@ interface HarnessOptions {
   /** The project has no folder attached. */
   readonly projectFolderless?: boolean;
   readonly projectReadFails?: boolean;
+  /** The project keeps its conversations narrow (1687 AC-05). */
+  readonly narrowProject?: boolean;
   readonly existingBranchWorktreePath?: string | null;
   readonly pathSemantics?: "win32" | "posix";
   readonly createWorktreeFails?: boolean;
@@ -200,7 +202,17 @@ const makeHarness = (options: HarnessOptions = {}) => {
       : Effect.succeed(
           id === projectId && options.projectMissing !== true
             ? Option.some(
-                options.projectFolderless === true ? { ...project, workspaceRoot: null } : project,
+                options.projectFolderless === true
+                  ? { ...project, workspaceRoot: null }
+                  : options.narrowProject === true
+                    ? {
+                        ...project,
+                        workspaceSettings: {
+                          kind: "personal",
+                          narrowConversations: true,
+                        } as never,
+                      }
+                    : project,
               )
             : Option.none(),
         ),
@@ -682,6 +694,23 @@ describe("studio_worktree_handoff", () => {
       });
       expect(harness.localStatus).not.toHaveBeenCalled();
       expect(harness.createWorktree).not.toHaveBeenCalled();
+      expect(harness.dispatch).not.toHaveBeenCalled();
+    });
+  });
+
+  // A handoff would run setup scripts and rebind the thread's folder, both
+  // held closed while the project keeps conversations narrow (1687 AC-05).
+  it.effect("refuses a handoff while the project keeps conversations narrow", () => {
+    const harness = makeHarness({ narrowProject: true });
+    return Effect.gen(function* () {
+      const exit = yield* Effect.exit(runHandoff(harness, { branch: "feature/narrow" }));
+      expectTypedFailure(exit, {
+        _tag: "WorktreeMcpFailure",
+        code: "capability_denied",
+        message: expect.stringContaining("without a shell"),
+      });
+      expect(harness.createWorktree).not.toHaveBeenCalled();
+      expect(harness.runForThread).not.toHaveBeenCalled();
       expect(harness.dispatch).not.toHaveBeenCalled();
     });
   });
@@ -1174,6 +1203,23 @@ describe("studio_worktree_add_repository", () => {
         message: expect.stringContaining("Use worktrees is off"),
       });
       expect(harness.createWorktree).not.toHaveBeenCalled();
+    });
+  });
+
+  it.effect("refuses a checkout while the project keeps conversations narrow", () => {
+    const harness = makeHarness({
+      narrowProject: true,
+      thread: { branch: "feature/set", worktreePath: "/worktrees/project/set" },
+    });
+    return Effect.gen(function* () {
+      const exit = yield* Effect.exit(runAddRepository(harness, "repositories/acme/api"));
+      expectTypedFailure(exit, {
+        _tag: "WorktreeMcpFailure",
+        code: "capability_denied",
+        message: expect.stringContaining("without a shell"),
+      });
+      expect(harness.createWorktree).not.toHaveBeenCalled();
+      expect(harness.runForThread).not.toHaveBeenCalled();
     });
   });
 

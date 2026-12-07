@@ -213,6 +213,13 @@ export const PROJECT_SETTINGS_SEARCH_ROWS: readonly ProjectSettingsSearchRow[] =
     searchTerms: ["search mode index library rebuild rag"],
   },
   {
+    id: "project-narrow-conversations",
+    title: "Narrow conversations",
+    tab: "environment",
+    anchors: ["Narrow conversations"],
+    searchTerms: ["percy no shell narrow mode writes folder personal assistant safety"],
+  },
+  {
     id: "project-additional-folders",
     title: "Other folders agents can use",
     tab: "environment",

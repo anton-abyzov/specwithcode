@@ -103,6 +103,16 @@ export const DEFAULT_PROJECT_ENVIRONMENT: ProjectEnvironmentSettings = {
 export function providerEnforcesProjectFolders(driver: string | undefined): boolean {
   return driver === "codex" || driver === "claudeAgent" || driver === "muse";
 }
+/**
+ * Providers whose native runtime can verifiably run a personal assistant
+ * conversation with no shell tool and writes kept inside one folder, in every
+ * permission mode (1687 AC-05). Claude only: its SDK takes `disallowedTools`
+ * and a `PreToolUse` hook that hold under `bypassPermissions` too. On any
+ * other provider a Percy conversation is never counted as narrow.
+ */
+export function providerEnforcesNoShell(driver: string | undefined): boolean {
+  return driver === "claudeAgent";
+}
 /** ACP folder context preserves existing unrestricted access; it never broadens permissions. */
 export function fullAccessAcpProjectFolders(policy: {
   readonly runtimeMode: string;

@@ -185,8 +185,9 @@ const make = Effect.gen(function* () {
       runtimePolicy: { runtimeMode: source.runtimeMode, interactionMode: source.interactionMode },
     };
     // Only accounts this project can run on are candidates, as in the pick below.
+    // A reviewer is a delegate worker: the narrow mode does not thin its chain.
     const usable = new Set<string>(
-      projectCompatibleProviders({ ...runs, providers: cachedProviders }).map(
+      projectCompatibleProviders({ ...runs, worker: true, providers: cachedProviders }).map(
         (provider) => provider.instanceId,
       ),
     );
@@ -205,7 +206,7 @@ const make = Effect.gen(function* () {
     });
     // Read after the refresh: a reading newer than the clock counts as unknown.
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-    const providers = projectCompatibleProviders({ ...runs, providers: allProviders });
+    const providers = projectCompatibleProviders({ ...runs, worker: true, providers: allProviders });
     const authorFamily = selectionFamily(allProviders, author);
     // A picked reviewer of the author's family is refused outright, so the
     // chain never quietly moves the review to some other model.

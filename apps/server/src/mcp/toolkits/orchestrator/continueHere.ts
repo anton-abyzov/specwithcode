@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 
 import * as HandoffMode from "../../../handoff/HandoffMode.ts";
 import { isLeaseStale } from "../../../handoff/handoffState.ts";
+import { refuseNarrowConversationProviderPick } from "../../../project/assistantAccess.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { loadCaller, unavailable } from "../../threadAccess.ts";
 import { workGrantOf } from "../../workGrantAccess.ts";
@@ -95,6 +96,12 @@ export const continueHere = (input: OrchestratorMcpThreadContinueHereInput) =>
   Effect.gen(function* () {
     const { context, caller } = yield* callerProject("studio_thread_continue_here");
     yield* assertMayMigrate(context, caller);
+    // Continuing with a modelSelection is a provider pick like any launch's
+    // (1687 AC-05); omitted, the thread keeps the checkpoint's own model.
+    yield* refuseNarrowConversationProviderPick(
+      caller.projectId,
+      input.modelSelection !== undefined,
+    );
     // The continued thread would be this machine's own work, outside the
     // grant's projects, sign-ins and revocation, so another machine's work
     // leaves continuing handoffs to this machine's own coordinator.
