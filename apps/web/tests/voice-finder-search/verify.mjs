@@ -178,6 +178,39 @@ try {
     await context.close();
   }
 
+  // 7. Real ImplementFrameDialog: a spoken date alone lists the threads active then (T-12).
+  {
+    const { page, context } = await open("mode=darwin&say=" + encodeURIComponent("Last week."));
+    await page.getByRole("button", { name: "Implement frame" }).click();
+    const dialog = page.getByTestId("implement-frame-dialog");
+    await dialog.getByRole("button", { name: "Search threads by voice" }).click();
+    await dialog.getByRole("status").filter({ hasText: "Listening" }).waitFor();
+    await page.evaluate(() => window.speak());
+    await page.waitForFunction(() =>
+      document.querySelector('[aria-label="Find a thread"]')?.value.includes("Last week"),
+    );
+    const titles = await dialog
+      .getByRole("radio")
+      .evaluateAll((nodes) => nodes.map((node) => node.textContent));
+    const has = (title) => titles.some((text) => text.includes(title));
+    assert.ok(has("Fix iPhone notification badge"), "in window");
+    assert.ok(!has("iPhone notification design"), "September stays out");
+    assert.ok(!has("Release notes"), "November 1 stays out");
+    await page.screenshot({ path: `${out}/real-implement-frame-date.png` });
+    // Typed: an exact title still wins over the date.
+    await dialog.getByRole("button", { name: "Stop dictating" }).click();
+    await dialog.getByLabel("Find a thread").fill("pricing");
+    const typed = await dialog
+      .getByRole("radio")
+      .evaluateAll((nodes) => nodes.map((node) => node.textContent));
+    assert.ok(typed.some((text) => text.includes("Pricing page")));
+    assert.ok(!typed.some((text) => text.includes("Fix iPhone")));
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await page.waitForFunction(() => document.body.dataset.microphone === "closed");
+    checks.push({ finder: "real-implement-frame-date", spoken: "Last week.", titles, typed });
+    await context.close();
+  }
+
   // 3. No desktop speech bridge: no microphone buttons, typed search unchanged.
   {
     const { page, context } = await open("mode=browser");

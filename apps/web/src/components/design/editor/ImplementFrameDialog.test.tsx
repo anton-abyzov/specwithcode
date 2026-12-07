@@ -4,6 +4,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+const shells = vi.hoisted(() => ({ list: [] as unknown[] }));
+vi.mock("~/state/entities", () => ({ useThreadShells: () => shells.list }));
+
 import { ImplementFrameDialog } from "./ImplementFrameDialog";
 
 let container: HTMLDivElement;
@@ -74,5 +77,66 @@ describe("ImplementFrameDialog", () => {
     act(() => option("Build the booking page")?.click());
     expect(button("Send frame")).toBeDefined();
     expect(button("Create thread")).toBeUndefined();
+  });
+});
+
+describe("ImplementFrameDialog thread finder dates (T-12)", () => {
+  const daysAgo = (days: number) => {
+    const at = new Date();
+    at.setDate(at.getDate() - days);
+    at.setHours(12, 0, 0, 0);
+    return at.toISOString();
+  };
+  const titles = [
+    "Release checklist",
+    "Pricing page",
+    "Hero layout",
+    "Footer links",
+    "Docs cleanup",
+    "Login copy",
+    "Yesterday notes",
+  ];
+  const threads = titles.map((title, index) => ({
+    binding: { environmentId: "env-a" as EnvironmentId, threadId: `t-${index}` as ThreadId },
+    title,
+  }));
+  const find = (value: string) => {
+    const input = document.body.querySelector<HTMLInputElement>(
+      'input[aria-label="Find a thread"]',
+    )!;
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      setter.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    return [...document.body.querySelectorAll('[role="radio"]')]
+      .map((option) => option.textContent ?? "")
+      .filter((text) => text.endsWith("Existing thread"))
+      .map((text) => text.replace("Existing thread", ""));
+  };
+
+  it("finds the threads active on a spoken or typed date, exact titles first", () => {
+    shells.list = threads.map((thread, index) => ({
+      environmentId: "env-a",
+      id: thread.binding.threadId,
+      createdAt: daysAgo(index === 0 ? 1 : 30 + index),
+      updatedAt: daysAgo(index === 0 ? 1 : 30 + index),
+      latestUserMessageAt: null,
+    }));
+    act(() =>
+      root.render(
+        <ImplementFrameDialog
+          open
+          onOpenChange={() => undefined}
+          frameName="Hero"
+          threads={threads}
+          canStartNew
+          onSend={async () => undefined}
+        />,
+      ),
+    );
+    expect(find("yesterday")).toEqual(["Yesterday notes"]);
+    expect(find("Last week.")).toEqual(["Release checklist"]);
+    expect(find("the thread where we")).toEqual([]);
   });
 });

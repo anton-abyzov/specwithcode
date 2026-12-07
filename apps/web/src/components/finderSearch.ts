@@ -277,6 +277,14 @@ export function filterByFinderQuery<T>(
     readonly name?: (item: T) => string;
     readonly kind: "thread" | "project";
     readonly contentMatch?: (item: T) => boolean;
+    /**
+     * The item's activity times (ISO): created, last update, last message.
+     * With them a date clue works: a date alone ("yesterday") lists the
+     * items active then, and with other words in-window items come first.
+     */
+    readonly activity?: (item: T) => ReadonlyArray<string | null | undefined>;
+    /** Defaults to the current time; tests pass a frozen one. */
+    readonly now?: Date;
   },
 ): T[] {
   const needle = query.trim().toLocaleLowerCase();
@@ -284,21 +292,44 @@ export function filterByFinderQuery<T>(
   // One typed word (a name, a folder) stays the exact search it always was;
   // meaning starts with phrases, which is what dictation produces.
   const terms = /\s/.test(needle) ? meaningfulSearchTerms(query.trim()) : [];
+  const window = options.activity
+    ? searchTimeWindow(query.trim(), options.now ?? new Date())
+    : null;
+  const inWindow = (item: T) =>
+    window !== null &&
+    options.activity !== undefined &&
+    activeInWindow(options.activity(item), window);
   const nameOf = options.name ?? ((item: T) => options.texts(item)[0] ?? "");
   const exact: T[] = [];
-  const meaning: T[] = [];
+  const named: T[] = [];
   const content: T[] = [];
   for (const item of items) {
     if (options.texts(item).some((text) => text?.toLocaleLowerCase().includes(needle))) {
       exact.push(item);
-    } else if (nameReachedByMeaning(nameOf(item), terms, options.kind)) {
-      meaning.push(item);
+    } else if (
+      nameReachedByMeaning(nameOf(item), terms, options.kind) ||
+      // A date alone: the items active then.
+      (terms.length === 0 && inWindow(item))
+    ) {
+      named.push(item);
     } else if (options.contentMatch?.(item)) {
       content.push(item);
     }
   }
   // A typed query that already finds something keeps its exact result.
-  return exact.length > 0 ? exact : [...meaning, ...content];
+  if (exact.length > 0) return exact;
+  const reached = [...named, ...content];
+  return window === null ? reached : windowFirst(reached, inWindow);
+}
+
+/** Activity times overlap the window: the span from the first to the last time touches it. */
+function activeInWindow(
+  times: ReadonlyArray<string | null | undefined>,
+  window: FinderTimeWindow,
+): boolean {
+  const parsed = times.map(parseMs).filter((value): value is number => value !== null);
+  if (parsed.length === 0) return false;
+  return Math.min(...parsed) <= window.toMs && Math.max(...parsed) >= window.fromMs;
 }
 
 /**

@@ -20,6 +20,7 @@ import {
   useFinderDictation,
 } from "~/components/FinderDictation";
 import { filterByFinderQuery } from "~/components/finderSearch";
+import { useThreadShells } from "~/state/entities";
 import type { DesignCodingThread } from "./backend";
 import type { ImplementTarget as Target } from "./handoff";
 
@@ -61,13 +62,25 @@ export function ImplementFrameDialog({
     open,
     scope: "implement-frame-thread",
   });
+  const shells = useThreadShells(open);
+  const shellByKey = useMemo(
+    () => new Map(shells.map((shell) => [`${shell.environmentId}:${shell.id}`, shell] as const)),
+    [shells],
+  );
   const shown = useMemo(
     () =>
       filterByFinderQuery(threads, query, {
         kind: "thread",
         texts: (thread) => [thread.title],
+        // "yesterday": the project's threads active then, from the shells already loaded.
+        activity: (thread) => {
+          const shell = shellByKey.get(
+            `${thread.binding.environmentId}:${thread.binding.threadId}`,
+          );
+          return shell ? [shell.createdAt, shell.updatedAt, shell.latestUserMessageAt] : [];
+        },
       }).slice(0, 50),
-    [threads, query],
+    [threads, query, shellByKey],
   );
   const send = async () => {
     if (target === null) return;

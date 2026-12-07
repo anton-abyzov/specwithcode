@@ -413,6 +413,14 @@ const CODING_THREADS = [
   thread("t-x3", "Pricing page", "SpecWithCode app", day(11, 3)),
 ].map((entry) => ({ binding: { environmentId: env, threadId: entry.id }, title: entry.title }));
 
+// The shells ImplementFrameDialog reads its threads' activity dates from.
+(window as unknown as { fixtureShells: unknown[] }).fixtureShells = [
+  ...THREADS,
+  thread("t-x1", "Release notes", "specweave-umb", day(11, 1)),
+  thread("t-x2", "Docs cleanup", "specweave-umb", day(11, 2)),
+  thread("t-x3", "Pricing page", "SpecWithCode app", day(11, 3)),
+].map((entry) => ({ ...entry, latestUserMessageAt: null }));
+
 /** The real ImplementFrameDialog (its "Find a thread" finder shows past six threads). */
 function RealImplementFrame() {
   const [open, setOpen] = useState(false);

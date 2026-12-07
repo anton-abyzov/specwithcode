@@ -2736,6 +2736,8 @@ export default function Sidebar() {
           projectMemberKey(member.environmentId, member.id),
         ),
       contentMatches: projectScopeThreadSearch.matches,
+      // "yesterday": projects with a thread active then, before or without a server answer.
+      threads,
       exclude: (item) => item.value === "all" || item.unavailable !== undefined || listed.has(item),
     });
     return [...exact, ...byMeaning];
@@ -2745,6 +2747,7 @@ export default function Sidebar() {
     projectScopeMenuState.query,
     projectGroupByScopeKey,
     projectScopeThreadSearch.matches,
+    threads,
   ]);
   const scopedProjectGroup = useMemo(
     () =>

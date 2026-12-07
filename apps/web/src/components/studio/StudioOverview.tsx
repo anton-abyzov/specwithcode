@@ -454,6 +454,8 @@ export function StudioOverview() {
   const recent = filterByFinderQuery(recentOf(recentTab), query, {
     kind: "thread",
     texts: (s) => [s.thread.title ?? "", s.project?.title ?? ""],
+    // "yesterday", "last week": the chats active then.
+    activity: (s) => [s.thread.createdAt, s.thread.updatedAt, s.thread.latestUserMessageAt],
   });
   const recentShown = recent.slice(0, recentLimit);
   // Machines whose chats this page cannot currently vouch for.

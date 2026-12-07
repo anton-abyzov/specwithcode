@@ -323,3 +323,44 @@ describe("a date alone (T-10)", () => {
     ]);
   });
 });
+
+describe("filterByFinderQuery with activity dates (T-12)", () => {
+  const rows = [
+    { title: "Release checklist", at: at(12, 6) },
+    { title: "Pricing page", at: at(11, 2) },
+    { title: "Fix iPhone notification badge", at: at(12, 2) },
+    { title: "iPhone notification design", at: at(9, 10) },
+  ];
+  const find = (query: string) =>
+    filterByFinderQuery(rows, query, {
+      kind: "thread",
+      texts: (row) => [row.title],
+      activity: (row) => [row.at],
+      now: NOW,
+    }).map((row) => row.title);
+
+  it("lists the rows active on a date alone, typed or dictated", () => {
+    expect(find("yesterday")).toEqual(["Release checklist"]);
+    expect(find("Yesterday.")).toEqual(["Release checklist"]);
+    expect(find("Last week.")).toEqual(["Release checklist", "Fix iPhone notification badge"]);
+  });
+
+  it("puts in-window meaning matches first and keeps exact and filler rules", () => {
+    expect(find("the iphone notifications from last week")).toEqual([
+      "Fix iPhone notification badge",
+      "iPhone notification design",
+    ]);
+    expect(find("pricing")).toEqual(["Pricing page"]);
+    expect(find("the thread where we")).toEqual([]);
+  });
+
+  it("ignores date clues without activity, as before", () => {
+    expect(
+      filterByFinderQuery(rows, "yesterday", {
+        kind: "thread",
+        texts: (row) => [row.title],
+        now: NOW,
+      }),
+    ).toEqual([]);
+  });
+});

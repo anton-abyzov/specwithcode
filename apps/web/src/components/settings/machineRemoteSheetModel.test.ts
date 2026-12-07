@@ -201,6 +201,29 @@ describe("buildRemoteSheetModel", () => {
     ).toEqual(["Fix greeting"]);
   });
 
+  it("lists the projects and threads active on a date alone, typed or dictated (T-12)", () => {
+    const now = new Date(2026, 10, 5, 12);
+    for (const query of ["yesterday", "Yesterday."]) {
+      const model = buildRemoteSheetModel({ checkouts, threads, query, now });
+      const projectNames = model.projects.map((project) => project.name);
+      expect(projectNames, query).toContain("EasyChamp");
+      expect(projectNames, query).not.toContain("specweave");
+      expect(projectNames, query).not.toContain("Old site");
+      const titles = model.threads.map((row) => row.title);
+      expect(titles, query).toContain("EasyChamp coordinator");
+      expect(titles, query).not.toContain("Untitled thread");
+    }
+    // Exact typed matches are unchanged by a date clue elsewhere in the list.
+    expect(
+      buildRemoteSheetModel({ checkouts, threads, query: "greet", now }).threads.map(
+        (row) => row.title,
+      ),
+    ).toEqual(["Fix greeting"]);
+    expect(
+      buildRemoteSheetModel({ checkouts, threads, query: "the thread where we", now }).threads,
+    ).toEqual([]);
+  });
+
   it("is empty without projects or threads", () => {
     expect(buildRemoteSheetModel({ checkouts: [], threads: [] })).toEqual({
       projects: [],

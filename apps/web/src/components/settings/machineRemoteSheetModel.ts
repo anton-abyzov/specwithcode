@@ -180,6 +180,8 @@ export function buildRemoteSheetModel<P, S>(input: {
   checkouts: ReadonlyArray<RemoteSheetCheckout<P, S>>;
   threads: ReadonlyArray<RemoteSheetThread>;
   query?: string;
+  /** For date clues ("yesterday"); defaults to the current time. */
+  now?: Date;
 }): RemoteSheetModel<P, S> {
   const threadsByProject = new Map<string, { count: number; activityAt: string | null }>();
   for (const thread of input.threads) {
@@ -235,6 +237,8 @@ export function buildRemoteSheetModel<P, S>(input: {
   // Typed or spoken: exact matches first as before, then names the query reaches by meaning.
   const projectFinder = {
     kind: "project" as const,
+    activity: (project: RemoteSheetProject<P, S>) => [project.activityAt],
+    ...(input.now ? { now: input.now } : {}),
     texts: (project: RemoteSheetProject<P, S>) => [
       project.name,
       ...project.folders.map((folder) => folder.path),
@@ -247,6 +251,8 @@ export function buildRemoteSheetModel<P, S>(input: {
       filterByFinderQuery(input.threads, query, {
         kind: "thread",
         texts: (thread) => [thread.title.trim() || UNTITLED, projectNames.get(thread.projectId)],
+        activity: (thread) => [thread.activityAt],
+        ...(input.now ? { now: input.now } : {}),
       }),
     ),
     totalRows,

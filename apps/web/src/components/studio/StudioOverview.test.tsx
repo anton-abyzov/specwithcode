@@ -890,6 +890,41 @@ describe("deliberate native session entry", () => {
     expect(container.querySelectorAll(".studio-session-item")).toHaveLength(1);
     expect(container.querySelector(".studio-session-item")?.textContent).toContain("Fix login");
   });
+  it("filters recent chats by a date alone, typed or dictated, keeping exact titles first (T-12)", async () => {
+    const daysAgo = (days: number) => {
+      const at = new Date();
+      at.setDate(at.getDate() - days);
+      at.setHours(12, 0, 0, 0);
+      return at.toISOString();
+    };
+    state.shells = [
+      shell("yday", { title: "Release checklist", createdAt: daysAgo(1), updatedAt: daysAgo(1) }),
+      shell("old", { title: "Pricing page", createdAt: daysAgo(30), updatedAt: daysAgo(30) }),
+      shell("named", { title: "Yesterday notes", createdAt: daysAgo(40), updatedAt: daysAgo(40) }),
+    ];
+    await render();
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const type = async (value: string) => {
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+        setter.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      return [...container.querySelectorAll(".studio-session-item")].map((row) =>
+        row.textContent?.includes("Release checklist")
+          ? "yday"
+          : row.textContent?.includes("Yesterday notes")
+            ? "named"
+            : "other",
+      );
+    };
+    // An exact title match stays the typed result.
+    expect(await type("yesterday")).toEqual(["named"]);
+    // Dictation writes "Last week." with a capital and a full stop: the chats active then.
+    expect(await type("Last week.")).toEqual(["yday"]);
+    expect(await type("the thread where we")).toEqual([]);
+  });
+
   it("groups Needs you by what each chat needs, the most blocking first", async () => {
     state.shells = [
       shell("plan", { hasActionableProposedPlan: true, updatedAt: "2026-10-07T17:59:00Z" }),
