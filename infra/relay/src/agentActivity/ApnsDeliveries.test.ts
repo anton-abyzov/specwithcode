@@ -182,7 +182,7 @@ function layerFor(input: {
           remove: () => Effect.void,
           pruneTerminal: () => Effect.void,
           get: () => Effect.succeed(null),
-          listNotifiedForUser: () =>
+          listLinkedForUser: () =>
             Effect.succeed(
               input.activityStates !== undefined ? [...input.activityStates] : [state],
             ),

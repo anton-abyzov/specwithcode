@@ -8,9 +8,12 @@ import UserNotifications
 public struct DeliveredNotice: Sendable, Equatable {
   public let id: String
   public let thread: ThreadRef?
-  public init(id: String, thread: ThreadRef?) {
+  /// When it was delivered.
+  public let date: Date
+  public init(id: String, thread: ThreadRef?, date: Date) {
     self.id = id
     self.thread = thread
+    self.date = date
   }
 }
 
@@ -47,15 +50,24 @@ public enum DeliveredNotifications {
     if !ids.isEmpty { await center.remove(ids: ids) }
   }
 
+  /// A notification this recent may belong to a request the thread list has
+  /// not shown yet (the push and the stream race), so reconcile leaves it.
+  public nonisolated static let settleTime: TimeInterval = 30
+
   /// Removes the notifications of threads known not to need the person and,
-  /// when `badge` is known, sets the app badge. Notifications of threads
-  /// missing from `notWaiting` (an offline or unloaded machine, a thread not
-  /// listed) stay.
-  public static func reconcile(notWaiting: Set<ThreadRef>, badge: Int?, center: (any NotificationCenterClient)? = nil) async {
+  /// when `badge` is known, sets the app badge. Only notifications delivered
+  /// at least `settleTime` before `judgedAt`, the moment the plan read the
+  /// thread list, are removed. Notifications of threads missing from
+  /// `notWaiting` (an offline or unloaded machine, a thread not listed) stay.
+  /// While a notification that recent exists the badge is left alone too: the
+  /// count may not include its request yet.
+  public static func reconcile(notWaiting: Set<ThreadRef>, badge: Int?, judgedAt: Date, center: (any NotificationCenterClient)? = nil) async {
     guard let center = center ?? Self.center else { return }
-    let ids = ids(for: notWaiting, in: await center.delivered())
+    let delivered = await center.delivered()
+    let settled = delivered.filter { judgedAt.timeIntervalSince($0.date) >= settleTime }
+    let ids = ids(for: notWaiting, in: settled)
     if !ids.isEmpty { await center.remove(ids: ids) }
-    if let badge { await center.setBadge(badge) }
+    if let badge, settled.count == delivered.count { await center.setBadge(badge) }
   }
 }
 
@@ -70,7 +82,7 @@ struct UserNotificationCenterClient: NotificationCenterClient {
               let threadId = info["threadId"] as? String, !threadId.isEmpty else { return nil }
         return ThreadRef(environmentId: environmentId, threadId: threadId)
       }()
-      return DeliveredNotice(id: notification.request.identifier, thread: thread)
+      return DeliveredNotice(id: notification.request.identifier, thread: thread, date: notification.date)
     }
   }
 

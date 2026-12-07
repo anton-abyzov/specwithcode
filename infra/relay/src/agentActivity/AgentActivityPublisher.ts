@@ -106,10 +106,10 @@ export const make = Effect.gen(function* () {
           ],
           { concurrency: 2 },
         );
-        // An alert push carries the badge itself; otherwise a thread that
-        // started or stopped waiting gets a badge-only push.
-        const alerted = deliveries.some((delivery) => delivery?.kind === "push_notification");
-        if (!input.waitingChanged || alerted) return deliveries;
+        // A thread that started or stopped waiting always gets a badge-only
+        // push: a queued alert may still be skipped as stale at delivery, and
+        // the badge must not depend on it.
+        if (!input.waitingChanged) return deliveries;
         return [
           ...deliveries,
           yield* apnsDeliveries.sendBadgeForTarget({

@@ -95,10 +95,10 @@ export class AgentActivityRows extends Context.Service<
       readonly threadId: string;
     }) => Effect.Effect<RelayAgentActivityState | null, AgentActivityRowListPersistenceError>;
     /**
-     * The rows of every machine the user still links with notifications on,
-     * whether or not Live Activities are on: the source of the app badge.
+     * The rows of every machine the user still links, whatever its
+     * notification or Live Activity switches: the source of the app badge.
      */
-    readonly listNotifiedForUser: (input: {
+    readonly listLinkedForUser: (input: {
       readonly userId: string;
     }) => Effect.Effect<
       ReadonlyArray<RelayAgentActivityState>,
@@ -284,7 +284,7 @@ export const make = Effect.gen(function* () {
         );
     }),
 
-    listNotifiedForUser: Effect.fn("relay.agent_activity_rows.list_notified_for_user")(
+    listLinkedForUser: Effect.fn("relay.agent_activity_rows.list_linked_for_user")(
       function* (input) {
         return yield* db
           .select({ stateJson: relayAgentActivityRows.stateJson })
@@ -303,7 +303,6 @@ export const make = Effect.gen(function* () {
             and(
               eq(relayEnvironmentLinks.userId, input.userId),
               isNull(relayEnvironmentLinks.revokedAt),
-              eq(relayEnvironmentLinks.notificationsEnabled, true),
             ),
           )
           .pipe(

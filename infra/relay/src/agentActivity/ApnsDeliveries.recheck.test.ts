@@ -97,7 +97,7 @@ const failingRows = AgentActivityRows.AgentActivityRows.of({
   remove: () => Effect.void,
   pruneTerminal: () => Effect.void,
   get: () => Effect.succeed(null),
-  listNotifiedForUser: () => Effect.succeed([]),
+  listLinkedForUser: () => Effect.succeed([]),
   listForUser: ({ userId }) =>
     Effect.fail(
       new AgentActivityRows.AgentActivityRowListPersistenceError({ userId, cause: "down" }),

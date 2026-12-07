@@ -84,7 +84,7 @@ function makeAgentActivityRows(
     remove: () => Effect.void,
     pruneTerminal: () => Effect.void,
     get: () => Effect.succeed(null),
-    listNotifiedForUser: () => Effect.succeed([]),
+    listLinkedForUser: () => Effect.succeed([]),
     listForUser: () => {
       const activeState: RelayAgentActivityState = {
         environmentId: "env-1" as RelayAgentActivityState["environmentId"],

@@ -77,7 +77,7 @@ function makeAgentActivityRows(
     remove: () => Effect.void,
     pruneTerminal: () => Effect.void,
     get: () => Effect.succeed(null),
-    listNotifiedForUser: () => Effect.succeed([]),
+    listLinkedForUser: () => Effect.succeed([]),
     listForUser: () => Effect.succeed([state]),
     getForUserThread: () => Effect.succeed(state),
     ...overrides,

@@ -69,13 +69,13 @@ public enum AppBootstrap {
 
   /// Clears notifications of threads that no longer need the person and sets
   /// the app badge to the Needs-you count. The app calls it whenever it comes
-  /// to the front and as machines finish loading; it waits out the connecting
-  /// grace first so threads are judged on fresh state, not what was shown
-  /// before the app went to the background.
-  public static func reconcileNotifications(model: AppModel) async {
-    try? await Task.sleep(for: .seconds(4))
+  /// to the front (`activeSince`) and again each time a machine's thread list
+  /// catches up; only machines caught up since `activeSince` are judged.
+  public static func reconcileNotifications(model: AppModel, activeSince: Date) async {
+    // A short pause lets a burst of catch-ups settle into one pass.
+    try? await Task.sleep(for: .seconds(1))
     guard !Task.isCancelled else { return }
-    await NotificationReconcile.run(model)
+    await NotificationReconcile.run(model, since: activeSince)
   }
 
   /// The navigation state that belongs to a model.

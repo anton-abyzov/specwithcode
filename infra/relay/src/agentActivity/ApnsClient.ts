@@ -186,9 +186,11 @@ function makePushNotificationRequest(input: {
   const badge = input.badge ?? null;
   if (input.notification.badgeOnly === true) {
     // Only sets the badge: no alert, no sound, nothing in Notification Center.
+    // Same priority as alerts, so APNs does not hold it behind a later alert
+    // and overwrite a newer count with this one.
     return {
       token: input.token,
-      priority: "5",
+      priority: "10",
       collapseId: null,
       payload: { aps: { badge: badge ?? 0 } },
     };

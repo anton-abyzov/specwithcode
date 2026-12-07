@@ -135,7 +135,7 @@ function harness() {
       remove: () => Effect.void,
       pruneTerminal: () => Effect.void,
       get: () => Effect.succeed(null),
-      listNotifiedForUser: () => Effect.succeed([]),
+      listLinkedForUser: () => Effect.succeed([]),
       listForUser: () =>
         Effect.sync(() =>
           current.linked

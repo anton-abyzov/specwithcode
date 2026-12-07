@@ -120,7 +120,7 @@ const layerFor = (input: {
           listForUser: () => Effect.succeed([]),
           getForUserThread: () => Effect.succeed(null),
           get: () => Effect.succeed(null),
-          listNotifiedForUser: () => input.waitingRows,
+          listLinkedForUser: () => input.waitingRows,
         }),
         Layer.succeed(ApnsDeliveryQueue.ApnsDeliveryQueueSender, {
           send: (job) => Effect.sync(() => void input.queued?.push(job)),
@@ -231,7 +231,7 @@ describe("ApnsDeliveries app badge", () => {
       );
       expect(sent).toHaveLength(1);
       expect(sent[0]!.body).toEqual({ aps: { badge: 0 } });
-      expect(sent[0]!.headers["apns-priority"]).toBe("5");
+      expect(sent[0]!.headers["apns-priority"]).toBe("10");
       expect(sent[0]!.headers["apns-push-type"]).toBe("alert");
       expect(sent[0]!.headers).not.toHaveProperty("apns-collapse-id");
     }).pipe(Effect.provide(layerFor({ sent, waitingRows: Effect.succeed([]) })));

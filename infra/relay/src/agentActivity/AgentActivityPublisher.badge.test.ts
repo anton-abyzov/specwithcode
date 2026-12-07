@@ -82,7 +82,7 @@ function publishWith(input: {
               listForUser: () => Effect.succeed([]),
               getForUserThread: () => Effect.succeed(null),
               get: () => Effect.succeed(input.previous),
-              listNotifiedForUser: () => Effect.succeed([]),
+              listLinkedForUser: () => Effect.succeed([]),
             }),
             Layer.mock(EnvironmentLinks.EnvironmentLinks, {
               listDeliveryUsersForEnvironment: () =>
@@ -135,7 +135,7 @@ describe("AgentActivityPublisher app badge", () => {
     }),
   );
 
-  it.effect("lets the alert carry the badge when a thread starts waiting", () =>
+  it.effect("pushes the badge even when an alert was queued, which may still be skipped", () =>
     Effect.gen(function* () {
       expect(
         yield* publishWith({
@@ -143,7 +143,7 @@ describe("AgentActivityPublisher app badge", () => {
           next: state("waiting_for_input"),
           alerted: true,
         }),
-      ).toEqual([]);
+      ).toEqual(["thread"]);
     }),
   );
 

@@ -890,7 +890,7 @@ export const make = Effect.gen(function* () {
   // rather than zero it, and a badge-only push is skipped.
   const currentWaitingCount = Effect.fnUntraced(function* (userId: string) {
     const now = yield* DateTime.now;
-    return yield* activityRows.listNotifiedForUser({ userId }).pipe(
+    return yield* activityRows.listLinkedForUser({ userId }).pipe(
       Effect.map((states): number | null => waitingCount(states, now.epochMilliseconds)),
       Effect.catchCause((cause) =>
         Effect.logWarning("waiting-count read failed; push goes without a badge", {
