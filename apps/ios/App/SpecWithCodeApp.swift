@@ -33,7 +33,7 @@ struct SpecWithCodeApp: App {
     WindowGroup {
       RootView(model: model)
         .onOpenURL { AppBootstrap.handle(url: $0, model: model) }
-        .task(id: NotificationReconcileKey(active: scenePhase == .active, loading: model.isLoading, unloaded: model.unloadedShells, caughtUp: model.machines.map(\.caughtUpAt))) {
+        .task(id: NotificationReconcileKey(active: scenePhase == .active, since: backSince, loading: model.isLoading, unloaded: model.unloadedShells, caughtUp: model.machines.map(\.caughtUpAt))) {
           if scenePhase == .active, !model.isLoading { await AppBootstrap.reconcileNotifications(model: model, since: backSince) }
         }
     }
@@ -52,6 +52,9 @@ struct SpecWithCodeApp: App {
 /// a machine's thread list catches up.
 private struct NotificationReconcileKey: Equatable {
   let active: Bool
+  /// Restarts the pass when the trust boundary moves, so it never judges with
+  /// the boundary from before the latest return.
+  let since: Date
   let loading: Bool
   let unloaded: Set<String>
   let caughtUp: [Date?]
