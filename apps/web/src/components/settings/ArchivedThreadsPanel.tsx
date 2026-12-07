@@ -3,7 +3,7 @@ import { useTx } from "../../i18n";
 import { Spinner } from "~/components/ui/spinner";
 import { ArchiveIcon, ArchiveX } from "lucide-react";
 import { useCallback, useMemo } from "react";
-import { type ScopedThreadRef } from "@specweave-studio/contracts";
+import { type ScopedThreadRef, projectDisplayTitle } from "@specweave-studio/contracts";
 import { scopeThreadRef } from "@specweave-studio/client-runtime/environment";
 import { presentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import { isScratchProject } from "@specweave-studio/client-runtime/state/projects";
@@ -178,7 +178,7 @@ export function ArchivedThreadsPanel() {
           <SettingsSection
             key={`${project.environmentId}:${project.id}`}
             id={index === 0 ? searchableSetting("archive").id : undefined}
-            title={chats ? "Chats" : project.title}
+            title={chats ? "Chats" : projectDisplayTitle(project, project.title)}
             literal
             icon={<ProjectFavicon project={project} />}
           >

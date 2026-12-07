@@ -961,6 +961,22 @@ import SWCWire
     #expect(row.aideOfflineLines.isEmpty)
   }
 
+  @Test func legacyPersonalTitlesUseTheCurrentDefaultName() throws {
+    var machines = try fleet(runner: studio)
+    machines[0].snapshot?.projects[0].workspaceSettings?.logicalProject?.title = "Percy"
+    let row = try #require(ShellSummaries.build(machines).aide)
+    #expect(row.title == "Persi")
+    #expect(row.aideRowTitle == "Persi")
+
+    var personal = try assistant(desktop)
+    personal.title = "Percy"
+    #expect(personal.displayTitle == "Persi")
+    personal.title = "Percy Notes"
+    #expect(personal.displayTitle == "Percy Notes")
+    let code = try TestData.project(id: "code", title: "Percy", root: "/code")
+    #expect(code.displayTitle == "Percy")
+  }
+
   @Test func theLinkedRowSumsItsSeatsCounts() throws {
     var machines = try fleet(runner: studio)
     machines[0].snapshot?.threads[0].status = .running

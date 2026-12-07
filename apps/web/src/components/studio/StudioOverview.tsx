@@ -13,7 +13,7 @@ import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAss
 import { useAideEnabled } from "../../hooks/useSettings";
 import { threadsVisibleWithAide, visibleWithAide } from "../../studio/personalAssistant";
 import { useNowMinute } from "../../hooks/useNowMinute";
-import { PERSONAL_ASSISTANT_LABEL } from "@specweave-studio/contracts";
+import { PERSONAL_ASSISTANT_LABEL, projectDisplayTitle } from "@specweave-studio/contracts";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { assistantGroupsOf, assistantMembersOf, sortAssistantGroups } from "./assistantEntries";
 import { isExtraAssistant } from "../../studio/personalAssistant";
@@ -439,7 +439,9 @@ export function StudioOverview() {
     (s) =>
       !query ||
       (s.thread.title ?? "").toLowerCase().includes(query) ||
-      (s.project?.title ?? "").toLowerCase().includes(query),
+      (s.project !== null &&
+        (s.project.title.toLowerCase().includes(query) ||
+          projectDisplayTitle(s.project, s.project.title).toLowerCase().includes(query))),
   );
   const recentShown = recent.slice(0, recentLimit);
   // Machines whose chats this page cannot currently vouch for.
@@ -1397,7 +1399,9 @@ function ProjectChoice({
   return (
     <span className="studio-project-choice">
       <ProjectFavicon project={project} className="studio-project-choice-icon" />
-      <span className="studio-project-choice-title">{project.title}</span>
+      <span className="studio-project-choice-title">
+        {projectDisplayTitle(project, project.title)}
+      </span>
       <Hinted className="studio-project-choice-host" hint={hint}>
         {host}
       </Hinted>

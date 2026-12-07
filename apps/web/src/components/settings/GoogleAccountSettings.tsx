@@ -15,6 +15,7 @@ import {
   GOOGLE_CLIENT_SECRET_PATTERN,
   GOOGLE_READ_SERVICES,
   GOOGLE_SERVICES,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import {
   isAtomCommandInterrupted,
@@ -468,6 +469,7 @@ export function GoogleAccountSettingsPanel() {
 
   const renderProjectRow = (project: (typeof projects)[number], assistant = false) => {
     if (status === null) return null;
+    const title = projectDisplayTitle(project, project.title);
     const enabled = scopedProjects.find((entry) => entry.projectId === project.id)?.services ?? [];
     const effective = describeEffectiveAccess(scopedServices, enabled, accountScopeSet);
     const isDefault = selected !== null && defaultAccountOf(project.id) === selected.id;
@@ -486,7 +488,7 @@ export function GoogleAccountSettingsPanel() {
         className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-4"
       >
         <span className="flex min-w-0 flex-col gap-0.5">
-          <span className="truncate font-medium text-sm">{project.title}</span>
+          <span className="truncate font-medium text-sm">{title}</span>
           <span className="text-muted-foreground text-xs" data-effective-access>
             {tx(effective.text)}
           </span>
@@ -519,7 +521,7 @@ export function GoogleAccountSettingsPanel() {
                       disabled={!canWrite || busy || !isGranted}
                       aria-label={tx("{service} for {title}", {
                         service: tx(capability.label),
-                        title: project.title,
+                        title,
                       })}
                       onCheckedChange={(on) => toggleService(project.id, service, on)}
                     />
@@ -561,7 +563,7 @@ export function GoogleAccountSettingsPanel() {
                   disabled={!canWrite || busy}
                   aria-label={tx("Make {account} the default for {title}", {
                     account: selected === null ? tx("this account") : accountTitle(selected),
-                    title: project.title,
+                    title,
                   })}
                   onClick={() => makeDefault(project.id)}
                 >

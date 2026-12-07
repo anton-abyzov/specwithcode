@@ -1000,7 +1000,7 @@ describe("projects and chats sidebar", () => {
     const seat = (environmentId: string, id: string, linked: boolean) => ({
       environmentId,
       id,
-      title: "Persi",
+      title: linked ? "Persi" : "Percy",
       workspaceSettings: { kind: "personal", ...(linked ? { logicalProject: link } : {}) },
     });
     state.groups = [

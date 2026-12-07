@@ -10,7 +10,9 @@
  * acts as this machine's owner and opens no database.
  */
 import {
+  DEFAULT_PERSONAL_ASSISTANT_NAME,
   EnvironmentId,
+  personalAssistantDisplayName,
   type PersonalLinkSetSharedInput,
   type PersonalShareMachine,
   type PersonalShareMachineState,
@@ -173,7 +175,7 @@ export function formatPercyStatus(
       : `Link: ...${status.linkId.slice(-8)}, the same on every machine of your SpecWithCode Connect account.`,
     status.projectId === null
       ? "This machine has no personal assistant yet; turning Persi on makes one."
-      : `Assistant here: ${status.assistantName ?? "Persi"}, ${
+      : `Assistant here: ${personalAssistantDisplayName(status.assistantName ?? DEFAULT_PERSONAL_ASSISTANT_NAME)}, ${
           status.linked
             ? `linked with ${status.members.length - 1} other ${status.members.length === 2 ? "machine" : "machines"}`
             : "not linked yet"

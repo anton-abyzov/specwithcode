@@ -1,3 +1,4 @@
+import { projectDisplayTitle } from "@specweave-studio/contracts";
 import { isExtraAssistant } from "../../studio/personalAssistant";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 
@@ -154,7 +155,7 @@ export function assistantRowLabel(
   const member = personal[0]!;
   const machine = machineLabel(member.environmentId);
   if (!machine) return undefined;
-  return { text: "{name} on {machine}", values: { name: member.title, machine } };
+  return { text: "{name} on {machine}", values: { name: projectDisplayTitle(member), machine } };
 }
 
 /**
