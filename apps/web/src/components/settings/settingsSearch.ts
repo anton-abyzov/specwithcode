@@ -589,6 +589,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     notOnWindows: true,
   },
   {
+    id: "live-voice-key",
+    title: "Live voice with OpenAI",
+    to: "/settings/percy",
+    searchTerms: ["Persi GPT-Live realtime speech OpenAI API key BYOK budget monthly spend limit"],
+    desktopOnly: true,
+  },
+  {
     id: "dictation-language",
     title: "Dictation language",
     to: "/settings/percy",
