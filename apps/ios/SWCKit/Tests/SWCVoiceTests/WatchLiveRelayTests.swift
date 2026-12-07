@@ -12,9 +12,12 @@ import SWCWire
   var sent: [LiveUplink] = []
   var request: LiveSessionRequest?
   var openError: Error?
+  /// Runs while the Mac is still opening the session.
+  var whileOpening: (@MainActor () async -> Void)?
   var onMessage: (@MainActor (LiveDownlink) -> Void)?
   init(login: String) { self.login = login }
   func open(_ request: LiveSessionRequest, onMessage: @escaping @MainActor (LiveDownlink) -> Void) async throws -> LiveSessionInfo {
+    await whileOpening?()
     if let openError { throw openError }
     self.request = request
     #expect(request.surface == .watch)
@@ -38,6 +41,7 @@ import SWCWire
     var opened: [FakeLiveChannel] = []
     var released: [LiveUnavailable?] = []
     var openError: Error?
+    var whileOpening: (@MainActor () async -> Void)?
     var readyCalls = 0
     /// Holds the locked route like a cold wake still loading Persi's machine.
     var holdReady = false
@@ -64,6 +68,7 @@ import SWCWire
       makeChannel: { rpc in
         let channel = FakeLiveChannel(login: rpc === world.voice ? "voice" : "full")
         channel.openError = world.openError
+        channel.whileOpening = world.whileOpening
         world.opened.append(channel)
         return channel
       }
@@ -253,5 +258,45 @@ import SWCWire
     #expect(world.opened[0].sent == [.close], "Nothing more goes over the voice login")
     #expect(world.released.count == 1)
     #expect(!relay.isActive)
+  }
+
+  // 1702 T-15: suspension while the Mac opens the session, and the Mac's
+  // locked-phone switch going off mid-session.
+
+  @Test func iOSSuspendingWhileTheMacOpensTheSessionSaysPaused() async {
+    let (relay, world) = make()
+    world.locked = true
+    world.whileOpening = { relay.suspend() }
+    let id = UUID()
+    #expect(failed(await relay.handle(.start(id, locale: "en_US"))) == .phoneSuspended)
+    #expect(world.opened[0].sent.last == .close)
+    #expect(failed(await relay.handle(.exchange(id, []))) == .unreachable, "Said once")
+    #expect(!relay.isActive)
+  }
+
+  @Test func theMacSwitchingLockedVoiceOffMidSessionIsNotCalledAMissingKey() async {
+    let (relay, world) = make()
+    world.locked = true
+    let id = UUID()
+    _ = await relay.handle(.start(id, locale: "en_US"))
+    world.opened[0].onMessage?(.ended(reason: "notSetUp"))
+    let answer = await relay.handle(.exchange(id, []))
+    if case let .messages(batch) = answer { #expect(batch == [.ended(reason: "lockedOff")]) } else { Issue.record("expected messages") }
+    #expect(world.released == [.lockedOff])
+  }
+
+  @Test func aMissingKeyKeepsItsOwnMessage() async {
+    // Refused at the start while locked: a real missing key.
+    let (relay, world) = make()
+    world.locked = true
+    world.openError = LiveUnavailable.notSetUp
+    #expect(failed(await relay.handle(.start(UUID(), locale: "en_US"))) == .notSetUp)
+    // Unlocked, a mid-session notSetUp passes through unchanged.
+    let (unlocked, other) = make()
+    let id = UUID()
+    _ = await unlocked.handle(.start(id, locale: "en_US"))
+    other.opened[0].onMessage?(.ended(reason: "notSetUp"))
+    let answer = await unlocked.handle(.exchange(id, []))
+    if case let .messages(batch) = answer { #expect(batch == [.ended(reason: "notSetUp")]) } else { Issue.record("expected messages") }
   }
 }

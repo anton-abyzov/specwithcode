@@ -79,10 +79,7 @@ public final class WatchLiveRelay {
         // Getting the route makes no call, so an abandoned start holds nothing.
         let voice = await routes.lockedReady()
         // Ended or suspended while waiting: nothing opens.
-        guard starting == id else {
-          if suspended == id { suspended = nil; return .failed(.phoneSuspended) }
-          return .failed(.unreachable)
-        }
+        guard starting == id else { return .failed(takeSuspended(id) ? .phoneSuspended : .unreachable) }
         // Turned off while waiting: the stale route is not used.
         guard routes.lockedEnabled() else { return .failed(.lockedDisabled) }
         guard let voice else { return .failed(.needsUnlock) }
@@ -104,7 +101,7 @@ public final class WatchLiveRelay {
           guard self?.active == id else { return }
           self?.receive(event)
         }
-        guard active == id else { relay.send(.close); return .failed(.unreachable) }
+        guard active == id else { relay.send(.close); return .failed(takeSuspended(id) ? .phoneSuspended : .unreachable) }
         armExpiry(.seconds(8))
         return .started(info)
       } catch {
@@ -113,7 +110,7 @@ public final class WatchLiveRelay {
           lockedProblem = problem
           end()
         }
-        return .failed(problem)
+        return .failed(takeSuspended(id) ? .phoneSuspended : problem)
       }
     case let .exchange(id, messages):
       // iOS ended background time under this session: say so, so the watch
@@ -165,7 +162,22 @@ public final class WatchLiveRelay {
     suspended = id
   }
 
+  /// Whether iOS suspended `id`'s session; said once, then forgotten.
+  private func takeSuspended(_ id: UUID) -> Bool {
+    guard suspended == id else { return false }
+    suspended = nil
+    return true
+  }
+
   private func receive(_ event: LiveDownlink) {
+    var event = event
+    // The Mac ends a session it no longer allows on the locked phone with
+    // `notSetUp`, as it does for the iPhone (`VoiceTalk`); on a locked
+    // session that means switched off there, not a missing key. A missing
+    // key is refused at the start, which keeps its own message (1702 T-15).
+    if activeIsLocked, case let .ended(reason) = event, LiveUnavailable.ended(reason) == .notSetUp {
+      event = .ended(reason: "lockedOff")
+    }
     if case .audio = event, ContinuousClock.now < quietUntil { return }
     if pending.count >= 32 {
       if let index = pending.firstIndex(where: { if case .audio = $0 { true } else { false } }) {
