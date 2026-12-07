@@ -911,9 +911,13 @@ export const layer = HttpApiBuilder.group(
               args.payload.sessionId,
             );
             // A Connect phone is also removed from the account, or it would mint
-            // itself a new session through the relay. Never fails the revoke.
+            // itself a new session through the relay. Never fails the revoke: the
+            // owner hears how far it reached, and a removal the relay missed is
+            // kept on this machine and retried (1690).
             if (connectProofKeyThumbprint !== null && Option.isSome(phoneRevocation)) {
-              yield* phoneRevocation.value.removeAtRelay(connectProofKeyThumbprint);
+              const accountWide =
+                yield* phoneRevocation.value.removeAtRelay(connectProofKeyThumbprint);
+              return { revoked, accountWide };
             }
             return { revoked };
           },

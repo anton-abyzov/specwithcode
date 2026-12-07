@@ -24,7 +24,11 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { mintPairingOf } from "../cloud/voiceMint.ts";
 import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
+import * as DpopReplayStore from "./DpopReplayStore.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
+import * as EnvironmentAuthPolicy from "./EnvironmentAuthPolicy.ts";
+import * as PairingGrantStore from "./PairingGrantStore.ts";
+import * as SessionStore from "./SessionStore.ts";
 import { dpopSessionTtl, DPOP_SESSION_TTL, VOICE_SESSION_TTL } from "./EnvironmentAuthPolicy.ts";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
@@ -60,6 +64,32 @@ const layerEnvironmentAuth = EnvironmentAuth.layer.pipe(
   Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "studio-voice-lifetime-test-" })),
 );
 const metadata = { deviceType: "mobile" as const, os: "iOS", browser: "App" };
+
+/** The same auth, on a device list whose writes fail (a full or unreadable disk). */
+const layerTrustWriteFails = Layer.effect(
+  EnvironmentAuth.EnvironmentAuth,
+  EnvironmentAuth.make,
+).pipe(
+  Layer.provideMerge(
+    Layer.effect(
+      ConnectDeviceTrust.ConnectDeviceTrust,
+      Effect.map(ConnectDeviceTrust.ConnectDeviceTrust, (trust) => ({
+        ...trust,
+        remove: () => Effect.fail(new ConnectDeviceTrust.DeviceTrustError({ reason: "storage" })),
+      })),
+    ).pipe(Layer.provide(ConnectDeviceTrust.layer)),
+  ),
+  Layer.provideMerge(DpopReplayStore.layer),
+  Layer.provideMerge(PairingGrantStore.layer),
+  Layer.provideMerge(SessionStore.layer),
+  Layer.provideMerge(EnvironmentAuthPolicy.layer),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(ServerEnvironment.layerIdentity),
+  Layer.provide(
+    ServerConfig.layerTest(process.cwd(), { prefix: "studio-voice-revoke-fail-test-" }),
+  ),
+);
 
 /** The relay mint's pairing link for this phone's key, redeemed with DPoP. */
 const redeem = (proofScopes: ReadonlyArray<string>, proofKeyThumbprint = PHONE_KEY) =>
@@ -276,6 +306,37 @@ it.layer(NodeServices.layer)("redeemed phone sessions", (it) => {
         (yield* auth.listSessions()).filter((session) => session.subject === "cloud-connect"),
       ).toHaveLength(0);
     }).pipe(Effect.provide(layerEnvironmentAuth)),
+  );
+
+  it.effect("a revoke whose approval write fails changes nothing, so a retry is safe", () =>
+    Effect.gen(function* () {
+      const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      const phone = yield* auth.issueSession({
+        subject: "cloud-connect",
+        scopes: ["voice:converse"],
+        proofKeyThumbprint: PHONE_KEY,
+      });
+      const pending = yield* auth.createPairingLink({
+        ...mintPairingOf(["voice:converse"]),
+        subject: "cloud-connect",
+        ttl: Duration.minutes(2),
+        proofKeyThumbprint: PHONE_KEY,
+      });
+      const owner = yield* auth.issueSession({
+        subject: "voice-revoke-owner",
+        scopes: AuthStandardClientScopes,
+      });
+
+      const failed = yield* auth
+        .revokeClientSession(owner.sessionId, phone.sessionId)
+        .pipe(Effect.flip);
+      expect(failed._tag).toBe("ServerAuthSessionRevocationError");
+      // The phone's session and its unspent code are both still there to revoke again.
+      expect(
+        (yield* auth.listSessions()).filter((session) => session.subject === "cloud-connect"),
+      ).toHaveLength(1);
+      expect((yield* auth.listPairingLinks()).map((link) => link.id)).toContain(pending.id);
+    }).pipe(Effect.provide(layerTrustWriteFails)),
   );
 
   it.effect("lists voice sessions and pairings in a shape old clients still decode", () =>

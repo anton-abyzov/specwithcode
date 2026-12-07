@@ -711,7 +711,15 @@ export const AuthPairingLinkRevokeResult = Schema.Struct({
 export type AuthPairingLinkRevokeResult = typeof AuthPairingLinkRevokeResult.Type;
 
 export const AuthClientSessionRevokeResult = Schema.Struct({
+  /** Revoked on this machine. Kept under this name for older clients. */
   revoked: Schema.Boolean,
+  /**
+   * For a SpecWithCode Connect phone (1690): `removed` from the account, so
+   * every other machine ends its access too; `pending`, kept on this machine
+   * and retried until the account records it; `none`, nothing to remove
+   * account-wide (not a phone, or this machine is not linked).
+   */
+  accountWide: Schema.optionalKey(Schema.Literals(["removed", "pending", "none"])),
 });
 export type AuthClientSessionRevokeResult = typeof AuthClientSessionRevokeResult.Type;
 

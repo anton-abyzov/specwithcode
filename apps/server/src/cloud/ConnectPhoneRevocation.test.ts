@@ -79,7 +79,7 @@ interface Harness {
 }
 
 const makeHarness = (input: Harness = {}) => {
-  const { store } = makeMemorySecretStore(input.secrets ?? linkedSecrets);
+  const { store, values } = makeMemorySecretStore(input.secrets ?? linkedSecrets);
   const revokedKeys: Array<ReadonlyArray<string>> = [];
   const requests: Array<HttpClientRequest.HttpClientRequest> = [];
   const layer = ConnectPhoneRevocation.layer.pipe(
@@ -111,7 +111,7 @@ const makeHarness = (input: Harness = {}) => {
       ),
     ),
   );
-  return { layer, revokedKeys, requests };
+  return { layer, revokedKeys, requests, values };
 };
 
 // Proofs are dated by the Effect clock, which the service checks them against.
@@ -296,7 +296,7 @@ describe("ConnectPhoneRevocation relay calls", () => {
     const harness = makeHarness({ respond: () => Response.json({ removed: true }) });
     return Effect.gen(function* () {
       const revocation = yield* ConnectPhoneRevocation.ConnectPhoneRevocation;
-      expect(yield* revocation.removeAtRelay("phone-key-1")).toBe(true);
+      expect(yield* revocation.removeAtRelay("phone-key-1")).toBe("removed");
       const [request] = harness.requests;
       expect(request?.method).toBe("POST");
       expect(request?.url).toBe(`${relayUrl}/v1/environments/${environmentId}/client-keys/remove`);
@@ -304,13 +304,13 @@ describe("ConnectPhoneRevocation relay calls", () => {
     }).pipe(Effect.provide(harness.layer));
   });
 
-  it.effect("answers false quietly when the relay finds no phone with the key", () => {
+  it.effect("answers none quietly when the relay finds no phone with the key", () => {
     const harness = makeHarness({ respond: () => Response.json({ removed: false }) });
     const levels: Array<string> = [];
     const logger = Logger.make(({ logLevel }) => void levels.push(logLevel));
     return Effect.gen(function* () {
       const revocation = yield* ConnectPhoneRevocation.ConnectPhoneRevocation;
-      expect(yield* revocation.removeAtRelay("web-key")).toBe(false);
+      expect(yield* revocation.removeAtRelay("web-key")).toBe("none");
       expect(harness.requests).toHaveLength(1);
       // A browser's key is not a failure: nothing is logged as a warning or error.
       expect(levels.filter((level) => level === "Warn" || level === "Error")).toEqual([]);
@@ -333,9 +333,61 @@ describe("ConnectPhoneRevocation relay calls", () => {
         Effect.flatMap((revocation) => revocation.removeAtRelay("phone-key-1")),
         Effect.provide(unlinked.layer),
       );
-      expect([fromFailing, fromUnlinked]).toEqual([false, false]);
+      expect([fromFailing, fromUnlinked]).toEqual(["pending", "none"]);
       expect(unlinked.requests).toEqual([]);
+      // Nothing to retry for a machine that is not linked.
+      expect(unlinked.values.has(ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET)).toBe(false);
     });
+  });
+
+  it.effect(
+    "keeps a removal the relay missed and sends it again until the relay records it",
+    () => {
+      let relayUp = false;
+      const harness = makeHarness({
+        respond: () =>
+          relayUp ? Response.json({ removed: true }) : new Response("down", { status: 503 }),
+      });
+      const pending = () => {
+        const raw = harness.values.get(ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET);
+        return raw === undefined ? null : new TextDecoder().decode(raw);
+      };
+      return Effect.gen(function* () {
+        const revocation = yield* ConnectPhoneRevocation.ConnectPhoneRevocation;
+        expect(yield* revocation.removeAtRelay("phone-key-1")).toBe("pending");
+        // Kept in this machine's outbox, which outlives a restart.
+        expect(pending()).toBe(JSON.stringify(["phone-key-1"]));
+        // Still down: kept.
+        expect(yield* revocation.retryPendingRemovals()).toBe(1);
+        expect(pending()).toBe(JSON.stringify(["phone-key-1"]));
+
+        relayUp = true;
+        expect(yield* revocation.retryPendingRemovals()).toBe(0);
+        expect(pending()).toBeNull();
+        const removals = harness.requests.filter((request) =>
+          request.url.endsWith("/client-keys/remove"),
+        );
+        expect(removals.length).toBeGreaterThanOrEqual(3);
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect("sends the kept removals at startup", () => {
+    const harness = makeHarness({
+      secrets: [
+        ...linkedSecrets,
+        [ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET, JSON.stringify(["phone-key-1"])],
+      ],
+      respond: (request) =>
+        request.url.endsWith("/client-keys/remove")
+          ? Response.json({ removed: true })
+          : Response.json({ proofKeyThumbprints: [] }),
+    });
+    return Effect.gen(function* () {
+      yield* Layer.build(ConnectPhoneRevocation.layerStartupSync);
+      yield* Effect.sleep("200 millis").pipe(TestClock.withLive);
+      expect(harness.values.has(ConnectPhoneRevocation.PENDING_PHONE_REMOVALS_SECRET)).toBe(false);
+    }).pipe(Effect.provide(harness.layer), Effect.scoped);
   });
 
   it.effect("ends the sessions of keys removed while this computer was offline", () => {
