@@ -890,6 +890,41 @@ describe("deliberate native session entry", () => {
     expect(container.querySelectorAll(".studio-session-item")).toHaveLength(1);
     expect(container.querySelector(".studio-session-item")?.textContent).toContain("Fix login");
   });
+  it.each(["Persi", "Percy"])(
+    "finds an assistant chat by its displayed or saved name %s",
+    async (name) => {
+      const projects = state.projects;
+      state.projects = projects.map((project) =>
+        project.id === "project-worker" ? { ...project, title: "Percy" } : project,
+      );
+      state.workerPersonal = true;
+      state.shells = [
+        shell("reminders", { title: "Morning reminders" }),
+        shell("other", {
+          title: "Release notes",
+          environmentId: "host-local",
+          projectId: "project-local",
+        } as Partial<EnvironmentThreadShell>),
+      ];
+      try {
+        await render();
+        const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+        await act(async () => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+            input,
+            name,
+          );
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        const rows = container.querySelectorAll(".studio-session-item");
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.textContent).toContain("Morning reminders");
+      } finally {
+        state.projects = projects;
+      }
+    },
+  );
+
   it("filters recent chats by a date alone, typed or dictated, keeping exact titles first (T-12)", async () => {
     const daysAgo = (days: number) => {
       const at = new Date();

@@ -14,9 +14,11 @@ export const settingsAreasZh: PhraseCatalog = {
   "Photo approval": "照片审批",
   "Whether photos you send Persi need your approval will be set here.":
     "之后在这里设置：你发给 Persi 的照片是否需要你批准。",
-  "More voice settings": "更多语音设置",
-  "Who you talk to, the voice engine (Built-in, GPT-Live or Gemini Live) with its key and monthly spend limit, how replies are spoken, and voice on a locked iPhone will be set here.":
-    "之后在这里设置：与谁对话、语音引擎（Built-in、GPT-Live 或 Gemini Live）及其密钥和每月支出上限、回复的朗读方式，以及 iPhone 锁定时的语音。",
+  "Live voice with OpenAI": "通过 OpenAI 实时语音对话",
+  "Built-in speech is the default. It has no voice charge and needs no API key. Your agent account handles Persi’s answers.":
+    "默认使用内置语音功能，无需 API 密钥，也没有单独的语音费用。Persi 使用你的智能体账号回答问题。",
+  "Optional GPT-Live sends audio to OpenAI. OpenAI bills your API account separately from your ChatGPT or coding agent subscription.":
+    "启用 GPT-Live 后，音频会发送至 OpenAI。OpenAI 会通过你的 API 账号单独计费，与 ChatGPT 或编程智能体的订阅分开结算。",
   "Dictation keyboard shortcut": "听写快捷键",
   "Set with the other shortcuts on the Keybindings page.":
     "与其他快捷键一起在 Keybindings 页面设置。",

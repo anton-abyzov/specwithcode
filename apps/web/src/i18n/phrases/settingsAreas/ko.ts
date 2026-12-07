@@ -14,9 +14,11 @@ export const settingsAreasKo: PhraseCatalog = {
   "Photo approval": "사진 승인",
   "Whether photos you send Persi need your approval will be set here.":
     "Persi에게 보내는 사진에 승인이 필요한지 여기에서 설정하게 됩니다.",
-  "More voice settings": "추가 음성 설정",
-  "Who you talk to, the voice engine (Built-in, GPT-Live or Gemini Live) with its key and monthly spend limit, how replies are spoken, and voice on a locked iPhone will be set here.":
-    "대화 상대, 음성 엔진(Built-in, GPT-Live 또는 Gemini Live)과 키 및 월 지출 한도, 답변을 읽는 방식, 잠긴 iPhone에서의 음성을 여기에서 설정하게 됩니다.",
+  "Live voice with OpenAI": "OpenAI 실시간 음성",
+  "Built-in speech is the default. It has no voice charge and needs no API key. Your agent account handles Persi’s answers.":
+    "기본값은 내장 음성 기능입니다. 별도 음성 요금이 없으며 API 키도 필요하지 않습니다. Persi의 답변은 사용자의 에이전트 계정에서 처리합니다.",
+  "Optional GPT-Live sends audio to OpenAI. OpenAI bills your API account separately from your ChatGPT or coding agent subscription.":
+    "GPT-Live를 켜면 음성이 OpenAI로 전송됩니다. OpenAI는 ChatGPT 또는 코딩 에이전트 구독과 별도로 사용자의 API 계정에 요금을 청구합니다.",
   "Dictation keyboard shortcut": "받아쓰기 단축키",
   "Set with the other shortcuts on the Keybindings page.":
     "다른 단축키와 함께 Keybindings 페이지에서 설정합니다.",

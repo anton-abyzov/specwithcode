@@ -14,9 +14,11 @@ export const settingsAreasJa: PhraseCatalog = {
   "Photo approval": "写真の承認",
   "Whether photos you send Persi need your approval will be set here.":
     "Persi に送る写真に承認が必要かどうかを、ここで設定できるようになります。",
-  "More voice settings": "その他の音声設定",
-  "Who you talk to, the voice engine (Built-in, GPT-Live or Gemini Live) with its key and monthly spend limit, how replies are spoken, and voice on a locked iPhone will be set here.":
-    "話す相手、音声エンジン（Built-in、GPT-Live、Gemini Live）とそのキーと月の支出上限、返答の読み上げ方、ロック中の iPhone での音声を、ここで設定できるようになります。",
+  "Live voice with OpenAI": "OpenAI のライブ音声",
+  "Built-in speech is the default. It has no voice charge and needs no API key. Your agent account handles Persi’s answers.":
+    "標準では内蔵の音声機能を使用します。音声の追加料金はかからず、API キーも不要です。Persi の回答にはお使いのエージェントのアカウントを使用します。",
+  "Optional GPT-Live sends audio to OpenAI. OpenAI bills your API account separately from your ChatGPT or coding agent subscription.":
+    "GPT-Live を有効にすると、音声が OpenAI に送信されます。OpenAI は ChatGPT やコーディングエージェントのサブスクリプションとは別に、API アカウントに利用料金を請求します。",
   "Dictation keyboard shortcut": "音声入力のキーボードショートカット",
   "Set with the other shortcuts on the Keybindings page.":
     "ほかのショートカットと一緒に Keybindings ページで設定します。",
