@@ -44,6 +44,8 @@ struct SpecWithCodeApp: App {
         backSince = Date()
       }
       EngineHolds.shared.scene(phase)
+      // Unlocked and in front: renew the locked-phone voice login a day ahead.
+      if phase == .active { VoiceTalk.shared.prepareLocked(model) }
     }
   }
 }

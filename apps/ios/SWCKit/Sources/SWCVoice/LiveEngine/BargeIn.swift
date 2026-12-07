@@ -1,6 +1,6 @@
 import Foundation
 
-/// Hears the driver start speaking while Percy's answer plays, from the
+/// Hears the driver start speaking while Persi's answer plays, from the
 /// microphone's level after the phone's echo cancellation. Pure: frames in,
 /// a decision out, so the 300 ms rule is tested on a Mac (1690 AC-03).
 public struct BargeInDetector: Sendable {

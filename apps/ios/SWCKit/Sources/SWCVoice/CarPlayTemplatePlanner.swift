@@ -1,14 +1,14 @@
 import Foundation
 import SWCWatchCore
 
-/// What the CarPlay scene knows about voice with Percy right now.
+/// What the CarPlay scene knows about voice with Persi right now.
 public struct CarPlayVoiceInput: Hashable, Sendable {
   public var phase: SessionPhase
   /// A voice turn is running (listening, waiting or reading the reply).
   public var turnRunning: Bool
-  /// Percy is on and reachable from this phone.
+  /// Persi is on and reachable from this phone.
   public var percyReady: Bool
-  /// Percy's computer is not connected.
+  /// Persi's computer is not connected.
   public var offline: Bool
 
   public init(phase: SessionPhase = .ready, turnRunning: Bool = false, percyReady: Bool = true, offline: Bool = false) {

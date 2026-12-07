@@ -245,6 +245,9 @@ public actor RelayClient {
   public static let connectScope = "environment:connect"
   public static let statusScope = "environment:status"
   public static let registrationScope = "mobile:registration"
+  /// The voice-only scope (1690 AC-02): talk to Persi and nothing else. Its
+  /// token is bound to the phone's second, voice-only DPoP key.
+  public static let voiceScope = "voice:converse"
   public static let clientId = "studio-mobile"
   static let upstreamUnavailable = "upstream_unavailable"
   /// `RelayAuthInvalidReason` for a phone removed from the account.
@@ -306,13 +309,16 @@ public actor RelayClient {
   }
 
   /// A one-time credential for the machine, bound to this device's key.
-  public func connect(_ environmentId: String, deviceId: String?) async throws -> ConnectBootstrap {
+  /// With `voiceOnly`, the credential holds `voice:converse` alone (1690).
+  public func connect(_ environmentId: String, deviceId: String?, voiceOnly: Bool = false) async throws -> ConnectBootstrap {
     struct Body: Encodable {
       let deviceId: String?
       let clientProofKeyThumbprint: String
+      let scope: String?
     }
-    let body = try JSONEncoder().encode(Body(deviceId: deviceId, clientProofKeyThumbprint: try thumbprint()))
-    let data = try await dpopRequest(path: "/v1/environments/\(Self.escape(environmentId))/connect", method: "POST", scopes: [Self.connectScope], body: body)
+    let body = try JSONEncoder().encode(Body(deviceId: deviceId, clientProofKeyThumbprint: try thumbprint(), scope: voiceOnly ? Self.voiceScope : nil))
+    let scope = voiceOnly ? Self.voiceScope : Self.connectScope
+    let data = try await dpopRequest(path: "/v1/environments/\(Self.escape(environmentId))/connect", method: "POST", scopes: [scope], body: body)
     let bootstrap = try decode(ConnectBootstrap.self, from: data)
     guard bootstrap.environmentId == environmentId else {
       throw ConnectError.invalidResponse("The relay answered for another computer.")

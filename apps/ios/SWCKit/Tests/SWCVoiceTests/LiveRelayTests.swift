@@ -7,13 +7,14 @@ import Testing
   var requests: [LiveSessionRequest] = []
   var failure: Error?
   var deliver: (@MainActor (LiveDownlink) -> Void)?
+  var nextSeq = 0
   var cancels = 0
 
   func open(_ request: LiveSessionRequest, onMessage: @escaping @MainActor (LiveDownlink) -> Void) async throws -> LiveSessionInfo {
     requests.append(request)
     if let failure { throw failure }
     deliver = onMessage
-    return LiveSessionInfo(sessionId: "live-1", secondsLeft: 900)
+    return LiveSessionInfo(sessionId: "live-1", secondsLeft: 900, nextSeq: nextSeq)
   }
 
   func send(_ message: LiveUplink) { sent.append(message) }
@@ -87,6 +88,15 @@ struct NetworkDown: Error {}
     transport.stop()
     transport.send(Data([3, 0]))
     #expect(channel.sent == [.audio(seq: 0, pcm: Data([1, 0])), .audio(seq: 1, pcm: Data([2, 0])), .interrupt, .close])
+  }
+
+  @Test func resumedSessionStartsAtTheNextSequenceTheMacExpects() async throws {
+    let channel = FakeChannel()
+    channel.nextSeq = 12
+    let transport = RelayLiveTransport(channel: channel)
+    _ = try await transport.start(LiveSessionRequest(turnId: "resumed-turn", locale: "en-US"))
+    transport.send(Data([1, 0]))
+    #expect(channel.sent == [.audio(seq: 12, pcm: Data([1, 0]))])
   }
 
   @Test func nothingIsSentBeforeTheSessionOpens() {

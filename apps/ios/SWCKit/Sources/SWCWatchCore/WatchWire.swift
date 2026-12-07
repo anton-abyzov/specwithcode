@@ -65,8 +65,12 @@ public struct WatchSnapshot: Codable, Hashable, Sendable {
   public var coordinators: [WatchCoordinator]
   public var needsYou: [WatchThread]
   public var recent: [WatchThread]
+  /// The iPhone app is not signed in to SpecWithCode Connect. Optional so a
+  /// watch and a phone on different versions still read each other.
+  public var signedOut: Bool?
 
-  public init(machinesOnline: Int = 0, machinesTotal: Int = 0, isLoading: Bool = false, coordinators: [WatchCoordinator] = [], needsYou: [WatchThread] = [], recent: [WatchThread] = []) {
+  public init(machinesOnline: Int = 0, machinesTotal: Int = 0, isLoading: Bool = false, coordinators: [WatchCoordinator] = [], needsYou: [WatchThread] = [], recent: [WatchThread] = [], signedOut: Bool? = nil) {
+    self.signedOut = signedOut
     self.machinesOnline = machinesOnline
     self.machinesTotal = machinesTotal
     self.isLoading = isLoading
@@ -78,6 +82,7 @@ public struct WatchSnapshot: Codable, Hashable, Sendable {
   /// One line for Home when there is nothing to talk to; nil when there is.
   public var emptyReason: String? {
     if isLoading && coordinators.isEmpty { return "Loading from iPhone…" }
+    if machinesTotal == 0, signedOut == true { return "Sign in to SpecWithCode on your iPhone." }
     if machinesTotal == 0 { return "Add a computer in SpecWithCode on your iPhone." }
     if machinesOnline == 0 { return machinesTotal == 1 ? "Your computer is offline." : "Your computers are offline." }
     if coordinators.isEmpty { return "No project to talk to yet." }

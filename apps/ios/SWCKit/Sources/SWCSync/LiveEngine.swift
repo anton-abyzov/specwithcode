@@ -129,6 +129,8 @@ public final class LiveEngine: AppEngine {
   }
   var fleetLinking = false
   var connectionChanges: Set<String> = []
+  /// Voice-only connections for a locked phone, by machine (1690 AC-02).
+  var voiceConnections: [String: MachineConnection] = [:]
   private var publishTask: Task<Void, Never>?
   /// Publishes again when the earliest connecting grace runs out.
   private var graceTask: Task<Void, Never>?

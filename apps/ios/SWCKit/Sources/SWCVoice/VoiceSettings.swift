@@ -18,28 +18,13 @@ public enum VoiceEngineChoice: String, CaseIterable, Identifiable, Sendable {
   }
 }
 
-/// Spend on GPT-Live this month, as the computer counts it.
-public struct VoiceSpend: Hashable, Sendable {
-  public var usedCents: Int
-  public var limitCents: Int
-
-  public init(usedCents: Int, limitCents: Int) {
-    self.usedCents = usedCents
-    self.limitCents = limitCents
-  }
-
-  public var label: String { "\(Self.dollars(usedCents)) of \(Self.dollars(limitCents)) this month" }
-
-  static func dollars(_ cents: Int) -> String {
-    String(format: "$%d.%02d", cents / 100, cents % 100)
-  }
-}
-
-/// Where the phone reads this month's spend. The computer owns the count
-/// (1690 T-06); until its voice RPC is reachable, there is none to show.
+/// Where the phone reads what the computer can do for voice and this
+/// month's spend (1690 AC-08). The computer owns both; a computer without
+/// the voice RPC reads as `VoiceStatus.unavailable`.
 @MainActor
-public protocol VoiceSpendSource: AnyObject {
-  func monthSpend() async -> VoiceSpend?
+public protocol VoiceStatusSource: AnyObject {
+  /// Nil when the computer could not be asked; the last answer then stands.
+  func voiceStatus() async -> VoiceStatus?
 }
 
 /// The phone's voice settings (1690 AC-08). Kept in the App Group's defaults
@@ -57,10 +42,31 @@ public final class VoiceSettings {
   public static let noSpend = "Shown once your computer counts it"
   public static let notYetLine = "GPT-Live and Talk while locked arrive with a SpecWithCode update on your computer."
 
-  /// GPT-Live and the locked-phone key need the computer's voice RPCs
-  /// (1690 T-04 to T-06). Until they ship, both controls stay visible and off.
-  public static let gptLiveReady = false
-  public static let lockedPhoneReady = false
+  /// What the computer last reported. GPT-Live and the locked-phone key need
+  /// its voice RPCs (1690 T-04 to T-06); until it says they are ready, both
+  /// controls stay visible and off. Not saved: read again on each visit.
+  public private(set) var status: VoiceStatus = .unavailable
+
+  public var gptLiveReady: Bool { status.gptLiveReady }
+  public var lockedPhoneReady: Bool { status.lockedPhoneReady }
+  public var spend: VoiceSpend? { status.spend }
+
+  /// The engine a turn runs on: GPT-Live only while the computer has it ready.
+  public var effectiveEngine: VoiceEngineChoice { engine == .gptLive && gptLiveReady ? .gptLive : .builtIn }
+
+  /// Takes the computer's status. Talk while locked turns itself off when the
+  /// computer can no longer mint the voice-only key.
+  public func apply(_ status: VoiceStatus) {
+    self.status = status
+    if !status.lockedPhoneReady, worksWhenLocked { worksWhenLocked = false }
+  }
+
+  public func refresh(from source: (any VoiceStatusSource)?) async {
+    guard let source else { return apply(.unavailable) }
+    // Offline for a moment is not a "no": keep the owner's settings.
+    guard let status = await source.voiceStatus() else { return }
+    apply(status)
+  }
 
   @ObservationIgnored private let defaults: UserDefaults
 

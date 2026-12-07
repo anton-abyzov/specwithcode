@@ -7,7 +7,7 @@ public protocol LiveMicrophone: AnyObject {
   func stop()
 }
 
-/// Plays Percy's answer as it arrives.
+/// Plays Persi's answer as it arrives.
 @MainActor
 public protocol LivePlayback: LiveAudioOutput {
   /// Queues 24 kHz mono 16-bit PCM.

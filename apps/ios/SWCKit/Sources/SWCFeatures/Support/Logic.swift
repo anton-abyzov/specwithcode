@@ -144,7 +144,7 @@ nonisolated enum DeepLink: Equatable, Sendable {
   case pair(link: String?)
   /// specwithcode://thread/<environmentId>/<threadId>
   case thread(ThreadRef)
-  /// specwithcode://talk starts a voice turn with Percy.
+  /// specwithcode://talk starts a voice turn with Persi.
   case talk
 
   init?(url: URL) {

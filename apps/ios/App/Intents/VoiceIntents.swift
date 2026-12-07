@@ -1,15 +1,16 @@
 import AppIntents
 import SWCFeatures
 
-/// "Ask SpecWithCode" and "Talk to SpecWithCode": one voice turn with Percy.
+/// "Ask SpecWithCode" and "Talk to SpecWithCode": one voice turn with Persi.
 /// An `AudioRecordingIntent`, so the microphone may stay open with the app in
 /// the background while the turn's Live Activity shows.
 struct AskPercyIntent: AudioRecordingIntent {
   static let title: LocalizedStringResource = "Ask Persi"
   static let description = IntentDescription("Talk to Persi, your SpecWithCode assistant, and hear the answer.")
   static let openAppWhenRun = false
-  // A locked phone asks to unlock until the narrow voice credential lands (1690 T-04).
-  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+  // Runs locked: the turn uses the voice-only login when the owner allowed
+  // talk while locked, and otherwise says to unlock (1690 AC-02).
+  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
   @MainActor
   func perform() async throws -> some IntentResult {
@@ -20,12 +21,13 @@ struct AskPercyIntent: AudioRecordingIntent {
   }
 }
 
-/// "What needs me in SpecWithCode": asks Percy without waiting for words.
+/// "What needs me in SpecWithCode": asks Persi without waiting for words.
 struct WhatNeedsMeIntent: AudioRecordingIntent {
   static let title: LocalizedStringResource = "What Needs Me"
   static let description = IntentDescription("Asks Persi what needs you and reads the answer.")
   static let openAppWhenRun = false
-  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+  // Built-in only: says to unlock when the phone is locked.
+  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
   @MainActor
   func perform() async throws -> some IntentResult {
