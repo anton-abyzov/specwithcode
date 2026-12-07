@@ -2714,7 +2714,15 @@ function OpenCommandPaletteDialog(props: {
   const assistantItems: CommandPaletteActionItem[] = paletteAssistantList.map((assistant) => ({
     kind: "action",
     value: `assistant:${assistant.environmentId}:${assistant.id}`,
-    searchTerms: [assistant.title, "percy", "aide", "personal assistant", "assistant", "topics"],
+    searchTerms: [
+      assistant.title,
+      "persi",
+      "percy",
+      "aide",
+      "personal assistant",
+      "assistant",
+      "topics",
+    ],
     title: assistantDisplayTitle(
       assistant.title,
       environmentLabelById.get(assistant.environmentId),

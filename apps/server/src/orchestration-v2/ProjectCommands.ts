@@ -784,6 +784,9 @@ export function planProjectCommand(input: {
           workspaceSettings: {
             ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
             kind: command.kind ?? "code",
+            // A new personal assistant starts narrow (1687 AC-05); an existing
+            // one stays as it was until the person turns the mode on.
+            ...(command.kind === "personal" ? { narrowConversations: true } : {}),
             ...(command.initialLogicalProject
               ? { logicalProject: command.initialLogicalProject }
               : {}),

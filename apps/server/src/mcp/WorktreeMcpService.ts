@@ -27,6 +27,8 @@ import { projectRepositoryCheckouts } from "../orchestration-v2/ThreadLaunchServ
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import { NARROW_PROJECT_WORKTREE_MESSAGE } from "../project/assistantAccess.ts";
+import { projectKeepsConversationsNarrow } from "../project/assistantNarrowMode.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import { addRepositoryToThread } from "../project/ThreadRepositories.ts";
@@ -189,6 +191,10 @@ const make = Effect.gen(function* () {
     }
 
     const project = yield* loadProject(scope, projection.thread.projectId);
+    // A handoff runs setup scripts on this machine's shell and rebinds the
+    // thread's folder, the narrow mode's writable root (1687 AC-05).
+    if (projectKeepsConversationsNarrow(project))
+      return yield* failure("capability_denied", NARROW_PROJECT_WORKTREE_MESSAGE);
     const projectCwd = project.workspaceRoot;
 
     // The project's Use worktrees switch is the user's say on new checkouts;
@@ -551,6 +557,10 @@ const make = Effect.gen(function* () {
     const projection = yield* loadThread(scope);
     const { worktreePath, branch } = projection.thread;
     const project = yield* loadProject(scope, projection.thread.projectId);
+    // Adding a checkout changes what the thread's folder holds and runs git on
+    // this machine, outside the narrow mode's writable root (1687 AC-05).
+    if (projectKeepsConversationsNarrow(project))
+      return yield* failure("capability_denied", NARROW_PROJECT_WORKTREE_MESSAGE);
     const settings = yield* serverSettings.getSettings.pipe(
       asOperationFailed("Unable to read server settings"),
     );

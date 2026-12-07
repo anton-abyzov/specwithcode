@@ -221,6 +221,14 @@ export const ProjectWorkspaceSettings = Schema.Struct({
    * Marked by the person, never guessed. Only a person changes it.
    */
   sharedOrWork: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Narrow conversations (1687 AC-05), personal assistants only: the
+   * assistant's conversations run with no shell tool and writes kept inside
+   * the assistant's own folder, on providers that can enforce it
+   * (`providerEnforcesNoShell`). On for a new personal project; absent (off)
+   * on an existing one until the person turns it on. Only a person changes it.
+   */
+  narrowConversations: Schema.optionalKey(Schema.Boolean),
 });
 export type ProjectWorkspaceSettings = typeof ProjectWorkspaceSettings.Type;
 /** Whether the personal assistant may read and send work to a project with these settings. */
@@ -257,6 +265,7 @@ export const ProjectWorkspacePatch = Schema.Struct({
   localOnlyMemoryFiles: Schema.optional(Schema.Array(ProjectMemoryName)),
   assistantAccess: Schema.optional(Schema.Boolean),
   sharedOrWork: Schema.optional(Schema.Boolean),
+  narrowConversations: Schema.optional(Schema.Boolean),
 });
 export type ProjectWorkspacePatch = typeof ProjectWorkspacePatch.Type;
 export const ProjectWorkspaceReadInput = Schema.Struct({ projectId: ProjectId });

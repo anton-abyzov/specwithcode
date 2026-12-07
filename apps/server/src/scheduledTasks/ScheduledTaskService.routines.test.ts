@@ -71,6 +71,8 @@ const harness = Effect.gen(function* () {
     coordinatorWakes: 0,
     transferred: false,
     transferDuringCheck: false,
+    narrowProject: false,
+    checkRuns: 0,
     threadMode: "full-access" as string,
     modeSets: [] as Array<{
       readonly threadId: string;
@@ -95,6 +97,15 @@ const harness = Effect.gen(function* () {
           Effect.succeed(
             Option.some({
               ...routineProject(id),
+              ...(state.narrowProject
+                ? {
+                    workspaceSettings: {
+                      ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+                      kind: "personal" as const,
+                      narrowConversations: true,
+                    },
+                  }
+                : {}),
               ...(state.transferred
                 ? {
                     workspaceSettings: {
@@ -165,6 +176,7 @@ const harness = Effect.gen(function* () {
       Layer.mock(ProcessRunner.ProcessRunner)({
         run: () =>
           Effect.sync(() => {
+            state.checkRuns++;
             if (state.transferDuringCheck) state.transferred = true;
             return { code: 0, stdout: "synthetic check", stderr: "" } as never;
           }),
@@ -957,6 +969,26 @@ it.effect("does not launch locally when transfer completes during a pre-run chec
         assert.isTrue(state.transferred);
         assert.equal(state.launches.length, 0);
         assert.equal(state.sent.length, 0);
+      }),
+    );
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+// A pre-existing check kept after narrow mode was turned on would still run
+// on this machine's shell when the routine fires (1687 AC-05, round 6).
+it.effect("refuses a narrow project's check at fire time, running no shell", () =>
+  Effect.gen(function* () {
+    const { state, run } = yield* harness;
+    state.narrowProject = true;
+    yield* run((service) =>
+      Effect.gen(function* () {
+        yield* service.upsert(taskInput({ check: { command: "synthetic check" } }));
+        const ran = yield* runNow(service, "narrow-check");
+        assert.equal(state.checkRuns, 0);
+        assert.equal(state.launches.length, 0);
+        assert.equal(state.sent.length, 0);
+        assert.equal(ran.task.lastRunStatus, "failed");
+        assert.include(ran.task.lastRunError ?? "", "runs without a shell");
       }),
     );
   }).pipe(Effect.provide(Sqlite.layerMemory)),

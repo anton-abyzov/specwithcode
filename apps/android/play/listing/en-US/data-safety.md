@@ -27,7 +27,7 @@ The phone registration (`ConnectDeviceRegistration`) sends: a random device id m
 
 **Is all of the user data collected by your app encrypted in transit?** **No** (recommended). The relay, the sign-in service, Firebase and ML Kit use HTTPS. But a directly paired machine on a local or private network can be reached over plain HTTP (`network_security_config.xml` allows cleartext for local and private addresses), and messages and pictures go there as typed. That traffic goes only to the user's own machine, never to the developer, so the owner may argue it is not collection; Play's definition counts any transfer off the device, so "No" is the safe answer until direct pairing requires HTTPS.
 
-**Do you provide a way for users to request that their data is deleted?** Yes: Settings > Account > Delete account in the app (`DELETE /v1/client/account`), plus the web URL in the release checklist.
+**Do you provide a way for users to request that their data is deleted?** Yes: Settings > Account > Delete account in the app (`DELETE /v1/client/account`), plus the web page described in `account-deletion.md` next to this file.
 
 ### Data types
 

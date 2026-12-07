@@ -180,6 +180,8 @@ interface Harness {
   readonly tracks?: boolean;
   readonly learnedModelPreferences?: ReadonlyArray<LearnedModelPreference>;
   readonly env?: Readonly<Record<string, string | undefined>>;
+  /** The project is a personal assistant whose narrow mode is on. */
+  readonly narrow?: boolean;
   /** The project's own model; lanes and Auto apply only without one. */
   readonly projectModel?: typeof opus;
   /** The calling thread's earlier tasks, messages and cards, and the message that started its run. */
@@ -316,6 +318,9 @@ const run = <A, E>(
                 workspaceSettings: {
                   ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
                   ...(harness.coordinator === false ? {} : { coordinatorThreadId: parentThreadId }),
+                  ...(harness.narrow === true
+                    ? { kind: "personal" as const, narrowConversations: true }
+                    : {}),
                 },
               }),
             ),
@@ -1039,6 +1044,73 @@ describe("OrchestratorMcpService task routing", () => {
         assert.equal(creates[1]?.modelSelection?.model, "claude-opus-5-5");
         assert.equal(creates[1]?.routing?.taskClass, "animation-final");
         assert.equal(result.threads[0]?.routing?.selection.model, "claude-sonnet-5-5");
+      }),
+    ),
+  );
+});
+
+// Threads create_threads makes are top-level conversations: in a narrow
+// personal project no agent request or saved project model may land one on a
+// provider that cannot enforce the no-shell mode (1687 AC-05, round 8).
+describe("create_threads in a narrow personal project", () => {
+  it.effect("refuses an explicit target on a provider that does not enforce narrow mode", () =>
+    run({ narrow: true }, (service, dispatched) =>
+      Effect.gen(function* () {
+        const error = yield* service
+          .createThreads(scope, {
+            threads: [
+              {
+                prompt: "Summarize my inbox.",
+                title: "Inbox",
+                target: { providerInstanceId: copilot, model: "claude-sonnet-5.5" },
+              },
+            ],
+            clientRequestId: "narrow-create-explicit",
+          })
+          .pipe(Effect.flip);
+        assert.equal(error.code, "invalid_request");
+        assert.include(error.message, "providers that enforce it");
+        assert.equal(
+          (yield* Ref.get(dispatched)).filter((command) => command.type === "thread.create")
+            .length,
+          0,
+        );
+      }),
+    ),
+  );
+
+  it.effect("reroutes the project's own saved model onto the enforcing provider", () =>
+    run(
+      { narrow: true, projectModel: { instanceId: copilot, model: "claude-opus-5.5" } },
+      (service, dispatched) =>
+        Effect.gen(function* () {
+          launchedOrThrow(
+            yield* service.createThreads(scope, {
+              threads: [{ prompt: "Draft a reply.", title: "Reply" }],
+              clientRequestId: "narrow-create-project-model",
+            }),
+          );
+          const create = (yield* Ref.get(dispatched)).find(
+            (command) => command.type === "thread.create",
+          );
+          assert.equal(create?.modelSelection?.instanceId, claude);
+        }),
+    ),
+  );
+
+  it.effect("creates an unnamed thread on the enforcing provider", () =>
+    run({ narrow: true }, (service, dispatched) =>
+      Effect.gen(function* () {
+        launchedOrThrow(
+          yield* service.createThreads(scope, {
+            threads: [{ prompt: "Draft a reply to the latest email.", title: "Reply" }],
+            clientRequestId: "narrow-create-auto",
+          }),
+        );
+        const create = (yield* Ref.get(dispatched)).find(
+          (command) => command.type === "thread.create",
+        );
+        assert.equal(create?.modelSelection?.instanceId, claude);
       }),
     ),
   );

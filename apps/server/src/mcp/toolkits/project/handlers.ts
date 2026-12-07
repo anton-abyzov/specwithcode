@@ -65,8 +65,13 @@ import {
   assertAssistantMayRead,
   assertAssistantMayReadId,
   assistantMayReach,
+  NARROW_CONVERSATION_PROVIDER_MESSAGE,
+  NARROW_CONVERSATION_ROUTING_MESSAGE,
   refuseAssistantChangingOtherProject,
+  refuseNarrowProjectEnvironmentWrite,
+  refuseNarrowWorkerThreadControl,
 } from "../../../project/assistantAccess.ts";
+import { projectKeepsConversationsNarrow } from "../../../project/assistantNarrowMode.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import { confirmScratchHelper } from "./scratchHelper.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
@@ -673,6 +678,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       Effect.gen(function* () {
         const context = yield* readCaller();
         const { caller } = context;
+        // A narrow-mode worker starts no conversation-classified threads (1687 AC-05).
+        yield* refuseNarrowWorkerThreadControl(caller);
         const commandId = yield* newCommandId();
         // Read first: the project's worker machine decides where a coordinator's thread runs.
         // A scratch thread has its own project; its coordinator's project still decides.
@@ -692,6 +699,29 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                 return Option.getOrUndefined(found);
               });
         const placed = yield* launchTarget(context, input, targetProject);
+        // A named provider or model could put the new conversation on a
+        // provider that does not enforce the narrow mode (1687 AC-05).
+        // Omitted, the thread keeps the project's own model.
+        if (
+          (input.modelSelection !== undefined || input.provider !== undefined) &&
+          projectKeepsConversationsNarrow(targetProject)
+        )
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: NARROW_CONVERSATION_PROVIDER_MESSAGE,
+          });
+        // tier, taskClass and taskLane steer the same provider resolution
+        // without naming one (tracks, lanes and the review order).
+        if (
+          (input.tier !== undefined ||
+            input.taskClass !== undefined ||
+            input.taskLane !== undefined) &&
+          projectKeepsConversationsNarrow(targetProject)
+        )
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: NARROW_CONVERSATION_ROUTING_MESSAGE,
+          });
         const skipped = [...placed.skipped];
         const explicit = placed.candidates.some((candidate) => candidate.reason === "explicit");
         let landedHere = false;
@@ -1282,6 +1312,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   studio_project_create: McpToolAccess.writesEnvironment(
     ({ workspaceRoot, machine, parentPath, github, specweave, noFolder, ...input }) =>
       Effect.gen(function* () {
+        // Creating a project writes outside the assistant's folder (1687 AC-05).
+        yield* refuseNarrowProjectEnvironmentWrite((yield* readCaller()).caller?.projectId);
         const unusable = refuseUnusableOptions({
           ...input,
           workspaceRoot,
@@ -1542,6 +1574,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   ),
   studio_project_clone: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
+      // Cloning writes outside the assistant's folder (1687 AC-05).
+      yield* refuseNarrowProjectEnvironmentWrite((yield* readCaller()).caller?.projectId);
       // A clone lands outside every project, so only a grant covering every
       // project here may make one.
       const work = yield* workGrantOf(yield* readCaller());

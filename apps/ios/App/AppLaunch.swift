@@ -9,10 +9,14 @@ import SWCSync
 @MainActor
 enum AppLaunch {
   private static var started = false
+  /// The model the App Shortcuts talk through.
+  private(set) static var model: AppModel?
 
   static func start(model: AppModel) {
     guard !started else { return }
     started = true
+    self.model = model
+    VoiceTurnActivity.install()
     let engine = model.engine
     EngineHolds.shared.setActive = { engine.setActive($0) }
     #if SWC_WATCH

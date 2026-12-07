@@ -144,6 +144,8 @@ nonisolated enum DeepLink: Equatable, Sendable {
   case pair(link: String?)
   /// specwithcode://thread/<environmentId>/<threadId>
   case thread(ThreadRef)
+  /// specwithcode://talk starts a voice turn with Percy.
+  case talk
 
   init?(url: URL) {
     guard url.scheme?.lowercased() == "specwithcode" else { return nil }
@@ -158,6 +160,8 @@ nonisolated enum DeepLink: Equatable, Sendable {
     case "thread":
       guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
       self = .thread(ThreadRef(environmentId: parts[0], threadId: parts[1]))
+    case "talk":
+      self = .talk
     default:
       return nil
     }

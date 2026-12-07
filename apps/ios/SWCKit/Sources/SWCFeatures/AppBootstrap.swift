@@ -60,6 +60,10 @@ public enum AppBootstrap {
   /// link filled in) and `specwithcode://thread/<environmentId>/<threadId>`.
   public static func handle(url: URL, model: AppModel) {
     guard let link = DeepLink(url: url) else { return }
+    if link == .talk {
+      Task { await VoiceTalk.shared.talk(model: model) }
+      return
+    }
     router(for: model).handle(link)
   }
 

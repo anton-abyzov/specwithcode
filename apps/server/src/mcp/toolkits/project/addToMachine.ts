@@ -1,4 +1,5 @@
 import { assertAssistantMayReadId } from "../../../project/assistantAccess.ts";
+import { refuseNarrowProjectEnvironmentWrite } from "../../../project/assistantAccess.ts";
 import {
   OrchestratorMcpFailure,
   type OrchestratorMcpMachineRef,
@@ -145,6 +146,9 @@ export const addProjectToMachine = Effect.fn("mcp.addProjectToMachine")(function
   yield* fleetPrincipalOf(context, "act");
   // A project switched off for the personal assistant is not copied by it either (1687).
   yield* assertAssistantMayReadId(context.caller?.projectId, input.projectId);
+  // Copying a project clones and writes on another machine, outside a narrow
+  // conversation's own folder (1687 AC-05).
+  yield* refuseNarrowProjectEnvironmentWrite(context.caller?.projectId);
   if ((yield* workGrantOf(context)) !== undefined)
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
