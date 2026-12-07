@@ -29,7 +29,7 @@ import SWCWatchCore
   @Test func exactTitleMatchesStayFirstAndOpenTheirOwnMachine() async throws {
     let (model, bridge) = await make()
     let reply = await bridge.handle(.findThreads("Release"))
-    let release = try #require(model.allThreads.first { $0.ref.threadId == "t-release" })
+    let release = try #require((model.threadsByProject.values.flatMap(\.self) + model.recentThreads).first { $0.ref.threadId == "t-release" })
     #expect(reply.matches?.first?.target == WatchTarget(kind: .thread, environmentId: release.ref.environmentId, itemId: "t-release"))
   }
 
@@ -51,7 +51,7 @@ import SWCWatchCore
   @Test func resultsStayWithinTheWatchLimit() async throws {
     let (model, bridge) = await make()
     let many = (0..<(WatchLimits.listRows + 8)).map { i in
-      ThreadSummary(ref: ThreadRef(environmentId: "m", threadId: "push-\(i)"), title: "Push alerts round \(i)",
+      ThreadSummary(ref: ThreadRef(environmentId: "m", threadId: "push-\(i)"), title: "iPhone push alerts round \(i)",
                     activity: .idle, updatedAt: Date().addingTimeInterval(Double(-i)), machineLabel: "M", machineOnline: true)
     }
     model.threadsByProject[ProjectRef(environmentId: "m", projectId: "p")] = many

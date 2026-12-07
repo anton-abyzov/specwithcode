@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import SWCVoice
+import SWCTransport
 import SWCWatchCore
 @testable import SWCFeatures
 @testable import SWCSync
