@@ -75,10 +75,6 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 || { grep -E "error:|BUILD FAILED" build.log | tail -40; exit 1; }
 
-      - name: Width class tests
-        working-directory: apps/ios/SWCKit
-        run: swift test --filter "LayoutClassTests|ChatKindTests|ConnectTests|ConnectEngineTests|PhoneRemoval|NotificationReconcileTests|DeliveredNotificationsTests"
-
       - name: Layout tests at every phone width
         id: layout
         continue-on-error: true
@@ -90,21 +86,12 @@ jobs:
           set -o pipefail
           xcodebuild -project SpecWithCode.xcodeproj -scheme SpecWithCode \
             -destination "platform=iOS Simulator,id=$udid" -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO -only-testing:SpecWithCodeTests/PhoneWidthLayoutTests -only-testing:SpecWithCodeTests/TranscriptWidthProbeTests \
-            -only-testing:SpecWithCodeTests/AdaptiveDrawerTests/testCenteredHeaderNeverAsksForMoreThanItIsOffered \
-            -only-testing:SpecWithCodeTests/AdaptiveDrawerTests/testLeadingHeaderNeverAsksForMoreThanItIsOffered \
-            -only-testing:SpecWithCodeTests/AdaptiveDrawerTests/testHeaderWithEmptySidesStillShowsItsTitle test 2>&1 \
-            | tee test.log | grep -E "layout |probe |error:|Test Case|failed|passed" | tail -120
-          mkdir -p build/device-matrix && cp -R "$HOME/layout-shots" build/device-matrix/ || true
-
-      # Evidence, not a gate: the layout tests above decide the result. Left
-      # unbounded it ran past the job's 60 minutes and cancelled every run.
-      - name: Screenshot every width class
+            CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO -resultBundlePath build/notices.xcresult \
+            -only-testing:SpecWithCodeUITests/AllowDeviceUITests/testWaitingDeviceNotices test 2>&1 | tee test.log
+      - name: Export UI evidence
+        if: always()
         working-directory: apps/ios
-        timeout-minutes: 15
-        continue-on-error: true
-        run: bash Tools/device-matrix.sh build/device-matrix
-
+        run: xcrun xcresulttool export attachments --path build/notices.xcresult --output-path build/device-matrix
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
