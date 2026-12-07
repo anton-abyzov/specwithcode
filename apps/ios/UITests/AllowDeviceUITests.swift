@@ -31,6 +31,21 @@ final class AllowDeviceUITests: SWCUITestCase {
     tap(hittableButton("Allow"))
   }
 
+  func testWaitingDeviceNotices() {
+    launch(fixture: "waiting-device-notices", appearance: "dark")
+    let review = button("Review device requests on win")
+    waitForHittable(review)
+    XCTAssertEqual(review.value as? String, "Windows")
+    let dismiss = button("Dismiss device requests on m3")
+    waitForHittable(dismiss)
+    saveShot("waiting-device-notices-after")
+    tap(dismiss)
+    waitForGone(button("Review device requests on m3"))
+    tap(review)
+    waitFor(element(containing: "Spare iPad"))
+    waitFor(field(codeLabel))
+  }
+
   func testAllowDeviceWalksEveryAnswer() {
     openMachine("Office Mac")
     waitFor(element(containing: "Spare iPad"))
