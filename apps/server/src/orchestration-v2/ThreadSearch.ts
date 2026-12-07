@@ -99,6 +99,15 @@ interface ThreadMeaning {
   latestMs: number;
 }
 
+/** The query's time window in the server's zone, which is the user's machine. */
+function spokenTimeWindow(query: string, nowMs: number): SearchTimeWindow | null {
+  return searchTimeWindow(query, new Date(nowMs));
+}
+
+function isoFromMs(ms: number): string {
+  return new Date(ms).toISOString();
+}
+
 const isoMs = (value: string | null): number => (value === null ? 0 : Date.parse(value));
 
 /**
@@ -330,12 +339,12 @@ export const make = Effect.gen(function* () {
       if (matches.length >= limit) return { matches };
 
       const terms = meaningfulSearchTerms(input.query);
-      const timeWindow = searchTimeWindow(input.query, new Date(yield* Clock.currentTimeMillis));
+      const timeWindow = spokenTimeWindow(input.query, yield* Clock.currentTimeMillis);
       if (terms.length === 0 && timeWindow === null) return { matches };
       const candidates = yield* meaningRows({
         variantsPerTerm: terms.map(searchTermVariants),
-        windowFromIso: timeWindow === null ? null : new Date(timeWindow.fromMs).toISOString(),
-        windowToIso: timeWindow === null ? null : new Date(timeWindow.toMs).toISOString(),
+        windowFromIso: timeWindow === null ? null : isoFromMs(timeWindow.fromMs),
+        windowToIso: timeWindow === null ? null : isoFromMs(timeWindow.toMs),
         limit: MEANING_SCAN_LIMIT,
       }).pipe(Effect.mapError(toSearchError));
       const seen = new Set<string>(matches.map((match) => match.threadId));
