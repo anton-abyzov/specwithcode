@@ -442,4 +442,143 @@ describe("ApnsClient", () => {
       });
     }),
   );
+  it.effect("collapses ordinary thread alerts by environment and thread within 64 bytes", () =>
+    Effect.gen(function* () {
+      const apns = yield* ApnsClient.ApnsClient;
+      const notification = (environmentId: string, threadId: string) => ({
+        title: "Thread",
+        body: "Input: Project",
+        environmentId,
+        threadId,
+        deepLink: `/threads/${environmentId}/${threadId}`,
+      });
+      const collapseIdFor = (environmentId: string, threadId: string) =>
+        apns.makePushNotificationRequest({
+          token: "push-token",
+          notification: notification(environmentId, threadId),
+        }).collapseId;
+
+      const first = collapseIdFor("env", "thread");
+      expect(first).toMatch(/^studio-thread:[A-Za-z0-9_-]{43}$/);
+      // Stable across repeats so a newer alert replaces the older one.
+      expect(collapseIdFor("env", "thread")).toBe(first);
+      // Scoped to the environment and the thread.
+      expect(collapseIdFor("other-env", "thread")).not.toBe(first);
+      expect(collapseIdFor("env", "other-thread")).not.toBe(first);
+      // The separator keeps shifted boundaries apart.
+      expect(collapseIdFor("env/a", "b")).not.toBe(collapseIdFor("env", "a/b"));
+
+      const long = collapseIdFor("e".repeat(200), "\u{1F600}".repeat(100));
+      expect(long).not.toBeNull();
+      expect(new TextEncoder().encode(long ?? "").byteLength).toBeLessThanOrEqual(
+        ApnsClient.APNS_COLLAPSE_ID_MAX_BYTES,
+      );
+      expect(new TextEncoder().encode(first ?? "").byteLength).toBeLessThanOrEqual(
+        ApnsClient.APNS_COLLAPSE_ID_MAX_BYTES,
+      );
+
+      // A grouped alert naming no thread is never collapsed.
+      expect(collapseIdFor("env", "")).toBeNull();
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("sends apns-collapse-id only for alerts that name a thread", () => {
+    const headers: Array<Record<string, string>> = [];
+    const capturingHttpClient = HttpClient.make((request) => {
+      headers.push({ ...request.headers });
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          new Response("", { status: 200, headers: { "apns-id": "apns-id-1" } }),
+        ),
+      );
+    });
+    const layer = ApnsClient.layer.pipe(
+      Layer.provide(Layer.succeed(HttpClient.HttpClient, capturingHttpClient)),
+      Layer.provide(
+        Layer.succeed(ApnsProviderTokens.ApnsProviderTokens, {
+          getJwt: () => Effect.succeed("test-jwt"),
+        }),
+      ),
+    );
+    const credentials = {
+      teamId: "team-collapse",
+      keyId: "key-collapse",
+      privateKey: Redacted.make("unused-test-key"),
+      bundleId: "com.specweave.test",
+      environment: "production",
+    } satisfies ApnsCredentials;
+
+    return Effect.gen(function* () {
+      const apns = yield* ApnsClient.ApnsClient;
+      const send = (threadId: string) =>
+        apns.sendPushNotificationRequest({
+          credentials,
+          issuedAtUnixSeconds: 123,
+          request: apns.makePushNotificationRequest({
+            token: "push-token",
+            notification: {
+              title: "Thread",
+              body: "Input: Project",
+              environmentId: "env",
+              threadId,
+              deepLink: "/",
+            },
+          }),
+        });
+
+      yield* send("thread");
+      yield* send("thread");
+      yield* send("");
+
+      expect(headers).toHaveLength(3);
+      expect(headers[0]?.["apns-push-type"]).toBe("alert");
+      expect(headers[0]?.["apns-collapse-id"]).toBe(
+        ApnsClient.threadAlertCollapseId({ environmentId: "env", threadId: "thread" }),
+      );
+      expect(headers[1]?.["apns-collapse-id"]).toBe(headers[0]?.["apns-collapse-id"]);
+      expect(headers[2]).not.toHaveProperty("apns-collapse-id");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("never sends apns-collapse-id on Live Activity pushes", () => {
+    const headers: Array<Record<string, string>> = [];
+    const capturingHttpClient = HttpClient.make((request) => {
+      headers.push({ ...request.headers });
+      return Effect.succeed(HttpClientResponse.fromWeb(request, new Response("", { status: 200 })));
+    });
+    const layer = ApnsClient.layer.pipe(
+      Layer.provide(Layer.succeed(HttpClient.HttpClient, capturingHttpClient)),
+      Layer.provide(
+        Layer.succeed(ApnsProviderTokens.ApnsProviderTokens, {
+          getJwt: () => Effect.succeed("test-jwt"),
+        }),
+      ),
+    );
+
+    return Effect.gen(function* () {
+      const apns = yield* ApnsClient.ApnsClient;
+      yield* apns.sendLiveActivityRequest({
+        credentials: {
+          teamId: "team-collapse",
+          keyId: "key-collapse",
+          privateKey: Redacted.make("unused-test-key"),
+          bundleId: "com.specweave.test",
+          environment: "production",
+        },
+        issuedAtUnixSeconds: 123,
+        request: apns.makeLiveActivityRequest({
+          event: "update",
+          token: "activity-token",
+          state,
+          nowEpochSeconds: 123,
+          nowIso: DateTime.formatIso(now),
+        }),
+      });
+
+      expect(headers).toHaveLength(1);
+      expect(headers[0]?.["apns-push-type"]).toBe("liveactivity");
+      expect(headers[0]).not.toHaveProperty("apns-collapse-id");
+    }).pipe(Effect.provide(layer));
+  });
 });
