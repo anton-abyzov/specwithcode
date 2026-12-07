@@ -311,6 +311,14 @@ describe("a date alone (T-10)", () => {
     expect(rankProjects("the thread where we", { local: true })).toEqual([]);
   });
 
+  it("uses local activity alone only when the query has no topic", () => {
+    const query = "the iPhone notifications from yesterday";
+    const server = [match("t-fix", "p-app", at(12, 6))];
+    expect(rankProjects(query, { local: true, server })).toEqual(["p-app"]);
+    expect(rankProjects(query, { local: true })).toEqual([]);
+    expect(rankProjects("Yesterday.", { local: true })).toEqual(["p-umb"]);
+  });
+
   it("keeps the threads active then in a thread pane, typed or dictated", () => {
     for (const query of ["yesterday", "Yesterday."]) {
       const keys = finderThreadKeys({ threads: local, query, now: NOW })!;

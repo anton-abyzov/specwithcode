@@ -171,7 +171,7 @@ export function rankProjectsByMeaning<P>(input: {
   readonly contentMatches?: ReadonlyArray<FinderContentMatch>;
   readonly exclude?: (project: P) => boolean;
   /**
-   * Listed threads with their project, for a query that names a date: a
+   * Listed threads with their project, for a date-only query: a
    * project whose thread was active then is related work even before (or
    * without) a server answer.
    */
@@ -206,7 +206,7 @@ export function rankProjectsByMeaning<P>(input: {
     listed.add(project);
     result.push(project);
   }
-  if (window !== null) {
+  if (window !== null && terms.length === 0) {
     for (const thread of input.threads ?? []) {
       if (!threadActiveInWindow(thread, window)) continue;
       const project = projectByKey.get(projectMemberKey(thread.environmentId, thread.projectId));
