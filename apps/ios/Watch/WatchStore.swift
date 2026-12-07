@@ -13,6 +13,7 @@ final class WatchSessionModel: Identifiable, Hashable {
   var state = SessionState()
   /// An answer to a request is on its way.
   var isAnswering = false
+  var answeredQuestionId: String?
   /// When what was heard is sent by itself; nil waits for a tap.
   var sendsAt: Date?
   @ObservationIgnored var countdown: Task<Void, Never>?
@@ -342,7 +343,8 @@ final class WatchStore {
     let reply = await link.send(.answerQuestions(requestId: card.requestId, answers: answers, in: session.target))
     guard self.session === session else { return false }
     if let chat = reply.conversation { apply(chat, to: session) }
-    if !reply.ok { session.state.failed(reply.message ?? PhoneLinkCopy.noAnswer) }
+    if reply.ok { session.answeredQuestionId = card.requestId }
+    else { session.state.failed(reply.message ?? PhoneLinkCopy.noAnswer) }
     return reply.ok
   }
 

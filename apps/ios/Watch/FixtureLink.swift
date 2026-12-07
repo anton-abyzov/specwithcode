@@ -90,6 +90,7 @@ final class FixtureLink: PhoneLinking {
     var chat = WatchConversation(target: target, title: snapshot.coordinators.first { $0.target == target }?.title ?? (snapshot.needsYou + snapshot.recent).first { $0.target == target }?.title ?? "Thread")
     switch target {
     case Self.release where fixture == .question:
+      chat.title = "SketchMate review"
       let question = WatchQuestion(id: "review", header: "SketchMate review", question: "Which changes should I review?", options: [
         .init(label: "Canvas gestures", description: "Check pinch, pan and undo on the drawing canvas.", value: "canvas"),
         .init(label: "Export settings", description: "Review the new size and format options.", value: "export")

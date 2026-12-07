@@ -17,14 +17,16 @@ struct WatchQuestionView: View {
     ScrollViewReader { proxy in
       ScrollView {
         VStack(alignment: .leading, spacing: 8) {
-          Text(questions.count > 1 ? "Question \(page + 1) of \(questions.count)" : "Question")
-            .font(.caption.weight(.semibold)).foregroundStyle(WatchTheme.iris).id("top")
-          Text(question.question).font(.headline).fixedSize(horizontal: false, vertical: true)
-          Button { showsDetails = true } label: {
-            Label("Show details", systemImage: "text.alignleft")
-              .font(.footnote.weight(.medium)).frame(minHeight: 44)
+          ViewThatFits(in: .horizontal) {
+            HStack {
+              pageLabel
+              Spacer(minLength: 4)
+              detailsButton
+            }
+            VStack(alignment: .leading) { pageLabel; detailsButton }
           }
-          .buttonStyle(.plain).foregroundStyle(WatchTheme.iris)
+          .id("top")
+          Text(question.question).font(.headline).fixedSize(horizontal: false, vertical: true)
           if question.multiSelect == true { Text("Choose any that apply").font(.caption) }
           ForEach(question.options, id: \.answerValue) { option in
             let selected = selections[question.id, default: []].contains(option.answerValue) && custom[question.id, default: ""].isEmpty
@@ -67,6 +69,7 @@ struct WatchQuestionView: View {
           if page > 0 { Button("Previous question") { page -= 1 } }
           Button("Close") { store.end() }
         }
+        .padding(.horizontal, 4)
         .disabled(session.isAnswering || sent)
       }
       .onChange(of: page) { proxy.scrollTo("top", anchor: .top) }
@@ -84,10 +87,28 @@ struct WatchQuestionView: View {
           }
           Button("Done") { showsDetails = false }.frame(maxWidth: .infinity, minHeight: 44)
         }
+        .padding(.horizontal, 5)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
       }
     }
+  }
+
+  private var pageLabel: some View {
+    Text(questions.count > 1 ? "Question \(page + 1)/\(questions.count)" : "Question")
+      .font(.caption.weight(.semibold))
+      .foregroundStyle(WatchTheme.iris)
+      .fixedSize()
+  }
+
+  private var detailsButton: some View {
+    Button { showsDetails = true } label: {
+      Label("Details", systemImage: "text.alignleft")
+        .font(.caption.weight(.medium)).fixedSize()
+        .frame(minHeight: 44)
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("Show details")
   }
 
   private func choose(_ value: String) {
