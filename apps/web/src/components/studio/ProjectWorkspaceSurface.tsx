@@ -2504,7 +2504,7 @@ export function ProjectWorkspaceSurface({
                     tab="artifacts"
                     bar={paneBar}
                     title="No folder on this machine"
-                    body="This project has no folder yet. Attach a folder or repository to keep and browse its artifacts here."
+                    body="Artifacts live in a folder. Attach a folder or repository on this machine to keep and browse them here."
                     onAttach={() => openSettingsAt("general", "project-folder")}
                     disabled={!canOperate}
                   />

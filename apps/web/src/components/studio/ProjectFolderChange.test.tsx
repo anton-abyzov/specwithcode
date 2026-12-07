@@ -863,3 +863,23 @@ describe("ProjectFolderChange", () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 });
+
+describe("Where it runs row (1700)", () => {
+  it("puts Detach inside this machine's row", () => {
+    act(() =>
+      root.render(
+        <ProjectFolderChange
+          project={project}
+          disabled={false}
+          onChanged={onChanged}
+          detach={<button type="button">Detach folder</button>}
+        />,
+      ),
+    );
+    const row = container.querySelector(".project-folder-current")!;
+    expect([...row.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+      "Change…",
+      "Detach folder",
+    ]);
+  });
+});

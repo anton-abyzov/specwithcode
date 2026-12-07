@@ -4717,7 +4717,7 @@ export const ko: PhraseCatalog = {
   "These machines are signed in to {account}, like this one. Pick whose agents may start work here.":
     "이 컴퓨터들은 이 컴퓨터처럼 {account}에 로그인되어 있습니다. 여기서 에이전트가 작업을 시작할 수 있는 컴퓨터를 선택하세요.",
   "This machine has no projects yet. Add a project here, or hand a project off to it, then tick it.":
-    "이 컴퓨터에는 아직 프로젝트가 없습니다. 여기에 프로젝트 폴더를 추가하거나 프로젝트를 이 컴퓨터로 넘긴 다음 체크하세요.",
+    "이 컴퓨터에는 아직 프로젝트가 없습니다. 여기에 프로젝트를 추가하거나 프로젝트를 이 컴퓨터로 넘긴 다음 체크하세요.",
   "Until you stop it here or on {coordinatorLabel}. After Allow, this card says whether it renews by itself or ends on a date.":
     "여기나 {coordinatorLabel}에서 중지할 때까지입니다. 허용한 후 이 카드에 자동으로 갱신되는지 특정 날짜에 끝나는지 표시됩니다.",
   "Until you stop it here or on {coordinatorLabel}. It renews by itself.":

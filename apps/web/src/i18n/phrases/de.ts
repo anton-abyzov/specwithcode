@@ -4800,7 +4800,7 @@ export const de: PhraseCatalog = {
   "These machines are signed in to {account}, like this one. Pick whose agents may start work here.":
     "Diese Rechner sind wie dieser bei {account} angemeldet. Wähle, wessen Agents hier Arbeit starten dürfen.",
   "This machine has no projects yet. Add a project here, or hand a project off to it, then tick it.":
-    "Dieser Rechner hat noch keine Projekte. Füge hier einen Projektordner hinzu oder übergib ihm ein Projekt und hake es dann an.",
+    "Dieser Rechner hat noch keine Projekte. Füge hier ein Projekt hinzu oder übergib ihm ein Projekt und hake es dann an.",
   "Until you stop it here or on {coordinatorLabel}. After Allow, this card says whether it renews by itself or ends on a date.":
     "Bis du es hier oder auf {coordinatorLabel} beendest. Nach „Erlauben“ zeigt diese Karte, ob es sich selbst verlängert oder an einem Datum endet.",
   "Until you stop it here or on {coordinatorLabel}. It renews by itself.":

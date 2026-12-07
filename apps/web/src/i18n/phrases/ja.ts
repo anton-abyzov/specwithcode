@@ -4774,7 +4774,7 @@ export const ja: PhraseCatalog = {
   "These machines are signed in to {account}, like this one. Pick whose agents may start work here.":
     "これらのマシンは、このマシンと同じく {account} にサインインしています。ここで作業を開始できるエージェントのマシンを選んでください。",
   "This machine has no projects yet. Add a project here, or hand a project off to it, then tick it.":
-    "このマシンにはまだプロジェクトがありません。ここにプロジェクトフォルダーを追加するか、プロジェクトをこのマシンに引き継いでから、チェックを入れてください。",
+    "このマシンにはまだプロジェクトがありません。ここにプロジェクトを追加するか、プロジェクトをこのマシンに引き継いでから、チェックを入れてください。",
   "Until you stop it here or on {coordinatorLabel}. After Allow, this card says whether it renews by itself or ends on a date.":
     "ここか {coordinatorLabel} で停止するまで。許可したあと、自動で更新されるか特定の日に終了するかがこのカードに表示されます。",
   "Until you stop it here or on {coordinatorLabel}. It renews by itself.":

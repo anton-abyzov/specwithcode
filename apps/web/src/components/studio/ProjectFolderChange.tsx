@@ -398,6 +398,8 @@ export function ProjectFolderChange({
   // The path box stays closed until the person asks to attach or change a folder: a folder
   // is optional, so the section must not read like a required field (1700).
   const [open, setOpen] = useState(startOpen);
+  // A Stop whose reply is still due: Close waits for it, so its result is not lost.
+  const [stopPending, setStopPending] = useState(false);
   const formOpen =
     embedded ||
     open ||
@@ -406,6 +408,7 @@ export function ProjectFolderChange({
     done !== null ||
     error !== null ||
     stopped !== null ||
+    stopPending ||
     phase !== "idle";
   function closeForm() {
     generation.current += 1;
@@ -491,6 +494,15 @@ export function ProjectFolderChange({
    * when they are idle, which still run once the wait runs out, or that it could not tell.
    */
   async function stopRuns() {
+    setStopPending(true);
+    try {
+      await stopRunsAndReport();
+    } finally {
+      setStopPending(false);
+    }
+  }
+
+  async function stopRunsAndReport() {
     if (locked || !check) return;
     const run = ++generation.current;
     const pressed = check;
@@ -720,14 +732,14 @@ export function ProjectFolderChange({
               <button
                 type="button"
                 className="project-control"
-                disabled={formOpen ? busy || phase !== "idle" : disabled}
+                disabled={formOpen ? busy || stopPending || phase !== "idle" : disabled}
                 aria-expanded={formOpen}
                 onClick={() => (formOpen ? closeForm() : setOpen(true))}
               >
                 {formOpen ? "Close" : project.workspaceRoot === null ? "Attach folder…" : "Change…"}
               </button>
+              {detach}
             </div>
-            {detach}
             <ProjectFolderCopies
               project={project}
               members={members}
