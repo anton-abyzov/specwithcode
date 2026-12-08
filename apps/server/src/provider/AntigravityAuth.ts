@@ -49,6 +49,8 @@ interface AuthFlow {
   callbackSent: boolean;
   fiber: Fiber.Fiber<void> | undefined;
   forwarding: Fiber.Fiber<void, ProviderSetupError> | undefined;
+  /** Change account: start without the saved Google sign-in. */
+  readonly fresh: boolean;
 }
 
 interface OwnedProcess {
@@ -85,6 +87,12 @@ export interface AntigravityAuthOptions<
   readonly forwardCallback?: (callback: URL) => Effect.Effect<void, ProviderSetupError>;
   /** False for API key methods, which authenticate without a Google sign-in page. */
   readonly usesBrowser?: boolean;
+  /**
+   * Moves the instance's saved Google sign-in to an owner-only backup and
+   * returns the effect that restores it. Used by sign-out, and by Change
+   * account so the agent asks for a new Google account instead of reusing it.
+   */
+  readonly resetProfile?: Effect.Effect<Effect.Effect<void>, ProviderSetupError>;
 }
 
 function visibleSnapshot(snapshot: AuthSnapshot, ownerSessionId: string): ProviderAuthState {
@@ -267,6 +275,12 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
   const runSignIn = (flow: AuthFlow, stopSessions: Effect.Effect<void, ProviderSetupError>) =>
     Effect.gen(function* () {
       yield* stopSessions.pipe(Effect.ensuring(stopOwnedProcesses));
+      // Change account: without the saved sign-in the agent asks for a Google account,
+      // and the old one comes back if the new sign-in does not finish.
+      const restoreProfile =
+        flow.fresh && usesBrowser && options.resetProfile ? yield* options.resetProfile : undefined;
+      if (restoreProfile)
+        yield* Effect.addFinalizer((exit) => (Exit.isSuccess(exit) ? Effect.void : restoreProfile));
       const runtime = yield* options.makeRuntime({
         onAuthorizationUrl: (url) => receiveAuthorizationUrl(flow, url),
       });
@@ -339,7 +353,15 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
     });
 
   const controller: ProviderAuthController = {
-    start: (ownerSessionId, stopSessions = Effect.void) =>
+    start: (
+      ownerSessionId,
+      stopSessions = Effect.void,
+      _methodId,
+      _returnUrl,
+      _callbackMode,
+      _host,
+      fresh,
+    ) =>
       lock.withPermits(1)(
         Effect.uninterruptible(
           Effect.gen(function* () {
@@ -371,6 +393,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
               callbackSent: false,
               fiber: undefined,
               forwarding: undefined,
+              fresh: fresh === true,
             };
             activeFlow = flow;
             operation = "auth";
@@ -473,13 +496,16 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
               yield* stopSessions.pipe(Effect.ensuring(stopRemaining));
               const runtime = yield* options.makeRuntime({});
               const initialized = yield* runtime.initialize();
-              if (!initialized.agentCapabilities?.auth?.logout) {
+              const canLogout = initialized.agentCapabilities?.auth?.logout != null;
+              if (!canLogout && !options.resetProfile) {
                 return yield* setupError(
                   "logout",
                   "This Antigravity version does not support sign-out. Update the provider.",
                 );
               }
-              yield* runtime.request("logout", {});
+              if (canLogout) yield* runtime.request("logout", {});
+              // The agent's logout may leave its token file; the profile goes to a backup.
+              if (options.resetProfile) yield* Effect.asVoid(options.resetProfile);
               yield* options.onSignedOut;
             }).pipe(
               Effect.scoped,

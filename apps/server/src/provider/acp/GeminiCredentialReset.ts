@@ -59,7 +59,7 @@ export interface GeminiLoginBackup {
 }
 
 /** A folder name from an instance id: letters, digits, dot, dash and underscore only. */
-const safeSegment = (value: string) =>
+export const credentialBackupSegment = (value: string) =>
   value
     .replace(/[^\w.-]/gu, "_")
     // A leading dot could name "." or "..", which leave the folder.
@@ -80,8 +80,8 @@ export const backupAndClearGeminiLogin = Effect.fn("GeminiCredentialReset.backup
   }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const instanceRoot = path.join(input.backupRoot, safeSegment(input.instanceId));
-    const backupDirectory = path.join(instanceRoot, safeSegment(input.at));
+    const instanceRoot = path.join(input.backupRoot, credentialBackupSegment(input.instanceId));
+    const backupDirectory = path.join(instanceRoot, credentialBackupSegment(input.at));
     const present: string[] = [];
     for (const name of GEMINI_LOGIN_CACHE_FILES)
       if (yield* fs.exists(path.join(input.geminiDirectory, name))) present.push(name);

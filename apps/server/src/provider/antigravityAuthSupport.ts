@@ -9,6 +9,7 @@ import {
 } from "@specweave-studio/shared/nodeRuntime";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
+import { credentialBackupSegment } from "./acp/GeminiCredentialReset.ts";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -210,6 +211,37 @@ export const resolveAntigravityInstanceDirectories = Effect.fn(
     profile: path.join(stateDir, "providers", "antigravity", key),
     runtimeTemp: path.join(stateDir, "antigravity-tmp", key.slice(0, 12)),
   } satisfies AntigravityInstanceDirectories;
+});
+
+/**
+ * Moves the instance's GEMINI_HOME, which holds its Google sign-in, to
+ * `<backupRoot>/<instance>/<at>/antigravity-profile` (owner-only), and leaves
+ * an empty profile, so the next start asks for a Google sign-in. Returns the
+ * effect that puts it back while the new profile is still empty.
+ */
+export const backupAntigravityProfile = Effect.fn("backupAntigravityProfile")(function* (input: {
+  readonly profile: string;
+  readonly backupRoot: string;
+  readonly instanceId: string;
+  readonly at: string;
+}) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  if (!(yield* fileSystem.exists(input.profile))) return Effect.void;
+  const instanceRoot = path.join(input.backupRoot, credentialBackupSegment(input.instanceId));
+  const folder = path.join(instanceRoot, credentialBackupSegment(input.at));
+  const target = path.join(folder, "antigravity-profile");
+  yield* fileSystem.makeDirectory(folder, { recursive: true, mode: 0o700 });
+  for (const directory of [input.backupRoot, instanceRoot, folder])
+    yield* fileSystem.chmod(directory, 0o700);
+  yield* fileSystem.rename(input.profile, target);
+  yield* fileSystem.makeDirectory(input.profile, { recursive: true, mode: 0o700 });
+  return Effect.gen(function* () {
+    const written = yield* fileSystem.readDirectory(input.profile);
+    if (written.length > 0) return;
+    yield* fileSystem.remove(input.profile, { recursive: true });
+    yield* fileSystem.rename(target, input.profile);
+  }).pipe(Effect.ignore);
 });
 
 /** Deletes a removed instance's GEMINI_HOME, which holds its Google sign-in. */
