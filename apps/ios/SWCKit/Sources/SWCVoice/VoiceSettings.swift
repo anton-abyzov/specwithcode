@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import SWCSync
+import SWCWire
 import SWCWatchCore
 
 /// Which engine runs a voice turn.
@@ -139,5 +141,42 @@ extension VoiceSettings {
       if let picked, room > 0, !eleven.contains(where: { $0.id == picked.id }) { eleven[room - 1] = picked }
     }
     return ((eleven + gpt).map(WatchVoice.init), chosen)
+  }
+}
+
+/// Edits only one field on the machine bound to this RPC. In particular,
+/// changing voice or provider must never send a previously entered key.
+public enum ReplyVoiceEdit {
+  case provider(String), key(String), voice(String)
+
+  var fields: [String: JSONValue] {
+    switch self {
+    case let .provider(value): ["provider": .string(value)]
+    case let .key(value): ["elevenLabsApiKey": .string(value)]
+    case let .voice(value): ["elevenLabsVoiceId": .string(value)]
+    }
+  }
+}
+
+@MainActor
+public enum ReplyVoicePreferences {
+  public static func load(_ rpc: any VoiceRpc) async throws -> ReplyVoiceSettings {
+    try await read(rpc, method: .serverGetSettings, payload: .object([:]))
+  }
+
+  public static func save(_ edit: ReplyVoiceEdit, on rpc: any VoiceRpc) async throws -> ReplyVoiceSettings {
+    try await read(rpc, method: .serverUpdateSettings, payload: .object(["patch": .object(["voice": .object(edit.fields)])]))
+  }
+
+  private static func read(_ rpc: any VoiceRpc, method: RpcMethod, payload: JSONValue) async throws -> ReplyVoiceSettings {
+    let result = try await rpc.call(method.rawValue, payload)
+    guard let voice = try result.decode(ServerSettings.self).voice else { throw CocoaError(.featureUnsupported) }
+    return voice
+  }
+
+  public static func accountVoiceId(_ voice: LiveVoice) -> String? {
+    let prefix = "elevenlabs:"
+    guard voice.provider == .elevenLabs, voice.id.hasPrefix(prefix), voice.id.count > prefix.count else { return nil }
+    return String(voice.id.dropFirst(prefix.count))
   }
 }
