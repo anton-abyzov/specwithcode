@@ -465,10 +465,8 @@ export const make = Effect.gen(function* () {
           WHERE id = ${FOUNDERS_PROMO_ID} AND grants_open = 1 AND seats_granted < seat_cap`,
     ]);
     const openPromo = openPromos[0];
-    const openPromoLimit =
-      openPromo === undefined || openPromo.founder_tunnel_limit == null
-        ? null
-        : count(openPromo.founder_tunnel_limit);
+    // As `describe` reads it: an open promo without a limit counts as 0.
+    const openPromoLimit = openPromo === undefined ? null : count(openPromo.founder_tunnel_limit);
     const matched = matchedAccounts(input.userIds, now, openPromoLimit);
     const key = sortColumn(filter.sort, filter.order);
     const direction = filter.order === "asc" ? sql`ASC` : sql`DESC`;

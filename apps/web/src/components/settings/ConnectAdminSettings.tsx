@@ -24,6 +24,7 @@ import { ConnectAdminFilters } from "./ConnectAdminFilters";
 import {
   adminFilterParams,
   type AdminAccountsView,
+  parseAdminAccountsView,
   viewFilters,
 } from "./ConnectAdminFilters.logic";
 import {
@@ -640,7 +641,8 @@ function ConnectAdminPage({
 
   // The list reads again whenever the filters or sort in the URL change; a
   // change made on this page clears the list first (see `changeView`).
-  const viewKey = JSON.stringify(view);
+  // Only the filter keys: the route's search also holds the Settings scope keys.
+  const viewKey = JSON.stringify(parseAdminAccountsView({ ...view }));
   const searchRef = useRef(search);
   useEffect(() => {
     searchRef.current = search;

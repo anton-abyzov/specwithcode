@@ -12,6 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import type { ConnectAdminFailure, ConnectAdminRead } from "~/cloud/connectAdminState";
 import { englishPhrase } from "../../i18n";
 import { ConnectAdminSettings } from "./ConnectAdminSettings";
+import { ConnectAdminFilters } from "./ConnectAdminFilters";
+import type { AdminAccountsView } from "./ConnectAdminFilters.logic";
 import {
   accountListOf,
   accountSubtitle,
@@ -359,6 +361,20 @@ describe("ConnectAdminSettings", () => {
     expect(state.calls).toContainEqual({ kind: "list", filter: { phonesMin: "1" } });
     expect(pageText()).toContain("No account matches these filters.");
     expect(pageText()).toContain("Matching accounts: 0");
+  });
+
+  it("does not get stuck loading when the route's search also holds Settings scope keys", async () => {
+    const view = { machines: "2-", machine: "m4" } as AdminAccountsView;
+    await act(async () => {
+      renderer = create(<ConnectAdminSettings view={view} onViewChange={() => {}} />);
+    });
+    const reads = state.calls.filter((call) => (call as Call).kind === "list").length;
+    // Choosing the filter already applied changes nothing and keeps the list.
+    await act(async () => {
+      renderer!.root.findByType(ConnectAdminFilters).props.onViewChange({ machines: "2-" });
+    });
+    expect(pageText()).not.toContain("Loading accounts…");
+    expect(state.calls.filter((call) => (call as Call).kind === "list").length).toBe(reads);
   });
 
   it("opens one account's machines and phones in plain words", async () => {
