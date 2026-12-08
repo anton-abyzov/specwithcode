@@ -46,6 +46,7 @@ final class SystemSpeaker: NSObject, Speaking, AVSpeechSynthesizerDelegate, AVAu
   private var fetch: Task<Void, Never>?
   private var timeout: Task<Void, Never>?
   private var player: AVAudioPlayer?
+  private var failedPlayback: (text: String, rate: () -> SpeechRate?)?
 
   func speakReply(_ text: String, request: WatchReplyAudioRequest, rate: @escaping () -> SpeechRate?) {
     cancelRemote()
@@ -59,16 +60,20 @@ final class SystemSpeaker: NSObject, Speaking, AVSpeechSynthesizerDelegate, AVAu
       fetch?.cancel()
       timeout = nil
       fetch = nil
-      guard let rate = rate() else { onStop?(); return }
+      guard let currentRate = rate() else { onStop?(); return }
       if let audio, ContinuousClock.now < deadline, let next = try? AVAudioPlayer(data: audio) {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .voicePrompt, options: [.duckOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
         next.delegate = self
         next.enableRate = true
-        next.rate = rate.value / AVSpeechUtteranceDefaultSpeechRate
-        if next.play() { player = next; return }
+        next.rate = currentRate.value / AVSpeechUtteranceDefaultSpeechRate
+        if next.play() {
+          player = next
+          failedPlayback = (text, rate)
+          return
+        }
       }
-      speak(text, rate: rate)
+      speak(text, rate: currentRate)
     }
     timeout = Task {
       try? await Task.sleep(until: deadline, clock: .continuous)
@@ -98,20 +103,33 @@ final class SystemSpeaker: NSObject, Speaking, AVSpeechSynthesizerDelegate, AVAu
     }
   }
 
+  // Carry the reference for identity only. Retaining it until delivery prevents
+  // a replacement player from reusing its address before this callback runs.
+  private nonisolated struct PlayerReference: @unchecked Sendable {
+    let player: AVAudioPlayer
+  }
+
   nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-    let id = ObjectIdentifier(player)
-    Task { @MainActor in self.playerEnded(id, finished: flag) }
+    let source = PlayerReference(player: player)
+    Task { @MainActor in self.playerEnded(source.player, finished: flag) }
   }
 
   nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: (any Error)?) {
-    let id = ObjectIdentifier(player)
-    Task { @MainActor in self.playerEnded(id, finished: false) }
+    let source = PlayerReference(player: player)
+    Task { @MainActor in self.playerEnded(source.player, finished: false) }
   }
 
-  private func playerEnded(_ id: ObjectIdentifier, finished toEnd: Bool) {
-    guard let player, ObjectIdentifier(player) == id else { return }
+  private func playerEnded(_ source: AVAudioPlayer, finished toEnd: Bool) {
+    guard let player, player === source else { return }
+    let fallback = failedPlayback
     self.player = nil
-    finished(toTheEnd: toEnd)
+    failedPlayback = nil
+    if !toEnd, let fallback, let rate = fallback.rate() {
+      player.stop()
+      speak(fallback.text, rate: rate)
+    } else {
+      finished(toTheEnd: toEnd)
+    }
   }
 
   override init() {
@@ -139,6 +157,7 @@ final class SystemSpeaker: NSObject, Speaking, AVSpeechSynthesizerDelegate, AVAu
     timeout?.cancel()
     fetch = nil
     timeout = nil
+    failedPlayback = nil
     player?.stop()
     player = nil
   }
