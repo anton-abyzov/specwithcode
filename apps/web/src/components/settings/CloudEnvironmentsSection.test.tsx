@@ -146,6 +146,10 @@ afterEach(() => {
 describe("CloudEnvironmentsSection", () => {
   it("guides to a dedicated Hetzner project and a write-only token field", async () => {
     await render({ ...SNAPSHOT, tokenStored: false, environments: [] });
+    // One line until asked (1710).
+    expect(queryData("data-cloud-token-form")).toHaveLength(0);
+    expect(text(byData("data-cloud-token-closed"))).toMatch(/No Hetzner token/);
+    await act(async () => byData("data-cloud-set-up").props.onClick());
     const form = byData("data-cloud-token-form");
     expect(text(form)).toMatch(/project only for SpecWithCode/);
     expect(text(form)).toMatch(/never sent to SpecWithCode servers/);

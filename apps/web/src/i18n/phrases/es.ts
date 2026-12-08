@@ -18,6 +18,7 @@ import { deviceStepsEs } from "./deviceSteps/es";
 import { previewUnreachableEs } from "./previewUnreachable/es";
 import { guidedAddEs } from "./guidedAdd/es";
 import { starNoticeEs } from "./starNotice/es";
+import { allowedDevicesEs } from "./allowedDevices/es";
 import { featureLoadEs } from "./featureLoad/es";
 
 /** Spanish Settings titles and labels. "hilo" for thread, as in the message catalog. */
@@ -31,6 +32,7 @@ export const es: PhraseCatalog = {
   ...previewUnreachableEs,
   ...guidedAddEs,
   ...starNoticeEs,
+  ...allowedDevicesEs,
   ...featureLoadEs,
   ...handoffEs,
   ...iphoneEs,

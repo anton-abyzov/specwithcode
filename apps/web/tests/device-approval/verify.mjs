@@ -311,18 +311,23 @@ try {
       assert.match(await waiting.textContent(), /ID H4WN/);
       assert.equal(await waiting.getByRole("button", { name: "Allow", exact: true }).count(), 1);
       assert.equal(await waiting.locator("[data-device-deny]").count(), 1);
-      assert.equal(
-        await section.locator("[data-connect-devices-allowed]").textContent(),
-        "Allowed",
-      );
+      // One line that sums the list up (1710); it starts open while a device needs a check.
+      const allowedLine = section.locator("[data-connect-devices-allowed]");
+      assert.match(await allowedLine.textContent(), /^Allowed 2 devices: /);
+      assert.match(await allowedLine.textContent(), /1 needs a check/);
+      assert.equal(await allowedLine.getAttribute("aria-expanded"), "true");
       assert.match(await section.textContent(), /Kept by the update\. Check this list\./);
-      assert.match(await section.textContent(), /Approved November 13, 2026 by this machine/);
+      assert.match(await section.textContent(), /Approved Nov 13, 2026 by this machine/);
       assert.equal(await section.getByRole("button", { name: "Remove" }).count(), 2);
       await shot(page, `device-list-${theme}.png`);
       await waiting.locator("[data-device-deny]").click();
+      // A device that needs a check is listed first (1710).
+      assert.equal(
+        await section.locator("[data-connect-device]").first().getAttribute("data-connect-device"),
+        "jkt:ipad",
+      );
       await section
-        .locator("[data-connect-device]")
-        .first()
+        .locator('[data-connect-device="jkt:macbook"]')
         .getByRole("button", { name: "Remove" })
         .click();
       await page.waitForFunction(() =>

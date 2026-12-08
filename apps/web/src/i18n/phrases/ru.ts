@@ -18,6 +18,7 @@ import { deviceStepsRu } from "./deviceSteps/ru";
 import { previewUnreachableRu } from "./previewUnreachable/ru";
 import { guidedAddRu } from "./guidedAdd/ru";
 import { starNoticeRu } from "./starNotice/ru";
+import { allowedDevicesRu } from "./allowedDevices/ru";
 import { featureLoadRu } from "./featureLoad/ru";
 
 /** Russian Settings titles and labels. "тред" for thread, as in the message catalog. */
@@ -31,6 +32,7 @@ export const ru: PhraseCatalog = {
   ...previewUnreachableRu,
   ...guidedAddRu,
   ...starNoticeRu,
+  ...allowedDevicesRu,
   ...featureLoadRu,
   ...handoffRu,
   ...iphoneRu,

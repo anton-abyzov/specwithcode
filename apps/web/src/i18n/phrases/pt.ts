@@ -18,6 +18,7 @@ import { deviceStepsPt } from "./deviceSteps/pt";
 import { previewUnreachablePt } from "./previewUnreachable/pt";
 import { guidedAddPt } from "./guidedAdd/pt";
 import { starNoticePt } from "./starNotice/pt";
+import { allowedDevicesPt } from "./allowedDevices/pt";
 import { featureLoadPt } from "./featureLoad/pt";
 
 /** Brazilian Portuguese Settings titles and labels, "você", as in the message catalog. */
@@ -31,6 +32,7 @@ export const pt: PhraseCatalog = {
   ...previewUnreachablePt,
   ...guidedAddPt,
   ...starNoticePt,
+  ...allowedDevicesPt,
   ...featureLoadPt,
   ...handoffPt,
   ...iphonePt,

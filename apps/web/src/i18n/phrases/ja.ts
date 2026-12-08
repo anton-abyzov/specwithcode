@@ -18,6 +18,7 @@ import { deviceStepsJa } from "./deviceSteps/ja";
 import { previewUnreachableJa } from "./previewUnreachable/ja";
 import { guidedAddJa } from "./guidedAdd/ja";
 import { starNoticeJa } from "./starNotice/ja";
+import { allowedDevicesJa } from "./allowedDevices/ja";
 import { featureLoadJa } from "./featureLoad/ja";
 
 /** Japanese Settings titles and labels. "スレッド" for thread, as in the message catalog. */
@@ -31,6 +32,7 @@ export const ja: PhraseCatalog = {
   ...previewUnreachableJa,
   ...guidedAddJa,
   ...starNoticeJa,
+  ...allowedDevicesJa,
   ...featureLoadJa,
   ...handoffJa,
   ...iphoneJa,
