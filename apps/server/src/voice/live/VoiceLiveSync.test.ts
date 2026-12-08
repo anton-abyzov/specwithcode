@@ -81,7 +81,17 @@ type Machine = ReturnType<typeof machine>;
 
 /** A fetcher that answers as `to` would, with no HTTP in between. */
 const directFetcher = (to: Machine, seen: Array<unknown> = []) =>
-  (async (_input: string | URL | Request, init?: RequestInit) => {
+  (async (input: string | URL | Request, init?: RequestInit) => {
+    // Each machine answers as itself before any token is sent to it.
+    if (new URL(String(input)).pathname === "/.well-known/studio/environment")
+      return Response.json({
+        environmentId: to.environmentId,
+        label: to.environmentId,
+        platform: { os: "darwin", arch: "arm64" },
+        serverVersion: "0.1.0-test",
+        orchestrationProtocolVersion: 2,
+        capabilities: { repositoryIdentity: true },
+      });
     const request = JSON.parse(String(init?.body));
     seen.push(request);
     const answer = await Effect.runPromise(answerFor(to.target, request));

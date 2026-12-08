@@ -20,8 +20,8 @@ import * as VoiceLiveSync from "./VoiceLiveSync.ts";
 import * as VoiceSpend from "./VoiceSpend.ts";
 
 /**
- * Spelled out: inferred through the sync layer, this type grows deep enough
- * that the server's whole layer graph no longer checks (1719).
+ * Spelled out, so the server's layer graph sees a flat type and adding to this
+ * layer does not deepen what it checks (1719).
  */
 export const layer: Layer.Layer<
   Layer.Success<typeof layerRpcHandlers> | VoiceBridge.VoiceBridge,
