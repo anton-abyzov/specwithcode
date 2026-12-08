@@ -31,4 +31,28 @@ export const settingsAreasFr: PhraseCatalog = {
   Differs: "Varie",
   "The machines or copies this page changes have different values. Switching sets the same value on all of them.":
     "Les machines ou copies modifiées par cette page ont des valeurs différentes. Basculer leur donne à toutes la même valeur.",
+  Tracks: "Pistes",
+  "Sign in needed": "Connexion requise",
+  "Sign-in not checked yet": "Connexion pas encore vérifiée",
+  "At its limit": "À sa limite",
+  "Not ready": "Pas prêt",
+  "Not on this machine": "Absent de cette machine",
+  "{percent}% used": "{percent} % utilisé",
+  "on {source}": "sur {source}",
+  "Open full usage": "Ouvrir toute l’utilisation",
+  "Six areas": "Six espaces",
+  "{percy}, {machines}, {models}, {agents}, {projects} and {app} each list their pages beside them, and each page says This project, This machine or This device.":
+    "{percy}, {machines}, {models}, {agents}, {projects} et {app} listent leurs pages à côté, et chaque page indique Ce projet, Cette machine ou Cet appareil.",
+  "{name} is now number {position}": "{name} est maintenant en position {position}",
+  "Move to top": "Placer en haut",
+  "Move {name}": "Déplacer {name}",
+  "Reorder {name}, position {position}. Option and an arrow key moves it.":
+    "Réordonner {name}, position {position}. Option et une flèche le déplacent.",
+  "Show the {count} other sources for {name}": "Afficher les {count} autres sources de {name}",
+  "Only the first source is kept for a model; the others follow the Sources order below.":
+    "Seule la première source d’un modèle est enregistrée ; les autres suivent l’ordre des Sources ci-dessous.",
+  "Built-in order. Drag, or use ⌥↑ and ⌥↓, to make it yours.":
+    "Ordre par défaut. Faites glisser, ou utilisez ⌥↑ et ⌥↓, pour le personnaliser.",
+  "This source never runs first by itself here: it is billed per use, its billing is unknown, or this track does not run on it.":
+    "Cette source ne passe jamais d’elle-même en premier ici : elle est facturée à l’usage, sa facturation est inconnue, ou cette piste ne l’utilise pas.",
 };

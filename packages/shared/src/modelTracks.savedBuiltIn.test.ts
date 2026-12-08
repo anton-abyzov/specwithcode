@@ -234,3 +234,17 @@ describe("a built-in track saved by an effort change", () => {
     expect(slugs(routine)).toEqual(["codex/gpt-6.1-sol"]);
   });
 });
+
+describe("a built-in track saved by a new first source (1709)", () => {
+  it("moves only that row to the new source and keeps the others as built-in", () => {
+    const rows = describeTrack({ track: "daily", saved: [], providers: [claude, codex], nowMs });
+    const at = rows.findIndex((row) => row.selection !== null);
+    const moved = { instanceId: ProviderInstanceId.make("copilot"), model: "copilot-slug" };
+    const saved = savedBuiltInTrack({ rows, at, selection: moved, replaceSource: true });
+    const plain = savedBuiltInTrack({ rows, at, selection: rows[at]!.selection! });
+    expect(saved[at]).toEqual(moved);
+    expect(slugs(saved.filter((_, index) => index !== at))).toEqual(
+      slugs(plain.filter((_, index) => index !== at)),
+    );
+  });
+});

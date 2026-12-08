@@ -42,7 +42,4 @@ export const guidedTourKo: PhraseCatalog = {
   "Settings for projects": "프로젝트 설정",
   "{projects} sets how project work behaves, and its Project tab changes one project at a time, never all of them.":
     "{projects}에서 프로젝트 작업 방식을 정하고, Project 탭은 한 번에 프로젝트 하나만 바꾸며 전부를 바꾸지 않습니다.",
-  "Five areas": "다섯 영역",
-  "{percy}, {machines}, {agents}, {projects} and {app} each open one page with tabs, and each page says This project, This machine or This device.":
-    "{percy}, {machines}, {agents}, {projects}, {app}은 각각 탭이 있는 페이지 하나를 열고, 페이지마다 이 프로젝트, 이 컴퓨터 또는 이 기기라고 표시합니다.",
 };

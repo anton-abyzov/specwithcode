@@ -42,7 +42,4 @@ export const guidedTourRu: PhraseCatalog = {
   "Settings for projects": "Настройки проектов",
   "{projects} sets how project work behaves, and its Project tab changes one project at a time, never all of them.":
     "В разделе {projects} задаётся, как идёт работа в проектах, а вкладка Project меняет по одному проекту, а не все сразу.",
-  "Five areas": "Пять разделов",
-  "{percy}, {machines}, {agents}, {projects} and {app} each open one page with tabs, and each page says This project, This machine or This device.":
-    "{percy}, {machines}, {agents}, {projects} и {app} открывают по одной странице с вкладками, и на каждой странице указано: Этот проект, Эта машина или Это устройство.",
 };

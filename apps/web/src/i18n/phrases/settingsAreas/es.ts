@@ -31,4 +31,28 @@ export const settingsAreasEs: PhraseCatalog = {
   Differs: "Varía",
   "The machines or copies this page changes have different values. Switching sets the same value on all of them.":
     "Las máquinas o copias que cambia esta página tienen valores distintos. Al cambiarlo, todas quedan con el mismo valor.",
+  Tracks: "Pistas",
+  "Sign in needed": "Hay que iniciar sesión",
+  "Sign-in not checked yet": "Inicio de sesión aún sin comprobar",
+  "At its limit": "En su límite",
+  "Not ready": "No está listo",
+  "Not on this machine": "No está en esta máquina",
+  "{percent}% used": "{percent}% usado",
+  "on {source}": "en {source}",
+  "Open full usage": "Abrir el uso completo",
+  "Six areas": "Seis áreas",
+  "{percy}, {machines}, {models}, {agents}, {projects} and {app} each list their pages beside them, and each page says This project, This machine or This device.":
+    "{percy}, {machines}, {models}, {agents}, {projects} y {app} muestran sus páginas al lado, y cada página dice Este proyecto, Esta máquina o Este dispositivo.",
+  "{name} is now number {position}": "{name} ahora es el número {position}",
+  "Move to top": "Mover al principio",
+  "Move {name}": "Mover {name}",
+  "Reorder {name}, position {position}. Option and an arrow key moves it.":
+    "Reordenar {name}, posición {position}. Opción y una flecha lo mueven.",
+  "Show the {count} other sources for {name}": "Mostrar las otras {count} fuentes de {name}",
+  "Only the first source is kept for a model; the others follow the Sources order below.":
+    "Solo se guarda la primera fuente de un modelo; las demás siguen el orden de Fuentes de abajo.",
+  "Built-in order. Drag, or use ⌥↑ and ⌥↓, to make it yours.":
+    "Orden predeterminado. Arrastra o usa ⌥↑ y ⌥↓ para hacerlo tuyo.",
+  "This source never runs first by itself here: it is billed per use, its billing is unknown, or this track does not run on it.":
+    "Esta fuente nunca va primero por sí sola aquí: cobra por uso, su facturación es desconocida o esta pista no la usa.",
 };

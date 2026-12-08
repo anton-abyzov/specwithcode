@@ -31,4 +31,28 @@ export const settingsAreasKo: PhraseCatalog = {
   Differs: "서로 다름",
   "The machines or copies this page changes have different values. Switching sets the same value on all of them.":
     "이 페이지가 바꾸는 기기나 사본의 값이 서로 다릅니다. 전환하면 모두 같은 값으로 설정됩니다.",
+  Tracks: "트랙",
+  "Sign in needed": "로그인 필요",
+  "Sign-in not checked yet": "로그인 아직 확인 안 됨",
+  "At its limit": "한도 도달",
+  "Not ready": "준비되지 않음",
+  "Not on this machine": "이 기기에 없음",
+  "{percent}% used": "{percent}% 사용",
+  "on {source}": "{source}에서",
+  "Open full usage": "전체 사용량 열기",
+  "Six areas": "여섯 영역",
+  "{percy}, {machines}, {models}, {agents}, {projects} and {app} each list their pages beside them, and each page says This project, This machine or This device.":
+    "{percy}, {machines}, {models}, {agents}, {projects}, {app}은 옆에 페이지를 나열하며, 각 페이지에 이 프로젝트, 이 기기 또는 이 장치라고 표시됩니다.",
+  "{name} is now number {position}": "{name}이(가) 이제 {position}번입니다",
+  "Move to top": "맨 위로 이동",
+  "Move {name}": "{name} 이동",
+  "Reorder {name}, position {position}. Option and an arrow key moves it.":
+    "{name} 순서 변경, {position}번. Option과 화살표 키로 이동합니다.",
+  "Show the {count} other sources for {name}": "{name}의 다른 소스 {count}개 보기",
+  "Only the first source is kept for a model; the others follow the Sources order below.":
+    "모델마다 첫 번째 소스만 저장됩니다. 나머지는 아래 소스 순서를 따릅니다.",
+  "Built-in order. Drag, or use ⌥↑ and ⌥↓, to make it yours.":
+    "기본 순서입니다. 드래그하거나 ⌥↑, ⌥↓로 바꿀 수 있습니다.",
+  "This source never runs first by itself here: it is billed per use, its billing is unknown, or this track does not run on it.":
+    "이 소스는 여기서 자동으로 먼저 실행되지 않습니다. 사용량 과금이거나, 과금 방식을 알 수 없거나, 이 트랙에서 사용하지 않는 소스입니다.",
 };

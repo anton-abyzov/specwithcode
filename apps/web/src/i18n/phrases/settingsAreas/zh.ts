@@ -31,4 +31,28 @@ export const settingsAreasZh: PhraseCatalog = {
   Differs: "不一致",
   "The machines or copies this page changes have different values. Switching sets the same value on all of them.":
     "此页面所更改的机器或副本取值不同。切换后会为它们设置相同的值。",
+  Tracks: "轨道",
+  "Sign in needed": "需要登录",
+  "Sign-in not checked yet": "尚未检查登录",
+  "At its limit": "已达上限",
+  "Not ready": "未就绪",
+  "Not on this machine": "此机器上没有",
+  "{percent}% used": "已用 {percent}%",
+  "on {source}": "在 {source} 上",
+  "Open full usage": "打开完整用量",
+  "Six areas": "六个区域",
+  "{percy}, {machines}, {models}, {agents}, {projects} and {app} each list their pages beside them, and each page says This project, This machine or This device.":
+    "{percy}、{machines}、{models}、{agents}、{projects} 和 {app} 都在旁边列出各自的页面，每个页面会注明此项目、此机器或此设备。",
+  "{name} is now number {position}": "{name} 现在是第 {position} 位",
+  "Move to top": "移到顶部",
+  "Move {name}": "移动 {name}",
+  "Reorder {name}, position {position}. Option and an arrow key moves it.":
+    "重新排序 {name}，第 {position} 位。按 Option 和方向键移动。",
+  "Show the {count} other sources for {name}": "显示 {name} 的其他 {count} 个来源",
+  "Only the first source is kept for a model; the others follow the Sources order below.":
+    "每个模型只保存第一个来源；其余来源按下方“来源”的顺序。",
+  "Built-in order. Drag, or use ⌥↑ and ⌥↓, to make it yours.":
+    "默认顺序。拖动，或使用 ⌥↑ 和 ⌥↓ 自定义。",
+  "This source never runs first by itself here: it is billed per use, its billing is unknown, or this track does not run on it.":
+    "此来源在这里不会自动排在第一：它按用量计费、计费方式未知，或此轨道不使用它。",
 };

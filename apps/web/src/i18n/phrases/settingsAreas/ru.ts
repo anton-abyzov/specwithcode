@@ -31,4 +31,28 @@ export const settingsAreasRu: PhraseCatalog = {
   Differs: "Различается",
   "The machines or copies this page changes have different values. Switching sets the same value on all of them.":
     "У машин или копий, которые меняет эта страница, разные значения. Переключение задаст всем одно значение.",
+  Tracks: "Треки",
+  "Sign in needed": "Нужно войти",
+  "Sign-in not checked yet": "Вход ещё не проверен",
+  "At its limit": "Лимит исчерпан",
+  "Not ready": "Не готово",
+  "Not on this machine": "Нет на этой машине",
+  "{percent}% used": "Использовано {percent}%",
+  "on {source}": "на {source}",
+  "Open full usage": "Открыть всё использование",
+  "Six areas": "Шесть разделов",
+  "{percy}, {machines}, {models}, {agents}, {projects} and {app} each list their pages beside them, and each page says This project, This machine or This device.":
+    "У разделов {percy}, {machines}, {models}, {agents}, {projects} и {app} страницы перечислены рядом, и на каждой странице указано: Этот проект, Эта машина или Это устройство.",
+  "{name} is now number {position}": "{name} теперь номер {position}",
+  "Move to top": "Переместить в начало",
+  "Move {name}": "Переместить {name}",
+  "Reorder {name}, position {position}. Option and an arrow key moves it.":
+    "Изменить порядок {name}, позиция {position}. Option и стрелка перемещают его.",
+  "Show the {count} other sources for {name}": "Показать другие источники для {name} ({count})",
+  "Only the first source is kept for a model; the others follow the Sources order below.":
+    "Для модели сохраняется только первый источник; остальные идут в порядке раздела «Источники» ниже.",
+  "Built-in order. Drag, or use ⌥↑ and ⌥↓, to make it yours.":
+    "Порядок по умолчанию. Перетащите или используйте ⌥↑ и ⌥↓, чтобы изменить его.",
+  "This source never runs first by itself here: it is billed per use, its billing is unknown, or this track does not run on it.":
+    "Этот источник здесь никогда не запускается первым сам: оплата за использование, оплата неизвестна или эта дорожка его не использует.",
 };

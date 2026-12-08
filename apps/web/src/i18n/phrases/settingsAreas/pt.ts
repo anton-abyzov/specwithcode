@@ -31,4 +31,28 @@ export const settingsAreasPt: PhraseCatalog = {
   Differs: "Varia",
   "The machines or copies this page changes have different values. Switching sets the same value on all of them.":
     "As máquinas ou cópias que esta página altera têm valores diferentes. Ao alternar, todas ficam com o mesmo valor.",
+  Tracks: "Trilhas",
+  "Sign in needed": "É preciso entrar",
+  "Sign-in not checked yet": "Login ainda não verificado",
+  "At its limit": "No limite",
+  "Not ready": "Não está pronto",
+  "Not on this machine": "Não está nesta máquina",
+  "{percent}% used": "{percent}% usado",
+  "on {source}": "em {source}",
+  "Open full usage": "Abrir uso completo",
+  "Six areas": "Seis áreas",
+  "{percy}, {machines}, {models}, {agents}, {projects} and {app} each list their pages beside them, and each page says This project, This machine or This device.":
+    "{percy}, {machines}, {models}, {agents}, {projects} e {app} listam suas páginas ao lado, e cada página diz Este projeto, Esta máquina ou Este dispositivo.",
+  "{name} is now number {position}": "{name} agora é o número {position}",
+  "Move to top": "Mover para o topo",
+  "Move {name}": "Mover {name}",
+  "Reorder {name}, position {position}. Option and an arrow key moves it.":
+    "Reordenar {name}, posição {position}. Option e uma seta o movem.",
+  "Show the {count} other sources for {name}": "Mostrar as outras {count} fontes de {name}",
+  "Only the first source is kept for a model; the others follow the Sources order below.":
+    "Só a primeira fonte de um modelo é guardada; as outras seguem a ordem de Fontes abaixo.",
+  "Built-in order. Drag, or use ⌥↑ and ⌥↓, to make it yours.":
+    "Ordem padrão. Arraste, ou use ⌥↑ e ⌥↓, para personalizá-la.",
+  "This source never runs first by itself here: it is billed per use, its billing is unknown, or this track does not run on it.":
+    "Esta fonte nunca roda primeiro sozinha aqui: é cobrada por uso, a cobrança é desconhecida ou esta trilha não a usa.",
 };
