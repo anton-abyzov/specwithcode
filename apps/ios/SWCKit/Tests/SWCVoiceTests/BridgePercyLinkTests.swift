@@ -6,8 +6,8 @@ import SWCWatchCore
 
 /// The phone's link against the fixture engine: Persi's chat, a said phrase and its reply.
 @MainActor @Suite struct BridgePercyLinkTests {
-  func make() async -> (AppModel, BridgePercyLink) {
-    let engine = FixtureEngine(scenario: .default)
+  func make(_ scenario: FixtureScenario = .default) async -> (AppModel, BridgePercyLink) {
+    let engine = FixtureEngine(scenario: scenario)
     engine.latency = .milliseconds(5)
     let model = AppModel(engine: engine, defaults: UserDefaults(suiteName: "voice-link-\(UUID().uuidString)")!)
     for _ in 0..<200 where model.isLoading { try? await Task.sleep(for: .milliseconds(5)) }
@@ -29,6 +29,18 @@ import SWCWatchCore
     #expect(sent == "What is running?\n\n" + PhoneVoiceNote.english)
     for _ in 0..<400 where !(pushed.last.map { !$0.isRunning && $0.replyId != chat?.replyId } ?? false) { try? await Task.sleep(for: .milliseconds(5)) }
     #expect(pushed.last?.reply?.isEmpty == false)
+  }
+
+  @Test func replyVoiceStaysOnTheSeatThatReceivedTheQuestion() async throws {
+    let (model, link) = await make(.onePercy)
+    let target = try #require(await link.open()?.target)
+    #expect(await link.say("What is running?", utterance: "voice-seat").ok)
+    let alternate = try #require(model.aideSeats.first { $0.ref.environmentId != target.environmentId })
+    model.aide = alternate
+    #expect(link.replyEnvironmentId == target.environmentId)
+    #expect(link.replyEnvironmentId != model.aide?.ref.environmentId)
+    link.close()
+    #expect(link.replyEnvironmentId == nil)
   }
 
   @Test func emptyWordsAreRefused() async {

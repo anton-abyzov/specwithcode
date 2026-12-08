@@ -43,6 +43,9 @@ public final class BridgePercyLink: PercyVoiceLink {
     }
   }
 
+  /// The same seat that received this turn, even if another seat comes online.
+  public var replyEnvironmentId: String? { target?.environmentId }
+
   /// Words a recognizer should know.
   public func hints() -> [String] { bridge.listeningHints() }
 

@@ -7,11 +7,19 @@ import SWCWire
 @MainActor
 public protocol VoiceRpc: AnyObject {
   func call(_ method: String, _ payload: JSONValue) async throws -> JSONValue
+  /// Rechecks permission after connecting, immediately before dispatch.
+  func call(_ method: String, _ payload: JSONValue, whileAllowed: @MainActor () -> Bool) async throws -> JSONValue
   /// A stream's values in order; each chunk is acknowledged once read.
   func stream(_ method: String, _ payload: JSONValue) async throws -> AsyncThrowingStream<JSONValue, Error>
 }
 
 public extension VoiceRpc {
+  func call(_ method: String, _ payload: JSONValue, whileAllowed: @MainActor () -> Bool) async throws -> JSONValue {
+    guard !Task.isCancelled, whileAllowed() else { throw CancellationError() }
+    return try await call(method, payload)
+  }
+
+
   func call<Input: Encodable, Output: Decodable>(_ method: String, _ input: Input, as output: Output.Type) async throws -> Output {
     try await call(method, .from(input)).decode(Output.self)
   }
@@ -35,7 +43,12 @@ final class MachineVoiceRpc: VoiceRpc {
   }
 
   func call(_ method: String, _ payload: JSONValue) async throws -> JSONValue {
+    try await call(method, payload, whileAllowed: { true })
+  }
+
+  func call(_ method: String, _ payload: JSONValue, whileAllowed: @MainActor () -> Bool) async throws -> JSONValue {
     let socket = try await engine.awaitSocket(environmentId)
+    guard !Task.isCancelled, whileAllowed() else { throw CancellationError() }
     return try await socket.call(tag: method, payload: payload)
   }
 
