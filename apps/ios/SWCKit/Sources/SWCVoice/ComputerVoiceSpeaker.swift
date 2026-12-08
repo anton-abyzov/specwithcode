@@ -14,6 +14,7 @@ public final class ComputerVoiceSpeaker: NSObject, VoiceSpeaking, AVAudioPlayerD
   private var request: UUID?
   private var lookup: Task<Void, Never>?
   private var timer: Task<Void, Never>?
+  var startPlayback: @MainActor (AVAudioPlayer) -> Bool = { $0.play() }
   private var player: AVAudioPlayer?
   private var playingText: String?
   private var fallback: (any VoiceSpeaking)?
@@ -46,7 +47,7 @@ public final class ComputerVoiceSpeaker: NSObject, VoiceSpeaking, AVAudioPlayerD
         mp3.delegate = self
         player = mp3
         playingText = text
-        if mp3.play() { return }
+        if startPlayback(mp3) { return }
         player = nil
       }
       speakLocally(text, id: id)
@@ -60,6 +61,8 @@ public final class ComputerVoiceSpeaker: NSObject, VoiceSpeaking, AVAudioPlayerD
   }
 
   private func speakLocally(_ text: String, id: UUID) {
+    player?.delegate = nil
+    player?.stop()
     player = nil
     playingText = nil
     let voice = makeFallback()
