@@ -546,12 +546,44 @@ describe("sign-in states on a remote machine", () => {
     expect(row(render(remote)).description).toBe("Installed on m3. Sign-in not verified yet.");
   });
 
+  const settle = () => {
+    vi.stubGlobal("window", {});
+    try {
+      runEffects();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  };
+  const antigravity = {
+    ...provider,
+    driver: ProviderDriverKind.make("antigravity"),
+    displayName: "Google Antigravity",
+  } as ServerProvider;
+
+  it("ends the check when its flow disappears or the machine is unreachable", async () => {
+    const view = () => render({ ...remote, provider: antigravity });
+    state.auth = idle();
+    state.command.mockResolvedValue({ _tag: "Success", value: { flowId: "flow-agy" } });
+    click(view(), "Check Google sign-in");
+    await flush();
+    state.auth = idle({ phase: "starting", flowId: "flow-agy" as never });
+    view();
+    settle();
+    expect(button(view(), "Checking…")).not.toBeNull();
+    // Unreachable: the error shows, not the check.
+    state.queryError = "m3 is not connected.";
+    expect(row(view()).description).toBe("Could not read the sign-in state on m3.");
+    state.queryError = null;
+    // The server restarted: the flow is gone, so the check ends.
+    state.auth = idle();
+    view();
+    settle();
+    const after = view();
+    expect(button(after, "Checking…")).toBeNull();
+    expect(button(after, "Check Google sign-in")).not.toBeNull();
+  });
+
   it("checks an unchecked Google account instead of promising a sign-in page", async () => {
-    const antigravity = {
-      ...provider,
-      driver: ProviderDriverKind.make("antigravity"),
-      displayName: "Google Antigravity",
-    } as ServerProvider;
     const view = (patch: Partial<ServerProvider> = {}) =>
       render({ ...remote, provider: { ...antigravity, ...patch } as ServerProvider });
     state.auth = idle();
@@ -573,6 +605,7 @@ describe("sign-in states on a remote machine", () => {
     // The runtime takes about 16 s to start, and signs in with no page.
     state.auth = idle({ phase: "starting", flowId: "flow-agy" as never });
     expect(row(view()).description).toBe(checkingRow);
+    settle();
     state.auth = idle({ phase: "verifying", flowId: "flow-agy" as never });
     expect(row(view()).description).toBe(checkingRow);
     state.auth = idle({ phase: "succeeded", flowId: "flow-agy" as never });
@@ -582,10 +615,8 @@ describe("sign-in states on a remote machine", () => {
     );
     // A failed check says so, and offers a retry.
     state.auth = idle({ phase: "failed", flowId: "flow-agy" as never, message: "No account." });
-    vi.stubGlobal("window", {});
     view();
-    runEffects();
-    vi.unstubAllGlobals();
+    settle();
     const failed = view();
     expect(row(failed).status).toBe("No account.");
     expect(button(failed, "Retry sign-in")).not.toBeNull();

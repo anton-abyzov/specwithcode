@@ -120,6 +120,8 @@ export function ProviderAuthenticationSection({
   const [accountCheck, setAccountCheck] = useState<{
     readonly flowId: string | null;
     readonly account: string | null;
+    /** Its flow's own state arrived at least once. */
+    readonly seen: boolean;
   } | null>(null);
   const [hostDraft, setHostDraft] = useState<{
     target: string;
@@ -261,12 +263,13 @@ export function ProviderAuthenticationSection({
       : auth?.flowId === accountCheck.flowId
         ? auth.phase
         : // Started, and its first state has not arrived yet.
-          auth?.phase === undefined || auth.phase === "idle"
+          !accountCheck.seen && (auth?.phase === undefined || auth.phase === "idle")
           ? "starting"
           : undefined;
   const checkingAccount =
     accountCheck !== null &&
     !signedIn &&
+    query.error === null &&
     (pending || checkFlowPhase === "starting" || checkFlowPhase === "verifying");
   const draftId = `${auth?.flowId ?? ""}:${interaction?.id ?? ""}`;
   const values = draft.id === draftId ? draft.values : {};
@@ -279,6 +282,8 @@ export function ProviderAuthenticationSection({
   async function checkStatus() {
     const id = ++checkId.current;
     setChecking(true);
+    // Check status always reads the state again, so no check is left waiting on a lost flow.
+    if (!active) setAccountCheck(null);
     setCheckResult(null);
     // A sign-in state that failed to load is asked for again too, so Check
     // status is never a click that changes nothing.
@@ -298,14 +303,13 @@ export function ProviderAuthenticationSection({
   }
 
   // The check is over once its flow settles or waits for the person.
+  // A flow that disappears (restart, reconnect, sign-out) ends it too.
   useEffect(() => {
-    if (
-      accountCheck?.flowId != null &&
-      auth?.flowId === accountCheck.flowId &&
-      auth.phase !== "starting" &&
-      auth.phase !== "verifying"
-    )
-      setAccountCheck(null);
+    if (accountCheck?.flowId == null) return;
+    if (auth?.flowId !== accountCheck.flowId) {
+      if (accountCheck.seen) setAccountCheck(null);
+    } else if (auth.phase !== "starting" && auth.phase !== "verifying") setAccountCheck(null);
+    else if (!accountCheck.seen) setAccountCheck({ ...accountCheck, seen: true });
   }, [accountCheck, auth?.flowId, auth?.phase]);
 
   // A sign-in that ended in any way may still have been saved, so read the status again.
@@ -588,7 +592,7 @@ export function ProviderAuthenticationSection({
                 onClick={() => {
                   noteChatGptSignInStarted(environmentId, instanceId);
                   const check = unchecked ? { account: accountName } : null;
-                  setAccountCheck(check ? { flowId: null, ...check } : null);
+                  setAccountCheck(check ? { flowId: null, seen: false, ...check } : null);
                   setStartedMethodId(methodId);
                   const changesAccount = signedIn;
                   setAccountChangeFlowId(null);
@@ -609,7 +613,7 @@ export function ProviderAuthenticationSection({
                         null;
                       setStartedFlowId(flowId);
                       if (changesAccount) setAccountChangeFlowId(flowId);
-                      if (check) setAccountCheck(flowId ? { flowId, ...check } : null);
+                      if (check) setAccountCheck(flowId ? { flowId, seen: false, ...check } : null);
                     } else if (check) setAccountCheck(null);
                     return result;
                   });
