@@ -652,9 +652,12 @@ export interface ConnectDevicesListActions {
 export function ConnectDevicesList({
   snapshot,
   actions,
+  allowedOpenAtStart,
 }: {
   snapshot: ConnectDevicesSnapshot;
   actions: ConnectDevicesListActions;
+  /** Overrides whether the Allowed list starts open; collapsed unless a device needs a check. */
+  allowedOpenAtStart?: boolean;
 }) {
   const tx = useTx();
   const [busy, setBusy] = useState<string | null>(null);
@@ -668,7 +671,7 @@ export function ConnectDevicesList({
   };
   const machine = snapshot.machine;
   // Null until the owner clicks: then their choice holds for this window.
-  const [open, setOpen] = useState<boolean | null>(null);
+  const [open, setOpen] = useState<boolean | null>(allowedOpenAtStart ?? null);
   const allowedOpen = open ?? allowedStartsOpen(snapshot);
   const checkCount = snapshot.devices.filter((device) => needsCheck(device, snapshot)).length;
   const reviewNotice = tx(

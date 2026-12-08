@@ -11,9 +11,6 @@ export const settingsAreasDe: PhraseCatalog = {
   "Power and background work": "Energie und Hintergrundarbeit",
   Tools: "Werkzeuge",
   Composer: "Eingabefeld",
-  "Photo approval": "Freigabe von Fotos",
-  "Whether photos you send Persi need your approval will be set here.":
-    "Hier wird festgelegt, ob Fotos, die du Persi schickst, deine Freigabe brauchen.",
   "Live voice with OpenAI": "Live-Sprachmodus mit OpenAI",
   "Built-in speech is the default. It has no voice charge and needs no API key. Your agent account handles Persi’s answers.":
     "Standardmäßig wird die integrierte Sprachfunktion verwendet. Für die Sprachnutzung fallen keine zusätzlichen Kosten an und du brauchst keinen API-Schlüssel. Persis Antworten laufen über dein Agentenkonto.",
@@ -71,4 +68,7 @@ export const settingsAreasDe: PhraseCatalog = {
   "{title} is the same on every connected machine":
     "{title} ist jetzt auf jedem verbundenen Rechner gleich",
   "Not available on {machines}": "Nicht verfügbar auf {machines}",
+  "Across machines": "Zwischen Rechnern",
+  "Show details for {machine}": "Details für {machine} zeigen",
+  "Hide details for {machine}": "Details für {machine} ausblenden",
 };

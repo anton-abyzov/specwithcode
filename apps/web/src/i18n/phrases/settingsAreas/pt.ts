@@ -11,9 +11,6 @@ export const settingsAreasPt: PhraseCatalog = {
   "Power and background work": "Energia e trabalho em segundo plano",
   Tools: "Ferramentas",
   Composer: "Caixa de mensagem",
-  "Photo approval": "Aprovação de fotos",
-  "Whether photos you send Persi need your approval will be set here.":
-    "Aqui se escolherá se as fotos que você envia ao Persi precisam da sua aprovação.",
   "Live voice with OpenAI": "Voz ao vivo com a OpenAI",
   "Built-in speech is the default. It has no voice charge and needs no API key. Your agent account handles Persi’s answers.":
     "A voz integrada é a opção padrão. Não há cobrança pelo uso da voz nem é necessária uma chave de API. As respostas da Persi são processadas pela sua conta de agente.",
@@ -70,4 +67,7 @@ export const settingsAreasPt: PhraseCatalog = {
   "{title} is the same on every connected machine":
     "{title} agora é igual em todas as máquinas conectadas",
   "Not available on {machines}": "Indisponível em {machines}",
+  "Across machines": "Entre máquinas",
+  "Show details for {machine}": "Mostrar detalhes de {machine}",
+  "Hide details for {machine}": "Ocultar detalhes de {machine}",
 };

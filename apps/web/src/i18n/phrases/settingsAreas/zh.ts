@@ -11,9 +11,6 @@ export const settingsAreasZh: PhraseCatalog = {
   "Power and background work": "电源与后台工作",
   Tools: "工具",
   Composer: "输入框",
-  "Photo approval": "照片审批",
-  "Whether photos you send Persi need your approval will be set here.":
-    "之后在这里设置：你发给 Persi 的照片是否需要你批准。",
   "Live voice with OpenAI": "通过 OpenAI 实时语音对话",
   "Built-in speech is the default. It has no voice charge and needs no API key. Your agent account handles Persi’s answers.":
     "默认使用内置语音功能，无需 API 密钥，也没有单独的语音费用。Persi 使用你的智能体账号回答问题。",
@@ -68,4 +65,7 @@ export const settingsAreasZh: PhraseCatalog = {
     "{percy}、{machines}、{projects} 和 {app} 在旁边列出各自的页面，AI 汇集了 {models}、{providers}、{instructions}、集成、技能和模组，每个页面都会标明此项目、此机器或此设备。",
   "{title} is the same on every connected machine": "{title} 现在在每台已连接的机器上都相同",
   "Not available on {machines}": "在 {machines} 上不可用",
+  "Across machines": "跨电脑",
+  "Show details for {machine}": "显示 {machine} 的详情",
+  "Hide details for {machine}": "隐藏 {machine} 的详情",
 };

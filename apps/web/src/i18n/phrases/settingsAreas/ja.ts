@@ -11,9 +11,6 @@ export const settingsAreasJa: PhraseCatalog = {
   "Power and background work": "電源とバックグラウンド処理",
   Tools: "ツール",
   Composer: "入力欄",
-  "Photo approval": "写真の承認",
-  "Whether photos you send Persi need your approval will be set here.":
-    "Persi に送る写真に承認が必要かどうかを、ここで設定できるようになります。",
   "Live voice with OpenAI": "OpenAI のライブ音声",
   "Built-in speech is the default. It has no voice charge and needs no API key. Your agent account handles Persi’s answers.":
     "標準では内蔵の音声機能を使用します。音声の追加料金はかからず、API キーも不要です。Persi の回答にはお使いのエージェントのアカウントを使用します。",
@@ -70,4 +67,7 @@ export const settingsAreasJa: PhraseCatalog = {
   "{title} is the same on every connected machine":
     "{title} は接続中のすべてのマシンで同じになりました",
   "Not available on {machines}": "{machines} では使えません",
+  "Across machines": "マシン間",
+  "Show details for {machine}": "{machine} の詳細を表示",
+  "Hide details for {machine}": "{machine} の詳細を隠す",
 };

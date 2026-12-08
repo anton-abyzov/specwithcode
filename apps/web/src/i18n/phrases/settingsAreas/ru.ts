@@ -11,9 +11,6 @@ export const settingsAreasRu: PhraseCatalog = {
   "Power and background work": "Питание и фоновая работа",
   Tools: "Инструменты",
   Composer: "Поле ввода",
-  "Photo approval": "Одобрение фото",
-  "Whether photos you send Persi need your approval will be set here.":
-    "Здесь будет настройка: нужно ли ваше одобрение для фото, которые вы отправляете Persi.",
   "Live voice with OpenAI": "Голосовое общение с OpenAI",
   "Built-in speech is the default. It has no voice charge and needs no API key. Your agent account handles Persi’s answers.":
     "По умолчанию используется встроенная речь. Отдельной платы за голос нет, ключ API не нужен. За ответы Persi отвечает ваш аккаунт агента.",
@@ -70,4 +67,7 @@ export const settingsAreasRu: PhraseCatalog = {
   "{title} is the same on every connected machine":
     "{title} теперь одинаковая на всех подключённых машинах",
   "Not available on {machines}": "Недоступно на {machines}",
+  "Across machines": "Между компьютерами",
+  "Show details for {machine}": "Показать подробности {machine}",
+  "Hide details for {machine}": "Скрыть подробности {machine}",
 };

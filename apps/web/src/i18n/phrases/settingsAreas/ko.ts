@@ -11,9 +11,6 @@ export const settingsAreasKo: PhraseCatalog = {
   "Power and background work": "전원 및 백그라운드 작업",
   Tools: "도구",
   Composer: "입력창",
-  "Photo approval": "사진 승인",
-  "Whether photos you send Persi need your approval will be set here.":
-    "Persi에게 보내는 사진에 승인이 필요한지 여기에서 설정하게 됩니다.",
   "Live voice with OpenAI": "OpenAI 실시간 음성",
   "Built-in speech is the default. It has no voice charge and needs no API key. Your agent account handles Persi’s answers.":
     "기본값은 내장 음성 기능입니다. 별도 음성 요금이 없으며 API 키도 필요하지 않습니다. Persi의 답변은 사용자의 에이전트 계정에서 처리합니다.",
@@ -70,4 +67,7 @@ export const settingsAreasKo: PhraseCatalog = {
   "{title} is the same on every connected machine":
     "이제 연결된 모든 기기에서 {title}이(가) 같습니다",
   "Not available on {machines}": "{machines}에서는 사용할 수 없음",
+  "Across machines": "머신 간",
+  "Show details for {machine}": "{machine} 세부 정보 표시",
+  "Hide details for {machine}": "{machine} 세부 정보 숨기기",
 };
