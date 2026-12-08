@@ -493,6 +493,9 @@ private struct ReplyVoiceEditor: View {
       }
       .disabled(busy)
       .navigationTitle("ElevenLabs voice for replies")
+      #if os(iOS)
+      .navigationBarTitleDisplayMode(.inline)
+      #endif
       .toolbar { Button("Done") { dismiss() } }
       .task { await load() }
       .onChange(of: scenePhase) { if scenePhase != .active { key = "" } }
