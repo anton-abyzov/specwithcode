@@ -450,6 +450,11 @@ const DOT: Record<"success" | "warning" | "outline", string> = {
  * is a list that reorders like the tracks, where moving a source to the top
  * runs the model there first.
  */
+/** A held source, or one Review never runs on (an open-model route), is not moved to first in a row. */
+function neverFirst(source: TrackSource, track: ModelTrack): boolean {
+  return source.hold !== null || (track === "review" && !source.used);
+}
+
 function TrackRouteChain(props: {
   readonly row: TrackRow;
   readonly track: ModelTrack;
@@ -562,7 +567,11 @@ function TrackRouteChain(props: {
                   key={source.provider.instanceId}
                   id={source.provider.instanceId}
                   position={at + 1}
-                  locked={row.selection === null || props.locked === true || source.hold !== null}
+                  locked={
+                    row.selection === null ||
+                    props.locked === true ||
+                    neverFirst(source, props.track)
+                  }
                 >
                   <SourceIcon provider={source.provider} name={props.sourceName(source.provider)} />
                   <span className="min-w-0 flex-1 truncate text-xs text-foreground">
@@ -780,10 +789,10 @@ function TrackCard(props: {
                     return;
                   }
                   // A held source never runs by itself; Sources below names it on purpose.
-                  if (first.hold !== null) {
+                  if (neverFirst(first, track)) {
                     setChainNote(
                       tx(
-                        "A source billed per use or with unknown billing never runs first by itself. Move it in Sources below to name it.",
+                        "This source never runs first by itself here: it is billed per use, its billing is unknown, or this track does not run on it.",
                       ),
                     );
                     return;

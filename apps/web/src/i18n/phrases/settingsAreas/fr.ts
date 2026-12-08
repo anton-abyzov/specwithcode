@@ -53,6 +53,6 @@ export const settingsAreasFr: PhraseCatalog = {
     "Seule la première source d’un modèle est enregistrée ; les autres suivent l’ordre des Sources ci-dessous.",
   "Built-in order. Drag, or use ⌥↑ and ⌥↓, to make it yours.":
     "Ordre par défaut. Faites glisser, ou utilisez ⌥↑ et ⌥↓, pour le personnaliser.",
-  "A source billed per use or with unknown billing never runs first by itself. Move it in Sources below to name it.":
-    "Une source facturée à l’usage ou à la facturation inconnue ne passe jamais d’elle-même en premier. Déplacez-la dans Sources ci-dessous pour la choisir.",
+  "This source never runs first by itself here: it is billed per use, its billing is unknown, or this track does not run on it.":
+    "Cette source ne passe jamais d’elle-même en premier ici : elle est facturée à l’usage, sa facturation est inconnue, ou cette piste ne l’utilise pas.",
 };

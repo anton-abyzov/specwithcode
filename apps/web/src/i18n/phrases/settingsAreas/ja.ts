@@ -53,6 +53,6 @@ export const settingsAreasJa: PhraseCatalog = {
     "モデルごとに保存されるのは最初のソースだけです。他は下のソースの順序に従います。",
   "Built-in order. Drag, or use ⌥↑ and ⌥↓, to make it yours.":
     "既定の順序です。ドラッグするか ⌥↑ と ⌥↓ で並べ替えられます。",
-  "A source billed per use or with unknown billing never runs first by itself. Move it in Sources below to name it.":
-    "従量課金または課金不明のソースが自動で最初に使われることはありません。指定するには下のソースで移動してください。",
+  "This source never runs first by itself here: it is billed per use, its billing is unknown, or this track does not run on it.":
+    "このソースがここで自動的に最初に使われることはありません。従量課金、課金不明、またはこのトラックでは使われないソースです。",
 };

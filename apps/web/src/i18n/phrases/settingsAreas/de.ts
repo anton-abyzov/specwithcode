@@ -53,6 +53,6 @@ export const settingsAreasDe: PhraseCatalog = {
     "Für ein Modell wird nur die erste Quelle gespeichert; die anderen folgen der Reihenfolge unter Quellen.",
   "Built-in order. Drag, or use ⌥↑ and ⌥↓, to make it yours.":
     "Vorgegebene Reihenfolge. Ziehen oder ⌥↑ und ⌥↓ verwenden, um sie anzupassen.",
-  "A source billed per use or with unknown billing never runs first by itself. Move it in Sources below to name it.":
-    "Eine Quelle mit Abrechnung pro Nutzung oder unbekannter Abrechnung läuft nie von selbst zuerst. Verschiebe sie unten unter Quellen, um sie ausdrücklich zu wählen.",
+  "This source never runs first by itself here: it is billed per use, its billing is unknown, or this track does not run on it.":
+    "Diese Quelle läuft hier nie von selbst zuerst: Sie wird pro Nutzung abgerechnet, ihre Abrechnung ist unbekannt, oder diese Spur nutzt sie nicht.",
 };

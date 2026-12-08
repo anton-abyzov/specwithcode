@@ -53,6 +53,6 @@ export const settingsAreasZh: PhraseCatalog = {
     "每个模型只保存第一个来源；其余来源按下方“来源”的顺序。",
   "Built-in order. Drag, or use ⌥↑ and ⌥↓, to make it yours.":
     "默认顺序。拖动，或使用 ⌥↑ 和 ⌥↓ 自定义。",
-  "A source billed per use or with unknown billing never runs first by itself. Move it in Sources below to name it.":
-    "按用量计费或计费方式未知的来源不会自动排在第一。要指定它，请在下方“来源”中移动它。",
+  "This source never runs first by itself here: it is billed per use, its billing is unknown, or this track does not run on it.":
+    "此来源在这里不会自动排在第一：它按用量计费、计费方式未知，或此轨道不使用它。",
 };
