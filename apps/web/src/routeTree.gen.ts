@@ -36,6 +36,8 @@ import { Route as SettingsPercyRouteImport } from './routes/settings.percy'
 import { Route as SettingsOpenSourceLicensesRouteImport } from './routes/settings.open-source-licenses'
 import { Route as SettingsModsRouteImport } from './routes/settings.mods'
 import { Route as SettingsModelsRouteImport } from './routes/settings.models'
+import { Route as SettingsModelUsageRouteImport } from './routes/settings.model-usage'
+import { Route as SettingsModelOverviewRouteImport } from './routes/settings.model-overview'
 import { Route as SettingsMessagingRouteImport } from './routes/settings.messaging'
 import { Route as SettingsMachinesRouteImport } from './routes/settings.machines'
 import { Route as SettingsKeybindingsRouteImport } from './routes/settings.keybindings'
@@ -197,6 +199,16 @@ const SettingsModsRoute = SettingsModsRouteImport.update({
 const SettingsModelsRoute = SettingsModelsRouteImport.update({
   id: '/models',
   path: '/models',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsModelUsageRoute = SettingsModelUsageRouteImport.update({
+  id: '/model-usage',
+  path: '/model-usage',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsModelOverviewRoute = SettingsModelOverviewRouteImport.update({
+  id: '/model-overview',
+  path: '/model-overview',
   getParentRoute: () => SettingsRoute,
 } as any)
 const SettingsMessagingRoute = SettingsMessagingRouteImport.update({
@@ -371,6 +383,8 @@ export interface FileRoutesByFullPath {
   '/settings/keybindings': typeof SettingsKeybindingsRoute
   '/settings/machines': typeof SettingsMachinesRoute
   '/settings/messaging': typeof SettingsMessagingRoute
+  '/settings/model-overview': typeof SettingsModelOverviewRoute
+  '/settings/model-usage': typeof SettingsModelUsageRoute
   '/settings/models': typeof SettingsModelsRoute
   '/settings/mods': typeof SettingsModsRoute
   '/settings/open-source-licenses': typeof SettingsOpenSourceLicensesRoute
@@ -424,6 +438,8 @@ export interface FileRoutesByTo {
   '/settings/keybindings': typeof SettingsKeybindingsRoute
   '/settings/machines': typeof SettingsMachinesRoute
   '/settings/messaging': typeof SettingsMessagingRoute
+  '/settings/model-overview': typeof SettingsModelOverviewRoute
+  '/settings/model-usage': typeof SettingsModelUsageRoute
   '/settings/models': typeof SettingsModelsRoute
   '/settings/mods': typeof SettingsModsRoute
   '/settings/open-source-licenses': typeof SettingsOpenSourceLicensesRoute
@@ -481,6 +497,8 @@ export interface FileRoutesById {
   '/settings/keybindings': typeof SettingsKeybindingsRoute
   '/settings/machines': typeof SettingsMachinesRoute
   '/settings/messaging': typeof SettingsMessagingRoute
+  '/settings/model-overview': typeof SettingsModelOverviewRoute
+  '/settings/model-usage': typeof SettingsModelUsageRoute
   '/settings/models': typeof SettingsModelsRoute
   '/settings/mods': typeof SettingsModsRoute
   '/settings/open-source-licenses': typeof SettingsOpenSourceLicensesRoute
@@ -539,6 +557,8 @@ export interface FileRouteTypes {
     | '/settings/keybindings'
     | '/settings/machines'
     | '/settings/messaging'
+    | '/settings/model-overview'
+    | '/settings/model-usage'
     | '/settings/models'
     | '/settings/mods'
     | '/settings/open-source-licenses'
@@ -592,6 +612,8 @@ export interface FileRouteTypes {
     | '/settings/keybindings'
     | '/settings/machines'
     | '/settings/messaging'
+    | '/settings/model-overview'
+    | '/settings/model-usage'
     | '/settings/models'
     | '/settings/mods'
     | '/settings/open-source-licenses'
@@ -648,6 +670,8 @@ export interface FileRouteTypes {
     | '/settings/keybindings'
     | '/settings/machines'
     | '/settings/messaging'
+    | '/settings/model-overview'
+    | '/settings/model-usage'
     | '/settings/models'
     | '/settings/mods'
     | '/settings/open-source-licenses'
@@ -880,6 +904,20 @@ declare module '@tanstack/react-router' {
       path: '/models'
       fullPath: '/settings/models'
       preLoaderRoute: typeof SettingsModelsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/model-usage': {
+      id: '/settings/model-usage'
+      path: '/model-usage'
+      fullPath: '/settings/model-usage'
+      preLoaderRoute: typeof SettingsModelUsageRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/model-overview': {
+      id: '/settings/model-overview'
+      path: '/model-overview'
+      fullPath: '/settings/model-overview'
+      preLoaderRoute: typeof SettingsModelOverviewRouteImport
       parentRoute: typeof SettingsRoute
     }
     '/settings/messaging': {
@@ -1137,6 +1175,8 @@ interface SettingsRouteChildren {
   SettingsKeybindingsRoute: typeof SettingsKeybindingsRoute
   SettingsMachinesRoute: typeof SettingsMachinesRoute
   SettingsMessagingRoute: typeof SettingsMessagingRoute
+  SettingsModelOverviewRoute: typeof SettingsModelOverviewRoute
+  SettingsModelUsageRoute: typeof SettingsModelUsageRoute
   SettingsModelsRoute: typeof SettingsModelsRoute
   SettingsModsRoute: typeof SettingsModsRoute
   SettingsOpenSourceLicensesRoute: typeof SettingsOpenSourceLicensesRoute
@@ -1169,6 +1209,8 @@ const SettingsRouteChildren: SettingsRouteChildren = {
   SettingsKeybindingsRoute: SettingsKeybindingsRoute,
   SettingsMachinesRoute: SettingsMachinesRoute,
   SettingsMessagingRoute: SettingsMessagingRoute,
+  SettingsModelOverviewRoute: SettingsModelOverviewRoute,
+  SettingsModelUsageRoute: SettingsModelUsageRoute,
   SettingsModelsRoute: SettingsModelsRoute,
   SettingsModsRoute: SettingsModsRoute,
   SettingsOpenSourceLicensesRoute: SettingsOpenSourceLicensesRoute,

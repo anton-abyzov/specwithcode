@@ -42,7 +42,4 @@ export const guidedTourZh: PhraseCatalog = {
   "Settings for projects": "项目设置",
   "{projects} sets how project work behaves, and its Project tab changes one project at a time, never all of them.":
     "{projects} 决定项目工作的方式，其中的 Project 标签页每次只改一个项目，不会改动全部。",
-  "Five areas": "五个区域",
-  "{percy}, {machines}, {agents}, {projects} and {app} each open one page with tabs, and each page says This project, This machine or This device.":
-    "{percy}、{machines}、{agents}、{projects} 和 {app} 各打开一个带标签页的页面，每个页面都会注明此项目、此电脑或此设备。",
 };

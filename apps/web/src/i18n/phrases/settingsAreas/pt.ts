@@ -31,4 +31,16 @@ export const settingsAreasPt: PhraseCatalog = {
   Differs: "Varia",
   "The machines or copies this page changes have different values. Switching sets the same value on all of them.":
     "As máquinas ou cópias que esta página altera têm valores diferentes. Ao alternar, todas ficam com o mesmo valor.",
+  Tracks: "Trilhas",
+  "Sign in needed": "É preciso entrar",
+  "Sign-in not checked yet": "Login ainda não verificado",
+  "At its limit": "No limite",
+  "Not ready": "Não está pronto",
+  "Not on this machine": "Não está nesta máquina",
+  "{percent}% used": "{percent}% usado",
+  "on {source}": "em {source}",
+  "Open full usage": "Abrir uso completo",
+  "Six areas": "Seis áreas",
+  "{percy}, {machines}, {models}, {agents}, {projects} and {app} each list their pages beside them, and each page says This project, This machine or This device.":
+    "{percy}, {machines}, {models}, {agents}, {projects} e {app} listam suas páginas ao lado, e cada página diz Este projeto, Esta máquina ou Este dispositivo.",
 };

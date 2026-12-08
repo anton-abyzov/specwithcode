@@ -31,4 +31,16 @@ export const settingsAreasRu: PhraseCatalog = {
   Differs: "Различается",
   "The machines or copies this page changes have different values. Switching sets the same value on all of them.":
     "У машин или копий, которые меняет эта страница, разные значения. Переключение задаст всем одно значение.",
+  Tracks: "Треки",
+  "Sign in needed": "Нужно войти",
+  "Sign-in not checked yet": "Вход ещё не проверен",
+  "At its limit": "Лимит исчерпан",
+  "Not ready": "Не готово",
+  "Not on this machine": "Нет на этой машине",
+  "{percent}% used": "Использовано {percent}%",
+  "on {source}": "на {source}",
+  "Open full usage": "Открыть всё использование",
+  "Six areas": "Шесть разделов",
+  "{percy}, {machines}, {models}, {agents}, {projects} and {app} each list their pages beside them, and each page says This project, This machine or This device.":
+    "У разделов {percy}, {machines}, {models}, {agents}, {projects} и {app} страницы перечислены рядом, и на каждой странице указано: Этот проект, Эта машина или Это устройство.",
 };

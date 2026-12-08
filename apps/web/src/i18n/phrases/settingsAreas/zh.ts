@@ -31,4 +31,16 @@ export const settingsAreasZh: PhraseCatalog = {
   Differs: "不一致",
   "The machines or copies this page changes have different values. Switching sets the same value on all of them.":
     "此页面所更改的机器或副本取值不同。切换后会为它们设置相同的值。",
+  Tracks: "轨道",
+  "Sign in needed": "需要登录",
+  "Sign-in not checked yet": "尚未检查登录",
+  "At its limit": "已达上限",
+  "Not ready": "未就绪",
+  "Not on this machine": "此机器上没有",
+  "{percent}% used": "已用 {percent}%",
+  "on {source}": "在 {source} 上",
+  "Open full usage": "打开完整用量",
+  "Six areas": "六个区域",
+  "{percy}, {machines}, {models}, {agents}, {projects} and {app} each list their pages beside them, and each page says This project, This machine or This device.":
+    "{percy}、{machines}、{models}、{agents}、{projects} 和 {app} 都在旁边列出各自的页面，每个页面会注明此项目、此机器或此设备。",
 };

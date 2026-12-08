@@ -38,7 +38,8 @@ export function settingsAreaTabAfterKey(
 }
 
 /**
- * The pages of the open area, one row of tabs above the page. Each tab is a
+ * The pages of the open area, one row of tabs above the page, on narrow
+ * windows only; wide ones list them under the area in the sidebar (1709). Each tab is a
  * page of its own, so a tab change is a navigation; the page keeps its scope
  * line and picker.
  */
@@ -70,7 +71,7 @@ export function SettingsAreaTabs({ pathname }: { readonly pathname: string }) {
     );
   };
   return (
-    <div className="px-3 pt-1 sm:px-4" data-settings-area-tabs={area.label}>
+    <div className="px-3 pt-1 sm:px-4 md:hidden" data-settings-area-tabs={area.label}>
       <div
         ref={listRef}
         role="tablist"

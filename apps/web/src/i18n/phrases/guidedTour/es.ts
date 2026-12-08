@@ -42,7 +42,4 @@ export const guidedTourEs: PhraseCatalog = {
   "Settings for projects": "Ajustes de proyectos",
   "{projects} sets how project work behaves, and its Project tab changes one project at a time, never all of them.":
     "{projects} define cómo funciona el trabajo en los proyectos, y su pestaña Project cambia un proyecto cada vez, nunca todos.",
-  "Five areas": "Cinco áreas",
-  "{percy}, {machines}, {agents}, {projects} and {app} each open one page with tabs, and each page says This project, This machine or This device.":
-    "{percy}, {machines}, {agents}, {projects} y {app} abren cada uno una página con pestañas, y cada página indica Este proyecto, Este equipo o Este dispositivo.",
 };

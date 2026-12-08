@@ -31,4 +31,16 @@ export const settingsAreasKo: PhraseCatalog = {
   Differs: "서로 다름",
   "The machines or copies this page changes have different values. Switching sets the same value on all of them.":
     "이 페이지가 바꾸는 기기나 사본의 값이 서로 다릅니다. 전환하면 모두 같은 값으로 설정됩니다.",
+  Tracks: "트랙",
+  "Sign in needed": "로그인 필요",
+  "Sign-in not checked yet": "로그인 아직 확인 안 됨",
+  "At its limit": "한도 도달",
+  "Not ready": "준비되지 않음",
+  "Not on this machine": "이 기기에 없음",
+  "{percent}% used": "{percent}% 사용",
+  "on {source}": "{source}에서",
+  "Open full usage": "전체 사용량 열기",
+  "Six areas": "여섯 영역",
+  "{percy}, {machines}, {models}, {agents}, {projects} and {app} each list their pages beside them, and each page says This project, This machine or This device.":
+    "{percy}, {machines}, {models}, {agents}, {projects}, {app}은 옆에 페이지를 나열하며, 각 페이지에 이 프로젝트, 이 기기 또는 이 장치라고 표시됩니다.",
 };

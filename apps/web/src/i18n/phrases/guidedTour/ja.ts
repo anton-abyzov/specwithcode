@@ -42,7 +42,4 @@ export const guidedTourJa: PhraseCatalog = {
   "Settings for projects": "プロジェクトの設定",
   "{projects} sets how project work behaves, and its Project tab changes one project at a time, never all of them.":
     "{projects} でプロジェクト作業の動きを決め、その Project タブは一度に 1 つのプロジェクトだけを変え、すべてを変えることはありません。",
-  "Five areas": "5 つのエリア",
-  "{percy}, {machines}, {agents}, {projects} and {app} each open one page with tabs, and each page says This project, This machine or This device.":
-    "{percy}、{machines}、{agents}、{projects}、{app} はそれぞれタブ付きの 1 ページを開き、各ページには このプロジェクト、このマシン、このデバイス のどれかが表示されます。",
 };

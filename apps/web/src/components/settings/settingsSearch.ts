@@ -29,6 +29,8 @@ export type SettingsPath =
   | "/settings/quick-ask"
   | "/settings/providers"
   | "/settings/models"
+  | "/settings/model-overview"
+  | "/settings/model-usage"
   | "/settings/integrations"
   | "/settings/scheduled-tasks"
   | "/settings/source-control"
@@ -122,9 +124,11 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/connections": "Advanced connections",
   // Owners of SpecWithCode Connect only; the sidebar hides it from everyone else.
   "/settings/connect-admin": "Connect admin",
-  "/settings/agents": "Agents",
+  "/settings/model-overview": "Overview",
+  "/settings/models": "Tracks",
   "/settings/providers": "Providers",
-  "/settings/models": "Models",
+  "/settings/model-usage": "Usage",
+  "/settings/agents": "Agents",
   "/settings/integrations": "Integrations",
   "/settings/skills": "Skills",
   "/settings/mods": "Mods",
@@ -143,10 +147,11 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
 };
 
 /**
- * The five areas of Settings, each one sidebar entry whose pages are its tabs,
+ * The six areas of Settings, each one sidebar entry whose pages are its tabs,
  * in tab order. Each area answers one question: Persi (what the assistant can
  * do, hear and reach), Machines (which computers are mine and what each may
- * do), Agents (which AI tools and plans do the work), Projects (how project
+ * do), Models (which models each track runs and how much room each provider
+ * has, 1709), Agents (which AI tools and extensions do the work), Projects (how project
  * work behaves) and App (how the window looks and behaves). Every path appears
  * exactly once. Advanced connections, Diagnostics and Open source licenses
  * open from a page and belong to its area (`settingsAreas.ts`).
@@ -168,15 +173,17 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<{
     ],
   },
   {
-    label: "Agents",
+    label: "Models",
     paths: [
-      "/settings/agents",
-      "/settings/providers",
+      "/settings/model-overview",
       "/settings/models",
-      "/settings/integrations",
-      "/settings/skills",
-      "/settings/mods",
+      "/settings/providers",
+      "/settings/model-usage",
     ],
+  },
+  {
+    label: "Agents",
+    paths: ["/settings/agents", "/settings/integrations", "/settings/skills", "/settings/mods"],
   },
   {
     label: "Projects",
@@ -234,6 +241,8 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/keybindings": null,
   "/settings/providers": null,
   "/settings/models": null,
+  "/settings/model-overview": null,
+  "/settings/model-usage": null,
   "/settings/integrations": null,
   "/settings/source-control": "environment-defaults",
   "/settings/storage": "project-defaults",

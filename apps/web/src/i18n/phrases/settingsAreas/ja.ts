@@ -31,4 +31,16 @@ export const settingsAreasJa: PhraseCatalog = {
   Differs: "異なる",
   "The machines or copies this page changes have different values. Switching sets the same value on all of them.":
     "このページが変更するマシンやコピーの値が異なります。切り替えると、すべて同じ値になります。",
+  Tracks: "トラック",
+  "Sign in needed": "サインインが必要",
+  "Sign-in not checked yet": "サインインは未確認",
+  "At its limit": "上限に到達",
+  "Not ready": "準備ができていません",
+  "Not on this machine": "このマシンにはありません",
+  "{percent}% used": "{percent}% 使用",
+  "on {source}": "{source} で",
+  "Open full usage": "使用量をすべて表示",
+  "Six areas": "6 つのエリア",
+  "{percy}, {machines}, {models}, {agents}, {projects} and {app} each list their pages beside them, and each page says This project, This machine or This device.":
+    "{percy}、{machines}、{models}、{agents}、{projects}、{app} はそれぞれ横にページを並べ、各ページには「このプロジェクト」「このマシン」「このデバイス」と表示されます。",
 };

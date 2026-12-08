@@ -11,6 +11,8 @@ import {
   ArchiveIcon,
   BlocksIcon,
   BotIcon,
+  ChartColumnIcon,
+  GaugeIcon,
   createLucideIcon,
   CalendarClockIcon,
   GitBranchIcon,
@@ -49,6 +51,9 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   SidebarInput,
 } from "../ui/sidebar";
 import { scrollToSettingsTarget } from "./settingsLayout";
@@ -57,6 +62,7 @@ import {
   isSettingsOverviewVisible,
   settingsSearchDestination,
   SETTINGS_NAV_GROUPS,
+  SETTINGS_SECTION_LABELS,
   type SettingsPath,
   type SettingsSearchResult,
 } from "./settingsSearch";
@@ -65,7 +71,15 @@ import { validateSettingsScopeSearch } from "./settingsScope";
 import { useTx } from "../../i18n";
 import { Badge } from "../ui/badge";
 import { usePendingChromePeerCount } from "../chromePeerCount";
-import { settingsAreaEntry, settingsAreaForPath, settingsSearchablePages } from "./settingsAreas";
+import {
+  settingsAreaEntry,
+  settingsAreaForPath,
+  settingsAreaTabs,
+  settingsSearchablePages,
+  settingsTabForPath,
+  type SettingsArea,
+  type SettingsNavVisibility,
+} from "./settingsAreas";
 
 const SnapShotIcon = createLucideIcon("snap-shot", [
   [
@@ -97,6 +111,8 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/quick-ask": ZapIcon,
   "/settings/providers": BotIcon,
   "/settings/models": LayersIcon,
+  "/settings/model-overview": GaugeIcon,
+  "/settings/model-usage": ChartColumnIcon,
   "/settings/integrations": BlocksIcon,
   "/settings/scheduled-tasks": CalendarClockIcon,
   "/settings/source-control": GitBranchIcon,
@@ -114,10 +130,45 @@ const SETTINGS_SECTION_ICONS: Readonly<
 const SETTINGS_AREA_ICONS: Readonly<Record<string, ComponentType<{ className?: string }>>> = {
   Persi: SparklesIcon,
   Machines: LaptopIcon,
+  Models: LayersIcon,
   Agents: BotIcon,
   Projects: PanelsTopLeftIcon,
   App: Settings2Icon,
 };
+
+/**
+ * The open area's pages, listed under its sidebar entry on wide windows: the
+ * same pages as the tab row above the page, which shows only on narrow ones
+ * (1709).
+ */
+function SettingsAreaSideTabs(props: {
+  readonly area: SettingsArea;
+  readonly pathname: string;
+  readonly visibility: SettingsNavVisibility;
+  readonly onOpen: (to: SettingsPath) => void;
+}) {
+  const tx = useTx();
+  const tabs = settingsAreaTabs(props.area, props.visibility);
+  if (tabs.length < 2) return null;
+  const current = settingsTabForPath(props.pathname);
+  return (
+    <SidebarMenuSub className="max-md:hidden" data-settings-area-side-tabs={props.area.label}>
+      {tabs.map((to) => (
+        <SidebarMenuSubItem key={to}>
+          <SidebarMenuSubButton
+            render={<button type="button" />}
+            isActive={to === current}
+            aria-current={to === current ? "page" : undefined}
+            data-settings-nav-item={to}
+            onClick={() => props.onOpen(to)}
+          >
+            <span>{tx(SETTINGS_SECTION_LABELS[to])}</span>
+          </SidebarMenuSubButton>
+        </SidebarMenuSubItem>
+      ))}
+    </SidebarMenuSub>
+  );
+}
 
 /** The clicked area wins until navigation settles, then the location decides. */
 export function isSettingsAreaActive(label: string, pathname: string, pendingArea: string | null) {
@@ -391,6 +442,14 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                             </Badge>
                           ) : null}
                         </SidebarMenuButton>
+                        {isActive ? (
+                          <SettingsAreaSideTabs
+                            area={area}
+                            pathname={pathname}
+                            visibility={visibility}
+                            onOpen={handleSectionClick}
+                          />
+                        ) : null}
                       </SidebarMenuItem>
                     );
                   })}

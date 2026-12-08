@@ -14,13 +14,31 @@ const anyone = { isConnectAdmin: false, overviewVisible: false };
 const owner = { isConnectAdmin: true, overviewVisible: true };
 
 describe("settings areas", () => {
-  it("are Persi, Machines, Agents, Projects and App, in that order", () => {
+  it("are Persi, Machines, Models, Agents, Projects and App, in that order", () => {
     expect(SETTINGS_NAV_GROUPS.map((area) => area.label)).toEqual([
       "Persi",
       "Machines",
+      "Models",
       "Agents",
       "Projects",
       "App",
+    ]);
+  });
+
+  it("give Models the overview, tracks, providers and usage, and leave Agents its tools (1709)", () => {
+    const paths = (label: string) =>
+      SETTINGS_NAV_GROUPS.find((area) => area.label === label)?.paths;
+    expect(paths("Models")).toEqual([
+      "/settings/model-overview",
+      "/settings/models",
+      "/settings/providers",
+      "/settings/model-usage",
+    ]);
+    expect(paths("Agents")).toEqual([
+      "/settings/agents",
+      "/settings/integrations",
+      "/settings/skills",
+      "/settings/mods",
     ]);
   });
 
