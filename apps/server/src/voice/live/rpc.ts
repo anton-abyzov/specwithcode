@@ -24,7 +24,6 @@ import { VoiceOnlyCaller } from "../../auth/voiceOnlyCaller.ts";
 import * as ConnectDeviceTrust from "../../fleet/ConnectDeviceTrust.ts";
 import { RpcInstrumentation } from "../../observability/RpcInstrumentation.ts";
 import { VoiceBridge } from "./VoiceBridge.ts";
-import { VoiceLiveSync } from "./VoiceLiveSync.ts";
 
 /** The approved device behind the call; a window on this machine has none. */
 const callerDevice = Effect.map(ConnectDeviceTrust.RequestDevice, (key) => key ?? "local");
@@ -35,8 +34,6 @@ export const LOCKED_PHONE_VOICE_OFF_MESSAGE =
 export const layerRpcHandlers = WsVoiceTalkRpcGroup.middleware(RpcInstrumentation).toLayer(
   Effect.gen(function* () {
     const bridge = yield* VoiceBridge;
-    // Key and preference edits are stamped and shared with paired machines (1719).
-    const sync = yield* VoiceLiveSync;
     /** Refuses a voice-only caller while the owner's locked-phone switch is off, on every call. */
     const lockedPhoneAllowed = Effect.gen(function* () {
       if ((yield* VoiceOnlyCaller) && !(yield* bridge.lockedPhoneVoice)) {
@@ -76,9 +73,9 @@ export const layerRpcHandlers = WsVoiceTalkRpcGroup.middleware(RpcInstrumentatio
       [M.liveEnd]: ({ sessionId }) =>
         Effect.flatMap(talkingDevice, (device) => bridge.liveEnd(device, sessionId)),
       [M.status]: () => Effect.andThen(lockedPhoneAllowed, bridge.status),
-      [M.setLiveKey]: ({ key }) => sync.edit("key", bridge.setLiveKey(key)),
-      [M.clearLiveKey]: () => sync.edit("clear", bridge.clearLiveKey),
-      [M.updatePreferences]: (patch) => sync.edit("preferences", bridge.updatePreferences(patch)),
+      [M.setLiveKey]: ({ key }) => bridge.setLiveKey(key),
+      [M.clearLiveKey]: () => bridge.clearLiveKey,
+      [M.updatePreferences]: (patch) => bridge.updatePreferences(patch),
     };
   }),
 );

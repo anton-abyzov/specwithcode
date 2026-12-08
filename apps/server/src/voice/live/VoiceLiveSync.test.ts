@@ -19,7 +19,7 @@ import { VoiceKeyStore } from "./VoiceKeyStore.ts";
 import {
   answerFor,
   routeLayer,
-  stampLocal,
+  lookForLocalEdits,
   syncVoiceLive,
   VOICE_LIVE_SYNC_PATH,
   type VoiceSyncTarget,
@@ -65,14 +65,13 @@ function machine(environmentId: string, key: string | null = null) {
     key: () => savedKey,
     preferences: () => preferences,
     stamps: () => (stampText === null ? null : JSON.parse(stampText)),
-    /** A local edit, as the RPC handlers make it. */
-    edit: (kind: "key" | "clear" | "preferences", apply: () => void) =>
-      Effect.runPromise(
-        Effect.gen(function* () {
-          apply();
-          yield* stampLocal(target, kind);
-        }),
-      ),
+    /** A local edit, as Settings makes it, seen by the sync's next look. */
+    edit: async (apply: () => void) => {
+      await Effect.runPromise(lookForLocalEdits(target));
+      apply();
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      await Effect.runPromise(lookForLocalEdits(target));
+    },
     setPrefs: (values: VoiceLivePreferences) => void (preferences = values),
     setRawKey: (value: string | null) => void (savedKey = value),
   };
@@ -109,7 +108,7 @@ describe("live voice sync between paired machines (1719)", () => {
   it("a key saved on one machine reaches a peer, sealed, never in clear", async () => {
     const m5 = machine("env-m5");
     const m1 = machine("env-m1");
-    await m5.edit("key", () => m5.setRawKey(KEY_A));
+    await m5.edit(() => m5.setRawKey(KEY_A));
     const seen: Array<unknown> = [];
     // m1 asks m5: m5's key is newer, so it comes back sealed to m1's one-use key.
     await round(m1, m5, seen);
@@ -133,7 +132,7 @@ describe("live voice sync between paired machines (1719)", () => {
   it("the newest key wins either way, and an older one is never sent back", async () => {
     const m5 = machine("env-m5", KEY_A);
     const m1 = machine("env-m1");
-    await m1.edit("key", () => m1.setRawKey(KEY_B));
+    await m1.edit(() => m1.setRawKey(KEY_B));
     // m5 asks m1: m1's stamped key beats m5's unstamped one.
     await round(m5, m1);
     expect(m5.key()).toBe(KEY_B);
@@ -146,10 +145,10 @@ describe("live voice sync between paired machines (1719)", () => {
   it("a removal spreads, and a peer's older key does not come back", async () => {
     const m5 = machine("env-m5");
     const m1 = machine("env-m1");
-    await m5.edit("key", () => m5.setRawKey(KEY_A));
+    await m5.edit(() => m5.setRawKey(KEY_A));
     await round(m1, m5);
     expect(m1.key()).toBe(KEY_A);
-    await m5.edit("clear", () => m5.setRawKey(null));
+    await m5.edit(() => m5.setRawKey(null));
     await round(m1, m5);
     expect(m1.key()).toBeNull();
     expect(m1.stamps().key.cleared).toBe(true);
@@ -161,11 +160,11 @@ describe("live voice sync between paired machines (1719)", () => {
     const m5 = machine("env-m5");
     const m1 = machine("env-m1");
     const chosen = { monthlyCapUsd: 25, sessionLimitMinutes: 30, lockedPhoneVoice: true };
-    await m5.edit("preferences", () => m5.setPrefs(chosen));
+    await m5.edit(() => m5.setPrefs(chosen));
     await round(m1, m5);
     expect(m1.preferences()).toEqual(chosen);
     const off = { ...chosen, lockedPhoneVoice: false };
-    await m1.edit("preferences", () => m1.setPrefs(off));
+    await m1.edit(() => m1.setPrefs(off));
     await round(m5, m1);
     expect(m5.preferences()).toEqual(off);
   });

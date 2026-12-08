@@ -18,7 +18,6 @@ import {
   rpcInstrumentationLayer,
 } from "../../observability/RpcInstrumentation.ts";
 import { layerRpcHandlers, LOCKED_PHONE_VOICE_OFF_MESSAGE } from "./rpc.ts";
-import { layerLocalOnly } from "./VoiceLiveSync.ts";
 import { voiceRefusal } from "./voiceRefusal.ts";
 import { VoiceBridge, type VoiceBridgeShape } from "./VoiceBridge.ts";
 
@@ -71,7 +70,6 @@ const clientFor = (scopes: ReadonlyArray<AuthEnvironmentScope>, bridge: VoiceBri
     Effect.provide(
       layerRpcHandlers.pipe(
         Layer.provideMerge(Layer.succeed(VoiceBridge)(bridge)),
-        Layer.provideMerge(layerLocalOnly),
         Layer.provideMerge(RpcAuthorization.layer(scopes, undefined, PHONE)),
         Layer.provideMerge(rpcInstrumentationLayer),
         Layer.provideMerge(Layer.succeed(ConnectDeviceTrust.ConnectDeviceTrust, approvedPhone)),

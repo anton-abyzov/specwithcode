@@ -68,13 +68,56 @@ export const VoiceSyncAnswer = Schema.Struct({
 });
 export type VoiceSyncAnswer = typeof VoiceSyncAnswer.Type;
 
-/** The stamp file in the state folder. */
+const Print = Schema.String.check(Schema.isMaxLength(80));
+
+/**
+ * The stamp file in the state folder. The prints are what the key and the
+ * preferences were when last stamped or taken: a short hash of the key
+ * ("none" without one) and the preference values. A print that no longer
+ * matches means they were changed on this machine since, and is stamped then.
+ */
 export const VoiceSyncStamps = Schema.Struct({
   version: Schema.Literal(1),
   key: Schema.optionalKey(VoiceKeyStamp),
   preferences: Schema.optionalKey(VoiceSyncStamp),
+  keyPrint: Schema.optionalKey(Print),
+  preferencesPrint: Schema.optionalKey(Print),
 });
 export type VoiceSyncStamps = typeof VoiceSyncStamps.Type;
+
+/** The key print with no key saved. */
+export const NO_KEY = "none";
+
+/** The preference values as a print. */
+export const preferencesPrint = (values: VoiceLivePreferences): string =>
+  `${values.monthlyCapUsd}|${values.sessionLimitMinutes}|${values.lockedPhoneVoice ? 1 : 0}`;
+
+/**
+ * What changed on this machine since the prints were taken, and the stamp file
+ * after stamping it. Null when nothing did. A file with no prints yet (first
+ * run) records them without stamping: a key or preferences from before then
+ * count as unstamped.
+ */
+export const detectLocalEdits = (input: {
+  readonly stamps: VoiceSyncStamps | null;
+  readonly keyPrint: string;
+  readonly preferencesPrint: string;
+  readonly stamp: VoiceSyncStamp;
+}): VoiceSyncStamps | null => {
+  const current: VoiceSyncStamps = input.stamps ?? { version: 1 };
+  let next: VoiceSyncStamps = current;
+  if (current.keyPrint !== input.keyPrint) {
+    next = { ...next, keyPrint: input.keyPrint };
+    if (current.keyPrint !== undefined)
+      next = { ...next, key: { ...input.stamp, cleared: input.keyPrint === NO_KEY } };
+  }
+  if (current.preferencesPrint !== input.preferencesPrint) {
+    next = { ...next, preferencesPrint: input.preferencesPrint };
+    if (current.preferencesPrint !== undefined) next = { ...next, preferences: input.stamp };
+  }
+  return next === current ? null : next;
+};
+
 
 /** Whether `a` is newer than `b`. Nothing is older than anything. */
 export const isNewer = (
