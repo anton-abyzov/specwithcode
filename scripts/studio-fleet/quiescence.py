@@ -639,6 +639,14 @@ IDLE_PROVIDER_SERVERS = {
 # are known by executable basename only: a live command that names itself node_repl or
 # codex-code-mode-host beneath Codex, with no durable item for its work, would still qualify.
 CODEX_HELPERS = ({'codex-code-mode-host', 'node_repl', 'node'}, {'codex-code-mode-host', 'node_repl'})
+# m1, 2026-12-08: two `python3 -m http.server` previews a finished Codex turn left beneath a
+# Codex app-server up for 26 hours kept 1.1.63 waiting for quiet with no end. Anything else
+# beneath Codex, or on a terminal there, still keeps an update waiting while it is younger than
+# this by its kernel birth; once older it is a leftover of the idle server and is stopped with
+# it. The caller has already found no active turn, running item, subagent or background task in
+# the database (idle_agents.settled) and the quiet window still applies. A process the person
+# runs in an app terminal is never beneath Codex, so it never qualifies.
+IDLE_CODEX_LEFTOVER_MIN_AGE = 6 * 3600  # seconds
 IDLE_CLAUDE_MIN_AGE = 120  # seconds
 IDLE_PROVIDER_MAX_SERVERS = 16
 IDLE_PROVIDER_MAX_PROCESSES = 256
@@ -714,6 +722,7 @@ def idle_provider_trees(processes, root_pid, uid, others, spared, argv_reader, e
     a person started in one, a background shell beneath a Claude server, or a process this
     module cannot name."""
     servers, found = {}, {}
+    now = time.time() if now is None else now
     for item in others:
         if item['pid'] in spared or _exited(item):
             continue
@@ -725,19 +734,21 @@ def idle_provider_trees(processes, root_pid, uid, others, spared, argv_reader, e
                 raise UnexpectedDescendants([top])
             name = idle_provider_server(argv_reader(top['pid']), executable_reader(top['pid']))
             if name is not None:
-                name = _idle_server(top, name, time.time() if now is None else now)
+                name = _idle_server(top, name, now)
             servers[top['pid']] = name
         name = servers[top['pid']]
         if name is None or item['uid'] != uid or (item is not top and not IDLE_PROVIDER_SERVERS[name][1]):
             raise UnexpectedDescendants([item])
-        if item is not top and name == 'codex' and posixpath.basename(item['executable']) not in \
-                CODEX_HELPERS[0 if item['parent'] == top['pid'] else 1]:
-            raise UnexpectedDescendants([item])
-        if item is not top:  # A helper on a terminal (Codex runs commands on a PTY) is live work.
-            known = KERNEL_PROCESS(item['pid'])
+        if item is not top:  # A helper on a terminal (Codex runs commands on a PTY) is live work,
+            known = KERNEL_PROCESS(item['pid'])  # unless it is an old Codex leftover.
             if known is None and PROCESS_GONE(item['pid']):
                 continue
-            if known is None or known[1]:
+            if known is None:
+                raise UnexpectedDescendants([item])
+            helper = name == 'codex' and posixpath.basename(item['executable']) in \
+                CODEX_HELPERS[0 if item['parent'] == top['pid'] else 1]
+            leftover = name == 'codex' and now - known[0] >= IDLE_CODEX_LEFTOVER_MIN_AGE
+            if not leftover and (known[1] or not helper):
                 raise UnexpectedDescendants([item])
         found[item['pid']] = name
     if len(servers) > IDLE_PROVIDER_MAX_SERVERS or len(found) > IDLE_PROVIDER_MAX_PROCESSES:

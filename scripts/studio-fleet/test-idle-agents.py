@@ -557,7 +557,7 @@ class SnapshotFallback(unittest.TestCase):
         """Review round 5: Codex keeps a command running on a PTY after its turn completes."""
         self.m1()
         self.refuse(0)
-        KERNEL[115] = (0.0, True)
+        KERNEL[115] = (time.time() - quiescence.IDLE_CODEX_LEFTOVER_MIN_AGE + 60, True)
         with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
             self.refuse(10)
         self.assertFalse(self.marker.exists())
@@ -573,9 +573,52 @@ class SnapshotFallback(unittest.TestCase):
                 self.m1()
                 self.refuse(0)
                 self.host.table[pid] = process(pid, parent, executable)
+                KERNEL[pid] = (time.time() - 3600, False)  # An hour old: may still be someone's preview.
                 with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
                     self.refuse(10)
                 self.assertEqual(self.host.signals, [])
+
+    def test_an_old_leftover_beneath_idle_codex_is_stopped_with_it(self):
+        """m1, 2026-12-08: two `python3 -m http.server` previews a finished turn left beneath a
+        Codex app-server up for 26 hours kept 1.1.63 waiting for quiet forever. With no work in
+        the database, a leftover older than IDLE_CODEX_LEFTOVER_MIN_AGE, on a terminal or not,
+        is stopped with its idle server after the quiet window."""
+        old = time.time() - 26 * 3600
+        for terminal in (False, True):
+            with self.subTest(terminal=terminal):
+                self.setUp()
+                self.m1()
+                for pid, parent in ((160, 110), (161, 114), (162, 160)):
+                    self.host.table[pid] = process(pid, parent, '/usr/bin/python3')
+                    KERNEL[pid] = (old, terminal)
+                self.assertEqual(self.refuse(0), 'REFUSAL idle-agents claude=3 codex=1 wait=600')
+                self.assertEqual(self.host.signals, [])
+                self.assertEqual(self.refuse(10), 'REFUSAL idle-agents claude=3 codex=1 stopped=15')
+                for pid in (110, 160, 161, 162):
+                    self.assertNotIn(pid, self.host.table)
+                for pid in (100, 101, 200):
+                    self.assertIn(pid, self.host.table)
+
+    def test_an_old_leftover_waits_while_thread_work_is_live(self):
+        """Age alone never stops anything: an active turn or a running item keeps it."""
+        self.m1()
+        self.host.table[160] = process(160, 110, '/usr/bin/python3')
+        KERNEL[160] = (time.time() - 26 * 3600, False)
+        self.refuse(0)
+        self.sql("INSERT INTO orchestration_v2_projection_runs VALUES ('r1', 't', 'running');")
+        with self.assertRaisesRegex(AssertionError, idle_agents.NOT_ALLOWED):
+            self.refuse(10)
+        self.assertEqual(self.host.signals, [])
+        self.assertIn(160, self.host.table)
+
+    def test_an_old_process_beneath_a_claude_server_still_waits(self):
+        """The leftover rule is Codex's only: a Claude server with a background shell keeps waiting."""
+        self.m1()
+        self.host.table[160] = process(160, 150, '/usr/bin/python3')
+        KERNEL[160] = (time.time() - 26 * 3600, False)
+        with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+            self.refuse(0)
+        self.assertEqual(self.host.signals, [])
 
     def test_a_helper_the_kernel_cannot_read_waits_unless_it_exited(self):
         self.m1()
