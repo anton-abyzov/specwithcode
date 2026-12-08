@@ -261,6 +261,7 @@ describe("folder's own origin and the cache peek (1721)", () => {
         { id: "x", url: "https://github.com/a/b", localPath: null },
       ])?.stale,
     ).toBe(true);
+    // @effect-diagnostics-next-line globalDate:off -- the cache is dated by the wall clock.
     expect(peekProjectRepositories("p", root, [], Date.now() + 61_000)?.stale).toBe(true);
   });
 

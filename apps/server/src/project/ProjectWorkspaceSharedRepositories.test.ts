@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off -- real Git folders in a temp directory.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
