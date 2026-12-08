@@ -18,6 +18,7 @@ import { deviceStepsDe } from "./deviceSteps/de";
 import { previewUnreachableDe } from "./previewUnreachable/de";
 import { guidedAddDe } from "./guidedAdd/de";
 import { starNoticeDe } from "./starNotice/de";
+import { allowedDevicesDe } from "./allowedDevices/de";
 import { featureLoadDe } from "./featureLoad/de";
 
 /** German Settings titles and labels, informal "du", as in the message catalog. */
@@ -31,6 +32,7 @@ export const de: PhraseCatalog = {
   ...previewUnreachableDe,
   ...guidedAddDe,
   ...starNoticeDe,
+  ...allowedDevicesDe,
   ...featureLoadDe,
   ...handoffDe,
   ...iphoneDe,

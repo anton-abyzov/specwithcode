@@ -82,12 +82,15 @@ export function SshBootstrapSheet({
 
   return (
     <div className="space-y-2" data-ssh-bootstrap="">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-muted-foreground">
-          {tx(
-            "A Linux server you reach over SSH: the app installs SpecWithCode there with your own key and adds it to your fleet.",
-          )}
-        </p>
+      <div className={`flex items-center gap-3 ${open ? "justify-between" : "justify-end"}`}>
+        {/* The row above says this already; the closed sheet is only its button (1710). */}
+        {open ? (
+          <p className="text-muted-foreground">
+            {tx(
+              "A Linux server you reach over SSH: the app installs SpecWithCode there with your own key and adds it to your fleet.",
+            )}
+          </p>
+        ) : null}
         <Button
           size="xs"
           variant="outline"

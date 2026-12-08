@@ -3,7 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  allowedStartsOpen,
+  allowedSummary,
   approveOutcomeMessage,
+  sortAllowedDevices,
   connectDeviceDetails,
   connectDeviceName,
   noticeMessage,
@@ -220,7 +223,8 @@ describe("Devices that can use this machine", () => {
       <ConnectDevicesList snapshot={snapshot({ pending: [] })} actions={actions} />,
     );
     expect(html).toContain("Anton&#x27;s MacBook");
-    expect(html).toMatch(/Approved November 13, 2026 by this machine/);
+    // One line per row, with short dates; the tooltip says it in full (1710).
+    expect(html).toMatch(/Approved Nov 13, 2026 by this machine/);
     expect(html).toContain(">Remove<");
     expect(html).not.toContain("data-device-code-form");
   });
@@ -247,7 +251,7 @@ describe("Devices that can use this machine", () => {
     const html = renderToStaticMarkup(<ConnectDevicesList snapshot={kept} actions={actions} />);
     expect(html).not.toContain("SpecWithCode Connect connect");
     expect(html).toContain("A Mac");
-    expect(html).toContain("macOS · SpecWithCode 1.0.338 · First seen");
+    expect(html).toContain("macOS · 1.0.338 · First seen Nov 16, 2026");
   });
 
   it("flags devices the update kept until the owner confirms the list once", () => {
@@ -282,6 +286,103 @@ describe("Devices that can use this machine", () => {
       <ConnectDevicesList snapshot={snapshot({ canApprove: false })} actions={actions} />,
     );
     expect(html).not.toContain(">Allow<");
+    expect(html).not.toContain(">Remove<");
+  });
+});
+
+describe("Compact allowed list (1710)", () => {
+  const base = snapshot().devices[0]!;
+  const device = (
+    key: string,
+    label: string,
+    system: string,
+    deviceType: string,
+    keptByUpdate = false,
+  ) => ({
+    ...base,
+    key,
+    label,
+    system,
+    deviceType,
+    keptByUpdate,
+    ...(keptByUpdate ? { approvedBy: "the update" } : {}),
+  });
+  const ten = snapshot({
+    pending: [],
+    needsReview: true,
+    devices: [
+      device("w", "Gaming PC", "Windows", "desktop"),
+      device("l", "Hetzner box", "Linux", "desktop"),
+      device("p2", "Test iPhone", "iOS", "mobile"),
+      device("p1", "Anton's iPhone", "iOS", "mobile", true),
+      device("m6", "Build Mac", "macOS", "desktop"),
+      device("m5", "Travel MacBook Air", "macOS", "desktop"),
+      device("m4", "Office iMac", "macOS", "desktop"),
+      device("m3", "M4 Max", "macOS", "desktop", true),
+      device("m2", "Studio Mac mini", "macOS", "desktop", true),
+      device("m1", "Anton's MacBook Pro", "macOS", "desktop", true),
+    ],
+  });
+
+  it("sums the list up by type on one line", () => {
+    expect(allowedSummary(ten.devices)).toBe("10 devices: 6 Macs, 2 iPhones, 1 Linux, 1 Windows");
+    expect(allowedSummary([device("a", "Pixel", "Android", "mobile")])).toBe("1 device: 1 phone");
+  });
+
+  it("lists devices that need a check first, then by type and name", () => {
+    expect(sortAllowedDevices(ten).map((entry) => entry.key)).toEqual([
+      "m1",
+      "m3",
+      "m2",
+      "p1",
+      "m6",
+      "m4",
+      "m5",
+      "p2",
+      "l",
+      "w",
+    ]);
+    // Once the list is right, the kept devices fall back into their type.
+    expect(sortAllowedDevices({ ...ten, needsReview: false }).map((entry) => entry.key)[0]).toBe(
+      "m1",
+    );
+    expect(sortAllowedDevices({ ...ten, needsReview: false }).map((entry) => entry.key)[6]).toBe(
+      "p1",
+    );
+  });
+
+  it("starts open while devices need a check or the list is short, closed otherwise", () => {
+    expect(allowedStartsOpen(ten)).toBe(true);
+    expect(allowedStartsOpen({ ...ten, needsReview: false })).toBe(false);
+    expect(
+      allowedStartsOpen({ ...ten, needsReview: false, devices: ten.devices.slice(0, 3) }),
+    ).toBe(true);
+  });
+
+  it("shows the summary and count to check, one row per device, and the notice on one line", () => {
+    const html = renderToStaticMarkup(<ConnectDevicesList snapshot={ten} actions={actions} />);
+    expect(html).toContain("10 devices: 6 Macs, 2 iPhones, 1 Linux, 1 Windows");
+    expect(html).toContain("4 need a check");
+    expect(html).toContain('aria-expanded="true"');
+    expect(html.match(/data-connect-device="/g)).toHaveLength(10);
+    expect(html.match(/data-connect-device-check=""/g)).toHaveLength(4);
+    expect(html.match(/>Remove</g)).toHaveLength(10);
+    expect(html).toContain('aria-label="Remove Anton&#x27;s MacBook Pro"');
+    // Remove shows on hover or focus, and always on touch and narrow windows.
+    expect(html).toContain("sm:opacity-0");
+    expect(html).toContain("sm:group-hover/device:opacity-100");
+    expect(html).toContain("sm:group-focus-within/device:opacity-100");
+    expect(html).toContain("pointer-coarse:opacity-100");
+  });
+
+  it("collapses a long list once it is checked, keeping the summary", () => {
+    const html = renderToStaticMarkup(
+      <ConnectDevicesList snapshot={{ ...ten, needsReview: false }} actions={actions} />,
+    );
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain("10 devices: 6 Macs");
+    expect(html).not.toContain("need a check");
+    expect(html).not.toContain("data-connect-device=");
     expect(html).not.toContain(">Remove<");
   });
 });

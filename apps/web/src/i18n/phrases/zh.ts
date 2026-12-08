@@ -18,6 +18,7 @@ import { deviceStepsZh } from "./deviceSteps/zh";
 import { previewUnreachableZh } from "./previewUnreachable/zh";
 import { guidedAddZh } from "./guidedAdd/zh";
 import { starNoticeZh } from "./starNotice/zh";
+import { allowedDevicesZh } from "./allowedDevices/zh";
 import { featureLoadZh } from "./featureLoad/zh";
 
 /** Simplified Chinese Settings titles and labels. "会话" for thread, as in the message catalog. */
@@ -31,6 +32,7 @@ export const zh: PhraseCatalog = {
   ...previewUnreachableZh,
   ...guidedAddZh,
   ...starNoticeZh,
+  ...allowedDevicesZh,
   ...featureLoadZh,
   ...handoffZh,
   ...iphoneZh,
