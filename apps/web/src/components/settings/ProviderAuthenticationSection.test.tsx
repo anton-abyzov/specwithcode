@@ -546,7 +546,7 @@ describe("sign-in states on a remote machine", () => {
     expect(row(render(remote)).description).toBe("Installed on m3. Sign-in not verified yet.");
   });
 
-  it("checks an unchecked Google account instead of promising a sign-in page (1710)", async () => {
+  it("checks an unchecked Google account instead of promising a sign-in page", async () => {
     const antigravity = {
       ...provider,
       driver: ProviderDriverKind.make("antigravity"),

@@ -233,7 +233,7 @@ export function ProviderAuthenticationSection({
     methodId !== apiKeyMethod?.id &&
     auth?.methods?.some((method) => method.id === methodId) === true;
   // Installed with an account nobody has checked yet: the sign-in may already
-  // work, so the button checks it instead of promising a sign-in page (1710).
+  // work, so the button checks it instead of promising a sign-in page.
   const unchecked =
     signIn.kind === "installed" &&
     !signIn.signedOut &&
