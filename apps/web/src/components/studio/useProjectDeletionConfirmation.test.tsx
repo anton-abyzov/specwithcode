@@ -85,6 +85,23 @@ describe("Shared destructive project confirmation", () => {
     await act(async () => button("Delete project and threads").click());
     await expect(result).resolves.toBe("Atlas");
   });
+  it("requires Persi in the dialog and returns the former saved title for the server check", async () => {
+    let result!: Promise<string | null>;
+    await act(async () => {
+      result = request({
+        title: "Percy",
+        workspaceRoot: null,
+        workspaceSettings: { kind: "personal" },
+      });
+    });
+    expect(container.textContent).toContain("Type Persi to confirm");
+    await type("Percy");
+    expect(button("Delete project and threads").disabled).toBe(true);
+    await type("Persi");
+    expect(button("Delete project and threads").disabled).toBe(false);
+    await act(async () => button("Delete project and threads").click());
+    await expect(result).resolves.toBe("Percy");
+  });
   it("cancels without a receipt and refuses to replace an outstanding request", async () => {
     let result!: Promise<string | null>;
     await act(async () => {

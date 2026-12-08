@@ -481,8 +481,8 @@ function ProjectDetail({
           // The server limits how many projects go per minute, so say how far it got.
           reportFailure(
             removed === 0
-              ? `Failed to remove "${member.title}"`
-              : `Removed ${removed} of ${members.length}. Failed to remove "${member.title}"`,
+              ? `Failed to remove "${projectDisplayTitle(member, member.title)}"`
+              : `Removed ${removed} of ${members.length}. Failed to remove "${projectDisplayTitle(member, member.title)}"`,
             result,
           );
           return;
@@ -538,7 +538,7 @@ function ProjectDetail({
               variant="outline"
               disabled={!editableIds.has(member.environmentId)}
               onClick={() => void removeMembers([member])}
-              aria-label={`Remove checkout ${member.workspaceRoot ?? member.environmentLabel ?? member.title}`}
+              aria-label={`Remove checkout ${member.workspaceRoot ?? member.environmentLabel ?? projectDisplayTitle(member, member.title)}`}
             >
               {tx("Remove")}
             </Button>
