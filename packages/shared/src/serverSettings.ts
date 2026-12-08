@@ -16,6 +16,7 @@ import {
 } from "@specweave-studio/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { applySharedModelSetupPatch } from "./sharedModelSetup.ts";
 import { deepMerge } from "./Struct.ts";
 import { fromLenientJson } from "./schemaJson.ts";
 import { createModelSelection } from "./model.ts";
@@ -540,7 +541,18 @@ export function applyServerSettingsPatch(
     // Policy replacement: deepMerge would keep a cleared class tier or exclusion.
     ...(patch.taskRouting !== undefined ? { taskRouting: patch.taskRouting } : {}),
     ...(patch.modelLanes !== undefined ? { modelLanes: patch.modelLanes } : {}),
-    ...(patch.sharedModelSetup !== undefined ? { sharedModelSetup: patch.sharedModelSetup } : {}),
+    ...(patch.sharedModelSetup !== undefined
+      ? {
+          sharedModelSetup: applySharedModelSetupPatch(
+            current.sharedModelSetup,
+            patch.sharedModelSetup,
+          ),
+        }
+      : {}),
+    // Model replacement: deepMerge would keep the old model's options on the new one.
+    ...(patch.advisor?.model !== undefined
+      ? { advisor: { ...next.advisor, model: patch.advisor.model } }
+      : {}),
     ...(patch.modelTiers !== undefined ? { modelTiers: patch.modelTiers } : {}),
     ...(patch.learnedModelPreferences !== undefined
       ? { learnedModelPreferences: patch.learnedModelPreferences }

@@ -63,6 +63,7 @@ const LIST_LABELS: Readonly<Record<SetupListKey, string>> = {
   review: "Review",
   fallback: "Fallback order",
   excluded: "Never continue on",
+  advisor: "Advisor model",
 };
 
 const FIELD_LABELS: Readonly<Record<SetupFieldKey, string>> = {
@@ -319,8 +320,8 @@ function SectionRow(props: {
           ) : (
             <Button
               size="xs"
-              variant="ghost"
-              onClick={() => props.onPatch(keepSectionLocal(shared, section))}
+              variant="outline"
+              onClick={() => props.onPatch(keepSectionLocal(section))}
             >
               {tx("Keep for this machine only")}
             </Button>
@@ -356,12 +357,14 @@ function SectionRow(props: {
           </span>
           {props.canWrite ? (
             <>
-              <Button size="xs" variant="outline" onClick={props.onPutBack}>
-                {tx("Put back my edit")}
-              </Button>
+              {own ? null : (
+                <Button size="xs" variant="outline" onClick={props.onPutBack}>
+                  {tx("Put back my edit")}
+                </Button>
+              )}
               <Button
                 size="xs"
-                variant="ghost"
+                variant="outline"
                 onClick={() => props.onPatch(dismissReplacedEdit(shared, section))}
               >
                 {tx("Dismiss")}
@@ -485,15 +488,13 @@ export function SharedSetupStatus(props: {
                 {snapshot !== undefined && writable && state.kind !== "offline" ? (
                   <Button
                     size="xs"
-                    variant="ghost"
+                    variant="outline"
                     onClick={() => {
-                      const theirs = environment.serverConfig?.settings.sharedModelSetup;
-                      if (theirs === undefined) return;
                       props.onWrite(
                         environment,
                         {
                           ...valuesPatch(snapshot.values),
-                          sharedModelSetup: { ...theirs, localOnly: [...MACHINE_SETUP_SECTIONS] },
+                          sharedModelSetup: { addLocalOnly: [...MACHINE_SETUP_SECTIONS] },
                         },
                         tx("{machine} uses its old setup again, for itself only", {
                           machine: environment.label,

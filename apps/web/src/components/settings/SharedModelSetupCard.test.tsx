@@ -170,15 +170,14 @@ describe("SharedModelSetupCard", () => {
     const m4Edited = applyServerSettingsPatch(m5, {
       modelLanes: { complex: [astra], routine: [] },
     });
-    const m4 = {
-      ...m4Edited,
+    const m4 = applyServerSettingsPatch(m4Edited, {
       sharedModelSetup: publishLocalEdits(
         m4Edited,
         { environmentId: "m4", label: "m4" },
         new Date("2026-12-08T15:05:00.000Z"),
       )!,
-    };
-    const own = applyServerSettingsPatch(m5, keepSectionLocal(m5.sharedModelSetup, "review"));
+    });
+    const own = applyServerSettingsPatch(m5, keepSectionLocal("review"));
     state.environments = [
       // Codex is signed out on M5.
       machine("M5", m5, [
@@ -216,9 +215,9 @@ describe("SharedModelSetupCard", () => {
         .props.onClick(),
     );
     const keep = state.run.mock.calls[0]![0] as {
-      serverWrites: Array<{ patch: { sharedModelSetup?: { localOnly: string[] } } }>;
+      serverWrites: Array<{ patch: { sharedModelSetup?: { addLocalOnly: string[] } } }>;
     };
-    expect(keep.serverWrites[0]!.patch.sharedModelSetup?.localOnly).toEqual(["tracks"]);
+    expect(keep.serverWrites[0]!.patch.sharedModelSetup?.addLocalOnly).toEqual(["tracks"]);
 
     act(() =>
       byMachine("m4")
@@ -228,12 +227,12 @@ describe("SharedModelSetupCard", () => {
     const restore = state.run.mock.calls[1]![0] as {
       serverWrites: Array<{
         environmentId: string;
-        patch: { modelLanes?: unknown; sharedModelSetup?: { localOnly: string[] } };
+        patch: { modelLanes?: unknown; sharedModelSetup?: { addLocalOnly: string[] } };
       }>;
     };
     expect(restore.serverWrites[0]!.environmentId).toBe("m4");
     expect(restore.serverWrites[0]!.patch.modelLanes).toEqual({ complex: [neon], routine: [] });
-    expect(restore.serverWrites[0]!.patch.sharedModelSetup?.localOnly).toEqual([
+    expect(restore.serverWrites[0]!.patch.sharedModelSetup?.addLocalOnly).toEqual([
       "tracks",
       "review",
       "advisor",

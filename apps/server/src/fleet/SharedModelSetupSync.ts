@@ -94,8 +94,8 @@ export const settingsStore = (
     merge: (incoming) =>
       lock
         .withPermits(1)(
+          // No publish first: an edit not sent yet must meet the peer's newer one as unsent, so it is kept as replaced.
           Effect.gen(function* () {
-            yield* publish;
             const current = yield* settings.getSettings;
             const now = dateAt(yield* Clock.currentTimeMillis);
             const patch = mergeSharedModelSetup(current, incoming, yield* machine, now);

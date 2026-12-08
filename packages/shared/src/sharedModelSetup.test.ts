@@ -50,6 +50,16 @@ function settings(complex: ModelSelection[], routine: ModelSelection[] = []): Se
 const apply = (current: ServerSettings, patch: Parameters<typeof applyServerSettingsPatch>[1]) =>
   applyServerSettingsPatch(current, patch);
 
+/** `current` after it publishes its own edits at `now`. */
+function published(current: ServerSettings, machine: typeof M5, now: typeof T0): ServerSettings {
+  const patch = publishLocalEdits(current, machine, now);
+  return patch === null ? current : apply(current, { sharedModelSetup: patch });
+}
+
+/** Every machine's copy right after `machine` turned sharing on with `complex`. */
+const sharedFrom = (complex: ModelSelection[], machine = M5, now = T0) =>
+  apply(settings([]), enableSharing(machineSetupValues(settings(complex)), machine, now));
+
 describe("sharedModelSetup", () => {
   it("turns sharing on with the chosen machine's setup in every section (AC-05)", () => {
     const m5 = settings([fable, astra], [sonnet]);
@@ -76,11 +86,14 @@ describe("sharedModelSetup", () => {
     const m4 = apply(apply(settings([]), shared), {
       modelLanes: { complex: [astra, fable], routine: [] },
     });
-    const published = publishLocalEdits(m4, M4, T1);
-    expect(published?.sections.tracks?.values.modelLanes?.complex).toEqual([astra, fable]);
-    expect(published?.sections.tracks?.stamp).toEqual({ updatedAt: T1.toISOString(), ...M4 });
-    // Other sections keep their stamp.
-    expect(published?.sections.review?.stamp.updatedAt).toBe(T0.toISOString());
+    const patch = publishLocalEdits(m4, M4, T1);
+    expect(patch?.sections?.tracks?.values.modelLanes?.complex).toEqual([astra, fable]);
+    expect(patch?.sections?.tracks?.stamp).toEqual({ updatedAt: T1.toISOString(), ...M4 });
+    // Only the changed section is written; the others keep their stamp.
+    expect(Object.keys(patch?.sections ?? {})).toEqual(["tracks"]);
+    expect(published(m4, M4, T1).sharedModelSetup.sections.review?.stamp.updatedAt).toBe(
+      T0.toISOString(),
+    );
   });
 
   it("never publishes a section this machine keeps as its own, nor before sharing is on (AC-04)", () => {
@@ -89,7 +102,7 @@ describe("sharedModelSetup", () => {
       settings([]),
       enableSharing(machineSetupValues(settings([fable])), M5, T0),
     );
-    const local = apply(shared, keepSectionLocal(shared.sharedModelSetup, "tracks"));
+    const local = apply(shared, keepSectionLocal("tracks"));
     const edited = apply(local, { modelLanes: { complex: [neon], routine: [] } });
     expect(publishLocalEdits(edited, M4, T1)).toBeNull();
   });
@@ -98,7 +111,7 @@ describe("sharedModelSetup", () => {
     const base = enableSharing(machineSetupValues(settings([fable])), M5, T0);
     const m5 = apply(settings([]), base);
     const m4 = apply(apply(settings([]), base), { modelLanes: { complex: [neon], routine: [] } });
-    const m4Shared = { ...m4, sharedModelSetup: publishLocalEdits(m4, M4, T1)! };
+    const m4Shared = published(m4, M4, T1);
     const patch = mergeSharedModelSetup(m5, exchangeOf(m4Shared.sharedModelSetup), M5, T2);
     const next = apply(m5, patch!);
     expect(next.modelLanes.complex).toEqual([neon]);
@@ -112,7 +125,7 @@ describe("sharedModelSetup", () => {
     const base = enableSharing(machineSetupValues(settings([fable])), M5, T0);
     // m4 edits at T2, M5 edits at T1 but has not sent it yet.
     const m4 = apply(apply(settings([]), base), { modelLanes: { complex: [neon], routine: [] } });
-    const m4Setup = publishLocalEdits(m4, M4, T2)!;
+    const m4Setup = published(m4, M4, T2).sharedModelSetup;
     const m5 = apply(apply(settings([]), base), { modelLanes: { complex: [astra], routine: [] } });
     const next = apply(m5, mergeSharedModelSetup(m5, exchangeOf(m4Setup), M5, T2)!);
     expect(next.modelLanes.complex).toEqual([neon]);
@@ -120,7 +133,7 @@ describe("sharedModelSetup", () => {
       astra,
     ]);
     // An older section from a peer is ignored.
-    const old = { ...exchangeOf(base.sharedModelSetup!) };
+    const old = exchangeOf(sharedFrom([fable]).sharedModelSetup);
     expect(mergeSharedModelSetup(next, old, M5, T2)).toBeNull();
     // Put back: the edit becomes the shared value, stamped now.
     const back = apply(next, restoreReplacedEdit(next.sharedModelSetup, "tracks", M5, T2));
@@ -135,11 +148,11 @@ describe("sharedModelSetup", () => {
   it("keeps a local-only section's own values but still relays the shared copy (AC-04)", () => {
     const base = enableSharing(machineSetupValues(settings([fable])), M5, T0);
     const m4 = apply(settings([]), base);
-    const own = apply(apply(m4, keepSectionLocal(m4.sharedModelSetup, "tracks")), {
+    const own = apply(apply(m4, keepSectionLocal("tracks")), {
       modelLanes: { complex: [sonnet], routine: [] },
     });
     const m5 = apply(apply(settings([]), base), { modelLanes: { complex: [astra], routine: [] } });
-    const m5Setup = publishLocalEdits(m5, M5, T1)!;
+    const m5Setup = published(m5, M5, T1).sharedModelSetup;
     const next = apply(own, mergeSharedModelSetup(own, exchangeOf(m5Setup), M4, T2)!);
     expect(next.modelLanes.complex).toEqual([sonnet]);
     expect(next.sharedModelSetup.sections.tracks?.values.modelLanes?.complex).toEqual([astra]);
@@ -156,17 +169,120 @@ describe("sharedModelSetup", () => {
     const offline = settings([neon]);
     const next = apply(
       offline,
-      mergeSharedModelSetup(offline, exchangeOf(base.sharedModelSetup!), M4, T1)!,
+      mergeSharedModelSetup(
+        offline,
+        exchangeOf(sharedFrom([fable, astra]).sharedModelSetup),
+        M4,
+        T1,
+      )!,
     );
     expect(next.modelLanes.complex).toEqual([fable, astra]);
     expect(next.sharedModelSetup.enabled).toBe(true);
     expect(next.sharedModelSetup.sections.tracks?.replaced).toBeUndefined();
-    expect(inSyncWith(next.sharedModelSetup, base.sharedModelSetup!)).toBe(true);
+    expect(inSyncWith(next.sharedModelSetup, sharedFrom([fable, astra]).sharedModelSetup)).toBe(
+      true,
+    );
   });
 
   it("does nothing while sharing is off on both sides", () => {
     const off = settings([neon]);
     expect(mergeSharedModelSetup(off, exchangeOf(off.sharedModelSetup), M4, T1)).toBeNull();
+  });
+
+  it("keeps an edit published here moments before a peer's newer one as replaced (review 1, #1)", () => {
+    const base = sharedFrom([fable]);
+    // M5 edits and sends at T1; m4's edit lands at T1 + 30 s, before M5 saw it.
+    const m5 = published(apply(base, { modelLanes: { complex: [astra], routine: [] } }), M5, T1);
+    const m4 = published(
+      apply(base, { modelLanes: { complex: [neon], routine: [] } }),
+      M4,
+      at("2026-12-08T15:01:30.000Z"),
+    );
+    const next = apply(m5, mergeSharedModelSetup(m5, exchangeOf(m4.sharedModelSetup), M5, T2)!);
+    expect(next.modelLanes.complex).toEqual([neon]);
+    expect(next.sharedModelSetup.sections.tracks?.replaced?.values.modelLanes?.complex).toEqual([
+      astra,
+    ]);
+    // The edit keeps its own stamp: put back stamps past the one that replaced it.
+    expect(next.sharedModelSetup.sections.tracks?.replaced?.stamp.updatedAt).toBe(T1.toISOString());
+    const back = apply(next, restoreReplacedEdit(next.sharedModelSetup, "tracks", M5, T1));
+    expect(back.modelLanes.complex).toEqual([astra]);
+    expect(Date.parse(back.sharedModelSetup.sections.tracks!.stamp.updatedAt)).toBeGreaterThan(
+      Date.parse("2026-12-08T15:01:30.000Z"),
+    );
+    // An older shared edit of this machine is just superseded, not kept.
+    const later = published(
+      apply(base, { modelLanes: { complex: [sonnet], routine: [] } }),
+      M4,
+      at("2026-12-08T15:10:00.000Z"),
+    );
+    const quiet = apply(m5, mergeSharedModelSetup(m5, exchangeOf(later.sharedModelSetup), M5, T2)!);
+    expect(quiet.sharedModelSetup.sections.tracks?.replaced).toBeUndefined();
+  });
+
+  it("stamps an edit past the shared one even when this clock runs behind (review 1, #3)", () => {
+    const ahead = sharedFrom([fable], M4, at("2026-12-08T16:00:00.000Z"));
+    const edited = apply(ahead, { modelLanes: { complex: [astra], routine: [] } });
+    const stamp = publishLocalEdits(edited, M5, T1)?.sections?.tracks?.stamp;
+    expect(stamp?.updatedAt).toBe("2026-12-08T16:00:00.001Z");
+    expect(isNewerStamp({ ...stamp!, updatedAt: "not a time" }, stamp)).toBe(false);
+  });
+
+  it("never lets a write built from an older read undo a newer section (review 1, #4)", () => {
+    const base = sharedFrom([fable]);
+    const stale = base.sharedModelSetup.sections.tracks!;
+    const newer = published(apply(base, { modelLanes: { complex: [neon], routine: [] } }), M4, T1);
+    const next = apply(newer, { sharedModelSetup: { sections: { tracks: stale } } });
+    expect(next.sharedModelSetup.sections.tracks?.values.modelLanes?.complex).toEqual([neon]);
+    // Local-only changes add and remove one section each.
+    const two = apply(apply(newer, keepSectionLocal("tracks")), keepSectionLocal("review"));
+    expect([...two.sharedModelSetup.localOnly].sort()).toEqual(["review", "tracks"]);
+    const one = apply(two, followSharedSection(two.sharedModelSetup, "review"));
+    expect(one.sharedModelSetup.localOnly).toEqual(["tracks"]);
+  });
+
+  it("takes only a section's own keys from a peer (review 1, #5)", () => {
+    const base = sharedFrom([fable]);
+    const peer = published(
+      apply(base, {
+        adversarialReview: { autoOnFeatureComplete: !base.adversarialReview.autoOnFeatureComplete },
+      }),
+      M4,
+      T1,
+    );
+    const sent = exchangeOf(peer.sharedModelSetup);
+    const forged = {
+      ...sent,
+      sections: {
+        ...sent.sections,
+        review: {
+          ...sent.sections.review!,
+          values: { ...sent.sections.review!.values, modelLanes: { complex: [neon], routine: [] } },
+        },
+      },
+    };
+    const next = apply(base, mergeSharedModelSetup(base, forged, M5, T2) ?? {});
+    expect(next.modelLanes.complex).toEqual([fable]);
+    expect(next.sharedModelSetup.sections.review?.values.modelLanes).toBeUndefined();
+  });
+
+  it("offers no put back for a section this machine keeps as its own (review 1, #6)", () => {
+    const base = sharedFrom([fable]);
+    const own = apply(base, {
+      sharedModelSetup: {
+        sections: {
+          tracks: {
+            ...base.sharedModelSetup.sections.tracks!,
+            replaced: {
+              values: { modelLanes: { complex: [astra], routine: [] } },
+              stamp: base.sharedModelSetup.sections.tracks!.stamp,
+            },
+          },
+        },
+        addLocalOnly: ["tracks"],
+      },
+    });
+    expect(restoreReplacedEdit(own.sharedModelSetup, "tracks", M5, T1)).toEqual({});
   });
 
   it("orders stamps by time, then machine id", () => {

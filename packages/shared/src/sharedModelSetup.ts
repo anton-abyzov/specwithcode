@@ -12,6 +12,7 @@
  *
  * @module sharedModelSetup
  */
+import * as DateTime from "effect/DateTime";
 import {
   MACHINE_SETUP_SECTION_KEYS,
   MACHINE_SETUP_SECTIONS,
@@ -21,6 +22,7 @@ import {
   type ServerSettingsPatch,
   type SharedModelSetup,
   type SharedModelSetupExchange,
+  type SharedModelSetupPatch,
   type SharedSetupSectionState,
   type SharedSetupStamp,
 } from "@specweave-studio/contracts";
@@ -98,17 +100,40 @@ export function sameSetupValues(a: unknown, b: unknown): boolean {
 /** Whether stamp `a` is newer than `b`: later time, then the larger machine id. */
 export function isNewerStamp(a: SharedSetupStamp, b: SharedSetupStamp | undefined): boolean {
   if (b === undefined) return true;
-  const at = Date.parse(a.updatedAt);
-  const bt = Date.parse(b.updatedAt);
+  const at = time(a.updatedAt);
+  const bt = time(b.updatedAt);
   if (at !== bt) return at > bt;
   return a.environmentId > b.environmentId;
 }
 
-const stampOf = (machine: SetupMachine, now: SetupClock): SharedSetupStamp => ({
-  updatedAt: now.toISOString(),
-  environmentId: machine.environmentId,
-  label: machine.label,
-});
+/** Milliseconds of an ISO time; an unreadable one counts as the oldest. */
+function time(iso: string): number {
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
+/** A stamp for now, at least 1 ms past `after`, so it always wins over the stamp it replaces. */
+function stampOf(
+  machine: SetupMachine,
+  now: SetupClock,
+  after?: SharedSetupStamp,
+): SharedSetupStamp {
+  const at = now.toISOString();
+  const floor = after === undefined ? 0 : time(after.updatedAt) + 1;
+  return {
+    updatedAt: time(at) >= floor ? at : DateTime.formatIso(DateTime.makeUnsafe(floor)),
+    environmentId: machine.environmentId,
+    label: machine.label,
+  };
+}
+
+/** `values` without keys that belong to another section. */
+function onlySection(section: MachineSetupSection, values: MachineSetupValues): MachineSetupValues {
+  const out: Record<string, unknown> = {};
+  for (const key of MACHINE_SETUP_SECTION_KEYS[section])
+    if (values[key] !== undefined) out[key] = values[key];
+  return out as MachineSetupValues;
+}
 
 /** The settings patch that writes `values` into a machine's own settings. */
 export function valuesPatch(values: MachineSetupValues): ServerSettingsPatch {
@@ -144,39 +169,46 @@ export function exchangeOf(setup: SharedModelSetup): SharedModelSetupExchange {
 }
 
 /**
- * The shared setup with this machine's own edits in it: each followed section
- * whose values here differ from the shared ones becomes the shared value,
- * stamped now. Null when sharing is off or nothing differs.
+ * The shared sections that this machine's own edits change: each followed
+ * section whose values here differ from the shared ones, stamped now (past
+ * the stamp it replaces, so a peer's clock running ahead never makes a new
+ * edit look older). Null when sharing is off or nothing differs.
  */
 export function publishLocalEdits(
   settings: SetupSettings,
   machine: SetupMachine,
   now: SetupClock,
-): SharedModelSetup | null {
+): SharedModelSetupPatch | null {
   const setup = settings.sharedModelSetup;
   if (!setup.enabled) return null;
-  let sections: SharedModelSetup["sections"] | null = null;
+  const sections: Record<string, SharedSetupSectionState> = {};
   for (const section of MACHINE_SETUP_SECTIONS) {
     if (setup.localOnly.includes(section)) continue;
     const local = sectionValues(settings, section);
     const shared = setup.sections[section];
     if (shared !== undefined && sameSetupValues(local, shared.values)) continue;
-    sections = {
-      ...(sections ?? setup.sections),
-      [section]: {
-        values: local,
-        stamp: stampOf(machine, now),
-        ...(shared?.replaced === undefined ? {} : { replaced: shared.replaced }),
-      } satisfies SharedSetupSectionState,
+    sections[section] = {
+      values: local,
+      stamp: stampOf(machine, now, shared?.stamp),
+      ...(shared?.replaced === undefined ? {} : { replaced: shared.replaced }),
     };
   }
-  return sections === null ? null : { ...setup, sections };
+  return Object.keys(sections).length === 0
+    ? null
+    : { sections: sections as SharedModelSetup["sections"] };
 }
 
+/** Two edits this close together on different machines count as made at once. */
+export const CONCURRENT_EDIT_MS = 2 * 60 * 1000;
+
 /**
- * What a peer's shared setup changes here, as one settings patch: the shared
- * copy, and for each followed section that a newer stamp won, its values in
- * this machine's own settings. Null when nothing changes.
+ * What a peer's shared setup changes here, as one settings patch: the
+ * sections a newer stamp won, and for each one this machine follows, its
+ * values in this machine's own settings. Null when nothing changes.
+ *
+ * An edit of this machine's that the newer section replaces is kept as
+ * `replaced`: one not sent yet (the values here differ from the shared copy),
+ * or the last shared edit, made here, within `CONCURRENT_EDIT_MS` of theirs.
  */
 export function mergeSharedModelSetup(
   settings: SetupSettings,
@@ -190,30 +222,33 @@ export function mergeSharedModelSetup(
   const enabledAt =
     current.enabledAt === undefined
       ? incoming.enabledAt
-      : incoming.enabledAt === undefined ||
-          Date.parse(current.enabledAt) >= Date.parse(incoming.enabledAt)
+      : incoming.enabledAt === undefined || time(current.enabledAt) >= time(incoming.enabledAt)
         ? current.enabledAt
         : incoming.enabledAt;
-  let changed = enabled !== current.enabled || enabledAt !== current.enabledAt;
-  const sections: Record<string, SharedSetupSectionState> = { ...current.sections };
+  const sections: Record<string, SharedSetupSectionState> = {};
   let local: MachineSetupValues = {};
   for (const section of MACHINE_SETUP_SECTIONS) {
-    const theirs = incoming.sections[section];
-    if (theirs === undefined) continue;
+    const sent = incoming.sections[section];
+    if (sent === undefined) continue;
+    // Only the section's own keys: a peer never changes another section through this one.
+    const theirs = { values: onlySection(section, sent.values), stamp: sent.stamp };
     const mine = current.sections[section];
     if (!isNewerStamp(theirs.stamp, mine?.stamp)) continue;
-    changed = true;
     const followed = !current.localOnly.includes(section);
     const here = sectionValues(settings, section);
-    // An edit made here that had not spread yet; before sharing was on, the
-    // machine's old setup is not an edit (the device that turned it on kept it).
-    const lostEdit =
-      followed &&
-      current.enabled &&
+    const unsent = mine !== undefined && !sameSetupValues(here, mine.values);
+    const ownRecent =
       mine !== undefined &&
-      !sameSetupValues(here, mine.values) &&
-      !sameSetupValues(here, theirs.values);
-    const replaced = lostEdit ? { values: here, stamp: stampOf(machine, now) } : mine?.replaced;
+      mine.stamp.environmentId === machine.environmentId &&
+      // Turning sharing on is not an edit: the chosen machine's setup was already everyone's.
+      mine.stamp.updatedAt !== current.enabledAt &&
+      time(theirs.stamp.updatedAt) - time(mine.stamp.updatedAt) < CONCURRENT_EDIT_MS;
+    // Before sharing was on, the machine's old setup is not an edit (the device that turned it on kept it).
+    const lost =
+      followed && current.enabled && !sameSetupValues(here, theirs.values) && (unsent || ownRecent);
+    const replaced = lost
+      ? { values: here, stamp: unsent ? stampOf(machine, now, mine?.stamp) : mine!.stamp }
+      : mine?.replaced;
     sections[section] = {
       values: theirs.values,
       stamp: theirs.stamp,
@@ -221,25 +256,48 @@ export function mergeSharedModelSetup(
     };
     if (followed && !sameSetupValues(here, theirs.values)) local = { ...local, ...theirs.values };
   }
-  if (!changed) return null;
+  const turnedOn = enabled !== current.enabled || enabledAt !== current.enabledAt;
+  if (!turnedOn && Object.keys(sections).length === 0) return null;
   return {
     ...valuesPatch(local),
     sharedModelSetup: {
-      enabled,
-      ...(enabledAt === undefined ? {} : { enabledAt }),
+      ...(turnedOn ? { enabled } : {}),
+      ...(turnedOn && enabledAt !== undefined ? { enabledAt } : {}),
       sections: sections as SharedModelSetup["sections"],
-      localOnly: current.localOnly,
     },
   };
 }
 
+/** A machine's copy with `patch` applied: each section only when its stamp is as new or newer. */
+export function applySharedModelSetupPatch(
+  current: SharedModelSetup,
+  patch: SharedModelSetupPatch,
+): SharedModelSetup {
+  const sections: Record<string, SharedSetupSectionState> = { ...current.sections };
+  for (const section of MACHINE_SETUP_SECTIONS) {
+    const next = patch.sections?.[section];
+    if (next === undefined) continue;
+    const stored = current.sections[section];
+    if (stored !== undefined && isNewerStamp(stored.stamp, next.stamp)) continue;
+    sections[section] = { ...next, values: onlySection(section, next.values) };
+  }
+  let localOnly = patch.localOnly ?? current.localOnly;
+  for (const section of patch.addLocalOnly ?? [])
+    if (!localOnly.includes(section)) localOnly = [...localOnly, section];
+  if (patch.removeLocalOnly !== undefined)
+    localOnly = localOnly.filter((section) => !patch.removeLocalOnly!.includes(section));
+  const enabledAt = patch.enabledAt ?? current.enabledAt;
+  return {
+    enabled: patch.enabled ?? current.enabled,
+    ...(enabledAt === undefined ? {} : { enabledAt }),
+    sections: sections as SharedModelSetup["sections"],
+    localOnly,
+  };
+}
+
 /** "Keep for this machine only": the section stops following the shared setup here. */
-export function keepSectionLocal(
-  setup: SharedModelSetup,
-  section: MachineSetupSection,
-): ServerSettingsPatch {
-  if (setup.localOnly.includes(section)) return {};
-  return { sharedModelSetup: { ...setup, localOnly: [...setup.localOnly, section] } };
+export function keepSectionLocal(section: MachineSetupSection): ServerSettingsPatch {
+  return { sharedModelSetup: { addLocalOnly: [section] } };
 }
 
 /** "Use the shared setup": the section follows again and takes the shared values. */
@@ -250,13 +308,14 @@ export function followSharedSection(
   const shared = setup.sections[section];
   return {
     ...(shared === undefined ? {} : valuesPatch(shared.values)),
-    sharedModelSetup: { ...setup, localOnly: setup.localOnly.filter((s) => s !== section) },
+    sharedModelSetup: { removeLocalOnly: [section] },
   };
 }
 
 /**
  * "Put back my edit": the replaced edit becomes the shared value again,
- * stamped now, and is written here; it spreads like any edit.
+ * stamped past the one that replaced it, and is written here; it spreads like
+ * any edit. Nothing for a section this machine keeps as its own.
  */
 export function restoreReplacedEdit(
   setup: SharedModelSetup,
@@ -265,20 +324,18 @@ export function restoreReplacedEdit(
   now: SetupClock,
 ): ServerSettingsPatch {
   const state = setup.sections[section];
-  if (state?.replaced === undefined) return {};
+  if (state?.replaced === undefined || setup.localOnly.includes(section)) return {};
   return {
     ...valuesPatch(state.replaced.values),
     sharedModelSetup: {
-      ...setup,
       sections: {
-        ...setup.sections,
-        [section]: { values: state.replaced.values, stamp: stampOf(machine, now) },
+        [section]: { values: state.replaced.values, stamp: stampOf(machine, now, state.stamp) },
       },
     },
   };
 }
 
-/** Dismisses a replaced edit without putting it back. */
+/** Dismisses a replaced edit without putting it back (same stamp, so it applies). */
 export function dismissReplacedEdit(
   setup: SharedModelSetup,
   section: MachineSetupSection,
@@ -286,7 +343,7 @@ export function dismissReplacedEdit(
   const state = setup.sections[section];
   if (state?.replaced === undefined) return {};
   const { replaced: _replaced, ...rest } = state;
-  return { sharedModelSetup: { ...setup, sections: { ...setup.sections, [section]: rest } } };
+  return { sharedModelSetup: { sections: { [section]: rest } } };
 }
 
 /**

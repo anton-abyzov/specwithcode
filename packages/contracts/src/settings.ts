@@ -72,6 +72,7 @@ import {
   DEFAULT_SHARED_MODEL_SETUP,
   MachineSetupSnapshot,
   SharedModelSetup,
+  SharedModelSetupPatch,
 } from "./sharedModelSetup.ts";
 import { ProjectScript } from "./project.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
@@ -2799,8 +2800,8 @@ export const ServerSettingsPatch = Schema.Struct({
   adversarialReview: Schema.optionalKey(AdversarialReviewSettingsPatch),
   /** Changes only the fields it names. */
   advisor: Schema.optionalKey(AdvisorSettingsPatch),
-  // Replaced whole: a section a peer dropped must not survive a merge.
-  sharedModelSetup: Schema.optionalKey(SharedModelSetup),
+  // Merged per section by stamp (see `applySharedModelSetupPatch`).
+  sharedModelSetup: Schema.optionalKey(SharedModelSetupPatch),
   /** Replaces the whole list. */
   learnedModelPreferences: Schema.optionalKey(LearnedModelPreferences),
   backgroundActivity: Schema.optionalKey(

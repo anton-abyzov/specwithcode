@@ -117,6 +117,23 @@ export const SharedModelSetup = Schema.Struct({
 });
 export type SharedModelSetup = typeof SharedModelSetup.Type;
 
+/**
+ * A change to this machine's copy. Each section is taken only when its stamp
+ * is at least as new as the stored one, so a write built from an older read
+ * never undoes a newer section. `addLocalOnly` and `removeLocalOnly` change
+ * one section each, so two quick clicks never undo each other.
+ */
+export const SharedModelSetupPatch = Schema.Struct({
+  enabled: Schema.optionalKey(Schema.Boolean),
+  enabledAt: Schema.optionalKey(TrimmedNonEmptyString),
+  sections: Schema.optionalKey(SharedSetupSections),
+  /** Replaces the whole list; only turning sharing on sends it. */
+  localOnly: Schema.optionalKey(Schema.Array(MachineSetupSection)),
+  addLocalOnly: Schema.optionalKey(Schema.Array(MachineSetupSection)),
+  removeLocalOnly: Schema.optionalKey(Schema.Array(MachineSetupSection)),
+});
+export type SharedModelSetupPatch = typeof SharedModelSetupPatch.Type;
+
 export const DEFAULT_SHARED_MODEL_SETUP: SharedModelSetup = {
   enabled: false,
   sections: {},

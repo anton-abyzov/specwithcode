@@ -22,7 +22,14 @@ type Providers = ReadonlyArray<ServerProvider>;
 type Excluded = NonNullable<MachineSetupValues["providerLimitExcludedModels"]>[number];
 
 /** A shared list, as the card names it. */
-export type SetupListKey = "daily" | "complex" | "sources" | "review" | "fallback" | "excluded";
+export type SetupListKey =
+  | "daily"
+  | "complex"
+  | "sources"
+  | "review"
+  | "fallback"
+  | "excluded"
+  | "advisor";
 
 /** A scalar the card lists when it changes. */
 export type SetupFieldKey =
@@ -131,7 +138,7 @@ export function unrunnableRows(
         ? [["review", values.adversarialReview?.reviewers]]
         : section === "fallback"
           ? [["fallback", values.providerLimitFallbackModels]]
-          : [["complex", values.advisor?.model ? [values.advisor.model] : []]];
+          : [["advisor", values.advisor?.model ? [values.advisor.model] : []]];
   return lists.flatMap(([list, entries]) =>
     (entries ?? []).flatMap((entry) => {
       const problem = rowProblem(entry, providers);
