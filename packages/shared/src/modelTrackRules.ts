@@ -398,8 +398,11 @@ export function savedBuiltInTrack(input: {
   readonly rows: ReadonlyArray<TrackRow>;
   readonly at: number;
   readonly selection: ModelSelection;
+  /** The row at `at` moves to `selection`'s source and model, not only its options. */
+  readonly replaceSource?: boolean;
 }): ReadonlyArray<ModelSelection> {
   return input.rows.flatMap((row, index) => {
+    if (index === input.at && input.replaceSource === true) return [input.selection];
     const instanceId =
       row.selection?.instanceId ?? makerInstanceId({ slug: row.model, name: row.name });
     if (instanceId === null) return [];

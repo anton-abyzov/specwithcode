@@ -53,4 +53,6 @@ export const settingsAreasPt: PhraseCatalog = {
     "Só a primeira fonte de um modelo é guardada; as outras seguem a ordem de Fontes abaixo.",
   "Built-in order. Drag, or use ⌥↑ and ⌥↓, to make it yours.":
     "Ordem padrão. Arraste, ou use ⌥↑ e ⌥↓, para personalizá-la.",
+  "A source billed per use or with unknown billing never runs first by itself. Move it in Sources below to name it.":
+    "Uma fonte cobrada por uso ou com cobrança desconhecida nunca roda primeiro sozinha. Mova-a em Fontes, abaixo, para escolhê-la.",
 };

@@ -19,7 +19,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVerticalIcon, MoreHorizontalIcon } from "lucide-react";
-import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
+import { createContext, type ReactNode, useContext, useMemo, useRef, useState } from "react";
 
 import { useTx } from "../../i18n";
 import { cn } from "../../lib/utils";
@@ -42,6 +42,37 @@ interface OrderContext {
 }
 
 const Order = createContext<OrderContext | null>(null);
+
+/** Option-arrow inside a field, a select or an open menu is that control's own key. */
+const ORDER_KEY_CONTROLS =
+  'input, textarea, select, [contenteditable="true"], [role="combobox"], [role="listbox"], [role="menu"], [role="menuitem"], [role="option"]';
+
+function orderKeyBelongsToControl(target: EventTarget, row: Element): boolean {
+  if (!(target instanceof Element)) return false;
+  const control = target.closest(ORDER_KEY_CONTROLS);
+  // A menu or select popup is portaled outside the row; its events still bubble here.
+  return control !== null && (row.contains(control) || !row.contains(target));
+}
+
+/**
+ * Keeps a stale Undo from overwriting later edits: Undo restores the list only
+ * while nothing else in this list was saved since the move.
+ */
+export function useOrderSave<T>(onSave: (value: T) => void) {
+  const revision = useRef(0);
+  const save = (value: T) => {
+    revision.current += 1;
+    onSave(value);
+  };
+  /** Call right after the move's own save. */
+  const undoTo = (before: T) => {
+    const at = revision.current;
+    return () => {
+      if (revision.current === at) save(before);
+    };
+  };
+  return { save, undoTo };
+}
 
 /**
  * Says where a row went and offers to put it back. The caller passes how to
@@ -197,8 +228,13 @@ export function SortableOrderRow(props: {
       data-sortable-row={props.id}
       data-dragging={sortable.isDragging || undefined}
       onKeyDown={(event) => {
+        if (event.defaultPrevented || orderKeyBelongsToControl(event.target, event.currentTarget))
+          return;
         const move = orderMoveForKey(event);
-        if (move === null || !movable) return;
+        if (move === null) return;
+        // A nested list (a row's sources) keeps its keys from the row around it.
+        event.stopPropagation();
+        if (!movable) return;
         event.preventDefault();
         run(move);
       }}

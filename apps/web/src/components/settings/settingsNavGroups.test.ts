@@ -8,7 +8,12 @@ import {
   settingsSearchablePages,
   settingsTabForPath,
 } from "./settingsAreas";
-import { SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS, type SettingsPath } from "./settingsSearch";
+import {
+  SETTINGS_NAV_GROUPS,
+  SETTINGS_SECTION_LABELS,
+  searchSettingsBySection,
+  type SettingsPath,
+} from "./settingsSearch";
 
 const anyone = { isConnectAdmin: false, overviewVisible: false };
 const owner = { isConnectAdmin: true, overviewVisible: true };
@@ -88,5 +93,15 @@ describe("settings areas", () => {
     expect(pages).toContain("/settings/percy");
     expect(pages).not.toContain("/settings/connect-admin");
     expect(isSettingsNavItemShown("/settings/skills", anyone)).toBe(true);
+  });
+});
+
+describe("settings search by area name (1709)", () => {
+  it("finds the Models pages when someone types models", () => {
+    const found = searchSettingsBySection("models")
+      .filter((result) => result.kind === "section" && result.matched)
+      .map((result) => result.section);
+    expect(found).toContain("/settings/models");
+    expect(found).toContain("/settings/model-overview");
   });
 });

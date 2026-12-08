@@ -146,6 +146,7 @@ function SettingsAreaSideTabs(props: {
   readonly pathname: string;
   readonly visibility: SettingsNavVisibility;
   readonly onOpen: (to: SettingsPath) => void;
+  readonly pendingChromePeers: number;
 }) {
   const tx = useTx();
   const tabs = settingsAreaTabs(props.area, props.visibility);
@@ -163,6 +164,15 @@ function SettingsAreaSideTabs(props: {
             onClick={() => props.onOpen(to)}
           >
             <span>{tx(SETTINGS_SECTION_LABELS[to])}</span>
+            {to === "/settings/chrome" && props.pendingChromePeers > 0 ? (
+              <Badge
+                variant="warning"
+                className="ms-auto shrink-0"
+                aria-label={`${props.pendingChromePeers} Chrome access requests need an answer`}
+              >
+                {props.pendingChromePeers}
+              </Badge>
+            ) : null}
           </SidebarMenuSubButton>
         </SidebarMenuSubItem>
       ))}
@@ -427,7 +437,8 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                         <SidebarMenuButton
                           isActive={isActive}
                           data-settings-nav-area={area.label}
-                          aria-current={isActive ? "page" : undefined}
+                          // The open page under it is the "page"; the area is the current one of six.
+                          aria-current={isActive ? "true" : undefined}
                           onClick={() => handleSectionClick(settingsAreaEntry(area, visibility))}
                         >
                           <Icon />
@@ -448,6 +459,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                             pathname={pathname}
                             visibility={visibility}
                             onOpen={handleSectionClick}
+                            pendingChromePeers={pendingChromePeers}
                           />
                         ) : null}
                       </SidebarMenuItem>

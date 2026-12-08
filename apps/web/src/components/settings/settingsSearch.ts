@@ -442,7 +442,10 @@ export function searchSettingsBySection(
     query,
     sections.map((section) => {
       const label = SETTINGS_SECTION_LABELS[section];
-      return { section, label, searchTerms: translated(label) };
+      // A page also answers to its area's name ("models" finds Tracks and Overview).
+      const area = SETTINGS_NAV_GROUPS.find((group) => group.paths.includes(section))?.label;
+      const areaTerms = area === undefined || area === label ? [] : [area, ...translated(area)];
+      return { section, label, searchTerms: [...translated(label), ...areaTerms] };
     }),
     items
       .filter((item) => open.has(item.to) && isSettingsSearchItemOnPlatform(item, platform))

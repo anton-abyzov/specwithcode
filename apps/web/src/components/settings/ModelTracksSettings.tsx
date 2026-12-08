@@ -77,7 +77,12 @@ import { Switch } from "../ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { clock } from "./FallbackOrderList";
 import { useSettingsScope } from "./SettingsScopeContext";
-import { announceOrderMove, SortableOrderList, SortableOrderRow } from "./SortableOrderList";
+import {
+  announceOrderMove,
+  SortableOrderList,
+  SortableOrderRow,
+  useOrderSave,
+} from "./SortableOrderList";
 import {
   PolicyTooltip,
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
@@ -453,6 +458,8 @@ function TrackRouteChain(props: {
   readonly onReorder: (from: number, to: number) => void;
   readonly sourceName: (provider: ServerProvider) => string;
   readonly note: string | null;
+  /** The page changes several machines that differ: nothing moves. */
+  readonly locked?: boolean;
 }) {
   const tx = useTx();
   const { row } = props;
@@ -555,7 +562,7 @@ function TrackRouteChain(props: {
                   key={source.provider.instanceId}
                   id={source.provider.instanceId}
                   position={at + 1}
-                  locked={row.selection === null}
+                  locked={row.selection === null || props.locked === true || source.hold !== null}
                 >
                   <SourceIcon provider={source.provider} name={props.sourceName(source.provider)} />
                   <span className="min-w-0 flex-1 truncate text-xs text-foreground">
@@ -605,6 +612,7 @@ function TrackCard(props: {
   const tx = useTx();
   const { track, saved, providers } = props;
   const [refusal, setRefusal] = useState<TrackEntryRefusal | null>(null);
+  const { save, undoTo } = useOrderSave(props.onSave);
   const rows = describeTrack({
     track,
     saved,
@@ -635,18 +643,18 @@ function TrackCard(props: {
       reason === null
         ? trackEntrySource({ entry: selection, providers, sourceOrder: props.sourceOrder })
         : null;
-    if (entry !== null) props.onSave(addTrackEntry({ track, entries: current, providers, entry }));
+    if (entry !== null) save(addTrackEntry({ track, entries: current, providers, entry }));
   };
   const move = (from: number, to: number) => {
     const result = moveTrackEntry({ track, entries: current, providers, from, to });
     if ("refused" in result) return setRefusal(result.refused);
     setRefusal(null);
-    const before = current;
-    props.onSave(result.entries);
+    // Undo puts back what was saved, so a built-in track stays built-in.
+    save(result.entries);
     announceOrderMove({
       name: movable[from]?.name ?? "",
       position: to + 1,
-      undo: () => props.onSave(before),
+      undo: undoTo(saved),
       tx,
     });
   };
@@ -662,12 +670,11 @@ function TrackCard(props: {
       model: source.slug,
       ...(options !== undefined && was?.driver === source.provider.driver ? { options } : {}),
     } as ModelSelection;
-    const before = row.selection;
-    saveRow(row, index, selection);
+    saveRow(row, index, selection, "source");
     announceOrderMove({
       name: props.sourceName(source.provider),
       position: 1,
-      undo: () => saveRow(row, index, before),
+      undo: undoTo(saved),
       tx,
     });
   };
@@ -676,10 +683,16 @@ function TrackCard(props: {
   const unlisted = rows.filter((row) => row.selection === null);
   // One row's options changed (its effort, its Ultracode). A built-in track
   // saves every built-in entry as it is, with only this row different.
-  const saveRow = (row: TrackRow, index: number, selection: ModelSelection) =>
-    props.onSave(
+  // "source" also moves the row to another source; otherwise only its options change.
+  const saveRow = (
+    row: TrackRow,
+    index: number,
+    selection: ModelSelection,
+    change: "options" | "source" = "options",
+  ) =>
+    save(
       row.builtIn
-        ? savedBuiltInTrack({ rows, at: index, selection })
+        ? savedBuiltInTrack({ rows, at: index, selection, replaceSource: change === "source" })
         : current.map((entry, at) => (at === movable.indexOf(row) ? selection : entry)),
     );
 
@@ -701,7 +714,7 @@ function TrackCard(props: {
             key={key(row)}
             id={key(row)}
             position={index + 1}
-            locked={row.selection === null}
+            locked={row.selection === null || props.mixed}
           >
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -752,6 +765,7 @@ function TrackCard(props: {
                 }}
                 sourceName={props.sourceName}
                 note={expanded === key(row) ? chainNote : null}
+                locked={props.mixed}
                 onReorder={(from, to) => {
                   const arranged = [...row.sources];
                   const [moved] = arranged.splice(from, 1);
@@ -761,6 +775,15 @@ function TrackCard(props: {
                     setChainNote(
                       tx(
                         "Only the first source is kept for a model; the others follow the Sources order below.",
+                      ),
+                    );
+                    return;
+                  }
+                  // A held source never runs by itself; Sources below names it on purpose.
+                  if (first.hold !== null) {
+                    setChainNote(
+                      tx(
+                        "A source billed per use or with unknown billing never runs first by itself. Move it in Sources below to name it.",
                       ),
                     );
                     return;
@@ -810,7 +833,7 @@ function TrackCard(props: {
                 variant="ghost-muted"
                 size="icon-xs"
                 aria-label={`${tx("Remove")} ${row.name}`}
-                onClick={() => props.onSave(current.filter((_, at) => at !== movable.indexOf(row)))}
+                onClick={() => save(current.filter((_, at) => at !== movable.indexOf(row)))}
               >
                 <XIcon className="size-3" />
               </Button>
@@ -821,7 +844,7 @@ function TrackCard(props: {
       <div className="flex flex-wrap items-center gap-2 border-t border-border/70 px-3 py-2">
         {props.picker(add, props.mixed || current.length >= MAX_LANE_MODELS)}
         {saved.length > 0 ? (
-          <Button type="button" size="xs" variant="outline" onClick={() => props.onSave([])}>
+          <Button type="button" size="xs" variant="outline" onClick={() => save([])}>
             {tx("Use the built-in order")}
           </Button>
         ) : (
@@ -982,17 +1005,18 @@ function SourcesCard(props: {
   const tx = useTx();
   const [refusal, setRefusal] = useState<SourceMoveRefusal | null>(null);
   const { rows } = props;
+  const { save, undoTo } = useOrderSave(props.onSave);
   const move = (from: number, to: number) => {
     const result = moveSource(rows, from, to, props.order);
     if ("refused" in result) return setRefusal(result.refused);
     setRefusal(null);
     const before = props.order;
-    props.onSave(result.order);
+    save(result.order);
     const moved = rows[from];
     announceOrderMove({
       name: moved ? props.sourceName(moved.provider) : "",
       position: to + 1,
-      undo: () => props.onSave(before),
+      undo: undoTo(before),
       tx,
     });
   };
@@ -1038,7 +1062,7 @@ function SourcesCard(props: {
       </SortableOrderList>
       {props.saved ? (
         <div className="border-t border-border/70 px-3 py-2">
-          <Button type="button" size="xs" variant="outline" onClick={() => props.onSave([])}>
+          <Button type="button" size="xs" variant="outline" onClick={() => save([])}>
             {tx("Use the built-in order")}
           </Button>
         </div>

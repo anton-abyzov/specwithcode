@@ -53,4 +53,6 @@ export const settingsAreasKo: PhraseCatalog = {
     "모델마다 첫 번째 소스만 저장됩니다. 나머지는 아래 소스 순서를 따릅니다.",
   "Built-in order. Drag, or use ⌥↑ and ⌥↓, to make it yours.":
     "기본 순서입니다. 드래그하거나 ⌥↑, ⌥↓로 바꿀 수 있습니다.",
+  "A source billed per use or with unknown billing never runs first by itself. Move it in Sources below to name it.":
+    "사용량 과금이거나 과금 방식을 알 수 없는 소스는 자동으로 먼저 실행되지 않습니다. 지정하려면 아래 소스에서 옮기세요.",
 };

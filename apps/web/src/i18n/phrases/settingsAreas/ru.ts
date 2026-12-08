@@ -53,4 +53,6 @@ export const settingsAreasRu: PhraseCatalog = {
     "Для модели сохраняется только первый источник; остальные идут в порядке раздела «Источники» ниже.",
   "Built-in order. Drag, or use ⌥↑ and ⌥↓, to make it yours.":
     "Порядок по умолчанию. Перетащите или используйте ⌥↑ и ⌥↓, чтобы изменить его.",
+  "A source billed per use or with unknown billing never runs first by itself. Move it in Sources below to name it.":
+    "Источник с оплатой за использование или с неизвестной оплатой никогда не запускается первым сам. Чтобы выбрать его, переместите его в разделе «Источники» ниже.",
 };
