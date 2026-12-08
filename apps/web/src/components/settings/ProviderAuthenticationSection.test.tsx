@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   command: vi.fn(),
   copy: vi.fn(),
   open: vi.fn(),
+  confirm: vi.fn(),
 }));
 vi.mock("react", async (original) => {
   const actual = await original<typeof import("react")>();
@@ -53,7 +54,10 @@ vi.mock("../../hooks/useCopyToClipboard", () => ({
   writeTextToClipboard: (...args: unknown[]) => state.copy(...args),
 }));
 vi.mock("../../localApi", () => ({
-  ensureLocalApi: () => ({ shell: { openExternal: state.open } }),
+  ensureLocalApi: () => ({
+    shell: { openExternal: state.open },
+    dialogs: { confirm: state.confirm },
+  }),
 }));
 vi.mock("@specweave-studio/client-runtime/state/runtime", () => ({
   isAtomCommandInterrupted: () => false,
@@ -125,6 +129,7 @@ beforeEach(() => {
   state.command.mockReset().mockResolvedValue({ _tag: "Success" });
   state.copy.mockReset().mockResolvedValue(undefined);
   state.open.mockReset().mockResolvedValue(undefined);
+  state.confirm.mockReset().mockResolvedValue(true);
   state.queryError = null;
   state.auth = {
     instanceId: provider.instanceId,
@@ -935,5 +940,144 @@ describe("sign-in method, action and target", () => {
     // A driver's own account names only the default, never a picked method.
     const agy = view({ ...unknown, driver: ProviderDriverKind.make("antigravity") });
     expect(button(agy, "Check Vertex AI sign-in")).not.toBeNull();
+  });
+});
+
+describe("account details, a fresh sign-in and sign-out", () => {
+  const methods = [
+    { id: "oauth-personal", name: "Log in with Google", type: "agent", description: null },
+    { id: "vertex-ai", name: "Vertex AI", type: "agent", description: null },
+  ] as const;
+  const warning = "Gemini CLI keeps its Google login in the .gemini folder of this machine's home.";
+  const gemini = {
+    ...provider,
+    instanceId: ProviderInstanceId.make("gemini-m3"),
+    displayName: "Gemini CLI",
+    auth: {
+      status: "authenticated",
+      type: "vertex-ai",
+      label: "Vertex AI",
+      vertexTarget: {
+        project: "work-project",
+        projectSource: "instance",
+        location: "global",
+        locationSource: "machine",
+      },
+      quotaProject: "billing-quota",
+      signOut: "app",
+      freshSignIn: true,
+      sharedCredentialWarning: warning,
+    },
+  } as ServerProvider;
+  const view = (auth: Partial<ServerProvider["auth"]> = {}) =>
+    render({
+      environmentId: "m3" as never,
+      environmentLabel: "m3",
+      instanceId: gemini.instanceId,
+      provider: { ...gemini, auth: { ...gemini.auth, ...auth } } as ServerProvider,
+    });
+  const children = (tree: unknown, key: string) => {
+    const element = visitElements(tree, (candidate) => key in candidate.props);
+    return element ? text(element.props.children) : null;
+  };
+  const started = () => state.command.mock.calls.filter(([name]) => name === "start");
+  const loggedOut = () => state.command.mock.calls.filter(([name]) => name === "logout");
+  beforeEach(() => {
+    state.auth = {
+      instanceId: gemini.instanceId,
+      phase: "idle",
+      flowId: null,
+      authorizationUrl: null,
+      expiresAt: null,
+      message: null,
+      methods: [...methods],
+    };
+  });
+
+  it("shows the method, the Vertex AI target and the quota project apart", () => {
+    const tree = view();
+    expect(children(tree, "data-account-details")).toContain("Method: Vertex AI");
+    expect(children(tree, "data-vertex-target")).toBe(
+      "Vertex AI project / location: work-project / global, from this machine's environment.",
+    );
+    expect(children(tree, "data-quota-project")).toContain("billing-quota");
+    expect(children(tree, "data-quota-project")).toContain("billed to the Vertex AI project");
+    const unset = view({ vertexTarget: { location: "global", locationSource: "instance" } });
+    expect(children(unset, "data-vertex-target")).toBe(
+      "Vertex AI project / location: not set / global",
+    );
+    // Another method signs in: no Vertex AI target or quota project is claimed.
+    const google = view({ type: "oauth-personal", label: "Log in with Google" });
+    expect(children(google, "data-vertex-target")).toBeNull();
+    expect(children(google, "data-quota-project")).toBeNull();
+  });
+
+  it("asks before a fresh sign-in that clears a shared login, then sends fresh", async () => {
+    state.confirm.mockResolvedValue(false);
+    click(view(), "Change account");
+    await flush();
+    expect(state.confirm).toHaveBeenCalledWith(`${warning} Continue?`);
+    expect(started()).toEqual([]);
+    state.confirm.mockResolvedValue(true);
+    click(view(), "Change account");
+    for (let i = 0; i < 3; i += 1) await flush();
+    expect(started()).toEqual([
+      ["start", { environmentId: "m3", input: { instanceId: "gemini-m3", fresh: true } }],
+    ]);
+  });
+
+  it("never sends fresh for a switch to another method, or where it is not offered", async () => {
+    const tree = view({ freshSignIn: undefined, sharedCredentialWarning: undefined });
+    const target = visitElements(tree, (element) => "data-sign-in-target" in element.props);
+    expect(text(target!.props.children)).toContain("may use the credential it already has");
+    click(tree, "Change account");
+    await flush();
+    expect(started()[0]![1]).toEqual({ environmentId: "m3", input: { instanceId: "gemini-m3" } });
+    expect(state.confirm).not.toHaveBeenCalled();
+  });
+
+  it("signs out of the instance alone unless clearing the shared login is confirmed too", async () => {
+    state.confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    click(view(), "Sign out");
+    for (let i = 0; i < 3; i += 1) await flush();
+    expect(state.confirm.mock.calls[1]![0]).toBe(`Also clear the shared sign-in? ${warning}`);
+    expect(loggedOut()).toEqual([
+      ["logout", { environmentId: "m3", input: { instanceId: "gemini-m3" } }],
+    ]);
+    state.confirm.mockReset().mockResolvedValue(true);
+    click(view(), "Sign out");
+    for (let i = 0; i < 3; i += 1) await flush();
+    expect(loggedOut()[1]).toEqual([
+      "logout",
+      { environmentId: "m3", input: { instanceId: "gemini-m3", clearShared: true } },
+    ]);
+  });
+
+  it("says where to sign out when the app cannot, and offers no dead button", () => {
+    const external = view({ signOut: "external" });
+    expect(button(external, "Sign out")).toBeNull();
+    expect(children(external, "data-sign-out-note")).toContain("own command on m3");
+    const unsupported = view({ signOut: "unsupported" });
+    expect(button(unsupported, "Sign out")).toBeNull();
+    expect(children(unsupported, "data-sign-out-note")).toContain("no sign-out the app can run");
+  });
+
+  it("offers Switch project, Sign out and another method for a suspended project", () => {
+    const tree = view({
+      status: "unauthenticated",
+      refusal: "project_suspended",
+      suspendedProject: "wor…ect",
+    });
+    const description = text((tree as ReactElement<{ description: unknown }>).props.description);
+    expect(description).toBe(
+      "Google Cloud refused the Vertex AI project wor…ect on m3: it is suspended.",
+    );
+    expect(description).not.toContain("this account");
+    expect(button(tree, "Switch project")).not.toBeNull();
+    expect(button(tree, "Sign out")).not.toBeNull();
+    expect(children(tree, "data-vertex-target")).toContain("work-project / global");
+    expect(
+      visitElements(tree, (element) => typeof element.props.onValueChange === "function"),
+    ).not.toBeNull();
   });
 });
