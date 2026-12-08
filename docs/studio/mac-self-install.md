@@ -43,8 +43,7 @@ Copies named `SpecWithCode.app` or an earlier name from `LEGACY_BUNDLE_SUCCESSOR
 ## Without administrator rights
 
 When `/Applications` is not writable, the app installs into `~/Applications` for that user only
-and says so, including that a Dock item for the disk-image copy has to be replaced. An older copy
-in `/Applications` that this user cannot remove stays where it is.
+and says so. An older copy in `/Applications` that this user cannot remove stays where it is.
 
 ## Why not `app.moveToApplicationsFolder()`
 

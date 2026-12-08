@@ -87,8 +87,9 @@ export function planIconRefresh(input: {
   }
   if (input.previous?.version === input.appVersion) return { kind: "skip", reason: "same-version" };
   // Only a saved record proves the icon changed. Without one (a new install,
-  // a reinstall over a kept data folder, a data folder copied from another
-  // Mac) there is no old icon to compare, so the Dock is never offered a reload.
+  // a first install after running from the disk image, a data folder from
+  // before the record existed) there is no old icon to compare, so the Dock
+  // is never offered a reload. A kept record with a different icon still is.
   const offerDockRestart =
     input.iconStamp !== null &&
     input.previous !== null &&

@@ -83,9 +83,9 @@ describe("planIconRefresh", () => {
     ).toMatchObject({ kind: "refresh", offerDockRestart: false });
   });
 
-  it("never offers the reload without a saved record: new installs and reinstalls", () => {
-    // No record means no old icon to compare, whether the data folder is new,
-    // kept from an earlier install or copied from another Mac.
+  it("never offers the reload without a saved record", () => {
+    // No record means no old icon to compare, even when the service has run
+    // before (from the disk image, say).
     expect(planIconRefresh({ ...base, previous: null })).toMatchObject({
       kind: "refresh",
       offerDockRestart: false,
@@ -287,6 +287,8 @@ describe.skipIf(process.platform === "win32")("refreshMacIconAfterUpdate", () =>
     });
     expect(asked).toBe(false);
     expect(f.calls).toEqual([`touch ${f.bundle}`, `lsregister -f ${f.bundle}`]);
+    // The baseline record is saved, so a later icon change is offered.
+    expect(savedVersion(f.stateDir)).toBe("1.0.345");
   });
 
   it("never asks in automated runs, and retries a failed registration next launch", async () => {
