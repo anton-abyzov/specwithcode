@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - pure path checks with the host home and temp folders.
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 

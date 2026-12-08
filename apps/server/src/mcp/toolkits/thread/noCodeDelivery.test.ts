@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { isNonRepositoryWrite, isRepositoryPublishCommand } from "./noCodeDelivery.ts";
 
 const context = { home: "/Users/dev", tempDirs: ["/var/folders/xy/T", "/tmp"] };
