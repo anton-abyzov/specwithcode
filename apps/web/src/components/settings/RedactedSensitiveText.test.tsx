@@ -34,12 +34,12 @@ function render(value: string) {
 describe("RedactedSensitiveText", () => {
   it("shows an email's ends and domain unblurred, and the whole address on click", () => {
     const button = render("antonabyzov@gmail.com");
-    expect(button.textContent).toBe("an••••ov@gmail.com #252c5e3b");
+    expect(button.textContent).toBe("an••••ov@gmail.com");
     expect(button.className).not.toContain("blur");
     act(() => button.click());
     expect(button.textContent).toBe("antonabyzov@gmail.com");
     act(() => button.click());
-    expect(button.textContent).toBe("an••••ov@gmail.com #252c5e3b");
+    expect(button.textContent).toBe("an••••ov@gmail.com");
   });
 
   it("still blurs a value that is not an email", () => {

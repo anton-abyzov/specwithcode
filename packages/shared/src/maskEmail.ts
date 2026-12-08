@@ -1,6 +1,3 @@
-import { sha256 } from "@noble/hashes/sha2";
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils";
-
 export const EMAIL_MASK = "••••";
 
 // Only exact mailbox hosts qualify. A business using Google Workspace still has a custom host.
@@ -42,14 +39,31 @@ function maskDomain(domain: string): string {
   return prefix + maskedEnds(company, true) + "." + suffix;
 }
 
-export function maskEmail(value: string | null | undefined): string | null {
+export function maskEmail(value: string | null | undefined, number?: number): string | null {
   const email = value?.trim();
   if (!email || /\s/u.test(email)) return null;
   const at = email.lastIndexOf("@");
   if (at <= 0 || at === email.length - 1) return null;
-  // Notifications often know only one address. Derive the same short identifier there as in a list.
-  const code = bytesToHex(sha256(utf8ToBytes(email.toLowerCase())).subarray(0, 4));
-  return (
-    maskedEnds(email.slice(0, at), false) + "@" + maskDomain(email.slice(at + 1)) + " #" + code
-  );
+  const masked = maskedEnds(email.slice(0, at), false) + "@" + maskDomain(email.slice(at + 1));
+  return number === undefined ? masked : masked + " #" + number;
+}
+
+/** Give only lookalikes an ordinal. Repeated reads of one address count once. */
+export function accountMaskNumbers(
+  emails: Iterable<string | null | undefined>,
+): Map<string, number> {
+  const groups = new Map<string, Set<string>>();
+  for (const value of emails) {
+    const email = value?.trim().toLowerCase();
+    const label = maskEmail(email);
+    if (!email || !label) continue;
+    const group = groups.get(label) ?? new Set<string>();
+    group.add(email);
+    groups.set(label, group);
+  }
+  const numbers = new Map<string, number>();
+  for (const group of groups.values()) {
+    if (group.size > 1) [...group].sort().forEach((email, index) => numbers.set(email, index + 1));
+  }
+  return numbers;
 }

@@ -252,6 +252,9 @@ describe("LiveQuotaAlerts wiring", () => {
     expect(codexIdx).toBeGreaterThanOrEqual(0);
     expect(claudeIdx).toBeLessThan(codexIdx);
 
+    const notificationBodies = state.notify.mock.calls.map(([notice]) => notice.body);
+    expect(notificationBodies.join(" ")).toContain("m••••@ex••••le.com");
+    expect(notificationBodies.join(" ")).not.toContain("example.com");
     const notifiedKeys = state.notify.mock.calls.map((call) => (call[0] as { key: string }).key);
     expect(notifiedKeys).toContain("announcement|https://x.com/claudeai/status/2");
     expect(notifiedKeys).not.toContain("announcement|https://x.com/xai/status/1");

@@ -228,7 +228,7 @@ function providerName(subscription: SubscriptionShare): string {
     subscription.label !== null &&
     (known === undefined || HOST_DRIVERS.has(subscription.driver))
   ) {
-    return subscription.label;
+    return maskedAccountText(subscription.label) ?? "Account";
   }
   return known ?? subscription.driver;
 }
@@ -310,7 +310,7 @@ export function buildSubscriptionViews(input: MachineShareViewInput): readonly S
         : subscription.name === null
           ? subscription.label === providerName(subscription)
             ? null
-            : subscription.label
+            : maskedAccountText(subscription.label)
           : maskedAccountText(subscription.name),
       share,
       subscription,

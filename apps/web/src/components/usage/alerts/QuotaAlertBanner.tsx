@@ -142,6 +142,7 @@ export function alertIdentity(
       : own;
   return accountIdentity({
     name: name?.includes("@") ? account?.displayName : name,
+    maskNumber: account?.maskNumber,
     email: account?.email ?? null,
     login: account?.login ?? null,
     credentialFingerprint: account?.limits.credentialFingerprint ?? null,

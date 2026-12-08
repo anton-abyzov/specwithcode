@@ -100,7 +100,10 @@ function columnOf(source: ProviderGroupSource): GridColumn {
   const group = providerGroupOf(source);
   return {
     key: group.key,
-    label: group.driver === REGISTRY_DRIVER ? group.label : labelOfDriver(String(source.driver)),
+    label:
+      group.driver === REGISTRY_DRIVER
+        ? (maskedAccountText(group.label) ?? "Account")
+        : labelOfDriver(String(source.driver)),
   };
 }
 
@@ -121,7 +124,7 @@ function entryOfProvider(provider: ServerProvider): GridEntry {
       email: name === null ? null : maskedAccountText(name),
       plan: auth.label ?? null,
       signIn,
-      instance: instanceName,
+      instance: maskedAccountText(instanceName),
     },
     // Keyed by the sign-in shown, so a machine's last known account still finds its use.
     accountKey: usageAccountKey({ ...provider, auth }),
@@ -145,7 +148,7 @@ function entriesOfReport(report: ShareReport): GridEntry[] {
           email: name === null ? null : maskedAccountText(name),
           plan: null,
           signIn: "in",
-          instance: account.label ?? null,
+          instance: maskedAccountText(account.label),
         },
         accountKey: account.accountKey,
       },

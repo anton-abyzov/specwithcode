@@ -317,7 +317,7 @@ describe("a real Claude 5-hour rejection", () => {
       };
       const refused = yield* Effect.flip(start({ native: signedIn, now: afterReset }));
       expect(refused.detail).toBe(
-        "Claude's 5-hour limit is used up on ad••••ce@ex••••le.com #75d98a72; it resets at 2026-10-21T14:00:00.000Z.",
+        "Claude's 5-hour limit is used up on ad••••ce@ex••••le.com; it resets at 2026-10-21T14:00:00.000Z.",
       );
       expect(JSON.stringify(refused)).not.toContain("adalovelace");
     }),

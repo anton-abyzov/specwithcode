@@ -378,7 +378,9 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
                   className="min-h-[44px] justify-center"
                 >
                   <Text className="text-sm text-foreground-muted">
-                    {revealed ? account.email : (maskEmail(account.email) ?? "••••••@••••••")}
+                    {revealed
+                      ? account.email
+                      : (maskEmail(account.email, account.maskNumber) ?? "••••••@••••••")}
                   </Text>
                 </Pressable>
               ) : null}

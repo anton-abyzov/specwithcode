@@ -125,7 +125,7 @@ function ProviderRow({ row, now, dim }: { row: HostProviderRow; now: number; dim
       <div className="sws-hl-provider-name">
         <ProviderIcon row={row} size="md" />
         <div>
-          <strong>{row.label}</strong>
+          <strong>{maskedAccountText(row.label)}</strong>
           <span className="sws-hl-identity">
             {[maskedAccountText(row.identity), row.plan].filter(Boolean).join(" · ") || null}
           </span>

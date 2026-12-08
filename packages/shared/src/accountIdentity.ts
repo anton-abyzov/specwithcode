@@ -14,6 +14,7 @@ export interface AccountIdentityInput {
   readonly name?: string | null | undefined;
   /** The provider's own name ("Claude"), so "Claude Work" reads "Work" and "Claude" reads nothing. */
   readonly provider?: string | null | undefined;
+  readonly maskNumber?: number | undefined;
   readonly email?: string | null | undefined;
   /** The account name the provider's CLI reports, such as a GitHub login. */
   readonly login?: string | null | undefined;
@@ -69,7 +70,7 @@ export function machineList(machines: readonly string[], max = 3): string {
 export function accountIdentity(input: AccountIdentityInput): AccountIdentity {
   const name = ownAccountName(input.name, input.provider);
   const email = input.email?.trim() || null;
-  const masked = maskEmail(email);
+  const masked = maskEmail(email, input.maskNumber);
   const login = input.login?.trim() || null;
   const fingerprint = input.credentialFingerprint?.trim().replace(/[^a-z0-9]/gi, "") || null;
   const machines = (input.machines ?? []).map((machine) => machine.trim()).filter(Boolean);
@@ -109,8 +110,11 @@ export function accountIdentity(input: AccountIdentityInput): AccountIdentity {
  * GitHub login, a plan) as it is, and anything email-shaped that does not parse as one
  * hidden. For the sites that used to print `maskEmail(value) ?? value`.
  */
-export function maskedAccountText(value: string | null | undefined): string | null {
+export function maskedAccountText(
+  value: string | null | undefined,
+  number?: number,
+): string | null {
   const trimmed = value?.trim();
   if (!trimmed) return null;
-  return maskEmail(trimmed) ?? (trimmed.includes("@") ? null : trimmed);
+  return maskEmail(trimmed, number) ?? (trimmed.includes("@") ? null : trimmed);
 }

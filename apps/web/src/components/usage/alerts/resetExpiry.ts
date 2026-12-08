@@ -77,7 +77,9 @@ export function resetExpiryAccounts(presentations: LimitPresentations, now: numb
         credits: limits.resetCredits,
         checkedAt,
         label:
-          maskedAccountText(provider.auth.email) ?? provider.displayName ?? host.entry.target.label,
+          maskedAccountText(provider.auth.email) ??
+          maskedAccountText(provider.displayName) ??
+          host.entry.target.label,
         weekly: fullResetWeekly(limits.windows, now),
       });
     }

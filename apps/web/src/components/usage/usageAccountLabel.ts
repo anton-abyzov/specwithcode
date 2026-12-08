@@ -23,7 +23,7 @@ export function limitAccountLabel(account: LimitAccount): {
   readonly summary: string;
 } {
   const identity = describeLimitAccount(account);
-  const primary = maskedAccountText(identity.account) ?? instanceLabel(account);
+  const primary = maskedAccountText(identity.account, account.maskNumber) ?? instanceLabel(account);
   // A kept read from an unreachable machine must not pass for a live one.
   const machine =
     identity.machine && account.offline ? `${identity.machine} · offline` : identity.machine;

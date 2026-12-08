@@ -24,6 +24,7 @@ interface AccountHeaderProps {
   readonly iconUrl?: string | undefined;
   readonly agentId?: string | undefined;
   readonly plan?: string | null | undefined;
+  readonly maskNumber?: number | undefined;
   readonly email?: string | null | undefined;
   /** Where the reading comes from: `M4`, with the sentence for its tooltip. */
   readonly machine?: { readonly name: string; readonly tip: string } | null | undefined;
@@ -61,7 +62,7 @@ export function AccountHeader(props: AccountHeaderProps) {
     ...(props.subscription === undefined ? {} : { subscription: props.subscription }),
   });
   const icon = props.size === "md" ? "size-4" : "size-3.5";
-  const shown = maskedAccountText(props.email);
+  const shown = maskedAccountText(props.email, props.maskNumber);
   return (
     <div className="sws-account-header" data-account-header="">
       <ProviderInstanceIcon

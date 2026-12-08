@@ -121,18 +121,16 @@ describe("pooled quota bars name the account and the machine", () => {
       ]),
     );
     const text = container.textContent ?? "";
-    expect(text).toContain("w••••k@ex••••le.com #13f590a5");
+    expect(text).toContain("w••••k@ex••••le.com");
     expect(text).toContain("Anton's MacBook Pro M1Max (190)");
-    expect(text).toContain("h••••e@ex••••le.com #5a93c267");
+    expect(text).toContain("h••••e@ex••••le.com");
     expect(text).toContain("Anton's MacBook M4MAX (149)");
     expect(segments()).toEqual(
       expect.arrayContaining([
         expect.stringMatching(
-          /^w••••k@ex••••le\.com #13f590a5 on Anton's MacBook Pro M1Max \(190\): 98% left/,
+          /^w••••k@ex••••le\.com on Anton's MacBook Pro M1Max \(190\): 98% left/,
         ),
-        expect.stringMatching(
-          /^h••••e@ex••••le\.com #5a93c267 on Anton's MacBook M4MAX \(149\): 100% left/,
-        ),
+        expect.stringMatching(/^h••••e@ex••••le\.com on Anton's MacBook M4MAX \(149\): 100% left/),
       ]),
     );
   });
@@ -214,7 +212,7 @@ describe("pooled quota bars name the account and the machine", () => {
     );
     expect(segments()).toEqual([
       expect.stringMatching(
-        /^a••••y@ex••••le\.com #24ae4d85 on Anton's MacBook Pro · offline: 100% left, reset$/,
+        /^a••••y@ex••••le\.com on Anton's MacBook Pro · offline: 100% left, reset$/,
       ),
     ]);
     const segment = container.querySelector<HTMLButtonElement>("button[aria-label^='a••••y@']")!;

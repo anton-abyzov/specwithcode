@@ -1,4 +1,5 @@
-import { maskEmail } from "@specweave-studio/shared/maskEmail";
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
+import { accountMaskNumbers, maskEmail } from "@specweave-studio/shared/maskEmail";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -25,6 +26,11 @@ import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-en
 
 export function SettingsProviderAccountsRouteScreen() {
   const { selectedTargets } = useSettingsEnvironmentFilter();
+  const numbers = accountMaskNumbers(
+    selectedTargets.flatMap((target) =>
+      target.serverConfig.providers.map((provider) => provider.auth.email),
+    ),
+  );
   const insets = useSafeAreaInsets();
   return (
     <>
@@ -51,6 +57,7 @@ export function SettingsProviderAccountsRouteScreen() {
                     <ProviderAccount
                       key={provider.instanceId}
                       environment={environment}
+                      maskNumber={numbers.get(provider.auth.email?.trim().toLowerCase() ?? "")}
                       provider={provider}
                     />
                   ))}
@@ -74,9 +81,11 @@ export function SettingsProviderAccountsRouteScreen() {
 
 function ProviderAccount({
   environment,
+  maskNumber,
   provider,
 }: {
   readonly environment: SettingsTarget;
+  readonly maskNumber?: number | undefined;
   readonly provider: ServerProvider;
 }) {
   const environmentId = environment.environmentId;
@@ -177,7 +186,7 @@ function ProviderAccount({
     <View className="border-b border-border-subtle">
       <View className="gap-2 p-4">
         <Text className="text-lg font-semibold text-foreground">
-          {provider.displayName ?? provider.driver}
+          {maskedAccountText(provider.displayName) ?? provider.driver}
         </Text>
         <Text accessibilityLiveRegion="polite" className="text-sm text-foreground-muted">
           {active || state?.phase === "failed" || state?.phase === "cancelled"
@@ -191,7 +200,11 @@ function ProviderAccount({
                   : "Connect this provider."}
         </Text>
         {signedIn && !active && provider.auth.email?.trim() ? (
-          <ProviderAccountEmail key={provider.auth.email} email={provider.auth.email} />
+          <ProviderAccountEmail
+            key={provider.auth.email}
+            email={provider.auth.email}
+            maskNumber={maskNumber}
+          />
         ) : null}
         {interaction?.type === "deviceCode" ? (
           <Text selectable className="text-foreground">
@@ -355,7 +368,13 @@ function ProviderAccount({
   );
 }
 
-function ProviderAccountEmail({ email }: { readonly email: string }) {
+function ProviderAccountEmail({
+  email,
+  maskNumber,
+}: {
+  readonly email: string;
+  readonly maskNumber?: number | undefined;
+}) {
   const [revealed, setRevealed] = useState(false);
   return (
     <Pressable
@@ -365,7 +384,7 @@ function ProviderAccountEmail({ email }: { readonly email: string }) {
       className="min-h-[44px] justify-center"
     >
       <Text className="text-sm text-foreground-muted">
-        {revealed ? email : (maskEmail(email) ?? "••••••@••••••")}
+        {revealed ? email : (maskEmail(email, maskNumber) ?? "••••••@••••••")}
       </Text>
     </Pressable>
   );

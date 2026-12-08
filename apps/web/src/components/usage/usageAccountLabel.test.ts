@@ -47,9 +47,9 @@ describe("limitAccountLabel", () => {
         account({ email: "antonabyzov@gmail.com", environments: [onMachine("M5")] }),
       ),
     ).toEqual({
-      primary: "an••••ov@gmail.com #252c5e3b",
+      primary: "an••••ov@gmail.com",
       machine: "M5",
-      summary: "an••••ov@gmail.com #252c5e3b on M5",
+      summary: "an••••ov@gmail.com on M5",
     });
   });
 

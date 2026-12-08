@@ -239,7 +239,8 @@ function AccountCard({
         <div className="min-w-0 flex-1 select-text">
           <AccountHeader
             driver={account.driver}
-            label={instanceLabel(account)}
+            label={account.displayName ?? instanceLabel(account)}
+            maskNumber={account.maskNumber}
             plan={account.plan}
             email={account.email}
             subscription={account.plan !== undefined || account.email !== undefined}

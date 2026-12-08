@@ -70,7 +70,7 @@ describe("buildAccountGrid", () => {
     expect(grid.rows[0]!.cells[0]).toEqual({
       accounts: [
         {
-          email: "a••••n@ex••••le.com #258d8dc9",
+          email: "a••••n@ex••••le.com",
           plan: "Claude Max",
           signIn: "in",
           instance: null,
@@ -81,7 +81,7 @@ describe("buildAccountGrid", () => {
       otherUsage: { costUsd: 6, tokens: 200 },
     });
     expect(grid.rows[0]!.cells[1]!.usage).toEqual({ costUsd: 2, tokens: 100 });
-    expect(grid.rows[1]!.cells[0]!.accounts[0]!.email).toBe("d••••a@••••.ex••••le.com #b089091a");
+    expect(grid.rows[1]!.cells[0]!.accounts[0]!.email).toBe("d••••a@••••.ex••••le.com");
     // No report: the account still shows, the use is unknown rather than zero.
     expect(grid.rows[1]!.cells[0]!.usage).toBeNull();
     expect(grid.rows[1]!.cells[0]!.otherUsage).toBeNull();
@@ -127,7 +127,7 @@ describe("buildAccountGrid", () => {
     expect(grid.rows[0]).toMatchObject({
       online: false,
       readAt: "2026-11-27T15:00:00.000Z",
-      cells: [{ accounts: [{ email: "a••••n@ex••••le.com #258d8dc9", signIn: "in" }] }],
+      cells: [{ accounts: [{ email: "a••••n@ex••••le.com", signIn: "in" }] }],
     });
   });
 
@@ -153,7 +153,7 @@ describe("buildAccountGrid", () => {
       ...range,
     });
     expect(grid.rows[0]!.cells[0]!.accounts).toEqual([
-      { email: "a••••@ex••••le.com #08168cd8", plan: null, signIn: "in", instance: "Claude" },
+      { email: "a••••@ex••••le.com", plan: null, signIn: "in", instance: "Claude" },
       { email: null, plan: null, signIn: "out", instance: "Claude work" },
     ]);
   });
@@ -209,7 +209,7 @@ describe("buildAccountGrid", () => {
       readAt: "2026-11-28T09:00:00.000Z",
       cells: [
         {
-          accounts: [{ email: "a••••@ex••••le.com #08168cd8", signIn: "in" }],
+          accounts: [{ email: "a••••@ex••••le.com", signIn: "in" }],
           usage: { costUsd: 4, tokens: 10 },
         },
       ],
