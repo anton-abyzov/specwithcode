@@ -926,7 +926,7 @@ export function boardExceptionRoutines(
   projectId: string | null,
   threadsById: ReadonlyMap<string, BoardRoutineThreadState>,
   incrementThreadIds: ReadonlySet<string>,
-  boundThreadsForSchedules?: ReadonlySet<string>,
+  includeSchedules = false,
 ): BoardRoutineException[] {
   const result: BoardRoutineException[] = [];
   for (const task of tasks) {
@@ -993,11 +993,7 @@ export function boardExceptionRoutines(
         lastRunAt,
         updatedAt,
       });
-    } else if (
-      boundThreadsForSchedules &&
-      kind === "marketing" &&
-      (!scopedKey || !boundThreadsForSchedules.has(scopedKey))
-    ) {
+    } else if (includeSchedules && kind === "marketing") {
       result.push({
         id: task.id,
         title: task.title,
@@ -1006,7 +1002,7 @@ export function boardExceptionRoutines(
         statusLabel: task.lastRunStatus === "running" ? "Running" : "Scheduled",
         reason: "Recurring schedule",
         threadId,
-        environmentId: task.environmentId,
+        ...(task.environmentId !== undefined ? { environmentId: task.environmentId } : {}),
         lastRunAt,
         updatedAt,
       });

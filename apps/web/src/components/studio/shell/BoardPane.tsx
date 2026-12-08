@@ -1,6 +1,7 @@
-import { BOARD_WORK_KINDS, boardWorkKind } from "@specweave-studio/shared/specweaveIncrement";
+import { boardWorkKind } from "@specweave-studio/shared/specweaveIncrement";
 import { BoardKindChip, workKindLabels } from "./BoardWorkKind";
-import { useBoardFilter } from "./useBoardFilter";
+import { STATUSES, WORK_KINDS } from "../../../studio/boardFilterSearch";
+import { useBoardFilters, type BoardFilterRoute } from "./useBoardFilter";
 /**
  * The project's Board tab: its SpecWeave increments as cards in Active,
  * Ready to close, Planned and Done, read from the increment files by
@@ -54,7 +55,6 @@ import {
   BOARD_GROUP_LABELS,
   NO_BOARD_PROMOTIONS,
   boardCardGroup,
-  boardCardKind,
   boardCardMatchesHealth,
   boardCardMatchesKind,
   boardCardOnMachine,
@@ -191,6 +191,7 @@ export interface BoardPaneProps {
    * back closes it and a link can name it. Without `onOpenIncrement` the pane
    * keeps it itself.
    */
+  filterRoute?: BoardFilterRoute | undefined;
   openIncrement?: string | null | undefined;
   /** Opens a card's view, or closes it with null; `replace` when walking from card to card. */
   onOpenIncrement?:
@@ -202,13 +203,12 @@ export interface BoardPaneProps {
   columns?: boolean | undefined;
 }
 
-const WORK_KINDS = ["all", ...BOARD_WORK_KINDS] as const;
-const STATUSES = ["all", "pending", "active", "in-review", "done"] as const;
 const STATUS_LABELS = {
   all: "All statuses",
   pending: "Pending",
   active: "Active",
   "in-review": "In review",
+  "needs-you": "Needs you",
   done: "Done",
 };
 const groupStatus = {
@@ -218,8 +218,13 @@ const groupStatus = {
   done: "done",
   parked: "pending",
   needsFix: "active",
-  needsYou: "in-review",
+  needsYou: "needs-you",
 };
+
+function routineGroup(routine: BoardRoutineException) {
+  if (routine.exception !== "schedule") return "needsYou";
+  return routine.statusLabel === "Running" ? "active" : "planned";
+}
 
 export function BoardPane(props: BoardPaneProps) {
   if (props.specweave) return <BoardCards {...props} />;
@@ -247,6 +252,7 @@ function BoardCards({
   machineLabels,
   onOpenThread,
   onAsk,
+  filterRoute,
   openIncrement,
   onOpenIncrement,
   layout: namedLayout,
@@ -259,8 +265,7 @@ function BoardCards({
   const [machineChoice, setMachineChoice] = useState<string | null>(null);
   const [healthChoice, setHealthChoice] = useState<BoardHealthFilterId | null>(null);
   const [kindChoice, setKindChoice] = useState<BoardKindFilterId>("all");
-  const [workKind, setWorkKind] = useBoardFilter("kind", WORK_KINDS, "all");
-  const [status, setStatus] = useBoardFilter("status", STATUSES, "all");
+  const { kind: workKind, status, change } = useBoardFilters(environmentId, projectId, filterRoute);
   const [movingId, setMovingId] = useState<string | null>(null);
   const [moveNotice, setMoveNotice] = useState<string | null>(null);
   const [draggedId, setDraggedId] = useState<string | null>(null);
@@ -480,79 +485,39 @@ function BoardCards({
     },
     [working.byIncrement],
   );
-  const allReviewThreadIds = useMemo(
-    () => reviewThreadIdsFor((board?.cards ?? []).filter((c) => waitingIds.has(c.incrementId))),
-    [board?.cards, reviewThreadIdsFor, waitingIds],
+  const openCards = useMemo(
+    () => (board?.cards ?? []).filter((card) => card.column !== "done"),
+    [board],
+  );
+  const openThreadIds = useMemo(
+    () => reviewThreadIdsFor(openCards),
+    [openCards, reviewThreadIdsFor],
   );
   const exceptionRoutines = useMemo(
-    () => boardExceptionRoutines(routineTasks, null, threadsById, allReviewThreadIds),
-    [allReviewThreadIds, routineTasks, threadsById],
-  );
-  const boundIds = useMemo(
-    () => reviewThreadIdsFor(board?.cards ?? []),
-    [board, reviewThreadIdsFor],
+    () => boardExceptionRoutines(routineTasks, null, threadsById, openThreadIds),
+    [openThreadIds, routineTasks, threadsById],
   );
   const kindCounts = useMemo(() => {
-    let openIncrements = 0;
-    let engineering = 0;
-    let marketing = 0;
-    const engReviewCards: ProjectBoardCard[] = [];
-    const mktReviewCards: ProjectBoardCard[] = [];
-    for (const card of board?.cards ?? []) {
-      if (card.column === "done") continue;
-      openIncrements += 1;
-      if (boardCardKind(card) === "marketing") {
-        marketing += 1;
-        if (waitingIds.has(card.incrementId)) mktReviewCards.push(card);
-      } else {
-        engineering += 1;
-        if (waitingIds.has(card.incrementId)) engReviewCards.push(card);
-      }
-    }
-    const engRoutines = boardExceptionRoutines(
-      routineTasks,
-      null,
-      threadsById,
-      reviewThreadIdsFor(engReviewCards),
-    );
-    const mktRoutines = boardExceptionRoutines(
-      routineTasks,
-      null,
-      threadsById,
-      reviewThreadIdsFor(mktReviewCards),
-      boundIds,
-    );
-    const allRoutines = boardExceptionRoutines(
-      routineTasks,
-      null,
-      threadsById,
-      new Set(),
-      boundIds,
-    );
-    for (const routine of engRoutines) {
-      if (boardRoutineMatchesKind(routine, "engineering")) engineering += 1;
-    }
-    for (const routine of mktRoutines) {
-      if (boardRoutineMatchesKind(routine, "marketing")) marketing += 1;
+    function count(pick: BoardKindFilterId) {
+      const cards = openCards.filter((card) => boardCardMatchesKind(card, pick));
+      const routines = boardExceptionRoutines(
+        routineTasks,
+        null,
+        threadsById,
+        reviewThreadIdsFor(cards),
+        true,
+      );
+      return (
+        cards.length + routines.filter((routine) => boardRoutineMatchesKind(routine, pick)).length
+      );
     }
     return {
-      all:
-        openIncrements +
-        exceptionRoutines.length +
-        allRoutines.filter((r) => r.exception === "schedule").length,
-      engineering,
-      marketing,
-      routines: allRoutines.length,
+      all: count("all"),
+      marketing: count("marketing"),
+      engineering: count("engineering"),
+      routines: count("routines"),
     };
-  }, [
-    board,
-    boundIds,
-    exceptionRoutines.length,
-    reviewThreadIdsFor,
-    routineTasks,
-    threadsById,
-    waitingIds,
-  ]);
+  }, [openCards, routineTasks, threadsById, reviewThreadIdsFor]);
   const groups = useMemo(() => boardGroups(board?.cards ?? [], waitingIds), [board, waitingIds]);
   const counts = useMemo(
     () => (board ? boardGroupCounts(board.counts, board.cards, waitingIds) : null),
@@ -743,39 +708,38 @@ function BoardCards({
         : held[group].slice(0, shown[group] ?? BOARD_COLUMN_PAGE);
     return result;
   }, [held, isFolded, shown]);
-  const listedReviewThreadIds = useMemo(
-    // Every Needs you card the filters keep, folded or past the first page:
-    // the heading and the pill then count a shared routine once.
-    () => reviewThreadIdsFor(held.needsYou),
-    [held.needsYou, reviewThreadIdsFor],
+  const visibleOpenIds = useMemo(
+    () =>
+      reviewThreadIdsFor(
+        BOARD_GROUPS.filter((group) => group !== "done").flatMap((group) => held[group]),
+      ),
+    [held, reviewThreadIdsFor],
   );
   const visibleRoutines = useMemo(() => {
     if (machine !== null) return [];
     if (healthChoice !== null && healthChoice !== "needsYou") return [];
     const needle = searched.toLowerCase();
-    return boardExceptionRoutines(
-      routineTasks,
-      null,
-      threadsById,
-      listedReviewThreadIds,
-      boundIds,
-    ).filter((routine) => {
-      if (workKind !== "all" && boardWorkKind({ title: routine.title }) !== workKind) return false;
-      if (healthChoice === "needsYou" && routine.exception === "schedule") return false;
-      if (!boardRoutineMatchesKind(routine, kindChoice)) return false;
-      if (needle === "") return true;
-      return (
-        routine.title.toLowerCase().includes(needle) ||
-        routine.reason.toLowerCase().includes(needle) ||
-        routine.statusLabel.toLowerCase().includes(needle)
-      );
-    });
+    return boardExceptionRoutines(routineTasks, null, threadsById, visibleOpenIds, true).filter(
+      (routine) => {
+        if (status !== "all" && groupStatus[routineGroup(routine)] !== status) return false;
+        if (workKind !== "all" && boardWorkKind({ title: routine.title }) !== workKind)
+          return false;
+        if (healthChoice === "needsYou" && routine.exception === "schedule") return false;
+        if (!boardRoutineMatchesKind(routine, kindChoice)) return false;
+        if (needle === "") return true;
+        return (
+          routine.title.toLowerCase().includes(needle) ||
+          routine.reason.toLowerCase().includes(needle) ||
+          routine.statusLabel.toLowerCase().includes(needle)
+        );
+      },
+    );
   }, [
     healthChoice,
     kindChoice,
-    listedReviewThreadIds,
+    visibleOpenIds,
     workKind,
-    boundIds,
+    status,
     machine,
     routineTasks,
     searched,
@@ -963,14 +927,7 @@ function BoardCards({
     if (status !== "all" && groupStatus[group] !== status) return null;
     const shelf = boardGroupIsShelf(group);
     if (shelf && !shelfShown(group)) return null;
-    const groupRoutines = visibleRoutines.filter(
-      (routine) =>
-        (routine.exception === "schedule"
-          ? routine.statusLabel === "Running"
-            ? "active"
-            : "planned"
-          : "needsYou") === group,
-    );
+    const groupRoutines = visibleRoutines.filter((routine) => routineGroup(routine) === group);
     // Needs you is drawn only while something waits on the person.
     if (group === "needsYou" && held.needsYou.length === 0 && groupRoutines.length === 0)
       return null;
@@ -1155,7 +1112,7 @@ function BoardCards({
                   aria-label="Kind"
                   value={workKind}
                   onChange={(event) =>
-                    setWorkKind(WORK_KINDS.find((k) => k === event.target.value) ?? "all")
+                    change({ kind: WORK_KINDS.find((k) => k === event.target.value) ?? "all" })
                   }
                 >
                   {WORK_KINDS.map((k) => (
@@ -1171,7 +1128,7 @@ function BoardCards({
                   aria-label="Status"
                   value={status}
                   onChange={(event) =>
-                    setStatus(STATUSES.find((s) => s === event.target.value) ?? "all")
+                    change({ status: STATUSES.find((s) => s === event.target.value) ?? "all" })
                   }
                 >
                   {STATUSES.map((s) => (

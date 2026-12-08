@@ -219,7 +219,7 @@ export function BoardCard({
             {readyToClose ? (
               <span className="sws-board-card-tag sws-board-card-tag-ready">Ready to close</span>
             ) : null}
-            {card.column === "review" && !readyToClose && waits.length === 0 ? (
+            {card.column === "review" && card.columnReason === "status" && waits.length === 0 ? (
               <span className="sws-board-card-tag">In review</span>
             ) : null}
             {showKindBadge ? <BoardKindChip kind={workKind} /> : null}

@@ -1274,3 +1274,19 @@ describe("Needs you, Kind filter, and exception-only routines", () => {
     expect(boardRoutineMatchesKind(exceptions[2]!, "marketing")).toBe(false);
   });
 });
+
+it("emits one scheduled marketing card unless a visible increment represents its thread", () => {
+  const schedule = {
+    id: "newsletter",
+    projectId: "project",
+    title: "Weekly newsletter",
+    enabled: true,
+    environmentId: "desk",
+    threadId: "writer",
+  };
+  const list = (ids: string[]) =>
+    boardExceptionRoutines([schedule], "project", new Map(), new Set(ids), true);
+  expect(list([])).toMatchObject([{ id: "newsletter", exception: "schedule" }]);
+  expect(list(["writer"])).toEqual([]);
+  expect(list(["desk\u0000writer"])).toEqual([]);
+});

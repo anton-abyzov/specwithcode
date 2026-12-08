@@ -8,6 +8,7 @@ import {
   isProjectOwnedChat,
   paneSelectionCorrection,
   parseProjectWorkspaceSearch,
+  projectWorkspaceSearch,
   projectKeyMoveSearch,
   projectPaneTargetForChat,
   projectPaneThread,
@@ -824,4 +825,14 @@ describe("projectKeyMoveSearch", () => {
       increment: "0040-search",
     });
   });
+});
+
+it("preserves validated board filters through a thread or project key change", () => {
+  const filters = parseProjectWorkspaceSearch({ kind: "social-post", status: "needs-you" });
+  expect(projectKeyMoveSearch(filters)).toEqual(filters);
+  expect(projectWorkspaceSearch(null, null, null, filters)).toEqual({
+    kind: "social-post",
+    status: "needs-you",
+  });
+  expect(parseProjectWorkspaceSearch({ kind: "invalid", status: 42 })).toEqual({});
 });

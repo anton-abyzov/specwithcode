@@ -75,6 +75,9 @@ export type BoardCardKind = (typeof BOARD_CARD_KINDS)[number];
 
 const EXPLICIT_ENGINEERING_KINDS: ReadonlySet<string> = new Set([
   "engineering",
+  "feature",
+  "fix",
+  "release",
   "eng",
   "code",
   "infra",
@@ -168,21 +171,26 @@ export const BOARD_WORK_KINDS = [
 export type BoardWorkKind = (typeof BOARD_WORK_KINDS)[number];
 
 export function boardWorkKind(input: Parameters<typeof classifyBoardCardKind>[0]): BoardWorkKind {
+  const type = normalizeKindToken(input.type);
+  let engineering = false;
   for (const raw of [input.kind, input.category]) {
     const token = normalizeKindToken(raw);
     const explicit = BOARD_WORK_KINDS.find((kind) => kind === token);
     if (explicit) return explicit;
     if (token === "social") return "social-post";
-    if (EXPLICIT_ENGINEERING_KINDS.has(token)) return "feature";
+    if (EXPLICIT_ENGINEERING_KINDS.has(token)) {
+      engineering = true;
+      break;
+    }
   }
-  if (/\b(?:social post|instagram|linkedin|tiktok|reels?|youtube short)\b/i.test(input.title ?? ""))
+  if (
+    !engineering &&
+    /\b(?:social post|instagram|linkedin|tiktok|reels?|youtube short)\b/i.test(input.title ?? "")
+  )
     return "social-post";
   if (classifyBoardCardKind(input) === "marketing") return "marketing";
-  if (
-    ["fix", "bug", "bugfix", "hotfix"].includes(input.type ?? "") ||
-    /^fix\b/i.test(input.title ?? "")
-  )
+  if (["fix", "bug", "bugfix", "hotfix"].includes(type) || /^fix\b/i.test(input.title ?? ""))
     return "fix";
-  if (input.type === "release" || /^release\b/i.test(input.title ?? "")) return "release";
+  if (type === "release" || /^release\b/i.test(input.title ?? "")) return "release";
   return "feature";
 }

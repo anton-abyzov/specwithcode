@@ -2495,6 +2495,7 @@ export function ProjectWorkspaceSurface({
                     threads={workers}
                     machineLabels={machineLabels}
                     onOpenThread={(thread) => openThread(thread.id, thread.environmentId)}
+                    filterRoute={boardIncrement}
                     openIncrement={boardIncrement.incrementId}
                     onOpenIncrement={boardIncrement.open}
                     onAsk={draftRequest}
