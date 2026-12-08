@@ -51,6 +51,29 @@ function isStillChecking(provider: ServerProvider): boolean {
   );
 }
 
+/** The account a provider's own sign-in uses, by driver when it always uses one. */
+const SIGN_IN_ACCOUNTS: Readonly<Record<string, string>> = {
+  antigravity: "Google",
+  codex: "ChatGPT",
+  claudeAgent: "Claude",
+};
+
+/**
+ * "Google" from "Log in with Google.", "Copilot CLI" from "Log in with Copilot CLI";
+ * null when the method names no account ("Browser", "Sign in to continue").
+ */
+export function signInAccountName(
+  driver: string,
+  method: { readonly name: string } | undefined,
+): string | null {
+  if (Object.hasOwn(SIGN_IN_ACCOUNTS, driver)) return SIGN_IN_ACCOUNTS[driver]!;
+  const name = method?.name.trim() ?? "";
+  return (
+    /\b(?:with|to)\s+(\p{Lu}[\p{L}\p{N}-]*(?:\s+\p{Lu}[\p{L}\p{N}-]*)*)[.!]?$/u.exec(name)?.[1] ??
+    null
+  );
+}
+
 /** All actions target the provider's environment, even when the browser is on another device. */
 export function ProviderAuthenticationSection({
   environmentId,
@@ -92,6 +115,14 @@ export function ProviderAuthenticationSection({
   const [error, setError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState("");
   const [pending, setPending] = useState(false);
+  // A check started from an unchecked account: its flow, once the server named it,
+  // and the account it checks. It reads as checking until that flow settles or waits.
+  const [accountCheck, setAccountCheck] = useState<{
+    readonly flowId: string | null;
+    readonly account: string | null;
+    /** Its flow's own state arrived at least once. */
+    readonly seen: boolean;
+  } | null>(null);
   const [hostDraft, setHostDraft] = useState<{
     target: string;
     choice: CopilotHostChoice;
@@ -209,6 +240,37 @@ export function ProviderAuthenticationSection({
     methodId !== startedMethodId &&
     methodId !== apiKeyMethod?.id &&
     auth?.methods?.some((method) => method.id === methodId) === true;
+  // Installed with an account nobody has checked yet: the sign-in may already
+  // work, so the button checks it instead of promising a sign-in page.
+  // A picked credentials method or Copilot host asks for something, so it stays Sign in.
+  const pickedMethod = auth?.methods?.find((method) => method.id === methodId);
+  const unchecked =
+    signIn.kind === "installed" &&
+    !signIn.signedOut &&
+    signIn.retryable &&
+    auth?.phase !== "failed" &&
+    auth?.phase !== "cancelled" &&
+    pickedMethod?.type !== "credentials" &&
+    !host;
+  const accountName = unchecked
+    ? signInAccountName(provider.driver, pickedMethod ?? auth?.methods?.[0])
+    : null;
+  // The runtime can take a while to start (Antigravity on Windows took about 16 s)
+  // and may sign in with no page at all, so the whole wait reads as checking.
+  const checkFlowPhase =
+    accountCheck?.flowId == null
+      ? undefined
+      : auth?.flowId === accountCheck.flowId
+        ? auth.phase
+        : // Started, and its first state has not arrived yet.
+          !accountCheck.seen && (auth?.phase === undefined || auth.phase === "idle")
+          ? "starting"
+          : undefined;
+  const checkingAccount =
+    accountCheck !== null &&
+    !signedIn &&
+    query.error === null &&
+    (pending || checkFlowPhase === "starting" || checkFlowPhase === "verifying");
   const draftId = `${auth?.flowId ?? ""}:${interaction?.id ?? ""}`;
   const values = draft.id === draftId ? draft.values : {};
   // A completed, cancelled or expired flow must not expose a stale sign-in link.
@@ -220,6 +282,8 @@ export function ProviderAuthenticationSection({
   async function checkStatus() {
     const id = ++checkId.current;
     setChecking(true);
+    // Check status always reads the state again, so no check is left waiting on a lost flow.
+    if (!active) setAccountCheck(null);
     setCheckResult(null);
     // A sign-in state that failed to load is asked for again too, so Check
     // status is never a click that changes nothing.
@@ -237,6 +301,17 @@ export function ProviderAuthenticationSection({
     setCheckResult(checked ?? "failed");
     setChecking(false);
   }
+
+  // The check is over once its flow settles or waits for the person.
+  // A flow that disappears (restart, reconnect, sign-out) ends it too.
+  useEffect(() => {
+    if (accountCheck !== null && signedIn) setAccountCheck(null);
+    else if (accountCheck?.flowId == null) return;
+    else if (auth?.flowId !== accountCheck.flowId) {
+      if (accountCheck.seen) setAccountCheck(null);
+    } else if (auth.phase !== "starting" && auth.phase !== "verifying") setAccountCheck(null);
+    else if (!accountCheck.seen) setAccountCheck({ ...accountCheck, seen: true });
+  }, [accountCheck, auth?.flowId, auth?.phase, signedIn]);
 
   // A sign-in that ended in any way may still have been saved, so read the status again.
   useEffect(() => {
@@ -345,7 +420,16 @@ export function ProviderAuthenticationSection({
             {renderRich(tx("Signed in as {value}"), { value: provider.auth.login.trim() })}
           </span>
         ) : (
-          <span role="status">{accountDescription}</span>
+          <span role="status">
+            {checkingAccount
+              ? accountCheck.account
+                ? tx("Checking your {account} sign-in on {environmentLabel}…", {
+                    account: accountCheck.account,
+                    environmentLabel,
+                  })
+                : tx("Checking the sign-in on {environmentLabel}…", { environmentLabel })
+              : accountDescription}
+          </span>
         )
       }
       status={
@@ -498,10 +582,18 @@ export function ProviderAuthenticationSection({
                 size="sm"
                 variant="outline"
                 disabled={
-                  disabled || !provider.enabled || !provider.installed || !auth || host === null
+                  disabled ||
+                  checkingAccount ||
+                  !provider.enabled ||
+                  !provider.installed ||
+                  !auth ||
+                  host === null
                 }
+                aria-busy={checkingAccount || undefined}
                 onClick={() => {
                   noteChatGptSignInStarted(environmentId, instanceId);
+                  const check = unchecked ? { account: accountName } : null;
+                  setAccountCheck(check ? { flowId: null, seen: false, ...check } : null);
                   setStartedMethodId(methodId);
                   const changesAccount = signedIn;
                   setAccountChangeFlowId(null);
@@ -522,20 +614,27 @@ export function ProviderAuthenticationSection({
                         null;
                       setStartedFlowId(flowId);
                       if (changesAccount) setAccountChangeFlowId(flowId);
-                    }
+                      if (check) setAccountCheck(flowId ? { flowId, seen: false, ...check } : null);
+                    } else if (check) setAccountCheck(null);
                     return result;
                   });
                 }}
               >
-                {signedIn
-                  ? tx("Change account")
-                  : signIn.kind === "refused"
-                    ? tx("Sign in")
-                    : !signIn.retryable
-                      ? tx("Check again")
-                      : auth?.phase === "failed" || auth?.phase === "cancelled"
-                        ? tx("Retry sign-in")
-                        : tx("Sign in")}
+                {checkingAccount
+                  ? tx("Checking…")
+                  : signedIn
+                    ? tx("Change account")
+                    : signIn.kind === "refused"
+                      ? tx("Sign in")
+                      : !signIn.retryable
+                        ? tx("Check again")
+                        : auth?.phase === "failed" || auth?.phase === "cancelled"
+                          ? tx("Retry sign-in")
+                          : !unchecked
+                            ? tx("Sign in")
+                            : accountName
+                              ? tx("Check {account} sign-in", { account: accountName })
+                              : tx("Check sign-in")}
               </Button>
             ) : null}
             <Button

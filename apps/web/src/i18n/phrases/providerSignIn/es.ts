@@ -29,4 +29,10 @@ export const providerSignInEs: PhraseCatalog = {
   "Checked: sign-in could not be verified.":
     "Comprobado: no se pudo verificar el inicio de sesión.",
   "Checked: not signed in yet.": "Comprobado: aún sin iniciar sesión.",
+  "Check {account} sign-in": "Comprobar inicio de sesión de {account}",
+  "Check sign-in": "Comprobar inicio de sesión",
+  "Checking your {account} sign-in on {environmentLabel}…":
+    "Comprobando tu inicio de sesión de {account} en {environmentLabel}…",
+  "Checking the sign-in on {environmentLabel}…":
+    "Comprobando el inicio de sesión en {environmentLabel}…",
 };

@@ -386,7 +386,10 @@ describe("Antigravity setup", () => {
       const view = renderSetup({
         provider: { ...provider, auth: { status, canLogout: true } },
       });
-      expect(button(view, "Sign in")).not.toBeNull();
+      // Only a confirmed signed-out account promises a sign-in; an unknown one is checked.
+      expect(
+        button(view, status === "unknown" ? "Check Google sign-in" : "Sign in"),
+      ).not.toBeNull();
       expect(button(view, "Sign out")).toBeNull();
       expect(button(view, "Change account")).toBeNull();
     },
