@@ -2210,7 +2210,6 @@ export const ru: PhraseCatalog = {
   "Signed in as {redactedSensitiveText}": "Вход выполнен как {redactedSensitiveText}",
   "Signed in as {value}": "Вход выполнен как {value}",
   "Sign-in method": "Способ входа",
-  "Provider default": "По умолчанию провайдера",
   "Open browser": "Открыть браузер",
   "Copy sign-in link": "Копировать ссылку для входа",
   "Open docs": "Открыть документацию",

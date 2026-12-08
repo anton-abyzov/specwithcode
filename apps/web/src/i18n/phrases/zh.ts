@@ -2135,7 +2135,6 @@ export const zh: PhraseCatalog = {
   "Signed in as {redactedSensitiveText}": "已登录为 {redactedSensitiveText}",
   "Signed in as {value}": "已登录为 {value}",
   "Sign-in method": "登录方式",
-  "Provider default": "提供方默认",
   "Open browser": "打开浏览器",
   "Copy sign-in link": "复制登录链接",
   "Open docs": "打开文档",

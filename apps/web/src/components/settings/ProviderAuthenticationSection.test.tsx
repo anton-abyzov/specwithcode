@@ -828,12 +828,17 @@ describe("sign-in method, action and target", () => {
     expect(signInMethodShortName("Log in with Google.")).toBe("Google");
     expect(signInMethodShortName("Use Gemini API key")).toBe("Gemini API key");
     expect(signInMethodShortName("Vertex AI")).toBe("Vertex AI");
-    expect(activeSignInMethod("Vertex AI", geminiMethods)?.id).toBe("vertex-ai");
-    expect(activeSignInMethod("Gemini API key (saved in Gemini CLI)", geminiMethods)?.id).toBe(
-      "gemini-api-key",
-    );
-    expect(activeSignInMethod(undefined, geminiMethods)).toBeUndefined();
-    expect(activeSignInMethod("Google Cloud default credentials", geminiMethods)).toBeUndefined();
+    expect(signInMethodShortName("Sign in to continue")).toBe("Sign in to continue");
+    const active = (auth: { type?: string; label?: string }) =>
+      activeSignInMethod(auth, geminiMethods)?.id;
+    expect(active({ label: "Vertex AI" })).toBe("vertex-ai");
+    expect(active({ label: "Gemini API key (saved in Gemini CLI)" })).toBe("gemini-api-key");
+    expect(active({ label: "Sign in with Google." })).toBe("oauth-personal");
+    // The saved method id wins over a label that names no listed method.
+    expect(active({ type: "vertex-ai", label: "AI API Gateway" })).toBe("vertex-ai");
+    expect(active({ type: "agent", label: "AI API Gateway" })).toBeUndefined();
+    expect(active({})).toBeUndefined();
+    expect(active({ label: "Google Cloud default credentials" })).toBeUndefined();
   });
 
   it("shows the active method and says what Change account does on that machine", () => {
@@ -896,5 +901,39 @@ describe("sign-in method, action and target", () => {
     state.auth = idle();
     state.queryError = "Could not reach m3.";
     expect(target(view({ auth: { status: "unknown" } }))).toBeNull();
+  });
+
+  it("names the picked method after a failure, and promises nothing on Check again", async () => {
+    state.auth = idle({ phase: "failed", flowId: "flow-old" as never, message: "Cancelled." });
+    const signedOut = { auth: { status: "unauthenticated" } } as Partial<ServerProvider>;
+    expect(button(view(signedOut), "Retry sign-in")).not.toBeNull();
+    pick("vertex-ai");
+    const picked = view(signedOut);
+    expect(button(picked, "Retry sign-in")).toBeNull();
+    expect(target(picked)).toBe("Starts Vertex AI sign-in for Gemini CLI on m3.");
+    click(picked, "Sign in with Vertex AI");
+    await flush();
+    expect(state.command).toHaveBeenLastCalledWith("start", {
+      environmentId: "m3",
+      input: { instanceId: "gemini-m3", methodId: "vertex-ai" },
+    });
+    // Only an install or update fixes it: Check again, with no sign-in line.
+    state.auth = idle({ phase: "failed", retryable: false, message: "Update Gemini CLI." });
+    const outdated = view(signedOut);
+    expect(button(outdated, "Check again")).not.toBeNull();
+    expect(target(outdated)).toBeNull();
+  });
+
+  it("checks an unchecked account with the picked method, named on the button", () => {
+    state.auth = idle();
+    const unknown = { auth: { status: "unknown" } } as Partial<ServerProvider>;
+    expect(button(view(unknown), "Check Google sign-in")).not.toBeNull();
+    pick("vertex-ai");
+    const picked = view(unknown);
+    expect(button(picked, "Check Vertex AI sign-in")).not.toBeNull();
+    expect(target(picked)).toBe("Checks the Vertex AI sign-in for Gemini CLI on m3.");
+    // A driver's own account names only the default, never a picked method.
+    const agy = view({ ...unknown, driver: ProviderDriverKind.make("antigravity") });
+    expect(button(agy, "Check Vertex AI sign-in")).not.toBeNull();
   });
 });

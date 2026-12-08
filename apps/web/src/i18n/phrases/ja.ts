@@ -2218,7 +2218,6 @@ export const ja: PhraseCatalog = {
   "Signed in as {redactedSensitiveText}": "{redactedSensitiveText} としてサインイン中",
   "Signed in as {value}": "{value} としてサインイン中",
   "Sign-in method": "サインイン方法",
-  "Provider default": "プロバイダーの既定",
   "Open browser": "ブラウザーを開く",
   "Copy sign-in link": "サインインリンクをコピー",
   "Open docs": "ドキュメントを開く",

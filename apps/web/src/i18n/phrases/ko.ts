@@ -2195,7 +2195,6 @@ export const ko: PhraseCatalog = {
   "Signed in as {redactedSensitiveText}": "{redactedSensitiveText}(으)로 로그인됨",
   "Signed in as {value}": "{value}(으)로 로그인됨",
   "Sign-in method": "로그인 방법",
-  "Provider default": "제공업체 기본값",
   "Open browser": "브라우저 열기",
   "Copy sign-in link": "로그인 링크 복사",
   "Open docs": "문서 열기",

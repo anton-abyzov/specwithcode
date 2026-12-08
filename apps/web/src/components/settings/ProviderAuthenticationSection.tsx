@@ -79,7 +79,7 @@ export function signInMethodShortName(name: string): string {
   const trimmed = name.trim().replace(/[.!]$/u, "");
   const short = trimmed
     .replace(
-      /^(?:log\s*in|sign\s*in|login|use|connect|authenticate)(?:\s+(?:with|using|to|via))?\s+/iu,
+      /^(?:(?:log\s*in|sign\s*in|login|connect|authenticate)\s+(?:with|using|via)|use)\s+/iu,
       "",
     )
     .trim();
@@ -87,25 +87,23 @@ export function signInMethodShortName(name: string): string {
 }
 
 /**
- * The advertised method a signed-in provider runs on, matched from its credential
- * label ("Vertex AI", "Gemini API key (saved in Gemini CLI)"); undefined when unsure.
+ * The advertised method a signed-in provider runs on: by its saved method id
+ * ("vertex-ai"), else by its credential label ("Vertex AI", "Gemini API key
+ * (saved in Gemini CLI)"); undefined unless exactly one method matches.
  */
 export function activeSignInMethod<M extends { readonly id: string; readonly name: string }>(
-  label: string | undefined,
+  auth: { readonly type?: string | undefined; readonly label?: string | undefined },
   methods: ReadonlyArray<M> | undefined,
 ): M | undefined {
-  const base =
-    label
-      ?.replace(/\s*\([^)]*\)\s*$/u, "")
-      .trim()
-      .toLowerCase() ?? "";
-  if (base.length < 3 || !methods) return undefined;
-  const matches = methods.filter((method) => {
-    const name = method.name.trim().toLowerCase();
-    const short = signInMethodShortName(method.name).toLowerCase();
-    return name === base || short === base;
-  });
-  return matches.length === 1 ? matches[0] : undefined;
+  if (!methods) return undefined;
+  const one = (matches: ReadonlyArray<M>) => (matches.length === 1 ? matches[0] : undefined);
+  const byId = auth.type ? one(methods.filter((method) => method.id === auth.type)) : undefined;
+  if (byId) return byId;
+  const base = signInMethodShortName(auth.label?.replace(/\s*\([^)]*\)\s*$/u, "") ?? "")
+    .trim()
+    .toLowerCase();
+  if (base.length < 3) return undefined;
+  return one(methods.filter((method) => signInMethodShortName(method.name).toLowerCase() === base));
 }
 
 /** All actions target the provider's environment, even when the browser is on another device. */
@@ -287,14 +285,17 @@ export function ProviderAuthenticationSection({
     pickedMethod?.type !== "credentials" &&
     !host;
   // The method the signed-in credential uses, so the list and the button can name it.
-  const activeMethod = signedIn
-    ? activeSignInMethod(provider.auth.label, auth?.methods)
-    : undefined;
+  const activeMethod = signedIn ? activeSignInMethod(provider.auth, auth?.methods) : undefined;
   const pickedShortName = pickedMethod ? signInMethodShortName(pickedMethod.name) : null;
   const providerName = provider.displayName ?? provider.driver;
-  const accountName = unchecked
-    ? signInAccountName(provider.driver, pickedMethod ?? auth?.methods?.[0])
-    : null;
+  // A picked method is named as picked; the driver's own account only names the default.
+  const accountName = !unchecked
+    ? null
+    : pickedMethod
+      ? /^(?:log|sign)\s*in\b/iu.test(pickedShortName ?? "")
+        ? null
+        : pickedShortName
+      : signInAccountName(provider.driver, auth?.methods?.[0]);
   // The runtime can take a while to start (Antigravity on Windows took about 16 s)
   // and may sign in with no page at all, so the whole wait reads as checking.
   const checkFlowPhase =
@@ -321,7 +322,11 @@ export function ProviderAuthenticationSection({
   // What the start button does and on which machine, whenever there is a method to choose
   // or an account to change. It never names a project or says a sign-in worked.
   const signInTarget =
-    !showsStartButton || checkingAccount || (!signedIn && (auth?.methods?.length ?? 0) < 2)
+    !showsStartButton ||
+    checkingAccount ||
+    (!signedIn && (auth?.methods?.length ?? 0) < 2) ||
+    // Check again answers a failure only an install or update can fix, so no sign-in is promised.
+    (!signedIn && signIn.kind !== "refused" && !signIn.retryable)
       ? null
       : unchecked
         ? pickedMethod
@@ -719,7 +724,9 @@ export function ProviderAuthenticationSection({
                       : !signIn.retryable
                         ? tx("Check again")
                         : auth?.phase === "failed" || auth?.phase === "cancelled"
-                          ? tx("Retry sign-in")
+                          ? pickedShortName && methodId !== startedMethodId
+                            ? tx("Sign in with {method}", { method: pickedShortName })
+                            : tx("Retry sign-in")
                           : !unchecked
                             ? pickedShortName
                               ? tx("Sign in with {method}", { method: pickedShortName })
