@@ -418,7 +418,9 @@ const make = Effect.gen(function* () {
               ),
             ),
           );
-          const title = Option.isSome(project) ? project.value.title : "your project";
+          const title = Option.isSome(project)
+            ? projectDisplayTitle(project.value, project.value.title)
+            : "your project";
           return yield* send(
             action.chatId,
             `Paired. Messages here go to the coordinator of “${title}”.\n\n${HELP_TEXT}`,
