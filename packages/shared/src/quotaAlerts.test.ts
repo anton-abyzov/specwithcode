@@ -1,11 +1,15 @@
 import type { ProviderInstanceId, ServerProvider } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { accountIdentity } from "./accountIdentity.ts";
 import {
   type QuotaAlertAccount,
   coversQuotaAlertPeriod,
   driftedQuotaAlertPeriods,
   describeQuotaAlert,
+  mergeSameAccountAlerts,
+  quotaAlertDismissals,
+  type QuotaAlert,
   projectedUnusedPercent,
   quotaAlertAccountKey,
   quotaAlertId,
@@ -137,7 +141,7 @@ describe("quotaAlerts", () => {
     expect(
       describeQuotaAlert(quotaAlerts([fleet], [], now)[0]!, "Codex ChatGPT Pro 20x", now),
     ).toBe(
-      "Codex ChatGPT Pro 20x (one account, signed in on 5 machines): 3 banked resets on this account, the next expiring in 6 h",
+      "Codex ChatGPT Pro 20x on m4, linux-mini and 3 more: 3 banked resets on this account, the next expiring in 6 h",
     );
     // A balance read hours ago says when it was read.
     const old = account({
@@ -886,5 +890,71 @@ describe("spent limits (1697)", () => {
       now,
     });
     expect(priorities.has(`acpRegistry:subscription:${SUB}`)).toBe(true);
+  });
+});
+
+describe("alerts name the account (1713)", () => {
+  const now = Date.parse("2026-12-08T18:00:00Z");
+  const HOUR_MS = 3_600_000;
+  const spent = (accountKey: string, machines: string[], inMs: number): QuotaAlert => ({
+    key: `${accountKey}|spent:weekly`,
+    periodEnd: now + inMs,
+    kind: "spent",
+    accountKey,
+    driver: accountKey.split(":")[0]!,
+    machines,
+    windowId: "weekly",
+    windowResetsAt: now + inMs,
+    windowTitle: "Fable weekly",
+    leftPercent: 0,
+    scoped: true,
+  });
+
+  it("says which account and lists its machines instead of counting them", () => {
+    const alert = spent("claudeAgent:adalovelace@example.com", ["m4", "m5", "mini"], 9 * HOUR_MS);
+    const identity = accountIdentity({
+      email: "adalovelace@example.com",
+      machines: alert.machines,
+    });
+    expect(describeQuotaAlert(alert, "Claude Ultra", now, identity)).toBe(
+      "Claude Ultra · ad••••ce@example.com on m4, m5 and mini: Fable weekly limit used up, back in 9 h",
+    );
+  });
+
+  it("does not name the machine twice when it is the identity", () => {
+    const alert = spent("claudeAgent:credential:x", ["win"], 96 * HOUR_MS);
+    const identity = accountIdentity({ machines: alert.machines });
+    expect(describeQuotaAlert(alert, "Claude Ultra", now, identity)).toBe(
+      "Claude Ultra · account on win: Fable weekly limit used up, back in 4 days",
+    );
+  });
+
+  it("folds one login read through two drivers into one line, the later reset speaking", () => {
+    const a = spent("claudeAgent:adalovelace@example.com", ["m4", "m5"], 9 * HOUR_MS);
+    const b = spent("acpRegistry:adalovelace@example.com", ["win"], 96 * HOUR_MS);
+    const other = spent("claudeAgent:jane@work.example", ["win"], 9 * HOUR_MS);
+    const identityOf = (alert: QuotaAlert) =>
+      `Claude Ultra|${alert.accountKey.split(":").slice(1).join(":")}`;
+    const merged = mergeSameAccountAlerts([a, other, b], identityOf);
+    expect(merged).toHaveLength(2);
+    expect(merged[0]).toMatchObject({
+      key: b.key,
+      periodEnd: b.periodEnd,
+      machines: ["win", "m4", "m5"],
+      mergedKeys: [{ key: a.key, periodEnd: a.periodEnd }],
+    });
+    expect(merged[1]).toBe(other);
+    // One dismissal covers both readings, each for its own period.
+    expect(quotaAlertDismissals(merged)).toEqual({
+      [b.key]: b.periodEnd,
+      [a.key]: a.periodEnd,
+      [other.key]: other.periodEnd,
+    });
+  });
+
+  it("never folds lines without an identity or with different ones", () => {
+    const a = spent("claudeAgent:credential:x", ["m4"], 9 * HOUR_MS);
+    const b = spent("claudeAgent:credential:y", ["win"], 96 * HOUR_MS);
+    expect(mergeSameAccountAlerts([a, b], () => null)).toEqual([a, b]);
   });
 });

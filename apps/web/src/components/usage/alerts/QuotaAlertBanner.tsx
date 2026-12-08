@@ -1,4 +1,10 @@
-import type { EnvironmentId, QuotaBoost, ServerProvider } from "@specweave-studio/contracts";
+import {
+  type EnvironmentId,
+  type QuotaBoost,
+  type ServerProvider,
+  savedProviderDisplayName,
+} from "@specweave-studio/contracts";
+import { type AccountIdentity, accountIdentity } from "@specweave-studio/shared/accountIdentity";
 import { tierModelFor } from "@specweave-studio/shared/modelTiers";
 import {
   isGeminiSpendProvider,
@@ -11,8 +17,11 @@ import {
   type QuotaAlertExpectedReset,
   describeQuotaAlert,
   driftedQuotaAlertPeriods,
+  mergeSameAccountAlerts,
   quotaAlertAccountKey,
+  quotaAlertDismissals,
   quotaAlertId,
+  quotaAlertSubject,
   quotaAlerts,
   trackAccountPriorities,
   visibleQuotaAlerts,
@@ -24,6 +33,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { TimerIcon, XIcon, ZapIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+
+import { isElectron } from "../../../env";
 
 import {
   usePrimarySettings,
@@ -72,15 +83,65 @@ export function planLabel(provider: string, plan: string | undefined): string {
     : `${provider} ${named}`;
 }
 
+/** The agent an alert's account runs on: a registry account reads as its agent, never "ACP Registry" (1571). */
+function alertAgent(account: LimitAccount | undefined, alert: QuotaAlert): string {
+  return providerDisplayLabel(account ?? { driver: alert.driver as LimitAccount["driver"] });
+}
+
+/**
+ * "Claude Ultra": the agent and plan. The person's own name for the instance is part of
+ * the account's identity ("Work · an••••ov@gmail.com"), not of the plan, so "Claude Work"
+ * on Claude Ultra no longer reads "Claude Work Claude Ultra".
+ */
 export function alertLabel(account: LimitAccount | undefined, alert: QuotaAlert): string {
-  // A registry account reads as its agent (GitHub Copilot, Gemini CLI), never "ACP Registry" (1571).
-  const agent = providerDisplayLabel(account ?? { driver: alert.driver as LimitAccount["driver"] });
-  // The instance's own name when it only adds to the agent's ("GitHub Copilot Enterprise"),
-  // so two instances of one agent can be told apart.
-  const own = account?.displayName?.trim();
-  const provider =
-    own !== undefined && own.toLowerCase().startsWith(agent.toLowerCase()) ? own : agent;
-  return planLabel(provider, account?.limits.planLabel?.trim() || account?.plan?.trim());
+  return planLabel(
+    alertAgent(account, alert),
+    account?.limits.planLabel?.trim() || account?.plan?.trim(),
+  );
+}
+
+/**
+ * Which account the line means, masked (1713): the person's name for it, the email, the
+ * login, the credential's short id, or the machine. Never the full address in text.
+ */
+export function alertIdentity(
+  account: LimitAccount | undefined,
+  alert: QuotaAlert,
+): AccountIdentity {
+  return accountIdentity({
+    name:
+      account?.displayName == null
+        ? null
+        : (savedProviderDisplayName(String(account.driver), account.displayName) ?? null),
+    provider: alertAgent(account, alert),
+    email: account?.email ?? null,
+    credentialFingerprint: account?.limits.credentialFingerprint ?? null,
+    machines: alert.machines,
+  });
+}
+
+/** Where a line's account tooltip may show the full address: the owner's own desktop app (1713). */
+export const showsFullAccountEmail = (): boolean => isElectron;
+
+/**
+ * The tooltip over a line's account: the full email and every machine on the owner's own
+ * desktop app; elsewhere (the hosted app, a browser, a paired phone) the masked identity.
+ */
+export function identityTip(
+  identity: AccountIdentity,
+  machines: readonly string[],
+  fullEmail = showsFullAccountEmail(),
+): string | null {
+  const who =
+    fullEmail && identity.fullEmail !== null
+      ? identity.name !== null
+        ? `${identity.name} · ${identity.fullEmail}`
+        : identity.fullEmail
+      : identity.text;
+  if (who === null) return null;
+  return machines.length > 0 && identity.kind !== "machine"
+    ? `${who}, signed in on ${machines.join(", ")}`
+    : who;
 }
 
 const KIND_TITLE: Record<string, string> = {
@@ -187,6 +248,64 @@ function BoostProjects({
 }
 
 /**
+ * One line: the subject (plan, account, machines) then what happened. The account is its
+ * own span that breaks anywhere, so a long address wraps in a narrow sidebar instead of
+ * pushing the banner wide, and it carries the tooltip.
+ */
+function AlertLine({
+  alert,
+  label,
+  identity,
+  fullEmail,
+  now,
+}: {
+  readonly alert: QuotaAlert;
+  readonly label: string;
+  readonly identity: AccountIdentity | null;
+  readonly fullEmail: boolean;
+  readonly now: number;
+}) {
+  // "9 h" and "4 days" stay on one line in a narrow sidebar.
+  const sentence = describeQuotaAlert(alert, label, now, identity).replace(
+    /(\d+) (h|min|days)\b/g,
+    "$1\u00a0$2",
+  );
+  const tip = identity === null ? null : identityTip(identity, alert.machines, fullEmail);
+  if (identity?.text == null || tip === null) return <>{sentence}</>;
+  // An address breaks only at its "@", never inside the mask.
+  const at = identity.text.lastIndexOf("@");
+  const subject = quotaAlertSubject(
+    alert.kind === "expectedReset" ? { machines: [] } : alert,
+    label,
+    identity,
+  );
+  const lead = `${label} · `;
+  if (!sentence.startsWith(subject) || !subject.startsWith(lead)) return <>{sentence}</>;
+  return (
+    <>
+      {label} ·{" "}
+      <span
+        className="font-medium [overflow-wrap:anywhere]"
+        // A plain title: the banner sits in a narrow sidebar, where a floating tip would cover it.
+        title={tip}
+        data-quota-alert-account={identity.kind}
+      >
+        {at > 0 ? (
+          <>
+            <span className="whitespace-nowrap">{identity.text.slice(0, at)}</span>
+            <wbr />
+            {identity.text.slice(at)}
+          </>
+        ) : (
+          identity.text
+        )}
+      </span>
+      {sentence.slice(lead.length + identity.text.length)}
+    </>
+  );
+}
+
+/**
  * Quota about to be lost, above the project list: the soonest loss first, the
  * way to use it (new worker threads start on that subscription until it
  * resets), a way to the Subscriptions view, and a dismissal of the lines it
@@ -196,6 +315,8 @@ function BoostProjects({
 export function QuotaAlertBanner({
   alerts,
   labelOf,
+  identityOf,
+  fullEmail = showsFullAccountEmail(),
   now,
   onOpen,
   onDismiss,
@@ -207,6 +328,10 @@ export function QuotaAlertBanner({
 }: {
   readonly alerts: readonly QuotaAlert[];
   readonly labelOf: (alert: QuotaAlert) => string;
+  /** Which account each line means, masked; absent, a line names the plan only. */
+  readonly identityOf?: (alert: QuotaAlert) => AccountIdentity | null;
+  /** Whether the account tooltip may show the full email: the owner's own desktop app. */
+  readonly fullEmail?: boolean;
   readonly now: number;
   readonly onOpen: () => void;
   readonly onDismiss: (alerts: readonly QuotaAlert[]) => void;
@@ -303,7 +428,13 @@ export function QuotaAlertBanner({
                 className="text-foreground"
                 data-quota-alert={alert.kind}
               >
-                {describeQuotaAlert(alert, labelOf(alert), now)}
+                <AlertLine
+                  alert={alert}
+                  label={labelOf(alert)}
+                  identity={identityOf?.(alert) ?? null}
+                  fullEmail={fullEmail}
+                  now={now}
+                />
                 {alert.sourceUrl !== undefined ? (
                   <>
                     {" "}
@@ -355,7 +486,11 @@ export function QuotaAlertBanner({
               type="button"
               className={LINK}
               data-quota-boost-start=""
-              title={`New worker threads start on ${labelOf(boostable)} until ${untilLabel(
+              title={`New worker threads start on ${quotaAlertSubject(
+                { machines: [] },
+                labelOf(boostable),
+                identityOf?.(boostable),
+              )} until ${untilLabel(
                 boostable.kind === "expectedReset"
                   ? (boostable.expectedUntil ?? boostable.periodEnd)
                   : (boostable.windowResetsAt ?? boostable.periodEnd),
@@ -553,10 +688,19 @@ function LiveQuotaAlerts({
     defaultModelSelection,
     now,
   });
-  const allAlerts = quotaAlerts(rows, early, now, expected, {
-    trackPriorities,
-    targets: subscriptionTargets,
-  });
+  const labelOf = (alert: QuotaAlert) => alertLabel(byKey.get(alert.accountKey), alert);
+  const identityOf = (alert: QuotaAlert) => alertIdentity(byKey.get(alert.accountKey), alert);
+  // One login read through two drivers is one account: its lines fold into one (1713).
+  const allAlerts = mergeSameAccountAlerts(
+    quotaAlerts(rows, early, now, expected, {
+      trackPriorities,
+      targets: subscriptionTargets,
+    }),
+    (alert) => {
+      const match = identityOf(alert).matchKey;
+      return match === null ? null : `${labelOf(alert)}|${match}`;
+    },
+  );
   const alerts = warn ? visibleQuotaAlerts(allAlerts, dismissed ?? {}) : [];
   // A dismissed period whose end a re-read moved a little: the dismissal follows it.
   const driftedKey = JSON.stringify(driftedQuotaAlertPeriods(allAlerts, dismissed ?? {}));
@@ -565,7 +709,9 @@ function LiveQuotaAlerts({
       updateSettings({ quotaAlertDismissals: JSON.parse(driftedKey) as Record<string, number> });
     }
   }, [driftedKey, updateSettings]);
-  const labelOf = (alert: QuotaAlert) => alertLabel(byKey.get(alert.accountKey), alert);
+  // The masked subject a notification or a boost names: "Claude Ultra · an••••ov@gmail.com".
+  const subjectOf = (alert: QuotaAlert) =>
+    quotaAlertSubject({ machines: [] }, labelOf(alert), identityOf(alert));
 
   // A boost runs on the main machine, where the setting lives and its threads launch, so
   // the subscription has to be signed in there, on a plan, with a regular model that the
@@ -684,7 +830,7 @@ function LiveQuotaAlerts({
           : alert.kind === "expectedReset"
             ? "A limits reset is expected today"
             : "Quota is about to reset unused",
-      body: describeQuotaAlert(alert, labelOf(alert), now),
+      body: describeQuotaAlert(alert, labelOf(alert), now, identityOf(alert)),
     }));
   // A confirmed post (limits reset, a banked reset granted, a limit changed) notifies once,
   // on the main machine, for a provider the person has an account on in their active tracks,
@@ -738,6 +884,7 @@ function LiveQuotaAlerts({
     <QuotaAlertBanner
       alerts={alerts}
       labelOf={labelOf}
+      identityOf={identityOf}
       now={now}
       onOpen={openSubscriptions}
       boosts={boosts}
@@ -752,7 +899,7 @@ function LiveQuotaAlerts({
               accountKey: alert.accountKey,
               ...target,
               projectIds: [...projectIds],
-              label: labelOf(alert),
+              label: subjectOf(alert),
               ...(alert.windowId !== undefined ? { windowId: alert.windowId } : {}),
               // The window's own reset: a renewal's time may sit hours from it. An expected
               // reset ends a day after its post, or sooner when the window starts over.
@@ -769,13 +916,7 @@ function LiveQuotaAlerts({
         });
       }}
       onEndBoost={(accountKey) => updateSettings({ quotaBoosts: { [accountKey]: null } })}
-      onDismiss={(all) =>
-        updateSettings({
-          quotaAlertDismissals: Object.fromEntries(
-            all.map((alert) => [alert.key, alert.periodEnd]),
-          ),
-        })
-      }
+      onDismiss={(all) => updateSettings({ quotaAlertDismissals: quotaAlertDismissals(all) })}
     />
   );
 }

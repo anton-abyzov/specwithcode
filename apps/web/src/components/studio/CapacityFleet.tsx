@@ -528,6 +528,7 @@ function ProviderRow({
   const usage = availabilityText(hostProviderAvailability(provider, now), {
     provider: name,
     account: planLabel(provider.auth),
+    identity: provider.auth.email ?? null,
     machine: hostLabel,
     nowMs: now,
   });

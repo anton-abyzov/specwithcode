@@ -13,7 +13,7 @@
  *
  * @module modelAvailability
  */
-import { maskEmail } from "@specweave-studio/shared/maskEmail";
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import type { ServerProvider, ServerProviderUsageWindow } from "@specweave-studio/contracts";
 import { MACHINE_USAGE_MAX_AGE_MS } from "@specweave-studio/shared/machineFallback";
 import { isPerTokenProvider, usageDeniesTurn } from "@specweave-studio/shared/providerFallback";
@@ -398,6 +398,8 @@ export function availabilityText(
 interface AvailabilityTextInput {
   readonly provider: string;
   readonly account?: string | null;
+  /** Which account, masked ("an••••ov@gmail.com"), from `maskedAccountText` (1713). */
+  readonly identity?: string | null;
   readonly machine?: string | null;
   readonly nowMs: number;
   readonly formatAt?: (ms: number) => string;
@@ -408,7 +410,8 @@ function ownAvailabilityText(
   input: AvailabilityTextInput,
 ): AvailabilityText {
   const { provider, nowMs, formatAt } = input;
-  const account = `the ${input.account?.trim() || provider} account${input.machine ? ` on ${input.machine}` : ""}`;
+  const identity = maskedAccountText(input.identity);
+  const account = `the ${input.account?.trim() || provider} account${identity ? ` (${identity})` : ""}${input.machine ? ` on ${input.machine}` : ""}`;
   const scopeSentence = (window: UsageBinding) =>
     window.scope === "model" && window.family
       ? `It counts only ${window.family} models.`
@@ -635,7 +638,7 @@ export function accountEmailLine(provider: string, snapshot: ServerProvider): st
   if (snapshot.auth.status !== "authenticated" || isPerTokenProvider(snapshot)) return null;
   const email = snapshot.auth.email?.trim();
   return email
-    ? `Signed in as ${maskEmail(email) ?? email}`
+    ? `Signed in as ${maskedAccountText(email) ?? "an account without an email"}`
     : `${provider} does not report an account email`;
 }
 

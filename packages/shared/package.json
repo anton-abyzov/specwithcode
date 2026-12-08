@@ -16,6 +16,10 @@
       "types": "./src/signInSeal.ts",
       "import": "./src/signInSeal.ts"
     },
+    "./accountIdentity": {
+      "types": "./src/accountIdentity.ts",
+      "import": "./src/accountIdentity.ts"
+    },
     "./maskEmail": {
       "types": "./src/maskEmail.ts",
       "import": "./src/maskEmail.ts"

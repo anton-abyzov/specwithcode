@@ -12,7 +12,7 @@ import {
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
 
-import { maskEmail } from "./maskEmail.ts";
+import { maskedAccountText } from "./accountIdentity.ts";
 import {
   type MachineShare,
   type ShareMachineInput,
@@ -311,7 +311,7 @@ export function buildSubscriptionViews(input: MachineShareViewInput): readonly S
           ? subscription.label === providerName(subscription)
             ? null
             : subscription.label
-          : (maskEmail(subscription.name) ?? subscription.name),
+          : maskedAccountText(subscription.name),
       share,
       subscription,
       period,

@@ -15,6 +15,7 @@ import {
   type ProviderInstanceId,
   type ServerProvider,
 } from "@specweave-studio/contracts";
+import { type AccountIdentity, machineList } from "./accountIdentity.ts";
 import { reviewerChain } from "./adversarialReview.ts";
 import { EXPIRING_QUOTA_MIN_LEFT_PERCENT } from "./expiringQuota.ts";
 import { isHeldSource, launchTrackLanes } from "./modelTracks.ts";
@@ -177,6 +178,11 @@ export interface QuotaAlert {
   readonly scoped?: boolean;
   /** A spent account-wide limit the provider still runs ordinary turns past. */
   readonly stillRuns?: boolean;
+  /**
+   * Lines of the same account folded into this one (one login read through two drivers):
+   * a dismissal covers them too, each for its own period.
+   */
+  readonly mergedKeys?: ReadonlyArray<{ readonly key: string; readonly periodEnd: number }>;
 }
 
 /**
@@ -544,18 +550,83 @@ const duration = (ms: number): string => {
 };
 
 /**
- * The alert in one sentence, with the subscription already named:
- * "Codex Pro on m4: 62% of its weekly quota resets in 9 h".
+ * Lines that are one account said twice, folded into one: the same login (`identityOf`
+ * returns the same key, such as the provider, plan and lowercased email) with the same
+ * kind and window. One Claude login read through the Claude driver on three machines and
+ * an ACP agent on a fourth is one quota; two lines would read as two accounts. The later
+ * period speaks (the safer "back in"), the machines of both are named, and the folded
+ * keys ride along so one dismissal clears both. A line with no identity key never folds.
  */
-export function describeQuotaAlert(alert: QuotaAlert, label: string, now: number): string {
-  // One account signed in on several machines is still one subscription with one
-  // quota and one balance: say so, rather than list machines as if each had its own.
-  const where =
-    alert.machines.length === 0
-      ? label
-      : alert.machines.length === 1
-        ? `${label} on ${alert.machines[0]}`
-        : `${label} (one account, signed in on ${alert.machines.length} machines)`;
+export function mergeSameAccountAlerts(
+  alerts: readonly QuotaAlert[],
+  identityOf: (alert: QuotaAlert) => string | null,
+): QuotaAlert[] {
+  const merged: QuotaAlert[] = [];
+  const at = new Map<string, number>();
+  for (const alert of alerts) {
+    const identity = identityOf(alert);
+    const group =
+      identity === null
+        ? null
+        : [identity, alert.kind, alert.windowTitle ?? "", alert.scoped === true].join("|");
+    const index = group === null ? undefined : at.get(group);
+    if (group === null || index === undefined) {
+      if (group !== null) at.set(group, merged.length);
+      merged.push(alert);
+      continue;
+    }
+    const first = merged[index]!;
+    const [base, other] = alert.periodEnd > first.periodEnd ? [alert, first] : [first, alert];
+    merged[index] = {
+      ...base,
+      machines: [...new Set([...base.machines, ...other.machines])],
+      mergedKeys: [
+        ...(base.mergedKeys ?? []),
+        { key: other.key, periodEnd: other.periodEnd },
+        ...(other.mergedKeys ?? []),
+      ],
+    };
+  }
+  return merged;
+}
+
+/** Every key and period a dismissal of these lines records, folded ones included. */
+export function quotaAlertDismissals(alerts: readonly QuotaAlert[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const alert of alerts) {
+    out[alert.key] = alert.periodEnd;
+    for (const folded of alert.mergedKeys ?? []) out[folded.key] = folded.periodEnd;
+  }
+  return out;
+}
+
+/**
+ * Who the line is about: "Claude Ultra · an••••ov@gmail.com on m4, m5 and mini". The
+ * identity names the account (masked; see `accountIdentity`), so two lines on one plan
+ * always read apart; without one the plan alone stands, as before. An identity that is
+ * already the machine ("account on win") is not followed by the machines again.
+ */
+export function quotaAlertSubject(
+  alert: Pick<QuotaAlert, "machines">,
+  label: string,
+  identity?: Pick<AccountIdentity, "text" | "kind"> | null,
+): string {
+  const head = identity?.text ? `${label} · ${identity.text}` : label;
+  if (identity?.kind === "machine" || alert.machines.length === 0) return head;
+  return `${head} on ${machineList(alert.machines)}`;
+}
+
+/**
+ * The alert in one sentence, with the subscription and its account already named:
+ * "Codex Pro · an••••ov@gmail.com on m4: 62% of its weekly quota resets in 9 h".
+ */
+export function describeQuotaAlert(
+  alert: QuotaAlert,
+  label: string,
+  now: number,
+  identity?: Pick<AccountIdentity, "text" | "kind"> | null,
+): string {
+  const where = quotaAlertSubject(alert, label, identity);
   const window = (alert.windowTitle ?? "").toLowerCase();
   const left = Math.round(alert.leftPercent ?? 0);
   const inTime = duration(alert.periodEnd - now);
@@ -583,8 +654,10 @@ export function describeQuotaAlert(alert: QuotaAlert, label: string, now: number
       }`;
     }
     case "expectedReset":
-      return `${label} reset expected today: ${left}% left${
-        alert.machines.length === 0 ? "" : ` on ${alert.machines.join(", ")}`
+      return `${quotaAlertSubject({ machines: [] }, label, identity)} reset expected today: ${left}% left${
+        alert.machines.length === 0 || identity?.kind === "machine"
+          ? ""
+          : ` on ${machineList(alert.machines)}`
       } will be replaced`;
   }
 }
