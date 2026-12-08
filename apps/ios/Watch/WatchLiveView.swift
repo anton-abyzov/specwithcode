@@ -4,8 +4,11 @@ import SWCLiveAudio
 import SWCWatchCore
 
 struct WatchLiveView: View {
+  /// Starts the conversation as the view opens: one tap from Home (1719).
+  var startsAtOnce = false
   @Environment(\.scenePhase) private var phase
   @State private var run = WatchLiveRun()
+  @State private var started = false
 
   var body: some View {
     ScrollView {
@@ -21,6 +24,11 @@ struct WatchLiveView: View {
       }
     }
     .navigationTitle("Live with Persi")
+    .task {
+      guard startsAtOnce, !started else { return }
+      started = true
+      run.start()
+    }
     .onDisappear { run.end() }
     .onChange(of: phase) { _, value in if value == .background { run.end() } }
     .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in

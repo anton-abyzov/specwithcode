@@ -1052,7 +1052,7 @@ private struct ChatScreen: View {
         onMic: { dictation.toggle(language: dictationLanguage, draft: draft, cursor: DictationText.cursor(composerSelection, in: draft.wrappedValue)) },
         isDictating: dictation.isActive,
         onAcceptSuggestion: { draft.wrappedValue = $0 }
-      )
+      ).talkControl(isTalking: VoiceTalk.shared.isRunning, action: model.aideEnabled ? { dictation.stop(); Task { await VoiceTalk.shared.talk(model: model) } } : nil)
       .attachmentControl {
         WeaveIconButton("plus", label: "Attach", style: .sunken, size: WeaveSize.innerControl) {
           choosingAttachment = true

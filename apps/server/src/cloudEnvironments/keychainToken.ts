@@ -17,11 +17,21 @@ const KEYCHAIN_SAFE = /^[A-Za-z0-9_-]{20,512}$/;
 export interface KeychainToken {
   readonly available: boolean;
   readonly get: Effect.Effect<string | null>;
+  /**
+   * Like `get`, but tells a missing item apart from a read that failed (a
+   * locked Keychain, a timeout): `unknown` must never be taken as removed.
+   */
+  readonly lookup: Effect.Effect<KeychainLookup>;
   /** False when the Keychain refused; the caller keeps the token elsewhere. */
   readonly set: (token: string) => Effect.Effect<boolean>;
   /** False when an item may still be there (locked Keychain); not found counts as cleared. */
   readonly clear: Effect.Effect<boolean>;
 }
+
+export type KeychainLookup =
+  | { readonly type: "found"; readonly value: string }
+  | { readonly type: "missing" }
+  | { readonly type: "unknown" };
 
 const run = (args: ReadonlyArray<string>, input?: string) =>
   Effect.callback<{ readonly code: number; readonly stdout: string }>((resume) => {
@@ -55,6 +65,7 @@ export const makeKeychainToken = (
     return {
       available: false,
       get: Effect.succeed(null),
+      lookup: Effect.succeed({ type: "missing" }),
       set: () => Effect.succeed(false),
       clear: Effect.succeed(true),
     };
@@ -63,9 +74,17 @@ export const makeKeychainToken = (
   const get = run(["find-generic-password", "-s", service, "-a", account, "-w"]).pipe(
     Effect.map(({ code, stdout }) => (code === 0 && stdout.trim() !== "" ? stdout.trim() : null)),
   );
+  const lookup = run(["find-generic-password", "-s", service, "-a", account, "-w"]).pipe(
+    Effect.map(({ code, stdout }): KeychainLookup => {
+      if (code === 0 && stdout.trim() !== "") return { type: "found", value: stdout.trim() };
+      // 44 is errSecItemNotFound; anything else (locked, timeout) says nothing.
+      return code === 44 ? { type: "missing" } : { type: "unknown" };
+    }),
+  );
   return {
     available: true,
     get,
+    lookup,
     // `security -i` exits 0 even when its command fails, so the write is read back.
     set: (token) =>
       KEYCHAIN_SAFE.test(token)

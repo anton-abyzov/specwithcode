@@ -152,8 +152,14 @@ public final class VoiceTalk {
       }
     }
     guard settings.engine == .gptLive else { return .builtIn(notice: nil) }
-    let rpc = liveRoute(model)
+    var rpc = liveRoute(model)
     if let rpc { await settings.refresh(from: RpcVoiceStatusSource(rpc: rpc)) }
+    // Persi's machine cannot run it: another of its machines may (1719).
+    if !settings.gptLiveReady {
+      await pickVoiceMachine(model)
+      rpc = liveRoute(model)
+      if let rpc { await settings.refresh(from: RpcVoiceStatusSource(rpc: rpc)) }
+    }
     // The computer said GPT-Live is not ready: say why without trying it.
     guard settings.gptLiveReady else {
       return .builtIn(notice: Self.notice(settings.status.gptLiveProblem ?? .unsupported))
@@ -215,7 +221,11 @@ public final class VoiceTalk {
     guard !isLocked() else { return }
     let wanted = settings.worksWhenLocked
     let prepare = lockedPrepare
-    Task { await prepare(model, wanted) }
+    // The voice machine first, so the locked login is minted where voice runs.
+    Task {
+      await pickVoiceMachine(model, ifOlderThan: 300)
+      await prepare(model, wanted)
+    }
   }
 
   static func notice(_ problem: LiveUnavailable) -> String? {
@@ -227,19 +237,91 @@ public final class VoiceTalk {
     hooks.phase(next, nil)
   }
 
+  /// Another of Persi's linked machines that serves live voice when Persi's
+  /// own cannot (an older app there, 1719). Found by `pickVoiceMachine`, and
+  /// kept across launches so a locked phone reaches the same machine.
+  @ObservationIgnored public private(set) var voiceMachineId: String? =
+    UserDefaults.standard.string(forKey: VoiceTalk.voiceMachineKey) {
+    didSet { UserDefaults.standard.set(voiceMachineId, forKey: Self.voiceMachineKey) }
+  }
+  static let voiceMachineKey = "voice.liveMachineId"
+  @ObservationIgnored private var picking: Task<Void, Never>?
+  @ObservationIgnored private var pickedAt: Date?
+
+  /// The machine voice talks to: the picked one while it is still Persi's,
+  /// else Persi's own. Unlocked, the picked one must also be online; locked,
+  /// the phone sees no machine online, so membership is enough.
+  static func voiceEnvironment(_ model: AppModel, locked: Bool = false) -> String? {
+    guard let aide = model.aide else { return nil }
+    if let picked = shared.voiceMachineId,
+       aide.members.contains(where: { $0.ref.environmentId == picked && (locked || $0.machineOnline) }) {
+      return picked
+    }
+    return aide.ref.environmentId
+  }
+
+  /// Asks Persi's online machines at once which have GPT-Live ready, and talks
+  /// to the first of them, Persi's own first. Callers at the same time share
+  /// one ask; `ifOlderThan` reuses a recent answer. Takes at most 3 seconds:
+  /// a machine that has not answered by then is passed over.
+  public func pickVoiceMachine(_ model: AppModel, ifOlderThan age: TimeInterval = 0) async {
+    if let pickedAt, Date().timeIntervalSince(pickedAt) < age { return }
+    if let picking { return await picking.value }
+    let task = Task { if await self.findVoiceMachine(model) { self.pickedAt = Date() } }
+    picking = task
+    await task.value
+    picking = nil
+  }
+
+  /// True when the answer is settled: a ready machine was found, or every one
+  /// of Persi's machines was online and said no. Anything less (no Persi yet,
+  /// machines still reconnecting, out of time) keeps the last pick and lets
+  /// the next caller ask again.
+  private func findVoiceMachine(_ model: AppModel) async -> Bool {
+    guard let engine = model.engine as? LiveEngine, let aide = model.aide else { return false }
+    let own = aide.ref.environmentId
+    let others = aide.members.filter { $0.ref.environmentId != own }
+    let ids = [own] + others.filter(\.machineOnline).map(\.ref.environmentId)
+    let everyoneAsked = others.allSatisfy(\.machineOnline)
+    let answers = VoiceMachineAnswers()
+    let probes = ids.map { id in
+      let rpc = engine.voiceRpc(id)
+      return Task { answers.ready[id] = await RpcVoiceStatusSource(rpc: rpc).voiceStatus()?.gptLiveReady ?? false }
+    }
+    defer { probes.forEach { $0.cancel() } }
+    let deadline = Date().addingTimeInterval(3)
+    while Date() < deadline {
+      switch answers.decide(ids, waiting: true) {
+      case let .machine(id)?:
+        voiceMachineId = id == own ? nil : id
+        return true
+      case .noneReady?:
+        guard everyoneAsked else { return false }
+        voiceMachineId = nil
+        return true
+      case nil: break
+      }
+      try? await Task.sleep(nanoseconds: 100_000_000)
+    }
+    // Out of time: the first ready one that answered, else keep the last pick.
+    guard case let .machine(id)? = answers.decide(ids, waiting: false) else { return false }
+    voiceMachineId = id == own ? nil : id
+    return true
+  }
+
   /// Persi's machine on the live engine.
   static func machineRoute(_ model: AppModel) -> (any VoiceRpc)? {
-    guard let engine = model.engine as? LiveEngine, let environmentId = model.aide?.ref.environmentId else { return nil }
+    guard let engine = model.engine as? LiveEngine, let environmentId = voiceEnvironment(model) else { return nil }
     return engine.voiceRpc(environmentId)
   }
 
   static func machineLockedRoute(_ model: AppModel) -> (any VoiceRpc)? {
-    guard let engine = model.engine as? LiveEngine, let environmentId = model.aide?.ref.environmentId else { return nil }
+    guard let engine = model.engine as? LiveEngine, let environmentId = voiceEnvironment(model, locked: true) else { return nil }
     return engine.lockedVoiceRpc(environmentId)
   }
 
   static func machineLockedEnded(_ model: AppModel, _ problem: LiveUnavailable?) {
-    guard let engine = model.engine as? LiveEngine, let environmentId = model.aide?.ref.environmentId else { return }
+    guard let engine = model.engine as? LiveEngine, let environmentId = voiceEnvironment(model, locked: true) else { return }
     engine.releaseLockedVoice(environmentId)
     // Refused: a removed phone or a revoked login. Treated as a sign-out.
     if problem == .needsUnlock { engine.forgetLockedVoice([environmentId]) }
@@ -247,9 +329,13 @@ public final class VoiceTalk {
 
   static func machinePrepare(_ model: AppModel, _ wanted: Bool) async {
     guard let engine = model.engine as? LiveEngine else { return }
-    let machines = model.aide.map { [$0.ref.environmentId] } ?? []
-    guard wanted else { return engine.forgetLockedVoice(machines) }
-    for environmentId in machines { await engine.prepareLockedVoice(environmentId) }
+    guard let aide = model.aide, let current = voiceEnvironment(model, locked: true) else { return }
+    // Switched off: no voice login stays on any of Persi's machines, wherever
+    // voice ran before. Switched on: only the voice machine gets one.
+    guard wanted else {
+      return engine.forgetLockedVoice(Array(Set([aide.ref.environmentId] + aide.members.map(\.ref.environmentId))))
+    }
+    await engine.prepareLockedVoice(current)
   }
 
   static func deviceLocked() -> Bool {
@@ -438,5 +524,27 @@ final class QuietSpeaker: VoiceSpeaking {
     pending?.cancel()
     pending = nil
     onStop?()
+  }
+}
+
+/// What each machine said when asked for live voice, while a pick runs.
+@MainActor
+final class VoiceMachineAnswers {
+  var ready: [String: Bool] = [:]
+
+  /// The pick once it is clear: the first ready machine in order, with every
+  /// one before it answered no. `waiting` holds out for unanswered ones; nil
+  /// then means not clear yet.
+  enum Pick: Equatable { case machine(String), noneReady }
+
+  func decide(_ ids: [String], waiting: Bool) -> Pick? {
+    for id in ids {
+      switch ready[id] {
+      case true?: return .machine(id)
+      case false?: continue
+      case nil: if waiting { return nil }
+      }
+    }
+    return waiting ? .noneReady : nil
   }
 }

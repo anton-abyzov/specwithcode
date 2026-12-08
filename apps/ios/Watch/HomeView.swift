@@ -10,8 +10,9 @@ struct HomeView: View {
       VStack(alignment: .leading, spacing: 8) {
         talkButton
         quickQuestions
-        NavigationLink { WatchLiveView() } label: {
-          Label("Live with Persi", systemImage: "waveform.circle")
+        // One tap: the conversation starts as the screen opens (1719).
+        NavigationLink { WatchLiveView(startsAtOnce: true) } label: {
+          Label("Talk live with Persi", systemImage: "waveform.circle")
         }
         .accessibilityIdentifier("watch-live")
         if !store.isReachable {

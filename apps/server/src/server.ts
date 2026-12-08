@@ -1248,6 +1248,7 @@ const layerMakeRoutes = Layer.mergeAll(
     CoordinatorSuspendRoute.layer,
     MachineNicknameSync.routeLayer,
     SharedModelSetupSync.routeLayer,
+    VoiceLive.syncRouteLayer, // Live voice key and preferences between paired machines (1719).
     ClaudeOwnerSync.routeLayer.pipe(Layer.provide(ClaudeOwnerSync.storeLayer)),
     WindowVouchHttp.routeLayer,
     GitHubCredentialRoute.routeLayer,
