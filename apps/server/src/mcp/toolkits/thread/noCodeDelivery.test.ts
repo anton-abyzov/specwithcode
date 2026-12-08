@@ -145,4 +145,37 @@ describe("isRepositoryPublishCommand", () => {
     ])
       expect(isRepositoryPublishCommand(command), command).toBe(false);
   });
+
+  it("reads shell keywords, here-strings, shell options and unquoted Windows scripts", () => {
+    for (const command of [
+      'if ! git diff --cached --quiet; then git commit -m "fix"; fi',
+      "if true; then git push origin main; fi",
+      'for r in a b; do git -C "$r" push; done',
+      "if git push origin HEAD; then echo ok; fi",
+      "cmd /c git push",
+      'cmd.exe /c git commit -m "fix"',
+      'pwsh -Command git commit -m "fix"',
+      "powershell -NoProfile -Command git push origin HEAD",
+      'pwsh -ExecutionPolicy Bypass -Command "git push"',
+      'bash -euo pipefail -c "git commit -m fix"',
+      'cat <<< EOF\ngit commit -m "fix"\nEOF',
+    ])
+      expect(isRepositoryPublishCommand(command), command).toBe(true);
+    for (const command of [
+      'grep -E "git push|git commit" <<< "$diff_output"',
+      `jq -r ".msg" <<< '{"msg":"git commit -m fix"}'`,
+      'cat <<< "git push origin main"',
+      "cmd /c git status",
+    ])
+      expect(isRepositoryPublishCommand(command), command).toBe(false);
+  });
+});
+
+describe("isNonRepositoryWrite without a home folder", () => {
+  it("sets aside only temp folders", () => {
+    const noHome = { home: "", tempDirs: ["/tmp"] };
+    expect(isNonRepositoryWrite("/.codex/a.ts", noHome)).toBe(false);
+    expect(isNonRepositoryWrite("/.specwithcode/m5/evidence/a.md", noHome)).toBe(false);
+    expect(isNonRepositoryWrite("/tmp/a.md", noHome)).toBe(true);
+  });
 });

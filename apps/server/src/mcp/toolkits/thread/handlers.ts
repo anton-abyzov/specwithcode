@@ -755,7 +755,8 @@ export const defaultNoCodePathContext = (): NoCodePathContext => {
       "/private/tmp",
       "/var/folders",
       "/private/var/folders",
-      `${home}/AppData/Local/Temp`,
+      ...[env.TMPDIR, env.TEMP, env.TMP].filter((folder) => folder !== undefined && folder !== ""),
+      ...(home === "" ? [] : [`${home}/AppData/Local/Temp`]),
     ],
   };
 };
@@ -805,9 +806,12 @@ export const isNonRepositoryWrite = (
   if (!isAbsolute(file)) return false;
   const home = canonical(context.home).replace(/\/+$/, "");
   const specwithcode = `${home}/.specwithcode`;
+  // Without a known home folder only the temp folders are set aside.
+  const underHome = home !== "" && home !== "/";
   return (
-    PROVIDER_SCRATCH.some((folder) => within(file, `${home}/${folder}`)) ||
-    (within(file, specwithcode) &&
+    (underHome && PROVIDER_SCRATCH.some((folder) => within(file, `${home}/${folder}`))) ||
+    (underHome &&
+      within(file, specwithcode) &&
       /^\/[^/]+\/evidence\/[^/]/.test(file.slice(specwithcode.length))) ||
     context.tempDirs.some((folder) => within(file, folder))
   );
@@ -848,6 +852,14 @@ const COMMAND_WRAPPERS = new Set([
   "nice",
   "{",
   "!",
+  // Shell keywords that start a command after them.
+  "if",
+  "then",
+  "else",
+  "elif",
+  "do",
+  "while",
+  "until",
 ]);
 const WRAPPER_OPTION_WITH_VALUE = new Set(["-u", "-g", "-C", "-n", "--unset", "--user"]);
 const SEPARATORS = new Set(["\n", ";", "&", "|", "(", ")"]);
@@ -916,7 +928,13 @@ const segmentsOf = (command: string): ReadonlyArray<ReadonlyArray<string>> | und
       while (index < command.length && command[index] !== "\n") index++;
       continue;
     }
-    if (char === "<" && command.startsWith("<<", index) && command[index + 2] !== "<") {
+    if (command.startsWith("<<<", index)) {
+      // A here-string: its word is data on the same line, not a heredoc.
+      endWord();
+      index += 3;
+      continue;
+    }
+    if (command.startsWith("<<", index)) {
       const header = /^<<(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|\\?([^\s;&|()<>]+))/.exec(
         command.slice(index),
       );
@@ -975,15 +993,23 @@ const withoutOptions = (
 const shellScript = (
   rest: ReadonlyArray<string>,
   isScriptFlag: (word: string) => boolean,
-): string | undefined => {
+  takesValue: (word: string) => boolean,
+): ReadonlyArray<string> | undefined => {
   let script = false;
-  for (const word of rest) {
-    if (script && word !== "--") return word;
+  for (let index = 0; index < rest.length; index++) {
+    const word = rest[index]!;
+    // The script: one quoted word, or (cmd, PowerShell) the rest of the line.
+    if (script && word !== "--") return rest.slice(index);
     if (isScriptFlag(word)) script = true;
-    else if (word !== "--" && !word.startsWith("-") && !word.startsWith("/")) return undefined;
+    else if (takesValue(word)) index++;
+    else if (word !== "--" && !/^[-+/]/.test(word)) return undefined;
   }
   return undefined;
 };
+
+const scriptPublishes = (script: ReadonlyArray<string> | undefined): boolean =>
+  script !== undefined &&
+  (script.length === 1 ? isRepositoryPublishCommand(script[0]!) : publishes(script));
 
 const publishes = (segment: ReadonlyArray<string>): boolean => {
   let start = 0;
@@ -1003,17 +1029,35 @@ const publishes = (segment: ReadonlyArray<string>): boolean => {
     case "bash":
     case "zsh":
     case "dash": {
-      const script = shellScript(rest, (word) => /^-[a-z]*c[a-z]*$/.test(word));
-      return script !== undefined && isRepositoryPublishCommand(script);
+      // `-o pipefail`, `-euo pipefail`: the option bundle ending in `o` takes a value.
+      const script = shellScript(
+        rest,
+        (word) => /^-[a-z]*c[a-z]*$/.test(word),
+        (word) => /^[-+][a-z]*o$/.test(word),
+      );
+      return script !== undefined && isRepositoryPublishCommand(script[0]!);
     }
     case "cmd": {
-      const script = shellScript(rest, (word) => /^\/[ck]$/i.test(word));
-      return script !== undefined && isRepositoryPublishCommand(script);
+      return scriptPublishes(
+        shellScript(
+          rest,
+          (word) => /^\/[ck]$/i.test(word),
+          () => false,
+        ),
+      );
     }
     case "pwsh":
     case "powershell": {
-      const script = shellScript(rest, (word) => /^-c(?:ommand)?$/i.test(word));
-      return script !== undefined && isRepositoryPublishCommand(script);
+      return scriptPublishes(
+        shellScript(
+          rest,
+          (word) => /^-c(?:ommand)?$/i.test(word),
+          (word) =>
+            /^-(?:ExecutionPolicy|ep|WindowStyle|w|ConfigurationName|WorkingDirectory|wd|OutputFormat|InputFormat|Version|PSConsoleFile)$/i.test(
+              word,
+            ),
+        ),
+      );
     }
     case "git": {
       // Global options come before the subcommand.
