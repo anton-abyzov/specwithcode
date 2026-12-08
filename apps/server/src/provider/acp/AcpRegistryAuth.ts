@@ -948,7 +948,8 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
           // settings, which rebuilds this instance, and the new one must start
           // signed out.
           yield* options.onChanged(false);
-          yield* geminiScope.disconnect;
+          // Nothing was removed when it fails, so the instance is not left signed out.
+          yield* geminiScope.disconnect.pipe(Effect.tapError(() => options.onChanged(true)));
           const clearLogin = !geminiScope.shared || logoutOptions.clearShared === true;
           const cleared = clearLogin
             ? yield* backupAndClearGeminiLogin({
@@ -973,9 +974,11 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
     : foregroundLogout.pipe(Effect.andThen(options.onChanged(false)));
   // Gemini CLI with no method saved here signs in again with the one it
   // already uses (Vertex AI on a machine set up for it), never the first listed.
-  const defaultMethodId =
-    options.settings.authMethodId ||
-    (options.gemini ? (readGeminiAuthSource(options.environment).method ?? undefined) : undefined);
+  const defaultMethodId = options.settings.authMethodId
+    ? options.settings.authMethodId
+    : options.gemini
+      ? () => readGeminiAuthSource(options.environment).method ?? undefined
+      : undefined;
   return yield* ProviderAuthFlow.make({
     instanceId: options.instanceId,
     // ACP doesn't advertise its credential scope. Conservatively treat all

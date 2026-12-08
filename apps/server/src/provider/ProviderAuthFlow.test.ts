@@ -591,3 +591,37 @@ it.effect("keeps a failed method refresh encodable, with no refusal key at all",
     assert.strictEqual(decoded.message, "Gemini API key is missing or not configured.");
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect("reads a default method given as a function at each start", () =>
+  Effect.gen(function* () {
+    let current = "vertex";
+    const started: string[] = [];
+    const vertex = { ...method, id: "vertex", name: "Vertex AI" };
+    const google = { ...method, id: "google", name: "Google" };
+    const controller = yield* ProviderAuthFlow.make({
+      instanceId,
+      credentialBinding: { owner: "provider", key: "default-method" },
+      methods: Effect.succeed([google, vertex]),
+      defaultMethodId: () => current,
+      authenticate: (methodId) =>
+        Effect.sync(() => {
+          started.push(methodId);
+        }),
+      logout: Effect.void,
+    });
+    const settled = controller.subscribe("owner").pipe(
+      Stream.filter((state) => state.phase === "succeeded" || state.phase === "failed"),
+      Stream.runHead,
+    );
+    yield* controller.start("owner");
+    yield* settled;
+    // The method changed since (in a terminal, in settings): the next start uses it.
+    current = "google";
+    yield* controller.start("owner");
+    yield* controller.subscribe("owner").pipe(
+      Stream.filter((state) => started.length === 2 && state.phase === "succeeded"),
+      Stream.runHead,
+    );
+    assert.deepEqual(started, ["vertex", "google"]);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

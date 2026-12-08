@@ -3,6 +3,7 @@ import { assert, it } from "@effect/vitest";
 import {
   AcpRegistrySettings,
   ProviderInstanceId,
+  ProviderSetupError,
   type ProviderAuthState,
 } from "@specweave-studio/contracts";
 import * as Deferred from "effect/Deferred";
@@ -1484,6 +1485,26 @@ it.effect("asks for a new API key on Change account instead of reusing the one s
     const waiting = yield* h.phase("waiting");
     assert.strictEqual(waiting.interaction?.type, "credentials");
     assert.deepEqual(h.authenticated, []);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a Gemini sign-out that removes nothing does not leave the instance signed out", () =>
+  Effect.gen(function* () {
+    const folder = yield* geminiFolder;
+    const failed = new ProviderSetupError({
+      instanceId,
+      operation: "logout",
+      detail: "The sign-in saved on this provider could not be backed up, so nothing was removed.",
+    });
+    const h = yield* makeHarness(googleMethod, false, geminiSettings, instanceId, {}, false, {
+      gemini: { ...folder.scope(true), disconnect: Effect.fail(failed) },
+      noLogout: true,
+    });
+    const result = yield* h.controller.logout(Effect.void).pipe(Effect.exit);
+    assert.isTrue(Exit.isFailure(result));
+    // Recorded as signed out first (the rebuild must see it), then put back.
+    assert.deepEqual(h.changed, [false, true]);
+    assert.isTrue(yield* folder.has("oauth_creds.json"));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

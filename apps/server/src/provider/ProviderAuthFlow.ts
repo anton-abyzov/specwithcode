@@ -81,7 +81,8 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
     ProviderAuthService.ProviderAuthController["credentialBinding"]
   >;
   readonly methods: Effect.Effect<ReadonlyArray<ProviderAuthMethod>, ProviderSetupError>;
-  readonly defaultMethodId?: string;
+  /** Read at each start, so a method changed since (in a terminal, in settings) is the one used. */
+  readonly defaultMethodId?: string | (() => string | undefined);
   /** Stored account profiles can change the advertised methods after auth/logout. */
   readonly refreshMethodsAfterAuth?: boolean;
   /** Fail with ProviderSetupError containing safe text for the user, never native token data. */
@@ -335,7 +336,11 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
           flow.fiber = yield* Effect.gen(function* () {
             const methods = yield* options.methods;
             yield* publish(flow, { methods });
-            const methodId = selectedMethodId ?? options.defaultMethodId ?? methods[0]?.id;
+            const defaultMethodId =
+              typeof options.defaultMethodId === "function"
+                ? options.defaultMethodId()
+                : options.defaultMethodId;
+            const methodId = selectedMethodId ?? defaultMethodId ?? methods[0]?.id;
             if (!methodId || !methods.some((method) => method.id === methodId))
               return yield* new ProviderSetupError({
                 instanceId: options.instanceId,
