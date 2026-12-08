@@ -611,26 +611,31 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       }
       const { threadId: _threadId, expectedRunId, ...report } = input;
       // "No code" is checked against what the app recorded, not the child's
-      // word: a run with file changes or a linked pull request is code work.
+      // word: a run with repository file changes, a commit, push or pull
+      // request is code work. Provider scratch, OS temp and saved report files
+      // are not (repositoryWorkIn below).
       if (report.kind === "no_code") {
         const changes = yield* threads
           .getProjectThreadRecords(
             { projectId: projection.thread.projectId, threadId: projection.thread.id },
             ["turnItems"],
-            { turnItemTypes: ["file_change"], turnItemRunIds: [expectedRunId] },
+            {
+              turnItemTypes: ["file_change", "command_execution"],
+              turnItemRunIds: [expectedRunId],
+            },
           )
           .pipe(Effect.mapError(unavailable));
-        const files = changes.turnItems.flatMap((item) =>
-          item.type === "file_change" ? [item.fileName] : [],
-        );
+        const { files, published } = repositoryWorkIn(changes.turnItems);
         const pullRequests = projection.thread.pullRequests ?? [];
-        if (files.length > 0 || pullRequests.length > 0)
+        if (files.length > 0 || published || pullRequests.length > 0)
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
             message: `${
               files.length > 0
                 ? `Run ${expectedRunId} changed files (${[...new Set(files)].slice(0, 5).join(", ")})`
-                : "This thread has a linked pull request"
+                : published
+                  ? `Run ${expectedRunId} committed, pushed or opened a pull request`
+                  : "This thread has a linked pull request"
             }, so it is code work: record kind code with push, merge and deployment evidence after an independent check.`,
           });
       }
@@ -720,3 +725,401 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     }),
   ),
 });
+
+// ---- no_code delivery check ----
+// Kept in this module: a new module in the thread toolkit's import graph shifts how
+// `--checkers 2` splits files and trips server.ts's layer inference (see its comments).
+
+/**
+ * What `studio_thread_record_delivery` may set aside when it checks a
+ * `no_code` claim. A provider's own scratch and cache folders and the OS temp
+ * folder are not the repository, and a review or research run that saved its
+ * report under an increment's `reports/` folder, `.specweave/reports/threads/`
+ * or `~/.specwithcode/<machine>/evidence/` did no code work. Everything else a
+ * run wrote still counts, and so does a commit, push or pull request.
+ */
+export interface NoCodePathContext {
+  readonly home: string;
+  readonly tempDirs: ReadonlyArray<string>;
+}
+
+/** The OS temp folders on macOS, Linux and Windows. */
+export const defaultNoCodePathContext = (): NoCodePathContext => {
+  // The same home folder `os.homedir()` reads, without importing Node here.
+  const env = globalThis.process?.env ?? {};
+  const home = env.HOME ?? env.USERPROFILE ?? "";
+  return {
+    home,
+    tempDirs: [
+      "/tmp",
+      "/private/tmp",
+      "/var/folders",
+      "/private/var/folders",
+      ...[env.TMPDIR, env.TEMP, env.TMP].flatMap((folder) =>
+        folder === undefined || folder === "" ? [] : [folder],
+      ),
+      ...(home === "" ? [] : [`${home}/AppData/Local/Temp`]),
+    ],
+  };
+};
+
+const PROVIDER_SCRATCH = [".gemini/tmp", ".codex", ".claude"];
+
+/** POSIX-style normalization: `.` dropped, `..` resolved where it can be. */
+const normalize = (value: string) => {
+  const absolute = value.startsWith("/");
+  const parts: string[] = [];
+  for (const part of value.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === ".." && parts.length > 0 && parts.at(-1) !== "..") parts.pop();
+    else if (part === ".." && absolute) continue;
+    else parts.push(part);
+  }
+  return `${absolute ? "/" : ""}${parts.join("/")}`;
+};
+
+/** Forward slashes, `..` resolved, and a drive-letter path compared case-insensitively. */
+const canonical = (value: string) => {
+  const posix = normalize(value.replace(/\\/g, "/"));
+  return /^[a-z]:\//i.test(posix) ? posix.toLowerCase() : posix;
+};
+
+const within = (file: string, folder: string) => {
+  const root = canonical(folder).replace(/\/+$/, "");
+  return root.length > 0 && file.startsWith(`${root}/`);
+};
+
+const isAbsolute = (file: string) => file.startsWith("/") || /^[a-z]:\//i.test(file);
+
+/** Inside a project: an increment's reports folder or the thread reports folder. */
+const PROJECT_REPORT_PATH =
+  /(?:^|\/)\.specweave\/(?:increments\/[^/]+\/reports|reports\/threads)\/[^/]/;
+
+export const isNonRepositoryWrite = (
+  fileName: string,
+  context: NoCodePathContext = defaultNoCodePathContext(),
+): boolean => {
+  const raw = fileName.trim();
+  const expanded = /^~(?:$|[\\/])/.test(raw) ? `${context.home}${raw.slice(1)}` : raw;
+  const file = canonical(expanded);
+  // A path that climbs out of its folder is never set aside.
+  if (file.split("/").includes("..")) return false;
+  if (PROJECT_REPORT_PATH.test(file)) return true;
+  if (!isAbsolute(file)) return false;
+  const home = canonical(context.home).replace(/\/+$/, "");
+  const specwithcode = `${home}/.specwithcode`;
+  // Without a known home folder only the temp folders are set aside.
+  const underHome = home !== "" && home !== "/";
+  return (
+    (underHome && PROVIDER_SCRATCH.some((folder) => within(file, `${home}/${folder}`))) ||
+    (underHome &&
+      within(file, specwithcode) &&
+      /^\/[^/]+\/evidence\/[^/]/.test(file.slice(specwithcode.length))) ||
+    context.tempDirs.some((folder) => within(file, folder))
+  );
+};
+
+/** git global options that take the next word as their value. */
+const GIT_OPTION_WITH_VALUE = new Set([
+  "-C",
+  "-c",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--exec-path",
+  "--config-env",
+  "--super-prefix",
+]);
+/** git subcommands that write history or a remote. */
+const GIT_HISTORY_COMMANDS = new Set([
+  "commit",
+  "push",
+  "merge",
+  "cherry-pick",
+  "revert",
+  "rebase",
+  "am",
+  "pull",
+  "reset",
+]);
+const GH_OPTION_WITH_VALUE = new Set(["-R", "--repo", "--hostname"]);
+/** Words that run the command after them, and their options that take a value. */
+const COMMAND_WRAPPERS = new Set([
+  "env",
+  "sudo",
+  "command",
+  "exec",
+  "nohup",
+  "time",
+  "nice",
+  "{",
+  "!",
+  // Shell keywords that start a command after them.
+  "if",
+  "then",
+  "else",
+  "elif",
+  "do",
+  "while",
+  "until",
+]);
+const WRAPPER_OPTION_WITH_VALUE = new Set(["-u", "-g", "-C", "-n", "--unset", "--user"]);
+const SEPARATORS = new Set(["\n", ";", "&", "|", "(", ")"]);
+/** Used when the command cannot be read word by word, so an unreadable command still counts. */
+const PUBLISH_FALLBACK =
+  /\bgit(?:\.exe)?\b[\s\S]*\b(?:commit|push|merge|cherry-pick|revert|rebase|am|pull|reset)\b|\bgh(?:\.exe)?\b[\s\S]*\bpr\b[\s\S]*\b(?:create|merge)\b/i;
+
+/**
+ * The command's words per shell segment, read the way a POSIX shell reads
+ * them: quotes and backslash escapes, `#` comments and heredoc bodies (data,
+ * not commands). Returns undefined when a quote or heredoc never closes.
+ */
+const segmentsOf = (command: string): ReadonlyArray<ReadonlyArray<string>> | undefined => {
+  const segments: string[][] = [];
+  const heredocs: Array<{ readonly delimiter: string; readonly stripTabs: boolean }> = [];
+  let words: string[] = [];
+  let word = "";
+  let quoted = false;
+  let quote: "'" | '"' | null = null;
+  const endWord = () => {
+    if (word.length > 0 || quoted) words.push(word);
+    word = "";
+    quoted = false;
+  };
+  const endSegment = () => {
+    endWord();
+    if (words.length > 0) segments.push(words);
+    words = [];
+  };
+  let index = 0;
+  while (index < command.length) {
+    const char = command[index]!;
+    if (quote === "'") {
+      if (char === "'") quote = null;
+      else word += char;
+      index++;
+      continue;
+    }
+    if (char === "\\") {
+      const next = command[index + 1];
+      if (next === undefined) return undefined;
+      if (next === "\n") {
+        index += 2;
+        continue;
+      }
+      // Inside double quotes a backslash escapes only these. Unquoted before a
+      // letter or digit it is kept, so a Windows path (`C:\Git\bin\git.exe`) reads whole.
+      if (quote === '"' ? !'"\\$`'.includes(next) : /[A-Za-z0-9]/.test(next)) word += char;
+      word += next;
+      index += 2;
+      continue;
+    }
+    if (quote === '"') {
+      if (char === '"') quote = null;
+      else word += char;
+      index++;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      quoted = true;
+      index++;
+      continue;
+    }
+    if (char === "#" && word.length === 0 && !quoted) {
+      while (index < command.length && command[index] !== "\n") index++;
+      continue;
+    }
+    if (command.startsWith("<<<", index)) {
+      // A here-string: its word is data on the same line, not a heredoc.
+      endWord();
+      index += 3;
+      continue;
+    }
+    if (command.startsWith("<<", index)) {
+      const header = /^<<(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|\\?([^\s;&|()<>]+))/.exec(
+        command.slice(index),
+      );
+      if (header === null) return undefined;
+      heredocs.push({
+        delimiter: header[2] ?? header[3] ?? header[4]!,
+        stripTabs: header[1] === "-",
+      });
+      endWord();
+      index += header[0].length;
+      continue;
+    }
+    if (char === "\n" && heredocs.length > 0) {
+      endSegment();
+      index++;
+      // Skip each pending heredoc body up to its delimiter line.
+      for (const { delimiter, stripTabs } of heredocs.splice(0)) {
+        for (;;) {
+          if (index >= command.length) return undefined;
+          const lineEnd = command.indexOf("\n", index);
+          const line = command.slice(index, lineEnd === -1 ? command.length : lineEnd);
+          index = lineEnd === -1 ? command.length : lineEnd + 1;
+          if ((stripTabs ? line.replace(/^\t+/, "") : line) === delimiter) break;
+        }
+      }
+      continue;
+    }
+    if (SEPARATORS.has(char)) endSegment();
+    else if (/\s/.test(char)) endWord();
+    else word += char;
+    index++;
+  }
+  if (quote !== null || heredocs.length > 0) return undefined;
+  endSegment();
+  return segments;
+};
+
+const programName = (word: string) =>
+  (word.replace(/\\/g, "/").split("/").pop() ?? "").replace(/\.exe$/i, "").toLowerCase();
+
+/** The words left once options (and the values of `withValue` options) are skipped. */
+const withoutOptions = (
+  words: ReadonlyArray<string>,
+  withValue: ReadonlySet<string>,
+): ReadonlyArray<string> => {
+  const kept: string[] = [];
+  for (let index = 0; index < words.length; index++) {
+    const word = words[index]!;
+    if (!word.startsWith("-")) kept.push(word);
+    else if (withValue.has(word)) index++;
+  }
+  return kept;
+};
+
+/** The script a shell runs with `-c` (or `/c`, `-Command`), when its options come before it. */
+const shellScript = (
+  rest: ReadonlyArray<string>,
+  isScriptFlag: (word: string) => boolean,
+  takesValue: (word: string) => boolean,
+): ReadonlyArray<string> | undefined => {
+  let script = false;
+  for (let index = 0; index < rest.length; index++) {
+    const word = rest[index]!;
+    // The script: one quoted word, or (cmd, PowerShell) the rest of the line.
+    if (script && word !== "--") return rest.slice(index);
+    if (isScriptFlag(word)) script = true;
+    else if (takesValue(word)) index++;
+    else if (word !== "--" && !/^[-+/]/.test(word)) return undefined;
+  }
+  return undefined;
+};
+
+const scriptPublishes = (script: ReadonlyArray<string> | undefined): boolean =>
+  script !== undefined &&
+  (script.length === 1 ? isRepositoryPublishCommand(script[0]!) : publishes(script));
+
+const publishes = (segment: ReadonlyArray<string>): boolean => {
+  let start = 0;
+  for (;;) {
+    const word = segment[start];
+    if (word === undefined) return false;
+    if (/^\w+=/.test(word)) start++;
+    else if (COMMAND_WRAPPERS.has(programName(word))) {
+      start++;
+      while (segment[start]?.startsWith("-"))
+        start += WRAPPER_OPTION_WITH_VALUE.has(segment[start]!) ? 2 : 1;
+    } else break;
+  }
+  const rest = segment.slice(start + 1);
+  switch (programName(segment[start]!)) {
+    case "sh":
+    case "bash":
+    case "zsh":
+    case "dash": {
+      // `-o pipefail`, `-euo pipefail`: the option bundle ending in `o` takes a value.
+      const script = shellScript(
+        rest,
+        (word) => /^-[a-z]*c[a-z]*$/.test(word),
+        (word) => /^[-+][a-z]*o$/.test(word),
+      );
+      return script !== undefined && isRepositoryPublishCommand(script[0]!);
+    }
+    case "cmd": {
+      return scriptPublishes(
+        shellScript(
+          rest,
+          (word) => /^\/[ck]$/i.test(word),
+          () => false,
+        ),
+      );
+    }
+    case "pwsh":
+    case "powershell": {
+      return scriptPublishes(
+        shellScript(
+          rest,
+          (word) => /^-c(?:ommand)?$/i.test(word),
+          (word) =>
+            /^-(?:ExecutionPolicy|ep|WindowStyle|w|ConfigurationName|WorkingDirectory|wd|OutputFormat|InputFormat|Version|PSConsoleFile)$/i.test(
+              word,
+            ),
+        ),
+      );
+    }
+    case "git": {
+      // Global options come before the subcommand.
+      let index = 0;
+      while (rest[index]?.startsWith("-")) index += GIT_OPTION_WITH_VALUE.has(rest[index]!) ? 2 : 1;
+      const subcommand = rest[index];
+      return subcommand !== undefined && GIT_HISTORY_COMMANDS.has(subcommand);
+    }
+    case "gh": {
+      // `gh -R o/r pr create` and `gh pr -R o/r create` both count.
+      const [group, action] = withoutOptions(rest, GH_OPTION_WITH_VALUE);
+      return group === "pr" && (action === "create" || action === "merge");
+    }
+    default:
+      return false;
+  }
+};
+
+/**
+ * A shell command that commits, pushes, rewrites history or opens or merges a
+ * pull request. A command that cannot be read word by word is matched by
+ * pattern, so an unreadable command still counts.
+ */
+export const isRepositoryPublishCommand = (command: string): boolean => {
+  const segments = segmentsOf(command);
+  return segments === undefined ? PUBLISH_FALLBACK.test(command) : segments.some(publishes);
+};
+
+/** Minimal shapes of the run's recorded items that the check reads. */
+type RecordedItem =
+  | {
+      readonly type: "file_change";
+      readonly fileName: string;
+      readonly changes?: ReadonlyArray<{ readonly path: string; readonly oldPath?: string }>;
+    }
+  | { readonly type: "command_execution"; readonly input: string }
+  | { readonly type: string };
+
+/**
+ * The repository files a run changed (every path a patch touched, including a
+ * move's source, less scratch and report files) and whether it committed,
+ * pushed or opened or merged a pull request.
+ */
+export const repositoryWorkIn = (
+  items: ReadonlyArray<RecordedItem>,
+  context: NoCodePathContext = defaultNoCodePathContext(),
+): { readonly files: ReadonlyArray<string>; readonly published: boolean } => {
+  const files: string[] = [];
+  let published = false;
+  for (const item of items) {
+    if (item.type === "file_change" && "fileName" in item) {
+      const paths = [item.fileName];
+      for (const change of item.changes ?? []) {
+        paths.push(change.path);
+        if (change.oldPath !== undefined) paths.push(change.oldPath);
+      }
+      files.push(...paths.filter((file) => !isNonRepositoryWrite(file, context)));
+    } else if (item.type === "command_execution" && "input" in item) {
+      published ||= isRepositoryPublishCommand(item.input);
+    }
+  }
+  return { files, published };
+};
