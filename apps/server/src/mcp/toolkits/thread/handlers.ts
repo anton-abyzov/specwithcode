@@ -755,7 +755,9 @@ export const defaultNoCodePathContext = (): NoCodePathContext => {
       "/private/tmp",
       "/var/folders",
       "/private/var/folders",
-      ...[env.TMPDIR, env.TEMP, env.TMP].filter((folder) => folder !== undefined && folder !== ""),
+      ...[env.TMPDIR, env.TEMP, env.TMP].flatMap((folder) =>
+        folder === undefined || folder === "" ? [] : [folder],
+      ),
       ...(home === "" ? [] : [`${home}/AppData/Local/Temp`]),
     ],
   };
