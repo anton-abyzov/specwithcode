@@ -335,16 +335,11 @@ export function ProviderAuthenticationSection({
               environmentLabel,
             })
         : pickedMethod
-          ? signedIn && pickedMethod.id !== activeMethod?.id
-            ? tx(
-                "Starts {method} sign-in for {provider} on {environmentLabel}. The current sign-in stays until the new one succeeds.",
-                { method: pickedMethod.name, provider: providerName, environmentLabel },
-              )
-            : tx("Starts {method} sign-in for {provider} on {environmentLabel}.", {
-                method: pickedMethod.name,
-                provider: providerName,
-                environmentLabel,
-              })
+          ? tx("Starts {method} sign-in for {provider} on {environmentLabel}.", {
+              method: pickedMethod.name,
+              provider: providerName,
+              environmentLabel,
+            })
           : signedIn && (auth?.methods?.length ?? 0) > 1
             ? tx(
                 "Change account starts {provider}'s default sign-in on {environmentLabel}. Pick a method to choose another.",

@@ -854,9 +854,7 @@ describe("sign-in method, action and target", () => {
     pick("oauth-personal");
     const tree = view();
     expect(button(tree, "Change account")).toBeNull();
-    expect(target(tree)).toBe(
-      "Starts Log in with Google sign-in for Gemini CLI on m3. The current sign-in stays until the new one succeeds.",
-    );
+    expect(target(tree)).toBe("Starts Log in with Google sign-in for Gemini CLI on m3.");
     click(tree, "Switch to Google");
     await flush();
     expect(state.command).toHaveBeenLastCalledWith("start", {
