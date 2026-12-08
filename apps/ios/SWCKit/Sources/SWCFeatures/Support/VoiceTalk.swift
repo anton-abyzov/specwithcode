@@ -357,7 +357,16 @@ public final class VoiceTalk {
       voice = PercyVoiceController(link: link, listener: ScriptedListener(words: Self.fixtureWords), speaker: QuietSpeaker(), audio: { _ in }, hints: hints)
     } else {
       #if os(iOS)
-      voice = PercyVoiceController(link: link, listener: AppleVoiceListener(), speaker: SystemVoiceSpeaker(), audio: { try? VoiceAudioPolicy.apply($0) }, hints: hints)
+      let speaker: any VoiceSpeaking
+      if link is LockedPercyLink {
+        speaker = SystemVoiceSpeaker()
+      } else {
+        speaker = ComputerVoiceSpeaker { [weak self, weak model] words in
+          guard let self, let model, !self.isLocked(), let rpc = self.liveRoute(model) else { return nil }
+          return try await ComputerVoiceSpeaker.audio(for: words, rpc: rpc, unlocked: { !self.isLocked() })
+        }
+      }
+      voice = PercyVoiceController(link: link, listener: AppleVoiceListener(), speaker: speaker, audio: { try? VoiceAudioPolicy.apply($0) }, hints: hints)
       #else
       voice = PercyVoiceController(link: link, listener: ScriptedListener(words: ""), speaker: QuietSpeaker(), audio: { _ in }, hints: hints)
       #endif
