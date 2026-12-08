@@ -281,7 +281,8 @@ function renderChartSvg(
     const minV = Math.min(0, series.min);
     const maxV = Math.max(minV + 1, series.max);
     const stepX = count > 1 ? plotW / (count - 1) : 0;
-    const yOf = (value: number): number => padTop + plotH - ((value - minV) / (maxV - minV)) * plotH;
+    const yOf = (value: number): number =>
+      padTop + plotH - ((value - minV) / (maxV - minV)) * plotH;
     const coords = series.points.map((point, idx) => ({
       x: count === 1 ? width / 2 : padX + idx * stepX,
       y: yOf(point.value),
@@ -366,8 +367,7 @@ export function exportSheetToStandaloneHtml(
   const evaluation = options.evaluation ?? evaluateSheet(document);
   const theme = options.theme;
 
-  const surface =
-    safeCssColor(theme?.surface) ?? (mode === "dark" ? "#0f172a" : "#ffffff");
+  const surface = safeCssColor(theme?.surface) ?? (mode === "dark" ? "#0f172a" : "#ffffff");
   const card = mode === "dark" ? "#1e293b" : "#f8fafc";
   const text = safeCssColor(theme?.text) ?? (mode === "dark" ? "#f1f5f9" : "#0f172a");
   const muted = safeCssColor(theme?.muted) ?? (mode === "dark" ? "#94a3b8" : "#475569");

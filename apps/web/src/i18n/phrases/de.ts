@@ -1,4 +1,5 @@
 import type { PhraseCatalog } from "../phrases";
+import { sharedModelSetupDe } from "./sharedModelSetup/de";
 import { settingsAreasDe } from "./settingsAreas/de";
 import { syncDe } from "./sync/de";
 import { handoffDe } from "./handoff/de";
@@ -24,6 +25,7 @@ import { connectAdminFiltersDe } from "./connectAdminFilters/de";
 
 /** German Settings titles and labels, informal "du", as in the message catalog. */
 export const de: PhraseCatalog = {
+  ...sharedModelSetupDe,
   ...settingsAreasDe,
   ...syncDe,
   ...skillInstallScopeDe,

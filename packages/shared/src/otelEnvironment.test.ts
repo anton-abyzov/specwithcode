@@ -42,14 +42,24 @@ describe("OtelEnvironment", () => {
       warnings: [specIgnored("yes")],
     },
     // STUDIO_OTEL_SDK_DISABLED takes Config.Boolean's values, case-insensitively.
-    { name: "specweave-studio 1", env: { STUDIO_OTEL_SDK_DISABLED: "1" }, disabled: true, warnings: [STUDIO_OFF] },
+    {
+      name: "specweave-studio 1",
+      env: { STUDIO_OTEL_SDK_DISABLED: "1" },
+      disabled: true,
+      warnings: [STUDIO_OFF],
+    },
     {
       name: "specweave-studio TRUE",
       env: { STUDIO_OTEL_SDK_DISABLED: "TRUE" },
       disabled: true,
       warnings: [STUDIO_OFF],
     },
-    { name: "specweave-studio n", env: { STUDIO_OTEL_SDK_DISABLED: "n" }, disabled: false, warnings: [] },
+    {
+      name: "specweave-studio n",
+      env: { STUDIO_OTEL_SDK_DISABLED: "n" },
+      disabled: false,
+      warnings: [],
+    },
     {
       name: "specweave-studio false overrides spec true",
       env: { STUDIO_OTEL_SDK_DISABLED: "false", OTEL_SDK_DISABLED: "true" },
@@ -299,8 +309,14 @@ describe("OtelEnvironment", () => {
       {
         name: "headers are comma-separated pairs with percent-encoded values",
         env: { ...ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS: "api-key=a%20b,tenant=specweave-studio" },
-        traces: { protocol: "http/protobuf", headers: { "api-key": "a b", tenant: "specweave-studio" } },
-        logs: { protocol: "http/protobuf", headers: { "api-key": "a b", tenant: "specweave-studio" } },
+        traces: {
+          protocol: "http/protobuf",
+          headers: { "api-key": "a b", tenant: "specweave-studio" },
+        },
+        logs: {
+          protocol: "http/protobuf",
+          headers: { "api-key": "a b", tenant: "specweave-studio" },
+        },
         warnings: [],
       },
       {
@@ -475,8 +491,12 @@ describe("OtelEnvironment", () => {
         undefined,
       );
       assert.strictEqual(
-        OtelEnvironment.resolveSignalEndpoint(otel, "traces", studio, "http://settings:4318/v1/traces")
-          ?.url,
+        OtelEnvironment.resolveSignalEndpoint(
+          otel,
+          "traces",
+          studio,
+          "http://settings:4318/v1/traces",
+        )?.url,
         "http://settings:4318/v1/traces",
       );
     }),

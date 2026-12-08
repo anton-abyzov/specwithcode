@@ -130,7 +130,7 @@ describe("numbers as a spreadsheet holds them", () => {
     expect(numberText(3 * 1.1)).toBe("3.3");
     expect(one('="Total: "&A1*1.1', { A1: 3 })).toBe("Total: 3.3");
     expect(one("=LEN(0.1*3)")).toBe(3);
-    expect(one("=CONCAT(1/4, \"-\", 1000000)")).toBe("0.25-1000000");
+    expect(one('=CONCAT(1/4, "-", 1000000)')).toBe("0.25-1000000");
   });
 });
 

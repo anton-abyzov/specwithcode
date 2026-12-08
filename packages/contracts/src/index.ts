@@ -31,6 +31,7 @@ export * from "./modelSelection.ts";
 export * from "./taskRouting.ts";
 export * from "./adversarialReview.ts";
 export * from "./advisor.ts";
+export * from "./sharedModelSetup.ts";
 export * from "./modelTracks.ts";
 export * from "./chatAttachment.ts";
 export * from "./checkpointDiff.ts";

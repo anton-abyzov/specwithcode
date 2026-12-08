@@ -372,6 +372,10 @@
       "types": "./src/providerUsageLinks.ts",
       "import": "./src/providerUsageLinks.ts"
     },
+    "./sharedModelSetup": {
+      "types": "./src/sharedModelSetup.ts",
+      "import": "./src/sharedModelSetup.ts"
+    },
     "./modelReplace": {
       "types": "./src/modelReplace.ts",
       "import": "./src/modelReplace.ts"

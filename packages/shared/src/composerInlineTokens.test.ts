@@ -178,9 +178,9 @@ describe("collectComposerInlineTokens", () => {
     expect(
       collectComposerInlineTokens("see [checkout.png](studio-context://v1/image/ctx_abc) ok"),
     ).toEqual([]);
-    expect(collectComposerInlineTokens("see ![ctx_abc](studio-context://v1/image/ctx_abc) ok")).toEqual(
-      [],
-    );
+    expect(
+      collectComposerInlineTokens("see ![ctx_abc](studio-context://v1/image/ctx_abc) ok"),
+    ).toEqual([]);
   });
 
   it("stays fast on unterminated bracket runs", () => {

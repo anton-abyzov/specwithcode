@@ -198,8 +198,15 @@ describe("collectUnreportedLimitAccounts for the Subscriptions board", () => {
       [EnvironmentId.make("desk"), machine("Desk", [provider({ auth: { status: "unknown" } })])],
     ]);
     const [account] = collectUnreportedLimitAccounts(presentations, []);
-    expect(Object.keys(account ?? {}).toSorted()).toEqual(
-      ["driver", "email", "environmentLabel", "key", "message", "offline", "plan", "reason"],
-    );
+    expect(Object.keys(account ?? {}).toSorted()).toEqual([
+      "driver",
+      "email",
+      "environmentLabel",
+      "key",
+      "message",
+      "offline",
+      "plan",
+      "reason",
+    ]);
   });
 });

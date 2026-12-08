@@ -115,7 +115,9 @@ describe("sheet exporters and organization metadata", () => {
     });
     if (!checked.ok) throw new Error(checked.error);
     const html = exportSheetToStandaloneHtml(checked.document);
-    const rects = [...html.matchAll(/<rect class="svg-bar[^"]*"[^>]*y="([^"]+)"[^>]*height="([^"]+)"/g)];
+    const rects = [
+      ...html.matchAll(/<rect class="svg-bar[^"]*"[^>]*y="([^"]+)"[^>]*height="([^"]+)"/g),
+    ];
     expect(rects).toHaveLength(3);
     const [, flatRect, lossRect] = rects;
     expect(Number(lossRect![2])).toBeGreaterThan(Number(flatRect![2]) * 5);
@@ -128,7 +130,16 @@ describe("sheet exporters and organization metadata", () => {
         tabs: [
           {
             name: "Data",
-            cells: { A1: "North", B1: 40, A2: "South", B2: 0, A3: "East", B3: 25, A4: "West", B4: 35 },
+            cells: {
+              A1: "North",
+              B1: 40,
+              A2: "South",
+              B2: 0,
+              A3: "East",
+              B3: 25,
+              A4: "West",
+              B4: 35,
+            },
             charts: (["bar", "column", "line", "donut"] as const).map((type) => ({
               id: type,
               type,
@@ -151,7 +162,9 @@ describe("sheet exporters and organization metadata", () => {
     expect(moving).toMatch(/<path class="svg-line animated" pathLength="1"/);
     expect(moving).toMatch(/<circle class="svg-sweep animated"/);
     expect(moving).toContain("@keyframes draw");
-    expect(moving).toMatch(/prefers-reduced-motion: reduce\) \{\s*\.animated \{ animation: none !important; \}/);
+    expect(moving).toMatch(
+      /prefers-reduced-motion: reduce\) \{\s*\.animated \{ animation: none !important; \}/,
+    );
     // Marks start one after another.
     expect(moving).toContain('style="--d:0ms"');
     expect(moving).toContain('style="--d:34ms"');
@@ -172,17 +185,30 @@ describe("sheet exporters and organization metadata", () => {
       tabs: [
         {
           name: "Data",
-          cells: { A1: "Bikes", B1: 50, A2: "Parts", B2: 0, A3: "Service", B3: 30, A4: "Rentals", B4: 20 },
+          cells: {
+            A1: "Bikes",
+            B1: 50,
+            A2: "Parts",
+            B2: 0,
+            A3: "Service",
+            B3: 30,
+            A4: "Rentals",
+            B4: 20,
+          },
           charts: [{ id: "mix", type: "donut", title: "Mix", labels: "A1:A4", values: "B1:B4" }],
         },
       ],
     });
     if (!checked.ok) throw new Error(checked.error);
     const html = exportSheetToStandaloneHtml(checked.document);
-    const ring = [...html.matchAll(/<circle cx="80" cy="80" r="58" fill="none" stroke="([^"]+)"/g)].map(
-      (match) => match[1],
-    );
-    const legend = [...html.matchAll(/<span class="swatch" style="background:([^"]+)"><\/span>\s*<span class="legend-label">([^<]+)</g)];
+    const ring = [
+      ...html.matchAll(/<circle cx="80" cy="80" r="58" fill="none" stroke="([^"]+)"/g),
+    ].map((match) => match[1]);
+    const legend = [
+      ...html.matchAll(
+        /<span class="swatch" style="background:([^"]+)"><\/span>\s*<span class="legend-label">([^<]+)</g,
+      ),
+    ];
     expect(ring).toHaveLength(3);
     expect(legend.map((match) => match[2])).toEqual(["Bikes", "Service", "Rentals"]);
     expect(legend.map((match) => match[1])).toEqual(ring);
@@ -257,7 +283,9 @@ describe("sheet exporters and organization metadata", () => {
     });
     if (!checked.ok) throw new Error(checked.error);
     const html = exportSheetToStandaloneHtml(checked.document, { mode: "light" });
-    const dashes = [...html.matchAll(/stroke-dasharray="([\d.]+) /g)].map((match) => Number(match[1]));
+    const dashes = [...html.matchAll(/stroke-dasharray="([\d.]+) /g)].map((match) =>
+      Number(match[1]),
+    );
     expect(dashes.length).toBeGreaterThanOrEqual(3);
     expect(dashes.every((dash) => dash >= 0.75)).toBe(true);
   });

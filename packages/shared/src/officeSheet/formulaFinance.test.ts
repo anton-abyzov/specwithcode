@@ -127,7 +127,10 @@ describe("cash flow functions", () => {
 
   it("NPV discounts the first value by one period", () => {
     near(number("=NPV(0.1, -10000, 3000, 4200, 6800)"), 1188.443412335223);
-    near(number("=NPV(0.1, A1:A4)", { A1: -10000, A2: 3000, A3: 4200, A4: 6800 }), 1188.443412335223);
+    near(
+      number("=NPV(0.1, A1:A4)", { A1: -10000, A2: 3000, A3: 4200, A4: 6800 }),
+      1188.443412335223,
+    );
     expect(number("=NPV(0, 100, 200)")).toBe(300);
   });
 
@@ -262,7 +265,14 @@ describe("financial function errors and limits", () => {
   });
 
   it("answers #NUM! when dates and values do not line up", () => {
-    const cells = { A1: -100, A2: 60, A3: 60, B1: "2025-01-01", B2: "2025-06-01", B3: "2026-01-01" };
+    const cells = {
+      A1: -100,
+      A2: 60,
+      A3: 60,
+      B1: "2025-01-01",
+      B2: "2025-06-01",
+      B3: "2026-01-01",
+    };
     expect(errorOf("=XNPV(0.1, A1:A3, B1:B2)", cells)).toBe("#NUM!");
     expect(errorOf("=XNPV(0.1, A1:A3, B1:B3)", { ...cells, B3: "2024-12-31" })).toBe("#NUM!");
     expect(errorOf("=XNPV(0.1, A1:A3, B1:B3)", { ...cells, B2: "soon" })).toBe("#VALUE!");
@@ -302,7 +312,7 @@ describe("financial function errors and limits", () => {
   });
 
   it("IFERROR catches a solver that finds nothing", () => {
-    expect(number('=IFERROR(IRR(A1:A2), -1)', { A1: 1, A2: 2 })).toBe(-1);
+    expect(number("=IFERROR(IRR(A1:A2), -1)", { A1: 1, A2: 2 })).toBe(-1);
   });
 
   it("follows the cells it reads, so a change upstream recomputes", () => {
@@ -312,7 +322,8 @@ describe("financial function errors and limits", () => {
   });
 
   it("is in the closed function list, so an imported workbook recomputes", () => {
-    for (const name of FINANCIAL_FUNCTIONS) expect(isFormulaSupported(`=${name}(A1:A9)`)).toBe(true);
+    for (const name of FINANCIAL_FUNCTIONS)
+      expect(isFormulaSupported(`=${name}(A1:A9)`)).toBe(true);
     expect(isFormulaSupported("=YIELD(A1:A9)")).toBe(false);
   });
 
@@ -360,9 +371,7 @@ describe("financial function errors and limits", () => {
     const at = evaluated(cells);
     expect(at.evaluation.limitReached).toBe(true);
     const answers = Array.from({ length: 130 }, (_, index) => at(`B${index + 1}`));
-    expect(
-      answers.some((value) => isSheetError(value) && value.error === "#LIMIT!"),
-    ).toBe(true);
+    expect(answers.some((value) => isSheetError(value) && value.error === "#LIMIT!")).toBe(true);
     expect(answers.every((value) => typeof value === "number" || isSheetError(value))).toBe(true);
   });
 });

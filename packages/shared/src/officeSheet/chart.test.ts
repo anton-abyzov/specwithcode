@@ -243,9 +243,9 @@ it("supports interactive chart filtering, group-by aggregation, sorting, topN, a
   // Explicit empty filterValues override clears a saved filterValues instead of reapplying it.
   const { topN: _omitTopN, ...chartWithoutTopN } = chart;
   const savedFilterChart = { ...chartWithoutTopN, filterValues: ["EU"] };
-  expect(
-    chartSeries(doc, evaluation, 0, savedFilterChart).points.map((p) => p.label),
-  ).toEqual(["Beta"]);
+  expect(chartSeries(doc, evaluation, 0, savedFilterChart).points.map((p) => p.label)).toEqual([
+    "Beta",
+  ]);
   expect(
     chartSeries(doc, evaluation, 0, savedFilterChart, { filterValues: [] }).points.map(
       (p) => p.label,
@@ -281,7 +281,12 @@ it("applies sort and topN over more than 200 source cells before capping rendere
   });
   if (!checked.ok) throw new Error(checked.error);
   const evaluation = evaluateSheet(checked.document);
-  const series = chartSeries(checked.document, evaluation, 0, checked.document.tabs[0]!.charts![0]!);
+  const series = chartSeries(
+    checked.document,
+    evaluation,
+    0,
+    checked.document.tabs[0]!.charts![0]!,
+  );
   expect(series.points).toHaveLength(1);
   expect(series.points[0]!.label).toBe("Item 205");
   expect(series.points[0]!.value).toBe(205);

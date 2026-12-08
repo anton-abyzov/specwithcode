@@ -159,16 +159,21 @@ export function fromXlsxFormulaText(text: string): string {
   return `=${mapFormulaFunctionNames(body, (name) => name.replace(/^_xlfn\./i, ""))}`;
 }
 
-
 interface StyleTable {
-  readonly xfIndex: (format: SheetNumberFormat | undefined, style: SheetCellStyle | undefined) => number;
+  readonly xfIndex: (
+    format: SheetNumberFormat | undefined,
+    style: SheetCellStyle | undefined,
+  ) => number;
   readonly xml: () => string;
 }
 
 function styleTable(): StyleTable {
   const numFmts = new Map<string, number>();
   const fonts = ['<font><sz val="11"/><name val="Calibri"/><family val="2"/></font>'];
-  const fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'];
+  const fills = [
+    '<fill><patternFill patternType="none"/></fill>',
+    '<fill><patternFill patternType="gray125"/></fill>',
+  ];
   const borders = ["<border><left/><right/><top/><bottom/><diagonal/></border>"];
   const xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'];
   const xfKeys = new Map<string, number>([["", 0]]);
@@ -192,7 +197,9 @@ function styleTable(): StyleTable {
         numFmts.set(code, numFmtId);
       }
       const bold = style?.bold === true || style?.heading === true;
-      const fontKey = [bold, style?.italic, style?.underline, style?.heading, style?.tone].map(String).join("|");
+      const fontKey = [bold, style?.italic, style?.underline, style?.heading, style?.tone]
+        .map(String)
+        .join("|");
       const fontId =
         !bold && !style?.italic && !style?.underline && !style?.tone
           ? 0
@@ -202,7 +209,11 @@ function styleTable(): StyleTable {
               fontKey,
               `<font>${bold ? "<b/>" : ""}${style?.italic ? "<i/>" : ""}${style?.underline ? "<u/>" : ""}<sz val="${style?.heading ? 14 : 11}"/>${style?.tone ? `<color rgb="${XLSX_TONE_FONTS[style.tone]}"/>` : ""}<name val="Calibri"/><family val="2"/></font>`,
             );
-      const fillColor = style?.fillTone ? XLSX_TONE_FILLS[style.fillTone] : style?.fill ? XLSX_TONE_FILLS.band : null;
+      const fillColor = style?.fillTone
+        ? XLSX_TONE_FILLS[style.fillTone]
+        : style?.fill
+          ? XLSX_TONE_FILLS.band
+          : null;
       const fillId =
         fillColor === null
           ? 0
@@ -215,7 +226,9 @@ function styleTable(): StyleTable {
       const side = (name: string, on: boolean | undefined, weight = "thin") =>
         on ? `<${name} style="${weight}"><color indexed="64"/></${name}>` : `<${name}/>`;
       const top = style?.topBorder ? "medium" : style?.borderTop ? "thin" : null;
-      const borderKey = [style?.borderLeft, style?.borderRight, top, style?.borderBottom].map(String).join("|");
+      const borderKey = [style?.borderLeft, style?.borderRight, top, style?.borderBottom]
+        .map(String)
+        .join("|");
       const borderId =
         !style?.borderLeft && !style?.borderRight && top === null && !style?.borderBottom
           ? 0
@@ -259,8 +272,10 @@ function cellXml(
     const formula = renameFormulaTabs(input, tabNames);
     const f = `<f>${xmlEscape(xlsxFormulaText(formula))}</f>`;
     if (value === null) return `<c r="${ref}"${s}>${f}</c>`;
-    if (isSheetError(value)) return `<c r="${ref}"${s} t="e">${f}<v>${xmlEscape(value.error)}</v></c>`;
-    if (typeof value === "boolean") return `<c r="${ref}"${s} t="b">${f}<v>${value ? 1 : 0}</v></c>`;
+    if (isSheetError(value))
+      return `<c r="${ref}"${s} t="e">${f}<v>${xmlEscape(value.error)}</v></c>`;
+    if (typeof value === "boolean")
+      return `<c r="${ref}"${s} t="b">${f}<v>${value ? 1 : 0}</v></c>`;
     if (typeof value === "number") return `<c r="${ref}"${s}>${f}<v>${value}</v></c>`;
     return `<c r="${ref}"${s} t="str">${f}<v>${xmlEscape(value)}</v></c>`;
   }
@@ -322,7 +337,14 @@ function sheetXml(
           const xf = styles.xfIndex(formatOf(address), styleOf(address));
           const input = tab.cells[name];
           if (input === undefined) return xf > 0 ? `<c r="${ref}" s="${xf}"/>` : "";
-          return cellXml(ref, input, evaluation.valueAt(tabIndex, address), xf, sharedString, tabNames);
+          return cellXml(
+            ref,
+            input,
+            evaluation.valueAt(tabIndex, address),
+            xf,
+            sharedString,
+            tabNames,
+          );
         })
         .join("");
       return `<row r="${row + 1}">${body}</row>`;
@@ -378,7 +400,10 @@ export function buildXlsxParts(
     );
   });
   const sheetEntries = names
-    .map((name, index) => `<sheet name="${xmlEscape(name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`)
+    .map(
+      (name, index) =>
+        `<sheet name="${xmlEscape(name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`,
+    )
     .join("");
   parts["xl/workbook.xml"] = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="${MAIN_NS}" xmlns:r="${REL_NS}"><workbookPr/><bookViews><workbookView/></bookViews><sheets>${sheetEntries}</sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`;
@@ -394,7 +419,10 @@ export function buildXlsxParts(
   parts["xl/styles.xml"] = styles.xml();
   parts["xl/sharedStrings.xml"] = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <sst xmlns="${MAIN_NS}" count="${stringCount}" uniqueCount="${strings.length}">${strings
-    .map((text) => `<si><t${/^\s|\s$|\n/.test(text) ? ' xml:space="preserve"' : ""}>${xmlEscape(text)}</t></si>`)
+    .map(
+      (text) =>
+        `<si><t${/^\s|\s$|\n/.test(text) ? ' xml:space="preserve"' : ""}>${xmlEscape(text)}</t></si>`,
+    )
     .join("")}</sst>`;
   parts["docProps/core.xml"] = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${xmlEscape(document.title)}</dc:title></cp:coreProperties>`;

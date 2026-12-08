@@ -214,7 +214,8 @@ const ISO_TIMESTAMP =
  * thread's name stays text.
  */
 const THREAD_ID_TOKEN = /^[^\s[\]()<>`*/]{6,}$/;
-const THREAD_ID_SHAPE = /^(?:thread|handoff):.|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const THREAD_ID_SHAPE =
+  /^(?:thread|handoff):.|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 /**
  * An ISO date or timestamp as a person reads it, `November 24, 2026` or

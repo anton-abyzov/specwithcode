@@ -198,6 +198,7 @@ import * as FleetTargets from "./fleet/FleetTargets.ts";
 import * as MachineDefaultName from "./fleet/MachineDefaultName.ts";
 import * as ClaudeOwnerSync from "./fleet/ClaudeOwnerSync.ts";
 import * as MachineNicknameSync from "./fleet/MachineNicknameSync.ts";
+import * as SharedModelSetupSync from "./fleet/SharedModelSetupSync.ts";
 import * as WindowVouchHttp from "./fleet/windowVouchHttp.ts";
 import * as GitHubCredentialRoute from "./sourceControl/gitHubCredentialRoute.ts";
 import * as GitHubSpawnEnvironmentSync from "./sourceControl/gitHubSpawnEnvironmentSync.ts";
@@ -777,6 +778,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   WorkGrantRevokeSweeper.layer,
   // Keeps machine nicknames the same on every paired machine.
   MachineNicknameSync.layer.pipe(Layer.provide(FleetTargets.layer)),
+  // Keeps the shared model setup the same on every paired machine (1711).
+  SharedModelSetupSync.layer.pipe(Layer.provide(FleetTargets.layer)),
   // Tells paired machines which Claude account each session owner id is (1572).
   ClaudeOwnerSync.layer.pipe(
     Layer.provide(FleetTargets.layer),
@@ -1244,6 +1247,7 @@ const layerMakeRoutes = Layer.mergeAll(
     AwaySleepRoute.routesLayer,
     CoordinatorSuspendRoute.layer,
     MachineNicknameSync.routeLayer,
+    SharedModelSetupSync.routeLayer,
     ClaudeOwnerSync.routeLayer.pipe(Layer.provide(ClaudeOwnerSync.storeLayer)),
     WindowVouchHttp.routeLayer,
     GitHubCredentialRoute.routeLayer,

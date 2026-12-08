@@ -68,6 +68,12 @@ import {
   ProviderModelTiers,
 } from "./adversarialReview.ts";
 import { AdvisorSettings, AdvisorSettingsPatch } from "./advisor.ts";
+import {
+  DEFAULT_SHARED_MODEL_SETUP,
+  MachineSetupSnapshot,
+  SharedModelSetup,
+  SharedModelSetupPatch,
+} from "./sharedModelSetup.ts";
 import { ProjectScript } from "./project.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
 import { TeamRulesRefusal } from "./teamRules.ts";
@@ -717,6 +723,9 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   pendingModelReplacements: Schema.Array(PendingModelReplacement).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  machineSetupSnapshots: Schema.Array(MachineSetupSnapshot).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   diffFilesCollapsed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -2309,6 +2318,13 @@ export const ServerSettings = Schema.Struct({
    * `@specweave-studio/shared/advisor`). Off by default.
    */
   advisor: AdvisorSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /**
+   * The model setup shared with every paired machine (1711; see
+   * `@specweave-studio/shared/sharedModelSetup`). Off until a person turns it on.
+   */
+  sharedModelSetup: SharedModelSetup.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_SHARED_MODEL_SETUP)),
+  ),
   /** What a project learned from its user about which model suits which work. */
   learnedModelPreferences: LearnedModelPreferences.pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
@@ -2784,6 +2800,8 @@ export const ServerSettingsPatch = Schema.Struct({
   adversarialReview: Schema.optionalKey(AdversarialReviewSettingsPatch),
   /** Changes only the fields it names. */
   advisor: Schema.optionalKey(AdvisorSettingsPatch),
+  // Merged per section by stamp (see `applySharedModelSetupPatch`).
+  sharedModelSetup: Schema.optionalKey(SharedModelSetupPatch),
   /** Replaces the whole list. */
   learnedModelPreferences: Schema.optionalKey(LearnedModelPreferences),
   backgroundActivity: Schema.optionalKey(
@@ -2952,6 +2970,7 @@ const setsProjectScripts = (patch: ServerSettingsPatch): boolean =>
 
 export const ClientSettingsPatch = Schema.Struct({
   pendingModelReplacements: Schema.optionalKey(Schema.Array(PendingModelReplacement)),
+  machineSetupSnapshots: Schema.optionalKey(Schema.Array(MachineSetupSnapshot)),
   notificationMode: Schema.optionalKey(NotificationMode),
   inAppNotificationsEnabled: Schema.optionalKey(Schema.Boolean),
   inputNeededAlertsEnabled: Schema.optionalKey(Schema.Boolean),

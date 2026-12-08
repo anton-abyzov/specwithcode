@@ -193,10 +193,7 @@ describe("a built-in track saved by an effort change", () => {
   it("reviews in the built-in order with only the changed reviewer's level different", () => {
     const providers = [claude, codex, copilot, muse];
     const { saved } = saveEffort("review", providers, "Gemini 4 Neon", "xhigh");
-    expect(saved.map((entry) => entry.model)).toEqual([
-      "gemini-4-neon",
-      "gpt-6.2-sol",
-    ]);
+    expect(saved.map((entry) => entry.model)).toEqual(["gemini-4-neon", "gpt-6.2-sol"]);
     const chain = (reviewers: ReadonlyArray<ModelSelection>) =>
       reviewerChain({ providers, reviewers, tier: "regular", trackOnly: true });
     const builtIn = chain([]);
