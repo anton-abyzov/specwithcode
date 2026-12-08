@@ -367,13 +367,13 @@ export function needsCheckSummary(count: number, tx: TranslatePhrase = englishPh
   return count === 1 ? tx("1 needs a check") : tx("{count} need a check", { count });
 }
 
-/** The Allowed list starts open while a device needs a check, or when it is short anyway. */
-export const ALLOWED_OPEN_UP_TO = 3;
+/**
+ * The Allowed list starts collapsed behind its one-line summary (owner, December 8, 2026),
+ * and opens on its own only while a device in it needs a check.
+ */
 export const allowedStartsOpen = (
   snapshot: Pick<ConnectDevicesSnapshot, "devices" | "needsReview">,
-) =>
-  snapshot.devices.length <= ALLOWED_OPEN_UP_TO ||
-  snapshot.devices.some((device) => needsCheck(device, snapshot));
+) => snapshot.devices.some((device) => needsCheck(device, snapshot));
 
 /** "Nov 17, 2026" in the window's language, for one-line rows (1710). */
 export function shortDate(iso: string, locale?: string) {

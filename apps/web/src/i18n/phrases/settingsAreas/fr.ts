@@ -11,9 +11,6 @@ export const settingsAreasFr: PhraseCatalog = {
   "Power and background work": "Alimentation et travail en arrière-plan",
   Tools: "Outils",
   Composer: "Zone de saisie",
-  "Photo approval": "Approbation des photos",
-  "Whether photos you send Persi need your approval will be set here.":
-    "C’est ici que vous choisirez si les photos envoyées à Persi demandent votre approbation.",
   "Live voice with OpenAI": "Voix en direct avec OpenAI",
   "Built-in speech is the default. It has no voice charge and needs no API key. Your agent account handles Persi’s answers.":
     "La voix intégrée est activée par défaut. Elle est sans frais de voix et ne nécessite aucune clé API. Les réponses de Persi passent par votre compte d’agent.",

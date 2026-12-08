@@ -11,9 +11,6 @@ export const settingsAreasZh: PhraseCatalog = {
   "Power and background work": "电源与后台工作",
   Tools: "工具",
   Composer: "输入框",
-  "Photo approval": "照片审批",
-  "Whether photos you send Persi need your approval will be set here.":
-    "之后在这里设置：你发给 Persi 的照片是否需要你批准。",
   "Live voice with OpenAI": "通过 OpenAI 实时语音对话",
   "Built-in speech is the default. It has no voice charge and needs no API key. Your agent account handles Persi’s answers.":
     "默认使用内置语音功能，无需 API 密钥，也没有单独的语音费用。Persi 使用你的智能体账号回答问题。",

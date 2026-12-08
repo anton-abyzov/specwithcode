@@ -55,14 +55,6 @@ export function PercySettingsPanel() {
           {canHostVoiceCall() ? <DictationShortcutLink /> : null}
           <LiveVoiceKeySetting />
         </SettingsSection>
-
-        <SettingsSection id="percy-photos" title="Photos">
-          {/* Room for the photo-approval setting (decision_percy_front_door). */}
-          <SettingsRow
-            title="Photo approval"
-            description="Whether photos you send Persi need your approval will be set here."
-          />
-        </SettingsSection>
       </SettingsPageContainer>
     </SettingsCompactDescriptions>
   );

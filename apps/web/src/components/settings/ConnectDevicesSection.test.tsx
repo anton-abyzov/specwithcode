@@ -157,7 +157,7 @@ describe("the waiting device", () => {
   it("never puts something that looks like a real code in the empty code box", () => {
     // The pop-up and the list share one code form.
     const html = renderToStaticMarkup(
-      <ConnectDevicesList snapshot={snapshot()} actions={actions} />,
+      <ConnectDevicesList snapshot={snapshot()} actions={actions} allowedOpenAtStart />,
     );
     const placeholder = /placeholder="([^"]*)"/.exec(html)?.[1];
     expect(placeholder).toBe("6 characters");
@@ -179,7 +179,7 @@ describe("Devices that can use this machine", () => {
     expect(renderToStaticMarkup(<WaitingBadge count={2} />)).toContain("2 devices waiting");
     expect(renderToStaticMarkup(<WaitingBadge count={0} />)).toBe("");
     const html = renderToStaticMarkup(
-      <ConnectDevicesList snapshot={snapshot()} actions={actions} />,
+      <ConnectDevicesList snapshot={snapshot()} actions={actions} allowedOpenAtStart />,
     );
     expect(html).toContain("Anton&#x27;s iPhone is waiting to use m4.");
     expect(html).toContain('data-device-code-form="list"');
@@ -202,7 +202,7 @@ describe("Devices that can use this machine", () => {
       })),
     });
     const html = renderToStaticMarkup(
-      <ConnectDevicesList snapshot={twoPhones} actions={actions} />,
+      <ConnectDevicesList snapshot={twoPhones} actions={actions} allowedOpenAtStart />,
     );
     // Any code box used to approve any device, so there is one for the group.
     expect(html.match(/data-device-code-form=/g)).toHaveLength(1);
@@ -220,7 +220,11 @@ describe("Devices that can use this machine", () => {
 
   it("lists approved devices with who approved them and a Remove button", () => {
     const html = renderToStaticMarkup(
-      <ConnectDevicesList snapshot={snapshot({ pending: [] })} actions={actions} />,
+      <ConnectDevicesList
+        snapshot={snapshot({ pending: [] })}
+        actions={actions}
+        allowedOpenAtStart
+      />,
     );
     expect(html).toContain("Anton&#x27;s MacBook");
     // One line per row, with short dates; the tooltip says it in full (1710).
@@ -248,7 +252,9 @@ describe("Devices that can use this machine", () => {
         },
       ],
     });
-    const html = renderToStaticMarkup(<ConnectDevicesList snapshot={kept} actions={actions} />);
+    const html = renderToStaticMarkup(
+      <ConnectDevicesList snapshot={kept} actions={actions} allowedOpenAtStart />,
+    );
     expect(html).not.toContain("SpecWithCode Connect connect");
     expect(html).toContain("A Mac");
     expect(html).toContain("macOS · 1.0.338 · First seen Nov 16, 2026");
@@ -264,7 +270,11 @@ describe("Devices that can use this machine", () => {
     expect(html).toContain("Kept by the update. Check this list.");
     expect(html).toContain("The list is right");
     const confirmed = renderToStaticMarkup(
-      <ConnectDevicesList snapshot={{ ...kept, needsReview: false }} actions={actions} />,
+      <ConnectDevicesList
+        snapshot={{ ...kept, needsReview: false }}
+        actions={actions}
+        allowedOpenAtStart
+      />,
     );
     expect(confirmed).not.toContain("The list is right");
     expect(confirmed).toContain("Kept by the update");
@@ -351,12 +361,19 @@ describe("Compact allowed list (1710)", () => {
     );
   });
 
-  it("starts open while devices need a check or the list is short, closed otherwise", () => {
+  it("renders a short Allowed list collapsed behind its summary", () => {
+    const short = { ...ten, needsReview: false, devices: ten.devices.slice(0, 2) };
+    const html = renderToStaticMarkup(<ConnectDevicesList snapshot={short} actions={actions} />);
+    expect(html).toContain("data-connect-devices-allowed");
+    expect(html).not.toContain('id="connect-devices-allowed-list"');
+  });
+
+  it("starts collapsed, even when short, and opens only while devices need a check", () => {
     expect(allowedStartsOpen(ten)).toBe(true);
     expect(allowedStartsOpen({ ...ten, needsReview: false })).toBe(false);
     expect(
       allowedStartsOpen({ ...ten, needsReview: false, devices: ten.devices.slice(0, 3) }),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("shows the summary and count to check, one row per device, and the notice on one line", () => {
