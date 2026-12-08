@@ -9,10 +9,12 @@ import * as NodeOs from "node:os";
 import type * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import { signedOutMessage } from "./AcpSignedOutRecord.ts";
 import {
+  GEMINI_FRESH_SHARED_WARNING,
   GEMINI_INSTANCE_CREDENTIAL_VARIABLES,
   GEMINI_SHARED_LOGIN_WARNING,
   geminiCliDirectory,
   geminiLoginIsShared,
+  isGeminiGoogleMethod,
   type GeminiAuthScope,
 } from "./GeminiCredentialReset.ts";
 
@@ -183,8 +185,14 @@ export function withSignedOutRecord(
 export function withAcpSignInCapabilities(
   provider: ServerProvider,
   gemini: GeminiAuthScope | undefined,
+  /** The saved sign-in method, which Change account runs again. */
+  methodId?: string,
 ): ServerProvider {
-  if (gemini)
+  if (gemini) {
+    // Only a fresh Log in with Google moves the shared login; Vertex AI and the
+    // gateway answer Change account with what to do instead.
+    const method = methodId?.trim() || provider.auth.type?.trim();
+    const movesSharedLogin = gemini.shared && (!method || isGeminiGoogleMethod(method));
     return {
       ...provider,
       auth: {
@@ -192,8 +200,10 @@ export function withAcpSignInCapabilities(
         signOut: "app",
         freshSignIn: true,
         ...(gemini.shared ? { sharedCredentialWarning: GEMINI_SHARED_LOGIN_WARNING } : {}),
+        ...(movesSharedLogin ? { freshSignInWarning: GEMINI_FRESH_SHARED_WARNING } : {}),
       },
     };
+  }
   return {
     ...provider,
     auth: { ...provider.auth, signOut: provider.auth.canLogout ? "app" : "unsupported" },

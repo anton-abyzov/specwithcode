@@ -1012,15 +1012,31 @@ describe("account details, a fresh sign-in and sign-out", () => {
     expect(children(google, "data-quota-project")).toBeNull();
   });
 
-  it("asks before a fresh sign-in that clears a shared login, then sends fresh", async () => {
+  it("asks before a fresh sign-in that moves a shared login, then sends fresh", async () => {
+    const google = {
+      type: "oauth-personal",
+      label: "Log in with Google",
+      freshSignInWarning: "Change account moves Gemini CLI's Google login.",
+    } as const;
     state.confirm.mockResolvedValue(false);
-    click(view(), "Change account");
+    click(view(google), "Change account");
     await flush();
-    expect(state.confirm).toHaveBeenCalledWith(`${warning} Continue?`);
+    expect(state.confirm).toHaveBeenCalledWith(
+      "Change account moves Gemini CLI's Google login. Continue?",
+    );
     expect(started()).toEqual([]);
     state.confirm.mockResolvedValue(true);
+    click(view(google), "Change account");
+    for (let i = 0; i < 3; i += 1) await flush();
+    expect(started()).toEqual([
+      ["start", { environmentId: "m3", input: { instanceId: "gemini-m3", fresh: true } }],
+    ]);
+  });
+
+  it("sends fresh on Vertex AI without a warning, so the server says what to do", async () => {
     click(view(), "Change account");
     for (let i = 0; i < 3; i += 1) await flush();
+    expect(state.confirm).not.toHaveBeenCalled();
     expect(started()).toEqual([
       ["start", { environmentId: "m3", input: { instanceId: "gemini-m3", fresh: true } }],
     ]);

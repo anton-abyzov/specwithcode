@@ -799,7 +799,7 @@ export function ProviderAuthenticationSection({
                 }
                 aria-busy={checkingAccount || undefined}
                 onClick={() => {
-                  const warning = fresh ? provider.auth.sharedCredentialWarning : undefined;
+                  const warning = fresh ? provider.auth.freshSignInWarning : undefined;
                   if (warning) {
                     void ensureLocalApi()
                       .dialogs.confirm(`${warning} Continue?`)

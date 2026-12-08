@@ -3,6 +3,9 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import type { ServerProvider } from "@specweave-studio/contracts";
+
+import { withAcpSignInCapabilities } from "./AcpRegistryCredentialSettings.ts";
 
 import {
   backupAndClearGeminiLogin,
@@ -88,3 +91,30 @@ it.effect("writes nothing when there is no login to move", () =>
     assert.isFalse(yield* fs.exists(backupRoot));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it("warns before Change account only when it moves the shared Google login", () => {
+  const scope = (shared: boolean) => ({
+    directory: "/home/test/.gemini",
+    shared,
+    backupRoot: "/state/credential-backups",
+    disconnect: Effect.void,
+  });
+  const provider = { auth: { status: "authenticated" } } as unknown as ServerProvider;
+  const google = withAcpSignInCapabilities(provider, scope(true), "oauth-personal").auth;
+  assert.strictEqual(google.freshSignIn, true);
+  assert.include(google.freshSignInWarning ?? "", ".gemini");
+  assert.include(google.sharedCredentialWarning ?? "", ".gemini");
+  // Vertex AI answers Change account with guidance and moves nothing.
+  const vertex = withAcpSignInCapabilities(provider, scope(true), "vertex-ai").auth;
+  assert.strictEqual(vertex.freshSignIn, true);
+  assert.strictEqual(vertex.freshSignInWarning, undefined);
+  assert.isDefined(vertex.sharedCredentialWarning);
+  // An instance with its own GEMINI_CLI_HOME shares nothing.
+  const own = withAcpSignInCapabilities(provider, scope(false), "oauth-personal").auth;
+  assert.strictEqual(own.freshSignInWarning, undefined);
+  assert.strictEqual(own.sharedCredentialWarning, undefined);
+  // Another ACP agent: sign-out only where it advertises logout, no fresh promise.
+  const other = withAcpSignInCapabilities(provider, undefined).auth;
+  assert.strictEqual(other.signOut, "unsupported");
+  assert.strictEqual(other.freshSignIn, undefined);
+});

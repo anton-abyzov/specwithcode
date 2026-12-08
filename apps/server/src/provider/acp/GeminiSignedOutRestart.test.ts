@@ -10,6 +10,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   AcpRegistrySettings,
+  ProviderSetupError,
+  type ServerProvider,
   ProviderInstanceId,
   ProviderSessionId,
   ThreadId,
@@ -37,7 +39,8 @@ import {
 import { mergeProviderInstanceEnvironment } from "../ProviderInstanceEnvironment.ts";
 import { makeAcpRegistryAuth } from "./AcpRegistryAuth.ts";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
-import { clearSignedOut, markSignedOut } from "./AcpSignedOutRecord.ts";
+import { clearSignedOut, isSignedOut, markSignedOut } from "./AcpSignedOutRecord.ts";
+import { withSignedOutRecord } from "./AcpRegistryCredentialSettings.ts";
 
 const registryUrl = "https://registry.test/registry.json";
 const decodeAdapterSettings = Schema.decodeUnknownEffect(AcpRegistryAdapterV2Driver.configSchema);
@@ -235,6 +238,65 @@ describe("Gemini CLI instance on an isolated server", () => {
       yield* clearSignedOut(record);
       const again = yield* openSession(h, yield* h.startServer);
       assert.isTrue(Exit.isSuccess(again));
+    }).pipe(Effect.provide(layerTest), Effect.scoped),
+  );
+  it.effect("a sign-out through the controller holds after a restart, in status and sessions", () =>
+    Effect.gen(function* () {
+      const h = yield* harness;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "gemini-home-" });
+      const geminiDirectory = path.join(home, ".gemini");
+      yield* fs.makeDirectory(geminiDirectory, { recursive: true });
+      yield* fs.writeFileString(path.join(geminiDirectory, "oauth_creds.json"), "{}");
+      const crypto = yield* Crypto.Crypto;
+      const record = { cacheDir: h.serverConfig.providerStatusCacheDir, instanceId };
+      let disconnected = 0;
+      const controller = yield* makeAcpRegistryAuth({
+        instanceId,
+        settings: decodeAuthSettings({ agentId: "fixture-agent", commandPath: process.execPath }),
+        cwd: process.cwd(),
+        environment: processEnvironment,
+        gemini: {
+          directory: geminiDirectory,
+          shared: true,
+          backupRoot: path.join(home, "backups"),
+          disconnect: Effect.sync(() => {
+            disconnected += 1;
+          }),
+        },
+        // The driver's own wiring: a sign-out records the instance as signed out.
+        onChanged: (authenticated) =>
+          (authenticated ? clearSignedOut(record) : markSignedOut({ ...record, at: "1" })).pipe(
+            Effect.orDie,
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.provideService(Path.Path, path),
+            Effect.provideService(Crypto.Crypto, crypto),
+          ),
+        // Gemini CLI has no ACP logout; starting it for one fails and is ignored.
+        makeRuntime: () =>
+          Effect.fail(
+            new ProviderSetupError({ instanceId, operation: "logout", detail: "no logout" }),
+          ),
+      }).pipe(Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, h.catalog));
+      yield* controller.logout(Effect.void);
+      assert.strictEqual(disconnected, 1);
+      // The shared Google login stays: clearing it was not confirmed.
+      assert.isTrue(yield* fs.exists(path.join(geminiDirectory, "oauth_creds.json")));
+      // After a restart the record is read from the data folder again.
+      assert.isTrue(yield* isSignedOut(record));
+      const stillWorking = {
+        instanceId,
+        message: undefined,
+        auth: { status: "authenticated", label: "Vertex AI" },
+      } as unknown as ServerProvider;
+      const shown = withSignedOutRecord(stillWorking, "this machine");
+      assert.strictEqual(shown.auth.status, "unauthenticated");
+      assert.strictEqual(shown.auth.label, undefined);
+      assert.include(shown.message ?? "", "Signed out on this machine");
+      const refused = yield* openSession(h, yield* h.startServer);
+      assert.isTrue(Exit.isFailure(refused));
+      assert.lengthOf(h.spawned, 0);
     }).pipe(Effect.provide(layerTest), Effect.scoped),
   );
 });

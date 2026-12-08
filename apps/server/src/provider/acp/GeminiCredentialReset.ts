@@ -53,6 +53,9 @@ export function geminiLoginIsShared(
 export const GEMINI_SHARED_LOGIN_WARNING =
   "Gemini CLI keeps its Google login in the .gemini folder of this machine's home, shared with Gemini CLI in a terminal and every other Gemini CLI provider here. Clearing it signs all of them out of Log in with Google. The app keeps a backup in its own data folder. Application-default credentials used by Vertex AI and Antigravity are not touched.";
 
+export const GEMINI_FRESH_SHARED_WARNING =
+  "Change account moves Gemini CLI's Google login out of the .gemini folder in this machine's home, into a backup in the app's data folder. Gemini CLI in a terminal and the other Gemini CLI providers here then use the account you sign in with. The old login is put back if the new sign-in does not finish.";
+
 export interface GeminiLoginBackup {
   readonly backupDirectory: string;
   readonly moved: ReadonlyArray<string>;

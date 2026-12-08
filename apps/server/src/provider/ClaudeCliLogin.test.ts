@@ -457,14 +457,14 @@ describe("what the account row may promise", () => {
     auth: { status: "authenticated" },
   } as unknown as Parameters<typeof withClaudeSignInCapabilities>[0];
 
-  it("offers sign-out and a new sign-in, warning when the folder is shared", () => {
+  it("offers sign-out, warns when the folder is shared, and promises no fresh choice", () => {
     const shared = withClaudeSignInCapabilities(provider, {
       configDir: "/home/test/.claude",
       shared: true,
       external: false,
     }).auth;
     assert.strictEqual(shared.signOut, "app");
-    assert.strictEqual(shared.freshSignIn, true);
+    assert.strictEqual(shared.freshSignIn, undefined);
     assert.include(shared.sharedCredentialWarning ?? "", "/home/test/.claude");
     const own = withClaudeSignInCapabilities(provider, {
       configDir: "/data/claude-work",

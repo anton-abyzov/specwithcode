@@ -108,8 +108,10 @@ export const ServerProviderAuth = Schema.Struct({
    * ("external"), or nobody ("unsupported"). Older servers omit it.
    */
   signOut: ForwardCompatibleOptional(ServerProviderSignOut),
-  /** Said before a sign-out or fresh sign-in that also affects other tools on the machine. */
+  /** Said before a sign-out that also affects other tools on the machine. */
   sharedCredentialWarning: Schema.optional(TrimmedNonEmptyString),
+  /** Said before Change account when the fresh sign-in moves a login other tools share. */
+  freshSignInWarning: Schema.optional(TrimmedNonEmptyString),
 });
 export type ServerProviderAuth = typeof ServerProviderAuth.Type;
 

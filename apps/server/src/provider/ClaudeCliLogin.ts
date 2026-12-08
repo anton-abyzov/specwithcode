@@ -413,10 +413,11 @@ export const makeClaudeCliAuth = Effect.fn("ClaudeCliLogin.makeAuth")(function* 
 });
 
 /**
- * What the account row may promise for a Claude instance. `claude auth login`
- * always runs a new browser sign-in, where the person can pick another
- * account, and the old sign-in stays until it succeeds. An API key or an
- * open-model route lives in the environment, which the app does not own.
+ * What the account row may promise for a Claude instance. Sign out runs
+ * `claude auth logout`. Change account runs `claude auth login` again, which
+ * may finish with the account the browser is already signed in to, so no
+ * fresh choice is promised. An API key or an open-model route lives in the
+ * environment, which the app does not own.
  */
 export function withClaudeSignInCapabilities(
   provider: ServerProvider,
@@ -428,7 +429,6 @@ export function withClaudeSignInCapabilities(
     auth: {
       ...provider.auth,
       signOut: "app",
-      freshSignIn: true,
       ...(input.shared
         ? { sharedCredentialWarning: claudeSharedLoginWarning(input.configDir) }
         : {}),

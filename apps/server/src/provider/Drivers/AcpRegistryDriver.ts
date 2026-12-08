@@ -939,6 +939,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                   )
                 : confirmed,
             geminiScope,
+            effectiveConfig.authMethodId,
           );
           return yield* Option.isNone(runtimeCoordinator)
             ? Effect.succeed(provider)
