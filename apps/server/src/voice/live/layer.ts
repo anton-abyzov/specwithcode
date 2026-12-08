@@ -17,7 +17,7 @@ import * as VoiceSpend from "./VoiceSpend.ts";
 
 export const layer = layerRpcHandlers.pipe(
   // Shares the key and the preferences with paired machines (1719).
-  Layer.provideMerge(VoiceLiveSync.layer.pipe(Layer.provide(FleetTargets.layer))),
+  Layer.provide(VoiceLiveSync.layer.pipe(Layer.provide(FleetTargets.layer))),
   Layer.provideMerge(VoiceBridge.layer),
   Layer.provide(
     Layer.mergeAll(layerSocket, VoiceSpend.layer, VoiceKeyStore.layer, LiveVoices.layer),
