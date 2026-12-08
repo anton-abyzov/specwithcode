@@ -269,7 +269,7 @@ describe("provider device consent", () => {
       input: { instanceId: "copilot-m1" },
     });
     state.auth = { ...state.auth, copilotCanSelectHost: true };
-    click(render(), "Check sign-in");
+    click(render(), "Sign in");
     await flush();
     expect(state.command).toHaveBeenLastCalledWith("start", {
       environmentId: "m1",
@@ -582,6 +582,8 @@ describe("sign-in states on a remote machine", () => {
     );
     // A failed check says so, and offers a retry.
     state.auth = idle({ phase: "failed", flowId: "flow-agy" as never, message: "No account." });
+    view();
+    runEffects();
     const failed = view();
     expect(row(failed).status).toBe("No account.");
     expect(button(failed, "Retry sign-in")).not.toBeNull();

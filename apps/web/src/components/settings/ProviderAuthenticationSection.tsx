@@ -69,9 +69,8 @@ export function signInAccountName(
   if (Object.hasOwn(SIGN_IN_ACCOUNTS, driver)) return SIGN_IN_ACCOUNTS[driver]!;
   const name = method?.name.trim() ?? "";
   return (
-    /\b(?:with|to)\s+(\p{Lu}[\p{L}\p{N}.-]*(?:\s+\p{Lu}[\p{L}\p{N}.-]*)*?)[.!]?$/u.exec(
-      name,
-    )?.[1] ?? null
+    /\b(?:with|to)\s+(\p{Lu}[\p{L}\p{N}-]*(?:\s+\p{Lu}[\p{L}\p{N}-]*)*)[.!]?$/u.exec(name)?.[1] ??
+    null
   );
 }
 
@@ -297,6 +296,17 @@ export function ProviderAuthenticationSection({
     setCheckResult(checked ?? "failed");
     setChecking(false);
   }
+
+  // The check is over once its flow settles or waits for the person.
+  useEffect(() => {
+    if (
+      accountCheck?.flowId != null &&
+      auth?.flowId === accountCheck.flowId &&
+      auth.phase !== "starting" &&
+      auth.phase !== "verifying"
+    )
+      setAccountCheck(null);
+  }, [accountCheck, auth?.flowId, auth?.phase]);
 
   // A sign-in that ended in any way may still have been saved, so read the status again.
   useEffect(() => {
