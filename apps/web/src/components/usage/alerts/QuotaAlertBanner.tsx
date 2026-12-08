@@ -860,7 +860,13 @@ function LiveQuotaAlerts({
   };
   const warnings = warn ? resetExpiryAccounts(presentations, now) : [];
   // A spent limit is shown, never notified: there is nothing to act on until it is back.
-  const pending = alerts
+  const pending: Array<{
+    readonly key: string;
+    readonly periodEnd: number;
+    readonly also?: ReadonlyArray<{ readonly key: string; readonly periodEnd: number }>;
+    readonly title: string;
+    readonly body: string;
+  }> = alerts
     .filter(
       (alert) =>
         alert.kind !== "spent" &&

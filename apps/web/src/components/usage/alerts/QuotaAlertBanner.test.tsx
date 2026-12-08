@@ -351,7 +351,7 @@ describe("the banner names the account, masked (1713)", () => {
       displayName: "Claude Enterprise",
       plan: "Claude Enterprise",
       limits: { windows: [], planLabel: "Claude Enterprise" },
-    } as typeof accounts.a;
+    } as unknown as typeof accounts.a;
     expect(alertIdentity(enterprise, alerts[0]!).text).toBe("ad••••ce@example.com");
     const copilot = {
       driver: "acpRegistry",
