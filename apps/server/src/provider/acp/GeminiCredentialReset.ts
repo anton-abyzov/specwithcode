@@ -92,14 +92,25 @@ export const backupAndClearGeminiLogin = Effect.fn("GeminiCredentialReset.backup
     yield* fs.makeDirectory(backupDirectory, { recursive: true, mode: 0o700 });
     for (const folder of [input.backupRoot, instanceRoot, backupDirectory])
       yield* fs.chmod(folder, 0o700);
-    const moved: string[] = [];
+    // Every file is copied before any is removed, so a failed copy leaves the login whole.
     for (const name of present) {
       const target = path.join(backupDirectory, name);
       yield* fs.copyFile(path.join(input.geminiDirectory, name), target);
       yield* fs.chmod(target, 0o600);
-      yield* fs.remove(path.join(input.geminiDirectory, name));
-      moved.push(name);
     }
+    const moved: string[] = [];
+    yield* Effect.forEach(present, (name) =>
+      fs
+        .remove(path.join(input.geminiDirectory, name))
+        .pipe(Effect.tap(() => Effect.sync(() => moved.push(name)))),
+    ).pipe(
+      // A removal that fails puts back what was already removed.
+      Effect.tapError(() =>
+        Effect.forEach(moved, (name) =>
+          fs.copyFile(path.join(backupDirectory, name), path.join(input.geminiDirectory, name)),
+        ).pipe(Effect.ignore),
+      ),
+    );
     return { backupDirectory, moved } satisfies GeminiLoginBackup;
   },
 );
@@ -112,9 +123,11 @@ export const restoreGeminiLogin = Effect.fn("GeminiCredentialReset.restore")(fun
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const restored: string[] = [];
+  // Any login file written since means Gemini CLI has a newer login: keep it whole.
+  for (const name of GEMINI_LOGIN_CACHE_FILES)
+    if (yield* fs.exists(path.join(input.geminiDirectory, name))) return restored;
   for (const name of input.backup.moved) {
     const target = path.join(input.geminiDirectory, name);
-    if (yield* fs.exists(target)) continue;
     yield* fs.copyFile(path.join(input.backup.backupDirectory, name), target);
     yield* fs.chmod(target, 0o600);
     restored.push(name);

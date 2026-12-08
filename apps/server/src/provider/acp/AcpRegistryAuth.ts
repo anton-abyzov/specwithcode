@@ -34,6 +34,7 @@ import {
   restoreGeminiLogin,
   type GeminiAuthScope,
 } from "./GeminiCredentialReset.ts";
+import { readGeminiAuthSource } from "./GeminiAuthSource.ts";
 import {
   providerAccountRefusal,
   providerAccountRefusalMessage,
@@ -943,6 +944,10 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
           yield* refuseByTeamRules("logout");
           // Gemini CLI advertises no ACP logout (0.72); a release that does gets it too.
           yield* foregroundLogout.pipe(Effect.ignore);
+          // Recorded first: removing the saved sign-in changes the provider's
+          // settings, which rebuilds this instance, and the new one must start
+          // signed out.
+          yield* options.onChanged(false);
           yield* geminiScope.disconnect;
           const clearLogin = !geminiScope.shared || logoutOptions.clearShared === true;
           const cleared = clearLogin
@@ -963,10 +968,14 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
                 ),
               )
             : undefined;
-          yield* options.onChanged(false);
           return geminiSignOutMessage({ shared: geminiScope.shared, cleared });
         })
     : foregroundLogout.pipe(Effect.andThen(options.onChanged(false)));
+  // Gemini CLI with no method saved here signs in again with the one it
+  // already uses (Vertex AI on a machine set up for it), never the first listed.
+  const defaultMethodId =
+    options.settings.authMethodId ||
+    (options.gemini ? (readGeminiAuthSource(options.environment).method ?? undefined) : undefined);
   return yield* ProviderAuthFlow.make({
     instanceId: options.instanceId,
     // ACP doesn't advertise its credential scope. Conservatively treat all
@@ -984,7 +993,7 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
     methods,
     // GitHub's device code lasts 15 minutes, and a company sign-in can need most of it.
     ...(isCopilotAgent ? { timeoutMs: COPILOT_SIGN_IN_TIMEOUT_MS } : {}),
-    ...(options.settings.authMethodId ? { defaultMethodId: options.settings.authMethodId } : {}),
+    ...(defaultMethodId ? { defaultMethodId } : {}),
     authenticate,
     logout: signOut,
     ...(copilotExistingSignIns ? { copilotExistingSignIns } : {}),

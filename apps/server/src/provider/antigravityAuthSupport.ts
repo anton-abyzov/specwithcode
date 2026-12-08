@@ -217,7 +217,7 @@ export const resolveAntigravityInstanceDirectories = Effect.fn(
  * Moves the instance's GEMINI_HOME, which holds its Google sign-in, to
  * `<backupRoot>/<instance>/<at>/antigravity-profile` (owner-only), and leaves
  * an empty profile, so the next start asks for a Google sign-in. Returns the
- * effect that puts it back while the new profile is still empty.
+ * effect that puts it back unless a new sign-in token was written.
  */
 export const backupAntigravityProfile = Effect.fn("backupAntigravityProfile")(function* (input: {
   readonly profile: string;
@@ -236,9 +236,11 @@ export const backupAntigravityProfile = Effect.fn("backupAntigravityProfile")(fu
     yield* fileSystem.chmod(directory, 0o700);
   yield* fileSystem.rename(input.profile, target);
   yield* fileSystem.makeDirectory(input.profile, { recursive: true, mode: 0o700 });
+  // Starting the agent writes settings and skill links into the new profile
+  // before any sign-in, so only a new token counts as a sign-in to keep.
   return Effect.gen(function* () {
-    const written = yield* fileSystem.readDirectory(input.profile);
-    if (written.length > 0) return;
+    if (yield* fileSystem.exists(path.join(input.profile, "antigravity-acp", "acp_token.json")))
+      return;
     yield* fileSystem.remove(input.profile, { recursive: true });
     yield* fileSystem.rename(target, input.profile);
   }).pipe(Effect.ignore);

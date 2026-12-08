@@ -167,7 +167,13 @@ const makeHarness = (
       instanceId: providerInstanceId,
       settings,
       cwd: "/workspace",
-      environment: { PATH: "/tools", OVERRIDE: "base", ...extra.environment },
+      // A home with no `.gemini`, so no test reads this machine's Gemini CLI settings.
+      environment: {
+        PATH: "/tools",
+        OVERRIDE: "base",
+        ...(extra.gemini ? { HOME: "/nonexistent-test-home" } : {}),
+        ...extra.environment,
+      },
       ...(extra.canSave === undefined ? {} : { canSaveCredential: extra.canSave }),
       ...(extra.gemini === undefined ? {} : { gemini: extra.gemini }),
       findCopilotExistingSignIns: Effect.succeed(extra.existing ?? NO_COPILOT_EXISTING_SIGN_INS),

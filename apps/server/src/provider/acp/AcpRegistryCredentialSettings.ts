@@ -78,14 +78,16 @@ export interface ClearedInstanceCredential {
 
 /**
  * Sign-out for one instance: removes the named variables and the saved
- * sign-in method from its settings only. Returns what was removed so the
- * caller can back it up first-hand; a redacted secret it cannot read back is
- * reported with an empty value. Other instances and the machine are untouched.
+ * sign-in method from its settings only, after `backup` has kept them. The
+ * settings read carries each secret's value from the secret store, so the
+ * backup holds the real values. A failed backup removes nothing. Other
+ * instances and the machine are untouched.
  */
 export const clearAcpRegistryInstanceCredential = (
   serverSettings: ServerSettings.ServerSettingsService["Service"],
   instanceId: ProviderInstance["instanceId"],
   names: ReadonlyArray<string>,
+  backup: (cleared: ClearedInstanceCredential) => Effect.Effect<void, ProviderSetupError>,
 ): Effect.Effect<ClearedInstanceCredential, ProviderSetupError> => {
   const clearFailed = new ProviderSetupError({
     instanceId,
@@ -108,6 +110,15 @@ export const clearAcpRegistryInstanceCredential = (
         : undefined;
     if (removed.length === 0 && authMethodId === undefined)
       return { authMethodId: undefined, environment: [] };
+    const cleared = {
+      authMethodId,
+      environment: removed.map((variable) => ({
+        name: variable.name,
+        value: variable.value,
+        sensitive: variable.sensitive,
+      })),
+    };
+    yield* backup(cleared);
     const { authMethodId: _dropped, ...rest } = config;
     yield* serverSettings.updateProviderInstance({
       operation: "upsert",
@@ -118,16 +129,9 @@ export const clearAcpRegistryInstanceCredential = (
         config: rest,
       },
     });
-    return {
-      authMethodId,
-      environment: removed.map((variable) => ({
-        name: variable.name,
-        value: variable.valueRedacted ? "" : variable.value,
-        sensitive: variable.sensitive,
-      })),
-    };
+    return cleared;
     // Settings errors can carry the written snapshot, so the cause is dropped.
-  }).pipe(Effect.mapError(() => clearFailed));
+  }).pipe(Effect.catchTag("ServerSettingsError", () => Effect.fail(clearFailed)));
 };
 
 /**
@@ -147,22 +151,27 @@ export const makeGeminiAuthScope = (input: {
   directory: geminiCliDirectory(input.processEnvironment, NodeOs.homedir()),
   shared: geminiLoginIsShared(input.instanceEnvironment),
   backupRoot: input.join(input.stateDir, "credential-backups"),
-  disconnect: Effect.gen(function* () {
-    const cleared = yield* clearAcpRegistryInstanceCredential(
-      input.serverSettings,
-      input.instanceId,
-      GEMINI_INSTANCE_CREDENTIAL_VARIABLES,
-    );
-    if (cleared.environment.length === 0 && cleared.authMethodId === undefined) return;
-    if (Option.isNone(input.secrets)) return;
-    const at = yield* Clock.currentTimeMillis;
-    const name = `provider-credential-backup-${input.instanceId.replace(/[^\w.-]/gu, "_")}-${at}`;
-    const contents = yield* encodeBackup(cleared).pipe(Effect.orDie);
-    yield* input.secrets.value.set(name, new TextEncoder().encode(contents)).pipe(
-      Effect.tapError(() => Effect.logWarning("Could not back up the removed sign-in settings.")),
-      Effect.ignore,
-    );
-  }),
+  disconnect: clearAcpRegistryInstanceCredential(
+    input.serverSettings,
+    input.instanceId,
+    GEMINI_INSTANCE_CREDENTIAL_VARIABLES,
+    (cleared) =>
+      Effect.gen(function* () {
+        const backupFailed = new ProviderSetupError({
+          instanceId: input.instanceId,
+          operation: "logout",
+          detail:
+            "The sign-in saved on this provider could not be backed up, so nothing was removed. Try again.",
+        });
+        if (Option.isNone(input.secrets)) return yield* backupFailed;
+        const at = yield* Clock.currentTimeMillis;
+        const name = `provider-credential-backup-${input.instanceId.replace(/[^\w.-]/gu, "_")}-${at}`;
+        const contents = yield* encodeBackup(cleared).pipe(Effect.orDie);
+        yield* input.secrets.value
+          .set(name, new TextEncoder().encode(contents))
+          .pipe(Effect.mapError(() => backupFailed));
+      }),
+  ).pipe(Effect.asVoid),
 });
 
 const encodeBackup = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -172,10 +181,20 @@ export function withSignedOutRecord(
   provider: ServerProvider,
   machineLabel: string,
 ): ServerProvider {
-  // The credential label would read as still signed in with it.
-  const { label: _label, ...auth } = provider.auth;
+  // Nothing about the credential stays: its label, method and account would
+  // read as still signed in, and an old refusal would offer its own actions.
+  const {
+    label: _label,
+    type: _type,
+    login: _login,
+    email: _email,
+    refusal: _refusal,
+    suspendedProject: _suspendedProject,
+    ...auth
+  } = provider.auth;
   return {
     ...provider,
+    status: provider.status === "ready" ? "warning" : provider.status,
     auth: { ...auth, status: "unauthenticated" },
     message: signedOutMessage(machineLabel),
   };

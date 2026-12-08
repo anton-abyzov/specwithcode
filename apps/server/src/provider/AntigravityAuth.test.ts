@@ -434,8 +434,9 @@ it.layer(NodeServices.layer)("AntigravityAuth", (it) => {
         "process-open",
         "initialize",
         "logout",
-        "catalog-cleared",
+        // The agent's process has exited before the sign-out is recorded.
         "process-close",
+        "catalog-cleared",
       ]);
       assert.deepEqual(harness.catalog(), []);
       yield* harness.auth.withProcess(Effect.void, Effect.void).pipe(Effect.scoped);
@@ -625,11 +626,16 @@ it.layer(NodeServices.layer)("AntigravityAuth", (it) => {
       assert.equal(result.phase, "idle");
       assert.include(harness.events, "profile-reset");
       assert.notInclude(harness.events, "logout");
+      // The profile moves only after the agent's process has exited.
+      assert.isBelow(
+        harness.events.indexOf("process-close"),
+        harness.events.indexOf("profile-reset"),
+      );
       assert.include(harness.events, "catalog-cleared");
     }),
   );
 
-  it.effect("backs the profile up owner-only and restores it only while the new one is empty", () =>
+  it.effect("backs the profile up owner-only and restores it unless a new token was written", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -643,13 +649,19 @@ it.layer(NodeServices.layer)("AntigravityAuth", (it) => {
       const saved = path.join(root, "backups", instanceId, "1", "antigravity-profile");
       assert.strictEqual(yield* fs.readFileString(path.join(saved, "token.json")), "old");
       assert.strictEqual(((yield* fs.stat(path.dirname(saved))).mode & 0o777).toString(8), "700");
+      // Starting the agent writes settings before any sign-in; that is no sign-in to keep.
+      yield* fs.makeDirectory(path.join(profile, "antigravity-acp"), { recursive: true });
+      yield* fs.writeFileString(path.join(profile, "antigravity-acp", "settings.json"), "{}");
       yield* restore;
       assert.strictEqual(yield* fs.readFileString(path.join(profile, "token.json")), "old");
-      // A sign-in that wrote a new profile is never replaced by the backup.
+      // A sign-in that wrote a new token is never replaced by the backup.
       const again = yield* backupAntigravityProfile({ ...input, at: "2" });
-      yield* fs.writeFileString(path.join(profile, "token.json"), "new");
+      const token = path.join(profile, "antigravity-acp", "acp_token.json");
+      yield* fs.makeDirectory(path.dirname(token), { recursive: true });
+      yield* fs.writeFileString(token, "new");
       yield* again;
-      assert.strictEqual(yield* fs.readFileString(path.join(profile, "token.json")), "new");
+      assert.strictEqual(yield* fs.readFileString(token), "new");
+      assert.isFalse(yield* fs.exists(path.join(profile, "token.json")));
     }).pipe(Effect.scoped),
   );
 });

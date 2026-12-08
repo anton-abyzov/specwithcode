@@ -494,18 +494,27 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
           const result = yield* restore(
             Effect.gen(function* () {
               yield* stopSessions.pipe(Effect.ensuring(stopRemaining));
-              const runtime = yield* options.makeRuntime({});
-              const initialized = yield* runtime.initialize();
-              const canLogout = initialized.agentCapabilities?.auth?.logout != null;
-              if (!canLogout && !options.resetProfile) {
+              // The agent's own logout runs in its own scope, so its process has
+              // exited before the profile folder is moved.
+              const agentLogout = Effect.scoped(
+                Effect.gen(function* () {
+                  const runtime = yield* options.makeRuntime({});
+                  const initialized = yield* runtime.initialize();
+                  const canLogout = initialized.agentCapabilities?.auth?.logout != null;
+                  if (canLogout) yield* runtime.request("logout", {});
+                  return canLogout;
+                }),
+              );
+              if (options.resetProfile) {
+                // The agent's logout may leave its token file; the profile goes to a backup.
+                yield* agentLogout.pipe(Effect.ignore);
+                yield* Effect.asVoid(options.resetProfile);
+              } else if (!(yield* agentLogout)) {
                 return yield* setupError(
                   "logout",
                   "This Antigravity version does not support sign-out. Update the provider.",
                 );
               }
-              if (canLogout) yield* runtime.request("logout", {});
-              // The agent's logout may leave its token file; the profile goes to a backup.
-              if (options.resetProfile) yield* Effect.asVoid(options.resetProfile);
               yield* options.onSignedOut;
             }).pipe(
               Effect.scoped,

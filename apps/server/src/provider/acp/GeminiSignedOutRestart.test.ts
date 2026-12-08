@@ -261,9 +261,15 @@ describe("Gemini CLI instance on an isolated server", () => {
           directory: geminiDirectory,
           shared: true,
           backupRoot: path.join(home, "backups"),
-          disconnect: Effect.sync(() => {
-            disconnected += 1;
-          }),
+          // Removing the saved sign-in rebuilds the instance, so the record is already there.
+          disconnect: isSignedOut(record).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.provideService(Path.Path, path),
+            Effect.provideService(Crypto.Crypto, crypto),
+            Effect.map((recorded) => {
+              if (recorded) disconnected += 1;
+            }),
+          ),
         },
         // The driver's own wiring: a sign-out records the instance as signed out.
         onChanged: (authenticated) =>
@@ -288,11 +294,18 @@ describe("Gemini CLI instance on an isolated server", () => {
       const stillWorking = {
         instanceId,
         message: undefined,
-        auth: { status: "authenticated", label: "Vertex AI" },
+        status: "ready",
+        auth: {
+          status: "authenticated",
+          label: "Vertex AI",
+          type: "vertex-ai",
+          refusal: "project_suspended",
+          suspendedProject: "123…012",
+        },
       } as unknown as ServerProvider;
       const shown = withSignedOutRecord(stillWorking, "this machine");
-      assert.strictEqual(shown.auth.status, "unauthenticated");
-      assert.strictEqual(shown.auth.label, undefined);
+      assert.strictEqual(shown.status, "warning");
+      assert.deepEqual(shown.auth, { status: "unauthenticated" });
       assert.include(shown.message ?? "", "Signed out on this machine");
       const refused = yield* openSession(h, yield* h.startServer);
       assert.isTrue(Exit.isFailure(refused));
