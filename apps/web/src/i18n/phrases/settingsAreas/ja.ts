@@ -43,4 +43,14 @@ export const settingsAreasJa: PhraseCatalog = {
   "Six areas": "6 つのエリア",
   "{percy}, {machines}, {models}, {agents}, {projects} and {app} each list their pages beside them, and each page says This project, This machine or This device.":
     "{percy}、{machines}、{models}、{agents}、{projects}、{app} はそれぞれ横にページを並べ、各ページには「このプロジェクト」「このマシン」「このデバイス」と表示されます。",
+  "{name} is now number {position}": "{name} が {position} 番目になりました",
+  "Move to top": "先頭へ移動",
+  "Move {name}": "{name} を移動",
+  "Reorder {name}, position {position}. Option and an arrow key moves it.":
+    "{name} を並べ替え、{position} 番目。Option と矢印キーで移動します。",
+  "Show the {count} other sources for {name}": "{name} の他の {count} 件のソースを表示",
+  "Only the first source is kept for a model; the others follow the Sources order below.":
+    "モデルごとに保存されるのは最初のソースだけです。他は下のソースの順序に従います。",
+  "Built-in order. Drag, or use ⌥↑ and ⌥↓, to make it yours.":
+    "既定の順序です。ドラッグするか ⌥↑ と ⌥↓ で並べ替えられます。",
 };

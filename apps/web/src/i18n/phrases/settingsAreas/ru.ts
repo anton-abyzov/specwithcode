@@ -43,4 +43,14 @@ export const settingsAreasRu: PhraseCatalog = {
   "Six areas": "Шесть разделов",
   "{percy}, {machines}, {models}, {agents}, {projects} and {app} each list their pages beside them, and each page says This project, This machine or This device.":
     "У разделов {percy}, {machines}, {models}, {agents}, {projects} и {app} страницы перечислены рядом, и на каждой странице указано: Этот проект, Эта машина или Это устройство.",
+  "{name} is now number {position}": "{name} теперь номер {position}",
+  "Move to top": "Переместить в начало",
+  "Move {name}": "Переместить {name}",
+  "Reorder {name}, position {position}. Option and an arrow key moves it.":
+    "Изменить порядок {name}, позиция {position}. Option и стрелка перемещают его.",
+  "Show the {count} other sources for {name}": "Показать другие источники для {name} ({count})",
+  "Only the first source is kept for a model; the others follow the Sources order below.":
+    "Для модели сохраняется только первый источник; остальные идут в порядке раздела «Источники» ниже.",
+  "Built-in order. Drag, or use ⌥↑ and ⌥↓, to make it yours.":
+    "Порядок по умолчанию. Перетащите или используйте ⌥↑ и ⌥↓, чтобы изменить его.",
 };

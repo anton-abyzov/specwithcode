@@ -43,4 +43,14 @@ export const settingsAreasKo: PhraseCatalog = {
   "Six areas": "여섯 영역",
   "{percy}, {machines}, {models}, {agents}, {projects} and {app} each list their pages beside them, and each page says This project, This machine or This device.":
     "{percy}, {machines}, {models}, {agents}, {projects}, {app}은 옆에 페이지를 나열하며, 각 페이지에 이 프로젝트, 이 기기 또는 이 장치라고 표시됩니다.",
+  "{name} is now number {position}": "{name}이(가) 이제 {position}번입니다",
+  "Move to top": "맨 위로 이동",
+  "Move {name}": "{name} 이동",
+  "Reorder {name}, position {position}. Option and an arrow key moves it.":
+    "{name} 순서 변경, {position}번. Option과 화살표 키로 이동합니다.",
+  "Show the {count} other sources for {name}": "{name}의 다른 소스 {count}개 보기",
+  "Only the first source is kept for a model; the others follow the Sources order below.":
+    "모델마다 첫 번째 소스만 저장됩니다. 나머지는 아래 소스 순서를 따릅니다.",
+  "Built-in order. Drag, or use ⌥↑ and ⌥↓, to make it yours.":
+    "기본 순서입니다. 드래그하거나 ⌥↑, ⌥↓로 바꿀 수 있습니다.",
 };

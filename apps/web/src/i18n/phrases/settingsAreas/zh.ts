@@ -43,4 +43,14 @@ export const settingsAreasZh: PhraseCatalog = {
   "Six areas": "六个区域",
   "{percy}, {machines}, {models}, {agents}, {projects} and {app} each list their pages beside them, and each page says This project, This machine or This device.":
     "{percy}、{machines}、{models}、{agents}、{projects} 和 {app} 都在旁边列出各自的页面，每个页面会注明此项目、此机器或此设备。",
+  "{name} is now number {position}": "{name} 现在是第 {position} 位",
+  "Move to top": "移到顶部",
+  "Move {name}": "移动 {name}",
+  "Reorder {name}, position {position}. Option and an arrow key moves it.":
+    "重新排序 {name}，第 {position} 位。按 Option 和方向键移动。",
+  "Show the {count} other sources for {name}": "显示 {name} 的其他 {count} 个来源",
+  "Only the first source is kept for a model; the others follow the Sources order below.":
+    "每个模型只保存第一个来源；其余来源按下方“来源”的顺序。",
+  "Built-in order. Drag, or use ⌥↑ and ⌥↓, to make it yours.":
+    "默认顺序。拖动，或使用 ⌥↑ 和 ⌥↓ 自定义。",
 };

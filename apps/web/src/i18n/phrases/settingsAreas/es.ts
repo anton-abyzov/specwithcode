@@ -43,4 +43,14 @@ export const settingsAreasEs: PhraseCatalog = {
   "Six areas": "Seis áreas",
   "{percy}, {machines}, {models}, {agents}, {projects} and {app} each list their pages beside them, and each page says This project, This machine or This device.":
     "{percy}, {machines}, {models}, {agents}, {projects} y {app} muestran sus páginas al lado, y cada página dice Este proyecto, Esta máquina o Este dispositivo.",
+  "{name} is now number {position}": "{name} ahora es el número {position}",
+  "Move to top": "Mover al principio",
+  "Move {name}": "Mover {name}",
+  "Reorder {name}, position {position}. Option and an arrow key moves it.":
+    "Reordenar {name}, posición {position}. Opción y una flecha lo mueven.",
+  "Show the {count} other sources for {name}": "Mostrar las otras {count} fuentes de {name}",
+  "Only the first source is kept for a model; the others follow the Sources order below.":
+    "Solo se guarda la primera fuente de un modelo; las demás siguen el orden de Fuentes de abajo.",
+  "Built-in order. Drag, or use ⌥↑ and ⌥↓, to make it yours.":
+    "Orden predeterminado. Arrastra o usa ⌥↑ y ⌥↓ para hacerlo tuyo.",
 };

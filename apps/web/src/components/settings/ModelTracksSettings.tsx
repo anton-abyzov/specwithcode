@@ -1,23 +1,6 @@
 import { TrackCodexSpeed } from "./TrackCodexSpeed";
 import { projectThreadModel } from "@specweave-studio/shared/projectSettings";
 import {
-  DndContext,
-  type DragEndEvent,
-  KeyboardSensor,
-  PointerSensor,
-  closestCenter,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
-import { restrictToParentElement, restrictToVerticalAxis } from "@dnd-kit/modifiers";
-import {
-  SortableContext,
-  sortableKeyboardCoordinates,
-  useSortable,
-  verticalListSortingStrategy,
-} from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
-import {
   MAX_LANE_MODELS,
   MODEL_TRACK_LABELS,
   type ModelLanes,
@@ -68,7 +51,7 @@ import {
 } from "@specweave-studio/shared/modelTracks";
 import { modelFamily } from "@specweave-studio/shared/modelVendor";
 import type { UsageUnknownReason } from "@specweave-studio/shared/providerFallback";
-import { Code2Icon, GripVerticalIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, Code2Icon, XIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { useMixedSwitch } from "./useMixedSwitch";
@@ -94,6 +77,7 @@ import { Switch } from "../ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { clock } from "./FallbackOrderList";
 import { useSettingsScope } from "./SettingsScopeContext";
+import { announceOrderMove, SortableOrderList, SortableOrderRow } from "./SortableOrderList";
 import {
   PolicyTooltip,
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
@@ -414,78 +398,6 @@ function orList(names: ReadonlyArray<string>, tx: Tx): string {
   return `${names.slice(0, -1).join(", ")} ${tx("or")} ${names[names.length - 1]}`;
 }
 
-/** A grip, a position and the row's content; the grip also reorders by keyboard. */
-function SortableRow(props: {
-  readonly id: string;
-  readonly position: number;
-  readonly label: string;
-  readonly locked?: boolean;
-  readonly children: ReactNode;
-}) {
-  const tx = useTx();
-  const sortable = useSortable({ id: props.id, disabled: props.locked === true });
-  return (
-    <li
-      ref={sortable.setNodeRef}
-      style={{
-        transform: CSS.Translate.toString(sortable.transform),
-        transition: sortable.transition,
-      }}
-      className={cn(
-        "flex items-center gap-2 border-b border-border/70 px-3 py-2 last:border-b-0",
-        sortable.isDragging && "relative z-10 rounded-md bg-background shadow-md",
-      )}
-    >
-      <button
-        type="button"
-        ref={sortable.setActivatorNodeRef}
-        {...sortable.attributes}
-        {...sortable.listeners}
-        disabled={props.locked === true}
-        aria-label={`${tx("Reorder")} ${props.label}, ${tx("position")} ${props.position}`}
-        className="flex size-6 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing disabled:cursor-default disabled:opacity-40"
-      >
-        <GripVerticalIcon className="size-3.5" />
-      </button>
-      <span className="w-4 shrink-0 text-xs text-muted-foreground tabular-nums">
-        {props.position}
-      </span>
-      {props.children}
-    </li>
-  );
-}
-
-function SortableList(props: {
-  readonly label: string;
-  readonly ids: ReadonlyArray<string>;
-  readonly onMove: (from: number, to: number) => void;
-  readonly children: ReactNode;
-}) {
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  );
-  const onDragEnd = (event: DragEndEvent) => {
-    const from = props.ids.indexOf(String(event.active.id));
-    const to = event.over === null ? -1 : props.ids.indexOf(String(event.over.id));
-    if (from !== -1 && to !== -1 && from !== to) props.onMove(from, to);
-  };
-  return (
-    <DndContext
-      sensors={sensors}
-      collisionDetection={closestCenter}
-      modifiers={[restrictToVerticalAxis, restrictToParentElement]}
-      onDragEnd={onDragEnd}
-    >
-      <SortableContext items={[...props.ids]} strategy={verticalListSortingStrategy}>
-        <ol aria-label={props.label} className="flex flex-col">
-          {props.children}
-        </ol>
-      </SortableContext>
-    </DndContext>
-  );
-}
-
 function Card(props: {
   readonly id: string;
   readonly title: string;
@@ -520,6 +432,155 @@ const Note = (props: { readonly tone?: "warning"; readonly children: ReactNode }
     {props.children}
   </p>
 );
+
+const DOT: Record<"success" | "warning" | "outline", string> = {
+  success: "bg-success",
+  warning: "bg-warning",
+  outline: "bg-muted-foreground/50",
+};
+
+/**
+ * Where a model runs, kept to one line (1709): the first source with its
+ * status, then the rest as small icons with a status dot. Expanded, the chain
+ * is a list that reorders like the tracks, where moving a source to the top
+ * runs the model there first.
+ */
+function TrackRouteChain(props: {
+  readonly row: TrackRow;
+  readonly track: ModelTrack;
+  readonly expanded: boolean;
+  readonly onToggle: () => void;
+  readonly onReorder: (from: number, to: number) => void;
+  readonly sourceName: (provider: ServerProvider) => string;
+  readonly note: string | null;
+}) {
+  const tx = useTx();
+  const { row } = props;
+  if (row.sources.length === 0) {
+    return (
+      <p className="mt-0.5 text-xs text-muted-foreground">
+        <Badge variant="outline" size="sm">
+          {tx("Not installed")}
+        </Badge>{" "}
+        {tx("No source on this machine lists it.")}
+      </p>
+    );
+  }
+  const chip = (source: TrackSource) =>
+    source.used && source.usage !== null && source.status.state === "ready"
+      ? { label: tx("Usage unknown"), variant: "outline" as const }
+      : statusChip(source.status, tx);
+  const [first, ...rest] = row.sources;
+  const firstChip = chip(first!);
+  const hold = holdNote(first!, props.track, tx);
+  const chainLabel = row.sources
+    .map((source) => `${props.sourceName(source.provider)} ${chip(source).label}`)
+    .join(` ${tx("then")} `);
+  return (
+    <div className="mt-0.5 min-w-0">
+      <div
+        className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
+        aria-label={`${tx("Sources for")} ${row.name}: ${chainLabel}`}
+      >
+        <SourceIcon provider={first!.provider} name={props.sourceName(first!.provider)} />
+        <span className="truncate text-foreground">{props.sourceName(first!.provider)}</span>
+        <Badge variant={firstChip.variant} size="sm">
+          {firstChip.label}
+        </Badge>
+        {hold !== null ? (
+          <Badge variant="warning" size="sm">
+            {hold}
+          </Badge>
+        ) : null}
+        {rest.length > 0 ? (
+          <button
+            type="button"
+            onClick={props.onToggle}
+            aria-expanded={props.expanded}
+            aria-label={tx("Show the {count} other sources for {name}", {
+              count: rest.length,
+              name: row.name,
+            })}
+            className="flex shrink-0 items-center gap-1 rounded px-1 py-0.5 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring outline-none"
+            data-route-chain-toggle=""
+          >
+            {rest.map((source) => {
+              const name = props.sourceName(source.provider);
+              return (
+                <Tooltip key={source.provider.instanceId}>
+                  <TooltipTrigger render={<span className="relative flex" />}>
+                    <span aria-hidden>→</span>
+                    <SourceIcon provider={source.provider} name={name} />
+                    <span
+                      className={cn(
+                        "absolute -end-0.5 -bottom-0.5 size-1.5 rounded-full ring-1 ring-background",
+                        DOT[chip(source).variant],
+                      )}
+                    />
+                  </TooltipTrigger>
+                  <TooltipPopup side="top">{`${name}: ${chip(source).label}`}</TooltipPopup>
+                </Tooltip>
+              );
+            })}
+            <ChevronDownIcon
+              className={cn("size-3 transition-transform", props.expanded && "rotate-180")}
+            />
+          </button>
+        ) : null}
+      </div>
+      {props.expanded ? (
+        <div className="mt-1.5 rounded-md border border-border/70 bg-muted/30">
+          <SortableOrderList
+            compact
+            label={`${tx("Sources for")} ${row.name}`}
+            ids={row.sources.map((source) => source.provider.instanceId)}
+            labels={
+              new Map(
+                row.sources.map(
+                  (source) =>
+                    [
+                      source.provider.instanceId as string,
+                      props.sourceName(source.provider),
+                    ] as const,
+                ),
+              )
+            }
+            onMove={props.onReorder}
+          >
+            {row.sources.map((source, at) => {
+              const status = chip(source);
+              const sourceHold = holdNote(source, props.track, tx);
+              return (
+                <SortableOrderRow
+                  key={source.provider.instanceId}
+                  id={source.provider.instanceId}
+                  position={at + 1}
+                  locked={row.selection === null}
+                >
+                  <SourceIcon provider={source.provider} name={props.sourceName(source.provider)} />
+                  <span className="min-w-0 flex-1 truncate text-xs text-foreground">
+                    {props.sourceName(source.provider)}
+                  </span>
+                  <Badge variant={status.variant} size="sm">
+                    {status.label}
+                  </Badge>
+                  {sourceHold !== null ? (
+                    <Badge variant="warning" size="sm">
+                      {sourceHold}
+                    </Badge>
+                  ) : null}
+                </SortableOrderRow>
+              );
+            })}
+          </SortableOrderList>
+          {props.note !== null ? (
+            <p className="px-3 py-1.5 text-xs text-muted-foreground">{props.note}</p>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 function TrackCard(props: {
   readonly track: ModelTrack;
@@ -580,8 +641,38 @@ function TrackCard(props: {
     const result = moveTrackEntry({ track, entries: current, providers, from, to });
     if ("refused" in result) return setRefusal(result.refused);
     setRefusal(null);
+    const before = current;
     props.onSave(result.entries);
+    announceOrderMove({
+      name: movable[from]?.name ?? "",
+      position: to + 1,
+      undo: () => props.onSave(before),
+      tx,
+    });
   };
+  // Which source a model runs on first: the entry names it; the others follow
+  // the Sources order, so only a new first source is saved.
+  const runFirstOn = (row: TrackRow, index: number, source: TrackSource) => {
+    if (row.selection === null) return;
+    const was = providers.find((entry) => entry.instanceId === row.selection?.instanceId);
+    const { options, ...rest } = row.selection;
+    const selection: ModelSelection = {
+      ...rest,
+      instanceId: source.provider.instanceId,
+      model: source.slug,
+      ...(options !== undefined && was?.driver === source.provider.driver ? { options } : {}),
+    } as ModelSelection;
+    const before = row.selection;
+    saveRow(row, index, selection);
+    announceOrderMove({
+      name: props.sourceName(source.provider),
+      position: 1,
+      undo: () => saveRow(row, index, before),
+      tx,
+    });
+  };
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [chainNote, setChainNote] = useState<string | null>(null);
   const unlisted = rows.filter((row) => row.selection === null);
   // One row's options changed (its effort, its Ultracode). A built-in track
   // saves every built-in entry as it is, with only this row different.
@@ -599,13 +690,17 @@ function TrackCard(props: {
       hint={tx(TRACK_HINTS[track])}
       control={props.control}
     >
-      <SortableList label={`${title} ${tx("order")}`} ids={movable.map(key)} onMove={move}>
+      <SortableOrderList
+        label={`${title} ${tx("order")}`}
+        ids={movable.map(key)}
+        labels={new Map(rows.map((row) => [key(row), row.name] as const))}
+        onMove={move}
+      >
         {rows.map((row, index) => (
-          <SortableRow
+          <SortableOrderRow
             key={key(row)}
             id={key(row)}
             position={index + 1}
-            label={row.name}
             locked={row.selection === null}
           >
             <div className="min-w-0 flex-1">
@@ -647,53 +742,33 @@ function TrackCard(props: {
                   </Badge>
                 ) : null}
               </div>
-              <ul
-                aria-label={`${tx("Sources for")} ${row.name}`}
-                className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"
-              >
-                {row.sources.length === 0 ? (
-                  <li>
-                    <Badge variant="outline" size="sm">
-                      {tx("Not installed")}
-                    </Badge>{" "}
-                    {tx("No source on this machine lists it.")}
-                  </li>
-                ) : (
-                  row.sources.map((source, at) => {
-                    const chip = statusChip(source.status, tx);
-                    const hold = holdNote(source, track, tx);
-                    return (
-                      <li
-                        key={source.provider.instanceId}
-                        className="flex min-w-0 flex-wrap items-center gap-1"
-                      >
-                        {at > 0 && source.used ? <span aria-hidden>{tx("then")}</span> : null}
-                        <SourceIcon
-                          provider={source.provider}
-                          name={props.sourceName(source.provider)}
-                        />
-                        <span className="text-foreground">{props.sourceName(source.provider)}</span>
-                        {source.used ? (
-                          source.usage !== null && source.status.state === "ready" ? (
-                            <Badge variant="info" size="sm">
-                              {tx("Usage unknown")}
-                            </Badge>
-                          ) : (
-                            <Badge variant={chip.variant} size="sm">
-                              {chip.label}
-                            </Badge>
-                          )
-                        ) : null}
-                        {hold !== null ? (
-                          <Badge variant="warning" size="sm">
-                            {hold}
-                          </Badge>
-                        ) : null}
-                      </li>
+              <TrackRouteChain
+                row={row}
+                track={track}
+                expanded={expanded === key(row)}
+                onToggle={() => {
+                  setChainNote(null);
+                  setExpanded((open) => (open === key(row) ? null : key(row)));
+                }}
+                sourceName={props.sourceName}
+                note={expanded === key(row) ? chainNote : null}
+                onReorder={(from, to) => {
+                  const arranged = [...row.sources];
+                  const [moved] = arranged.splice(from, 1);
+                  if (moved) arranged.splice(to, 0, moved);
+                  const first = arranged[0];
+                  if (!first || first === row.sources[0]) {
+                    setChainNote(
+                      tx(
+                        "Only the first source is kept for a model; the others follow the Sources order below.",
+                      ),
                     );
-                  })
-                )}
-              </ul>
+                    return;
+                  }
+                  setChainNote(null);
+                  runFirstOn(row, index, first);
+                }}
+              />
               <UsageUnknownNote
                 sources={row.sources}
                 nowMs={props.nowMs}
@@ -740,9 +815,9 @@ function TrackCard(props: {
                 <XIcon className="size-3" />
               </Button>
             ) : null}
-          </SortableRow>
+          </SortableOrderRow>
         ))}
-      </SortableList>
+      </SortableOrderList>
       <div className="flex flex-wrap items-center gap-2 border-t border-border/70 px-3 py-2">
         {props.picker(add, props.mixed || current.length >= MAX_LANE_MODELS)}
         {saved.length > 0 ? (
@@ -751,7 +826,7 @@ function TrackCard(props: {
           </Button>
         ) : (
           <span className="text-xs text-muted-foreground">
-            {tx("Built-in order. Drag to make it yours.")}
+            {tx("Built-in order. Drag, or use ⌥↑ and ⌥↓, to make it yours.")}
           </span>
         )}
       </div>
@@ -911,7 +986,15 @@ function SourcesCard(props: {
     const result = moveSource(rows, from, to, props.order);
     if ("refused" in result) return setRefusal(result.refused);
     setRefusal(null);
+    const before = props.order;
     props.onSave(result.order);
+    const moved = rows[from];
+    announceOrderMove({
+      name: moved ? props.sourceName(moved.provider) : "",
+      position: to + 1,
+      undo: () => props.onSave(before),
+      tx,
+    });
   };
   return (
     <Card
@@ -919,20 +1002,26 @@ function SourcesCard(props: {
       title={tx("Sources")}
       hint={tx("Where a model runs, first to last. A model's own harness comes first.")}
     >
-      <SortableList
+      <SortableOrderList
         label={tx("Sources order")}
         ids={rows.map((row) => row.provider.instanceId)}
+        labels={
+          new Map(
+            rows.map(
+              (row) => [row.provider.instanceId as string, props.sourceName(row.provider)] as const,
+            ),
+          )
+        }
         onMove={move}
       >
         {rows.map((row, index) => {
           const chip = statusChip(row.status, tx);
           const name = props.sourceName(row.provider);
           return (
-            <SortableRow
+            <SortableOrderRow
               key={row.provider.instanceId}
               id={row.provider.instanceId}
               position={index + 1}
-              label={name}
               locked={row.hold !== null}
             >
               <SourceIcon provider={row.provider} name={name} />
@@ -943,10 +1032,10 @@ function SourcesCard(props: {
               <Badge variant={chip.variant} size="sm">
                 {chip.label}
               </Badge>
-            </SortableRow>
+            </SortableOrderRow>
           );
         })}
-      </SortableList>
+      </SortableOrderList>
       {props.saved ? (
         <div className="border-t border-border/70 px-3 py-2">
           <Button type="button" size="xs" variant="outline" onClick={() => props.onSave([])}>
