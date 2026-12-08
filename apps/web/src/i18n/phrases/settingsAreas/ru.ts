@@ -67,4 +67,7 @@ export const settingsAreasRu: PhraseCatalog = {
   "{title} is the same on every connected machine":
     "{title} теперь одинаковая на всех подключённых машинах",
   "Not available on {machines}": "Недоступно на {machines}",
+  "Across machines": "Между компьютерами",
+  "Show details for {machine}": "Показать подробности {machine}",
+  "Hide details for {machine}": "Скрыть подробности {machine}",
 };

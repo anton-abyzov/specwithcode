@@ -67,4 +67,7 @@ export const settingsAreasJa: PhraseCatalog = {
   "{title} is the same on every connected machine":
     "{title} は接続中のすべてのマシンで同じになりました",
   "Not available on {machines}": "{machines} では使えません",
+  "Across machines": "マシン間",
+  "Show details for {machine}": "{machine} の詳細を表示",
+  "Hide details for {machine}": "{machine} の詳細を隠す",
 };

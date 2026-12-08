@@ -68,4 +68,7 @@ export const settingsAreasFr: PhraseCatalog = {
   "{title} is the same on every connected machine":
     "{title} est désormais identique sur chaque machine connectée",
   "Not available on {machines}": "Indisponible sur {machines}",
+  "Across machines": "Entre machines",
+  "Show details for {machine}": "Afficher les détails de {machine}",
+  "Hide details for {machine}": "Masquer les détails de {machine}",
 };

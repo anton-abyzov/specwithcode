@@ -67,4 +67,7 @@ export const settingsAreasKo: PhraseCatalog = {
   "{title} is the same on every connected machine":
     "이제 연결된 모든 기기에서 {title}이(가) 같습니다",
   "Not available on {machines}": "{machines}에서는 사용할 수 없음",
+  "Across machines": "머신 간",
+  "Show details for {machine}": "{machine} 세부 정보 표시",
+  "Hide details for {machine}": "{machine} 세부 정보 숨기기",
 };
