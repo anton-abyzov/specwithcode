@@ -626,9 +626,15 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             },
           )
           .pipe(Effect.mapError(unavailable));
+        // Every path a patch touched, including a move's source.
         const files = changes.turnItems.flatMap((item) =>
-          item.type === "file_change" && !isNonRepositoryWrite(item.fileName)
-            ? [item.fileName]
+          item.type === "file_change"
+            ? [
+                item.fileName,
+                ...(item.changes ?? []).flatMap((change) =>
+                  change.oldPath === undefined ? [change.path] : [change.path, change.oldPath],
+                ),
+              ].filter((file) => !isNonRepositoryWrite(file))
             : [],
         );
         const published = changes.turnItems.some(

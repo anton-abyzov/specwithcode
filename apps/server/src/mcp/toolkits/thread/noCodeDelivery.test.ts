@@ -21,6 +21,21 @@ describe("isNonRepositoryWrite", () => {
     expect(nonRepo("/repo/.specweave/increments/1720-fix/reports/review-round-1.md")).toBe(true);
     expect(nonRepo(".specweave/increments/1720-fix/reports/review.md")).toBe(true);
     expect(nonRepo("/Users/dev/.specwithcode/m5/evidence/topic/review.md")).toBe(true);
+    expect(nonRepo("/repo/.specweave/reports/threads/review-2026-12-08.md")).toBe(true);
+  });
+
+  it("anchors the evidence folder to the home folder", () => {
+    expect(nonRepo(".specwithcode/m5/evidence/a.ts")).toBe(false);
+    expect(nonRepo("/repo/tests/fixtures/.specwithcode/m5/evidence/a.ts")).toBe(false);
+    expect(nonRepo("/Users/dev/.specwithcode/m5/scratch/a.ts")).toBe(false);
+  });
+
+  it("matches Windows paths regardless of drive letter case", () => {
+    const windows = { home: "C:\\Users\\dev", tempDirs: ["C:\\Users\\dev\\AppData\\Local\\Temp"] };
+    expect(isNonRepositoryWrite("c:\\Users\\dev\\.gemini\\tmp\\abc\\plan.md", windows)).toBe(true);
+    expect(isNonRepositoryWrite("~\\.codex\\sessions\\x.jsonl", windows)).toBe(true);
+    expect(isNonRepositoryWrite("C:\\Users\\dev\\AppData\\Local\\Temp\\r.md", windows)).toBe(true);
+    expect(isNonRepositoryWrite("C:\\repo\\src\\auth.ts", windows)).toBe(false);
   });
 
   it("still counts repository files and look-alikes", () => {
@@ -48,6 +63,42 @@ describe("isRepositoryPublishCommand", () => {
     expect(isRepositoryPublishCommand("git --no-pager commit --amend")).toBe(true);
     expect(isRepositoryPublishCommand("cd x && gh pr create --fill")).toBe(true);
     expect(isRepositoryPublishCommand("gh pr merge 12 --squash")).toBe(true);
+  });
+
+  it("sees through git and gh global options, wrappers and shells", () => {
+    for (const command of [
+      'git -C "/path/with spaces/repo" commit -m "fix"',
+      'git -c "user.name=John Doe" commit -m "fix"',
+      'git -C/repo commit -m "fix"',
+      'git -cuser.name=bot commit -m "fix"',
+      'git --work-tree /repo commit -m "fix"',
+      "git --git-dir=/repo/.git push",
+      "gh -R owner/repo pr create --fill",
+      "gh --repo owner/repo pr merge 12",
+      "git.exe commit -m x",
+      "C:\\Git\\bin\\git.exe push",
+      "gh.exe pr create",
+      "git \\\n  commit -m x",
+      "GIT_AUTHOR_NAME=x git commit -m y",
+      "git cherry-pick abc123",
+      "git revert HEAD",
+      "git merge origin/main",
+      `/bin/zsh -lc 'cd repo && git commit -m "fix"'`,
+      `bash -c "gh pr create --fill"`,
+    ])
+      expect(isRepositoryPublishCommand(command), command).toBe(true);
+  });
+
+  it("ignores publish words inside quotes, searches and heredocs", () => {
+    for (const command of [
+      'git grep "git commit" apps/server/src',
+      'rg "git push" apps/server/src',
+      'git log --grep="git commit" -n 5',
+      "cat <<'EOF' > /tmp/review.md\nRun git commit and gh pr create\nEOF",
+      "echo 'gh pr merge 12' 2>&1",
+      `/bin/zsh -lc 'rg "git push" src'`,
+    ])
+      expect(isRepositoryPublishCommand(command), command).toBe(false);
   });
 
   it("ignores read-only git and gh commands", () => {

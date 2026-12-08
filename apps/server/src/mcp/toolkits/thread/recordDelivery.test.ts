@@ -37,7 +37,11 @@ const invoke = (
   target: ThreadId,
   parents: ReadonlyMap<ThreadId, ThreadId> = new Map(),
   recorded: {
-    readonly fileChanges?: ReadonlyArray<{ readonly runId: string; readonly fileName: string }>;
+    readonly fileChanges?: ReadonlyArray<{
+      readonly runId: string;
+      readonly fileName: string;
+      readonly changes?: ReadonlyArray<{ readonly path: string; readonly oldPath?: string }>;
+    }>;
     readonly commands?: ReadonlyArray<{ readonly runId: string; readonly input: string }>;
     readonly pullRequests?: ReadonlyArray<unknown>;
     readonly kind?: "code" | "no_code";
@@ -276,6 +280,25 @@ it.effect("refuses no_code when the run committed its report", () =>
     });
     expect(result).toMatchObject({ code: "invalid_request" });
     expect((result as { message: string }).message).toContain("committed, pushed");
+    expect(dispatched).toEqual([]);
+  }),
+);
+
+it.effect("refuses no_code when a patch's later file or a move's source is in the repository", () =>
+  Effect.gen(function* () {
+    const { result, dispatched } = yield* invoke(targetId, new Map(), {
+      fileChanges: [
+        {
+          runId: "run:worker:1",
+          fileName: "/repo/.specweave/increments/1720/reports/r.md",
+          changes: [
+            { path: "/repo/.specweave/increments/1720/reports/r.md" },
+            { path: "/tmp/auth.ts", oldPath: "/repo/src/auth.ts" },
+          ],
+        },
+      ],
+    });
+    expect((result as { message: string }).message).toContain("/repo/src/auth.ts");
     expect(dispatched).toEqual([]);
   }),
 );
