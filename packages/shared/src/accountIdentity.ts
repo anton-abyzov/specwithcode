@@ -42,7 +42,7 @@ export interface AccountIdentity {
 const KEY_ID_LENGTH = 4;
 
 /** The person's own part of an instance name: "Claude Work" under "Claude" is "Work". */
-function ownName(
+export function ownAccountName(
   name: string | null | undefined,
   provider: string | null | undefined,
 ): string | null {
@@ -70,7 +70,7 @@ export function machineList(machines: readonly string[], max = 3): string {
 }
 
 export function accountIdentity(input: AccountIdentityInput): AccountIdentity {
-  const name = ownName(input.name, input.provider);
+  const name = ownAccountName(input.name, input.provider);
   const email = input.email?.trim() || null;
   const masked = maskEmail(email);
   const login = input.login?.trim() || null;
@@ -89,8 +89,8 @@ export function accountIdentity(input: AccountIdentityInput): AccountIdentity {
       matchKey: email?.toLowerCase() ?? null,
     };
   }
-  // A login is a public handle (a GitHub name); an email-shaped one is masked, and a value
-  // in the email field that is not an email is never printed as it is.
+  // A login is a public handle (a GitHub name). An email-shaped login is never printed:
+  // the email field, when it holds the address, has already named the account above.
   const handle = login !== null && !login.includes("@") ? login : null;
   if (handle !== null) return { ...base, text: withName(handle), kind: "login" };
   if (fingerprint !== null && fingerprint.length >= KEY_ID_LENGTH) {

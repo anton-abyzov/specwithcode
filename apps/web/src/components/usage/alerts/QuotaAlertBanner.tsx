@@ -4,7 +4,11 @@ import {
   type ServerProvider,
   savedProviderDisplayName,
 } from "@specweave-studio/contracts";
-import { type AccountIdentity, accountIdentity } from "@specweave-studio/shared/accountIdentity";
+import {
+  type AccountIdentity,
+  accountIdentity,
+  ownAccountName,
+} from "@specweave-studio/shared/accountIdentity";
 import { tierModelFor } from "@specweave-studio/shared/modelTiers";
 import {
   isGeminiSpendProvider,
@@ -19,6 +23,7 @@ import {
   driftedQuotaAlertPeriods,
   mergeSameAccountAlerts,
   quotaAlertAccountKey,
+  quotaAlertAccountKeys,
   quotaAlertDismissals,
   quotaAlertId,
   quotaAlertSubject,
@@ -76,17 +81,27 @@ export function planLabel(provider: string, plan: string | undefined): string {
   if (named === "" || /^(subscription|account)$/i.test(named)) return provider;
   if (named.toLowerCase().startsWith(provider.toLowerCase())) return named;
   const own = new Set(provider.toLowerCase().split(/\s+/));
-  return named
-    .toLowerCase()
-    .split(/\s+/)
-    .every((word) => own.has(word))
-    ? provider
-    : `${provider} ${named}`;
+  if (
+    named
+      .toLowerCase()
+      .split(/\s+/)
+      .every((word) => own.has(word))
+  ) {
+    return provider;
+  }
+  // "Claude Agent" on "Claude Ultra" is "Claude Ultra", not "Claude Agent Claude Ultra".
+  const head = (text: string) => text.toLowerCase().split(/\s+/)[0];
+  return head(named) === head(provider) ? named : `${provider} ${named}`;
 }
 
 /** The agent an alert's account runs on: a registry account reads as its agent, never "ACP Registry" (1571). */
 function alertAgent(account: LimitAccount | undefined, alert: QuotaAlert): string {
   return providerDisplayLabel(account ?? { driver: alert.driver as LimitAccount["driver"] });
+}
+
+/** The provider an account belongs to whatever driver read it: "claude" for Claude and Claude Agent. */
+function alertFamily(account: LimitAccount | undefined, alert: QuotaAlert): string {
+  return alertAgent(account, alert).toLowerCase().split(/\s+/)[0] ?? String(alert.driver);
 }
 
 /**
@@ -109,13 +124,27 @@ export function alertIdentity(
   account: LimitAccount | undefined,
   alert: QuotaAlert,
 ): AccountIdentity {
+  const agent = alertAgent(account, alert);
+  const own = ownAccountName(
+    account?.displayName == null
+      ? null
+      : (savedProviderDisplayName(String(account.driver), account.displayName) ?? null),
+    agent,
+  );
+  // A name the plan already says ("Enterprise" on GitHub Copilot Enterprise) adds nothing.
+  const plan = new Set(alertLabel(account, alert).toLowerCase().split(/\s+/));
+  const name =
+    own !== null &&
+    own
+      .toLowerCase()
+      .split(/\s+/)
+      .every((word) => plan.has(word))
+      ? null
+      : own;
   return accountIdentity({
-    name:
-      account?.displayName == null
-        ? null
-        : (savedProviderDisplayName(String(account.driver), account.displayName) ?? null),
-    provider: alertAgent(account, alert),
+    name,
     email: account?.email ?? null,
+    login: account?.login ?? null,
     credentialFingerprint: account?.limits.credentialFingerprint ?? null,
     machines: alert.machines,
   });
@@ -135,7 +164,7 @@ export function identityTip(
 ): string | null {
   const who =
     fullEmail && identity.fullEmail !== null
-      ? identity.name !== null
+      ? identity.name !== null && !identity.name.includes("@")
         ? `${identity.name} · ${identity.fullEmail}`
         : identity.fullEmail
       : identity.text;
@@ -267,21 +296,24 @@ function AlertLine({
   readonly now: number;
 }) {
   // "9 h" and "4 days" stay on one line in a narrow sidebar.
-  const sentence = describeQuotaAlert(alert, label, now, identity).replace(
-    /(\d+) (h|min|days)\b/g,
-    "$1\u00a0$2",
-  );
+  const keepUnits = (text: string) => text.replace(/(\d+) (h|min|days)\b/g, "$1\u00a0$2");
+  const sentence = describeQuotaAlert(alert, label, now, identity);
   const tip = identity === null ? null : identityTip(identity, alert.machines, fullEmail);
-  if (identity?.text == null || tip === null) return <>{sentence}</>;
-  // An address breaks only at its "@", never inside the mask.
-  const at = identity.text.lastIndexOf("@");
+  if (identity?.text == null || tip === null) return <>{keepUnits(sentence)}</>;
   const subject = quotaAlertSubject(
     alert.kind === "expectedReset" ? { machines: [] } : alert,
     label,
     identity,
   );
   const lead = `${label} · `;
-  if (!sentence.startsWith(subject) || !subject.startsWith(lead)) return <>{sentence}</>;
+  if (!sentence.startsWith(subject) || !subject.startsWith(lead)) {
+    return <>{keepUnits(sentence)}</>;
+  }
+  // An address breaks only at its "@" or after the person's name, never inside the mask.
+  const text = identity.text;
+  const at = text.lastIndexOf("@");
+  const nameEnd = at > 0 ? text.lastIndexOf(" · ", at) : -1;
+  const localStart = nameEnd >= 0 ? nameEnd + 3 : 0;
   const account = (
     <span
       className="rounded-sm font-medium [overflow-wrap:anywhere] outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -291,12 +323,13 @@ function AlertLine({
     >
       {at > 0 ? (
         <>
-          <span className="whitespace-nowrap">{identity.text.slice(0, at)}</span>
+          {text.slice(0, localStart)}
+          <span className="whitespace-nowrap">{text.slice(localStart, at)}</span>
           <wbr />
-          {identity.text.slice(at)}
+          {text.slice(at)}
         </>
       ) : (
-        identity.text
+        text
       )}
     </span>
   );
@@ -310,7 +343,7 @@ function AlertLine({
           {account}
         </Tip>
       )}
-      {sentence.slice(lead.length + identity.text.length)}
+      {keepUnits(sentence.slice(lead.length + text.length))}
     </>
   );
 }
@@ -400,7 +433,7 @@ export function QuotaAlertBanner({
       : shown.find(
           (alert) =>
             canBoost?.(alert) === true &&
-            !boosts.some((boost) => boost.accountKey === alert.accountKey),
+            !boosts.some((boost) => quotaAlertAccountKeys(alert).includes(boost.accountKey)),
         );
   return (
     <section
@@ -707,8 +740,10 @@ function LiveQuotaAlerts({
       targets: subscriptionTargets,
     }),
     (alert) => {
+      // By provider family, not plan: the Claude driver says "Claude Ultra", the registry's
+      // Claude agent "Claude Agent", and only one of two readings may report a plan.
       const match = identityOf(alert).matchKey;
-      return match === null ? null : `${labelOf(alert)}|${match}`;
+      return match === null ? null : `${alertFamily(byKey.get(alert.accountKey), alert)}|${match}`;
     },
   );
   const alerts = warn ? visibleQuotaAlerts(allAlerts, dismissed ?? {}) : [];
@@ -747,9 +782,10 @@ function LiveQuotaAlerts({
     for (const provider of mainProviders) {
       if (!usable(provider)) continue;
       const key = quotaAlertAccountKey(provider.driver, provider.auth.email, provider.usageLimits);
-      if (key !== alert.accountKey) continue;
+      // A folded line speaks for every reading of the account: the one signed in here boosts.
+      if (key === null || !quotaAlertAccountKeys(alert).includes(key)) continue;
       const model = modelOn(provider);
-      if (model !== null) return { instanceId: provider.instanceId, model };
+      if (model !== null) return { accountKey: key, instanceId: provider.instanceId, model };
     }
     return null;
   };
@@ -834,6 +870,7 @@ function LiveQuotaAlerts({
     .map((alert) => ({
       key: alert.key,
       periodEnd: alert.periodEnd,
+      also: (alert.mergedKeys ?? []).map(({ key, periodEnd }) => ({ key, periodEnd })),
       title:
         alert.kind === "earlyReset"
           ? "A limit reset early"
@@ -905,8 +942,7 @@ function LiveQuotaAlerts({
         if (target === null) return;
         updateSettings({
           quotaBoosts: {
-            [alert.accountKey]: {
-              accountKey: alert.accountKey,
+            [target.accountKey]: {
               ...target,
               projectIds: [...projectIds],
               label: subjectOf(alert),

@@ -51,7 +51,16 @@ export function notifyQuotaAlert(input: {
   readonly title: string;
   readonly body: string;
   readonly onOpen: () => void;
+  /** Readings folded into this line (1713): one of them notified is the line notified. */
+  readonly also?: ReadonlyArray<{ readonly key: string; readonly periodEnd: number }>;
 }): void {
+  const folded = input.also ?? [];
+  if (folded.some((entry) => quotaAlertNotified(entry.key, entry.periodEnd))) {
+    if (!quotaAlertNotified(input.key, input.periodEnd)) {
+      recordQuotaAlertNotification(input.key, input.periodEnd);
+    }
+    return;
+  }
   if (quotaAlertNotified(input.key, input.periodEnd)) {
     // The same period, re-read with a later end: follow it, so small drifts cannot add up.
     // Done before the focus and permission checks, which would otherwise skip it and let
@@ -69,6 +78,7 @@ export function notifyQuotaAlert(input: {
   if (availability !== "native" && availability !== "granted") return;
   // Without storage it would notify on every pass; the banner is enough then.
   if (!recordQuotaAlertNotification(input.key, input.periodEnd)) return;
+  for (const entry of folded) recordQuotaAlertNotification(entry.key, entry.periodEnd);
   try {
     const notification = new Notification(input.title, {
       body: input.body,

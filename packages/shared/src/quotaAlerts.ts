@@ -182,7 +182,11 @@ export interface QuotaAlert {
    * Lines of the same account folded into this one (one login read through two drivers):
    * a dismissal covers them too, each for its own period.
    */
-  readonly mergedKeys?: ReadonlyArray<{ readonly key: string; readonly periodEnd: number }>;
+  readonly mergedKeys?: ReadonlyArray<{
+    readonly key: string;
+    readonly periodEnd: number;
+    readonly accountKey: string;
+  }>;
 }
 
 /**
@@ -511,13 +515,11 @@ export function driftedQuotaAlertPeriods(
 ): Record<string, number> {
   const moved: Record<string, number> = {};
   for (const alert of alerts) {
-    const end = recorded[alert.key];
-    if (
-      end !== undefined &&
-      alert.periodEnd > end &&
-      coversQuotaAlertPeriod(end, alert.periodEnd)
-    ) {
-      moved[alert.key] = alert.periodEnd;
+    for (const { key, periodEnd } of [alert, ...(alert.mergedKeys ?? [])]) {
+      const end = recorded[key];
+      if (end !== undefined && periodEnd > end && coversQuotaAlertPeriod(end, periodEnd)) {
+        moved[key] = periodEnd;
+      }
     }
   }
   return moved;
@@ -532,7 +534,14 @@ export function visibleQuotaAlerts(
   alerts: readonly QuotaAlert[],
   dismissed: Readonly<Record<string, number>>,
 ): QuotaAlert[] {
-  return alerts.filter((alert) => !coversQuotaAlertPeriod(dismissed[alert.key], alert.periodEnd));
+  // A folded line stays hidden while any of its readings is dismissed for its period.
+  return alerts.filter(
+    (alert) =>
+      !coversQuotaAlertPeriod(dismissed[alert.key], alert.periodEnd) &&
+      !(alert.mergedKeys ?? []).some((folded) =>
+        coversQuotaAlertPeriod(dismissed[folded.key], folded.periodEnd),
+      ),
+  );
 }
 
 /** A balance read over an hour ago may have changed since: say when it was read. */
@@ -561,34 +570,52 @@ export function mergeSameAccountAlerts(
   alerts: readonly QuotaAlert[],
   identityOf: (alert: QuotaAlert) => string | null,
 ): QuotaAlert[] {
-  const merged: QuotaAlert[] = [];
-  const at = new Map<string, number>();
+  const groups = new Map<string, QuotaAlert[]>();
+  const order: Array<QuotaAlert | string> = [];
   for (const alert of alerts) {
     const identity = identityOf(alert);
-    const group =
-      identity === null
-        ? null
-        : [identity, alert.kind, alert.windowTitle ?? "", alert.scoped === true].join("|");
-    const index = group === null ? undefined : at.get(group);
-    if (group === null || index === undefined) {
-      if (group !== null) at.set(group, merged.length);
-      merged.push(alert);
+    if (identity === null) {
+      order.push(alert);
       continue;
     }
-    const first = merged[index]!;
-    const [base, other] = alert.periodEnd > first.periodEnd ? [alert, first] : [first, alert];
-    merged[index] = {
-      ...base,
-      machines: [...new Set([...base.machines, ...other.machines])],
-      mergedKeys: [
-        ...(base.mergedKeys ?? []),
-        { key: other.key, periodEnd: other.periodEnd },
-        ...(other.mergedKeys ?? []),
-      ],
-    };
+    const group = [identity, alert.kind, alert.windowTitle ?? "", alert.scoped === true].join("|");
+    const members = groups.get(group);
+    if (members === undefined) {
+      groups.set(group, [alert]);
+      order.push(group);
+    } else members.push(alert);
   }
-  return merged;
+  return order.map((entry) => {
+    if (typeof entry !== "string") return entry;
+    const members = groups.get(entry)!;
+    if (members.length === 1) return members[0]!;
+    // The line keeps the same key whichever machine answers first, so a dismissal, a
+    // sent notification and a boost hold across reconnects; the later period speaks.
+    const named = members.toSorted((left, right) => left.key.localeCompare(right.key))[0]!;
+    const latest = members.reduce((best, alert) =>
+      alert.periodEnd > best.periodEnd ? alert : best,
+    );
+    return {
+      ...latest,
+      key: named.key,
+      accountKey: named.accountKey,
+      machines: [...new Set(members.flatMap((alert) => alert.machines))],
+      mergedKeys: members
+        .filter((alert) => alert !== named)
+        .map((alert) => ({
+          key: alert.key,
+          periodEnd: alert.periodEnd,
+          accountKey: alert.accountKey,
+        })),
+    };
+  });
 }
+
+/** Every account key a line speaks for, folded ones included. */
+export const quotaAlertAccountKeys = (alert: QuotaAlert): readonly string[] => [
+  alert.accountKey,
+  ...(alert.mergedKeys ?? []).map((folded) => folded.accountKey),
+];
 
 /** Every key and period a dismissal of these lines records, folded ones included. */
 export function quotaAlertDismissals(alerts: readonly QuotaAlert[]): Record<string, number> {

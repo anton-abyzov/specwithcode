@@ -291,7 +291,7 @@ describe("LiveQuotaAlerts wiring", () => {
     };
     const text = mount([copilot]);
     expect(text).toContain(
-      "GitHub Copilot · Enterprise on m4: premium requests used up, back in 25 days; included models still run",
+      "GitHub Copilot · Enterprise · example-user on m4: premium requests used up, back in 25 days; included models still run",
     );
     expect(state.notify).not.toHaveBeenCalled();
     act(() => renderer!.unmount());

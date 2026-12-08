@@ -118,6 +118,8 @@ describe("QuotaAlertBanner", () => {
     expect(planLabel("Grok Build", "Account")).toBe("Grok Build");
     expect(planLabel("Claude", "Max")).toBe("Claude Max");
     expect(planLabel("GitHub Copilot Enterprise", undefined)).toBe("GitHub Copilot Enterprise");
+    // 1713: the registry's Claude agent on a Claude plan names the plan once.
+    expect(planLabel("Claude Agent", "Claude Ultra")).toBe("Claude Ultra");
     expect(planLabel("Codex", "Pro subscription")).toBe("Codex Pro");
   });
 
@@ -340,6 +342,45 @@ describe("the banner names the account, masked (1713)", () => {
     expect(identityTip(work, ["win"], true)).toBe("Work · jane.doe@work.example, signed in on win");
     expect(identityTip(work, ["win"], false)).toBe(
       "Work · ja••••oe@work.example, signed in on win",
+    );
+  });
+
+  it("does not repeat a name the plan already says, and falls back to the login", () => {
+    const enterprise = {
+      ...accounts.a,
+      displayName: "Claude Enterprise",
+      plan: "Claude Enterprise",
+      limits: { windows: [], planLabel: "Claude Enterprise" },
+    } as typeof accounts.a;
+    expect(alertIdentity(enterprise, alerts[0]!).text).toBe("ad••••ce@example.com");
+    const copilot = {
+      driver: "acpRegistry",
+      displayName: "GitHub Copilot",
+      iconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/github-copilot-cli.svg",
+      login: "octocat",
+      environments: [],
+      limits: { windows: [] },
+    } as unknown as typeof accounts.a;
+    expect(alertIdentity(copilot, { ...alerts[0]!, driver: "acpRegistry" }).text).toBe("octocat");
+  });
+
+  it("keeps a long name breakable, only the masked part held together", () => {
+    const long = {
+      ...accounts.b,
+      displayName: "Claude Client Production Account",
+    } as typeof accounts.b;
+    const html = renderToStaticMarkup(
+      <QuotaAlertBanner
+        alerts={[alerts[1]!]}
+        labelOf={(alert) => alertLabel(long, alert)}
+        identityOf={(alert) => alertIdentity(long, alert)}
+        now={now}
+        onOpen={() => undefined}
+        onDismiss={() => undefined}
+      />,
+    );
+    expect(html).toContain(
+      'Client Production Account · <span class="whitespace-nowrap">ja••••oe</span>',
     );
   });
 

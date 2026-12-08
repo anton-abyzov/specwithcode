@@ -1,3 +1,4 @@
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import type {
   EnvironmentId,
   ServerProviderResetCredits,
@@ -75,7 +76,8 @@ export function resetExpiryAccounts(presentations: LimitPresentations, now: numb
         instanceId: provider.instanceId,
         credits: limits.resetCredits,
         checkedAt,
-        label: provider.auth.email ?? provider.displayName ?? host.entry.target.label,
+        label:
+          maskedAccountText(provider.auth.email) ?? provider.displayName ?? host.entry.target.label,
         weekly: fullResetWeekly(limits.windows, now),
       });
     }

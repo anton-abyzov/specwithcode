@@ -8,6 +8,7 @@ import {
   driftedQuotaAlertPeriods,
   describeQuotaAlert,
   mergeSameAccountAlerts,
+  quotaAlertAccountKeys,
   quotaAlertDismissals,
   type QuotaAlert,
   projectedUnusedPercent,
@@ -934,21 +935,33 @@ describe("alerts name the account (1713)", () => {
     const b = spent("acpRegistry:adalovelace@example.com", ["win"], 96 * HOUR_MS);
     const other = spent("claudeAgent:jane@work.example", ["win"], 9 * HOUR_MS);
     const identityOf = (alert: QuotaAlert) =>
-      `Claude Ultra|${alert.accountKey.split(":").slice(1).join(":")}`;
+      `claude|${alert.accountKey.split(":").slice(1).join(":")}`;
     const merged = mergeSameAccountAlerts([a, other, b], identityOf);
     expect(merged).toHaveLength(2);
+    // The key is the same whichever reading arrives first; the later period speaks.
     expect(merged[0]).toMatchObject({
       key: b.key,
+      accountKey: b.accountKey,
       periodEnd: b.periodEnd,
-      machines: ["win", "m4", "m5"],
-      mergedKeys: [{ key: a.key, periodEnd: a.periodEnd }],
+      machines: ["m4", "m5", "win"],
+      mergedKeys: [{ key: a.key, periodEnd: a.periodEnd, accountKey: a.accountKey }],
     });
+    expect(mergeSameAccountAlerts([b, other, a], identityOf)[0]!.key).toBe(b.key);
     expect(merged[1]).toBe(other);
+    expect(quotaAlertAccountKeys(merged[0]!)).toEqual([b.accountKey, a.accountKey]);
     // One dismissal covers both readings, each for its own period.
-    expect(quotaAlertDismissals(merged)).toEqual({
+    const dismissed = quotaAlertDismissals(merged);
+    expect(dismissed).toEqual({
       [b.key]: b.periodEnd,
       [a.key]: a.periodEnd,
       [other.key]: other.periodEnd,
+    });
+    // A reading dismissed while the other machine was away keeps the folded line hidden.
+    const alone = mergeSameAccountAlerts([a], identityOf);
+    expect(visibleQuotaAlerts(merged, quotaAlertDismissals(alone))).toEqual([other]);
+    // A folded reading's drift is followed too.
+    expect(driftedQuotaAlertPeriods(merged, { [a.key]: a.periodEnd - 60_000 })).toEqual({
+      [a.key]: a.periodEnd,
     });
   });
 
