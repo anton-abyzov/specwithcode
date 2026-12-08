@@ -6,6 +6,7 @@
  */
 import {
   RELAY_ADMIN_ACCOUNT_SORTS,
+  RELAY_ADMIN_FILTER_NUMBER_MAX,
   RELAY_ADMIN_PLANS,
   type RelayAdminAccountSort,
   type RelayAdminAccountsFilterParams,
@@ -57,11 +58,16 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/u;
 
 export function readRange(value: string | undefined): ViewRange | null {
   if (value === undefined) return null;
-  if (EXACT.test(value)) return { min: Number(value), max: Number(value) };
+  // The relay drops a number above its maximum, so the page does too.
+  const tooBig = (bound: number | null) => bound !== null && bound > RELAY_ADMIN_FILTER_NUMBER_MAX;
+  if (EXACT.test(value)) {
+    return tooBig(Number(value)) ? null : { min: Number(value), max: Number(value) };
+  }
   const match = RANGE.exec(value);
   if (match === null || (match[1] === undefined && match[2] === undefined)) return null;
   const min = match[1] === undefined ? null : Number(match[1]);
   const max = match[2] === undefined ? null : Number(match[2]);
+  if (tooBig(min) || tooBig(max)) return null;
   return min !== null && max !== null && min > max ? null : { min, max };
 }
 
@@ -295,5 +301,7 @@ export function viewChips(
 export function typedBound(typed: string): number | null | "invalid" {
   const value = typed.trim();
   if (value === "") return null;
-  return /^\d{1,7}$/u.test(value) ? Number(value) : "invalid";
+  return /^\d{1,7}$/u.test(value) && Number(value) <= RELAY_ADMIN_FILTER_NUMBER_MAX
+    ? Number(value)
+    : "invalid";
 }

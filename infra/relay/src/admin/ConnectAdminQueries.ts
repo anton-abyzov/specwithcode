@@ -194,15 +194,25 @@ export function decodeSortedAccountsCursor(cursor: string | undefined): Accounts
       return { sort: "first_seen", order: "desc", value: parsed[0], userId: parsed[1] };
     }
     const [sort, order, value, userId] = parsed as ReadonlyArray<unknown>;
+    // Times page by text, every other sort by number: SQLite orders any number
+    // before any text, so a value of the wrong kind would restart the list.
+    const timeSort = sort === "first_seen" || sort === "last_seen";
     if (
       parsed.length === 4 &&
       typeof sort === "string" &&
-      SORT_KEYS[sort as RelayAdminAccountSort] !== undefined &&
+      Object.hasOwn(SORT_KEYS, sort) &&
       (order === "asc" || order === "desc") &&
-      (typeof value === "string" || (typeof value === "number" && Number.isFinite(value))) &&
+      (timeSort
+        ? typeof value === "string"
+        : typeof value === "number" && Number.isFinite(value)) &&
       typeof userId === "string"
     ) {
-      return { sort: sort as RelayAdminAccountSort, order, value, userId };
+      return {
+        sort: sort as RelayAdminAccountSort,
+        order,
+        value: value as string | number,
+        userId,
+      };
     }
     return null;
   } catch {

@@ -161,6 +161,21 @@ describe("the Connect admin's account filters", () => {
         expect(
           yield* list({ sort: "phones" }, { limit: 2, cursor: first.nextCursor ?? undefined }),
         ).toEqual({ accounts: [], nextCursor: null, total: 0 });
+        // A value of the wrong kind for its sort ends the list too.
+        const crafted = (parts: ReadonlyArray<unknown>) =>
+          btoa(JSON.stringify(parts)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+        for (const [sort, order, value] of [
+          ["machines", "desc", "0"],
+          ["first_seen", "asc", 0],
+          ["constructor", "asc", 0],
+        ] as const) {
+          expect(
+            yield* list(
+              { sort, order },
+              { limit: 2, cursor: crafted([sort, order, value, "user_1"]) },
+            ),
+          ).toEqual({ accounts: [], nextCursor: null, total: 0 });
+        }
         const filtered = yield* list({ machinesMin: "1" }, { limit: 2 });
         const rest = yield* list(
           { machinesMin: "1" },

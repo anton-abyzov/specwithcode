@@ -21,7 +21,9 @@ describe("the Accounts view in the URL", () => {
     expect(readRange("-3")).toEqual({ min: null, max: 3 });
     expect(readRange("2-5")).toEqual({ min: 2, max: 5 });
     expect(readRange("2")).toEqual({ min: 2, max: 2 });
-    for (const bad of ["-", "5-2", "a-", "2.5-", "", "1-2-3"]) expect(readRange(bad)).toBeNull();
+    for (const bad of ["-", "5-2", "a-", "2.5-", "", "1-2-3", "2000000-", "-9999999"]) {
+      expect(readRange(bad)).toBeNull();
+    }
     expect(writeRange({ min: 2, max: null })).toBe("2-");
     expect(writeRange({ min: 4, max: 4 })).toBe("4");
     expect(writeRange({ min: null, max: null })).toBeUndefined();

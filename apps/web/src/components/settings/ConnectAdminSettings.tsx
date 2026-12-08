@@ -654,6 +654,8 @@ function ConnectAdminPage({
 
   const changeView = (next: AdminAccountsView) => {
     if (JSON.stringify(next) === viewKey) return;
+    // A "Load more" still on its way belongs to the old view: drop its answer.
+    listRequest.current += 1;
     closeAccount();
     setList(LOADING);
     setMore("idle");
