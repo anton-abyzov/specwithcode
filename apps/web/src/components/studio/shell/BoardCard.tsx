@@ -1,3 +1,5 @@
+import { boardWorkKind } from "@specweave-studio/shared/specweaveIncrement";
+import { BoardKindChip } from "./BoardWorkKind";
 /**
  * One board card, in at most four parts: the number and title; one status row
  * with the meter, the task count, the pull requests and the card's one action;
@@ -16,7 +18,6 @@ import {
   BOARD_CARD_REASONS,
   BOARD_EDGE_MACHINES,
   boardCardBlocked,
-  boardCardKind,
   boardCardShelf,
   boardCardMachines,
   boardCardMoveOptions,
@@ -104,7 +105,7 @@ export function BoardCard({
   const title = boardCardTitle(card);
   const number = incrementNumber(card.incrementId);
   const readyToClose = card.column === "review" && boardCardReadyToClose(card);
-  const marketingTag = Boolean(showKindBadge && boardCardKind(card) === "marketing");
+  const workKind = card.workKind ?? boardWorkKind(card);
   // The edge takes the color of every machine the card's open work runs on;
   // finished work runs nowhere.
   const machines = boardCardMachines(threads);
@@ -213,14 +214,15 @@ export function BoardCard({
             ) : null}
           </span>
         </span>
-        {readyToClose || marketingTag ? (
+        {readyToClose || showKindBadge ? (
           <span className="sws-board-card-tags">
             {readyToClose ? (
               <span className="sws-board-card-tag sws-board-card-tag-ready">Ready to close</span>
             ) : null}
-            {marketingTag ? (
-              <span className="sws-board-card-tag sws-board-card-tag-marketing">Marketing</span>
+            {card.column === "review" && !readyToClose && waits.length === 0 ? (
+              <span className="sws-board-card-tag">In review</span>
             ) : null}
+            {showKindBadge ? <BoardKindChip kind={workKind} /> : null}
           </span>
         ) : null}
       </button>

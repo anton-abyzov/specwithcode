@@ -1044,3 +1044,55 @@ button.sws-board-machine[aria-pressed="true"] {
   padding: 10px 12px;
   font-size: var(--text-sm);
 }
+
+.sws-work-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  color: light-dark(var(--chip-ink), var(--chip-night));
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.sws-work-kind[data-work-kind="feature"] {
+  --chip-ink: #53418d;
+  --chip-night: #cdb9ff;
+}
+.sws-work-kind[data-work-kind="fix"] {
+  --chip-ink: #93483d;
+  --chip-night: #ffb3a7;
+}
+.sws-work-kind[data-work-kind="release"] {
+  --chip-ink: #265888;
+  --chip-night: #a7cfff;
+}
+.sws-work-kind[data-work-kind="marketing"] {
+  --chip-ink: #166852;
+  --chip-night: #99dabe;
+}
+.sws-work-kind[data-work-kind="social-post"] {
+  --chip-ink: #8d386d;
+  --chip-night: #f4b4dc;
+}
+.sws-work-kind[data-work-kind="owner-task"] {
+  --chip-ink: #805819;
+  --chip-night: #f3cd89;
+}
+.sws-board-work-filters {
+  margin-block-start: 8px;
+  font-size: var(--text-xs);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+.sws-board-work-filters label {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+.sws-board-work-filters select {
+  color: inherit;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  padding: 0.25rem;
+}

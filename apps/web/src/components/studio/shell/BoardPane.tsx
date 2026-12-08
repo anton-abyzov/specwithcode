@@ -1,3 +1,6 @@
+import { BOARD_WORK_KINDS, boardWorkKind } from "@specweave-studio/shared/specweaveIncrement";
+import { BoardKindChip, workKindLabels } from "./BoardWorkKind";
+import { useBoardFilter } from "./useBoardFilter";
 /**
  * The project's Board tab: its SpecWeave increments as cards in Active,
  * Ready to close, Planned and Done, read from the increment files by
@@ -199,6 +202,25 @@ export interface BoardPaneProps {
   columns?: boolean | undefined;
 }
 
+const WORK_KINDS = ["all", ...BOARD_WORK_KINDS] as const;
+const STATUSES = ["all", "pending", "active", "in-review", "done"] as const;
+const STATUS_LABELS = {
+  all: "All statuses",
+  pending: "Pending",
+  active: "Active",
+  "in-review": "In review",
+  done: "Done",
+};
+const groupStatus = {
+  planned: "pending",
+  active: "active",
+  review: "in-review",
+  done: "done",
+  parked: "pending",
+  needsFix: "active",
+  needsYou: "in-review",
+};
+
 export function BoardPane(props: BoardPaneProps) {
   if (props.specweave) return <BoardCards {...props} />;
   return (
@@ -237,6 +259,8 @@ function BoardCards({
   const [machineChoice, setMachineChoice] = useState<string | null>(null);
   const [healthChoice, setHealthChoice] = useState<BoardHealthFilterId | null>(null);
   const [kindChoice, setKindChoice] = useState<BoardKindFilterId>("all");
+  const [workKind, setWorkKind] = useBoardFilter("kind", WORK_KINDS, "all");
+  const [status, setStatus] = useBoardFilter("status", STATUSES, "all");
   const [movingId, setMovingId] = useState<string | null>(null);
   const [moveNotice, setMoveNotice] = useState<string | null>(null);
   const [draggedId, setDraggedId] = useState<string | null>(null);
@@ -464,6 +488,10 @@ function BoardCards({
     () => boardExceptionRoutines(routineTasks, null, threadsById, allReviewThreadIds),
     [allReviewThreadIds, routineTasks, threadsById],
   );
+  const boundIds = useMemo(
+    () => reviewThreadIdsFor(board?.cards ?? []),
+    [board, reviewThreadIdsFor],
+  );
   const kindCounts = useMemo(() => {
     let openIncrements = 0;
     let engineering = 0;
@@ -492,8 +520,15 @@ function BoardCards({
       null,
       threadsById,
       reviewThreadIdsFor(mktReviewCards),
+      boundIds,
     );
-    const allRoutines = boardExceptionRoutines(routineTasks, null, threadsById, new Set());
+    const allRoutines = boardExceptionRoutines(
+      routineTasks,
+      null,
+      threadsById,
+      new Set(),
+      boundIds,
+    );
     for (const routine of engRoutines) {
       if (boardRoutineMatchesKind(routine, "engineering")) engineering += 1;
     }
@@ -501,12 +536,23 @@ function BoardCards({
       if (boardRoutineMatchesKind(routine, "marketing")) marketing += 1;
     }
     return {
-      all: openIncrements + exceptionRoutines.length,
+      all:
+        openIncrements +
+        exceptionRoutines.length +
+        allRoutines.filter((r) => r.exception === "schedule").length,
       engineering,
       marketing,
       routines: allRoutines.length,
     };
-  }, [board, exceptionRoutines.length, reviewThreadIdsFor, routineTasks, threadsById, waitingIds]);
+  }, [
+    board,
+    boundIds,
+    exceptionRoutines.length,
+    reviewThreadIdsFor,
+    routineTasks,
+    threadsById,
+    waitingIds,
+  ]);
   const groups = useMemo(() => boardGroups(board?.cards ?? [], waitingIds), [board, waitingIds]);
   const counts = useMemo(
     () => (board ? boardGroupCounts(board.counts, board.cards, waitingIds) : null),
@@ -645,7 +691,12 @@ function BoardCards({
     setMachineChoice(null);
   // A search looks inside folded groups too; hiding a match would read as "not found".
   const searching = filter.trim() !== "" || searched !== "";
-  const filtered = machine !== null || healthChoice !== null || kindChoice !== "all";
+  const filtered =
+    workKind !== "all" ||
+    status !== "all" ||
+    machine !== null ||
+    healthChoice !== null ||
+    kindChoice !== "all";
   const held = useMemo(() => {
     const result = {} as Record<BoardGroupId, ProjectBoardCard[]>;
     for (const group of BOARD_GROUPS)
@@ -654,13 +705,25 @@ function BoardCards({
         : groups[group].filter((card) => {
             const cardThreads = working.byIncrement.get(card.incrementId) ?? NO_THREADS;
             return (
+              (workKind === "all" || (card.workKind ?? boardWorkKind(card)) === workKind) &&
+              (status === "all" || groupStatus[group] === status) &&
               boardCardMatchesKind(card, kindChoice) &&
               boardCardOnMachine(card, cardThreads, machine) &&
               boardCardMatchesHealth(card, cardThreads, healthChoice, now)
             );
           });
     return result;
-  }, [filtered, groups, healthChoice, kindChoice, machine, now, working.byIncrement]);
+  }, [
+    filtered,
+    groups,
+    healthChoice,
+    kindChoice,
+    workKind,
+    status,
+    machine,
+    now,
+    working.byIncrement,
+  ]);
   // A health filter opens a drawer that holds a match, as a search opens every
   // group: "Needs fix 20" over a folded drawer would show nothing.
   const forcedOpen = useCallback(
@@ -690,21 +753,29 @@ function BoardCards({
     if (machine !== null) return [];
     if (healthChoice !== null && healthChoice !== "needsYou") return [];
     const needle = searched.toLowerCase();
-    return boardExceptionRoutines(routineTasks, null, threadsById, listedReviewThreadIds).filter(
-      (routine) => {
-        if (!boardRoutineMatchesKind(routine, kindChoice)) return false;
-        if (needle === "") return true;
-        return (
-          routine.title.toLowerCase().includes(needle) ||
-          routine.reason.toLowerCase().includes(needle) ||
-          routine.statusLabel.toLowerCase().includes(needle)
-        );
-      },
-    );
+    return boardExceptionRoutines(
+      routineTasks,
+      null,
+      threadsById,
+      listedReviewThreadIds,
+      boundIds,
+    ).filter((routine) => {
+      if (workKind !== "all" && boardWorkKind({ title: routine.title }) !== workKind) return false;
+      if (healthChoice === "needsYou" && routine.exception === "schedule") return false;
+      if (!boardRoutineMatchesKind(routine, kindChoice)) return false;
+      if (needle === "") return true;
+      return (
+        routine.title.toLowerCase().includes(needle) ||
+        routine.reason.toLowerCase().includes(needle) ||
+        routine.statusLabel.toLowerCase().includes(needle)
+      );
+    });
   }, [
     healthChoice,
     kindChoice,
     listedReviewThreadIds,
+    workKind,
+    boundIds,
     machine,
     routineTasks,
     searched,
@@ -889,9 +960,17 @@ function BoardCards({
     filtered ? held[group].length > 0 : (counts?.[group] ?? 0) > 0;
   const renderGroup = (group: BoardGroupId) => {
     if (board === null) return null;
+    if (status !== "all" && groupStatus[group] !== status) return null;
     const shelf = boardGroupIsShelf(group);
     if (shelf && !shelfShown(group)) return null;
-    const groupRoutines = group === "needsYou" ? visibleRoutines : NO_ROUTINES;
+    const groupRoutines = visibleRoutines.filter(
+      (routine) =>
+        (routine.exception === "schedule"
+          ? routine.statusLabel === "Running"
+            ? "active"
+            : "planned"
+          : "needsYou") === group,
+    );
     // Needs you is drawn only while something waits on the person.
     if (group === "needsYou" && held.needsYou.length === 0 && groupRoutines.length === 0)
       return null;
@@ -901,7 +980,8 @@ function BoardCards({
     const limit = shown[group] ?? BOARD_COLUMN_PAGE;
     // Finished work is not narrowed by open-work filters (machine, health, or kind).
     // Its count stays the whole count.
-    const unsorted = group === "done" && filtered;
+    const unsorted =
+      group === "done" && (machine !== null || healthChoice !== null || kindChoice !== "all");
     const displayedCount =
       !filtered || unsorted
         ? total + groupRoutines.length
@@ -944,7 +1024,7 @@ function BoardCards({
           {!folded
             ? groupRoutines.map((routine) => (
                 <BoardRoutineCard
-                  key={routine.id}
+                  key={JSON.stringify([routine.environmentId, routine.id])}
                   routine={routine}
                   now={now}
                   thread={
@@ -980,7 +1060,7 @@ function BoardCards({
               }
               moving={movingId === card.incrementId}
               dragging={draggedId === card.incrementId}
-              showKindBadge={kindChoice === "all" && kindCounts.marketing > 0}
+              showKindBadge
               onOpen={openCard}
               onOpenThread={onOpenThread}
               onOpenLink={onOpenLink}
@@ -1068,6 +1148,40 @@ function BoardCards({
                 }}
               />
             </label>
+            <div className="sws-board-work-filters">
+              <label>
+                Kind{" "}
+                <select
+                  aria-label="Kind"
+                  value={workKind}
+                  onChange={(event) =>
+                    setWorkKind(WORK_KINDS.find((k) => k === event.target.value) ?? "all")
+                  }
+                >
+                  {WORK_KINDS.map((k) => (
+                    <option key={k} value={k}>
+                      {k === "all" ? "All kinds" : workKindLabels[k]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Status{" "}
+                <select
+                  aria-label="Status"
+                  value={status}
+                  onChange={(event) =>
+                    setStatus(STATUSES.find((s) => s === event.target.value) ?? "all")
+                  }
+                >
+                  {STATUSES.map((s) => (
+                    <option key={s} value={s}>
+                      {STATUS_LABELS[s]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
           </div>
           {board !== null ? (
             <BoardSummary notDone={boardNotDone(board)} behind={board.behind} now={now} />
@@ -1106,7 +1220,7 @@ function BoardCards({
             <p className="sws-empty sws-pane-empty" role="status">
               {query.error ? `The board could not be read: ${query.error}` : "Reading increments…"}
             </p>
-          ) : boardIsEmpty(board) && exceptionRoutines.length === 0 ? (
+          ) : boardIsEmpty(board) && visibleRoutines.length === 0 ? (
             searched === "" ? (
               <div className="sws-empty sws-pane-empty sws-board-empty" role="status">
                 <p>{BOARD_EMPTY_TEXT}</p>
@@ -1180,7 +1294,6 @@ function BoardCards({
 }
 
 const NO_THREADS: ReadonlyArray<never> = [];
-const NO_ROUTINES: ReadonlyArray<BoardRoutineException> = [];
 
 /**
  * Top-level kind filter (`All | Engineering | Marketing | Routines`) with counts.
@@ -1252,9 +1365,7 @@ function BoardRoutineCard(props: {
         <span className="sws-board-card-tag" data-routine-exception={routine.exception}>
           {routine.statusLabel}
         </span>
-        {routine.kind === "marketing" ? (
-          <span className="sws-board-card-tag sws-board-card-tag-marketing">Marketing</span>
-        ) : null}
+        <BoardKindChip kind={boardWorkKind({ title: routine.title })} />
       </span>
       <Tooltip>
         <TooltipTrigger render={<span className="sws-board-routine-reason" />}>

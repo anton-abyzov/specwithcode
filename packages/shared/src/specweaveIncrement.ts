@@ -95,6 +95,7 @@ const EXPLICIT_MARKETING_KINDS: ReadonlySet<string> = new Set([
   "promo",
   "promotion",
   "posting",
+  "social-post",
 ]);
 
 const MARKETING_TAGS: ReadonlySet<string> = new Set([
@@ -117,7 +118,7 @@ const MARKETING_TAGS: ReadonlySet<string> = new Set([
  * `studio-first-launch-onboarding-polish`) never false-positive.
  */
 const MARKETING_SLUG_OR_TITLE =
-  /(?:^|[\s/_:-])(?:marketing|social|linkedin|instagram|tiktok|newsletter|outreach|promotion|promo|campaign|postiz|blotato|viral|x-promotion|demo-video|reels?|blog-post|content-calendar)(?=$|[\s/_:.,;!?-])/iu;
+  /(?:^|[\s/_:-])(?:marketing|social|linkedin|instagram|tiktok|newsletter|outreach|promotion|promo|campaign|postiz|blotato|viral|x-promotion|demo-video|reels?|blog[ -](?:post|draft)|youtube[ -]short|content-calendar)(?=$|[\s/_:.,;!?-])/iu;
 
 function normalizeKindToken(value: string | null | undefined): string {
   return (value ?? "")
@@ -154,4 +155,34 @@ export function classifyBoardCardKind(input: {
   }
   const text = `${input.incrementId ?? ""} ${input.title ?? ""}`;
   return MARKETING_SLUG_OR_TITLE.test(text) ? "marketing" : "engineering";
+}
+
+export const BOARD_WORK_KINDS = [
+  "feature",
+  "fix",
+  "release",
+  "marketing",
+  "social-post",
+  "owner-task",
+] as const;
+export type BoardWorkKind = (typeof BOARD_WORK_KINDS)[number];
+
+export function boardWorkKind(input: Parameters<typeof classifyBoardCardKind>[0]): BoardWorkKind {
+  for (const raw of [input.kind, input.category]) {
+    const token = normalizeKindToken(raw);
+    const explicit = BOARD_WORK_KINDS.find((kind) => kind === token);
+    if (explicit) return explicit;
+    if (token === "social") return "social-post";
+    if (EXPLICIT_ENGINEERING_KINDS.has(token)) return "feature";
+  }
+  if (/\b(?:social post|instagram|linkedin|tiktok|reels?|youtube short)\b/i.test(input.title ?? ""))
+    return "social-post";
+  if (classifyBoardCardKind(input) === "marketing") return "marketing";
+  if (
+    ["fix", "bug", "bugfix", "hotfix"].includes(input.type ?? "") ||
+    /^fix\b/i.test(input.title ?? "")
+  )
+    return "fix";
+  if (input.type === "release" || /^release\b/i.test(input.title ?? "")) return "release";
+  return "feature";
 }

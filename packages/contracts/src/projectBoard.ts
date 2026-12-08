@@ -125,6 +125,9 @@ export const ProjectBoardCard = Schema.Struct({
   title: Schema.NullOr(Schema.String),
   /** Workstream kind (`engineering` or `marketing`); absent from older servers. */
   kind: Schema.optional(ProjectBoardCardKind),
+  workKind: Schema.optional(
+    Schema.Literals(["feature", "fix", "release", "marketing", "social-post", "owner-task"]),
+  ),
   /** `metadata.json` status, lower case; `unknown` when it has none. */
   status: Schema.String,
   column: ProjectBoardColumn,
