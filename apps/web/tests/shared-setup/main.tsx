@@ -123,19 +123,15 @@ if (params.get("state") === "status") {
       routine: m5Setup.modelLanes.routine,
     },
   });
-  const m4 = {
-    ...m4Edit,
+  const m4 = applyServerSettingsPatch(m4Edit, {
     sharedModelSetup: publishLocalEdits(
       m4Edit,
       { environmentId: "m4", label: "m4" },
       new Date("2026-12-08T15:09:00.000Z"),
     )!,
-  };
+  });
   const m1Shared = on(m1Old);
-  const m1 = applyServerSettingsPatch(
-    m1Shared,
-    keepSectionLocal(m1Shared.sharedModelSetup, "review"),
-  );
+  const m1 = applyServerSettingsPatch(m1Shared, keepSectionLocal("review"));
   fixture.environments = [
     machine("M5", m5, [
       claude,
