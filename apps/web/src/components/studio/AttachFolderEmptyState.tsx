@@ -102,7 +102,7 @@ export function useAttachProjectFolder(
     : null;
   const attach = useCallback(() => {
     if (projectKey === null) return;
-    openProjectSettings(routeProjectKey, projectKey, { tab: "general", row: "project-folder" });
+    openProjectSettings(routeProjectKey, projectKey, { tab: "environment", row: "project-folder" });
   }, [projectKey, routeProjectKey]);
   return projectKey === null ? null : attach;
 }

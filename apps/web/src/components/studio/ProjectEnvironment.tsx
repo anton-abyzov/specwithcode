@@ -294,14 +294,17 @@ export function ProjectEnvironment({
           Resume or restore this project before cloning a repository.
         </p>
       )}
-      <dl className="project-environment">
-        <dt>{kind === "personal" ? "Managed project storage" : "Folder on this machine"}</dt>
-        <dd>
-          <ProjectLocation path={project.workspaceRoot} />
-        </dd>
-        <dt>Machine</dt>
-        <dd>{machine}</dd>
-      </dl>
+      {/* A code project's folder and machine are in Where it runs, just above (1721). */}
+      {kind === "personal" ? (
+        <dl className="project-environment">
+          <dt>Managed project storage</dt>
+          <dd>
+            <ProjectLocation path={project.workspaceRoot} />
+          </dd>
+          <dt>Machine</dt>
+          <dd>{machine}</dd>
+        </dl>
+      ) : null}
       {error && (
         <p className="project-notice" role="alert">
           {error}

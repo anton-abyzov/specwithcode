@@ -431,7 +431,6 @@ export function ProjectWorkspaceSettings({
   const environmentPanel = (useWorktrees: boolean | null) => (
     <ProjectEnvironment
       useWorktrees={useWorktrees}
-      onOpenGeneral={() => setTab("general")}
       project={project}
       projectKey={projectKey}
       kind={snapshot.settings.kind ?? "code"}
@@ -573,59 +572,6 @@ export function ProjectWorkspaceSettings({
                     </div>
                     {icon.blocked ? <p className="project-muted">{icon.blocked}</p> : null}
                   </div>
-                  {/* Where it runs: each machine's optional folder, right under the name (1700).
-                      Detach sits in this machine's row; only servers that keep projects with no
-                      folder take it. */}
-                  {snapshot.settings.kind !== "personal" ? (
-                    <SettingsScopeProvider search={limitScope} onChange={keepProjectScope}>
-                      <WithProjectWorktreesSwitch>
-                        {(worktrees) => (
-                          <ProjectFolderChange
-                            project={project}
-                            members={iconCheckouts}
-                            disabled={disabled}
-                            blockedReason={
-                              dirty
-                                ? "Save or discard your unsaved changes to change the folder."
-                                : null
-                            }
-                            onChanged={onSaved}
-                            useWorktrees={worktrees.on}
-                            onUseWorktreesChange={worktrees.set}
-                            startOpen={initialRow === "project-folder"}
-                            detach={
-                              project.workspaceRoot !== null &&
-                              supportsFolderlessProjects(hostConfig) ? (
-                                <ProjectFolderDetach
-                                  project={project}
-                                  disabled={disabled}
-                                  blockedReason={
-                                    dirty
-                                      ? "Save or discard your unsaved changes to change the folder."
-                                      : null
-                                  }
-                                  onDetached={onSaved}
-                                />
-                              ) : null
-                            }
-                          />
-                        )}
-                      </WithProjectWorktreesSwitch>
-                    </SettingsScopeProvider>
-                  ) : null}
-                  {/* Where threads run, next to the folder; the same setting as Settings > Projects.
-                      A project with no folder has no checkout to make worktrees of. */}
-                  {snapshot.settings.kind !== "personal" && project.workspaceRoot !== null ? (
-                    <SettingsScopeProvider search={limitScope} onChange={keepProjectScope}>
-                      <SettingsSection
-                        id="project-use-worktrees"
-                        title="Workspace"
-                        className="pt-3"
-                      >
-                        <UseWorktreesSetting onOpenRepositories={() => setTab("environment")} />
-                      </SettingsSection>
-                    </SettingsScopeProvider>
-                  ) : null}
                   <label>
                     Goal
                     <textarea
@@ -921,8 +867,58 @@ export function ProjectWorkspaceSettings({
                 )}
               </div>
               <div hidden={tab !== "environment"}>
-                {/* Use worktrees comes from the project's scoped setting, the one General
-                    shows and launches read, never the old project column. */}
+                {/* Where it runs: each machine's optional folder, first in Environment (1721; 1700
+                    put it under General). A folder is where this machine's threads reach code,
+                    so it sits with the repositories and allowed folders. Detach sits in this
+                    machine's row; only servers that keep projects with no folder take it. */}
+                {snapshot.settings.kind !== "personal" ? (
+                  <SettingsScopeProvider search={limitScope} onChange={keepProjectScope}>
+                    <WithProjectWorktreesSwitch>
+                      {(worktrees) => (
+                        <ProjectFolderChange
+                          project={project}
+                          members={iconCheckouts}
+                          disabled={disabled}
+                          blockedReason={
+                            dirty
+                              ? "Save or discard your unsaved changes to change the folder."
+                              : null
+                          }
+                          onChanged={onSaved}
+                          useWorktrees={worktrees.on}
+                          onUseWorktreesChange={worktrees.set}
+                          startOpen={initialRow === "project-folder"}
+                          detach={
+                            project.workspaceRoot !== null &&
+                            supportsFolderlessProjects(hostConfig) ? (
+                              <ProjectFolderDetach
+                                project={project}
+                                disabled={disabled}
+                                blockedReason={
+                                  dirty
+                                    ? "Save or discard your unsaved changes to change the folder."
+                                    : null
+                                }
+                                onDetached={onSaved}
+                              />
+                            ) : null
+                          }
+                        />
+                      )}
+                    </WithProjectWorktreesSwitch>
+                  </SettingsScopeProvider>
+                ) : null}
+                {/* Where threads run, next to the folder; the same setting as Settings > Projects.
+                    A project with no folder has no checkout to make worktrees of. */}
+                {snapshot.settings.kind !== "personal" && project.workspaceRoot !== null ? (
+                  <SettingsScopeProvider search={limitScope} onChange={keepProjectScope}>
+                    <SettingsSection id="project-use-worktrees" title="Workspace" className="pt-3">
+                      <UseWorktreesSetting />
+                    </SettingsSection>
+                  </SettingsScopeProvider>
+                ) : null}
+                {/* Use worktrees comes from the project's scoped setting, the one this tab
+                    shows above and launches read, never the old project column. */}
                 {personal ? (
                   <>
                     <label className="project-checkbox">

@@ -497,11 +497,11 @@ describe("Detach folder (1646)", () => {
   });
   it("sits beside the project folder only on servers that keep projects with no folder", async () => {
     state.folderless = true;
-    await render("general", true, { kind: "code" });
+    await render("environment", true, { kind: "code" });
     const text = container.textContent ?? "";
     expect(container.querySelector("[data-folder-detach]")).not.toBeNull();
     expect(text.indexOf("Where it runs")).toBeLessThan(text.indexOf("Detach folder"));
-    expect(text.indexOf("Detach folder")).toBeLessThan(text.indexOf("Goal"));
+    expect(text.indexOf("Detach folder")).toBeLessThan(text.indexOf(ENVIRONMENT_LEAD));
 
     // An older server, and the personal assistant, never offer it.
     state.folderless = false;
@@ -530,29 +530,32 @@ describe("project with no folder (1646)", () => {
   });
 });
 
+const ENVIRONMENT_LEAD = "What this project's threads can reach on this machine";
+
 describe("project folder placement", () => {
-  it("puts Where it runs right under Name and icon, before Goal and Machines for workers", async () => {
+  it("puts Where it runs first in Environment, not in General (1721)", async () => {
     state.fleet = twoMachineFleet();
-    await render("general", true, { kind: "code" });
+    await render("environment", true, { kind: "code" });
     const text = container.textContent ?? "";
     const at = (label: string) => {
       const index = text.indexOf(label);
       expect(index, label).toBeGreaterThanOrEqual(0);
       return index;
     };
-    expect(at("Name and icon")).toBeLessThan(at("Where it runs"));
-    expect(at("Where it runs")).toBeLessThan(at("Goal"));
-    expect(at("Where it runs")).toBeLessThan(at("Machines for workers"));
+    expect(at("Where it runs")).toBeLessThan(at(ENVIRONMENT_LEAD));
+    expect(container.querySelector('[hidden] [aria-labelledby="project-folder-title"]')).toBeNull();
+    // The folder and machine are not listed a second time under Environment.
+    expect(text).not.toContain("Folder on this machine");
   });
   it("shows the project's Use worktrees switch under Where it runs, scoped to this project", async () => {
-    await render("general", true, { kind: "code" });
+    await render("environment", true, { kind: "code" });
     const text = container.textContent ?? "";
     const row = container.querySelector("[data-use-worktrees]");
     expect(row?.closest("[data-settings-project]")?.getAttribute("data-settings-project")).toBe(
       "atlas",
     );
     expect(text.indexOf("Where it runs")).toBeLessThan(text.indexOf("Use worktrees"));
-    expect(text.indexOf("Use worktrees")).toBeLessThan(text.indexOf("Goal"));
+    expect(text.indexOf("Use worktrees")).toBeLessThan(text.indexOf(ENVIRONMENT_LEAD));
   });
   it("says topics and Persi for the personal assistant, threads and the coordinator for a project", async () => {
     await render("general", true, { kind: "personal" });
