@@ -185,7 +185,7 @@ describe("shared model setup sync", () => {
       );
       const tracks = (await m5.read()).sharedModelSetup.sections.tracks;
       expect(tracks?.values.modelLanes?.complex).toEqual([astra]);
-      expect(tracks?.basedOn?.updatedAt).toBe("2026-12-08T15:00:00.000Z");
+      expect(tracks?.seen?.[MINI]).toBe("2026-12-08T15:00:00.000Z");
     } finally {
       await m5.dispose();
     }

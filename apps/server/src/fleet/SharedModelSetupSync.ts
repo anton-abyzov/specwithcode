@@ -83,9 +83,11 @@ export const settingsStore = (
   machine: Effect.Effect<SetupMachine> = thisMachine,
 ): SetupStore => {
   const publish = Effect.gen(function* () {
-    const current = yield* settings.getSettings;
+    // Machine and time first: the read and the write then run with no wait between them.
+    const self = yield* machine;
     const now = dateAt(yield* Clock.currentTimeMillis);
-    const next = publishLocalEdits(current, yield* machine, now);
+    const current = yield* settings.getSettings;
+    const next = publishLocalEdits(current, self, now);
     if (next === null) return current.sharedModelSetup;
     return (yield* settings.updateSettings({ sharedModelSetup: next })).sharedModelSetup;
   });
@@ -96,9 +98,10 @@ export const settingsStore = (
         .withPermits(1)(
           // No publish first: an edit not sent yet must meet the peer's newer one as unsent, so it is kept as replaced.
           Effect.gen(function* () {
-            const current = yield* settings.getSettings;
+            const self = yield* machine;
             const now = dateAt(yield* Clock.currentTimeMillis);
-            const patch = mergeSharedModelSetup(current, incoming, yield* machine, now);
+            const current = yield* settings.getSettings;
+            const patch = mergeSharedModelSetup(current, incoming, self, now);
             if (patch !== null) yield* settings.updateSettings(patch);
           }),
         )

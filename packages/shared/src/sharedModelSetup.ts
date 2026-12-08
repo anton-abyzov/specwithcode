@@ -31,6 +31,7 @@ import {
   applySharedModelSetupPatch,
   isNewerStamp,
   onlySection,
+  setupValuesPatch,
   time,
 } from "./sharedModelSetupPatch.ts";
 
@@ -123,21 +124,7 @@ function stampOf(
 
 /** The settings patch that writes `values` into a machine's own settings. */
 export function valuesPatch(values: MachineSetupValues): ServerSettingsPatch {
-  const patch: Record<string, unknown> = {};
-  if (values.modelLanes !== undefined)
-    patch.modelLanes = {
-      routine: values.modelLanes.routine ?? [],
-      complex: values.modelLanes.complex ?? [],
-    };
-  for (const key of [
-    "defaultModelProviders",
-    "adversarialReview",
-    "advisor",
-    "providerLimitFallbackModels",
-    "providerLimitExcludedModels",
-  ] as const)
-    if (values[key] !== undefined) patch[key] = values[key];
-  return patch as ServerSettingsPatch;
+  return setupValuesPatch(values) as ServerSettingsPatch;
 }
 
 /** What this machine sends a peer: the shared sections, without its own replaced edits. */
@@ -149,7 +136,7 @@ export function exchangeOf(setup: SharedModelSetup): SharedModelSetupExchange {
       sections[section] = {
         values: state.values,
         stamp: state.stamp,
-        ...(state.basedOn === undefined ? {} : { basedOn: state.basedOn }),
+        ...(state.seen === undefined ? {} : { seen: state.seen }),
       };
   }
   return {
@@ -157,6 +144,15 @@ export function exchangeOf(setup: SharedModelSetup): SharedModelSetupExchange {
     ...(setup.enabledAt === undefined ? {} : { enabledAt: setup.enabledAt }),
     sections: sections as SharedModelSetupExchange["sections"],
   };
+}
+
+/** What an edit made on top of `state` has seen: everything `state` saw, and `state` itself. */
+function seenWith(state: SharedSetupSectionState): Record<string, string> {
+  const seen: Record<string, string> = { ...state.seen };
+  const before = seen[state.stamp.environmentId];
+  if (before === undefined || time(before) < time(state.stamp.updatedAt))
+    seen[state.stamp.environmentId] = state.stamp.updatedAt;
+  return seen;
 }
 
 /**
@@ -181,13 +177,13 @@ export function publishLocalEdits(
     sections[section] = {
       values: local,
       stamp: stampOf(machine, now, shared?.stamp),
-      ...(shared === undefined ? {} : { basedOn: shared.stamp }),
+      ...(shared === undefined ? {} : { seen: seenWith(shared) }),
       ...(shared?.replaced === undefined ? {} : { replaced: shared.replaced }),
     };
   }
   return Object.keys(sections).length === 0
     ? null
-    : { sections: sections as SharedModelSetup["sections"] };
+    : { sections: sections as SharedModelSetup["sections"], onlyFollowed: true };
 }
 
 /**
@@ -198,7 +194,7 @@ export function publishLocalEdits(
  * An edit of this machine's that the newer section replaces is kept as
  * `replaced`: one not sent yet (the values here differ from the shared copy),
  * or the last shared edit, made here, when theirs was not made on it (its
- * `basedOn` is older), so the other machine never saw it.
+ * `seen` holds an older time for this machine), so the other never saw it.
  */
 export function mergeSharedModelSetup(
   settings: SetupSettings,
@@ -224,7 +220,7 @@ export function mergeSharedModelSetup(
     const theirs = {
       values: onlySection(section, sent.values),
       stamp: sent.stamp,
-      ...(sent.basedOn === undefined ? {} : { basedOn: sent.basedOn }),
+      ...(sent.seen === undefined ? {} : { seen: sent.seen }),
     };
     const mine = current.sections[section];
     if (!isNewerStamp(theirs.stamp, mine?.stamp)) continue;
@@ -236,7 +232,7 @@ export function mergeSharedModelSetup(
       mine.stamp.environmentId === machine.environmentId &&
       // Turning sharing on is not an edit: the chosen machine's setup was already everyone's.
       mine.stamp.updatedAt !== current.enabledAt &&
-      (theirs.basedOn === undefined || isNewerStamp(mine.stamp, theirs.basedOn));
+      time(theirs.seen?.[machine.environmentId] ?? "") < time(mine.stamp.updatedAt);
     // Before sharing was on, the machine's old setup is not an edit (the device that turned it on kept it).
     const lost =
       followed && current.enabled && !sameSetupValues(here, theirs.values) && (unsent || unseen);
@@ -295,7 +291,7 @@ export function restoreReplacedEdit(
         [section]: {
           values: state.replaced.values,
           stamp: stampOf(machine, now, state.stamp),
-          basedOn: state.stamp,
+          seen: seenWith(state),
         },
       },
     },

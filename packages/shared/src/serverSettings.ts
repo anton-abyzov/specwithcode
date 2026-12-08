@@ -16,7 +16,11 @@ import {
 } from "@specweave-studio/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { applySharedModelSetupPatch, blockedSetupKeys } from "./sharedModelSetupPatch.ts";
+import {
+  applySharedModelSetupPatch,
+  blockedSetupKeys,
+  followedSetupValues,
+} from "./sharedModelSetupPatch.ts";
 import { deepMerge } from "./Struct.ts";
 import { fromLenientJson } from "./schemaJson.ts";
 import { createModelSelection } from "./model.ts";
@@ -386,16 +390,20 @@ export function withoutOwnerOnlySettings(patch: ServerSettingsPatch): ServerSett
   return rest;
 }
 
-/** `patch` without the model settings whose shared section it fails to update (1711). */
+/**
+ * `patch` without the model settings whose shared section it fails to update,
+ * and with the stored shared values for a section that follows again (1711).
+ */
 function withoutBlockedSetupKeys(
   current: ServerSettings,
   patch: ServerSettingsPatch,
 ): ServerSettingsPatch {
   const blocked = blockedSetupKeys(current.sharedModelSetup, patch.sharedModelSetup);
-  if (blocked.length === 0) return patch;
+  const followed = followedSetupValues(current.sharedModelSetup, patch.sharedModelSetup);
+  if (blocked.length === 0 && Object.keys(followed).length === 0) return patch;
   const next: Record<string, unknown> = { ...patch };
   for (const key of blocked) delete next[key];
-  return next as ServerSettingsPatch;
+  return { ...next, ...followed } as ServerSettingsPatch;
 }
 
 export function applyServerSettingsPatch(

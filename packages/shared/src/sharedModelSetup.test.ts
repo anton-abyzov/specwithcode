@@ -321,6 +321,45 @@ describe("sharedModelSetup", () => {
     expect(restoreReplacedEdit(own.sharedModelSetup, "tracks", M5, T1)).toEqual({});
   });
 
+  it("follows again with the shared copy stored here, not the writer's older one (review 3, #1)", () => {
+    const base = sharedFrom([fable]);
+    const own = apply(base, keepSectionLocal("tracks"));
+    const cached = own.sharedModelSetup;
+    const peer = published(apply(base, { modelLanes: { complex: [neon], routine: [] } }), M4, T1);
+    const newer = apply(
+      own,
+      mergeSharedModelSetup(own, exchangeOf(peer.sharedModelSetup), M5, T2)!,
+    );
+    const next = apply(newer, followSharedSection(cached, "tracks"));
+    expect(next.modelLanes.complex).toEqual([neon]);
+    expect(publishLocalEdits(next, M5, T2)).toBeNull();
+  });
+
+  it("keeps this machine's edit as replaced after a peer's several edits that never saw it (review 3, #2)", () => {
+    const base = sharedFrom([fable]);
+    const m5 = published(apply(base, { modelLanes: { complex: [astra], routine: [] } }), M5, T2);
+    const first = published(apply(base, { modelLanes: { complex: [neon], routine: [] } }), M4, T1);
+    const second = published(
+      apply(first, { modelLanes: { complex: [sonnet], routine: [] } }),
+      M4,
+      at("2026-12-08T15:05:00.000Z"),
+    );
+    const next = apply(m5, mergeSharedModelSetup(m5, exchangeOf(second.sharedModelSetup), M5, T2)!);
+    expect(next.modelLanes.complex).toEqual([sonnet]);
+    expect(next.sharedModelSetup.sections.tracks?.replaced?.values.modelLanes?.complex).toEqual([
+      astra,
+    ]);
+  });
+
+  it("never takes this machine's own edit for a section turned local before it lands (review 3, #3)", () => {
+    const base = sharedFrom([fable]);
+    const edited = apply(base, { modelLanes: { complex: [astra], routine: [] } });
+    const patch = publishLocalEdits(edited, M5, T1)!;
+    const local = apply(edited, keepSectionLocal("tracks"));
+    const next = apply(local, { sharedModelSetup: patch });
+    expect(next.sharedModelSetup.sections.tracks?.values.modelLanes?.complex).toEqual([fable]);
+  });
+
   it("orders stamps by time, then machine id", () => {
     const a = { updatedAt: T1.toISOString(), environmentId: "env-a", label: "a" };
     expect(isNewerStamp(a, undefined)).toBe(true);

@@ -5,6 +5,7 @@
  * @module sharedModelSetupPatch
  */
 import {
+  MACHINE_SETUP_KEYS,
   MACHINE_SETUP_SECTION_KEYS,
   MACHINE_SETUP_SECTIONS,
   type MachineSetupKey,
@@ -42,24 +43,29 @@ export function onlySection(
   return out as MachineSetupValues;
 }
 
-/** A machine's copy with `patch` applied: each section only when its stamp is as new or newer. */
+/**
+ * A machine's copy with `patch` applied: each section only when its stamp is
+ * as new or newer, and for this machine's own edits (`onlyFollowed`) only when
+ * the section still follows the shared setup.
+ */
 export function applySharedModelSetupPatch(
   current: SharedModelSetup,
   patch: SharedModelSetupPatch,
 ): SharedModelSetup {
-  const sections: Record<string, SharedSetupSectionState> = { ...current.sections };
-  for (const section of MACHINE_SETUP_SECTIONS) {
-    const next = patch.sections?.[section];
-    if (next === undefined) continue;
-    const stored = current.sections[section];
-    if (stored !== undefined && isNewerStamp(stored.stamp, next.stamp)) continue;
-    sections[section] = { ...next, values: onlySection(section, next.values) };
-  }
   let localOnly = patch.localOnly ?? current.localOnly;
   for (const section of patch.addLocalOnly ?? [])
     if (!localOnly.includes(section)) localOnly = [...localOnly, section];
   if (patch.removeLocalOnly !== undefined)
     localOnly = localOnly.filter((section) => !patch.removeLocalOnly!.includes(section));
+  const sections: Record<string, SharedSetupSectionState> = { ...current.sections };
+  for (const section of MACHINE_SETUP_SECTIONS) {
+    const next = patch.sections?.[section];
+    if (next === undefined) continue;
+    if (patch.onlyFollowed === true && localOnly.includes(section)) continue;
+    const stored = current.sections[section];
+    if (stored !== undefined && isNewerStamp(stored.stamp, next.stamp)) continue;
+    sections[section] = { ...next, values: onlySection(section, next.values) };
+  }
   const enabledAt = patch.enabledAt ?? current.enabledAt;
   return {
     enabled: patch.enabled ?? current.enabled,
@@ -67,6 +73,38 @@ export function applySharedModelSetupPatch(
     sections: sections as SharedModelSetup["sections"],
     localOnly,
   };
+}
+
+/** The settings keys and values that write `values` into a machine's own settings. */
+export function setupValuesPatch(values: MachineSetupValues): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  for (const key of MACHINE_SETUP_KEYS) {
+    const value = values[key];
+    if (value === undefined) continue;
+    patch[key] =
+      key === "modelLanes"
+        ? { routine: values.modelLanes?.routine ?? [], complex: values.modelLanes?.complex ?? [] }
+        : value;
+  }
+  return patch;
+}
+
+/**
+ * The values a section that follows the shared setup again takes: the shared
+ * copy stored here when the write lands, not the one the writer last read.
+ */
+export function followedSetupValues(
+  current: SharedModelSetup,
+  patch: SharedModelSetupPatch | undefined,
+): Record<string, unknown> {
+  if (patch?.removeLocalOnly === undefined) return {};
+  const next = applySharedModelSetupPatch(current, patch);
+  let out: Record<string, unknown> = {};
+  for (const section of patch.removeLocalOnly) {
+    const shared = next.sections[section];
+    if (shared !== undefined) out = { ...out, ...setupValuesPatch(shared.values) };
+  }
+  return out;
 }
 
 /**

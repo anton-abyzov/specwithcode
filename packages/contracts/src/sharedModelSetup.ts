@@ -77,11 +77,20 @@ export const SharedSetupStamp = Schema.Struct({
 });
 export type SharedSetupStamp = typeof SharedSetupStamp.Type;
 
+/** Machine id to the ISO time of its latest edit that a section's value includes. */
+export const SharedSetupSeen = Schema.Record(Schema.String, Schema.String).check(
+  Schema.isMaxProperties(64),
+);
+export type SharedSetupSeen = typeof SharedSetupSeen.Type;
+
 export const SharedSetupSectionValue = Schema.Struct({
   values: MachineSetupValues,
   stamp: SharedSetupStamp,
-  /** The shared version the edit was made on; tells an edit that saw this machine's last one from one that did not. */
-  basedOn: Schema.optionalKey(SharedSetupStamp),
+  /**
+   * The latest edit time of each machine that this one was made on top of, by
+   * machine id: tells an edit that saw this machine's last one from one that did not.
+   */
+  seen: Schema.optionalKey(SharedSetupSeen),
 });
 export type SharedSetupSectionValue = typeof SharedSetupSectionValue.Type;
 
@@ -89,7 +98,7 @@ export type SharedSetupSectionValue = typeof SharedSetupSectionValue.Type;
 export const SharedSetupSectionState = Schema.Struct({
   values: MachineSetupValues,
   stamp: SharedSetupStamp,
-  basedOn: Schema.optionalKey(SharedSetupStamp),
+  seen: Schema.optionalKey(SharedSetupSeen),
   /**
    * An edit made on this machine that a newer one from another machine
    * replaced before it could spread; offered back until dismissed.
@@ -134,6 +143,8 @@ export const SharedModelSetupPatch = Schema.Struct({
   localOnly: Schema.optionalKey(Schema.Array(MachineSetupSection)),
   addLocalOnly: Schema.optionalKey(Schema.Array(MachineSetupSection)),
   removeLocalOnly: Schema.optionalKey(Schema.Array(MachineSetupSection)),
+  /** This machine's own edits: never taken for a section kept local by the time it lands. */
+  onlyFollowed: Schema.optionalKey(Schema.Boolean),
 });
 export type SharedModelSetupPatch = typeof SharedModelSetupPatch.Type;
 
