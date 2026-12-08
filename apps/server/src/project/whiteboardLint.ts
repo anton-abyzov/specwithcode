@@ -31,9 +31,7 @@ const n = (value: unknown, fallback = 0): number =>
 const s = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 const points = (element: Element): number[][] =>
   Array.isArray(element.points)
-    ? element.points.filter(
-        (point): point is number[] => Array.isArray(point) && point.length >= 2,
-      )
+    ? element.points.filter((point): point is number[] => Array.isArray(point) && point.length >= 2)
     : [];
 
 function bbox(element: Element): readonly [number, number, number, number] {
@@ -141,7 +139,10 @@ export function lintScene(elements: ReadonlyArray<Element>): LintReport {
       );
     }
     if (h > availH) {
-      err("R2-LABEL-HEIGHT", `${id}: label needs ${Math.round(h)}px, box gives ${Math.round(availH)}px`);
+      err(
+        "R2-LABEL-HEIGHT",
+        `${id}: label needs ${Math.round(h)}px, box gives ${Math.round(availH)}px`,
+      );
     }
   };
 
@@ -188,11 +189,17 @@ export function lintScene(elements: ReadonlyArray<Element>): LintReport {
         `${id}: no lineHeight; Excalidraw back-derives a wrong one from height; set ${expected}`,
       );
     } else if (Math.abs(lineHeight - expected) > 0.001) {
-      warn("R17-LINEHEIGHT", `${id}: lineHeight ${lineHeight} != ${expected} for fontFamily ${String(family)}`);
+      warn(
+        "R17-LINEHEIGHT",
+        `${id}: lineHeight ${lineHeight} != ${expected} for fontFamily ${String(family)}`,
+      );
     }
     const fontSize = n(text.fontSize);
     if (fontSize > 0 && fontSize < MIN_BODY_FONT) {
-      warn("R18-FONTSIZE", `${id}: fontSize ${fontSize} below the ${MIN_BODY_FONT}px readable floor`);
+      warn(
+        "R18-FONTSIZE",
+        `${id}: fontSize ${fontSize} below the ${MIN_BODY_FONT}px readable floor`,
+      );
     }
     const height = n(text.height);
     if (height > 0) {
@@ -248,7 +255,10 @@ export function lintScene(elements: ReadonlyArray<Element>): LintReport {
       const length = pathLength(pts);
       const lw = textWidth(label.text, fontSize);
       if (lw > length - 20) {
-        err("R10-ARROW-LABEL", `${id}: label "${label.text}" ~${Math.round(lw)}px on a ${Math.round(length)}px path`);
+        err(
+          "R10-ARROW-LABEL",
+          `${id}: label "${label.text}" ~${Math.round(lw)}px on a ${Math.round(length)}px path`,
+        );
       } else if (lw > 0.7 * length) {
         warn("R10-ARROW-LABEL", `${id}: label crowds its ${Math.round(length)}px path`);
       }

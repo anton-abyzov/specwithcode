@@ -10,6 +10,7 @@ import {
   discoverProjectRepositories,
   forgetProjectRepositories,
   foundRepositoryLines,
+  peekProjectRepositories,
   readSpecweaveRepositories,
   resolveFolderRepository,
   validRepositoryNames,
@@ -241,5 +242,22 @@ describe("resolveFolderRepository", () => {
     // A folder inside a checkout, a missing folder, a path that leaves the folder, an absolute path.
     for (const name of ["repositories/acme/api/src", "repositories/acme", "nope", "../x", api, ""])
       expect(await resolveFolderRepository(root, name)).toBeNull();
+  });
+});
+
+describe("folder's own origin and the cache peek (1721)", () => {
+  it("reads the folder's own origin, and a peek answers without Git once it arrived", async () => {
+    git(root, "init", "-q", "-b", "main");
+    git(root, "remote", "add", "origin", "https://gitlab.com/Group/Sub/Repo.git");
+    expect(peekProjectRepositories("p", root)).toBeUndefined();
+    const read = await discover();
+    expect(read?.rootOrigin).toBe("Group/Sub/Repo");
+    expect(peekProjectRepositories("p", root)?.value?.rootOrigin).toBe("Group/Sub/Repo");
+    expect(peekProjectRepositories("p", `${root}-other`)).toBeUndefined();
+  });
+
+  it("has no own origin for a folder that is not a checkout", async () => {
+    await clone("repositories/acme/api", { origin: "https://github.com/acme/api.git" });
+    expect((await discover())?.rootOrigin).toBeNull();
   });
 });

@@ -100,14 +100,13 @@ import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings
 import * as ServerSettings from "../serverSettings.ts";
 import { projectUsesWorktrees } from "../mcp/toolkits/project/launchWorkspace.ts";
 import { managedProjectWorkspace, runtimeRootOf } from "./ProjectRuntimeRoot.ts";
-import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
-import { availableRepositories } from "./ProjectRepositoryDiscovery.ts";
+import { isAutomatedProject } from "@specweave-studio/shared/projectOrigin";
+import { peekProjectRepositories, warmProjectRepositories } from "./ProjectRepositoryDiscovery.ts";
 import {
-  ownerNameOfCanonicalKey,
+  heldRepositories,
   sharedRepositories,
   sharedRepositoryContext,
 } from "./sharedRepositories.ts";
-import { repositoryGroupingKeyOf } from "@specweave-studio/contracts";
 
 export function mergeSharedRepositoryUrls(
   localRepositories: ReadonlyArray<ProjectRepository>,
@@ -509,9 +508,6 @@ const make = Effect.gen(function* () {
       ? use(knowledge.value)
       : Effect.fail(new ProjectKnowledgeError({ projectId, code: "unavailable" }));
   const memoryHistory = yield* Effect.serviceOption(LinkedMemoryHistory.LinkedMemoryHistory);
-  const identities = yield* Effect.serviceOption(
-    RepositoryIdentityResolver.RepositoryIdentityResolver,
-  );
   /** Memory files are knowledge too; a write is indexed before the next turn's context. */
   const knowledgeChanged = (projectId: ProjectId) =>
     Option.isSome(knowledge) ? knowledge.value.markDirty(projectId) : Effect.void;
@@ -525,19 +521,17 @@ const make = Effect.gen(function* () {
   /**
    * Repositories this project shares with other projects on this machine, as the
    * environment section's last paragraph (1721); "" when none or when it cannot be told.
+   * Other projects' lists come only from what was already read: building a context never
+   * runs Git for another project. Projects never read yet are read in the background,
+   * one at a time, so a later turn sees them.
    */
   const sharedRepositoryParagraph = (
     projectId: ProjectId,
     logicalId: string | null,
-    discovery: Parameters<typeof availableRepositories>[0],
+    own: ReturnType<typeof heldRepositories>,
   ) =>
     Effect.gen(function* () {
-      const own = availableRepositories(discovery).map((repository) => ({
-        relativePath: repository.relativePath,
-        origin: repository.origin,
-      }));
-      if (Option.isNone(identities) || own.every((repository) => repository.origin === null))
-        return "";
+      if (own.every((repository) => repository.origin === null)) return "";
       const rows = yield* projects.list();
       const candidates = rows.filter(
         (row) =>
@@ -546,24 +540,26 @@ const make = Effect.gen(function* () {
           row.workspaceRoot !== null &&
           !isChatProject(row) &&
           row.workspaceSettings?.kind !== "personal" &&
-          row.workspaceSettings?.archived !== true,
+          row.workspaceSettings?.archived !== true &&
+          !isAutomatedProject(row),
       );
-      const others = yield* Effect.forEach(
-        candidates,
-        (row) =>
-          identities.value.resolve(row.workspaceRoot!).pipe(
-            Effect.map((identity) => ({
-              projectId: row.projectId as string,
-              title: row.title,
-              logicalId: row.workspaceSettings?.logicalProject?.id ?? null,
-              repository:
-                identity === null
-                  ? null
-                  : ownerNameOfCanonicalKey(repositoryGroupingKeyOf(identity)),
-            })),
-          ),
-        { concurrency: 4 },
-      );
+      const unread: Array<Parameters<typeof warmProjectRepositories>[0][number]> = [];
+      const others = candidates.map((row) => {
+        const known = peekProjectRepositories(row.projectId, row.workspaceRoot!);
+        if (known === undefined)
+          unread.push({
+            projectId: row.projectId,
+            workspaceRoot: row.workspaceRoot!,
+            saved: row.workspaceSettings?.environment.repositories ?? [],
+          });
+        return {
+          projectId: row.projectId as string,
+          title: row.title,
+          logicalId: row.workspaceSettings?.logicalProject?.id ?? null,
+          repositories: heldRepositories(known?.value ?? null),
+        };
+      });
+      if (unread.length > 0) warmProjectRepositories(unread);
       return sharedRepositoryContext(sharedRepositories({ projectId, logicalId, own, others }));
     }).pipe(Effect.orElseSucceed(() => ""));
   const refuseChatMemory = (projectId: ProjectId) =>
@@ -930,13 +926,14 @@ const make = Effect.gen(function* () {
                 saved: settings.environment.repositories,
               }),
             );
+      // The personal assistant and chats never learn other projects' names here.
       const sharedRepositoryText =
-        discovery === null
+        discovery === null || settings.kind === "personal"
           ? ""
           : yield* sharedRepositoryParagraph(
               projectId,
               settings.logicalProject?.id ?? null,
-              discovery,
+              heldRepositories(discovery),
             );
       // A folder of separate clones is context of its own: its agents need the list.
       // So is a repository another project also uses (1721).
