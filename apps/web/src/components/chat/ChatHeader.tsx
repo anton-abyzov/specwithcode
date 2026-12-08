@@ -5,6 +5,7 @@ import { ThreadOriginBadge } from "./ThreadOriginBadge";
 import { HelperChatBreadcrumb, useHelperChatOrigin } from "./HelperChatBreadcrumb";
 import {
   AuthOrchestrationOperateScope,
+  projectDisplayTitle,
   type EnvironmentId,
   type ThreadId,
 } from "@specweave-studio/contracts";
@@ -97,7 +98,9 @@ export const ChatHeader = memo(function ChatHeader({
   artifactsCwd,
 }: ChatHeaderProps) {
   const tx = useTx();
-  const activeProjectName = activeProject?.title;
+  const activeProjectName = activeProject
+    ? projectDisplayTitle(activeProject, activeProject.title)
+    : undefined;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const activeThreadRef = useMemo(
     () => scopeThreadRef(activeThreadEnvironmentId, activeThreadId),

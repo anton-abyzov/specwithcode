@@ -196,6 +196,7 @@ import {
   TerminalOpenInput,
   type WorktreeSetupSnapshot,
   isInlineRunTerminalId,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import {
   isMachineReachDown,
@@ -3145,6 +3146,9 @@ function useChatViewState(props: ChatViewProps) {
     [activeThread?.environmentId, activeThread?.projectId, activeThread],
   );
   const activeProject = useProject(activeProjectTarget);
+  const activeProjectDisplayTitle = activeProject
+    ? projectDisplayTitle(activeProject, activeProject.title)
+    : undefined;
   // A worker that runs out of room may continue where its coordinator runs.
   const activeCoordinatorThreadId = activeProject?.workspaceSettings?.coordinatorThreadId ?? null;
   const activeCoordinatorTarget = useMemo(
@@ -5049,7 +5053,7 @@ function useChatViewState(props: ChatViewProps) {
   const availableEditors = useAtomValue(primaryServerAvailableEditorsAtom);
   const remoteOpenState = useRemoteOpenState(activeThread?.environmentId ?? environmentId);
   const showOpenInPicker = shouldShowOpenInPicker({
-    activeProjectName: activeProject?.title,
+    activeProjectName: activeProjectDisplayTitle,
     activeThreadEnvironmentId: activeThread?.environmentId ?? environmentId,
     primaryEnvironmentId,
     remoteOpenMode: remoteOpenState.mode,
@@ -5406,6 +5410,7 @@ function useChatViewState(props: ChatViewProps) {
     activePreviewState,
     activeProject,
     activeProjectCwd,
+    activeProjectDisplayTitle,
     activeProjectDefaultModelSelection,
     activeProjectIsScratch,
     continueElsewhereRef,
@@ -10076,6 +10081,7 @@ export default function ChatView(props: ChatViewProps) {
     activePreviewState,
     activeProject,
     activeProjectCwd,
+    activeProjectDisplayTitle,
     activeProjectDefaultModelSelection,
     activeProjectScripts,
     activeProjectSettings,
@@ -15786,7 +15792,7 @@ export default function ChatView(props: ChatViewProps) {
           }`}
           environmentId={activeThread.environmentId}
           cwd={activeWorkspaceRoot ?? ""}
-          projectName={activeProject?.title ?? ""}
+          projectName={activeProjectDisplayTitle ?? ""}
           threadRef={activeThreadTarget}
           composerDraftTarget={composerDraftTarget}
           keybindings={keybindings}
@@ -15828,7 +15834,7 @@ export default function ChatView(props: ChatViewProps) {
     environmentId: activeThread.environmentId,
     threadId: activeThread.id,
     ...(draftId ? { draftId } : {}),
-    activeProjectName: activeProject?.title,
+    activeProjectName: activeProjectDisplayTitle,
     activeProjectScripts: activeProject && !folderlessProject ? activeProjectScripts : undefined,
     chatFolder:
       activeProject &&
@@ -16542,7 +16548,7 @@ export default function ChatView(props: ChatViewProps) {
                         <DraftHeroHeadline
                           draftId={draftId}
                           activeProjectRef={activeProjectTarget}
-                          activeProjectTitle={activeProject?.title ?? null}
+                          activeProjectTitle={activeProjectDisplayTitle ?? null}
                           disabled={
                             envLocked ||
                             isSendBusy ||

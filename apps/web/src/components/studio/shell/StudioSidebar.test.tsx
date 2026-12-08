@@ -969,13 +969,19 @@ describe("projects and chats sidebar", () => {
         projectKey: "host:/aide",
         displayName: "Persi",
         memberProjects: [
-          { environmentId: "host", id: "aide", workspaceSettings: { kind: "personal" } },
+          {
+            environmentId: "host",
+            id: "aide",
+            title: "Percy",
+            workspaceSettings: { kind: "personal" },
+          },
         ],
       },
     ];
     await render();
     const pinned = container.querySelector('.sws-side-actions [aria-label="Personal assistant"]');
     expect(pinned?.textContent).toContain("Persi");
+    expect(pinned?.textContent).not.toContain("Percy");
     const projects = container.querySelector('[aria-labelledby="sws-side-projects"]')!;
     expect(projects.textContent).not.toContain("Persi");
     expect(projects.querySelectorAll(".sws-project-row")).toHaveLength(7);

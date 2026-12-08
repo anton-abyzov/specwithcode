@@ -747,7 +747,7 @@ export default function StudioSidebar() {
           stackedThreadToast({
             type: "error",
             title: tx(archived ? "Could not archive {name}" : "Could not restore {name}", {
-              name: displayedCheckouts.get(group.projectKey)?.title ?? group.displayName,
+              name: displayNameOf(group, displayedCheckouts.get(group.projectKey)),
             }),
             description: cause instanceof Error ? cause.message : tx("Try again in a moment."),
           }),
@@ -769,7 +769,7 @@ export default function StudioSidebar() {
           stackedThreadToast({
             type: "error",
             title: tx("Could not move {name}", {
-              name: displayedCheckouts.get(group.projectKey)?.title ?? group.displayName,
+              name: displayNameOf(group, displayedCheckouts.get(group.projectKey)),
             }),
             description: cause instanceof Error ? cause.message : tx("Try again in a moment."),
           }),
@@ -797,7 +797,7 @@ export default function StudioSidebar() {
           stackedThreadToast({
             type: "error",
             title: tx("Could not change notifications for {name}", {
-              name: displayedCheckouts.get(group.projectKey)?.title ?? group.displayName,
+              name: displayNameOf(group, displayedCheckouts.get(group.projectKey)),
             }),
             description: cause instanceof Error ? cause.message : tx("Try again in a moment."),
           }),

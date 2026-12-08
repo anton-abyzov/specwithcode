@@ -7,6 +7,7 @@
  * shown, raise nothing. A step counts as raised only once it was delivered or
  * deliberately skipped, so a failed attempt is retried on the next read.
  */
+import { projectDisplayTitle } from "@specweave-studio/contracts";
 import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@specweave-studio/contracts";
 import {
@@ -151,7 +152,7 @@ function ProjectStepNotifications({ project }: { readonly project: EnvironmentPr
           step: stepText,
           stepMachine: name(stepEnvironmentId).name,
           sender: name(message.peerEnvironmentId).name,
-          project: current.title,
+          project: projectDisplayTitle(current, current.title),
           tx: say,
         });
         const coordinatorThreadId = current.workspaceSettings?.coordinatorThreadId as

@@ -29,6 +29,7 @@ import {
   type EnvironmentId,
   type ProjectId,
   type ProjectOrigin,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import {
@@ -488,9 +489,13 @@ export function displayNameOf(
   displayedProject: SidebarProjectGroupMember | undefined,
 ): string {
   // A logical project keeps the group's name; otherwise the checkout's own title shows.
-  return group.memberProjects.some((member) => member.workspaceSettings?.logicalProject)
-    ? group.displayName
-    : (displayedProject?.title ?? group.displayName);
+  if (
+    !displayedProject ||
+    group.memberProjects.some((member) => member.workspaceSettings?.logicalProject)
+  ) {
+    return group.displayName;
+  }
+  return projectDisplayTitle(displayedProject, displayedProject.title ?? group.displayName);
 }
 
 /**

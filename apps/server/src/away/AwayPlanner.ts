@@ -25,6 +25,7 @@ import {
   type ScheduledTask,
   type ThreadId,
   isProjectCoordinatorThreadId,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
 import * as Clock from "effect/Clock";
@@ -702,7 +703,7 @@ export const make = Effect.gen(function* () {
         }
         return {
           id: project.id,
-          title: project.workspaceSettings?.logicalProject?.title ?? project.title,
+          title: projectDisplayTitle(project),
           personal,
           targetProjectId: member?.projectId ?? null,
           notInGrant,

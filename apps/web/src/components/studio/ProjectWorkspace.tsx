@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTx } from "../../i18n";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { isRestoredStart } from "../../lib/lastSessionLocation";
-import { type ThreadId } from "@specweave-studio/contracts";
+import { type ThreadId, projectDisplayTitle } from "@specweave-studio/contracts";
 import { useSettingsProjectGroups } from "../settings/useSettingsProjectGroups";
 import {
   deriveUnlinkedProjectKey,
@@ -239,7 +239,10 @@ export function ProjectWorkspace({
   const unknownLabel = unknownRef
     ? (machineName(unknownRef.environmentId) ?? "That machine")
     : null;
-  const unknownTitle = members[0]?.title ?? "This project";
+  const firstMember = members[0];
+  const unknownTitle = firstMember
+    ? projectDisplayTitle(firstMember, firstMember.title)
+    : "This project";
   // The thread open when the checkout changed belongs to the old machine. The
   // panel closes, and until the URL catches up the new checkout does not see it,
   // or it would send the person to that machine's full page.
