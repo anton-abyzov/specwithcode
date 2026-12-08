@@ -93,7 +93,8 @@ export function notifyQuotaAlert(input: {
   } catch {
     // It never showed: forget it, so the next pass tries again.
     try {
-      const { [input.key]: _dropped, ...rest } = readNotified();
+      const rest = { ...readNotified() };
+      for (const key of [input.key, ...folded.map((entry) => entry.key)]) delete rest[key];
       localStorage.setItem(NOTIFIED_KEY, JSON.stringify(rest));
     } catch {
       /* The banner in the window still says it. */

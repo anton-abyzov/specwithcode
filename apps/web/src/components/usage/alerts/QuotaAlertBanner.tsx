@@ -731,8 +731,20 @@ function LiveQuotaAlerts({
     defaultModelSelection,
     now,
   });
-  const labelOf = (alert: QuotaAlert) => alertLabel(byKey.get(alert.accountKey), alert);
-  const identityOf = (alert: QuotaAlert) => alertIdentity(byKey.get(alert.accountKey), alert);
+  // A folded line names the account by the reading that says most: one with a plan or the
+  // person's own name for it beats a registry agent's bare reading.
+  const accountOf = (alert: QuotaAlert): LimitAccount | undefined => {
+    const found = quotaAlertAccountKeys(alert).flatMap((key) => {
+      const account = byKey.get(key);
+      return account === undefined ? [] : [account];
+    });
+    const says = (account: LimitAccount) =>
+      Number(Boolean(account.limits.planLabel?.trim() || account.plan?.trim())) * 2 +
+      Number(Boolean(account.displayName?.trim()));
+    return found.toSorted((left, right) => says(right) - says(left))[0];
+  };
+  const labelOf = (alert: QuotaAlert) => alertLabel(accountOf(alert), alert);
+  const identityOf = (alert: QuotaAlert) => alertIdentity(accountOf(alert), alert);
   // One login read through two drivers is one account: its lines fold into one (1713).
   const allAlerts = mergeSameAccountAlerts(
     quotaAlerts(rows, early, now, expected, {
@@ -851,8 +863,9 @@ function LiveQuotaAlerts({
   // connected machine it is signed in on, so two desktops on one account notify once and
   // a sleeping machine never holds the turn. An account no connected machine runs (one a
   // usage source reports) is spoken for by the first connected machine.
-  const speaksFor = (accountKey: string) => {
-    const holders = (byKey.get(accountKey)?.environments ?? [])
+  const speaksFor = (accountKeys: readonly string[]) => {
+    const holders = accountKeys
+      .flatMap((accountKey) => byKey.get(accountKey)?.environments ?? [])
       .map((environment) => String(environment.environmentId))
       .filter((environmentId) => connected.some((id) => String(id) === environmentId))
       .toSorted();
@@ -870,7 +883,7 @@ function LiveQuotaAlerts({
     .filter(
       (alert) =>
         alert.kind !== "spent" &&
-        speaksFor(alert.accountKey) &&
+        speaksFor(quotaAlertAccountKeys(alert)) &&
         !replacesBankedNotice(alert, warnings),
     )
     .map((alert) => ({
@@ -919,7 +932,7 @@ function LiveQuotaAlerts({
     }
   }
   for (const account of warnings) {
-    if (speaksFor(account.key)) {
+    if (speaksFor([account.key])) {
       pending.push(...resetExpiryNotices(account, (key) => quotaAlertNotified(key, 0)));
     }
   }

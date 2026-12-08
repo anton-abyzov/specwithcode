@@ -589,19 +589,20 @@ export function mergeSameAccountAlerts(
     if (typeof entry !== "string") return entry;
     const members = groups.get(entry)!;
     if (members.length === 1) return members[0]!;
-    // The line keeps the same key whichever machine answers first, so a dismissal, a
-    // sent notification and a boost hold across reconnects; the later period speaks.
-    const named = members.toSorted((left, right) => left.key.localeCompare(right.key))[0]!;
+    // The later period speaks, its reading whole (key, account, driver and period stay
+    // together). Every other reading keeps its own key and period, so a dismissal, a
+    // drift or a sent notification of any of them is checked against its own period.
     const latest = members.reduce((best, alert) =>
-      alert.periodEnd > best.periodEnd ? alert : best,
+      alert.periodEnd > best.periodEnd ||
+      (alert.periodEnd === best.periodEnd && alert.key < best.key)
+        ? alert
+        : best,
     );
     return {
       ...latest,
-      key: named.key,
-      accountKey: named.accountKey,
       machines: [...new Set(members.flatMap((alert) => alert.machines))],
       mergedKeys: members
-        .filter((alert) => alert !== named)
+        .filter((alert) => alert !== latest)
         .map((alert) => ({
           key: alert.key,
           periodEnd: alert.periodEnd,

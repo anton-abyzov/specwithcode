@@ -159,6 +159,18 @@ it("replaces only the aggregate notification for the same credit expiry", () => 
   expect(replacesBankedNotice(alert, [])).toBe(false);
   expect(replacesBankedNotice({ ...alert, kind: "window" }, [warning])).toBe(false);
   expect(replacesBankedNotice({ ...alert, accountKey: "another" }, [warning])).toBe(false);
+  // A folded line covers its folded reading's own banked expiry (1713).
+  expect(
+    replacesBankedNotice(
+      {
+        ...alert,
+        accountKey: "another",
+        periodEnd: 1,
+        mergedKeys: [{ accountKey: alert.accountKey, periodEnd: alert.periodEnd }],
+      },
+      [warning],
+    ),
+  ).toBe(true);
 });
 
 it("uses the newest native snapshot even without usage windows or matching timestamp precision", () => {

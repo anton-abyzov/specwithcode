@@ -965,6 +965,24 @@ describe("alerts name the account (1713)", () => {
     });
   });
 
+  it("keeps each folded reading's own period, so an earlier dismissal holds (round 2)", () => {
+    // The registry reading (smaller key) ends first and was dismissed while m4 was away.
+    const early = spent("acpRegistry:adalovelace@example.com", ["win"], 9 * HOUR_MS);
+    const late = spent("claudeAgent:adalovelace@example.com", ["m4"], 96 * HOUR_MS);
+    const identityOf = (alert: QuotaAlert) =>
+      `claude|${alert.accountKey.split(":").slice(1).join(":")}`;
+    const [merged] = mergeSameAccountAlerts([early, late], identityOf);
+    // The later reading speaks whole: its key, account, driver and period together.
+    expect(merged).toMatchObject({
+      key: late.key,
+      accountKey: late.accountKey,
+      driver: "claudeAgent",
+      periodEnd: late.periodEnd,
+      mergedKeys: [{ key: early.key, periodEnd: early.periodEnd, accountKey: early.accountKey }],
+    });
+    expect(visibleQuotaAlerts([merged!], { [early.key]: early.periodEnd })).toEqual([]);
+  });
+
   it("never folds lines without an identity or with different ones", () => {
     const a = spent("claudeAgent:credential:x", ["m4"], 9 * HOUR_MS);
     const b = spent("claudeAgent:credential:y", ["win"], 96 * HOUR_MS);
