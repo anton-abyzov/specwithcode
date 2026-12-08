@@ -100,6 +100,14 @@ import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings
 import * as ServerSettings from "../serverSettings.ts";
 import { projectUsesWorktrees } from "../mcp/toolkits/project/launchWorkspace.ts";
 import { managedProjectWorkspace, runtimeRootOf } from "./ProjectRuntimeRoot.ts";
+import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
+import { availableRepositories } from "./ProjectRepositoryDiscovery.ts";
+import {
+  ownerNameOfCanonicalKey,
+  sharedRepositories,
+  sharedRepositoryContext,
+} from "./sharedRepositories.ts";
+import { repositoryGroupingKeyOf } from "@specweave-studio/contracts";
 
 export function mergeSharedRepositoryUrls(
   localRepositories: ReadonlyArray<ProjectRepository>,
@@ -501,6 +509,9 @@ const make = Effect.gen(function* () {
       ? use(knowledge.value)
       : Effect.fail(new ProjectKnowledgeError({ projectId, code: "unavailable" }));
   const memoryHistory = yield* Effect.serviceOption(LinkedMemoryHistory.LinkedMemoryHistory);
+  const identities = yield* Effect.serviceOption(
+    RepositoryIdentityResolver.RepositoryIdentityResolver,
+  );
   /** Memory files are knowledge too; a write is indexed before the next turn's context. */
   const knowledgeChanged = (projectId: ProjectId) =>
     Option.isSome(knowledge) ? knowledge.value.markDirty(projectId) : Effect.void;
@@ -511,6 +522,50 @@ const make = Effect.gen(function* () {
     Option.isSome(serverConfig) &&
     project.workspaceRoot !== null &&
     isScratchWorkspaceRoot(serverConfig.value.baseDir, project.workspaceRoot);
+  /**
+   * Repositories this project shares with other projects on this machine, as the
+   * environment section's last paragraph (1721); "" when none or when it cannot be told.
+   */
+  const sharedRepositoryParagraph = (
+    projectId: ProjectId,
+    logicalId: string | null,
+    discovery: Parameters<typeof availableRepositories>[0],
+  ) =>
+    Effect.gen(function* () {
+      const own = availableRepositories(discovery).map((repository) => ({
+        relativePath: repository.relativePath,
+        origin: repository.origin,
+      }));
+      if (Option.isNone(identities) || own.every((repository) => repository.origin === null))
+        return "";
+      const rows = yield* projects.list();
+      const candidates = rows.filter(
+        (row) =>
+          row.projectId !== projectId &&
+          row.deletedAt === null &&
+          row.workspaceRoot !== null &&
+          !isChatProject(row) &&
+          row.workspaceSettings?.kind !== "personal" &&
+          row.workspaceSettings?.archived !== true,
+      );
+      const others = yield* Effect.forEach(
+        candidates,
+        (row) =>
+          identities.value.resolve(row.workspaceRoot!).pipe(
+            Effect.map((identity) => ({
+              projectId: row.projectId as string,
+              title: row.title,
+              logicalId: row.workspaceSettings?.logicalProject?.id ?? null,
+              repository:
+                identity === null
+                  ? null
+                  : ownerNameOfCanonicalKey(repositoryGroupingKeyOf(identity)),
+            })),
+          ),
+        { concurrency: 4 },
+      );
+      return sharedRepositoryContext(sharedRepositories({ projectId, logicalId, own, others }));
+    }).pipe(Effect.orElseSucceed(() => ""));
   const refuseChatMemory = (projectId: ProjectId) =>
     new ProjectWorkspaceError({ projectId, code: "invalid", detail: CHAT_MEMORY_REFUSAL });
   /** A chat has no knowledge to search: its Scratch project's index would span every chat. */
@@ -875,8 +930,18 @@ const make = Effect.gen(function* () {
                 saved: settings.environment.repositories,
               }),
             );
+      const sharedRepositoryText =
+        discovery === null
+          ? ""
+          : yield* sharedRepositoryParagraph(
+              projectId,
+              settings.logicalProject?.id ?? null,
+              discovery,
+            );
       // A folder of separate clones is context of its own: its agents need the list.
+      // So is a repository another project also uses (1721).
       if (
+        sharedRepositoryText === "" &&
         !settings.goal &&
         !settings.instructions &&
         files.length === 0 &&
@@ -944,6 +1009,7 @@ const make = Effect.gen(function* () {
               environment: settings.environment,
               discovery,
               usesWorktrees,
+              sharedRepositories: sharedRepositoryText,
             }),
         ],
         // One memory section: CORE.md's standing rules, or the older index while a
