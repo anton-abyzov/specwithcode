@@ -34,15 +34,10 @@ export const settingsAreasRu: PhraseCatalog = {
   Tracks: "Треки",
   "Sign in needed": "Нужно войти",
   "Sign-in not checked yet": "Вход ещё не проверен",
-  "At its limit": "Лимит исчерпан",
   "Not ready": "Не готово",
   "Not on this machine": "Нет на этой машине",
   "{percent}% used": "Использовано {percent}%",
-  "on {source}": "на {source}",
   "Open full usage": "Открыть всё использование",
-  "Six areas": "Шесть разделов",
-  "{percy}, {machines}, {models}, {agents}, {projects} and {app} each list their pages beside them, and each page says This project, This machine or This device.":
-    "У разделов {percy}, {machines}, {models}, {agents}, {projects} и {app} страницы перечислены рядом, и на каждой странице указано: Этот проект, Эта машина или Это устройство.",
   "{name} is now number {position}": "{name} теперь номер {position}",
   "Move to top": "Переместить в начало",
   "Move {name}": "Переместить {name}",
@@ -55,4 +50,21 @@ export const settingsAreasRu: PhraseCatalog = {
     "Порядок по умолчанию. Перетащите или используйте ⌥↑ и ⌥↓, чтобы изменить его.",
   "This source never runs first by itself here: it is billed per use, its billing is unknown, or this track does not run on it.":
     "Этот источник здесь никогда не запускается первым сам: оплата за использование, оплата неизвестна или эта дорожка его не использует.",
+  AI: "ИИ",
+  Instructions: "Инструкции",
+  Defaults: "По умолчанию",
+  "Manage providers": "Управлять провайдерами",
+  "Built-in choice": "Выбор по умолчанию",
+  "{model} on {source}": "{model} через {source}",
+  "{title} is the same on every machine": "{title} теперь одинаковая на всех машинах",
+  "Your machines use different models here.": "На ваших машинах здесь разные модели.",
+  "(other settings)": "(другие настройки)",
+  "Use this on all machines": "Использовать на всех машинах",
+  "Not connected, so not updated: {machines}.": "Не подключены, поэтому не обновлены: {machines}.",
+  "Shows {machine} alone, so a change stays there.":
+    "Показывает только {machine}, чтобы изменение осталось там.",
+  "{count} more off or not installed.": "Ещё выключено или не установлено: {count}.",
+  "Settings, with AI on its own": "Настройки, ИИ отдельно",
+  "{percy}, {machines}, {projects} and {app} list their pages beside them, AI holds {models}, {providers}, {instructions}, integrations, skills and mods, and each page says This project, This machine or This device.":
+    "{percy}, {machines}, {projects} и {app} показывают свои страницы рядом, в ИИ собраны {models}, {providers}, {instructions}, интеграции, навыки и моды, а каждая страница говорит: Этот проект, Эта машина или Это устройство.",
 };

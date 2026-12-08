@@ -25,7 +25,7 @@ describe("old General links", () => {
     expect(generalAnchorDestination("#personal-assistant")).toBe("/settings/percy");
     expect(generalAnchorDestination("#keep-awake")).toBe("/settings/updates");
     expect(generalAnchorDestination("#default-permissions")).toBe("/settings/threads");
-    expect(generalAnchorDestination("#text-generation-model")).toBe("/settings/agents");
+    expect(generalAnchorDestination("#text-generation-model")).toBe("/settings/model-defaults");
   });
 
   it("leave rows that stayed, and an empty hash, on General", () => {

@@ -34,15 +34,10 @@ export const settingsAreasJa: PhraseCatalog = {
   Tracks: "トラック",
   "Sign in needed": "サインインが必要",
   "Sign-in not checked yet": "サインインは未確認",
-  "At its limit": "上限に到達",
   "Not ready": "準備ができていません",
   "Not on this machine": "このマシンにはありません",
   "{percent}% used": "{percent}% 使用",
-  "on {source}": "{source} で",
   "Open full usage": "使用量をすべて表示",
-  "Six areas": "6 つのエリア",
-  "{percy}, {machines}, {models}, {agents}, {projects} and {app} each list their pages beside them, and each page says This project, This machine or This device.":
-    "{percy}、{machines}、{models}、{agents}、{projects}、{app} はそれぞれ横にページを並べ、各ページには「このプロジェクト」「このマシン」「このデバイス」と表示されます。",
   "{name} is now number {position}": "{name} が {position} 番目になりました",
   "Move to top": "先頭へ移動",
   "Move {name}": "{name} を移動",
@@ -55,4 +50,21 @@ export const settingsAreasJa: PhraseCatalog = {
     "既定の順序です。ドラッグするか ⌥↑ と ⌥↓ で並べ替えられます。",
   "This source never runs first by itself here: it is billed per use, its billing is unknown, or this track does not run on it.":
     "このソースがここで自動的に最初に使われることはありません。従量課金、課金不明、またはこのトラックでは使われないソースです。",
+  AI: "AI",
+  Instructions: "指示",
+  Defaults: "既定",
+  "Manage providers": "プロバイダーを管理",
+  "Built-in choice": "既定の選択",
+  "{model} on {source}": "{source} の {model}",
+  "{title} is the same on every machine": "{title} はすべてのマシンで同じになりました",
+  "Your machines use different models here.": "マシンごとに使うモデルが異なります。",
+  "(other settings)": "(ほかの設定)",
+  "Use this on all machines": "すべてのマシンで使う",
+  "Not connected, so not updated: {machines}.": "未接続のため更新されません: {machines}。",
+  "Shows {machine} alone, so a change stays there.":
+    "{machine} だけを表示し、変更をそこにとどめます。",
+  "{count} more off or not installed.": "ほかに {count} 件がオフまたは未インストールです。",
+  "Settings, with AI on its own": "設定と、独立した AI",
+  "{percy}, {machines}, {projects} and {app} list their pages beside them, AI holds {models}, {providers}, {instructions}, integrations, skills and mods, and each page says This project, This machine or This device.":
+    "{percy}、{machines}、{projects}、{app} はページを横に並べ、AI には {models}、{providers}、{instructions}、連携、スキル、Mod がまとまり、各ページには「このプロジェクト」「このマシン」「このデバイス」と表示されます。",
 };

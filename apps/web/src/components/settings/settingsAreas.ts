@@ -6,7 +6,7 @@ import {
 } from "./settingsSearch";
 
 /**
- * Settings has six areas, one sidebar entry each; an area's pages are its
+ * Settings has areas, one sidebar entry each; an area's pages are its
  * tabs. Pages keep their own addresses, so links and search results written
  * for a page still open it, now as a tab of its area.
  */

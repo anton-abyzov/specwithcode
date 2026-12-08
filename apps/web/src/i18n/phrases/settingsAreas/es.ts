@@ -34,15 +34,10 @@ export const settingsAreasEs: PhraseCatalog = {
   Tracks: "Pistas",
   "Sign in needed": "Hay que iniciar sesión",
   "Sign-in not checked yet": "Inicio de sesión aún sin comprobar",
-  "At its limit": "En su límite",
   "Not ready": "No está listo",
   "Not on this machine": "No está en esta máquina",
   "{percent}% used": "{percent}% usado",
-  "on {source}": "en {source}",
   "Open full usage": "Abrir el uso completo",
-  "Six areas": "Seis áreas",
-  "{percy}, {machines}, {models}, {agents}, {projects} and {app} each list their pages beside them, and each page says This project, This machine or This device.":
-    "{percy}, {machines}, {models}, {agents}, {projects} y {app} muestran sus páginas al lado, y cada página dice Este proyecto, Esta máquina o Este dispositivo.",
   "{name} is now number {position}": "{name} ahora es el número {position}",
   "Move to top": "Mover al principio",
   "Move {name}": "Mover {name}",
@@ -55,4 +50,21 @@ export const settingsAreasEs: PhraseCatalog = {
     "Orden predeterminado. Arrastra o usa ⌥↑ y ⌥↓ para hacerlo tuyo.",
   "This source never runs first by itself here: it is billed per use, its billing is unknown, or this track does not run on it.":
     "Esta fuente nunca va primero por sí sola aquí: cobra por uso, su facturación es desconocida o esta pista no la usa.",
+  AI: "IA",
+  Instructions: "Instrucciones",
+  Defaults: "Predeterminados",
+  "Manage providers": "Gestionar proveedores",
+  "Built-in choice": "Opción predeterminada",
+  "{model} on {source}": "{model} en {source}",
+  "{title} is the same on every machine": "{title} ya es igual en todas las máquinas",
+  "Your machines use different models here.": "Tus máquinas usan modelos distintos aquí.",
+  "(other settings)": "(otros ajustes)",
+  "Use this on all machines": "Usar en todas las máquinas",
+  "Not connected, so not updated: {machines}.": "Sin conexión, sin actualizar: {machines}.",
+  "Shows {machine} alone, so a change stays there.":
+    "Muestra solo {machine}, así un cambio se queda allí.",
+  "{count} more off or not installed.": "{count} más apagados o sin instalar.",
+  "Settings, with AI on its own": "Ajustes, con la IA aparte",
+  "{percy}, {machines}, {projects} and {app} list their pages beside them, AI holds {models}, {providers}, {instructions}, integrations, skills and mods, and each page says This project, This machine or This device.":
+    "{percy}, {machines}, {projects} y {app} listan sus páginas al lado, IA reúne {models}, {providers}, {instructions}, integraciones, skills y mods, y cada página dice Este proyecto, Esta máquina o Este dispositivo.",
 };

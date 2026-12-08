@@ -29,6 +29,7 @@ export const SETTINGS_GLOBAL_PATHS: ReadonlySet<string> = new Set([
   "/settings/privacy",
   "/settings/archived",
   "/settings/agents",
+  "/settings/model-defaults",
   "/settings/scheduled-tasks",
   "/settings/mods",
 ]);
@@ -42,7 +43,6 @@ export const SETTINGS_SINGLE_MACHINE_PATHS: ReadonlySet<string> = new Set([
   "/settings/providers",
   "/settings/models",
   // The Models area's overview and usage read one machine, like Tracks (1709).
-  "/settings/model-overview",
   "/settings/model-usage",
   "/settings/skills",
   "/settings/google",

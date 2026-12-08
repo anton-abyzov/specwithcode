@@ -29,7 +29,7 @@ export type SettingsPath =
   | "/settings/quick-ask"
   | "/settings/providers"
   | "/settings/models"
-  | "/settings/model-overview"
+  | "/settings/model-defaults"
   | "/settings/model-usage"
   | "/settings/integrations"
   | "/settings/scheduled-tasks"
@@ -124,11 +124,11 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/connections": "Advanced connections",
   // Owners of SpecWithCode Connect only; the sidebar hides it from everyone else.
   "/settings/connect-admin": "Connect admin",
-  "/settings/model-overview": "Overview",
   "/settings/models": "Tracks",
-  "/settings/providers": "Providers",
+  "/settings/model-defaults": "Defaults",
   "/settings/model-usage": "Usage",
-  "/settings/agents": "Agents",
+  "/settings/providers": "Providers",
+  "/settings/agents": "Instructions",
   "/settings/integrations": "Integrations",
   "/settings/skills": "Skills",
   "/settings/mods": "Mods",
@@ -147,18 +147,23 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
 };
 
 /**
- * The six areas of Settings, each one sidebar entry whose pages are its tabs,
- * in tab order. Each area answers one question: Persi (what the assistant can
- * do, hear and reach), Machines (which computers are mine and what each may
- * do), Models (which models each track runs and how much room each provider
- * has, 1709), Agents (which AI tools and extensions do the work), Projects (how project
- * work behaves) and App (how the window looks and behaves). Every path appears
- * exactly once. Advanced connections, Diagnostics and Open source licenses
- * open from a page and belong to its area (`settingsAreas.ts`).
+ * The areas of Settings, each one sidebar entry whose pages are its tabs, in
+ * tab order. Each answers one question: Persi (what the assistant can do, hear
+ * and reach), Machines (which computers are mine and what each may do), then
+ * under the AI heading the things a person tunes for the agents themselves
+ * (owner request, December 8, 2026): Models (which models each track runs, in
+ * the person's own order, and the defaults), Providers (which tools are signed
+ * in), Instructions (what every agent is told), Integrations, Skills and Mods;
+ * then Projects (how project work behaves) and App (how the window looks and
+ * behaves). Every path appears exactly once. Advanced connections, Diagnostics
+ * and Open source licenses open from a page and belong to its area
+ * (`settingsAreas.ts`).
  */
 export const SETTINGS_NAV_GROUPS: ReadonlyArray<{
   readonly label: string;
   readonly paths: readonly SettingsPath[];
+  /** A small heading shown once above the first area that carries it. */
+  readonly heading?: "AI";
 }> = [
   { label: "Persi", paths: ["/settings/percy", "/settings/google", "/settings/messaging"] },
   {
@@ -174,17 +179,14 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<{
   },
   {
     label: "Models",
-    paths: [
-      "/settings/model-overview",
-      "/settings/models",
-      "/settings/providers",
-      "/settings/model-usage",
-    ],
+    heading: "AI",
+    paths: ["/settings/models", "/settings/model-defaults", "/settings/model-usage"],
   },
-  {
-    label: "Agents",
-    paths: ["/settings/agents", "/settings/integrations", "/settings/skills", "/settings/mods"],
-  },
+  { label: "Providers", heading: "AI", paths: ["/settings/providers"] },
+  { label: "Instructions", heading: "AI", paths: ["/settings/agents"] },
+  { label: "Integrations", heading: "AI", paths: ["/settings/integrations"] },
+  { label: "Skills", heading: "AI", paths: ["/settings/skills"] },
+  { label: "Mods", heading: "AI", paths: ["/settings/mods"] },
   {
     label: "Projects",
     paths: [
@@ -241,7 +243,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/keybindings": null,
   "/settings/providers": null,
   "/settings/models": null,
-  "/settings/model-overview": null,
+  "/settings/model-defaults": "project-defaults",
   "/settings/model-usage": null,
   "/settings/integrations": null,
   "/settings/source-control": "environment-defaults",

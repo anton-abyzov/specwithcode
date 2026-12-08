@@ -47,11 +47,12 @@ const Order = createContext<OrderContext | null>(null);
 const ORDER_KEY_CONTROLS =
   'input, textarea, select, [contenteditable="true"], [role="combobox"], [role="listbox"], [role="menu"], [role="menuitem"], [role="option"]';
 
-function orderKeyBelongsToControl(target: EventTarget, row: Element): boolean {
-  if (!(target instanceof Element)) return false;
-  const control = target.closest(ORDER_KEY_CONTROLS);
+function orderKeyBelongsToControl(target: EventTarget | null, row: Element): boolean {
+  const element = target as Element | null;
+  if (typeof element?.closest !== "function") return false;
+  const control = element.closest(ORDER_KEY_CONTROLS);
   // A menu or select popup is portaled outside the row; its events still bubble here.
-  return control !== null && (row.contains(control) || !row.contains(target));
+  return control !== null && (row.contains(control) || !row.contains(element));
 }
 
 /**

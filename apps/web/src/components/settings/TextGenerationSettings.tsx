@@ -123,7 +123,7 @@ export function TextGenerationSettings() {
                 instanceEntries={textGenerationModelInstanceEntries}
                 modelOptionsByInstance={textGenerationModelOptionsByInstance}
                 triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-                {...(mixedTextGenerationModel ? { triggerLabel: "Mixed" } : {})}
+                {...(mixedTextGenerationModel ? { triggerLabel: tx("Differs") } : {})}
                 getModelDisabledReason={textGenerationModelDisabledReason}
                 {...(environmentId
                   ? {

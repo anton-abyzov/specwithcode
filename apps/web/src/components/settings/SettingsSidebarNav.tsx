@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -10,9 +11,11 @@ import {
 import {
   ArchiveIcon,
   BlocksIcon,
-  BotIcon,
   ChartColumnIcon,
-  GaugeIcon,
+  PlugIcon,
+  ScrollTextIcon,
+  SlidersHorizontalIcon,
+  WandSparklesIcon,
   createLucideIcon,
   CalendarClockIcon,
   GitBranchIcon,
@@ -101,17 +104,17 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/updates": RefreshCwIcon,
   "/settings/general": Settings2Icon,
   "/settings/privacy": ShieldCheckIcon,
-  "/settings/agents": BotIcon,
+  "/settings/agents": ScrollTextIcon,
   "/settings/appearance": PaletteIcon,
   "/settings/design-systems": SwatchBookIcon,
   "/settings/projects": PanelsTopLeftIcon,
-  "/settings/skills": SparklesIcon,
+  "/settings/skills": WandSparklesIcon,
   "/settings/keybindings": KeyboardIcon,
   "/settings/snap-shot": SnapShotIcon,
   "/settings/quick-ask": ZapIcon,
-  "/settings/providers": BotIcon,
+  "/settings/providers": PlugIcon,
   "/settings/models": LayersIcon,
-  "/settings/model-overview": GaugeIcon,
+  "/settings/model-defaults": SlidersHorizontalIcon,
   "/settings/model-usage": ChartColumnIcon,
   "/settings/integrations": BlocksIcon,
   "/settings/scheduled-tasks": CalendarClockIcon,
@@ -131,7 +134,11 @@ const SETTINGS_AREA_ICONS: Readonly<Record<string, ComponentType<{ className?: s
   Persi: SparklesIcon,
   Machines: LaptopIcon,
   Models: LayersIcon,
-  Agents: BotIcon,
+  Providers: PlugIcon,
+  Instructions: ScrollTextIcon,
+  Integrations: BlocksIcon,
+  Skills: WandSparklesIcon,
+  Mods: PuzzleIcon,
   Projects: PanelsTopLeftIcon,
   App: Settings2Icon,
 };
@@ -429,40 +436,57 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
             ) : (
               <nav aria-label={tx("Settings sections")} className="flex flex-col gap-1">
                 <SidebarMenu>
-                  {SETTINGS_NAV_GROUPS.map((area) => {
+                  {SETTINGS_NAV_GROUPS.map((area, index) => {
                     const Icon = SETTINGS_AREA_ICONS[area.label] ?? Settings2Icon;
                     const isActive = isSettingsAreaActive(area.label, pathname, pendingArea);
+                    const previous = SETTINGS_NAV_GROUPS[index - 1]?.heading;
+                    // A single-page area is the page itself; one with pages lists them under it.
+                    const onePage = settingsAreaTabs(area, visibility).length < 2;
                     return (
-                      <SidebarMenuItem key={area.label} data-settings-nav-group={area.label}>
-                        <SidebarMenuButton
-                          isActive={isActive}
-                          data-settings-nav-area={area.label}
-                          // The open page under it is the "page"; the area is the current one of six.
-                          aria-current={isActive ? "true" : undefined}
-                          onClick={() => handleSectionClick(settingsAreaEntry(area, visibility))}
-                        >
-                          <Icon />
-                          <span className="truncate">{tx(area.label)}</span>
-                          {area.paths.includes("/settings/chrome") && pendingChromePeers > 0 ? (
-                            <Badge
-                              variant="warning"
-                              className="ms-auto shrink-0"
-                              aria-label={`${pendingChromePeers} Chrome access requests need an answer`}
-                            >
-                              {pendingChromePeers}
-                            </Badge>
-                          ) : null}
-                        </SidebarMenuButton>
-                        {isActive ? (
-                          <SettingsAreaSideTabs
-                            area={area}
-                            pathname={pathname}
-                            visibility={visibility}
-                            onOpen={handleSectionClick}
-                            pendingChromePeers={pendingChromePeers}
-                          />
+                      <Fragment key={area.label}>
+                        {area.heading !== undefined && previous !== area.heading ? (
+                          <li
+                            role="presentation"
+                            data-settings-nav-heading={area.heading}
+                            className="px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground"
+                          >
+                            {tx(area.heading)}
+                          </li>
                         ) : null}
-                      </SidebarMenuItem>
+                        {area.heading === undefined && previous !== undefined ? (
+                          <li role="presentation" aria-hidden="true" className="h-2" />
+                        ) : null}
+                        <SidebarMenuItem data-settings-nav-group={area.label}>
+                          <SidebarMenuButton
+                            isActive={isActive}
+                            data-settings-nav-area={area.label}
+                            // With pages under it, the open page is the "page" and the area the current one.
+                            aria-current={isActive ? (onePage ? "page" : "true") : undefined}
+                            onClick={() => handleSectionClick(settingsAreaEntry(area, visibility))}
+                          >
+                            <Icon />
+                            <span className="truncate">{tx(area.label)}</span>
+                            {area.paths.includes("/settings/chrome") && pendingChromePeers > 0 ? (
+                              <Badge
+                                variant="warning"
+                                className="ms-auto shrink-0"
+                                aria-label={`${pendingChromePeers} Chrome access requests need an answer`}
+                              >
+                                {pendingChromePeers}
+                              </Badge>
+                            ) : null}
+                          </SidebarMenuButton>
+                          {isActive ? (
+                            <SettingsAreaSideTabs
+                              area={area}
+                              pathname={pathname}
+                              visibility={visibility}
+                              onOpen={handleSectionClick}
+                              pendingChromePeers={pendingChromePeers}
+                            />
+                          ) : null}
+                        </SidebarMenuItem>
+                      </Fragment>
                     );
                   })}
                 </SidebarMenu>
