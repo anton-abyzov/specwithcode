@@ -152,8 +152,14 @@ public final class VoiceTalk {
       }
     }
     guard settings.engine == .gptLive else { return .builtIn(notice: nil) }
-    let rpc = liveRoute(model)
+    var rpc = liveRoute(model)
     if let rpc { await settings.refresh(from: RpcVoiceStatusSource(rpc: rpc)) }
+    // Persi's machine cannot run it: another of its machines may (1719).
+    if !settings.gptLiveReady {
+      await pickVoiceMachine(model)
+      rpc = liveRoute(model)
+      if let rpc { await settings.refresh(from: RpcVoiceStatusSource(rpc: rpc)) }
+    }
     // The computer said GPT-Live is not ready: say why without trying it.
     guard settings.gptLiveReady else {
       return .builtIn(notice: Self.notice(settings.status.gptLiveProblem ?? .unsupported))
@@ -215,7 +221,11 @@ public final class VoiceTalk {
     guard !isLocked() else { return }
     let wanted = settings.worksWhenLocked
     let prepare = lockedPrepare
-    Task { await prepare(model, wanted) }
+    // The voice machine first, so the locked login is minted where voice runs.
+    Task {
+      await pickVoiceMachine(model)
+      await prepare(model, wanted)
+    }
   }
 
   static func notice(_ problem: LiveUnavailable) -> String? {
@@ -227,19 +237,48 @@ public final class VoiceTalk {
     hooks.phase(next, nil)
   }
 
+  /// Another of Persi's linked machines that serves live voice when Persi's
+  /// own cannot (an older app there, 1719). Found by `pickVoiceMachine`.
+  @ObservationIgnored public private(set) var voiceMachineId: String?
+
+  /// The machine voice talks to: the picked one while it is online and still
+  /// Persi's, else Persi's own.
+  static func voiceEnvironment(_ model: AppModel) -> String? {
+    guard let aide = model.aide else { return nil }
+    if let picked = shared.voiceMachineId,
+       aide.members.contains(where: { $0.ref.environmentId == picked && $0.machineOnline }) {
+      return picked
+    }
+    return aide.ref.environmentId
+  }
+
+  /// Asks Persi's machines, its own first, which one has GPT-Live ready, and
+  /// talks to that one from now on. Keeps Persi's own when none has.
+  public func pickVoiceMachine(_ model: AppModel) async {
+    guard let engine = model.engine as? LiveEngine, let aide = model.aide else { return }
+    let others = aide.members.filter { $0.machineOnline && $0.ref.environmentId != aide.ref.environmentId }
+    for environmentId in [aide.ref.environmentId] + others.map(\.ref.environmentId) {
+      guard let rpc = engine.voiceRpc(environmentId),
+            let status = await RpcVoiceStatusSource(rpc: rpc).voiceStatus(), status.gptLiveReady else { continue }
+      voiceMachineId = environmentId == aide.ref.environmentId ? nil : environmentId
+      return
+    }
+    voiceMachineId = nil
+  }
+
   /// Persi's machine on the live engine.
   static func machineRoute(_ model: AppModel) -> (any VoiceRpc)? {
-    guard let engine = model.engine as? LiveEngine, let environmentId = model.aide?.ref.environmentId else { return nil }
+    guard let engine = model.engine as? LiveEngine, let environmentId = voiceEnvironment(model) else { return nil }
     return engine.voiceRpc(environmentId)
   }
 
   static func machineLockedRoute(_ model: AppModel) -> (any VoiceRpc)? {
-    guard let engine = model.engine as? LiveEngine, let environmentId = model.aide?.ref.environmentId else { return nil }
+    guard let engine = model.engine as? LiveEngine, let environmentId = voiceEnvironment(model) else { return nil }
     return engine.lockedVoiceRpc(environmentId)
   }
 
   static func machineLockedEnded(_ model: AppModel, _ problem: LiveUnavailable?) {
-    guard let engine = model.engine as? LiveEngine, let environmentId = model.aide?.ref.environmentId else { return }
+    guard let engine = model.engine as? LiveEngine, let environmentId = voiceEnvironment(model) else { return }
     engine.releaseLockedVoice(environmentId)
     // Refused: a removed phone or a revoked login. Treated as a sign-out.
     if problem == .needsUnlock { engine.forgetLockedVoice([environmentId]) }
@@ -247,7 +286,7 @@ public final class VoiceTalk {
 
   static func machinePrepare(_ model: AppModel, _ wanted: Bool) async {
     guard let engine = model.engine as? LiveEngine else { return }
-    let machines = model.aide.map { [$0.ref.environmentId] } ?? []
+    let machines = voiceEnvironment(model).map { [$0] } ?? []
     guard wanted else { return engine.forgetLockedVoice(machines) }
     for environmentId in machines { await engine.prepareLockedVoice(environmentId) }
   }
