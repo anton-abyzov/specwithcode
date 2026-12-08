@@ -582,8 +582,10 @@ describe("sign-in states on a remote machine", () => {
     );
     // A failed check says so, and offers a retry.
     state.auth = idle({ phase: "failed", flowId: "flow-agy" as never, message: "No account." });
+    vi.stubGlobal("window", {});
     view();
     runEffects();
+    vi.unstubAllGlobals();
     const failed = view();
     expect(row(failed).status).toBe("No account.");
     expect(button(failed, "Retry sign-in")).not.toBeNull();
