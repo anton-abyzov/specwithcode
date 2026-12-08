@@ -107,4 +107,42 @@ describe("isRepositoryPublishCommand", () => {
     expect(isRepositoryPublishCommand("gh pr view 12 --json files")).toBe(false);
     expect(isRepositoryPublishCommand("git show HEAD")).toBe(false);
   });
+
+  it("reads escapes, comments, heredoc headers, wrappers and other shells", () => {
+    for (const command of [
+      String.raw`/bin/zsh -lc "echo \"hello world\" && git commit -m \"fix\""`,
+      String.raw`bash -c "cd \"my repo\" && git push"`,
+      "cat <<'EOF' > msg.txt && git commit -F msg.txt\nfix bug\nEOF",
+      '# don\'t forget to commit\ngit commit -m "fix"',
+      "gh pr -R owner/repo create --fill",
+      "gh pr --repo owner/repo merge 12",
+      "git reset --hard HEAD~1",
+      "git pull --rebase",
+      "/usr/bin/env git commit -m x",
+      "env -u GIT_DIR git commit -m x",
+      "sudo -u dev git push",
+      "{ git commit -m x; }",
+      'bash -c -- "git commit -m x"',
+      'cmd /c "git push"',
+      'pwsh -Command "git commit -m x"',
+      "cat <<-EOF\n\tbody\n\tEOF\ngit push",
+      // Unreadable (unclosed quote): matched by pattern, so it still counts.
+      "git commit -m 'unfinished",
+    ])
+      expect(isRepositoryPublishCommand(command), command).toBe(true);
+  });
+
+  it("does not count escaped separators, comments or heredoc report text", () => {
+    for (const command of [
+      String.raw`echo "say \"hello; git commit -m x\""`,
+      String.raw`find . -name "*.ts" -exec echo \; git commit`,
+      "git status # do not run; git commit",
+      "git log -n 5 # avoid && git push",
+      "cat <<'END-REPORT' > /tmp/r.md\nRun this:\ngit commit -m x\nEND-REPORT",
+      "cat <<EOF > /tmp/r.md\n  EOF\ngit push origin main\nEOF",
+      'bash check.sh -c "git commit"',
+      "gh pr view 12 --json files",
+    ])
+      expect(isRepositoryPublishCommand(command), command).toBe(false);
+  });
 });

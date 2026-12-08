@@ -824,6 +824,7 @@ const GIT_OPTION_WITH_VALUE = new Set([
   "--config-env",
   "--super-prefix",
 ]);
+/** git subcommands that write history or a remote. */
 const GIT_HISTORY_COMMANDS = new Set([
   "commit",
   "push",
@@ -832,22 +833,40 @@ const GIT_HISTORY_COMMANDS = new Set([
   "revert",
   "rebase",
   "am",
+  "pull",
+  "reset",
 ]);
 const GH_OPTION_WITH_VALUE = new Set(["-R", "--repo", "--hostname"]);
-const COMMAND_WRAPPERS = new Set(["env", "sudo", "command", "exec", "nohup", "time"]);
+/** Words that run the command after them, and their options that take a value. */
+const COMMAND_WRAPPERS = new Set([
+  "env",
+  "sudo",
+  "command",
+  "exec",
+  "nohup",
+  "time",
+  "nice",
+  "{",
+  "!",
+]);
+const WRAPPER_OPTION_WITH_VALUE = new Set(["-u", "-g", "-C", "-n", "--unset", "--user"]);
 const SEPARATORS = new Set(["\n", ";", "&", "|", "(", ")"]);
+/** Used when the command cannot be read word by word, so an unreadable command still counts. */
+const PUBLISH_FALLBACK =
+  /\bgit(?:\.exe)?\b[\s\S]*\b(?:commit|push|merge|cherry-pick|revert|rebase|am|pull|reset)\b|\bgh(?:\.exe)?\b[\s\S]*\bpr\b[\s\S]*\b(?:create|merge)\b/i;
 
-/** The command's words per shell segment; quoted text stays one word, heredoc bodies are dropped. */
-const segmentsOf = (command: string): ReadonlyArray<ReadonlyArray<string>> => {
-  const text = command
-    .replace(/\\\r?\n/g, " ")
-    // A heredoc body is data, not a command.
-    .replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2\s*(?=\n|$)/g, "");
+/**
+ * The command's words per shell segment, read the way a POSIX shell reads
+ * them: quotes and backslash escapes, `#` comments and heredoc bodies (data,
+ * not commands). Returns undefined when a quote or heredoc never closes.
+ */
+const segmentsOf = (command: string): ReadonlyArray<ReadonlyArray<string>> | undefined => {
   const segments: string[][] = [];
+  const heredocs: Array<{ readonly delimiter: string; readonly stripTabs: boolean }> = [];
   let words: string[] = [];
   let word = "";
   let quoted = false;
-  let quote: string | null = null;
+  let quote: "'" | '"' | null = null;
   const endWord = () => {
     if (word.length > 0 || quoted) words.push(word);
     word = "";
@@ -858,17 +877,79 @@ const segmentsOf = (command: string): ReadonlyArray<ReadonlyArray<string>> => {
     if (words.length > 0) segments.push(words);
     words = [];
   };
-  for (const char of text) {
-    if (quote !== null) {
-      if (char === quote) quote = null;
+  let index = 0;
+  while (index < command.length) {
+    const char = command[index]!;
+    if (quote === "'") {
+      if (char === "'") quote = null;
       else word += char;
-    } else if (char === "'" || char === '"') {
+      index++;
+      continue;
+    }
+    if (char === "\\") {
+      const next = command[index + 1];
+      if (next === undefined) return undefined;
+      if (next === "\n") {
+        index += 2;
+        continue;
+      }
+      // Inside double quotes a backslash escapes only these. Unquoted before a
+      // letter or digit it is kept, so a Windows path (`C:\Git\bin\git.exe`) reads whole.
+      if (quote === '"' ? !'"\\$`'.includes(next) : /[A-Za-z0-9]/.test(next)) word += char;
+      word += next;
+      index += 2;
+      continue;
+    }
+    if (quote === '"') {
+      if (char === '"') quote = null;
+      else word += char;
+      index++;
+      continue;
+    }
+    if (char === "'" || char === '"') {
       quote = char;
       quoted = true;
-    } else if (SEPARATORS.has(char)) endSegment();
+      index++;
+      continue;
+    }
+    if (char === "#" && word.length === 0 && !quoted) {
+      while (index < command.length && command[index] !== "\n") index++;
+      continue;
+    }
+    if (char === "<" && command.startsWith("<<", index) && command[index + 2] !== "<") {
+      const header = /^<<(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|\\?([^\s;&|()<>]+))/.exec(
+        command.slice(index),
+      );
+      if (header === null) return undefined;
+      heredocs.push({
+        delimiter: header[2] ?? header[3] ?? header[4]!,
+        stripTabs: header[1] === "-",
+      });
+      endWord();
+      index += header[0].length;
+      continue;
+    }
+    if (char === "\n" && heredocs.length > 0) {
+      endSegment();
+      index++;
+      // Skip each pending heredoc body up to its delimiter line.
+      for (const { delimiter, stripTabs } of heredocs.splice(0)) {
+        for (;;) {
+          if (index >= command.length) return undefined;
+          const lineEnd = command.indexOf("\n", index);
+          const line = command.slice(index, lineEnd === -1 ? command.length : lineEnd);
+          index = lineEnd === -1 ? command.length : lineEnd + 1;
+          if ((stripTabs ? line.replace(/^\t+/, "") : line) === delimiter) break;
+        }
+      }
+      continue;
+    }
+    if (SEPARATORS.has(char)) endSegment();
     else if (/\s/.test(char)) endWord();
     else word += char;
+    index++;
   }
+  if (quote !== null || heredocs.length > 0) return undefined;
   endSegment();
   return segments;
 };
@@ -876,42 +957,74 @@ const segmentsOf = (command: string): ReadonlyArray<ReadonlyArray<string>> => {
 const programName = (word: string) =>
   (word.replace(/\\/g, "/").split("/").pop() ?? "").replace(/\.exe$/i, "").toLowerCase();
 
-/** The words after a program's global options: its subcommand and arguments. */
-const afterGlobalOptions = (
+/** The words left once options (and the values of `withValue` options) are skipped. */
+const withoutOptions = (
   words: ReadonlyArray<string>,
   withValue: ReadonlySet<string>,
 ): ReadonlyArray<string> => {
-  let index = 0;
-  while (index < words.length && words[index]!.startsWith("-"))
-    index += withValue.has(words[index]!) ? 2 : 1;
-  return words.slice(index);
+  const kept: string[] = [];
+  for (let index = 0; index < words.length; index++) {
+    const word = words[index]!;
+    if (!word.startsWith("-")) kept.push(word);
+    else if (withValue.has(word)) index++;
+  }
+  return kept;
+};
+
+/** The script a shell runs with `-c` (or `/c`, `-Command`), when its options come before it. */
+const shellScript = (
+  rest: ReadonlyArray<string>,
+  isScriptFlag: (word: string) => boolean,
+): string | undefined => {
+  let script = false;
+  for (const word of rest) {
+    if (script && word !== "--") return word;
+    if (isScriptFlag(word)) script = true;
+    else if (word !== "--" && !word.startsWith("-") && !word.startsWith("/")) return undefined;
+  }
+  return undefined;
 };
 
 const publishes = (segment: ReadonlyArray<string>): boolean => {
   let start = 0;
-  while (
-    start < segment.length &&
-    (/^\w+=/.test(segment[start]!) || COMMAND_WRAPPERS.has(segment[start]!))
-  )
-    start++;
-  const program = segment[start];
-  if (program === undefined) return false;
+  for (;;) {
+    const word = segment[start];
+    if (word === undefined) return false;
+    if (/^\w+=/.test(word)) start++;
+    else if (COMMAND_WRAPPERS.has(programName(word))) {
+      start++;
+      while (segment[start]?.startsWith("-"))
+        start += WRAPPER_OPTION_WITH_VALUE.has(segment[start]!) ? 2 : 1;
+    } else break;
+  }
   const rest = segment.slice(start + 1);
-  switch (programName(program)) {
+  switch (programName(segment[start]!)) {
     case "sh":
     case "bash":
-    case "zsh": {
-      // `zsh -lc "git commit ..."`: check the script it runs.
-      const flag = rest.findIndex((word) => /^-[a-z]*c[a-z]*$/.test(word));
-      const script = flag === -1 ? undefined : rest[flag + 1];
+    case "zsh":
+    case "dash": {
+      const script = shellScript(rest, (word) => /^-[a-z]*c[a-z]*$/.test(word));
+      return script !== undefined && isRepositoryPublishCommand(script);
+    }
+    case "cmd": {
+      const script = shellScript(rest, (word) => /^\/[ck]$/i.test(word));
+      return script !== undefined && isRepositoryPublishCommand(script);
+    }
+    case "pwsh":
+    case "powershell": {
+      const script = shellScript(rest, (word) => /^-c(?:ommand)?$/i.test(word));
       return script !== undefined && isRepositoryPublishCommand(script);
     }
     case "git": {
-      const [subcommand] = afterGlobalOptions(rest, GIT_OPTION_WITH_VALUE);
+      // Global options come before the subcommand.
+      let index = 0;
+      while (rest[index]?.startsWith("-")) index += GIT_OPTION_WITH_VALUE.has(rest[index]!) ? 2 : 1;
+      const subcommand = rest[index];
       return subcommand !== undefined && GIT_HISTORY_COMMANDS.has(subcommand);
     }
     case "gh": {
-      const [group, action] = afterGlobalOptions(rest, GH_OPTION_WITH_VALUE);
+      // `gh -R o/r pr create` and `gh pr -R o/r create` both count.
+      const [group, action] = withoutOptions(rest, GH_OPTION_WITH_VALUE);
       return group === "pr" && (action === "create" || action === "merge");
     }
     default:
@@ -919,9 +1032,15 @@ const publishes = (segment: ReadonlyArray<string>): boolean => {
   }
 };
 
-/** A shell command that commits, pushes, rewrites history or opens or merges a pull request. */
-export const isRepositoryPublishCommand = (command: string): boolean =>
-  segmentsOf(command).some(publishes);
+/**
+ * A shell command that commits, pushes, rewrites history or opens or merges a
+ * pull request. A command that cannot be read word by word is matched by
+ * pattern, so an unreadable command still counts.
+ */
+export const isRepositoryPublishCommand = (command: string): boolean => {
+  const segments = segmentsOf(command);
+  return segments === undefined ? PUBLISH_FALLBACK.test(command) : segments.some(publishes);
+};
 
 /** Minimal shapes of the run's recorded items that the check reads. */
 type RecordedItem =
