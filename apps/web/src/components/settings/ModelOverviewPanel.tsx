@@ -180,7 +180,8 @@ export function ModelOverviewPanel(props: { readonly environment: EnvironmentPre
                   <span
                     className={cn(
                       "block truncate text-xs",
-                      signIn === "signed-in" ? "text-muted-foreground" : "text-warning",
+                      // Only a sign-in the person can fix stands out; a provider turned off is quiet.
+                      signIn === "sign-in" ? "text-warning-foreground" : "text-muted-foreground",
                     )}
                   >
                     {tx(SIGN_IN_WORDS[signIn])}
