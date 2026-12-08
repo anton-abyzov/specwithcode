@@ -7,6 +7,7 @@ import {
 } from "@specweave-studio/contracts";
 import * as Crypto from "effect/Crypto";
 import * as Deferred from "effect/Deferred";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
@@ -24,6 +25,15 @@ import { collectUint8StreamText } from "../../stream/collectUint8StreamText.ts";
 import { teamRulesDriverRefusal } from "@specweave-studio/shared/teamRules";
 import { currentTeamRules } from "../../teamRules/TeamRules.ts";
 import * as ProviderAuthFlow from "../ProviderAuthFlow.ts";
+import type { ProviderAuthLogoutOptions } from "../ProviderAuthService.ts";
+import {
+  backupAndClearGeminiLogin,
+  geminiFreshRefusal,
+  geminiSignOutMessage,
+  isGeminiGoogleMethod,
+  restoreGeminiLogin,
+  type GeminiAuthScope,
+} from "./GeminiCredentialReset.ts";
 import {
   providerAccountRefusal,
   providerAccountRefusalMessage,
@@ -190,6 +200,8 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
   ) => Effect.Effect<Runtime, ProviderSetupError, Scope.Scope>;
   /** Replaces the VS Code / gh probe (tests). Used only for the GitHub Copilot registry agent. */
   readonly findCopilotExistingSignIns?: Effect.Effect<CopilotExistingSignIns>;
+  /** Gemini CLI only: its login cache and the instance-scoped disconnect (see GeminiCredentialReset). */
+  readonly gemini?: GeminiAuthScope;
 }) {
   const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -702,7 +714,11 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
                     "This runtime does not support explicit ACP sign-in.",
                   );
                 // A key already set for this instance or machine is used as is.
-                if ((options.environment[credential.env]?.trim() ?? "").length > 0) {
+                // Change account never reuses the key it was asked to replace.
+                if (
+                  context.fresh !== true &&
+                  (options.environment[credential.env]?.trim() ?? "").length > 0
+                ) {
                   yield* context.verifying;
                   yield* runtime
                     .authenticate(methodId)
@@ -841,7 +857,50 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
           );
         }),
       );
-      yield* login;
+      const gemini = context.fresh === true ? options.gemini : undefined;
+      if (gemini) {
+        const refusal = geminiFreshRefusal(methodId);
+        if (refusal !== undefined) return yield* failure("start", refusal);
+      }
+      // A fresh Google sign-in starts without the cached login, kept aside and
+      // put back if the new sign-in does not finish.
+      const backup =
+        gemini && isGeminiGoogleMethod(methodId)
+          ? yield* backupAndClearGeminiLogin({
+              geminiDirectory: gemini.directory,
+              backupRoot: gemini.backupRoot,
+              instanceId: options.instanceId,
+              at: String(yield* Clock.currentTimeMillis),
+            }).pipe(
+              Effect.provideService(FileSystem.FileSystem, fs),
+              Effect.provideService(Path.Path, path),
+              Effect.mapError((cause) =>
+                failure(
+                  "start",
+                  "The current Google sign-in could not be set aside, so nothing was changed.",
+                  cause,
+                ),
+              ),
+            )
+          : undefined;
+      if (backup && gemini && backup.moved.length > 0) {
+        const restore = restoreGeminiLogin({ geminiDirectory: gemini.directory, backup }).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.provideService(Path.Path, path),
+          Effect.ignore,
+        );
+        yield* login.pipe(
+          Effect.onInterrupt(() => restore),
+          Effect.tapError(() => restore),
+          Effect.mapError((error) =>
+            failure(
+              error.operation,
+              `${error.detail} The earlier Google sign-in was put back.`,
+              error.cause,
+            ),
+          ),
+        );
+      } else yield* login;
       // Saving changes provider settings, which rebuilds this instance, so it
       // runs only after the key is verified.
       // The save rebuilds this instance and the rebuilt one owns the sign-in
@@ -874,9 +933,40 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
         Effect.fail(failure("logout", "The ACP agent did not finish signing out in time.")),
     }),
   );
-  const signOut = (
-    Option.isSome(coordinator) ? coordinator.value.withForegroundStartup(agentKey, logout) : logout
-  ).pipe(Effect.andThen(options.onChanged(false)));
+  const foregroundLogout = Option.isSome(coordinator)
+    ? coordinator.value.withForegroundStartup(agentKey, logout)
+    : logout;
+  const geminiScope = options.gemini;
+  const signOut = geminiScope
+    ? (logoutOptions: ProviderAuthLogoutOptions) =>
+        Effect.gen(function* () {
+          yield* refuseByTeamRules("logout");
+          // Gemini CLI advertises no ACP logout (0.72); a release that does gets it too.
+          yield* foregroundLogout.pipe(Effect.ignore);
+          yield* geminiScope.disconnect;
+          const clearLogin = !geminiScope.shared || logoutOptions.clearShared === true;
+          const cleared = clearLogin
+            ? yield* backupAndClearGeminiLogin({
+                geminiDirectory: geminiScope.directory,
+                backupRoot: geminiScope.backupRoot,
+                instanceId: options.instanceId,
+                at: String(yield* Clock.currentTimeMillis),
+              }).pipe(
+                Effect.provideService(FileSystem.FileSystem, fs),
+                Effect.provideService(Path.Path, path),
+                Effect.mapError((cause) =>
+                  failure(
+                    "logout",
+                    "Signed out here, but Gemini CLI's Google login could not be cleared.",
+                    cause,
+                  ),
+                ),
+              )
+            : undefined;
+          yield* options.onChanged(false);
+          return geminiSignOutMessage({ shared: geminiScope.shared, cleared });
+        })
+    : foregroundLogout.pipe(Effect.andThen(options.onChanged(false)));
   return yield* ProviderAuthFlow.make({
     instanceId: options.instanceId,
     // ACP doesn't advertise its credential scope. Conservatively treat all

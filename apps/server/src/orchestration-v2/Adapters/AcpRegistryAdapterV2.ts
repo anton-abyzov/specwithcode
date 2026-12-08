@@ -50,6 +50,7 @@ import { makeAcpNativeLoggerFactory } from "../../provider/acp/AcpNativeLogging.
 import * as ProviderEventLoggers from "../../provider/ProviderEventLoggers.ts";
 import { isCommandMissingCause } from "../../provider/providerSnapshot.ts";
 import { mergeProviderInstanceEnvironment } from "../../provider/ProviderInstanceEnvironment.ts";
+import { isSignedOut, signedOutMessage } from "../../provider/acp/AcpSignedOutRecord.ts";
 import {
   COPILOT_USAGE_AGENT_ID,
   readCopilotConfigUser,
@@ -307,6 +308,24 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
   > =>
     Effect.gen(function* () {
       const { processEnvironment, agentEnvironment, modelSelection, ...runtimeInput } = input;
+      // A sign-out in the app holds even while shared credentials still work.
+      const signedOut = yield* isSignedOut({
+        cacheDir: options.serverConfig.providerStatusCacheDir,
+        instanceId: options.instanceId,
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, options.fileSystem),
+        Effect.provide(Path.layer),
+      );
+      if (signedOut)
+        return yield* new EffectAcpErrors.AcpSpawnError({
+          command: options.settings.agentId || ACP_REGISTRY_PROVIDER,
+          cause: new ProviderSetupError({
+            instanceId: options.instanceId,
+            operation: "session",
+            detail: signedOutMessage("this machine"),
+            unavailable: { reason: "signed_out" },
+          }),
+        });
       const resolved = yield* options.resolver
         .resolve(options.settings, input.cwd, options.environment)
         .pipe(

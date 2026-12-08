@@ -21,6 +21,11 @@ import { currentTeamRules } from "../teamRules/TeamRules.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 
+export interface ProviderAuthLogoutOptions {
+  /** The person confirmed clearing a credential store other tools on the machine share. */
+  readonly clearShared?: boolean;
+}
+
 export interface ProviderAuthController {
   /** Equal keys mean these instances share credentials on this environment. */
   readonly credentialBinding?: {
@@ -51,6 +56,8 @@ export interface ProviderAuthController {
     returnUrl?: string,
     callbackMode?: "server" | "client",
     host?: string,
+    /** Change account: a fresh credential choice, never the credential the instance has now. */
+    fresh?: boolean,
   ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
   readonly complete: (
     ownerSessionId: string,
@@ -67,6 +74,7 @@ export interface ProviderAuthController {
   /** The controller closes process admission before it stops routed sessions. */
   readonly logout: (
     stopSessions: Effect.Effect<void, ProviderSetupError>,
+    options?: ProviderAuthLogoutOptions,
   ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
   readonly subscribe: (ownerSessionId: string) => Stream.Stream<ProviderAuthState>;
   readonly isLogoutPrompt?: (text: string, hasAttachments: boolean) => boolean;
@@ -102,7 +110,7 @@ export class ProviderAuthService extends Context.Service<
       ownerSessionId: string,
     ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
     readonly logout: (
-      input: ProviderAuthTarget,
+      input: ProviderAuthTarget & ProviderAuthLogoutOptions,
     ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
     readonly subscribe: (
       input: ProviderAuthTarget,
@@ -307,6 +315,7 @@ export const makeProviderAuthService = Effect.gen(function* () {
             input.returnUrl,
             input.callbackMode,
             input.host,
+            input.fresh,
           );
         }),
       );
@@ -335,7 +344,10 @@ export const makeProviderAuthService = Effect.gen(function* () {
         Effect.gen(function* () {
           const auth = yield* getController(input.instanceId, "logout");
           yield* checkSharedBinding(input.instanceId, "logout", auth);
-          return yield* auth.logout(stopSessions(input.instanceId, auth.credentialBinding));
+          return yield* auth.logout(
+            stopSessions(input.instanceId, auth.credentialBinding),
+            input.clearShared === undefined ? {} : { clearShared: input.clearShared },
+          );
         }),
       );
     }),

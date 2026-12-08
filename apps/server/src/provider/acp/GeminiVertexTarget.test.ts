@@ -1,5 +1,7 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- a private test home on disk.
 import * as NodeFs from "node:fs";
 import * as NodeOs from "node:os";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- joins paths in that home.
 import * as NodePath from "node:path";
 
 import type { ServerProvider } from "@specweave-studio/contracts";

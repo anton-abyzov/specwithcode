@@ -31,6 +31,8 @@ export interface ProviderAuthFlowContext {
   readonly callbackMode?: "server" | "client";
   /** The GitHub host the person picked (GitHub Copilot only). */
   readonly host?: string;
+  /** Change account: start a fresh credential choice instead of reusing the current one. */
+  readonly fresh?: boolean;
   readonly setInteraction: (
     interaction: ProviderAuthInteraction,
     respond?: (response: ProviderAuthResponse) => Effect.Effect<void, ProviderSetupError>,
@@ -87,7 +89,11 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
     methodId: string,
     context: ProviderAuthFlowContext,
   ) => Effect.Effect<void, ProviderSetupError, Scope.Scope>;
-  readonly logout: Effect.Effect<void | string, ProviderSetupError>;
+  readonly logout:
+    | Effect.Effect<void | string, ProviderSetupError>
+    | ((
+        options: ProviderAuthService.ProviderAuthLogoutOptions,
+      ) => Effect.Effect<void | string, ProviderSetupError>);
   readonly timeoutMs?: number;
   readonly copilotCanInstallAgent?: boolean;
   /** Sign-ins this machine already has (GitHub Copilot only), shown on the sign-in step. */
@@ -281,7 +287,15 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
           );
         }),
       ),
-    start: (owner, stopSessions = Effect.void, selectedMethodId, returnUrl, callbackMode, host) =>
+    start: (
+      owner,
+      stopSessions = Effect.void,
+      selectedMethodId,
+      returnUrl,
+      callbackMode,
+      host,
+      fresh,
+    ) =>
       lock.withPermit(
         Effect.gen(function* () {
           if (operation === "auth" && active?.owner === owner) return snapshot.value.state;
@@ -335,6 +349,7 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
               ...(returnUrl ? { returnUrl } : {}),
               ...(callbackMode ? { callbackMode } : {}),
               ...(host ? { host } : {}),
+              ...(fresh ? { fresh } : {}),
               setInteraction: (interaction, respond, complete) =>
                 Effect.gen(function* () {
                   if (active !== flow) return;
@@ -509,7 +524,7 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
         operation = "idle";
         return snapshot.value.state;
       }).pipe(Effect.uninterruptible),
-    logout: (stopSessions) =>
+    logout: (stopSessions, logoutOptions = {}) =>
       Effect.gen(function* () {
         const flow = yield* lock.withPermit(
           Effect.gen(function* () {
@@ -529,7 +544,9 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
           if (flow?.responseFiber) yield* Fiber.interrupt(flow.responseFiber);
           if (flow?.fiber) yield* Fiber.interrupt(flow.fiber);
           yield* stopSessions.pipe(Effect.ensuring(stopOwnedSessions));
-          const message = yield* options.logout;
+          const message = yield* typeof options.logout === "function"
+            ? options.logout(logoutOptions)
+            : options.logout;
           if (options.refreshMethodsAfterAuth) yield* refreshMethods;
           return message;
         }).pipe(Effect.exit);
