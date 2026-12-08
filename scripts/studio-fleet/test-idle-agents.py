@@ -375,7 +375,9 @@ class SnapshotFallback(unittest.TestCase):
         self.assertEqual(self.refuse(10), 'REFUSAL idle-agents codex=1 stopped=9')
         call = update.reap_descendants.call_args
         self.assertEqual(call.args, (100, 501, NODE, self.host.args))
-        self.assertIs(call.kwargs['select'], quiescence.idle_provider_trees)
+        select = call.kwargs['select']
+        self.assertIs(select.func, quiescence.idle_provider_trees)
+        self.assertEqual(select.keywords, {'leftovers': True})
         self.assertEqual(sorted({pid for pid, _ in self.host.signals}), [110, 111, 112, 113, 114, 115, 116, 117, 118])
         for pid in (100, 101, 200):
             self.assertIn(pid, self.host.table)
@@ -610,6 +612,29 @@ class SnapshotFallback(unittest.TestCase):
             self.refuse(10)
         self.assertEqual(self.host.signals, [])
         self.assertIn(160, self.host.table)
+
+    def test_only_the_idle_agents_fallback_admits_old_leftovers(self):
+        """Review of #1422: database_restart reads no background items, so idle_providers (its
+        default) never admits a leftover, however old."""
+        self.m1()
+        self.host.table[160] = process(160, 110, '/usr/bin/python3')
+        KERNEL[160] = (time.time() - 26 * 3600, False)
+        with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+            self.host.providers()
+        self.assertEqual(quiescence.idle_providers(100, 501, NODE, self.host.args, leftovers=True,
+                                                   **self.host.readers()), {'codex': 1, 'claude': 3})
+
+    def test_a_non_helper_that_exits_before_its_kernel_read_still_waits(self):
+        """Review of #1422: only a known helper that exited is skipped; a short-lived command
+        beneath Codex restarts the quiet window as before."""
+        self.m1()
+        self.host.table[160] = process(160, 114, '/usr/bin/git')
+        quiescence.KERNEL_PROCESS, saved = (lambda pid: None if pid == 160 else (0.0, False)), quiescence.KERNEL_PROCESS
+        self.addCleanup(setattr, quiescence, 'KERNEL_PROCESS', saved)
+        GONE.add(160)
+        with self.assertRaisesRegex(AssertionError, 'unexpected descendants'):
+            self.refuse(0)
+        self.assertEqual(self.host.signals, [])
 
     def test_an_old_process_beneath_a_claude_server_still_waits(self):
         """The leftover rule is Codex's only: a Claude server with a background shell keeps waiting."""

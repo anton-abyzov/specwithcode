@@ -37,6 +37,7 @@ for every Mac updating to the release that ships it, whatever agent that Mac run
 Python 3.9 compatible.
 """
 import datetime
+import functools
 import hashlib
 import json
 import math
@@ -203,13 +204,13 @@ def refusal_fallback(u, identity, error, report=None, now=None):
     def still_idle():  # Before every signal: a shell, or a server, started since stops the reap.
         settled()
         current = {}
-        u.idle_providers(pid, uid, node, arguments, servers=current)
+        u.idle_providers(pid, uid, node, arguments, servers=current, leftovers=True)
         assert all(servers.get(item) == birth for item, birth in current.items()), \
             'Owned service has unexpected descendants'
     try:
         config = settled()
         counts = u.guarded_row_counts(own / 'userdata')
-        providers = u.idle_providers(pid, uid, node, arguments, servers=servers)
+        providers = u.idle_providers(pid, uid, node, arguments, servers=servers, leftovers=True)
         # A server started since the window opened (a capability probe, a new thread's process)
         # starts it again: kernel births, not wall-clock ages, decide.
         digest = work_digest(dict(counts, providerServers=sorted('%d:%.6f' % item for item in servers.items())))
@@ -229,7 +230,7 @@ def refusal_fallback(u, identity, error, report=None, now=None):
     receipts.mkdir(mode=0o700, exist_ok=True)
     record = u.safe_path(receipts / ('idle-agents-%s-%s.json' % (now.strftime('%Y%m%dT%H%M%SZ'), u.uuid.uuid4().hex[:8])), home)
     try:
-        u.reap_descendants(pid, uid, node, arguments, report=report, guard=still_idle, select=u.idle_provider_trees)
+        u.reap_descendants(pid, uid, node, arguments, report=report, guard=still_idle, select=functools.partial(u.idle_provider_trees, leftovers=True))
         report['result'] = 'reaped'
     finally:  # Whatever was signalled is recorded, even when the reap stopped part way.
         report['observedAt'] = datetime.datetime.now(datetime.timezone.utc).isoformat()

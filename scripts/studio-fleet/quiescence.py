@@ -644,7 +644,8 @@ CODEX_HELPERS = ({'codex-code-mode-host', 'node_repl', 'node'}, {'codex-code-mod
 # beneath Codex, or on a terminal there, still keeps an update waiting while it is younger than
 # this by its kernel birth; once older it is a leftover of the idle server and is stopped with
 # it. The caller has already found no active turn, running item, subagent or background task in
-# the database (idle_agents.settled) and the quiet window still applies. A process the person
+# the database (idle_agents.settled) and the quiet window still applies; only that caller opts
+# in (`leftovers`), so database_restart, which reads no background items, never admits one. A process the person
 # runs in an app terminal is never beneath Codex, so it never qualifies.
 IDLE_CODEX_LEFTOVER_MIN_AGE = 6 * 3600  # seconds
 IDLE_CLAUDE_MIN_AGE = 120  # seconds
@@ -716,11 +717,13 @@ def _idle_server(item, name, now):
     return name
 
 
-def idle_provider_trees(processes, root_pid, uid, others, spared, argv_reader, executable_reader, now=None):
+def idle_provider_trees(processes, root_pid, uid, others, spared, argv_reader, executable_reader, now=None,
+                        leftovers=False):
     """{pid: provider} for every process beneath the service's own idle provider servers (its
     server browser aside). Raises when anything else runs beneath the service: a terminal, what
     a person started in one, a background shell beneath a Claude server, or a process this
-    module cannot name."""
+    module cannot name. `leftovers` admits old Codex leftovers (IDLE_CODEX_LEFTOVER_MIN_AGE): only
+    for a caller that found no running item or background task in the database first."""
     servers, found = {}, {}
     now = time.time() if now is None else now
     for item in others:
@@ -740,14 +743,16 @@ def idle_provider_trees(processes, root_pid, uid, others, spared, argv_reader, e
         if name is None or item['uid'] != uid or (item is not top and not IDLE_PROVIDER_SERVERS[name][1]):
             raise UnexpectedDescendants([item])
         if item is not top:  # A helper on a terminal (Codex runs commands on a PTY) is live work,
-            known = KERNEL_PROCESS(item['pid'])  # unless it is an old Codex leftover.
-            if known is None and PROCESS_GONE(item['pid']):
-                continue
+            helper = name == 'codex' and posixpath.basename(item['executable']) in \
+                CODEX_HELPERS[0 if item['parent'] == top['pid'] else 1]  # unless an old Codex leftover.
+            if not helper and not (leftovers and name == 'codex'):
+                raise UnexpectedDescendants([item])
+            known = KERNEL_PROCESS(item['pid'])
+            if known is None and helper and PROCESS_GONE(item['pid']):
+                continue  # Only a known helper that exited is skipped; anything else waits.
             if known is None:
                 raise UnexpectedDescendants([item])
-            helper = name == 'codex' and posixpath.basename(item['executable']) in \
-                CODEX_HELPERS[0 if item['parent'] == top['pid'] else 1]
-            leftover = name == 'codex' and now - known[0] >= IDLE_CODEX_LEFTOVER_MIN_AGE
+            leftover = leftovers and name == 'codex' and now - known[0] >= IDLE_CODEX_LEFTOVER_MIN_AGE
             if not leftover and (known[1] or not helper):
                 raise UnexpectedDescendants([item])
         found[item['pid']] = name
@@ -757,14 +762,15 @@ def idle_provider_trees(processes, root_pid, uid, others, spared, argv_reader, e
 
 
 def idle_providers(pid, uid, executable, supervisor_argv, *, process_reader=None, argv_reader=None,
-                   executable_reader=None, servers=None):
+                   executable_reader=None, servers=None, leftovers=False):
     """The idle provider servers beneath a verified service, as {provider: servers}; raises as
     idle_provider_trees does. `servers`, when given, receives {pid: kernel birth} of each
     server, so a caller can tell a server started since. Read-only: nothing is signalled."""
     argv_reader = argv_reader or read_argv
     processes, _, others, spared = _reap_inventory(pid, uid, executable, supervisor_argv,
                                                    process_reader or read_processes, argv_reader)
-    found = idle_provider_trees(processes, pid, uid, others, spared, argv_reader, executable_reader or read_executable)
+    found = idle_provider_trees(processes, pid, uid, others, spared, argv_reader, executable_reader or read_executable,
+                                leftovers=leftovers)
     names = {}
     for item_pid, name in found.items():
         if processes[item_pid]['parent'] == pid:
