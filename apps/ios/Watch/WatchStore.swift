@@ -9,6 +9,7 @@ final class WatchSessionModel: Identifiable, Hashable {
   nonisolated func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
 
   let target: WatchTarget
+  var utteranceId: String?
   var title: String
   var state = SessionState()
   /// An answer to a request is on its way.
@@ -315,6 +316,7 @@ final class WatchStore {
     let id = earlier?.id ?? UUID().uuidString
     // Kept from before it leaves until it is known to have arrived.
     if earlier == nil { settings.unconfirmed.append(UnconfirmedSend(target: session.target, words: words, id: id, at: now)) }
+    session.utteranceId = id
     run(session.state.willSend(words))
     Haptics.play(.sent)
     let reply = await link.send(.say(text: words, to: session.target, spoken: WatchQuickQuestions.asksShortAnswer(shortAnswers: settings.shortAnswers, speaksReplies: settings.speaksReplies, words: words), id: id))
@@ -521,8 +523,9 @@ final class WatchStore {
       let spoken = SpokenText.forListening(text, answering: session?.state.said)
       // Nothing to read aloud (a reply that is all code): the turn is over.
       if spoken.isEmpty { speechFinished(); return }
-      if let system = speaker as? SystemSpeaker, let session, session.state.said != nil, link.isReachable {
-        let request = WatchReplyAudioRequest(target: session.target, replyId: replyId, question: session.state.said)
+      if let system = speaker as? SystemSpeaker, let session, let utterance = session.utteranceId,
+         session.state.conversation?.replyUtteranceId == utterance, link.isReachable {
+        let request = WatchReplyAudioRequest(target: session.target, replyId: replyId, utteranceId: utterance, question: session.state.said)
         system.speakReply(spoken, request: request) { [weak self, weak session] in
           guard let self, let session, self.session === session, self.settings.speaksReplies else { return nil }
           return self.settings.rate

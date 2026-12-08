@@ -46,10 +46,12 @@ final class SystemSpeaker: NSObject, Speaking, AVSpeechSynthesizerDelegate, AVAu
   private var fetch: Task<Void, Never>?
   private var timeout: Task<Void, Never>?
   private var player: AVAudioPlayer?
+  private var activeUtterance: AVSpeechUtterance?
   private var failedPlayback: (text: String, rate: () -> SpeechRate?)?
 
   func speakReply(_ text: String, request: WatchReplyAudioRequest, rate: @escaping () -> SpeechRate?) {
     cancelRemote()
+    activeUtterance = nil
     synthesizer.stopSpeaking(at: .immediate)
     pending = request.transfer
     let deadline = ContinuousClock.now + .seconds(6)
@@ -139,6 +141,7 @@ final class SystemSpeaker: NSObject, Speaking, AVSpeechSynthesizerDelegate, AVAu
 
   func speak(_ text: String, rate: SpeechRate) {
     cancelRemote()
+    activeUtterance = nil
     synthesizer.stopSpeaking(at: .immediate)
     try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .voicePrompt, options: [.duckOthers])
     try? AVAudioSession.sharedInstance().setActive(true)
@@ -148,6 +151,7 @@ final class SystemSpeaker: NSObject, Speaking, AVSpeechSynthesizerDelegate, AVAu
     if let language = Self.language(of: text), let voice = AVSpeechSynthesisVoice(language: language) {
       utterance.voice = voice
     }
+    activeUtterance = utterance
     synthesizer.speak(utterance)
   }
 
@@ -163,10 +167,11 @@ final class SystemSpeaker: NSObject, Speaking, AVSpeechSynthesizerDelegate, AVAu
   }
 
   func stop() {
-    let wasRemote = pending != nil || player != nil
+    let wasSpeaking = pending != nil || player != nil || activeUtterance != nil
     cancelRemote()
-    if wasRemote { finished(toTheEnd: false) }
+    activeUtterance = nil
     synthesizer.stopSpeaking(at: .immediate)
+    if wasSpeaking { finished(toTheEnd: false) }
   }
 
   /// The reply's language among the watch's own languages, English and
@@ -179,16 +184,27 @@ final class SystemSpeaker: NSObject, Speaking, AVSpeechSynthesizerDelegate, AVAu
     return recognizer.dominantLanguage?.rawValue
   }
 
+  private nonisolated struct UtteranceReference: @unchecked Sendable {
+    let utterance: AVSpeechUtterance
+  }
+
   nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-    Task { @MainActor in self.finished() }
+    let source = UtteranceReference(utterance: utterance)
+    Task { @MainActor in self.localEnded(source, toEnd: true) }
   }
 
   nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-    Task { @MainActor in self.finished(toTheEnd: false) }
+    let source = UtteranceReference(utterance: utterance)
+    Task { @MainActor in self.localEnded(source, toEnd: false) }
+  }
+
+  private func localEnded(_ source: UtteranceReference, toEnd: Bool) {
+    guard activeUtterance === source.utterance else { return }
+    activeUtterance = nil
+    finished(toTheEnd: toEnd)
   }
 
   private func finished(toTheEnd: Bool = true) {
-    guard !synthesizer.isSpeaking, pending == nil, player == nil else { return }
     // A recording that began meanwhile owns the audio now: leave it open.
     if AVAudioSession.sharedInstance().category != .record {
       try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)

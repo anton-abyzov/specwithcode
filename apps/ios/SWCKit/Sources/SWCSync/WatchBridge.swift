@@ -12,19 +12,23 @@ public final class WatchBridge {
   private let model: AppModel
   /// The phone supplies its unlocked route to the computer that owns this chat.
   public var synthesizeReply: ((String, String) async throws -> Data?)?
+  private var watchQuestion: (target: WatchTarget, utterance: String, message: String)?
+  var replyUserMessage: (ChatTarget, String) -> String?
+
   private var transfer: (id: UUID, audio: Data, expires: ContinuousClock.Instant)?
   private var transferExpiry: Task<Void, Never>?
 
   /// A zero-length answer declines. Otherwise byte zero marks the final chunk.
   public func replyAudio(_ request: WatchReplyAudioRequest, unlocked: () -> Bool) async -> Data {
     guard unlocked(), let chat = conversation(), chat.target == request.target,
-          chat.replyId == request.replyId, let text = chat.reply, !chat.isRunning else { return Data() }
+          chat.replyId == request.replyId, chat.replyUtteranceId == request.utteranceId, let text = chat.reply, !chat.isRunning else { return Data() }
     if request.offset == 0 {
       let expires = ContinuousClock.now + .seconds(6)
       let words = SpokenText.forListening(text, answering: request.question)
       guard !words.isEmpty, let data = try? await synthesizeReply?(chat.target.environmentId, words),
             !data.isEmpty, ContinuousClock.now < expires, unlocked(),
-            conversation()?.target == chat.target, conversation()?.replyId == chat.replyId else { return Data() }
+            let current = conversation(), current.target == chat.target, current.replyId == chat.replyId,
+            current.replyUtteranceId == request.utteranceId else { return Data() }
       transfer = (request.transfer, data, expires)
       transferExpiry?.cancel()
       transferExpiry = Task { [weak self] in
@@ -94,6 +98,13 @@ public final class WatchBridge {
 
   public init(model: AppModel) {
     self.model = model
+    replyUserMessage = { [weak model] target, replyId in
+      guard let live = model?.engine as? LiveEngine,
+            let projection = live.controllers[target]?.projection,
+            let item = projection.visibleTurnItems.last(where: { $0.id == replyId && $0.visibility == .local }),
+            let runId = item.item.runId else { return nil }
+      return projection.runs.first { $0.id == runId && $0.threadId == item.sourceThreadId }?.userMessageId
+    }
   }
 
   /// Starts following the model. Safe to call again.
@@ -163,6 +174,14 @@ public final class WatchBridge {
       }
       open(chat)
       commandProblem = nil
+      if let id, UUID(uuidString: id) != nil {
+        let ids = LiveEngine.sendIds(utterance: id)
+        // Text-only projects.coordinatorSend derives its message id from the command id.
+        let message = target.kind == .thread ? ids.message : "coordinator-send:\(target.itemId):\(ids.command)"
+        watchQuestion = (target, id, message)
+      } else {
+        watchQuestion = nil
+      }
       let sending = Task { [model] () -> WatchReply in
         do {
           // Under the watch's id, so the machine too runs it once.
@@ -322,6 +341,7 @@ public final class WatchBridge {
     guard let session else { return }
     model.closeSession(session)
     self.session = nil
+    watchQuestion = nil
     lastConversation = nil
     commandProblem = nil
   }
@@ -425,6 +445,11 @@ public final class WatchBridge {
     // A request older than the latest reply was already dealt with elsewhere
     // only when it is resolved, so an open one always shows.
     let problem = commandProblem ?? session.sendBlockedReason ?? session.loadError ?? session.lastError
+    let utterance = watchQuestion.flatMap { question -> String? in
+      guard question.target == target, let replyId,
+            replyUserMessage(session.id, replyId) == question.message else { return nil }
+      return question.utterance
+    }
     return WatchConversation(
       target: target,
       title: WatchText.cap(session.title, WatchLimits.title),
@@ -433,6 +458,7 @@ public final class WatchBridge {
       isRunning: session.showsRunning,
       machineOnline: session.machineOnline,
       replyId: replyId,
+      replyUtteranceId: utterance,
       reply: reply,
       approval: approval,
       problem: problem.map { WatchText.cap($0, WatchLimits.summary * 2) }
