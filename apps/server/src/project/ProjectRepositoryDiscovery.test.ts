@@ -253,7 +253,15 @@ describe("folder's own origin and the cache peek (1721)", () => {
     const read = await discover();
     expect(read?.rootOrigin).toBe("Group/Sub/Repo");
     expect(peekProjectRepositories("p", root)?.value?.rootOrigin).toBe("Group/Sub/Repo");
+    expect(peekProjectRepositories("p", root, [])?.stale).toBe(false);
     expect(peekProjectRepositories("p", `${root}-other`)).toBeUndefined();
+    // Other saved entries, or an old read, still answer but ask for a refresh.
+    expect(
+      peekProjectRepositories("p", root, [
+        { id: "x", url: "https://github.com/a/b", localPath: null },
+      ])?.stale,
+    ).toBe(true);
+    expect(peekProjectRepositories("p", root, [], Date.now() + 61_000)?.stale).toBe(true);
   });
 
   it("has no own origin for a folder that is not a checkout", async () => {

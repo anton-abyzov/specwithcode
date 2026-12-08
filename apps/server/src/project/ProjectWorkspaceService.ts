@@ -94,6 +94,7 @@ import {
   CHAT_CONTEXT_ROLE,
   CHAT_MEMORY_REFUSAL,
   isScratchWorkspaceRoot,
+  storedScratchRootMatcher,
   withoutChatContext,
 } from "./scratchProject.ts";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
@@ -533,24 +534,29 @@ const make = Effect.gen(function* () {
     Effect.gen(function* () {
       if (own.every((repository) => repository.origin === null)) return "";
       const rows = yield* projects.list();
+      // Stored roots are compared as stored: an unanswering mount never blocks a turn.
+      const isScratchRoot = Option.isSome(serverConfig)
+        ? storedScratchRootMatcher(serverConfig.value.baseDir)
+        : () => false;
       const candidates = rows.filter(
         (row) =>
           row.projectId !== projectId &&
           row.deletedAt === null &&
           row.workspaceRoot !== null &&
-          !isChatProject(row) &&
+          !isScratchRoot(row.workspaceRoot) &&
           row.workspaceSettings?.kind !== "personal" &&
           row.workspaceSettings?.archived !== true &&
           !isAutomatedProject(row),
       );
       const unread: Array<Parameters<typeof warmProjectRepositories>[0][number]> = [];
       const others = candidates.map((row) => {
-        const known = peekProjectRepositories(row.projectId, row.workspaceRoot!);
-        if (known === undefined)
+        const saved = row.workspaceSettings?.environment.repositories ?? [];
+        const known = peekProjectRepositories(row.projectId, row.workspaceRoot!, saved);
+        if (known === undefined || known.stale)
           unread.push({
             projectId: row.projectId,
             workspaceRoot: row.workspaceRoot!,
-            saved: row.workspaceSettings?.environment.repositories ?? [],
+            saved,
           });
         return {
           projectId: row.projectId as string,
