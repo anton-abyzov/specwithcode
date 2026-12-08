@@ -473,6 +473,18 @@ describe("Settings > Machines", () => {
     expect(html).not.toContain("one-time link");
   });
 
+  it("says in a folded card's summary what is still to set up, and only that a gone machine is gone", () => {
+    setUp();
+    let html = renderToStaticMarkup(<MachinesSettingsPanel />);
+    // M1Max has no access either way: its summary says so instead of staying empty.
+    expect(html).toMatch(/data-machine-summary="">[^<]*M1Max can(&#x27;|')t start work on M4MAX/);
+    expect(html).not.toMatch(/aria-controls="[^"]*-body"/);
+    runtime.card = { actions: null, gone: <p>No longer answers.</p> };
+    html = renderToStaticMarkup(<MachinesSettingsPanel />);
+    expect(html).toContain("No longer answers.");
+    expect(html).not.toMatch(/data-machine-summary="">[^<]*can start work/);
+  });
+
   it("groups the page: This machine, then Across machines, then Advanced", () => {
     setUp();
     const html = renderToStaticMarkup(<MachinesSettingsPanel />);
@@ -1000,6 +1012,11 @@ describe("Machine card: keyboard and screen readers", () => {
     await press(document.querySelector<HTMLElement>("[data-connection-details]")!, "Enter");
     expect(card.querySelector('[data-slot="connection-details"]')).not.toBeNull();
     expect(fold.getAttribute("aria-expanded")).toBe("true");
+    // Closing Connection details from ⋯ leaves the card open.
+    await press(more, "ArrowDown");
+    await press(document.querySelector<HTMLElement>("[data-connection-details]")!, "Enter");
+    expect(card.querySelector('[data-slot="connection-details"]')).toBeNull();
+    expect(card.querySelector('[data-slot="machine-directions"]')).not.toBeNull();
   });
 
   it("says whether the long project list is open and which list it controls", async () => {

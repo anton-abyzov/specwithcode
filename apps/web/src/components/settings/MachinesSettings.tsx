@@ -833,6 +833,7 @@ export function MachineRow({
     run: boolean;
   } | null>(null);
   const openAt = (slot: "incoming" | "outgoing", run = false) => {
+    setOpen(true);
     setDetailsOpen(true);
     setGoTo((last) => ({ slot, press: (last?.press ?? 0) + 1, run }));
   };
@@ -899,15 +900,24 @@ export function MachineRow({
   // for Connection details, a setup step or an error about it.
   const foldable = !bare && !thisMachine;
   const [open, setOpen] = useState(useContext(MachineCardsStartOpen));
-  const expanded = !foldable || open || detailsOpen || Boolean(message?.alert);
+  // An error about this machine keeps the card open, with no fold button to press in vain.
+  const forcedOpen = Boolean(message?.alert);
+  const expanded = !foldable || open || detailsOpen || forcedOpen;
   const bodyId = `${panelIds}-body`;
+  // Allowed directions, or what stopped one; with neither, the first "can't" line, so a
+  // machine still to set up says so while folded. A machine that no longer answers says
+  // that in its own line instead.
+  const directions = gone
+    ? []
+    : [incoming, outgoing].flatMap((line) =>
+        line.allowed ? [line.sentence] : line.note ? [line.note] : [],
+      );
   const summary = foldable
     ? [
         row.projects.own.length > 0
           ? tx("{count} projects", { count: String(row.projects.own.length) })
           : null,
-        incoming.allowed ? incoming.sentence : null,
-        outgoing.allowed ? outgoing.sentence : null,
+        ...(directions.length > 0 || gone ? directions : [incoming.sentence]),
       ].filter((part): part is string => part !== null)
     : [];
   return (
@@ -1003,19 +1013,23 @@ export function MachineRow({
               data-connection-details=""
               aria-expanded={detailsOpen}
               aria-controls={detailsPanel.id}
-              onClick={() => setDetailsOpen((open) => !open)}
+              onClick={() => {
+                // Connection details opens its card, and closing it leaves the card open.
+                setOpen(true);
+                setDetailsOpen((open) => !open);
+              }}
             >
               {detailsOpen ? tx("Hide connection details") : tx("Connection details")}
             </MenuItem>
           </MenuPopup>
         </Menu>
-        {foldable ? (
+        {foldable && !forcedOpen ? (
           <Button
             className="shrink-0"
             size="icon-xs"
             variant="ghost-muted"
             aria-expanded={expanded}
-            aria-controls={bodyId}
+            aria-controls={expanded ? bodyId : undefined}
             aria-label={
               expanded
                 ? tx("Hide details for {machine}", { machine: nickname })
