@@ -13,7 +13,7 @@ import { ProjectPaneBar, type ProjectPaneBarProps } from "./shell/ProjectPaneBar
 
 /**
  * A calm empty state for a view that reads the project's folder, in a project
- * with no folder (1646). Attach opens Project settings > General > Project folder,
+ * with no folder (1646). Attach opens Project settings > Environment > Where it runs,
  * which attaches one with the same check as a folder change.
  */
 export function AttachFolderEmptyState({

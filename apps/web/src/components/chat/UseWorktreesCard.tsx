@@ -19,7 +19,7 @@ import { Button } from "../ui/button";
 /**
  * Shown under a command or tool refused a worktree because the project's Use
  * worktrees switch is off. One click turns the project's own switch on, the same
- * setting as its General tab; the agent's next turn may then make the worktree.
+ * setting as its Environment tab; the agent's next turn may then make the worktree.
  */
 export function UseWorktreesCard({
   environmentId,

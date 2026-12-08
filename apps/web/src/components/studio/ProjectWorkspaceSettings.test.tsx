@@ -501,7 +501,7 @@ describe("Detach folder (1646)", () => {
     const text = container.textContent ?? "";
     expect(container.querySelector("[data-folder-detach]")).not.toBeNull();
     expect(text.indexOf("Where it runs")).toBeLessThan(text.indexOf("Detach folder"));
-    expect(text.indexOf("Detach folder")).toBeLessThan(text.indexOf(ENVIRONMENT_LEAD));
+    expect(text.indexOf(ENVIRONMENT_LEAD)).toBeLessThan(text.indexOf("Where it runs"));
 
     // An older server, and the personal assistant, never offer it.
     state.folderless = false;
@@ -542,7 +542,8 @@ describe("project folder placement", () => {
       expect(index, label).toBeGreaterThanOrEqual(0);
       return index;
     };
-    expect(at("Where it runs")).toBeLessThan(at(ENVIRONMENT_LEAD));
+    // Under the Environment heading and its lead, before the repositories.
+    expect(at(ENVIRONMENT_LEAD)).toBeLessThan(at("Where it runs"));
     expect(container.querySelector('[hidden] [aria-labelledby="project-folder-title"]')).toBeNull();
     // The folder and machine are not listed a second time under Environment.
     expect(text).not.toContain("Folder on this machine");
@@ -555,7 +556,7 @@ describe("project folder placement", () => {
       "atlas",
     );
     expect(text.indexOf("Where it runs")).toBeLessThan(text.indexOf("Use worktrees"));
-    expect(text.indexOf("Use worktrees")).toBeLessThan(text.indexOf(ENVIRONMENT_LEAD));
+    expect(text.indexOf(ENVIRONMENT_LEAD)).toBeLessThan(text.indexOf("Where it runs"));
   });
   it("says topics and Persi for the personal assistant, threads and the coordinator for a project", async () => {
     await render("general", true, { kind: "personal" });
@@ -587,24 +588,31 @@ describe("project folder placement", () => {
     expect(container.textContent).not.toContain("Where it runs");
     expect(container.querySelector("[data-use-worktrees]")).toBeNull();
   });
-  it("lists the General search rows in the order the tab renders them", async () => {
-    state.fleet = twoMachineFleet();
-    await render("general", true, { kind: "code" });
-    const rows = PROJECT_SETTINGS_SEARCH_ROWS.filter((row) => row.tab === "general");
-    const anchors = rows.map((row) => {
-      const anchor = findProjectSettingsAnchor(container, row);
-      expect(anchor, row.id).not.toBeNull();
-      return anchor!;
-    });
-    const rendered = [...rows.keys()].toSorted((a, b) =>
-      anchors[a] === anchors[b]
-        ? 0
-        : anchors[a]!.compareDocumentPosition(anchors[b]!) & Node.DOCUMENT_POSITION_FOLLOWING
-          ? -1
-          : 1,
-    );
-    expect(rendered.map((index) => rows[index]!.id)).toEqual(rows.map((row) => row.id));
-  });
+  it.each(["general", "environment"] as const)(
+    "lists the %s search rows in the order the tab renders them",
+    async (tab) => {
+      state.fleet = twoMachineFleet();
+      await render(tab, true, { kind: "code" });
+      // Environment: the rows 1721 moved there come before the repositories.
+      const shown = ["project-folder", "project-use-worktrees", "project-repositories"];
+      const rows = PROJECT_SETTINGS_SEARCH_ROWS.filter(
+        (row) => row.tab === tab && (tab === "general" || shown.includes(row.id)),
+      );
+      const anchors = rows.map((row) => {
+        const anchor = findProjectSettingsAnchor(container, row);
+        expect(anchor, row.id).not.toBeNull();
+        return anchor!;
+      });
+      const rendered = [...rows.keys()].toSorted((a, b) =>
+        anchors[a] === anchors[b]
+          ? 0
+          : anchors[a]!.compareDocumentPosition(anchors[b]!) & Node.DOCUMENT_POSITION_FOLLOWING
+            ? -1
+            : 1,
+      );
+      expect(rendered.map((index) => rows[index]!.id)).toEqual(rows.map((row) => row.id));
+    },
+  );
   it("finds Persi's renamed model and auto-continue rows from settings search", async () => {
     await render("general", true, { kind: "personal" });
     for (const id of ["project-coordinator-model", "project-worker-model", "project-auto-resume"]) {
@@ -1554,13 +1562,16 @@ describe("project settings and memory", () => {
   });
 });
 
-it("keeps the header focused on identity and folder management in General", async () => {
+it("keeps the header focused on identity and folder management in Environment", async () => {
   await render("environment", true, { kind: "code" });
   const heading = container.querySelector(".project-settings-heading")!;
   expect(heading.querySelector("p")?.textContent).toBe(project.title);
   expect(heading.querySelector("details")).toBeNull();
   expect(heading.textContent).not.toContain(project.workspaceRoot);
-  await click("General");
+  const environmentTab = [...container.querySelectorAll("[hidden]")].find((el) =>
+    el.textContent?.includes("Where it runs"),
+  );
+  expect(environmentTab).toBeUndefined();
   expect(container.textContent).toContain("Where it runs");
 });
 
