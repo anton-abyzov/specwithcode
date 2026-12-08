@@ -26,4 +26,8 @@ export const providerSignInKo: PhraseCatalog = {
   "Checked: sign-in failed.": "확인됨: 로그인에 실패했습니다.",
   "Checked: sign-in could not be verified.": "확인됨: 로그인을 검증할 수 없습니다.",
   "Checked: not signed in yet.": "확인됨: 아직 로그인하지 않았습니다.",
+  "Check {account} sign-in": "{account} 로그인 확인",
+  "Check sign-in": "로그인 확인",
+  "Checking your {account} sign-in on {environmentLabel}…": "{environmentLabel}에서 {account} 로그인을 확인하는 중…",
+  "Checking the sign-in on {environmentLabel}…": "{environmentLabel}에서 로그인을 확인하는 중…",
 };

@@ -61,7 +61,7 @@ vi.mock("@specweave-studio/client-runtime/state/runtime", () => ({
 }));
 vi.mock("./settingsLayout", () => ({ SettingsRow: () => null }));
 import { CopilotSignInHints, type CopilotHostChoice } from "./CopilotSignInHints";
-import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
+import { ProviderAuthenticationSection, signInAccountName } from "./ProviderAuthenticationSection";
 
 const provider = {
   instanceId: ProviderInstanceId.make("copilot-m1"),
@@ -154,7 +154,7 @@ describe("after and during sign-in", () => {
 
     state.auth = { ...waiting, phase: "idle", flowId: null, interaction: null };
     state.command.mockResolvedValue({ _tag: "Success", value: { flowId: "flow-m1" } });
-    click(render(), "Sign in");
+    click(render(), "Check GitHub sign-in");
     for (let i = 0; i < 4; i += 1) await flush();
     state.auth = waiting;
     render();
@@ -262,14 +262,14 @@ describe("provider device consent", () => {
     state.auth = { ...state.auth, copilotCanSelectHost: false };
     const remote = render();
     expect(hostPicker(remote)?.props.onHostChange).toBeUndefined();
-    click(remote, "Sign in");
+    click(remote, "Check GitHub sign-in");
     await flush();
     expect(state.command).toHaveBeenCalledWith("start", {
       environmentId: "m1",
       input: { instanceId: "copilot-m1" },
     });
     state.auth = { ...state.auth, copilotCanSelectHost: true };
-    click(render(), "Sign in");
+    click(render(), "Check GitHub sign-in");
     await flush();
     expect(state.command).toHaveBeenLastCalledWith("start", {
       environmentId: "m1",
@@ -477,7 +477,7 @@ describe("sign-in states on a remote machine", () => {
   it("does not take a sign-in started while signed out for an account change", async () => {
     state.auth = idle();
     state.command.mockResolvedValue({ _tag: "Success", value: { flowId: "flow-first" } });
-    click(render(remote), "Sign in");
+    click(render(remote), "Check Google sign-in");
     await flush();
     state.auth = idle({ phase: "failed", flowId: "flow-first" as never, message: "Old failure." });
     const later = render({
@@ -533,7 +533,7 @@ describe("sign-in states on a remote machine", () => {
     state.auth = idle({ copilotExistingSignIns: existing });
     const unverified = render(remote);
     expect(row(unverified).description).toBe("Installed on m3. Sign-in not verified yet.");
-    expect(button(unverified, "Sign in")).not.toBeNull();
+    expect(button(unverified, "Check Google sign-in")).not.toBeNull();
     expect(hints(unverified)).toEqual(existing);
     const signedOut = render({
       ...remote,
@@ -544,6 +544,50 @@ describe("sign-in states on a remote machine", () => {
     // A finished browser page alone changes nothing: no flow succeeded.
     state.auth = idle({ authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth" });
     expect(row(render(remote)).description).toBe("Installed on m3. Sign-in not verified yet.");
+  });
+
+  it("checks an unchecked Google account instead of promising a sign-in page (1710)", async () => {
+    const antigravity = {
+      ...provider,
+      driver: ProviderDriverKind.make("antigravity"),
+      displayName: "Google Antigravity",
+    } as ServerProvider;
+    state.auth = idle();
+    // The runtime takes a while to start, and signs in without opening a page.
+    let finish!: (value: unknown) => void;
+    state.command.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const unchecked = render({ ...remote, provider: antigravity });
+    expect(button(unchecked, "Sign in")).toBeNull();
+    click(unchecked, "Check Google sign-in");
+    const checking = render({ ...remote, provider: antigravity });
+    expect(button(checking, "Checking…")?.props["aria-busy"]).toBe(true);
+    expect(row(checking).description).toBe("Checking your Google sign-in on m3…");
+    finish({ _tag: "Success", value: { flowId: "flow-agy" } });
+    await flush();
+    const signedIn = render({
+      ...remote,
+      provider: { ...antigravity, auth: { status: "authenticated", login: "anton@example.com" } },
+    });
+    expect(row(signedIn).description).toBe("Signed in as anton@example.com");
+    // A confirmed signed-out account keeps Sign in.
+    const signedOut = render({
+      ...remote,
+      provider: { ...antigravity, auth: { status: "unauthenticated" } },
+    });
+    expect(button(signedOut, "Sign in")).not.toBeNull();
+    expect(button(signedOut, "Check Google sign-in")).toBeNull();
+  });
+
+  it("names the account to check from the sign-in method, else says sign-in", () => {
+    expect(signInAccountName("codex", undefined, "")).toBe("ChatGPT");
+    expect(signInAccountName("acpRegistry", [{ id: "a", name: "Sign in with Cursor" }], "")).toBe(
+      "Cursor",
+    );
+    expect(signInAccountName("acpRegistry", [{ id: "github", name: "GitHub" }], "")).toBe("GitHub");
+    expect(signInAccountName("acpRegistry", [{ id: "x", name: "Use environment" }], "")).toBeNull();
+    state.auth = idle({ methods: [] });
+    const tree = render(remote);
+    expect(button(tree, "Check sign-in")).not.toBeNull();
   });
 
   it("names a state it could not read, and a program that is not there", () => {

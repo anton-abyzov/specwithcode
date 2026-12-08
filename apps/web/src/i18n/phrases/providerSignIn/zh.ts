@@ -25,4 +25,8 @@ export const providerSignInZh: PhraseCatalog = {
   "Checked: sign-in failed.": "已检查：登录失败。",
   "Checked: sign-in could not be verified.": "已检查：无法验证登录。",
   "Checked: not signed in yet.": "已检查：尚未登录。",
+  "Check {account} sign-in": "检查 {account} 登录",
+  "Check sign-in": "检查登录",
+  "Checking your {account} sign-in on {environmentLabel}…": "正在 {environmentLabel} 上检查你的 {account} 登录…",
+  "Checking the sign-in on {environmentLabel}…": "正在 {environmentLabel} 上检查登录…",
 };

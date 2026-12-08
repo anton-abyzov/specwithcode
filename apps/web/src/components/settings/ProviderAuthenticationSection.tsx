@@ -51,6 +51,28 @@ function isStillChecking(provider: ServerProvider): boolean {
   );
 }
 
+/** The account a provider's own sign-in uses, by driver when it always uses one. */
+const SIGN_IN_ACCOUNTS: Readonly<Record<string, string>> = {
+  antigravity: "Google",
+  gemini: "Google",
+  codex: "ChatGPT",
+  claudeAgent: "Claude",
+  "github-copilot-cli": "GitHub",
+};
+
+/** "Google" from "Log in with Google" or "GitHub"; null when a method names no account. */
+export function signInAccountName(
+  driver: string,
+  methods: ReadonlyArray<{ readonly id: string; readonly name: string }> | undefined,
+  methodId: string,
+): string | null {
+  if (Object.hasOwn(SIGN_IN_ACCOUNTS, driver)) return SIGN_IN_ACCOUNTS[driver]!;
+  const method = methods?.find((candidate) => candidate.id === methodId) ?? methods?.[0];
+  const name = method?.name.trim() ?? "";
+  const named = /\b(?:with|to)\s+(\S+)$/iu.exec(name)?.[1] ?? (/^\S{2,24}$/u.test(name) ? name : "");
+  return named === "" ? null : named;
+}
+
 /** All actions target the provider's environment, even when the browser is on another device. */
 export function ProviderAuthenticationSection({
   environmentId,
@@ -209,6 +231,17 @@ export function ProviderAuthenticationSection({
     methodId !== startedMethodId &&
     methodId !== apiKeyMethod?.id &&
     auth?.methods?.some((method) => method.id === methodId) === true;
+  // Installed with an account nobody has checked yet: the sign-in may already
+  // work, so the button checks it instead of promising a sign-in page (1710).
+  const unchecked =
+    signIn.kind === "installed" &&
+    !signIn.signedOut &&
+    signIn.retryable &&
+    auth?.phase !== "failed" &&
+    auth?.phase !== "cancelled";
+  const accountName = unchecked
+    ? signInAccountName(provider.driver, auth?.methods, methodId)
+    : null;
   const draftId = `${auth?.flowId ?? ""}:${interaction?.id ?? ""}`;
   const values = draft.id === draftId ? draft.values : {};
   // A completed, cancelled or expired flow must not expose a stale sign-in link.
@@ -345,7 +378,16 @@ export function ProviderAuthenticationSection({
             {renderRich(tx("Signed in as {value}"), { value: provider.auth.login.trim() })}
           </span>
         ) : (
-          <span role="status">{accountDescription}</span>
+          <span role="status">
+            {unchecked && pending
+              ? accountName
+                ? tx("Checking your {account} sign-in on {environmentLabel}…", {
+                    account: accountName,
+                    environmentLabel,
+                  })
+                : tx("Checking the sign-in on {environmentLabel}…", { environmentLabel })
+              : accountDescription}
+          </span>
         )
       }
       status={
@@ -500,6 +542,7 @@ export function ProviderAuthenticationSection({
                 disabled={
                   disabled || !provider.enabled || !provider.installed || !auth || host === null
                 }
+                aria-busy={(unchecked && pending) || undefined}
                 onClick={() => {
                   noteChatGptSignInStarted(environmentId, instanceId);
                   setStartedMethodId(methodId);
@@ -527,7 +570,9 @@ export function ProviderAuthenticationSection({
                   });
                 }}
               >
-                {signedIn
+                {unchecked && pending
+                  ? tx("Checking…")
+                  : signedIn
                   ? tx("Change account")
                   : signIn.kind === "refused"
                     ? tx("Sign in")
@@ -535,7 +580,11 @@ export function ProviderAuthenticationSection({
                       ? tx("Check again")
                       : auth?.phase === "failed" || auth?.phase === "cancelled"
                         ? tx("Retry sign-in")
-                        : tx("Sign in")}
+                        : !unchecked
+                          ? tx("Sign in")
+                          : accountName
+                            ? tx("Check {account} sign-in", { account: accountName })
+                            : tx("Check sign-in")}
               </Button>
             ) : null}
             <Button
