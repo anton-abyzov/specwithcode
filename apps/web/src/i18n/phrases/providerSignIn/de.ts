@@ -29,6 +29,8 @@ export const providerSignInDe: PhraseCatalog = {
   "Checked: not signed in yet.": "Geprüft: noch nicht angemeldet.",
   "Check {account} sign-in": "{account}-Anmeldung prüfen",
   "Check sign-in": "Anmeldung prüfen",
-  "Checking your {account} sign-in on {environmentLabel}…": "Ihre {account}-Anmeldung auf {environmentLabel} wird geprüft…",
-  "Checking the sign-in on {environmentLabel}…": "Die Anmeldung auf {environmentLabel} wird geprüft…",
+  "Checking your {account} sign-in on {environmentLabel}…":
+    "Ihre {account}-Anmeldung auf {environmentLabel} wird geprüft…",
+  "Checking the sign-in on {environmentLabel}…":
+    "Die Anmeldung auf {environmentLabel} wird geprüft…",
 };

@@ -69,7 +69,8 @@ export function signInAccountName(
   if (Object.hasOwn(SIGN_IN_ACCOUNTS, driver)) return SIGN_IN_ACCOUNTS[driver]!;
   const method = methods?.find((candidate) => candidate.id === methodId) ?? methods?.[0];
   const name = method?.name.trim() ?? "";
-  const named = /\b(?:with|to)\s+(\S+)$/iu.exec(name)?.[1] ?? (/^\S{2,24}$/u.test(name) ? name : "");
+  const named =
+    /\b(?:with|to)\s+(\S+)$/iu.exec(name)?.[1] ?? (/^\S{2,24}$/u.test(name) ? name : "");
   return named === "" ? null : named;
 }
 
@@ -573,18 +574,18 @@ export function ProviderAuthenticationSection({
                 {unchecked && pending
                   ? tx("Checking…")
                   : signedIn
-                  ? tx("Change account")
-                  : signIn.kind === "refused"
-                    ? tx("Sign in")
-                    : !signIn.retryable
-                      ? tx("Check again")
-                      : auth?.phase === "failed" || auth?.phase === "cancelled"
-                        ? tx("Retry sign-in")
-                        : !unchecked
-                          ? tx("Sign in")
-                          : accountName
-                            ? tx("Check {account} sign-in", { account: accountName })
-                            : tx("Check sign-in")}
+                    ? tx("Change account")
+                    : signIn.kind === "refused"
+                      ? tx("Sign in")
+                      : !signIn.retryable
+                        ? tx("Check again")
+                        : auth?.phase === "failed" || auth?.phase === "cancelled"
+                          ? tx("Retry sign-in")
+                          : !unchecked
+                            ? tx("Sign in")
+                            : accountName
+                              ? tx("Check {account} sign-in", { account: accountName })
+                              : tx("Check sign-in")}
               </Button>
             ) : null}
             <Button

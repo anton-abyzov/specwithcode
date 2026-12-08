@@ -28,6 +28,7 @@ export const providerSignInPt: PhraseCatalog = {
   "Checked: not signed in yet.": "Verificado: ainda não conectado.",
   "Check {account} sign-in": "Verificar sessão {account}",
   "Check sign-in": "Verificar sessão",
-  "Checking your {account} sign-in on {environmentLabel}…": "A verificar a sua sessão {account} em {environmentLabel}…",
+  "Checking your {account} sign-in on {environmentLabel}…":
+    "A verificar a sua sessão {account} em {environmentLabel}…",
   "Checking the sign-in on {environmentLabel}…": "A verificar a sessão em {environmentLabel}…",
 };
