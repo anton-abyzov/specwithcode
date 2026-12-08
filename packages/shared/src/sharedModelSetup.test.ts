@@ -32,11 +32,14 @@ const astra = sel("codex", "gpt-6-astra");
 const neon = sel("copilot", "gemini-4-neon");
 const sonnet = sel("claudeAgent", "claude-sonnet-5-5");
 
+/** A stamp time; the shared logic only reads its ISO form. */
+const at = (iso: string) => ({ toISOString: () => iso });
+
 const M5 = { environmentId: "env-m5", label: "M5" };
 const M4 = { environmentId: "env-m4", label: "m4" };
-const T0 = new Date("2026-12-08T15:00:00.000Z");
-const T1 = new Date("2026-12-08T15:01:00.000Z");
-const T2 = new Date("2026-12-08T15:02:00.000Z");
+const T0 = at("2026-12-08T15:00:00.000Z");
+const T1 = at("2026-12-08T15:01:00.000Z");
+const T2 = at("2026-12-08T15:02:00.000Z");
 
 function settings(complex: ModelSelection[], routine: ModelSelection[] = []): ServerSettings {
   return applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
