@@ -70,7 +70,7 @@ describe("buildAccountGrid", () => {
     expect(grid.rows[0]!.cells[0]).toEqual({
       accounts: [
         {
-          email: "a••••n@ex••••le.com",
+          email: "a••••n@ex••••le.com #1",
           plan: "Claude Max",
           signIn: "in",
           instance: null,
@@ -80,6 +80,7 @@ describe("buildAccountGrid", () => {
       usage: { costUsd: 7, tokens: 100 },
       otherUsage: { costUsd: 6, tokens: 200 },
     });
+    expect(grid.rows[0]!.cells[1]!.accounts[0]!.email).toBe("a••••n@ex••••le.com #2");
     expect(grid.rows[0]!.cells[1]!.usage).toEqual({ costUsd: 2, tokens: 100 });
     expect(grid.rows[1]!.cells[0]!.accounts[0]!.email).toBe("d••••a@••••.ex••••le.com");
     // No report: the account still shows, the use is unknown rather than zero.

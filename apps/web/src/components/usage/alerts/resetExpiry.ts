@@ -131,7 +131,7 @@ export function resetExpiryAccounts(presentations: LimitPresentations, now: numb
       expiring,
       redeem,
       exact,
-      label: account.label,
+      label: maskedAccountText(pooled?.email, pooled?.maskNumber) ?? account.label,
       message: first
         ? withHint(
             resetExpiryMessage(expiring.length, first.expiresAt),

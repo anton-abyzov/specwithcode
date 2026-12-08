@@ -127,7 +127,9 @@ function ProviderRow({ row, now, dim }: { row: HostProviderRow; now: number; dim
         <div>
           <strong>{maskedAccountText(row.label)}</strong>
           <span className="sws-hl-identity">
-            {[maskedAccountText(row.identity), row.plan].filter(Boolean).join(" · ") || null}
+            {[maskedAccountText(row.identity, row.maskNumber), row.plan]
+              .filter(Boolean)
+              .join(" · ") || null}
           </span>
           {row.sharedWith.length > 0 ? (
             <span
@@ -504,6 +506,7 @@ function CompactProviderEntry({
           iconUrl={row.iconUrl}
           plan={row.plan}
           email={row.identity}
+          maskNumber={row.maskNumber}
           // Only a plan or reported windows mean a subscription with a usage page.
           subscription={row.plan !== null || row.windows.length > 0}
           rank={rank}
