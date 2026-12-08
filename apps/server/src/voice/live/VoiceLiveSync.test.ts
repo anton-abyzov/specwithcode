@@ -69,7 +69,7 @@ function machine(environmentId: string, key: string | null = null) {
     edit: async (apply: () => void) => {
       await Effect.runPromise(lookForLocalEdits(target));
       apply();
-      await new Promise((resolve) => setTimeout(resolve, 2));
+      await Effect.runPromise(Effect.sleep("2 millis"));
       await Effect.runPromise(lookForLocalEdits(target));
     },
     setPrefs: (values: VoiceLivePreferences) => void (preferences = values),
