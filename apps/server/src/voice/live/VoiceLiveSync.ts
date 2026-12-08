@@ -135,7 +135,8 @@ const keyPrintOf = (key: Redacted.Redacted<string> | null) =>
 export interface VoiceSyncSource {
   readonly stampFile: VoiceSpendFile;
   readonly keys: VoiceKeyStoreShape;
-  readonly preferences: Effect.Effect<VoiceLivePreferences>;
+  /** Null when they could not be read: then they are neither shared nor stamped. */
+  readonly preferences: Effect.Effect<VoiceLivePreferences | null>;
   readonly self: Effect.Effect<string>;
 }
 
@@ -147,17 +148,50 @@ const readStamps = (file: VoiceSpendFile) =>
 const writeStamps = (file: VoiceSpendFile, stamps: VoiceSyncStamps) =>
   Effect.asVoid(file.write(`${encodeStamps(stamps)}\n`));
 
-/** This machine's state as a peer may see it. */
-export const stateOf = (source: VoiceSyncSource): Effect.Effect<VoiceSyncState> =>
+/**
+ * What this machine holds now. The key is `unknown` when its store could not
+ * be read (a locked Keychain, a timeout): that is never taken as a removal.
+ */
+const readNow = (source: VoiceSyncSource) =>
   Effect.gen(function* () {
     const stamps = yield* readStamps(source.stampFile);
-    const key = yield* source.keys.get;
-    return localState({
+    const key = yield* source.keys.lookup;
+    const preferences = yield* source.preferences;
+    return {
       stamps,
-      keySaved: key !== null,
-      preferences: yield* source.preferences,
+      key,
+      keyPrint: key === "unknown" ? null : keyPrintOf(key),
+      preferences,
+      preferencesPrint: preferences === null ? null : preferencesPrint(preferences),
+    };
+  });
+
+/**
+ * This machine's state as a peer may see it. An item that could not be read,
+ * or that changed here and is not stamped yet, is withheld: it is not offered
+ * under an older stamp.
+ */
+export const stateOf = (source: VoiceSyncSource): Effect.Effect<VoiceSyncState> =>
+  Effect.gen(function* () {
+    const now = yield* readNow(source);
+    const state = localState({
+      stamps: now.stamps,
+      keySaved: now.key !== null && now.key !== "unknown",
+      preferences: now.preferences ?? DEFAULT_VOICE_LIVE_PREFERENCES,
       self: yield* source.self,
     });
+    const printed = now.stamps;
+    const keyHeld =
+      now.keyPrint === null ||
+      (printed?.keyPrint !== undefined && printed.keyPrint !== now.keyPrint);
+    const preferencesHeld =
+      now.preferencesPrint === null ||
+      (printed?.preferencesPrint !== undefined &&
+        printed.preferencesPrint !== now.preferencesPrint);
+    return {
+      key: keyHeld ? null : state.key,
+      preferences: preferencesHeld ? null : state.preferences,
+    };
   });
 
 /** The answer to a peer's request: this machine's state, and its key sealed when newer. */
@@ -168,8 +202,8 @@ export const answerFor = (
   Effect.gen(function* () {
     const state = yield* stateOf(source);
     if (!shouldSendKey(state, request.state)) return { state };
-    const key = yield* source.keys.get;
-    if (key === null) return { state };
+    const key = yield* source.keys.lookup;
+    if (key === null || key === "unknown") return { state };
     const sealedKey = yield* Effect.try(() =>
       seal(new TextEncoder().encode(Redacted.value(key)), request.receivingKey, SEAL_INFO),
     ).pipe(Effect.option);
@@ -180,7 +214,8 @@ export const answerFor = (
 export interface VoiceSyncTarget extends VoiceSyncSource {
   readonly setKey: (key: string) => Effect.Effect<void>;
   readonly clearKey: Effect.Effect<void>;
-  readonly setPreferences: (values: VoiceLivePreferences) => Effect.Effect<void>;
+  /** False when this machine refused them; nothing is stamped then. */
+  readonly setPreferences: (values: VoiceLivePreferences) => Effect.Effect<boolean>;
   /** Serializes looks and incoming changes, so neither writes over the other. */
   readonly lock: Semaphore.Semaphore;
 }
@@ -188,17 +223,17 @@ export interface VoiceSyncTarget extends VoiceSyncSource {
 /** Stamps what changed here since the last look. True when something did. Run inside the lock. */
 const stampLocalEdits = (source: VoiceSyncSource): Effect.Effect<boolean> =>
   Effect.gen(function* () {
-    const stamps = yield* readStamps(source.stampFile);
+    const now = yield* readNow(source);
     const next = detectLocalEdits({
-      stamps,
-      keyPrint: keyPrintOf(yield* source.keys.get),
-      preferencesPrint: preferencesPrint(yield* source.preferences),
+      stamps: now.stamps,
+      keyPrint: now.keyPrint,
+      preferencesPrint: now.preferencesPrint,
       stamp: { at: yield* nowIso, by: yield* source.self },
     });
     if (next === null) return false;
     yield* writeStamps(source.stampFile, next);
     // Only a stamp is news for the peers; a first print is not.
-    return next.key !== stamps?.key || next.preferences !== stamps?.preferences;
+    return next.key !== now.stamps?.key || next.preferences !== now.stamps?.preferences;
   });
 
 /** Looks for local edits now. True when one was stamped. */
@@ -234,7 +269,9 @@ export async function askPeer(
 
 /**
  * Applies one peer's answer under the lock. Local edits are stamped first, so
- * one made since the request outranks the peer's older change. Returns what changed.
+ * one made since the request outranks the peer's older change. Prints are of
+ * the values applied, never read back, so a Settings edit landing meanwhile is
+ * still seen as an edit. Returns what changed.
  */
 const applyAnswer = (
   target: VoiceSyncTarget,
@@ -245,34 +282,30 @@ const applyAnswer = (
     Effect.gen(function* () {
       yield* stampLocalEdits(target);
       const mine = yield* stateOf(target);
+      // A key this machine cannot read now is left alone, whatever the peer holds.
+      const keyUnknown = (yield* target.keys.lookup) === "unknown";
       const changed: Array<string> = [];
       for (const take of takesFrom(mine, answer)) {
+        let patch: Partial<VoiceSyncStamps>;
         if (take.kind === "preferences") {
-          yield* target.setPreferences(take.values);
-          changed.push("preferences");
+          if (!(yield* target.setPreferences(take.values))) continue;
+          patch = { preferences: take.stamp, preferencesPrint: preferencesPrint(take.values) };
+        } else if (keyUnknown) {
+          continue;
         } else if (take.kind === "clear") {
           yield* target.clearKey;
-          changed.push("clear");
+          patch = { key: take.stamp, keyPrint: NO_KEY };
         } else {
           const opened = yield* Effect.try(() =>
             new TextDecoder().decode(unseal(take.sealedKey, receiving, SEAL_INFO)),
           ).pipe(Effect.option);
           if (Option.isNone(opened) || opened.value === "") continue;
           yield* target.setKey(opened.value);
-          changed.push("key");
+          patch = { key: take.stamp, keyPrint: keyPrintOf(Redacted.make(opened.value)) };
         }
-        // The peer's stamp, and prints of what is here now, so this is not seen as a local edit.
+        changed.push(take.kind);
         const stamps = (yield* readStamps(target.stampFile)) ?? { version: 1 as const };
-        yield* writeStamps(
-          target.stampFile,
-          take.kind === "preferences"
-            ? {
-                ...stamps,
-                preferences: take.stamp,
-                preferencesPrint: preferencesPrint(yield* target.preferences),
-              }
-            : { ...stamps, key: take.stamp, keyPrint: keyPrintOf(yield* target.keys.get) },
-        );
+        yield* writeStamps(target.stampFile, { ...stamps, ...patch, version: 1 });
       }
       return changed;
     }),
@@ -314,12 +347,17 @@ export const syncVoiceLive = (input: {
     return reached;
   });
 
-/** The spend file's preferences, or the defaults when it is missing or unreadable. */
+/**
+ * The spend file's preferences: the defaults when it is missing, null when it
+ * cannot be read or parsed, so defaults are never offered in place of a choice.
+ */
 const preferencesFrom = (file: VoiceSpendFile) =>
-  Effect.map(file.read, (read) =>
-    read.type === "text"
-      ? (parseVoiceSpend(read.text)?.preferences ?? DEFAULT_VOICE_LIVE_PREFERENCES)
-      : DEFAULT_VOICE_LIVE_PREFERENCES,
+  Effect.map(file.read, (read): VoiceLivePreferences | null =>
+    read.type === "missing"
+      ? DEFAULT_VOICE_LIVE_PREFERENCES
+      : read.type === "text"
+        ? (parseVoiceSpend(read.text)?.preferences ?? null)
+        : null,
   );
 
 /** The rounds: a look for local edits every 15 seconds, and the peers asked after an edit and once a minute. */
@@ -344,9 +382,12 @@ export const layer = Layer.effectDiscard(
       // Through the bridge: a locked-phone switch turned off ends sessions here too.
       setPreferences: (values) =>
         bridge.updatePreferences(values).pipe(
-          Effect.asVoid,
+          Effect.as(true),
           Effect.catch((error) =>
-            Effect.logWarning("voice.live-sync.preferences-refused", { reason: error.reason }),
+            Effect.as(
+              Effect.logWarning("voice.live-sync.preferences-refused", { reason: error.reason }),
+              false,
+            ),
           ),
         ),
       lock: Semaphore.makeUnsafe(1),

@@ -100,18 +100,20 @@ export const preferencesPrint = (values: VoiceLivePreferences): string =>
  */
 export const detectLocalEdits = (input: {
   readonly stamps: VoiceSyncStamps | null;
-  readonly keyPrint: string;
-  readonly preferencesPrint: string;
+  /** Null when the key could not be read: no key edit is found then. */
+  readonly keyPrint: string | null;
+  /** Null when the preferences could not be read. */
+  readonly preferencesPrint: string | null;
   readonly stamp: VoiceSyncStamp;
 }): VoiceSyncStamps | null => {
   const current: VoiceSyncStamps = input.stamps ?? { version: 1 };
   let next: VoiceSyncStamps = current;
-  if (current.keyPrint !== input.keyPrint) {
+  if (input.keyPrint !== null && current.keyPrint !== input.keyPrint) {
     next = { ...next, keyPrint: input.keyPrint };
     if (current.keyPrint !== undefined)
       next = { ...next, key: { ...input.stamp, cleared: input.keyPrint === NO_KEY } };
   }
-  if (current.preferencesPrint !== input.preferencesPrint) {
+  if (input.preferencesPrint !== null && current.preferencesPrint !== input.preferencesPrint) {
     next = { ...next, preferencesPrint: input.preferencesPrint };
     if (current.preferencesPrint !== undefined) next = { ...next, preferences: input.stamp };
   }

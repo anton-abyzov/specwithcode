@@ -35,6 +35,8 @@ function machine(environmentId: string, key: string | null = null) {
   let stampText: string | null = null;
   let savedKey = key;
   let preferences: VoiceLivePreferences = DEFAULT_VOICE_LIVE_PREFERENCES;
+  let keyUnreadable = false;
+  let refusesPreferences = false;
   const stampFile: VoiceSpendFile = {
     read: Effect.sync(() =>
       stampText === null
@@ -51,6 +53,9 @@ function machine(environmentId: string, key: string | null = null) {
     stampFile,
     keys: {
       get: Effect.sync(() => (savedKey === null ? null : Redacted.make(savedKey))),
+      lookup: Effect.sync(() =>
+        keyUnreadable ? ("unknown" as const) : savedKey === null ? null : Redacted.make(savedKey),
+      ),
       set: (value) => Effect.sync(() => void (savedKey = value)),
       clear: Effect.sync(() => void (savedKey = null)),
     },
@@ -58,7 +63,12 @@ function machine(environmentId: string, key: string | null = null) {
     self: Effect.succeed(environmentId),
     setKey: (value) => Effect.sync(() => void (savedKey = value)),
     clearKey: Effect.sync(() => void (savedKey = null)),
-    setPreferences: (values) => Effect.sync(() => void (preferences = values)),
+    setPreferences: (values) =>
+      Effect.sync(() => {
+        if (refusesPreferences) return false;
+        preferences = values;
+        return true;
+      }),
     lock: Semaphore.makeUnsafe(1),
   };
   return {
@@ -77,6 +87,8 @@ function machine(environmentId: string, key: string | null = null) {
       }),
     setPrefs: (values: VoiceLivePreferences) => void (preferences = values),
     setRawKey: (value: string | null) => void (savedKey = value),
+    lockKeychain: (locked: boolean) => void (keyUnreadable = locked),
+    refusePreferences: (refuses: boolean) => void (refusesPreferences = refuses),
   };
 }
 
@@ -202,6 +214,63 @@ describe("live voice sync between paired machines (1719)", () => {
       expect(m5.preferences()).toEqual(chosen);
     }),
   );
+
+  it.live("a locked Keychain is never taken as a removal, here or on a peer", () =>
+    Effect.gen(function* () {
+      const m5 = machine("env-m5");
+      const m1 = machine("env-m1");
+      yield* m5.edit(() => m5.setRawKey(KEY_A));
+      yield* round(m1, m5);
+      m1.lockKeychain(true);
+      yield* lookForLocalEdits(m1.target);
+      expect(m1.stamps().key.cleared).toBe(false);
+      // A peer asking a locked machine gets no key state from it.
+      const answer = yield* answerFor(m1.target, {
+        state: { key: null, preferences: null },
+        receivingKey: newReceivingKey().publicKey,
+      });
+      expect(answer.state.key).toBeNull();
+      yield* round(m5, m1);
+      expect(m5.key()).toBe(KEY_A);
+      // A newer key from a peer waits until this machine can read its own.
+      yield* Effect.sleep("2 millis");
+      yield* m5.edit(() => m5.setRawKey(KEY_B));
+      yield* round(m1, m5);
+      expect(m1.key()).toBe(KEY_A);
+      m1.lockKeychain(false);
+      yield* round(m1, m5);
+      expect(m1.key()).toBe(KEY_B);
+    }),
+  );
+
+  it.live("preferences a machine refused are not stamped, so the next round retries", () =>
+    Effect.gen(function* () {
+      const m5 = machine("env-m5");
+      const m1 = machine("env-m1");
+      const chosen = { monthlyCapUsd: 25, sessionLimitMinutes: 30, lockedPhoneVoice: true };
+      yield* m5.edit(() => m5.setPrefs(chosen));
+      m1.refusePreferences(true);
+      yield* round(m1, m5);
+      expect(m1.stamps()?.preferences).toBeUndefined();
+      m1.refusePreferences(false);
+      yield* round(m1, m5);
+      expect(m1.preferences()).toEqual(chosen);
+    }),
+  );
+
+  it.live("an edit not yet stamped is withheld rather than offered under an older stamp", () =>
+    Effect.gen(function* () {
+      const m5 = machine("env-m5");
+      yield* m5.edit(() => m5.setRawKey(KEY_A));
+      m5.setRawKey(KEY_B); // saved, not yet looked at
+      const answer = yield* answerFor(m5.target, {
+        state: { key: null, preferences: null },
+        receivingKey: newReceivingKey().publicKey,
+      });
+      expect(answer.state.key).toBeNull();
+      expect(answer.sealedKey).toBeUndefined();
+    }),
+  );
 });
 
 describe("the voice live sync route", () => {
@@ -213,6 +282,7 @@ describe("the voice live sync route", () => {
     Layer.provideMerge(
       Layer.succeed(VoiceKeyStore, {
         get: Effect.succeed(Redacted.make(KEY_A)),
+        lookup: Effect.succeed(Redacted.make(KEY_A)),
         set: () => Effect.void,
         clear: Effect.void,
       }),

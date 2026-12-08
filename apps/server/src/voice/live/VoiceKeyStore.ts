@@ -25,6 +25,8 @@ const CLEARED = "cleared";
 
 export interface VoiceKeyStoreShape {
   readonly get: Effect.Effect<Redacted.Redacted<string> | null>;
+  /** Like `get`, but `unknown` when a store could not be read (1719): never a removal. */
+  readonly lookup: Effect.Effect<Redacted.Redacted<string> | null | "unknown">;
   readonly set: (key: string) => Effect.Effect<void>;
   readonly clear: Effect.Effect<void>;
 }
@@ -48,7 +50,30 @@ export const makeVoiceKeyStore = (
       secrets.set(VOICE_KEY_SECRET, new TextEncoder().encode(value)).pipe(Effect.orDie),
     clear: secrets.remove(VOICE_KEY_SECRET).pipe(Effect.ignore),
   };
+  const fileLookup = secrets.get(VOICE_KEY_SECRET).pipe(
+    Effect.map(
+      Option.match({
+        onNone: () => null as string | null | "unknown",
+        onSome: (bytes) => new TextDecoder().decode(bytes),
+      }),
+    ),
+    Effect.orElseSucceed((): "unknown" => "unknown"),
+  );
   return {
+    lookup: Effect.flatMap(fileLookup, (fromFile) => {
+      if (fromFile === "unknown") return Effect.succeed("unknown" as const);
+      if (fromFile === CLEARED) return Effect.succeed(null);
+      if (fromFile !== null && fromFile !== "") return Effect.succeed(Redacted.make(fromFile));
+      return Effect.map(keychain.lookup, (found) =>
+        found.type === "found"
+          ? found.value === ""
+            ? null
+            : Redacted.make(found.value)
+          : found.type === "missing"
+            ? null
+            : ("unknown" as const),
+      );
+    }),
     // The file holds a key only when the Keychain refused the last save, so it
     // is read first: a stale Keychain copy never shadows a newer key.
     get: Effect.flatMap(file.get, (fromFile) =>

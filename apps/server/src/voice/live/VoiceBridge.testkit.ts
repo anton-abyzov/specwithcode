@@ -64,6 +64,7 @@ export const memoryKeys = (
   let value = initial;
   return {
     get: Effect.sync(() => (value === null ? null : Redacted.make(value))),
+    lookup: Effect.sync(() => (value === null ? null : Redacted.make(value))),
     set: (key) => Effect.sync(() => void (value = key)),
     clear: Effect.sync(() => void (value = null)),
     value: () => value,
