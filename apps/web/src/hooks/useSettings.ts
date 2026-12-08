@@ -204,9 +204,10 @@ const CLIENT_SETTINGS_LOCK = "specwithcode:client-settings";
  * them as stored, so a window or tab holding an older copy never puts back a
  * request another one queued or cancelled.
  */
-const STORED_OWNED_KEYS = ["pendingModelReplacements"] as const satisfies ReadonlyArray<
-  keyof ClientSettings
->;
+const STORED_OWNED_KEYS = [
+  "pendingModelReplacements",
+  "machineSetupSnapshots",
+] as const satisfies ReadonlyArray<keyof ClientSettings>;
 
 function storedOwned(stored: Partial<ClientSettings>): Partial<ClientSettings> {
   const owned: Record<string, unknown> = {};

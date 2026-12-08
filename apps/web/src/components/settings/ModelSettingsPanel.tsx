@@ -9,6 +9,7 @@ import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { ModelLanesSettings } from "./ModelLanesSettings";
 import { ModelTracksSettings } from "./ModelTracksSettings";
 import { ReplaceModelControls } from "./ReplaceModelDialog";
+import { SharedModelSetupCard } from "./SharedModelSetupCard";
 import { ProviderLimitSettings } from "./ProviderLimitSettings";
 import { ProviderModelTiersSettings } from "./ProviderModelTiersSettings";
 import { SettingsGroup } from "./SettingsGroup";
@@ -50,6 +51,7 @@ export function ModelSettingsPanel(props: { readonly environment: EnvironmentPre
         reach={{ kind: "machine", name: environmentLabel }}
         variant="plain"
       >
+        <SharedModelSetupCard environmentId={environmentId} />
         {canWriteSettings ? (
           <ReplaceModelControls
             environmentId={environmentId}

@@ -1,4 +1,5 @@
 import type { PhraseCatalog } from "../phrases";
+import { sharedModelSetupPt } from "./sharedModelSetup/pt";
 import { settingsAreasPt } from "./settingsAreas/pt";
 import { syncPt } from "./sync/pt";
 import { handoffPt } from "./handoff/pt";
@@ -22,6 +23,7 @@ import { featureLoadPt } from "./featureLoad/pt";
 
 /** Brazilian Portuguese Settings titles and labels, "você", as in the message catalog. */
 export const pt: PhraseCatalog = {
+  ...sharedModelSetupPt,
   ...settingsAreasPt,
   ...syncPt,
   ...skillInstallScopePt,

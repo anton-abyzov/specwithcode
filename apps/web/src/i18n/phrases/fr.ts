@@ -1,4 +1,5 @@
 import type { PhraseCatalog } from "../phrases";
+import { sharedModelSetupFr } from "./sharedModelSetup/fr";
 import { settingsAreasFr } from "./settingsAreas/fr";
 import { syncFr } from "./sync/fr";
 import { handoffFr } from "./handoff/fr";
@@ -22,6 +23,7 @@ import { featureLoadFr } from "./featureLoad/fr";
 
 /** French Settings titles and labels. "fil" for thread, as in the message catalog. */
 export const fr: PhraseCatalog = {
+  ...sharedModelSetupFr,
   ...settingsAreasFr,
   ...syncFr,
   ...skillInstallScopeFr,

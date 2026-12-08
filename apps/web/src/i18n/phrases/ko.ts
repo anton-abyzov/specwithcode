@@ -1,4 +1,5 @@
 import type { PhraseCatalog } from "../phrases";
+import { sharedModelSetupKo } from "./sharedModelSetup/ko";
 import { settingsAreasKo } from "./settingsAreas/ko";
 import { syncKo } from "./sync/ko";
 import { handoffKo } from "./handoff/ko";
@@ -22,6 +23,7 @@ import { featureLoadKo } from "./featureLoad/ko";
 
 /** Korean Settings titles and labels. "스레드" for thread, as in the message catalog. */
 export const ko: PhraseCatalog = {
+  ...sharedModelSetupKo,
   ...settingsAreasKo,
   ...syncKo,
   ...skillInstallScopeKo,

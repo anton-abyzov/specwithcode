@@ -1,4 +1,5 @@
 import type { PhraseCatalog } from "../phrases";
+import { sharedModelSetupEs } from "./sharedModelSetup/es";
 import { settingsAreasEs } from "./settingsAreas/es";
 import { syncEs } from "./sync/es";
 import { handoffEs } from "./handoff/es";
@@ -22,6 +23,7 @@ import { featureLoadEs } from "./featureLoad/es";
 
 /** Spanish Settings titles and labels. "hilo" for thread, as in the message catalog. */
 export const es: PhraseCatalog = {
+  ...sharedModelSetupEs,
   ...settingsAreasEs,
   ...syncEs,
   ...skillInstallScopeEs,

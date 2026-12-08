@@ -1,4 +1,5 @@
 import type { PhraseCatalog } from "../phrases";
+import { sharedModelSetupZh } from "./sharedModelSetup/zh";
 import { settingsAreasZh } from "./settingsAreas/zh";
 import { syncZh } from "./sync/zh";
 import { handoffZh } from "./handoff/zh";
@@ -22,6 +23,7 @@ import { featureLoadZh } from "./featureLoad/zh";
 
 /** Simplified Chinese Settings titles and labels. "会话" for thread, as in the message catalog. */
 export const zh: PhraseCatalog = {
+  ...sharedModelSetupZh,
   ...settingsAreasZh,
   ...syncZh,
   ...skillInstallScopeZh,
