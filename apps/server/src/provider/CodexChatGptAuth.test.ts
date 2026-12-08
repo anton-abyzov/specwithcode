@@ -258,9 +258,17 @@ const makeHarnessFor = Effect.fnUntraced(function* (
       const waiting = yield* phase("waiting");
       return { waiting, callbackUrl: prepareCallback(waiting).toString() };
     });
-  const signInWithMethod = (methodId?: string) =>
+  const signInWithMethod = (methodId?: string, fresh?: boolean) =>
     Effect.gen(function* () {
-      yield* auth.controller.start("owner", Effect.void, methodId, returnUrl);
+      yield* auth.controller.start(
+        "owner",
+        Effect.void,
+        methodId,
+        returnUrl,
+        undefined,
+        undefined,
+        fresh,
+      );
       const waiting = yield* phase("waiting");
       assert.strictEqual(waiting.interaction?.type, "browser");
       const callback = prepareCallback(waiting);
@@ -333,6 +341,7 @@ const makeHarnessFor = Effect.fnUntraced(function* (
     startRemote,
     signIn: signInWithMethod(),
     changeAccount: signInWithMethod("chatgpt-change-account"),
+    freshSignIn: signInWithMethod(undefined, true),
     reconnectProfile: (clientId: string) => signInWithMethod(`chatgpt-profile:${clientId}`),
     phase,
     seedExpired,
@@ -1293,6 +1302,31 @@ it.effect("fresh sign-in to the same identity preserves separate registration pr
         "oaiapp_replacement",
       );
       assertSameCallback(h.authorizationRequests[3]!.searchParams.get("redirect_uri"), redirectUri);
+    }),
+  ),
+);
+
+it.effect("Change account asks the sign-in page for the account choice again", () =>
+  provision(
+    Effect.gen(function* () {
+      const h = yield* makeHarness;
+      yield* h.signIn;
+      yield* h.phase("succeeded");
+      assert.strictEqual(h.authorizationRequests[0]!.searchParams.get("prompt"), null);
+      h.setIdentity("other-user", "other@example.test");
+      h.setCallbackClientId("oaiapp_other_account");
+      yield* h.changeAccount;
+      yield* h.phase("succeeded");
+      assert.strictEqual(h.authorizationRequests[1]!.searchParams.get("prompt"), "login");
+      assert.strictEqual(h.authorizationRequests[1]!.searchParams.get("login_hint"), null);
+      // A fresh sign-in on the plain method does the same, without the old hint.
+      h.setCallbackClientId("oaiapp_third");
+      yield* h.freshSignIn;
+      yield* h.phase("succeeded");
+      const fresh = h.authorizationRequests[2]!.searchParams;
+      assert.strictEqual(fresh.get("prompt"), "login");
+      assert.strictEqual(fresh.get("id_token_hint"), null);
+      assert.strictEqual(fresh.get("client_id"), "dynamic_agent_client");
     }),
   ),
 );

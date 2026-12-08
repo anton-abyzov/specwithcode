@@ -8,6 +8,7 @@ import * as Path from "effect/Path";
 import type { ServerProvider } from "@specweave-studio/contracts";
 
 import {
+  clearCopilotAccountPin,
   COPILOT_TOKEN_VARIABLE,
   copilotAccountPinPath,
   copilotAccountSpawnEnvironment,
@@ -215,6 +216,23 @@ describe.skipIf(process.platform === "win32")("Copilot account pin", () => {
         const folder = path.dirname(copilotAccountPinPath(key(stateDir), path));
         const left = (yield* fs.readDirectory(folder)).filter((name) => name.endsWith(".tmp"));
         assert.deepStrictEqual(left, []);
+      }),
+    ),
+  );
+
+  it.effect("a sign-out forgets the pin, so the next check pins the account gh has now", () =>
+    withFakeGh(({ stateDir, environment }) =>
+      Effect.gen(function* () {
+        assert.isTrue(yield* writeCopilotAccountPin(key(stateDir), "octo-work", "t1"));
+        yield* clearCopilotAccountPin(key(stateDir));
+        assert.strictEqual(yield* readCopilotAccountPin(key(stateDir)), undefined);
+        // Clearing twice is harmless.
+        yield* clearCopilotAccountPin(key(stateDir));
+        const next = yield* ensureCopilotAccountPin(
+          key(stateDir),
+          environment("octocat", "octocat octo-work"),
+        );
+        assert.strictEqual(next, "octocat");
       }),
     ),
   );

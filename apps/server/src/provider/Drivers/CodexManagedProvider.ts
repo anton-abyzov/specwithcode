@@ -3,6 +3,7 @@ import {
   ProviderDriverKind,
   TextGenerationError,
   type CodexSettings,
+  type ServerProvider,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -199,8 +200,8 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     getSettings: settings.getSettings,
     streamSettings: settings.streamChanges,
     haveSettingsChanged: () => false,
-    initialSnapshot: () => pending,
-    checkProvider: check,
+    initialSnapshot: () => pending.pipe(Effect.map(withManagedCodexSignInCapabilities)),
+    checkProvider: check.pipe(Effect.map(withManagedCodexSignInCapabilities)),
   }).pipe(
     Effect.mapError(
       (cause) =>
@@ -317,4 +318,13 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
           )
         : snapshot.getSnapshot,
   } satisfies ProviderInstance;
+});
+
+/**
+ * Managed Codex keeps its ChatGPT sign-in in the app's own secret store, so
+ * the app signs it out, and Change account opens the account choice again.
+ */
+export const withManagedCodexSignInCapabilities = (provider: ServerProvider): ServerProvider => ({
+  ...provider,
+  auth: { ...provider.auth, signOut: "app", freshSignIn: true },
 });

@@ -198,45 +198,43 @@ describe("Cursor account usage switch", () => {
   );
 
   // Live clock: expiry is checked against now, and the test clock starts at 1970.
-  it.live(
-    "falls back to the desktop app when the CLI login is missing, expired or malformed",
-    () =>
-      Effect.gen(function* () {
-        for (const platform of PLATFORMS) {
-          // Each platform covers a different unusable CLI credential.
-          if (platform === "win32") {
-            yield* Effect.promise(() => writeCliLogin(platform, EXPIRED_CLI_TOKEN));
-          } else if (platform === "linux") {
-            yield* Effect.promise(async () => {
-              await writeCliLogin(platform, CLI_TOKEN);
-              await NodeFSP.writeFile(cliAuthPath(platform), "{");
-            });
-          }
-          const statePath = writeDesktopState(platform);
-          const before = digest(statePath);
-          const calls: Calls = { keychain: 0, desktop: [], fetch: [] };
-          const requests: Array<{ url: string; authorization: string | undefined }> = [];
-          const limits = yield* readCursorUsageLimits({ apiEndpoint: "" }, environmentFor(), {
-            enabled: true,
-            account: { email: "alice@example.com" },
-          }).pipe(
-            Effect.provideService(HostProcessPlatform, platform),
-            Effect.provideService(CursorAccess, recordingAccess(calls)),
-            Effect.provideService(HttpClient.HttpClient, usageClient(requests)),
-            Effect.provide(NodeServices.layer),
-          );
-          expect(limits.windows[0]?.usedPercent).toBe(33);
-          expect(calls.desktop).toEqual([statePath]);
-          expect(statePath.startsWith(home)).toBe(true);
-          expect(calls.keychain).toBe(platform === "darwin" ? 1 : 0);
-          expect(
-            requests.every((request) => request.authorization === `Bearer ${DESKTOP_TOKEN}`),
-          ).toBe(true);
-          expect(digest(statePath)).toBe(before);
-          yield* Effect.promise(() => NodeFSP.rm(home, { recursive: true, force: true }));
-          yield* Effect.promise(() => NodeFSP.mkdir(home, { recursive: true }));
+  it.live("falls back to the desktop app when the CLI login is missing, expired or malformed", () =>
+    Effect.gen(function* () {
+      for (const platform of PLATFORMS) {
+        // Each platform covers a different unusable CLI credential.
+        if (platform === "win32") {
+          yield* Effect.promise(() => writeCliLogin(platform, EXPIRED_CLI_TOKEN));
+        } else if (platform === "linux") {
+          yield* Effect.promise(async () => {
+            await writeCliLogin(platform, CLI_TOKEN);
+            await NodeFSP.writeFile(cliAuthPath(platform), "{");
+          });
         }
-      }),
+        const statePath = writeDesktopState(platform);
+        const before = digest(statePath);
+        const calls: Calls = { keychain: 0, desktop: [], fetch: [] };
+        const requests: Array<{ url: string; authorization: string | undefined }> = [];
+        const limits = yield* readCursorUsageLimits({ apiEndpoint: "" }, environmentFor(), {
+          enabled: true,
+          account: { email: "alice@example.com" },
+        }).pipe(
+          Effect.provideService(HostProcessPlatform, platform),
+          Effect.provideService(CursorAccess, recordingAccess(calls)),
+          Effect.provideService(HttpClient.HttpClient, usageClient(requests)),
+          Effect.provide(NodeServices.layer),
+        );
+        expect(limits.windows[0]?.usedPercent).toBe(33);
+        expect(calls.desktop).toEqual([statePath]);
+        expect(statePath.startsWith(home)).toBe(true);
+        expect(calls.keychain).toBe(platform === "darwin" ? 1 : 0);
+        expect(
+          requests.every((request) => request.authorization === `Bearer ${DESKTOP_TOKEN}`),
+        ).toBe(true);
+        expect(digest(statePath)).toBe(before);
+        yield* Effect.promise(() => NodeFSP.rm(home, { recursive: true, force: true }));
+        yield* Effect.promise(() => NodeFSP.mkdir(home, { recursive: true }));
+      }
+    }),
   );
 
   it.effect("keeps the desktop sign-in away from another account and from a custom endpoint", () =>

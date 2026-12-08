@@ -14,6 +14,7 @@ import * as Crypto from "effect/Crypto";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Clock from "effect/Clock";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -39,6 +40,7 @@ import {
   isAntigravitySignInRequiredError,
   prepareAntigravityProfile,
   resolveAntigravityInstanceDirectories,
+  backupAntigravityProfile,
   type AntigravityAuthConfig,
 } from "../antigravityAuthSupport.ts";
 import {
@@ -342,6 +344,28 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
         onAuthenticated: publishCatalog,
         onSignedOut: Effect.suspend(() => provider.onSignedOut),
         usesBrowser: antigravityAuthUsesBrowser(auth.authMethod),
+        resetProfile: Clock.currentTimeMillis.pipe(
+          Effect.flatMap((at) =>
+            backupAntigravityProfile({
+              profile: profileDirectory,
+              backupRoot: path.join(serverConfig.stateDir, "credential-backups"),
+              instanceId,
+              at: String(at),
+            }),
+          ),
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.mapError(
+            (cause) =>
+              new ProviderSetupError({
+                instanceId,
+                operation: "logout",
+                detail:
+                  "The saved Google sign-in could not be moved to a backup, so nothing changed.",
+                cause,
+              }),
+          ),
+        ),
       });
 
       // Kick the TTL-gated manifest refresh alongside the health check, as
@@ -393,7 +417,11 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
       const provider = yield* makeAntigravityProvider(settings, {
         stampIdentity: classifyModels,
         probe,
-        auth: { type: auth.authMethod, label: antigravityAuthLabel(auth.authMethod) },
+        auth: {
+          type: auth.authMethod,
+          label: antigravityAuthLabel(auth.authMethod),
+          freshSignIn: antigravityAuthUsesBrowser(auth.authMethod),
+        },
         // A custom executable, or one a person put on PATH. An install made in
         // the app is announced by the install itself.
         installProbe: {

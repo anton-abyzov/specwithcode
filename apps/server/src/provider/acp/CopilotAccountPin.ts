@@ -216,6 +216,18 @@ export const writeCopilotAccountPin = Effect.fn("writeCopilotAccountPin")(functi
 });
 
 /**
+ * Forgets the instance's pin, so a sign-out in the app does not keep starting
+ * sessions as that account and the next sign-in pins the account it chose.
+ */
+export const clearCopilotAccountPin = Effect.fn("clearCopilotAccountPin")(function* (
+  key: CopilotAccountPinKey,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  yield* fs.remove(copilotAccountPinPath(key, path)).pipe(Effect.ignore);
+});
+
+/**
  * The instance's pinned login, recording gh's active account as the pin when
  * none is recorded yet. Undefined when gh has no active github.com account.
  */
