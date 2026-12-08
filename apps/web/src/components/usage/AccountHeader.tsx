@@ -13,7 +13,6 @@ import {
 import { ArrowUpRightIcon, MonitorIcon } from "lucide-react";
 import type { MouseEvent } from "react";
 
-import { isElectron } from "../../env";
 import { ensureLocalApi } from "../../localApi";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Tip } from "../studio/shell/Tip";
@@ -25,6 +24,7 @@ interface AccountHeaderProps {
   readonly iconUrl?: string | undefined;
   readonly agentId?: string | undefined;
   readonly plan?: string | null | undefined;
+  readonly maskNumber?: number | undefined;
   readonly email?: string | null | undefined;
   /** Where the reading comes from: `M4`, with the sentence for its tooltip. */
   readonly machine?: { readonly name: string; readonly tip: string } | null | undefined;
@@ -35,8 +35,6 @@ interface AccountHeaderProps {
   /** A role beside the name, such as `Coordinator`. */
   readonly tag?: string | null | undefined;
   readonly size?: "sm" | "md";
-  /** Whether the tooltip may show the full email: only on the owner's own desktop app (1713). */
-  readonly fullEmail?: boolean;
 }
 
 /**
@@ -64,8 +62,7 @@ export function AccountHeader(props: AccountHeaderProps) {
     ...(props.subscription === undefined ? {} : { subscription: props.subscription }),
   });
   const icon = props.size === "md" ? "size-4" : "size-3.5";
-  // Masked in the row; the full address only in the desktop app's tooltip.
-  const shown = maskedAccountText(props.email);
+  const shown = maskedAccountText(props.email, props.maskNumber);
   return (
     <div className="sws-account-header" data-account-header="">
       <ProviderInstanceIcon
@@ -78,11 +75,11 @@ export function AccountHeader(props: AccountHeaderProps) {
         iconClassName={`${icon} text-foreground/80`}
       />
       <span className="sws-account-main">
-        <span className="sws-account-name">{props.label}</span>
+        <span className="sws-account-name">{maskedAccountText(props.label)}</span>
         {props.tag ? <span className="sws-account-plan sws-hl-tag">{props.tag}</span> : null}
         {props.plan ? <span className="sws-account-plan">{props.plan}</span> : null}
         {shown ? (
-          <Tip label={(props.fullEmail ?? isElectron) ? (props.email ?? shown) : shown} side="top">
+          <Tip label={shown} side="top">
             <span className="sws-account-email" tabIndex={0}>
               {shown}
             </span>

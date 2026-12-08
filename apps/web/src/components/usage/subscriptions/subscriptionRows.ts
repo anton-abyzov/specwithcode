@@ -88,6 +88,7 @@ export interface SubscriptionRow {
   /** The instance's registry icon URL, naming an ACP Registry agent; null otherwise. */
   readonly iconUrl: string | null;
   readonly plan: string | null;
+  readonly maskNumber?: number | undefined;
   readonly email: string | null;
   /** Machines signed in to it, or the hub that read it. */
   readonly machines: readonly string[];
@@ -312,6 +313,7 @@ export function subscriptionRows(
       displayName: account.displayName,
       iconUrl: account.iconUrl ?? null,
       plan: account.limits.planLabel?.trim() || account.plan?.trim() || null,
+      maskNumber: account.maskNumber,
       email: account.email?.trim() || null,
       machines:
         account.environments.length > 0

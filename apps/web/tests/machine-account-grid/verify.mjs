@@ -54,7 +54,7 @@ try {
     assert.equal(scrolls, false, `${name}: no sideways scroll`);
     const text = await grid.innerText();
     assert.match(text, /out of reach, read/, `${name}: offline machine says when it was read`);
-    assert.match(text, /a••••n@example\.com/, `${name}: masked account email`);
+    assert.match(text, /a••••n@ex••••le\.com/, `${name}: masked account email`);
     const columns = await page.locator("[data-account-grid-table] thead th").count();
     if (name === "claude-only") {
       assert.equal(columns, 2, "filter keeps one provider column");

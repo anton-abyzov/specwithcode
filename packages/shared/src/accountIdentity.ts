@@ -3,8 +3,7 @@
  * name the person gave it, then the signed-in email masked like Settings >
  * Providers shows it ("Work · an••••ov@gmail.com"). With no email it falls back
  * to the sign-in login, then the credential's short id ("key #a1b2"), then the
- * machine ("account on win"). The full email is kept apart, for the desktop
- * app's tooltip only: no text this returns ever holds it.
+ * machine ("account on win").
  *
  * @module accountIdentity
  */
@@ -15,6 +14,7 @@ export interface AccountIdentityInput {
   readonly name?: string | null | undefined;
   /** The provider's own name ("Claude"), so "Claude Work" reads "Work" and "Claude" reads nothing. */
   readonly provider?: string | null | undefined;
+  readonly maskNumber?: number | undefined;
   readonly email?: string | null | undefined;
   /** The account name the provider's CLI reports, such as a GitHub login. */
   readonly login?: string | null | undefined;
@@ -33,8 +33,6 @@ export interface AccountIdentity {
   readonly kind: AccountIdentityKind;
   /** The person's own name for it, already shortened ("Work"), or null. */
   readonly name: string | null;
-  /** The unmasked email, for a tooltip on the owner's own device only. Never log or print it. */
-  readonly fullEmail: string | null;
   /** The lowercased email, to tell one account read through two drivers; null without one. */
   readonly matchKey: string | null;
 }
@@ -72,7 +70,7 @@ export function machineList(machines: readonly string[], max = 3): string {
 export function accountIdentity(input: AccountIdentityInput): AccountIdentity {
   const name = ownAccountName(input.name, input.provider);
   const email = input.email?.trim() || null;
-  const masked = maskEmail(email);
+  const masked = maskEmail(email, input.maskNumber);
   const login = input.login?.trim() || null;
   const fingerprint = input.credentialFingerprint?.trim().replace(/[^a-z0-9]/gi, "") || null;
   const machines = (input.machines ?? []).map((machine) => machine.trim()).filter(Boolean);
@@ -80,7 +78,7 @@ export function accountIdentity(input: AccountIdentityInput): AccountIdentity {
     name !== null && name.toLowerCase() !== account.toLowerCase()
       ? `${name} · ${account}`
       : account;
-  const base = { name, fullEmail: masked === null ? null : email, matchKey: null };
+  const base = { name, matchKey: null };
   if (masked !== null) {
     return {
       ...base,
@@ -112,8 +110,11 @@ export function accountIdentity(input: AccountIdentityInput): AccountIdentity {
  * GitHub login, a plan) as it is, and anything email-shaped that does not parse as one
  * hidden. For the sites that used to print `maskEmail(value) ?? value`.
  */
-export function maskedAccountText(value: string | null | undefined): string | null {
+export function maskedAccountText(
+  value: string | null | undefined,
+  number?: number,
+): string | null {
   const trimmed = value?.trim();
   if (!trimmed) return null;
-  return maskEmail(trimmed) ?? (trimmed.includes("@") ? null : trimmed);
+  return maskEmail(trimmed, number) ?? (trimmed.includes("@") ? null : trimmed);
 }

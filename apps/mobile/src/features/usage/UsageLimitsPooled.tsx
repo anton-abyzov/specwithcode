@@ -1,3 +1,4 @@
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import { maskEmail } from "@specweave-studio/shared/maskEmail";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -32,7 +33,8 @@ const DRIVER_LABEL: Partial<Record<string, string>> = { codex: "Codex", claudeAg
 const PACE_LABEL = { ahead: "Ahead of pace", on: "On pace", under: "Under pace" } as const;
 
 function accountName(account: LimitAccount) {
-  if (account.displayName) return account.displayName;
+  const displayName = maskedAccountText(account.displayName);
+  if (displayName) return displayName;
   if (!account.email) return DRIVER_LABEL[account.driver] ?? String(account.driver);
   const [local = "", domain = ""] = account.email.split("@");
   return `${local[0] ?? ""}${domain[0] ?? ""}`.toUpperCase() || "Account";
@@ -363,7 +365,9 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
               <View className="flex-row items-center gap-2">
                 <ProviderIcon provider={account.driver} size={24} />
                 <Text className="flex-1 text-xl font-studio-bold text-foreground">
-                  {account.displayName ?? DRIVER_LABEL[account.driver] ?? account.driver}
+                  {maskedAccountText(account.displayName) ??
+                    DRIVER_LABEL[account.driver] ??
+                    account.driver}
                 </Text>
               </View>
               {account.email ? (
@@ -374,7 +378,9 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
                   className="min-h-[44px] justify-center"
                 >
                   <Text className="text-sm text-foreground-muted">
-                    {revealed ? account.email : (maskEmail(account.email) ?? "••••••@••••••")}
+                    {revealed
+                      ? account.email
+                      : (maskEmail(account.email, account.maskNumber) ?? "••••••@••••••")}
                   </Text>
                 </Pressable>
               ) : null}

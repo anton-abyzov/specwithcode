@@ -1,3 +1,4 @@
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import {
   type LimitHistoryIndex,
   recentLimitAccounts,
@@ -147,7 +148,7 @@ function SegmentPopover({
             />
           </Row>
         ) : identity.accountKind === "name" && identity.account ? (
-          <Row label="Account">{identity.account}</Row>
+          <Row label="Account">{maskedAccountText(identity.account)}</Row>
         ) : null}
         {account.plan ? <Row label="Plan">{account.plan}</Row> : null}
         {identity.machine ? (

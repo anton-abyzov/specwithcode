@@ -918,7 +918,7 @@ describe("alerts name the account (1713)", () => {
       machines: alert.machines,
     });
     expect(describeQuotaAlert(alert, "Claude Ultra", now, identity)).toBe(
-      "Claude Ultra · ad••••ce@example.com on m4, m5 and mini: Fable weekly limit used up, back in 9 h",
+      "Claude Ultra · ad••••ce@ex••••le.com on m4, m5 and mini: Fable weekly limit used up, back in 9 h",
     );
   });
 
