@@ -72,6 +72,8 @@ export function projectEnvironmentContext(input: {
   readonly environment: ProjectEnvironmentSettings;
   readonly discovery: ProjectRepositoryDiscovery | null;
   readonly usesWorktrees: boolean | null;
+  /** Repositories other projects on this machine also use (1721); "" or absent for none. */
+  readonly sharedRepositories?: string | undefined;
 }): string {
   const redundant = new Set(
     (input.discovery?.redundantEntries ?? []).map((entry) => entry.repositoryId),
@@ -106,5 +108,6 @@ export function projectEnvironmentContext(input: {
       : [
           `Repositories in the project folder, available to every thread with nothing to register (name: path relative to the project folder, origin, checked-out branch). Name one by its path in a launch's repository or repositories, or in studio_worktree_add_repository:\n${lines}`,
         ]),
+    ...(input.sharedRepositories ? [input.sharedRepositories] : []),
   ].join("\n");
 }

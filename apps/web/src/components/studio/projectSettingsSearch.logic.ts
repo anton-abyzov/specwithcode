@@ -63,7 +63,7 @@ export const PROJECT_SETTINGS_SEARCH_ROWS: readonly ProjectSettingsSearchRow[] =
   {
     id: "project-folder",
     title: "Where it runs (folder, optional)",
-    tab: "general",
+    tab: "environment",
     anchors: ["Where it runs"],
     searchTerms: [
       "project folder move path workspace root attach detach repository machine optional",
@@ -72,7 +72,7 @@ export const PROJECT_SETTINGS_SEARCH_ROWS: readonly ProjectSettingsSearchRow[] =
   {
     id: "project-use-worktrees",
     title: "Use worktrees",
-    tab: "general",
+    tab: "environment",
     anchors: ["Workspace"],
     searchTerms: ["worktree isolated checkout branch new threads"],
   },

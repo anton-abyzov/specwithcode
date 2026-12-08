@@ -1,6 +1,6 @@
 import { Tip } from "./shell/Tip";
 import { ProjectLocation } from "./ProjectLocation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   CommandId,
@@ -54,6 +54,7 @@ export function ProjectEnvironment({
   resetKey = 0,
   onOpenGeneral,
   useWorktrees,
+  whereItRuns,
 }: {
   project: EnvironmentProject;
   projectKey: string;
@@ -74,6 +75,8 @@ export function ProjectEnvironment({
   onFieldErrorsChange?: (count: number, urlEditOpen: boolean) => void;
   /** Changes on Discard, which keeps the same revision, to drop open edits. */
   resetKey?: number;
+  /** Where it runs and Use worktrees, shown under the Environment heading (1721). */
+  whereItRuns?: ReactNode;
   /** Opens the General tab, where the Use worktrees switch is. */
   onOpenGeneral?: () => void;
   /**
@@ -294,14 +297,18 @@ export function ProjectEnvironment({
           Resume or restore this project before cloning a repository.
         </p>
       )}
-      <dl className="project-environment">
-        <dt>{kind === "personal" ? "Managed project storage" : "Folder on this machine"}</dt>
-        <dd>
-          <ProjectLocation path={project.workspaceRoot} />
-        </dd>
-        <dt>Machine</dt>
-        <dd>{machine}</dd>
-      </dl>
+      {/* A code project's folder and machine are in Where it runs (1721). */}
+      {whereItRuns}
+      {kind === "personal" ? (
+        <dl className="project-environment">
+          <dt>Managed project storage</dt>
+          <dd>
+            <ProjectLocation path={project.workspaceRoot} />
+          </dd>
+          <dt>Machine</dt>
+          <dd>{machine}</dd>
+        </dl>
+      ) : null}
       {error && (
         <p className="project-notice" role="alert">
           {error}

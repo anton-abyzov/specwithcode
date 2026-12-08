@@ -21,7 +21,7 @@ export function detachRefusalText(cause: unknown): string {
 }
 
 /**
- * Detach folder, beside the project folder in Project settings > General (1646). It asks
+ * Detach folder, beside the project folder in Project settings > Environment (1646; 1721). It asks
  * first; the project keeps its threads, goal, instructions and memory, and nothing on disk
  * is deleted. A refusal (threads still running, extra folders) is said here.
  * Only for a project with a folder, on a server with `folderlessProjects`.

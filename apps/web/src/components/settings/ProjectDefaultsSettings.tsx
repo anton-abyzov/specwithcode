@@ -957,7 +957,7 @@ export function NewProjectWorktreesSetting() {
       description={
         <>
           {tx(
-            "Each project has its own Use worktrees switch, on its General tab. This sets the switch for projects added from now on; existing projects keep theirs.",
+            "Each project has its own Use worktrees switch, on its Environment tab. This sets the switch for projects added from now on; existing projects keep theirs.",
           )}
           {summaryText ? (
             <span className="mt-1 block text-foreground" data-project-worktrees-summary="">

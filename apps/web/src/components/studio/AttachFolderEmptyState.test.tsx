@@ -100,7 +100,7 @@ describe("the empty state of a project with no folder (1646)", () => {
     act(() => root.render(<Panel projectId="p1" />));
     act(() => container.querySelector("button")!.click());
     expect(open).toHaveBeenCalledExactlyOnceWith(null, "logical:research", {
-      tab: "general",
+      tab: "environment",
       row: "project-folder",
     });
     // A project the sidebar does not list yet: no button that would do nothing.

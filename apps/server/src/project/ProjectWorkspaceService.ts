@@ -94,12 +94,20 @@ import {
   CHAT_CONTEXT_ROLE,
   CHAT_MEMORY_REFUSAL,
   isScratchWorkspaceRoot,
+  storedScratchRootMatcher,
   withoutChatContext,
 } from "./scratchProject.ts";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
 import * as ServerSettings from "../serverSettings.ts";
 import { projectUsesWorktrees } from "../mcp/toolkits/project/launchWorkspace.ts";
 import { managedProjectWorkspace, runtimeRootOf } from "./ProjectRuntimeRoot.ts";
+import { isAutomatedProject } from "@specweave-studio/shared/projectOrigin";
+import { peekProjectRepositories, warmProjectRepositories } from "./ProjectRepositoryDiscovery.ts";
+import {
+  heldRepositories,
+  sharedRepositories,
+  sharedRepositoryContext,
+} from "./sharedRepositories.ts";
 
 export function mergeSharedRepositoryUrls(
   localRepositories: ReadonlyArray<ProjectRepository>,
@@ -511,6 +519,55 @@ const make = Effect.gen(function* () {
     Option.isSome(serverConfig) &&
     project.workspaceRoot !== null &&
     isScratchWorkspaceRoot(serverConfig.value.baseDir, project.workspaceRoot);
+  /**
+   * Repositories this project shares with other projects on this machine, as the
+   * environment section's last paragraph (1721); "" when none or when it cannot be told.
+   * Other projects' lists come only from what was already read: building a context never
+   * runs Git for another project. Projects never read yet are read in the background,
+   * one at a time, so a later turn sees them.
+   */
+  const sharedRepositoryParagraph = (
+    projectId: ProjectId,
+    logicalId: string | null,
+    own: ReturnType<typeof heldRepositories>,
+  ) =>
+    Effect.gen(function* () {
+      if (own.every((repository) => repository.origin === null)) return "";
+      const rows = yield* projects.list();
+      // Stored roots are compared as stored: an unanswering mount never blocks a turn.
+      const isScratchRoot = Option.isSome(serverConfig)
+        ? storedScratchRootMatcher(serverConfig.value.baseDir)
+        : () => false;
+      const candidates = rows.filter(
+        (row) =>
+          row.projectId !== projectId &&
+          row.deletedAt === null &&
+          row.workspaceRoot !== null &&
+          !isScratchRoot(row.workspaceRoot) &&
+          row.workspaceSettings?.kind !== "personal" &&
+          row.workspaceSettings?.archived !== true &&
+          !isAutomatedProject(row),
+      );
+      const unread: Array<Parameters<typeof warmProjectRepositories>[0][number]> = [];
+      const others = candidates.map((row) => {
+        const saved = row.workspaceSettings?.environment.repositories ?? [];
+        const known = peekProjectRepositories(row.projectId, row.workspaceRoot!, saved);
+        if (known === undefined || known.stale)
+          unread.push({
+            projectId: row.projectId,
+            workspaceRoot: row.workspaceRoot!,
+            saved,
+          });
+        return {
+          projectId: row.projectId as string,
+          title: row.title,
+          logicalId: row.workspaceSettings?.logicalProject?.id ?? null,
+          repositories: heldRepositories(known?.value ?? null),
+        };
+      });
+      if (unread.length > 0) warmProjectRepositories(unread);
+      return sharedRepositoryContext(sharedRepositories({ projectId, logicalId, own, others }));
+    }).pipe(Effect.orElseSucceed(() => ""));
   const refuseChatMemory = (projectId: ProjectId) =>
     new ProjectWorkspaceError({ projectId, code: "invalid", detail: CHAT_MEMORY_REFUSAL });
   /** A chat has no knowledge to search: its Scratch project's index would span every chat. */
@@ -875,8 +932,19 @@ const make = Effect.gen(function* () {
                 saved: settings.environment.repositories,
               }),
             );
+      // The personal assistant and chats never learn other projects' names here.
+      const sharedRepositoryText =
+        discovery === null || settings.kind === "personal"
+          ? ""
+          : yield* sharedRepositoryParagraph(
+              projectId,
+              settings.logicalProject?.id ?? null,
+              heldRepositories(discovery),
+            );
       // A folder of separate clones is context of its own: its agents need the list.
+      // So is a repository another project also uses (1721).
       if (
+        sharedRepositoryText === "" &&
         !settings.goal &&
         !settings.instructions &&
         files.length === 0 &&
@@ -944,6 +1012,7 @@ const make = Effect.gen(function* () {
               environment: settings.environment,
               discovery,
               usesWorktrees,
+              sharedRepositories: sharedRepositoryText,
             }),
         ],
         // One memory section: CORE.md's standing rules, or the older index while a

@@ -112,7 +112,7 @@ export function projectWhere(workspaceRoot: string, machine: ProjectMachineName)
 
 /** What a project made with no folder is told: it has none yet, and how to add one. */
 export function noFolderYetDescription(machine: ProjectMachineName): string {
-  return `No folder${machine ? ` on ${machine}` : ""}, and none is needed. Attach a folder or repository anytime from Project settings > General.`;
+  return `No folder${machine ? ` on ${machine}` : ""}, and none is needed. Attach a folder or repository anytime from Project settings > Environment.`;
 }
 
 /** The app made the project but could not open it: say it exists, where, and how to open it. */

@@ -398,6 +398,10 @@ export function ProjectFolderChange({
   // The path box stays closed until the person asks to attach or change a folder: a folder
   // is optional, so the section must not read like a required field (1700).
   const [open, setOpen] = useState(startOpen);
+  // The Environment tab stays mounted, so a later jump to this row opens the box too (1721).
+  useEffect(() => {
+    if (startOpen) setOpen(true);
+  }, [startOpen]);
   // A Stop whose reply is still due: Close waits for it, so its result is not lost.
   const [stopPending, setStopPending] = useState(false);
   const formOpen =
