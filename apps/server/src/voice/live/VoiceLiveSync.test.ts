@@ -37,7 +37,9 @@ function machine(environmentId: string, key: string | null = null) {
   let preferences: VoiceLivePreferences = DEFAULT_VOICE_LIVE_PREFERENCES;
   const stampFile: VoiceSpendFile = {
     read: Effect.sync(() =>
-      stampText === null ? { type: "missing" as const } : { type: "text" as const, text: stampText },
+      stampText === null
+        ? { type: "missing" as const }
+        : { type: "text" as const, text: stampText },
     ),
     write: (text) =>
       Effect.sync(() => {
@@ -131,7 +133,10 @@ describe("live voice sync between paired machines (1719)", () => {
     const m5 = machine("env-m5", KEY_A);
     const asker = newReceivingKey();
     const answer = await Effect.runPromise(
-      answerFor(m5.target, { state: { key: null, preferences: null }, receivingKey: asker.publicKey }),
+      answerFor(m5.target, {
+        state: { key: null, preferences: null },
+        receivingKey: asker.publicKey,
+      }),
     );
     expect(answer.sealedKey).toBeDefined();
     expect(JSON.stringify(answer)).not.toContain(KEY_A);

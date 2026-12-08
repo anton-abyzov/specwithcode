@@ -118,7 +118,6 @@ export const detectLocalEdits = (input: {
   return next === current ? null : next;
 };
 
-
 /** Whether `a` is newer than `b`. Nothing is older than anything. */
 export const isNewer = (
   a: VoiceSyncStamp | null | undefined,
@@ -148,8 +147,7 @@ export const localState = (input: {
   readonly self: string;
 }): VoiceSyncState => {
   const unstamped = { at: UNSTAMPED_AT, by: input.self };
-  const key =
-    input.stamps?.key ?? (input.keySaved ? { ...unstamped, cleared: false } : null);
+  const key = input.stamps?.key ?? (input.keySaved ? { ...unstamped, cleared: false } : null);
   const preferencesStamp =
     input.stamps?.preferences ??
     (samePreferences(input.preferences, DEFAULT_VOICE_LIVE_PREFERENCES) ? null : unstamped);
@@ -165,7 +163,11 @@ export const shouldSendKey = (mine: VoiceSyncState, asker: VoiceSyncState): bool
 
 /** What this machine takes from a peer's answer. */
 export type VoiceSyncTake =
-  | { readonly kind: "preferences"; readonly values: VoiceLivePreferences; readonly stamp: VoiceSyncStamp }
+  | {
+      readonly kind: "preferences";
+      readonly values: VoiceLivePreferences;
+      readonly stamp: VoiceSyncStamp;
+    }
   | { readonly kind: "key"; readonly sealedKey: string; readonly stamp: VoiceKeyStamp }
   | { readonly kind: "clear"; readonly stamp: VoiceKeyStamp };
 

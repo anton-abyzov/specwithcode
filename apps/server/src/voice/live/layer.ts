@@ -26,7 +26,11 @@ import * as VoiceSpend from "./VoiceSpend.ts";
 export const layer: Layer.Layer<
   Layer.Success<typeof layerRpcHandlers> | VoiceBridge.VoiceBridge,
   never,
-  ProjectStoreV2 | ServerConfig | ServerSecretStore | ServerSettingsService | ThreadManagementService
+  | ProjectStoreV2
+  | ServerConfig
+  | ServerSecretStore
+  | ServerSettingsService
+  | ThreadManagementService
 > = Layer.mergeAll(
   layerRpcHandlers,
   // Shares the key and the preferences with paired machines (1719).
