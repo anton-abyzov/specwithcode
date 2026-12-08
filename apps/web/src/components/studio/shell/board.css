@@ -1093,6 +1093,6 @@ button.sws-board-machine[aria-pressed="true"] {
   color: inherit;
   background: var(--background);
   border: 1px solid var(--border);
-  border-radius: 0.4rem;
+  border-radius: var(--radius-md);
   padding: 0.25rem;
 }
