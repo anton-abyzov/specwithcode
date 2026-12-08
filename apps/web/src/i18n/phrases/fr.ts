@@ -2227,7 +2227,6 @@ export const fr: PhraseCatalog = {
   "Signed in as {redactedSensitiveText}": "Connecté en tant que {redactedSensitiveText}",
   "Signed in as {value}": "Connecté en tant que {value}",
   "Sign-in method": "Méthode de connexion",
-  "Provider default": "Valeur par défaut du fournisseur",
   "Open browser": "Ouvrir le navigateur",
   "Copy sign-in link": "Copier le lien de connexion",
   "Open docs": "Ouvrir la documentation",

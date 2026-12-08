@@ -74,6 +74,38 @@ export function signInAccountName(
   );
 }
 
+/** "Google" from "Log in with Google", "Gemini API key" from "Use Gemini API key", else the name. */
+export function signInMethodShortName(name: string): string {
+  const trimmed = name.trim().replace(/[.!]$/u, "");
+  const short = trimmed
+    .replace(
+      /^(?:(?:log\s*in|sign\s*in|login|connect|authenticate)\s+(?:with|using|via)|use)\s+/iu,
+      "",
+    )
+    .trim();
+  return short || trimmed;
+}
+
+/**
+ * The advertised method a signed-in provider runs on: by its saved method id
+ * ("vertex-ai"), else by its credential label ("Vertex AI", "Gemini API key
+ * (saved in Gemini CLI)"); undefined unless exactly one method matches.
+ */
+export function activeSignInMethod<M extends { readonly id: string; readonly name: string }>(
+  auth: { readonly type?: string | undefined; readonly label?: string | undefined },
+  methods: ReadonlyArray<M> | undefined,
+): M | undefined {
+  if (!methods) return undefined;
+  const one = (matches: ReadonlyArray<M>) => (matches.length === 1 ? matches[0] : undefined);
+  const byId = auth.type ? one(methods.filter((method) => method.id === auth.type)) : undefined;
+  if (byId) return byId;
+  const base = signInMethodShortName(auth.label?.replace(/\s*\([^)]*\)\s*$/u, "") ?? "")
+    .trim()
+    .toLowerCase();
+  if (base.length < 3) return undefined;
+  return one(methods.filter((method) => signInMethodShortName(method.name).toLowerCase() === base));
+}
+
 /** All actions target the provider's environment, even when the browser is on another device. */
 export function ProviderAuthenticationSection({
   environmentId,
@@ -252,9 +284,18 @@ export function ProviderAuthenticationSection({
     auth?.phase !== "cancelled" &&
     pickedMethod?.type !== "credentials" &&
     !host;
-  const accountName = unchecked
-    ? signInAccountName(provider.driver, pickedMethod ?? auth?.methods?.[0])
-    : null;
+  // The method the signed-in credential uses, so the list and the button can name it.
+  const activeMethod = signedIn ? activeSignInMethod(provider.auth, auth?.methods) : undefined;
+  const pickedShortName = pickedMethod ? signInMethodShortName(pickedMethod.name) : null;
+  const providerName = provider.displayName ?? provider.driver;
+  // A picked method is named as picked; the driver's own account only names the default.
+  const accountName = !unchecked
+    ? null
+    : pickedMethod
+      ? /^(?:log|sign)\s*in\b/iu.test(pickedShortName ?? "")
+        ? null
+        : pickedShortName
+      : signInAccountName(provider.driver, auth?.methods?.[0]);
   // The runtime can take a while to start (Antigravity on Windows took about 16 s)
   // and may sign in with no page at all, so the whole wait reads as checking.
   const checkFlowPhase =
@@ -271,6 +312,53 @@ export function ProviderAuthenticationSection({
     !signedIn &&
     query.error === null &&
     (pending || checkFlowPhase === "starting" || checkFlowPhase === "verifying");
+  const showsStartButton =
+    !active &&
+    !needsExternalSetup &&
+    // An unreadable sign-in state shows its error and Check status, not a dead Sign in.
+    query.error === null &&
+    provider.setup?.canAuthenticate !== false &&
+    !(signIn.kind === "refused" && !pickedOtherMethod);
+  // What the start button does and on which machine, whenever there is a method to choose
+  // or an account to change. It never names a project or says a sign-in worked.
+  const signInTarget =
+    !showsStartButton ||
+    checkingAccount ||
+    (!signedIn && (auth?.methods?.length ?? 0) < 2) ||
+    // Check again answers a failure only an install or update can fix, so no sign-in is promised.
+    (!signedIn && signIn.kind !== "refused" && !signIn.retryable)
+      ? null
+      : unchecked
+        ? pickedMethod
+          ? tx("Checks the {method} sign-in for {provider} on {environmentLabel}.", {
+              method: pickedMethod.name,
+              provider: providerName,
+              environmentLabel,
+            })
+          : tx("Checks whether {provider} is already signed in on {environmentLabel}.", {
+              provider: providerName,
+              environmentLabel,
+            })
+        : pickedMethod
+          ? tx("Starts {method} sign-in for {provider} on {environmentLabel}.", {
+              method: pickedMethod.name,
+              provider: providerName,
+              environmentLabel,
+            })
+          : signedIn && (auth?.methods?.length ?? 0) > 1
+            ? tx(
+                "Change account starts {provider}'s default sign-in on {environmentLabel}. Pick a method to choose another.",
+                { provider: providerName, environmentLabel },
+              )
+            : signedIn
+              ? tx("Change account starts {provider}'s sign-in on {environmentLabel}.", {
+                  provider: providerName,
+                  environmentLabel,
+                })
+              : tx("Uses {provider}'s default sign-in method on {environmentLabel}.", {
+                  provider: providerName,
+                  environmentLabel,
+                });
   const draftId = `${auth?.flowId ?? ""}:${interaction?.id ?? ""}`;
   const values = draft.id === draftId ? draft.values : {};
   // A completed, cancelled or expired flow must not expose a stale sign-in link.
@@ -473,15 +561,20 @@ export function ProviderAuthenticationSection({
             >
               <SelectTrigger size="sm" aria-label={tx("Sign-in method")} className="w-44">
                 <SelectValue>
-                  {auth?.methods?.find((method) => method.id === methodId)?.name ??
-                    tx("Provider default")}
+                  {pickedMethod
+                    ? pickedMethod.id === activeMethod?.id
+                      ? tx("{method} (current)", { method: pickedMethod.name })
+                      : pickedMethod.name
+                    : tx("Provider's default method")}
                 </SelectValue>
               </SelectTrigger>
               <SelectPopup>
-                <SelectItem value="">{tx("Provider default")}</SelectItem>
+                <SelectItem value="">{tx("Provider's default method")}</SelectItem>
                 {auth?.methods?.map((method) => (
                   <SelectItem key={method.id} value={method.id}>
-                    {method.name}
+                    {method.id === activeMethod?.id
+                      ? tx("{method} (current)", { method: method.name })
+                      : method.name}
                   </SelectItem>
                 ))}
               </SelectPopup>
@@ -573,11 +666,7 @@ export function ProviderAuthenticationSection({
                   </Button>
                 ) : null}
               </>
-            ) : !active &&
-              !needsExternalSetup &&
-              // An unreadable sign-in state shows its error and Check status, not a dead Sign in.
-              query.error === null &&
-              provider.setup?.canAuthenticate !== false ? (
+            ) : showsStartButton ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -623,15 +712,25 @@ export function ProviderAuthenticationSection({
                 {checkingAccount
                   ? tx("Checking…")
                   : signedIn
-                    ? tx("Change account")
+                    ? pickedShortName
+                      ? pickedMethod?.id === activeMethod?.id
+                        ? tx("Sign in again with {method}", { method: pickedShortName })
+                        : tx("Switch to {method}", { method: pickedShortName })
+                      : tx("Change account")
                     : signIn.kind === "refused"
-                      ? tx("Sign in")
+                      ? pickedShortName
+                        ? tx("Sign in with {method}", { method: pickedShortName })
+                        : tx("Sign in")
                       : !signIn.retryable
                         ? tx("Check again")
                         : auth?.phase === "failed" || auth?.phase === "cancelled"
-                          ? tx("Retry sign-in")
+                          ? pickedShortName && methodId !== startedMethodId
+                            ? tx("Sign in with {method}", { method: pickedShortName })
+                            : tx("Retry sign-in")
                           : !unchecked
-                            ? tx("Sign in")
+                            ? pickedShortName
+                              ? tx("Sign in with {method}", { method: pickedShortName })
+                              : tx("Sign in")
                             : accountName
                               ? tx("Check {account} sign-in", { account: accountName })
                               : tx("Check sign-in")}
@@ -668,6 +767,11 @@ export function ProviderAuthenticationSection({
         </div>
       }
     >
+      {signInTarget ? (
+        <p data-sign-in-target className="pb-2 text-xs text-muted-foreground">
+          {signInTarget}
+        </p>
+      ) : null}
       {interaction?.type === "terminal" ||
       interaction?.type === "credentials" ||
       interaction?.type === "deviceCode" ||
