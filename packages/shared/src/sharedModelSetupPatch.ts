@@ -1,0 +1,69 @@
+/**
+ * Applying a change to a machine's copy of the shared model setup (1711). Kept
+ * apart from `sharedModelSetup.ts` so the settings patch code imports only this.
+ *
+ * @module sharedModelSetupPatch
+ */
+import {
+  MACHINE_SETUP_SECTION_KEYS,
+  MACHINE_SETUP_SECTIONS,
+  type MachineSetupSection,
+  type MachineSetupValues,
+  type SharedModelSetup,
+  type SharedModelSetupPatch,
+  type SharedSetupSectionState,
+  type SharedSetupStamp,
+} from "@specweave-studio/contracts";
+
+/** Whether stamp `a` is newer than `b`: later time, then the larger machine id. */
+export function isNewerStamp(a: SharedSetupStamp, b: SharedSetupStamp | undefined): boolean {
+  if (b === undefined) return true;
+  const at = time(a.updatedAt);
+  const bt = time(b.updatedAt);
+  if (at !== bt) return at > bt;
+  return a.environmentId > b.environmentId;
+}
+
+/** Milliseconds of an ISO time; an unreadable one counts as the oldest. */
+export function time(iso: string): number {
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
+/** `values` without keys that belong to another section. */
+export function onlySection(
+  section: MachineSetupSection,
+  values: MachineSetupValues,
+): MachineSetupValues {
+  const out: Record<string, unknown> = {};
+  for (const key of MACHINE_SETUP_SECTION_KEYS[section])
+    if (values[key] !== undefined) out[key] = values[key];
+  return out as MachineSetupValues;
+}
+
+/** A machine's copy with `patch` applied: each section only when its stamp is as new or newer. */
+export function applySharedModelSetupPatch(
+  current: SharedModelSetup,
+  patch: SharedModelSetupPatch,
+): SharedModelSetup {
+  const sections: Record<string, SharedSetupSectionState> = { ...current.sections };
+  for (const section of MACHINE_SETUP_SECTIONS) {
+    const next = patch.sections?.[section];
+    if (next === undefined) continue;
+    const stored = current.sections[section];
+    if (stored !== undefined && isNewerStamp(stored.stamp, next.stamp)) continue;
+    sections[section] = { ...next, values: onlySection(section, next.values) };
+  }
+  let localOnly = patch.localOnly ?? current.localOnly;
+  for (const section of patch.addLocalOnly ?? [])
+    if (!localOnly.includes(section)) localOnly = [...localOnly, section];
+  if (patch.removeLocalOnly !== undefined)
+    localOnly = localOnly.filter((section) => !patch.removeLocalOnly!.includes(section));
+  const enabledAt = patch.enabledAt ?? current.enabledAt;
+  return {
+    enabled: patch.enabled ?? current.enabled,
+    ...(enabledAt === undefined ? {} : { enabledAt }),
+    sections: sections as SharedModelSetup["sections"],
+    localOnly,
+  };
+}

@@ -16,7 +16,7 @@ import {
 } from "@specweave-studio/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { applySharedModelSetupPatch } from "./sharedModelSetup.ts";
+import { applySharedModelSetupPatch } from "./sharedModelSetupPatch.ts";
 import { deepMerge } from "./Struct.ts";
 import { fromLenientJson } from "./schemaJson.ts";
 import { createModelSelection } from "./model.ts";
