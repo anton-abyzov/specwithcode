@@ -164,7 +164,7 @@ export function acpAgentSignInReason(cause: unknown): string | undefined {
 /** What the person sees when an agent's own `authenticate` fails. */
 export function acpAgentSignInFailureMessage(agentName: string, cause: unknown): string {
   const refusal = providerAccountRefusal(cause);
-  if (refusal !== undefined) return providerAccountRefusalMessage(refusal);
+  if (refusal !== undefined) return providerAccountRefusalMessage(refusal, cause);
   const reason = acpAgentSignInReason(cause);
   if (reason !== undefined) return `${agentName} did not accept the sign-in: ${reason}`;
   return errorTag(cause) === "AcpProcessExitedError"
@@ -209,7 +209,7 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
     return new ProviderSetupError({
       instanceId: options.instanceId,
       operation,
-      detail: refusal === undefined ? detail : providerAccountRefusalMessage(refusal),
+      detail: refusal === undefined ? detail : providerAccountRefusalMessage(refusal, cause),
       ...(refusal === undefined ? {} : { refusal }),
       cause,
     });

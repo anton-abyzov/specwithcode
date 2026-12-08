@@ -139,12 +139,22 @@ describe("copilotUserResponseToLimits", () => {
         },
         checkedAt,
       }).windows[0];
-    const percentOnly = withPremium({ entitlement: 300, remaining: null, percent_remaining: 40, has_quota: true });
+    const percentOnly = withPremium({
+      entitlement: 300,
+      remaining: null,
+      percent_remaining: 40,
+      has_quota: true,
+    });
     expect(percentOnly?.usedPercent).toBe(60);
     expect(percentOnly).not.toHaveProperty("used");
     expect(percentOnly).not.toHaveProperty("limit");
     expect(percentOnly).not.toHaveProperty("unit");
-    const over = withPremium({ entitlement: 300, remaining: 320, percent_remaining: 100, has_quota: true });
+    const over = withPremium({
+      entitlement: 300,
+      remaining: 320,
+      percent_remaining: 100,
+      has_quota: true,
+    });
     expect(over).toMatchObject({ used: 0, limit: 300, unit: "premium requests" });
   });
 

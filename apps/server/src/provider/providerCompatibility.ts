@@ -63,7 +63,8 @@ export function resolveProviderCompatibility(
   studioCodeVersion = packageJson.version,
 ): ServerProviderCompatibilityAdvisory | undefined {
   const policy = policies?.find(
-    (entry) => entry.driver === driver && satisfiesSemverRange(studioCodeVersion, entry.studioCodeRange),
+    (entry) =>
+      entry.driver === driver && satisfiesSemverRange(studioCodeVersion, entry.studioCodeRange),
   );
   if (!policy) return undefined;
   const unprefixed = version?.replace(/^v/, "");

@@ -486,7 +486,7 @@ export function acpRegistryProbeFailure(
   if (refusal !== undefined)
     return new AcpRegistryOperationError({
       reason: "authentication_failed",
-      message: providerAccountRefusalMessage(refusal),
+      message: providerAccountRefusalMessage(refusal, detail),
       refusal,
       cause: error,
       ...(authMethods.length > 0 ? { authMethods } : {}),

@@ -56,6 +56,8 @@ import { providerModelsFromSettings } from "../providerSnapshot.ts";
 import { withRegistryAvailableVersion } from "../acp/AcpRegistryAvailableVersion.ts";
 import { mergeSessionModelsIntoCatalog } from "../acp/AcpSessionModelMerge.ts";
 import { readGeminiAuthSource, withGeminiAuthSource } from "../acp/GeminiAuthSource.ts";
+import { withGeminiVertexTarget } from "../acp/GeminiVertexTarget.ts";
+import { suspendedProject } from "../providerAccountRefusal.ts";
 import {
   readCopilotAccountPinState,
   readCopilotProbeEnvironment,
@@ -606,6 +608,9 @@ export function buildCheckedAcpRegistrySnapshot(
                 ? {}
                 : { action: input.probeError.authAction }),
               ...(refusal === undefined ? {} : { refusal }),
+              ...(refusal === "project_suspended" && suspendedProject(input.probeError.cause)
+                ? { suspendedProject: suspendedProject(input.probeError.cause)! }
+                : {}),
             }
           : { status: "unknown" },
       ...(input.probeError
@@ -934,8 +939,13 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
               : input;
           const provider = isCopilotInstance
             ? withCopilotLogin(confirmed, yield* Ref.get(copilotLogin))
-            : effectiveConfig.agentId === "gemini" && confirmed.auth.status !== "unauthenticated"
-              ? withGeminiAuthSource(confirmed, readGeminiAuthSource(processEnvironment))
+            : effectiveConfig.agentId === "gemini"
+              ? withGeminiVertexTarget(
+                  confirmed.auth.status === "unauthenticated"
+                    ? confirmed
+                    : withGeminiAuthSource(confirmed, readGeminiAuthSource(processEnvironment)),
+                  { instanceEnvironment: environment ?? [], processEnvironment },
+                )
               : confirmed;
           return yield* Option.isNone(runtimeCoordinator)
             ? Effect.succeed(provider)
