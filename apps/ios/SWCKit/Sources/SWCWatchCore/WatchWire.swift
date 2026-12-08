@@ -194,13 +194,15 @@ public struct WatchConversation: Codable, Hashable, Sendable {
   public var machineOnline: Bool
   /// Identifies the latest reply, so it is spoken once.
   public var replyId: String?
+  /// Present only when the reply belongs to the run started by this Watch utterance.
+  public var replyUtteranceId: String?
   /// The latest reply as plain text, capped.
   public var reply: String?
   public var approval: WatchApproval?
   /// Why a message cannot be sent now, or what went wrong last.
   public var problem: String?
 
-  public init(target: WatchTarget, title: String, subtitle: String = "", isLoaded: Bool = true, isRunning: Bool = false, machineOnline: Bool = true, replyId: String? = nil, reply: String? = nil, approval: WatchApproval? = nil, problem: String? = nil) {
+  public init(target: WatchTarget, title: String, subtitle: String = "", isLoaded: Bool = true, isRunning: Bool = false, machineOnline: Bool = true, replyId: String? = nil, replyUtteranceId: String? = nil, reply: String? = nil, approval: WatchApproval? = nil, problem: String? = nil) {
     self.target = target
     self.title = title
     self.subtitle = subtitle
@@ -208,6 +210,7 @@ public struct WatchConversation: Codable, Hashable, Sendable {
     self.isRunning = isRunning
     self.machineOnline = machineOnline
     self.replyId = replyId
+    self.replyUtteranceId = replyUtteranceId
     self.reply = reply
     self.approval = approval
     self.problem = problem
@@ -360,5 +363,25 @@ public enum WatchText {
       rest = rest[rest.index(after: end)...]
     }
     return out + rest
+  }
+}
+
+/// A WatchConnectivity request for one bounded piece of an in-memory MP3.
+public struct WatchReplyAudioRequest: Codable, Sendable {
+  public static let chunkBytes = 48 * 1024
+  public let utteranceId: String
+  public let transfer: UUID
+  public let target: WatchTarget
+  public let replyId: String
+  public let question: String?
+  public var offset: Int
+
+  public init(target: WatchTarget, replyId: String, utteranceId: String, question: String?) {
+    self.utteranceId = utteranceId
+    self.transfer = UUID()
+    self.target = target
+    self.replyId = replyId
+    self.question = question
+    self.offset = 0
   }
 }

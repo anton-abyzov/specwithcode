@@ -11,6 +11,7 @@ import Foundation
 
 /// The voice calls on the machine socket. Ids keep `percy`; people read Persi.
 public enum VoiceMethod {
+  public static let synthesize = "voice.synthesize"
   public static let ask = "voice.ask"
   public static let reply = "voice.reply"
   public static let liveStart = "voice.liveStart"
@@ -20,6 +21,11 @@ public enum VoiceMethod {
   public static let status = "voice.status"
   /// At most this many uplink messages per `voice.liveSend`.
   public static let sendMax = 25
+}
+
+/// MP3 bytes decoded directly from the server's base64 reply.
+public struct VoiceSynthesizeResult: Decodable, Sendable {
+  public let audio: Data
 }
 
 /// Why GPT-Live cannot run a turn now. Each one falls back to built-in voice.

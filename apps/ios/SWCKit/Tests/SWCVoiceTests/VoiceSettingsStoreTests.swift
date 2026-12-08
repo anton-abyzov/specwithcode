@@ -7,6 +7,38 @@ import SWCWire
 @MainActor @Suite struct VoiceSettingsStoreTests {
   func defaults() -> UserDefaults { UserDefaults(suiteName: "voice-settings-\(UUID().uuidString)")! }
 
+  @Test func replyVoiceEditsOnlySendTheirOwnFieldToTheChosenMachine() async throws {
+    let machine = FakeVoiceRpc()
+    var storedKey = ""
+    machine.answer = { _, payload in
+      if let key = payload["patch"]?["voice"]?["elevenLabsApiKey"]?.stringValue {
+        storedKey = key
+      }
+      return .object(["voice": .object(["provider": .string("local"), "elevenLabsApiKey": .string(storedKey.isEmpty ? "" : "••••••")])])
+    }
+    let initial = try await ReplyVoicePreferences.load(machine)
+    #expect(!initial.hasKey)
+    let saved = try await ReplyVoicePreferences.save(.key("fixture"), on: machine)
+    #expect(saved.hasKey)
+    _ = try await ReplyVoicePreferences.save(.provider("elevenlabs"), on: machine)
+    _ = try await ReplyVoicePreferences.save(.voice("sarah"), on: machine)
+    _ = try await ReplyVoicePreferences.save(.key("replacement"), on: machine)
+    let removed = try await ReplyVoicePreferences.save(.key(""), on: machine)
+    #expect(!removed.hasKey)
+    #expect(machine.calls.first?.method == "server.getSettings")
+    #expect(machine.calls.dropFirst().allSatisfy { $0.method == "server.updateSettings" })
+    #expect(machine.calls.dropFirst().map { $0.payload["patch"]?["voice"] } == [
+      .object(["elevenLabsApiKey": .string("fixture")]), .object(["provider": .string("elevenlabs")]),
+      .object(["elevenLabsVoiceId": .string("sarah")]), .object(["elevenLabsApiKey": .string("replacement")]),
+      .object(["elevenLabsApiKey": .string("")])
+    ])
+  }
+
+  @Test func replyVoiceChoicesUseOnlyTheAccountVoiceId() {
+    #expect(ReplyVoicePreferences.accountVoiceId(LiveVoice(id: "elevenlabs:sarah", name: "Sarah", provider: .elevenLabs)) == "sarah")
+    #expect(ReplyVoicePreferences.accountVoiceId(LiveVoice(id: "gpt:marin", name: "Marin", provider: .gptLive)) == nil)
+  }
+
   @Test func builtInAndUnlockedOnlyByDefault() {
     let settings = VoiceSettings(defaults: defaults())
     #expect(settings.engine == .builtIn)

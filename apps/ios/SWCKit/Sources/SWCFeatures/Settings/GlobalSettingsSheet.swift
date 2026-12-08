@@ -1,4 +1,5 @@
 import SwiftUI
+import SWCWire
 import SWCVoice
 import SWCSync
 import Weave
@@ -331,7 +332,9 @@ enum LiveVoicePicker {
 /// Voice with Persi on this phone and in the car (1690 AC-08): the engine,
 /// what GPT-Live sends where, this month's spend and the locked-phone switch.
 struct VoiceSettingsCard: View {
+  @Environment(AppModel.self) private var model
   @State private var settings = VoiceSettings.shared
+  @State private var sampleReplyRpc = SampleReplyVoiceRpc()
   var source: (any VoiceStatusSource)?
   /// Mints the voice login when "Talk while locked" goes on, drops it when off.
   var lockedChanged: () -> Void = {}
@@ -390,6 +393,9 @@ struct VoiceSettingsCard: View {
         .accessibilityLabel("Persi's voice, \(settings.liveVoiceLabel)")
         .accessibilityIdentifier("settings.voice.liveVoice")
       }
+      if let id = model.aide?.ref.environmentId, let machine = model.machine(id), let rpc = replyRpc {
+        ReplyVoiceRow(machine: machine, rpc: rpc).id(id)
+      }
       WeaveRow("GPT-Live spend", subtitle: settings.spend?.label ?? VoiceSettings.noSpend, symbol: "dollarsign.circle")
         .accessibilityIdentifier("settings.voice.spend")
       WeaveToggleRow(
@@ -403,5 +409,162 @@ struct VoiceSettingsCard: View {
     }
     .task { if let source { await settings.refresh(from: source) } }
     .onChange(of: settings.worksWhenLocked) { lockedChanged() }
+  }
+
+  private var replyRpc: (any VoiceRpc)? {
+    if let sample = model.engine as? FixtureEngine, sample.scenario == .default { return sampleReplyRpc }
+    return VoiceTalk.machineRoute(model)
+  }
+}
+
+private struct ReplyVoiceRow: View {
+  let machine: MachineSummary
+  let rpc: any VoiceRpc
+  @State private var showing = false
+
+  var body: some View {
+    WeaveRow("ElevenLabs voice for replies", subtitle: machine.displayName, symbol: "waveform", showsChevron: true) {
+      showing = true
+    }
+    .disabled(!machine.status.isOnline)
+    .accessibilityIdentifier("settings.voice.elevenLabsReplies")
+    .sheet(isPresented: $showing) {
+      ReplyVoiceEditor(machineName: machine.displayName, rpc: rpc)
+    }
+  }
+}
+
+private struct ReplyVoiceEditor: View {
+  let machineName: String
+  let rpc: any VoiceRpc
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var saved: ReplyVoiceSettings?
+  @State private var choices: [LiveVoice] = []
+  @State private var key = ""
+  @State private var busy = false
+  @State private var error: String?
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        if let saved {
+          Section(machineName) {
+            Picker("Reply voice", selection: Binding(get: { saved.provider }, set: { submit(.provider($0)) })) {
+              Text("Built-in").tag("local")
+              Text("ElevenLabs").tag("elevenlabs")
+            }
+            if saved.hasKey {
+              Picker("ElevenLabs voice", selection: Binding(get: { saved.elevenLabsVoiceId }, set: { submit(.voice($0)) })) {
+                Text("Default").tag("")
+                if !saved.elevenLabsVoiceId.isEmpty, !choices.contains(where: { ReplyVoicePreferences.accountVoiceId($0) == saved.elevenLabsVoiceId }) {
+                  Text("Current voice").tag(saved.elevenLabsVoiceId)
+                }
+                ForEach(choices) { voice in
+                  if let id = ReplyVoicePreferences.accountVoiceId(voice) { LiveVoicePicker.label(voice).tag(id) }
+                }
+              }
+            }
+          }
+          Section("ElevenLabs API key") {
+            if saved.hasKey { Label("Saved", systemImage: "checkmark") }
+            SecureField(saved.hasKey ? "Replacement key" : "API key", text: $key)
+              .autocorrectionDisabled()
+              #if os(iOS)
+              .textInputAutocapitalization(.never)
+              #endif
+            Button(saved.hasKey ? "Replace key" : "Add key") {
+              let value = key.trimmingCharacters(in: .whitespacesAndNewlines)
+              key = ""
+              submit(.key(value))
+            }
+            .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            if saved.hasKey {
+              Button("Remove key", role: .destructive) { key = ""; submit(.key("")) }
+            }
+          }
+        } else if error == nil {
+          ProgressView()
+        }
+        if let error {
+          Text(error)
+          Button("Reload settings") { Task { await load() } }
+        }
+      }
+      .disabled(busy)
+      .navigationTitle("ElevenLabs voice for replies")
+      #if os(iOS)
+      .navigationBarTitleDisplayMode(.inline)
+      #endif
+      .toolbar { Button("Done") { dismiss() } }
+      .task { await load() }
+      .onChange(of: scenePhase) { if scenePhase != .active { key = "" } }
+      .onDisappear { key = "" }
+    }
+  }
+
+  private func load() async {
+    busy = true
+    defer { busy = false }
+    error = nil
+    do {
+      saved = try await ReplyVoicePreferences.load(rpc)
+      await refreshChoices()
+    } catch { self.error = "Could not read voice settings on \(machineName)." }
+  }
+
+  private func submit(_ edit: ReplyVoiceEdit) {
+    guard !busy else { return }
+    busy = true
+    error = nil
+    Task {
+      defer { busy = false }
+      do {
+        saved = try await ReplyVoicePreferences.save(edit, on: rpc)
+        if case .key = edit { await refreshChoices() }
+      } catch { self.error = "Could not update voice settings on \(machineName). Reload to check what was saved." }
+    }
+  }
+
+  private func refreshChoices() async {
+    choices = []
+    guard saved?.hasKey == true else { return }
+    let status = await RpcVoiceStatusSource(rpc: rpc).voiceStatus()
+    choices = status?.voices?.filter { ReplyVoicePreferences.accountVoiceId($0) != nil } ?? []
+  }
+}
+
+
+/// Backs the default sample's settings editor. All changes last for the
+/// view's lifetime and an entered key is reduced to its presence immediately.
+@MainActor
+private final class SampleReplyVoiceRpc: VoiceRpc {
+  private var provider = "elevenlabs"
+  private var voiceId = "sarah"
+  private var hasKey = true
+
+  func call(_ method: String, _ payload: JSONValue) async throws -> JSONValue {
+    switch method {
+    case VoiceMethod.status:
+      let voices = hasKey ? [
+        LiveVoice(id: "elevenlabs:sarah", name: "Sarah", provider: .elevenLabs),
+        LiveVoice(id: "elevenlabs:george", name: "George", provider: .elevenLabs),
+      ] : []
+      return try .from(VoiceStatus(liveKeySaved: false, liveAvailable: false, lockedPhoneVoice: false, voices: voices))
+    case RpcMethod.serverUpdateSettings.rawValue:
+      let patch = payload["patch"]?["voice"]
+      if let value = patch?["provider"]?.stringValue { provider = value }
+      if let value = patch?["elevenLabsVoiceId"]?.stringValue { voiceId = value }
+      if let value = patch?["elevenLabsApiKey"]?.stringValue { hasKey = !value.isEmpty }
+    case RpcMethod.serverGetSettings.rawValue: break
+    default: throw CocoaError(.featureUnsupported)
+    }
+    return .object(["voice": .object([
+      "provider": .string(provider), "elevenLabsVoiceId": .string(voiceId), "elevenLabsApiKey": .string(hasKey ? "••••••" : ""),
+    ])])
+  }
+
+  func stream(_ method: String, _ payload: JSONValue) async throws -> AsyncThrowingStream<JSONValue, Error> {
+    throw CocoaError(.featureUnsupported)
   }
 }

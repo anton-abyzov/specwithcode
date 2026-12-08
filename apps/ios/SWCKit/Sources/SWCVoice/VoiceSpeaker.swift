@@ -21,6 +21,7 @@ public final class SystemVoiceSpeaker: NSObject, VoiceSpeaking, AVSpeechSynthesi
   public var onStop: (() -> Void)?
   public var rate: Float = AVSpeechUtteranceDefaultSpeechRate
   private let synthesizer = AVSpeechSynthesizer()
+  private var activeUtterance: AVSpeechUtterance?
 
   public override init() {
     super.init()
@@ -34,6 +35,7 @@ public final class SystemVoiceSpeaker: NSObject, VoiceSpeaking, AVSpeechSynthesi
     if let language = Self.language(of: text), let voice = AVSpeechSynthesisVoice(language: language) {
       utterance.voice = voice
     }
+    activeUtterance = utterance
     synthesizer.speak(utterance)
   }
 
@@ -51,15 +53,19 @@ public final class SystemVoiceSpeaker: NSObject, VoiceSpeaking, AVSpeechSynthesi
   }
 
   public nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-    Task { @MainActor in self.finished(toTheEnd: true) }
+    let id = ObjectIdentifier(utterance)
+    Task { @MainActor in self.finished(id, toTheEnd: true) }
   }
 
   public nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-    Task { @MainActor in self.finished(toTheEnd: false) }
+    let id = ObjectIdentifier(utterance)
+    Task { @MainActor in self.finished(id, toTheEnd: false) }
   }
 
-  private func finished(toTheEnd: Bool) {
-    guard !synthesizer.isSpeaking else { return }
+  private func finished(_ id: ObjectIdentifier, toTheEnd: Bool) {
+    // The delegate can fire before isSpeaking changes to false.
+    guard let current = activeUtterance, ObjectIdentifier(current) == id else { return }
+    activeUtterance = nil
     if toTheEnd { onFinish?() } else { onStop?() }
   }
 }
