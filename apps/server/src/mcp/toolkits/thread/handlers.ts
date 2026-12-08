@@ -53,7 +53,7 @@ import {
   workGrantOf,
 } from "../../workGrantAccess.ts";
 import { refuseOthersRoutine } from "../../routineOwnership.ts";
-import { isNonRepositoryWrite, isRepositoryPublishCommand } from "./noCodeDelivery.ts";
+import { repositoryWorkIn } from "./noCodeDelivery.ts";
 import {
   refuseNarrowConversationProviderPick,
   refuseNarrowForkOfWorker,
@@ -626,20 +626,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             },
           )
           .pipe(Effect.mapError(unavailable));
-        // Every path a patch touched, including a move's source.
-        const files = changes.turnItems.flatMap((item) =>
-          item.type === "file_change"
-            ? [
-                item.fileName,
-                ...(item.changes ?? []).flatMap((change) =>
-                  change.oldPath === undefined ? [change.path] : [change.path, change.oldPath],
-                ),
-              ].filter((file) => !isNonRepositoryWrite(file))
-            : [],
-        );
-        const published = changes.turnItems.some(
-          (item) => item.type === "command_execution" && isRepositoryPublishCommand(item.input),
-        );
+        const { files, published } = repositoryWorkIn(changes.turnItems);
         const pullRequests = projection.thread.pullRequests ?? [];
         if (files.length > 0 || published || pullRequests.length > 0)
           return yield* new OrchestratorMcpFailure({

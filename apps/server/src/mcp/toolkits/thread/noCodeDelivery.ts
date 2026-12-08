@@ -169,3 +169,39 @@ const publishes = (segment: ReadonlyArray<string>): boolean => {
 /** A shell command that commits, pushes, rewrites history or opens or merges a pull request. */
 export const isRepositoryPublishCommand = (command: string): boolean =>
   segmentsOf(command).some(publishes);
+
+/** Minimal shapes of the run's recorded items that the check reads. */
+type RecordedItem =
+  | {
+      readonly type: "file_change";
+      readonly fileName: string;
+      readonly changes?: ReadonlyArray<{ readonly path: string; readonly oldPath?: string }>;
+    }
+  | { readonly type: "command_execution"; readonly input: string }
+  | { readonly type: string };
+
+/**
+ * The repository files a run changed (every path a patch touched, including a
+ * move's source, less scratch and report files) and whether it committed,
+ * pushed or opened or merged a pull request.
+ */
+export const repositoryWorkIn = (
+  items: ReadonlyArray<RecordedItem>,
+  context: NoCodePathContext = defaultNoCodePathContext(),
+): { readonly files: ReadonlyArray<string>; readonly published: boolean } => {
+  const files: string[] = [];
+  let published = false;
+  for (const item of items) {
+    if (item.type === "file_change" && "fileName" in item) {
+      const paths = [item.fileName];
+      for (const change of item.changes ?? []) {
+        paths.push(change.path);
+        if (change.oldPath !== undefined) paths.push(change.oldPath);
+      }
+      files.push(...paths.filter((file) => !isNonRepositoryWrite(file, context)));
+    } else if (item.type === "command_execution" && "input" in item) {
+      published ||= isRepositoryPublishCommand(item.input);
+    }
+  }
+  return { files, published };
+};
