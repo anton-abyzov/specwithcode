@@ -278,22 +278,33 @@ const applyAnswer = (
     }),
   );
 
+/** How a round reaches one peer; null when it could not. */
+export type VoiceSyncAsk = (
+  peer: VoiceSyncPeer,
+  request: VoiceSyncRequest,
+) => Effect.Effect<VoiceSyncAnswer | null>;
+
+/** Asks over the fleet link, as the running server does. */
+export const askOverFleet =
+  (fetcher: FleetLink | FleetFetch): VoiceSyncAsk =>
+  (peer, request) => {
+    const link = toFleetLink(fetcher);
+    return Effect.promise(() => askPeer(link, peer, request));
+  };
+
 /** One round: ask every peer, and take whatever it holds that is newer. Returns the peers reached. */
 export const syncVoiceLive = (input: {
-  readonly fetcher: FleetLink | FleetFetch;
+  readonly ask: VoiceSyncAsk;
   readonly peers: ReadonlyArray<VoiceSyncPeer>;
   readonly target: VoiceSyncTarget;
 }): Effect.Effect<ReadonlyArray<string>> =>
   Effect.gen(function* () {
-    const link = toFleetLink(input.fetcher);
     const reached: Array<string> = [];
     yield* lookForLocalEdits(input.target);
     for (const peer of input.peers) {
       const receiving = newReceivingKey();
       const state = yield* stateOf(input.target);
-      const answer = yield* Effect.promise(() =>
-        askPeer(link, peer, { state, receivingKey: receiving.publicKey }),
-      );
+      const answer = yield* input.ask(peer, { state, receivingKey: receiving.publicKey });
       if (answer === null) continue;
       reached.push(peer.id);
       const changed = yield* applyAnswer(input.target, answer, receiving);
@@ -343,7 +354,7 @@ export const layer = Layer.effectDiscard(
     const round = targets.load.pipe(
       Effect.flatMap((fleet) =>
         syncVoiceLive({
-          fetcher: FleetTargets.linkOf(targets),
+          ask: askOverFleet(FleetTargets.linkOf(targets)),
           peers: voicePeersFrom(fleet?.machines),
           target,
         }),

@@ -1,10 +1,10 @@
-import { describe, expect, it } from "vite-plus/test";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { describe, expect, it } from "@effect/vitest";
 import {
   AuthSessionId,
   AuthStandardClientScopes,
   EnvironmentId,
 } from "@specweave-studio/contracts";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -18,8 +18,8 @@ import { DEFAULT_VOICE_LIVE_PREFERENCES, type VoiceLivePreferences } from "./liv
 import { VoiceKeyStore } from "./VoiceKeyStore.ts";
 import {
   answerFor,
-  routeLayer,
   lookForLocalEdits,
+  routeLayer,
   syncVoiceLive,
   VOICE_LIVE_SYNC_PATH,
   type VoiceSyncTarget,
@@ -68,12 +68,13 @@ function machine(environmentId: string, key: string | null = null) {
     preferences: () => preferences,
     stamps: () => (stampText === null ? null : JSON.parse(stampText)),
     /** A local edit, as Settings makes it, seen by the sync's next look. */
-    edit: async (apply: () => void) => {
-      await Effect.runPromise(lookForLocalEdits(target));
-      apply();
-      await Effect.runPromise(Effect.sleep("2 millis"));
-      await Effect.runPromise(lookForLocalEdits(target));
-    },
+    edit: (apply: () => void) =>
+      Effect.gen(function* () {
+        yield* lookForLocalEdits(target);
+        apply();
+        yield* Effect.sleep("2 millis");
+        yield* lookForLocalEdits(target);
+      }),
     setPrefs: (values: VoiceLivePreferences) => void (preferences = values),
     setRawKey: (value: string | null) => void (savedKey = value),
   };
@@ -81,119 +82,126 @@ function machine(environmentId: string, key: string | null = null) {
 
 type Machine = ReturnType<typeof machine>;
 
-/** A fetcher that answers as `to` would, with no HTTP in between. */
-const directFetcher = (to: Machine, seen: Array<unknown> = []) =>
-  (async (input: string | URL | Request, init?: RequestInit) => {
-    // Each machine answers as itself before any token is sent to it.
-    if (new URL(String(input)).pathname === "/.well-known/studio/environment")
-      return Response.json({
-        environmentId: to.environmentId,
-        label: to.environmentId,
-        platform: { os: "darwin", arch: "arm64" },
-        serverVersion: "0.1.0-test",
-        orchestrationProtocolVersion: 2,
-        capabilities: { repositoryIdentity: true },
-      });
-    const request = JSON.parse(String(init?.body));
-    seen.push(request);
-    const answer = await Effect.runPromise(answerFor(to.target, request));
-    return Response.json(answer);
-  }) as typeof globalThis.fetch;
+/** A round from `from` to `to`, answered as `to` would, with no HTTP in between. */
+const round = (from: Machine, to: Machine, seen: Array<unknown> = []) =>
+  syncVoiceLive({
+    ask: (_peer, request) => {
+      seen.push(request);
+      return answerFor(to.target, request);
+    },
+    peers: [
+      {
+        id: to.environmentId,
+        url: `https://${to.environmentId}.fixture.ts.net`,
+        environmentId: EnvironmentId.make(to.environmentId),
+        managementToken: "fleet-management",
+      },
+    ],
+    target: from.target,
+  });
 
-const round = (from: Machine, to: Machine, seen?: Array<unknown>) =>
-  Effect.runPromise(
-    syncVoiceLive({
-      fetcher: directFetcher(to, seen),
-      peers: [
-        {
-          id: to.environmentId,
-          url: `https://${to.environmentId}.fixture.ts.net`,
-          environmentId: EnvironmentId.make(to.environmentId),
-          managementToken: "fleet-management",
-        },
-      ],
-      target: from.target,
+describe("live voice sync between paired machines (1719)", () => {
+  it.live("a key saved on one machine reaches a peer, sealed, never in clear", () =>
+    Effect.gen(function* () {
+      const m5 = machine("env-m5");
+      const m1 = machine("env-m1");
+      yield* m5.edit(() => m5.setRawKey(KEY_A));
+      const seen: Array<unknown> = [];
+      // m1 asks m5: m5's key is newer, so it comes back sealed to m1's one-use key.
+      expect(yield* round(m1, m5, seen)).toEqual(["env-m5"]);
+      expect(m1.key()).toBe(KEY_A);
+      expect(m1.stamps().key).toEqual(m5.stamps().key);
+      expect(JSON.stringify(seen)).not.toContain(KEY_A);
     }),
   );
 
-describe("live voice sync between paired machines (1719)", () => {
-  it("a key saved on one machine reaches a peer, sealed, never in clear", async () => {
-    const m5 = machine("env-m5");
-    const m1 = machine("env-m1");
-    await m5.edit(() => m5.setRawKey(KEY_A));
-    const seen: Array<unknown> = [];
-    // m1 asks m5: m5's key is newer, so it comes back sealed to m1's one-use key.
-    await round(m1, m5, seen);
-    expect(m1.key()).toBe(KEY_A);
-    expect(m1.stamps().key).toEqual(m5.stamps().key);
-    expect(JSON.stringify(seen)).not.toContain(KEY_A);
-  });
-
-  it("the answer carries only ciphertext that another receiving key cannot open", async () => {
-    const m5 = machine("env-m5", KEY_A);
-    const asker = newReceivingKey();
-    const answer = await Effect.runPromise(
-      answerFor(m5.target, {
+  it.live("the answer carries only ciphertext, and an unstamped key counts from the epoch", () =>
+    Effect.gen(function* () {
+      const m5 = machine("env-m5", KEY_A);
+      const asker = newReceivingKey();
+      const answer = yield* answerFor(m5.target, {
         state: { key: null, preferences: null },
         receivingKey: asker.publicKey,
-      }),
-    );
-    expect(answer.sealedKey).toBeDefined();
-    expect(JSON.stringify(answer)).not.toContain(KEY_A);
-    // m5's key was saved before stamps existed: it counts as made at the epoch.
-    expect(answer.state.key).toEqual({ at: UNSTAMPED_AT, by: "env-m5", cleared: false });
-  });
+      });
+      expect(answer.sealedKey).toBeDefined();
+      expect(JSON.stringify(answer)).not.toContain(KEY_A);
+      expect(answer.state.key).toEqual({ at: UNSTAMPED_AT, by: "env-m5", cleared: false });
+    }),
+  );
 
-  it("the newest key wins either way, and an older one is never sent back", async () => {
-    const m5 = machine("env-m5", KEY_A);
-    const m1 = machine("env-m1");
-    await m1.edit(() => m1.setRawKey(KEY_B));
-    // m5 asks m1: m1's stamped key beats m5's unstamped one.
-    await round(m5, m1);
-    expect(m5.key()).toBe(KEY_B);
-    // m1 asks m5: equal stamps now, nothing moves.
-    const seen: Array<unknown> = [];
-    await round(m1, m5, seen);
-    expect(m1.key()).toBe(KEY_B);
-  });
+  it.live("the newest key wins either way, and an older one is never sent back", () =>
+    Effect.gen(function* () {
+      const m5 = machine("env-m5", KEY_A);
+      const m1 = machine("env-m1");
+      yield* m1.edit(() => m1.setRawKey(KEY_B));
+      // m5 asks m1: m1's stamped key beats m5's unstamped one.
+      yield* round(m5, m1);
+      expect(m5.key()).toBe(KEY_B);
+      // m1 asks m5: equal stamps now, nothing moves.
+      yield* round(m1, m5);
+      expect(m1.key()).toBe(KEY_B);
+    }),
+  );
 
-  it("a removal spreads, and a peer's older key does not come back", async () => {
-    const m5 = machine("env-m5");
-    const m1 = machine("env-m1");
-    await m5.edit(() => m5.setRawKey(KEY_A));
-    await round(m1, m5);
-    expect(m1.key()).toBe(KEY_A);
-    await m5.edit(() => m5.setRawKey(null));
-    await round(m1, m5);
-    expect(m1.key()).toBeNull();
-    expect(m1.stamps().key.cleared).toBe(true);
-    await round(m5, m1);
-    expect(m5.key()).toBeNull();
-  });
+  it.live("a removal spreads, and a peer's older key does not come back", () =>
+    Effect.gen(function* () {
+      const m5 = machine("env-m5");
+      const m1 = machine("env-m1");
+      yield* m5.edit(() => m5.setRawKey(KEY_A));
+      yield* round(m1, m5);
+      expect(m1.key()).toBe(KEY_A);
+      yield* m5.edit(() => m5.setRawKey(null));
+      yield* round(m1, m5);
+      expect(m1.key()).toBeNull();
+      expect(m1.stamps().key.cleared).toBe(true);
+      yield* round(m5, m1);
+      expect(m5.key()).toBeNull();
+    }),
+  );
 
-  it("preferences, with the locked-phone switch, reach a peer through its own bridge", async () => {
-    const m5 = machine("env-m5");
-    const m1 = machine("env-m1");
-    const chosen = { monthlyCapUsd: 25, sessionLimitMinutes: 30, lockedPhoneVoice: true };
-    await m5.edit(() => m5.setPrefs(chosen));
-    await round(m1, m5);
-    expect(m1.preferences()).toEqual(chosen);
-    const off = { ...chosen, lockedPhoneVoice: false };
-    await m1.edit(() => m1.setPrefs(off));
-    await round(m5, m1);
-    expect(m5.preferences()).toEqual(off);
-  });
+  it.live("an edit made here outranks a peer's older change that arrives after it", () =>
+    Effect.gen(function* () {
+      const m5 = machine("env-m5");
+      const m1 = machine("env-m1");
+      yield* m5.edit(() => m5.setRawKey(KEY_A));
+      yield* lookForLocalEdits(m1.target);
+      // Saved on m1 after m5's edit, and not yet looked at when m1 asks.
+      yield* Effect.sleep("2 millis");
+      m1.setRawKey(KEY_B);
+      yield* round(m1, m5);
+      expect(m1.key()).toBe(KEY_B);
+      yield* round(m5, m1);
+      expect(m5.key()).toBe(KEY_B);
+    }),
+  );
 
-  it("untouched defaults are not shared and never override a peer's choice", async () => {
-    const m5 = machine("env-m5");
-    const m1 = machine("env-m1");
-    const chosen = { monthlyCapUsd: 5, sessionLimitMinutes: 10, lockedPhoneVoice: true };
-    m1.setPrefs(chosen); // changed before stamps existed
-    await round(m1, m5);
-    expect(m1.preferences()).toEqual(chosen);
-    await round(m5, m1);
-    expect(m5.preferences()).toEqual(chosen);
-  });
+  it.live("preferences, with the locked-phone switch, reach a peer through its own bridge", () =>
+    Effect.gen(function* () {
+      const m5 = machine("env-m5");
+      const m1 = machine("env-m1");
+      const chosen = { monthlyCapUsd: 25, sessionLimitMinutes: 30, lockedPhoneVoice: true };
+      yield* m5.edit(() => m5.setPrefs(chosen));
+      yield* round(m1, m5);
+      expect(m1.preferences()).toEqual(chosen);
+      const off = { ...chosen, lockedPhoneVoice: false };
+      yield* m1.edit(() => m1.setPrefs(off));
+      yield* round(m5, m1);
+      expect(m5.preferences()).toEqual(off);
+    }),
+  );
+
+  it.live("untouched defaults are not shared and never override a peer's choice", () =>
+    Effect.gen(function* () {
+      const m5 = machine("env-m5");
+      const m1 = machine("env-m1");
+      const chosen = { monthlyCapUsd: 5, sessionLimitMinutes: 10, lockedPhoneVoice: true };
+      m1.setPrefs(chosen); // changed before stamps existed
+      yield* round(m1, m5);
+      expect(m1.preferences()).toEqual(chosen);
+      yield* round(m5, m1);
+      expect(m5.preferences()).toEqual(chosen);
+    }),
+  );
 });
 
 describe("the voice live sync route", () => {
@@ -201,62 +209,63 @@ describe("the voice live sync route", () => {
     "Bearer fleet": { subject: Auth.FLEET_INVITATION_SUBJECT, scopes: AuthStandardClientScopes },
     "Bearer window": { subject: "browser", scopes: AuthStandardClientScopes },
   };
-  const handler = () => {
-    const routes = routeLayer.pipe(
-      Layer.provideMerge(
-        Layer.succeed(VoiceKeyStore, {
-          get: Effect.succeed(Redacted.make(KEY_A)),
-          set: () => Effect.void,
-          clear: Effect.void,
-        }),
-      ),
-      Layer.provideMerge(
-        ServerConfig.layerTest(process.cwd(), { prefix: "voice-live-sync-test-" }).pipe(
-          Layer.provideMerge(NodeServices.layer),
-        ),
-      ),
-      Layer.provideMerge(
-        Layer.mock(Auth.EnvironmentAuth)({
-          authenticateHttpRequest: (request) => {
-            const token = TOKENS[request.headers.authorization ?? ""];
-            return token
-              ? Effect.succeed({
-                  sessionId: AuthSessionId.make("session"),
-                  subject: token.subject,
-                  method: "bearer-access-token" as const,
-                  scopes: token.scopes,
-                })
-              : Effect.fail(new Auth.ServerAuthMissingCredentialError({}));
-          },
-        }),
-      ),
-    );
-    return HttpRouter.toWebHandler(routes, { disableLogger: true });
-  };
-  const ask = (handle: (request: Request) => Promise<Response>, token: string) =>
-    handle(
-      new Request(`http://localhost${VOICE_LIVE_SYNC_PATH}`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: JSON.stringify({
-          state: { key: null, preferences: null },
-          receivingKey: newReceivingKey().publicKey,
-        }),
+  const routes = routeLayer.pipe(
+    Layer.provideMerge(
+      Layer.succeed(VoiceKeyStore, {
+        get: Effect.succeed(Redacted.make(KEY_A)),
+        set: () => Effect.void,
+        clear: Effect.void,
       }),
+    ),
+    Layer.provideMerge(
+      ServerConfig.layerTest(process.cwd(), { prefix: "voice-live-sync-test-" }).pipe(
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
+    Layer.provideMerge(
+      Layer.mock(Auth.EnvironmentAuth)({
+        authenticateHttpRequest: (request) => {
+          const token = TOKENS[request.headers.authorization ?? ""];
+          return token
+            ? Effect.succeed({
+                sessionId: AuthSessionId.make("session"),
+                subject: token.subject,
+                method: "bearer-access-token" as const,
+                scopes: token.scopes,
+              })
+            : Effect.fail(new Auth.ServerAuthMissingCredentialError({}));
+        },
+      }),
+    ),
+  );
+  const ask = (handle: (request: Request) => Promise<Response>, token: string) =>
+    Effect.promise(() =>
+      handle(
+        new Request(`http://localhost${VOICE_LIVE_SYNC_PATH}`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          body: JSON.stringify({
+            state: { key: null, preferences: null },
+            receivingKey: newReceivingKey().publicKey,
+          }),
+        }),
+      ),
     );
 
-  it("answers a paired machine with the key sealed, and refuses a window or phone token", async () => {
-    const { handler: handle, dispose } = handler();
-    try {
-      const fleet = await ask(handle, "fleet");
-      expect(fleet.status).toBe(200);
-      const body = await fleet.text();
-      expect(body).toContain("sealedKey");
-      expect(body).not.toContain(KEY_A);
-      expect((await ask(handle, "window")).status).toBe(403);
-      expect((await ask(handle, "nobody")).status).toBe(401);
-    } finally {
-      await dispose();
-    }
-  });
+  it.live("answers a paired machine with the key sealed, and refuses a window or phone token", () =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => HttpRouter.toWebHandler(routes, { disableLogger: true })),
+      ({ handler }) =>
+        Effect.gen(function* () {
+          const fleet = yield* ask(handler, "fleet");
+          expect(fleet.status).toBe(200);
+          const body = yield* Effect.promise(() => fleet.text());
+          expect(body).toContain("sealedKey");
+          expect(body).not.toContain(KEY_A);
+          expect((yield* ask(handler, "window")).status).toBe(403);
+          expect((yield* ask(handler, "nobody")).status).toBe(401);
+        }),
+      ({ dispose }) => Effect.promise(() => dispose()),
+    ),
+  );
 });
