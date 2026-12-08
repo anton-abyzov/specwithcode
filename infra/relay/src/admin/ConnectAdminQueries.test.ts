@@ -62,6 +62,7 @@ describe("the Connect admin's read of the relay database", () => {
       expect(yield* queries.listAccounts({ limit: 50 })).toEqual({
         accounts: [],
         nextCursor: null,
+        total: 0,
       });
     }).pipe(Effect.provide(layer())),
   );
@@ -159,6 +160,7 @@ describe("the Connect admin's read of the relay database", () => {
         expect(yield* queries.listAccounts({ limit: 2, cursor })).toEqual({
           accounts: [],
           nextCursor: null,
+          total: 0,
         });
       }
       // No cursor at all is the first page.
@@ -218,6 +220,7 @@ describe("the Connect admin's read of the relay database", () => {
       expect(yield* queries.listAccounts({ limit: 50, userIds: [] })).toEqual({
         accounts: [],
         nextCursor: null,
+        total: 0,
       });
     }).pipe(Effect.provide(layer())),
   );

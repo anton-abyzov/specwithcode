@@ -11,6 +11,10 @@ import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware";
 import * as HttpApiSecurity from "effect/http-api/HttpApiSecurity";
 import * as OpenApi from "effect/http-api/OpenApi";
 
+import { RelayAdminAccountsFilterParams } from "./relayAdminFilters.ts";
+
+export * from "./relayAdminFilters.ts";
+
 /** Accounts one page of the account list holds. */
 export const RELAY_ADMIN_ACCOUNTS_PAGE_SIZE = 50;
 
@@ -138,8 +142,9 @@ export const RelayAdminOverviewResponse = Schema.Struct({
 export type RelayAdminOverviewResponse = typeof RelayAdminOverviewResponse.Type;
 
 export const RelayAdminAccountsQuery = Schema.Struct({
-  /** `nextCursor` of the page before. */
+  /** `nextCursor` of the page before; it only continues the same filters and sort. */
   cursor: Schema.optionalKey(Schema.String),
+  ...RelayAdminAccountsFilterParams.fields,
 });
 
 /**
@@ -149,6 +154,8 @@ export const RelayAdminAccountsQuery = Schema.Struct({
 export const RelayAdminAccountsSearchRequest = Schema.Struct({
   /** A Clerk user id (`user_...`), or an email or name to look up in Clerk. */
   query: Schema.String,
+  /** Narrows the people found, like the list's filters. */
+  filter: Schema.optionalKey(RelayAdminAccountsFilterParams),
 });
 
 export const RelayAdminAccountsResponse = Schema.Struct({
@@ -158,6 +165,8 @@ export const RelayAdminAccountsResponse = Schema.Struct({
   identities: Schema.Literals(["read", "unavailable"]),
   /** True when more people matched a search than it reads: narrow it. */
   searchTruncated: Schema.Boolean,
+  /** Accounts that match the filters, over every page. Absent from an older relay. */
+  total: Schema.optionalKey(Schema.Number),
 });
 export type RelayAdminAccountsResponse = typeof RelayAdminAccountsResponse.Type;
 

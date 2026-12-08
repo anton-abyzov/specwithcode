@@ -20,6 +20,7 @@ import { guidedAddPt } from "./guidedAdd/pt";
 import { starNoticePt } from "./starNotice/pt";
 import { allowedDevicesPt } from "./allowedDevices/pt";
 import { featureLoadPt } from "./featureLoad/pt";
+import { connectAdminFiltersPt } from "./connectAdminFilters/pt";
 
 /** Brazilian Portuguese Settings titles and labels, "você", as in the message catalog. */
 export const pt: PhraseCatalog = {
@@ -34,6 +35,7 @@ export const pt: PhraseCatalog = {
   ...starNoticePt,
   ...allowedDevicesPt,
   ...featureLoadPt,
+  ...connectAdminFiltersPt,
   ...handoffPt,
   ...iphonePt,
   ...machineLabelsPt,

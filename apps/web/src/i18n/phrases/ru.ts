@@ -20,6 +20,7 @@ import { guidedAddRu } from "./guidedAdd/ru";
 import { starNoticeRu } from "./starNotice/ru";
 import { allowedDevicesRu } from "./allowedDevices/ru";
 import { featureLoadRu } from "./featureLoad/ru";
+import { connectAdminFiltersRu } from "./connectAdminFilters/ru";
 
 /** Russian Settings titles and labels. "тред" for thread, as in the message catalog. */
 export const ru: PhraseCatalog = {
@@ -34,6 +35,7 @@ export const ru: PhraseCatalog = {
   ...starNoticeRu,
   ...allowedDevicesRu,
   ...featureLoadRu,
+  ...connectAdminFiltersRu,
   ...handoffRu,
   ...iphoneRu,
   ...machineLabelsRu,
