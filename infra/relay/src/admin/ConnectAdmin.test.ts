@@ -466,6 +466,56 @@ describe("what a Connect owner reads", () => {
     );
   });
 
+  it.effect("the list narrowed and sorted by URL filters, with the number that match", () =>
+    withAdmin({ owners: ["user_owner"] }, (call) =>
+      Effect.gen(function* () {
+        const list = (query: string) =>
+          call(`/v1/admin/accounts?${query}`, "owner-session").pipe(
+            Effect.flatMap(json),
+            Effect.map(
+              (body) => body as { accounts: ReadonlyArray<{ userId: string }>; total: number },
+            ),
+          );
+        const twoMachines = yield* list("machinesMin=2");
+        expect(twoMachines.accounts.map((account) => account.userId)).toEqual(["user_owner"]);
+        expect(twoMachines.total).toBe(1);
+        const founders = yield* list("founder=yes&sort=founder&order=asc");
+        expect(founders.accounts.map((account) => account.userId)).toEqual([
+          "user_owner",
+          "user_founder",
+        ]);
+        // A value the relay cannot read filters nothing; it is not an error.
+        expect((yield* list("machinesMin=two&sort=email")).total).toBe(5);
+        // A filtered URL is hidden from everyone else like any admin path.
+        yield* expectHidden(yield* call("/v1/admin/accounts?machinesMin=2", "other-session"));
+        yield* expectHidden(yield* call("/v1/admin/accounts?machinesMin=2"));
+      }),
+    ),
+  );
+
+  it.effect("a search narrowed by the filters in its body", () =>
+    withAdmin(
+      {
+        owners: ["user_owner"],
+        identities: {
+          search: () =>
+            Effect.succeed({ userIds: ["user_free", "user_owner", "user_key"], truncated: false }),
+        },
+      },
+      (call) =>
+        Effect.gen(function* () {
+          const body = (yield* json(
+            yield* call(SEARCH, "owner-session", "Bearer", {
+              query: "example.test",
+              filter: { machinesMin: "1", phonesMax: "0" },
+            }),
+          )) as { accounts: ReadonlyArray<{ userId: string }>; total: number };
+          expect(body.accounts.map((account) => account.userId)).toEqual(["user_free"]);
+          expect(body.total).toBe(1);
+        }),
+    ),
+  );
+
   it.effect("the whole list, whatever a URL says to search for", () =>
     withAdmin({ owners: ["user_owner"] }, (call) =>
       Effect.gen(function* () {

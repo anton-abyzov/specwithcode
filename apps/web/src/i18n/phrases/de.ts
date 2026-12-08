@@ -19,6 +19,7 @@ import { previewUnreachableDe } from "./previewUnreachable/de";
 import { guidedAddDe } from "./guidedAdd/de";
 import { starNoticeDe } from "./starNotice/de";
 import { featureLoadDe } from "./featureLoad/de";
+import { connectAdminFiltersDe } from "./connectAdminFilters/de";
 
 /** German Settings titles and labels, informal "du", as in the message catalog. */
 export const de: PhraseCatalog = {
@@ -32,6 +33,7 @@ export const de: PhraseCatalog = {
   ...guidedAddDe,
   ...starNoticeDe,
   ...featureLoadDe,
+  ...connectAdminFiltersDe,
   ...handoffDe,
   ...iphoneDe,
   ...machineLabelsDe,

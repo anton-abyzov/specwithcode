@@ -19,6 +19,7 @@ import { previewUnreachableKo } from "./previewUnreachable/ko";
 import { guidedAddKo } from "./guidedAdd/ko";
 import { starNoticeKo } from "./starNotice/ko";
 import { featureLoadKo } from "./featureLoad/ko";
+import { connectAdminFiltersKo } from "./connectAdminFilters/ko";
 
 /** Korean Settings titles and labels. "스레드" for thread, as in the message catalog. */
 export const ko: PhraseCatalog = {
@@ -32,6 +33,7 @@ export const ko: PhraseCatalog = {
   ...guidedAddKo,
   ...starNoticeKo,
   ...featureLoadKo,
+  ...connectAdminFiltersKo,
   ...handoffKo,
   ...iphoneKo,
   ...machineLabelsKo,

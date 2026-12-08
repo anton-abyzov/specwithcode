@@ -26,8 +26,12 @@ import {
 
 type Call =
   | { readonly kind: "overview" }
-  | { readonly kind: "list"; readonly cursor?: string }
-  | { readonly kind: "search"; readonly query: string }
+  | {
+      readonly kind: "list";
+      readonly cursor?: string;
+      readonly filter?: Record<string, string>;
+    }
+  | { readonly kind: "search"; readonly query: string; readonly filter?: Record<string, string> }
   | { readonly kind: "account"; readonly userId: string };
 
 const state = vi.hoisted(() => ({
@@ -48,11 +52,19 @@ vi.mock("~/cloud/connectAdminState", () => ({
     };
     const client = {
       overview: () => record({ kind: "overview" }),
-      listAccounts: (input: { cursor?: string }) =>
-        record(
-          input.cursor === undefined ? { kind: "list" } : { kind: "list", cursor: input.cursor },
-        ),
-      searchAccounts: (input: { query: string }) => record({ kind: "search", query: input.query }),
+      // A filter is recorded only when it narrows or sorts, so plain calls read as before.
+      listAccounts: (input: { cursor?: string; filter?: Record<string, string> }) =>
+        record({
+          kind: "list",
+          ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+          ...(input.filter && Object.keys(input.filter).length > 0 ? { filter: input.filter } : {}),
+        }),
+      searchAccounts: (input: { query: string; filter?: Record<string, string> }) =>
+        record({
+          kind: "search",
+          query: input.query,
+          ...(input.filter && Object.keys(input.filter).length > 0 ? { filter: input.filter } : {}),
+        }),
       account: (input: { userId: string }) => record({ kind: "account", userId: input.userId }),
       // The recent changes have their own tests in ConnectAdminActions.test.tsx.
       listActions: () => ({ kind: "actions" }),
@@ -294,6 +306,59 @@ describe("ConnectAdminSettings", () => {
     expect(pageText()).toContain("Person user_a");
     expect(pageText()).toContain("Person user_c");
     expect(buttons("Load more")).toHaveLength(0);
+  });
+
+  it("reads the list with the URL's filters, pages with them and shows how many match", async () => {
+    const changes: Array<unknown> = [];
+    state.answer = (call) => {
+      const { kind } = call as Call;
+      if (kind === "overview") return ok(overview);
+      return ok(
+        page([account("user_a", { machineCount: 3 })], {
+          total: 12,
+          nextCursor: (call as { cursor?: string }).cursor === undefined ? "next-1" : null,
+        }),
+      );
+    };
+    await act(async () => {
+      renderer = create(
+        <ConnectAdminSettings
+          view={{ machines: "2-", by: "machines" }}
+          onViewChange={(view) => changes.push(view)}
+        />,
+      );
+    });
+    const filter = { machinesMin: "2", sort: "machines", order: "desc" };
+    expect(state.calls).toContainEqual({ kind: "list", filter });
+    expect(pageText()).toContain("Machines: 2 or more");
+    expect(pageText()).toContain("Matching accounts: 12");
+    await press("Load more");
+    expect(state.calls).toContainEqual({ kind: "list", cursor: "next-1", filter });
+    // Removing the chip asks the route for the view without it; the sort stays.
+    await act(async () => {
+      renderer!.root
+        .findByProps({ "aria-label": "Remove filter Machines: 2 or more" })
+        .props.onClick();
+    });
+    expect(changes).toEqual([{ by: "machines" }]);
+    await press("Clear filters");
+    expect(changes.at(-1)).toEqual({ by: "machines" });
+  });
+
+  it("reads the list again when the filters change, and says when none match", async () => {
+    state.answer = (call) => {
+      const { kind, filter } = call as { kind: string; filter?: Record<string, string> };
+      if (kind === "overview") return ok(overview);
+      return ok(filter ? page([], { total: 0 }) : page([account("user_a")], { total: 1 }));
+    };
+    await mount();
+    expect(pageText()).toContain("Matching accounts: 1");
+    await act(async () => {
+      renderer!.update(<ConnectAdminSettings view={{ phones: "1-" }} onViewChange={() => {}} />);
+    });
+    expect(state.calls).toContainEqual({ kind: "list", filter: { phonesMin: "1" } });
+    expect(pageText()).toContain("No account matches these filters.");
+    expect(pageText()).toContain("Matching accounts: 0");
   });
 
   it("opens one account's machines and phones in plain words", async () => {

@@ -19,6 +19,7 @@ import { previewUnreachableJa } from "./previewUnreachable/ja";
 import { guidedAddJa } from "./guidedAdd/ja";
 import { starNoticeJa } from "./starNotice/ja";
 import { featureLoadJa } from "./featureLoad/ja";
+import { connectAdminFiltersJa } from "./connectAdminFilters/ja";
 
 /** Japanese Settings titles and labels. "スレッド" for thread, as in the message catalog. */
 export const ja: PhraseCatalog = {
@@ -32,6 +33,7 @@ export const ja: PhraseCatalog = {
   ...guidedAddJa,
   ...starNoticeJa,
   ...featureLoadJa,
+  ...connectAdminFiltersJa,
   ...handoffJa,
   ...iphoneJa,
   ...machineLabelsJa,

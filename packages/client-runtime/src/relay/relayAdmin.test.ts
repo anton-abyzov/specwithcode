@@ -168,6 +168,48 @@ describe("RelayAdminClient", () => {
     });
   });
 
+  it.effect("sends filters and sort in the URL and in a search body, and reads the total", () => {
+    const test = relayAdminTest(() =>
+      Response.json({
+        accounts: [account],
+        nextCursor: "next-2",
+        identities: "read",
+        searchTruncated: false,
+        total: 42,
+      }),
+    );
+    return Effect.gen(function* () {
+      const page = yield* run(test, (client) =>
+        client.listAccounts({
+          clerkToken: "t",
+          cursor: "next-1",
+          filter: { machinesMin: "2", sort: "machines", order: "desc" },
+        }),
+      );
+      expect(page.total).toBe(42);
+      const url = new URL(test.seen[0]?.url ?? "");
+      expect(url.pathname).toBe("/v1/admin/accounts");
+      expect(Object.fromEntries(url.searchParams)).toEqual({
+        machinesMin: "2",
+        sort: "machines",
+        order: "desc",
+        cursor: "next-1",
+      });
+      yield* run(test, (client) =>
+        client.searchAccounts({
+          clerkToken: "t",
+          query: "person@example.test",
+          filter: { founder: "yes" },
+        }),
+      );
+      expect(test.seen[1]?.url).toBe("https://relay.example.test/v1/admin/accounts/search");
+      expect(JSON.parse(test.seen[1]?.body ?? "")).toEqual({
+        query: "person@example.test",
+        filter: { founder: "yes" },
+      });
+    });
+  });
+
   it.effect("sends a search in the request body, never in the URL", () => {
     const test = relayAdminTest(() =>
       Response.json({

@@ -19,6 +19,7 @@ import { previewUnreachableEs } from "./previewUnreachable/es";
 import { guidedAddEs } from "./guidedAdd/es";
 import { starNoticeEs } from "./starNotice/es";
 import { featureLoadEs } from "./featureLoad/es";
+import { connectAdminFiltersEs } from "./connectAdminFilters/es";
 
 /** Spanish Settings titles and labels. "hilo" for thread, as in the message catalog. */
 export const es: PhraseCatalog = {
@@ -32,6 +33,7 @@ export const es: PhraseCatalog = {
   ...guidedAddEs,
   ...starNoticeEs,
   ...featureLoadEs,
+  ...connectAdminFiltersEs,
   ...handoffEs,
   ...iphoneEs,
   ...machineLabelsEs,

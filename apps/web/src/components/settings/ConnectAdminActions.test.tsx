@@ -210,7 +210,11 @@ async function openAccount() {
     renderer = create(<ConnectAdminSettings />);
   });
   await act(async () => {
-    renderer!.root.findByProps({ "aria-expanded": false }).props.onClick();
+    // The account row's toggle, not the Filters row's "Add filter" popover.
+    renderer!.root
+      .findByProps({ "data-testid": "connect-admin-account" })
+      .findByProps({ "aria-expanded": false })
+      .props.onClick();
   });
 }
 
@@ -528,6 +532,7 @@ describe("Connect admin change helpers", () => {
       nextCursor: "next",
       identitiesRead: true,
       searchTruncated: false,
+      total: 2,
     };
     const next = withAccount(list, account({ machineCount: 9 }));
     expect(next.accounts.map((shownAccount) => shownAccount.machineCount)).toEqual([9, 2]);

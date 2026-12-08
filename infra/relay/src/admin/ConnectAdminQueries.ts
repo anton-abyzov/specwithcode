@@ -4,11 +4,15 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import type {
-  RelayAdminConnectUsage,
-  RelayAdminMachineLimit,
-  RelayAdminTunnelState,
-  RelayAdminUsageWindows,
+import {
+  RELAY_ADMIN_NO_FILTER,
+  type RelayAdminAccountSort,
+  type RelayAdminAccountsFilter,
+  type RelayAdminConnectUsage,
+  type RelayAdminMachineLimit,
+  type RelayAdminRange,
+  type RelayAdminTunnelState,
+  type RelayAdminUsageWindows,
 } from "@specweave-studio/contracts/relayAdmin";
 
 import * as RelayConfiguration from "../Config.ts";
@@ -85,16 +89,22 @@ export class ConnectAdminQueries extends Context.Service<
       nowMs: number,
     ) => Effect.Effect<RelayAdminConnectUsage, ConnectAdminQueryError>;
     /**
-     * Accounts newest first. An account is any user id with a Connect account
-     * row, a machine link, a phone or a client key. `userIds` narrows the list
-     * to those ids (at most 50).
+     * Accounts that match `filter`, in its sort (newest first by default). An
+     * account is any user id with a Connect account row, a machine link, a
+     * phone or a client key. `userIds` narrows the list to those ids (at most
+     * 50). `total` counts every match, not only this page.
      */
     readonly listAccounts: (input: {
       readonly limit: number;
       readonly cursor?: string | undefined;
       readonly userIds?: ReadonlyArray<string> | undefined;
+      readonly filter?: RelayAdminAccountsFilter | undefined;
     }) => Effect.Effect<
-      { readonly accounts: ReadonlyArray<AdminAccountRow>; readonly nextCursor: string | null },
+      {
+        readonly accounts: ReadonlyArray<AdminAccountRow>;
+        readonly nextCursor: string | null;
+        readonly total: number;
+      },
       ConnectAdminQueryError
     >;
     /** One account with every machine it linked (unlinked ones too) and its phones. */
@@ -150,30 +160,119 @@ const inList = (values: ReadonlyArray<string>): SQL =>
     sql`, `,
   );
 
-/** The page position: the last account's first-seen time and id. */
+/** Where a page ended: the sort it was read in, the last account's sort value and id. */
+export interface AccountsCursor {
+  readonly sort: RelayAdminAccountSort;
+  readonly order: "asc" | "desc";
+  readonly value: string | number;
+  readonly userId: string;
+}
+
+const toBase64Url = (text: string) =>
+  btoa(text).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+
+/** The page position: the last account's first-seen time and id, newest first. */
 export function encodeAccountsCursor(firstSeenAt: string, userId: string): string {
-  return btoa(JSON.stringify([firstSeenAt, userId]))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replaceAll("=", "");
+  return toBase64Url(JSON.stringify([firstSeenAt, userId]));
+}
+
+/** A position in any sort. The default sort keeps the older two-part form. */
+export function encodeSortedAccountsCursor(cursor: AccountsCursor): string {
+  if (cursor.sort === "first_seen" && cursor.order === "desc" && typeof cursor.value === "string") {
+    return encodeAccountsCursor(cursor.value, cursor.userId);
+  }
+  return toBase64Url(JSON.stringify([cursor.sort, cursor.order, cursor.value, cursor.userId]));
 }
 
 /** Null for anything that is not a cursor this relay made; the list then ends. */
-export function decodeAccountsCursor(
-  cursor: string | undefined,
-): readonly [firstSeenAt: string, userId: string] | null {
+export function decodeSortedAccountsCursor(cursor: string | undefined): AccountsCursor | null {
   if (!cursor) return null;
   try {
     const parsed: unknown = JSON.parse(atob(cursor.replaceAll("-", "+").replaceAll("_", "/")));
-    return Array.isArray(parsed) &&
-      parsed.length === 2 &&
-      typeof parsed[0] === "string" &&
-      typeof parsed[1] === "string"
-      ? [parsed[0], parsed[1]]
-      : null;
+    if (!Array.isArray(parsed)) return null;
+    if (parsed.length === 2 && typeof parsed[0] === "string" && typeof parsed[1] === "string") {
+      return { sort: "first_seen", order: "desc", value: parsed[0], userId: parsed[1] };
+    }
+    const [sort, order, value, userId] = parsed as ReadonlyArray<unknown>;
+    if (
+      parsed.length === 4 &&
+      typeof sort === "string" &&
+      SORT_KEYS[sort as RelayAdminAccountSort] !== undefined &&
+      (order === "asc" || order === "desc") &&
+      (typeof value === "string" || (typeof value === "number" && Number.isFinite(value))) &&
+      typeof userId === "string"
+    ) {
+      return { sort: sort as RelayAdminAccountSort, order, value, userId };
+    }
+    return null;
   } catch {
     return null;
   }
+}
+
+/** The older two-part reading, kept for callers that only page newest first. */
+export function decodeAccountsCursor(
+  cursor: string | undefined,
+): readonly [firstSeenAt: string, userId: string] | null {
+  const decoded = decodeSortedAccountsCursor(cursor);
+  return decoded !== null &&
+    decoded.sort === "first_seen" &&
+    decoded.order === "desc" &&
+    typeof decoded.value === "string"
+    ? [decoded.value, decoded.userId]
+    : null;
+}
+
+/**
+ * The machine limit that "no limit" sorts and filters as: above any number a
+ * filter accepts, so `limitMin` keeps unlimited accounts and `limitMax` drops them.
+ */
+const UNLIMITED_SORT_VALUE = 1_000_000_000;
+
+/**
+ * Each sort's key over the `matched` columns. Non-founders sort after founders
+ * in both directions, so the key differs by direction.
+ */
+const SORT_KEYS: Record<RelayAdminAccountSort, (order: "asc" | "desc") => SQL> = {
+  first_seen: () => sql`first_seen`,
+  last_seen: () => sql`last_seen`,
+  machines: () => sql`machines`,
+  phones: () => sql`phones`,
+  founder: (order) =>
+    order === "asc"
+      ? sql`COALESCE(founder_number, ${UNLIMITED_SORT_VALUE})`
+      : sql`COALESCE(founder_number, -1)`,
+  limit: () => sql`COALESCE(limit_max, ${UNLIMITED_SORT_VALUE})`,
+};
+
+const sortColumn = (sort: RelayAdminAccountSort, order: "asc" | "desc") =>
+  sql`(${SORT_KEYS[sort](order)})`;
+
+function rangeWhere(column: SQL, range: RelayAdminRange): ReadonlyArray<SQL> {
+  return [
+    ...(range.min === null ? [] : [sql`${column} >= ${range.min}`]),
+    ...(range.max === null ? [] : [sql`${column} <= ${range.max}`]),
+  ];
+}
+
+/** The filter as SQL conditions over the `matched` columns. */
+export function accountFilterWhere(filter: RelayAdminAccountsFilter): ReadonlyArray<SQL> {
+  const conditions: Array<SQL> = [
+    ...rangeWhere(sql`machines`, filter.machines),
+    ...rangeWhere(sql`phones`, filter.phones),
+    ...rangeWhere(sql`founder_number`, filter.founderNumber),
+    ...rangeWhere(sql`COALESCE(limit_max, ${UNLIMITED_SORT_VALUE})`, filter.limit),
+  ];
+  if (filter.founder === true) conditions.push(sql`founder_number IS NOT NULL`);
+  if (filter.founder === false) conditions.push(sql`founder_number IS NULL`);
+  if (filter.plan !== null) conditions.push(sql`limit_source = ${filter.plan}`);
+  if (filter.firstSeen.from !== null) conditions.push(sql`first_seen >= ${filter.firstSeen.from}`);
+  if (filter.firstSeen.before !== null) {
+    conditions.push(sql`first_seen < ${filter.firstSeen.before}`);
+  }
+  if (filter.lastSeen.from !== null) conditions.push(sql`last_seen >= ${filter.lastSeen.from}`);
+  if (filter.lastSeen.before !== null) conditions.push(sql`last_seen < ${filter.lastSeen.before}`);
+  return conditions;
 }
 
 /**
@@ -295,37 +394,120 @@ export const make = Effect.gen(function* () {
     });
   });
 
+  /**
+   * One row per account with every value a filter or sort reads. The limit
+   * columns follow `resolveAdminMachineLimit`; a test holds the two together.
+   */
+  const matchedAccounts = (
+    userIds: ReadonlyArray<string> | undefined,
+    now: string,
+    openPromoLimit: number | null,
+  ) => {
+    const wanted = userIds === undefined ? sql`` : sql`${wantedUsers(userIds)},`;
+    const founderLimit = sql`CASE WHEN a.founder_number IS NOT NULL AND p.founder_tunnel_limit IS NOT NULL
+                                 THEN p.founder_tunnel_limit ELSE ${openPromoLimit} END`;
+    return sql`${userIds === undefined ? sql`WITH` : wanted}
+      seen AS (
+        SELECT user_id, MIN(first_seen) AS first_seen, MAX(last_seen) AS last_seen
+        FROM (${seenUsers(userIds === undefined ? undefined : ONLY_WANTED)})
+        GROUP BY user_id),
+      machine_counts AS (SELECT user_id, COUNT(*) AS n FROM relay_environment_links
+        WHERE revoked_at IS NULL GROUP BY user_id),
+      phone_counts AS (SELECT user_id, COUNT(*) AS n FROM relay_mobile_devices GROUP BY user_id),
+      paid AS (SELECT user_id, SUM(extra_links) AS n FROM relay_connect_entitlements
+        WHERE period_end IS NULL OR period_end > ${now} GROUP BY user_id),
+      described AS (
+        SELECT s.user_id, s.first_seen, s.last_seen,
+               COALESCE(mc.n, 0) AS machines, COALESCE(pc.n, 0) AS phones,
+               a.founder_number, o.user_id AS override_user, o.unlimited, o.max_tunnels,
+               ${founderLimit} AS founder_limit, COALESCE(paid.n, 0) AS paid_links
+        FROM seen s
+        LEFT JOIN machine_counts mc ON mc.user_id = s.user_id
+        LEFT JOIN phone_counts pc ON pc.user_id = s.user_id
+        LEFT JOIN relay_connect_accounts a ON a.user_id = s.user_id
+        LEFT JOIN relay_connect_promos p ON p.id = a.promo_id
+        LEFT JOIN relay_managed_tunnel_limits o ON o.user_id = s.user_id
+        LEFT JOIN paid ON paid.user_id = s.user_id),
+      matched AS (
+        SELECT user_id, first_seen, last_seen, machines, phones, founder_number,
+          CASE WHEN override_user IS NOT NULL THEN 'override'
+               WHEN founder_limit IS NOT NULL AND founder_limit >= ${freeLimit} THEN 'founder'
+               ELSE 'free' END AS limit_source,
+          CASE WHEN override_user IS NOT NULL THEN
+                 CASE WHEN unlimited = 1 THEN NULL
+                      WHEN typeof(max_tunnels) = 'integer' AND max_tunnels >= 0 THEN max_tunnels
+                      ELSE 0 END
+               WHEN founder_limit IS NOT NULL AND founder_limit >= ${freeLimit}
+                 THEN founder_limit + MAX(paid_links, 0)
+               ELSE ${freeLimit} + MAX(paid_links, 0) END AS limit_max
+        FROM described)`;
+  };
+
   const listAccounts: ConnectAdminQueries["Service"]["listAccounts"] = Effect.fn(
     "relay.admin.queries.list_accounts",
   )(function* (input) {
     if (input.userIds !== undefined && input.userIds.length === 0) {
-      return { accounts: [], nextCursor: null };
+      return { accounts: [], nextCursor: null, total: 0 };
     }
-    const cursor = decodeAccountsCursor(input.cursor);
-    // A cursor this relay did not make ends the list; it never restarts it.
-    if (input.cursor && cursor === null) return { accounts: [], nextCursor: null };
-    // The ids are bound once, and each table is then read by user id.
-    const wanted = input.userIds === undefined ? sql`` : wantedUsers(input.userIds);
-    const having =
+    const filter = input.filter ?? RELAY_ADMIN_NO_FILTER;
+    const cursor = decodeSortedAccountsCursor(input.cursor);
+    // A cursor this relay did not make, or made for another sort, ends the list;
+    // it never restarts it.
+    if (
+      input.cursor &&
+      (cursor === null || cursor.sort !== filter.sort || cursor.order !== filter.order)
+    ) {
+      return { accounts: [], nextCursor: null, total: 0 };
+    }
+    const now = DateTime.formatIso(yield* DateTime.now);
+    const [openPromos = []] = yield* run("list-accounts", [
+      sql`SELECT founder_tunnel_limit FROM relay_connect_promos
+          WHERE id = ${FOUNDERS_PROMO_ID} AND grants_open = 1 AND seats_granted < seat_cap`,
+    ]);
+    const openPromo = openPromos[0];
+    const openPromoLimit =
+      openPromo === undefined || openPromo.founder_tunnel_limit == null
+        ? null
+        : count(openPromo.founder_tunnel_limit);
+    const matched = matchedAccounts(input.userIds, now, openPromoLimit);
+    const key = sortColumn(filter.sort, filter.order);
+    const direction = filter.order === "asc" ? sql`ASC` : sql`DESC`;
+    const after =
       cursor === null
-        ? sql``
-        : sql`HAVING (MIN(first_seen) < ${cursor[0]} OR (MIN(first_seen) = ${cursor[0]} AND user_id < ${cursor[1]}))`;
+        ? []
+        : filter.order === "asc"
+          ? [
+              sql`(${key} > ${cursor.value} OR (${key} = ${cursor.value} AND user_id > ${cursor.userId}))`,
+            ]
+          : [
+              sql`(${key} < ${cursor.value} OR (${key} = ${cursor.value} AND user_id < ${cursor.userId}))`,
+            ];
+    const where = (conditions: ReadonlyArray<SQL>) =>
+      conditions.length === 0 ? sql`` : sql`WHERE ${sql.join([...conditions], sql` AND `)}`;
+    const conditions = accountFilterWhere(filter);
     // One row more than the page tells whether another page follows.
-    const [seen = []] = yield* run("list-accounts", [
-      sql`${wanted}
-          SELECT user_id, MIN(first_seen) AS first_seen, MAX(last_seen) AS last_seen
-          FROM (${seenUsers(input.userIds === undefined ? undefined : ONLY_WANTED)})
-          GROUP BY user_id ${having}
-          ORDER BY first_seen DESC, user_id DESC LIMIT ${input.limit + 1}`,
+    const [seen = [], totals = []] = yield* run("list-accounts", [
+      sql`${matched}
+          SELECT user_id, first_seen, last_seen, ${key} AS sort_value FROM matched
+          ${where([...conditions, ...after])}
+          ORDER BY ${key} ${direction}, user_id ${direction} LIMIT ${input.limit + 1}`,
+      sql`${matched} SELECT COUNT(*) AS n FROM matched ${where(conditions)}`,
     ]);
     const page = seen.slice(0, input.limit);
     const last = page.at(-1);
+    const lastValue = last?.sort_value;
     return {
       accounts: yield* describe("list-accounts", page),
       nextCursor:
         seen.length > input.limit && last !== undefined
-          ? encodeAccountsCursor(String(last.first_seen), String(last.user_id))
+          ? encodeSortedAccountsCursor({
+              sort: filter.sort,
+              order: filter.order,
+              value: typeof lastValue === "string" ? lastValue : count(lastValue),
+              userId: String(last.user_id),
+            })
           : null,
+      total: count(totals[0]?.n),
     };
   });
 

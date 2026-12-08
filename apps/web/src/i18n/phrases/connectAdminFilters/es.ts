@@ -1,0 +1,32 @@
+import type { PhraseCatalog } from "../../phrases";
+
+/** Spanish: the Connect admin Accounts filters (1708). */
+export const connectAdminFiltersEs: PhraseCatalog = {
+  Filters: "Filtros",
+  "Add filter": "Añadir filtro",
+  Founder: "Fundador",
+  "First seen": "Visto por primera vez",
+  "Last seen": "Visto por última vez",
+  "Founder number": "Número de fundador",
+  "Set by an owner": "Fijado por un propietario",
+  "Free plan": "Plan gratuito",
+  "{min} to {max}": "{min} a {max}",
+  "{min} or more": "{min} o más",
+  "at most {max}": "como máximo {max}",
+  "last 24 hours": "últimas 24 horas",
+  "last {count} days": "últimos {count} días",
+  "since {date}": "desde {date}",
+  "{field}: {value}": "{field}: {value}",
+  "Founders only": "Solo fundadores",
+  "Not founders": "No fundadores",
+  "At least": "Al menos",
+  "At most": "Como máximo",
+  To: "Hasta",
+  "Remove filter {name}": "Quitar el filtro {name}",
+  "Matching accounts: {count}": "Cuentas que coinciden: {count}",
+  "Sort accounts by": "Ordenar cuentas por",
+  "Sort: {field}": "Orden: {field}",
+  Descending: "Descendente",
+  Ascending: "Ascendente",
+  "No account matches these filters.": "Ninguna cuenta coincide con estos filtros.",
+};
