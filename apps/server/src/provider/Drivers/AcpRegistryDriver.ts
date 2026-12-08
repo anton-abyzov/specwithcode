@@ -59,6 +59,7 @@ import { readGeminiAuthSource, withGeminiAuthSource } from "../acp/GeminiAuthSou
 import { withGeminiVertexTarget } from "../acp/GeminiVertexTarget.ts";
 import { suspendedProject } from "../providerAccountRefusal.ts";
 import {
+  clearCopilotAccountPin,
   readCopilotAccountPinState,
   readCopilotProbeEnvironment,
   withCopilotAccountWarning,
@@ -1288,6 +1289,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
               : Effect.gen(function* () {
                   const at = yield* Clock.currentTimeMillis;
                   yield* AcpSignedOutRecord.markSignedOut({ ...signedOutRecord, at: String(at) });
+                  if (isCopilotInstance) yield* clearCopilotAccountPin(copilotPinKey);
                 }).pipe(Effect.ignore),
           )
             .pipe(Effect.andThen(confirmedAuthentication.set(authenticated)))

@@ -459,7 +459,9 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
     const existing = yield* read;
     const previous = Option.getOrUndefined(existing);
     const registrations = yield* readRegistrations;
-    const changingAccount = method === "chatgpt-change-account";
+    // Change account, or a fresh sign-in, never reuses the saved registration
+    // and asks the sign-in page to show its account choice again.
+    const changingAccount = method === "chatgpt-change-account" || context.fresh === true;
     const selectedClientId = method.startsWith("chatgpt-profile:")
       ? method.slice("chatgpt-profile:".length)
       : (previous?.clientId ?? registrations.lastClientId);
@@ -536,7 +538,11 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
               ? { prompt: "consent" }
               : {}),
           }
-        : { agent_name_hint: "SpecWithCode" }),
+        : {
+            agent_name_hint: "SpecWithCode",
+            // Without it a signed-in browser finishes with the same account.
+            ...(changingAccount ? { prompt: "login" } : {}),
+          }),
       ext_agent_host_id: hostId,
       response_type: "code",
       redirect_uri: redirectUri,

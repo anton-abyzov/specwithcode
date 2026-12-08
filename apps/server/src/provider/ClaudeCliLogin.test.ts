@@ -27,6 +27,7 @@ import {
   readClaudeLoginLink,
   runClaudeCliLogin,
   runClaudeCliLogout,
+  withClaudeSignInCapabilities,
 } from "./ClaudeCliLogin.ts";
 
 const LINK =
@@ -448,4 +449,38 @@ describe("the sign-in the app offers for a Claude instance", () => {
       assert.equal(error.detail, "Claude Code could not sign out. Try again.");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
+});
+
+describe("what the account row may promise", () => {
+  const provider = {
+    instanceId: "claude-main",
+    auth: { status: "authenticated" },
+  } as unknown as Parameters<typeof withClaudeSignInCapabilities>[0];
+
+  it("offers sign-out and a new sign-in, warning when the folder is shared", () => {
+    const shared = withClaudeSignInCapabilities(provider, {
+      configDir: "/home/test/.claude",
+      shared: true,
+      external: false,
+    }).auth;
+    assert.strictEqual(shared.signOut, "app");
+    assert.strictEqual(shared.freshSignIn, true);
+    assert.include(shared.sharedCredentialWarning ?? "", "/home/test/.claude");
+    const own = withClaudeSignInCapabilities(provider, {
+      configDir: "/data/claude-work",
+      shared: false,
+      external: false,
+    }).auth;
+    assert.strictEqual(own.sharedCredentialWarning, undefined);
+  });
+
+  it("says an API key or open-model route is managed outside the app", () => {
+    const auth = withClaudeSignInCapabilities(provider, {
+      configDir: "/home/test/.claude",
+      shared: true,
+      external: true,
+    }).auth;
+    assert.strictEqual(auth.signOut, "external");
+    assert.strictEqual(auth.freshSignIn, undefined);
+  });
 });

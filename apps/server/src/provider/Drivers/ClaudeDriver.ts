@@ -54,7 +54,7 @@ import {
   probeClaudeWorkspaceSnapshot,
   readClaudeSignInMark,
 } from "../ClaudeProvider.ts";
-import { makeClaudeCliAuth } from "../ClaudeCliLogin.ts";
+import { makeClaudeCliAuth, withClaudeSignInCapabilities } from "../ClaudeCliLogin.ts";
 import { makeManagedServerProvider } from "../makeManagedServerProvider.ts";
 import { claudeSubscriptionReadOf, makeSubscriptionMemory } from "../subscriptionIdentity.ts";
 import * as ModelManifest from "../ModelManifest.ts";
@@ -225,8 +225,16 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
       // usage-limit rule spends this key only where a person put one.
       const apiKeyBilling =
         openModelRoute === undefined && isDirectAnthropicApiKeyEnvironment(processEnv);
+      // The sign-in folder is the instance's own only when the instance names it.
+      const signIn = {
+        configDir,
+        shared:
+          !effectiveConfig.homePath.trim() &&
+          !environment.some((variable) => variable.name === "CLAUDE_CONFIG_DIR"),
+        external: apiKeyBilling || openModelRoute !== undefined,
+      };
       const stampIdentity: typeof withIdentity = (snapshot) => {
-        const stamped = withIdentity(snapshot);
+        const stamped = withClaudeSignInCapabilities(withIdentity(snapshot), signIn);
         return stampOpenModelSnapshot(
           apiKeyBilling ? { ...stamped, auth: { ...stamped.auth, apiKeyBilling: true } } : stamped,
           openModelRoute,
