@@ -39,7 +39,6 @@ import { useNavigate } from "@tanstack/react-router";
 import { TimerIcon, XIcon, ZapIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { isElectron } from "../../../env";
 import { Tip } from "../../studio/shell/Tip";
 
 import {
@@ -142,7 +141,7 @@ export function alertIdentity(
       ? null
       : own;
   return accountIdentity({
-    name,
+    name: name?.includes("@") ? account?.displayName : name,
     email: account?.email ?? null,
     login: account?.login ?? null,
     credentialFingerprint: account?.limits.credentialFingerprint ?? null,
@@ -150,24 +149,8 @@ export function alertIdentity(
   });
 }
 
-/** Where a line's account tooltip may show the full address: the owner's own desktop app (1713). */
-export const showsFullAccountEmail = (): boolean => isElectron;
-
-/**
- * The tooltip over a line's account: the full email and every machine on the owner's own
- * desktop app; elsewhere (the hosted app, a browser, a paired phone) the masked identity.
- */
-export function identityTip(
-  identity: AccountIdentity,
-  machines: readonly string[],
-  fullEmail = showsFullAccountEmail(),
-): string | null {
-  const who =
-    fullEmail && identity.fullEmail !== null
-      ? identity.name !== null && !identity.name.includes("@")
-        ? `${identity.name} · ${identity.fullEmail}`
-        : identity.fullEmail
-      : identity.text;
+export function identityTip(identity: AccountIdentity, machines: readonly string[]): string | null {
+  const who = identity.text;
   if (who === null) return null;
   return machines.length > 0 && identity.kind !== "machine"
     ? `${who}, signed in on ${machines.join(", ")}`
@@ -286,19 +269,17 @@ function AlertLine({
   alert,
   label,
   identity,
-  fullEmail,
   now,
 }: {
   readonly alert: QuotaAlert;
   readonly label: string;
   readonly identity: AccountIdentity | null;
-  readonly fullEmail: boolean;
   readonly now: number;
 }) {
   // "9 h" and "4 days" stay on one line in a narrow sidebar.
   const keepUnits = (text: string) => text.replace(/(\d+) (h|min|days)\b/g, "$1\u00a0$2");
   const sentence = describeQuotaAlert(alert, label, now, identity);
-  const tip = identity === null ? null : identityTip(identity, alert.machines, fullEmail);
+  const tip = identity === null ? null : identityTip(identity, alert.machines);
   if (identity?.text == null || tip === null) return <>{keepUnits(sentence)}</>;
   const subject = quotaAlertSubject(
     alert.kind === "expectedReset" ? { machines: [] } : alert,
@@ -359,7 +340,6 @@ export function QuotaAlertBanner({
   alerts,
   labelOf,
   identityOf,
-  fullEmail = showsFullAccountEmail(),
   now,
   onOpen,
   onDismiss,
@@ -373,8 +353,6 @@ export function QuotaAlertBanner({
   readonly labelOf: (alert: QuotaAlert) => string;
   /** Which account each line means, masked; absent, a line names the plan only. */
   readonly identityOf?: (alert: QuotaAlert) => AccountIdentity | null;
-  /** Whether the account tooltip may show the full email: the owner's own desktop app. */
-  readonly fullEmail?: boolean;
   readonly now: number;
   readonly onOpen: () => void;
   readonly onDismiss: (alerts: readonly QuotaAlert[]) => void;
@@ -475,7 +453,6 @@ export function QuotaAlertBanner({
                   alert={alert}
                   label={labelOf(alert)}
                   identity={identityOf?.(alert) ?? null}
-                  fullEmail={fullEmail}
                   now={now}
                 />
                 {alert.sourceUrl !== undefined ? (

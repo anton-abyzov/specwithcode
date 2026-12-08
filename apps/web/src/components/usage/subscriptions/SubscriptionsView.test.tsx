@@ -79,7 +79,7 @@ describe("SubscriptionRow", () => {
       resetCredits: { availableCount: 2, nextExpiresAt: iso(new Date(2026, 10, 21).getTime()) },
     });
     expect(html).toContain("Pro");
-    expect(html).toContain("p••••o@example.com");
+    expect(html).toContain("p••••o@ex••••le.com #eb1e81be");
     expect(html).toContain(">m1<");
     expect(html).toContain("62% left · 9h 0m");
     expect(html).toContain('data-expiring=""');

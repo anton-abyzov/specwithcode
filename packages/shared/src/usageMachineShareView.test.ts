@@ -140,7 +140,7 @@ describe("buildSubscriptionViews", () => {
     const [view] = buildSubscriptionViews({ ...base, period: { kind: "days", days: 7 } });
     expect(view).toMatchObject({
       provider: "Claude",
-      account: "al••••rs@example.com",
+      account: "al••••rs@ex••••le.com #0b563b1a",
       sinceReset: false,
       period: { sinceDay: "2026-11-14", untilDay: "2026-11-20" },
     });

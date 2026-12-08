@@ -146,7 +146,7 @@ const EXPECT = {
   "k-email": {
     headline: "Signed in",
     // The first and last letters and the domain show; the rest waits for a click.
-    has: ["Signed in as sa••••er@gmail.com.", "Plan: Claude Ultra Subscription."],
+    has: ["Signed in as sa••••er@gmail.com #e004acb5.", "Plan: Claude Ultra Subscription."],
     not: ["samplecoder@gmail.com", "Not installed", WAITING],
     command: null,
     run: false,
@@ -298,7 +298,7 @@ try {
         await email.click();
         check(
           "k-email: a second click masks it again",
-          (await email.innerText()) === "sa••••er@gmail.com",
+          (await email.innerText()) === "sa••••er@gmail.com #e004acb5",
         );
         // Copy, Run in terminal and Check again on the waiting row.
         const section = page.locator('[data-case="a-waiting"]');

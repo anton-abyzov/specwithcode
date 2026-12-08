@@ -5,9 +5,8 @@ import { accountIdentity, machineList, maskedAccountText } from "./accountIdenti
 describe("accountIdentity (1713)", () => {
   it("names the account by its masked email, like Settings > Providers", () => {
     const identity = accountIdentity({ provider: "Claude", email: "adalovelace@example.com" });
-    expect(identity.text).toBe("ad••••ce@example.com");
+    expect(identity.text).toBe("ad••••ce@ex••••le.com #75d98a72");
     expect(identity.kind).toBe("email");
-    expect(identity.fullEmail).toBe("adalovelace@example.com");
     expect(identity.matchKey).toBe("adalovelace@example.com");
   });
 
@@ -15,13 +14,13 @@ describe("accountIdentity (1713)", () => {
     expect(
       accountIdentity({ name: "Claude Work", provider: "Claude", email: "adalovelace@example.com" })
         .text,
-    ).toBe("Work · ad••••ce@example.com");
+    ).toBe("Work · ad••••ce@ex••••le.com #75d98a72");
     expect(
       accountIdentity({ name: "Claude (Home)", provider: "Claude", email: "a@b.co" }).text,
-    ).toBe("Home · a••••@b.co");
+    ).toBe("Home · a••••@••••.co #80305c9b");
     // The provider's own name is no name at all.
     expect(accountIdentity({ name: "Claude", provider: "Claude", email: "a@b.co" }).text).toBe(
-      "a••••@b.co",
+      "a••••@••••.co #80305c9b",
     );
   });
 
@@ -31,9 +30,8 @@ describe("accountIdentity (1713)", () => {
       login: "jane.doe@work.example",
       provider: "Claude",
     });
-    expect(identity.text).toBe("ad••••ce@example.com");
+    expect(identity.text).toBe("ad••••ce@ex••••le.com #75d98a72");
     expect(identity.text).not.toContain("adalovelace");
-    expect(identity.fullEmail).toBeNull();
     expect(maskedAccountText("broken@")).toBeNull();
     expect(maskedAccountText("octocat")).toBe("octocat");
   });

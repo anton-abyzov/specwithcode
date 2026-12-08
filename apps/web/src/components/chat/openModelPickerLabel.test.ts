@@ -96,7 +96,7 @@ describe("providerGroupAccount for an open-model route", () => {
     } as ProviderInstanceEntry;
     expect(providerGroupAccount(pi)).toEqual({
       plan: "Pro subscription",
-      email: "pe••••on@example.com",
+      email: "pe••••on@ex••••le.com #542d2401",
     });
   });
 });

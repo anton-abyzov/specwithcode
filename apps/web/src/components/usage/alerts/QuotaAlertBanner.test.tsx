@@ -310,13 +310,12 @@ describe("the banner names the account, masked (1713)", () => {
     b: account("jane.doe@work.example", "Claude Ultra", "Claude Work"),
   };
   const alerts = [spent("a", ["m4", "m5", "mini"], 9), spent("b", ["win"], 96)];
-  const render = (fullEmail: boolean) =>
+  const render = () =>
     renderToStaticMarkup(
       <QuotaAlertBanner
         alerts={alerts}
         labelOf={(alert) => alertLabel(accounts[alert.accountKey as "a"], alert)}
         identityOf={(alert) => alertIdentity(accounts[alert.accountKey as "a"], alert)}
-        fullEmail={fullEmail}
         now={now}
         onOpen={() => undefined}
         onDismiss={() => undefined}
@@ -324,24 +323,21 @@ describe("the banner names the account, masked (1713)", () => {
     );
 
   it("tells two lines on one plan apart and lists the machines", () => {
-    const html = render(false).replace(/<[^>]+>/g, "");
-    expect(html).toContain("ad••••ce@example.com");
+    const html = render().replace(/<[^>]+>/g, "");
+    expect(html).toContain("ad••••ce@ex••••le.com #75d98a72");
     expect(html).toContain(" on m4, m5 and mini: Fable weekly limit used up, back in 9 h");
-    expect(html).toContain("Work · ja••••oe@work.example");
+    expect(html).toContain("Work · ja••••oe@w••••k.example #7934233f");
     expect(html).toContain(" on win: Fable weekly limit used up, back in 4 days");
     expect(html).not.toContain("one account, signed in");
     expect(html).not.toContain("Claude Work Claude Ultra");
   });
 
-  it("keeps the full address out of the page except the desktop app's tooltip", () => {
-    // The full address lives only in the tooltip, which opens on hover or focus.
-    expect(render(false)).not.toContain("adalovelace@example.com");
-    expect(render(true)).not.toContain("adalovelace@example.com");
-    expect(render(false)).toContain('data-quota-alert-account="email"');
+  it("keeps the full address out of the page and its tooltip", () => {
+    expect(render()).not.toContain("adalovelace@example.com");
+    expect(render()).toContain('data-quota-alert-account="email"');
     const work = alertIdentity(accounts.b, alerts[1]!);
-    expect(identityTip(work, ["win"], true)).toBe("Work · jane.doe@work.example, signed in on win");
-    expect(identityTip(work, ["win"], false)).toBe(
-      "Work · ja••••oe@work.example, signed in on win",
+    expect(identityTip(work, ["win"])).toBe(
+      "Work · ja••••oe@w••••k.example #7934233f, signed in on win",
     );
   });
 
@@ -352,7 +348,7 @@ describe("the banner names the account, masked (1713)", () => {
       plan: "Claude Enterprise",
       limits: { windows: [], planLabel: "Claude Enterprise" },
     } as unknown as typeof accounts.a;
-    expect(alertIdentity(enterprise, alerts[0]!).text).toBe("ad••••ce@example.com");
+    expect(alertIdentity(enterprise, alerts[0]!).text).toBe("ad••••ce@ex••••le.com #75d98a72");
     const copilot = {
       driver: "acpRegistry",
       displayName: "GitHub Copilot",
@@ -384,9 +380,8 @@ describe("the banner names the account, masked (1713)", () => {
     );
   });
 
-  it("names the account in the tooltip text the same way off the desktop app", () => {
+  it("names the account in the tooltip text the same way as the alert", () => {
     const identity = alertIdentity(accounts.a, alerts[0]!);
-    expect(identityTip(identity, ["m4"], false)).toBe("ad••••ce@example.com, signed in on m4");
-    expect(identityTip(identity, ["m4"], true)).toBe("adalovelace@example.com, signed in on m4");
+    expect(identityTip(identity, ["m4"])).toBe("ad••••ce@ex••••le.com #75d98a72, signed in on m4");
   });
 });

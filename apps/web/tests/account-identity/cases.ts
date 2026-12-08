@@ -81,6 +81,4 @@ export const FIXTURE_ALERTS: QuotaAlert[] = [
 export const fixtureBannerProps = () => ({
   labelOf: (alert: QuotaAlert) => alertLabel(FIXTURE_ACCOUNTS[alert.accountKey], alert),
   identityOf: (alert: QuotaAlert) => alertIdentity(FIXTURE_ACCOUNTS[alert.accountKey], alert),
-  // As the hosted app or a paired phone sees it: no full address anywhere.
-  fullEmail: false,
 });

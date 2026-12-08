@@ -1,4 +1,4 @@
-import { maskEmail } from "@specweave-studio/shared/maskEmail";
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -255,7 +255,8 @@ export function ClaudeSignIn({
         : failed !== null
           ? "failed"
           : "idle";
-  const account = maskEmail(provider?.auth.email) || provider?.auth.login?.trim();
+  const account =
+    maskedAccountText(provider?.auth.email) ?? maskedAccountText(provider?.auth.login);
   const description = done
     ? [
         account ? tx("Signed in as {account}.", { account }) : tx("Signed in."),

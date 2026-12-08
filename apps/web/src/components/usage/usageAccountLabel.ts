@@ -5,7 +5,11 @@ import { getDriverOption } from "../settings/providerDriverMeta";
 
 /** The instance's name, else the provider's: what the account was called before identity was shown. */
 export function instanceLabel(account: LimitAccount): string {
-  return account.displayName ?? getDriverOption(account.driver)?.label ?? String(account.driver);
+  return (
+    maskedAccountText(account.displayName) ??
+    getDriverOption(account.driver)?.label ??
+    String(account.driver)
+  );
 }
 
 /**
@@ -19,9 +23,7 @@ export function limitAccountLabel(account: LimitAccount): {
   readonly summary: string;
 } {
   const identity = describeLimitAccount(account);
-  const primary =
-    (identity.accountKind === "email" ? maskedAccountText(identity.account) : identity.account) ??
-    instanceLabel(account);
+  const primary = maskedAccountText(identity.account) ?? instanceLabel(account);
   // A kept read from an unreachable machine must not pass for a live one.
   const machine =
     identity.machine && account.offline ? `${identity.machine} · offline` : identity.machine;

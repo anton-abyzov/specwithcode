@@ -1,4 +1,4 @@
-import { maskEmail } from "@specweave-studio/shared/maskEmail";
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import { renderRich } from "../../i18n/rich";
 import { useTx } from "../../i18n";
 import { useAtomValue } from "@effect/atom-react";
@@ -253,7 +253,8 @@ export function MachineReadinessChecklist({
         ) : (
           enabled.map((provider) => {
             const signedIn = provider.auth.status === "authenticated";
-            const account = maskEmail(provider.auth.email) ?? provider.auth.label ?? null;
+            const account =
+              maskedAccountText(provider.auth.email) ?? maskedAccountText(provider.auth.label);
             return (
               <Row
                 key={provider.instanceId}
