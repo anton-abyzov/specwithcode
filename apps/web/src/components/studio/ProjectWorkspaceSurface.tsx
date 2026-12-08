@@ -105,6 +105,7 @@ import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { projectEnvironment } from "../../state/projects";
 import { projectWorkspace } from "../../studio/projectWorkspace";
+import { visibleProjectArtifactCount } from "../../studio/projectArtifacts";
 import {
   type SelectProjectThread,
   useProjectPaneSelection,
@@ -378,13 +379,8 @@ export function ProjectWorkspaceSurface({
   // Every host's threads are read only while one is open in the panel, which may
   // be a subagent or fork of another project's thread; otherwise an update to
   // another project's thread renders nothing here.
-  const { executionScopes, archived, shells, workers, linkTargets } = useProjectThreadInventory(
-    project,
-    iconCheckouts,
-    mainCoordinatorId,
-    true,
-    loadedProjects,
-  );
+  const { executionScopes, archived, shells, projectShells, workers, linkTargets } =
+    useProjectThreadInventory(project, iconCheckouts, mainCoordinatorId, true, loadedProjects);
   // "Open coordinator on X" only where X kept a conversation of its own.
   const checkouts = useMemo(
     () =>
@@ -1724,11 +1720,17 @@ export function ProjectWorkspaceSurface({
     projectId: project.id,
     workspaceRoot: project.workspaceRoot,
     enabled: connected,
-    threads: shells,
+    // Only this project's threads: `shells` holds every host's, for placing an open thread.
+    threads: projectShells,
     designs: designs.designs,
   });
   // Files, boards and the library live in a folder: the machine's library folder, else the project's.
   const artifactRoot = projectArtifacts.library?.workspaceRoot ?? project.workspaceRoot;
+  // The badges count what the Artifacts tab and the shelf list: nothing until there is a folder.
+  const artifactCount = visibleProjectArtifactCount(
+    artifactRoot,
+    projectArtifacts.artifacts.length,
+  );
   // `?new=whiteboard` and `?open=<path>` from the whiteboard picker make or open a board here.
   // A project with no folder has nowhere to keep a board, so its link waits for one.
   const newWhiteboard =
@@ -1803,8 +1805,8 @@ export function ProjectWorkspaceSurface({
         tone: "waiting",
       },
       artifacts: {
-        value: projectArtifacts.artifacts.length,
-        label: projectArtifacts.artifacts.length === 1 ? "artifact" : "artifacts",
+        value: artifactCount,
+        label: artifactCount === 1 ? "artifact" : "artifacts",
       },
       prs: { value: openPullRequests, label: "open" },
     },
@@ -1937,7 +1939,7 @@ export function ProjectWorkspaceSurface({
               </div>
               <div className="project-header-actions sws-top-actions">
                 <ProjectArtifactsButton
-                  count={projectArtifacts.artifacts.length}
+                  count={artifactCount}
                   pressed={paneOpen && !selectedThread && paneTab === "artifacts"}
                   onClick={() => showPaneTab("artifacts")}
                 />
@@ -2499,7 +2501,8 @@ export function ProjectWorkspaceSurface({
                   />
                 )
               ) : paneTab === "artifacts" ? (
-                project.workspaceRoot === null ? (
+                // A project with no folder lists what its app folder holds, as the shelf does.
+                artifactRoot === null ? (
                   <FolderlessPane
                     tab="artifacts"
                     bar={paneBar}
@@ -2512,7 +2515,7 @@ export function ProjectWorkspaceSurface({
                   <ArtifactsPane
                     environmentId={project.environmentId}
                     projectId={project.id}
-                    workspaceRoot={project.workspaceRoot}
+                    workspaceRoot={artifactRoot}
                     artifacts={projectArtifacts}
                     bar={paneBar}
                     designProject={designProject}
@@ -2537,7 +2540,7 @@ export function ProjectWorkspaceSurface({
                     workspaceRoot={project.workspaceRoot}
                     canChange={canOperate && connected}
                     bar={paneBar}
-                    artifactCount={projectArtifacts.artifacts.length}
+                    artifactCount={artifactCount}
                     onShowArtifacts={() => {
                       setPaneTab("artifacts");
                       // The row that was focused goes with the Library; focus the tab's search.
