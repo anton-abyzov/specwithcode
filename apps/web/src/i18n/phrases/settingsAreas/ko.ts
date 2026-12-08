@@ -34,15 +34,10 @@ export const settingsAreasKo: PhraseCatalog = {
   Tracks: "트랙",
   "Sign in needed": "로그인 필요",
   "Sign-in not checked yet": "로그인 아직 확인 안 됨",
-  "At its limit": "한도 도달",
   "Not ready": "준비되지 않음",
   "Not on this machine": "이 기기에 없음",
   "{percent}% used": "{percent}% 사용",
-  "on {source}": "{source}에서",
   "Open full usage": "전체 사용량 열기",
-  "Six areas": "여섯 영역",
-  "{percy}, {machines}, {models}, {agents}, {projects} and {app} each list their pages beside them, and each page says This project, This machine or This device.":
-    "{percy}, {machines}, {models}, {agents}, {projects}, {app}은 옆에 페이지를 나열하며, 각 페이지에 이 프로젝트, 이 기기 또는 이 장치라고 표시됩니다.",
   "{name} is now number {position}": "{name}이(가) 이제 {position}번입니다",
   "Move to top": "맨 위로 이동",
   "Move {name}": "{name} 이동",
@@ -55,4 +50,24 @@ export const settingsAreasKo: PhraseCatalog = {
     "기본 순서입니다. 드래그하거나 ⌥↑, ⌥↓로 바꿀 수 있습니다.",
   "This source never runs first by itself here: it is billed per use, its billing is unknown, or this track does not run on it.":
     "이 소스는 여기서 자동으로 먼저 실행되지 않습니다. 사용량 과금이거나, 과금 방식을 알 수 없거나, 이 트랙에서 사용하지 않는 소스입니다.",
+  AI: "AI",
+  Instructions: "지침",
+  Defaults: "기본값",
+  "Manage providers": "제공자 관리",
+  "Built-in choice": "기본 선택",
+  "{model} on {source}": "{source}의 {model}",
+  "{title} is the same on every machine": "이제 모든 기기에서 {title}이(가) 같습니다",
+  "Your machines use different models here.": "기기마다 여기서 다른 모델을 씁니다.",
+  "(other settings)": "(다른 설정)",
+  "Use this on all machines": "모든 기기에서 사용",
+  "Not connected, so not updated: {machines}.": "연결되지 않아 업데이트되지 않음: {machines}.",
+  "Shows {machine} alone, so a change stays there.":
+    "{machine}만 보여 주므로 변경이 그 기기에만 남습니다.",
+  "{count} more off or not installed.": "{count}개가 더 꺼져 있거나 설치되지 않았습니다.",
+  "Settings, with AI on its own": "설정, AI는 따로",
+  "{percy}, {machines}, {projects} and {app} list their pages beside them, AI holds {models}, {providers}, {instructions}, integrations, skills and mods, and each page says This project, This machine or This device.":
+    "{percy}, {machines}, {projects}, {app}은 옆에 페이지를 나열하고, AI에는 {models}, {providers}, {instructions}, 연동, 스킬, 모드가 있으며, 각 페이지에는 이 프로젝트, 이 기기 또는 이 장치가 표시됩니다.",
+  "{title} is the same on every connected machine":
+    "이제 연결된 모든 기기에서 {title}이(가) 같습니다",
+  "Not available on {machines}": "{machines}에서는 사용할 수 없음",
 };

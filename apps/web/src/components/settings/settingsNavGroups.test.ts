@@ -19,32 +19,35 @@ const anyone = { isConnectAdmin: false, overviewVisible: false };
 const owner = { isConnectAdmin: true, overviewVisible: true };
 
 describe("settings areas", () => {
-  it("are Persi, Machines, Models, Agents, Projects and App, in that order", () => {
+  it("are Persi, Machines, the AI group, Projects and App, in that order (1709)", () => {
     expect(SETTINGS_NAV_GROUPS.map((area) => area.label)).toEqual([
       "Persi",
       "Machines",
       "Models",
-      "Agents",
+      "Providers",
+      "Instructions",
+      "Integrations",
+      "Skills",
+      "Mods",
       "Projects",
       "App",
     ]);
+    expect(
+      SETTINGS_NAV_GROUPS.filter((area) => area.heading === "AI").map((area) => area.label),
+    ).toEqual(["Models", "Providers", "Instructions", "Integrations", "Skills", "Mods"]);
   });
 
-  it("give Models the overview, tracks, providers and usage, and leave Agents its tools (1709)", () => {
+  it("give Models its tracks, defaults and usage, and each other AI entry one page (1709)", () => {
     const paths = (label: string) =>
       SETTINGS_NAV_GROUPS.find((area) => area.label === label)?.paths;
     expect(paths("Models")).toEqual([
-      "/settings/model-overview",
       "/settings/models",
-      "/settings/providers",
+      "/settings/model-defaults",
       "/settings/model-usage",
     ]);
-    expect(paths("Agents")).toEqual([
-      "/settings/agents",
-      "/settings/integrations",
-      "/settings/skills",
-      "/settings/mods",
-    ]);
+    expect(paths("Providers")).toEqual(["/settings/providers"]);
+    expect(paths("Instructions")).toEqual(["/settings/agents"]);
+    expect(paths("Skills")).toEqual(["/settings/skills"]);
   });
 
   it("place every page in exactly one area", () => {
@@ -62,12 +65,13 @@ describe("settings areas", () => {
     expect(settingsAreaForPath("/settings/google")?.label).toBe("Persi");
     expect(settingsAreaForPath("/settings/updates")?.label).toBe("Machines");
     expect(settingsAreaForPath("/settings/threads")?.label).toBe("Projects");
-    expect(settingsAreaForPath("/settings/skills")?.label).toBe("Agents");
+    expect(settingsAreaForPath("/settings/skills")?.label).toBe("Skills");
     expect(settingsAreaForPath("/settings/general")?.label).toBe("App");
   });
 
   it("keep sub-pages and pages without a tab in their area", () => {
-    expect(settingsAreaForPath("/settings/integrations/mcp")?.label).toBe("Agents");
+    expect(settingsAreaForPath("/settings/integrations/mcp")?.label).toBe("Integrations");
+    expect(settingsAreaForPath("/settings/providers/claude")?.label).toBe("Providers");
     expect(settingsTabForPath("/settings/integrations/mcp")).toBe("/settings/integrations");
     expect(settingsTabForPath("/settings/providers/claude")).toBe("/settings/providers");
     expect(settingsTabForPath("/settings/connections")).toBe("/settings/machines");
@@ -102,6 +106,6 @@ describe("settings search by area name (1709)", () => {
       .filter((result) => result.kind === "section" && result.matched)
       .map((result) => result.section);
     expect(found).toContain("/settings/models");
-    expect(found).toContain("/settings/model-overview");
+    expect(found).toContain("/settings/model-defaults");
   });
 });

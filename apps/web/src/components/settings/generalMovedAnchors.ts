@@ -42,7 +42,7 @@ const MOVED_SECTIONS: Readonly<Record<string, SettingsPath>> = {
   "team-rules": "/settings/threads",
   "projects-and-threads": "/settings/threads",
   "personal-assistant": "/settings/percy",
-  "text-generation": "/settings/agents",
+  "text-generation": "/settings/model-defaults",
   "diagnostics-section": "/settings/updates",
 };
 

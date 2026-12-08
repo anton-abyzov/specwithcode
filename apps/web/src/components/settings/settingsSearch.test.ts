@@ -443,7 +443,7 @@ describe("searchSettings", () => {
   });
 
   it.each([
-    ["default model", "default-model", "/settings/agents"],
+    ["default model", "default-model", "/settings/model-defaults"],
     ["new threads", "new-threads", "/settings/threads"],
     ["agent browser access", "agent-browser-access", "/settings/integrations"],
     ["automatically pull", "automatic-pull", "/settings/source-control"],

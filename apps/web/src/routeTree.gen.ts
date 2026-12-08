@@ -38,6 +38,7 @@ import { Route as SettingsModsRouteImport } from './routes/settings.mods'
 import { Route as SettingsModelsRouteImport } from './routes/settings.models'
 import { Route as SettingsModelUsageRouteImport } from './routes/settings.model-usage'
 import { Route as SettingsModelOverviewRouteImport } from './routes/settings.model-overview'
+import { Route as SettingsModelDefaultsRouteImport } from './routes/settings.model-defaults'
 import { Route as SettingsMessagingRouteImport } from './routes/settings.messaging'
 import { Route as SettingsMachinesRouteImport } from './routes/settings.machines'
 import { Route as SettingsKeybindingsRouteImport } from './routes/settings.keybindings'
@@ -209,6 +210,11 @@ const SettingsModelUsageRoute = SettingsModelUsageRouteImport.update({
 const SettingsModelOverviewRoute = SettingsModelOverviewRouteImport.update({
   id: '/model-overview',
   path: '/model-overview',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsModelDefaultsRoute = SettingsModelDefaultsRouteImport.update({
+  id: '/model-defaults',
+  path: '/model-defaults',
   getParentRoute: () => SettingsRoute,
 } as any)
 const SettingsMessagingRoute = SettingsMessagingRouteImport.update({
@@ -383,6 +389,7 @@ export interface FileRoutesByFullPath {
   '/settings/keybindings': typeof SettingsKeybindingsRoute
   '/settings/machines': typeof SettingsMachinesRoute
   '/settings/messaging': typeof SettingsMessagingRoute
+  '/settings/model-defaults': typeof SettingsModelDefaultsRoute
   '/settings/model-overview': typeof SettingsModelOverviewRoute
   '/settings/model-usage': typeof SettingsModelUsageRoute
   '/settings/models': typeof SettingsModelsRoute
@@ -438,6 +445,7 @@ export interface FileRoutesByTo {
   '/settings/keybindings': typeof SettingsKeybindingsRoute
   '/settings/machines': typeof SettingsMachinesRoute
   '/settings/messaging': typeof SettingsMessagingRoute
+  '/settings/model-defaults': typeof SettingsModelDefaultsRoute
   '/settings/model-overview': typeof SettingsModelOverviewRoute
   '/settings/model-usage': typeof SettingsModelUsageRoute
   '/settings/models': typeof SettingsModelsRoute
@@ -497,6 +505,7 @@ export interface FileRoutesById {
   '/settings/keybindings': typeof SettingsKeybindingsRoute
   '/settings/machines': typeof SettingsMachinesRoute
   '/settings/messaging': typeof SettingsMessagingRoute
+  '/settings/model-defaults': typeof SettingsModelDefaultsRoute
   '/settings/model-overview': typeof SettingsModelOverviewRoute
   '/settings/model-usage': typeof SettingsModelUsageRoute
   '/settings/models': typeof SettingsModelsRoute
@@ -557,6 +566,7 @@ export interface FileRouteTypes {
     | '/settings/keybindings'
     | '/settings/machines'
     | '/settings/messaging'
+    | '/settings/model-defaults'
     | '/settings/model-overview'
     | '/settings/model-usage'
     | '/settings/models'
@@ -612,6 +622,7 @@ export interface FileRouteTypes {
     | '/settings/keybindings'
     | '/settings/machines'
     | '/settings/messaging'
+    | '/settings/model-defaults'
     | '/settings/model-overview'
     | '/settings/model-usage'
     | '/settings/models'
@@ -670,6 +681,7 @@ export interface FileRouteTypes {
     | '/settings/keybindings'
     | '/settings/machines'
     | '/settings/messaging'
+    | '/settings/model-defaults'
     | '/settings/model-overview'
     | '/settings/model-usage'
     | '/settings/models'
@@ -918,6 +930,13 @@ declare module '@tanstack/react-router' {
       path: '/model-overview'
       fullPath: '/settings/model-overview'
       preLoaderRoute: typeof SettingsModelOverviewRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/model-defaults': {
+      id: '/settings/model-defaults'
+      path: '/model-defaults'
+      fullPath: '/settings/model-defaults'
+      preLoaderRoute: typeof SettingsModelDefaultsRouteImport
       parentRoute: typeof SettingsRoute
     }
     '/settings/messaging': {
@@ -1175,6 +1194,7 @@ interface SettingsRouteChildren {
   SettingsKeybindingsRoute: typeof SettingsKeybindingsRoute
   SettingsMachinesRoute: typeof SettingsMachinesRoute
   SettingsMessagingRoute: typeof SettingsMessagingRoute
+  SettingsModelDefaultsRoute: typeof SettingsModelDefaultsRoute
   SettingsModelOverviewRoute: typeof SettingsModelOverviewRoute
   SettingsModelUsageRoute: typeof SettingsModelUsageRoute
   SettingsModelsRoute: typeof SettingsModelsRoute
@@ -1209,6 +1229,7 @@ const SettingsRouteChildren: SettingsRouteChildren = {
   SettingsKeybindingsRoute: SettingsKeybindingsRoute,
   SettingsMachinesRoute: SettingsMachinesRoute,
   SettingsMessagingRoute: SettingsMessagingRoute,
+  SettingsModelDefaultsRoute: SettingsModelDefaultsRoute,
   SettingsModelOverviewRoute: SettingsModelOverviewRoute,
   SettingsModelUsageRoute: SettingsModelUsageRoute,
   SettingsModelsRoute: SettingsModelsRoute,

@@ -17,6 +17,7 @@ import { searchableSetting } from "./settingsSearch";
 import { TaskRoutingSettings } from "./TaskRoutingSettings";
 import { useScopedSettings } from "./useScopedSettings";
 import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
+import { ModelProviderStrip } from "./ModelProviderStrip";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { useNamedEnvironments } from "./useNamedEnvironments";
 import type { EnvironmentPresentation } from "../../state/environments";
@@ -51,6 +52,7 @@ export function ModelSettingsPanel(props: { readonly environment: EnvironmentPre
         reach={{ kind: "machine", name: environmentLabel }}
         variant="plain"
       >
+        <ModelProviderStrip environment={environment} />
         <SharedModelSetupCard environmentId={environmentId} />
         {canWriteSettings ? (
           <ReplaceModelControls

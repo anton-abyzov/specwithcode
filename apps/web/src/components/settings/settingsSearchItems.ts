@@ -153,7 +153,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "default-model",
     title: "Default model",
-    to: "/settings/agents",
+    to: "/settings/model-defaults",
     scope: "project-defaults",
     searchTerms: ["new thread project provider reasoning effort"],
   },
@@ -590,7 +590,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "text-generation-model",
     title: "Text generation model",
-    to: "/settings/agents",
+    to: "/settings/model-defaults",
     scope: "project-defaults",
     searchTerms: ["generated thread titles source control content default provider"],
   },

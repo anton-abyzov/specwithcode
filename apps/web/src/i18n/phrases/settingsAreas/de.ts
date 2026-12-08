@@ -34,15 +34,10 @@ export const settingsAreasDe: PhraseCatalog = {
   Tracks: "Spuren",
   "Sign in needed": "Anmeldung nötig",
   "Sign-in not checked yet": "Anmeldung noch nicht geprüft",
-  "At its limit": "Am Limit",
   "Not ready": "Nicht bereit",
   "Not on this machine": "Nicht auf diesem Rechner",
   "{percent}% used": "{percent}% genutzt",
-  "on {source}": "auf {source}",
   "Open full usage": "Gesamte Nutzung öffnen",
-  "Six areas": "Sechs Bereiche",
-  "{percy}, {machines}, {models}, {agents}, {projects} and {app} each list their pages beside them, and each page says This project, This machine or This device.":
-    "{percy}, {machines}, {models}, {agents}, {projects} und {app} listen ihre Seiten daneben auf, und jede Seite sagt Dieses Projekt, Dieser Rechner oder Dieses Gerät.",
   "{name} is now number {position}": "{name} ist jetzt Nummer {position}",
   "Move to top": "Nach ganz oben",
   "Move {name}": "{name} verschieben",
@@ -55,4 +50,25 @@ export const settingsAreasDe: PhraseCatalog = {
     "Vorgegebene Reihenfolge. Ziehen oder ⌥↑ und ⌥↓ verwenden, um sie anzupassen.",
   "This source never runs first by itself here: it is billed per use, its billing is unknown, or this track does not run on it.":
     "Diese Quelle läuft hier nie von selbst zuerst: Sie wird pro Nutzung abgerechnet, ihre Abrechnung ist unbekannt, oder diese Spur nutzt sie nicht.",
+  AI: "KI",
+  Instructions: "Anweisungen",
+  Defaults: "Standards",
+  "Manage providers": "Anbieter verwalten",
+  "Built-in choice": "Vorgegebene Wahl",
+  "{model} on {source}": "{model} über {source}",
+  "{title} is the same on every machine": "{title} ist jetzt auf jedem Rechner gleich",
+  "Your machines use different models here.": "Deine Rechner nutzen hier unterschiedliche Modelle.",
+  "(other settings)": "(andere Einstellungen)",
+  "Use this on all machines": "Auf allen Rechnern verwenden",
+  "Not connected, so not updated: {machines}.":
+    "Nicht verbunden, daher nicht aktualisiert: {machines}.",
+  "Shows {machine} alone, so a change stays there.":
+    "Zeigt nur {machine}, damit eine Änderung dort bleibt.",
+  "{count} more off or not installed.": "{count} weitere aus oder nicht installiert.",
+  "Settings, with AI on its own": "Einstellungen, mit KI für sich",
+  "{percy}, {machines}, {projects} and {app} list their pages beside them, AI holds {models}, {providers}, {instructions}, integrations, skills and mods, and each page says This project, This machine or This device.":
+    "{percy}, {machines}, {projects} und {app} listen ihre Seiten daneben auf, KI enthält {models}, {providers}, {instructions}, Integrationen, Skills und Mods, und jede Seite sagt Dieses Projekt, Dieser Rechner oder Dieses Gerät.",
+  "{title} is the same on every connected machine":
+    "{title} ist jetzt auf jedem verbundenen Rechner gleich",
+  "Not available on {machines}": "Nicht verfügbar auf {machines}",
 };
