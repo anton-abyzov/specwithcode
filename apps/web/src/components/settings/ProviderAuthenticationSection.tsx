@@ -305,12 +305,13 @@ export function ProviderAuthenticationSection({
   // The check is over once its flow settles or waits for the person.
   // A flow that disappears (restart, reconnect, sign-out) ends it too.
   useEffect(() => {
-    if (accountCheck?.flowId == null) return;
-    if (auth?.flowId !== accountCheck.flowId) {
+    if (accountCheck !== null && signedIn) setAccountCheck(null);
+    else if (accountCheck?.flowId == null) return;
+    else if (auth?.flowId !== accountCheck.flowId) {
       if (accountCheck.seen) setAccountCheck(null);
     } else if (auth.phase !== "starting" && auth.phase !== "verifying") setAccountCheck(null);
     else if (!accountCheck.seen) setAccountCheck({ ...accountCheck, seen: true });
-  }, [accountCheck, auth?.flowId, auth?.phase]);
+  }, [accountCheck, auth?.flowId, auth?.phase, signedIn]);
 
   // A sign-in that ended in any way may still have been saved, so read the status again.
   useEffect(() => {
