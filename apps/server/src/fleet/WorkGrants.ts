@@ -316,7 +316,7 @@ export const withOwnIdentity = (
     record.projects.kind !== "all" ||
     record.accounts.kind !== "all" ||
     record.revokedAt !== null ||
-    (record.endsAt !== undefined && record.endsAt !== null) ||
+    record.endsAt !== undefined && record.endsAt !== null ||
     record.interruptAt !== null ||
     record.interruptedAt !== null)
     ? {

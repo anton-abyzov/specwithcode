@@ -11,7 +11,11 @@ import { git, write } from "./folderFixture.testkit.ts";
 import * as Manifest from "./manifest.ts";
 import { PORTABLE_GIT_NOTICE } from "./portableGit.ts";
 import { SourceTransfers } from "./sourceService.ts";
-import { TRACKED_SECRET_HINT, TRACKED_SECRET_SOURCE, type SourceSummary } from "./sourceSummary.ts";
+import {
+  TRACKED_SECRET_HINT,
+  TRACKED_SECRET_SOURCE,
+  type SourceSummary,
+} from "./sourceSummary.ts";
 import { liveMovingCopies } from "./sourceTestServer.testkit.ts";
 
 vi.mock("./manifest.ts", async (importOriginal) => {
@@ -165,6 +169,7 @@ describe("measuring a folder", () => {
     expect(gitHints(loaded.record)).toEqual(expected);
     await sources.close();
   });
+
 
   it.each(["cancel", "release"] as const)(
     "shows progress while measuring and stops promptly on %s",
