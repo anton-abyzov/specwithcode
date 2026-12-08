@@ -26,16 +26,20 @@ export interface KeychainToken {
 const run = (args: ReadonlyArray<string>, input?: string) =>
   Effect.callback<{ readonly code: number; readonly stdout: string }>((resume) => {
     const child = NodeChildProcess.spawn(SECURITY, [...args], {
-      stdio: ["pipe", "pipe", "ignore"],
+      stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
     });
     let stdout = "";
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
       stdout += chunk;
     });
     child.on("error", () => resume(Effect.succeed({ code: -1, stdout: "" })));
     child.on("close", (code) => resume(Effect.succeed({ code: code ?? -1, stdout })));
-    child.stdin.end(input ?? "");
+    if (input !== undefined && child.stdin) {
+      // A locked or unavailable keychain can exit before accepting the command.
+      child.stdin.on("error", () => resume(Effect.succeed({ code: -1, stdout: "" })));
+      child.stdin.end(input);
+    }
   }).pipe(
     Effect.timeout("10 seconds"),
     Effect.orElseSucceed(() => ({ code: -1, stdout: "" })),
