@@ -64,6 +64,18 @@ export const ServerProviderAuthStatus = Schema.Literals([
 ]);
 export type ServerProviderAuthStatus = typeof ServerProviderAuthStatus.Type;
 
+export const ServerProviderSignOut = Schema.Literals(["app", "external", "unsupported"]);
+export type ServerProviderSignOut = typeof ServerProviderSignOut.Type;
+
+/** Where each Vertex AI value comes from: the instance's own settings or the machine. */
+export const ServerProviderVertexTarget = Schema.Struct({
+  project: Schema.optional(TrimmedNonEmptyString),
+  projectSource: Schema.optional(Schema.Literals(["instance", "machine"])),
+  location: Schema.optional(TrimmedNonEmptyString),
+  locationSource: Schema.optional(Schema.Literals(["instance", "machine"])),
+});
+export type ServerProviderVertexTarget = typeof ServerProviderVertexTarget.Type;
+
 export const ServerProviderAuth = Schema.Struct({
   status: ServerProviderAuthStatus,
   type: Schema.optional(TrimmedNonEmptyString),
@@ -83,6 +95,21 @@ export const ServerProviderAuth = Schema.Struct({
    * and no custom endpoint, or its CLI is signed in to the Claude Console.
    */
   apiKeyBilling: Schema.optional(Schema.Boolean),
+  /** Vertex AI project and location this instance sends requests to; older clients ignore it. */
+  vertexTarget: Schema.optional(ServerProviderVertexTarget),
+  /** The quota project of the machine's shared application-default credentials, never a token. */
+  quotaProject: Schema.optional(TrimmedNonEmptyString),
+  /** A suspended Google Cloud project number as the provider reported it, masked. */
+  suspendedProject: Schema.optional(TrimmedNonEmptyString),
+  /** The server starts a fresh credential choice for `fresh` sign-ins; older servers omit it. */
+  freshSignIn: Schema.optional(Schema.Boolean),
+  /**
+   * Who can sign this instance out: the app ("app"), only a tool outside it
+   * ("external"), or nobody ("unsupported"). Older servers omit it.
+   */
+  signOut: ForwardCompatibleOptional(ServerProviderSignOut),
+  /** Said before a sign-out or fresh sign-in that also affects other tools on the machine. */
+  sharedCredentialWarning: Schema.optional(TrimmedNonEmptyString),
 });
 export type ServerProviderAuth = typeof ServerProviderAuth.Type;
 
