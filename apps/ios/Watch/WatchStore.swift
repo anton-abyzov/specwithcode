@@ -517,10 +517,19 @@ final class WatchStore {
 
   private func run(_ effect: SessionState.Effect?) {
     switch effect {
-    case let .speak(text, _):
+    case let .speak(text, replyId):
       let spoken = SpokenText.forListening(text, answering: session?.state.said)
       // Nothing to read aloud (a reply that is all code): the turn is over.
-      if spoken.isEmpty { speechFinished() } else { speaker.speak(spoken, rate: settings.rate) }
+      if spoken.isEmpty { speechFinished(); return }
+      if let system = speaker as? SystemSpeaker, let session, session.state.said != nil, link.isReachable {
+        let request = WatchReplyAudioRequest(target: session.target, replyId: replyId, question: session.state.said)
+        system.speakReply(spoken, request: request) { [weak self, weak session] in
+          guard let self, let session, self.session === session, self.settings.speaksReplies else { return nil }
+          return self.settings.rate
+        }
+      } else {
+        speaker.speak(spoken, rate: settings.rate)
+      }
     case .stopSpeaking: speaker.stop()
     case nil: break
     }

@@ -362,3 +362,21 @@ public enum WatchText {
     return out + rest
   }
 }
+
+/// A WatchConnectivity request for one bounded piece of an in-memory MP3.
+public struct WatchReplyAudioRequest: Codable, Sendable {
+  public static let chunkBytes = 48 * 1024
+  public let transfer: UUID
+  public let target: WatchTarget
+  public let replyId: String
+  public let question: String?
+  public var offset: Int
+
+  public init(target: WatchTarget, replyId: String, question: String?) {
+    self.transfer = UUID()
+    self.target = target
+    self.replyId = replyId
+    self.question = question
+    self.offset = 0
+  }
+}

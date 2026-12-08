@@ -147,6 +147,39 @@ import SWCWatchCore
     #expect(pushed.last?.reply == chat?.reply)
   }
 
+  @Test func replyAudioRequiresTheCurrentUnlockedReplyAndFitsInMessages() async throws {
+    let (_, bridge, _) = await make()
+    let target = bridge.snapshot().coordinators[0].target
+    let before = await bridge.handle(.open(target)).conversation?.replyId
+    _ = await bridge.handle(.say(text: "What's running?", to: target, spoken: true))
+    await wait { bridge.conversation().map { !$0.isRunning && $0.replyId != before } ?? false }
+    let chat = try #require(bridge.conversation())
+    let id = try #require(chat.replyId)
+    let reply = try #require(chat.reply)
+    let mp3 = Data(repeating: 17, count: WatchReplyAudioRequest.chunkBytes + 75)
+    var calls = 0
+    bridge.synthesizeReply = { machine, text in
+      calls += 1
+      #expect(machine == target.environmentId)
+      #expect(text == SpokenText.forListening(reply))
+      return mp3
+    }
+    var request = WatchReplyAudioRequest(target: target, replyId: id, question: nil)
+    #expect(await bridge.replyAudio(request, unlocked: { false }).isEmpty)
+    #expect(await bridge.replyAudio(.init(target: target, replyId: "stale", question: nil), unlocked: { true }).isEmpty)
+    #expect(calls == 0)
+    let first = await bridge.replyAudio(request, unlocked: { true })
+    #expect(first.first == 0)
+    #expect(first.count == WatchReplyAudioRequest.chunkBytes + 1)
+    request.offset = WatchReplyAudioRequest.chunkBytes
+    #expect(await bridge.replyAudio(request, unlocked: { false }).isEmpty)
+    let last = await bridge.replyAudio(request, unlocked: { true })
+    #expect(last.first == 1)
+    #expect(first.dropFirst() + last.dropFirst() == mp3)
+    #expect(calls == 1)
+    #expect(await bridge.replyAudio(request, unlocked: { true }).isEmpty)
+  }
+
   @Test func emptyWordsAreRefused() async {
     let (_, bridge, _) = await make()
     let percy = bridge.snapshot().coordinators[0].target

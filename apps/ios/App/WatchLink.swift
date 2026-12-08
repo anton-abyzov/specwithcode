@@ -40,6 +40,11 @@ final class WatchLink: NSObject {
       guard let model, let seat = model.aide, let engine = model.engine as? LiveEngine else { return }
       await VoiceSettings.shared.refresh(from: RpcVoiceStatusSource(rpc: engine.voiceRpc(seat.ref.environmentId)))
     }
+    bridge.synthesizeReply = { [weak model] environment, words in
+      guard let engine = model?.engine as? LiveEngine, !VoiceTalk.shared.isLocked() else { return nil }
+      return try await ComputerVoiceSpeaker.audio(for: words, rpc: engine.voiceRpc(environment),
+                                                   unlocked: { !VoiceTalk.shared.isLocked() })
+    }
     self.live = WatchLiveBridge(model: model)
     let talk = VoiceTalk.shared
     let locked = LockedWatchPersi(
@@ -68,6 +73,12 @@ final class WatchLink: NSObject {
 
   private func answer(_ data: Data) async -> Data {
     guard let bridge else { return WatchCoding.encode(WatchReply.refused("Open SpecWithCode on your iPhone.")) }
+    if data.starts(with: Data("bplist".utf8)),
+       let packet = try? PropertyListDecoder().decode(WatchReplyAudioRequest.self, from: data) {
+      guard !VoiceTalk.shared.isLocked() else { return Data() }
+      keepEngineUpInBackground()
+      return await bridge.replyAudio(packet, unlocked: { !VoiceTalk.shared.isLocked() })
+    }
     if let live, data.starts(with: Data("bplist".utf8)), let packet = try? PropertyListDecoder().decode(WatchLivePacket.self, from: data) {
       keepEngineUpInBackground()
       return (try? PropertyListEncoder().encode(await live.handle(packet))) ?? Data()

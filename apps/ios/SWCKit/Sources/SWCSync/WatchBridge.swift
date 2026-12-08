@@ -10,6 +10,39 @@ import SWCWatchCore
 @MainActor
 public final class WatchBridge {
   private let model: AppModel
+  /// The phone supplies its unlocked route to the computer that owns this chat.
+  public var synthesizeReply: ((String, String) async throws -> Data?)?
+  private var transfer: (id: UUID, audio: Data, expires: ContinuousClock.Instant)?
+  private var transferExpiry: Task<Void, Never>?
+
+  /// A zero-length answer declines. Otherwise byte zero marks the final chunk.
+  public func replyAudio(_ request: WatchReplyAudioRequest, unlocked: () -> Bool) async -> Data {
+    guard unlocked(), let chat = conversation(), chat.target == request.target,
+          chat.replyId == request.replyId, let text = chat.reply, !chat.isRunning else { return Data() }
+    if request.offset == 0 {
+      let expires = ContinuousClock.now + .seconds(6)
+      let words = SpokenText.forListening(text, answering: request.question)
+      guard !words.isEmpty, let data = try? await synthesizeReply?(chat.target.environmentId, words),
+            !data.isEmpty, ContinuousClock.now < expires, unlocked(),
+            conversation()?.target == chat.target, conversation()?.replyId == chat.replyId else { return Data() }
+      transfer = (request.transfer, data, expires)
+      transferExpiry?.cancel()
+      transferExpiry = Task { [weak self] in
+        try? await Task.sleep(until: expires, clock: .continuous)
+        guard !Task.isCancelled else { return }
+        self?.transfer = nil
+      }
+    }
+    guard let transfer, transfer.id == request.transfer, transfer.expires > ContinuousClock.now,
+          request.offset >= 0, request.offset < transfer.audio.count else { return Data() }
+    let end = min(request.offset + WatchReplyAudioRequest.chunkBytes, transfer.audio.count)
+    let final = end == transfer.audio.count
+    var response = Data([final ? 1 : 0])
+    response.append(transfer.audio[request.offset..<end])
+    if final { self.transfer = nil; transferExpiry?.cancel() }
+    return response
+  }
+
   private var session: ChatSession?
   private var lastSnapshot: WatchSnapshot?
   private var lastConversation: WatchConversation?
