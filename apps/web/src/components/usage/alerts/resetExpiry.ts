@@ -1,3 +1,4 @@
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import type {
   EnvironmentId,
   ServerProviderResetCredits,
@@ -75,7 +76,8 @@ export function resetExpiryAccounts(presentations: LimitPresentations, now: numb
         instanceId: provider.instanceId,
         credits: limits.resetCredits,
         checkedAt,
-        label: provider.auth.email ?? provider.displayName ?? host.entry.target.label,
+        label:
+          maskedAccountText(provider.auth.email) ?? provider.displayName ?? host.entry.target.label,
         weekly: fullResetWeekly(limits.windows, now),
       });
     }
@@ -175,15 +177,23 @@ export function resetExpiryNotices(
 
 /** The original 24-hour alert still handles hosts that only send the aggregate. */
 export function replacesBankedNotice(
-  alert: { kind: string; accountKey: string; periodEnd: number },
+  alert: {
+    kind: string;
+    accountKey: string;
+    periodEnd: number;
+    mergedKeys?: ReadonlyArray<{ readonly accountKey: string; readonly periodEnd: number }>;
+  },
   warnings: ReadonlyArray<{ key: string; expiring: ReadonlyArray<{ expiresAt: string }> }>,
 ) {
   return (
     alert.kind === "bankedReset" &&
-    warnings.some(
-      (warning) =>
-        warning.key === alert.accountKey &&
-        warning.expiring.some((credit) => Date.parse(credit.expiresAt) === alert.periodEnd),
+    // A folded line speaks for each of its readings, each with its own expiry.
+    [alert, ...(alert.mergedKeys ?? [])].some((reading) =>
+      warnings.some(
+        (warning) =>
+          warning.key === reading.accountKey &&
+          warning.expiring.some((credit) => Date.parse(credit.expiresAt) === reading.periodEnd),
+      ),
     )
   );
 }

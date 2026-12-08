@@ -1,4 +1,4 @@
-import { maskEmail } from "@specweave-studio/shared/maskEmail";
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import { describeLimitAccount, type LimitAccount } from "@specweave-studio/shared/usageLimits";
 
 import { getDriverOption } from "../settings/providerDriverMeta";
@@ -20,7 +20,7 @@ export function limitAccountLabel(account: LimitAccount): {
 } {
   const identity = describeLimitAccount(account);
   const primary =
-    (identity.accountKind === "email" ? maskEmail(identity.account) : identity.account) ??
+    (identity.accountKind === "email" ? maskedAccountText(identity.account) : identity.account) ??
     instanceLabel(account);
   // A kept read from an unreachable machine must not pass for a live one.
   const machine =

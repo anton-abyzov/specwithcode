@@ -4,7 +4,7 @@
  * own usage page. Where it was read and its fallback place are small marks with
  * the sentence in their tooltip. Nothing is printed for what is not known.
  */
-import { maskEmail } from "@specweave-studio/shared/maskEmail";
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import type { ProviderDriverKind } from "@specweave-studio/contracts";
 import {
   providerUsageLink,
@@ -13,6 +13,7 @@ import {
 import { ArrowUpRightIcon, MonitorIcon } from "lucide-react";
 import type { MouseEvent } from "react";
 
+import { isElectron } from "../../env";
 import { ensureLocalApi } from "../../localApi";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Tip } from "../studio/shell/Tip";
@@ -34,6 +35,8 @@ interface AccountHeaderProps {
   /** A role beside the name, such as `Coordinator`. */
   readonly tag?: string | null | undefined;
   readonly size?: "sm" | "md";
+  /** Whether the tooltip may show the full email: only on the owner's own desktop app (1713). */
+  readonly fullEmail?: boolean;
 }
 
 /**
@@ -61,6 +64,8 @@ export function AccountHeader(props: AccountHeaderProps) {
     ...(props.subscription === undefined ? {} : { subscription: props.subscription }),
   });
   const icon = props.size === "md" ? "size-4" : "size-3.5";
+  // Masked in the row; the full address only in the desktop app's tooltip.
+  const shown = maskedAccountText(props.email);
   return (
     <div className="sws-account-header" data-account-header="">
       <ProviderInstanceIcon
@@ -76,10 +81,10 @@ export function AccountHeader(props: AccountHeaderProps) {
         <span className="sws-account-name">{props.label}</span>
         {props.tag ? <span className="sws-account-plan sws-hl-tag">{props.tag}</span> : null}
         {props.plan ? <span className="sws-account-plan">{props.plan}</span> : null}
-        {props.email ? (
-          <Tip label={props.email} side="top">
+        {shown ? (
+          <Tip label={(props.fullEmail ?? isElectron) ? (props.email ?? shown) : shown} side="top">
             <span className="sws-account-email" tabIndex={0}>
-              {maskEmail(props.email) ?? props.email}
+              {shown}
             </span>
           </Tip>
         ) : null}

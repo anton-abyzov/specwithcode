@@ -1,13 +1,22 @@
 import { quotaAlerts, visibleQuotaAlerts } from "@specweave-studio/shared/quotaAlerts";
 import { act } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { create } from "react-test-renderer";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { QuotaAlertBanner, alertLabel, planLabel } from "./QuotaAlertBanner";
+import {
+  QuotaAlertBanner,
+  alertIdentity,
+  alertLabel,
+  identityTip,
+  planLabel,
+} from "./QuotaAlertBanner";
 import { quotaAlertNotified, recordQuotaAlertNotification } from "./quotaAlertNotifications";
 
 const HOUR = 3_600_000;
+// The banner keeps "9 h" on one line with a no-break space; the sentences below use a plain one.
+const renderToStaticMarkup = (node: Parameters<typeof renderMarkup>[0]) =>
+  renderMarkup(node).replaceAll("\u00a0", " ");
 const now = Date.parse("2026-11-14T20:00:00.000Z");
 
 const account = (key: string, resetsIn: number, leftPercent: number) => ({
@@ -109,6 +118,8 @@ describe("QuotaAlertBanner", () => {
     expect(planLabel("Grok Build", "Account")).toBe("Grok Build");
     expect(planLabel("Claude", "Max")).toBe("Claude Max");
     expect(planLabel("GitHub Copilot Enterprise", undefined)).toBe("GitHub Copilot Enterprise");
+    // 1713: the registry's Claude agent on a Claude plan names the plan once.
+    expect(planLabel("Claude Agent", "Claude Ultra")).toBe("Claude Ultra");
     expect(planLabel("Codex", "Pro subscription")).toBe("Codex Pro");
   });
 
@@ -258,11 +269,124 @@ describe("alertLabel (1571)", () => {
       iconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/github-copilot-cli.svg",
       limits: { windows: [] },
     } as unknown as Parameters<typeof alertLabel>[0];
-    expect(alertLabel(account, alert)).toBe("GitHub Copilot Enterprise");
+    // 1713: the instance's own name is the account's, not the plan's.
+    expect(alertLabel(account, alert)).toBe("GitHub Copilot");
+    expect(alertIdentity(account, { ...alert, machines: ["m4"] }).text).toBe("Enterprise");
     expect(alertLabel({ ...account!, displayName: "Work agent" } as typeof account, alert)).toBe(
       "GitHub Copilot",
     );
     expect(alertLabel(undefined, alert)).toBe("Registry agent");
     expect(alertLabel(undefined, { driver: "codex" } as typeof alert)).toBe("Codex");
+  });
+});
+
+describe("the banner names the account, masked (1713)", () => {
+  const now = Date.parse("2026-12-08T18:00:00Z");
+  const account = (email: string, plan: string, displayName: string | null = null) =>
+    ({
+      driver: "claudeAgent",
+      displayName,
+      email,
+      plan,
+      environments: [],
+      limits: { windows: [], planLabel: plan },
+    }) as unknown as Parameters<typeof alertLabel>[0];
+  const spent = (accountKey: string, machines: string[], inHours: number) =>
+    ({
+      key: `${accountKey}|spent:weekly`,
+      periodEnd: now + inHours * HOUR,
+      kind: "spent",
+      accountKey,
+      driver: "claudeAgent",
+      machines,
+      windowId: "weekly",
+      windowResetsAt: now + inHours * HOUR,
+      windowTitle: "Fable weekly",
+      leftPercent: 0,
+      scoped: true,
+    }) as Parameters<typeof alertLabel>[1];
+  const accounts = {
+    a: account("adalovelace@example.com", "Claude Ultra"),
+    b: account("jane.doe@work.example", "Claude Ultra", "Claude Work"),
+  };
+  const alerts = [spent("a", ["m4", "m5", "mini"], 9), spent("b", ["win"], 96)];
+  const render = (fullEmail: boolean) =>
+    renderToStaticMarkup(
+      <QuotaAlertBanner
+        alerts={alerts}
+        labelOf={(alert) => alertLabel(accounts[alert.accountKey as "a"], alert)}
+        identityOf={(alert) => alertIdentity(accounts[alert.accountKey as "a"], alert)}
+        fullEmail={fullEmail}
+        now={now}
+        onOpen={() => undefined}
+        onDismiss={() => undefined}
+      />,
+    );
+
+  it("tells two lines on one plan apart and lists the machines", () => {
+    const html = render(false).replace(/<[^>]+>/g, "");
+    expect(html).toContain("ad••••ce@example.com");
+    expect(html).toContain(" on m4, m5 and mini: Fable weekly limit used up, back in 9 h");
+    expect(html).toContain("Work · ja••••oe@work.example");
+    expect(html).toContain(" on win: Fable weekly limit used up, back in 4 days");
+    expect(html).not.toContain("one account, signed in");
+    expect(html).not.toContain("Claude Work Claude Ultra");
+  });
+
+  it("keeps the full address out of the page except the desktop app's tooltip", () => {
+    // The full address lives only in the tooltip, which opens on hover or focus.
+    expect(render(false)).not.toContain("adalovelace@example.com");
+    expect(render(true)).not.toContain("adalovelace@example.com");
+    expect(render(false)).toContain('data-quota-alert-account="email"');
+    const work = alertIdentity(accounts.b, alerts[1]!);
+    expect(identityTip(work, ["win"], true)).toBe("Work · jane.doe@work.example, signed in on win");
+    expect(identityTip(work, ["win"], false)).toBe(
+      "Work · ja••••oe@work.example, signed in on win",
+    );
+  });
+
+  it("does not repeat a name the plan already says, and falls back to the login", () => {
+    const enterprise = {
+      ...accounts.a,
+      displayName: "Claude Enterprise",
+      plan: "Claude Enterprise",
+      limits: { windows: [], planLabel: "Claude Enterprise" },
+    } as unknown as typeof accounts.a;
+    expect(alertIdentity(enterprise, alerts[0]!).text).toBe("ad••••ce@example.com");
+    const copilot = {
+      driver: "acpRegistry",
+      displayName: "GitHub Copilot",
+      iconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/github-copilot-cli.svg",
+      login: "octocat",
+      environments: [],
+      limits: { windows: [] },
+    } as unknown as typeof accounts.a;
+    expect(alertIdentity(copilot, { ...alerts[0]!, driver: "acpRegistry" }).text).toBe("octocat");
+  });
+
+  it("keeps a long name breakable, only the masked part held together", () => {
+    const long = {
+      ...accounts.b,
+      displayName: "Claude Client Production Account",
+    } as typeof accounts.b;
+    const html = renderToStaticMarkup(
+      <QuotaAlertBanner
+        alerts={[alerts[1]!]}
+        labelOf={(alert) => alertLabel(long, alert)}
+        identityOf={(alert) => alertIdentity(long, alert)}
+        now={now}
+        onOpen={() => undefined}
+        onDismiss={() => undefined}
+      />,
+    );
+    expect(html).toContain(
+      'Client Production Account · <span class="whitespace-nowrap">ja••••oe</span>',
+    );
+  });
+
+  it("names the account in the tooltip text the same way off the desktop app", () => {
+    const identity = alertIdentity(accounts.a, alerts[0]!);
+    expect(identityTip(identity, ["m4"], false)).toBe("ad••••ce@example.com, signed in on m4");
+    expect(identityTip(identity, ["m4"], true)).toBe("adalovelace@example.com, signed in on m4");
   });
 });

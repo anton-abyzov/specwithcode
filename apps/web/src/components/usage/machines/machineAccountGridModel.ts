@@ -9,7 +9,7 @@
  * @module usage/machines/machineAccountGridModel
  */
 import { PROVIDER_DISPLAY_NAMES, type ServerProvider } from "@specweave-studio/contracts";
-import { maskEmail } from "@specweave-studio/shared/maskEmail";
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import {
   usageAccountKey,
   usageAccountKeyDriver,
@@ -118,7 +118,7 @@ function entryOfProvider(provider: ServerProvider): GridEntry {
     column: columnOf(provider),
     driver,
     account: {
-      email: name === null ? null : (maskEmail(name) ?? name),
+      email: name === null ? null : maskedAccountText(name),
       plan: auth.label ?? null,
       signIn,
       instance: instanceName,
@@ -142,7 +142,7 @@ function entriesOfReport(report: ShareReport): GridEntry[] {
         }),
         driver,
         account: {
-          email: name === null ? null : (maskEmail(name) ?? name),
+          email: name === null ? null : maskedAccountText(name),
           plan: null,
           signIn: "in",
           instance: account.label ?? null,
