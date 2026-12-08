@@ -375,6 +375,20 @@ describe("Compact allowed list (1710)", () => {
     expect(html).toContain("pointer-coarse:opacity-100");
   });
 
+  it("counts a phone that could not tell its type as a phone, and sorts by the name shown", () => {
+    expect(allowedSummary([{ kind: "phone", deviceType: "unknown" }])).toBe("1 device: 1 phone");
+    const linked = {
+      ...device("z", "zzz old label", "macOS", "desktop"),
+      machine: { environmentId: "env-a", name: "Aardvark" },
+    };
+    expect(
+      sortAllowedDevices({
+        needsReview: false,
+        devices: [device("b", "Bee", "macOS", "desktop"), linked],
+      })[0]!.key,
+    ).toBe("z");
+  });
+
   it("collapses a long list once it is checked, keeping the summary", () => {
     const html = renderToStaticMarkup(
       <ConnectDevicesList snapshot={{ ...ten, needsReview: false }} actions={actions} />,

@@ -284,7 +284,9 @@ const TYPE_ORDER: ReadonlyArray<DeviceType> = [
 export function deviceTypeOf(
   device: Pick<ConnectDevice, "kind" | "deviceType" | "system">,
 ): DeviceType {
-  const deviceType = device.deviceType ?? (device.kind === "phone" ? "mobile" : undefined);
+  // A session that could not tell its type says "unknown"; a phone link is still a phone.
+  const said = device.deviceType === "unknown" ? undefined : device.deviceType;
+  const deviceType = said ?? (device.kind === "phone" ? "mobile" : undefined);
   if (deviceType === "mobile") return "phone";
   if (deviceType === "tablet") return "tablet";
   switch (device.system) {
@@ -305,6 +307,10 @@ export const needsCheck = (
   snapshot: Pick<ConnectDevicesSnapshot, "needsReview">,
 ) => device.keptByUpdate && snapshot.needsReview;
 
+/** The name a row shows: a linked machine's own name, else the device's. */
+const shownName = (device: ConnectDevice, tx: TranslatePhrase) =>
+  device.machine?.name ?? connectDeviceName(device, tx);
+
 /** Devices that need a check first, then Macs, phones, tablets, Linux, Windows, others; each by name. */
 export function sortAllowedDevices(
   snapshot: Pick<ConnectDevicesSnapshot, "devices" | "needsReview">,
@@ -317,11 +323,7 @@ export function sortAllowedDevices(
   return [...snapshot.devices].sort((a, b) => {
     const [checkA, typeA] = rank(a);
     const [checkB, typeB] = rank(b);
-    return (
-      checkA! - checkB! ||
-      typeA! - typeB! ||
-      connectDeviceName(a, tx).localeCompare(connectDeviceName(b, tx))
-    );
+    return checkA! - checkB! || typeA! - typeB! || shownName(a, tx).localeCompare(shownName(b, tx));
   });
 }
 

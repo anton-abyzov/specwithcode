@@ -595,7 +595,7 @@ function AllowedDeviceRow({
       {...(checking ? { "data-connect-device-check": "" } : {})}
     >
       <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-      <span className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-2 text-sm">
+      <span className="flex min-w-0 items-center gap-2 text-sm max-sm:flex-1 sm:max-w-[45%] sm:shrink-0">
         <DeviceName label={connectDeviceName(device, tx)} machine={device.machine} />
         <ShortId device={device} />
       </span>
@@ -604,7 +604,9 @@ function AllowedDeviceRow({
         <TooltipTrigger
           render={
             <span
-              className="min-w-0 flex-1 text-xs max-sm:order-last max-sm:basis-full max-sm:pl-6.5 sm:truncate"
+              // Focusable, so a keyboard can open the full text too.
+              tabIndex={0}
+              className="min-w-0 flex-1 rounded-sm text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:order-last max-sm:basis-full max-sm:pl-6.5 sm:truncate"
               data-connect-device-line
             >
               {details ? (
@@ -763,7 +765,7 @@ export function ConnectDevicesList({
           type="button"
           className="flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left text-xs hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-4"
           aria-expanded={allowedOpen}
-          aria-controls="connect-devices-allowed-list"
+          {...(allowedOpen ? { "aria-controls": "connect-devices-allowed-list" } : {})}
           onClick={() => setOpen(!allowedOpen)}
           data-connect-devices-allowed
         >
@@ -771,7 +773,7 @@ export function ConnectDevicesList({
             aria-hidden
             className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${allowedOpen ? "rotate-90" : ""}`}
           />
-          <span className="shrink-0 font-medium text-foreground">{tx("Allowed")}</span>
+          <span className="shrink-0 font-medium text-foreground">{tx("Allowed")}</span>{" "}
           <span className="min-w-0 truncate text-muted-foreground" data-connect-devices-summary>
             {allowedSummary(snapshot.devices, tx)}
           </span>

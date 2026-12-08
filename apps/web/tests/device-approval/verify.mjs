@@ -313,7 +313,7 @@ try {
       assert.equal(await waiting.locator("[data-device-deny]").count(), 1);
       // One line that sums the list up (1710); it starts open while a device needs a check.
       const allowedLine = section.locator("[data-connect-devices-allowed]");
-      assert.match(await allowedLine.textContent(), /^Allowed2 devices: /);
+      assert.match(await allowedLine.textContent(), /^Allowed 2 devices: /);
       assert.match(await allowedLine.textContent(), /1 needs a check/);
       assert.equal(await allowedLine.getAttribute("aria-expanded"), "true");
       assert.match(await section.textContent(), /Kept by the update\. Check this list\./);
