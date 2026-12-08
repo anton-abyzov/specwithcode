@@ -25,10 +25,10 @@ final class WatchLiveBridge {
   }
 
   func handle(_ packet: WatchLivePacket) async -> WatchLiveAnswer {
-    // Before each start, find which of Persi's machines serves live voice:
-    // Persi's own may run an app too old for it (1719).
+    // Which of Persi's machines serves live voice: Persi's own may run an app
+    // too old for it (1719). Asked at most every 5 minutes, in 3 seconds at most.
     if case .start = packet, let model, !VoiceTalk.shared.isLocked() {
-      await VoiceTalk.shared.pickVoiceMachine(model)
+      await VoiceTalk.shared.pickVoiceMachine(model, ifOlderThan: 300)
     }
     return await relay.handle(packet)
   }

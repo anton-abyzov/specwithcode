@@ -519,4 +519,23 @@ import SWCWire
     #expect(toAsk.map { $0 < .seconds(1) } == true)
     _ = said
   }
+
+  /// 1719: Persi's own machine wins when ready; a slow machine is waited for
+  /// only while the pick is unclear, and passed over once time is up.
+  @Test func theVoiceMachinePickPrefersPersisOwnAndPassesOverSilentOnes() {
+    let answers = VoiceMachineAnswers()
+    let ids = ["own", "m4", "m3"]
+    #expect(answers.decide(ids, waiting: true) == nil)
+    answers.ready["m4"] = true
+    #expect(answers.decide(ids, waiting: true) == nil)
+    #expect(answers.decide(ids, waiting: false) == .machine("m4"))
+    answers.ready["own"] = false
+    #expect(answers.decide(ids, waiting: true) == .machine("m4"))
+    answers.ready["own"] = true
+    #expect(answers.decide(ids, waiting: true) == .machine("own"))
+    let none = VoiceMachineAnswers()
+    none.ready = ["own": false, "m4": false, "m3": false]
+    #expect(none.decide(ids, waiting: true) == .noneReady)
+    #expect(none.decide(ids, waiting: false) == nil)
+  }
 }
