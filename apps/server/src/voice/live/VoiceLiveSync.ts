@@ -39,9 +39,8 @@ import * as ServerConfig from "../../config.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as FleetTargets from "../../fleet/FleetTargets.ts";
 import { newReceivingKey, seal, unseal } from "../../fleet/fileTransfer/seal.ts";
-import { type NicknamePeer, peersFrom } from "../../fleet/MachineNicknameSync.ts";
 import { type FleetLink, fleetRequest, toFleetLink } from "../../fleet/fleetTransport.ts";
-import { type FleetFetch, readBoundedJson } from "../../studioFleet.ts";
+import { type FleetFetch, type FleetTarget, readBoundedJson } from "../../studioFleet.ts";
 import {
   DEFAULT_VOICE_LIVE_PREFERENCES,
   VoiceLiveBudget,
@@ -82,6 +81,33 @@ const decodeStamps = Schema.decodeUnknownOption(StampsJson);
 const encodeStamps = Schema.encodeSync(StampsJson);
 const decodeRequest = Schema.decodeUnknownOption(VoiceSyncRequest);
 const decodeAnswer = Schema.decodeUnknownOption(VoiceSyncAnswer);
+
+/**
+ * A paired machine this one can ask, as `fleet/MachineNicknameSync.ts` names
+ * it. Not imported from there: reaching the settings module through the voice
+ * layer tips the server's layer graph past what TypeScript checks.
+ */
+export type VoiceSyncPeer = Pick<FleetTarget, "id" | "url" | "connectUrl" | "environmentId"> & {
+  readonly managementToken: string;
+};
+
+/** The paired machines with a management token. */
+export const voicePeersFrom = (
+  machines: ReadonlyArray<FleetTarget> | undefined,
+): ReadonlyArray<VoiceSyncPeer> =>
+  (machines ?? []).flatMap((machine) =>
+    machine.managementToken
+      ? [
+          {
+            id: machine.id,
+            url: machine.url,
+            ...(machine.connectUrl === undefined ? {} : { connectUrl: machine.connectUrl }),
+            environmentId: machine.environmentId,
+            managementToken: machine.managementToken,
+          },
+        ]
+      : [],
+  );
 
 export const voiceLiveSyncPath = (stateDir: string) =>
   NodePath.join(stateDir, VOICE_LIVE_SYNC_FILE);
@@ -186,7 +212,7 @@ export const lookForLocalEdits = (target: VoiceSyncTarget): Effect.Effect<boolea
  */
 export async function askPeer(
   fetcher: FleetLink | FleetFetch,
-  peer: NicknamePeer,
+  peer: VoiceSyncPeer,
   request: VoiceSyncRequest,
 ): Promise<VoiceSyncAnswer | null> {
   try {
@@ -255,7 +281,7 @@ const applyAnswer = (
 /** One round: ask every peer, and take whatever it holds that is newer. Returns the peers reached. */
 export const syncVoiceLive = (input: {
   readonly fetcher: FleetLink | FleetFetch;
-  readonly peers: ReadonlyArray<NicknamePeer>;
+  readonly peers: ReadonlyArray<VoiceSyncPeer>;
   readonly target: VoiceSyncTarget;
 }): Effect.Effect<ReadonlyArray<string>> =>
   Effect.gen(function* () {
@@ -318,7 +344,7 @@ export const layer = Layer.effectDiscard(
       Effect.flatMap((fleet) =>
         syncVoiceLive({
           fetcher: FleetTargets.linkOf(targets),
-          peers: peersFrom(fleet?.machines),
+          peers: voicePeersFrom(fleet?.machines),
           target,
         }),
       ),
