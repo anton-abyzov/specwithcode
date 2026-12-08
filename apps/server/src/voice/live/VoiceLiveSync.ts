@@ -375,7 +375,10 @@ export const layer = Layer.effectDiscard(
     const target: VoiceSyncTarget = {
       stampFile: nodeVoiceSpendFile(voiceLiveSyncPath(config.stateDir)),
       keys,
-      preferences: Effect.map(budget.snapshot, (snapshot) => snapshot.preferences),
+      // An unreadable spend file reads as defaults: never share or stamp those.
+      preferences: budget.available
+        ? Effect.map(budget.snapshot, (snapshot) => snapshot.preferences)
+        : Effect.succeed(null),
       self,
       setKey: (key) => Effect.asVoid(bridge.setLiveKey(key)),
       clearKey: Effect.asVoid(bridge.clearLiveKey),
