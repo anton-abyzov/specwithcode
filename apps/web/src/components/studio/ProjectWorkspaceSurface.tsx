@@ -1724,13 +1724,13 @@ export function ProjectWorkspaceSurface({
     threads: projectShells,
     designs: designs.designs,
   });
-  // The badge counts what the Artifacts tab lists; with no folder it lists nothing.
-  const artifactCount = visibleProjectArtifactCount(
-    project.workspaceRoot,
-    projectArtifacts.artifacts.length,
-  );
   // Files, boards and the library live in a folder: the machine's library folder, else the project's.
   const artifactRoot = projectArtifacts.library?.workspaceRoot ?? project.workspaceRoot;
+  // The badges count what the Artifacts tab and the shelf list: nothing until there is a folder.
+  const artifactCount = visibleProjectArtifactCount(
+    artifactRoot,
+    projectArtifacts.artifacts.length,
+  );
   // `?new=whiteboard` and `?open=<path>` from the whiteboard picker make or open a board here.
   // A project with no folder has nowhere to keep a board, so its link waits for one.
   const newWhiteboard =
@@ -2501,7 +2501,8 @@ export function ProjectWorkspaceSurface({
                   />
                 )
               ) : paneTab === "artifacts" ? (
-                project.workspaceRoot === null ? (
+                // A project with no folder lists what its app folder holds, as the shelf does.
+                artifactRoot === null ? (
                   <FolderlessPane
                     tab="artifacts"
                     bar={paneBar}
@@ -2514,7 +2515,7 @@ export function ProjectWorkspaceSurface({
                   <ArtifactsPane
                     environmentId={project.environmentId}
                     projectId={project.id}
-                    workspaceRoot={project.workspaceRoot}
+                    workspaceRoot={artifactRoot}
                     artifacts={projectArtifacts}
                     bar={paneBar}
                     designProject={designProject}
