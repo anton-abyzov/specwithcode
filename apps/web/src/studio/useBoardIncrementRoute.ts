@@ -30,10 +30,11 @@ export function useBoardIncrementRoute(pane: BoardIncrementPane): {
   readonly incrementId: string | null;
   readonly open: (incrementId: string | null, options?: { readonly replace?: boolean }) => void;
 } {
-  const filters = useSearch({
-    strict: false,
-    select: (search) => parseProjectWorkspaceSearch(search as Record<string, unknown>),
-  });
+  const filters =
+    useSearch({
+      strict: false,
+      select: (search) => parseProjectWorkspaceSearch(search as Record<string, unknown>),
+    }) ?? {};
   const incrementId = filters.increment ?? null;
   const navigate = useNavigate();
   const replaceFilters = useCallback(

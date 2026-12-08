@@ -121,6 +121,7 @@ export function BoardCard({
   // A card that waits on the person says what for, and its block's button
   // opens that thread; it does not offer a second "Open thread" beside it.
   const waits = boardCardNeedsYou(card, threads) ? boardCardWaits(threads) : [];
+  const inReview = card.column === "review" && card.columnReason === "status" && waits.length === 0;
   const primary = viewPrimaryAction({
     card,
     abandoned: false,
@@ -214,13 +215,12 @@ export function BoardCard({
             ) : null}
           </span>
         </span>
-        {readyToClose || showKindBadge ? (
+        {inReview || readyToClose || showKindBadge ? (
           <span className="sws-board-card-tags">
-            {readyToClose ? (
-              <span className="sws-board-card-tag sws-board-card-tag-ready">Ready to close</span>
-            ) : null}
-            {card.column === "review" && card.columnReason === "status" && waits.length === 0 ? (
+            {inReview ? (
               <span className="sws-board-card-tag">In review</span>
+            ) : readyToClose ? (
+              <span className="sws-board-card-tag sws-board-card-tag-ready">Ready to close</span>
             ) : null}
             {showKindBadge ? <BoardKindChip kind={workKind} /> : null}
           </span>

@@ -11,6 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
+import type { BoardFilterRoute } from "./useBoardFilter";
 import type { ProjectPaneBarProps } from "./ProjectPaneBar";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -193,12 +194,14 @@ describe("BoardPane Needs you, Kind filter, and routine exceptions", () => {
   const render = async (
     threads: EnvironmentThreadShell[] = [],
     onOpenThread: (t: EnvironmentThreadShell) => void = () => undefined,
+    filterRoute?: BoardFilterRoute,
   ) => {
     await act(async () => {
       root.render(
         <BoardPane
           environmentId={environmentId}
           projectId={projectId}
+          filterRoute={filterRoute}
           workspaceRoot="/repo"
           bar={bar}
           specweave
@@ -235,6 +238,28 @@ describe("BoardPane Needs you, Kind filter, and routine exceptions", () => {
     }
   });
 
+  it("clears a restored kind when the router already has an empty search", async () => {
+    localStorage.setItem(
+      "studio.board.filters." + JSON.stringify([environmentId, projectId]),
+      JSON.stringify({ kind: "social-post" }),
+    );
+    runtime.reply = board([
+      card("0100-fix", "active", { workKind: "fix" }),
+      card("0101-post", "active", { workKind: "social-post" }),
+    ]);
+    const route = { filters: {}, replaceFilters: vi.fn() };
+    await render([], undefined, route);
+    expect(groupCards("active")).toEqual(["0101-post"]);
+    const select = container.querySelector<HTMLSelectElement>('select[aria-label="Kind"]')!;
+    await act(async () => {
+      select.value = "all";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(route.replaceFilters).toHaveBeenCalledWith({});
+    expect(select.value).toBe("all");
+    expect(groupCards("active")).toContain("0100-fix");
+  });
+
   it("uses a shared kind without a saved status and distinguishes approvals from review", async () => {
     localStorage.setItem(
       "studio.board.filters." + JSON.stringify([environmentId, projectId]),
@@ -244,7 +269,11 @@ describe("BoardPane Needs you, Kind filter, and routine exceptions", () => {
     try {
       window.history.replaceState(null, "", "?kind=social-post");
       runtime.reply = board([
-        card("1111-post", "review", { workKind: "social-post", columnReason: "status" }),
+        card("1111-post", "review", {
+          workKind: "social-post",
+          columnReason: "status",
+          status: "in-review",
+        }),
         card("1112-fix", "review", { workKind: "fix" }),
       ]);
       runtime.routines = [
@@ -260,6 +289,11 @@ describe("BoardPane Needs you, Kind filter, and routine exceptions", () => {
       ];
       await render([threadShell("draft", "Instagram draft", true)]);
       expect(groupCards("review")).toEqual(["1111-post"]);
+      const reviewTags = container.querySelector(
+        '[data-increment="1111-post"] .sws-board-card-tags',
+      )?.textContent;
+      expect(reviewTags).toContain("In review");
+      expect(reviewTags).not.toContain("Ready to close");
       expect(container.querySelector('[data-work-kind="social-post"]')).not.toBeNull();
       expect(routineIds()).toEqual(["post-approval"]);
       const status = container.querySelector<HTMLSelectElement>('select[aria-label="Status"]')!;

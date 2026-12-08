@@ -1,5 +1,18 @@
 import { useEffect, useReducer } from "react";
-import { boardFilterSearch, type BoardFilterSearch } from "../../../studio/boardFilterSearch";
+import * as Schema from "effect/Schema";
+import { useLocalStorage } from "../../../hooks/useLocalStorage";
+import {
+  WORK_KINDS,
+  STATUSES,
+  boardFilterSearch,
+  type BoardFilterSearch,
+} from "../../../studio/boardFilterSearch";
+
+const storedFilters = Schema.Struct({
+  kind: Schema.optional(Schema.Literals(WORK_KINDS)),
+  status: Schema.optional(Schema.Literals(STATUSES)),
+});
+const defaults: typeof storedFilters.Type = {};
 
 export interface BoardFilterRoute {
   readonly filters: BoardFilterSearch;
@@ -13,14 +26,9 @@ export function useBoardFilters(environment: string, project: string, route?: Bo
     typeof window === "undefined"
       ? {}
       : Object.fromEntries(new URLSearchParams(window.location.search));
-  let filters = route?.filters ?? boardFilterSearch(query);
-  if (!filters.kind && !filters.status) {
-    try {
-      filters = boardFilterSearch(JSON.parse(localStorage.getItem(key) ?? "{}"));
-    } catch {
-      /* Storage unavailable. */
-    }
-  }
+  const [saved, save] = useLocalStorage(key, defaults, storedFilters);
+  const shared = route?.filters ?? boardFilterSearch(query);
+  const filters = shared.kind || shared.status ? shared : saved;
   useEffect(() => {
     if (route) return;
     window.addEventListener("popstate", refresh);
@@ -32,11 +40,7 @@ export function useBoardFilters(environment: string, project: string, route?: Bo
       ...(selected.kind && selected.kind !== "all" && { kind: selected.kind }),
       ...(selected.status && selected.status !== "all" && { status: selected.status }),
     };
-    try {
-      localStorage.setItem(key, JSON.stringify(next));
-    } catch {
-      /* Storage unavailable. */
-    }
+    save(next);
     if (route) route.replaceFilters(next);
     else {
       const url = new URL(window.location.href);
