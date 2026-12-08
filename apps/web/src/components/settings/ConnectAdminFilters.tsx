@@ -242,7 +242,7 @@ function FilterPopover({
                 key={field}
                 className="justify-start"
                 size="sm"
-                variant="ghost"
+                variant="outline"
                 role="listitem"
                 onClick={() => onEditingChange(field)}
               >
@@ -327,7 +327,7 @@ export function ConnectAdminFilters({
         onViewChange={onViewChange}
       />
       {viewFilters(view) ? (
-        <Button size="xs" variant="ghost" onClick={() => onViewChange(viewWithoutFilters(view))}>
+        <Button size="xs" variant="outline" onClick={() => onViewChange(viewWithoutFilters(view))}>
           {tx("Clear filters")}
         </Button>
       ) : null}
