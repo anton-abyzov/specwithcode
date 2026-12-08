@@ -48,15 +48,24 @@ try {
         const banner = document.querySelector("[data-quota-alert-banner]");
         return banner.scrollWidth > banner.clientWidth + 1;
       });
-      const titles = await page
-        .locator("[data-quota-alert-account]")
-        .evaluateAll((els) => els.map((el) => el.title));
-      console.log("tooltips:", JSON.stringify(titles));
       const html = await page.content();
       if (/adalovelace|jane\.doe/.test(html)) throw new Error("full address in the page");
       await ready.screenshot({ path: join(output, `${prefix}-${theme}-${width}.png`) });
       console.log(theme, width, "overflow:", overflow);
       console.log(await page.locator("[data-quota-alert-banner]").innerText());
+      // Hover the first account: its tooltip, as the hosted app shows it.
+      await page.locator("[data-quota-alert-account]").first().hover();
+      const tip = page.locator("[data-side]").filter({ hasText: "signed in on" }).first();
+      await tip.waitFor({ timeout: 3000 }).catch(() => undefined);
+      console.log("tooltip:", (await tip.count()) ? await tip.innerText() : "(none)");
+      if (theme === "dark" && width === 260) {
+        await page.setViewportSize({ width: width + 200, height: 600 });
+        await page.screenshot({
+          path: join(output, `${prefix}-tooltip.png`),
+          clip: { x: 0, y: 0, width: 320, height: 210 },
+        });
+      }
+      await page.mouse.move(0, 0);
     }
   }
 } finally {

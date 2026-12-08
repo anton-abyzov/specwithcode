@@ -322,7 +322,7 @@ describe("the banner names the account, masked (1713)", () => {
     );
 
   it("tells two lines on one plan apart and lists the machines", () => {
-    const html = render(false);
+    const html = render(false).replace(/<[^>]+>/g, "");
     expect(html).toContain("ad••••ce@example.com");
     expect(html).toContain(" on m4, m5 and mini: Fable weekly limit used up, back in 9 h");
     expect(html).toContain("Work · ja••••oe@work.example");
@@ -332,10 +332,15 @@ describe("the banner names the account, masked (1713)", () => {
   });
 
   it("keeps the full address out of the page except the desktop app's tooltip", () => {
+    // The full address lives only in the tooltip, which opens on hover or focus.
     expect(render(false)).not.toContain("adalovelace@example.com");
-    expect(render(false)).toContain('title="ad••••ce@example.com, signed in on m4, m5, mini"');
-    expect(render(true)).toContain('title="adalovelace@example.com, signed in on m4, m5, mini"');
-    expect(render(true)).toContain('title="Work · jane.doe@work.example, signed in on win"');
+    expect(render(true)).not.toContain("adalovelace@example.com");
+    expect(render(false)).toContain('data-quota-alert-account="email"');
+    const work = alertIdentity(accounts.b, alerts[1]!);
+    expect(identityTip(work, ["win"], true)).toBe("Work · jane.doe@work.example, signed in on win");
+    expect(identityTip(work, ["win"], false)).toBe(
+      "Work · ja••••oe@work.example, signed in on win",
+    );
   });
 
   it("names the account in the tooltip text the same way off the desktop app", () => {

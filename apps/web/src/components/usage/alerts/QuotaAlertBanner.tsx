@@ -35,6 +35,7 @@ import { TimerIcon, XIcon, ZapIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { isElectron } from "../../../env";
+import { Tip } from "../../studio/shell/Tip";
 
 import {
   usePrimarySettings,
@@ -281,25 +282,34 @@ function AlertLine({
   );
   const lead = `${label} · `;
   if (!sentence.startsWith(subject) || !subject.startsWith(lead)) return <>{sentence}</>;
+  const account = (
+    <span
+      className="rounded-sm font-medium [overflow-wrap:anywhere] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focus opens the account's tooltip
+      tabIndex={0}
+      data-quota-alert-account={identity.kind}
+    >
+      {at > 0 ? (
+        <>
+          <span className="whitespace-nowrap">{identity.text.slice(0, at)}</span>
+          <wbr />
+          {identity.text.slice(at)}
+        </>
+      ) : (
+        identity.text
+      )}
+    </span>
+  );
   return (
     <>
-      {label} ·{" "}
-      <span
-        className="font-medium [overflow-wrap:anywhere]"
-        // A plain title: the banner sits in a narrow sidebar, where a floating tip would cover it.
-        title={tip}
-        data-quota-alert-account={identity.kind}
-      >
-        {at > 0 ? (
-          <>
-            <span className="whitespace-nowrap">{identity.text.slice(0, at)}</span>
-            <wbr />
-            {identity.text.slice(at)}
-          </>
-        ) : (
-          identity.text
-        )}
-      </span>
+      {label} · {/* Without a window (a server render) there is nothing to hover. */}
+      {typeof window === "undefined" ? (
+        account
+      ) : (
+        <Tip label={tip} side="bottom">
+          {account}
+        </Tip>
+      )}
       {sentence.slice(lead.length + identity.text.length)}
     </>
   );
