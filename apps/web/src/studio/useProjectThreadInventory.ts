@@ -28,6 +28,19 @@ function mergeShells(
 }
 
 /**
+ * Only the threads that belong to one of the project's own scopes, archived or live.
+ * The right panel's every-host list is for placing an open thread; anything counted
+ * as the project's own, such as its artifacts, reads this instead.
+ */
+export function ownProjectShells(
+  shells: readonly EnvironmentThreadShell[],
+  refs: readonly { readonly environmentId: string; readonly projectId: string }[],
+): EnvironmentThreadShell[] {
+  const own = new Set(refs.map((ref) => `${ref.environmentId}:${ref.projectId}`));
+  return shells.filter((shell) => own.has(`${shell.environmentId}:${shell.projectId}`));
+}
+
+/**
  * A project's threads. Live rows come from the project's own shell list, so an
  * update to another project's thread renders nothing here. Every host's threads
  * are read only while `withEveryThread` is set: the right panel needs them to
@@ -73,9 +86,10 @@ export function useProjectThreadInventory(
   );
   const projectLive = useThreadShellsForProjectRefs(projectRefs);
   const everyLive = useThreadShells(withEveryThread);
+  // Archived rows cover every project on the host, so they are narrowed to this one.
   const projectShells = useMemo(
-    () => mergeShells(archivedRows, projectLive),
-    [archivedRows, projectLive],
+    () => ownProjectShells(mergeShells(archivedRows, projectLive), projectRefs),
+    [archivedRows, projectLive, projectRefs],
   );
   const shells = useMemo(
     () => (withEveryThread ? mergeShells(archivedRows, everyLive) : projectShells),
@@ -103,5 +117,5 @@ export function useProjectThreadInventory(
     for (const row of liveLinkTargets) rows.set(row.id, row);
     return [...rows.values()];
   }, [archivedRows, liveLinkTargets, project.environmentId]);
-  return { executionScopes, archived, shells, workers, linkTargets };
+  return { executionScopes, archived, shells, projectShells, workers, linkTargets };
 }
