@@ -106,6 +106,12 @@ describe("parseIconRefreshRecord", () => {
 });
 
 // The run builds a macOS app bundle on disk and resolves it with POSIX paths.
+function savedVersion(stateDir: string): string | undefined {
+  return parseIconRefreshRecord(
+    NodeFS.readFileSync(NodePath.join(stateDir, ICON_REFRESH_FILE), "utf8"),
+  )?.version;
+}
+
 describe.skipIf(process.platform === "win32")("refreshMacIconAfterUpdate", () => {
   const scratch: string[] = [];
   afterEach(() => {
@@ -310,10 +316,10 @@ describe.skipIf(process.platform === "win32")("refreshMacIconAfterUpdate", () =>
       },
     });
     expect(asked).toBe(false);
-    expect(NodeFS.existsSync(NodePath.join(f.stateDir, ICON_REFRESH_FILE))).toBe(false);
+    expect(savedVersion(f.stateDir)).toBe("1.0.344");
     await refreshMacIconAfterUpdate({ ...host, tools: f.tools });
     expect(asked).toBe(false);
-    expect(NodeFS.existsSync(NodePath.join(f.stateDir, ICON_REFRESH_FILE))).toBe(true);
+    expect(savedVersion(f.stateDir)).toBe("1.0.345");
   });
 
   it("asks again next launch when the app quits before the prompt", async () => {
@@ -335,6 +341,6 @@ describe.skipIf(process.platform === "win32")("refreshMacIconAfterUpdate", () =>
       whenWindowShown: () => new Promise(() => undefined),
     });
     await new Promise((resolve) => setImmediate(resolve));
-    expect(NodeFS.existsSync(NodePath.join(f.stateDir, ICON_REFRESH_FILE))).toBe(false);
+    expect(savedVersion(f.stateDir)).toBe("1.0.344");
   });
 });
