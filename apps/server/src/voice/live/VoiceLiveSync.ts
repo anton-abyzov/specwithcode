@@ -331,25 +331,8 @@ const refusal = (status: number, error: string) =>
  * write may ask: a window's or a phone's token never reads the key, even sealed.
  * Read-only here; the asking machine applies what it takes on its own side.
  */
-export const routeLayer = HttpRouter.add(
-  "POST",
-  VOICE_LIVE_SYNC_PATH,
+export const routeLayer = Layer.unwrap(
   Effect.gen(function* () {
-    const request = yield* HttpServerRequest.HttpServerRequest;
-    const auth = yield* EnvironmentAuth.EnvironmentAuth;
-    const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
-    if (Option.isNone(session)) return refusal(401, "unauthorized");
-    if (
-      session.value.subject !== EnvironmentAuth.FLEET_INVITATION_SUBJECT ||
-      !session.value.scopes.includes(AuthSettingsWriteScope)
-    )
-      return refusal(403, "forbidden");
-    const body = yield* request.json.pipe(
-      Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(MAX_BODY_BYTES)),
-      Effect.option,
-    );
-    const incoming = Option.flatMap(body, decodeRequest);
-    if (Option.isNone(incoming)) return refusal(400, "invalid_request");
     const config = yield* ServerConfig.ServerConfig;
     const source: VoiceSyncSource = {
       stampFile: nodeVoiceSpendFile(voiceLiveSyncPath(config.stateDir)),
@@ -357,8 +340,28 @@ export const routeLayer = HttpRouter.add(
       preferences: preferencesFrom(nodeVoiceSpendFile(voiceSpendPath(config.stateDir))),
       self: thisMachine,
     };
-    const answer = yield* answerFor(source, incoming.value);
-    return HttpServerResponse.jsonUnsafe(answer, { headers: { "cache-control": "no-store" } });
+    return HttpRouter.add(
+      "POST",
+      VOICE_LIVE_SYNC_PATH,
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
+        if (Option.isNone(session)) return refusal(401, "unauthorized");
+        if (
+          session.value.subject !== EnvironmentAuth.FLEET_INVITATION_SUBJECT ||
+          !session.value.scopes.includes(AuthSettingsWriteScope)
+        )
+          return refusal(403, "forbidden");
+        const body = yield* request.json.pipe(
+          Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(MAX_BODY_BYTES)),
+          Effect.option,
+        );
+        const incoming = Option.flatMap(body, decodeRequest);
+        if (Option.isNone(incoming)) return refusal(400, "invalid_request");
+        const answer = yield* answerFor(source, incoming.value);
+        return HttpServerResponse.jsonUnsafe(answer, { headers: { "cache-control": "no-store" } });
+      }),
+    );
   }),
 );
-

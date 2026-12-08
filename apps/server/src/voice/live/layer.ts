@@ -26,6 +26,5 @@ export const layer = layerRpcHandlers.pipe(
 
 /** The answering half of the sync, for the server's HTTP routes. */
 export const syncRouteLayer = VoiceLiveSync.routeLayer.pipe(
-  // Merged, not provided: route handlers resolve services per request.
-  Layer.provideMerge(VoiceKeyStore.layer),
+  Layer.provide(VoiceKeyStore.layer),
 );
