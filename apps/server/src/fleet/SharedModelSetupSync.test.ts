@@ -174,6 +174,23 @@ describe("shared model setup sync", () => {
     }
   });
 
+  it("an edit made with no peer in reach is stamped then, not when a peer is back", async () => {
+    const m5 = await server("https://m5.fixture.ts.net", MINI);
+    try {
+      await m5.write(lanes([fable]));
+      await enable(m5, "2026-12-08T15:00:00.000Z");
+      await m5.write(lanes([astra]));
+      await Effect.runPromise(
+        SharedModelSetupSync.syncSharedModelSetup({ fetcher: fetch, peers: [], store: m5.store }),
+      );
+      const tracks = (await m5.read()).sharedModelSetup.sections.tracks;
+      expect(tracks?.values.modelLanes?.complex).toEqual([astra]);
+      expect(tracks?.basedOn?.updatedAt).toBe("2026-12-08T15:00:00.000Z");
+    } finally {
+      await m5.dispose();
+    }
+  });
+
   it("a token without settings write is refused and the machine stays behind", async () => {
     const m5 = await server("https://m5.fixture.ts.net", MINI);
     const m4 = await server("https://m4.fixture.ts.net", M4);

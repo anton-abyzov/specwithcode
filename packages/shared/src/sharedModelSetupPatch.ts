@@ -7,6 +7,7 @@
 import {
   MACHINE_SETUP_SECTION_KEYS,
   MACHINE_SETUP_SECTIONS,
+  type MachineSetupKey,
   type MachineSetupSection,
   type MachineSetupValues,
   type SharedModelSetup,
@@ -66,4 +67,25 @@ export function applySharedModelSetupPatch(
     sections: sections as SharedModelSetup["sections"],
     localOnly,
   };
+}
+
+/**
+ * The model settings a write must not change because its shared copy of their
+ * section did not apply: an older stamp than the stored one, or a section this
+ * machine keeps as its own. A write built from an older read then never
+ * overwrites a newer edit, which the next publish would stamp as new.
+ */
+export function blockedSetupKeys(
+  current: SharedModelSetup,
+  patch: SharedModelSetupPatch | undefined,
+): ReadonlyArray<MachineSetupKey> {
+  if (patch?.sections === undefined) return [];
+  const localOnly = applySharedModelSetupPatch(current, { ...patch, sections: {} }).localOnly;
+  return MACHINE_SETUP_SECTIONS.flatMap((section) => {
+    const next = patch.sections?.[section];
+    if (next === undefined) return [];
+    const stored = current.sections[section];
+    const stale = stored !== undefined && isNewerStamp(stored.stamp, next.stamp);
+    return stale || localOnly.includes(section) ? MACHINE_SETUP_SECTION_KEYS[section] : [];
+  });
 }

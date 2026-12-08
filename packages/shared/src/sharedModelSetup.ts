@@ -145,7 +145,12 @@ export function exchangeOf(setup: SharedModelSetup): SharedModelSetupExchange {
   const sections: Record<string, unknown> = {};
   for (const section of MACHINE_SETUP_SECTIONS) {
     const state = setup.sections[section];
-    if (state !== undefined) sections[section] = { values: state.values, stamp: state.stamp };
+    if (state !== undefined)
+      sections[section] = {
+        values: state.values,
+        stamp: state.stamp,
+        ...(state.basedOn === undefined ? {} : { basedOn: state.basedOn }),
+      };
   }
   return {
     enabled: setup.enabled,
@@ -176,6 +181,7 @@ export function publishLocalEdits(
     sections[section] = {
       values: local,
       stamp: stampOf(machine, now, shared?.stamp),
+      ...(shared === undefined ? {} : { basedOn: shared.stamp }),
       ...(shared?.replaced === undefined ? {} : { replaced: shared.replaced }),
     };
   }
@@ -184,9 +190,6 @@ export function publishLocalEdits(
     : { sections: sections as SharedModelSetup["sections"] };
 }
 
-/** Two edits this close together on different machines count as made at once. */
-export const CONCURRENT_EDIT_MS = 2 * 60 * 1000;
-
 /**
  * What a peer's shared setup changes here, as one settings patch: the
  * sections a newer stamp won, and for each one this machine follows, its
@@ -194,7 +197,8 @@ export const CONCURRENT_EDIT_MS = 2 * 60 * 1000;
  *
  * An edit of this machine's that the newer section replaces is kept as
  * `replaced`: one not sent yet (the values here differ from the shared copy),
- * or the last shared edit, made here, within `CONCURRENT_EDIT_MS` of theirs.
+ * or the last shared edit, made here, when theirs was not made on it (its
+ * `basedOn` is older), so the other machine never saw it.
  */
 export function mergeSharedModelSetup(
   settings: SetupSettings,
@@ -217,29 +221,29 @@ export function mergeSharedModelSetup(
     const sent = incoming.sections[section];
     if (sent === undefined) continue;
     // Only the section's own keys: a peer never changes another section through this one.
-    const theirs = { values: onlySection(section, sent.values), stamp: sent.stamp };
+    const theirs = {
+      values: onlySection(section, sent.values),
+      stamp: sent.stamp,
+      ...(sent.basedOn === undefined ? {} : { basedOn: sent.basedOn }),
+    };
     const mine = current.sections[section];
     if (!isNewerStamp(theirs.stamp, mine?.stamp)) continue;
     const followed = !current.localOnly.includes(section);
     const here = sectionValues(settings, section);
     const unsent = mine !== undefined && !sameSetupValues(here, mine.values);
-    const ownRecent =
+    const unseen =
       mine !== undefined &&
       mine.stamp.environmentId === machine.environmentId &&
       // Turning sharing on is not an edit: the chosen machine's setup was already everyone's.
       mine.stamp.updatedAt !== current.enabledAt &&
-      time(theirs.stamp.updatedAt) - time(mine.stamp.updatedAt) < CONCURRENT_EDIT_MS;
+      (theirs.basedOn === undefined || isNewerStamp(mine.stamp, theirs.basedOn));
     // Before sharing was on, the machine's old setup is not an edit (the device that turned it on kept it).
     const lost =
-      followed && current.enabled && !sameSetupValues(here, theirs.values) && (unsent || ownRecent);
+      followed && current.enabled && !sameSetupValues(here, theirs.values) && (unsent || unseen);
     const replaced = lost
       ? { values: here, stamp: unsent ? stampOf(machine, now, mine?.stamp) : mine!.stamp }
       : mine?.replaced;
-    sections[section] = {
-      values: theirs.values,
-      stamp: theirs.stamp,
-      ...(replaced === undefined ? {} : { replaced }),
-    };
+    sections[section] = { ...theirs, ...(replaced === undefined ? {} : { replaced }) };
     if (followed && !sameSetupValues(here, theirs.values)) local = { ...local, ...theirs.values };
   }
   const turnedOn = enabled !== current.enabled || enabledAt !== current.enabledAt;
@@ -288,7 +292,11 @@ export function restoreReplacedEdit(
     ...valuesPatch(state.replaced.values),
     sharedModelSetup: {
       sections: {
-        [section]: { values: state.replaced.values, stamp: stampOf(machine, now, state.stamp) },
+        [section]: {
+          values: state.replaced.values,
+          stamp: stampOf(machine, now, state.stamp),
+          basedOn: state.stamp,
+        },
       },
     },
   };

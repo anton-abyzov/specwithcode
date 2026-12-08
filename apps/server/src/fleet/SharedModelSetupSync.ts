@@ -143,6 +143,9 @@ export const syncSharedModelSetup = (input: {
   Effect.gen(function* () {
     const reached: Array<string> = [];
     const link = toFleetLink(input.fetcher);
+    // Stamp this machine's edits when they are made, even with no peer in reach,
+    // so an edit made offline keeps its own time against a peer's.
+    yield* input.store.outgoing;
     for (const peer of input.peers) {
       const local = yield* input.store.outgoing;
       // Nothing to share yet: a peer turned on later sends its copy here instead.

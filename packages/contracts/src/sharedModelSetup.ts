@@ -80,6 +80,8 @@ export type SharedSetupStamp = typeof SharedSetupStamp.Type;
 export const SharedSetupSectionValue = Schema.Struct({
   values: MachineSetupValues,
   stamp: SharedSetupStamp,
+  /** The shared version the edit was made on; tells an edit that saw this machine's last one from one that did not. */
+  basedOn: Schema.optionalKey(SharedSetupStamp),
 });
 export type SharedSetupSectionValue = typeof SharedSetupSectionValue.Type;
 
@@ -87,6 +89,7 @@ export type SharedSetupSectionValue = typeof SharedSetupSectionValue.Type;
 export const SharedSetupSectionState = Schema.Struct({
   values: MachineSetupValues,
   stamp: SharedSetupStamp,
+  basedOn: Schema.optionalKey(SharedSetupStamp),
   /**
    * An edit made on this machine that a newer one from another machine
    * replaced before it could spread; offered back until dismissed.

@@ -210,14 +210,50 @@ describe("sharedModelSetup", () => {
     expect(Date.parse(back.sharedModelSetup.sections.tracks!.stamp.updatedAt)).toBeGreaterThan(
       Date.parse("2026-12-08T15:01:30.000Z"),
     );
-    // An older shared edit of this machine is just superseded, not kept.
+    // An edit made on top of this machine's, long after or not, just supersedes it.
+    const m4Saw = apply(
+      base,
+      mergeSharedModelSetup(base, exchangeOf(m5.sharedModelSetup), M4, T2)!,
+    );
     const later = published(
-      apply(base, { modelLanes: { complex: [sonnet], routine: [] } }),
+      apply(m4Saw, { modelLanes: { complex: [sonnet], routine: [] } }),
       M4,
-      at("2026-12-08T15:10:00.000Z"),
+      at("2026-12-08T15:01:10.000Z"),
     );
     const quiet = apply(m5, mergeSharedModelSetup(m5, exchangeOf(later.sharedModelSetup), M5, T2)!);
+    expect(quiet.modelLanes.complex).toEqual([sonnet]);
     expect(quiet.sharedModelSetup.sections.tracks?.replaced).toBeUndefined();
+  });
+
+  it("keeps an edit made offline hours before as replaced when the peer never saw it (review 2, #3)", () => {
+    const base = sharedFrom([fable]);
+    const m5 = published(apply(base, { modelLanes: { complex: [astra], routine: [] } }), M5, T1);
+    const m4 = published(
+      apply(base, { modelLanes: { complex: [neon], routine: [] } }),
+      M4,
+      at("2026-12-08T19:00:00.000Z"),
+    );
+    const next = apply(m5, mergeSharedModelSetup(m5, exchangeOf(m4.sharedModelSetup), M5, T2)!);
+    expect(next.modelLanes.complex).toEqual([neon]);
+    expect(next.sharedModelSetup.sections.tracks?.replaced?.values.modelLanes?.complex).toEqual([
+      astra,
+    ]);
+  });
+
+  it("drops the values of a write whose shared section is older or kept local (review 2, #1)", () => {
+    const base = sharedFrom([fable]);
+    const peer = published(apply(base, { modelLanes: { complex: [neon], routine: [] } }), M4, T1);
+    // A merge built from the read before the newer local edit landed.
+    const stale = mergeSharedModelSetup(base, exchangeOf(peer.sharedModelSetup), M5, T1)!;
+    const newer = published(apply(base, { modelLanes: { complex: [astra], routine: [] } }), M5, T2);
+    const next = apply(newer, stale);
+    expect(next.modelLanes.complex).toEqual([astra]);
+    expect(publishLocalEdits(next, M5, T2)).toBeNull();
+    // A section turned local in between keeps its own values.
+    const own = apply(apply(base, keepSectionLocal("tracks")), {
+      modelLanes: { complex: [sonnet], routine: [] },
+    });
+    expect(apply(own, stale).modelLanes.complex).toEqual([sonnet]);
   });
 
   it("stamps an edit past the shared one even when this clock runs behind (review 1, #3)", () => {

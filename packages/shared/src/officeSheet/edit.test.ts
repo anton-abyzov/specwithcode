@@ -29,12 +29,7 @@ import {
   undoEdit,
 } from "./edit.ts";
 import { collectFormulaReferences, evaluateSheet, isSheetError } from "./formula.ts";
-import {
-  type SheetDocument,
-  parseCellRange,
-  rangeLookup,
-  validateSheetDocument,
-} from "./model.ts";
+import { type SheetDocument, parseCellRange, rangeLookup, validateSheetDocument } from "./model.ts";
 
 function doc(tabs: SheetDocument["tabs"]): SheetDocument {
   return { v: 1, kind: "sheet", title: "Test", tabs };
@@ -89,7 +84,14 @@ describe("cells", () => {
   });
 
   it("clears formatting with the inputs when asked", () => {
-    let sheet = doc([{ name: "S", cells: { A1: 1 }, styles: { A1: { bold: true } }, formats: { A1: { kind: "percent" } } }]);
+    let sheet = doc([
+      {
+        name: "S",
+        cells: { A1: 1 },
+        styles: { A1: { bold: true } },
+        formats: { A1: { kind: "percent" } },
+      },
+    ]);
     sheet = clearRange(sheet, 0, r("A1"), { formatting: true });
     expect(sheet.tabs[0]!.styles).toBeUndefined();
     expect(sheet.tabs[0]!.formats).toBeUndefined();
@@ -148,7 +150,11 @@ describe("reference rewriting", () => {
   });
 
   it("evaluates a deleted reference as #REF!", () => {
-    const sheet = deleteRows(doc([{ name: "S", cells: { A1: 1, A2: 2, A3: "=SUM(A2)", A4: "=A2" } }]), 0, 1);
+    const sheet = deleteRows(
+      doc([{ name: "S", cells: { A1: 1, A2: 2, A3: "=SUM(A2)", A4: "=A2" } }]),
+      0,
+      1,
+    );
     const evaluation = evaluateSheet(sheet);
     expect(sheet.tabs[0]!.cells.A2).toBe("=SUM(#REF!)");
     expect(evaluation.valueAt(0, { col: 0, row: 1 })).toEqual({ error: "#REF!" });
@@ -180,7 +186,9 @@ describe("rows and columns", () => {
         widths: { B: 120, C: 90 },
         hiddenColumns: ["C"],
         rowGroups: [{ id: "g", label: "Items", startRow: 2, endRow: 3 }],
-        charts: [{ id: "c", type: "bar", title: "Costs", labels: "A2:A3", values: "B2:B3", at: "D2" }],
+        charts: [
+          { id: "c", type: "bar", title: "Costs", labels: "A2:A3", values: "B2:B3", at: "D2" },
+        ],
       },
       { name: "Summary", cells: { A1: "=Data!B4", A2: "=SUM(Data!B2:B3)" } },
     ]);
@@ -229,7 +237,11 @@ describe("rows and columns", () => {
 describe("tabs", () => {
   it("adds, renames with references following, and deletes", () => {
     let sheet = doc([
-      { name: "Data", cells: { A1: 3 }, charts: [{ id: "c", type: "bar", title: "T", labels: "Data!A1:A1", values: "A1:A1" }] },
+      {
+        name: "Data",
+        cells: { A1: 3 },
+        charts: [{ id: "c", type: "bar", title: "T", labels: "Data!A1:A1", values: "A1:A1" }],
+      },
       { name: "Summary", cells: { A1: "=Data!A1*2", B1: "='Data'!A1" } },
     ]);
     const added = addTab(sheet);
@@ -279,16 +291,24 @@ describe("styles and formats", () => {
   });
 
   it("sets formats and steps decimals", () => {
-    let sheet = setFormat(doc([{ name: "S", cells: { A1: 1.234 } }]), 0, r("A1:A3"), { kind: "currency", currency: "USD" });
+    let sheet = setFormat(doc([{ name: "S", cells: { A1: 1.234 } }]), 0, r("A1:A3"), {
+      kind: "currency",
+      currency: "USD",
+    });
     sheet = stepDecimals(sheet, 0, r("A1"), 1);
-    expect(rangeLookup(sheet.tabs[0]!.formats)({ col: 0, row: 0 })).toEqual({ kind: "currency", currency: "USD", decimals: 3 });
+    expect(rangeLookup(sheet.tabs[0]!.formats)({ col: 0, row: 0 })).toEqual({
+      kind: "currency",
+      currency: "USD",
+      decimals: 3,
+    });
     sheet = setFormat(sheet, 0, r("A1:A3"), null);
     expect(sheet.tabs[0]!.formats).toBeUndefined();
   });
 
   it("refuses an edit that would need more ranges than a tab holds", () => {
     let map: Record<string, number> = {};
-    for (let row = 0; row < 200; row += 1) map = paintRangeMap(map, r(`A${row * 2 + 1}`), () => row);
+    for (let row = 0; row < 200; row += 1)
+      map = paintRangeMap(map, r(`A${row * 2 + 1}`), () => row);
     expect(() => paintRangeMap(map, r("C1"), () => 1)).toThrow(SheetEditLimitError);
   });
 });

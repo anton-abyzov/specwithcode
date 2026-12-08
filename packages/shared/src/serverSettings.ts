@@ -16,7 +16,7 @@ import {
 } from "@specweave-studio/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { applySharedModelSetupPatch } from "./sharedModelSetupPatch.ts";
+import { applySharedModelSetupPatch, blockedSetupKeys } from "./sharedModelSetupPatch.ts";
 import { deepMerge } from "./Struct.ts";
 import { fromLenientJson } from "./schemaJson.ts";
 import { createModelSelection } from "./model.ts";
@@ -386,11 +386,26 @@ export function withoutOwnerOnlySettings(patch: ServerSettingsPatch): ServerSett
   return rest;
 }
 
+/** `patch` without the model settings whose shared section it fails to update (1711). */
+function withoutBlockedSetupKeys(
+  current: ServerSettings,
+  patch: ServerSettingsPatch,
+): ServerSettingsPatch {
+  const blocked = blockedSetupKeys(current.sharedModelSetup, patch.sharedModelSetup);
+  if (blocked.length === 0) return patch;
+  const next: Record<string, unknown> = { ...patch };
+  for (const key of blocked) delete next[key];
+  return next as ServerSettingsPatch;
+}
+
 export function applyServerSettingsPatch(
   current: ServerSettings,
   rawPatch: ServerSettingsPatch,
 ): ServerSettings {
-  const patch = translateLegacyProjectOverridePatch(current, withoutOwnerOnlySettings(rawPatch));
+  const patch = translateLegacyProjectOverridePatch(
+    current,
+    withoutBlockedSetupKeys(current, withoutOwnerOnlySettings(rawPatch)),
+  );
   const selectionPatch = patch.textGenerationModelSelection;
   const {
     automaticGitFetchInterval,
