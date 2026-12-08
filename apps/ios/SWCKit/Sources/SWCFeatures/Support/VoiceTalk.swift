@@ -258,8 +258,8 @@ public final class VoiceTalk {
     guard let engine = model.engine as? LiveEngine, let aide = model.aide else { return }
     let others = aide.members.filter { $0.machineOnline && $0.ref.environmentId != aide.ref.environmentId }
     for environmentId in [aide.ref.environmentId] + others.map(\.ref.environmentId) {
-      guard let rpc = engine.voiceRpc(environmentId),
-            let status = await RpcVoiceStatusSource(rpc: rpc).voiceStatus(), status.gptLiveReady else { continue }
+      let rpc = engine.voiceRpc(environmentId)
+      guard let status = await RpcVoiceStatusSource(rpc: rpc).voiceStatus(), status.gptLiveReady else { continue }
       voiceMachineId = environmentId == aide.ref.environmentId ? nil : environmentId
       return
     }
