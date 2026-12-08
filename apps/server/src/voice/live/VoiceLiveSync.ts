@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - a small private JSON file in the state folder, as VoiceSpend.ts.
 /**
  * Keeps live voice the same on every paired machine (1719): the OpenAI key and
  * the live preferences. The phone and the Watch reach live voice only through
@@ -65,7 +66,9 @@ const ROUND_INTERVAL = Duration.minutes(1);
 /** Binds a sealed key to this use, apart from file transfers. */
 const SEAL_INFO = new TextEncoder().encode("specwithcode voice live key v1");
 
-const decodeStamps = Schema.decodeUnknownOption(Schema.fromJsonString(VoiceSyncStamps));
+const StampsJson = Schema.fromJsonString(VoiceSyncStamps);
+const decodeStamps = Schema.decodeUnknownOption(StampsJson);
+const encodeStamps = Schema.encodeSync(StampsJson);
 const decodeRequest = Schema.decodeUnknownOption(VoiceSyncRequest);
 const decodeAnswer = Schema.decodeUnknownOption(VoiceSyncAnswer);
 
@@ -136,7 +139,7 @@ export interface VoiceSyncTarget extends VoiceSyncSource {
 const writeStamps = (file: VoiceSpendFile, patch: Partial<Omit<VoiceSyncStamps, "version">>) =>
   Effect.gen(function* () {
     const current = (yield* readStamps(file)) ?? { version: 1 as const };
-    yield* file.write(`${JSON.stringify({ ...current, ...patch, version: 1 })}\n`);
+    yield* file.write(`${encodeStamps({ ...current, ...patch, version: 1 })}\n`);
   });
 
 /** Stamps a change made on this machine now. Runs inside the lock, after the change. */
