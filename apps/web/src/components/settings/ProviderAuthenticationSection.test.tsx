@@ -581,6 +581,8 @@ describe("sign-in states on a remote machine", () => {
     state.auth = idle();
     view();
     settle();
+    // The ended flow reads the status again (Check status shows Checking… until then).
+    await flush();
     const after = view();
     expect(button(after, "Checking…")).toBeNull();
     expect(button(after, "Check Google sign-in")).not.toBeNull();
