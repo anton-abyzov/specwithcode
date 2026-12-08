@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { isNonRepositoryWrite, isRepositoryPublishCommand } from "./noCodeDelivery.ts";
+import { isNonRepositoryWrite, isRepositoryPublishCommand } from "./handlers.ts";
 
 const context = { home: "/Users/dev", tempDirs: ["/var/folders/xy/T", "/tmp"] };
 const nonRepo = (file: string) => isNonRepositoryWrite(file, context);
