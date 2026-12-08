@@ -1,0 +1,361 @@
+/**
+ * Keeps live voice the same on every paired machine (1719): the OpenAI key and
+ * the live preferences. The phone and the Watch reach live voice only through
+ * the machine that hosts Persi, so a key saved in another machine's Settings
+ * must reach that one. The rules are in `voiceLiveSyncCore.ts`.
+ *
+ * Same peers, tokens and route as the shared model setup
+ * (`fleet/SharedModelSetupSync.ts`): Connect, else the tailnet, with each
+ * peer's management token. The receiving route answers only a fleet machine's
+ * management session holding settings write, and returns the key only sealed
+ * to the one-use public key in that request (`fleet/fileTransfer/seal.ts`).
+ *
+ * @module VoiceLiveSync
+ */
+import { AuthSettingsWriteScope } from "@specweave-studio/contracts";
+import * as ByteSize from "effect/ByteSize";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
+import * as NodePath from "node:path";
+
+import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
+import * as ServerConfig from "../../config.ts";
+import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
+import * as FleetTargets from "../../fleet/FleetTargets.ts";
+import { newReceivingKey, seal, unseal } from "../../fleet/fileTransfer/seal.ts";
+import { type NicknamePeer, peersFrom } from "../../fleet/MachineNicknameSync.ts";
+import { type FleetLink, fleetRequest, toFleetLink } from "../../fleet/fleetTransport.ts";
+import { type FleetFetch, readBoundedJson } from "../../studioFleet.ts";
+import { DEFAULT_VOICE_LIVE_PREFERENCES, VoiceLiveBudget, type VoiceLivePreferences } from "./liveBudget.ts";
+import { VoiceBridge } from "./VoiceBridge.ts";
+import { VoiceKeyStore, type VoiceKeyStoreShape } from "./VoiceKeyStore.ts";
+import {
+  nodeVoiceSpendFile,
+  parseVoiceSpend,
+  type VoiceSpendFile,
+  voiceSpendPath,
+} from "./VoiceSpend.ts";
+import {
+  localState,
+  shouldSendKey,
+  takesFrom,
+  VoiceSyncAnswer,
+  VoiceSyncRequest,
+  type VoiceKeyStamp,
+  type VoiceSyncStamp,
+  VoiceSyncStamps,
+  type VoiceSyncState,
+} from "./voiceLiveSyncCore.ts";
+
+export const VOICE_LIVE_SYNC_PATH = "/api/studio/voice-live-sync";
+export const VOICE_LIVE_SYNC_FILE = "voice-live-sync.json";
+const MAX_BODY_BYTES = 16_384;
+const ROUND_INTERVAL = Duration.minutes(1);
+/** Binds a sealed key to this use, apart from file transfers. */
+const SEAL_INFO = new TextEncoder().encode("specwithcode voice live key v1");
+
+const decodeStamps = Schema.decodeUnknownOption(Schema.fromJsonString(VoiceSyncStamps));
+const decodeRequest = Schema.decodeUnknownOption(VoiceSyncRequest);
+const decodeAnswer = Schema.decodeUnknownOption(VoiceSyncAnswer);
+
+export const voiceLiveSyncPath = (stateDir: string) =>
+  NodePath.join(stateDir, VOICE_LIVE_SYNC_FILE);
+
+/** This machine's environment id, as stamps name it. */
+const thisMachine = Effect.gen(function* () {
+  const environment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
+  return Option.isSome(environment) ? String(yield* environment.value.getEnvironmentId) : "local";
+});
+
+const nowIso = Effect.map(Clock.currentTimeMillis, (millis) =>
+  DateTime.formatIso(DateTime.makeUnsafe(millis)),
+);
+
+/** What a machine holds for sync, read from its files and its key store. */
+export interface VoiceSyncSource {
+  readonly stampFile: VoiceSpendFile;
+  readonly keys: VoiceKeyStoreShape;
+  readonly preferences: Effect.Effect<VoiceLivePreferences>;
+  readonly self: Effect.Effect<string>;
+}
+
+const readStamps = (file: VoiceSpendFile) =>
+  Effect.map(file.read, (read) =>
+    read.type === "text" ? Option.getOrNull(decodeStamps(read.text)) : null,
+  );
+
+/** This machine's state as a peer may see it. */
+export const stateOf = (source: VoiceSyncSource): Effect.Effect<VoiceSyncState> =>
+  Effect.gen(function* () {
+    const stamps = yield* readStamps(source.stampFile);
+    const key = yield* source.keys.get;
+    return localState({
+      stamps,
+      keySaved: key !== null,
+      preferences: yield* source.preferences,
+      self: yield* source.self,
+    });
+  });
+
+/** The answer to a peer's request: this machine's state, and its key sealed when newer. */
+export const answerFor = (
+  source: VoiceSyncSource,
+  request: VoiceSyncRequest,
+): Effect.Effect<VoiceSyncAnswer> =>
+  Effect.gen(function* () {
+    const state = yield* stateOf(source);
+    if (!shouldSendKey(state, request.state)) return { state };
+    const key = yield* source.keys.get;
+    if (key === null) return { state };
+    const sealedKey = yield* Effect.try(() =>
+      seal(new TextEncoder().encode(Redacted.value(key)), request.receivingKey, SEAL_INFO),
+    ).pipe(Effect.option);
+    return Option.isSome(sealedKey) ? { state, sealedKey: sealedKey.value } : { state };
+  });
+
+/** What a round may change on this machine; each change goes through this machine's own bridge. */
+export interface VoiceSyncTarget extends VoiceSyncSource {
+  readonly setKey: (key: string) => Effect.Effect<void>;
+  readonly clearKey: Effect.Effect<void>;
+  readonly setPreferences: (values: VoiceLivePreferences) => Effect.Effect<void>;
+  /** Serializes local edits and incoming changes, so neither writes over the other. */
+  readonly lock: Semaphore.Semaphore;
+}
+
+const writeStamps = (file: VoiceSpendFile, patch: Partial<Omit<VoiceSyncStamps, "version">>) =>
+  Effect.gen(function* () {
+    const current = (yield* readStamps(file)) ?? { version: 1 as const };
+    yield* file.write(`${JSON.stringify({ ...current, ...patch, version: 1 })}\n`);
+  });
+
+/** Stamps a change made on this machine now. Runs inside the lock, after the change. */
+export const stampLocal = (
+  source: VoiceSyncSource,
+  kind: "key" | "clear" | "preferences",
+): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    const stamp: VoiceSyncStamp = { at: yield* nowIso, by: yield* source.self };
+    yield* writeStamps(
+      source.stampFile,
+      kind === "preferences" ? { preferences: stamp } : { key: { ...stamp, cleared: kind === "clear" } },
+    );
+  });
+
+/**
+ * Sends this machine's state and a fresh public key to one peer, and returns
+ * its answer. Null when the peer is offline, refuses, or is too old to know
+ * the route; the next round retries.
+ */
+export async function askPeer(
+  fetcher: FleetLink | FleetFetch,
+  peer: NicknamePeer,
+  request: VoiceSyncRequest,
+): Promise<VoiceSyncAnswer | null> {
+  try {
+    const { response } = await fleetRequest(fetcher, peer, VOICE_LIVE_SYNC_PATH, {
+      method: "POST",
+      token: peer.managementToken,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(request),
+    });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      return null;
+    }
+    return Option.getOrNull(decodeAnswer(await readBoundedJson(response, MAX_BODY_BYTES)));
+  } catch {
+    return null;
+  }
+}
+
+/** Applies one peer's answer, rechecking each stamp under the lock. Returns what changed. */
+const applyAnswer = (
+  target: VoiceSyncTarget,
+  answer: VoiceSyncAnswer,
+  receiving: ReturnType<typeof newReceivingKey>,
+): Effect.Effect<ReadonlyArray<string>> =>
+  target.lock.withPermits(1)(
+    Effect.gen(function* () {
+      // Read again inside the lock: a local edit made since the request wins.
+      const mine = yield* stateOf(target);
+      const changed: Array<string> = [];
+      for (const take of takesFrom(mine, answer)) {
+        if (take.kind === "preferences") {
+          yield* target.setPreferences(take.values);
+          yield* writeStamps(target.stampFile, { preferences: take.stamp });
+          changed.push("preferences");
+          continue;
+        }
+        if (take.kind === "clear") {
+          yield* target.clearKey;
+          yield* writeStamps(target.stampFile, { key: take.stamp });
+          changed.push("clear");
+          continue;
+        }
+        const opened = yield* Effect.try(() =>
+          new TextDecoder().decode(unseal(take.sealedKey, receiving, SEAL_INFO)),
+        ).pipe(Effect.option);
+        if (Option.isNone(opened) || opened.value === "") continue;
+        yield* target.setKey(opened.value);
+        yield* writeStamps(target.stampFile, { key: take.stamp satisfies VoiceKeyStamp });
+        changed.push("key");
+      }
+      return changed;
+    }),
+  );
+
+/** One round: ask every peer, and take whatever it holds that is newer. Returns the peers reached. */
+export const syncVoiceLive = (input: {
+  readonly fetcher: FleetLink | FleetFetch;
+  readonly peers: ReadonlyArray<NicknamePeer>;
+  readonly target: VoiceSyncTarget;
+}): Effect.Effect<ReadonlyArray<string>> =>
+  Effect.gen(function* () {
+    const link = toFleetLink(input.fetcher);
+    const reached: Array<string> = [];
+    for (const peer of input.peers) {
+      const receiving = newReceivingKey();
+      const state = yield* stateOf(input.target);
+      const answer = yield* Effect.promise(() =>
+        askPeer(link, peer, { state, receivingKey: receiving.publicKey }),
+      );
+      if (answer === null) continue;
+      reached.push(peer.id);
+      const changed = yield* applyAnswer(input.target, answer, receiving);
+      if (changed.length > 0)
+        yield* Effect.logInfo("voice.live-sync.took", { peer: peer.id, changed });
+    }
+    return reached;
+  });
+
+/** The spend file's preferences, or the defaults when it is missing or unreadable. */
+const preferencesFrom = (file: VoiceSpendFile) =>
+  Effect.map(file.read, (read) =>
+    read.type === "text"
+      ? (parseVoiceSpend(read.text)?.preferences ?? DEFAULT_VOICE_LIVE_PREFERENCES)
+      : DEFAULT_VOICE_LIVE_PREFERENCES,
+  );
+
+export class VoiceLiveSync extends Context.Service<
+  VoiceLiveSync,
+  {
+    /** Runs a local edit of the key or the preferences, stamps it, and shares it soon. */
+    readonly edit: <A, E>(
+      kind: "key" | "clear" | "preferences",
+      change: Effect.Effect<A, E>,
+    ) => Effect.Effect<A, E>;
+  }
+>()("specweave-studio/voice/live/VoiceLiveSync") {}
+
+/** The sync service and its rounds: once a minute, and soon after each local edit. */
+export const layer = Layer.effect(
+  VoiceLiveSync,
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const keys = yield* VoiceKeyStore;
+    const budget = yield* VoiceLiveBudget;
+    const bridge = yield* VoiceBridge;
+    const targets = yield* FleetTargets.FleetTargets;
+    const environment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
+    const self = Option.isSome(environment)
+      ? Effect.map(environment.value.getEnvironmentId, String)
+      : Effect.succeed("local");
+    const target: VoiceSyncTarget = {
+      stampFile: nodeVoiceSpendFile(voiceLiveSyncPath(config.stateDir)),
+      keys,
+      preferences: Effect.map(budget.snapshot, (snapshot) => snapshot.preferences),
+      self,
+      setKey: (key) => Effect.asVoid(bridge.setLiveKey(key)),
+      clearKey: Effect.asVoid(bridge.clearLiveKey),
+      // Through the bridge: a locked-phone switch turned off ends sessions here too.
+      setPreferences: (values) =>
+        bridge.updatePreferences(values).pipe(
+          Effect.asVoid,
+          Effect.catch((error) =>
+            Effect.logWarning("voice.live-sync.preferences-refused", { reason: error.reason }),
+          ),
+        ),
+      lock: Semaphore.makeUnsafe(1),
+    };
+    const nudges = yield* Queue.sliding<void>(1);
+    const round = targets.load.pipe(
+      Effect.flatMap((fleet) =>
+        syncVoiceLive({
+          fetcher: FleetTargets.linkOf(targets),
+          peers: peersFrom(fleet?.machines),
+          target,
+        }),
+      ),
+      Effect.catchCause(() => Effect.void),
+    );
+    yield* Queue.take(nudges).pipe(
+      Effect.timeoutOption(ROUND_INTERVAL),
+      Effect.andThen(round),
+      Effect.forever,
+      Effect.forkScoped,
+    );
+    return VoiceLiveSync.of({
+      edit: (kind, change) =>
+        target.lock
+          .withPermits(1)(Effect.tap(change, () => stampLocal(target, kind)))
+          .pipe(Effect.tap(() => Queue.offer(nudges, undefined))),
+    });
+  }),
+);
+
+/** Without a fleet (tests, a build without one): edits run as they are, nothing is shared. */
+export const layerLocalOnly = Layer.succeed(
+  VoiceLiveSync,
+  VoiceLiveSync.of({ edit: (_kind, change) => change }),
+);
+
+const refusal = (status: number, error: string) =>
+  HttpServerResponse.jsonUnsafe({ error }, { status, headers: { "cache-control": "no-store" } });
+
+/**
+ * The answering half. Only a paired machine's management session with settings
+ * write may ask: a window's or a phone's token never reads the key, even sealed.
+ * Read-only here; the asking machine applies what it takes on its own side.
+ */
+export const routeLayer = HttpRouter.add(
+  "POST",
+  VOICE_LIVE_SYNC_PATH,
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
+    if (Option.isNone(session)) return refusal(401, "unauthorized");
+    if (
+      session.value.subject !== EnvironmentAuth.FLEET_INVITATION_SUBJECT ||
+      !session.value.scopes.includes(AuthSettingsWriteScope)
+    )
+      return refusal(403, "forbidden");
+    const body = yield* request.json.pipe(
+      Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(MAX_BODY_BYTES)),
+      Effect.option,
+    );
+    const incoming = Option.flatMap(body, decodeRequest);
+    if (Option.isNone(incoming)) return refusal(400, "invalid_request");
+    const config = yield* ServerConfig.ServerConfig;
+    const source: VoiceSyncSource = {
+      stampFile: nodeVoiceSpendFile(voiceLiveSyncPath(config.stateDir)),
+      keys: yield* VoiceKeyStore,
+      preferences: preferencesFrom(nodeVoiceSpendFile(voiceSpendPath(config.stateDir))),
+      self: thisMachine,
+    };
+    const answer = yield* answerFor(source, incoming.value);
+    return HttpServerResponse.jsonUnsafe(answer, { headers: { "cache-control": "no-store" } });
+  }),
+);
+
