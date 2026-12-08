@@ -113,6 +113,31 @@ describe("MachineDifferenceNote (1709)", () => {
     expect(state.run).toHaveBeenCalledTimes(1);
   });
 
+  it("offers a model for every machine only where each machine lists it", () => {
+    state.environments = [
+      machine("m5", "M5"),
+      {
+        ...machine("m4", "M4"),
+        serverConfig: {
+          providers: [
+            {
+              instanceId: "claudeAgent",
+              displayName: "Claude",
+              models: [{ slug: "claude-opus-5-5", name: "Claude Opus 5.5" }],
+            },
+          ],
+        },
+      },
+    ];
+    const root = render().root;
+    const values = root.findAll(
+      (node) => node.props["data-machine-difference-value"] !== undefined,
+    );
+    // M4 has no Codex, so Sol cannot go to every machine; Opus can.
+    expect(text(values[0]!)).toContain("Not available on M4");
+    expect(values[1]!.findAll((node) => node.type === "button")).toHaveLength(1);
+  });
+
   it("switches the page to this machine for a change that stays there", () => {
     const root = render().root;
     const button = root.find(

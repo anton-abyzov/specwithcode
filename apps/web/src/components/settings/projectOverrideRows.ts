@@ -13,13 +13,13 @@ import { formatSettingValueFor } from "./settingValueLabels";
 export const PROJECT_OVERRIDE_LABELS: Readonly<
   Record<ProjectScopedServerSettingKey, { readonly label: string; readonly page: string }>
 > = {
-  agentInstructions: { label: "Agent instructions", page: "Agents" },
-  claudeWorkflowMode: { label: "Claude workflow mode", page: "Agents" },
-  responseStyle: { label: "Response style", page: "Agents" },
+  agentInstructions: { label: "Agent instructions", page: "Instructions" },
+  claudeWorkflowMode: { label: "Claude workflow mode", page: "Instructions" },
+  responseStyle: { label: "Response style", page: "Instructions" },
   worktreeCleanup: { label: "Worktree cleanup", page: "Storage" },
   worktreeLocationMode: { label: "Worktree storage", page: "Storage" },
   worktreesDirectory: { label: "Custom worktree folder", page: "Storage" },
-  defaultModelSelection: { label: "Model for new threads", page: "General" },
+  defaultModelSelection: { label: "Model for new threads", page: "Defaults" },
   threadModelMode: { label: "New threads use", page: "Models" },
   defaultModelProviders: { label: "Providers for the recommended model", page: "General" },
   defaultRuntimeMode: { label: "Permissions for new threads", page: "General" },
@@ -31,7 +31,7 @@ export const PROJECT_OVERRIDE_LABELS: Readonly<
   enableAgentBrowserAccess: { label: "Agent browser access", page: "General" },
   agentBrowserProfileId: { label: "Browser profile for agents", page: "General" },
   enableAgentDeviceAccess: { label: "Agent device access", page: "General" },
-  textGenerationModelSelection: { label: "Text generation model", page: "General" },
+  textGenerationModelSelection: { label: "Text generation model", page: "Defaults" },
   sourceControlWriterModelSelection: { label: "Writer model", page: "Source Control" },
   sourceControlWritingStyle: { label: "Writing style", page: "Source Control" },
   removeAgentCreditsOnMerge: { label: "Remove agent credits on merge", page: "Source Control" },

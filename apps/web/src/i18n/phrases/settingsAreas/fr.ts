@@ -68,4 +68,7 @@ export const settingsAreasFr: PhraseCatalog = {
   "Settings, with AI on its own": "Réglages, avec l’IA à part",
   "{percy}, {machines}, {projects} and {app} list their pages beside them, AI holds {models}, {providers}, {instructions}, integrations, skills and mods, and each page says This project, This machine or This device.":
     "{percy}, {machines}, {projects} et {app} listent leurs pages à côté, IA regroupe {models}, {providers}, {instructions}, les intégrations, les skills et les mods, et chaque page indique Ce projet, Cette machine ou Cet appareil.",
+  "{title} is the same on every connected machine":
+    "{title} est désormais identique sur chaque machine connectée",
+  "Not available on {machines}": "Indisponible sur {machines}",
 };

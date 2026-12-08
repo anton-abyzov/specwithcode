@@ -72,37 +72,41 @@ export function ModelProviderStrip(props: { readonly environment: EnvironmentPre
   const hidden = all.length - shown.length;
   return (
     <div id="model-providers-strip" className="flex flex-col gap-2">
-      <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-        {shown.map(({ provider, signIn, usedPercent }) => (
-          <li
-            key={provider.instanceId}
-            data-overview-provider={provider.instanceId}
-            className="flex items-center gap-2.5 rounded-lg border border-border/70 bg-card px-3 py-2"
-          >
-            <ProviderInstanceIcon
-              driverKind={provider.driver}
-              displayName={nameOf(provider)}
-              acpRegistryIconUrl={provider.driver === "acpRegistry" ? provider.iconUrl : undefined}
-              openModelPreset={provider.openModelPreset}
-              className="size-4 shrink-0"
-              iconClassName="size-3.5"
-            />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm">{nameOf(provider)}</span>
-              <span
-                className={cn(
-                  "block truncate text-xs",
-                  // Only a sign-in the person can fix stands out.
-                  signIn === "sign-in" ? "text-warning-foreground" : "text-muted-foreground",
-                )}
-              >
-                {tx(SIGN_IN_WORDS[signIn])}
+      {shown.length > 0 ? (
+        <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          {shown.map(({ provider, signIn, usedPercent }) => (
+            <li
+              key={provider.instanceId}
+              data-overview-provider={provider.instanceId}
+              className="flex items-center gap-2.5 rounded-lg border border-border/70 bg-card px-3 py-2"
+            >
+              <ProviderInstanceIcon
+                driverKind={provider.driver}
+                displayName={nameOf(provider)}
+                acpRegistryIconUrl={
+                  provider.driver === "acpRegistry" ? provider.iconUrl : undefined
+                }
+                openModelPreset={provider.openModelPreset}
+                className="size-4 shrink-0"
+                iconClassName="size-3.5"
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm">{nameOf(provider)}</span>
+                <span
+                  className={cn(
+                    "block truncate text-xs",
+                    // Only a sign-in the person can fix stands out.
+                    signIn === "sign-in" ? "text-warning-foreground" : "text-muted-foreground",
+                  )}
+                >
+                  {tx(SIGN_IN_WORDS[signIn])}
+                </span>
               </span>
-            </span>
-            {signIn === "signed-in" ? <UsageBar percent={usedPercent} /> : null}
-          </li>
-        ))}
-      </ul>
+              {signIn === "signed-in" ? <UsageBar percent={usedPercent} /> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <p className="text-xs text-muted-foreground">
         {hidden > 0 ? `${tx("{count} more off or not installed.", { count: hidden })} ` : ""}
         <Link

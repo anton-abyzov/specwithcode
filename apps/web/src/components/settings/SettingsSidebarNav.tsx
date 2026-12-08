@@ -446,7 +446,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                       <Fragment key={area.label}>
                         {area.heading !== undefined && previous !== area.heading ? (
                           <li
-                            role="presentation"
                             data-settings-nav-heading={area.heading}
                             className="px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground"
                           >
@@ -460,6 +459,10 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                           <SidebarMenuButton
                             isActive={isActive}
                             data-settings-nav-area={area.label}
+                            // A one-page area is that page's entry, so tour and tests find it the same way.
+                            {...(onePage
+                              ? { "data-settings-nav-item": settingsAreaEntry(area, visibility) }
+                              : {})}
                             // With pages under it, the open page is the "page" and the area the current one.
                             aria-current={isActive ? (onePage ? "page" : "true") : undefined}
                             onClick={() => handleSectionClick(settingsAreaEntry(area, visibility))}

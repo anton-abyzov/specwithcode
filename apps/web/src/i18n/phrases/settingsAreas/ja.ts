@@ -67,4 +67,7 @@ export const settingsAreasJa: PhraseCatalog = {
   "Settings, with AI on its own": "設定と、独立した AI",
   "{percy}, {machines}, {projects} and {app} list their pages beside them, AI holds {models}, {providers}, {instructions}, integrations, skills and mods, and each page says This project, This machine or This device.":
     "{percy}、{machines}、{projects}、{app} はページを横に並べ、AI には {models}、{providers}、{instructions}、連携、スキル、Mod がまとまり、各ページには「このプロジェクト」「このマシン」「このデバイス」と表示されます。",
+  "{title} is the same on every connected machine":
+    "{title} は接続中のすべてのマシンで同じになりました",
+  "Not available on {machines}": "{machines} では使えません",
 };

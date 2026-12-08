@@ -67,4 +67,7 @@ export const settingsAreasKo: PhraseCatalog = {
   "Settings, with AI on its own": "설정, AI는 따로",
   "{percy}, {machines}, {projects} and {app} list their pages beside them, AI holds {models}, {providers}, {instructions}, integrations, skills and mods, and each page says This project, This machine or This device.":
     "{percy}, {machines}, {projects}, {app}은 옆에 페이지를 나열하고, AI에는 {models}, {providers}, {instructions}, 연동, 스킬, 모드가 있으며, 각 페이지에는 이 프로젝트, 이 기기 또는 이 장치가 표시됩니다.",
+  "{title} is the same on every connected machine":
+    "이제 연결된 모든 기기에서 {title}이(가) 같습니다",
+  "Not available on {machines}": "{machines}에서는 사용할 수 없음",
 };

@@ -66,4 +66,6 @@ export const settingsAreasZh: PhraseCatalog = {
   "Settings, with AI on its own": "设置，AI 单独一组",
   "{percy}, {machines}, {projects} and {app} list their pages beside them, AI holds {models}, {providers}, {instructions}, integrations, skills and mods, and each page says This project, This machine or This device.":
     "{percy}、{machines}、{projects} 和 {app} 在旁边列出各自的页面，AI 汇集了 {models}、{providers}、{instructions}、集成、技能和模组，每个页面都会标明此项目、此机器或此设备。",
+  "{title} is the same on every connected machine": "{title} 现在在每台已连接的机器上都相同",
+  "Not available on {machines}": "在 {machines} 上不可用",
 };

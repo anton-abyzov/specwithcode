@@ -55,12 +55,34 @@ export function MachineDifferenceNote(props: {
     .filter((entry) => !targets.some((target) => target.environmentId === entry.environmentId))
     .map((entry) => entry.label);
 
+  // A model goes to every machine only where its source is on and lists it.
+  const missingOn = (value: ModelSelection | null) =>
+    value === null
+      ? []
+      : targets
+          .filter((target) => {
+            const machine = named.find((entry) => entry.environmentId === target.environmentId);
+            const provider = machine?.serverConfig?.providers.find(
+              (entry) => entry.instanceId === value.instanceId,
+            );
+            return (
+              !provider ||
+              provider.enabled === false ||
+              !provider.models.some((entry) => entry.slug === value.model)
+            );
+          })
+          .map((target) => target.label);
   const useOnAll = (value: ModelSelection | null) =>
     void run(
       planScopedSettingsPatch(scope, environments, {
         [props.settingKey]: value,
       } as never),
-      { title: tx("{title} is the same on every machine", { title: tx(props.title) }) },
+      {
+        title:
+          offline.length > 0
+            ? tx("{title} is the same on every connected machine", { title: tx(props.title) })
+            : tx("{title} is the same on every machine", { title: tx(props.title) }),
+      },
     );
 
   return (
@@ -84,9 +106,22 @@ export function MachineDifferenceNote(props: {
               {group.words}
               {group.alike ? ` ${tx("(other settings)")}` : ""}
             </span>
-            <Button type="button" size="xs" variant="outline" onClick={() => useOnAll(group.value)}>
-              {tx("Use this on all machines")}
-            </Button>
+            {missingOn(group.value).length > 0 ? (
+              <span className="text-muted-foreground">
+                {tx("Not available on {machines}", {
+                  machines: missingOn(group.value).join(", "),
+                })}
+              </span>
+            ) : (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => useOnAll(group.value)}
+              >
+                {tx("Use this on all machines")}
+              </Button>
+            )}
           </li>
         ))}
       </ul>

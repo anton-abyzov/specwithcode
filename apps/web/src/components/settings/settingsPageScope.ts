@@ -29,7 +29,6 @@ export const SETTINGS_GLOBAL_PATHS: ReadonlySet<string> = new Set([
   "/settings/privacy",
   "/settings/archived",
   "/settings/agents",
-  "/settings/model-defaults",
   "/settings/scheduled-tasks",
   "/settings/mods",
 ]);
