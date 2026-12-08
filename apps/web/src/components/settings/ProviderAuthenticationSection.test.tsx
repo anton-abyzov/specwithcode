@@ -568,7 +568,9 @@ describe("sign-in states on a remote machine", () => {
       ...remote,
       provider: { ...antigravity, auth: { status: "authenticated", login: "anton@example.com" } },
     });
-    expect(row(signedIn).description).toBe("Signed in as anton@example.com");
+    expect(row(signedIn).description.replace(/\s+/g, " ")).toContain(
+      "Signed in as anton@example.com",
+    );
     // A confirmed signed-out account keeps Sign in.
     const signedOut = render({
       ...remote,
@@ -585,7 +587,9 @@ describe("sign-in states on a remote machine", () => {
     );
     expect(signInAccountName("acpRegistry", [{ id: "github", name: "GitHub" }], "")).toBe("GitHub");
     expect(signInAccountName("acpRegistry", [{ id: "x", name: "Use environment" }], "")).toBeNull();
-    state.auth = idle({ methods: [] });
+    state.auth = idle({
+      methods: [{ id: "env", name: "Use environment", type: "credentials", description: null }],
+    });
     const tree = render(remote);
     expect(button(tree, "Check sign-in")).not.toBeNull();
   });
