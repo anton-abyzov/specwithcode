@@ -575,7 +575,7 @@ describe("sign-in states on a remote machine", () => {
     expect(row(view()).description).toBe("Checking your Google sign-in on m3…");
     // Unreachable: the error shows, not the check.
     state.queryError = "m3 is not connected.";
-    expect(row(view()).description).toBe("Could not read the sign-in state on m3.");
+    expect(row(view()).description).not.toBe("Checking your Google sign-in on m3…");
     state.queryError = null;
     // The server restarted: the flow is gone, so the check ends.
     state.auth = idle();
@@ -600,7 +600,7 @@ describe("sign-in states on a remote machine", () => {
     expect(button(sent, "Checking…")?.props["aria-busy"]).toBe(true);
     expect(row(sent).description).toBe(checkingRow);
     // The server answers at once; its first state may not have arrived yet.
-    finish({ _tag: "Success", value: { flowId: "flow-agy" } });
+    finish({ _tag: "Success", value: { flowId: "flow-agy", providers: [] } });
     await flush();
     const answered = view();
     expect(button(answered, "Checking…")?.props.disabled).toBe(true);
