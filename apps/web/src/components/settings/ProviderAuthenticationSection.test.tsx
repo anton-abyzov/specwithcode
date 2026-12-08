@@ -154,7 +154,7 @@ describe("after and during sign-in", () => {
 
     state.auth = { ...waiting, phase: "idle", flowId: null, interaction: null };
     state.command.mockResolvedValue({ _tag: "Success", value: { flowId: "flow-m1" } });
-    click(render(), "Check GitHub sign-in");
+    click(render(), "Check sign-in");
     for (let i = 0; i < 4; i += 1) await flush();
     state.auth = waiting;
     render();
@@ -262,14 +262,14 @@ describe("provider device consent", () => {
     state.auth = { ...state.auth, copilotCanSelectHost: false };
     const remote = render();
     expect(hostPicker(remote)?.props.onHostChange).toBeUndefined();
-    click(remote, "Check GitHub sign-in");
+    click(remote, "Check sign-in");
     await flush();
     expect(state.command).toHaveBeenCalledWith("start", {
       environmentId: "m1",
       input: { instanceId: "copilot-m1" },
     });
     state.auth = { ...state.auth, copilotCanSelectHost: true };
-    click(render(), "Check GitHub sign-in");
+    click(render(), "Check sign-in");
     await flush();
     expect(state.command).toHaveBeenLastCalledWith("start", {
       environmentId: "m1",
@@ -552,46 +552,75 @@ describe("sign-in states on a remote machine", () => {
       driver: ProviderDriverKind.make("antigravity"),
       displayName: "Google Antigravity",
     } as ServerProvider;
+    const view = (patch: Partial<ServerProvider> = {}) =>
+      render({ ...remote, provider: { ...antigravity, ...patch } as ServerProvider });
     state.auth = idle();
-    // The runtime takes a while to start, and signs in without opening a page.
     let finish!: (value: unknown) => void;
     state.command.mockReturnValue(new Promise((resolve) => (finish = resolve)));
-    const unchecked = render({ ...remote, provider: antigravity });
+    const unchecked = view();
     expect(button(unchecked, "Sign in")).toBeNull();
     click(unchecked, "Check Google sign-in");
-    const checking = render({ ...remote, provider: antigravity });
-    expect(button(checking, "Checking…")?.props["aria-busy"]).toBe(true);
-    expect(row(checking).description).toBe("Checking your Google sign-in on m3…");
+    const checkingRow = "Checking your Google sign-in on m3…";
+    const sent = view();
+    expect(button(sent, "Checking…")?.props["aria-busy"]).toBe(true);
+    expect(row(sent).description).toBe(checkingRow);
+    // The server answers at once; its first state may not have arrived yet.
     finish({ _tag: "Success", value: { flowId: "flow-agy" } });
     await flush();
-    const signedIn = render({
-      ...remote,
-      provider: { ...antigravity, auth: { status: "authenticated", login: "anton@example.com" } },
-    });
+    const answered = view();
+    expect(button(answered, "Checking…")?.props.disabled).toBe(true);
+    expect(row(answered).description).toBe(checkingRow);
+    // The runtime takes about 16 s to start, and signs in with no page.
+    state.auth = idle({ phase: "starting", flowId: "flow-agy" as never });
+    expect(row(view()).description).toBe(checkingRow);
+    state.auth = idle({ phase: "verifying", flowId: "flow-agy" as never });
+    expect(row(view()).description).toBe(checkingRow);
+    state.auth = idle({ phase: "succeeded", flowId: "flow-agy" as never });
+    const signedIn = view({ auth: { status: "authenticated", login: "anton@example.com" } });
     expect(row(signedIn).description.replace(/\s+/g, " ")).toContain(
       "Signed in as anton@example.com",
     );
+    // A failed check says so, and offers a retry.
+    state.auth = idle({ phase: "failed", flowId: "flow-agy" as never, message: "No account." });
+    const failed = view();
+    expect(row(failed).status).toBe("No account.");
+    expect(button(failed, "Retry sign-in")).not.toBeNull();
     // A confirmed signed-out account keeps Sign in.
-    const signedOut = render({
-      ...remote,
-      provider: { ...antigravity, auth: { status: "unauthenticated" } },
-    });
+    state.auth = idle();
+    const signedOut = view({ auth: { status: "unauthenticated" } });
     expect(button(signedOut, "Sign in")).not.toBeNull();
     expect(button(signedOut, "Check Google sign-in")).toBeNull();
   });
 
   it("names the account to check from the sign-in method, else says sign-in", () => {
-    expect(signInAccountName("codex", undefined, "")).toBe("ChatGPT");
-    expect(signInAccountName("acpRegistry", [{ id: "a", name: "Sign in with Cursor" }], "")).toBe(
-      "Cursor",
-    );
-    expect(signInAccountName("acpRegistry", [{ id: "github", name: "GitHub" }], "")).toBe("GitHub");
-    expect(signInAccountName("acpRegistry", [{ id: "x", name: "Use environment" }], "")).toBeNull();
+    const named = (name: string) => signInAccountName("acpRegistry", { name });
+    expect(signInAccountName("codex", undefined)).toBe("ChatGPT");
+    expect(named("Sign in with Cursor")).toBe("Cursor");
+    expect(named("Log in with Google.")).toBe("Google");
+    expect(named("Log in with Copilot CLI")).toBe("Copilot CLI");
+    for (const name of ["Browser", "oauth-personal", "Sign in to continue", "Use environment"])
+      expect(named(name)).toBeNull();
     state.auth = idle({
       methods: [{ id: "env", name: "Use environment", type: "credentials", description: null }],
     });
+    expect(button(render(remote), "Check sign-in")).not.toBeNull();
+  });
+
+  it("keeps Sign in when the picked method asks for credentials", () => {
+    state.auth = idle({
+      methods: [
+        { id: "oauth", name: "Log in with Google", type: "agent", description: null },
+        { id: "key", name: "API key", type: "credentials", description: null },
+      ],
+    });
+    const picker = visitElements(
+      render(remote),
+      (element) => typeof element.props.onValueChange === "function",
+    );
+    (picker!.props.onValueChange as (value: string) => void)("key");
     const tree = render(remote);
-    expect(button(tree, "Check sign-in")).not.toBeNull();
+    expect(button(tree, "Sign in")).not.toBeNull();
+    expect(button(tree, "Check Google sign-in")).toBeNull();
   });
 
   it("names a state it could not read, and a program that is not there", () => {

@@ -54,24 +54,25 @@ function isStillChecking(provider: ServerProvider): boolean {
 /** The account a provider's own sign-in uses, by driver when it always uses one. */
 const SIGN_IN_ACCOUNTS: Readonly<Record<string, string>> = {
   antigravity: "Google",
-  gemini: "Google",
   codex: "ChatGPT",
   claudeAgent: "Claude",
-  "github-copilot-cli": "GitHub",
 };
 
-/** "Google" from "Log in with Google" or "GitHub"; null when a method names no account. */
+/**
+ * "Google" from "Log in with Google.", "Copilot CLI" from "Log in with Copilot CLI";
+ * null when the method names no account ("Browser", "Sign in to continue").
+ */
 export function signInAccountName(
   driver: string,
-  methods: ReadonlyArray<{ readonly id: string; readonly name: string }> | undefined,
-  methodId: string,
+  method: { readonly name: string } | undefined,
 ): string | null {
   if (Object.hasOwn(SIGN_IN_ACCOUNTS, driver)) return SIGN_IN_ACCOUNTS[driver]!;
-  const method = methods?.find((candidate) => candidate.id === methodId) ?? methods?.[0];
   const name = method?.name.trim() ?? "";
-  const named =
-    /\b(?:with|to)\s+(\S+)$/iu.exec(name)?.[1] ?? (/^\S{2,24}$/u.test(name) ? name : "");
-  return named === "" ? null : named;
+  return (
+    /\b(?:with|to)\s+(\p{Lu}[\p{L}\p{N}.-]*(?:\s+\p{Lu}[\p{L}\p{N}.-]*)*?)[.!]?$/u.exec(
+      name,
+    )?.[1] ?? null
+  );
 }
 
 /** All actions target the provider's environment, even when the browser is on another device. */
@@ -115,6 +116,12 @@ export function ProviderAuthenticationSection({
   const [error, setError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState("");
   const [pending, setPending] = useState(false);
+  // A check started from an unchecked account: its flow, once the server named it,
+  // and the account it checks. It reads as checking until that flow settles or waits.
+  const [accountCheck, setAccountCheck] = useState<{
+    readonly flowId: string | null;
+    readonly account: string | null;
+  } | null>(null);
   const [hostDraft, setHostDraft] = useState<{
     target: string;
     choice: CopilotHostChoice;
@@ -234,15 +241,34 @@ export function ProviderAuthenticationSection({
     auth?.methods?.some((method) => method.id === methodId) === true;
   // Installed with an account nobody has checked yet: the sign-in may already
   // work, so the button checks it instead of promising a sign-in page.
+  // A picked credentials method or Copilot host asks for something, so it stays Sign in.
+  const pickedMethod = auth?.methods?.find((method) => method.id === methodId);
   const unchecked =
     signIn.kind === "installed" &&
     !signIn.signedOut &&
     signIn.retryable &&
     auth?.phase !== "failed" &&
-    auth?.phase !== "cancelled";
+    auth?.phase !== "cancelled" &&
+    pickedMethod?.type !== "credentials" &&
+    !host;
   const accountName = unchecked
-    ? signInAccountName(provider.driver, auth?.methods, methodId)
+    ? signInAccountName(provider.driver, pickedMethod ?? auth?.methods?.[0])
     : null;
+  // The runtime can take a while to start (Antigravity on Windows took about 16 s)
+  // and may sign in with no page at all, so the whole wait reads as checking.
+  const checkFlowPhase =
+    accountCheck?.flowId == null
+      ? undefined
+      : auth?.flowId === accountCheck.flowId
+        ? auth.phase
+        : // Started, and its first state has not arrived yet.
+          auth?.phase === undefined || auth.phase === "idle"
+          ? "starting"
+          : undefined;
+  const checkingAccount =
+    accountCheck !== null &&
+    !signedIn &&
+    (pending || checkFlowPhase === "starting" || checkFlowPhase === "verifying");
   const draftId = `${auth?.flowId ?? ""}:${interaction?.id ?? ""}`;
   const values = draft.id === draftId ? draft.values : {};
   // A completed, cancelled or expired flow must not expose a stale sign-in link.
@@ -380,10 +406,10 @@ export function ProviderAuthenticationSection({
           </span>
         ) : (
           <span role="status">
-            {unchecked && pending
-              ? accountName
+            {checkingAccount
+              ? accountCheck.account
                 ? tx("Checking your {account} sign-in on {environmentLabel}…", {
-                    account: accountName,
+                    account: accountCheck.account,
                     environmentLabel,
                   })
                 : tx("Checking the sign-in on {environmentLabel}…", { environmentLabel })
@@ -541,11 +567,18 @@ export function ProviderAuthenticationSection({
                 size="sm"
                 variant="outline"
                 disabled={
-                  disabled || !provider.enabled || !provider.installed || !auth || host === null
+                  disabled ||
+                  checkingAccount ||
+                  !provider.enabled ||
+                  !provider.installed ||
+                  !auth ||
+                  host === null
                 }
-                aria-busy={(unchecked && pending) || undefined}
+                aria-busy={checkingAccount || undefined}
                 onClick={() => {
                   noteChatGptSignInStarted(environmentId, instanceId);
+                  const check = unchecked ? { account: accountName } : null;
+                  setAccountCheck(check ? { flowId: null, ...check } : null);
                   setStartedMethodId(methodId);
                   const changesAccount = signedIn;
                   setAccountChangeFlowId(null);
@@ -566,12 +599,13 @@ export function ProviderAuthenticationSection({
                         null;
                       setStartedFlowId(flowId);
                       if (changesAccount) setAccountChangeFlowId(flowId);
-                    }
+                      if (check) setAccountCheck(flowId ? { flowId, ...check } : null);
+                    } else if (check) setAccountCheck(null);
                     return result;
                   });
                 }}
               >
-                {unchecked && pending
+                {checkingAccount
                   ? tx("Checking…")
                   : signedIn
                     ? tx("Change account")
