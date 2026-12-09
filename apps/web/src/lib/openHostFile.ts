@@ -86,8 +86,9 @@ export function hostFileName(path: string): string {
 export function copyDestination(name: string, taken: ReadonlyArray<string>): string {
   const used = new Set(taken.map((path) => path.toLowerCase()));
   const dot = name.toLowerCase().lastIndexOf(".excalidraw");
-  const stem = dot > 0 ? name.slice(0, dot) : name;
-  const suffix = dot > 0 ? name.slice(dot) : "";
+  // A file named just `.excalidraw` keeps its type on every name tried.
+  const stem = dot > 0 ? name.slice(0, dot) : dot === 0 ? "whiteboard" : name;
+  const suffix = dot >= 0 ? name.slice(dot) : "";
   for (let copy = 1; ; copy += 1) {
     const candidate = `${WHITEBOARD_DIR}/${copy === 1 ? stem : `${stem}-${copy}`}${suffix}`;
     if (!used.has(candidate.toLowerCase())) return candidate;

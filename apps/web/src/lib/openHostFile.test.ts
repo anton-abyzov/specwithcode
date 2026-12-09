@@ -84,4 +84,11 @@ describe("hostFileName", () => {
     expect(hostFileName("/a/b/plan.excalidraw")).toBe("plan.excalidraw");
     expect(hostFileName("C:\\a\\plan.excalidraw")).toBe("plan.excalidraw");
   });
+
+  it("keeps the board type on every name tried for a file named just .excalidraw", () => {
+    expect(copyDestination(".excalidraw", [])).toBe(".specweave/artifacts/whiteboard.excalidraw");
+    expect(copyDestination(".excalidraw", [".specweave/artifacts/whiteboard.excalidraw"])).toBe(
+      ".specweave/artifacts/whiteboard-2.excalidraw",
+    );
+  });
 });

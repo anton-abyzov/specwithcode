@@ -197,6 +197,9 @@ const make = Effect.fnUntraced(function* (early: DesktopEarlyOpenFiles) {
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const scheme = getDesktopScheme(environment.isDevelopment);
   let pending: DesktopOpenRequest[] = [];
+  // Set once a main window has asked for the queue: startup is over by then. Before that
+  // the app is still coming up and makes its own window, which asks when it is ready.
+  let mainHasAsked = false;
 
   // The window asks for the queue when it is ready, so a request that arrives
   // before any window exists is not lost: the message only says "look now".
@@ -205,8 +208,9 @@ const make = Effect.fnUntraced(function* (early: DesktopEarlyOpenFiles) {
     const main = yield* electronWindow.main;
     if (Option.isNone(main) || main.value.isDestroyed()) {
       // The app is running with its main window closed: bring it back, and it
-      // asks for the queue once it is ready.
-      yield* desktopWindow.activate.pipe(Effect.ignoreCause);
+      // asks for the queue once it is ready. Never during startup, when a window
+      // made here would load before the app can serve it.
+      if (mainHasAsked) yield* desktopWindow.activate.pipe(Effect.ignoreCause);
       return;
     }
     main.value.webContents.send(OPEN_REQUEST_CHANNEL);
@@ -255,6 +259,7 @@ const make = Effect.fnUntraced(function* (early: DesktopEarlyOpenFiles) {
 
   return DesktopOpenFile.of({
     take: Effect.sync(() => {
+      mainHasAsked = true;
       const taken = pending;
       pending = [];
       return taken;

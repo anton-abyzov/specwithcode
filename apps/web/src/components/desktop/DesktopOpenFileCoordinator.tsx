@@ -105,6 +105,10 @@ export function DesktopOpenFileCoordinator() {
 
   const openFile = async (machine: EnvironmentId, path: string) => {
     const name = hostFileName(path);
+    // Another type sent through "Open With" is named and refused before anything is asked.
+    const unsupported = planHostFileOpen(path, []);
+    if (unsupported.kind === "unsupported")
+      return refused(`Could not open ${name}`, unsupported.reason);
     const result = await resolvePath({ environmentId: machine, input: { path } });
     if (result._tag !== "Success") {
       refused(`Could not open ${name}`, "This machine could not be asked which project holds it.");
