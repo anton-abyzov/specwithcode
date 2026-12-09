@@ -140,7 +140,7 @@ function CopyArtifactLink(props: { readonly projectId: string; readonly path: st
     <Button
       type="button"
       size="xs"
-      variant="ghost"
+      variant="outline"
       data-copy-artifact-link=""
       onClick={() =>
         void navigator.clipboard
