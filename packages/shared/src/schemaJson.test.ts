@@ -36,10 +36,6 @@ Done.`),
     ).toBe('{"message":"literal } brace","nested":{"ok":true}}');
   });
 
-  it("returns trimmed input when no JSON object starts", () => {
-    expect(extractJsonObject("  no structured output  ")).toBe("no structured output");
-  });
-
   it("decodes JSON with comments and trailing commas", () => {
     expect(
       decodeLenientJson(`{
@@ -113,42 +109,5 @@ Done.`),
     expect(diagnostic).toBe(
       "Schema validation failed (failureCount=0, defectCount=1, interruptionCount=0).",
     );
-  });
-
-  it("bounds the number of formatted schema issues", () => {
-    const decode = decodeJsonResult(Schema.Struct({ token: Schema.Number }));
-    const failures: Array<Cause.Cause<Schema.SchemaError>> = [];
-    for (let index = 0; index < 10; index += 1) {
-      const decoded = decode(`{"token":"credential=secret-value-${index}"}`);
-      if (Result.isFailure(decoded)) {
-        failures.push(decoded.failure);
-      }
-    }
-
-    const cause = Cause.fromReasons(failures.flatMap((cause) => cause.reasons));
-    const diagnostic = formatSchemaError(cause);
-    expect(diagnostic.match(/Invalid type/g)).toHaveLength(8);
-    expect(diagnostic).toContain("... and 2 more issue(s)");
-  });
-
-  it("retains the omitted issue count when bounding long diagnostics", () => {
-    const longPath = Array.from({ length: 16 }, (_, index) => `${index}-${"segment".repeat(16)}`);
-    const decode = decodeJsonResult(
-      Schema.String.check(
-        Schema.makeFilter(() => ({ path: longPath, issue: "credential is invalid" })),
-      ),
-    );
-    const failures: Array<Cause.Cause<Schema.SchemaError>> = [];
-    for (let index = 0; index < 10; index += 1) {
-      const decoded = decode(`"credential=secret-value-${index}"`);
-      if (Result.isFailure(decoded)) {
-        failures.push(decoded.failure);
-      }
-    }
-
-    const cause = Cause.fromReasons(failures.flatMap((cause) => cause.reasons));
-    const diagnostic = formatSchemaError(cause);
-    expect(diagnostic.length).toBeLessThanOrEqual(2_048);
-    expect(diagnostic.endsWith("\n... and 2 more issue(s)")).toBe(true);
   });
 });

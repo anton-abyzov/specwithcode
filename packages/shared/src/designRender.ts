@@ -186,7 +186,7 @@ export function detachDesignTokens(
 }
 
 /** px, rem (16 px) and unitless numbers; anything else is unknown. */
-export function cssLengthToPx(value: string): number | undefined {
+function cssLengthToPx(value: string): number | undefined {
   const match = /^\s*(-?\d*\.?\d+)\s*(px|rem|em)?\s*$/.exec(value);
   if (match === null) return undefined;
   const amount = Number(match[1]);

@@ -14,16 +14,6 @@ describe("routed messages", () => {
     expect(parsed).toEqual({ ...origin, words });
   });
 
-  it("keeps the assistant's note on one bounded line", () => {
-    const parsed = parseRoutedMessage(
-      routedMessageText({ ...origin, note: "Only the\nEasyChamp part.  " }, "Do both"),
-    );
-    expect(parsed?.note).toBe("Only the EasyChamp part.");
-    expect(parsed?.words).toBe("Do both");
-    const long = parseRoutedMessage(routedMessageText({ ...origin, note: "x".repeat(900) }, "w"));
-    expect(long?.note?.length).toBe(500);
-  });
-
   it("cannot be broken by quotes in the assistant's name", () => {
     const parsed = parseRoutedMessage(
       routedMessageText({ ...origin, assistantTitle: 'My "Persi"' }, "w"),

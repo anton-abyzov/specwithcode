@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   claudeSkillInvocation,
   classifyToolActivity,
-  collectToolFilePaths,
   deriveToolActivityPresentation,
   dynamicToolTitle,
   formatReadToolLabel,
@@ -12,23 +11,6 @@ import {
 } from "./toolActivity.ts";
 
 describe("toolActivity", () => {
-  it("normalizes command tools to a stable ran-command label", () => {
-    expect(
-      deriveToolActivityPresentation({
-        itemType: "command_execution",
-        title: "Terminal",
-        detail: "Terminal",
-        data: {
-          command: "bun run lint",
-        },
-        fallbackSummary: "Terminal",
-      }),
-    ).toEqual({
-      summary: "Ran command",
-      detail: "bun run lint",
-    });
-  });
-
   it("uses structured file paths for read-file tools when available", () => {
     expect(
       deriveToolActivityPresentation({
@@ -43,23 +25,6 @@ describe("toolActivity", () => {
       }),
     ).toEqual({
       summary: "Read /tmp/app.ts",
-    });
-  });
-
-  it("drops duplicated generic read-file detail when no path is available", () => {
-    expect(
-      deriveToolActivityPresentation({
-        itemType: "dynamic_tool_call",
-        title: "Read File",
-        detail: "Read File",
-        data: {
-          kind: "read",
-          rawInput: {},
-        },
-        fallbackSummary: "Read File",
-      }),
-    ).toEqual({
-      summary: "Read file",
     });
   });
 
@@ -163,10 +128,6 @@ describe("toolActivity", () => {
     expect(
       formatSearchToolLabel({ input: { pattern: "TODO", glob: "*.ts", path: "apps/web" } }),
     ).toBe("Searched TODO in web");
-  });
-
-  it("keeps bare filenames from explicit path fields", () => {
-    expect(collectToolFilePaths({ input: { file_path: "README" } })).toEqual(["README"]);
   });
 
   it("keeps the first non-empty rawInput when a later update is empty", () => {

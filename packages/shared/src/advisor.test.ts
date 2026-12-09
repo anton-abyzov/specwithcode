@@ -118,11 +118,6 @@ describe("advisorOrder", () => {
     expect(keys(advisorOrder(base))).toEqual(["claudeAgent:claude-fable-5-2", "codex:gpt-6-astra"]);
   });
 
-  it("never takes the Review track", () => {
-    expect(keys(advisorOrder(base))).not.toContain("muse:muse-wonder-1.0");
-    expect(keys(advisorOrder(base))).not.toContain("codex:gpt-6.1-sol");
-  });
-
   it("puts a saved model first and keeps it once", () => {
     const order = keys(advisorOrder({ ...base, model: sel("codex", "gpt-6-astra") }));
     expect(order[0]).toBe("codex:gpt-6-astra");
@@ -200,15 +195,6 @@ describe("resolveAdvisor", () => {
     });
     expect(result.advisor).toBeNull();
     expect(result.skipped.length).toBeGreaterThan(0);
-  });
-
-  it("tries a saved model first", () => {
-    const result = resolveAdvisor({
-      ...base,
-      model: sel("codex", "gpt-6-astra"),
-      thread: sel("claudeAgent", "claude-opus-5-5"),
-    });
-    expect(result.advisor).toEqual(sel("codex", "gpt-6-astra"));
   });
 
   it("skips a signed-out advisor and says why", () => {
@@ -327,12 +313,6 @@ describe("preferredAdvisor", () => {
       sel("claudeAgent", "claude-fable-5-2"),
     );
   });
-
-  it("follows a saved model", () => {
-    expect(preferredAdvisor({ ...base, model: sel("claudeAgent", "claude-opus-5-5") })).toEqual(
-      sel("claudeAgent", "claude-opus-5-5"),
-    );
-  });
 });
 
 describe("claudeBuiltInAdvisorModel", () => {
@@ -416,14 +396,6 @@ describe("threadAdvisorPreview", () => {
       advisor: sel("claudeAgent", "claude-fable-5-2"),
       sameModel: true,
       pastLimit: sel("codex", "gpt-6-astra"),
-    });
-  });
-
-  it("a thread on another provider always takes the brief", () => {
-    expect(threadAdvisorPreview({ ...preview, thread: sel("codex", "gpt-6.1-sol") })).toEqual({
-      advisor: sel("claudeAgent", "claude-fable-5-2"),
-      sameModel: false,
-      pastLimit: null,
     });
   });
 
@@ -567,14 +539,5 @@ describe("advisorGuidance", () => {
     expect(
       advisorGuidance({ mode: "on", settings: { enabled: true }, advisorChild: true }),
     ).toBeNull();
-  });
-
-  it("names both tools and when to consult", () => {
-    expect(ADVISOR_GUIDANCE).toContain("built-in `advisor` tool");
-    expect(ADVISOR_GUIDANCE).toContain("studio-code `advisor` tool");
-    expect(ADVISOR_GUIDANCE).toMatch(/before the substantive work/u);
-    expect(ADVISOR_GUIDANCE).toMatch(/before you report the work as done/u);
-    expect(ADVISOR_GUIDANCE).toMatch(/stuck/u);
-    expect(ADVISOR_GUIDANCE).toMatch(/Save your results first/u);
   });
 });

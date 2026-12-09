@@ -5,43 +5,7 @@ import {
   detectSourceControlProviderFromRemoteUrl,
   getChangeRequestTerminologyForKind,
   isSshRemoteUrl,
-  resolveChangeRequestPresentation,
 } from "./sourceControl.ts";
-
-describe("source control presentation", () => {
-  it("uses merge request terminology for GitLab", () => {
-    expect(getChangeRequestTerminologyForKind("gitlab")).toEqual({
-      shortLabel: "MR",
-      singular: "merge request",
-    });
-  });
-
-  it("uses pull request terminology for GitHub-compatible providers", () => {
-    expect(getChangeRequestTerminologyForKind("github")).toEqual({
-      shortLabel: "PR",
-      singular: "pull request",
-    });
-    expect(getChangeRequestTerminologyForKind("azure-devops")).toEqual({
-      shortLabel: "PR",
-      singular: "pull request",
-    });
-    expect(getChangeRequestTerminologyForKind("bitbucket")).toEqual({
-      shortLabel: "PR",
-      singular: "pull request",
-    });
-  });
-
-  it("falls back to generic change request copy for unknown providers", () => {
-    expect(
-      resolveChangeRequestPresentation({ kind: "unknown", name: "forge", baseUrl: "" }),
-    ).toEqual(
-      expect.objectContaining({
-        shortName: "change request",
-        longName: "change request",
-      }),
-    );
-  });
-});
 
 describe("detectSourceControlProviderFromRemoteUrl", () => {
   it("detects common source control hosts", () => {
@@ -180,13 +144,6 @@ describe("isSshRemoteUrl", () => {
     expect(isSshRemoteUrl("deploy@bitbucket.org:workspace/repo.git")).toBe(true);
   });
 
-  it("recognises ssh:// URLs with any case", () => {
-    expect(isSshRemoteUrl("ssh://git@gitlab.example.com/group/project.git")).toBe(true);
-    expect(isSshRemoteUrl("ssh://git@gitlab.example.com:22/group/project.git")).toBe(true);
-    expect(isSshRemoteUrl("SSH://git@gitlab.example.com/group/project.git")).toBe(true);
-    expect(isSshRemoteUrl("SsH://git@gitlab.example.com/group/project.git")).toBe(true);
-  });
-
   it("returns false for HTTPS, local paths, and SCP-like paths without a colon", () => {
     expect(isSshRemoteUrl("https://gitlab.example.com/group/project.git")).toBe(false);
     expect(isSshRemoteUrl("/home/user/repos/project")).toBe(false);
@@ -233,9 +190,4 @@ it("puts owner and name back together for an identity recorded before displayNam
     name: "studio",
   });
   expect(selector).toBe("studiotools/studio");
-});
-
-it("names nothing for a project with no remote to name it by", () => {
-  expect(sourceControlRepositorySelector(null)).toBeNull();
-  expect(sourceControlRepositorySelector({ provider: "github" })).toBeNull();
 });

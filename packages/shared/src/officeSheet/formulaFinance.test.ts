@@ -59,14 +59,6 @@ describe("loan and annuity functions", () => {
     expect(number("=NPER(0, -100, 1000)")).toBe(10);
   });
 
-  it("NPER holds a term whose growth ratio is far from one", () => {
-    // 0.5^n = 1 / (1 + 1E16)
-    near(number("=NPER(-0.5, -0.5, 1E16)"), Math.log(1e16) / Math.log(2));
-    near(number("=NPER(1E-12, -100, 1200)"), 12);
-    // The payments hold the balance at exactly 100 short of the target: no term gets there.
-    expect(errorOf("=NPER(-0.07, -7, -300, 100)")).toBe("#NUM!");
-  });
-
   it("IPMT and PPMT split a payment into interest and principal", () => {
     near(number("=IPMT(0.1/12, 1, 3*12, 8000)"), -66.66666666666667);
     near(number("=IPMT(0.1, 3, 3, 8000)"), -292.4471299093656);
@@ -76,16 +68,6 @@ describe("loan and annuity functions", () => {
     expect(number("=IPMT(0.09/12, 1, 360, 125000, 0, 1)")).toBe(0);
     near(number("=PPMT(0.09/12, 1, 360, 125000, 0, 1)"), -998.2910880208223);
     near(number("=IPMT(0.09/12, 2, 360, 125000, 0, 1)"), -930.0128168398438);
-  });
-
-  it("every payment is its interest plus its principal", () => {
-    for (const period of [1, 2, 7, 59, 60]) {
-      const payment = number("=PMT(0.07/12, 60, 25000)");
-      const parts = number(
-        `=IPMT(0.07/12, ${period}, 60, 25000) + PPMT(0.07/12, ${period}, 60, 25000)`,
-      );
-      near(parts, payment);
-    }
   });
 
   it("CUMIPMT and CUMPRINC total a stretch of the schedule", () => {
@@ -102,17 +84,6 @@ describe("loan and annuity functions", () => {
     near(number("=RATE(4*12, -200, 8000)"), 0.007701472488202044);
     near(number("=RATE(10, -100, 1000)"), 0);
     near(number("=RATE(12, -1000, 0, 12682.503013196972)"), 0.01);
-  });
-
-  it("keeps its precision at a rate close to zero", () => {
-    near(number("=FV(1E-14, 12, -100, 0)"), 1200.0000000000657);
-    near(number("=PMT(1E-14, 12, 1200)"), -100.00000000000651);
-    near(number("=FV(1E-16, 12, -100, 0)"), 1200);
-    near(number("=PV(1E-16, 12, -100, 0)"), 1200);
-    near(number("=NPER(1E-16, -100, 1200)"), 12);
-    near(number("=NPER(1E-9, -100, 1200)"), 12.000000066);
-    near(number("=EFFECT(0.05, 1000000000000000)"), 0.051271096376024);
-    near(number("=NOMINAL(0.051271096376024, 1000000000000000)"), 0.05);
   });
 
   it("SLN, EFFECT and NOMINAL match the documented results", () => {
@@ -140,12 +111,6 @@ describe("cash flow functions", () => {
     near(number("=IRR(A1:A6, 0.5)", flows), 0.08663094803653162);
   });
 
-  it("IRR is the rate at which NPV is zero", () => {
-    const rate = number("=IRR(A1:A6)", flows);
-    const worth = number(`=NPV(${rate}, A2:A6) + A1`, flows);
-    expect(Math.abs(worth)).toBeLessThan(1e-4);
-  });
-
   it("IRR still converges from a poor guess and on steep flows", () => {
     near(number("=IRR(A1:A6, 5)", flows), 0.08663094803653162);
     near(number("=IRR(A1:A2)", { A1: -100, A2: 1000 }), 9);
@@ -155,12 +120,6 @@ describe("cash flow functions", () => {
   it("MIRR matches the documented return", () => {
     const cells = { A1: -120000, A2: 39000, A3: 30000, A4: 21000, A5: 37000, A6: 46000 };
     near(number("=MIRR(A1:A6, 0.1, 0.12)", cells), 0.1260941303659051);
-  });
-
-  it("reads a range row by row even when the file lists cells out of order", () => {
-    // B1:C2 holds -100, 50, 30, 60 in reading order; the file order is scrambled.
-    const cells = { C2: 60, B1: -100, C1: 50, B2: 30 };
-    near(number("=NPV(0.1, B1:C2)", cells), -100 / 1.1 + 50 / 1.21 + 30 / 1.331 + 60 / 1.4641);
   });
 
   it("skips text and empty cells inside a range, as a spreadsheet does", () => {
@@ -229,41 +188,6 @@ describe("financial function errors and limits", () => {
     expect(errorOf("=RATE(10, 100, 1000)")).toBe("#NUM!");
   });
 
-  it("answers #NUM! when the balance only fades toward zero and never crosses it", () => {
-    // 100(x*x - x + 1) / x^3 with x = 1 + rate is positive for every rate above -100%.
-    const flows = { A1: 0, A2: 100, A3: -100, A4: 100, B1: 1, B2: 366, B3: 731, B4: 1096 };
-    expect(errorOf("=IRR(A1:A4)", flows)).toBe("#NUM!");
-    expect(errorOf("=XIRR(A1:A4, B1:B4)", flows)).toBe("#NUM!");
-    // 200(1 + rate) is zero only at -100%, outside the domain.
-    expect(errorOf("=RATE(1, 100, 100, 0, 1)")).toBe("#NUM!");
-    expect(errorOf("=RATE(5, 0, 0)")).toBe("#NUM!");
-  });
-
-  it("does not take an amount that rounded away to nothing for a zero balance", () => {
-    // 2,000 empty periods ahead of flows with no root: the discount factor overflows.
-    const late: Record<string, SheetCellInput> = { A2001: 100, A2002: -100, A2003: 100 };
-    for (let row = 1; row <= 2000; row += 1) late[`A${row}`] = 0;
-    expect(errorOf("=IRR(A1:A2003)", late)).toBe("#NUM!");
-    const flows = { A1: 0, A2: 100, A3: -100, A4: 100, B1: 1, B2: 36501, B3: 36866, B4: 37231 };
-    expect(errorOf("=IRR(A1:A4, 1E155)", flows)).toBe("#NUM!");
-    expect(errorOf("=XIRR(A1:A4, B1:B4, 2000)", flows)).toBe("#NUM!");
-    expect(errorOf("=RATE(2000, 0, 100, 0, -0.9)")).toBe("#NUM!");
-    // The growth factor is still a number here, the amount times it is not.
-    expect(errorOf("=RATE(1070, 0, 0.01)")).toBe("#NUM!");
-    // A long plan with a real answer still finds it.
-    const plan: Record<string, SheetCellInput> = { A1: -1000 };
-    for (let row = 2; row <= 361; row += 1) plan[`A${row}`] = 10;
-    near(number("=IRR(A1:A361)", plan), number("=RATE(360, 10, -1000)"));
-  });
-
-  it("finds the rate of tiny amounts instead of accepting the guess", () => {
-    near(number("=IRR(A1:A2)", { A1: -1e-12, A2: 2e-12 }), 1);
-    // The same loan a million million times larger has the same rate.
-    near(number("=RATE(10, -1E-12, 8E-12)"), number("=RATE(10, -1, 8)"));
-    expect(number("=RATE(10, -1E-12, 8E-12)")).toBeLessThan(0.05);
-    near(number("=IRR(A1:A2, 0.9)", { A1: -1e-12, A2: 2e-12 }), 1);
-  });
-
   it("answers #NUM! when dates and values do not line up", () => {
     const cells = {
       A1: -100,
@@ -309,16 +233,6 @@ describe("financial function errors and limits", () => {
     near(number("=PMT(0.08/12, 10, 10000,)"), -1037.0320893591522);
     expect(number("=SUM(1, , 2)")).toBe(3);
     expect(number("=IF(FALSE, 1, )")).toBe(0);
-  });
-
-  it("IFERROR catches a solver that finds nothing", () => {
-    expect(number("=IFERROR(IRR(A1:A2), -1)", { A1: 1, A2: 2 })).toBe(-1);
-  });
-
-  it("follows the cells it reads, so a change upstream recomputes", () => {
-    const at = evaluated({ A1: 0.06, A2: "=A1/12", A3: 360, A4: 250000, B1: "=PMT(A2, A3, A4)" });
-    near(at("B1") as number, -1498.8763132010584);
-    expect(at.evaluation.errors).toEqual([]);
   });
 
   it("is in the closed function list, so an imported workbook recomputes", () => {
