@@ -221,16 +221,24 @@ export const ensureGeminiMultimodalToolUseForSpawn = Effect.fn(
   const home =
     variables.map((name) => environment[name]?.trim()).find(Boolean) ||
     variables.map((name) => input.environment[name]?.trim()).find(Boolean);
-  // Without a home, only an absolute GEMINI_CLI_HOME names the file.
+  // A relative GEMINI_CLI_HOME would resolve against the server's folder,
+  // not the agent's, and "~" needs a home to stand for.
   const cliHome = environment.GEMINI_CLI_HOME?.trim();
-  if (!home && (!cliHome || cliHome.startsWith("~"))) return false;
+  const named = cliHome
+    ? /^(?:[/\\]|[A-Za-z]:[/\\])/u.test(cliHome) || (Boolean(home) && cliHome.startsWith("~"))
+    : Boolean(home);
+  if (!named) return false;
+  // An instance that names its sign-in decides; otherwise the environment
+  // does, in the CLI's own order (Google account before Vertex AI).
+  const isTrue = (name: string) => /^(?:true|1)$/iu.test(environment[name]?.trim() ?? "");
+  const authMethod = input.authMethodId?.trim();
   return yield* ensureGeminiMultimodalToolUse({
     environment,
     home: home ?? "",
     models: [input.model, ...GEMINI_UNLISTED_MODELS.map((model) => model.id)],
-    vertexWhenUnset:
-      input.authMethodId === VERTEX_AUTH_METHOD ||
-      /^(?:true|1)$/iu.test(environment.GOOGLE_GENAI_USE_VERTEXAI?.trim() ?? ""),
+    vertexWhenUnset: authMethod
+      ? authMethod === VERTEX_AUTH_METHOD
+      : isTrue("GOOGLE_GENAI_USE_VERTEXAI") && !isTrue("GOOGLE_GENAI_USE_GCA"),
     fileSystem: input.fileSystem,
   });
 });

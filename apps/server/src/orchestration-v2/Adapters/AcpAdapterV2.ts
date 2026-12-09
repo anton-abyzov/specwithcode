@@ -8749,6 +8749,9 @@ export function makeAcpAdapterV2(
                         );
                         yield* Ref.set(runtimeRestartRequired, false);
                         yield* Ref.set(activeSessionId, candidate.sessionId);
+                        yield* Ref.update(freshNativeSessionIds, (current) =>
+                          new Set(current).add(candidate.sessionId),
+                        );
                         yield* Ref.set(activeSessionSetup, candidate);
                         yield* Ref.set(activeSelection, null);
                         yield* Ref.set(activeInteractionMode, null);

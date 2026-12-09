@@ -238,6 +238,19 @@ it.layer(NodeServices.layer)("Gemini CLI settings before a spawn", (it) => {
       // Nothing names Vertex AI: no file is created.
       assert.isFalse(yield* run(undefined));
       assert.isFalse(yield* run("gemini-api-key"));
+      // An instance that names another sign-in is not overruled by the
+      // environment, and a Google account sign-in comes before Vertex AI.
+      const withEnvironment = (authMethodId: string | undefined, extra: NodeJS.ProcessEnv) =>
+        ensureGeminiMultimodalToolUseForSpawn({
+          agentId: "gemini",
+          spawn: {},
+          environment: { HOME: root, GOOGLE_GENAI_USE_VERTEXAI: "true", ...extra },
+          model: "gemini-4-neon",
+          authMethodId,
+          fileSystem: fs,
+        });
+      assert.isFalse(yield* withEnvironment("gemini-api-key", {}));
+      assert.isFalse(yield* withEnvironment(undefined, { GOOGLE_GENAI_USE_GCA: "true" }));
       assert.isFalse(yield* fs.exists(file));
       // The file's own sign-in wins over the instance's.
       const apiKey = '{ "security": { "auth": { "selectedType": "gemini-api-key" } } }';
@@ -268,6 +281,18 @@ it.layer(NodeServices.layer)("Gemini CLI settings before a spawn", (it) => {
       assert.isFalse(yield* fs.exists(`${shellHome}/.gemini/settings.json`));
       assert.isTrue(yield* run("darwin"));
       assert.isTrue(yield* fs.exists(`${shellHome}/.gemini/settings.json`));
+      // A relative GEMINI_CLI_HOME is skipped even with a home.
+      assert.isFalse(
+        yield* ensureGeminiMultimodalToolUseForSpawn({
+          agentId: "gemini",
+          spawn: { env: { GEMINI_CLI_HOME: "relative-home" } },
+          environment,
+          model: "gemini-4-neon",
+          authMethodId: "vertex-ai",
+          fileSystem: fs,
+        }),
+      );
+      assert.isFalse(yield* fs.exists("relative-home"));
       // No home and no absolute GEMINI_CLI_HOME: nothing names the file.
       for (const spawn of [{}, { env: { GEMINI_CLI_HOME: "~/elsewhere" } }])
         assert.isFalse(
