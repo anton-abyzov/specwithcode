@@ -100,6 +100,26 @@ describe("matchProjectPath", () => {
     ).toMatchObject({ projectId: "w", relativePath: "sub/a.excalidraw" });
   });
 
+  it("keeps apart names the disk keeps apart", () => {
+    const at = (realPath: string) => [root({ projectId: "p", realPath })];
+    // Linux compares bytes: the two Unicode forms are two folders.
+    expect(
+      matchProjectPath(at("/work/caf\u00e9"), "/work/cafe\u0301/a.excalidraw", "linux"),
+    ).toEqual([]);
+    // Windows ignores case, not the Unicode form, and `ß` is not `ss`.
+    expect(
+      matchProjectPath(at("C:\\work\\caf\u00e9"), "C:\\work\\cafe\u0301\\a.excalidraw", "win32"),
+    ).toEqual([]);
+    expect(
+      matchProjectPath(at("C:\\work\\proj-ss"), "C:\\work\\proj-\u00df\\a.excalidraw", "win32"),
+    ).toEqual([]);
+    expect(
+      matchProjectPath(at("C:\\Work\\Proj"), "c:\\work\\proj\\a.excalidraw", "win32"),
+    ).toHaveLength(1);
+    // A dotless `ı` is its own letter on macOS too.
+    expect(matchProjectPath(at("/work/p-I"), "/work/p-\u0131/a.excalidraw", "darwin")).toEqual([]);
+  });
+
   it("never reads a character inside a name as a separator", () => {
     const roots = [root({ projectId: "p", realPath: "/work/proj" })];
     for (const outside of [

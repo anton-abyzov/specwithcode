@@ -67,9 +67,12 @@ export interface ResolvableThread {
 const fold = (value: string, platform: NodeJS.Platform): string => {
   // Canonical form only. A compatibility form (NFKC) would turn a fullwidth slash inside a
   // name into a separator, and this is a rule that allows, so it must never match too much.
-  return platform === "darwin" || platform === "win32"
-    ? value.normalize("NFC").toUpperCase().toLowerCase()
-    : value.normalize("NFC");
+  // Lower case only, one character to one: an upper-case round trip would make `ß` equal
+  // `ss` and a dotless `ı` equal `i`, which these disks keep apart. Only macOS also ignores
+  // the Unicode form; Windows keeps the two forms apart, and Linux compares bytes.
+  if (platform === "darwin") return value.normalize("NFC").toLowerCase();
+  if (platform === "win32") return value.toLowerCase();
+  return value;
 };
 
 const separatorOf = (platform: NodeJS.Platform) => (platform === "win32" ? "\\" : "/");
@@ -90,7 +93,7 @@ const within = (root: string, child: string, platform: NodeJS.Platform): string 
   }
   return childNames
     .slice(baseNames.length)
-    .map((name) => name.normalize("NFC"))
+    .map((name) => (platform === "darwin" ? name.normalize("NFC") : name))
     .join(sep);
 };
 

@@ -997,9 +997,9 @@ const make = Effect.gen(function* () {
         if (input.access === "edit" && Option.isSome(officeWriteRoots)) {
           const roots = officeWriteRoots.value;
           const allowed = yield* Effect.promise(async () => {
-            const folder = await NodeFSP.realpath(
-              NodePath.dirname(NodePath.resolve(input.cwd, input.relativePath)),
-            ).catch(() => null);
+            // The folder the save will be checked against, so the two never disagree. A
+            // missing file or a link out of the folder is reported by the open itself.
+            const folder = await NodeFSP.realpath(input.cwd).catch(() => null);
             return folder !== null && (await roots.isProjectFolder(folder));
           });
           if (!allowed) return yield* refuse("failed", officeWriteRefusal(input.cwd));
