@@ -128,6 +128,8 @@ it.effect("refuses every method without the settings scope and never runs a tool
         Effect.flip,
       ),
       yield* client[WS_METHODS.mcpAccountConnectors]({ fresh: true }).pipe(Effect.flip),
+      yield* client[WS_METHODS.mcpSignInStatus]({}).pipe(Effect.flip),
+      yield* client[WS_METHODS.mcpSignInCancel]({ flowId: "f1" }).pipe(Effect.flip),
     ];
     for (const error of refused)
       expect(error).toMatchObject({
