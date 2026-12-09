@@ -63,6 +63,21 @@ export const SHELL_RESUME_COMPLETION_TIMEOUT_MS = 15_000;
 
 const SHELL_SYNCHRONIZATION_ERROR_MESSAGE = "Could not synchronize environment data.";
 
+/**
+ * Identifies the server build behind a session, or null when the session does
+ * not say. Only sessions against the same build resume a shell by cursor.
+ */
+export function shellServerBuild(config: {
+  readonly environment?: {
+    readonly serverVersion?: string;
+    readonly serverSourceCommit?: string | undefined;
+  };
+}): string | null {
+  const version = config.environment?.serverVersion;
+  if (typeof version !== "string" || version === "") return null;
+  return `${version}@${config.environment?.serverSourceCommit ?? ""}`;
+}
+
 export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")(function* () {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   const cache = yield* Persistence.EnvironmentCacheStore;
@@ -93,6 +108,11 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   // status from `awaitingCompletion`.
   const applyLock = yield* Semaphore.make(1);
   const lastAuthoritativeSession = yield* Ref.make<RpcSession | null>(null);
+  // The server build that produced the snapshot this window holds. A new session
+  // against the same build resumes from the cursor; another build may shape a
+  // thread's shell differently, so it starts from a full snapshot again.
+  const authoritativeServerBuild = yield* Ref.make<string | null>(null);
+  const sessionServerBuilds = new WeakMap<RpcSession, string | null>();
   const activeSubscriptionSession = yield* Ref.make<RpcSession | null>(null);
   const latestLiveSnapshot = yield* Ref.make<Option.Option<OrchestrationV2ShellSnapshot>>(
     Option.none(),
@@ -228,6 +248,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       const session = yield* Ref.get(activeSubscriptionSession);
       if (session !== null) {
         yield* Ref.set(lastAuthoritativeSession, session);
+        yield* Ref.set(authoritativeServerBuild, sessionServerBuilds.get(session) ?? null);
       }
     }
     if (next.snapshot !== initial.snapshot && Option.isSome(next.snapshot)) {
@@ -289,17 +310,36 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       ORCHESTRATION_V2_WS_METHODS.subscribeShell,
       Effect.fn("EnvironmentShellState.makeSubscribeInput")(function* (session) {
         yield* Ref.set(activeSubscriptionSession, session);
-        const supportsCompletionMarker = yield* session.initialConfig.pipe(
-          Effect.map((config) => config.shellResumeCompletionMarker === true),
-          Effect.orElseSucceed(() => false),
+        const sessionConfig = yield* session.initialConfig.pipe(
+          Effect.asSome,
+          Effect.orElseSucceed(() => Option.none()),
         );
+        const supportsCompletionMarker = Option.match(sessionConfig, {
+          onNone: () => false,
+          onSome: (config) => config.shellResumeCompletionMarker === true,
+        });
+        const serverBuild = Option.match(sessionConfig, {
+          onNone: () => null,
+          onSome: shellServerBuild,
+        });
+        sessionServerBuilds.set(session, serverBuild);
         yield* Ref.set(awaitingCompletion, supportsCompletionMarker);
         yield* setSynchronizing;
 
         // Foreground resubscriptions on the same live session can resume from
-        // the in-memory cursor. A new session reloads the authoritative HTTP
+        // the in-memory cursor. So can a new session against the same server
+        // build once this window holds an authoritative snapshot (1748): the
+        // server replays what the window missed, or sends a snapshot when the
+        // gap is too wide. Reloading a machine's whole thread list on every
+        // reconnect cost a busy window tens of megabytes each time. A first
+        // session, or one against another build, loads the authoritative HTTP
         // snapshot so a valid cursor cannot preserve incomplete cached data.
-        const hasAuthoritativeSnapshot = (yield* Ref.get(lastAuthoritativeSession)) === session;
+        const authoritativeSession = yield* Ref.get(lastAuthoritativeSession);
+        const hasAuthoritativeSnapshot =
+          authoritativeSession === session ||
+          (authoritativeSession !== null &&
+            serverBuild !== null &&
+            serverBuild === (yield* Ref.get(authoritativeServerBuild)));
         let canResume = hasAuthoritativeSnapshot;
         let current = yield* SubscriptionRef.get(state);
         if (!hasAuthoritativeSnapshot || Option.isNone(current.snapshot)) {

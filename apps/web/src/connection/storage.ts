@@ -43,6 +43,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { projectFaviconCache } from "../assets/projectFaviconCache";
 import { makeBrowserLastConnectedStore } from "./lastConnectedStore";
+import { fingerprintText, isHeapUnderPressure, readHeap } from "./cacheWriteGuard";
 
 const DATABASE_NAME = "studio:connection-runtime";
 const DATABASE_VERSION = 4;
@@ -347,16 +348,30 @@ function readDatabaseValue(database: DatabaseHandle, storeName: string, key: IDB
   return withDatabase(database, (opened) => readDatabaseValueOnConnection(opened, storeName, key));
 }
 
+/** Where the fingerprint of a cached value is kept, in the catalog store. */
+const cacheFingerprintKey = (storeName: string, key: string) =>
+  `cache-fingerprint:${storeName}:${key}`;
+
+/**
+ * Writes a cache value unless the store already holds the same text. The
+ * stored copy is never read back to compare (1748): at the sizes a busy
+ * machine reaches, that read was one of the two places the window ran out of
+ * memory. One transaction checks that the key exists and reads its short
+ * fingerprint, so another window that cleared or replaced the value is seen.
+ */
 function writeDatabaseValueIfChangedOnConnection(
   database: IDBDatabase,
   storeName: string,
-  key: IDBValidKey,
+  key: string,
   value: string,
 ) {
   return Effect.callback<void, ConnectionTransientError>((resume) => {
     try {
-      const transaction = database.transaction(storeName, "readwrite");
+      const fingerprint = fingerprintText(value);
+      const fingerprintKey = cacheFingerprintKey(storeName, key);
+      const transaction = database.transaction([storeName, CATALOG_STORE_NAME], "readwrite");
       const store = transaction.objectStore(storeName);
+      const catalogStore = transaction.objectStore(CATALOG_STORE_NAME);
       let settled = false;
       const fail = (cause: unknown) => {
         if (settled) return;
@@ -371,19 +386,40 @@ function writeDatabaseValueIfChangedOnConnection(
         settled = true;
         resume(Effect.void);
       });
-      const existingRequest = store.get(key);
-      existingRequest.addEventListener("error", () => {
-        fail(existingRequest.error ?? "Unknown IndexedDB read error");
-      });
-      existingRequest.addEventListener("success", () => {
-        if (existingRequest.result === value) {
-          return;
-        }
+
+      // Without getKey the value counts as missing and is written again.
+      let exists: boolean | null = typeof store.getKey === "function" ? null : false;
+      let storedFingerprint: unknown;
+      let fingerprintRead = false;
+      const applyWrite = () => {
+        if (exists === null || !fingerprintRead) return;
+        if (exists && storedFingerprint === fingerprint) return;
         try {
           store.put(value, key);
+          catalogStore.put(fingerprint, fingerprintKey);
         } catch (cause) {
           fail(cause);
         }
+      };
+
+      if (exists === null) {
+        const keyRequest = store.getKey(key);
+        keyRequest.addEventListener("error", () => {
+          fail(keyRequest.error ?? "Unknown IndexedDB read error");
+        });
+        keyRequest.addEventListener("success", () => {
+          exists = keyRequest.result !== undefined;
+          applyWrite();
+        });
+      }
+      const fingerprintRequest = catalogStore.get(fingerprintKey);
+      fingerprintRequest.addEventListener("error", () => {
+        fail(fingerprintRequest.error ?? "Unknown IndexedDB read error");
+      });
+      fingerprintRequest.addEventListener("success", () => {
+        storedFingerprint = fingerprintRequest.result;
+        fingerprintRead = true;
+        applyWrite();
       });
     } catch (cause) {
       resume(Effect.fail(catalogError("write", cause)));
@@ -394,7 +430,7 @@ function writeDatabaseValueIfChangedOnConnection(
 function writeDatabaseValueIfChanged(
   database: DatabaseHandle,
   storeName: string,
-  key: IDBValidKey,
+  key: string,
   value: string,
 ) {
   return withDatabase(database, (opened) =>
@@ -1106,6 +1142,16 @@ export function layerWithOptions(options?: { readonly maxCachedThreads?: number 
             ),
           })),
       });
+      // A save that would run with the heap near its limit fails instead, so the
+      // caller keeps the snapshot as unsaved and tries again at its next window.
+      const refuseUnderHeapPressure = (operation: "save-shell" | "save-thread") =>
+        Effect.suspend(() =>
+          isHeapUnderPressure(readHeap())
+            ? Effect.fail(
+                persistenceError(operation, "Skipped: the window's memory is nearly full."),
+              )
+            : Effect.void,
+        );
       const cacheStore = Persistence.EnvironmentCacheStore.of({
         loadShell: (environmentId) =>
           readDatabaseValue(database, SHELL_STORE_NAME, environmentId).pipe(
@@ -1130,6 +1176,7 @@ export function layerWithOptions(options?: { readonly maxCachedThreads?: number 
           ),
         saveShell: (environmentId, snapshot) =>
           Effect.gen(function* () {
+            yield* refuseUnderHeapPressure("save-shell");
             const encoded = yield* encodeStoredShellSnapshot({
               schemaVersion: ORCHESTRATION_CACHE_SCHEMA_VERSION,
               environmentId,
@@ -1211,6 +1258,7 @@ export function layerWithOptions(options?: { readonly maxCachedThreads?: number 
         },
         saveThread: (environmentId, snapshot) =>
           Effect.gen(function* () {
+            yield* refuseUnderHeapPressure("save-thread");
             const key = threadCacheKey(environmentId, snapshot.projection.thread.id);
             const encoded = yield* encodeStoredThreadSnapshot({
               schemaVersion: ORCHESTRATION_CACHE_SCHEMA_VERSION,
