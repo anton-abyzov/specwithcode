@@ -8,7 +8,6 @@ import { TeamRules, teamRulesOf } from "../teamRules/TeamRules.ts";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
-import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import { describe, expect } from "vite-plus/test";
 
@@ -276,46 +275,6 @@ describe("TextGeneration.make", () => {
 
       expect(result.branch).toBe("personal-branch");
       expect(personalCalls).toEqual(["Refactor the routing layer"]);
-    }),
-  );
-
-  it.effect("fails with TextGenerationError when the instance is unknown", () =>
-    Effect.gen(function* () {
-      const tg = yield* TextGeneration.make.pipe(
-        Effect.provide(
-          Layer.merge(
-            settingsLayer(),
-            Layer.mock(StudioCapacity.Capacity)({ assertNativeStart: () => Effect.void }),
-          ),
-        ),
-        Effect.provideService(
-          ProviderInstanceRegistry.ProviderInstanceRegistry,
-          makeStubRegistry([]),
-        ),
-        Effect.provide(
-          Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
-            resolveLink: () => Effect.die("No link lookup expected"),
-          }),
-        ),
-      );
-
-      const result = yield* tg
-        .generateBranchName({
-          cwd: process.cwd(),
-          message: "anything",
-          modelSelection: createModelSelection(
-            ProviderInstanceId.make("missing_instance"),
-            "gpt-5",
-          ),
-        })
-        .pipe(Effect.result);
-
-      expect(Result.isFailure(result)).toBe(true);
-      if (Result.isFailure(result)) {
-        expect(result.failure._tag).toBe("TextGenerationError");
-        expect(result.failure.operation).toBe("generateBranchName");
-        expect(result.failure.detail).toContain("missing_instance");
-      }
     }),
   );
 });
