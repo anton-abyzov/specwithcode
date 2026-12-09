@@ -48,12 +48,15 @@ REQUIREMENT = re.search(r"^RELEASE_REQUIREMENT='(.*)'$", SCRIPT.read_text(), re.
 NEWER = '1.0.42'
 REPO = 'anton-abyzov/specwithcode'
 
-# A call of a stub $FAKE/hold names waits until the test removes the file, and notes its pid in $FAKE/held first: the
-# test then holds the run in that command (test-fleet-desktop-app-stops.py signals it there).
+# A call of a stub $FAKE/hold names waits until the test removes the file, and notes its pid and the hold's generation
+# ($FAKE/hold.generation) in $FAKE/held first: the test then holds the run in that command
+# (test-fleet-desktop-app-stops.py signals it there). A call that found an earlier hold goes on once a new one is set,
+# and the test, waiting for a call under the new one, never takes it for that.
 HOLD = r'''
 if [ -f "$FAKE/hold" ] && grep -qxF "$(basename "$0")" "$FAKE/hold"; then
-  echo "$$" >> "$FAKE/held"
-  while [ -f "$FAKE/hold" ]; do sleep 0.01; done
+  generation="$(cat "$FAKE/hold.generation" 2> /dev/null)"
+  echo "$$ $generation" >> "$FAKE/held"
+  while [ -f "$FAKE/hold" ] && [ "$(cat "$FAKE/hold.generation" 2> /dev/null)" = "$generation" ]; do sleep 0.01; done
 fi
 '''
 

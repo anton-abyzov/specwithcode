@@ -61,6 +61,13 @@ async function rig(options?: {
   const models: Array<ScreenViewerModel> = [];
   const drawn: Array<number> = [];
   const order: Array<string> = [];
+  /** Frames whose drawing began, and who waits for one to begin. */
+  const begun = new Set<number>();
+  const beginWaiters = new Map<number, () => void>();
+  const drawBegan = (seq: number) =>
+    begun.has(seq)
+      ? Promise.resolve()
+      : new Promise<void>((resolve) => void beginWaiters.set(seq, resolve));
   const pins = new Map<string, string>(
     options?.pin === undefined
       ? []
@@ -107,6 +114,8 @@ async function rig(options?: {
     },
     onModel: (model) => void models.push(model),
     draw: async (header) => {
+      begun.add(header.seq);
+      beginWaiters.get(header.seq)?.();
       // Drawing takes a moment; the confirmation must wait for it.
       await Promise.resolve();
       if (state.hold !== null) await state.hold;
@@ -226,6 +235,7 @@ async function rig(options?: {
     sent,
     models,
     drawn,
+    drawBegan,
     order,
     pins,
     state,
@@ -529,6 +539,8 @@ describe("Type text through the view's session (1519 text)", () => {
       release = resolve;
     });
     await machine.frameArrives(1);
+    // Frame 1 is being drawn (and held) before anything else arrives.
+    await r.drawBegan(1);
     await machine.frameArrives(2);
     await machine.frameArrives(3);
     await machine.arrive(SCREEN_SHARE_RECORD.state, { ...r.live, endsAt: r.live.endsAt + 60_000 });
@@ -557,6 +569,7 @@ describe("Type text through the view's session (1519 text)", () => {
       release = resolve;
     });
     await machine.frameArrives(1);
+    await r.drawBegan(1);
     for (let index = 0; index < 8; index += 1)
       await machine.arrive(SCREEN_SHARE_RECORD.apps, { apps: [], pad: "x".repeat(1024) });
     expect(r.state.closed).toBe(true);
@@ -582,6 +595,7 @@ describe("Type text through the view's session (1519 text)", () => {
       release = resolve;
     });
     await machine.frameArrives(1);
+    await r.drawBegan(1);
     const run = r.session.startTyping();
     send(run, 0);
     expect(r.session.inputBusy).toBe(true);
@@ -652,6 +666,7 @@ describe("Type text through the view's session (1519 text)", () => {
       release = resolve;
     });
     await machine.frameArrives(1);
+    await r.drawBegan(1);
     // The helper says locked while the picture still shows the screen; the record was handed
     // over before the dialog could hear of it.
     await machine.arrive(SCREEN_SHARE_RECORD.control, {
