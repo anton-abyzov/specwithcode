@@ -63,7 +63,7 @@ class MarkdownAndThemeTest {
         assertEquals(0xFFA78BFA, WeaveTint.resolve("Violet", dark = true))
         assertEquals(0xFF112233, WeaveTint.resolve("#123", dark = false))
         assertEquals(null, WeaveTint.resolve("nope", dark = false))
-        assertEquals(0xFF5B6CFF, WeaveToken.BRAND)
+        assertEquals(0xFF6D4FB5, WeaveToken.BRAND)
     }
 
     @Test fun transcriptLabels() {

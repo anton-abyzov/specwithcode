@@ -96,7 +96,7 @@ public final class VoiceTalk {
   /// only its own voice-only connection (1702, review finding 2).
   public var holdsEngine: Bool { !isLocked() }
 
-  /// Asks Persi fixed words, as "What needs me in SpecWithCode" does.
+  /// Asks Persi fixed words, as "What needs me in Persi" does.
   public func ask(_ words: String, model: AppModel, surface: VoiceSurface = .phone) async {
     self.surface = surface
     var voice = controller(for: model)

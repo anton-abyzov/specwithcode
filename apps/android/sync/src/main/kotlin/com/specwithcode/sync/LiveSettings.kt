@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 // Project settings, machine settings and Persi setup on the live engine. Port of the iOS
 // `LiveEngine+Settings`: every call reuses an RPC the desktop app already makes.
 
-internal const val READ_ONLY_REASON = "This phone's pairing can only read. Pair again from SpecWithCode on your computer to make changes."
+internal const val READ_ONLY_REASON = "This phone's pairing can only read. Pair again from Persi on your computer to make changes."
 
 /**
  * The token in use may operate the machine (`orchestration:operate`). A token that lists no

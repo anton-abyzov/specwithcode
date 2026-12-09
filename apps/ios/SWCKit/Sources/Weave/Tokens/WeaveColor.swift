@@ -29,6 +29,10 @@ public nonisolated struct WeaveColors: Sendable {
   public var warnTint: Color { WeaveColorCache.color(.warnTint) }
   public var fail: Color { WeaveColorCache.color(.fail) }
   public var failTint: Color { WeaveColorCache.color(.failTint) }
+  /// Selection, check marks, badges and highlights. Text only on canvas, panel or goldTint.
+  public var gold: Color { WeaveColorCache.color(.gold) }
+  public var goldTint: Color { WeaveColorCache.color(.goldTint) }
+  public var onGold: Color { WeaveColorCache.color(.onGold) }
   /// Fill of the user's message bubble.
   public var bubble: Color { WeaveColorCache.color(.bubble) }
 

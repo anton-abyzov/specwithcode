@@ -32,7 +32,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "4"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: SpecWithCode
+        INFOPLIST_KEY_CFBundleDisplayName: Persi
         INFOPLIST_KEY_WKApplication: YES
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Dictate messages through your iPhone or talk live with Persi using OpenAI through your computer.
         INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.specwithcode.ios
@@ -41,7 +41,7 @@ targets:
       configs:
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: com.specwithcode.ios.dev.watchkitapp
-          INFOPLIST_KEY_CFBundleDisplayName: SpecWithCode Dev
+          INFOPLIST_KEY_CFBundleDisplayName: Persi Dev
           INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.specwithcode.ios.dev
   SpecWithCodeWatchWidgets:
     type: app-extension
@@ -52,7 +52,7 @@ targets:
     info:
       path: WatchWidgets/Info.plist
       properties:
-        CFBundleDisplayName: SpecWithCode
+        CFBundleDisplayName: Persi
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:

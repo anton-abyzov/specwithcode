@@ -1,6 +1,6 @@
 # App Store and TestFlight listing
 
-Listing copy and answers for SpecWithCode for iPhone. The App Store Connect app is `6824245458` (`com.specwithcode.ios`); 0.1.4 (30) is on the App Store. Releasing is under Release below.
+Listing copy and answers for Persi for iPhone (formerly SpecWithCode). The App Store Connect app is `6824245458` (`com.specwithcode.ios`); 0.1.10 (60) is on the App Store (December 9, 2026). Releasing is under Release below.
 
 | Field            | Value                                                                         |
 | ---------------- | ----------------------------------------------------------------------------- |
@@ -15,39 +15,39 @@ Character counts below are Unicode characters, counted with Python `len()` on th
 
 ## App name
 
-Limit 30. Count: 12.
+Limit 30. Count: 28. Owner decision, December 7, 2026: the app is Persi. The record, bundle id and SKU do not change; the listing is renamed in place.
 
 ```text
-SpecWithCode
+Persi: AI Agents & Assistant
 ```
 
-If the name is taken, use `SpecWithCode Mobile` (19). Apple rejects names that contain "iPhone".
+If App Store Connect says the name is taken, use `Persi: AI Assistant & Agents` (28). Apple rejects names that contain "iPhone".
 
 ## Subtitle
 
-Limit 30. Count: 28.
+Limit 30. Count: 21. Keep it for 90 days after the rename ships, then use `Assistant and coding agents` (27).
 
 ```text
-Steer your projects anywhere
+Formerly SpecWithCode
 ```
 
 ## Promotional text
 
-Limit 170. Count: 147. It can change at any time without a new build.
+Limit 170. Count: 166. It can change at any time without a new build.
 
 ```text
-Answer an approval, queue a message or stop a run on any of your machines, right from your phone. Try it first with sample data, no pairing needed.
+Your personal assistant and your coding agents, on the machines you already run. Answer an approval or check a project from your phone. Try it first with sample data.
 ```
 
 ## Description
 
-Limit 4000. Count: 1977.
+Limit 4000. Count: 1992.
 
 ```text
-SpecWithCode for iPhone is a companion to SpecWithCode on your computers. Pair your phone once, then follow and steer your work from wherever you are.
+Persi for iPhone (formerly SpecWithCode) is the companion to Persi on your computers. Persi is a personal assistant and a software factory in one: it runs the AI coding tools you already use, on your own machines, and keeps every project moving. Pair your phone once, then follow and steer the work from wherever you are.
 
-Talk to Persi
-Persi is your personal assistant in SpecWithCode. Ask what needs you today, get a summary across all your machines, or ask it to remind you about something later.
+Ask Persi
+Persi is your personal assistant. Ask what needs you today, get a summary across all your machines, or ask it to remind you about something later.
 
 Chat with each project's coordinator
 Every project opens as a chat with its coordinator. Ask for status, hand over a new task or change direction without opening a laptop.
@@ -62,26 +62,26 @@ Change the settings that matter
 Edit a project's name, goal and instructions, pause its coordinator or archive it. Choose the machine and approval mode for new threads, name your phone, and pick a light or dark look.
 
 Pair in seconds
-On your computer, open SpecWithCode, go to Settings > Machines and choose Pair a phone. Scan the QR code or paste the pairing link. The phone then talks straight to each machine over your local network, a private VPN or an address you set up. A pairing lasts 30 days; pair again to renew it.
+On your computer, open Persi, go to Settings > Machines and choose Pair a phone. Scan the QR code or paste the pairing link. The phone then talks straight to each machine over your local network, a private VPN or an address you set up. A pairing lasts 30 days; pair again to renew it.
 
 Private by design
-There is no account and no sign-up. The app has no ads, no analytics and no tracking. It talks only to your own machines, which pass your messages to the AI tools you set up there. Pairing tokens stay in the iOS Keychain on this phone.
+The app has no ads, no analytics and no tracking. It talks only to your own machines, which pass your messages to the AI tools you set up there. Pairing tokens stay in the iOS Keychain on this phone.
 
 Try it before you pair
 Tap Explore with sample data on the welcome screen to look around with made-up machines and projects.
 
 Requirements
-SpecWithCode running on at least one computer your phone can reach. Push notifications, attachments, terminal and diffs are not in this version yet.
+Persi running on at least one computer your phone can reach.
 
-Learn more at spec-weave.com.
+Learn more at persi.dev.
 ```
 
 ## Keywords
 
-Limit 100. Count: 97. Comma separated, no spaces, no competitor names. Words already in the name ("SpecWithCode") are indexed without being repeated here.
+Limit 100. Count: 95. Comma separated, no spaces, no competitor names. Words in the name ("Persi") are indexed without being repeated; "specwithcode" stays so people searching the old name still find the app.
 
 ```text
-coding,agent,remote,ai,assistant,aide,threads,coordinator,developer,approval,spec,workflow,git,ci
+specwithcode,coding,agents,ai,assistant,remote,coordinator,developer,approval,spec,workflow,git
 ```
 
 ## Category
@@ -115,9 +115,11 @@ Content rights ("Does your app contain, show, or access third-party content?"): 
 
 | Field              | URL                            |
 | ------------------ | ------------------------------ |
-| Support URL        | https://spec-weave.com/support |
-| Marketing URL      | https://spec-weave.com         |
-| Privacy policy URL | https://spec-weave.com/privacy |
+| Support URL        | https://persi.dev/support |
+| Marketing URL      | https://persi.dev         |
+| Privacy policy URL | https://persi.dev/privacy |
+
+Switch the listing to these only once each answers 200 with its own page (stage 2 of the persi.dev move). Until then keep `https://spec-weave.com/support`, `https://spec-weave.com` and `https://spec-weave.com/privacy`.
 
 Both are live on spec-weave.com since 18 October 2026: the support page and the privacy policy's "SpecWithCode for iPhone" section (anton-abyzov/specweave#2094). Every claim in that section was checked against this app's code: what it connects to, what it stores where (the machine list in `machines.json`, tokens in the Keychain on this device only, two `UserDefaults` keys), that a pairing code works once, and that removing a machine on the phone does not revoke it on the computer.
 
@@ -138,7 +140,7 @@ Limit 4000. Count: 2086.
 The VPN paragraph answers App Review's automated VPN check, which rejected 0.1.0 (2) under 2.1.0 on 19 October 2026 because the app recognizes Tailscale addresses. Keep it in the notes for every submission.
 
 ```text
-No account or sign-in is needed. SpecWithCode for iPhone is a remote control for SpecWithCode, a desktop app people run on their own computers. Real use needs SpecWithCode running on a computer the phone can reach; the phone pairs with it once using a one-time code shown as a QR code or link (on the computer: Settings > Machines > Pair a phone).
+No account or sign-in is needed. Persi for iPhone (formerly SpecWithCode) is a remote control for Persi, a desktop app people run on their own computers. Real use needs Persi running on a computer the phone can reach; the phone pairs with it once using a one-time code shown as a QR code or link (on the computer: Settings > Machines > Pair a phone).
 
 To review without a computer, use the built-in sample data:
 1. Launch the app. The welcome screen opens.
@@ -152,7 +154,7 @@ The sample data is made up and stays on the device; nothing is sent anywhere in 
 
 Permissions: the camera is used only to scan the pairing QR code, and local network access only to reach the user's own computers. The app has no ads, analytics, tracking or in-app purchases.
 
-VPN: the app has no VPN functionality. It does not use the NetworkExtension framework, has no VPN or packet tunnel entitlement, and never creates, configures or routes traffic through a VPN. It only opens standard web connections (HTTP, HTTPS and WebSocket) to the SpecWithCode desktop app on the user's own computers. Some users reach those computers over a private network they already run with a separate app, such as Tailscale; SpecWithCode then connects to the address that network provides, as a browser would. The app collects no user information through a VPN or in any other way, and shares no data with third parties.
+VPN: the app has no VPN functionality. It does not use the NetworkExtension framework, has no VPN or packet tunnel entitlement, and never creates, configures or routes traffic through a VPN. It only opens standard web connections (HTTP, HTTPS and WebSocket) to the Persi desktop app on the user's own computers. Some users reach those computers over a private network they already run with a separate app, such as Tailscale; Persi then connects to the address that network provides, as a browser would. The app collects no user information through a VPN or in any other way, and shares no data with third parties.
 ```
 
 ## What to Test (TestFlight)
@@ -160,10 +162,10 @@ VPN: the app has no VPN functionality. It does not use the NetworkExtension fram
 Limit 4000. Count: 1049.
 
 ```text
-This is the first TestFlight build of SpecWithCode for iPhone.
+This is a TestFlight build of Persi for iPhone (formerly SpecWithCode).
 
 Please try:
-- Pairing: on your computer, open SpecWithCode, go to Settings > Machines and choose Pair a phone, then scan the QR code or paste the link.
+- Pairing: on your computer, open Persi, go to Settings > Machines and choose Pair a phone, then scan the QR code or paste the link.
 - Persi: ask what needs you and check that the answer arrives.
 - A project: open it from the drawer, send its coordinator a message, then open Threads.
 - A thread: send a message while it runs (it queues), stop a run, answer an approval, then pin, resolve and reopen it.
@@ -190,7 +192,7 @@ To send feedback, take a screenshot in the app and tap Share Beta Feedback.
 
 The shots use neutral sample names: the main machine is "Office Mac" and the coordinator model shows "Default". The sample data the app ships with (`SWCKit/Sources/SWCSync/FixtureEngine.swift`, also shown to App Review through Explore with sample data) uses the same names.
 
-## When the build includes SpecWithCode Connect
+## When the build includes Persi Connect
 
 Every build includes Connect, so this section applies to every submission and replaces what the notes above say about needing no account. Connect lets people create an account and sign in, which changes the submission:
 
@@ -200,7 +202,7 @@ Every build includes Connect, so this section applies to every submission and re
 - Account deletion (5.1.1(v)): Settings > Account > Delete account calls `DELETE /v1/client/account` on the relay (`RelayClient.deleteAccount`). The relay unlinks the account's Macs, deletes their tunnels and DNS, its mobile devices and push registrations, then the Clerk user; the app then signs out locally. It needs the relay deployed with that endpoint and `CLERK_SECRET_KEY` set.
 - App Privacy: the answer is no longer Data Not Collected. Declare Contact Info (name, email address) and Identifiers (user ID, device ID: the random Connect device id and the APNs token), all linked to the user, used for App Functionality, not for tracking. Update `App/PrivacyInfo.xcprivacy` to match (`NSPrivacyCollectedDataTypes`) in the same release; the Clerk SDK ships its own privacy manifest. The privacy policy's iPhone section must also describe the account, the relay and push notifications.
 - Capabilities: the App ID needs Sign in with Apple and Push Notifications, and the build must be signed with `Config/Connect.entitlements` (README > Sign in with SpecWithCode Connect).
-- What to Test: replace the Pairing bullet with "Sign in with the same SpecWithCode Connect account as on your Mac, then open your Mac from the list", keep pairing as "Pair with a link or QR code", and drop push notifications from "Not in this build".
+- What to Test: replace the Pairing bullet with "Sign in with the same Persi Connect account as on your Mac, then open your Mac from the list", keep pairing as "Pair with a link or QR code", and drop push notifications from "Not in this build".
 
 ## Release
 

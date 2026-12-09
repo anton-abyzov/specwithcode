@@ -54,13 +54,13 @@ extension SyncError: LocalizedError {
     case let .machineOffline(label):
       "\(label.isEmpty ? "That computer" : label) is offline. Try again when it reconnects."
     case .noMachineConnected:
-      "No computer is connected. Open SpecWithCode on one of your computers and try again."
+      "No computer is connected. Open Persi on one of your computers and try again."
     case .machinesNotLoaded:
       "Persi may already be on a computer that hasn't connected yet. Reconnect your computers, then try again."
     case .aideDisabled:
-      "Persi is turned off. Turn it on in SpecWithCode's settings on your computer."
+      "Persi is turned off. Turn it on in Settings on your computer."
     case let .aideDisabledOn(label):
-      "Persi is turned off on \(label.isEmpty ? "that computer" : label). Turn it on in SpecWithCode's settings there."
+      "Persi is turned off on \(label.isEmpty ? "that computer" : label). Turn it on in Settings there."
     case .projectNotFound:
       "This project no longer exists on that computer."
     case .nothingRunning:

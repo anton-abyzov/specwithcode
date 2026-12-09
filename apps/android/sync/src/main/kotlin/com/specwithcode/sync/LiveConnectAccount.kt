@@ -68,7 +68,7 @@ suspend fun LiveEngine.connectRemovePhoneFromAccount(phoneId: String) {
  * the person signed in and shows the relay's reason.
  */
 suspend fun LiveEngine.connectDeleteThisAccount() {
-    val runtime = connect ?: throw SyncError.SendBlocked("SpecWithCode Connect is not set up in this build.")
+    val runtime = connect ?: throw SyncError.SendBlocked("Persi Connect is not set up in this build.")
     try {
         val result = withContext(Dispatchers.IO) { runtime.relay.deleteAccount() }
         syncLog.log(Level.INFO, "Account deleted; ${result.environmentCount} computers unlinked")

@@ -35,11 +35,11 @@ public struct AppearanceTile: View {
           .clipShape(RoundedRectangle(cornerRadius: WeaveRadius.lg, style: .continuous))
           .overlay(
             RoundedRectangle(cornerRadius: WeaveRadius.lg, style: .continuous)
-              .strokeBorder(isSelected ? Color.weave.iris : Color.weave.line, lineWidth: isSelected ? 2 : 1)
+              .strokeBorder(isSelected ? Color.weave.gold : Color.weave.line, lineWidth: isSelected ? 2 : 1)
           )
         Text(kind.label)
           .font(.weave(.callout, weight: isSelected ? .semibold : .regular))
-          .foregroundStyle(isSelected ? Color.weave.iris : Color.weave.muted)
+          .foregroundStyle(isSelected ? Color.weave.gold : Color.weave.muted)
       }
       .contentShape(Rectangle())
     }

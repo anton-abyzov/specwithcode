@@ -475,9 +475,9 @@ class LiveEngineTest {
         val style = eventually { model.value.replyStyle(project) }
         assertEquals(ReplyStyle.Detailed, style.style)
         assertFalse(style.canChange)
-        assertEquals("Update SpecWithCode on M4 to change this from the phone.", style.readOnlyReason)
+        assertEquals("Update Persi on M4 to change this from the phone.", style.readOnlyReason)
         val refused = runCatching { live.setReplyStyle(ReplyStyle.Concise, project) }.exceptionOrNull()
-        assertEquals("Update SpecWithCode on M4 to change this from the phone.", refused?.message)
+        assertEquals("Update Persi on M4 to change this from the phone.", refused?.message)
         assertTrue(payloads("server.updateSettings").isEmpty(), "Nothing is sent")
     }
 

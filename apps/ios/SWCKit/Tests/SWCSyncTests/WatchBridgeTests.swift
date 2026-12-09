@@ -104,7 +104,7 @@ import SWCWatchCore
 
   @Test func emptyPhoneSaysToAddAComputer() async {
     let (_, bridge, _) = await make(.empty)
-    #expect(bridge.snapshot().emptyReason == "Add a computer in SpecWithCode on your iPhone.")
+    #expect(bridge.snapshot().emptyReason == "Add a computer in Persi on your iPhone.")
   }
 
   @Test func unknownTargetsAreRefused() async {

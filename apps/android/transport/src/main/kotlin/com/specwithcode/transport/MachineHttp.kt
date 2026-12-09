@@ -387,7 +387,7 @@ class MachineHttp(
             val code = field("approvalCode").orEmpty()
             return TransportException.AwaitingApproval(
                 code,
-                teamRules?.takeIf { it.isNotEmpty() } ?: "Open SpecWithCode on the computer and type this code: $code",
+                teamRules?.takeIf { it.isNotEmpty() } ?: "Open Persi on the computer and type this code: $code",
             )
         }
         // Team rules said no: the credential is fine, so this is never "pair again".

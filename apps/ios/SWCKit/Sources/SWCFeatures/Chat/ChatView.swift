@@ -186,7 +186,7 @@ private struct ChatScreen: View {
         Button("Archive thread") { if let thread = target.threadRef { perform(.archive, on: thread) } }
         Button("Cancel", role: .cancel) {}
       } message: {
-        Text("It leaves your lists. You can find it again in SpecWithCode on \(session.machineLabel).")
+        Text("It leaves your lists. You can find it again in Persi on \(session.machineLabel).")
       }
       .alert("Delete this thread?", isPresented: $confirmDelete) {
         Button("Delete thread", role: .destructive) { if let thread = target.threadRef { perform(.delete, on: thread) } }
@@ -391,7 +391,7 @@ private struct ChatScreen: View {
         transcriptPlaceholder(
           title: machine.recoveryTitle,
           message: target.projectRef != nil && machine.canRetryConnection && !machine.needsSignIn && machine.teamRulesRefusal == nil && !machine.isRefusingSignIns ? asleepMessage : machine.recoveryMessage,
-          actionTitle: model.connect != nil && (!machine.viaConnect || machine.needsSignIn) ? "SpecWithCode Connect" : machine.canRetryConnection ? "Reconnect" : nil,
+          actionTitle: model.connect != nil && (!machine.viaConnect || machine.needsSignIn) ? "Persi Connect" : machine.canRetryConnection ? "Reconnect" : nil,
           action: model.connect != nil && (!machine.viaConnect || machine.needsSignIn)
             ? { router.sheet = .globalSettings }
             : machine.canRetryConnection ? { model.engine.reconnect(machineId: machineId) } : nil

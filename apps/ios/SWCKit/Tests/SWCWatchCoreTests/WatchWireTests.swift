@@ -42,8 +42,8 @@ import Testing
   }
 
   @Test func emptyReasonSaysWhy() {
-    #expect(WatchSnapshot().emptyReason == "Add a computer in SpecWithCode on your iPhone.")
-    #expect(WatchSnapshot(signedOut: true).emptyReason == "Sign in to SpecWithCode on your iPhone.")
+    #expect(WatchSnapshot().emptyReason == "Add a computer in Persi on your iPhone.")
+    #expect(WatchSnapshot(signedOut: true).emptyReason == "Sign in to Persi on your iPhone.")
     #expect(WatchSnapshot(machinesTotal: 1, signedOut: true).emptyReason == "Your computer is offline.", "Paired by link, no Connect")
     #expect(WatchSnapshot(machinesTotal: 1).emptyReason == "Your computer is offline.")
     #expect(WatchSnapshot(machinesTotal: 2).emptyReason == "Your computers are offline.")

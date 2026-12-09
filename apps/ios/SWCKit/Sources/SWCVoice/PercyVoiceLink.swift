@@ -58,7 +58,7 @@ public final class BridgePercyLink: PercyVoiceLink {
   }
 
   public func say(_ words: String, utterance: String) async -> WatchReply {
-    guard let target else { return .refused("Turn on Persi in SpecWithCode first.") }
+    guard let target else { return .refused("Turn on Persi in Settings on your computer first.") }
     let trimmed = words.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return .refused("Nothing to send.") }
     // Asked for more: the whole answer, without the note that keeps it short (1702 AC-07).

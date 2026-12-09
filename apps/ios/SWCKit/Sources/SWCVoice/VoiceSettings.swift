@@ -44,7 +44,7 @@ public final class VoiceSettings {
   public static let consentLine = "GPT-Live sends what you say to OpenAI, on your own OpenAI key saved on your computer. Built-in keeps speech on this iPhone when your language allows."
   public static let lockedSubtitle = "Anyone who can use Persi from your Lock Screen or paired Watch can ask about your work and request actions. Your usual approvals still require a tap."
   public static let noSpend = "Shown once your computer counts it"
-  public static let notYetLine = "GPT-Live and Talk while locked arrive with a SpecWithCode update on your computer."
+  public static let notYetLine = "GPT-Live and Talk while locked arrive with a Persi update on your computer."
 
   /// What the computer last reported. GPT-Live and the locked-phone key need
   /// its voice RPCs (1690 T-04 to T-06); until it says they are ready, both

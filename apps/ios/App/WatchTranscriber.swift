@@ -10,7 +10,7 @@ import SWCWatchCore
 /// recognition on this iPhone, on the device only. The
 /// recognizer is told the product's words and the person's project names.
 enum WatchTranscriber {
-  static let allowMessage = "Allow Speech Recognition for SpecWithCode on your iPhone, then try again."
+  static let allowMessage = "Allow Speech Recognition for Persi on your iPhone, then try again."
 
   static func transcribe(_ audio: Data, language: String?, hints: [String]) async -> WatchReply {
     var status = SFSpeechRecognizer.authorizationStatus()

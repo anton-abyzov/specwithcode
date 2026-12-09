@@ -50,8 +50,8 @@ size = 380
 big = mark.resize((size, size), Image.LANCZOS)
 graphic.paste(big, (30, (500 - size) // 2), big)
 draw = ImageDraw.Draw(graphic)
-draw.text((440, 175), "SpecWithCode", font=font(78, 1), fill=(255, 255, 255))
-draw.text((444, 275), "Follow and steer coding work", font=font(34, 0), fill=(232, 234, 255))
+draw.text((440, 175), "Persi", font=font(78, 1), fill=(255, 255, 255))
+draw.text((444, 275), "Your assistant and coding agents", font=font(34, 0), fill=(232, 234, 255))
 draw.text((444, 318), "on your own computers.", font=font(34, 0), fill=(232, 234, 255))
 graphic.save(out / "featureGraphic.png", optimize=True)
 

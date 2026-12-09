@@ -139,7 +139,7 @@ public final class WatchBridge {
       return WatchReply(ok: true, snapshot: snapshot(), conversation: conversation())
 
     case let .chooseVoice(id):
-      guard let chooseVoice else { return .refused("Update SpecWithCode on your iPhone to change the voice.") }
+      guard let chooseVoice else { return .refused("Update Persi on your iPhone to change the voice.") }
       if let id, voices?().choices.contains(where: { $0.id == id }) != true {
         return .refused("That voice is no longer offered.")
       }

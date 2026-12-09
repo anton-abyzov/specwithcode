@@ -168,7 +168,13 @@ hosted settings. `AppModel.connect` is nil only under `-SWCDirectOnly` and in fi
 Weave tokens (light / dark): canvas `#f8f7f9`/`#16131d`, panel `#ffffff`/`#201c29`, sunken
 `#efedf2`/`#110e17`, ink `#241523`/`#f3eff9`, muted `#675d69`/`#a69fb2`, line `#dedae5`/`#322c3e`,
 control `#8c8399`/`#776d8a`, iris `#6d4fb5`/`#a88cf6`, iris-strong `#4a3678`/`#cbbcff`, iris-tint
-`#ece6f8`/`#2b2340`, on-iris `#ffffff`/`#1b1328`, pass/warn/fail from the Weave tokens.
+`#ece6f8`/`#2b2340`, on-iris `#ffffff`/`#1b1328`, gold `#9a6200`/`#ffc24d` (`#865500` with
+Increase Contrast in light), gold-tint `#fbf1dc`/`#2e2410`, on-gold `#ffffff`/`#1b1328`,
+pass/warn/fail from the Weave tokens.
+
+Iris marks primary actions: buttons, links, focus rings, toggles, progress and the working status.
+Gold marks selection, check marks, badges and highlights, never status dots. Gold text sits only on
+canvas, panel or gold-tint; on sunken, iris-tint and bubble it is limited to glyphs and fills (3:1).
 
 Layout follows a simple chat-first phone pattern: a drawer (Persi, pinned projects, recents, machines,
 settings), a project that opens as its coordinator chat, an overview with threads grouped as

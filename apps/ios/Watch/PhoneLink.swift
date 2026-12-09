@@ -14,11 +14,13 @@ protocol PhoneLinking: AnyObject {
 
 enum PhoneLinkCopy {
   static let looking = "Looking for iPhone…"
-  static let outOfReach = "Your iPhone is out of reach. Bring it near and open SpecWithCode."
-  static let noAnswer = "Your iPhone did not answer. Open SpecWithCode on it and try again."
+  static let outOfReach = "Your iPhone is out of reach. Bring it near and open Persi."
+  static let noAnswer = "Your iPhone did not answer. Open Persi on it and try again."
   static let unconfirmed = "Your iPhone did not confirm. Say it again: it will not run twice."
   static let noListening = "This iPhone cannot recognize speech for the watch."
-  static let allowSpeech = "Allow Speech Recognition for SpecWithCode on your iPhone, then try again."
+  static let allowSpeech = "Allow Speech Recognition for Persi on your iPhone, then try again."
+  /// What an iPhone still on a SpecWithCode-named build sends for the same refusal.
+  static let allowSpeechBeforePersi = "Allow Speech Recognition for SpecWithCode on your iPhone, then try again."
   static let offline = "That computer is offline. It will pick this up when it is back."
   static let noReplySeen = "No reply yet. Check the chat on your iPhone."
   static let stillWorking = "Still no reply. The watch stopped looking: check the chat on your iPhone."

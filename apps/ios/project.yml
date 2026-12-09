@@ -58,11 +58,11 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: SpecWithCode
+        INFOPLIST_KEY_CFBundleDisplayName: Persi
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
-        INFOPLIST_KEY_NSCameraUsageDescription: Scan the pairing QR code shown by SpecWithCode on your computer, and take photos you choose to attach to a message.
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Connect to SpecWithCode on computers in your home or office network.
+        INFOPLIST_KEY_NSCameraUsageDescription: Scan the pairing QR code shown by Persi on your computer, and take photos you choose to attach to a message.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Connect to Persi on computers in your home or office network.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Dictate messages and talk to Persi by voice, also from Siri and CarPlay. With Built-in voice, audio stays on this iPhone when on-device recognition supports your language. With GPT-Live, it goes to OpenAI on your own key.
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Turns what you say into message text and voice turns with Persi, with Apple's speech recognition, on this iPhone when your language allows.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
@@ -79,7 +79,7 @@ targets:
       configs:
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: com.specwithcode.ios.dev
-          INFOPLIST_KEY_CFBundleDisplayName: SpecWithCode Dev
+          INFOPLIST_KEY_CFBundleDisplayName: Persi Dev
           SWC_APS_ENVIRONMENT: development
         Release:
           SWC_APS_ENVIRONMENT: production
@@ -120,7 +120,7 @@ targets:
     info:
       path: VoiceActivity/Info.plist
       properties:
-        CFBundleDisplayName: SpecWithCode
+        CFBundleDisplayName: Persi
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:

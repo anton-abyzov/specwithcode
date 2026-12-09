@@ -43,12 +43,12 @@ struct TalkComplicationView: View {
   var body: some View {
     switch family {
     case .accessoryInline:
-      Label("Talk to SpecWithCode", systemImage: "waveform")
+      Label("Talk to Persi", systemImage: "waveform")
     case .accessoryRectangular:
       HStack(spacing: 8) {
         TalkGlyph().frame(width: 30, height: 30)
         VStack(alignment: .leading, spacing: 1) {
-          Text("SpecWithCode").font(.headline).widgetAccentable()
+          Text("Persi").font(.headline).widgetAccentable()
           Text("Talk to your coordinator").font(.caption).foregroundStyle(.secondary)
         }
         Spacer(minLength: 0)

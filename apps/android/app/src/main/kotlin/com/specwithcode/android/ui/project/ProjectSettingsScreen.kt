@@ -184,7 +184,7 @@ fun ProjectSettingsScreen(
         AlertDialog(
             onDismissRequest = { confirmArchive = false },
             title = { Text("Archive $title?") },
-            text = { Text("It leaves the drawer and its coordinator stops. You can restore it in SpecWithCode on ${summary?.machineLabel ?: "your computer"}.") },
+            text = { Text("It leaves the drawer and its coordinator stops. You can restore it in Persi on ${summary?.machineLabel ?: "your computer"}.") },
             confirmButton = {
                 TextButton(onClick = { confirmArchive = false; viewModel.archive() }, modifier = Modifier.testTag("projectSettings.archive.confirm")) {
                     Text("Archive project", color = Weave.colors.fail)

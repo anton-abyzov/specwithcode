@@ -72,11 +72,12 @@ fun WelcomeScreen(signIn: SignInState, onSignIn: () -> Unit, onPair: () -> Unit,
                 contentAlignment = Alignment.Center,
             ) { Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.requiredSize(108.dp)) }
             Text(
-                "SpecWithCode",
+                "Persi",
                 style = MaterialTheme.typography.headlineMedium,
                 color = colors.ink,
                 modifier = Modifier.semantics { heading() },
             )
+            Text("Formerly SpecWithCode", style = MaterialTheme.typography.bodySmall, color = colors.muted)
             Text(
                 "Follow your projects, answer approvals and keep work moving on your computers, from your phone.",
                 style = MaterialTheme.typography.bodyLarge,
@@ -91,7 +92,7 @@ fun WelcomeScreen(signIn: SignInState, onSignIn: () -> Unit, onPair: () -> Unit,
                 shape = RoundedCornerShape(WeaveRadius.lg),
             ) {
                 if (signIn.busy) CircularProgressIndicator(Modifier.size(18.dp).padding(end = 4.dp), strokeWidth = 2.dp, color = colors.onIris)
-                Text(if (signIn.busy) "Signing in…" else "Sign in with SpecWithCode Connect")
+                Text(if (signIn.busy) "Signing in…" else "Sign in with Persi Connect")
             }
             Text(
                 "Use the same account as on your computer. Works from anywhere.",

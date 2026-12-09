@@ -55,6 +55,8 @@ public nonisolated enum WeaveColorToken: String, Sendable, CaseIterable {
   case ink, muted, line, control
   case iris, irisStrong, irisTint, onIris
   case pass, passTint, warn, warnTint, fail, failTint
+  /// Selection, check marks, badges and highlights. Never status dots, which use warn.
+  case gold, goldTint, onGold
   /// Fill of the user's message bubble: iris tint in light, panel in dark.
   case bubble
 
@@ -78,6 +80,9 @@ public nonisolated enum WeaveColorToken: String, Sendable, CaseIterable {
     case .warnTint: ("#f7ecd9", "#33270f", nil, nil)
     case .fail: ("#b4232c", "#ff8080", nil, nil)
     case .failTint: ("#f9e3e4", "#3a1a1d", nil, nil)
+    case .gold: ("#9a6200", "#ffc24d", "#865500", nil)
+    case .goldTint: ("#fbf1dc", "#2e2410", nil, nil)
+    case .onGold: ("#ffffff", "#1b1328", nil, nil)
     case .bubble: ("#ece6f8", "#201c29", nil, nil)
     }
   }
@@ -178,6 +183,9 @@ public nonisolated enum WeaveContrast {
     (.pass, .passTint, 4.5), (.warn, .warnTint, 4.5), (.fail, .failTint, 4.5),
     (.pass, .panel, 4.5), (.warn, .panel, 4.5), (.fail, .panel, 4.5),
     (.control, .canvas, 3), (.control, .panel, 3),
+    // Gold text only on canvas, panel and goldTint; glyphs and fills elsewhere.
+    (.gold, .canvas, 4.5), (.gold, .panel, 4.5), (.gold, .goldTint, 4.5), (.onGold, .gold, 4.5),
+    (.gold, .sunken, 3), (.gold, .irisTint, 3),
   ]
 
   public static func allChecks() -> [Check] {

@@ -72,7 +72,7 @@ final class WatchLink: NSObject {
   }
 
   private func answer(_ data: Data) async -> Data {
-    guard let bridge else { return WatchCoding.encode(WatchReply.refused("Open SpecWithCode on your iPhone.")) }
+    guard let bridge else { return WatchCoding.encode(WatchReply.refused("Open Persi on your iPhone.")) }
     if data.starts(with: Data("bplist".utf8)),
        let packet = try? PropertyListDecoder().decode(WatchReplyAudioRequest.self, from: data) {
       guard !VoiceTalk.shared.isLocked() else { return Data() }
@@ -84,7 +84,7 @@ final class WatchLink: NSObject {
       return (try? PropertyListEncoder().encode(await live.handle(packet))) ?? Data()
     }
     guard let command = WatchCoding.decode(WatchCommand.self, from: data) else {
-      return WatchCoding.encode(WatchReply.refused("Update SpecWithCode on your iPhone."))
+      return WatchCoding.encode(WatchReply.refused("Update Persi on your iPhone."))
     }
     keepEngineUpInBackground()
     // Locked in a pocket: Persi answers over the voice-only login; the rest waits for an unlock.
