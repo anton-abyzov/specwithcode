@@ -59,6 +59,15 @@ describe("compileClaudeModelSelection", () => {
     ).not.toHaveProperty("ultracode");
   });
 
+  it("says whether the model offers Ultracode", () => {
+    expect(compileClaudeModelSelection(selection("claude-opus-5-5", [])).offersUltracode).toBe(
+      true,
+    );
+    expect(compileClaudeModelSelection(selection("claude-sonnet-4-6", [])).offersUltracode).toBe(
+      false,
+    );
+  });
+
   it("leaves Ultracode out of the selection identity; the adapter keys it with the mode", () => {
     const identity = (options: NonNullable<ModelSelection["options"]>) =>
       compileClaudeModelSelection(selection("claude-opus-5-5", options)).queryIdentity;
