@@ -6,7 +6,7 @@ SpecWithCode's native Claude workflow policy is separate from reasoning effort:
 - **On request** keeps workflows available for explicit requests and saved workflow commands. Existing native permission checks still approve or deny each launch.
 - **Automatic** enables Claude's ultracode orchestration setting for threads that leave the Ultracode toggle unset, on models that offer Ultracode. Other models (Sonnet, Haiku) run without it. It preserves the selected reasoning effort and native permission policy.
 
-The workflow mode is shared across machines. Changing the global mode in Settings writes it to every connected machine, and Settings flags a machine that still holds another value so you can apply yours there. A project's override of the mode stays on the machine it was set on.
+The workflow mode is shared across machines. Changing the global mode in Settings writes it to every connected machine, and Settings flags a machine that still holds another value so you can apply yours there. A project's override of the mode is not part of this shared value: it is written wherever that project's settings scope writes it (every machine with the project for a linked project, one checkout otherwise).
 
 ## Ultracode toggle
 
