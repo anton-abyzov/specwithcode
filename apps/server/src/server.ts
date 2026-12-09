@@ -53,6 +53,7 @@ import { HostProcessEnvironment, HostProcessPlatform } from "@specweave-studio/s
 import { fixPath } from "./os-jank.ts";
 import { noteServerPathRead } from "./serverPath.ts";
 import * as ReadinessSweep from "./machineTools/readinessSweep.ts";
+import * as ManagedWorkspaceStartup from "./project/ManagedWorkspaceStartup.ts";
 import { seedManagedToolPath } from "./machineTools/runtime.ts";
 import {
   installManualWorktreeGuard,
@@ -952,6 +953,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provideMerge(CloudEnvironments.layer),
     Layer.provide(RemoteWorkers.layerFleetWorkers),
   ),
+  // Workspaces of projects with no folder move to the visible ~/Persi/Projects (1729).
+  Layer.effectDiscard(ManagedWorkspaceStartup.start),
   // After an app update, installs missing machine tools once the machine is quiet.
   ReadinessSweep.layerStart,
   // Deletes superseded event history every six hours, never during an update.

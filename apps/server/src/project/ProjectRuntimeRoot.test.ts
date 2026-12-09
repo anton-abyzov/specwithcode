@@ -12,10 +12,66 @@ import * as ServerConfig from "../config.ts";
 import { writeSheetArtifact } from "./OfficeArtifacts.ts";
 import {
   isInsideManagedProjectWorkspaces,
+  MANAGED_WORKSPACES_ENV,
   managedProjectWorkspace,
+  managedWorkspacesRoot,
+  namesFolderlessProject,
   projectRuntimeRoot,
   runtimeRootOf,
 } from "./ProjectRuntimeRoot.ts";
+
+describe("managed workspaces in ~/Persi (1729)", () => {
+  it("puts the installed app's workspaces in ~/Persi/Projects and any other data folder's inside it", () => {
+    assert.equal(
+      managedWorkspacesRoot("/home/ann/.specwithcode", {}, "/home/ann"),
+      "/home/ann/Persi/Projects",
+    );
+    assert.equal(
+      managedWorkspacesRoot("/home/ann/.specwithcode/", {}, "/home/ann"),
+      "/home/ann/Persi/Projects",
+    );
+    // A dev server, a test or a check with its own data folder keeps the old place.
+    assert.equal(
+      managedWorkspacesRoot("/tmp/check/.specwithcode", {}, "/home/ann"),
+      "/tmp/check/.specwithcode/project-workspaces",
+    );
+    assert.equal(
+      managedWorkspacesRoot("/home/ann/.specweave-studio", {}, "/home/ann"),
+      "/home/ann/.specweave-studio/project-workspaces",
+    );
+    assert.equal(
+      managedWorkspacesRoot(
+        "/tmp/check",
+        { [MANAGED_WORKSPACES_ENV]: "/tmp/visible" },
+        "/home/ann",
+      ),
+      "/tmp/visible",
+    );
+  });
+
+  it("knows both places for attach refusals and echoed folders", () => {
+    const home = NodeOS.homedir();
+    const installed = NodePath.join(home, ".specwithcode");
+    for (const folder of [
+      NodePath.join(home, "Persi", "Projects", "p1"),
+      NodePath.join(home, "Persi", "Projects", "p1", "docs"),
+      NodePath.join(installed, "project-workspaces", "p1"),
+    ])
+      assert.isTrue(isInsideManagedProjectWorkspaces(installed, folder), folder);
+    assert.isFalse(isInsideManagedProjectWorkspaces(installed, NodePath.join(home, "Persi")));
+    assert.isFalse(
+      isInsideManagedProjectWorkspaces(installed, NodePath.join(home, "Persi", "Projects2")),
+    );
+    assert.equal(
+      managedProjectWorkspace(installed, "p1"),
+      NodePath.join(home, "Persi", "Projects", "p1"),
+    );
+    assert.isTrue(namesFolderlessProject(NodePath.join(home, "Persi", "Projects", "p1"), "p1"));
+    assert.isTrue(namesFolderlessProject("/x/.specwithcode/project-workspaces/p1", "p1"));
+    assert.isFalse(namesFolderlessProject("/x/Projects/p1", "p1"));
+    assert.isFalse(namesFolderlessProject(NodePath.join(home, "Persi", "Projects", "p2"), "p1"));
+  });
+});
 
 describe("ProjectRuntimeRoot", () => {
   it("keeps every project id inside the managed folders", () => {
