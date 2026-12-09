@@ -7,6 +7,7 @@
  * but plans nothing.
  */
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -42,6 +43,7 @@ import {
   type HandoffPlanFacts,
   type HandoffThreadFact,
   measureTravel,
+  overLimitText,
   outcomeLine,
   PeerCheckRequest,
   PeerCheckResponse,
@@ -52,6 +54,7 @@ import {
 } from "./handoffPlan.ts";
 import { makeRig, type RigMachine } from "./handoffTransfer.test.fixture.ts";
 import {
+  HANDOFF_BUNDLE_PARTS_CAPABILITY,
   HANDOFF_CAPABILITIES,
   HANDOFF_PROTOCOL_VERSION,
   HANDOFF_WORKTREE_SET_CAPABILITY,
@@ -1031,6 +1034,43 @@ describe("limits measured on what will travel (AC-34)", () => {
     expect(measure.over).toEqual({ limit: "file", path: "big.bin", bytes: 4096 });
   });
 
+  it("weighs a bundle over one frame by estimate, and is over a limit only where it would be refused", async () => {
+    const root = repository();
+    // Eight files of 9 MB that do not compress, committed and held by no other machine.
+    for (let index = 0; index < 8; index += 1) {
+      NodeFS.writeFileSync(
+        NodePath.join(root, `blob-${index}.bin`),
+        NodeCrypto.randomBytes(9 * 1024 * 1024),
+      );
+    }
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "large work");
+    const base = git(root, "rev-parse", "HEAD~1");
+    const frame = 64 * 1024 * 1024;
+    // A target that takes one frame: the transfer would be refused, and the row says so.
+    const oneFrame = await measureTravel({
+      cwd: root,
+      threadId: t1,
+      operationId: "op-7",
+      known: async () => [base],
+    });
+    expect(oneFrame.bytes).toBeGreaterThan(frame);
+    expect(oneFrame.over).toEqual({ limit: "bundle", bytes: oneFrame.bytes });
+    expect(overLimitText(oneFrame.over!)).toMatch(/MB to send, over the 64 MB limit$/);
+    // A target that takes it in parts: nothing is over a limit.
+    const inParts = await measureTravel({
+      cwd: root,
+      threadId: t1,
+      operationId: "op-8",
+      known: async () => ({ known: [base], parts: true }),
+    });
+    // Weighed, not written: close to the bundle itself, never the same number.
+    expect(inParts.bytes).toBeGreaterThan(frame);
+    expect(Math.abs(inParts.bytes - oneFrame.bytes)).toBeLessThan(oneFrame.bytes / 100);
+    expect(inParts.over).toBeNull();
+    expect(checkRefs(root)).toBe("");
+  }, 60_000);
+
   it("deletes its scratch ref when the target cannot be asked", async () => {
     const root = repository();
     NodeFS.writeFileSync(NodePath.join(root, "new.ts"), "export const b = 1;\n");
@@ -1089,6 +1129,7 @@ const ADVERTISED = [
   HANDOFF_PLAN_CAPABILITY,
   HANDOFF_TRACK_START_CAPABILITY,
   HANDOFF_WORKTREE_SET_CAPABILITY,
+  HANDOFF_BUNDLE_PARTS_CAPABILITY,
   HANDOFF_BATCH_CAPABILITY,
 ];
 

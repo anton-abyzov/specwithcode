@@ -90,11 +90,22 @@ export function hasWorktreeSets(capabilities: ReadonlyArray<string> | undefined)
  * What this machine's handoff does beyond the numbered protocol. `handoff.v2`
  * is the transfer record alone; the protocol version says nothing about it.
  */
+/**
+ * A bundle over one frame travels as parts (`bundle-part`) and the replicate
+ * that follows names the upload instead of carrying the bytes
+ * (`bundleUpload`). A machine that does not name this is sent one frame, or
+ * refused past its size.
+ */
+export const HANDOFF_BUNDLE_PARTS_CAPABILITY = "handoff.bundle-parts";
+export function hasBundleParts(capabilities: ReadonlyArray<string> | undefined): boolean {
+  return capabilities?.includes(HANDOFF_BUNDLE_PARTS_CAPABILITY) === true;
+}
 export const HANDOFF_CAPABILITIES: ReadonlyArray<string> = [
   HANDOFF_V2_CAPABILITY,
   HANDOFF_PLAN_CAPABILITY,
   HANDOFF_TRACK_START_CAPABILITY,
   HANDOFF_WORKTREE_SET_CAPABILITY,
+  HANDOFF_BUNDLE_PARTS_CAPABILITY,
   HANDOFF_BATCH_CAPABILITY,
 ];
 
@@ -140,9 +151,49 @@ export const NegotiateRequest = Schema.Struct({
   sourceThreadId: ThreadId,
   repositoryPath,
   candidates: Schema.Array(sha).check(Schema.isMaxLength(48)),
+  /**
+   * The repository's canonical origin on the source (`host/owner/name`), null
+   * without one. A destination that reads it answers for its own checkout of
+   * that origin, which may sit at another path. Absent from older sources.
+   */
+  origin: Schema.optional(Schema.NullOr(text(2048))),
 });
 export type NegotiateRequest = typeof NegotiateRequest.Type;
-export const NegotiateResponse = Schema.Struct({ known: Schema.Array(sha) });
+export const NegotiateResponse = Schema.Struct({
+  known: Schema.Array(sha),
+  /**
+   * Where the destination holds this repository, relative to its own project
+   * folder: the path the source names in every later frame of this member.
+   * Present from every destination that compares origins, so its absence
+   * says the answer came from the same relative path, unchecked.
+   */
+  repositoryPath: Schema.optional(repositoryPath),
+  /** What the destination's handoff does (`HANDOFF_CAPABILITIES`); absent from older ones. */
+  capabilities: Schema.optional(Schema.Array(text(64)).check(Schema.isMaxLength(64))),
+});
+
+/** A bundle that arrived in parts, named by the replicate it belongs to. */
+export const BundleUpload = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9-]{8,64}$/)),
+  bytes: NonNegativeInt,
+  sha256: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+});
+export type BundleUpload = typeof BundleUpload.Type;
+
+/** One part of a bundle, in order: `offset` is where its bytes start. */
+export const BundlePartMeta = Schema.Struct({
+  sourceEnvironmentId: EnvironmentId,
+  sourceProjectId: ProjectId,
+  sourceThreadId: ThreadId,
+  upload: BundleUpload.fields.id,
+  offset: NonNegativeInt,
+  /** The whole bundle's size. */
+  total: NonNegativeInt,
+});
+export type BundlePartMeta = typeof BundlePartMeta.Type;
+/** How many of the bundle's bytes the destination holds after this part. */
+export const BundlePartResponse = Schema.Struct({ received: NonNegativeInt });
+export type BundlePartResponse = typeof BundlePartResponse.Type;
 export type NegotiateResponse = typeof NegotiateResponse.Type;
 
 /**
@@ -216,6 +267,12 @@ export const ReplicateMeta = Schema.Struct({
    * `handoffReviewLock` capability.
    */
   reviewLock: Schema.optional(Schema.NullOr(HandoffReviewLock)),
+  /**
+   * The frame's bundle arrived before it, in parts (`handoff.bundle-parts`);
+   * the frame itself then carries no bytes. Sent only to a machine that named
+   * the capability in its negotiation answer.
+   */
+  bundleUpload: Schema.optional(BundleUpload),
   /**
    * Worktree sets (`handoff.worktree-set`), sent only to a machine that named
    * the capability when this set was offered to it. `setPart`: one other
@@ -591,6 +648,7 @@ export const LINKED_SYNC_PEER_MAX_BYTES = COORDINATOR_REPLICA_MAX_BYTES;
 export type PeerPath =
   | "negotiate"
   | "replicate"
+  | "bundle-part"
   | "preflight"
   | "takeover"
   | "heartbeat"
@@ -620,6 +678,7 @@ export type PeerPath =
 export const PEER_PATHS: ReadonlySet<string> = new Set<PeerPath>([
   "negotiate",
   "replicate",
+  "bundle-part",
   "preflight",
   "takeover",
   "heartbeat",

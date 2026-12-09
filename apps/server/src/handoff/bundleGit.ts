@@ -13,7 +13,8 @@ import * as NodePath from "node:path";
 
 import { HANDOFF_MAX_BUNDLE_BYTES } from "@specweave-studio/contracts";
 
-import { runGit } from "../fleet/folderTransfer/git.ts";
+import { remoteEnv, runGit } from "../fleet/folderTransfer/git.ts";
+import { canonicalOrigin } from "../fleet/handoffGitTypes.ts";
 import { refComponent } from "./checkpointGit.ts";
 
 export const HANDOFF_INCOMING_REF_PREFIX = "refs/specwithcode/incoming/";
@@ -53,6 +54,9 @@ export async function negotiationCandidates(root: string, baseCommit: string): P
   for (let step = 1; step < ancestors.length && out.size < CANDIDATES_MAX / 2; step *= 2) {
     out.add(ancestors[step]!);
   }
+  // The oldest one read: a machine that holds only the start of the history still names it.
+  const oldest = ancestors.at(-1);
+  if (oldest !== undefined) out.add(oldest);
   const remotes = await runGit(
     root,
     ["for-each-ref", "--format=%(objectname)", "--count=64", "refs/remotes/origin"],
@@ -91,6 +95,197 @@ export async function knownCommits(
   return valid.filter((sha) => present.has(sha));
 }
 
+/** The canonical `origin` of the repository at `root` (`host/owner/name`), or null without one. */
+export async function originOf(
+  root: string,
+  env?: Readonly<Record<string, string | undefined>>,
+): Promise<string | null> {
+  const result = await runGit(root, ["remote", "get-url", "origin"], {
+    allowFailure: true,
+    ...(env === undefined ? {} : { env }),
+  }).catch(() => null);
+  if (result === null || result.code !== 0) return null;
+  return canonicalOrigin(result.stdout.trim());
+}
+
+/** How deep under the project folder a checkout of the wanted origin is looked for. */
+const LOCATE_MAX_DEPTH = 4;
+/** How many folders one search may read before it gives up and reports what it found. */
+const LOCATE_MAX_FOLDERS = 4000;
+const LOCATE_SKIPPED = new Set(["node_modules", "dist", "build", "target", "vendor"]);
+
+/**
+ * Main checkouts under `projectRoot` (itself included), nearest first. A
+ * folder whose `.git` is a file is a linked worktree or a submodule of another
+ * checkout and is left out: its repository is counted where it lives.
+ */
+async function checkoutsUnder(projectRoot: string): Promise<string[]> {
+  const found: string[] = [];
+  let level = [projectRoot];
+  let read = 0;
+  for (let depth = 0; depth <= LOCATE_MAX_DEPTH && level.length > 0; depth += 1) {
+    const next: string[] = [];
+    for (const folder of level) {
+      if ((read += 1) > LOCATE_MAX_FOLDERS) return found;
+      const entries = await NodeFSP.readdir(folder, { withFileTypes: true }).catch(() => []);
+      const git = entries.find((entry) => entry.name === ".git");
+      if (git?.isDirectory() === true) found.push(folder);
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name.startsWith(".") || LOCATE_SKIPPED.has(entry.name)) {
+          continue;
+        }
+        next.push(NodePath.join(folder, entry.name));
+      }
+    }
+    level = next;
+  }
+  return found;
+}
+
+export const noCheckoutOf = (origin: string) =>
+  new BundleError(
+    "invalid",
+    `This machine's copy of the project has no checkout of ${origin}, the repository this thread works in. Add that repository to the project folder here, then hand off again. Nothing was sent.`,
+  );
+
+export interface LocatedRepository {
+  /** The repository's top level on this machine. */
+  readonly root: string;
+  /** Where it sits relative to this machine's project folder, in the wire form. */
+  readonly repositoryPath: string;
+  /** Its canonical origin here, or null without one. */
+  readonly origin: string | null;
+}
+
+/**
+ * The repository a handoff member means on this machine. The same relative
+ * path is used when the repository there has the member's origin, or when the
+ * member has none to compare. Otherwise this machine's own checkout of that
+ * origin inside the project folder is used, wherever it sits: two machines
+ * may have linked different folders of one umbrella as the project. The
+ * repository the project folder itself sits in is looked at only when no
+ * checkout inside the folder has the origin. More than one checkout of the
+ * origin is refused, and so is none, except that a repository at the same
+ * path with no origin of its own is answered with `origin: null`: the caller
+ * takes it only when it holds a commit of the member's history. A
+ * repository's history is never written into another repository.
+ */
+export async function locateRepository(input: {
+  readonly projectRoot: string;
+  readonly repositoryPath: string;
+  /** The member's canonical origin on the source; undefined from a source that sends none. */
+  readonly origin: string | null | undefined;
+}): Promise<LocatedRepository> {
+  const wanted = input.origin ?? null;
+  /** The repository at the same path when it has no origin to compare. */
+  let unnamed: string | null = null;
+  const samePath = await resolveRepositoryPath(input.projectRoot, input.repositoryPath).then(
+    (root) => ({ root, error: null }),
+    (error: unknown) => ({ root: null, error }),
+  );
+  if (samePath.root !== null) {
+    const origin = await originOf(samePath.root);
+    if (wanted === null || origin === wanted) {
+      return { root: samePath.root, repositoryPath: input.repositoryPath, origin };
+    }
+    if (origin === null) unnamed = samePath.root;
+  } else if (wanted === null) {
+    throw samePath.error;
+  }
+  const seen = new Set<string>();
+  const withOrigin = async (candidates: ReadonlyArray<string>) => {
+    const found: string[] = [];
+    for (const candidate of candidates) {
+      const real = await NodeFSP.realpath(candidate).catch(() => candidate);
+      if (seen.has(real)) continue;
+      seen.add(real);
+      if ((await originOf(candidate)) === wanted) found.push(candidate);
+    }
+    return found;
+  };
+  let matches = await withOrigin(await checkoutsUnder(input.projectRoot));
+  if (matches.length === 0) {
+    // The project folder may itself sit inside the repository.
+    const above = await runGit(input.projectRoot, ["rev-parse", "--show-toplevel"], {
+      allowFailure: true,
+    }).catch(() => null);
+    if (above !== null && above.code === 0 && above.stdout.trim().length > 0) {
+      matches = await withOrigin([above.stdout.trim()]);
+    }
+  }
+  if (matches.length === 0 && unnamed !== null) {
+    return { root: unnamed, repositoryPath: input.repositoryPath, origin: null };
+  }
+  if (matches.length === 0) {
+    throw noCheckoutOf(wanted!);
+  }
+  if (matches.length > 1) {
+    throw new BundleError(
+      "invalid",
+      `This machine's copy of the project holds ${matches.length} checkouts of ${wanted}, so it cannot tell which one the thread continues in. Nothing was sent.`,
+    );
+  }
+  const repositoryPath = await repositoryPathFor(input.projectRoot, matches[0]!);
+  // Confirms the answered path leads back to the same folder, in the form every later step reads.
+  const root = await resolveRepositoryPath(input.projectRoot, repositoryPath);
+  return { root, repositoryPath, origin: wanted };
+}
+
+/**
+ * What the source does with a destination's answer: the commits to leave out
+ * of the bundle, and the path the destination holds the repository at. An
+ * answer from a build that does not compare origins, naming no commit in
+ * common, is refused: the repository at that path there may be another one,
+ * and the whole history would be written into it.
+ */
+export function adoptNegotiation(input: {
+  readonly destinationLabel: string;
+  readonly repositoryPath: string;
+  /** The repository's canonical origin here, null without one. */
+  readonly origin: string | null;
+  readonly answer: {
+    readonly known: ReadonlyArray<string>;
+    readonly repositoryPath?: string | undefined;
+  };
+}): { readonly known: ReadonlyArray<string>; readonly repositoryPath: string } {
+  if (
+    input.origin !== null &&
+    input.answer.repositoryPath === undefined &&
+    input.answer.known.length === 0
+  ) {
+    throw new BundleError(
+      "invalid",
+      `${input.destinationLabel} holds none of this repository's commits where its project expects ${input.origin}. The folder there may be a different repository, and its SpecWithCode is from before repositories were matched by origin. Update SpecWithCode on ${input.destinationLabel}, then hand off again. Nothing was sent.`,
+    );
+  }
+  return {
+    known: input.answer.known,
+    repositoryPath: input.answer.repositoryPath ?? input.repositoryPath,
+  };
+}
+
+/** How long a destination waits for its own `origin` before it answers with what it holds. */
+export const NEGOTIATE_FETCH_TIMEOUT_MS = 8_000;
+
+/**
+ * Brings this repository's `origin` branches up to date, so commits that are
+ * already pushed need not travel in a bundle. Never throws: a repository
+ * without an origin, no network or a slow remote only means a larger bundle.
+ */
+export async function fetchOrigin(
+  root: string,
+  timeoutMs: number = NEGOTIATE_FETCH_TIMEOUT_MS,
+): Promise<boolean> {
+  if ((await originOf(root)) === null) return false;
+  const result = await runGit(
+    root,
+    ["fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "origin"],
+    // No prompt for a passphrase or a host key: it fails at once instead.
+    { allowFailure: true, timeoutMs, env: remoteEnv() },
+  ).catch(() => null);
+  return result !== null && result.code === 0;
+}
+
 export interface BundleFile {
   readonly path: string;
   readonly bytes: number;
@@ -107,6 +302,8 @@ export async function createBundle(input: {
   readonly commit: string;
   readonly exclude: ReadonlyArray<string>;
   readonly maxBytes?: number;
+  /** What lifts the limit, said after the refusal ("Update SpecWithCode on M5 ..."). */
+  readonly overLimitHint?: string;
   /** The environment that opens the repository `ref` is in, when not the one `root` opens. */
   readonly env?: Readonly<Record<string, string | undefined>>;
 }): Promise<BundleFile> {
@@ -132,7 +329,7 @@ export async function createBundle(input: {
     if (bytes > (input.maxBytes ?? HANDOFF_MAX_BUNDLE_BYTES)) {
       throw new BundleError(
         "too_large",
-        `The checkpoint bundle is ${Math.ceil(bytes / 1_048_576)} MB, over the ${Math.round((input.maxBytes ?? HANDOFF_MAX_BUNDLE_BYTES) / 1_048_576)} MB handoff limit.`,
+        `The checkpoint bundle is ${Math.ceil(bytes / 1_048_576)} MB, over the ${Math.round((input.maxBytes ?? HANDOFF_MAX_BUNDLE_BYTES) / 1_048_576)} MB handoff limit.${input.overLimitHint === undefined ? "" : ` ${input.overLimitHint}`}`,
       );
     }
     return { path: file, bytes, dispose };
@@ -586,4 +783,48 @@ export async function measureCommitRange(input: {
       .filter(Boolean),
   );
   return { oversizedFile, files: files.size };
+}
+
+/** A bundle as a receiver holds it: the bytes of one frame, or a file that arrived in parts. */
+export type IncomingBundle = Uint8Array | { readonly file: string };
+
+export const isEmptyBundle = (bundle: IncomingBundle | null): bundle is null =>
+  bundle === null || (bundle instanceof Uint8Array && bundle.byteLength === 0);
+
+/** Writes the bundle to `path`, readable by this user alone. */
+export async function saveBundle(bundle: IncomingBundle, path: string): Promise<void> {
+  if (bundle instanceof Uint8Array) {
+    await NodeFSP.writeFile(path, bundle, { mode: 0o600 });
+    return;
+  }
+  await NodeFSP.copyFile(bundle.file, path);
+  await NodeFSP.chmod(path, 0o600);
+}
+
+/**
+ * The size a bundle of `commit` minus `exclude` would have, from what its
+ * objects take on disk here, without writing it. Null when this Git cannot
+ * say (before 2.31) or the range cannot be read.
+ */
+export async function estimateBundleBytes(input: {
+  readonly root: string;
+  readonly commit: string;
+  readonly exclude: ReadonlyArray<string>;
+}): Promise<number | null> {
+  const result = await runGit(
+    input.root,
+    [
+      "rev-list",
+      "--objects",
+      "--disk-usage",
+      input.commit,
+      ...input.exclude
+        .filter((sha) => isCommitSha(sha) && sha !== input.commit)
+        .map((sha) => `^${sha}`),
+    ],
+    { allowFailure: true },
+  ).catch(() => null);
+  if (result === null || result.code !== 0) return null;
+  const bytes = Number(result.stdout.trim());
+  return Number.isSafeInteger(bytes) && bytes >= 0 ? bytes : null;
 }

@@ -61,6 +61,8 @@ import {
   CoordinatorLeaseResponse,
   CoordinatorReplicaRequest,
   CoordinatorReplicaResponse,
+  BundlePartMeta,
+  BundlePartResponse,
   encodeFrame,
   ExtrasNegotiateRequest,
   ExtrasReplicateMeta,
@@ -112,6 +114,7 @@ const IDENTITY_TTL_MS = 5 * 60_000;
 /** The calls that move work off this machine: they need readable Team rules. */
 const LEAVES_THIS_MACHINE: ReadonlySet<PeerPath> = new Set([
   "replicate",
+  "bundle-part",
   "takeover",
   "extras-replicate",
   "review-replicate",
@@ -135,8 +138,10 @@ const encodeLocal = <S extends Schema.Top>(schema: S, value: S["Type"]) =>
     ),
   );
 const TIMEOUT_MS: Record<PeerPath, number> = {
-  negotiate: 15_000,
+  // The destination may look for its checkout and ask its origin (8 s) first.
+  negotiate: 25_000,
   replicate: 120_000,
+  "bundle-part": 120_000,
   preflight: 30_000,
   takeover: 180_000,
   heartbeat: 10_000,
@@ -271,6 +276,12 @@ export class HandoffPeers extends Context.Service<
       meta: ReplicateMeta,
       bundle: Uint8Array | null,
     ) => Effect.Effect<ReplicateResponse, HandoffPeerError>;
+    /** One part of a bundle over one frame, to a machine that names `handoff.bundle-parts`. */
+    readonly bundlePart: (
+      environmentId: EnvironmentId,
+      meta: BundlePartMeta,
+      bytes: Uint8Array,
+    ) => Effect.Effect<BundlePartResponse, HandoffPeerError>;
     readonly preflight: (
       environmentId: EnvironmentId,
       request: PeerPreflightRequest,
@@ -379,6 +390,8 @@ const encodeExtrasNegotiate = Schema.encodeSync(ExtrasNegotiateRequest);
 const encodeExtrasMeta = Schema.encodeSync(ExtrasReplicateMeta);
 const decodeExtrasReplicate = Schema.decodeUnknownOption(ExtrasReplicateResponse);
 const encodeMeta = Schema.encodeSync(ReplicateMeta);
+const encodePartMeta = Schema.encodeSync(BundlePartMeta);
+const decodePart = Schema.decodeUnknownOption(BundlePartResponse);
 const encodePreflight = Schema.encodeSync(PeerPreflightRequest);
 const encodeFolderWork = Schema.encodeSync(FolderWorkRequest);
 const decodeFolderWork = Schema.decodeUnknownOption(FolderWorkResponse);
@@ -802,6 +815,21 @@ export const make = Effect.gen(function* () {
             "application/octet-stream",
             decodeReplicate,
           ),
+        ),
+      ),
+    bundlePart: (environmentId, meta, bytes) =>
+      Effect.try({
+        try: () => encodeFrame(encodePartMeta(meta), bytes),
+        catch: (cause) =>
+          new HandoffPeerError({
+            code: "invalid",
+            message: cause instanceof Error ? cause.message : "The part could not be sent.",
+            uncertain: false,
+            local: true,
+          }),
+      }).pipe(
+        Effect.flatMap((frame) =>
+          post(environmentId, "bundle-part", frame, "application/octet-stream", decodePart),
         ),
       ),
     preflight: (environmentId, request) =>
