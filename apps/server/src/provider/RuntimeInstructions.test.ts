@@ -304,7 +304,9 @@ describe("buildRuntimeInstructions", () => {
     // show_visual diagrams sit whole in the reply.
     expect(presentation).toContain("plans and before/after get a show_visual or Mermaid diagram");
     // whiteboard_write saves an .excalidraw file that opens in the app's Excalidraw editor.
-    expect(presentation).toContain("whiteboard_write when available, for an editable Excalidraw board");
+    expect(presentation).toContain(
+      "whiteboard_write when available, for an editable Excalidraw board",
+    );
     expect(presentation).toContain("UI changes a screenshot");
     // A comparison written as a table of paragraphs was unreadable at any width (October 27).
     expect(presentation).toContain(
@@ -322,8 +324,8 @@ describe("buildRuntimeInstructions", () => {
     expect(presentation).toContain("separate paragraphs with a blank line");
     expect(presentation).toContain("keep a space between a label and its value (HTTP 200)");
     expect(presentation).toContain("put hashes, paths and commands in backticks");
-    // About 270 tokens on every turn: visual-first added about 70 (1753, December 9, 2026).
-    expect(presentation.length).toBeLessThanOrEqual(1_210);
+    // About 290 tokens on every turn: visual-first added about 60 (1753, December 9, 2026).
+    expect(presentation.length).toBeLessThanOrEqual(1_160);
   });
 
   it.each(["concise", "detailed"] as const)(
@@ -361,14 +363,14 @@ describe("buildRuntimeInstructions", () => {
     // The closure protocol moved to studio_thread_record_delivery (November 14, 2026): 4,695.
     // The step-names-its-machine clause added about 20 tokens (1427, November 19, 2026): 4,770.
     // The cloud-resources rule added about 125 tokens (1679, December 6, 2026): 5,335.
-    // Visual-first presentation and controlled-English writing added about 80 (1753, December 9, 2026).
+    // Visual-first presentation and controlled-English writing added about 85 (1753, December 9, 2026): 5,625.
     for (const responseStyle of ["concise", "detailed"] as const) {
       const instructions = buildRuntimeInstructions({
         harness: "Claude Code",
         model: "claude-opus-5-5",
         responseStyle,
       });
-      expect(instructions.length).toBeLessThanOrEqual(5_670);
+      expect(instructions.length).toBeLessThanOrEqual(5_630);
     }
   });
 
@@ -450,7 +452,7 @@ it("keeps the response style block near 320 tokens", () => {
     responseStyleInstructions(style).split("</response_style>")[0]!;
   // 2,093 characters before the closure protocol moved out; 1,262 then. The step-names-its-
   // machine clause (1427, November 19, 2026) brought it to 1,337; naming a diagram as
-  // structure (1753, December 9, 2026) to 1,347.
+  // structure (1753, December 9, 2026) to 1,350.
   expect(block("concise").length).toBeLessThanOrEqual(1_350);
   expect(block("detailed").length).toBeLessThanOrEqual(1_370);
 });
