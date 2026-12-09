@@ -468,6 +468,12 @@ const buildSnapshotSource = (instance: ProviderInstance): ProviderSnapshotSource
 
 /** How long an explicit status check waits for the agent to answer. */
 const FRESH_CHECK_LIMIT = "30 seconds";
+/**
+ * How long a refresh of every provider waits for one of them. A provider that
+ * never answers keeps its last snapshot; without the limit it held the whole
+ * pass open, and every later refresh joined that pass and waited with it.
+ */
+const REFRESH_ALL_SOURCE_LIMIT = "90 seconds";
 
 export const layer = Layer.effect(
   ProviderRegistry,
@@ -796,10 +802,22 @@ export const layer = Layer.effect(
         // other callers are already awaiting.
         yield* getLiveSources.pipe(
           Effect.flatMap((sources) =>
-            Effect.forEach(sources, (source) => refreshOneSource(source), {
-              concurrency: "unbounded",
-              discard: true,
-            }),
+            Effect.forEach(
+              sources,
+              (source) =>
+                refreshOneSource(source).pipe(
+                  Effect.timeoutOption(REFRESH_ALL_SOURCE_LIMIT),
+                  Effect.tap((answered) =>
+                    Option.isSome(answered)
+                      ? Effect.void
+                      : Effect.logWarning("Provider did not answer a refresh in time", {
+                          instanceId: source.instanceId,
+                          limit: REFRESH_ALL_SOURCE_LIMIT,
+                        }),
+                  ),
+                ),
+              { concurrency: "unbounded", discard: true },
+            ),
           ),
           Effect.andThen(Ref.get(providersRef)),
           Effect.onExit((exit) =>
