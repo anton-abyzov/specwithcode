@@ -1012,7 +1012,7 @@ export function UseWorktreesSetting({
       candidate.sources.defaultThreadEnvMode === "project" &&
       candidate.settings.defaultThreadEnvMode === "worktree",
   }));
-  const worktreesWords = mixedSwitchWords(copies, isProjectScope ? "copies" : "machines");
+  const worktreesWords = mixedSwitchWords(copies, isProjectScope ? "project" : "machines");
   const mixedWorkspace = worktreesWords !== null;
   // What the project's folder holds, for the Use worktrees recommendation.
   const folderProject = isProjectScope

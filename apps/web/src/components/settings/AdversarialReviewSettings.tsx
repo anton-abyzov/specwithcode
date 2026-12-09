@@ -125,8 +125,8 @@ export function AdversarialReviewSettings({ part }: { readonly part?: "depth" } 
             }
             description={tx(
               isProjectScope
-                ? "When a thread you started finishes and every task of its increment is done or skipped, a model from another family reviews the work in a new thread, once per increment. Applies to this project only. Reviews you or an agent ask for, and the review at increment close, run either way."
-                : "When a thread you started finishes and every task of its increment is done or skipped, a model from another family reviews the work in a new thread, once per increment. Applies to this machine's projects unless a project overrides it. Reviews you or an agent ask for, and the review at increment close, run either way.",
+                ? "When a thread a person started, or any thread whose own review is On, finishes and every task of its increment is done or skipped, a model from another family reviews the work in a new thread, once per increment. Applies to this project only. Reviews you or an agent ask for, and the review at increment close, run either way."
+                : "When a thread a person started, or any thread whose own review is On, finishes and every task of its increment is done or skipped, a model from another family reviews the work in a new thread, once per increment. Applies to this machine's projects unless a project sets its own. Reviews you or an agent ask for, and the review at increment close, run either way.",
             )}
             resetAction={
               review.autoOnFeatureComplete ? (

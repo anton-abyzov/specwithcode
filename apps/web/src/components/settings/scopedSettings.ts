@@ -335,6 +335,14 @@ export function planScopedSettingsPatch(
   scope: ResolvedSettingsScope,
   environments: readonly ScopedSettingsEnvironment[],
   patch: ScopedSettingsPatch,
+  options: {
+    /**
+     * Save every named field of a field-wise key as the project's own, also
+     * where it equals what the machine resolves to now, so the project owns
+     * the same fields on every machine (1733).
+     */
+    readonly explicit?: boolean;
+  } = {},
 ) {
   const clientPatch = Object.fromEntries(
     Object.entries(patch).filter(([key]) => CLIENT_KEYS.has(key)),
@@ -396,7 +404,11 @@ export function planScopedSettingsPatch(
                   isPlainObject(base)
                 ) {
                   const own = settings.projectSettingsOverrides[projectId]?.[key];
-                  const changed = changedFields(value, base);
+                  const changed = options.explicit
+                    ? Object.fromEntries(
+                        Object.entries(value).filter(([, field]) => field !== undefined),
+                      )
+                    : changedFields(value, base);
                   if (own !== undefined || Object.keys(changed).length > 0)
                     set[key] = { ...own, ...changed };
                   continue;

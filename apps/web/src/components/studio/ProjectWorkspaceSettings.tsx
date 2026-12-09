@@ -45,7 +45,9 @@ import { useStudioFleet } from "../../studio/fleet";
 import { workerMachineChoices, workerMachinesPatch } from "../../studio/fleetWorkers";
 import { ProjectWorkerMachines } from "./ProjectWorkerMachines";
 import { useMachineNicknames } from "../../studio/machineNickname";
+import { useNavigate } from "@tanstack/react-router";
 import { ProjectModels } from "./ProjectModels";
+import { ProjectModelsTab } from "./ProjectModelsTab";
 import { ProjectMemory } from "./ProjectMemory";
 import { ProjectKnowledge } from "./ProjectKnowledge";
 import { ProjectUsage } from "./ProjectUsage";
@@ -55,6 +57,7 @@ import {
   PlugIcon,
   Settings2Icon,
   NotebookPenIcon,
+  LayersIcon,
   ChartNoAxesCombinedIcon,
   Clock3Icon,
 } from "lucide-react";
@@ -70,14 +73,7 @@ import { ProjectConnections } from "./ProjectConnections";
 import { useProjectIconEditor } from "./ProjectIconEditor";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { CharacterCount } from "../ui/character-count";
-import { FoldedSettingsSection } from "../settings/FoldedSettingsSection";
-import { ModelTracksSettings } from "../settings/ModelTracksSettings";
-import { ProviderLimitSettings } from "../settings/ProviderLimitSettings";
-import { SettingsGroup } from "../settings/SettingsGroup";
-import { AdversarialReviewSettings } from "../settings/AdversarialReviewSettings";
-import { AdvisorSettings } from "../settings/AdvisorSettings";
 import { RecommendedModelProviders } from "../settings/RecommendedModelProviders";
-import { ThreadModelModeSetting } from "../settings/ThreadModelModeSetting";
 import { SettingsScopeProvider } from "../settings/SettingsScopeContext";
 import { SettingsSection } from "../settings/settingsLayout";
 import { ProjectOverrides } from "../settings/ProjectOverrides";
@@ -89,6 +85,7 @@ import { ProjectSettingsSearch } from "./ProjectSettingsSearch";
 import {
   findProjectSettingsAnchor,
   PROJECT_SETTINGS_SEARCH_ROWS,
+  PROJECT_SETTINGS_TAB_LABELS,
   projectSettingsTabs,
   type ProjectSettingsTab,
 } from "./projectSettingsSearch.logic";
@@ -96,6 +93,7 @@ import {
 export type { ProjectSettingsTab };
 const tabIcons = {
   general: Settings2Icon,
+  models: LayersIcon,
   memory: NotebookPenIcon,
   services: PlugIcon,
   environment: FolderIcon,
@@ -260,16 +258,13 @@ export function ProjectWorkspaceSettings({
   const environmentBlocked = environmentFieldErrors > 0 && (environmentEdited || urlEditOpen);
   const [confirmation, setConfirmation] = useState("");
   const [closeWarning, setCloseWarning] = useState(false);
+  const navigate = useNavigate();
   const hostConfig = useEnvironment(project.environmentId)?.serverConfig;
   // The model new threads really start on: a saved project override wins over the
   // project's own field, so the picker shows it and an unchanged save keeps it.
   const effectiveWorker = hostConfig?.settings
     ? projectThreadModel(hostConfig.settings, project.id, project)
     : project.defaultModelSelection;
-  const usesTracks =
-    hostConfig?.settings !== undefined &&
-    resolveProjectSettings(hostConfig.settings, project.id, project).settings.threadModelMode ===
-      "tracks";
   const [workerEdit, setWorker] = useState<ModelSelection | null | undefined>(undefined);
   const worker = workerEdit === undefined ? (effectiveWorker ?? null) : workerEdit;
   // What the coordinator runs on while no override is saved, in the same order as the
@@ -563,10 +558,7 @@ export function ProjectWorkspaceSettings({
                       onClick={() => setTab(t)}
                     >
                       <Icon size={16} aria-hidden="true" />
-                      <span>
-                        {t[0]?.toUpperCase()}
-                        {t.slice(1)}
-                      </span>
+                      <span>{PROJECT_SETTINGS_TAB_LABELS[t]}</span>
                     </button>
                   );
                 })}
@@ -638,91 +630,6 @@ export function ProjectWorkspaceSettings({
                       max={PROJECT_GOAL_MAX_LENGTH}
                     />
                   </label>
-                  <ProjectModels
-                    environmentId={project.environmentId}
-                    label={personal ? "Persi's model" : "Coordinator model"}
-                    title={personal ? "Persi's model" : "Coordinator model"}
-                    coordinator
-                    recommendedTraits={COORDINATOR_RECOMMENDED_TRAITS}
-                    value={coordinator ?? inheritedCoordinator}
-                    onChange={(v) => change(setCoordinator, v)}
-                    disabled={disabled}
-                  />
-                  <p className="project-muted">
-                    {coordinator
-                      ? say("The coordinator runs on this model.")
-                      : personal
-                        ? "No override saved: Persi keeps the model it runs on now, and a new Persi starts on the recommended model for topics, then the Settings > Defaults model or, without either, this host's default (Opus 5.5 on a Claude subscription when it is signed in). Pick a model to pin it."
-                        : "No override saved: an existing coordinator keeps its thread model, and a new one starts on the recommended model for threads, then the Settings > Defaults model or, without either, this host's default (Opus 5.5 on a Claude subscription when it is signed in). Pick a model to pin it."}
-                  </p>
-                  {/* One scope for the project's model rules: what new threads start on, then
-                      the chain under it. */}
-                  <SettingsScopeProvider search={limitScope} onChange={keepProjectScope}>
-                    <ThreadModelModeSetting />
-                    {usesTracks ? (
-                      <>
-                        <p className="project-muted">
-                          {say(
-                            "Threads the coordinator starts, including the ones a routine needs, start on the top model of their track and move down the list when it runs out. Daily is regular work, Complex the hardest work, Review the adversarial reviewer.",
-                          )}
-                        </p>
-                        {/* One place for this project's models: the top of a track is where a
-                            thread starts and the rest are its fallbacks. */}
-                        <ModelTracksSettings sources={false} />
-                        <SettingsSection
-                          id="project-provider-limits"
-                          title="When a limit hits"
-                          className="pt-3"
-                        >
-                          <ProviderLimitSettings part="policy" />
-                        </SettingsSection>
-                        <FoldedSettingsSection
-                          id="project-model-advanced"
-                          title="Advanced"
-                          summary="Custom fallback order, exclusions, spending, review depth"
-                        >
-                          <SettingsGroup>
-                            <ProviderLimitSettings part="advanced" tracks />
-                            <AdversarialReviewSettings part="depth" />
-                          </SettingsGroup>
-                        </FoldedSettingsSection>
-                      </>
-                    ) : (
-                      <>
-                        <ProjectModels
-                          environmentId={project.environmentId}
-                          label={say("Recommended model for threads")}
-                          title={say("Model for new threads")}
-                          value={worker}
-                          onChange={(v) => change(setWorker, v)}
-                          disabled={disabled}
-                        />
-                        <p className="project-muted">
-                          {say(
-                            "Threads the coordinator starts, including the ones a routine needs, run on this model, on whichever provider serving it has room.",
-                          )}
-                        </p>
-                        {/* One chain under the models it guards: the same model elsewhere, then the
-                        rules for another model, then recovery for a thread that stops anyway. */}
-                        <SettingsSection
-                          id="project-provider-limits"
-                          title="When a model runs out"
-                          className="pt-3"
-                        >
-                          <RecommendedModelProviders model={worker} />
-                          <ProviderLimitSettings />
-                        </SettingsSection>
-                        <SettingsSection
-                          id="project-adversarial-review"
-                          title="Adversarial review"
-                          className="pt-3"
-                        >
-                          <AdversarialReviewSettings />
-                        </SettingsSection>
-                      </>
-                    )}
-                    <AdvisorSettings id="project-advisor" className="pt-3" />
-                  </SettingsScopeProvider>
                   <label className="project-checkbox">
                     <input
                       type="checkbox"
@@ -870,6 +777,70 @@ export function ProjectWorkspaceSettings({
                       {personal ? "Delete Persi and topics" : "Delete project and threads"}
                     </button>
                   </section>
+                </section>
+              )}
+              {tab === "models" && (
+                <section className="project-settings-section">
+                  <h2>Models</h2>
+                  {/* One scope for the project's model rules: what new threads start on, then
+                      the parts it follows global for or owns. */}
+                  <SettingsScopeProvider search={limitScope} onChange={keepProjectScope}>
+                    <ProjectModelsTab
+                      personal={personal}
+                      disabled={disabled}
+                      onOpenGlobal={(shared) => {
+                        // Unsaved edits get the dialog's own warning first.
+                        if (dirty || memoryDirty || environmentDraftDirty || connectionDirty) {
+                          setCloseWarning(true);
+                          return;
+                        }
+                        onClose();
+                        void navigate({
+                          to: "/settings/models",
+                          hash: shared ? "shared-model-setup" : "",
+                        });
+                      }}
+                      coordinator={
+                        <>
+                          <ProjectModels
+                            environmentId={project.environmentId}
+                            label={personal ? "Persi's model" : "Coordinator model"}
+                            title={personal ? "Persi's model" : "Coordinator model"}
+                            coordinator
+                            recommendedTraits={COORDINATOR_RECOMMENDED_TRAITS}
+                            value={coordinator ?? inheritedCoordinator}
+                            onChange={(v) => change(setCoordinator, v)}
+                            disabled={disabled}
+                          />
+                          <p className="project-muted">
+                            {coordinator
+                              ? say("The coordinator runs on this model.")
+                              : personal
+                                ? "No override saved: Persi keeps the model it runs on now, and a new Persi starts on the recommended model for topics, then the Settings > Defaults model or, without either, this host's default (Opus 5.5 on a Claude subscription when it is signed in). Pick a model to pin it."
+                                : "No override saved: an existing coordinator keeps its thread model, and a new one starts on the recommended model for threads, then the Settings > Defaults model or, without either, this host's default (Opus 5.5 on a Claude subscription when it is signed in). Pick a model to pin it."}
+                          </p>
+                        </>
+                      }
+                      worker={
+                        <>
+                          <ProjectModels
+                            environmentId={project.environmentId}
+                            label={say("Recommended model for threads")}
+                            title={say("Model for new threads")}
+                            value={worker}
+                            onChange={(v) => change(setWorker, v)}
+                            disabled={disabled}
+                          />
+                          <p className="project-muted">
+                            {say(
+                              "Threads the coordinator starts, including the ones a routine needs, run on this model, on whichever provider serving it has room.",
+                            )}
+                          </p>
+                          <RecommendedModelProviders model={worker} />
+                        </>
+                      }
+                    />
+                  </SettingsScopeProvider>
                 </section>
               )}
               <div hidden={tab !== "memory"}>

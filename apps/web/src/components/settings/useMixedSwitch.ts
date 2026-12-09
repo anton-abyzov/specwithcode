@@ -1,5 +1,6 @@
 import type { ServerSettings } from "@specweave-studio/contracts";
 
+import { useLocale } from "../../i18n";
 import { mixedSwitchWords, type MixedSwitchWords } from "./mixedSwitch.logic";
 import { useSettingsScope } from "./SettingsScopeContext";
 
@@ -12,8 +13,10 @@ export function useMixedSwitch(
   read: (settings: ServerSettings) => boolean,
 ): MixedSwitchWords | null {
   const { scope, targets = [] } = useSettingsScope();
+  const locale = useLocale();
   return mixedSwitchWords(
     targets.map((target) => ({ label: target.label, on: read(target.settings) })),
-    scope?.kind === "project" || scope?.kind === "checkout" ? "copies" : "machines",
+    scope?.kind === "project" || scope?.kind === "checkout" ? "project" : "machines",
+    locale,
   );
 }

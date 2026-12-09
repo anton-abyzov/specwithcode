@@ -168,6 +168,7 @@ vi.mock("@specweave-studio/client-runtime/state/runtime", async (importOriginal)
 }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: React.PropsWithChildren) => <a>{children}</a>,
+  useNavigate: () => () => undefined,
 }));
 vi.mock("./ProjectModels", () => ({
   ProjectModels: ({ label, value }: { label: string; value: { model: string } | null }) => (
@@ -202,37 +203,18 @@ vi.mock("../settings/settingsLayout", () => ({
     </section>
   ),
 }));
-vi.mock("../settings/ProviderLimitSettings", () => ({
-  ProviderLimitSettings: () => <p>When a provider runs out</p>,
-}));
-vi.mock("../settings/ModelTracksSettings", () => ({
-  ModelTracksSettings: ({ sources }: { sources?: boolean }) => (
-    <p data-model-tracks={String(sources ?? true)}>Daily Complex Review</p>
+// The Models page has its own test; here it shows the two rows the dialog saves.
+vi.mock("./ProjectModelsTab", () => ({
+  ProjectModelsTab: (props: {
+    personal: boolean;
+    coordinator: React.ReactNode;
+    worker: React.ReactNode;
+  }) => (
+    <div data-project-models-tab={props.personal ? "personal" : "project"}>
+      {props.coordinator}
+      {props.worker}
+    </div>
   ),
-}));
-vi.mock("../settings/FoldedSettingsSection", () => ({
-  FoldedSettingsSection: ({ title, children }: React.PropsWithChildren<{ title: string }>) => (
-    <section>
-      <h3>{title}</h3>
-      {children}
-    </section>
-  ),
-}));
-vi.mock("../settings/SettingsGroup", () => ({
-  SettingsGroup: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-}));
-vi.mock("../settings/AdversarialReviewSettings", () => ({
-  AdversarialReviewSettings: () => null,
-}));
-vi.mock("../settings/AdvisorSettings", () => ({
-  AdvisorSettings: (props: { id: string }) => (
-    <section data-advisor={props.id}>
-      <h3>Advisor</h3>
-    </section>
-  ),
-}));
-vi.mock("../settings/ThreadModelModeSetting", () => ({
-  ThreadModelModeSetting: () => <p data-thread-model-mode="">New threads use</p>,
 }));
 vi.mock("../settings/RecommendedModelProviders", () => ({
   RecommendedModelProviders: () => <h3>Also served by</h3>,
@@ -559,13 +541,20 @@ describe("project folder placement", () => {
     expect(text.indexOf(ENVIRONMENT_LEAD)).toBeLessThan(text.indexOf("Where it runs"));
   });
   it("says topics and Persi for the personal assistant, threads and the coordinator for a project", async () => {
-    await render("general", true, { kind: "personal" });
-    const aide = container.textContent ?? "";
+    await render("models", true, { kind: "personal" });
+    const models = container.textContent ?? "";
     for (const text of [
       "Persi's model",
       "Persi runs on this model.",
       "Recommended model for topics",
       "Topics Persi starts, including the ones a routine needs",
+    ])
+      expect(models, text).toContain(text);
+    for (const text of ["Coordinator model", "model for threads"])
+      expect(models, text).not.toContain(text);
+    await render("general", true, { kind: "personal" });
+    const aide = container.textContent ?? "";
+    for (const text of [
       "Auto-continue Persi's topics when limits reset",
       "Blocks new work from Persi and its routines.",
       "Running topics are preserved.",
@@ -574,13 +563,16 @@ describe("project folder placement", () => {
       "Standing context supplied to Persi.",
     ])
       expect(aide, text).toContain(text);
-    for (const text of ["Coordinator model", "model for threads", "Delete project and threads"])
+    for (const text of ["Persi's model", "Delete project and threads"])
       expect(aide, text).not.toContain(text);
     await render("general", true, { kind: "code" });
+    expect(container.textContent).toContain("Delete project and threads");
+    // The model rows live on Models, not General.
+    expect(container.textContent).not.toContain("Coordinator model");
+    await render("models", true, { kind: "code" });
     const code = container.textContent ?? "";
     expect(code).toContain("Coordinator model");
     expect(code).toContain("Recommended model for threads");
-    expect(code).toContain("Delete project and threads");
   });
   it("has no Where it runs for a personal project", async () => {
     await render("general", true, { kind: "personal" });
@@ -614,9 +606,9 @@ describe("project folder placement", () => {
     },
   );
   it("finds Persi's renamed model and auto-continue rows from settings search", async () => {
-    await render("general", true, { kind: "personal" });
     for (const id of ["project-coordinator-model", "project-worker-model", "project-auto-resume"]) {
       const row = PROJECT_SETTINGS_SEARCH_ROWS.find((candidate) => candidate.id === id)!;
+      await render(row.tab, true, { kind: "personal" });
       expect(findProjectSettingsAnchor(container, row), id).not.toBeNull();
     }
   });
@@ -712,11 +704,15 @@ describe("project settings and memory", () => {
     await input('input[aria-label="Search project settings"]', "instructions");
     const options = [...container.querySelectorAll<HTMLElement>('[role="option"]')];
     expect(options.map((o) => [o.dataset.searchResultKind, o.textContent])).toEqual([
-      ["section", "Memory"],
+      ["section", "Instructions"],
       ["row", "Project instructions"],
+      ["row", "Project memory"],
+      ["row", "Project knowledge"],
     ]);
     await act(async () => options[1]!.click());
-    expect(container.querySelector("nav button[aria-current='page']")?.textContent).toBe("Memory");
+    expect(container.querySelector("nav button[aria-current='page']")?.textContent).toBe(
+      "Instructions",
+    );
     expect(container.querySelector('[role="option"]')).toBeNull();
   });
   it("selects a section on one click and with arrow keys, outside the generic control style", async () => {
@@ -729,8 +725,10 @@ describe("project settings and memory", () => {
     expect(current()).toEqual(["General"]);
     // The dialog's generic .project-control rule outranked the selected style.
     expect(nav.querySelector(".project-control")).toBeNull();
-    await click("Memory");
-    expect(current()).toEqual(["Memory"]);
+    await click("Models");
+    expect(current()).toEqual(["Models"]);
+    await click("Instructions");
+    expect(current()).toEqual(["Instructions"]);
     const memory = nav.querySelector<HTMLButtonElement>("button[data-tab='memory']")!;
     memory.focus();
     await act(async () => {
@@ -747,23 +745,29 @@ describe("project settings and memory", () => {
   });
   it("names the model the coordinator thread runs on, as the project view does", async () => {
     const threadModel = { instanceId: ProviderInstanceId.make("claude"), model: "thread-model" };
-    await render("general", true, { kind: "code", coordinatorModelSelection: null }, threadModel);
+    await render("models", true, { kind: "code", coordinatorModelSelection: null }, threadModel);
     expect(container.textContent).toContain("Coordinator model: thread-model");
     expect(container.textContent).toContain("No override saved");
   });
-  it("keeps the fallback chain in one card under the model pickers", async () => {
-    await render("general");
-    const scopes = [...container.querySelectorAll("[data-settings-project]")];
-    expect(scopes.map((scoped) => scoped.getAttribute("data-settings-project"))).toEqual(["atlas"]);
-    const chain = scopes[0]!.textContent ?? "";
-    expect(chain).toContain("When a model runs out");
-    expect(chain.indexOf("Also served by")).toBeLessThan(chain.indexOf("When a provider runs out"));
-    const text = container.textContent ?? "";
-    expect(text.indexOf("Recommended model for threads")).toBeLessThan(
-      text.indexOf("When a model runs out"),
+  it("keeps the model rows in the project's scope on Models", async () => {
+    await render("models", true, { kind: "code" });
+    const scope = container
+      .querySelector("[data-project-models-tab]")
+      ?.closest("[data-settings-project]");
+    expect(scope?.getAttribute("data-settings-project")).toBe("atlas");
+    const text = scope?.textContent ?? "";
+    expect(text.indexOf("Coordinator model")).toBeLessThan(
+      text.indexOf("Recommended model for threads"),
     );
-    const machine = text.indexOf("Machines for workers");
-    if (machine !== -1) expect(text.indexOf("When a model runs out")).toBeLessThan(machine);
+    expect(text.indexOf("Recommended model for threads")).toBeLessThan(
+      text.indexOf("Also served by"),
+    );
+  });
+  it("leaves no model row on General", async () => {
+    await render("general");
+    expect(container.querySelector("[data-project-models-tab]")).toBeNull();
+    for (const text of ["Coordinator model", "Recommended model for threads", "Also served by"])
+      expect(container.textContent, text).not.toContain(text);
   });
   it("lists this project's overrides on the General tab", async () => {
     await render("general");
@@ -772,7 +776,7 @@ describe("project settings and memory", () => {
     ).toBe("project");
   });
   it("falls back to the worker default, then the host default, with no coordinator thread", async () => {
-    await render("general", true, { kind: "code", coordinatorModelSelection: null });
+    await render("models", true, { kind: "code", coordinatorModelSelection: null });
     expect(container.textContent).toContain("Coordinator model: codex-worker");
   });
   it("shows the model a saved override really starts threads on", async () => {
@@ -782,30 +786,8 @@ describe("project settings and memory", () => {
         project: { defaultModelSelection: { instanceId: "codex", model: "codex-override" } },
       },
     };
-    await render();
+    await render("models");
     expect(container.textContent).toContain(": codex-override");
-  });
-  it("shows the three tracks as the one model list on a Tracks project", async () => {
-    state.hostSettings = {
-      ...DEFAULT_SERVER_SETTINGS,
-      projectSettingsOverrides: { project: { threadModelMode: "tracks" } },
-    };
-    await render();
-    expect(container.querySelector("[data-thread-model-mode]")).not.toBeNull();
-    expect(container.textContent).not.toContain(": codex-worker");
-    expect(container.textContent).toContain("start on the top model of their track");
-    // The tracks replace the thread model, its providers and the separate fallback list.
-    expect(container.querySelector("[data-model-tracks]")?.getAttribute("data-model-tracks")).toBe(
-      "false",
-    );
-    expect(container.textContent).not.toContain("Recommended model for threads");
-    expect(container.textContent).not.toContain("Also served by");
-    expect(container.textContent).toContain("When a limit hits");
-    expect(container.textContent).toContain("Advanced");
-    // The advisor rows follow the tracks, in the same project scope.
-    expect(container.querySelector("[data-advisor]")?.getAttribute("data-advisor")).toBe(
-      "project-advisor",
-    );
   });
   it("saves the displayed revision and preserves edits after a conflict", async () => {
     state.update.mockResolvedValueOnce({ _tag: "Failure", error: new Error("Revision changed") });
@@ -1041,7 +1023,7 @@ describe("project settings and memory", () => {
     await click("Edit");
     await input('textarea[aria-label="Content of MEMORY.md"]', "Unsaved decision");
     await click("General");
-    await click("Memory");
+    await click("Instructions");
     expect(
       container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Content of MEMORY.md"]')!
         .value,
@@ -1609,7 +1591,7 @@ it("preserves an edited instruction and recovery choice when closing is canceled
   await act(async () =>
     container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(),
   );
-  await click("Memory");
+  await click("Instructions");
   await input('textarea[aria-label="Project instructions"]', "Keep the exact project folder.");
   await click("Close dialog");
   await click("Keep editing");

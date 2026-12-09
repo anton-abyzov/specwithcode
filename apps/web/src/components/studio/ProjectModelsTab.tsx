@@ -1,0 +1,360 @@
+import type { ServerSettings } from "@specweave-studio/contracts";
+import { describeModel } from "@specweave-studio/shared/modelIdentity";
+import { type ReactNode, useMemo, useState } from "react";
+
+import { requestConfirmDialog } from "../../confirmDialog";
+import { useLocale, useTx } from "../../i18n";
+import { AdversarialReviewSettings } from "../settings/AdversarialReviewSettings";
+import { AdvisorSettings, advisorSettingsAvailable } from "../settings/AdvisorSettings";
+import { FoldedSettingsSection } from "../settings/FoldedSettingsSection";
+import { ModelTracksSettings } from "../settings/ModelTracksSettings";
+import { ProviderLimitSettings } from "../settings/ProviderLimitSettings";
+import {
+  planProjectOverrideEdits,
+  planProjectPartSet,
+  planScopedSettingsPatch,
+  snapshotProjectOverrideEdits,
+  unreachableScopeMachines,
+  type ScopedSettingsPatch,
+} from "../settings/scopedSettings";
+import { SettingsGroup } from "../settings/SettingsGroup";
+import { useSettingsScope } from "../settings/SettingsScopeContext";
+import { formatSettingValueFor } from "../settings/settingValueLabels";
+import { ThreadModelModeSetting } from "../settings/ThreadModelModeSetting";
+import {
+  projectPartNotice,
+  useRunScopedPlan,
+  useScopedSettingsWriteAllowed,
+} from "../settings/useScopedSettings";
+import { Switch } from "../ui/switch";
+import { ProjectAutoReviewChoice, type ProjectAutoReviewValue } from "./ProjectAutoReviewChoice";
+import { ProjectModelPart } from "./ProjectModelPart";
+import {
+  describeProjectModelParts,
+  machineNameWords,
+  ownedProjectModelParts,
+  planProjectModelPartsReset,
+  PROJECT_MODEL_PART_LABELS,
+  PROJECT_MODEL_PART_STORAGE,
+  projectModelPartKeys,
+  projectModelPartLine,
+  projectModelPartsFor,
+  type ProjectModelPartId,
+  type ProjectModelPartState,
+  type ProjectModelPartTarget,
+} from "./projectModelParts.logic";
+
+const TRACK_OF_PART = { daily: "daily", complex: "complex", reviewOrder: "review" } as const;
+
+/**
+ * Project settings > Models (1733). A project follows its machine's global
+ * model setup part by part; this page says so in a few lines, and a part
+ * opens as an editor only once the project customizes it. Must render inside
+ * the project's `SettingsScopeProvider`.
+ */
+export function ProjectModelsTab(props: {
+  readonly personal: boolean;
+  readonly disabled: boolean;
+  /** The coordinator's model row, saved with the dialog's Save button. */
+  readonly coordinator: ReactNode;
+  /** The one model new threads run on, shown in One model mode; also saved with Save. */
+  readonly worker: ReactNode;
+  /** Opens global Settings > Models, at the shared setup card when `shared` is set. */
+  readonly onOpenGlobal: (shared: boolean) => void;
+}) {
+  const tx = useTx();
+  const locale = useLocale();
+  const { scope, environments, connectedEnvironments, targets, target } = useSettingsScope();
+  const run = useRunScopedPlan();
+  const writable = useScopedSettingsWriteAllowed();
+  const disabled = props.disabled || !writable;
+
+  const partTargets = useMemo(
+    (): ProjectModelPartTarget[] =>
+      targets.flatMap((candidate) => {
+        const global = connectedEnvironments.find(
+          (environment) => environment.environmentId === candidate.environmentId,
+        )?.serverConfig?.settings;
+        return global === undefined
+          ? []
+          : [
+              {
+                environmentId: candidate.environmentId,
+                label: candidate.label,
+                settings: candidate.settings,
+                overrides: candidate.overrides,
+                global,
+              },
+            ];
+      }),
+    [connectedEnvironments, targets],
+  );
+  const view = target?.settings;
+  const usesTracks = view?.threadModelMode === "tracks";
+  const parts = projectModelPartsFor({
+    usesTracks,
+    personal: props.personal,
+    advisor: advisorSettingsAvailable(connectedEnvironments),
+  });
+  const states = describeProjectModelParts(partTargets, target?.environmentId ?? null, parts);
+  const owned = ownedProjectModelParts(states);
+  // Customize stays on once pressed, also before any part is the project's own.
+  const [customizeOn, setCustomizeOn] = useState(false);
+  const [opened, setOpened] = useState<ReadonlySet<ProjectModelPartId>>(new Set());
+  const customizing = owned.length > 0 || customizeOn;
+
+  const providers = connectedEnvironments.find(
+    (environment) => environment.environmentId === target?.environmentId,
+  )?.serverConfig?.providers;
+  const modelName = (selection: { readonly instanceId: string; readonly model: string }) =>
+    describeModel(
+      providers?.find((entry) => entry.instanceId === selection.instanceId),
+      selection.model,
+    ).name ?? selection.model;
+  const line = (part: ProjectModelPartId, value: unknown) =>
+    tx(projectModelPartLine(part, value, modelName, formatSettingValueFor));
+
+  const unreachable = unreachableScopeMachines(scope, environments);
+  const undoFor = (keys: Parameters<typeof snapshotProjectOverrideEdits>[2]) =>
+    planProjectOverrideEdits(environments, snapshotProjectOverrideEdits(scope, environments, keys));
+  const confirm = async (message: string, confirmLabel: string) =>
+    (await requestConfirmDialog(message, { confirmLabel })) ?? window.confirm(message);
+
+  const reset = async (ids: readonly ProjectModelPartId[], ask: boolean) => {
+    const plan = planProjectModelPartsReset(scope, environments, ids);
+    const names = ids.map((id) => PROJECT_MODEL_PART_LABELS[id]);
+    const whole = plan.wholeKeyResets.filter((entry) => entry.alsoReset.length > 0);
+    if (ask || whole.length > 0) {
+      const machines = machineNameWords(
+        states
+          .filter((state) => ids.includes(state.id))
+          .flatMap((state) => state.owners.map((owner) => owner.label)),
+        locale,
+      ).title;
+      const also =
+        whole.length > 0
+          ? ` On ${[...new Set(whole.map((entry) => entry.label))].join(", ")} the server stores these together, so the project's other track and review parts there follow global again too.`
+          : "";
+      const message = `Reset ${names.join(", ")} to global${machines ? ` on ${machines}` : ""}? The project follows Settings > Models for ${names.length === 1 ? "it" : "them"} again.${also} You can undo right after.`;
+      if (!(await confirm(message, "Reset to global"))) return false;
+    }
+    await run(plan, {
+      title:
+        names.length === 1
+          ? `${names[0]} follows global again`
+          : `${names.length} parts follow global again`,
+      ...projectPartNotice(unreachable),
+      undo: undoFor(ids.flatMap((id) => projectModelPartKeys(id))),
+    });
+    setOpened((current) => new Set([...current].filter((id) => !ids.includes(id))));
+    return true;
+  };
+
+  /** Save the value of the machine in view as the project's own on every machine. */
+  const useEverywhere = (state: ProjectModelPartState) => {
+    const storage = PROJECT_MODEL_PART_STORAGE[state.id];
+    const plan =
+      "keys" in storage
+        ? planScopedSettingsPatch(
+            scope,
+            environments,
+            Object.fromEntries(
+              storage.keys.map((key) => [key, view?.[key]]),
+            ) as ScopedSettingsPatch,
+            { explicit: true },
+          )
+        : planProjectPartSet(scope, environments, storage.key, { [storage.field]: state.seed });
+    void run(plan, {
+      title: `${PROJECT_MODEL_PART_LABELS[state.id]} saved for this project`,
+      ...projectPartNotice(unreachable),
+      undo: undoFor(projectModelPartKeys(state.id)),
+    });
+  };
+
+  const setAutoReview = (value: ProjectAutoReviewValue) => {
+    if (value === "follow") {
+      void reset(["autoReview"], false);
+      return;
+    }
+    void run(
+      planProjectPartSet(scope, environments, "adversarialReview", {
+        autoOnFeatureComplete: value === "on",
+      }),
+      {
+        title: `Automatic review ${value} for this project`,
+        ...projectPartNotice(unreachable),
+        undo: undoFor(["adversarialReview"]),
+      },
+    );
+  };
+
+  const modes = new Map<ServerSettings["threadModelMode"], string[]>();
+  for (const candidate of targets) {
+    const mode = candidate.settings.threadModelMode;
+    modes.set(mode, [...(modes.get(mode) ?? []), candidate.label]);
+  }
+  const modeWords = (mode: ServerSettings["threadModelMode"]) =>
+    machineNameWords(modes.get(mode) ?? [], locale);
+
+  const editor = (part: ProjectModelPartId): ReactNode => {
+    switch (part) {
+      case "daily":
+      case "complex":
+      case "reviewOrder":
+        return (
+          <ModelTracksSettings
+            sources={false}
+            tracks={[TRACK_OF_PART[part]]}
+            reviewSwitch={false}
+          />
+        );
+      case "reviewDepth":
+        return <AdversarialReviewSettings part="depth" />;
+      case "limits":
+        return usesTracks ? (
+          <>
+            <ProviderLimitSettings part="policy" />
+            <FoldedSettingsSection
+              id="project-model-advanced"
+              title="Advanced"
+              summary="Custom fallback order, exclusions, spending"
+            >
+              <SettingsGroup>
+                <ProviderLimitSettings part="advanced" tracks />
+              </SettingsGroup>
+            </FoldedSettingsSection>
+          </>
+        ) : (
+          <ProviderLimitSettings />
+        );
+      case "advisor":
+        return <AdvisorSettings id="project-advisor" />;
+      case "autoReview":
+        return null;
+    }
+  };
+
+  const ownedNames = owned.map((id) => tx(PROJECT_MODEL_PART_LABELS[id]));
+  return (
+    <div className="flex min-w-0 flex-col gap-3" data-project-models>
+      {props.coordinator}
+      <ThreadModelModeSetting />
+      {modes.size > 1 ? (
+        <p
+          className="project-muted"
+          title={`${modeWords("tracks").title}; ${modeWords("model").title}`}
+        >
+          {tx("Not the same on every machine: Tracks on {tracks}; One model on {model}.", {
+            tracks: modeWords("tracks").text,
+            model: modeWords("model").text,
+          })}
+        </p>
+      ) : null}
+      {usesTracks ? (
+        <p className="project-muted">
+          {tx(
+            "Threads the coordinator starts, including the ones a routine needs, start on the top model of their track and move down the list when it runs out.",
+          )}
+        </p>
+      ) : (
+        props.worker
+      )}
+      <div
+        className="flex flex-wrap items-center gap-3 rounded-xl border border-border/60 bg-muted/30 px-3 py-2.5"
+        data-project-models-banner={owned.length > 0 ? "own" : "global"}
+      >
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm font-medium text-foreground">
+            {owned.length === 0
+              ? tx("Using your global setup")
+              : owned.length === 1
+                ? tx("Global setup, with 1 part of its own")
+                : tx("Global setup, with {count} parts of its own", { count: owned.length })}
+          </h3>
+          <p className="text-xs leading-normal text-muted-foreground">
+            {owned.length === 0
+              ? tx("This project follows Settings > Models. Changes there apply here.")
+              : tx("{parts}: this project's own. Everything else follows Settings > Models.", {
+                  parts: new Intl.ListFormat(locale, { type: "conjunction" }).format(ownedNames),
+                })}
+          </p>
+        </div>
+        <label className="flex items-center gap-2 text-xs text-foreground">
+          {tx("Customize for this project")}
+          <Switch
+            aria-label={tx("Customize for this project")}
+            checked={customizing}
+            disabled={disabled}
+            onCheckedChange={(checked) => {
+              if (checked) {
+                setCustomizeOn(true);
+                return;
+              }
+              if (owned.length === 0) {
+                setCustomizeOn(false);
+                setOpened(new Set());
+                return;
+              }
+              void reset(owned, true).then((done) => {
+                if (done) setCustomizeOn(false);
+              });
+            }}
+          />
+        </label>
+      </div>
+      {states.map((state) => {
+        const auto = state.id === "autoReview";
+        return (
+          <ProjectModelPart
+            key={state.id}
+            state={state}
+            line={line(state.id, state.resolved)}
+            globalLine={line(state.id, state.global)}
+            customizing={customizing}
+            open={!auto && (state.owned || (customizing && opened.has(state.id)))}
+            disabled={disabled}
+            machineCount={partTargets.length}
+            locale={locale}
+            onCustomize={() => setOpened((current) => new Set([...current, state.id]))}
+            onReset={() => void reset([state.id], false)}
+            onUseEverywhere={() => useEverywhere(state)}
+            onOpenGlobal={() => props.onOpenGlobal(true)}
+            {...(auto
+              ? {
+                  note: tx(
+                    "Covers threads a person starts, and any thread whose own review is On. Reviews you or an agent ask for run either way.",
+                  ),
+                }
+              : {})}
+            {...(auto && customizing
+              ? {
+                  control: (
+                    <ProjectAutoReviewChoice
+                      value={state.owned ? (state.resolved === true ? "on" : "off") : "follow"}
+                      globalOn={state.global === true}
+                      disabled={disabled}
+                      onChange={setAutoReview}
+                    />
+                  ),
+                }
+              : {})}
+          >
+            {editor(state.id)}
+          </ProjectModelPart>
+        );
+      })}
+      {unreachable.length > 0 ? (
+        <p className="project-muted">
+          {tx("Not connected, so not shown or changed here: {machines}.", {
+            machines: machineNameWords(unreachable, locale).title,
+          })}
+        </p>
+      ) : null}
+      <div>
+        <button type="button" className="project-control" onClick={() => props.onOpenGlobal(false)}>
+          {tx("Open global Models settings")}
+        </button>
+      </div>
+    </div>
+  );
+}

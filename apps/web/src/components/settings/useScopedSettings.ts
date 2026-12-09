@@ -28,6 +28,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { toastManager } from "../ui/toast";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
+import { useProjectPartMode } from "./projectPartMode";
 import {
   persistScopedSettingsPatch,
   planProjectOverrideEdits,
@@ -37,6 +38,9 @@ import {
   restrictPlanToEnvironments,
   scopedSettingsAreMixed,
   scopedSettingsSource,
+  snapshotProjectOverrideEdits,
+  unreachableScopeMachines,
+  isProjectScopedSettingKey,
   type ProjectOverrideEntry,
   type ScopedSettingsPatch,
 } from "./scopedSettings";
@@ -57,7 +61,9 @@ export function useScopedSettings<T = UnifiedSettings>(
 
 export function useScopedSettingsMixed(keys: readonly (keyof ServerSettings)[]): boolean {
   const { targets } = useSettingsScope();
-  return scopedSettingsAreMixed(targets, keys);
+  // A project part shows the machine in view and names the others itself.
+  const part = useProjectPartMode();
+  return part === null && scopedSettingsAreMixed(targets, keys);
 }
 
 /** Where the keys' effective values come from across the selected targets. */
@@ -213,10 +219,34 @@ export function useRunScopedPlan() {
 export function useUpdateScopedSettings() {
   const { scope, environments } = useSettingsScope();
   const run = useRunScopedPlan();
+  const part = useProjectPartMode();
   return useCallback(
-    (patch: ScopedSettingsPatch) => void run(planScopedSettingsPatch(scope, environments, patch)),
-    [environments, run, scope],
+    (patch: ScopedSettingsPatch) => {
+      if (part === null) {
+        void run(planScopedSettingsPatch(scope, environments, patch));
+        return;
+      }
+      const keys = Object.keys(patch).filter(isProjectScopedSettingKey);
+      void run(planScopedSettingsPatch(scope, environments, patch, { explicit: true }), {
+        title: `${part} saved for this project`,
+        ...projectPartNotice(unreachableScopeMachines(scope, environments)),
+        undo: planProjectOverrideEdits(
+          environments,
+          snapshotProjectOverrideEdits(scope, environments, keys),
+        ),
+      });
+    },
+    [environments, part, run, scope],
   );
+}
+
+/** Names the machines a project part's save or reset could not reach, so nobody assumes they changed. */
+export function projectPartNotice(unreachable: readonly string[]): { description?: string } {
+  if (unreachable.length === 0) return {};
+  const names = new Intl.ListFormat("en", { type: "conjunction" }).format(unreachable);
+  return {
+    description: `Not changed on ${names}: ${unreachable.length === 1 ? "it is" : "they are"} offline or run an older version.`,
+  };
 }
 
 /**

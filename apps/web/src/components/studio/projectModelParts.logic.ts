@@ -328,3 +328,73 @@ function keepOnlySharedKeys(
     Object.entries(a as Record<string, unknown>).filter(([key]) => Object.hasOwn(b_, key)),
   ) as ProjectSettingsOverrides;
 }
+
+/** The parts Models lists: One model mode has no tracks, and the assistant has no increments to review. */
+export function projectModelPartsFor(options: {
+  readonly usesTracks: boolean;
+  readonly personal: boolean;
+  readonly advisor: boolean;
+}): readonly ProjectModelPartId[] {
+  return PROJECT_MODEL_PART_IDS.filter(
+    (part) =>
+      (options.usesTracks || (part !== "daily" && part !== "complex")) &&
+      (!options.personal || part !== "autoReview") &&
+      (options.advisor || part !== "advisor"),
+  );
+}
+
+const REVIEW_DEPTH_WORDS: Readonly<Record<string, string>> = {
+  regular: "Regular model",
+  frontier: "Frontier model",
+};
+
+/**
+ * One part's value in a line, as people read it: model names joined by
+ * arrows, On or Off, never a raw enum. `modelName` names one list entry.
+ */
+export function projectModelPartLine(
+  part: ProjectModelPartId,
+  value: unknown,
+  modelName: (selection: { readonly instanceId: string; readonly model: string }) => string,
+  format: (key: keyof ServerSettings, value: unknown) => string,
+): string {
+  switch (part) {
+    case "daily":
+    case "complex":
+    case "reviewOrder": {
+      const models = Array.isArray(value) ? value : [];
+      return models.length === 0
+        ? "Built-in order"
+        : models
+            .map((model) => modelName(model as { instanceId: string; model: string }))
+            .join(" → ");
+    }
+    case "autoReview":
+      return value === true ? "On: each finished increment is reviewed" : "Off";
+    case "reviewDepth":
+      return REVIEW_DEPTH_WORDS[String(value)] ?? "Regular model";
+    case "limits":
+      return format(
+        "providerLimitAction",
+        (value as Record<string, unknown> | undefined)?.providerLimitAction,
+      );
+    case "advisor":
+      return (value as { enabled?: boolean } | undefined)?.enabled === true
+        ? format("advisor", value)
+        : "Off";
+  }
+}
+
+/** "M5, m4 and win" with at most `limit` names, then "+N more"; `title` holds every name. */
+export function machineNameWords(
+  names: readonly string[],
+  locale = "en",
+  limit = 3,
+): { readonly text: string; readonly title: string } {
+  const { shown, more, all } = machineNameList(names, limit);
+  const list = new Intl.ListFormat(locale, { type: "conjunction" });
+  return {
+    text: more > 0 ? `${shown.join(", ")} +${more} more` : list.format(shown),
+    title: list.format(all),
+  };
+}

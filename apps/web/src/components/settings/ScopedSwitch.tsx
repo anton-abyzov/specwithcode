@@ -26,7 +26,7 @@ export function ScopedSwitch({
             const value: unknown = target.settings[key];
             return typeof value === "boolean" ? [{ label: target.label, on: value }] : [];
           }),
-          scope?.kind === "project" || scope?.kind === "checkout" ? "copies" : "machines",
+          scope?.kind === "project" || scope?.kind === "checkout" ? "project" : "machines",
         )
       : null;
   return <Switch {...props} mixed={mixed} mixedWords={words} checked={mixed ? false : checked} />;
