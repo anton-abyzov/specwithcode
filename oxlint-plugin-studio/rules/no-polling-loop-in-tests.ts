@@ -10,6 +10,7 @@ import {
   occurrenceCounter,
   realTimeWait,
   recordTimerImport,
+  waitsOnCondition,
 } from "../testSignal.ts";
 
 const YIELD_CALLS = new Set(["Effect.yieldNow", "setImmediate", "process.nextTick"]);
@@ -74,11 +75,14 @@ export default defineRule({
       },
       CallExpression(node) {
         const path = memberPath(node.callee)?.join(".");
-        const waits =
-          realTimeWait(scan, node) !== undefined || (path !== undefined && YIELD_CALLS.has(path));
-        if (!waits) return;
+        const sleeps = realTimeWait(scan, node) !== undefined;
+        const yields = path !== undefined && YIELD_CALLS.has(path);
+        if (!sleeps && !yields) return;
         const loop = enclosingLoop(node);
-        if (loop) report(loop, "the loop sleeps or yields between checks");
+        // A sleep in any loop is a wait; a bare tick only when the loop waits on a condition.
+        if (loop && (sleeps || waitsOnCondition(loop))) {
+          report(loop, "the loop sleeps or yields between checks");
+        }
       },
     };
   },

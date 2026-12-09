@@ -1,0 +1,985 @@
+{
+  "apps/chrome-extension/test/extension.test.js": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/desktop/src/artifactApps/ArtifactAppPowerService.test.ts": {
+    "no-real-time-wait-in-tests": 2,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/desktop/src/backend/backendChildPipes.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/desktop/src/cli/commandLineShim.test.ts": {
+    "no-wall-clock-in-tests": 4
+  },
+  "apps/desktop/src/ipc/methods/serviceUpdates.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/desktop/src/screenShare/screenCaptureKeys.logic.test.ts": {
+    "no-real-time-wait-in-tests": 8,
+    "no-wall-clock-in-tests": 12,
+    "no-polling-loop-in-tests": 10
+  },
+  "apps/desktop/src/screenShare/screenShareSecurity.session.test.ts": {
+    "no-real-time-wait-in-tests": 9
+  },
+  "apps/desktop/src/screenShare/screenShareSession.logic.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/desktop/src/screenShare/screenShareTyping.session.test.ts": {
+    "no-real-time-wait-in-tests": 2
+  },
+  "apps/desktop/src/telemetry/DesktopTelemetryPublisher.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/desktop/src/updates/macSwapInstall.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/desktop/src/voice/linuxSpeech.test.ts": {
+    "no-test-timeout-or-retry": 2
+  },
+  "apps/desktop/src/voice/vocabulary.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/mobile/src/features/agent-awareness/remoteRegistration.test.ts": {
+    "no-real-time-wait-in-tests": 3
+  },
+  "apps/mobile/src/features/files/sourceHighlightingState.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/mobile/src/features/updates/app-updates.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/server/integration/transferBudgetV2.integration.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/away/awayStatus.receiver.compat.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/bin.test.ts": {
+    "no-test-timeout-or-retry": 2
+  },
+  "apps/server/src/cli/heavyCheckLock.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-wall-clock-in-tests": 1,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/cli/percy.test.ts": {
+    "no-test-timeout-or-retry": 5
+  },
+  "apps/server/src/cli/servicePrepareUpdate.test.ts": {
+    "no-test-timeout-or-retry": 4
+  },
+  "apps/server/src/cloud/ManagedEndpointRuntime.test.ts": {
+    "no-real-time-wait-in-tests": 9
+  },
+  "apps/server/src/composerDrafts/draftFiles.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/design/DesignService.move.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/server/src/design/import/OfficePreview.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/server/src/design/import/docxExport.test.ts": {
+    "no-test-timeout-or-retry": 2
+  },
+  "apps/server/src/design/import/pptxImport.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/server/src/design/import/xlsxExport.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/design/import/xml.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/server/src/design/systems/closeReview.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/server/src/design/systems/hardening.test.ts": {
+    "no-wall-clock-in-tests": 2
+  },
+  "apps/server/src/design/systems/localSources.test.ts": {
+    "no-wall-clock-in-tests": 1,
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/design/systems/previews/buildPreviews.test.ts": {
+    "no-test-timeout-or-retry": 2
+  },
+  "apps/server/src/design/systems/scanEasyChamp.test.ts": {
+    "no-wall-clock-in-tests": 2,
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/fleet/MachineDefaultName.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/MachineHandoffFolderCopy.test.ts": {
+    "no-real-time-wait-in-tests": 2
+  },
+  "apps/server/src/fleet/MachineReadiness.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/fleet/ProjectSync.admission.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-wall-clock-in-tests": 1,
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/fleet/ProjectSyncExtras.round8.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/fleet/RemoteWorkerFollower.test.ts": {
+    "no-real-time-wait-in-tests": 3
+  },
+  "apps/server/src/fleet/RemoteWorkers.test.ts": {
+    "no-real-time-wait-in-tests": 2
+  },
+  "apps/server/src/fleet/addToMachine.verify.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/server/src/fleet/fleetSkills.test.ts": {
+    "no-real-time-wait-in-tests": 4,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/fleetSkillsGithubSource.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/fleetUpdate.test.ts": {
+    "no-real-time-wait-in-tests": 4,
+    "no-polling-loop-in-tests": 2
+  },
+  "apps/server/src/fleet/fleetUpdatePause.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/folderCopyScope.transfer.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-test-timeout-or-retry": 1,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/folderTransfer/apply.gitlink.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-test-timeout-or-retry": 2,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/folderTransfer/apply.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-test-timeout-or-retry": 10,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/folderTransfer/destinationScan.volume.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/server/src/fleet/folderTransfer/destinationService.grant.test.ts": {
+    "no-real-time-wait-in-tests": 4,
+    "no-test-timeout-or-retry": 6,
+    "no-polling-loop-in-tests": 3
+  },
+  "apps/server/src/fleet/folderTransfer/destinationService.held.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-test-timeout-or-retry": 5,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/folderTransfer/destinationService.homeSecrets.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-test-timeout-or-retry": 2,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/folderTransfer/destinationService.moveCapture.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-test-timeout-or-retry": 1,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/folderTransfer/destinationService.previewRevision.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-test-timeout-or-retry": 9,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/folderTransfer/destinationService.realRunSecrets.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-test-timeout-or-retry": 4,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/folderTransfer/destinationService.staleOffer.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-test-timeout-or-retry": 1,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/folderTransfer/destinationService.start.test.ts": {
+    "no-real-time-wait-in-tests": 2,
+    "no-test-timeout-or-retry": 1,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/folderTransfer/destinationService.test.ts": {
+    "no-real-time-wait-in-tests": 2,
+    "no-test-timeout-or-retry": 14,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/folderTransfer/destinationService.undoRecovery.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/fleet/folderTransfer/folderWork.test.ts": {
+    "no-real-time-wait-in-tests": 6,
+    "no-polling-loop-in-tests": 4
+  },
+  "apps/server/src/fleet/folderTransfer/lanConnector.test.ts": {
+    "no-real-time-wait-in-tests": 2,
+    "no-wall-clock-in-tests": 3
+  },
+  "apps/server/src/fleet/folderTransfer/lanListener.test.ts": {
+    "no-real-time-wait-in-tests": 6,
+    "no-wall-clock-in-tests": 3,
+    "no-test-timeout-or-retry": 2,
+    "no-polling-loop-in-tests": 2
+  },
+  "apps/server/src/fleet/folderTransfer/manifestScope.test.ts": {
+    "no-test-timeout-or-retry": 2
+  },
+  "apps/server/src/fleet/folderTransfer/portableGit.race.test.ts": {
+    "no-wall-clock-in-tests": 5
+  },
+  "apps/server/src/fleet/folderTransfer/portableGit.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-test-timeout-or-retry": 3,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/folderTransfer/pullWorker.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/folderTransfer/sourceService.close.test.ts": {
+    "no-real-time-wait-in-tests": 3,
+    "no-polling-loop-in-tests": 2
+  },
+  "apps/server/src/fleet/folderTransfer/sourceService.measure.test.ts": {
+    "no-real-time-wait-in-tests": 4,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/folderTransfer/sourceService.snapshot.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/server/src/fleet/folderTransfer/sourceService.test.ts": {
+    "no-real-time-wait-in-tests": 2,
+    "no-polling-loop-in-tests": 2
+  },
+  "apps/server/src/fleet/folderTransfer/sourceSnapshot.review.test.ts": {
+    "no-wall-clock-in-tests": 1,
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/fleet/folderTransfer/sourceSnapshot.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/server/src/fleet/folderTransfer/twoServer.lan.test.ts": {
+    "no-real-time-wait-in-tests": 7,
+    "no-wall-clock-in-tests": 3,
+    "no-test-timeout-or-retry": 31,
+    "no-polling-loop-in-tests": 6
+  },
+  "apps/server/src/fleet/folderTransfer/twoServer.lanSwitch.test.ts": {
+    "no-real-time-wait-in-tests": 3,
+    "no-test-timeout-or-retry": 4,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/folderTransfer/twoServer.secrets.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-test-timeout-or-retry": 8,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/folderTransfer/twoServer.snapshot.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-test-timeout-or-retry": 5,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/folderTransfer/twoServer.verify.test.ts": {
+    "no-real-time-wait-in-tests": 2,
+    "no-test-timeout-or-retry": 6,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/fleet/handoffFollower.test.ts": {
+    "no-test-timeout-or-retry": 15
+  },
+  "apps/server/src/fleet/handoffFollowerRoute.test.ts": {
+    "no-test-timeout-or-retry": 11
+  },
+  "apps/server/src/git/GitManager.test.ts": {
+    "no-test-timeout-or-retry": 6
+  },
+  "apps/server/src/handoff/bundleParts.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/handoff/handoffFollow.test.ts": {
+    "no-test-timeout-or-retry": 11
+  },
+  "apps/server/src/handoff/handoffFollowDurable.test.ts": {
+    "no-test-timeout-or-retry": 4
+  },
+  "apps/server/src/handoff/handoffIncoming.test.ts": {
+    "no-test-timeout-or-retry": 2
+  },
+  "apps/server/src/handoff/handoffOnward.test.ts": {
+    "no-test-timeout-or-retry": 6
+  },
+  "apps/server/src/handoff/handoffPlan.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/handoff/snapshotSecrets.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/htmlRender/HtmlRender.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-test-timeout-or-retry": 6
+  },
+  "apps/server/src/htmlRender/localArtifactLibs.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/server/src/htmlRender/motionDeck.browser.test.ts": {
+    "no-real-time-wait-in-tests": 3,
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/httpEarlyRequests.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/server/src/machineTools/machineTools.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/mcp/AcpMcpStdioBridge.test.ts": {
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/mcp/McpAdvisorGuard.assembly.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/mcp/McpHttpServer.bodyLimit.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/server/src/mcp/OrchestratorMcpToolkit.integration.test.ts": {
+    "no-real-time-wait-in-tests": 4,
+    "no-test-timeout-or-retry": 2,
+    "no-polling-loop-in-tests": 4
+  },
+  "apps/server/src/mcp/toolkits/office/handlers.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/mcp/toolkits/specweave/fullLayer.test.ts": {
+    "no-test-timeout-or-retry": 2
+  },
+  "apps/server/src/mcp/toolkits/specweave/handlers.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-wall-clock-in-tests": 1,
+    "no-test-timeout-or-retry": 1,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/mcp/toolkits/specweave/realCli.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/mergedCloneSweep.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/server/src/mods/ModGitSummary.rpc.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/server/src/observability/ProcessExitGuard.test.ts": {
+    "no-real-time-wait-in-tests": 2,
+    "no-wall-clock-in-tests": 2,
+    "no-test-timeout-or-retry": 3,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/observability/StallWatchdog.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-wall-clock-in-tests": 2,
+    "no-test-timeout-or-retry": 2,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/orchestration-v2/AcpRegistryOrchestratorV2.live.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-test-timeout-or-retry": 1,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.toolPersistence.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/orchestration-v2/Adapters/AcpRegistryAdapterV2.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.elicitation.test.ts": {
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/orchestration-v2/Adapters/ClaudeSubagentLaunchHook.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/server/src/orchestration-v2/Adapters/CodexShellEnvironment.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/orchestration-v2/ContextCompactQueueHold.test.ts": {
+    "no-test-timeout-or-retry": 2
+  },
+  "apps/server/src/orchestration-v2/ContextHandoffBudget.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/server/src/orchestration-v2/CursorOrchestratorV2.live.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-test-timeout-or-retry": 3,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/orchestration-v2/GrokOrchestratorV2.live.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-test-timeout-or-retry": 1,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/orchestration-v2/HandoffSeedFirstTurn.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/orchestration-v2/OpenCode2OrchestratorV2.live.test.ts": {
+    "no-real-time-wait-in-tests": 2,
+    "no-test-timeout-or-retry": 8,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/orchestration-v2/Orchestrator.queueFollowsThread.test.ts": {
+    "no-test-timeout-or-retry": 5
+  },
+  "apps/server/src/orchestration-v2/ProjectionStore.largeProjects.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/orchestration-v2/ProjectionStore.slowQueries.test.ts": {
+    "no-wall-clock-in-tests": 1,
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/orchestration-v2/ProviderRuntimeRecoveryPerformance.test.ts": {
+    "no-wall-clock-in-tests": 1,
+    "no-test-timeout-or-retry": 2
+  },
+  "apps/server/src/orchestration-v2/ProviderStartTimeout.integration.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/orchestration-v2/QueueAfterResumeHold.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/orchestration-v2/QueueAfterUpdateHold.test.ts": {
+    "no-test-timeout-or-retry": 2
+  },
+  "apps/server/src/orchestration-v2/RunFailureBreaker.dispatch.test.ts": {
+    "no-test-timeout-or-retry": 5
+  },
+  "apps/server/src/orchestration-v2/SelectionRestart.integration.test.ts": {
+    "no-real-time-wait-in-tests": 8,
+    "no-polling-loop-in-tests": 8
+  },
+  "apps/server/src/orchestration-v2/TerminalRunReactor.integration.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/orchestration-v2/legacy/LegacyV1Cutover.integration.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/orchestration-v2/testkit/ProviderSwitch.integration.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/persistence/liveDatabaseLocks.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/persistence/liveDatabaseSnapshot.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-test-timeout-or-retry": 1,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/preview/ServerBrowser.test.ts": {
+    "no-real-time-wait-in-tests": 6,
+    "no-polling-loop-in-tests": 3
+  },
+  "apps/server/src/process/externalLauncher.test.ts": {
+    "no-real-time-wait-in-tests": 3,
+    "no-wall-clock-in-tests": 1,
+    "no-test-timeout-or-retry": 1,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/process/ownedProcessTree.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-wall-clock-in-tests": 1,
+    "no-test-timeout-or-retry": 2,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/project/IncrementIndex.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/server/src/project/PersonalShare.undo.test.ts": {
+    "no-test-timeout-or-retry": 7
+  },
+  "apps/server/src/project/ProjectBoard.test.ts": {
+    "no-wall-clock-in-tests": 4,
+    "no-test-timeout-or-retry": 2
+  },
+  "apps/server/src/project/ProjectFaviconResolver.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/server/src/project/ProjectFolderChange.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/server/src/project/ProjectPlanLinked.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/server/src/project/ProjectRepositoryPresence.test.ts": {
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/project/ProjectRepositorySync.test.ts": {
+    "no-test-timeout-or-retry": 4
+  },
+  "apps/server/src/project/connections/ProjectConnectionTransport.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/server/src/project/firstFeatureSample.test.ts": {
+    "no-test-timeout-or-retry": 4
+  },
+  "apps/server/src/project/knowledge/knowledgeText.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/server/src/project/memorySecretScan.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/server/src/project/personalShareLink.test.ts": {
+    "no-test-timeout-or-retry": 2
+  },
+  "apps/server/src/projectCredentials/probe.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-wall-clock-in-tests": 2
+  },
+  "apps/server/src/projectCredentials/sshTargets.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/server/src/provider/ClaudeMcpElicitation.test.ts": {
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/provider/ClaudeMcpUrlElicitation.test.ts": {
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/provider/CodexInstallation.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/server/src/provider/acp/AcpRegistryProbe.test.ts": {
+    "no-wall-clock-in-tests": 2
+  },
+  "apps/server/src/provider/acp/AcpSessionRuntime.processTree.test.ts": {
+    "no-real-time-wait-in-tests": 7,
+    "no-polling-loop-in-tests": 4
+  },
+  "apps/server/src/provider/commandWatch.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/server/src/provider/cursorUsageLimits.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/provider/loginWatch.test.ts": {
+    "no-real-time-wait-in-tests": 8
+  },
+  "apps/server/src/provider/makeManagedServerProvider.installProbe.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/server/src/provider/muse/MuseNative.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/provider/opencode2/OpenCode2Client.live.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/provider/opencode2/OpenCode2Server.live.test.ts": {
+    "no-real-time-wait-in-tests": 2,
+    "no-test-timeout-or-retry": 1,
+    "no-polling-loop-in-tests": 2
+  },
+  "apps/server/src/provider/opencode2/OpenCode2Server.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/pullRequest/mergeMessage.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/server/src/resourceTelemetry/MemoryGuard.test.ts": {
+    "no-real-time-wait-in-tests": 3,
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/scheduledTasks/webhookRoute.test.ts": {
+    "no-real-time-wait-in-tests": 2,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/screenShare/ScreenShareHttp.test.ts": {
+    "no-real-time-wait-in-tests": 2,
+    "no-wall-clock-in-tests": 1,
+    "no-test-timeout-or-retry": 1,
+    "no-polling-loop-in-tests": 2
+  },
+  "apps/server/src/serverBoot.test.ts": {
+    "no-real-time-wait-in-tests": 2,
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/serverPath.test.ts": {
+    "no-real-time-wait-in-tests": 4
+  },
+  "apps/server/src/serviceUpdate/ServiceUpdateHold.gateAck.test.ts": {
+    "no-real-time-wait-in-tests": 4,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/serviceUpdate/ServiceUpdatePreparation.test.ts": {
+    "no-real-time-wait-in-tests": 3
+  },
+  "apps/server/src/terminal/Manager.updateHold.test.ts": {
+    "no-real-time-wait-in-tests": 3
+  },
+  "apps/server/src/terminal/elevatedRun.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-wall-clock-in-tests": 9,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/server/src/usage/UsageLimitHistory.test.ts": {
+    "no-real-time-wait-in-tests": 2
+  },
+  "apps/server/src/usage/UsageResetLedger.test.ts": {
+    "no-real-time-wait-in-tests": 3
+  },
+  "apps/server/src/vcs/GitVcsDriverCore.limits.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/voice/live/VoiceBridge.voices.test.ts": {
+    "no-real-time-wait-in-tests": 2
+  },
+  "apps/server/src/voice/live/VoiceLiveSync.test.ts": {
+    "no-real-time-wait-in-tests": 3
+  },
+  "apps/server/src/voice/live/elevenLabsSpeaker.test.ts": {
+    "no-real-time-wait-in-tests": 2
+  },
+  "apps/server/src/workspace/OpenFileWatch.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/server/src/workspace/WorkspaceEntries.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/server/src/workspace/WorkspaceFileSystem.test.ts": {
+    "no-real-time-wait-in-tests": 2
+  },
+  "apps/server/src/workspace/WorkspaceSearchFinder.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-wall-clock-in-tests": 4
+  },
+  "apps/server/src/workspace/WorkspaceSearchRefresh.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-wall-clock-in-tests": 1,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/web/src/cloud/ConnectSessionGuard.mount.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/cloud/connectAdminState.test.tsx": {
+    "no-real-time-wait-in-tests": 2
+  },
+  "apps/web/src/components/AddToMachineJobRunner.test.tsx": {
+    "no-real-time-wait-in-tests": 3
+  },
+  "apps/web/src/components/chat/AccessRecommendation.test.tsx": {
+    "no-real-time-wait-in-tests": 3
+  },
+  "apps/web/src/components/chat/AddToMachineDialog.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/chat/MessagesTimeline.renderCost.test.tsx": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/web/src/components/chat/MessagesTimeline.test.tsx": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/web/src/components/chat/PinnedPageTab.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/chat/ReportMarkdownLinks.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/chat/TraitsPicker.advisor.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/chat/documentReadability.test.tsx": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/web/src/components/clerk/useStudioConnectAuthPrompt.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/computerUse/ComputerUsePermissions.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/design/DesignFromCodeDialog.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/design/gallery/ConnectToProjectDialog.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/design/gallery/DesignActions.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/design/gallery/NewDesignDialog.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/design/gallery/NewSlidesDialog.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/design/gallery/ProjectSystemsStrip.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/design/gallery/deckImport.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/design/slides/SlideRail.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/design/systems/DesignSystemPicker.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/design/systems/NewDesignSystemDialog.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/design/systems/StartFromScratchPanel.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/design/systems/dialogPickers.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/design/systems/settingsRows.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/design/systems/workspace/AssetsSection.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/design/systems/workspace/FilesBrowser.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/design/systems/workspace/OverviewReadme.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/design/systems/workspace/SystemMenu.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/design/systems/workspace/SystemWorkspace.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/design/systems/workspace/WelcomeSheet.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/design/systems/workspace/tables.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/devices/ConnectDeviceHosts.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/devices/ConnectDeviceViews.test.tsx": {
+    "no-real-time-wait-in-tests": 2
+  },
+  "apps/web/src/components/devices/waitingCodes.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/office/document/DocumentEditor.test.tsx": {
+    "no-real-time-wait-in-tests": 5
+  },
+  "apps/web/src/components/pullRequest/pullRequestMarkdown.logic.test.ts": {
+    "no-wall-clock-in-tests": 2
+  },
+  "apps/web/src/components/screenShare/screenShareClient.test.ts": {
+    "no-real-time-wait-in-tests": 1,
+    "no-polling-loop-in-tests": 1
+  },
+  "apps/web/src/components/settings/AcpRegistryIcon.test.ts": {
+    "no-real-time-wait-in-tests": 2
+  },
+  "apps/web/src/components/settings/MachineReadinessChecklist.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/settings/ProvisionMachineSheet.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/settings/SettingsDialog.test.tsx": {
+    "no-real-time-wait-in-tests": 2
+  },
+  "apps/web/src/components/settings/settingsReturnFocus.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/sidebar/SidebarRestartToUpdate.heldRestart.test.tsx": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/web/src/components/sidebar/SidebarRestartToUpdate.updateNowRaces.test.tsx": {
+    "no-wall-clock-in-tests": 3
+  },
+  "apps/web/src/components/signIn/signInViewerLogic.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/skills/SkillAdoptPanel.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/skills/SkillRollout.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/studio/HandoffFolderCopy.add.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/studio/HandoffFolderCopy.busy.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/studio/HandoffFolderCopy.cancel.test.tsx": {
+    "no-real-time-wait-in-tests": 2
+  },
+  "apps/web/src/components/studio/HandoffFolderCopy.held.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/studio/HandoffFolderCopy.retention.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/studio/HandoffFolderCopy.secretsGate.test.tsx": {
+    "no-real-time-wait-in-tests": 13
+  },
+  "apps/web/src/components/studio/HandoffFolderCopy.send.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/studio/HandoffFolderCopy.sourceChanges.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/studio/HandoffFolderCopy.test.tsx": {
+    "no-real-time-wait-in-tests": 18
+  },
+  "apps/web/src/components/studio/NewProjectFolderPicker.test.tsx": {
+    "no-real-time-wait-in-tests": 6
+  },
+  "apps/web/src/components/studio/ProjectLinkDialog.choose.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/studio/ProjectLinkDialog.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/studio/ProjectMachineHandoff.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/studio/ProjectWorkspace.updateSend.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/studio/coordinatorRecovery.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/web/src/components/studio/shell/ProjectArtifactShelf.test.tsx": {
+    "no-real-time-wait-in-tests": 4
+  },
+  "apps/web/src/components/studio/shell/ProjectArtifactsLibrary.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/studio/shell/SidebarChatRow.rename.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/studio/shell/SidebarProjectList.elsewhere.test.tsx": {
+    "no-real-time-wait-in-tests": 2
+  },
+  "apps/web/src/components/studio/shell/SidebarProjectList.rename.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/components/ui/pagePopups.test.tsx": {
+    "no-real-time-wait-in-tests": 2
+  },
+  "apps/web/src/components/usage/UsagePage.test.tsx": {
+    "no-real-time-wait-in-tests": 2
+  },
+  "apps/web/src/components/usage/UsageSheet.test.tsx": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/connection/storage.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/hooks/useEnvironmentThemeSync.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/web/src/hooks/useSettings.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/hooks/useTheme.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "apps/web/src/hooks/useThreadActionMenu.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/lib/terminalActions.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "apps/web/src/notifyActive.proof.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "apps/web/src/routes/projectWhiteboardLink.test.tsx": {
+    "no-real-time-wait-in-tests": 2
+  },
+  "apps/web/src/studio/artifactPreviewMarkdown.test.ts": {
+    "no-wall-clock-in-tests": 3
+  },
+  "apps/web/src/studio/connected.test.ts": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "packages/client-runtime/src/state/threadSnoozed.test.ts": {
+    "no-wall-clock-in-tests": 3
+  },
+  "packages/contracts/src/baseSchemas.test.ts": {
+    "no-test-timeout-or-retry": 3
+  },
+  "packages/shared/src/composerInlineTokens.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "packages/shared/src/crashReport.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "packages/shared/src/htmlRender.test.ts": {
+    "no-wall-clock-in-tests": 4
+  },
+  "packages/shared/src/shell.test.ts": {
+    "no-wall-clock-in-tests": 1,
+    "no-test-timeout-or-retry": 1
+  },
+  "packages/shared/src/taskRepositories.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "packages/shared/src/teamRules.test.ts": {
+    "no-wall-clock-in-tests": 2
+  },
+  "packages/shared/src/toolOutput.test.ts": {
+    "no-wall-clock-in-tests": 1
+  },
+  "packages/ssh/src/tunnel.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "scripts/lib/cli-external-packages.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "scripts/lib/cursor-sdk-packaging.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "scripts/lib/third-party-licenses.test.ts": {
+    "no-test-timeout-or-retry": 1
+  },
+  "scripts/release/fs-watch-probe.test.mjs": {
+    "no-wall-clock-in-tests": 1
+  },
+  "scripts/release/test-sharded.test.mjs": {
+    "no-real-time-wait-in-tests": 1
+  },
+  "scripts/release/verify-built-app.test.mjs": {
+    "no-real-time-wait-in-tests": 2,
+    "no-wall-clock-in-tests": 3,
+    "no-polling-loop-in-tests": 1
+  },
+  "scripts/studio-projects/first-feature.test.mjs": {
+    "no-test-timeout-or-retry": 1
+  },
+  "scripts/studio-projects/specweave-on-demand.test.mjs": {
+    "no-test-timeout-or-retry": 1
+  },
+  "scripts/studio-verify/activity-diffs-capture.test.mjs": {
+    "no-test-timeout-or-retry": 3
+  },
+  "scripts/studio-verify/first-run-walk.test.mjs": {
+    "no-wall-clock-in-tests": 2
+  },
+  "scripts/studio-verify/typecheck-gate.test.mjs": {
+    "no-real-time-wait-in-tests": 2,
+    "no-wall-clock-in-tests": 2
+  }
+}

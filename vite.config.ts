@@ -1,5 +1,6 @@
 import "vite-plus/test/config";
 import { defineConfig } from "vite-plus";
+import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
 
 // Exclude private state inside this checkout, not a managed worktree's parent home.
@@ -57,6 +58,29 @@ const RESTRICTED_PULL_REQUEST_GLYPH_IMPORTS = {
   message:
     "Pick a glyph by meaning from PullRequestGlyph in apps/web/src/components/pullRequest/pullRequestIcons.tsx so every surface draws the same pull request the same way.",
 };
+
+/**
+ * Test files that broke a test-signal rule before it existed, with their count per rule
+ * (`docs/internals/testing.md`). Each becomes that file's `maxOccurrences`, so new hits fail.
+ * Lower it with `node oxlint-plugin-studio/test-signal-baseline.mjs`; it never grows.
+ */
+const TEST_SIGNAL_BASELINE: Record<string, Record<string, number>> = JSON.parse(
+  NodeFS.readFileSync(
+    new URL("./oxlint-plugin-studio/test-signal-baseline.json", import.meta.url),
+    "utf8",
+  ),
+);
+const TEST_SIGNAL_BASELINE_OVERRIDES = Object.entries(TEST_SIGNAL_BASELINE).map(
+  ([file, rules]) => ({
+    files: [file.replace(/([*?[\]{}()!+@])/g, "\\$1")],
+    rules: Object.fromEntries(
+      Object.entries(rules).map(([rule, maxOccurrences]) => [
+        `studio/${rule}`,
+        ["error", { maxOccurrences }],
+      ]),
+    ),
+  }),
+);
 
 export default defineConfig({
   resolve: {
@@ -190,6 +214,11 @@ export default defineConfig({
       "studio/namespace-node-imports": "error",
       "studio/prefer-catch-tags": "error",
       "studio/require-suppression-reason": "error",
+      "studio/no-real-time-wait-in-tests": "error",
+      "studio/no-wall-clock-in-tests": "error",
+      "studio/no-test-timeout-or-retry": "error",
+      "studio/no-polling-loop-in-tests": "error",
+      "studio/no-unreasoned-skip": "error",
     },
     overrides: [
       {
@@ -403,6 +432,7 @@ export default defineConfig({
           "studio/no-mobile-uniwind-theme-escape-hatches": ["error", { allowUniwindTheme: true }],
         },
       },
+      ...TEST_SIGNAL_BASELINE_OVERRIDES,
     ],
     options: {
       reportUnusedDisableDirectives: "error",

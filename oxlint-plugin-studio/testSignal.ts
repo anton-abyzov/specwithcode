@@ -108,6 +108,35 @@ const isPromiseExecutor = (fn: Node): boolean => {
   );
 };
 
+/**
+ * True when the timer resolves the promise (a sleep), not when it only rejects it
+ * (a watchdog around an awaited event).
+ */
+const settlesWithResolve = (executor: Node, timer: ESTree.CallExpression): boolean => {
+  if (executor.type !== "ArrowFunctionExpression" && executor.type !== "FunctionExpression") {
+    return false;
+  }
+  const resolve = executor.params[0];
+  if (resolve?.type !== "Identifier") return false;
+  const callback = timer.arguments[0];
+  if (callback?.type === "Identifier") return callback.name === resolve.name;
+  return callback !== undefined && mentions(callback, resolve.name);
+};
+
+const mentions = (node: unknown, name: string): boolean => {
+  if (typeof node !== "object" || node === null) return false;
+  if ("type" in node && node.type === "Identifier" && "name" in node && node.name === name) {
+    return true;
+  }
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "parent") continue;
+    if (Array.isArray(value) ? value.some((item) => mentions(item, name)) : mentions(value, name)) {
+      return true;
+    }
+  }
+  return false;
+};
+
 const nearestFunction = (node: Node): Node | undefined => {
   let current = node.parent;
   while (current && !FUNCTION_TYPES.has(current.type)) current = current.parent;
@@ -165,7 +194,8 @@ export const realTimeWait = (scan: WaitScan, node: ESTree.CallExpression): strin
     !scan.fakeTimers
   ) {
     const fn = nearestFunction(node);
-    if (fn && isPromiseExecutor(fn)) return "a setTimeout() promise";
+    if (fn && isPromiseExecutor(fn) && settlesWithResolve(fn, node))
+      return "a setTimeout() promise";
   }
   return undefined;
 };
@@ -187,4 +217,39 @@ export const enclosingLoop = (node: Node): Node | undefined => {
     current = current.parent;
   }
   return undefined;
+};
+
+const COMPARISON_OPERATORS = new Set(["<", "<=", ">", ">=", "!==", "!="]);
+const SIMPLE_OPERANDS = new Set(["Identifier", "Literal", "MemberExpression"]);
+
+const exitsEarly = (node: unknown): boolean => {
+  if (typeof node !== "object" || node === null) return false;
+  if ("type" in node && typeof node.type === "string") {
+    if (FUNCTION_TYPES.has(node.type)) return false;
+    if (node.type === "BreakStatement" || node.type === "ReturnStatement") return true;
+  }
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "parent") continue;
+    if (Array.isArray(value) ? value.some(exitsEarly) : exitsEarly(value)) return true;
+  }
+  return false;
+};
+
+/**
+ * Whether a loop waits on a condition: a `while`, or a `for` whose test is more than
+ * a counter, or one that breaks or returns early. A `for` that runs a fixed number
+ * of times repeats a scenario; a tick inside it is not polling.
+ */
+export const waitsOnCondition = (loop: Node): boolean => {
+  if (loop.type !== "ForStatement")
+    return (
+      loop.type === "WhileStatement" || loop.type === "DoWhileStatement" || exitsEarly(loop.body)
+    );
+  const test = loop.test;
+  const counter =
+    test?.type === "BinaryExpression" &&
+    COMPARISON_OPERATORS.has(test.operator) &&
+    SIMPLE_OPERANDS.has(test.left.type) &&
+    SIMPLE_OPERANDS.has(test.right.type);
+  return !counter || exitsEarly(loop.body);
 };

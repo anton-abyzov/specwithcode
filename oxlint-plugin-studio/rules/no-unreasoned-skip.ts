@@ -53,7 +53,9 @@ export default defineRule({
       const line = statementOf(node).loc.start.line;
       return sourceCode
         .getAllComments()
-        .some((comment) => comment.loc.end.line === line - 1 && QUARANTINE_PATTERN.test(comment.value));
+        .some(
+          (comment) => comment.loc.end.line === line - 1 && QUARANTINE_PATTERN.test(comment.value),
+        );
     };
 
     return {
