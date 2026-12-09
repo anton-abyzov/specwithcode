@@ -106,6 +106,11 @@ export interface RendererHeapProfiler {
     pid: number,
     workingSetBytes: number,
   ) => void;
+  /**
+   * Developer Tools opened on the window. It shares the renderer's one sampling
+   * profiler and does not detach this debugger, so the recorder gives way here.
+   */
+  readonly devToolsOpened: (webContents: HeapProfileWebContents) => void;
   /** The renderer process exited or the window closed. */
   readonly reset: (webContents: HeapProfileWebContents) => void;
   /** Resolves when no start or dump is in flight (tests). */
@@ -121,19 +126,41 @@ interface Session {
   readonly onDetach: () => void;
 }
 
+const errorMessage = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+/** Writes through a temporary file, and leaves none behind when the write fails. */
+export async function writeHeapProfileFile(path: string, text: string): Promise<void> {
+  await NodeFS.promises.mkdir(NodePath.dirname(path), { recursive: true });
+  const temporary = `${path}.tmp`;
+  try {
+    await NodeFS.promises.writeFile(temporary, text);
+    await NodeFS.promises.rename(temporary, path);
+  } catch (error) {
+    await NodeFS.promises.rm(temporary, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
+/** Best effort: a profile that cannot be deleted never fails the one just written. */
+export async function pruneHeapProfileFiles(
+  directory: string,
+  keep: number = HEAP_PROFILE_KEEP_FILES,
+): Promise<void> {
+  const names = await NodeFS.promises.readdir(directory).catch(() => [] as Array<string>);
+  for (const name of heapProfileFilesToPrune(names, keep)) {
+    await NodeFS.promises
+      .rm(NodePath.join(directory, name), { force: true })
+      .catch(() => undefined);
+  }
+}
+
 export function makeRendererHeapProfiler(
   options: RendererHeapProfilerOptions,
 ): RendererHeapProfiler {
   const sessions = new Map<number, Session>();
   const inFlight = new Set<Promise<void>>();
-  const writeFile =
-    options.writeFile ??
-    (async (path: string, text: string) => {
-      await NodeFS.promises.mkdir(NodePath.dirname(path), { recursive: true });
-      const temporary = `${path}.tmp`;
-      await NodeFS.promises.writeFile(temporary, text);
-      await NodeFS.promises.rename(temporary, path);
-    });
+  const writeFile = options.writeFile ?? writeHeapProfileFile;
 
   const track = (work: Promise<void>) => {
     inFlight.add(work);
@@ -152,6 +179,7 @@ export function makeRendererHeapProfiler(
     session.attached = false;
   };
 
+  /** Ends a session for good; only the first call for a session logs. */
   const stop = (
     webContents: HeapProfileWebContents,
     session: Session,
@@ -164,11 +192,21 @@ export function makeRendererHeapProfiler(
     options.log("Window memory profile stopped.", {
       reason,
       rendererPid: session.pid,
-      ...(error === undefined
-        ? {}
-        : { error: error instanceof Error ? error.message : String(error) }),
+      ...(error === undefined ? {} : { error: errorMessage(error) }),
     });
   };
+
+  /** A replaced session ends without a log: its in-flight work must not report a failure. */
+  const retire = (webContents: HeapProfileWebContents, session: Session) => {
+    session.phase = "stopped";
+    release(webContents, session);
+  };
+
+  const isCurrent = (
+    webContents: HeapProfileWebContents,
+    session: Session,
+    phase: HeapProfilePhase,
+  ) => session.phase === phase && session.attached && sessions.get(webContents.id) === session;
 
   const newSession = (webContents: HeapProfileWebContents, pid: number): Session => {
     const session: Session = {
@@ -177,7 +215,7 @@ export function makeRendererHeapProfiler(
       dumps: 0,
       lastDumpAtMs: null,
       attached: false,
-      // Opening Developer Tools replaces this debugger; the recorder gives way.
+      // Something else took the debugger away, or the target closed.
       onDetach: () => {
         session.attached = false;
         stop(webContents, session, "debugger-detached");
@@ -193,21 +231,21 @@ export function makeRendererHeapProfiler(
       session.attached = true;
       webContents.debugger.on("detach", session.onDetach);
       await webContents.debugger.sendCommand("HeapProfiler.enable");
+      // A reset, a new process or Developer Tools may have ended this session meanwhile;
+      // the next command would then land in whatever session replaced it.
+      if (!isCurrent(webContents, session, "starting")) return;
+      if (webContents.isDevToolsOpened()) {
+        stop(webContents, session, "devtools-opened");
+        return;
+      }
       await webContents.debugger.sendCommand("HeapProfiler.startSampling", {
         samplingInterval: HEAP_PROFILE_SAMPLING_INTERVAL_BYTES,
       });
-      if (session.phase !== "starting") return;
+      if (!isCurrent(webContents, session, "starting")) return;
       session.phase = "sampling";
       options.log("Window memory profile started.", { rendererPid: session.pid });
     } catch (error) {
       stop(webContents, session, "start-failed", error);
-    }
-  };
-
-  const prune = async () => {
-    const names = await NodeFS.promises.readdir(options.directory).catch(() => [] as string[]);
-    for (const name of heapProfileFilesToPrune(names)) {
-      await NodeFS.promises.rm(NodePath.join(options.directory, name), { force: true });
     }
   };
 
@@ -221,21 +259,25 @@ export function makeRendererHeapProfiler(
     session.dumps += 1;
     session.lastDumpAtMs = startedAtMs;
     try {
-      const result = (await webContents.debugger.sendCommand(
-        "HeapProfiler.getSamplingProfile",
-      )) as {
-        readonly profile?: unknown;
-      };
+      const result = (await webContents.debugger.sendCommand("HeapProfiler.getSamplingProfile")) as
+        | { readonly profile?: unknown }
+        | undefined;
       if (result?.profile === undefined) throw new Error("The renderer returned no profile.");
       const path = NodePath.join(options.directory, heapProfileFileName(startedAtMs, session.pid));
       await writeFile(path, JSON.stringify(result.profile));
-      if (options.writeFile === undefined) await prune();
+      if (options.writeFile === undefined) await pruneHeapProfileFiles(options.directory);
       options.log("Window memory profile written.", {
         rendererPid: session.pid,
         workingSetBytes,
         path,
       });
-      if (session.phase === "dumping") session.phase = "sampling";
+      if (session.phase !== "dumping") return;
+      if (session.dumps >= HEAP_PROFILE_MAX_DUMPS_PER_PROCESS) {
+        // Nothing more will be written for this process: stop sampling it.
+        stop(webContents, session, "max-profiles-written");
+        return;
+      }
+      session.phase = "sampling";
     } catch (error) {
       stop(webContents, session, "dump-failed", error);
     }
@@ -243,13 +285,22 @@ export function makeRendererHeapProfiler(
 
   const observe: RendererHeapProfiler["observe"] = (webContents, pid, workingSetBytes) => {
     if (!options.enabled) return;
+    let session: Session | undefined;
     try {
       if (webContents.isDestroyed()) return;
-      let session = sessions.get(webContents.id);
+      session = sessions.get(webContents.id);
       if (session === undefined || session.pid !== pid) {
-        if (session !== undefined) release(webContents, session);
+        if (session !== undefined) retire(webContents, session);
         session = newSession(webContents, pid);
         sessions.set(webContents.id, session);
+      }
+      if (session.phase === "stopped") return;
+      // Below the start threshold an untouched window is not even asked about its debugger.
+      if (session.phase === "idle" && !(workingSetBytes >= HEAP_PROFILE_START_BYTES)) return;
+      const devToolsOpen = webContents.isDevToolsOpened();
+      if (devToolsOpen && session.phase !== "idle") {
+        stop(webContents, session, "devtools-opened");
+        return;
       }
       const step = decideHeapProfileStep({
         phase: session.phase,
@@ -258,29 +309,36 @@ export function makeRendererHeapProfiler(
         dumps: session.dumps,
         lastDumpAtMs: session.lastDumpAtMs,
         debuggerBusy:
-          session.phase === "idle" &&
-          (webContents.isDevToolsOpened() || webContents.debugger.isAttached()),
+          session.phase === "idle" && (devToolsOpen || webContents.debugger.isAttached()),
       });
       if (step === "start") track(start(webContents, session));
       else if (step === "dump") track(dump(webContents, session, workingSetBytes));
     } catch (error) {
-      options.log("Window memory profile check failed.", {
-        error: error instanceof Error ? error.message : String(error),
-      });
+      // Once per process: a window whose state cannot be read is left alone.
+      if (session === undefined) {
+        options.log("Window memory profile check failed.", { error: errorMessage(error) });
+      } else {
+        stop(webContents, session, "check-failed", error);
+      }
     }
+  };
+
+  const devToolsOpened: RendererHeapProfiler["devToolsOpened"] = (webContents) => {
+    const session = sessions.get(webContents.id);
+    if (session === undefined || session.phase === "idle") return;
+    stop(webContents, session, "devtools-opened");
   };
 
   const reset: RendererHeapProfiler["reset"] = (webContents) => {
     const session = sessions.get(webContents.id);
     if (session === undefined) return;
     sessions.delete(webContents.id);
-    session.phase = "stopped";
-    release(webContents, session);
+    retire(webContents, session);
   };
 
   const settled = async () => {
     while (inFlight.size > 0) await Promise.allSettled(inFlight);
   };
 
-  return { observe, reset, settled };
+  return { observe, devToolsOpened, reset, settled };
 }

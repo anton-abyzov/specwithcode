@@ -219,6 +219,7 @@ const make = Effect.fn("DesktopRendererHistory.make")(function* () {
         record(renderer, "dom-ready");
       };
       const onDevToolsOpened = () => {
+        heapProfiler.devToolsOpened(webContents);
         const tools = webContents.devToolsWebContents;
         if (tools)
           runFork(

@@ -490,6 +490,133 @@ describe("DesktopTelemetryPublisher", () => {
 });
 
 describe("DesktopRendererHistory", () => {
+  it.effect("records a memory profile for the main window only, and lets go of it", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const directory = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "studio-renderer-heap-",
+      });
+      const makeContents = (id: number, pid: () => number) => {
+        const state = { attached: false, attaches: 0, detaches: 0, devToolsOpen: false };
+        const contents = Object.assign(new NodeEvents.EventEmitter(), {
+          id,
+          getOSProcessId: pid,
+          isDestroyed: () => false,
+          isDevToolsOpened: () => state.devToolsOpen,
+          devToolsWebContents: null,
+          debugger: Object.assign(new NodeEvents.EventEmitter(), {
+            attach: () => {
+              state.attached = true;
+              state.attaches += 1;
+            },
+            detach: () => {
+              state.attached = false;
+              state.detaches += 1;
+            },
+            isAttached: () => state.attached,
+            sendCommand: (method: string) =>
+              Promise.resolve(
+                method === "HeapProfiler.getSamplingProfile" ? { profile: { head: {} } } : {},
+              ),
+          }),
+        });
+        return { contents: contents as unknown as Electron.WebContents, emitter: contents, state };
+      };
+      let mainPid = 8_001;
+      const main = makeContents(1, () => mainPid);
+      const preview = makeContents(2, () => 8_002);
+      const metricsAt = (gib: number) =>
+        [mainPid, 8_002].map(
+          (pid) =>
+            ({
+              pid,
+              type: "Tab",
+              creationTime: pid * 100,
+              memory: {
+                workingSetSize: gib * 1024 * 1024,
+                peakWorkingSetSize: gib * 1024 * 1024,
+              },
+              cpu: { percentCPUUsage: 0, cumulativeCPUUsage: 0, idleWakeupsPerSecond: 0 },
+            }) satisfies Electron.ProcessMetric,
+        );
+      // The recorder's debugger calls and file writes run on real promises.
+      const settle = Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+      const profiles = () =>
+        fileSystem
+          .readDirectory(`${directory}/renderer-heap`)
+          .pipe(Effect.orElseSucceed(() => [] as Array<string>));
+      const layer = DesktopRendererHistory.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(
+              DesktopEnvironment.DesktopEnvironment,
+              DesktopEnvironment.DesktopEnvironment.of({
+                logDir: directory,
+              } as DesktopEnvironment.DesktopEnvironment["Service"]),
+            ),
+            Layer.succeed(FileSystem.FileSystem, fileSystem),
+          ),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const history = yield* DesktopRendererHistory.DesktopRendererHistory;
+        yield* history.register(main.contents, { surface: "main" });
+        yield* history.register(preview.contents, { surface: "preview" });
+
+        yield* TestClock.adjust(Duration.seconds(30));
+        yield* history.recordMetrics(metricsAt(2));
+        yield* settle;
+        assert.equal(main.state.attaches, 0);
+
+        yield* TestClock.adjust(Duration.seconds(30));
+        yield* history.recordMetrics(metricsAt(3));
+        yield* settle;
+        assert.equal(main.state.attaches, 1);
+        assert.equal(preview.state.attaches, 0);
+
+        yield* TestClock.adjust(Duration.seconds(30));
+        yield* history.recordMetrics(metricsAt(5));
+        yield* settle;
+        const written = yield* profiles();
+        assert.equal(written.length, 1);
+        assert.match(written[0] ?? "", /-pid8001\.heapprofile$/);
+        assert.equal(preview.state.attaches, 0);
+
+        // Developer Tools opens: the recorder lets go without being detached by it.
+        main.state.devToolsOpen = true;
+        main.emitter.emit("devtools-opened");
+        assert.equal(main.state.detaches, 1);
+        assert.isFalse(main.state.attached);
+        main.state.devToolsOpen = false;
+
+        // The renderer crashes and the window reloads into a new process.
+        main.emitter.emit("render-process-gone", {}, { reason: "crashed", exitCode: 5 });
+        mainPid = 8_003;
+        main.emitter.emit("dom-ready");
+        yield* TestClock.adjust(Duration.seconds(30));
+        yield* history.recordMetrics(metricsAt(3));
+        yield* settle;
+        assert.equal(main.state.attaches, 2);
+        assert.isTrue(main.state.attached);
+
+        main.emitter.emit("render-process-gone", {}, { reason: "crashed", exitCode: 5 });
+        assert.isFalse(main.state.attached);
+        mainPid = 8_004;
+        main.emitter.emit("dom-ready");
+        yield* TestClock.adjust(Duration.seconds(30));
+        yield* history.recordMetrics(metricsAt(3));
+        yield* settle;
+        assert.isTrue(main.state.attached);
+
+        yield* history.shutdown;
+        assert.isFalse(main.state.attached);
+        assert.equal(main.state.attaches, 3);
+        assert.equal(preview.state.attaches, 0);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect(
     "persists surface identity and memory through renderer replacement and destruction",
     () =>
