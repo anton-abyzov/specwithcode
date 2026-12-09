@@ -363,7 +363,7 @@ describe("buildRuntimeInstructions", () => {
     // The closure protocol moved to studio_thread_record_delivery (November 14, 2026): 4,695.
     // The step-names-its-machine clause added about 20 tokens (1427, November 19, 2026): 4,770.
     // The cloud-resources rule added about 125 tokens (1679, December 6, 2026): 5,335.
-    // Visual-first presentation and controlled-English writing added about 85 (1753, December 9, 2026): 5,625.
+    // Visual-first presentation and controlled-English writing added about 75 (1753, December 9, 2026): 5,625.
     for (const responseStyle of ["concise", "detailed"] as const) {
       const instructions = buildRuntimeInstructions({
         harness: "Claude Code",
