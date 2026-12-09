@@ -65,10 +65,10 @@ export interface ResolvableThread {
 
 /** macOS and Windows disks ignore letter case, and macOS stores names in one Unicode form. */
 const fold = (value: string, platform: NodeJS.Platform): string => {
-  // The same fold as the sensitive-path rule (WorkspaceSensitivePaths): these disks ignore
-  // case and normalization the full Unicode way.
+  // Canonical form only. A compatibility form (NFKC) would turn a fullwidth slash inside a
+  // name into a separator, and this is a rule that allows, so it must never match too much.
   return platform === "darwin" || platform === "win32"
-    ? value.normalize("NFKC").toUpperCase().toLowerCase()
+    ? value.normalize("NFC").toUpperCase().toLowerCase()
     : value.normalize("NFC");
 };
 
@@ -80,13 +80,18 @@ const within = (root: string, child: string, platform: NodeJS.Platform): string 
   const base = root.endsWith(sep) ? root.slice(0, -1) : root;
   const exact = child === base || child.startsWith(base + sep);
   if (exact) return child.slice(base.length + 1);
-  const foldedBase = fold(base, platform);
-  const foldedChild = fold(child, platform);
-  if (foldedChild === foldedBase) return "";
-  if (!foldedChild.startsWith(foldedBase + sep)) return null;
-  // Folding can change a name's length, so the tail is cut by segments, not by offset.
-  const depth = foldedBase.split(sep).length;
-  return child.normalize("NFC").split(sep).slice(depth).join(sep);
+  // Names are compared one by one, split before folding: nothing inside a name can become
+  // a separator, and folding may change a name's length.
+  const baseNames = base.split(sep);
+  const childNames = child.split(sep);
+  if (childNames.length < baseNames.length) return null;
+  for (let index = 0; index < baseNames.length; index += 1) {
+    if (fold(baseNames[index]!, platform) !== fold(childNames[index]!, platform)) return null;
+  }
+  return childNames
+    .slice(baseNames.length)
+    .map((name) => name.normalize("NFC"))
+    .join(sep);
 };
 
 const KIND_ORDER: Record<ProjectRootKind, number> = {
@@ -301,7 +306,15 @@ export function makeProjectPathResolver(deps: {
       if (link !== null) {
         hops += 1;
         if (hops > MAX_LINK_HOPS) return "refused";
-        current = NodePath.resolve(NodePath.dirname(current), link);
+        // A relative target is read from the folder the link really sits in, as the system
+        // does, not from the spelling that led to it.
+        let holder: string;
+        try {
+          holder = await realpath(NodePath.dirname(current));
+        } catch {
+          return "refused";
+        }
+        current = NodePath.resolve(holder, link);
         if (deps.isDenied(current)) return "refused";
         continue;
       }
@@ -311,7 +324,7 @@ export function makeProjectPathResolver(deps: {
       current = parent;
     }
   };
-  const resolve = async (written: string): Promise<ProjectPathResolution> => {
+  const resolve = async (written: string, freshRoots = false): Promise<ProjectPathResolution> => {
     if (!NodePath.isAbsolute(written) || written.includes("\0")) return { kind: "invalid" };
     const absolutePath = NodePath.resolve(written);
     if (deps.isDenied(absolutePath)) return { kind: "protected" };
@@ -319,7 +332,7 @@ export function makeProjectPathResolver(deps: {
     if (real === "refused" || deps.isDenied(real)) return { kind: "protected" };
     if (deps.isProtected !== undefined && (await deps.isProtected(real)))
       return { kind: "protected" };
-    const known = roots();
+    const known = freshRoots ? { list: load(), fresh: true } : roots();
     let matches = matchProjectPath(await known.list, real, deps.platform);
     // A folder added, or a project made, a moment ago is not in a list read before it:
     // nothing is refused on the strength of an old list.
@@ -329,8 +342,10 @@ export function makeProjectPathResolver(deps: {
   };
   return {
     resolve,
+    // Asked before a save: a project deleted, or a folder removed, a moment ago must not
+    // pass on the strength of a reused list, so this one always reads the projects again.
     isProjectFolder: async (folder) => {
-      const resolution = await resolve(folder);
+      const resolution = await resolve(folder, true);
       return resolution.kind === "resolved" && resolution.matches.length > 0;
     },
     invalidate: () => {

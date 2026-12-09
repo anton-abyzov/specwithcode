@@ -660,7 +660,10 @@ const layerScheduledTaskWebhookOrigin = Layer.effect(
 );
 
 // Live document sessions (1480): one registry for the windows' calls and the agents' sheet tools.
-const layerDocumentSession = DocumentSession.layer.pipe(Layer.provide(layerWorkspaceFileSystem));
+const layerDocumentSession = DocumentSession.layer.pipe(
+  Layer.provide(layerWorkspaceFileSystem),
+  Layer.provide(OfficeWriteRoots.layer),
+);
 
 const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   Layer.provide(layerDocumentSession),

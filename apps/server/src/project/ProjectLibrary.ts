@@ -336,7 +336,7 @@ export async function scanOfficeFiles(
       foldersRead += 1;
       const entries = await listEntries(realRoot, folder);
       // Another repository or a worktree nested in the project is not this project's files.
-      if (folder !== "" && entries.some((entry) => entry.name === ".git")) continue;
+      if (folder !== "" && entries.some((entry) => entry.name.toLowerCase() === ".git")) continue;
       for (const entry of entries) {
         if (entry.name.startsWith(".")) continue;
         const relative = folder === "" ? entry.name : `${folder}/${entry.name}`;
@@ -382,6 +382,10 @@ function sharedOfficeScan(realRoot: string): Promise<OfficeScan> {
   }
   const scan = scanOfficeFiles(realRoot);
   officeScans.set(realRoot, { at, scan });
+  // A scan that failed is not an answer to hand out again.
+  scan.catch(() => {
+    if (officeScans.get(realRoot)?.scan === scan) officeScans.delete(realRoot);
+  });
   return scan;
 }
 

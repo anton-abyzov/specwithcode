@@ -3,6 +3,7 @@ import { runtimeRootOf } from "./project/ProjectRuntimeRoot.ts";
 import * as ProjectPathRpc from "./project/ProjectPathRpc.ts";
 import * as OfficeWriteRoots from "./workspace/OfficeWriteRoots.ts";
 import { officeWriteRefusalOf } from "./workspace/OfficeWriteRoots.ts";
+import { forgetOfficeScans } from "./project/ProjectLibrary.ts";
 import { currentTeamRules } from "./teamRules/TeamRules.ts";
 import * as ProjectRuntimeAccess from "./project/ProjectRuntimeAccess.ts";
 import * as TemporaryProjects from "./project/TemporaryProjects.ts";
@@ -3776,7 +3777,10 @@ const inferredWebSocketLayer = Layer.unwrap(
     // One list of project folders for the server (1728): the file writer asks it before a
     // sheet, whiteboard or form is saved, and `projects.resolvePath` answers from it.
     const projectPathResolver = yield* ProjectPathRpc.makeServerProjectPathResolver;
-    (yield* OfficeWriteRoots.OfficeWriteRoots).register(projectPathResolver.isProjectFolder);
+    (yield* OfficeWriteRoots.OfficeWriteRoots).register(
+      projectPathResolver.isProjectFolder,
+      forgetOfficeScans,
+    );
     return HttpRouter.add(
       "GET",
       "/ws",

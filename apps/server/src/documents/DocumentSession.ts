@@ -65,6 +65,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import type { SavedSheet } from "../project/OfficeArtifacts.ts";
+import { officeWriteRefusal, OfficeWriteRoots } from "../workspace/OfficeWriteRoots.ts";
 import * as WorkspaceFileSystem from "../workspace/WorkspaceFileSystem.ts";
 import {
   FILE_ORIGIN,
@@ -320,6 +321,8 @@ export class DocumentSession extends Context.Service<
 
 const make = Effect.gen(function* () {
   const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+  // Absent in a test that opens sheets with no project list: no rule to apply there.
+  const officeWriteRoots = yield* Effect.serviceOption(OfficeWriteRoots);
   const scope = yield* Effect.scope;
   const sessions = new Map<string, Session>();
   /** Logs whose sheet was seen to leave, and which could not be put aside then. */
@@ -988,6 +991,19 @@ const make = Effect.gen(function* () {
   const open: DocumentSession["Service"]["open"] = (input) =>
     Stream.unwrap(
       Effect.gen(function* () {
+        // A sheet outside every project opens to view only (1728). Asked before anything is
+        // kept beside the file: editing writes merge state there, and the save would be
+        // refused anyway.
+        if (input.access === "edit" && Option.isSome(officeWriteRoots)) {
+          const roots = officeWriteRoots.value;
+          const allowed = yield* Effect.promise(async () => {
+            const folder = await NodeFSP.realpath(
+              NodePath.dirname(NodePath.resolve(input.cwd, input.relativePath)),
+            ).catch(() => null);
+            return folder !== null && (await roots.isProjectFolder(folder));
+          });
+          if (!allowed) return yield* refuse("failed", officeWriteRefusal(input.cwd));
+        }
         const queue = yield* Queue.unbounded<DocumentSessionEvent, Cause.Done>();
         const join = (session: Session) =>
           locked(

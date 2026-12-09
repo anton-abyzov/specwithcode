@@ -54,8 +54,10 @@ export const officeWriteRefusalOf = (error: unknown): string | null => {
 export class OfficeWriteRoots extends Context.Service<
   OfficeWriteRoots,
   {
-    /** Called once by the server with its projects' folders. */
-    readonly register: (check: ProjectFolderCheck) => void;
+    /** Called once by the server with its projects' folders, and what to do after a save. */
+    readonly register: (check: ProjectFolderCheck, onWritten?: () => void) => void;
+    /** The writer saved a sheet, a whiteboard or a form: lists of them are out of date. */
+    readonly written: () => void;
     /** False until a check is registered, and when the check itself fails. */
     readonly isProjectFolder: ProjectFolderCheck;
   }
@@ -63,10 +65,13 @@ export class OfficeWriteRoots extends Context.Service<
 
 export const layer = Layer.sync(OfficeWriteRoots, () => {
   let registered: ProjectFolderCheck | null = null;
+  let afterWrite: (() => void) | null = null;
   return OfficeWriteRoots.of({
-    register: (check) => {
+    register: (check, onWritten) => {
       registered = check;
+      afterWrite = onWritten ?? null;
     },
+    written: () => afterWrite?.(),
     isProjectFolder: (realFolder) =>
       registered === null ? Promise.resolve(false) : registered(realFolder).catch(() => false),
   });

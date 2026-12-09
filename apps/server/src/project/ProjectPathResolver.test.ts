@@ -100,6 +100,19 @@ describe("matchProjectPath", () => {
     ).toMatchObject({ projectId: "w", relativePath: "sub/a.excalidraw" });
   });
 
+  it("never reads a character inside a name as a separator", () => {
+    const roots = [root({ projectId: "p", realPath: "/work/proj" })];
+    for (const outside of [
+      "/work/proj\uFF0Foutside/a.excalidraw",
+      "/work/pro\u2100/a.excalidraw",
+    ]) {
+      expect(matchProjectPath(roots, outside, "darwin"), outside).toEqual([]);
+    }
+    expect(
+      matchProjectPath(roots, "/WORK/Proj/caf\u0065\u0301/a.excalidraw", "darwin")[0],
+    ).toMatchObject({ projectId: "p", relativePath: "caf\u00e9/a.excalidraw" });
+  });
+
   it("does not treat a sibling with the same prefix as inside", () => {
     expect(
       matchProjectPath(
@@ -342,6 +355,35 @@ describe("collectProjectRoots and the resolver", () => {
       kind: "protected",
     });
     expect(await resolver.isProjectFolder(NodePath.join(inside, "loop"))).toBe(false);
+  });
+
+  it("reads a relative link from the folder it really sits in", async () => {
+    const inside = NodePath.join(home, "proj");
+    const sub = NodePath.join(home, "outside", "sub");
+    await NodeFSP.mkdir(inside);
+    await NodeFSP.mkdir(sub, { recursive: true });
+    await NodeFSP.symlink(sub, NodePath.join(inside, "linkdir"), "dir");
+    await NodeFSP.symlink("../secret.excalidraw", NodePath.join(sub, "dangling.excalidraw"));
+    const resolver = make([project({ id: "p", workspaceRoot: inside })]);
+    expect(await resolver.resolve(NodePath.join(inside, "linkdir", "dangling.excalidraw"))).toEqual(
+      { kind: "resolved", matches: [] },
+    );
+  });
+
+  it("asks for the projects again before every save", async () => {
+    const inside = NodePath.join(home, "proj");
+    await NodeFSP.mkdir(inside);
+    const projects = [project({ id: "p", workspaceRoot: inside })];
+    const resolver = makeProjectPathResolver({
+      baseDir: NodePath.join(home, "data"),
+      loadProjects: async () => projects,
+      loadThreads: async () => [],
+      isDenied: () => false,
+      now: () => 0,
+    });
+    expect(await resolver.isProjectFolder(inside)).toBe(true);
+    projects.length = 0;
+    expect(await resolver.isProjectFolder(inside)).toBe(false);
   });
 
   it("refuses a path it cannot read, a NUL byte and a protected file identity", async () => {

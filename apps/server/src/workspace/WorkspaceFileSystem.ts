@@ -853,6 +853,7 @@ export const make = Effect.gen(function* () {
             destination,
             pinned,
           );
+          if (Option.isSome(officeWriteRoots)) officeWriteRoots.value.written();
         },
         catch: (cause) =>
           new WorkspaceFileSystemOperationError({

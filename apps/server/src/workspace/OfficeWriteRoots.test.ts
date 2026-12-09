@@ -86,10 +86,16 @@ it.layer(layerTest)("office files are saved only inside a project folder", (it) 
       const project = yield* tempDir;
       const elsewhere = yield* tempDir;
       const asked: string[] = [];
-      roots.register(async (realFolder) => {
-        asked.push(realFolder);
-        return realFolder === project;
-      });
+      let saves = 0;
+      roots.register(
+        async (realFolder) => {
+          asked.push(realFolder);
+          return realFolder === project;
+        },
+        () => {
+          saves += 1;
+        },
+      );
       yield* files.writeFile({
         cwd: project,
         relativePath: "boards/a.excalidraw",
@@ -114,6 +120,8 @@ it.layer(layerTest)("office files are saved only inside a project folder", (it) 
       // The rule is asked about the real folder, never the spelling the caller sent.
       expect(asked).toContain(project);
       expect(asked).toContain(elsewhere);
+      // Lists of these files are told about a save, and only about one that happened.
+      expect(saves).toBe(1);
     }),
   );
 
