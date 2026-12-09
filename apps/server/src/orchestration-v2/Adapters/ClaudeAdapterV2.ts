@@ -1308,6 +1308,7 @@ export function makeClaudeQueryOptions(input: {
     mode: input.claudeWorkflowMode,
     coordinator: input.isCoordinator,
     ultracode: compiledSelection.settings.ultracode,
+    offersUltracode: compiledSelection.offersUltracode,
     agentInstructions: input.agentInstructions,
     responseStyle: input.responseStyle,
     advisorGuidance: claudeSessionAdvisorGuidance({
@@ -8741,6 +8742,8 @@ export function makeClaudeAdapterV2(
             resolveClaudeUltracode(
               turnInput.runtimePolicy.claudeWorkflowMode,
               compiledSelection.settings.ultracode,
+              false,
+              compiledSelection.offersUltracode,
             ),
             turnInput.projectAdditionalDirectories ?? [],
             claudeInChromeDefault,
