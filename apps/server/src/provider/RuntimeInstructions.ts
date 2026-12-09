@@ -172,23 +172,27 @@ export const STUDIO_WRITING_INSTRUCTIONS = `<writing>
 - Be specific: a number, file or command, not an adverb.
 - Cut puffery, praise, closing offers, chatbot phrases ("Certainly!") and stock -ing tails ("ensuring...").
 - Avoid em dashes; use a period or comma. Concise means fewer sentences, not dropped articles, verbs or spaces.
+- Write short sentences, one idea each, in common words and the active voice.
 - Before sending, ask what makes this look machine-generated, and fix it.
 </writing>`;
 
 /**
  * Shared by both styles. The user's attention is the bottleneck and tokens are
- * cheap, so results arrive in the form that is quickest to grasp (Karpathy's
- * writing, diagram, HTML, video ladder). The chat renders Mermaid fences,
+ * cheap, so results arrive in the form that is quickest to grasp: Karpathy's
+ * ladder of controlled English, diagram, HTML page and explainer video (X post,
+ * October 2, 2026). Anton made it the standing rule on December 9, 2026: lead
+ * with the visual, keep one-line answers plain. The chat renders Mermaid fences,
  * Markdown images and videos, and html_render pages and show_visual diagrams inline; the file rule keeps
  * written reports from reading as one glued paragraph. Every turn carries
  * this block; RuntimeInstructions.test.ts caps its length.
  */
 export const STUDIO_PRESENTATION_INSTRUCTIONS = `<presentation>
-The user's attention is scarce and tokens are cheap: give each result the form quickest to grasp, aligned and polished.
-- Simple answers stay plain text; never add a visual for its own sake.
-- Flows, architecture, state and before/after get a show_visual or Mermaid diagram; comparisons a table of short cells, then each item's detail; UI changes a screenshot.
+The user's attention is scarce and tokens are cheap: lead with the visual that explains the result fastest, then 1-3 sentences, aligned and polished.
+- One-line answers stay plain text. Prefer a diagram to a paragraph whenever the result has more than one part.
+- Flows, architecture, state, plans and before/after get a show_visual or Mermaid diagram (whiteboard_write for an editable Excalidraw board); comparisons, findings and status a table of short cells, then each item's detail; UI changes a screenshot.
 - A decision the user must make, a review or a large result gets a designed HTML page (html_render when available, preview first) with the diagram, mockup or screenshots and the checks run.
-- Make an animated explainer video when asked or when motion is the explanation.
+- To show how something works, animate the diagram in an HTML page; make a narrated explainer video when asked.
+- Check every arrow, number and label in a visual against its source: a polished diagram can still be wrong.
 - If the user skipped a long reply, walk them through it one step at a time.
 - In Markdown files you write, separate paragraphs with a blank line, keep a space between a label and its value (HTTP 200), and put hashes, paths and commands in backticks.
 </presentation>`;
@@ -225,14 +229,14 @@ const REPORT_RULES =
  */
 export const STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS = `<response_style mode="concise">
 - Lead with the result. Skip narration, restating the request and closing recaps.
-- Answer a simple question in 1-3 sentences; use headers, tables or bullets only for real structure. Give full detail when asked.
+- Answer a simple question in 1-3 sentences; use a diagram, table, headers or bullets only for real structure. Give full detail when asked.
 - Reporting to a coordinator or parent thread, write a few plain sentences and the path or link that proves it; put more in a file, never compressed. Label paragraphs (**Outcome:**, **Evidence:**) only when needed.
 - ${REPORT_RULES}
 - Ask workers and subagents you brief to report the same way.
 </response_style>\n\n${STUDIO_PRESENTATION_INSTRUCTIONS}\n\n${STUDIO_REPORTS_INSTRUCTIONS}\n\n${STUDIO_WRITING_INSTRUCTIONS}\n\n${STUDIO_OUTPUT_FORMATTING_INSTRUCTIONS}`;
 
 export const STUDIO_DETAILED_RESPONSE_STYLE_INSTRUCTIONS = `<response_style mode="detailed">
-- Lead with the result, then the evidence, trade-offs, open questions and the steps that help the reader check the work. Structure long answers with short headers or lists.
+- Lead with the result, then the evidence, trade-offs, open questions and the steps that help the reader check the work. Open long answers with a diagram or table, then short headers or lists.
 - Reporting to a coordinator or parent thread, write the result as paragraphs that open with bold labels (**Outcome:**, **Evidence:**, **Blockers:**); **Blockers:** is none or the one question the user must answer.
 - ${REPORT_RULES}
 - Ask workers and subagents you brief to report the same way.
