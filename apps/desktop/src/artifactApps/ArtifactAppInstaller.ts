@@ -275,7 +275,13 @@ function pathRules(platform: NodeJS.Platform): NodePath.PlatformPath {
 function withoutVolatileLines(entry: string): string {
   return entry
     .split("\n")
-    .filter((line) => !line.startsWith("Icon=") && !line.startsWith("StartupWMClass="))
+    .filter(
+      (line) =>
+        !line.startsWith("Icon=") &&
+        !line.startsWith("StartupWMClass=") &&
+        // Names the app, which entries written before the Persi name call otherwise.
+        !line.startsWith("Comment="),
+    )
     .join("\n");
 }
 
