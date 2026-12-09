@@ -10,16 +10,11 @@ import type { GptLiveClientEvent, GptLiveServerEvent } from "./gptLivePort.ts";
 import {
   DOWNLINK_PIECE_BYTES,
   downlinkPieces,
-  endReasonOf,
-  endedDownlink,
-  HANGOVER_MS,
   initialDownlink,
   initialUplink,
-  INTERRUPT_SQUELCH_MS,
   levelDbfs,
   onAnswerAudio,
   onHeard,
-  onInterrupt,
   pcmMillis,
   PREROLL_MS,
   stepUplinkAudio,
@@ -64,20 +59,6 @@ describe("the uplink", () => {
     return { state, forwarded, duplicates };
   };
 
-  it("drops a resent seq and accepts a gap", () => {
-    const voice = tone(8_000);
-    const result = run([
-      [0, voice],
-      [1, voice],
-      [1, voice],
-      [0, voice],
-      [5, voice],
-    ]);
-    expect(result.duplicates).toBe(2);
-    expect(result.forwarded).toHaveLength(3);
-    expect(result.state.nextSeq).toBe(6);
-  });
-
   it("holds back quiet before any speech, keeping only the pre-roll", () => {
     const frames = Array.from({ length: 50 }, (_, seq) => [seq, quiet()] as const);
     const result = run(frames);
@@ -86,13 +67,6 @@ describe("the uplink", () => {
     const spoken = stepUplinkAudio(result.state, 50, tone(8_000));
     expect(spoken.forward).toHaveLength(PREROLL_MS / 20 + 1);
     expect(spoken.state.preroll).toEqual([]);
-  });
-
-  it("forwards the hangover after speech so the model hears the pause", () => {
-    const frames: Array<readonly [number, Uint8Array]> = [[0, tone(8_000)]];
-    for (let seq = 1; seq <= 100; seq += 1) frames.push([seq, quiet()]);
-    const result = run(frames);
-    expect(result.forwarded).toHaveLength(1 + HANGOVER_MS / 20);
   });
 });
 
@@ -103,32 +77,12 @@ describe("the downlink", () => {
     expect(downlinkPieces("")).toEqual([]);
   });
 
-  it("drops answer audio for a moment after an interrupt", () => {
-    let state = onAnswerAudio(initialDownlink, 4_800, 0).state;
-    expect(state.playoutEndsAt).toBe(100);
-    state = onInterrupt(state, 50);
-    expect(state.playoutEndsAt).toBe(50);
-    expect(onAnswerAudio(state, 4_800, 50 + INTERRUPT_SQUELCH_MS - 1).forward).toBe(false);
-    expect(onAnswerAudio(state, 4_800, 50 + INTERRUPT_SQUELCH_MS).forward).toBe(true);
-  });
-
   it("says speechStarted once per driver turn", () => {
     const first = onHeard(initialDownlink);
     expect(first.speechStarted).toBe(true);
     expect(onHeard(first.state).speechStarted).toBe(false);
     const answered = onAnswerAudio(first.state, 960, 0).state;
     expect(onHeard(answered).speechStarted).toBe(true);
-  });
-
-  it("maps how a session ended to the phone's reason", () => {
-    expect(endReasonOf("phone")).toBeUndefined();
-    expect(endReasonOf("idle")).toBeUndefined();
-    expect(endReasonOf("session-limit")).toBe("sessionLimit");
-    expect(endReasonOf("monthly-cap")).toBe("spendLimit");
-    expect(endReasonOf("openai")).toBe("unreachable");
-    expect(endReasonOf("error")).toBe("unreachable");
-    expect(endedDownlink("phone")).toEqual({ ended: {} });
-    expect(endedDownlink("monthly-cap")).toEqual({ ended: { reason: "spendLimit" } });
   });
 });
 

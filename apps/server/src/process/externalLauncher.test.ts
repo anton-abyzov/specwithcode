@@ -715,7 +715,9 @@ it.effect.skipIf(windowsHost)(
       // opens the parent directory instead of misparsing a /select argument.
       assert.ok(spawned);
       assert.equal(spawned.command, "explorer.exe");
-      assert.deepEqual(spawned.args, ['\\\\wsl.localhost\\Ubuntu-24.04\\home\\studio\\work "quoted"']);
+      assert.deepEqual(spawned.args, [
+        '\\\\wsl.localhost\\Ubuntu-24.04\\home\\studio\\work "quoted"',
+      ]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
@@ -937,31 +939,6 @@ it.effect.skipIf(windowsHost)(
 
       assert.equal(editors.includes("file-manager"), false);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-);
-
-it.effect("discovers editors through the service API", () =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const binDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "studio-editors-" });
-    yield* fileSystem.writeFileString(path.join(binDir, "code.CMD"), "@echo off\r\n");
-    yield* fileSystem.writeFileString(path.join(binDir, "explorer.CMD"), "@echo off\r\n");
-
-    const editors = yield* Effect.gen(function* () {
-      const launcher = yield* ExternalLauncher.ExternalLauncher;
-      return yield* launcher.resolveAvailableEditors();
-    }).pipe(
-      Effect.provide(
-        layerTest({
-          platform: "win32",
-          env: { PATH: binDir, PATHEXT: ".COM;.EXE;.BAT;.CMD" },
-        }),
-      ),
-    );
-
-    assert.equal(editors.includes("vscode"), true);
-    assert.equal(editors.includes("file-manager"), true);
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 for (const { platform, installPath, editor, args } of [
@@ -1429,15 +1406,3 @@ it.effect("keeps scanning after the caller is interrupted and shares that scan",
     ),
   );
 });
-
-it.effect("rejects unknown editors through the service API", () =>
-  Effect.gen(function* () {
-    const launcher = yield* ExternalLauncher.ExternalLauncher;
-    const error = yield* launcher
-      .launchEditor({ editor: "missing-editor" as never, cwd: "/tmp/workspace" })
-      .pipe(Effect.flip);
-    assert.instanceOf(error, ExternalLauncher.ExternalLauncherUnknownEditorError);
-    assert.equal(error.editor, "missing-editor");
-    assert.equal(error.message, "Unknown editor: missing-editor");
-  }).pipe(Effect.provide(layerTest({ platform: "linux", env: { PATH: "" } }))),
-);

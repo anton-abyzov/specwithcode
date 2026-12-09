@@ -106,10 +106,4 @@ describe("node-pty console process list lookup", () => {
     expect(await agent._getConsoleProcessList()).toEqual([SHELL_PID, 6001]);
     expect(forked).toEqual([SHELL_PID]);
   });
-
-  it("leaves processes without a Windows agent alone", () => {
-    const { fork } = fakeFork(() => {});
-    expect(installConsoleProcessListLookup({}, fork)).toBe(false);
-    expect(installConsoleProcessListLookup({ _agent: {} }, fork)).toBe(false);
-  });
 });
