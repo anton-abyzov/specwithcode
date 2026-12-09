@@ -481,9 +481,14 @@ export async function measureTravel(input: {
       exclude: known,
       maxFileBytes: limits.maxFileBytes,
     });
-    // A bundle over one frame is weighed from what its objects take on disk:
-    // writing hundreds of megabytes for every look at the dialog helps nobody.
-    const estimate = await estimateBundleBytes({ root, commit: checkpoint.commit, exclude: known });
+    // A bundle that would travel in parts is weighed from what its objects take
+    // on disk: writing hundreds of megabytes for every look at the dialog helps
+    // nobody. The weight is rough (loose objects weigh more than they will in a
+    // bundle, deltas less), so it never stands in for the one-frame limit: a
+    // machine that takes one frame only gets the bundle itself measured.
+    const estimate = target.parts
+      ? await estimateBundleBytes({ root, commit: checkpoint.commit, exclude: known })
+      : null;
     let bytes: number;
     if (estimate !== null && estimate > HANDOFF_MAX_BUNDLE_BYTES) {
       bytes = estimate;
@@ -654,6 +659,8 @@ export interface HandoffThreadFact {
   readonly check: HandoffTargetCheck;
   /** Null until it was measured: such a row cannot be ticked. */
   readonly measure: HandoffMeasure | null;
+  /** What the target said when it would not take the thread's repository; the handoff would hear the same. */
+  readonly refusal?: string | null | undefined;
   /** Its sign-in's usage here, for the automatic start. */
   readonly usage: {
     readonly usedPercent: number | null;
@@ -804,7 +811,11 @@ export function planThread(
     );
   }
   // A row is offered only with its size: what was not measured promises nothing.
-  if (thread.measure === null) return stays("unmeasured", UNMEASURED);
+  if (thread.measure === null) {
+    return thread.refusal == null
+      ? stays("unmeasured", UNMEASURED)
+      : stays("target", thread.refusal);
+  }
   if (thread.measure.over !== null) return stays("limit", overLimitText(thread.measure.over));
   switch (thread.check.kind) {
     case "needs-update":

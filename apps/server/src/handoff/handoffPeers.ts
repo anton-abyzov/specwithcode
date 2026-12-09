@@ -138,7 +138,8 @@ const encodeLocal = <S extends Schema.Top>(schema: S, value: S["Type"]) =>
     ),
   );
 const TIMEOUT_MS: Record<PeerPath, number> = {
-  negotiate: 15_000,
+  // The destination may look for its checkout and ask its origin (8 s) first.
+  negotiate: 25_000,
   replicate: 120_000,
   "bundle-part": 120_000,
   preflight: 30_000,

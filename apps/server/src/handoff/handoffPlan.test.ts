@@ -1064,7 +1064,9 @@ describe("limits measured on what will travel (AC-34)", () => {
       operationId: "op-8",
       known: async () => ({ known: [base], parts: true }),
     });
-    expect(inParts.bytes).toBe(oneFrame.bytes);
+    // Weighed, not written: close to the bundle itself, never the same number.
+    expect(inParts.bytes).toBeGreaterThan(frame);
+    expect(Math.abs(inParts.bytes - oneFrame.bytes)).toBeLessThan(oneFrame.bytes / 100);
     expect(inParts.over).toBeNull();
     expect(checkRefs(root)).toBe("");
   }, 60_000);

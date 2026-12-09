@@ -18,6 +18,7 @@ import {
   isEmptyBundle,
   knownCommits,
   locateRepository,
+  noCheckoutOf,
   pinCommit,
 } from "./bundleGit.ts";
 import { makeBundleUploads } from "./bundleParts.ts";
@@ -31,8 +32,16 @@ import {
 } from "./handoffWire.ts";
 
 /** `fail` words a Git or file failure as this receiver's refusal. */
-export function makeBundleReceiver<E>(fail: (cause: unknown) => E) {
-  const uploads = makeBundleUploads();
+export function makeBundleReceiver<E>(
+  config: { readonly stateDir?: string | undefined },
+  fail: (cause: unknown) => E,
+) {
+  // Under the server's own folder, so what a stopped server left is found and removed.
+  const uploads = makeBundleUploads(
+    typeof config.stateDir === "string"
+      ? { directory: NodePath.join(config.stateDir, "handoff-bundle-parts") }
+      : {},
+  );
   return {
     /**
      * What this machine holds of the member's repository: its own checkout of
@@ -55,6 +64,10 @@ export function makeBundleReceiver<E>(fail: (cause: unknown) => E) {
           const base = request.candidates[0];
           if (base !== undefined && !known.includes(base) && (await fetchOrigin(located.root))) {
             known = await knownCommits(located.root, request.candidates);
+          }
+          // A repository here with no origin is the member's only when it holds its history.
+          if (request.origin != null && located.origin === null && known.length === 0) {
+            throw noCheckoutOf(request.origin);
           }
           return {
             known,

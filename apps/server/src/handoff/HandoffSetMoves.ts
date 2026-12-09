@@ -434,9 +434,16 @@ const shipSet = (input: {
         Promise.all(bundles.map((bundle) => bundle?.dispose().catch(() => undefined))),
       ),
     );
-    for (const [index, member] of members.entries()) {
+    // Every member is asked for before any is renamed: a path the destination
+    // answers is compared with the other answers, never with a path of this machine.
+    const targets: Array<{
+      readonly known: ReadonlyArray<string>;
+      readonly repositoryPath: string;
+      readonly parts: boolean;
+    } | null> = [];
+    for (const member of members) {
       if (input.self) {
-        bundles.push(null);
+        targets.push(null);
         continue;
       }
       const candidates = yield* Effect.promise(() =>
@@ -456,35 +463,42 @@ const shipSet = (input: {
           }),
         catch: (cause) => named(member)(local(cause)),
       });
-      const known = target.known;
-      // From here on the member is named by where the destination holds it.
-      if (target.repositoryPath !== member.repositoryPath) {
-        if (
-          target.repositoryPath.split("/").includes("..") ||
-          members.some(
-            (other, at) => at !== index && other.repositoryPath === target.repositoryPath,
-          )
-        ) {
-          return yield* named(member)(
-            local(
-              new SetMoveError(
-                "invalid",
-                `${input.destinationLabel} holds it at a place of its project this thread's other repositories cannot sit beside.`,
-              ),
+      targets.push({ ...target, parts: hasBundleParts(answer.capabilities) });
+    }
+    // From here on a member is named by where the destination holds it.
+    for (const [index, target] of targets.entries()) {
+      if (target === null) continue;
+      const member = members[index]!;
+      if (
+        target.repositoryPath.split("/").includes("..") ||
+        targets.some((other, at) => at !== index && other?.repositoryPath === target.repositoryPath)
+      ) {
+        return yield* named(member)(
+          local(
+            new SetMoveError(
+              "invalid",
+              `${input.destinationLabel} holds it at a place of its project this thread's other repositories cannot sit beside.`,
             ),
-          );
-        }
-        members[index] = { ...member, repositoryPath: target.repositoryPath };
+          ),
+        );
       }
+    }
+    for (const [index, target] of targets.entries()) {
+      if (target === null) {
+        bundles.push(null);
+        continue;
+      }
+      const member = { ...members[index]!, repositoryPath: target.repositoryPath };
+      members[index] = member;
       bundles.push(
         yield* Effect.tryPromise({
           // Over one frame it travels in parts, to a machine that takes them.
           try: () =>
-            hasBundleParts(answer.capabilities)
-              ? bundleSetMember(members[index]!, known, input.limits ?? SET_PARTS_LIMITS)
+            target.parts
+              ? bundleSetMember(member, target.known, input.limits ?? SET_PARTS_LIMITS)
               : bundleSetMember(
-                  members[index]!,
-                  known,
+                  member,
+                  target.known,
                   input.limits,
                   bundlePartsHint(input.destinationLabel),
                 ),

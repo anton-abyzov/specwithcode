@@ -13,7 +13,7 @@ import * as NodePath from "node:path";
 
 import { HANDOFF_MAX_BUNDLE_BYTES } from "@specweave-studio/contracts";
 
-import { runGit } from "../fleet/folderTransfer/git.ts";
+import { remoteEnv, runGit } from "../fleet/folderTransfer/git.ts";
 import { canonicalOrigin } from "../fleet/handoffGitTypes.ts";
 import { refComponent } from "./checkpointGit.ts";
 
@@ -54,6 +54,9 @@ export async function negotiationCandidates(root: string, baseCommit: string): P
   for (let step = 1; step < ancestors.length && out.size < CANDIDATES_MAX / 2; step *= 2) {
     out.add(ancestors[step]!);
   }
+  // The oldest one read: a machine that holds only the start of the history still names it.
+  const oldest = ancestors.at(-1);
+  if (oldest !== undefined) out.add(oldest);
   const remotes = await runGit(
     root,
     ["for-each-ref", "--format=%(objectname)", "--count=64", "refs/remotes/origin"],
@@ -139,6 +142,12 @@ async function checkoutsUnder(projectRoot: string): Promise<string[]> {
   return found;
 }
 
+export const noCheckoutOf = (origin: string) =>
+  new BundleError(
+    "invalid",
+    `This machine's copy of the project has no checkout of ${origin}, the repository this thread works in. Add that repository to the project folder here, then hand off again. Nothing was sent.`,
+  );
+
 export interface LocatedRepository {
   /** The repository's top level on this machine. */
   readonly root: string;
@@ -150,12 +159,16 @@ export interface LocatedRepository {
 
 /**
  * The repository a handoff member means on this machine. The same relative
- * path is used when the repository there has the member's origin, or when
- * either side has none to compare. Otherwise this machine's own checkout of
- * that origin inside the project folder is used, wherever it sits: two
- * machines may have linked different folders of one umbrella as the project.
- * No checkout of the origin, or more than one, is refused: a repository's
- * history is never written into another repository.
+ * path is used when the repository there has the member's origin, or when the
+ * member has none to compare. Otherwise this machine's own checkout of that
+ * origin inside the project folder is used, wherever it sits: two machines
+ * may have linked different folders of one umbrella as the project. The
+ * repository the project folder itself sits in is looked at only when no
+ * checkout inside the folder has the origin. More than one checkout of the
+ * origin is refused, and so is none, except that a repository at the same
+ * path with no origin of its own is answered with `origin: null`: the caller
+ * takes it only when it holds a commit of the member's history. A
+ * repository's history is never written into another repository.
  */
 export async function locateRepository(input: {
   readonly projectRoot: string;
@@ -164,39 +177,47 @@ export async function locateRepository(input: {
   readonly origin: string | null | undefined;
 }): Promise<LocatedRepository> {
   const wanted = input.origin ?? null;
+  /** The repository at the same path when it has no origin to compare. */
+  let unnamed: string | null = null;
   const samePath = await resolveRepositoryPath(input.projectRoot, input.repositoryPath).then(
     (root) => ({ root, error: null }),
     (error: unknown) => ({ root: null, error }),
   );
   if (samePath.root !== null) {
     const origin = await originOf(samePath.root);
-    if (wanted === null || origin === null || origin === wanted) {
+    if (wanted === null || origin === wanted) {
       return { root: samePath.root, repositoryPath: input.repositoryPath, origin };
     }
+    if (origin === null) unnamed = samePath.root;
   } else if (wanted === null) {
     throw samePath.error;
   }
-  const matches: string[] = [];
-  // The project folder may itself sit inside the repository.
-  const above = await runGit(input.projectRoot, ["rev-parse", "--show-toplevel"], {
-    allowFailure: true,
-  }).catch(() => null);
-  const candidates = await checkoutsUnder(input.projectRoot);
-  if (above !== null && above.code === 0 && above.stdout.trim().length > 0) {
-    candidates.unshift(above.stdout.trim());
-  }
   const seen = new Set<string>();
-  for (const candidate of candidates) {
-    const real = await NodeFSP.realpath(candidate).catch(() => candidate);
-    if (seen.has(real)) continue;
-    seen.add(real);
-    if ((await originOf(candidate)) === wanted) matches.push(candidate);
+  const withOrigin = async (candidates: ReadonlyArray<string>) => {
+    const found: string[] = [];
+    for (const candidate of candidates) {
+      const real = await NodeFSP.realpath(candidate).catch(() => candidate);
+      if (seen.has(real)) continue;
+      seen.add(real);
+      if ((await originOf(candidate)) === wanted) found.push(candidate);
+    }
+    return found;
+  };
+  let matches = await withOrigin(await checkoutsUnder(input.projectRoot));
+  if (matches.length === 0) {
+    // The project folder may itself sit inside the repository.
+    const above = await runGit(input.projectRoot, ["rev-parse", "--show-toplevel"], {
+      allowFailure: true,
+    }).catch(() => null);
+    if (above !== null && above.code === 0 && above.stdout.trim().length > 0) {
+      matches = await withOrigin([above.stdout.trim()]);
+    }
+  }
+  if (matches.length === 0 && unnamed !== null) {
+    return { root: unnamed, repositoryPath: input.repositoryPath, origin: null };
   }
   if (matches.length === 0) {
-    throw new BundleError(
-      "invalid",
-      `This machine's copy of the project has no checkout of ${wanted}, the repository this thread works in. Add that repository to the project folder here, then hand off again. Nothing was sent.`,
-    );
+    throw noCheckoutOf(wanted!);
   }
   if (matches.length > 1) {
     throw new BundleError(
@@ -256,10 +277,12 @@ export async function fetchOrigin(
   timeoutMs: number = NEGOTIATE_FETCH_TIMEOUT_MS,
 ): Promise<boolean> {
   if ((await originOf(root)) === null) return false;
-  const result = await runGit(root, ["fetch", "--quiet", "--no-tags", "origin"], {
-    allowFailure: true,
-    timeoutMs,
-  }).catch(() => null);
+  const result = await runGit(
+    root,
+    ["fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "origin"],
+    // No prompt for a passphrase or a host key: it fails at once instead.
+    { allowFailure: true, timeoutMs, env: remoteEnv() },
+  ).catch(() => null);
   return result !== null && result.code === 0;
 }
 

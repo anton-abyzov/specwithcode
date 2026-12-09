@@ -91,7 +91,8 @@ export interface HandoffPlanReadDeps {
     },
   ) => Effect.Effect<
     ReadonlyArray<string> | { readonly known: ReadonlyArray<string>; readonly parts: boolean },
-    { readonly message: string }
+    /** `refused`: the machine answered that it cannot take this repository; the handoff would be refused too. */
+    { readonly message: string; readonly refused?: boolean | undefined }
   >;
   readonly providers: Effect.Effect<ReadonlyArray<ServerProvider>>;
   readonly settings: Effect.Effect<ServerSettings | null>;
@@ -369,6 +370,8 @@ export const makeHandoffPlanRead =
             const check: HandoffTargetCheck = candidate.projectUnread
               ? { kind: "error", message: PROJECT_UNREAD }
               : (checks.get(shell.id) ?? { kind: "skipped" });
+            /** What the machine said when it would not take the thread's repository. */
+            let refusal: string | null = null;
             const measure =
               !input.measure || cwd === null || projectRoot === null || folder.broken !== null
                 ? null
@@ -381,15 +384,24 @@ export const makeHandoffPlanRead =
                       operationId: NodeCrypto.randomUUID(),
                       known: (candidatesOf) =>
                         Effect.runPromise(
-                          deps.known(destination, {
-                            shell,
-                            repositoryPath,
-                            candidates: candidatesOf,
-                            origin,
-                          }),
+                          deps
+                            .known(destination, {
+                              shell,
+                              repositoryPath,
+                              candidates: candidatesOf,
+                              origin,
+                            })
+                            .pipe(
+                              Effect.tapError((error) =>
+                                Effect.sync(() => {
+                                  if (error.refused === true) refusal = error.message;
+                                }),
+                              ),
+                            ),
                         ),
                     });
                   }).pipe(Effect.orElseSucceed(() => null));
+
             const track = requests.find((entry) => entry.candidate === candidate)?.track;
             const review = sourceReviewLock(shell);
             return {
@@ -408,6 +420,7 @@ export const makeHandoffPlanRead =
               trackAmbiguous: track?.ambiguous === true,
               check,
               measure,
+              refusal,
               usage: null,
             };
           }),

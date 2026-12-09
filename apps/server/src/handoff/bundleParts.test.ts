@@ -87,7 +87,10 @@ describe("the destination's uploads", () => {
     await expect(uploads.append({ ...first, offset: 100 })).rejects.toThrow(/out of order/);
     await expect(
       uploads.append({ ...first, sourceEnvironmentId: "env-c", offset: 50 }),
-    ).rejects.toThrow(/does not belong/);
+    ).rejects.toThrow(/earlier parts/);
+    await expect(uploads.append({ ...first, total: 151, offset: 50 })).rejects.toThrow(
+      /does not belong/,
+    );
     await expect(
       uploads.take({
         ...source,
@@ -108,6 +111,77 @@ describe("the destination's uploads", () => {
       uploads.take({ ...source, id: UPLOAD, bytes: 50, sha256: "0".repeat(64) }),
     ).rejects.toThrow(/do not add up/);
     await expect(uploads.append({ ...first, id: "../escape" })).rejects.toBeInstanceOf(BundleError);
+  });
+
+  it("keeps one upload when its first part arrives twice at once, and each source its own", async () => {
+    const directory = NodePath.join(scratch(), "parts");
+    const uploads = makeBundleUploads({ directory });
+    const bytes = NodeCrypto.randomBytes(40);
+    const first = { ...source, id: UPLOAD, offset: 0, total: 40, bytes };
+    // The same part twice, and another machine that picked the same name.
+    const other = NodeCrypto.randomBytes(40);
+    const answers = await Promise.all([
+      uploads.append(first),
+      uploads.append(first),
+      uploads.append({ ...first, sourceEnvironmentId: "env-c", bytes: other }),
+    ]);
+    expect(answers).toEqual([{ received: 40 }, { received: 40 }, { received: 40 }]);
+    expect(uploads.size()).toBe(2);
+    const names = NodeFS.readdirSync(directory);
+    expect(names).toHaveLength(2);
+    // Named by this machine, not by the sender.
+    expect(names.some((name) => name.includes(UPLOAD))).toBe(false);
+    const mine = await uploads.take({ ...source, id: UPLOAD, bytes: 40, sha256: sha256(bytes) });
+    expect(new Uint8Array(NodeFS.readFileSync(mine.file))).toEqual(new Uint8Array(bytes));
+    await mine.dispose();
+    const theirs = await uploads.take({
+      ...source,
+      sourceEnvironmentId: "env-c",
+      id: UPLOAD,
+      bytes: 40,
+      sha256: sha256(other),
+    });
+    await theirs.dispose();
+    expect(NodeFS.readdirSync(directory)).toHaveLength(0);
+  });
+
+  it("holds no more bytes than its budget: the oldest upload makes room", async () => {
+    const directory = NodePath.join(scratch(), "parts");
+    const uploads = makeBundleUploads({ directory, maxBytes: 100, maxTotalBytes: 250 });
+    const bytes = new Uint8Array(10).fill(3);
+    const open = (id: string, thread: string) =>
+      uploads.append({ ...source, sourceThreadId: thread, id, offset: 0, total: 100, bytes });
+    await Promise.all([open("upload-000a", "thread:a"), open("upload-000b", "thread:b")]);
+    expect(uploads.size()).toBe(2);
+    await open("upload-000c", "thread:c");
+    expect(uploads.size()).toBe(2);
+    expect(NodeFS.readdirSync(directory)).toHaveLength(2);
+    await expect(
+      uploads.append({
+        ...source,
+        sourceThreadId: "thread:a",
+        id: "upload-000a",
+        offset: 10,
+        total: 100,
+        bytes,
+      }),
+    ).rejects.toThrow(/earlier parts/);
+  });
+
+  it("removes what a stopped server left in its folder", async () => {
+    const directory = NodePath.join(scratch(), "parts");
+    NodeFS.mkdirSync(directory, { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(directory, "left-behind.bundle"), "old");
+    const uploads = makeBundleUploads({ directory });
+    await uploads.append({
+      ...source,
+      id: UPLOAD,
+      offset: 0,
+      total: 20,
+      bytes: new Uint8Array(10),
+    });
+    expect(NodeFS.readdirSync(directory)).toHaveLength(1);
+    expect(NodeFS.existsSync(NodePath.join(directory, "left-behind.bundle"))).toBe(false);
   });
 
   it("refuses a bundle over the ceiling and drops an upload nobody claims", async () => {

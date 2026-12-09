@@ -888,10 +888,32 @@ export const make = Effect.gen(function* () {
           ...(input.origin === undefined ? {} : { origin: input.origin }),
         })
         .pipe(
-          Effect.map((answer) => ({
-            known: answer.known,
-            parts: hasBundleParts(answer.capabilities),
+          // A refusal the handoff itself would meet is a refusal of the check.
+          Effect.mapError((error) => ({
+            message: error.message,
+            refused: error.code === "invalid" && !error.uncertain && error.local !== true,
           })),
+          Effect.flatMap((answer) =>
+            peerLabel(destination).pipe(
+              Effect.flatMap((label) =>
+                Effect.try({
+                  try: () => ({
+                    known: adoptNegotiation({
+                      destinationLabel: label,
+                      repositoryPath: input.repositoryPath,
+                      origin: input.origin ?? null,
+                      answer,
+                    }).known,
+                    parts: hasBundleParts(answer.capabilities),
+                  }),
+                  catch: (cause) => ({
+                    message: cause instanceof Error ? cause.message : String(cause),
+                    refused: true,
+                  }),
+                }),
+              ),
+            ),
+          ),
         ),
     providers: Option.isNone(providerRegistry)
       ? Effect.succeed([])

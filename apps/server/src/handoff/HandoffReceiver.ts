@@ -347,7 +347,7 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const grants = yield* WorkGrants.WorkGrants;
   const sets = makeSetReceiver(config, handoff.document, (cause) => fromBundleError(label, cause));
-  const bundles = makeBundleReceiver((cause) => fromBundleError(label, cause));
+  const bundles = makeBundleReceiver(config, (cause) => fromBundleError(label, cause));
   const locks = yield* KeyedLock.make<string>();
   const transfers = yield* HandoffTransferStore.fromContext;
   // Read where the server provides it; without it a thread's existence is unknown.

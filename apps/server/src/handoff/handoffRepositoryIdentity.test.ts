@@ -14,7 +14,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { afterEach, describe, expect, it } from "@effect/vitest";
-import { ThreadId } from "@specweave-studio/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 
 import { worktreeSetManifestPath } from "../worktreeSet.ts";
@@ -24,8 +24,10 @@ import {
   fetchOrigin,
   knownCommits,
   locateRepository,
+  negotiationCandidates,
   originOf,
 } from "./bundleGit.ts";
+import { makeBundleReceiver } from "./handoffBundleReceiver.ts";
 import { makeRig, type Rig, type RigMachine } from "./handoffTransfer.test.fixture.ts";
 import type { ReplicateMeta } from "./handoffWire.ts";
 
@@ -71,7 +73,7 @@ const replicated = (rig: Rig, to: RigMachine) =>
  * umbrella repository of its own, with clones of A and B under
  * `repositories/`.
  */
-const umbrella = (rig: Rig) => {
+const umbrella = (rig: Rig, appThere: string = APP_THERE) => {
   const [a, b] = rig.machines as [RigMachine, RigMachine];
   const base = NodePath.dirname(a.root);
   const appOrigin = NodePath.join(base, "origin-app.git");
@@ -99,8 +101,10 @@ const umbrella = (rig: Rig) => {
   git(root, "commit", "-q", "-m", "umbrella base");
   git(root, "remote", "add", "origin", NodePath.join(base, "origin-umbrella.git"));
   NodeFS.appendFileSync(NodePath.join(root, ".git", "info", "exclude"), "repositories/\n");
+  NodeFS.appendFileSync(NodePath.join(root, ".git", "info", "exclude"), "packages/\n");
   NodeFS.mkdirSync(NodePath.join(root, "repositories"));
-  git(root, "clone", "-q", appOrigin, NodePath.join(root, APP_THERE));
+  NodeFS.mkdirSync(NodePath.dirname(NodePath.join(root, appThere)), { recursive: true });
+  git(root, "clone", "-q", appOrigin, NodePath.join(root, appThere));
   git(root, "clone", "-q", libOrigin, NodePath.join(root, LIB_THERE));
   b.projectRoot = root;
   return { a, b, root, lib, appOrigin, libOrigin };
@@ -221,6 +225,53 @@ describe("a handoff between machines whose project folders differ", () => {
     }),
   );
 
+  it.effect("says so in the handoff check when the destination has no checkout of the origin", () =>
+    Effect.gen(function* () {
+      const rig = yield* makeRig(temporary);
+      const { a, b, root } = umbrella(rig);
+      NodeFS.rmSync(NodePath.join(root, APP_THERE), { recursive: true, force: true });
+      rig.addThread(a, t2, { running: true });
+      write(a.root, "app.ts", "export const a = 3;\n");
+
+      const plan = yield* a.moves.readPlan({
+        destinationEnvironmentId: b.environmentId,
+        projectId: null,
+        measure: true,
+      });
+
+      const row = plan.items.find((item) => item.id === t2);
+      expect(row).toMatchObject({ canTick: false, ticked: false });
+      expect(row?.reason).toContain("has no checkout of");
+    }),
+  );
+
+  it.effect("lands a set whose first repository sits there where the second sits here", () =>
+    Effect.gen(function* () {
+      const rig = yield* makeRig(temporary);
+      // The destination keeps the app at the path the library has on the source.
+      const { a, b, root, lib } = umbrella(rig, LIB);
+      withSet(rig, a, lib);
+
+      yield* a.moves.handOff({ threadId: t1, destinationEnvironmentId: b.environmentId });
+
+      const strategy = b.launches[0]!.workspaceStrategy as { readonly worktreePath: string };
+      expect(
+        git(
+          NodePath.join(strategy.worktreePath, LIB),
+          "rev-parse",
+          "--path-format=absolute",
+          "--git-common-dir",
+        ),
+      ).toBe(NodePath.join(root, LIB, ".git"));
+      expect(read(NodePath.join(strategy.worktreePath, LIB), "app.ts")).toBe(
+        "export const a = 2;\n",
+      );
+      expect(read(NodePath.join(strategy.worktreePath, LIB_THERE), "lib.ts")).toBe(
+        "export const lib = 2;\n",
+      );
+    }),
+  );
+
   it.effect("fetches from origin first, so pushed commits do not travel", () =>
     Effect.gen(function* () {
       const rig = yield* makeRig(temporary);
@@ -281,17 +332,69 @@ describe("locating a member's repository by origin", () => {
         root,
       );
     }
-    // A checkout here without an origin is taken at its path: there is nothing to compare.
+  });
+
+  it("takes a repository without an origin only when it holds the member's history", async () => {
+    const base = scratch();
     const bare = repository(NodePath.join(base, "local-only"), null);
+    const wanted = { projectRoot: bare, repositoryPath: "", origin: "github.com/acme/app" };
+    // Nothing to compare by name: it is answered as unnamed, for the caller to decide.
+    expect(await locateRepository(wanted)).toEqual({
+      root: bare,
+      repositoryPath: "",
+      origin: null,
+    });
+    const receiver = makeBundleReceiver({}, (cause) => cause as Error);
+    const request = {
+      sourceEnvironmentId: EnvironmentId.make("env-a"),
+      sourceProjectId: ProjectId.make("project-a"),
+      sourceThreadId: t2,
+      repositoryPath: "",
+      origin: "github.com/acme/app",
+    };
+    const own = git(bare, "rev-parse", "HEAD");
+    // It holds a commit the member has: the same repository, never given an origin here.
     expect(
-      (
-        await locateRepository({
-          projectRoot: bare,
-          repositoryPath: "",
-          origin: "github.com/acme/app",
-        })
-      ).repositoryPath,
-    ).toBe("");
+      await Effect.runPromise(receiver.negotiate(bare, { ...request, candidates: [own] })),
+    ).toMatchObject({ known: [own], repositoryPath: "" });
+    // It holds none: another repository, and no history is written into it.
+    const refusal = await Effect.runPromise(
+      receiver.negotiate(bare, { ...request, candidates: ["0".repeat(40)] }).pipe(Effect.flip),
+    );
+    expect(refusal.message).toMatch(/has no checkout of github.com\/acme\/app/);
+    // A checkout of the origin inside it is the member's, before the unnamed folder itself.
+    const nested = repository(
+      NodePath.join(bare, "repositories", "app"),
+      "https://github.com/acme/app.git",
+    );
+    expect(await locateRepository(wanted)).toEqual({
+      root: nested,
+      repositoryPath: "repositories/app",
+      origin: "github.com/acme/app",
+    });
+  });
+
+  it("looks at the repository around the project folder only when none inside has the origin", async () => {
+    const base = scratch();
+    const around = repository(NodePath.join(base, "around"), "https://github.com/acme/app.git");
+    const project = NodePath.join(around, "workspace");
+    NodeFS.mkdirSync(project, { recursive: true });
+    const wanted = { projectRoot: project, repositoryPath: "x", origin: "github.com/acme/app" };
+    expect((await locateRepository(wanted)).repositoryPath).toBe("..");
+    const inside = repository(NodePath.join(project, "app"), "https://github.com/acme/app.git");
+    expect(await locateRepository(wanted)).toMatchObject({ root: inside, repositoryPath: "app" });
+  });
+
+  it("names the oldest commit it read among the candidates", async () => {
+    const base = scratch();
+    const root = repository(NodePath.join(base, "short"), null);
+    const first = git(root, "rev-parse", "HEAD");
+    for (const name of ["b", "c", "d"]) {
+      write(root, `${name}.txt`, `${name}\n`);
+      git(root, "add", "-A");
+      git(root, "commit", "-q", "-m", name);
+    }
+    expect(await negotiationCandidates(root, git(root, "rev-parse", "HEAD"))).toContain(first);
   });
 
   it("finds the checkout of the origin elsewhere in the project folder", async () => {

@@ -27,15 +27,18 @@ export const BUNDLE_UPLOAD_TTL_MS = 30 * 60_000;
 /** Uploads one source thread may have open: one per repository of a set. */
 const UPLOADS_PER_THREAD = 16;
 const UPLOADS_MAX = 64;
+/** What all open uploads may add up to on disk: two bundles of the largest size. */
+const UPLOADS_MAX_BYTES = 2 * HANDOFF_MAX_PARTS_BUNDLE_BYTES;
 const UPLOAD_ID = /^[A-Za-z0-9-]{8,64}$/;
 
 interface Upload {
   readonly key: string;
-  readonly file: string;
+  /** Named by this machine, never by the sender. Empty until the file exists. */
+  file: string;
   readonly total: number;
   received: number;
   timer: ReturnType<typeof setTimeout>;
-  /** One append at a time: parts of one upload never interleave. */
+  /** One step at a time: the file's creation, then each part in order. */
   tail: Promise<unknown>;
 }
 
@@ -52,12 +55,15 @@ export function makeBundleUploads(
   options: {
     readonly ttlMs?: number;
     readonly maxBytes?: number;
+    /** What every open upload together may reserve. */
+    readonly maxTotalBytes?: number;
     /** A private folder to keep them in; without one, a temporary folder of its own. */
     readonly directory?: string;
   } = {},
 ) {
   const ttlMs = options.ttlMs ?? BUNDLE_UPLOAD_TTL_MS;
   const maxBytes = options.maxBytes ?? HANDOFF_MAX_PARTS_BUNDLE_BYTES;
+  const maxTotalBytes = Math.max(options.maxTotalBytes ?? UPLOADS_MAX_BYTES, maxBytes);
   const uploads = new Map<string, Upload>();
   let home: Promise<string> | null = null;
   const directory = () =>
@@ -69,19 +75,35 @@ export function makeBundleUploads(
       await NodeFSP.rm(options.directory, { recursive: true, force: true });
       await NodeFSP.mkdir(options.directory, { recursive: true, mode: 0o700 });
       return options.directory;
-    })());
+    })().catch((error: unknown) => {
+      // The next upload tries again.
+      home = null;
+      throw error;
+    }));
+  // Without waiting for the first upload: a stopped server's parts go at start.
+  if (options.directory !== undefined) void directory().catch(() => undefined);
   const keyOf = (sourceEnvironmentId: string, sourceThreadId: string) =>
     `${sourceEnvironmentId}\0${sourceThreadId}`;
-  const drop = async (id: string) => {
-    const upload = uploads.get(id);
-    if (upload === undefined) return;
-    uploads.delete(id);
+  /** One source thread's upload: another machine's same id is another upload. */
+  const slotOf = (key: string, id: string) => `${key}\0${id}`;
+  /** Out of the table at once, so nothing else finds it; its file goes in `remove`. */
+  const detach = (slot: string) => {
+    const upload = uploads.get(slot);
+    if (upload === undefined) return null;
+    uploads.delete(slot);
     clearTimeout(upload.timer);
-    await upload.tail.catch(() => undefined);
-    await NodeFSP.rm(upload.file, { force: true }).catch(() => undefined);
+    return upload;
   };
-  const arm = (id: string) => {
-    const timer = setTimeout(() => void drop(id), ttlMs);
+  const remove = async (upload: Upload) => {
+    await upload.tail.catch(() => undefined);
+    if (upload.file !== "") await NodeFSP.rm(upload.file, { force: true }).catch(() => undefined);
+  };
+  const drop = async (slot: string) => {
+    const upload = detach(slot);
+    if (upload !== null) await remove(upload);
+  };
+  const arm = (slot: string) => {
+    const timer = setTimeout(() => void drop(slot), ttlMs);
     timer.unref?.();
     return timer;
   };
@@ -107,29 +129,50 @@ export function makeBundleUploads(
       throw refused("A part of the bundle is empty or larger than a part may be.");
     }
     const key = keyOf(input.sourceEnvironmentId, input.sourceThreadId);
-    let upload = uploads.get(input.id);
+    const slot = slotOf(key, input.id);
+    let upload = uploads.get(slot);
     if (upload === undefined) {
       if (input.offset !== 0) {
         throw refused(
           "This machine no longer holds the earlier parts of the bundle. Hand off again.",
         );
       }
-      const mine = [...uploads].filter(([, other]) => other.key === key);
+      // Everything up to `uploads.set` runs without a wait, so two first parts
+      // that arrive together find one upload, and the limits count every one.
+      const evicted: Upload[] = [];
+      const evict = (other: string) => {
+        const gone = detach(other);
+        if (gone !== null) evicted.push(gone);
+      };
       // The oldest of this thread's uploads belongs to a send that was given up.
-      while (mine.length >= UPLOADS_PER_THREAD) await drop(mine.shift()![0]);
-      while (uploads.size >= UPLOADS_MAX) await drop(uploads.keys().next().value!);
-      upload = {
+      const mine = [...uploads].filter(([, other]) => other.key === key).map(([at]) => at);
+      while (mine.length >= UPLOADS_PER_THREAD) evict(mine.shift()!);
+      while (uploads.size >= UPLOADS_MAX) evict(uploads.keys().next().value!);
+      let reserved = 0;
+      for (const other of uploads.values()) reserved += other.total;
+      for (const [at, other] of [...uploads]) {
+        if (reserved + input.total <= maxTotalBytes) break;
+        evict(at);
+        reserved -= other.total;
+      }
+      const created: Upload = {
         key,
-        file: NodePath.join(await directory(), `${input.id}.bundle`),
+        file: "",
         total: input.total,
         received: 0,
-        timer: arm(input.id),
+        timer: arm(slot),
         tail: Promise.resolve(),
       };
-      await NodeFSP.writeFile(upload.file, new Uint8Array(), { mode: 0o600 });
-      uploads.set(input.id, upload);
+      created.tail = (async () => {
+        await Promise.all(evicted.map(remove));
+        const file = NodePath.join(await directory(), `${NodeCrypto.randomUUID()}.bundle`);
+        await NodeFSP.writeFile(file, new Uint8Array(), { mode: 0o600 });
+        created.file = file;
+      })();
+      uploads.set(slot, created);
+      upload = created;
     }
-    if (upload.key !== key || upload.total !== input.total) {
+    if (upload.total !== input.total) {
       throw refused("The part does not belong to the bundle this machine is receiving.");
     }
     const held = upload;
@@ -147,9 +190,13 @@ export function makeBundleUploads(
       return held.received;
     });
     held.tail = written.catch(() => undefined);
-    const received = await written;
+    const received = await written.catch(async (error: unknown) => {
+      // Its file was never made: nothing can be appended to it later either.
+      if (held.file === "" && uploads.get(slot) === held) await drop(slot);
+      throw error;
+    });
     clearTimeout(held.timer);
-    if (uploads.get(input.id) === held) held.timer = arm(input.id);
+    if (uploads.get(slot) === held) held.timer = arm(slot);
     return { received };
   };
 
@@ -165,15 +212,10 @@ export function makeBundleUploads(
     readonly bytes: number;
     readonly sha256: string;
   }): Promise<{ readonly file: string; readonly dispose: () => Promise<void> }> => {
-    const upload = uploads.get(input.id);
-    if (
-      upload === undefined ||
-      upload.key !== keyOf(input.sourceEnvironmentId, input.sourceThreadId)
-    ) {
+    const upload = detach(slotOf(keyOf(input.sourceEnvironmentId, input.sourceThreadId), input.id));
+    if (upload === null) {
       throw refused("This machine does not hold the bundle's parts any more. Hand off again.");
     }
-    uploads.delete(input.id);
-    clearTimeout(upload.timer);
     await upload.tail.catch(() => undefined);
     const dispose = () => NodeFSP.rm(upload.file, { force: true }).catch(() => undefined);
     try {
@@ -229,23 +271,42 @@ export const replicateBundle = <A, E extends PartFailure>(input: {
 }): Effect.Effect<A, E> =>
   Effect.gen(function* () {
     const { file, meta } = input;
+    const unreadable = (cause: unknown) =>
+      input.failed(
+        `The checkpoint bundle could not be read: ${cause instanceof Error ? cause.message : String(cause)}`,
+      );
     if (file.bytes <= (input.frameBytes ?? HANDOFF_MAX_BUNDLE_BYTES)) {
-      const bytes = yield* Effect.promise(() => NodeFSP.readFile(file.path));
+      const bytes = yield* Effect.tryPromise({
+        try: () => NodeFSP.readFile(file.path),
+        catch: unreadable,
+      });
       return yield* input.replicate(meta, new Uint8Array(bytes));
     }
     const partBytes = input.partBytes ?? HANDOFF_BUNDLE_PART_BYTES;
     const id = NodeCrypto.randomUUID();
     const hash = NodeCrypto.createHash("sha256");
     const handle = yield* Effect.acquireRelease(
-      Effect.promise(() => NodeFSP.open(file.path, "r")),
+      Effect.tryPromise({ try: () => NodeFSP.open(file.path, "r"), catch: unreadable }),
       (opened) => Effect.promise(() => opened.close().catch(() => undefined)),
     );
     let offset = 0;
     while (offset < file.bytes) {
       const buffer = new Uint8Array(Math.min(partBytes, file.bytes - offset));
       const at = offset;
-      const read = yield* Effect.promise(() => handle.read(buffer, 0, buffer.byteLength, at));
-      if (read.bytesRead !== buffer.byteLength) {
+      const filled = yield* Effect.tryPromise({
+        try: async () => {
+          let got = 0;
+          // One read may return less than it was asked for.
+          while (got < buffer.byteLength) {
+            const read = await handle.read(buffer, got, buffer.byteLength - got, at + got);
+            if (read.bytesRead === 0) break;
+            got += read.bytesRead;
+          }
+          return got;
+        },
+        catch: unreadable,
+      });
+      if (filled !== buffer.byteLength) {
         return yield* Effect.fail(input.failed("The checkpoint bundle changed while it was sent."));
       }
       hash.update(buffer);
