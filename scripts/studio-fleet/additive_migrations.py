@@ -163,6 +163,16 @@ DECLARED = {
          "set_up_at TEXT NOT NULL ) STRICT"),
         ('index', 'sqlite_autoindex_project_memory_dream_1', 'project_memory_dream', None),
     )),
+    # 080_ReportBlockerVerdict.ts
+    80: ('ReportBlockerVerdict', (
+        ('table', 'orchestration_v2_projection_blocker_verdicts', 'orchestration_v2_projection_blocker_verdicts',
+         "CREATE TABLE orchestration_v2_projection_blocker_verdicts ( message_id TEXT PRIMARY KEY, "
+         "thread_id TEXT NOT NULL, created_at TEXT NOT NULL, verdict TEXT NOT NULL )"),
+        ('index', 'sqlite_autoindex_orchestration_v2_projection_blocker_verdicts_1', 'orchestration_v2_projection_blocker_verdicts', None),
+        ('index', 'orchestration_v2_projection_blocker_verdicts_thread_idx', 'orchestration_v2_projection_blocker_verdicts',
+         "CREATE INDEX orchestration_v2_projection_blocker_verdicts_thread_idx ON "
+         "orchestration_v2_projection_blocker_verdicts (thread_id, created_at DESC, message_id DESC)"),
+    )),
 }
 
 # Server migrations the page proof refuses (a rebuild, alter, drop or rename): an update that runs

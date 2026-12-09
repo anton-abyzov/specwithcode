@@ -1219,7 +1219,6 @@ type ShellThreadRow = {
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
   readonly latest_assistant_message_at: string | null;
-  readonly latest_assistant_created_at: string | null;
   readonly latest_assistant_text: string | null;
   readonly blocker_verdict_message_at: string | null;
   readonly blocker_verdict_text: string | null;
@@ -1248,7 +1247,6 @@ type SettlementThreadRow = Pick<
   | "latest_user_message_at"
   | "latest_user_authored_message_at"
   | "latest_assistant_message_at"
-  | "latest_assistant_created_at"
   | "latest_assistant_text"
   | "blocker_verdict_message_at"
   | "blocker_verdict_text"
@@ -1917,7 +1915,6 @@ export function threadShellFromProjection(
           : {
               text: latestAssistantMessage.text,
               reportedAt: DateTime.formatIso(latestAssistantMessage.updatedAt),
-              createdAt: DateTime.formatIso(latestAssistantMessage.createdAt),
             },
       verdictReport:
         blockerVerdictMessage === null
@@ -2131,7 +2128,7 @@ const blockerVerdictKinds = new WeakMap<AssistantReport, "open" | "none" | null>
 /**
  * The newest finished assistant message since the carry began whose text has
  * a Blockers part, from messages sorted newest first: the in-memory twin of
- * the `blocker_verdict` column the list queries read.
+ * the blocker verdicts table the list queries read.
  */
 function newestBlockerVerdictMessage(
   newestFirst: ReadonlyArray<AssistantReport>,
@@ -2161,7 +2158,6 @@ function shellRowReportedBlocker(
     ShellThreadRow,
     | "latest_assistant_text"
     | "latest_assistant_message_at"
-    | "latest_assistant_created_at"
     | "blocker_verdict_text"
     | "blocker_verdict_message_at"
     | "latest_user_message_at"
@@ -2172,15 +2168,9 @@ function shellRowReportedBlocker(
 ): string | null {
   return reportedBlockerState({
     latest:
-      row.latest_assistant_text === null ||
-      row.latest_assistant_message_at === null ||
-      row.latest_assistant_created_at === null
+      row.latest_assistant_text === null || row.latest_assistant_message_at === null
         ? null
-        : {
-            text: row.latest_assistant_text,
-            reportedAt: row.latest_assistant_message_at,
-            createdAt: row.latest_assistant_created_at,
-          },
+        : { text: row.latest_assistant_text, reportedAt: row.latest_assistant_message_at },
     verdictReport:
       row.blocker_verdict_text === null || row.blocker_verdict_message_at === null
         ? null
@@ -2993,8 +2983,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 streaming,
                 created_at,
                 updated_at,
-                payload_json,
-                blocker_verdict
+                payload_json
               )
               VALUES (
                 ${event.payload.id},
@@ -3005,8 +2994,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 ${booleanInt(event.payload.streaming)},
                 ${stringField(payload, "createdAt")},
                 ${stringField(payload, "updatedAt")},
-                ${payloadJson},
-                ${storedBlockerVerdict(event.payload)}
+                ${payloadJson}
               )
               ON CONFLICT(message_id)
               DO UPDATE SET
@@ -3017,9 +3005,37 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 streaming = excluded.streaming,
                 created_at = excluded.created_at,
                 updated_at = excluded.updated_at,
-                payload_json = excluded.payload_json,
-                blocker_verdict = excluded.blocker_verdict
+                payload_json = excluded.payload_json
             `;
+            // The Blockers verdict of a finished report, where the list
+            // queries can read it. A streaming message has none yet, and its
+            // row here (if any) is ignored until it finishes.
+            if (event.payload.role === "assistant" && !event.payload.streaming) {
+              const verdict = storedBlockerVerdict(event.payload);
+              if (verdict === null) {
+                yield* sql`
+                  DELETE FROM orchestration_v2_projection_blocker_verdicts
+                  WHERE message_id = ${event.payload.id}
+                `;
+              } else {
+                yield* sql`
+                  INSERT INTO orchestration_v2_projection_blocker_verdicts (
+                    message_id, thread_id, created_at, verdict
+                  )
+                  VALUES (
+                    ${event.payload.id},
+                    ${event.payload.threadId},
+                    ${stringField(payload, "createdAt")},
+                    ${verdict}
+                  )
+                  ON CONFLICT(message_id)
+                  DO UPDATE SET
+                    thread_id = excluded.thread_id,
+                    created_at = excluded.created_at,
+                    verdict = excluded.verdict
+                `;
+              }
+            }
             break;
           }
           case "plan.updated": {
@@ -6381,33 +6397,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 LIMIT 1
               ) AS latest_assistant_message_at,
               (
-                SELECT message.created_at
-                FROM orchestration_v2_projection_messages message
-                WHERE message.thread_id = t.thread_id
-                  AND message.role = 'assistant' AND message.streaming = 0
-                ORDER BY message.created_at DESC, message.message_id DESC
-                LIMIT 1
-              ) AS latest_assistant_created_at,
-              (
                 -- The newest report since the carry began that has a Blockers
                 -- part: an open decision outlives later reports without one.
                 SELECT message.updated_at
-                FROM orchestration_v2_projection_messages message
-                WHERE message.thread_id = t.thread_id
-                  AND message.role = 'assistant' AND message.streaming = 0
-                  AND message.blocker_verdict IS NOT NULL
-                  AND message.created_at >= ${sql.literal(`'${REPORT_BLOCKER_CARRY_SINCE}'`)}
-                ORDER BY message.created_at DESC, message.message_id DESC
+                FROM orchestration_v2_projection_blocker_verdicts verdict                JOIN orchestration_v2_projection_messages message                  ON message.message_id = verdict.message_id                WHERE verdict.thread_id = t.thread_id                  AND message.role = 'assistant' AND message.streaming = 0                  AND verdict.created_at >= ${sql.literal(`'${REPORT_BLOCKER_CARRY_SINCE}'`)}                ORDER BY verdict.created_at DESC, verdict.message_id DESC
                 LIMIT 1
               ) AS blocker_verdict_message_at,
               (
                 SELECT json_extract(message.payload_json, '$.text')
-                FROM orchestration_v2_projection_messages message
-                WHERE message.thread_id = t.thread_id
-                  AND message.role = 'assistant' AND message.streaming = 0
-                  AND message.blocker_verdict IS NOT NULL
-                  AND message.created_at >= ${sql.literal(`'${REPORT_BLOCKER_CARRY_SINCE}'`)}
-                ORDER BY message.created_at DESC, message.message_id DESC
+                FROM orchestration_v2_projection_blocker_verdicts verdict                JOIN orchestration_v2_projection_messages message                  ON message.message_id = verdict.message_id                WHERE verdict.thread_id = t.thread_id                  AND message.role = 'assistant' AND message.streaming = 0                  AND verdict.created_at >= ${sql.literal(`'${REPORT_BLOCKER_CARRY_SINCE}'`)}                ORDER BY verdict.created_at DESC, verdict.message_id DESC
                 LIMIT 1
               ) AS blocker_verdict_text,
               (
@@ -6695,33 +6693,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 LIMIT 1
               ) AS latest_assistant_message_at,
               (
-                SELECT message.created_at
-                FROM orchestration_v2_projection_messages message
-                WHERE message.thread_id = t.thread_id
-                  AND message.role = 'assistant' AND message.streaming = 0
-                ORDER BY message.created_at DESC, message.message_id DESC
-                LIMIT 1
-              ) AS latest_assistant_created_at,
-              (
                 -- The newest report since the carry began that has a Blockers
                 -- part: an open decision outlives later reports without one.
                 SELECT message.updated_at
-                FROM orchestration_v2_projection_messages message
-                WHERE message.thread_id = t.thread_id
-                  AND message.role = 'assistant' AND message.streaming = 0
-                  AND message.blocker_verdict IS NOT NULL
-                  AND message.created_at >= ${sql.literal(`'${REPORT_BLOCKER_CARRY_SINCE}'`)}
-                ORDER BY message.created_at DESC, message.message_id DESC
+                FROM orchestration_v2_projection_blocker_verdicts verdict                JOIN orchestration_v2_projection_messages message                  ON message.message_id = verdict.message_id                WHERE verdict.thread_id = t.thread_id                  AND message.role = 'assistant' AND message.streaming = 0                  AND verdict.created_at >= ${sql.literal(`'${REPORT_BLOCKER_CARRY_SINCE}'`)}                ORDER BY verdict.created_at DESC, verdict.message_id DESC
                 LIMIT 1
               ) AS blocker_verdict_message_at,
               (
                 SELECT json_extract(message.payload_json, '$.text')
-                FROM orchestration_v2_projection_messages message
-                WHERE message.thread_id = t.thread_id
-                  AND message.role = 'assistant' AND message.streaming = 0
-                  AND message.blocker_verdict IS NOT NULL
-                  AND message.created_at >= ${sql.literal(`'${REPORT_BLOCKER_CARRY_SINCE}'`)}
-                ORDER BY message.created_at DESC, message.message_id DESC
+                FROM orchestration_v2_projection_blocker_verdicts verdict                JOIN orchestration_v2_projection_messages message                  ON message.message_id = verdict.message_id                WHERE verdict.thread_id = t.thread_id                  AND message.role = 'assistant' AND message.streaming = 0                  AND verdict.created_at >= ${sql.literal(`'${REPORT_BLOCKER_CARRY_SINCE}'`)}                ORDER BY verdict.created_at DESC, verdict.message_id DESC
                 LIMIT 1
               ) AS blocker_verdict_text,
               (

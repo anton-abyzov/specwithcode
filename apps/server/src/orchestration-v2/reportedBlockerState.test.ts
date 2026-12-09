@@ -15,7 +15,6 @@ const at = (minute: number) => `2026-12-10T17:${String(minute).padStart(2, "0")}
 const report = (text: string, minute: number) => ({
   text,
   reportedAt: at(minute),
-  createdAt: at(minute),
 });
 
 describe("reportedBlockerState", () => {
@@ -128,12 +127,8 @@ describe("reportedBlockerState", () => {
   });
 
   it("reads a report from before the carry under the rule it was written under", () => {
-    const old = {
-      text: decisions,
-      reportedAt: "2026-11-02T10:00:00.000Z",
-      createdAt: "2026-11-02T10:00:00.000Z",
-    };
-    expect(old.createdAt < REPORT_BLOCKER_CARRY_SINCE).toBe(true);
+    const old = { text: decisions, reportedAt: "2026-11-02T10:00:00.000Z" };
+    expect(old.reportedAt < REPORT_BLOCKER_CARRY_SINCE).toBe(true);
     const input = { latest: old, verdictReport: null, dismissedAt: null, carries: true };
     expect(
       reportedBlockerState({ ...input, latestUserMessageAt: "2026-11-02T09:00:00.000Z" }),
@@ -152,6 +147,20 @@ describe("reportedBlockerState", () => {
         dismissedAt: "2026-12-11T00:00:00.000Z",
       }),
     ).toBeNull();
+  });
+
+  it("reads a report this build stored no verdict for the same way", () => {
+    // Written after the carry began, on a machine that had not updated yet.
+    const input = {
+      latest: report(decisions, 21),
+      verdictReport: null,
+      dismissedAt: null,
+      carries: true,
+    };
+    expect(reportedBlockerState({ ...input, latestUserMessageAt: at(20) })).toContain(
+      "two decisions",
+    );
+    expect(reportedBlockerState({ ...input, latestUserMessageAt: at(22) })).toBeNull();
   });
 
   it("reports nothing for a thread whose reports since the carry have no Blockers part", () => {

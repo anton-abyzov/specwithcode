@@ -433,7 +433,6 @@ it.effect(
         JSON.stringify(
           rows.map(
             ({
-              latest_assistant_created_at: _created,
               blocker_verdict_message_at: _verdictAt,
               blocker_verdict_text: _verdictText,
               ...row

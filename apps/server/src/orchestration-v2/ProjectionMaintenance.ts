@@ -220,6 +220,7 @@ export const layer: Layer.Layer<
           yield* clear("orchestration_v2_projection_checkpoint_scopes", "thread_id");
           yield* clear("orchestration_v2_projection_turn_items", "thread_id");
           yield* clear("orchestration_v2_projection_plans", "thread_id");
+          yield* clear("orchestration_v2_projection_blocker_verdicts", "thread_id");
           yield* clear("orchestration_v2_projection_messages", "thread_id");
           yield* clear("orchestration_v2_projection_runtime_requests", "thread_id");
           yield* clear("orchestration_v2_projection_provider_turns", "thread_id");

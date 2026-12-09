@@ -13,7 +13,6 @@ interface ReportedBlockerInput {
   readonly latest: {
     readonly text: string;
     readonly reportedAt: string;
-    readonly createdAt: string;
   } | null;
   /**
    * The newest finished assistant message created since
@@ -61,8 +60,11 @@ export function reportedBlockerState(input: ReportedBlockerInput): string | null
       return verdict.text;
     }
   }
+  // No stored verdict: a report from before the carry began, or one written
+  // before this build stored verdicts. Either follows the rule it was written
+  // under, read from the newest message alone.
   const latest = input.latest;
-  if (latest === null || latest.createdAt >= REPORT_BLOCKER_CARRY_SINCE) return null;
+  if (latest === null) return null;
   if (atOrAfter(input.latestUserMessageAt, latest.reportedAt)) return null;
   if (atOrAfter(input.dismissedAt, latest.reportedAt)) return null;
   const verdict = reportBlockerVerdict(latest.text);
