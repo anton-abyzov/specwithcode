@@ -76,6 +76,8 @@ interface Candidate {
   readonly releaseNotes: string | null;
   readonly zip: UpdateManifestFile;
   readonly zipAsset: GitHubReleaseAsset;
+  /** The repository that listed the release; its asset ids mean nothing in another one. */
+  readonly feedBase: FeedBase;
 }
 
 /**
@@ -103,9 +105,11 @@ interface Pending {
   readonly releaseNotes: string | null;
 }
 
-function readFeed(options: ElectronUpdaterFeedUrl): Omit<GitHubFeed, "token"> & {
+type FeedBase = Omit<GitHubFeed, "token"> & {
   readonly token: string | null | undefined;
-} {
+};
+
+function readFeed(options: ElectronUpdaterFeedUrl): FeedBase {
   const record = options as unknown as Record<string, unknown>;
   if (
     record.provider !== "github" ||
@@ -194,10 +198,10 @@ export function makeMacSwapUpdater(
     .then((kept) => (kept ? undefined : removeTree(workDir())))
     .catch(() => undefined);
 
-  const currentFeed = async (): Promise<GitHubFeed> => {
-    if (feedBase === null) throw new Error("No update feed is configured.");
-    const token = feedBase.token ?? (await resolveToken());
-    return { ...feedBase, token: token ?? null };
+  const feedFor = async (base: FeedBase | null): Promise<GitHubFeed> => {
+    if (base === null) throw new Error("No update feed is configured.");
+    const token = base.token ?? (await resolveToken());
+    return { ...base, token: token ?? null };
   };
 
   const startSwap = (relaunch: boolean) => {
@@ -230,7 +234,8 @@ export function makeMacSwapUpdater(
 
   const check = async () => {
     events.emit("checking-for-update");
-    const feed = await currentFeed();
+    const checkedFeedBase = feedBase;
+    const feed = await feedFor(checkedFeedBase);
     const releases = await fetchReleases(feed, fetchImpl);
     const selected = selectNewestRelease({
       releases,
@@ -266,6 +271,7 @@ export function makeMacSwapUpdater(
       releaseNotes: selected.release.body,
       zip,
       zipAsset,
+      feedBase: checkedFeedBase as FeedBase,
     };
     events.emit("update-available", {
       version: selected.version,
@@ -287,7 +293,7 @@ export function makeMacSwapUpdater(
     // The staged folder is about to be replaced, so an earlier download no
     // longer exists to install, even if this one fails.
     pending = null;
-    const feed = await currentFeed();
+    const feed = await feedFor(target.feedBase);
     const dir = workDir();
     await FS.promises.mkdir(dir, { recursive: true, mode: 0o700 });
     const partPath = Path.join(dir, `${target.zip.url}.part`);
