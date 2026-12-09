@@ -60,17 +60,33 @@ export function artifactLinkPath(
 ): { readonly path: string } | { readonly problem: ArtifactLinkProblem } {
   if (written.length === 0) return { problem: "missing_path" };
   if (written.length > MAX_PATH_LENGTH || hasControl(written)) return { problem: "invalid" };
+  // Spaces around a path are trimmed by what reads it later, so `" /etc"` would become a full
+  // path there. A path that needs them is not one a link carries.
+  if (written !== written.trim()) return { problem: "invalid" };
   // A drive letter, a UNC share, a root or the home shorthand: all full paths.
-  if (/^([A-Za-z]:|[\\/]|~)/.test(written)) return { problem: "absolute_path" };
+  const full = (value: string) => /^([A-Za-z]:|[\\/]|~)/.test(value);
+  if (full(written)) return { problem: "absolute_path" };
   const segments = written.split(/[\\/]/);
-  if (segments.some((segment) => segment === "..")) return { problem: "path_leaves_project" };
+  if (segments.some((segment) => segment.trim() === ".."))
+    return { problem: "path_leaves_project" };
+  // A segment with spaces around it, or ending in a dot, is another name once a disk trims it.
+  if (segments.some((segment) => segment !== segment.trim() || /[^.]\.+$/.test(segment)))
+    return { problem: "invalid" };
   const kept = segments.filter((segment) => segment !== "" && segment !== ".");
-  return kept.length === 0 ? { problem: "missing_path" } : { path: kept.join("/") };
+  if (kept.length === 0) return { problem: "missing_path" };
+  const path = kept.join("/");
+  // Checked again on what is left: `./C:/x` and `./~/x` are full paths once the dot is gone.
+  return full(path) ? { problem: "absolute_path" } : { path };
 }
 
 const idOf = (value: string | null): string | null | "invalid" => {
   if (value === null || value === "") return null;
-  return value.length > MAX_ID_LENGTH || hasControl(value) ? "invalid" : value;
+  return value.length > MAX_ID_LENGTH ||
+    hasControl(value) ||
+    value !== value.trim() ||
+    /\s/.test(value)
+    ? "invalid"
+    : value;
 };
 
 export function parseArtifactLink(href: string): ParsedArtifactLink {
@@ -113,6 +129,8 @@ export function parseArtifactLink(href: string): ParsedArtifactLink {
 export function formatArtifactLink(link: ArtifactLink): string | null {
   const path = artifactLinkPath(link.relativePath);
   if ("problem" in path) return null;
+  for (const id of [link.projectId, link.threadId, link.environmentId])
+    if (id !== undefined && (id === "" || idOf(id) !== id)) return null;
   const query = new URLSearchParams({ project: link.projectId, path: path.path });
   if (link.threadId !== undefined) query.set("thread", link.threadId);
   if (link.environmentId !== undefined) query.set("machine", link.environmentId);

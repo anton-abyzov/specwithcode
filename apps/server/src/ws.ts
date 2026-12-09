@@ -1,7 +1,8 @@
 import { teamRulesReachRefusal } from "@specweave-studio/shared/teamRules";
 import { runtimeRootOf } from "./project/ProjectRuntimeRoot.ts";
-import { checkOfficeWrite } from "./project/OfficeWriteBoundary.ts";
 import * as ProjectPathRpc from "./project/ProjectPathRpc.ts";
+import * as OfficeWriteRoots from "./workspace/OfficeWriteRoots.ts";
+import { officeWriteRefusalOf } from "./workspace/OfficeWriteRoots.ts";
 import { currentTeamRules } from "./teamRules/TeamRules.ts";
 import * as ProjectRuntimeAccess from "./project/ProjectRuntimeAccess.ts";
 import * as TemporaryProjects from "./project/TemporaryProjects.ts";
@@ -1509,9 +1510,6 @@ const layerWsRpc = (
       const adversarialReview = yield* AdversarialReviewService.AdversarialReviewService;
       const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
-      // Which project owns a path on this machine (1728): opening a file from the desktop,
-      // and the rule that sheets, whiteboards and forms are saved inside a project folder.
-      const projectPathResolver = yield* ProjectPathRpc.makeServerProjectPathResolver;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
@@ -3096,35 +3094,25 @@ const layerWsRpc = (
             ),
           ),
         [WS_METHODS.projectsWriteFile]: (input) =>
-          Effect.promise(() =>
-            // A failed lookup refuses the save: the rule is never skipped.
-            checkOfficeWrite(input, projectPathResolver.isProjectFolder).catch(
-              () => "The app could not check which project this folder belongs to. Try again.",
-            ),
-          ).pipe(
-            Effect.flatMap((refusal) =>
-              refusal !== null
-                ? Effect.fail(
-                    new ProjectWriteFileError({
-                      cwd: input.cwd,
-                      relativePath: input.relativePath,
-                      failure: "workspace_path_outside_root",
-                      // The constructor keeps a message it is given (as a decoded error has).
-                      ...({ message: refusal } as object),
-                    }),
-                  )
-                : workspaceFileSystem.writeFile(input).pipe(
-                    Effect.mapError(
-                      (cause) =>
-                        new ProjectWriteFileError({
-                          cwd: input.cwd,
-                          relativePath: input.relativePath,
-                          ...projectFileFailureContext(cause),
-                          cause,
-                        }),
-                    ),
-                  ),
-            ),
+          workspaceFileSystem.writeFile(input).pipe(
+            Effect.mapError((cause) => {
+              // A sheet, whiteboard or form outside every project: the writer's own words.
+              const refusal = officeWriteRefusalOf(cause);
+              return refusal === null
+                ? new ProjectWriteFileError({
+                    cwd: input.cwd,
+                    relativePath: input.relativePath,
+                    ...projectFileFailureContext(cause),
+                    cause,
+                  })
+                : new ProjectWriteFileError({
+                    cwd: input.cwd,
+                    relativePath: input.relativePath,
+                    failure: "workspace_path_outside_root",
+                    // The constructor keeps a message it is given (as a decoded error has).
+                    ...({ message: refusal } as object),
+                  });
+            }),
           ),
         [WS_METHODS.projectsMutate]: (mutation) =>
           startup.enqueueCommand(mutateProject(mutation)).pipe(
@@ -3785,6 +3773,10 @@ const inferredWebSocketLayer = Layer.unwrap(
     const answerProvenanceOf = yield* CardAnswerIntake.makeAnswerProvenanceResolver;
     // The real device list, in context here as for card answers: voice-only calls check it (1690).
     const deviceTrust = yield* ConnectDeviceTrust.ConnectDeviceTrust;
+    // One list of project folders for the server (1728): the file writer asks it before a
+    // sheet, whiteboard or form is saved, and `projects.resolvePath` answers from it.
+    const projectPathResolver = yield* ProjectPathRpc.makeServerProjectPathResolver;
+    (yield* OfficeWriteRoots.OfficeWriteRoots).register(projectPathResolver.isProjectFolder);
     return HttpRouter.add(
       "GET",
       "/ws",
@@ -3835,7 +3827,7 @@ const inferredWebSocketLayer = Layer.unwrap(
               Layer.merge(
                 Layer.mergeAll(
                   PersonalLinkService.layerRpcHandlers,
-                  ProjectPathRpc.layerRpcHandlers,
+                  ProjectPathRpc.layerRpcHandlers(projectPathResolver),
                   PersonalShare.layerRpcHandlers,
                   ProjectWorkspaceRpc.layerPlanningRpcHandlers,
                   designLayers.layerRpcHandlers(session),

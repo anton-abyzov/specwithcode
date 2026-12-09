@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { formatArtifactLink, parseArtifactLink } from "./artifactLink.ts";
+import { ARTIFACT_LINK_PREFIX, formatArtifactLink, parseArtifactLink } from "./artifactLink.ts";
 
 describe("artifact links", () => {
   it("round-trips a project file, with and without a thread and a machine", () => {
@@ -77,5 +77,28 @@ describe("artifact links", () => {
   it("does not make a link for a path that is not project-relative", () => {
     expect(formatArtifactLink({ projectId: "p", relativePath: "/abs/a.excalidraw" })).toBeNull();
     expect(formatArtifactLink({ projectId: "p", relativePath: "../a.excalidraw" })).toBeNull();
+  });
+
+  it("refuses paths a file system would read another way", () => {
+    for (const path of [
+      "./C:/Users/me/a.excalidraw",
+      "./~/a.excalidraw",
+      " boards/a.excalidraw",
+      "boards/a.excalidraw ",
+      "boards /a.excalidraw",
+      "boards/a.excalidraw.",
+      "boards/.. /a.excalidraw",
+    ]) {
+      expect(formatArtifactLink({ projectId: "p1", relativePath: path }), path).toBeNull();
+      expect(
+        parseArtifactLink(`${ARTIFACT_LINK_PREFIX}?project=p1&path=${encodeURIComponent(path)}`).ok,
+        path,
+      ).toBe(false);
+    }
+    expect(formatArtifactLink({ projectId: "", relativePath: "a.excalidraw" })).toBeNull();
+    expect(formatArtifactLink({ projectId: "p 1", relativePath: "a.excalidraw" })).toBeNull();
+    expect(parseArtifactLink(`${ARTIFACT_LINK_PREFIX}?project=p%201&path=a.excalidraw`).ok).toBe(
+      false,
+    );
   });
 });

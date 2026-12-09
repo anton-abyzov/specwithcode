@@ -21,7 +21,13 @@ import {
 import { isFormPath } from "@specweave-studio/shared/officeForm";
 import { WHITEBOARD_LIMITS, isWhiteboardPath } from "@specweave-studio/shared/officeWhiteboard";
 import { writeSheetFileCompareAndSet } from "../project/OfficeArtifacts.ts";
+import {
+  isOfficeArtifactPath,
+  OfficeWriteRefusedError,
+  OfficeWriteRoots,
+} from "./OfficeWriteRoots.ts";
 import * as NodePath from "node:path";
+import * as Option from "effect/Option";
 
 import type {
   ProjectReadFileInput,
@@ -401,6 +407,8 @@ export const make = Effect.gen(function* () {
   const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
   const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
   const sensitivePaths = yield* WorkspaceSensitivePaths.sensitivePathGuard;
+  // Absent in a tool or a test that writes with no project list: no rule to apply there.
+  const officeWriteRoots = yield* Effect.serviceOption(OfficeWriteRoots);
 
   /**
    * Refuses a credential file as an access failure, the same answer a missing or
@@ -800,14 +808,7 @@ export const make = Effect.gen(function* () {
 
     // Sheets, whiteboards and forms are saved by the locked compare-and-set writer, so an
     // editor's autosave never overwrites a change made on disk since it read the file.
-    if (
-      target.relativePath.toLowerCase().endsWith(SHEET_ARTIFACT_SUFFIX) ||
-      destination.toLowerCase().endsWith(SHEET_ARTIFACT_SUFFIX) ||
-      isWhiteboardPath(target.relativePath) ||
-      isWhiteboardPath(destination) ||
-      isFormPath(target.relativePath) ||
-      isFormPath(destination)
-    ) {
+    if (isOfficeArtifactPath(target.relativePath) || isOfficeArtifactPath(destination)) {
       yield* Effect.tryPromise({
         try: async () => {
           const pinned =
@@ -827,6 +828,14 @@ export const make = Effect.gen(function* () {
             NodePath.isAbsolute(inside)
           ) {
             throw new Error(`${target.relativePath} leads outside the project.`);
+          }
+          // And that folder is a project's (1728). Asked of the real folder, so a link to
+          // it, or another spelling of it, gets the same answer.
+          if (
+            Option.isSome(officeWriteRoots) &&
+            !(await officeWriteRoots.value.isProjectFolder(realRoot))
+          ) {
+            throw new OfficeWriteRefusedError(input.cwd);
           }
           // A new whiteboard or form may be the first file in its folder.
           if (existing.kind === "missing") {

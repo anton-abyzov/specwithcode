@@ -31,6 +31,8 @@ export interface ProjectRoot {
   /** Latest activity of any thread of the project, ISO; null when it has no threads. */
   readonly lastActivity: string | null;
   readonly updatedAt: string;
+  /** The project is archived: it yields a shared folder to an active one. */
+  readonly archived?: boolean;
 }
 
 export interface ProjectPathMatch {
@@ -47,6 +49,8 @@ export interface ResolvableProject {
   readonly workspaceRoot: string | null;
   readonly updatedAt: string;
   readonly deletedAt: string | null;
+  /** Hidden from the sidebar by its owner; an active project comes first on a shared folder. */
+  readonly archived?: boolean;
   readonly additionalFolders: ReadonlyArray<string>;
 }
 
@@ -55,12 +59,17 @@ export interface ResolvableThread {
   readonly projectId: string;
   readonly worktreePath: string | null;
   readonly updatedAt: string;
+  /** An archived thread keeps its worktree but no longer counts as activity. */
+  readonly archived?: boolean;
 }
 
 /** macOS and Windows disks ignore letter case, and macOS stores names in one Unicode form. */
 const fold = (value: string, platform: NodeJS.Platform): string => {
-  const normal = value.normalize("NFC");
-  return platform === "darwin" || platform === "win32" ? normal.toLowerCase() : normal;
+  // The same fold as the sensitive-path rule (WorkspaceSensitivePaths): these disks ignore
+  // case and normalization the full Unicode way.
+  return platform === "darwin" || platform === "win32"
+    ? value.normalize("NFKC").toUpperCase().toLowerCase()
+    : value.normalize("NFC");
 };
 
 const separatorOf = (platform: NodeJS.Platform) => (platform === "win32" ? "\\" : "/");
@@ -105,6 +114,7 @@ export function matchProjectPath(
   holding.sort(
     (left, right) =>
       right.root.realPath.length - left.root.realPath.length ||
+      Number(left.root.archived === true) - Number(right.root.archived === true) ||
       (right.root.lastActivity ?? "").localeCompare(left.root.lastActivity ?? "") ||
       right.root.updatedAt.localeCompare(left.root.updatedAt) ||
       KIND_ORDER[left.root.kind] - KIND_ORDER[right.root.kind] ||
@@ -128,8 +138,17 @@ export function matchProjectPath(
 
 type Realpath = (target: string) => Promise<string>;
 
+// The promise API resolves natively, so the name comes back as the disk stores it and two
+// spellings of one folder agree.
+const nativeRealpath: Realpath = (target) => NodeFSP.realpath(target);
+
 const realOrNull = (realpath: Realpath, target: string): Promise<string | null> =>
   realpath(target).catch(() => null);
+
+const errorCode = (error: unknown): string | undefined =>
+  typeof error === "object" && error !== null && "code" in error
+    ? String((error as { readonly code: unknown }).code)
+    : undefined;
 
 /**
  * Every folder of every live project, resolved. A folder that does not exist (a managed
@@ -141,18 +160,19 @@ export async function collectProjectRoots(input: {
   readonly threads: ReadonlyArray<ResolvableThread>;
   readonly realpath?: Realpath;
 }): Promise<ReadonlyArray<ProjectRoot>> {
-  const realpath = input.realpath ?? ((target: string) => NodeFSP.realpath(target));
+  const realpath = input.realpath ?? nativeRealpath;
   const live = input.projects.filter((project) => project.deletedAt === null);
   const liveIds = new Set(live.map((project) => project.id));
   const lastActivity = new Map<string, string>();
   for (const thread of input.threads) {
+    if (thread.archived === true) continue;
     const known = lastActivity.get(thread.projectId);
     if (known === undefined || thread.updatedAt > known)
       lastActivity.set(thread.projectId, thread.updatedAt);
   }
   const roots: ProjectRoot[] = [];
   const add = async (
-    project: { readonly id: string; readonly updatedAt: string },
+    project: { readonly id: string; readonly updatedAt: string; readonly archived?: boolean },
     kind: ProjectRootKind,
     folder: string,
     threadId?: string,
@@ -169,6 +189,7 @@ export async function collectProjectRoots(input: {
       ...(threadId === undefined ? {} : { threadId }),
       lastActivity: lastActivity.get(project.id) ?? null,
       updatedAt: project.updatedAt,
+      archived: project.archived === true,
     });
   };
   for (const project of live) {
@@ -180,7 +201,13 @@ export async function collectProjectRoots(input: {
   }
   const byId = new Map(live.map((project) => [project.id, project]));
   for (const thread of input.threads) {
-    if (thread.worktreePath === null || !liveIds.has(thread.projectId)) continue;
+    if (
+      thread.worktreePath === null ||
+      thread.worktreePath.trim() === "" ||
+      !NodePath.isAbsolute(thread.worktreePath) ||
+      !liveIds.has(thread.projectId)
+    )
+      continue;
     await add(byId.get(thread.projectId)!, "worktree", thread.worktreePath, thread.threadId);
   }
   return roots;
@@ -196,10 +223,16 @@ export interface ProjectPathResolver {
   readonly resolve: (absolutePath: string) => Promise<ProjectPathResolution>;
   /** Whether `folder` is, or is inside, a folder of a live project. */
   readonly isProjectFolder: (folder: string) => Promise<boolean>;
+  /** Forgets the folder list, after a project is deleted or its folders change. */
+  readonly invalidate: () => void;
 }
 
 /** How long the folder list is reused. An autosave asks on every save. */
-const ROOTS_TTL_MS = 3000;
+const ROOTS_TTL_MS = 1000;
+/** Symbolic links followed by hand for a path whose end does not exist yet. */
+const MAX_LINK_HOPS = 16;
+
+type LinkStat = (target: string) => Promise<{ isSymbolicLink(): boolean }>;
 
 export function makeProjectPathResolver(deps: {
   readonly baseDir: string;
@@ -207,16 +240,21 @@ export function makeProjectPathResolver(deps: {
   readonly loadThreads: () => Promise<ReadonlyArray<ResolvableThread>>;
   /** The lexical protected-path rule; asked before any file system call. */
   readonly isDenied: (candidatePath: string) => boolean;
+  /** The protected-path rule by file identity (a hard link, another mount of a protected folder). */
+  readonly isProtected?: (realPath: string) => Promise<boolean>;
   readonly realpath?: Realpath;
+  readonly lstat?: LinkStat;
+  readonly readlink?: (target: string) => Promise<string>;
   readonly now?: () => number;
   readonly platform?: NodeJS.Platform;
 }): ProjectPathResolver {
-  const realpath = deps.realpath ?? ((target: string) => NodeFSP.realpath(target));
+  const realpath = deps.realpath ?? nativeRealpath;
+  const lstat = deps.lstat ?? ((target: string) => NodeFSP.lstat(target));
+  const readlink = deps.readlink ?? ((target: string) => NodeFSP.readlink(target));
   const now = deps.now ?? Date.now;
   let cached: { readonly at: number; readonly roots: Promise<ReadonlyArray<ProjectRoot>> } | null =
     null;
-  const roots = () => {
-    if (cached !== null && now() - cached.at < ROOTS_TTL_MS) return cached.roots;
+  const load = () => {
     const loading = Promise.all([deps.loadProjects(), deps.loadThreads()]).then(
       ([projects, threads]) =>
         collectProjectRoots({ baseDir: deps.baseDir, projects, threads, realpath }),
@@ -228,32 +266,75 @@ export function makeProjectPathResolver(deps: {
     });
     return loading;
   };
-  /** The path with symlinks resolved; a missing tail is kept under its resolved folder. */
-  const realTarget = async (absolutePath: string): Promise<string> => {
-    const tail: string[] = [];
+  /** The folder list, and whether it was read for this call. */
+  const roots = (): {
+    readonly list: Promise<ReadonlyArray<ProjectRoot>>;
+    readonly fresh: boolean;
+  } =>
+    cached !== null && now() - cached.at < ROOTS_TTL_MS
+      ? { list: cached.roots, fresh: false }
+      : { list: load(), fresh: true };
+  /**
+   * The path with symlinks resolved; a missing tail is kept under its resolved folder.
+   * "refused" for anything that cannot be followed to an end: a link to a protected place,
+   * a loop, a folder that may not be read. A dangling link is followed to where it points.
+   */
+  const realTarget = async (absolutePath: string): Promise<string | "refused"> => {
     let current = absolutePath;
-    for (;;) {
-      const real = await realOrNull(realpath, current);
-      if (real !== null) return tail.length === 0 ? real : NodePath.join(real, ...tail.reverse());
+    let tail: string[] = [];
+    for (let hops = 0; ;) {
+      try {
+        const real = await realpath(current);
+        return tail.length === 0 ? real : NodePath.join(real, ...tail.toReversed());
+      } catch (error) {
+        const code = errorCode(error);
+        if (code !== "ENOENT" && code !== "ENOTDIR") return "refused";
+      }
+      // Missing, or a link whose target is missing: the link is followed, never taken as a name.
+      let link: string | null = null;
+      try {
+        if ((await lstat(current)).isSymbolicLink()) link = await readlink(current);
+      } catch (error) {
+        const code = errorCode(error);
+        if (code !== "ENOENT" && code !== "ENOTDIR") return "refused";
+      }
+      if (link !== null) {
+        hops += 1;
+        if (hops > MAX_LINK_HOPS) return "refused";
+        current = NodePath.resolve(NodePath.dirname(current), link);
+        if (deps.isDenied(current)) return "refused";
+        continue;
+      }
       const parent = NodePath.dirname(current);
-      if (parent === current) return absolutePath;
-      tail.push(NodePath.basename(current));
+      if (parent === current) return NodePath.join(current, ...tail.toReversed());
+      tail = [...tail, NodePath.basename(current)];
       current = parent;
     }
   };
   const resolve = async (written: string): Promise<ProjectPathResolution> => {
-    if (!NodePath.isAbsolute(written)) return { kind: "invalid" };
+    if (!NodePath.isAbsolute(written) || written.includes("\0")) return { kind: "invalid" };
     const absolutePath = NodePath.resolve(written);
     if (deps.isDenied(absolutePath)) return { kind: "protected" };
     const real = await realTarget(absolutePath);
-    if (deps.isDenied(real)) return { kind: "protected" };
-    return { kind: "resolved", matches: matchProjectPath(await roots(), real, deps.platform) };
+    if (real === "refused" || deps.isDenied(real)) return { kind: "protected" };
+    if (deps.isProtected !== undefined && (await deps.isProtected(real)))
+      return { kind: "protected" };
+    const known = roots();
+    let matches = matchProjectPath(await known.list, real, deps.platform);
+    // A folder added, or a project made, a moment ago is not in a list read before it:
+    // nothing is refused on the strength of an old list.
+    if (matches.length === 0 && !known.fresh)
+      matches = matchProjectPath(await load(), real, deps.platform);
+    return { kind: "resolved", matches };
   };
   return {
     resolve,
     isProjectFolder: async (folder) => {
       const resolution = await resolve(folder);
       return resolution.kind === "resolved" && resolution.matches.length > 0;
+    },
+    invalidate: () => {
+      cached = null;
     },
   };
 }

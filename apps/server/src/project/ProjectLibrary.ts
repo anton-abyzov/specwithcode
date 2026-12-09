@@ -252,7 +252,7 @@ export async function readProjectOutputsWithLimits(
   if (realRoot === null) return { outputs: [], truncated: false };
   // Boards, sheets and forms kept anywhere in the project are its artifacts too (1728),
   // with or without SpecWeave.
-  const loose = await scanOfficeFiles(realRoot);
+  const loose = await sharedOfficeScan(realRoot);
   const newestFirst = (files: ProjectLibraryOutput[]) =>
     files.toSorted((left, right) => right.modifiedAt.localeCompare(left.modifiedAt));
   // A symlinked `.specweave` could point anywhere; the Library never reads through it.
@@ -273,6 +273,11 @@ export const OFFICE_SCAN_FOLDER_BUDGET = 5000;
 /** Boards, sheets and forms the office scan may return. */
 export const OFFICE_SCAN_FILE_LIMIT = 500;
 /** Folders that hold dependencies or build output, never a person's files. */
+/** How long one scan may take; a slow or huge disk gives a partial list, never a stuck page. */
+export const OFFICE_SCAN_TIME_BUDGET_MS = 400;
+/** How long a scan's answer is reused: the page asks every few seconds. */
+export const OFFICE_SCAN_REUSE_MS = 2000;
+// Compared in lower case: `Build` and `build` are one folder on the disks the app runs on.
 const OFFICE_SCAN_SKIPPED = new Set([
   "node_modules",
   "dist",
@@ -281,8 +286,8 @@ const OFFICE_SCAN_SKIPPED = new Set([
   "target",
   "vendor",
   "venv",
-  "Pods",
-  "DerivedData",
+  "pods",
+  "deriveddata",
 ]);
 
 const isOfficeFile = (name: string) =>
@@ -300,10 +305,13 @@ export async function scanOfficeFiles(
     readonly depth: number;
     readonly folders: number;
     readonly files: number;
+    readonly timeMs?: number;
+    readonly now?: () => number;
   } = {
     depth: OFFICE_SCAN_DEPTH,
     folders: OFFICE_SCAN_FOLDER_BUDGET,
     files: OFFICE_SCAN_FILE_LIMIT,
+    timeMs: OFFICE_SCAN_TIME_BUDGET_MS,
   },
 ): Promise<{
   readonly files: ProjectLibraryOutput[];
@@ -314,10 +322,14 @@ export async function scanOfficeFiles(
   let foldersRead = 0;
   let truncated = false;
   let level: string[] = [""];
+  const now = limits.now ?? (() => performance.now());
+  const deadline = limits.timeMs === undefined ? Number.POSITIVE_INFINITY : now() + limits.timeMs;
   for (let depth = 1; depth <= limits.depth && level.length > 0; depth += 1) {
     const next: string[] = [];
     for (const folder of level) {
-      if (foldersRead >= limits.folders || files.length >= limits.files) {
+      // The list is partial only when something was left unread: a folder past a budget,
+      // or (below) a file past the limit. Exactly `files` files and nothing more is whole.
+      if (foldersRead >= limits.folders || now() > deadline) {
         truncated = true;
         break;
       }
@@ -329,7 +341,7 @@ export async function scanOfficeFiles(
         if (entry.name.startsWith(".")) continue;
         const relative = folder === "" ? entry.name : `${folder}/${entry.name}`;
         if (entry.isDirectory()) {
-          if (!OFFICE_SCAN_SKIPPED.has(entry.name)) next.push(relative);
+          if (!OFFICE_SCAN_SKIPPED.has(entry.name.toLowerCase())) next.push(relative);
         } else if (entry.isFile() && isOfficeFile(entry.name)) {
           if (files.length >= limits.files) {
             truncated = true;
@@ -345,12 +357,37 @@ export async function scanOfficeFiles(
           });
         }
       }
+      if (truncated) break;
     }
     if (truncated) break;
     // Folders below the last level stay unread; that is the depth rule, not a cut list.
     level = next;
   }
   return { files, truncated, foldersRead };
+}
+
+type OfficeScan = Awaited<ReturnType<typeof scanOfficeFiles>>;
+const officeScans = new Map<string, { readonly at: number; readonly scan: Promise<OfficeScan> }>();
+
+/**
+ * One scan per project folder at a time, reused for {@link OFFICE_SCAN_REUSE_MS}: the
+ * project page and every open window ask for the library again and again.
+ */
+function sharedOfficeScan(realRoot: string): Promise<OfficeScan> {
+  const at = performance.now();
+  const known = officeScans.get(realRoot);
+  if (known !== undefined && at - known.at < OFFICE_SCAN_REUSE_MS) return known.scan;
+  for (const [root, entry] of officeScans) {
+    if (at - entry.at >= OFFICE_SCAN_REUSE_MS) officeScans.delete(root);
+  }
+  const scan = scanOfficeFiles(realRoot);
+  officeScans.set(realRoot, { at, scan });
+  return scan;
+}
+
+/** Forget reused scans, so a file written a moment ago is listed at once. */
+export function forgetOfficeScans(): void {
+  officeScans.clear();
 }
 
 async function readSpecweaveOutputs(realRoot: string): Promise<ProjectLibraryOutput[]> {

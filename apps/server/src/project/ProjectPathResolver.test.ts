@@ -281,24 +281,127 @@ describe("collectProjectRoots and the resolver", () => {
     expect(await resolver.resolve("/tmp/innocent.excalidraw")).toEqual({ kind: "protected" });
   });
 
-  it("reuses the folder list for a few seconds", async () => {
+  it("reuses the folder list for a second, and looks again when a path matches nothing", async () => {
+    const inside = NodePath.join(home, "proj");
+    const later = NodePath.join(home, "later");
+    await NodeFSP.mkdir(inside);
+    await NodeFSP.mkdir(later);
     let loads = 0;
     let clock = 0;
+    const projects = [project({ id: "p", workspaceRoot: inside })];
     const resolver = makeProjectPathResolver({
-      baseDir: home,
+      baseDir: NodePath.join(home, "data"),
       loadProjects: async () => {
         loads += 1;
-        return [];
+        return projects;
       },
       loadThreads: async () => [],
       isDenied: () => false,
       now: () => clock,
     });
-    await resolver.resolve(NodePath.join(home, "a"));
-    await resolver.resolve(NodePath.join(home, "b"));
+    await resolver.resolve(NodePath.join(inside, "a"));
+    await resolver.resolve(NodePath.join(inside, "b"));
     expect(loads).toBe(1);
-    clock = 5000;
-    await resolver.resolve(NodePath.join(home, "c"));
+    // A project made a moment ago is found without waiting for the list to age.
+    projects.push(project({ id: "q", workspaceRoot: later }));
+    expect(await resolver.resolve(NodePath.join(later, "a.excalidraw"))).toMatchObject({
+      matches: [{ projectId: "q" }],
+    });
     expect(loads).toBe(2);
+    clock = 5000;
+    await resolver.resolve(NodePath.join(inside, "c"));
+    expect(loads).toBe(3);
+    resolver.invalidate();
+    await resolver.resolve(NodePath.join(inside, "d"));
+    expect(loads).toBe(4);
+  });
+
+  it("follows a link whose target does not exist yet, out of the project", async () => {
+    const inside = NodePath.join(home, "proj");
+    const outside = NodePath.join(home, "elsewhere");
+    await NodeFSP.mkdir(inside);
+    await NodeFSP.mkdir(outside);
+    await NodeFSP.symlink(
+      NodePath.join(outside, "new.excalidraw"),
+      NodePath.join(inside, "board.excalidraw"),
+    );
+    await NodeFSP.symlink(
+      NodePath.join(home, ".ssh", "key.excalidraw"),
+      NodePath.join(inside, "key.excalidraw"),
+    );
+    await NodeFSP.symlink(NodePath.join(inside, "loop"), NodePath.join(inside, "loop"));
+    const resolver = make([project({ id: "p", workspaceRoot: inside })]);
+    expect(await resolver.resolve(NodePath.join(inside, "board.excalidraw"))).toEqual({
+      kind: "resolved",
+      matches: [],
+    });
+    expect(await resolver.resolve(NodePath.join(inside, "key.excalidraw"))).toEqual({
+      kind: "protected",
+    });
+    expect(await resolver.resolve(NodePath.join(inside, "loop", "a.excalidraw"))).toEqual({
+      kind: "protected",
+    });
+    expect(await resolver.isProjectFolder(NodePath.join(inside, "loop"))).toBe(false);
+  });
+
+  it("refuses a path it cannot read, a NUL byte and a protected file identity", async () => {
+    const inside = NodePath.join(home, "proj");
+    await NodeFSP.mkdir(inside);
+    const denied = makeProjectPathResolver({
+      baseDir: home,
+      loadProjects: async () => [project({ id: "p", workspaceRoot: inside })],
+      loadThreads: async () => [],
+      isDenied: () => false,
+      realpath: async (target) => {
+        if (target.includes("locked")) throw Object.assign(new Error("no"), { code: "EACCES" });
+        return target;
+      },
+      isProtected: async (real) => real.endsWith("alias.excalidraw"),
+    });
+    expect(await denied.resolve(NodePath.join(inside, "locked", "a.excalidraw"))).toEqual({
+      kind: "protected",
+    });
+    expect(await denied.resolve(NodePath.join(inside, "alias.excalidraw"))).toEqual({
+      kind: "protected",
+    });
+    expect(await denied.resolve(`${inside}/a\0.excalidraw`)).toEqual({ kind: "invalid" });
+    expect(await denied.resolve(NodePath.join(inside, "a.excalidraw"))).toMatchObject({
+      matches: [{ projectId: "p" }],
+    });
+  });
+
+  it("puts an active project before an archived one that shares the folder", async () => {
+    const shared = NodePath.join(home, "shared");
+    const tree = NodePath.join(home, "tree");
+    await NodeFSP.mkdir(shared);
+    await NodeFSP.mkdir(tree);
+    const resolver = make(
+      [
+        project({ id: "old", workspaceRoot: shared, archived: true }),
+        project({ id: "live", workspaceRoot: shared }),
+      ],
+      [
+        {
+          threadId: "t-old",
+          projectId: "old",
+          worktreePath: null,
+          updatedAt: "2026-12-09T00:00:00.000Z",
+        },
+        {
+          threadId: "t-archived",
+          projectId: "live",
+          worktreePath: tree,
+          updatedAt: "2026-12-09T00:00:00.000Z",
+          archived: true,
+        },
+        { threadId: "t-relative", projectId: "live", worktreePath: "trees/x", updatedAt: "x" },
+      ],
+    );
+    const found = await resolver.resolve(NodePath.join(shared, "a.excalidraw"));
+    expect(found).toMatchObject({ matches: [{ projectId: "live" }, { projectId: "old" }] });
+    // An archived thread keeps its worktree as a place, but is not activity.
+    expect(await resolver.resolve(NodePath.join(tree, "a.excalidraw"))).toMatchObject({
+      matches: [{ projectId: "live", rootKind: "worktree", threadId: "t-archived" }],
+    });
   });
 });

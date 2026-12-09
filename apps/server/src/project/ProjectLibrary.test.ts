@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import {
   addProjectLibraryArtifact,
   readProjectLibrary,
+  forgetOfficeScans,
   scanOfficeFiles,
 } from "./ProjectLibrary.ts";
 
@@ -508,10 +509,49 @@ describe("office files anywhere in the project (1728)", () => {
     });
     expect(byFiles.truncated).toBe(true);
     expect(byFiles.files).toHaveLength(3);
+    // Exactly as many files as the limit, and nothing left unread, is a whole list.
+    const exact = await scanOfficeFiles(await NodeFSP.realpath(root), {
+      depth: 8,
+      folders: 5000,
+      files: 12,
+    });
+    expect(exact.truncated).toBe(false);
+    expect(exact.files).toHaveLength(12);
+    // A slow disk: the scan stops when its time is up and says the list is partial.
+    let clock = 0;
+    const slow = await scanOfficeFiles(await NodeFSP.realpath(root), {
+      depth: 8,
+      folders: 5000,
+      files: 500,
+      timeMs: 100,
+      now: () => (clock += 30),
+    });
+    expect(slow.truncated).toBe(true);
+    expect(slow.foldersRead).toBe(3);
     const whole = await scanOfficeFiles(await NodeFSP.realpath(root));
     expect(whole.truncated).toBe(false);
     expect(whole.files).toHaveLength(12);
     // One listing per folder: the root and its 12 folders.
     expect(whole.foldersRead).toBe(13);
+  });
+
+  it("skips build folders in any letter case, and hidden files", async () => {
+    const root = await project({ specweave: false });
+    await write(root, "Build/a.excalidraw");
+    await write(root, "Node_Modules/pkg/b.excalidraw");
+    await write(root, "boards/._c.excalidraw");
+    await write(root, "boards/c.excalidraw");
+    const scan = await scanOfficeFiles(await NodeFSP.realpath(root));
+    expect(scan.files.map((file) => file.path)).toEqual(["boards/c.excalidraw"]);
+  });
+
+  it("reuses a scan for a moment instead of walking the folder on every read", async () => {
+    const root = await project({ specweave: false });
+    await write(root, "a.excalidraw");
+    expect((await readProjectLibrary(root)).outputs).toHaveLength(1);
+    await write(root, "b.excalidraw");
+    expect((await readProjectLibrary(root)).outputs).toHaveLength(1);
+    forgetOfficeScans();
+    expect((await readProjectLibrary(root)).outputs).toHaveLength(2);
   });
 });
