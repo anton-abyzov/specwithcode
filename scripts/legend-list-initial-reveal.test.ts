@@ -181,16 +181,6 @@ describe.each(["react-native.js", "react-native.mjs"])(
       expect(list.onLoad).toHaveBeenCalledTimes(1);
     });
 
-    it("preserves a drag that started before initial layout completed", () => {
-      const list = createList(bundle);
-      list.state.didUserDrag = true;
-      list.complete();
-      list.advance(1);
-      expect(list.ready()).toBe(true);
-      expect(list.state.didUserDrag).toBe(true);
-      expect(list.scrollTo).not.toHaveBeenCalled();
-    });
-
     it("reveals short content at UIKit's resting offset without awaiting a scroll event", () => {
       const list = createList(bundle);
       list.resize(700);

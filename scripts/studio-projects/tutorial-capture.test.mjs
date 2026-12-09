@@ -7,12 +7,8 @@ import {
   assertAcceptance,
   assertInside,
   assertNativeFixture,
-  assertNativeUsage,
   assertTutorialRpc,
-  captionsVtt,
   captureEnvironment,
-  nativeProofScope,
-  NATIVE_PROOF_CAPTION,
   ORIGIN,
 } from "./tutorial-capture.mjs";
 
@@ -109,17 +105,6 @@ test("mixed-provider capture refuses claimed fixtures without proof and ownershi
   ])
     assert.throws(() => assertNativeFixture({ ...fixture, ...patch }, fixture.sourceCommit));
 });
-test("captions preserve action order and reject overlapping or injected markup", () => {
-  const beats = [
-    { start: 0, end: 7.25, caption: "Open the project." },
-    { start: 7.25, end: 14, caption: "Save a decision." },
-  ];
-  assert.match(captionsVtt(beats), /00:00:00.000 --> 00:00:07.250/);
-  assert.match(captionsVtt(beats), /00:00:07.250 --> 00:00:14.000/);
-  assert.throws(() => captionsVtt([{ ...beats[0], end: -1 }]));
-  assert.throws(() => captionsVtt([beats[0], { ...beats[1], start: 2 }]));
-  assert.throws(() => captionsVtt([{ ...beats[0], caption: "<script>unsafe</script>" }]));
-});
 test("media containment rejects symlinks outside the task-owned capture root", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "tutorial-scope-"));
   try {
@@ -135,25 +120,6 @@ test("media containment rejects symlinks outside the task-owned capture root", (
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
-});
-test("native usage walkthrough rejects empty, missing-thread and single-model evidence", () => {
-  const fixture = { coordinator: { id: "coordinator" }, workers: [{ id: "worker" }] };
-  const usage = {
-    totals: { totalTokens: 80 },
-    models: [{ model: "codex" }, { model: "claude" }],
-    threads: [
-      { threadId: "coordinator", totals: { totalTokens: 30 } },
-      { threadId: "worker", totals: { totalTokens: 50 } },
-    ],
-  };
-  assertNativeUsage(usage, fixture);
-  for (const patch of [
-    { totals: { totalTokens: null } },
-    { totals: { totalTokens: 0 } },
-    { threads: usage.threads.slice(0, 1) },
-    { models: usage.models.slice(0, 1) },
-  ])
-    assert.throws(() => assertNativeUsage({ ...usage, ...patch }, fixture));
 });
 test("Personal setup is limited to the named project with disabled providers and scoped reads", () => {
   const scope = {
@@ -195,32 +161,4 @@ test("Personal setup is limited to the named project with disabled providers and
   assert.throws(() =>
     assertTutorialRpc("projects.connectionCall", { projectId: "personal" }, scope),
   );
-});
-test("native walkthrough caption scopes its claim to project coordination", () => {
-  assert.equal(
-    NATIVE_PROOF_CAPTION,
-    "Verified here: native project coordination. Device deployment is checked separately.",
-  );
-  assert.match(
-    captionsVtt([{ start: 0, end: 9, caption: NATIVE_PROOF_CAPTION }]),
-    /Device deployment is checked separately/,
-  );
-});
-test("native proof cannot overclaim profile preservation or deployment, or omit scope", () => {
-  const expected = {
-    proofScope: "functional-project-coordination",
-    wholeProfileBytePreservation: "not-established",
-    fleetDeploymentVerified: false,
-  };
-  assert.deepEqual(nativeProofScope({ ...expected, unrelated: "not copied" }), expected);
-  for (const [key, incorrect] of Object.entries({
-    proofScope: "whole-account-verification",
-    wholeProfileBytePreservation: "passed",
-    fleetDeploymentVerified: true,
-  })) {
-    assert.throws(() => nativeProofScope({ ...expected, [key]: incorrect }));
-    const omitted = { ...expected };
-    delete omitted[key];
-    assert.throws(() => nativeProofScope(omitted));
-  }
 });

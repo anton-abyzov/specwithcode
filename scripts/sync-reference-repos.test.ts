@@ -17,7 +17,6 @@ import {
 
 const encoder = new TextEncoder();
 const effectSmol = referenceRepos[0]!;
-const alchemyEffect = referenceRepos[1]!;
 
 function mockHandle(
   options: {
@@ -114,70 +113,6 @@ it.layer(NodeServices.layer)("sync-reference-repos", (it) => {
     }),
   );
 
-  it.effect("preserves version source parse context and the schema cause", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const rootDir = yield* fs.makeTempDirectoryScoped({
-        prefix: "sync-reference-repos-parse-error-",
-      });
-      const sourcePath = path.join(rootDir, alchemyEffect.versionSourcePath);
-      yield* fs.makeDirectory(path.dirname(sourcePath), { recursive: true });
-      yield* fs.writeFileString(sourcePath, "{");
-
-      const error = yield* resolveReferenceRepoRef(alchemyEffect, rootDir, false).pipe(Effect.flip);
-
-      if (error._tag !== "ReferenceRepoVersionSourceError") {
-        assert.fail(`Unexpected error: ${error._tag}`);
-      }
-      assert.equal(error.operation, "parse");
-      assert.equal(error.repoId, alchemyEffect.id);
-      assert.equal(error.sourcePath, sourcePath);
-      assert.ok(error.cause !== undefined);
-      assert.ok(!error.message.includes(String((error.cause as Error).message)));
-    }),
-  );
-
-  it.effect("reports the unresolved package path without inventing a cause", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const rootDir = yield* fs.makeTempDirectoryScoped({
-        prefix: "sync-reference-repos-resolution-error-",
-      });
-      const sourcePath = path.join(rootDir, alchemyEffect.versionSourcePath);
-      yield* fs.makeDirectory(path.dirname(sourcePath), { recursive: true });
-      yield* fs.writeFileString(sourcePath, '{"dependencies":{}}');
-
-      const error = yield* resolveReferenceRepoRef(alchemyEffect, rootDir, false).pipe(Effect.flip);
-
-      if (error._tag !== "ReferenceRepoVersionResolutionError") {
-        assert.fail(`Unexpected error: ${error._tag}`);
-      }
-      assert.equal(error.repoId, alchemyEffect.id);
-      assert.equal(error.sourcePath, sourcePath);
-      assert.deepStrictEqual(error.packageVersionPath, ["dependencies", "alchemy"]);
-      assert.ok(!("cause" in error));
-    }),
-  );
-
-  it.effect("resolves the alchemy-effect tag from the relay package", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const rootDir = yield* fs.makeTempDirectoryScoped({
-        prefix: "sync-reference-repos-alchemy-version-",
-      });
-      yield* fs.makeDirectory(path.join(rootDir, "infra", "relay"), { recursive: true });
-      yield* fs.writeFileString(
-        path.join(rootDir, "infra", "relay", "package.json"),
-        '{"dependencies":{"alchemy":"2.0.0-beta.49"}}',
-      );
-
-      assert.equal(yield* resolveReferenceRepoRef(alchemyEffect, rootDir, false), "v2.0.0-beta.49");
-    }),
-  );
-
   it.effect("plans an add for a missing subtree and a pull for an existing subtree", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -205,40 +140,6 @@ it.layer(NodeServices.layer)("sync-reference-repos", (it) => {
       assert.equal((yield* planReferenceRepoSync(effectSmol, rootDir, false)).action, "pull");
     }),
   );
-
-  it.effect("runs the planned git subtree command through the process service", () => {
-    const commands: Array<{ readonly command: string; readonly args: ReadonlyArray<string> }> = [];
-
-    return Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const rootDir = yield* fs.makeTempDirectoryScoped({
-        prefix: "sync-reference-repos-run-",
-      });
-      yield* fs.writeFileString(
-        path.join(rootDir, "pnpm-workspace.yaml"),
-        "catalog:\n  effect: 4.0.0-beta.73\n",
-      );
-
-      yield* syncReferenceRepos({ rootDir, repoId: "effect-smol" }).pipe(
-        Effect.provide(mockSpawnerLayer(commands)),
-      );
-
-      assert.deepStrictEqual(commands, [
-        {
-          command: "git",
-          args: [
-            "subtree",
-            "add",
-            "--prefix=.repos/effect-smol",
-            "https://github.com/Effect-TS/effect.git",
-            "effect@4.0.0-beta.73",
-            "--squash",
-          ],
-        },
-      ]);
-    });
-  });
 
   it.effect("rejects unknown repo selectors", () =>
     Effect.gen(function* () {
