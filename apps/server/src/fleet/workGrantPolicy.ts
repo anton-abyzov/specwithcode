@@ -206,7 +206,9 @@ export function outgoingDelegation(input: {
  * owner's own machine, only work that machine started itself (one hop, so
  * neither another person's work relayed through it nor work that already came
  * back qualifies), and only through the grant the user gave this machine
- * there, which the call itself must present.
+ * there, which the call itself must present. Work that must stay on this machine
+ * (`singleHop`) reaches no other machine, the one that sent it included: its
+ * result goes back as its reply.
  */
 export const mayReturnToOrigin = (input: {
   readonly grant: Pick<EffectiveWorkGrant, "owner" | "revoked">;
@@ -215,6 +217,7 @@ export const mayReturnToOrigin = (input: {
 }) =>
   input.grant.owner === "self" &&
   !input.grant.revoked &&
+  input.origin?.singleHop !== true &&
   input.origin?.hops === 1 &&
   input.origin.path?.length === 1 &&
   input.origin.path[0] === input.targetEnvironmentId;

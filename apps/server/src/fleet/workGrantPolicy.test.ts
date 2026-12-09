@@ -158,6 +158,14 @@ describe("work grant policy", () => {
         targetEnvironmentId: M4,
       }),
     ).toBe(false);
+    // Work that stays on this machine does not reach the machine that sent it either.
+    expect(
+      mayReturnToOrigin({
+        grant: self,
+        origin: { ...origin, singleHop: true },
+        targetEnvironmentId: M4,
+      }),
+    ).toBe(false);
     const relayed = { coordinatorEnvironmentId: M3, path: [M4, M3], hops: 2 };
     expect(mayReturnToOrigin({ grant: self, origin: relayed, targetEnvironmentId: M4 })).toBe(
       false,

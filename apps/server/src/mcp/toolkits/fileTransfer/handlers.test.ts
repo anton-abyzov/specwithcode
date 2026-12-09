@@ -255,6 +255,29 @@ it.effect("lets the owner's machine's work get a file from the machine that sent
   }),
 );
 
+it.effect("keeps a single-hop worker from moving files with the machine that sent it", () =>
+  Effect.gen(function* () {
+    const source = NodePath.join(remoteProject, "private.md");
+    NodeFS.writeFileSync(source, "kept there");
+    const seen: Array<Record<string, unknown>> = [];
+    const origin = {
+      coordinatorEnvironmentId: M1.environmentId,
+      path: [M1.environmentId],
+      hops: 1,
+      singleHop: true as const,
+    };
+    for (const direction of ["get", "send"]) {
+      const result = yield* caller({ origin, proxy: overTheFleet(seen) })("studio_file_transfer", {
+        machine: "m1",
+        direction,
+        path: direction === "get" ? source : NodePath.join(localProject, "a.bin"),
+      });
+      expect(result).toMatchObject({ code: "capability_denied" });
+    }
+    expect(seen).toEqual([]);
+  }),
+);
+
 it.effect("tells work another machine started to ask its coordinator", () =>
   Effect.gen(function* () {
     const source = NodePath.join(localProject, "a.bin");
