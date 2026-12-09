@@ -115,7 +115,7 @@ describe("reportedBlockerState", () => {
 
   it("ends at the next message for a thread whose report an agent reads", () => {
     const input = {
-      latest: report(sideAnswer, 23),
+      latest: report(decisions, 3),
       verdictReport: report(decisions, 3),
       dismissedAt: null,
       carries: false,
@@ -124,6 +124,40 @@ describe("reportedBlockerState", () => {
       "two decisions are yours",
     );
     expect(reportedBlockerState({ ...input, latestUserMessageAt: at(22) })).toBeNull();
+  });
+
+  it("ends a blocker that does not carry when the same turn's later report drops it", () => {
+    const wait = "Pushed.\n\n**Blockers:** Waiting for CI on #1440.";
+    // No message in between: the turn itself went on and finished without it.
+    const later = {
+      latest: report("CI is green and it is merged.", 9),
+      latestUserMessageAt: at(1),
+    };
+    expect(
+      reportedBlockerState({
+        ...later,
+        verdictReport: report(wait, 3),
+        dismissedAt: null,
+        carries: true,
+      }),
+    ).toBeNull();
+    expect(
+      reportedBlockerState({
+        ...later,
+        verdictReport: report(decisions, 3),
+        dismissedAt: null,
+        carries: false,
+      }),
+    ).toBeNull();
+    // A decision the person owes is not dropped that way.
+    expect(
+      reportedBlockerState({
+        ...later,
+        verdictReport: report(decisions, 3),
+        dismissedAt: null,
+        carries: true,
+      }),
+    ).toContain("two decisions are yours");
   });
 
   it("reads a report from before the carry under the rule it was written under", () => {

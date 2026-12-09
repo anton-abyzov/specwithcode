@@ -52,11 +52,19 @@ export function reportedBlockerState(input: ReportedBlockerInput): string | null
     if (verdict !== null) {
       if (verdict.kind === "none") return null;
       if (atOrAfter(input.dismissedAt, input.verdictReport.reportedAt)) return null;
-      if (
-        (!input.carries || reportWaitReason(verdict.text) !== null) &&
-        atOrAfter(input.latestUserMessageAt, input.verdictReport.reportedAt)
-      )
-        return null;
+      // A blocker that does not carry ends at the next message, and also
+      // when the turn's own later report says nothing of it, as it did when
+      // only the newest report was read.
+      if (!input.carries || reportWaitReason(verdict.text) !== null) {
+        if (atOrAfter(input.latestUserMessageAt, input.verdictReport.reportedAt)) return null;
+        const latest = input.latest;
+        if (
+          latest !== null &&
+          (latest.reportedAt !== input.verdictReport.reportedAt ||
+            latest.text !== input.verdictReport.text)
+        )
+          return null;
+      }
       return verdict.text;
     }
   }

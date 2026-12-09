@@ -32,6 +32,14 @@ export function openDecisionOf(thread: DecisionThread | null | undefined): strin
 }
 
 /**
+ * A message the person sent from their phone through the project's Telegram
+ * bot (TelegramChannel): relayed by the server, written by them.
+ */
+export function sentFromPersonsPhone(messageId: string): boolean {
+  return messageId.startsWith("telegram-message:");
+}
+
+/**
  * A command or skill line is read by the provider from the start of the
  * text, so nothing may go in front of it. A path such as `/tmp/x` is treated
  * the same way: a missed note costs nothing, a broken command does.

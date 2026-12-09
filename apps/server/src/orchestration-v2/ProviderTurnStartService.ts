@@ -3,6 +3,7 @@ import { isProviderContinuationMessage, noteTurnPolicy } from "../project/narrow
 import {
   canCarryOpenDecisionNote,
   openDecisionOf,
+  sentFromPersonsPhone,
   withOpenDecisionNote,
 } from "./openDecisionNote.ts";
 import {
@@ -103,7 +104,7 @@ import {
   messageSentByPerson,
   withMessageSenderNote,
 } from "./messageSenderNote.ts";
-import { withAskedQuestions } from "./questionAnswerText.ts";
+import { questionAnswerRequestId, withAskedQuestions } from "./questionAnswerText.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import { missedBeforeRun } from "./startOnlyDispatch.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
@@ -1521,27 +1522,32 @@ export const layer: Layer.Layer<
               .pipe(Effect.orElseSucceed(() => null)),
           )
         : null;
-      // A server continuation and a card an agent answered are stored as the
-      // person's message; neither is the person's word on the open decision.
+      // Whose words start the turn. A card answer is stored as a server
+      // message: the card records who answered it. A reply from the person's
+      // phone is a server message too. Any other server message is an
+      // automatic continuation, stored as the person's but not their word.
       const typedByPerson =
         openDecision !== null &&
         messageSentByPerson(message) &&
-        message.creationSource !== "server" &&
-        (yield* answeredCardByPerson(projectionStore, message));
+        (questionAnswerRequestId(message.id) !== null
+          ? yield* answeredCardByPerson(projectionStore, message)
+          : message.creationSource !== "server" || sentFromPersonsPhone(message.id));
       // An agent's, a routine's or a tool's message names its sender to the model.
       const composedUserText = withMessageSenderNote(
         message,
-        withOpenDecisionNote({
-          text: providerText,
-          openDecision,
-          sentByPerson: typedByPerson,
-        }),
+        providerText,
         messageSentByPerson(message)
           ? undefined
           : yield* knownProviderCommands(run.providerInstanceId),
       );
-      // An answer to a question reads, for the agent, with the questions it answers.
-      const userText = yield* withAskedQuestions(projectionStore, message, composedUserText);
+      // An answer to a question reads, for the agent, with the questions it
+      // answers. The open decision goes in front of all of it, never between
+      // "Their answer:" and the answer.
+      const userText = withOpenDecisionNote({
+        text: yield* withAskedQuestions(projectionStore, message, composedUserText),
+        openDecision,
+        sentByPerson: typedByPerson,
+      });
       // Inside the environment runtime: a fenced project or a moved folder is refused before
       // anything here touches a repository.
       const environmentSession = environmentRuntime(

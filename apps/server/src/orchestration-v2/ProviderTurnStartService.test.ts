@@ -1937,8 +1937,11 @@ effectIt.effect("says an agent's message is not the answer to the open decision"
     yield* harness.start;
 
     const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
-    // The sender is named first, then the open decision, then the message.
-    expect(sent.startsWith("[SpecWithCode: the agent in thread")).toBe(true);
+    // The open decision first, then who sent the message, then the message.
+    expect(sent.startsWith("[SpecWithCode: this thread still shows the user a decision")).toBe(
+      true,
+    );
+    expect(sent).toContain("[SpecWithCode: the agent in thread");
     expect(sent).toContain(JSON.stringify(OPEN_DECISION));
     expect(sent).toContain("not from the user");
     expect(sent.endsWith("Answer only: Persi or Persi Studio?")).toBe(true);
@@ -1967,6 +1970,85 @@ effectIt.effect("does not take a server continuation for the person's word on th
     const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
     expect(sent).toContain(JSON.stringify(OPEN_DECISION));
     expect(sent).toContain("not from the user");
+  }),
+);
+
+// A card answer is stored as a server message; the card records who answered.
+effectIt.effect.each([
+  { case: "the person", answer: { answeredBy: { presence: "person" } }, person: true },
+  {
+    case: "an agent",
+    answer: { answeredByThreadId: "thread-sending-agent", answeredBy: { presence: "code" } },
+    person: false,
+  },
+] as const)(
+  "reads an ask_user answer by $case as theirs, with the open decision in front",
+  ({ answer, person }) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "Glass",
+        startsRootRun: true,
+        reportedBlocker: OPEN_DECISION,
+      });
+      const answerId = MessageId.make(`async-answer:${ANSWERED_CARD}`);
+      harness.editProjection((value) => ({
+        ...value,
+        runs: value.runs.map((run) =>
+          run.userMessageId === value.messages.at(-1)?.id
+            ? { ...run, userMessageId: answerId }
+            : run,
+        ),
+        messages: value.messages.map((message) => ({
+          ...message,
+          id: answerId,
+          createdBy: "user",
+          creationSource: "server",
+        })),
+        turnItems: [answeredCard(value.thread.id, answer)],
+      }));
+
+      yield* harness.start;
+
+      const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+      expect(sent.startsWith("[SpecWithCode: this thread still shows the user a decision")).toBe(
+        true,
+      );
+      expect(sent.includes("not from the user")).toBe(!person);
+      // The note is in front of the questions and the answer, never between them.
+      const noteEnd = sent.indexOf("]\n\n");
+      expect(noteEnd).toBeGreaterThan(0);
+      expect(sent.slice(noteEnd)).toContain("What now?");
+      expect(sent.endsWith("Glass")).toBe(true);
+    }),
+);
+
+effectIt.effect("reads a reply from the person's phone as theirs", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Go with Glass",
+      startsRootRun: true,
+      reportedBlocker: OPEN_DECISION,
+    });
+    const phoneId = MessageId.make("telegram-message:42:7");
+    harness.editProjection((value) => ({
+      ...value,
+      runs: value.runs.map((run) =>
+        run.userMessageId === value.messages.at(-1)?.id ? { ...run, userMessageId: phoneId } : run,
+      ),
+      messages: value.messages.map((message) => ({
+        ...message,
+        id: phoneId,
+        createdBy: "user",
+        creationSource: "server",
+      })),
+    }));
+
+    yield* harness.start;
+
+    const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+    expect(sent).toContain(JSON.stringify(OPEN_DECISION));
+    expect(sent).not.toContain("not from the user");
+    expect(sent.endsWith("Go with Glass")).toBe(true);
   }),
 );
 
