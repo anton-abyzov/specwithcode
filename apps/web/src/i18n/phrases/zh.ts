@@ -3045,6 +3045,8 @@ export const zh: PhraseCatalog = {
   "Sent to the agent": "已发送给智能体",
   replied: "已回复",
   chose: "已选择",
+  "Recommended: {value}": "推荐：{value}",
+  "Not the recommended choice": "未选推荐项",
   "Choose a project": "选择项目",
   "or start without a project": "或不选项目直接开始",
   "What should we work on?": "我们来做点什么？",

@@ -110,6 +110,58 @@ describe("DecisionCard", () => {
   });
 });
 
+describe("DecisionCard recommendation", () => {
+  it("marks a choice that followed the recommendation", () => {
+    const markup = renderToStaticMarkup(<DecisionCard item={item({})} defaultExpanded />);
+    expect(markup).toMatch(/data-decision-recommended[^>]*>Recommended</);
+    expect(markup).not.toContain("data-decision-recommendation");
+    expect(markup).not.toContain("data-decision-differs");
+  });
+
+  it("names the recommended option under a choice that went against it", () => {
+    const markup = renderToStaticMarkup(
+      <DecisionCard item={item({ answers: { q1: "Leave as is" } })} defaultExpanded />,
+    );
+    expect(markup).toMatch(/data-decision-recommendation[^>]*>Recommended: A, Clear caches</);
+    expect(markup).not.toContain("data-decision-recommended=");
+  });
+
+  it("shows another option against the recommendation even when closed", () => {
+    const markup = renderToStaticMarkup(
+      <DecisionCard item={item({ answers: { q1: "Leave as is" } })} />,
+    );
+    expect(markup).toMatch(/data-decision-differs[^>]*>Not the recommended choice</);
+  });
+
+  it("names the recommendation beside a typed reply without calling it a disagreement", () => {
+    const typed = item({ answers: { q1: "Clear caches, but keep Xcode" } });
+    expect(renderToStaticMarkup(<DecisionCard item={typed} />)).not.toContain(
+      "data-decision-differs",
+    );
+    expect(renderToStaticMarkup(<DecisionCard item={typed} defaultExpanded />)).toMatch(
+      /data-decision-recommendation[^>]*>Recommended: A, Clear caches</,
+    );
+  });
+
+  it("adds nothing when the question had no recommendation", () => {
+    const plain = item({ answers: { q1: "Leave as is" } });
+    const markup = renderToStaticMarkup(
+      <DecisionCard
+        item={{
+          ...plain,
+          questions: plain.questions.map((question) => ({
+            ...question,
+            options: question.options.map(({ recommended: _recommended, ...option }) => option),
+          })),
+        }}
+        defaultExpanded
+      />,
+    );
+    expect(markup).not.toContain("data-decision-recommend");
+    expect(markup).not.toContain("data-decision-differs");
+  });
+});
+
 describe("DecisionCard asker", () => {
   it("names who asked, so the question never reads as the person's", () => {
     const markup = renderToStaticMarkup(

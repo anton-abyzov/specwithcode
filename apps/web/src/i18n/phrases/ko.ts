@@ -3123,6 +3123,8 @@ export const ko: PhraseCatalog = {
   "Sent to the agent": "에이전트에게 보냄",
   replied: "답장함",
   chose: "선택함",
+  "Recommended: {value}": "추천: {value}",
+  "Not the recommended choice": "추천과 다름",
   "Choose a project": "프로젝트 선택",
   "or start without a project": "또는 프로젝트 없이 시작",
   "What should we work on?": "무엇을 작업할까요?",
