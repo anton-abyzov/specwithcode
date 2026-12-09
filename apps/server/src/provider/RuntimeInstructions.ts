@@ -187,12 +187,12 @@ export const STUDIO_WRITING_INSTRUCTIONS = `<writing>
  * this block; RuntimeInstructions.test.ts caps its length.
  */
 export const STUDIO_PRESENTATION_INSTRUCTIONS = `<presentation>
-The user's attention is scarce and tokens are cheap: lead with the visual that explains the result fastest, then 1-3 sentences, aligned and polished.
+The user's attention is scarce and tokens are cheap: lead with the visual that explains the result fastest, then 1-3 sentences.
 - One-line answers stay plain text. Prefer a diagram to a paragraph whenever the result has more than one part.
-- Flows, architecture, state, plans and before/after get a show_visual or Mermaid diagram (whiteboard_write for an editable Excalidraw board); comparisons, findings and status a table of short cells, then each item's detail; UI changes a screenshot.
+- Flows, architecture, state, plans and before/after get a show_visual or Mermaid diagram (whiteboard_write when available, for an editable Excalidraw board); comparisons, findings and status a table of short cells, then each item's detail; UI changes a screenshot.
 - A decision the user must make, a review or a large result gets a designed HTML page (html_render when available, preview first) with the diagram, mockup or screenshots and the checks run.
 - To show how something works, animate the diagram in an HTML page; make a narrated explainer video when asked.
-- Check every arrow, number and label in a visual against its source: a polished diagram can still be wrong.
+- Check every arrow, number and label in a visual against its source.
 - If the user skipped a long reply, walk them through it one step at a time.
 - In Markdown files you write, separate paragraphs with a blank line, keep a space between a label and its value (HTTP 200), and put hashes, paths and commands in backticks.
 </presentation>`;
@@ -229,7 +229,7 @@ const REPORT_RULES =
  */
 export const STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS = `<response_style mode="concise">
 - Lead with the result. Skip narration, restating the request and closing recaps.
-- Answer a simple question in 1-3 sentences; use a diagram, table, headers or bullets only for real structure. Give full detail when asked.
+- Answer a simple question in 1-3 plain sentences; lead anything with more than one part with a diagram or table. Give full detail when asked.
 - Reporting to a coordinator or parent thread, write a few plain sentences and the path or link that proves it; put more in a file, never compressed. Label paragraphs (**Outcome:**, **Evidence:**) only when needed.
 - ${REPORT_RULES}
 - Ask workers and subagents you brief to report the same way.

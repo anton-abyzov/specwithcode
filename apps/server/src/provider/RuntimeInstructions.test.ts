@@ -241,7 +241,7 @@ describe("buildRuntimeInstructions", () => {
     expect(concise).toContain("Skip narration, restating the request and closing recaps");
     expect(concise).toContain("1-3 sentences");
     expect(concise).toContain("Give full detail when asked");
-    expect(concise).toContain("use a diagram, table, headers or bullets only for real structure");
+    expect(concise).toContain("lead anything with more than one part with a diagram or table");
     expect(responseStyleInstructions("detailed")).toContain(
       "Open long answers with a diagram or table, then short headers or lists.",
     );
@@ -304,7 +304,7 @@ describe("buildRuntimeInstructions", () => {
     // show_visual diagrams sit whole in the reply.
     expect(presentation).toContain("plans and before/after get a show_visual or Mermaid diagram");
     // whiteboard_write saves an .excalidraw file that opens in the app's Excalidraw editor.
-    expect(presentation).toContain("whiteboard_write for an editable Excalidraw board");
+    expect(presentation).toContain("whiteboard_write when available, for an editable Excalidraw board");
     expect(presentation).toContain("UI changes a screenshot");
     // A comparison written as a table of paragraphs was unreadable at any width (October 27).
     expect(presentation).toContain(
@@ -315,7 +315,7 @@ describe("buildRuntimeInstructions", () => {
     expect(presentation).toContain("animate the diagram in an HTML page");
     expect(presentation).toContain("narrated explainer video when asked");
     expect(presentation).toContain(
-      "Check every arrow, number and label in a visual against its source",
+      "Check every arrow, number and label in a visual against its source.",
     );
     expect(presentation).toContain("walk them through it one step at a time");
     // The October 21 release evidence read "merged7f5f…" and "health200" as one paragraph.
