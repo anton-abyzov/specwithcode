@@ -18,9 +18,6 @@
  *
  * @module provider/acp/GeminiMultimodalToolUse
  */
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- The home folder Gemini CLI falls back to when its environment names none.
-import { homedir } from "node:os";
-
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import { applyEdits, modify, parse as parseJsonc, type ParseError } from "jsonc-parser";
@@ -182,9 +179,17 @@ export const ensureGeminiMultimodalToolUseForSpawn = (input: {
     ...(input.spawn.extendEnv === false ? {} : input.environment),
     ...input.spawn.env,
   };
+  // The home the process will see; the server's own when the spawn replaces
+  // the environment without naming one.
+  const home =
+    environment.HOME?.trim() ||
+    environment.USERPROFILE?.trim() ||
+    input.environment.HOME?.trim() ||
+    input.environment.USERPROFILE?.trim();
+  if (!home && !environment.GEMINI_CLI_HOME?.trim()) return Effect.succeed(false);
   return ensureGeminiMultimodalToolUse({
     environment,
-    home: environment.HOME?.trim() || environment.USERPROFILE?.trim() || homedir(),
+    home: home ?? "",
     models: [input.model, ...GEMINI_UNLISTED_MODELS.map((model) => model.id)],
     fileSystem: input.fileSystem,
   });
