@@ -189,6 +189,9 @@ describe("reviewRoundRefusal", () => {
     repo: "repositories/app",
     verdict: "fix first" as const,
     reportPath: "/reports/reviews/review-1.md",
+    family: "google",
+    model: null,
+    author: null,
   };
 
   it("starts every round below the ceiling with no person involved", () => {

@@ -127,7 +127,7 @@ import {
   type LifecycleReceipt,
   type TurnItemId,
 } from "@specweave-studio/contracts";
-import { isAdversarialReviewThreadTitle } from "@specweave-studio/shared/adversarialReview";
+import { isReviewThread } from "@specweave-studio/shared/adversarialReview";
 import { modelSelectionsEqual } from "@specweave-studio/shared/model";
 import {
   teamRulesCarriedRefusal,
@@ -3177,6 +3177,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? {}
         : { launchFallbackFrom: command.launchFallbackFrom }),
       ...(command.origin === undefined ? {} : { origin: command.origin }),
+      ...(command.reviewOf === undefined ? {} : { reviewOf: command.reviewOf }),
       activeProviderThreadId: null,
       lineage: {
         parentThreadId: null,
@@ -4311,7 +4312,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // A review thread never reviews its own work, and an advisor child is not
           // the author of the work it advises on.
           return thread.purpose === "advisor" ||
-            isAdversarialReviewThreadTitle(thread.title) ||
+            isReviewThread(thread) ||
             (thread.reviewMode ?? null) === command.reviewMode
             ? thread
             : { ...thread, reviewMode: command.reviewMode, updatedAt: now };
@@ -5186,6 +5187,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly creationSource: OrchestrationV2ConversationMessage["creationSource"];
     readonly scheduledTaskId?: OrchestrationV2ConversationMessage["scheduledTaskId"];
     readonly senderThreadId?: OrchestrationV2ConversationMessage["senderThreadId"];
+    readonly senderRunId?: OrchestrationV2ConversationMessage["senderRunId"] | null;
     readonly delegatedCompletion?: OrchestrationV2ConversationMessage["delegatedCompletion"];
     readonly forceRestart: boolean;
   }) =>
@@ -5340,6 +5342,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ? {}
               : { scheduledTaskId: input.scheduledTaskId }),
             ...(input.senderThreadId === undefined ? {} : { senderThreadId: input.senderThreadId }),
+            ...(input.senderRunId == null ? {} : { senderRunId: input.senderRunId }),
             id: input.messageId,
             threadId: input.command.threadId,
             runId: messageInput.runId,
@@ -5946,7 +5949,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
 
   const dispatchMessage = (
-    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+    command: Extract<OrchestrationV2ServerCommand, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) =>
@@ -6522,6 +6525,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(command.senderThreadId === undefined
             ? {}
             : { senderThreadId: command.senderThreadId }),
+          senderRunId: command.senderRunId,
           forceRestart: dispatchMode.type === "restart_active",
         });
         return;
@@ -6775,6 +6779,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(command.senderThreadId === undefined
             ? {}
             : { senderThreadId: command.senderThreadId }),
+          ...(command.senderRunId == null ? {} : { senderRunId: command.senderRunId }),
           id: command.messageId,
           threadId: command.threadId,
           runId,
@@ -7163,6 +7168,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(command.senderThreadId === undefined
             ? {}
             : { senderThreadId: command.senderThreadId }),
+          ...(command.senderRunId == null ? {} : { senderRunId: command.senderRunId }),
           id: command.messageId,
           threadId: command.threadId,
           runId,
@@ -7858,6 +7864,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? {}
           : { scheduledTaskId: command.scheduledTaskId }),
         ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
+        ...(command.senderRunId == null ? {} : { senderRunId: command.senderRunId }),
         id: command.messageId,
         threadId: command.threadId,
         runId,
@@ -8526,12 +8533,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: command.commandId,
         threadId: childThreadId,
         senderThreadId: command.parentThreadId,
+        senderRunId: parentRun.id,
         messageId: childMessageId,
         text: command.task,
         attachments: [],
         modelSelection: command.modelSelection,
         dispatchMode: { type: "start_immediately" },
-      } satisfies Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
+      } satisfies Extract<OrchestrationV2ServerCommand, { readonly type: "message.dispatch" }>;
       yield* dispatchMessage(childMessageCommand, events, effects);
 
       const childProjection = yield* getProjectionWithPendingEvents(childThreadId, events);
@@ -9632,6 +9640,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(queuedMessage.senderThreadId === undefined
           ? {}
           : { senderThreadId: queuedMessage.senderThreadId }),
+        senderRunId: queuedMessage.senderRunId,
         forceRestart: false,
       });
 

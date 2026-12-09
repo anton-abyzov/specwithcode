@@ -19,8 +19,8 @@ export const projectModelsRu: PhraseCatalog = {
     "Глобальное значение: {value}. Этот проект не следует изменениям там.",
   "Global setup, with 1 part of its own": "Глобальная настройка, 1 часть своя",
   "Global setup, with {count} parts of its own": "Глобальная настройка, своих частей: {count}",
-  "It covers threads a person starts, and any thread whose own review is On.":
-    "Относится к тредам, которые запускает человек, и к любому треду, у которого своя проверка Вкл.",
+  "It covers threads a person starts, work they hand to workers, and any thread whose own review is On.":
+    "Относится к тредам, которые запускает человек, к работе, которую они передают исполнителям, и к любому треду, у которого своя проверка Вкл.",
   "Make global the same on all machines":
     "Сделать глобальную настройку одинаковой на всех компьютерах",
   "Not connected, so not shown or changed here: {machines}.":

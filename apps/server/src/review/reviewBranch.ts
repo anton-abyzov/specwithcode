@@ -62,6 +62,10 @@ export interface ReviewedHead {
   readonly repo: string | null;
   readonly verdict: "ship" | "fix first" | null;
   readonly reportPath: string;
+  /** Who reviewed, and whose work the record says it read: what tells a review by another family. */
+  readonly family: string;
+  readonly model: string | null;
+  readonly author: string | null;
 }
 
 export interface BranchReviewRounds extends IncrementReviewRounds {
@@ -73,6 +77,13 @@ export interface BranchReviewRounds extends IncrementReviewRounds {
    * recorded review: the newest such record. Another round would read nothing new.
    */
   readonly headReviewed: ReviewedHead | null;
+  /**
+   * Every recorded review of each repository's commit under review, one list
+   * per repository, newest first. Null when a repository under review could
+   * not be read. `headReviewed` names one record; a rule about who reviewed
+   * (another model family) must hold for every repository, so it reads these.
+   */
+  readonly headRecords: ReadonlyArray<ReadonlyArray<ReviewedHead>> | null;
 }
 
 /** Whether two commit ids name one commit; a record may hold a short id. */
@@ -200,6 +211,26 @@ export async function readBranchReviewRounds(input: {
       ? matches.reduce((a, b) => (b!.atMs > a!.atMs ? b : a))!
       : null;
 
+  const reviewedHead = (record: (typeof records)[number]): ReviewedHead => ({
+    head: record.head,
+    repo: record.repo,
+    verdict: record.verdict,
+    reportPath: record.path,
+    family: record.family,
+    model: record.model,
+    author: record.author,
+  });
+  const headRecords =
+    underReview.length > 0 && underReview.length === wanted.length
+      ? underReview.map((repo) =>
+          onBranch
+            .filter(
+              (entry) => entry.repo === repo && sameCommit(entry.record.head, heads.get(repo)!),
+            )
+            .map((entry) => reviewedHead(entry.record)),
+        )
+      : null;
+
   const changed: string[] = [];
   // A repository under review whose change could not be read: what it holds is unknown.
   let unread = named.length > 0 && underReview.length < named.length;
@@ -222,14 +253,7 @@ export async function readBranchReviewRounds(input: {
     ...reviewRoundsOf(counted),
     tier,
     latestHasHighFinding: counted[0]?.highFinding ?? false,
-    headReviewed:
-      newest === null
-        ? null
-        : {
-            head: newest.head,
-            repo: newest.repo,
-            verdict: newest.verdict,
-            reportPath: newest.path,
-          },
+    headReviewed: newest === null ? null : reviewedHead(newest),
+    headRecords,
   };
 }
