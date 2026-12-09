@@ -9,8 +9,8 @@
  * declaration is the same everywhere: the project's `repositories.md` note
  * (path, remote and key of each repository, shared with every linked copy)
  * and the clones in this folder. An entry is matched to a declaration by its
- * path, by `owner/name` or key, or by bare name when only one repository has
- * it, and then looked for here by repository, never by folder name:
+ * path, by `owner/name` or key, or by bare name, never when two repositories
+ * fit and never by a path that climbs out of the project folder, and then looked for here by repository, never by folder name:
  *
  * 1. the project folder's own repository;
  * 2. a saved environment repository with that origin;
@@ -27,6 +27,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import {
+  formatStorageFreeSpace,
   type ProjectId,
   type ProjectNestedRepository,
   projectRepositoryIdentity,
@@ -42,6 +43,7 @@ import * as Option from "effect/Option";
 
 import * as ServerConfig from "../config.ts";
 import type { SetRepositoryCheckout } from "../git/worktreeSetGit.ts";
+import * as DiskSpaceMonitor from "../observability/DiskSpaceMonitor.ts";
 import * as SourceControlRepositoryService from "../sourceControl/SourceControlRepositoryService.ts";
 import { resolveFolderRepository } from "./ProjectRepositoryDiscovery.ts";
 import { listNestedRepositories } from "./ProjectRepositoryPresence.ts";
@@ -49,7 +51,7 @@ import { parseRepositoryNote, REPOSITORY_NOTE } from "./ProjectRepositoryNote.ts
 import * as ProjectWorkspaceService from "./ProjectWorkspaceService.ts";
 import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
 
-/** Under the app's data folder: `<baseDir>/project-repositories/<project and repository>/<name>`. */
+/** Under the app's data folder: `<baseDir>/project-repositories/<project>/<repository>/<name>`. */
 export const PROJECT_REPOSITORIES_FOLDER = "project-repositories";
 
 /** A large repository over a slow link takes minutes. */
@@ -63,6 +65,11 @@ export interface DeclaredRepositoriesInput {
   readonly entries: ReadonlyArray<string>;
   /** Why nothing may be cloned now (a low disk); a checkout already here still resolves. */
   readonly refuseClone?: string | null | undefined;
+  /**
+   * Name where a missing clone would go without making it: a check before a
+   * thread exists must not hold its caller for the length of a clone.
+   */
+  readonly cloneLater?: boolean | undefined;
 }
 
 /** The same entries, each one this machine can resolve, and the checkouts they may name. */
@@ -83,9 +90,10 @@ const bareName = (value: string) =>
     .toLowerCase();
 
 /**
- * The declaration an entry names. By path, `owner/name` or key it is exact.
- * A single name (`app`, `../app`) matches by bare name, and only when one
- * declared repository has it: two owners' `app` are never guessed between.
+ * The declaration an entry names. By path, `owner/name` or key it is exact;
+ * a single name (`app`) matches by bare name. Two declared repositories that
+ * fit are never guessed between, and an entry that climbs out of the project
+ * folder (`../app`) or is absolute names no declaration.
  */
 export function matchDeclaredRepository(
   entry: string,
@@ -97,33 +105,53 @@ export function matchDeclaredRepository(
   const named = entry
     .trim()
     .replaceAll("\\", "/")
+    .replace(/^(?:\.\/)+/u, "")
     .replace(/\/+$/u, "")
     .replace(/\.git$/iu, "");
-  if (named.length === 0) return { kind: "none" };
+  const segments = named.split("/");
+  if (named.length === 0 || named.startsWith("/") || segments.includes(".."))
+    return { kind: "none" };
   const lower = named.toLowerCase();
-  const exact = declared.find(
+  const distinct = (fits: (declaration: ProjectNestedRepository) => boolean) => {
+    const byKey = new Map<string, ProjectNestedRepository>();
+    for (const declaration of declared)
+      if (fits(declaration) && !byKey.has(declaration.key)) byKey.set(declaration.key, declaration);
+    return [...byKey.values()];
+  };
+  const exact = distinct(
     (declaration) =>
       declaration.path === named ||
       declaration.name.toLowerCase() === lower ||
       declaration.key.toLowerCase() === lower,
   );
-  if (exact !== undefined) return { kind: "one", declaration: exact };
-  const segments = named.split("/").filter((segment) => segment !== "." && segment !== "..");
-  if (segments.length !== 1) return { kind: "none" };
-  const bare = segments[0]!.toLowerCase();
-  const byName = new Map<string, ProjectNestedRepository>();
-  for (const declaration of declared)
-    if (bareName(declaration.name) === bare || bareName(declaration.path) === bare)
-      if (!byName.has(declaration.key)) byName.set(declaration.key, declaration);
-  const [only, ...others] = [...byName.values()];
+  const found =
+    exact.length > 0 || segments.length !== 1
+      ? exact
+      : distinct(
+          (declaration) =>
+            bareName(declaration.name) === lower || bareName(declaration.path) === lower,
+        );
+  const [only, ...others] = found;
   if (only === undefined) return { kind: "none" };
   if (others.length === 0) return { kind: "one", declaration: only };
-  return { kind: "several", names: [only, ...others].map((declaration) => declaration.name) };
+  // Two hosts' repositories of one name are told apart by their remote.
+  const sameName = new Set(found.map((declaration) => declaration.name.toLowerCase())).size === 1;
+  return {
+    kind: "several",
+    names: found.map((declaration) => (sameName ? declaration.key : declaration.name)),
+  };
 }
 
+const slotOf = (value: string) =>
+  NodeCrypto.createHash("sha256").update(value).digest("hex").slice(0, 16);
+
+/** The folder that holds every clone the app keeps for one project. */
+export const managedProjectFolder = (baseDir: string, projectId: string): string =>
+  NodePath.join(baseDir, PROJECT_REPOSITORIES_FOLDER, slotOf(projectId));
+
 /**
- * Where the app keeps its own clone of a declared repository for a project.
- * One folder per project and repository, named so two owners' `app` stay
+ * Where the app keeps its own clone of a declared repository for a project:
+ * the project's folder, then one per repository, so two owners' `app` stay
  * apart; the last segment is the repository's name, which a thread folder
  * shows.
  */
@@ -132,29 +160,39 @@ export function managedRepositoryFolder(
   projectId: string,
   declaration: Pick<ProjectNestedRepository, "key" | "name" | "path">,
 ): string {
-  const slot = NodeCrypto.createHash("sha256")
-    .update(`${projectId}\n${declaration.key}`)
-    .digest("hex")
-    .slice(0, 16);
   const name = (bareName(declaration.name) || bareName(declaration.path)).replace(
     /[^a-z0-9._-]/gu,
     "-",
   );
   return NodePath.join(
-    baseDir,
-    PROJECT_REPOSITORIES_FOLDER,
-    slot,
+    managedProjectFolder(baseDir, projectId),
+    slotOf(declaration.key),
     /^[a-z0-9]/u.test(name) ? name : `repository-${name}`,
   );
 }
 
-/** Whether `folder` is, or is inside, the app's own clones for projects. */
-export const isInsideManagedRepositories = (baseDir: string, folder: string): boolean => {
-  const relative = NodePath.relative(
-    NodePath.join(baseDir, PROJECT_REPOSITORIES_FOLDER),
-    NodePath.resolve(folder),
+/**
+ * `folder` as one of this project's managed clones: its real path, when that
+ * is `<project's folder>/<slot>/<name>` exactly. A link that leads out of the
+ * project's folder, another project's clone and anything deeper are not.
+ */
+export const managedCloneOfProject = async (
+  baseDir: string,
+  projectId: string,
+  folder: string,
+): Promise<string | null> => {
+  const [root, real] = await Promise.all(
+    [managedProjectFolder(baseDir, projectId), folder].map((target) =>
+      NodeFSP.realpath(target).catch(() => null),
+    ),
   );
-  return relative !== "" && !relative.startsWith("..") && !NodePath.isAbsolute(relative);
+  if (root == null || real == null) return null;
+  const relative = NodePath.relative(root, real);
+  return !NodePath.isAbsolute(relative) &&
+    !relative.startsWith("..") &&
+    relative.split(NodePath.sep).length === 2
+    ? real
+    : null;
 };
 
 const within = (root: string, candidate: string) => {
@@ -191,6 +229,18 @@ export const make = Effect.gen(function* () {
   const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
   const repositories = yield* SourceControlRepositoryService.SourceControlRepositoryService;
   const workspace = yield* ProjectWorkspaceService.ProjectWorkspaceService;
+  const diskSpace = yield* Effect.serviceOption(DiskSpaceMonitor.DiskSpaceMonitor);
+
+  /** Why nothing is cloned now: the caller's own reason, else a disk under the low-space limit. */
+  const cloneRefusal = (input: DeclaredRepositoriesInput, declaration: ProjectNestedRepository) =>
+    Effect.gen(function* () {
+      if (input.refuseClone) return input.refuseClone;
+      if (input.cloneLater === true || Option.isNone(diskSpace)) return null;
+      const status = Option.getOrNull(yield* diskSpace.value.current);
+      return status === null || status.level === "ok"
+        ? null
+        : `Only ${formatStorageFreeSpace(status.freeBytes)} is free on this machine's disk, under the app's low-space limit, so ${declaration.name} was not cloned. Free space (Settings > Storage, or remove finished thread worktrees), then try again.`;
+    });
 
   /** Clones running now, by destination: a second request waits for the first. */
   const cloning = new Map<string, Deferred.Deferred<string, string>>();
@@ -342,7 +392,7 @@ export const make = Effect.gen(function* () {
         }
         if (matched.kind === "several")
           return yield* Effect.fail(
-            `Repository "${entry}" could be any of ${matched.names.join(", ")}. Name it by owner/name.`,
+            `Repository "${entry}" could be any of ${matched.names.join(", ")}. Name the one you mean exactly as it is written here.`,
           );
         const { declaration } = matched;
         // 1. The project folder's own repository.
@@ -389,8 +439,10 @@ export const make = Effect.gen(function* () {
           );
         const folder = managedRepositoryFolder(config.baseDir, input.project.id, declaration);
         const ready = yield* inspect(folder, declaration);
-        if (ready === null && input.refuseClone) return yield* Effect.fail(input.refuseClone);
-        const path = ready ?? (yield* cloneOnce(folder, declaration));
+        const refusal = ready === null ? yield* cloneRefusal(input, declaration) : null;
+        if (refusal !== null) return yield* Effect.fail(refusal);
+        const path =
+          ready ?? (input.cloneLater === true ? folder : yield* cloneOnce(folder, declaration));
         checkouts.push({ id: entry, path });
         entries.push(entry);
       }
@@ -410,11 +462,11 @@ export const declaredGitRoot = Effect.fn("DeclaredRepositories.gitRoot")(functio
   projectId: ProjectId,
   project: { readonly workspaceRoot: string },
   requested: string,
-  checkouts: ReadonlyArray<SetRepositoryCheckout> = [],
+  options: Pick<DeclaredRepositoriesInput, "checkouts" | "refuseClone" | "cloneLater">,
 ) {
   const named = yield* declared.resolve({
+    ...options,
     project: { id: projectId, workspaceRoot: project.workspaceRoot },
-    checkouts,
     entries: [requested],
   });
   const entry = named.entries[0];

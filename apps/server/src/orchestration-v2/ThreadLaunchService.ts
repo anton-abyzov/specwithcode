@@ -352,6 +352,8 @@ const make = Effect.gen(function* () {
     input: PreparationInput,
     project: LaunchRepositoryProject,
     threadId?: ThreadId,
+    /** The check before the thread exists: a missing clone is named, and made during preparation. */
+    cloneLater = false,
   ) {
     const strategy = input.workspaceStrategy;
     const requested = strategy.type === "root" ? undefined : strategy.repository;
@@ -368,9 +370,15 @@ const make = Effect.gen(function* () {
           repository: { id: inFolder.relativePath, path: inFolder.path },
         };
       // Not here by id or path: a repository the project declares, found by origin.
-      const byOrigin = yield* declaredGitRoot(declared, input.projectId, project, requested).pipe(
-        Effect.mapError(mapError(input, "resolve-repository", threadId)),
-      );
+      const byOrigin = yield* declaredGitRoot(declared, input.projectId, project, requested, {
+        checkouts: projectRepositoryCheckouts(project),
+        cloneLater,
+        // An existing worktree is of a checkout already here; nothing is cloned to find one.
+        refuseClone:
+          strategy.type === "existing_worktree"
+            ? `Repository "${requested}" is not on this machine, so it has no existing worktree to use.`
+            : null,
+      }).pipe(Effect.mapError(mapError(input, "resolve-repository", threadId)));
       if (byOrigin !== null) return byOrigin;
       const names = validRepositoryNames(
         yield* Effect.promise(() =>
@@ -1274,7 +1282,7 @@ const make = Effect.gen(function* () {
       }
       // Reject an unknown repository before the thread exists, so the caller
       // sees why instead of a thread that fails during preparation.
-      yield* resolveGitRoot(input, yield* withLaunchFolder(input, project));
+      yield* resolveGitRoot(input, yield* withLaunchFolder(input, project), undefined, true);
       if (input.reuseExistingThread === true && input.threadId === undefined) {
         return yield* mapError(
           input,

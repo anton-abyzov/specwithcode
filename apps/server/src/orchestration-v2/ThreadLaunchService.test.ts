@@ -125,6 +125,8 @@ interface HarnessOptions {
   readonly providers?: ReadonlyArray<ServerProvider>;
   /** The real filesystem and a temporary worktrees folder, for worktree sets. */
   readonly withFileSystem?: boolean;
+  /** Stands in for the project's declared repositories; absent: nothing is declared. */
+  readonly declared?: DeclaredRepositories.DeclaredRepositories["Service"]["resolve"];
 }
 
 function makeHarness(options: HarnessOptions = {}) {
@@ -232,7 +234,12 @@ function makeHarness(options: HarnessOptions = {}) {
         layerThreadManagement,
         layerReceipts,
         IdAllocator.layer,
-        DeclaredRepositories.layerNone,
+        options.declared === undefined
+          ? DeclaredRepositories.layerNone
+          : Layer.succeed(
+              DeclaredRepositories.DeclaredRepositories,
+              DeclaredRepositories.DeclaredRepositories.of({ resolve: options.declared }),
+            ),
       ),
     ),
   );
@@ -1942,6 +1949,62 @@ it.effect("rejects an unknown repository before creating the thread", () =>
         null,
       );
       assert.equal(harness.createWorktree.mock.calls.length, 0);
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect("finds a declared repository before the thread exists without cloning it", () =>
+  Effect.gen(function* () {
+    const asked: Array<DeclaredRepositories.DeclaredRepositoriesInput> = [];
+    const harness = makeHarness({
+      project: projectWithRepositories,
+      declared: (input) =>
+        Effect.sync(() => {
+          asked.push(input);
+          return {
+            entries: input.entries,
+            checkouts: [...input.checkouts, { id: "acme/app", path: "/data/clones/app" }],
+          };
+        }),
+    });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      yield* launches.launch(
+        launchInput({
+          command: "command:launch:declared-repository",
+          thread: "thread:launch:declared-repository",
+          message: "Fix the app",
+          workspace: { type: "worktree", baseRef: "main", repository: "acme/app" },
+        }),
+      );
+      // The check in the launch call names the clone's place; only preparation may clone.
+      assert.equal(asked[0]?.cloneLater, true);
+      assert.deepEqual(asked[0]?.entries, ["acme/app"]);
+      // The project's saved checkouts are offered, so one with that origin is used.
+      assert.deepEqual(
+        asked[0]?.checkouts.map((checkout) => checkout.id),
+        ["specweave-studio", "vskill"],
+      );
+      // An existing worktree is of a checkout already here: nothing is cloned to find one.
+      yield* launches
+        .launch(
+          launchInput({
+            command: "command:launch:declared-existing",
+            thread: "thread:launch:declared-existing",
+            message: "Fix the app",
+            workspace: {
+              type: "existing_worktree",
+              worktreePath: "/repo-wt",
+              branch: "feature",
+              repository: "acme/app",
+            },
+          }),
+        )
+        .pipe(Effect.exit);
+      assert.equal(
+        asked.some((input) => /is not on this machine/u.test(String(input.refuseClone))),
+        true,
+      );
     }).pipe(Effect.provide(harness.layer));
   }),
 );

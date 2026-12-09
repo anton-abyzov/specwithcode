@@ -317,3 +317,11 @@ it.effect("blocks remote coordinator clients from reading personal assistant mem
     Effect.provide(personalLayer),
   );
 });
+
+it("keeps the app's repository list out of a thread's hands", () => {
+  // The app clones what this note lists, with this machine's Git credentials.
+  expect(Handlers.memoryWriteRefusal("repositories.md", "anything")).toContain(
+    "a thread cannot write it",
+  );
+  expect(Handlers.memoryWriteRefusal("repository-notes.md", "anything")).toBeUndefined();
+});

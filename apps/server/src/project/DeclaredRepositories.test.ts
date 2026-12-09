@@ -7,11 +7,18 @@ import { ProjectId, type ProjectNestedRepository } from "@specweave-studio/contr
 import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 import * as ServerConfig from "../config.ts";
+import * as DiskSpaceMonitor from "../observability/DiskSpaceMonitor.ts";
 import * as SourceControlRepositoryService from "../sourceControl/SourceControlRepositoryService.ts";
 import * as DeclaredRepositories from "./DeclaredRepositories.ts";
-import { managedRepositoryFolder, matchDeclaredRepository } from "./DeclaredRepositories.ts";
+import {
+  declaredGitRoot,
+  managedCloneOfProject,
+  managedRepositoryFolder,
+  matchDeclaredRepository,
+} from "./DeclaredRepositories.ts";
 import { renderRepositoryNote } from "./ProjectRepositoryNote.ts";
 import * as ProjectWorkspaceService from "./ProjectWorkspaceService.ts";
 import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
@@ -32,7 +39,7 @@ describe("matchDeclaredRepository", () => {
       expect(matchDeclaredRepository(entry, declared)).toEqual({ kind: "one", declaration: app });
   });
   it("matches a bare name only when one repository has it", () => {
-    for (const entry of ["app", "../app", "./app"])
+    for (const entry of ["app", "./app", "APP"])
       expect(matchDeclaredRepository(entry, declared)).toEqual({ kind: "one", declaration: app });
     expect(matchDeclaredRepository("cli", declared)).toEqual({
       kind: "several",
@@ -42,6 +49,25 @@ describe("matchDeclaredRepository", () => {
   it("never guesses from a longer path or an unknown name", () => {
     for (const entry of ["repositories/other/app", "../../acme/app/src", "web", "", ".", ".."])
       expect(matchDeclaredRepository(entry, declared)).toEqual({ kind: "none" });
+  });
+  it("names no declaration for a path that climbs out of the project folder", () => {
+    for (const entry of ["../app", "../../app", "../acme/app", "/acme/app", "/app", "x/../app"])
+      expect(matchDeclaredRepository(entry, declared)).toEqual({ kind: "none" });
+  });
+  it("never picks between two hosts' repositories of one name", () => {
+    const mirror = {
+      ...app,
+      key: "gitlab.example/acme/app",
+      remoteUrl: "https://gitlab.example/acme/app",
+    };
+    expect(matchDeclaredRepository("acme/app", [...declared, mirror])).toEqual({
+      kind: "several",
+      names: [app.key, mirror.key],
+    });
+    expect(matchDeclaredRepository(mirror.key, [...declared, mirror])).toEqual({
+      kind: "one",
+      declaration: mirror,
+    });
   });
 });
 
@@ -132,6 +158,9 @@ const resolveOn = (
     readonly note?: ReadonlyArray<ProjectNestedRepository>;
     readonly checkouts?: ReadonlyArray<{ readonly id: string; readonly path: string }>;
     readonly refuseClone?: string;
+    readonly cloneLater?: boolean;
+    /** Free bytes the disk monitor reports as low. */
+    readonly lowDisk?: number;
   } = {},
 ) =>
   DeclaredRepositories.DeclaredRepositories.pipe(
@@ -141,9 +170,22 @@ const resolveOn = (
         checkouts: options.checkouts ?? [],
         entries,
         ...(options.refuseClone === undefined ? {} : { refuseClone: options.refuseClone }),
+        ...(options.cloneLater === undefined ? {} : { cloneLater: options.cloneLater }),
       }),
     ),
-    Effect.provide(servicesOf(on, options.note ?? [app, cli])),
+    Effect.provide(
+      servicesOf(on, options.note ?? [app, cli]).pipe(
+        Layer.provide(
+          options.lowDisk === undefined
+            ? Layer.empty
+            : Layer.mock(DiskSpaceMonitor.DiskSpaceMonitor)({
+                current: Effect.succeed(
+                  Option.some({ level: "low", freeBytes: options.lowDisk } as never),
+                ),
+              }),
+        ),
+      ),
+    ),
   );
 
 describe("DeclaredRepositories.resolve", () => {
@@ -203,7 +245,8 @@ describe("DeclaredRepositories.resolve", () => {
     Effect.gen(function* () {
       const here = machine("one");
       checkout(NodePath.join(here.root, "tools"), declaration("acme", "tools", "tools"));
-      const input = ["tools", "/elsewhere/app", "saved", "../unknown", "web"];
+      // `../app` climbs out of the project folder: no declaration, whatever its last segment.
+      const input = ["tools", "/elsewhere/app", "saved", "../unknown", "../app", "web"];
       const result = yield* resolveOn(here, input, {
         checkouts: [{ id: "saved", path: NodePath.join(scratch, "nowhere") }],
       });
@@ -213,7 +256,7 @@ describe("DeclaredRepositories.resolve", () => {
         yield* resolveOn(here, ["cli"], {
           note: [cli, declaration("other", "cli", "vendor/cli")],
         }).pipe(Effect.flip),
-      ).toContain("could be any of acme/cli, other/cli");
+      ).toContain("could be any of acme/cli, other/cli.");
     }),
   );
 
@@ -273,6 +316,11 @@ describe("DeclaredRepositories.resolve", () => {
       }).pipe(Effect.flip);
       expect(lying).toContain("The remote is not the declared repository");
       expect(NodeFS.existsSync(managedRepositoryFolder(other.baseDir, "p", app))).toBe(false);
+      // On a disk under the app's low-space limit a launch clones nothing either.
+      const full = machine("four");
+      const refused = yield* resolveOn(full, ["app"], { lowDisk: 2e9 }).pipe(Effect.flip);
+      expect(refused).toContain("so acme/app was not cloned");
+      expect(full.clones).toEqual([]);
       // A low disk clones nothing, and says so.
       expect(
         yield* resolveOn(machine("three"), ["app"], { refuseClone: "The disk is low." }).pipe(
@@ -281,4 +329,52 @@ describe("DeclaredRepositories.resolve", () => {
       ).toBe("The disk is low.");
     }),
   );
+
+  it.effect("names where a missing clone will go without making it before the thread exists", () =>
+    Effect.gen(function* () {
+      const here = machine("one");
+      const folder = managedRepositoryFolder(here.baseDir, "p", app);
+      const named = yield* resolveOn(here, ["acme/app"], { cloneLater: true });
+      expect(named.checkouts).toEqual([{ id: "acme/app", path: folder }]);
+      expect(here.clones).toEqual([]);
+      expect(NodeFS.existsSync(folder)).toBe(false);
+    }),
+  );
+
+  it.effect("runs a single-repository launch in a saved checkout with that origin", () =>
+    Effect.gen(function* () {
+      const here = machine("one");
+      const saved = checkout(NodePath.join(scratch, "elsewhere", "application"), app);
+      const root = yield* Effect.gen(function* () {
+        const declared = yield* DeclaredRepositories.DeclaredRepositories;
+        return yield* declaredGitRoot(
+          declared,
+          ProjectId.make("p"),
+          { workspaceRoot: here.root },
+          "acme/app",
+          { checkouts: [{ id: "application", path: saved }] },
+        );
+      }).pipe(Effect.provide(servicesOf(here, [app])));
+      expect(root).toEqual({ cwd: saved, repository: { id: "application", path: saved } });
+      expect(here.clones).toEqual([]);
+    }),
+  );
+
+  it("takes a folder as a project's managed clone only by its real path", async () => {
+    const here = machine("one");
+    const mine = checkout(managedRepositoryFolder(here.baseDir, "p", app), app);
+    const theirs = checkout(managedRepositoryFolder(here.baseDir, "q", app), app);
+    expect(await managedCloneOfProject(here.baseDir, "p", mine)).toBe(mine);
+    // Another project's clone, a folder inside a clone, and the project's folder itself.
+    expect(await managedCloneOfProject(here.baseDir, "p", theirs)).toBeNull();
+    expect(await managedCloneOfProject(here.baseDir, "p", NodePath.join(mine, ".git"))).toBeNull();
+    expect(await managedCloneOfProject(here.baseDir, "p", NodePath.dirname(mine))).toBeNull();
+    // A link placed where a clone would be leads out of the project's folder.
+    const outside = NodePath.join(scratch, "outside");
+    NodeFS.mkdirSync(outside);
+    const link = managedRepositoryFolder(here.baseDir, "p", cli);
+    NodeFS.mkdirSync(NodePath.dirname(link), { recursive: true });
+    NodeFS.symlinkSync(outside, link);
+    expect(await managedCloneOfProject(here.baseDir, "p", link)).toBeNull();
+  });
 });

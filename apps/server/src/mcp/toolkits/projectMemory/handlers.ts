@@ -18,6 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as MachineHandoff from "../../../fleet/MachineHandoff.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import { REPOSITORY_NOTE } from "../../../project/ProjectRepositoryNote.ts";
 import * as Workspace from "../../../project/ProjectWorkspaceService.ts";
 import * as Access from "../../McpToolAccess.ts";
 import { readCaller, resolveProjectId } from "../../threadAccess.ts";
@@ -89,6 +90,9 @@ export function runRecordRefusal(name: string, content: string): string | undefi
  * checked: the context bounds whatever CORE.md holds.
  */
 export function memoryWriteRefusal(name: string, content: string): string | undefined {
+  // The app keeps this list itself, and clones what it lists with this machine's credentials.
+  if (name === REPOSITORY_NOTE)
+    return `${REPOSITORY_NOTE} is kept by the app from the repositories in the project folder, so a thread cannot write it. Clone or add the repository in the project folder and the app lists it.`;
   if (name === PROJECT_MEMORY_CORE_NAME && content.length > PROJECT_MEMORY_CORE_CHARACTER_LIMIT) {
     const limit = PROJECT_MEMORY_CORE_CHARACTER_LIMIT.toLocaleString("en-US");
     return `${PROJECT_MEMORY_CORE_NAME} is sent to every thread and holds at most ${limit} characters; this is ${content.length.toLocaleString("en-US")}. Keep only standing rules in it, one line each, and move detail into a topic file that search finds.`;
