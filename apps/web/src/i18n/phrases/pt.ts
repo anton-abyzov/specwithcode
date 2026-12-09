@@ -3158,6 +3158,8 @@ export const pt: PhraseCatalog = {
   "Sent to the agent": "Enviada ao agente",
   replied: "respondeu",
   chose: "escolheu",
+  "Recommended: {value}": "Recomendado: {value}",
+  "Not the recommended choice": "Diferente da recomendada",
   "Choose a project": "Escolha um projeto",
   "or start without a project": "ou comece sem projeto",
   "What should we work on?": "No que vamos trabalhar?",

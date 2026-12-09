@@ -28,6 +28,9 @@ public final class LiveTurn {
 
   /// What the service heard, in order.
   public private(set) var heard: [String] = []
+  /// What the microphone or audio engine said when it would not start. The
+  /// start still throws `LiveUnavailable.unsupported`; this is the detail.
+  public private(set) var microphoneError: (any Error)?
   /// Called once when the session ends; nil is a normal end.
   public var onEnd: ((LiveUnavailable?) -> Void)?
 
@@ -48,6 +51,7 @@ public final class LiveTurn {
     do {
       try microphone.start { [weak self] samples in self?.microphoneSamples(samples) }
     } catch {
+      microphoneError = error
       transport.stop()
       transport.onEvent = nil
       throw LiveUnavailable.unsupported

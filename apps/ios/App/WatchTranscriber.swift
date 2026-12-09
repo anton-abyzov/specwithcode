@@ -20,15 +20,21 @@ enum WatchTranscriber {
       guard await MainActor.run(body: { UIApplication.shared.applicationState == .active }) else {
         return .refused(allowMessage)
       }
-      status = await withCheckedContinuation { continuation in
-        SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
-      }
+      status = await requestAuthorization()
     }
     guard status == .authorized else { return .refused(allowMessage) }
     let file = FileManager.default.temporaryDirectory.appending(path: "watch-\(UUID().uuidString).m4a")
     do { try audio.write(to: file) } catch { return .refused("Your iPhone could not read the recording.") }
     defer { try? FileManager.default.removeItem(at: file) }
     return await recognize(file, language: language, hints: hints)
+  }
+
+  /// Not isolated: Speech calls the handler on its own queue, and a handler
+  /// that inherited the main actor stops the app there (1742).
+  private nonisolated static func requestAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
+    await withCheckedContinuation { continuation in
+      SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
+    }
   }
 
   /// Off the main actor: the recognizer and its task live and die in here.

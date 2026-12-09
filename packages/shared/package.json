@@ -80,6 +80,10 @@
       "types": "./src/taskRepositories.ts",
       "import": "./src/taskRepositories.ts"
     },
+    "./questionRecommendation": {
+      "types": "./src/questionRecommendation.ts",
+      "import": "./src/questionRecommendation.ts"
+    },
     "./themePalettes": {
       "types": "./src/themePalettes.ts",
       "import": "./src/themePalettes.ts"

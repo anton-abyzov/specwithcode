@@ -215,7 +215,8 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.include(options.systemPrompt.append, "Environment marker\nProject marker");
     assert.include(options.systemPrompt.append, "headless: true");
     assert.equal(options.extraArgs?.["append-subagent-system-prompt"], options.systemPrompt.append);
-    assert.include(options.settings, { enableWorkflows: true, ultracode: true });
+    // Sonnet 4.6 offers no Ultracode, so Automatic leaves it off (1745).
+    assert.include(options.settings, { enableWorkflows: true, ultracode: false });
     assert.equal(options.systemPrompt.snapshot, false);
     assert.deepEqual(options.settingSources, ["user", "project", "local"]);
   });
@@ -420,6 +421,10 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     });
     assert.include(settings("on-request", [{ id: "effort", value: "high" }]).settings, {
       ultracode: false,
+    });
+    // Unset on a model that offers Ultracode follows Automatic.
+    assert.include(settings("automatic", [{ id: "effort", value: "medium" }]).settings, {
+      ultracode: true,
     });
   });
 

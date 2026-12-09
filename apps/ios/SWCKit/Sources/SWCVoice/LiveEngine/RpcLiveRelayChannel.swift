@@ -71,6 +71,9 @@ public final class RpcLiveRelayChannel: LiveRelayChannel {
   private func startRetrying(_ request: LiveSessionRequest) async throws -> LiveSessionInfo {
     let deadline = ContinuousClock.now + timing.grace
     while true {
+      // A start its caller gave up is not sent again: a late one reaching the
+      // machine would end the session a newer start opened (1742).
+      try Task.checkCancellation()
       do {
         return try await rpc.call(VoiceMethod.liveStart, request, as: LiveSessionInfo.self)
       } catch let error as TransportError where ContinuousClock.now < deadline && Self.isTransient(error) {
