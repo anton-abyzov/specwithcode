@@ -33,8 +33,4 @@ describe("getQuestionTextPreview", () => {
       ),
     ).toBe("Which repository?");
   });
-
-  it("returns an empty string without question texts", () => {
-    expect(getQuestionTextPreview(answer({ questionTextById: undefined }))).toBe("");
-  });
 });

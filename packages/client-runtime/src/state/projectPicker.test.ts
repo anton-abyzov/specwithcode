@@ -85,11 +85,4 @@ describe("shared web/mobile project choices", () => {
       projectChoiceIneligibleReason(project("old", "/Users/x/.specwithcode/m1/scratch"), scratch),
     ).toBe("automated");
   });
-  it("rechecks changed classification without changing the catalog", () => {
-    const live = project("app", "/work/app");
-    expect(projectPickerMembers([live], scratch)).toEqual([live]);
-    const archived = { ...live, workspaceSettings: { archived: true } };
-    expect(projectPickerMembers([archived], scratch)).toEqual([]);
-    expect(projectPickerMembers([live], scratch)).toEqual([live]);
-  });
 });

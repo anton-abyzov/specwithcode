@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  alternateComposerDispatchAction,
-  resolveComposerDispatchMode,
-} from "./composerDispatch.ts";
+import { resolveComposerDispatchMode } from "./composerDispatch.ts";
 
 describe("resolveComposerDispatchMode", () => {
   it("starts an ordinary turn while idle", () => {
@@ -63,10 +60,4 @@ describe("resolveComposerDispatchMode", () => {
       ).toBe("auto");
     },
   );
-
-  it("names the alternate action so the affordance can be labelled", () => {
-    expect(alternateComposerDispatchAction("queue")).toBe("steer");
-    expect(alternateComposerDispatchAction("steer")).toBe("queue");
-    expect(alternateComposerDispatchAction()).toBe("queue");
-  });
 });

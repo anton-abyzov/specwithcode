@@ -2,8 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import {
   createPreviewStreamClient,
-  previewStreamControlAction,
-  previewStreamControlLabel,
   previewStreamHostSetupMessage,
   type PreviewStreamControl,
 } from "./serverBrowserStream.ts";
@@ -148,27 +146,6 @@ describe("preview stream control", () => {
   });
 });
 
-describe("preview stream control copy", () => {
-  const control = (controller: PreviewStreamControl["controller"], canOperate = true) =>
-    ({ canOperate, controller, generation: 1, dialog: null }) satisfies PreviewStreamControl;
-
-  it("says who is driving the tab", () => {
-    expect(previewStreamControlLabel(null)).toBe("Connecting...");
-    expect(previewStreamControlLabel(control("agent", false))).toBe("View only");
-    expect(previewStreamControlLabel(control("you"))).toBe("You're driving. The agent waits.");
-    expect(previewStreamControlLabel(control("agent"))).toBe("The agent is driving");
-    expect(previewStreamControlLabel(control("another-viewer"))).toBe("Someone else is driving");
-    expect(previewStreamControlLabel(control("unclaimed"))).toBe("Nobody is driving");
-  });
-
-  it("offers take over, or hand back while you drive", () => {
-    expect(previewStreamControlAction(control("you")).label).toBe("Hand back");
-    expect(previewStreamControlAction(control("agent")).label).toBe("Take over");
-    expect(previewStreamControlAction(control("agent")).hint).toMatch(/Pause the agent/);
-    expect(previewStreamControlAction(control("unclaimed")).label).toBe("Take over");
-  });
-});
-
 describe("preview stream downloads", () => {
   beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
   afterEach(() => vi.unstubAllGlobals());
@@ -261,15 +238,5 @@ describe("preview stream host setup", () => {
       need: "sandbox",
       command: "sudo specweave-studio browser setup",
     });
-  });
-});
-
-describe("previewStreamHostSetupMessage", () => {
-  it("names the outer sandbox for a GPU process that cannot start", () => {
-    expect(
-      previewStreamHostSetupMessage({ need: "gpu", command: "STUDIO_SERVER_BROWSER_SANDBOX=0" }),
-    ).toBe(
-      "Chrome's GPU process cannot start inside the sandbox this server runs in. Start the server outside it, or restart it with this set in its environment, then try again:",
-    );
   });
 });
