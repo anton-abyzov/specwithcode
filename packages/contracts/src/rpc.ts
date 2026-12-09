@@ -310,6 +310,9 @@ import {
   ProjectListEntriesInput,
   ProjectListEntriesResult,
   ProjectReadFileError,
+  ProjectResolvePathError,
+  ProjectResolvePathInput,
+  ProjectResolvePathResult,
   ProjectReadFileInput,
   ProjectReadFileResult,
   ProjectSearchContentsError,
@@ -501,6 +504,7 @@ export const WS_METHODS = {
   projectsSearchContents: "projects.searchContents",
   projectsSearchEntries: "projects.searchEntries",
   projectsWriteFile: "projects.writeFile",
+  projectsResolvePath: "projects.resolvePath",
   projectsMutate: "projects.mutate",
   projectsEnsureScratch: "projects.ensureScratch",
   projectsCreateNew: "projects.createNew",
@@ -1530,6 +1534,12 @@ const WsProjectsWriteFileRpc = Rpc.make(WS_METHODS.projectsWriteFile, {
   error: Schema.Union([ProjectWriteFileError, EnvironmentAuthorizationError]),
 });
 
+const WsProjectsResolvePathRpc = Rpc.make(WS_METHODS.projectsResolvePath, {
+  payload: ProjectResolvePathInput,
+  success: ProjectResolvePathResult,
+  error: Schema.Union([ProjectResolvePathError, EnvironmentAuthorizationError]),
+});
+
 const WsProjectsMutateRpc = Rpc.make(WS_METHODS.projectsMutate, {
   payload: ProjectMutation,
   success: Project,
@@ -2540,6 +2550,14 @@ export const WsProjectKnowledgeRpcGroup = RpcGroup.make(...projectKnowledgeRpcs)
 );
 
 /** The Skills control center (versions, switches, fleet push), its own group for depth. */
+/**
+ * Files the operating system hands to the app (1728): which project a path
+ * belongs to. Its own group, so the core group's handler type stays within
+ * what the compiler can expand.
+ */
+export const WsProjectFilesRpcGroup =
+  RpcGroup.make(WsProjectsResolvePathRpc).middleware(RpcScopeAuthorization);
+
 export const WsProjectSkillsActionsRpcGroup = RpcGroup.make(...projectSkillsActionRpcs).middleware(
   RpcScopeAuthorization,
 );
@@ -2657,6 +2675,7 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsProjectKnowledgeRpcGroup)
   .merge(WsProjectPlanningRpcGroup)
   .merge(WsProjectSkillsActionsRpcGroup)
+  .merge(WsProjectFilesRpcGroup)
   .merge(WsHandoffModeRpcGroup)
   .merge(WsAwayRpcGroup)
   .merge(WsProjectSyncRpcGroup)

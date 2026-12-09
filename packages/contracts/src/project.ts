@@ -900,6 +900,48 @@ export class ProjectListEntriesError extends Schema.TaggedError<ProjectListEntri
   }
 }
 
+/** The longest host path a resolve request may carry. */
+const PROJECT_RESOLVE_PATH_MAX_LENGTH = 4096;
+
+/** An absolute path on the server's machine whose owning project is wanted (1728). */
+export const ProjectResolvePathInput = Schema.Struct({
+  path: TrimmedNonEmptyString.check(Schema.isMaxLength(PROJECT_RESOLVE_PATH_MAX_LENGTH)),
+});
+export type ProjectResolvePathInput = typeof ProjectResolvePathInput.Type;
+
+export const ProjectPathRootKind = Schema.Literals(["folder", "managed", "additional", "worktree"]);
+export type ProjectPathRootKind = typeof ProjectPathRootKind.Type;
+
+/** One project that holds the path, through the folder of it that holds the path most closely. */
+export const ProjectPathMatch = Schema.Struct({
+  projectId: ProjectId,
+  rootKind: ProjectPathRootKind,
+  /** The folder to pass back as `cwd` when reading or saving the file. */
+  rootPath: TrimmedNonEmptyString,
+  /** The path inside `rootPath`, with forward slashes; empty for the folder itself. */
+  relativePath: Schema.String,
+  /** The thread whose worktree `rootPath` is. */
+  threadId: Schema.optional(ThreadId),
+});
+export type ProjectPathMatch = typeof ProjectPathMatch.Type;
+
+export const ProjectResolvePathResult = Schema.Struct({
+  /** The owner first; empty when no project on this machine holds the path. */
+  matches: Schema.Array(ProjectPathMatch),
+});
+export type ProjectResolvePathResult = typeof ProjectResolvePathResult.Type;
+
+export const ProjectResolvePathFailure = Schema.Literals(["protected", "not_absolute", "failed"]);
+export type ProjectResolvePathFailure = typeof ProjectResolvePathFailure.Type;
+
+export class ProjectResolvePathError extends Schema.TaggedError<ProjectResolvePathError>()(
+  "ProjectResolvePathError",
+  {
+    failure: ProjectResolvePathFailure,
+    message: TrimmedNonEmptyString,
+  },
+) {}
+
 export const ProjectReadFileInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   // Workspace-relative, or an absolute host path for a file outside the

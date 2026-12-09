@@ -1,5 +1,9 @@
 import { teamRulesReachRefusal } from "@specweave-studio/shared/teamRules";
 import { runtimeRootOf } from "./project/ProjectRuntimeRoot.ts";
+import * as ProjectPathRpc from "./project/ProjectPathRpc.ts";
+import * as OfficeWriteRoots from "./workspace/OfficeWriteRoots.ts";
+import { officeWriteRefusalOf } from "./workspace/OfficeWriteRoots.ts";
+import { forgetOfficeScans } from "./project/ProjectLibrary.ts";
 import { currentTeamRules } from "./teamRules/TeamRules.ts";
 import * as ProjectRuntimeAccess from "./project/ProjectRuntimeAccess.ts";
 import * as TemporaryProjects from "./project/TemporaryProjects.ts";
@@ -111,9 +115,9 @@ import {
   PersistChatAttachmentsError,
   RpcClientId,
   EnvironmentAuthorizationError,
-  type ProjectId,
   type ProviderDriverKind,
   type ProviderInstanceId,
+  type ProjectId,
   ThreadId,
   type TerminalAttachStreamEvent,
   type TerminalError,
@@ -3092,15 +3096,24 @@ const layerWsRpc = (
           ),
         [WS_METHODS.projectsWriteFile]: (input) =>
           workspaceFileSystem.writeFile(input).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProjectWriteFileError({
-                  cwd: input.cwd,
-                  relativePath: input.relativePath,
-                  ...projectFileFailureContext(cause),
-                  cause,
-                }),
-            ),
+            Effect.mapError((cause) => {
+              // A sheet, whiteboard or form outside every project: the writer's own words.
+              const refusal = officeWriteRefusalOf(cause);
+              return refusal === null
+                ? new ProjectWriteFileError({
+                    cwd: input.cwd,
+                    relativePath: input.relativePath,
+                    ...projectFileFailureContext(cause),
+                    cause,
+                  })
+                : new ProjectWriteFileError({
+                    cwd: input.cwd,
+                    relativePath: input.relativePath,
+                    failure: "workspace_path_outside_root",
+                    // The constructor keeps a message it is given (as a decoded error has).
+                    ...({ message: refusal } as object),
+                  });
+            }),
           ),
         [WS_METHODS.projectsMutate]: (mutation) =>
           startup.enqueueCommand(mutateProject(mutation)).pipe(
@@ -3761,6 +3774,13 @@ const inferredWebSocketLayer = Layer.unwrap(
     const answerProvenanceOf = yield* CardAnswerIntake.makeAnswerProvenanceResolver;
     // The real device list, in context here as for card answers: voice-only calls check it (1690).
     const deviceTrust = yield* ConnectDeviceTrust.ConnectDeviceTrust;
+    // One list of project folders for the server (1728): the file writer asks it before a
+    // sheet, whiteboard or form is saved, and `projects.resolvePath` answers from it.
+    const projectPathResolver = yield* ProjectPathRpc.makeServerProjectPathResolver;
+    (yield* OfficeWriteRoots.OfficeWriteRoots).register(
+      projectPathResolver.isProjectFolder,
+      forgetOfficeScans,
+    );
     return HttpRouter.add(
       "GET",
       "/ws",
@@ -3811,6 +3831,7 @@ const inferredWebSocketLayer = Layer.unwrap(
               Layer.merge(
                 Layer.mergeAll(
                   PersonalLinkService.layerRpcHandlers,
+                  ProjectPathRpc.layerRpcHandlers(projectPathResolver),
                   PersonalShare.layerRpcHandlers,
                   ProjectWorkspaceRpc.layerPlanningRpcHandlers,
                   designLayers.layerRpcHandlers(session),

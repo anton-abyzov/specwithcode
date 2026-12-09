@@ -76,6 +76,8 @@ export const ProjectLibrarySnapshot = Schema.Struct({
   folders: Schema.Array(ProjectLibraryFolder),
   /** Newest first. Older servers omit it. */
   outputs: Schema.optional(Schema.Array(ProjectLibraryOutput)),
+  /** The scan for boards, sheets and forms in the project's folders stopped at a limit. */
+  outputsTruncated: Schema.optional(Schema.Boolean),
 });
 export type ProjectLibrarySnapshot = typeof ProjectLibrarySnapshot.Type;
 

@@ -532,6 +532,10 @@
       "types": "./src/composerContextReferences.ts",
       "import": "./src/composerContextReferences.ts"
     },
+    "./artifactLink": {
+      "types": "./src/artifactLink.ts",
+      "import": "./src/artifactLink.ts"
+    },
     "./studioThreadLinks": {
       "types": "./src/studioThreadLinks.ts",
       "import": "./src/studioThreadLinks.ts"

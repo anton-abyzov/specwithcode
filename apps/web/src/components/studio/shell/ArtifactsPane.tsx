@@ -148,6 +148,12 @@ export function ArtifactsPane(props: {
             {props.artifacts.library.hubProblem}
           </p>
         ) : null}
+        {props.artifacts.library?.outputsTruncated ? (
+          <p className="project-notice" role="status">
+            This project has more boards, sheets and forms than the list reads at once. It shows the
+            first ones found; the rest stay in their folders and still open from there.
+          </p>
+        ) : null}
         <ProjectArtifactsLibrary
           environmentId={props.environmentId}
           workspaceRoot={workspaceRoot}

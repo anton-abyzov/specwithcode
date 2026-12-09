@@ -158,6 +158,7 @@ import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
 import * as StudioProjectFileLoader from "./project/StudioProjectFileLoader.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
+import * as OfficeWriteRoots from "./workspace/OfficeWriteRoots.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import * as WorkspaceSensitivePaths from "./workspace/WorkspaceSensitivePaths.ts";
@@ -590,6 +591,8 @@ const layerWorkspaceEntries = WorkspaceEntries.layer.pipe(
 );
 
 const layerWorkspaceFileSystem = WorkspaceFileSystem.layer.pipe(
+  // Sheets, whiteboards and forms are saved only inside project folders (1728).
+  Layer.provide(OfficeWriteRoots.layer),
   Layer.provide(WorkspacePaths.layer),
   Layer.provide(layerWorkspaceEntries),
   Layer.provide(layerSensitivePaths),
@@ -601,6 +604,8 @@ const layerWorkspace = Layer.mergeAll(
   WorkspacePaths.layer,
   layerWorkspaceEntries,
   layerWorkspaceFileSystem,
+  // The same instance the file writer holds: the WebSocket layer registers the projects in it.
+  OfficeWriteRoots.layer,
 ).pipe(Layer.provideMerge(layerSensitivePaths));
 
 const layerProjectFaviconResolver = ProjectFaviconResolver.layer.pipe(
@@ -659,7 +664,10 @@ const layerScheduledTaskWebhookOrigin = Layer.effect(
 );
 
 // Live document sessions (1480): one registry for the windows' calls and the agents' sheet tools.
-const layerDocumentSession = DocumentSession.layer.pipe(Layer.provide(layerWorkspaceFileSystem));
+const layerDocumentSession = DocumentSession.layer.pipe(
+  Layer.provide(layerWorkspaceFileSystem),
+  Layer.provide(OfficeWriteRoots.layer),
+);
 
 const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   Layer.provide(layerDocumentSession),
