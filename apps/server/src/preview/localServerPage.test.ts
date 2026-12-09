@@ -70,8 +70,8 @@ describe("isSpecWithCodeDocument", () => {
   });
 
   it("recognises older builds by title and boot script", () => {
-    const html = '<script>const K = "studio:themes:v1";</script><title>Persi</title>';
-    expect(isSpecWithCodeDocument(html, "Persi")).toBe(true);
+    const html = '<script>const K = "studio:themes:v1";</script><title>SpecWithCode</title>'; // persi-rename-keep
+    expect(isSpecWithCodeDocument(html, "SpecWithCode")).toBe(true); // persi-rename-keep
   });
 
   it("does not trust the title alone", () => {

@@ -62,7 +62,7 @@ export const deviceApp = (facts: DeviceClientFacts): string | undefined => {
   if (browser !== undefined && browser.length > 0 && browser !== "Electron") return browser;
   if (browser === "Electron" || facts.label?.trim() === "SpecWithCode Desktop") return "Persi";
   if (facts.deviceType === "mobile" || facts.deviceType === "tablet")
-    return /^SpecWithCode\//.test(facts.userAgent ?? "") ? "Persi" : undefined;
+    return /^(?:Persi|SpecWithCode)\//.test(facts.userAgent ?? "") ? "Persi" : undefined;
   return undefined;
 };
 

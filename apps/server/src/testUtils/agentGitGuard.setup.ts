@@ -7,12 +7,13 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-const GUARD_MARKER = "Written by Persi for threads";
+// Guards written before the Persi name carry the earlier name.
+const GUARD_MARKER = /Written by (?:Persi|SpecWithCode) for threads/;
 
 const isAgentGitGuard = (directory: string) =>
   ["git", "git.cmd"].some((name) => {
     try {
-      return NodeFS.readFileSync(NodePath.join(directory, name), "utf8").includes(GUARD_MARKER);
+      return GUARD_MARKER.test(NodeFS.readFileSync(NodePath.join(directory, name), "utf8"));
     } catch {
       return false;
     }

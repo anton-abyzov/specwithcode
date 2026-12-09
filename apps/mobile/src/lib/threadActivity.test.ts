@@ -1435,9 +1435,9 @@ describe("buildThreadFeed", () => {
     const feed = buildThreadFeed([projected(toolItem, 0)]);
     const activity = feed[0]?.type === "activity-group" ? feed[0].activities[0] : null;
 
-    expect(activity?.summary).toBe("Read a SpecWithCode thread");
+    expect(activity?.summary).toBe("Read a Persi thread");
     expect(activity?.logo).toBe("studio-code");
-    expect(activity?.getCopyText().split("\n")[0]).toBe("Read a SpecWithCode thread");
+    expect(activity?.getCopyText().split("\n")[0]).toBe("Read a Persi thread");
   });
 
   it("uses the CUA action title in the mobile feed", () => {

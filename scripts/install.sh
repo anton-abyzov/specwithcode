@@ -282,7 +282,7 @@ setup_output() {
     muted="$(printf '\033[2m')"; accent="$(printf '\033[94m')"; green="$(printf '\033[32m')"
   fi
   if "$interactive"; then
-    printf '\n  %sSpecWithCode%s\n' "$bold" "$reset" >&2
+    printf '\n  %sPersi%s\n' "$bold" "$reset" >&2
     printf '  %sinstaller%s\n\n' "$muted" "$reset" >&2
   fi
 }
