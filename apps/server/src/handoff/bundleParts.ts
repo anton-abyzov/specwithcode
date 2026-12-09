@@ -80,8 +80,6 @@ export function makeBundleUploads(
       home = null;
       throw error;
     }));
-  // Without waiting for the first upload: a stopped server's parts go at start.
-  if (options.directory !== undefined) void directory().catch(() => undefined);
   const keyOf = (sourceEnvironmentId: string, sourceThreadId: string) =>
     `${sourceEnvironmentId}\0${sourceThreadId}`;
   /** One source thread's upload: another machine's same id is another upload. */
@@ -127,6 +125,9 @@ export function makeBundleUploads(
     }
     if (input.bytes.byteLength === 0 || input.bytes.byteLength > HANDOFF_BUNDLE_PART_BYTES) {
       throw refused("A part of the bundle is empty or larger than a part may be.");
+    }
+    if (input.offset + input.bytes.byteLength > input.total) {
+      throw refused("The parts add up to more than the bundle's size.");
     }
     const key = keyOf(input.sourceEnvironmentId, input.sourceThreadId);
     const slot = slotOf(key, input.id);
@@ -177,6 +178,12 @@ export function makeBundleUploads(
     }
     const held = upload;
     const written = held.tail.then(async () => {
+      // Its file was never made, or it made room for another upload meanwhile.
+      if (held.file === "" || uploads.get(slot) !== held) {
+        throw refused(
+          "This machine no longer holds the earlier parts of the bundle. Hand off again.",
+        );
+      }
       // A part this machine already holds: the answer to it was lost on the way.
       if (input.offset + input.bytes.byteLength <= held.received) return held.received;
       if (input.offset !== held.received) {
@@ -192,7 +199,9 @@ export function makeBundleUploads(
     held.tail = written.catch(() => undefined);
     const received = await written.catch(async (error: unknown) => {
       // Its file was never made: nothing can be appended to it later either.
-      if (held.file === "" && uploads.get(slot) === held) await drop(slot);
+      if ((held.file === "" || held.received === 0) && uploads.get(slot) === held) {
+        await drop(slot);
+      }
       throw error;
     });
     clearTimeout(held.timer);
