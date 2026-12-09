@@ -432,6 +432,7 @@ export const scenario = (
         network.shipments += 1;
         return viaNetwork(wire.destination.negotiate(asSource, request));
       },
+      bundlePart: () => Effect.die("This fixture sends no bundle in parts."),
       replicate: (_, meta, bundle) =>
         viaNetwork(wire.destination.replicate(asSource, meta, bundle)),
       check: () => Effect.die("unused"),

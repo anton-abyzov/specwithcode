@@ -24,6 +24,7 @@ import * as NodePath from "node:path";
 
 import {
   HANDOFF_MAX_BUNDLE_BYTES,
+  HANDOFF_MAX_PARTS_BUNDLE_BYTES,
   HANDOFF_MAX_SNAPSHOT_FILE_BYTES,
   HANDOFF_MAX_SNAPSHOT_FILES,
   type HandoffCheckpoint,
@@ -39,6 +40,8 @@ import {
   applyCheckpointToWorktree,
   availableBranch,
   type BundleFile,
+  type IncomingBundle,
+  isEmptyBundle,
   BundleError,
   copyRequiredFiles,
   createBundle,
@@ -51,7 +54,9 @@ import {
   refCommit,
   repositoryPathFor,
   resolveRepositoryPath,
+  saveBundle,
 } from "./bundleGit.ts";
+import { bundlePartsHint, replicateBundle } from "./bundleParts.ts";
 import { writeCheckpoint } from "./checkpointGit.ts";
 import { HandoffPeerError, type HandoffPeers } from "./handoffPeers.ts";
 import type { HandoffReceiver, HandoffRefusal, ReceiverCaller } from "./HandoffReceiver.ts";
@@ -61,6 +66,8 @@ import {
   HANDOFF_PROTOCOL_VERSION,
   HANDOFF_SET_FRAME_PATH,
   HANDOFF_SET_MAX_MEMBERS,
+  type BundlePartMeta,
+  hasBundleParts,
   hasWorktreeSets,
   type ReplicateMeta,
   type ReplicateResponse,
@@ -78,6 +85,11 @@ export const SET_LIMITS: SetLimits = {
   maxFileBytes: HANDOFF_MAX_SNAPSHOT_FILE_BYTES,
   maxFiles: HANDOFF_MAX_SNAPSHOT_FILES,
   maxBundleBytes: HANDOFF_MAX_BUNDLE_BYTES,
+};
+/** The same, to a machine that takes a bundle in parts. */
+const SET_PARTS_LIMITS: SetLimits = {
+  ...SET_LIMITS,
+  maxBundleBytes: HANDOFF_MAX_PARTS_BUNDLE_BYTES,
 };
 
 /**
@@ -290,6 +302,8 @@ export async function bundleSetMember(
   member: PreparedMember,
   known: ReadonlyArray<string>,
   limits: SetLimits = SET_LIMITS,
+  /** What lifts the bundle limit, said after a refusal for it. */
+  overLimitHint?: string,
 ): Promise<BundleFile | null> {
   if (known.includes(member.commit)) return null;
   const name = memberName(member.repositoryPath);
@@ -317,6 +331,7 @@ export async function bundleSetMember(
     commit: member.commit,
     exclude: known,
     maxBytes: limits.maxBundleBytes,
+    ...(overLimitHint === undefined ? {} : { overLimitHint }),
   }).catch((cause) => {
     throw new SetMoveError(
       cause instanceof BundleError && cause.code === "too_large" ? "too_large" : "failed",
@@ -364,13 +379,22 @@ const shipSet = (input: {
     candidates: ReadonlyArray<string>,
     origin: string | null,
   ) => Effect.Effect<
-    { readonly known: ReadonlyArray<string>; readonly repositoryPath?: string | undefined },
+    {
+      readonly known: ReadonlyArray<string>;
+      readonly repositoryPath?: string | undefined;
+      readonly capabilities?: ReadonlyArray<string> | undefined;
+    },
     PeerFailure
   >;
   readonly replicate: (
     meta: ReplicateMeta,
     bundle: Uint8Array | null,
   ) => Effect.Effect<ReplicateResponse, PeerFailure>;
+  /** Sends one part of a bundle over one frame. */
+  readonly part: (
+    meta: BundlePartMeta,
+    bytes: Uint8Array,
+  ) => Effect.Effect<{ readonly received: number }, PeerFailure>;
   readonly limits?: SetLimits;
 }): Effect.Effect<ReplicateResponse, PeerFailure> =>
   Effect.gen(function* () {
@@ -454,48 +478,55 @@ const shipSet = (input: {
       }
       bundles.push(
         yield* Effect.tryPromise({
-          try: () => bundleSetMember(members[index]!, known, input.limits),
+          // Over one frame it travels in parts, to a machine that takes them.
+          try: () =>
+            hasBundleParts(answer.capabilities)
+              ? bundleSetMember(members[index]!, known, input.limits ?? SET_PARTS_LIMITS)
+              : bundleSetMember(
+                  members[index]!,
+                  known,
+                  input.limits,
+                  bundlePartsHint(input.destinationLabel),
+                ),
           catch: local,
         }),
       );
     }
-    const bytesOf = (index: number) =>
-      bundles[index] == null
-        ? Effect.succeed(null)
-        : Effect.promise(() => NodeFSP.readFile(bundles[index]!.path)).pipe(
-            Effect.map((bytes) => new Uint8Array(bytes)),
-          );
+    const send = (index: number, meta: ReplicateMeta) => {
+      const file = bundles[index];
+      return file == null
+        ? input.replicate(meta, null)
+        : replicateBundle<ReplicateResponse, PeerFailure>({
+            file,
+            meta,
+            replicate: input.replicate,
+            part: input.part,
+            failed: (message) => local(new SetMoveError("failed", message)),
+          });
+    };
     for (const [index, member] of members.entries()) {
       if (index === 0) continue;
-      yield* input
-        .replicate(
-          {
-            ...input.meta,
-            repositoryPath: HANDOFF_SET_FRAME_PATH,
-            setPart: { offer, repositoryPath: member.repositoryPath, commit: member.commit },
-          },
-          yield* bytesOf(index),
-        )
-        .pipe(Effect.mapError(named(member)));
-    }
-    return yield* input.replicate(
-      {
+      yield* send(index, {
         ...input.meta,
         repositoryPath: HANDOFF_SET_FRAME_PATH,
-        // A member's folder inside the project's own worktree is not something left behind.
-        checkpoint: {
-          ...checkpoint,
-          skipped: checkpoint.skipped.filter(
-            (file) => !(file.reason === "submodule" && nested.has(file.path)),
-          ),
-        },
-        set: {
-          offer,
-          members: members.map(({ root: _root, ref: _ref, ...member }) => member),
-        },
+        setPart: { offer, repositoryPath: member.repositoryPath, commit: member.commit },
+      }).pipe(Effect.mapError(named(member)));
+    }
+    return yield* send(0, {
+      ...input.meta,
+      repositoryPath: HANDOFF_SET_FRAME_PATH,
+      // A member's folder inside the project's own worktree is not something left behind.
+      checkpoint: {
+        ...checkpoint,
+        skipped: checkpoint.skipped.filter(
+          (file) => !(file.reason === "submodule" && nested.has(file.path)),
+        ),
       },
-      yield* bytesOf(0),
-    );
+      set: {
+        offer,
+        members: members.map(({ root: _root, ref: _ref, ...member }) => member),
+      },
+    });
   }).pipe(Effect.scoped);
 
 /** `shipSet` over this machine's peers, or its own receiver for a move that stays here. */
@@ -540,6 +571,7 @@ export const shipSetTo = (
       destination === self
         ? via.receiver.replicate(via.selfCaller, frame, bundle)
         : via.peers.replicate(destination, frame, bundle),
+    part: (part, bytes) => via.peers.bundlePart(destination, part, bytes),
   });
 };
 
@@ -690,15 +722,15 @@ export function makeSetOffers(
     offers.set(id, offer);
     return offer;
   };
-  const save = async (offer: SetOffer, bundle: Uint8Array | null) => {
-    if (bundle === null || bundle.byteLength === 0) return null;
+  const save = async (offer: SetOffer, bundle: IncomingBundle | null) => {
+    if (isEmptyBundle(bundle)) return null;
     if (offer.directory === null) {
       const staged = NodePath.join(await directory(), "staged");
       await NodeFSP.mkdir(staged, { recursive: true, mode: 0o700 });
       offer.directory = await NodeFSP.mkdtemp(NodePath.join(staged, "offer-"));
     }
     const file = NodePath.join(offer.directory, `${NodeCrypto.randomUUID()}.bundle`);
-    await NodeFSP.writeFile(file, bundle, { mode: 0o600 });
+    await saveBundle(bundle, file);
     return file;
   };
   /**
@@ -716,7 +748,7 @@ export function makeSetOffers(
     readonly commit: string;
     readonly part: ReplicateMeta["setPart"];
     readonly set: ReplicateSet | undefined;
-    readonly bundle: Uint8Array | null;
+    readonly bundle: IncomingBundle | null;
   }): Promise<{
     readonly set: ReplicateSet;
     /** Takes the refs back: the thread was refused after they were written. */

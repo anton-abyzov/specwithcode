@@ -15,6 +15,7 @@
 import {
   EnvironmentId,
   HANDOFF_MAX_BUNDLE_BYTES,
+  HANDOFF_MAX_PARTS_BUNDLE_BYTES,
   HANDOFF_MAX_SNAPSHOT_FILE_BYTES,
   HANDOFF_MAX_SNAPSHOT_FILES,
   HandoffCapabilities,
@@ -36,7 +37,12 @@ import { judgeAccountEvidence } from "@specweave-studio/shared/machineFallback";
 import * as Schema from "effect/Schema";
 
 import { runGit } from "../fleet/folderTransfer/git.ts";
-import { createBundle, measureCommitRange, negotiationCandidates } from "./bundleGit.ts";
+import {
+  createBundle,
+  estimateBundleBytes,
+  measureCommitRange,
+  negotiationCandidates,
+} from "./bundleGit.ts";
 import { refComponent, writeCheckpoint } from "./checkpointGit.ts";
 import {
   type CheckFacts,
@@ -380,7 +386,12 @@ export interface HandoffMeasure {
 export type HandoffOverLimit =
   | { readonly limit: "file"; readonly path: string; readonly bytes: number }
   | { readonly limit: "files"; readonly count: number }
-  | { readonly limit: "bundle"; readonly bytes: number };
+  | {
+      readonly limit: "bundle";
+      readonly bytes: number;
+      /** The limit it is over, when not one frame: the target takes a bundle in parts. */
+      readonly maxBytes?: number;
+    };
 
 export interface HandoffLimits {
   readonly maxFileBytes: number;
@@ -404,7 +415,7 @@ export function overLimitText(over: HandoffOverLimit, limits: HandoffLimits = HA
     case "files":
       return `${over.count.toLocaleString("en-US")} files, over the ${limits.maxFiles.toLocaleString("en-US")} file limit`;
     case "bundle":
-      return `${megabytes(over.bytes)} MB to send, over the ${megabytes(limits.maxBundleBytes)} MB limit`;
+      return `${megabytes(over.bytes)} MB to send, over the ${megabytes(over.maxBytes ?? limits.maxBundleBytes)} MB limit`;
   }
 }
 
@@ -432,8 +443,15 @@ export async function measureTravel(input: {
   readonly cwd: string;
   readonly threadId: string;
   readonly operationId: string;
-  /** Which of these commits the target holds; a failure here fails the measure. */
-  readonly known: (candidates: ReadonlyArray<string>) => Promise<ReadonlyArray<string>>;
+  /**
+   * Which of these commits the target holds, and whether it takes a bundle in
+   * parts (`handoff.bundle-parts`); a failure here fails the measure.
+   */
+  readonly known: (
+    candidates: ReadonlyArray<string>,
+  ) => Promise<
+    ReadonlyArray<string> | { readonly known: ReadonlyArray<string>; readonly parts: boolean }
+  >;
   readonly limits?: HandoffLimits;
 }): Promise<HandoffMeasure> {
   const limits = input.limits ?? HANDOFF_LIMITS;
@@ -448,22 +466,38 @@ export async function measureTravel(input: {
   });
   const root = checkpoint.root;
   try {
-    const known = await input.known(await negotiationCandidates(root, checkpoint.baseCommit));
+    const answer = await input.known(await negotiationCandidates(root, checkpoint.baseCommit));
+    const target: { readonly known: ReadonlyArray<string>; readonly parts: boolean } =
+      "known" in answer ? answer : { known: answer, parts: false };
+    const known = target.known;
+    // What would really be refused: one frame, or the ceiling of a bundle in parts.
+    const maxBundleBytes =
+      input.limits === undefined && target.parts
+        ? HANDOFF_MAX_PARTS_BUNDLE_BYTES
+        : limits.maxBundleBytes;
     const range = await measureCommitRange({
       root,
       commit: checkpoint.commit,
       exclude: known,
       maxFileBytes: limits.maxFileBytes,
     });
-    const bundle = await createBundle({
-      root,
-      ref,
-      commit: checkpoint.commit,
-      exclude: known,
-      maxBytes: Number.POSITIVE_INFINITY,
-    });
-    const bytes = bundle.bytes;
-    await bundle.dispose();
+    // A bundle over one frame is weighed from what its objects take on disk:
+    // writing hundreds of megabytes for every look at the dialog helps nobody.
+    const estimate = await estimateBundleBytes({ root, commit: checkpoint.commit, exclude: known });
+    let bytes: number;
+    if (estimate !== null && estimate > HANDOFF_MAX_BUNDLE_BYTES) {
+      bytes = estimate;
+    } else {
+      const bundle = await createBundle({
+        root,
+        ref,
+        commit: checkpoint.commit,
+        exclude: known,
+        maxBytes: Number.POSITIVE_INFINITY,
+      });
+      bytes = bundle.bytes;
+      await bundle.dispose();
+    }
 
     // The checkpoint leaves out what is over its own limits, so a skip is an item over a limit.
     const skipped = checkpoint.overLimit;
@@ -484,7 +518,13 @@ export async function measureTravel(input: {
             limits.maxFileBytes + 1,
         };
       } else if (range.files > limits.maxFiles) over = { limit: "files", count: range.files };
-      else if (bytes > limits.maxBundleBytes) over = { limit: "bundle", bytes };
+      else if (bytes > maxBundleBytes) {
+        over = {
+          limit: "bundle",
+          bytes,
+          ...(maxBundleBytes === limits.maxBundleBytes ? {} : { maxBytes: maxBundleBytes }),
+        };
+      }
     }
     return { bytes, files: range.files, over };
   } finally {

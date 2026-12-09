@@ -244,7 +244,7 @@ export function adoptNegotiation(input: {
 }
 
 /** How long a destination waits for its own `origin` before it answers with what it holds. */
-export const NEGOTIATE_FETCH_TIMEOUT_MS = 10_000;
+export const NEGOTIATE_FETCH_TIMEOUT_MS = 8_000;
 
 /**
  * Brings this repository's `origin` branches up to date, so commits that are
@@ -279,6 +279,8 @@ export async function createBundle(input: {
   readonly commit: string;
   readonly exclude: ReadonlyArray<string>;
   readonly maxBytes?: number;
+  /** What lifts the limit, said after the refusal ("Update SpecWithCode on M5 ..."). */
+  readonly overLimitHint?: string;
   /** The environment that opens the repository `ref` is in, when not the one `root` opens. */
   readonly env?: Readonly<Record<string, string | undefined>>;
 }): Promise<BundleFile> {
@@ -304,7 +306,7 @@ export async function createBundle(input: {
     if (bytes > (input.maxBytes ?? HANDOFF_MAX_BUNDLE_BYTES)) {
       throw new BundleError(
         "too_large",
-        `The checkpoint bundle is ${Math.ceil(bytes / 1_048_576)} MB, over the ${Math.round((input.maxBytes ?? HANDOFF_MAX_BUNDLE_BYTES) / 1_048_576)} MB handoff limit.`,
+        `The checkpoint bundle is ${Math.ceil(bytes / 1_048_576)} MB, over the ${Math.round((input.maxBytes ?? HANDOFF_MAX_BUNDLE_BYTES) / 1_048_576)} MB handoff limit.${input.overLimitHint === undefined ? "" : ` ${input.overLimitHint}`}`,
       );
     }
     return { path: file, bytes, dispose };
@@ -758,4 +760,48 @@ export async function measureCommitRange(input: {
       .filter(Boolean),
   );
   return { oversizedFile, files: files.size };
+}
+
+/** A bundle as a receiver holds it: the bytes of one frame, or a file that arrived in parts. */
+export type IncomingBundle = Uint8Array | { readonly file: string };
+
+export const isEmptyBundle = (bundle: IncomingBundle | null): bundle is null =>
+  bundle === null || (bundle instanceof Uint8Array && bundle.byteLength === 0);
+
+/** Writes the bundle to `path`, readable by this user alone. */
+export async function saveBundle(bundle: IncomingBundle, path: string): Promise<void> {
+  if (bundle instanceof Uint8Array) {
+    await NodeFSP.writeFile(path, bundle, { mode: 0o600 });
+    return;
+  }
+  await NodeFSP.copyFile(bundle.file, path);
+  await NodeFSP.chmod(path, 0o600);
+}
+
+/**
+ * The size a bundle of `commit` minus `exclude` would have, from what its
+ * objects take on disk here, without writing it. Null when this Git cannot
+ * say (before 2.31) or the range cannot be read.
+ */
+export async function estimateBundleBytes(input: {
+  readonly root: string;
+  readonly commit: string;
+  readonly exclude: ReadonlyArray<string>;
+}): Promise<number | null> {
+  const result = await runGit(
+    input.root,
+    [
+      "rev-list",
+      "--objects",
+      "--disk-usage",
+      input.commit,
+      ...input.exclude
+        .filter((sha) => isCommitSha(sha) && sha !== input.commit)
+        .map((sha) => `^${sha}`),
+    ],
+    { allowFailure: true },
+  ).catch(() => null);
+  if (result === null || result.code !== 0) return null;
+  const bytes = Number(result.stdout.trim());
+  return Number.isSafeInteger(bytes) && bytes >= 0 ? bytes : null;
 }

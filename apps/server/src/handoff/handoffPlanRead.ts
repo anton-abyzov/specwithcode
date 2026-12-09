@@ -89,7 +89,10 @@ export interface HandoffPlanReadDeps {
       /** The repository's canonical origin here; the machine answers for its checkout of it. */
       readonly origin?: string | null | undefined;
     },
-  ) => Effect.Effect<ReadonlyArray<string>, { readonly message: string }>;
+  ) => Effect.Effect<
+    ReadonlyArray<string> | { readonly known: ReadonlyArray<string>; readonly parts: boolean },
+    { readonly message: string }
+  >;
   readonly providers: Effect.Effect<ReadonlyArray<ServerProvider>>;
   readonly settings: Effect.Effect<ServerSettings | null>;
   /** The project's folder work as Sync lists it; null when this machine cannot read any. */

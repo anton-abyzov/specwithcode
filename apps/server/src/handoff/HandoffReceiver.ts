@@ -77,6 +77,8 @@ import {
   copyRequiredFiles,
   incomingRef,
   fetchOrigin,
+  type IncomingBundle,
+  isEmptyBundle,
   knownCommits,
   locateRepository,
   missingFiles,
@@ -84,6 +86,7 @@ import {
   refCommit,
   resolveRepositoryPath,
 } from "./bundleGit.ts";
+import { makeBundleUploads } from "./bundleParts.ts";
 import { refComponent } from "./checkpointGit.ts";
 import { HandoffMode } from "./HandoffMode.ts";
 import * as HandoffTransferStore from "./HandoffTransferStore.ts";
@@ -131,6 +134,8 @@ import {
   upsertIncoming,
 } from "./handoffState.ts";
 import type {
+  BundlePartMeta,
+  BundlePartResponse,
   HeartbeatOperation,
   HeartbeatRequest,
   HeartbeatResponse,
@@ -151,6 +156,7 @@ import { EXECUTION_REASON, IN_PLACE_REFUSAL, noticeOf } from "./handoffReceiverT
 import {
   capabilityFailure,
   HANDOFF_APP_VERSION,
+  HANDOFF_CAPABILITIES,
   HANDOFF_PROTOCOL_VERSION,
   versionFailure,
 } from "./handoffWire.ts";
@@ -291,6 +297,12 @@ export class HandoffReceiver extends Context.Service<
       caller: ReceiverCaller,
       request: NegotiateRequest,
     ) => Effect.Effect<NegotiateResponse, HandoffRefusal>;
+    /** One part of a bundle too large for one frame; the replicate that follows names the upload. */
+    readonly bundlePart: (
+      caller: ReceiverCaller,
+      meta: BundlePartMeta,
+      bytes: Uint8Array,
+    ) => Effect.Effect<BundlePartResponse, HandoffRefusal>;
     /** `bundle` null or empty: the checkpoint commit must already be here. */
     readonly replicate: (
       caller: ReceiverCaller,
@@ -344,6 +356,7 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const grants = yield* WorkGrants.WorkGrants;
   const sets = makeSetReceiver(config, handoff.document, (cause) => fromBundleError(label, cause));
+  const uploads = makeBundleUploads();
   const locks = yield* KeyedLock.make<string>();
   const transfers = yield* HandoffTransferStore.fromContext;
   // Read where the server provides it; without it a thread's existence is unknown.
@@ -442,15 +455,55 @@ export const make = Effect.gen(function* () {
           if (base !== undefined && !known.includes(base) && (await fetchOrigin(located.root))) {
             known = await knownCommits(located.root, request.candidates);
           }
-          return { known, repositoryPath: located.repositoryPath } satisfies NegotiateResponse;
+          return {
+            known,
+            repositoryPath: located.repositoryPath,
+            capabilities: HANDOFF_CAPABILITIES,
+          } satisfies NegotiateResponse;
         },
         catch: (cause) => fromBundleError(label, cause),
       });
     });
 
-  const replicate = (caller: ReceiverCaller, sent: ReplicateMeta, bundle: Uint8Array | null) =>
+  const bundlePart = (caller: ReceiverCaller, part: BundlePartMeta, bytes: Uint8Array) =>
+    Effect.gen(function* () {
+      yield* sameSource(caller, part.sourceEnvironmentId);
+      // Only a source this machine would take the thread from may leave bytes here.
+      yield* requireProject(caller, part.sourceProjectId);
+      return yield* Effect.tryPromise({
+        try: () =>
+          uploads.append({
+            sourceEnvironmentId: part.sourceEnvironmentId,
+            sourceThreadId: part.sourceThreadId,
+            id: part.upload,
+            offset: part.offset,
+            total: part.total,
+            bytes,
+          }),
+        catch: (cause) => fromBundleError(label, cause),
+      });
+    });
+
+  const replicate = (caller: ReceiverCaller, sent: ReplicateMeta, framed: Uint8Array | null) =>
     Effect.gen(function* () {
       yield* sameSource(caller, sent.sourceEnvironmentId);
+      // A bundle that arrived in parts is this frame's bundle; it is removed when the frame is settled.
+      const upload = sent.bundleUpload;
+      const bundle: IncomingBundle | null =
+        upload === undefined
+          ? framed
+          : yield* Effect.acquireRelease(
+              Effect.tryPromise({
+                try: () =>
+                  uploads.take({
+                    sourceEnvironmentId: sent.sourceEnvironmentId,
+                    sourceThreadId: sent.sourceThreadId,
+                    ...upload,
+                  }),
+                catch: (cause) => fromBundleError(label, cause),
+              }),
+              (held) => Effect.promise(() => held.dispose()),
+            );
       const linked = requireProject(caller, sent.sourceProjectId);
       const { meta, landed, project } = yield* sets.take(caller, linked, sent, bundle);
       if (meta === null) return { sequence: sent.checkpoint.sequence };
@@ -460,8 +513,12 @@ export const make = Effect.gen(function* () {
       yield* Effect.tryPromise({
         try: async () => {
           if (landed) return;
-          if (bundle === null || bundle.byteLength === 0) {
+          if (isEmptyBundle(bundle)) {
             await pinCommit({ root, commit, targetRef });
+            return;
+          }
+          if (!(bundle instanceof Uint8Array)) {
+            await applyBundle({ root, bundlePath: bundle.file, commit, targetRef });
             return;
           }
           const scratch = await NodeFSP.mkdtemp(
@@ -1499,6 +1556,7 @@ export const make = Effect.gen(function* () {
 
   return HandoffReceiver.of({
     negotiate,
+    bundlePart,
     replicate,
     preflight,
     check,

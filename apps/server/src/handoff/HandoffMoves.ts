@@ -48,6 +48,8 @@ import {
   type ProjectId,
   type RunId,
   type ThreadId,
+  HANDOFF_MAX_BUNDLE_BYTES,
+  HANDOFF_MAX_PARTS_BUNDLE_BYTES,
 } from "@specweave-studio/contracts";
 import * as KeyedLock from "@specweave-studio/shared/KeyedLock";
 import {
@@ -68,6 +70,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { queuedRunsInDeliveryOrder } from "../orchestration-v2/QueuedRunOrder.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as Drain from "./HandoffAutoContinue.ts";
+import { bundlePartsHint, replicateBundle } from "./bundleParts.ts";
 import {
   adoptNegotiation,
   createBundle,
@@ -116,6 +119,7 @@ import {
   type TakeoverResponse,
   type TransferStatusRequest,
   transcriptTail,
+  hasBundleParts,
 } from "./handoffWire.ts";
 import {
   capabilityFailure,
@@ -412,7 +416,9 @@ export const make = Effect.gen(function* () {
               if (known.includes(checkpoint.commit)) {
                 return yield* peers.replicate(destination, meta, null);
               }
-              const bundle = yield* Effect.acquireUseRelease(
+              // Over one frame it travels in parts, to a machine that takes them.
+              const parts = hasBundleParts(answer.capabilities);
+              return yield* Effect.acquireUseRelease(
                 Effect.tryPromise({
                   try: () =>
                     createBundle({
@@ -420,6 +426,8 @@ export const make = Effect.gen(function* () {
                       ref: checkpoint.ref,
                       commit: checkpoint.commit,
                       exclude: known,
+                      maxBytes: parts ? HANDOFF_MAX_PARTS_BUNDLE_BYTES : HANDOFF_MAX_BUNDLE_BYTES,
+                      ...(parts ? {} : { overLimitHint: bundlePartsHint(label) }),
                     }),
                   catch: (cause) =>
                     new HandoffPeerError({
@@ -431,10 +439,17 @@ export const make = Effect.gen(function* () {
                       uncertain: false,
                     }),
                 }),
-                (file) => Effect.promise(() => NodeFSP.readFile(file.path)),
+                (file) =>
+                  replicateBundle<ReplicateResponse, HandoffPeerError | HandoffRefusal>({
+                    file,
+                    meta,
+                    replicate: (frame, bytes) => peers.replicate(destination, frame, bytes),
+                    part: (part, bytes) => peers.bundlePart(destination, part, bytes),
+                    failed: (message) =>
+                      new HandoffPeerError({ code: "failed", message, uncertain: false }),
+                  }),
                 (file) => Effect.promise(() => file.dispose()),
               );
-              return yield* peers.replicate(destination, meta, new Uint8Array(bundle));
             });
       const whole =
         set === null
@@ -873,7 +888,12 @@ export const make = Effect.gen(function* () {
           candidates: [...input.candidates],
           ...(input.origin === undefined ? {} : { origin: input.origin }),
         })
-        .pipe(Effect.map((answer) => answer.known)),
+        .pipe(
+          Effect.map((answer) => ({
+            known: answer.known,
+            parts: hasBundleParts(answer.capabilities),
+          })),
+        ),
     providers: Option.isNone(providerRegistry)
       ? Effect.succeed([])
       : providerRegistry.value.getProviders.pipe(Effect.orElseSucceed(() => [])),
