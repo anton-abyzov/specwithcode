@@ -259,6 +259,9 @@ it("does not retry an interrupt that names a turn no process runs anymore", () =
     "ProviderAdapterProtocolError: Claude provider thread provider-thread:x has no live query.",
     "ProviderAdapterProtocolError: Claude provider turn provider-turn:x is not the active turn.",
     "ProviderTurnControlError: The recorded provider execution target is no longer valid.",
+    "ProviderAdapterProtocolError: Hard teardown is already in progress for provider-thread:x.",
+    "ProviderAdapterProtocolError: Turn provider-turn:x is gone, treating as already interrupted.",
+    "ProviderAdapterProtocolError: Session provider-session:x exited, treating as already stopped.",
   ]) {
     assert.isTrue(
       EffectWorker.isNonRetryableProviderTurnControlFailure("provider-turn.interrupt", text),

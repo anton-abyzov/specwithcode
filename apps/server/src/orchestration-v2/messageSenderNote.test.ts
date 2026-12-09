@@ -169,4 +169,30 @@ describe("messageSentByPerson", () => {
       }),
     ).toBe(false);
   });
+
+  it("counts a linked machine's message and provider text as not a person's", () => {
+    expect(
+      messageSentByPerson({
+        createdBy: "user",
+        creationSource: "server",
+        peerMessage: { direction: "incoming", fromEnvironmentId: "env-m4" } as never,
+      }),
+    ).toBe(false);
+    expect(messageSentByPerson({ createdBy: "user", creationSource: "provider" })).toBe(false);
+  });
+
+  it("names a routine as the sender of its scheduled prompt", () => {
+    expect(
+      withMessageSenderNote(
+        {
+          createdBy: "user",
+          creationSource: "server",
+          scheduledTaskId: ScheduledTaskId.make("routine-a"),
+        },
+        "Check CI",
+      ),
+    ).toBe(
+      '[SpecWithCode: routine "routine-a" sent this prompt on its schedule, not the person using this chat.]\n\nCheck CI',
+    );
+  });
 });

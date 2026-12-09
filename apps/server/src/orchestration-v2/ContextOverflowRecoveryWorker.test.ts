@@ -16,6 +16,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { ContextHandoffBudgetError } from "./ContextHandoffDelivery.ts";
 import {
+  CONTEXT_RECOVERY_CAP_WINDOW_MS,
   CONTEXT_RECOVERY_MAX_AGE_MS,
   CONTEXT_RECOVERY_SWEEP_INTERVAL_MS,
   contextRecoveryStep,
@@ -354,6 +355,12 @@ describe("isContextRecoveryCandidate", () => {
   it("caps recoveries per thread", () => {
     expect(recoveryCapReached([now - 1, now - 2], now)).toBe(false);
     expect(recoveryCapReached([now - 1, now - 2, now - 3], now)).toBe(true);
+  });
+
+  it("drops recoveries older than the cap window from the cap", () => {
+    const window = CONTEXT_RECOVERY_CAP_WINDOW_MS;
+    expect(recoveryCapReached([now - window, now - 2, now - 3], now)).toBe(false);
+    expect(recoveryCapReached([now - window + 1, now - 2, now - 3], now)).toBe(true);
   });
 
   it("lets only the failure's own hold stay queued", () => {

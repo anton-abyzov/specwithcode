@@ -954,5 +954,24 @@ describe("AcpRegistryAdapterV2", () => {
         );
       }).pipe(Effect.provide(layerTest), Effect.scoped),
     );
+
+    it.effect("keeps a spawn ENOENT from a deleted worktree cwd unmarked so it is retried", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const error = yield* openWith(() =>
+          Effect.succeed({
+            distribution: "npx" as const,
+            spawn: {
+              command: path.join(process.cwd(), "missing-acp-agent-for-test"),
+              args: [],
+              cwd: path.join(process.cwd(), "deleted-worktree-for-test"),
+              env: {},
+            },
+          }),
+        );
+        assert.isUndefined(providerSetupFailure(error));
+        assert.notInclude(error.message, "is not installed on this machine");
+      }).pipe(Effect.provide(layerTest), Effect.scoped),
+    );
   });
 });

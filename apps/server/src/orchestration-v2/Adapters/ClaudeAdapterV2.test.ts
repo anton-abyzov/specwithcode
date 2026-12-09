@@ -623,6 +623,21 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.isFalse(Object.hasOwn(explicit.extraArgs ?? {}, "no-chrome"));
   });
 
+  it("drops an explicit --chrome launch arg when team rules refuse Claude in Chrome", () => {
+    const refused = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "chrome-thread",
+      resume: false,
+      cwd: "/workspace",
+      claudeInChromeDefault: true,
+      claudeInChromeRefused: true,
+      settings: { ...DEFAULT_CLAUDE_SETTINGS, launchArgs: "--chrome" },
+    });
+    assert.isFalse(Object.hasOwn(refused.extraArgs ?? {}, "chrome"));
+    assert.isTrue(Object.hasOwn(refused.extraArgs ?? {}, "no-chrome"));
+    assert.isNull(refused.extraArgs?.["no-chrome"]);
+  });
+
   it("preserves an explicit omitted thinking display", () => {
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
