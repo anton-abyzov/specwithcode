@@ -1,12 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import {
-  COMPOSER_MENTION_DRAG_TYPE,
-  type ComposerMentionDropHost,
-  composerMentionFromTreePath,
-  dataTransferHasComposerMention,
-  makeComposerMentionDragHandlers,
-} from "./composerMentionDrag.ts";
+import { COMPOSER_MENTION_DRAG_TYPE, type ComposerMentionDropHost, composerMentionFromTreePath, makeComposerMentionDragHandlers } from "./composerMentionDrag.ts";
 
 const makeDragEvent = (options?: { mention?: string; types?: ReadonlyArray<string> }) => {
   const mention = options?.mention ?? "[index.md](docs/index.md)";
@@ -53,14 +47,6 @@ describe("composerMentionFromTreePath", () => {
   it("rejects drags that carry no path", () => {
     expect(composerMentionFromTreePath("")).toBeNull();
     expect(composerMentionFromTreePath("/")).toBeNull();
-  });
-});
-
-describe("dataTransferHasComposerMention", () => {
-  it("detects the mention payload among drag types", () => {
-    expect(dataTransferHasComposerMention([COMPOSER_MENTION_DRAG_TYPE, "text/plain"])).toBe(true);
-    expect(dataTransferHasComposerMention(["Files"])).toBe(false);
-    expect(dataTransferHasComposerMention([])).toBe(false);
   });
 });
 

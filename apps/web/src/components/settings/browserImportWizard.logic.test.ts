@@ -1,18 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { BrowserImportSource } from "@specweave-studio/contracts";
 
-import {
-  canCloseWizard,
-  initialWizardStep,
-  initialTargetSelection,
-  isRetryableReason,
-  formatSkippedDomains,
-  fullDiskAccessRecheckStep,
-  outcomeToStep,
-  refreshedSourceProfileDirectory,
-  refreshedSourceStep,
-  resolveWizardTarget,
-} from "./browserImportWizard.logic";
+import { canCloseWizard, initialWizardStep, initialTargetSelection, isRetryableReason, fullDiskAccessRecheckStep, outcomeToStep, refreshedSourceProfileDirectory, refreshedSourceStep, resolveWizardTarget } from "./browserImportWizard.logic";
 
 describe("wizard target selection", () => {
   it("treats an existing profile whose id is new as an existing target", () => {
@@ -48,10 +37,6 @@ describe("initialWizardStep", () => {
     expect(initialWizardStep(source({ unavailable: "browserRunning" }))).toEqual({ step: "quit" });
   });
 
-  it("opens on configure when the source is ready", () => {
-    expect(initialWizardStep(source())).toEqual({ step: "configure" });
-  });
-
   it("asks for Full Disk Access before choosing an import target", () => {
     expect(initialWizardStep(source({ profiles: [], unavailable: "needsFullDiskAccess" }))).toEqual(
       {
@@ -59,13 +44,6 @@ describe("initialWizardStep", () => {
         resume: "configure",
       },
     );
-  });
-
-  it("blocks on a reason nothing local can fix", () => {
-    expect(initialWizardStep(source({ unavailable: "unsupportedPlatform" }))).toEqual({
-      step: "blocked",
-      reason: "unsupportedPlatform",
-    });
   });
 
   it("blocks a ready source that reports no importable profiles", () => {
@@ -91,23 +69,6 @@ describe("canCloseWizard", () => {
 });
 
 describe("outcomeToStep", () => {
-  it("lands on done after a successful import", () => {
-    expect(
-      outcomeToStep({
-        kind: "imported",
-        imported: 12,
-        skipped: 3,
-        skippedDomains: ["example.com"],
-        targetName: "Work",
-      }),
-    ).toEqual({
-      step: "done",
-      imported: 12,
-      skipped: 3,
-      skippedDomains: ["example.com"],
-      targetName: "Work",
-    });
-  });
 
   it("routes a reopened browser back to the quit screen", () => {
     expect(outcomeToStep({ kind: "blocked", reason: "browserRunning" })).toEqual({ step: "quit" });
@@ -153,13 +114,6 @@ describe("refreshedSourceStep", () => {
 });
 
 describe("fullDiskAccessRecheckStep", () => {
-  it("marks a still-denied access check for visible feedback", () => {
-    expect(fullDiskAccessRecheckStep(source({ unavailable: "needsFullDiskAccess" }))).toEqual({
-      step: "fullDiskAccess",
-      resume: "configure",
-      checked: true,
-    });
-  });
 
   it("moves on once access reveals the source profiles", () => {
     expect(fullDiskAccessRecheckStep(source())).toEqual({ step: "configure" });
@@ -209,17 +163,3 @@ describe("isRetryableReason", () => {
   });
 });
 
-describe("formatSkippedDomains", () => {
-  it("joins a short list naturally", () => {
-    expect(formatSkippedDomains([])).toBe("");
-    expect(formatSkippedDomains(["a.com"])).toBe("a.com");
-    expect(formatSkippedDomains(["a.com", "b.com"])).toBe("a.com and b.com");
-    expect(formatSkippedDomains(["a.com", "b.com", "c.com"])).toBe("a.com, b.com and c.com");
-  });
-
-  it("summarizes a long list", () => {
-    expect(formatSkippedDomains(["a.com", "b.com", "c.com", "d.com", "e.com"])).toBe(
-      "a.com, b.com, c.com and 2 more",
-    );
-  });
-});

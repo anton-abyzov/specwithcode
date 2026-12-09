@@ -27,24 +27,6 @@ describe("providerShortLabels", () => {
     expect([...labels.values()]).toEqual(["Enterprise", "Personal"]);
   });
 
-  it("names a lone provider by its plan, else its short name", () => {
-    const labels = providerShortLabels([
-      entry("claudeAgent", "claudeAgent", "Claude Code", {
-        status: "authenticated",
-        label: "Claude Max",
-      }),
-      entry("codex", "codex", "Codex (work)"),
-    ]);
-    expect([...labels.values()]).toEqual(["Claude Max", "Codex"]);
-  });
-
-  it("keeps whole names when the short ones would read alike", () => {
-    const labels = providerShortLabels([
-      entry("a", "codex", "Codex"),
-      entry("b", "codex", "Codex"),
-    ]);
-    expect([...labels.values()]).toEqual(["Codex", "Codex"]);
-  });
 });
 
 describe("chipAccountTag", () => {

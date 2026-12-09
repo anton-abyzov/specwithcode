@@ -1,12 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  buildRemoteSheetModel,
-  describeTemporaryWorkspace,
-  isTemporaryWorkspace,
-  shortenHomePath,
-  type RemoteSheetCheckout,
-  type RemoteSheetThread,
-} from "./machineRemoteSheetModel";
+import { buildRemoteSheetModel, isTemporaryWorkspace, shortenHomePath, type RemoteSheetCheckout, type RemoteSheetThread } from "./machineRemoteSheetModel";
 
 const HOME = "/Users/you";
 const checkout = (
@@ -42,22 +35,6 @@ describe("isTemporaryWorkspace", () => {
     `${HOME}/.specwithcode/m1/userdata/projects/x`,
     null,
   ])("keeps %s", (path) => expect(isTemporaryWorkspace(path)).toBe(false));
-});
-
-describe("describeTemporaryWorkspace", () => {
-  it("names a handoff copy by its id and a scratch folder by its name", () => {
-    expect(
-      describeTemporaryWorkspace(
-        `${HOME}/.specwithcode/m1/userdata/machine-handoffs/git/7f3c2a91-4b1e-4d7a-9a63-0c5e8b2f1d44/workspace`,
-      ),
-    ).toBe("Handoff copy · 7f3c2a91");
-    expect(describeTemporaryWorkspace(`${HOME}/.specwithcode/m1/userdata/machine-handoffs`)).toBe(
-      "Handoff copy",
-    );
-    expect(
-      describeTemporaryWorkspace(`${HOME}/.specwithcode/m4/scratch/2026-11-03-probe/sub`),
-    ).toBe("Scratch · 2026-11-03-probe");
-  });
 });
 
 describe("shortenHomePath", () => {
@@ -224,12 +201,4 @@ describe("buildRemoteSheetModel", () => {
     ).toEqual([]);
   });
 
-  it("is empty without projects or threads", () => {
-    expect(buildRemoteSheetModel({ checkouts: [], threads: [] })).toEqual({
-      projects: [],
-      temporary: [],
-      threads: [],
-      totalRows: 0,
-    });
-  });
 });

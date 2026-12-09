@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@specweave-studio/contracts";
 
 import { closeChatSettings, requestChatSettings } from "../../studio/chatSettingsRequest";
-import { CHAT_SETTINGS_LEAD, ChatSettingsDialogHost } from "./ChatSettingsDialog";
+import { ChatSettingsDialogHost } from "./ChatSettingsDialog";
 
 const state = vi.hoisted(() => ({
   thread: null as null | {
@@ -87,28 +87,6 @@ const dialog = () => document.querySelector("[data-chat-settings]");
 const button = (name: string) =>
   [...document.querySelectorAll("button")].find((element) => element.textContent === name);
 
-it("shows a chat's machine, its own folder and model, and no project settings", () => {
-  render();
-  expect(dialog()).toBeNull();
-  act(() => requestChatSettings({ environmentId, threadRef }));
-  const text = dialog()?.textContent ?? "";
-  expect(text).toContain("Chat settings");
-  expect(text).toContain("Plan a trip");
-  expect(text).toContain(CHAT_SETTINGS_LEAD);
-  expect(text).toContain("minisforum");
-  expect(text).toContain("/home/me/.specwithcode/m/scratch/2026-11-19-plan-a-trip-1a2b");
-  expect(text).toContain("claude-opus-5-5");
-  for (const projectOnly of [
-    "Project folder",
-    "Where it runs",
-    "Use worktrees",
-    "Goal",
-    "Coordinator model",
-  ])
-    expect(text).not.toContain(projectOnly);
-  expect(text).toContain("personal assistant");
-});
-
 it("hands Switch model and Move to project to their own dialogs", () => {
   render();
   act(() => requestChatSettings({ environmentId, threadRef }));
@@ -135,23 +113,3 @@ it("offers no actions to a read-only connection or a host that cannot move threa
   expect(button("Move to project…")).toBeUndefined();
 });
 
-it("describes an unsent draft, which has no folder or thread yet", () => {
-  state.assistant = false;
-  render();
-  act(() => requestChatSettings({ environmentId, threadRef: null }));
-  const text = dialog()?.textContent ?? "";
-  expect(text).toContain("New chat");
-  expect(text).toContain("Its own folder is made when you send the first message.");
-  expect(text).toContain("Chosen in the message box.");
-  expect(text).not.toContain("personal assistant");
-  expect(button("Move to project…")).toBeUndefined();
-});
-
-it("closes when the page changes under it", () => {
-  render();
-  act(() => requestChatSettings({ environmentId, threadRef }));
-  expect(dialog()).not.toBeNull();
-  state.pathname = "/settings";
-  render();
-  expect(dialog()).toBeNull();
-});

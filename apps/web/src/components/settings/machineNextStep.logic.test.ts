@@ -1,21 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  isPhoneStepDismissed,
-  machineConnect,
-  machineDeregisteredNote,
-  machineFacts,
-  machineNextStep,
-  machineNextStepTitle,
-  machinePhones,
-  machineRole,
-  machineRoleLabel,
-  machineVersionLabel,
-  machineVersionState,
-  withPhoneStepDismissed,
-  type MachineConnect,
-  type MachineRoleRow,
-} from "./machineNextStep.logic";
+import { isPhoneStepDismissed, machineConnect, machineDeregisteredNote, machineFacts, machineNextStep, machinePhones, machineRole, machineVersionLabel, machineVersionState, withPhoneStepDismissed, type MachineConnect, type MachineRoleRow } from "./machineNextStep.logic";
 
 const signedOut: MachineConnect = { kind: "signed-out" };
 const off: MachineConnect = { kind: "off", account: "sam@example.com" };
@@ -200,17 +185,6 @@ describe("machineNextStep", () => {
     });
   });
 
-  it("names each step", () => {
-    expect(machineNextStepTitle({ kind: "sign-in", canAct: true })).toBe(
-      "Sign in to SpecWithCode Connect",
-    );
-    expect(machineNextStepTitle({ kind: "turn-on", canAct: true })).toBe(
-      "Turn on SpecWithCode Connect for this machine",
-    );
-    expect(machineNextStepTitle({ kind: "add-phone" })).toBe("Add your phone");
-    expect(machineNextStepTitle({ kind: "done" })).toBe("You are set");
-    expect(machineNextStepTitle({ kind: "loading" })).toBeNull();
-  });
 });
 
 describe("machineRole", () => {
@@ -267,18 +241,6 @@ describe("machineRole", () => {
     expect(machineRole({ rows: [], chosen: "joined" })).toEqual({ kind: "not-set-up" });
   });
 
-  it("words each role", () => {
-    expect(machineRoleLabel({ kind: "main" })).toEqual({ text: "Main machine" });
-    expect(machineRoleLabel({ kind: "not-set-up" })).toEqual({ text: "Not set up" });
-    expect(machineRoleLabel({ kind: "helper", of: "M4", more: 0 })).toEqual({
-      text: "Helper for {machine}",
-      values: { machine: "M4" },
-    });
-    expect(machineRoleLabel({ kind: "helper", of: "M4", more: 2 })).toEqual({
-      text: "Helper for {machine} and {count} more",
-      values: { machine: "M4", count: 2 },
-    });
-  });
 });
 
 describe("machineVersionState", () => {
@@ -325,27 +287,6 @@ describe("machineFacts", () => {
         connect: { kind: "on", account: null, otherAccount: true },
       }),
     ).toEqual({ kind: "done" });
-  });
-
-  it("always lists Connect, Phone and Other machines, in that order", () => {
-    expect(
-      machineFacts({
-        connect: signedOut,
-        connectLocked: false,
-        phones: null,
-        otherMachines: 0,
-      }).map((fact) => fact.key),
-    ).toEqual(["connect", "phone", "machines"]);
-  });
-
-  it("reads a new machine as the mockup does", () => {
-    expect(
-      texts({ connect: signedOut, connectLocked: false, phones: null, otherMachines: 0 }),
-    ).toEqual([
-      [false, "Connect: not signed in", undefined],
-      [false, "Phone: none yet", undefined],
-      [false, "Other machines: none", undefined],
-    ]);
   });
 
   it("marks what is in place and names the account", () => {

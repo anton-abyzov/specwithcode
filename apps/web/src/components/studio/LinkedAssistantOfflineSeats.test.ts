@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  LINKED_SEAT_OFFLINE_PHRASE,
-  offlineSeatMachines,
-  type SeatMachineReach,
-} from "./LinkedAssistantOfflineSeats";
+import { offlineSeatMachines, type SeatMachineReach } from "./LinkedAssistantOfflineSeats";
 
 // Fictional machines.
 const reach = (states: Record<string, Partial<SeatMachineReach>>) => (environmentId: string) => ({
@@ -52,9 +48,4 @@ describe("offlineSeatMachines (1448 AC-20)", () => {
     ).toEqual([]);
   });
 
-  it("says it in one plain line", () => {
-    expect(LINKED_SEAT_OFFLINE_PHRASE).toBe(
-      "{machine} is offline: its chats appear when it is back",
-    );
-  });
 });

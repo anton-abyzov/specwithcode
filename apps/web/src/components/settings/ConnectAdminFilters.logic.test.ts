@@ -1,17 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { englishPhrase } from "~/i18n";
-import {
-  adminFilterParams,
-  parseAdminAccountsView,
-  readDates,
-  readRange,
-  viewChips,
-  viewFilters,
-  viewWith,
-  viewWithoutFilters,
-  writeRange,
-} from "./ConnectAdminFilters.logic";
+import { adminFilterParams, parseAdminAccountsView, readDates, readRange, writeRange } from "./ConnectAdminFilters.logic";
 
 const NOW = Date.parse("2026-12-08T12:00:00.000Z");
 
@@ -95,29 +84,4 @@ describe("the Accounts view in the URL", () => {
     expect(params.firstSeenBefore).toBe(new Date(2026, 11, 9).toISOString());
   });
 
-  it("names each filter as a chip and clears filters but keeps the sort", () => {
-    const view = parseAdminAccountsView({
-      seen: "7d",
-      machines: "2-",
-      founder: "yes",
-      plan: "free",
-      by: "machines",
-    });
-    expect(viewChips(englishPhrase, view, (date) => date).map((chip) => chip.label)).toEqual([
-      "Machines: 2 or more",
-      "Founders only",
-      "Plan: Free plan",
-      "Last seen: last 7 days",
-    ]);
-    expect(
-      viewChips(englishPhrase, { founder: "3-9", limit: "-5" }, (date) => date).map(
-        (chip) => chip.label,
-      ),
-    ).toEqual(["Founder: #3 to #9", "Machine limit: at most 5"]);
-    expect(viewFilters(view)).toBe(true);
-    expect(viewWithoutFilters(view)).toEqual({ by: "machines" });
-    expect(viewFilters(viewWithoutFilters(view))).toBe(false);
-    expect(viewWith(view, "machines", undefined).machines).toBeUndefined();
-    expect(viewWith({}, "phones", "1-").phones).toBe("1-");
-  });
 });

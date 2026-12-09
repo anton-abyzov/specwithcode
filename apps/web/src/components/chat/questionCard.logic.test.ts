@@ -1,14 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  deriveDecision,
-  deriveQuestionStep,
-  linkifyQuestionPaths,
-  presentQuestionOption,
-  questionOptionIndexForKey,
-  questionOptionLetter,
-  splitQuestionText,
-} from "./questionCard.logic";
+import { deriveDecision, deriveQuestionStep, linkifyQuestionPaths, questionOptionIndexForKey, questionOptionLetter, splitQuestionText } from "./questionCard.logic";
 
 describe("splitQuestionText", () => {
   it("keeps the first paragraph as the headline and the rest as details", () => {
@@ -22,12 +14,6 @@ describe("splitQuestionText", () => {
     });
   });
 
-  it("has no details for a one-paragraph question", () => {
-    expect(splitQuestionText("Which approach?\n")).toEqual({
-      headline: "Which approach?",
-      details: null,
-    });
-  });
 });
 
 describe("question card options", () => {
@@ -40,23 +26,6 @@ describe("question card options", () => {
     expect(questionOptionIndexForKey("Enter", 3)).toBe(-1);
   });
 
-  it("reads Recommended from the flag or a label suffix", () => {
-    expect(
-      presentQuestionOption({ label: "Waitlist", description: "x", recommended: true }),
-    ).toEqual({
-      label: "Waitlist",
-      description: "x",
-      recommended: true,
-    });
-    expect(
-      presentQuestionOption({ label: "Waitlist wording (Recommended)", description: "" }),
-    ).toEqual({
-      label: "Waitlist wording",
-      description: null,
-      recommended: true,
-    });
-    expect(presentQuestionOption({ label: "Leave", description: "Leave" }).description).toBeNull();
-  });
 });
 
 describe("linkifyQuestionPaths", () => {

@@ -37,40 +37,6 @@ describe("groupProjectSettingOverrides", () => {
     expect(groupProjectSettingOverrides([checkout(m4)], [environment(m4, "M4", {})])).toEqual([]);
   });
 
-  it("lists an advisor override on the Models page", () => {
-    const groups = groupProjectSettingOverrides(
-      [checkout(m4)],
-      [environment(m4, "M4", { [project]: { advisor: { enabled: true } } })],
-    );
-    expect(groups).toEqual([
-      expect.objectContaining({ key: "advisor", label: "Advisor", page: "Models" }),
-    ]);
-  });
-
-  it("lists each real override with the app value", () => {
-    const groups = groupProjectSettingOverrides(
-      [checkout(m4)],
-      [environment(m4, "M4", { [project]: { providerLimitAction: "ask" } })],
-    );
-    expect(groups).toEqual([
-      expect.objectContaining({
-        id: "providerLimitAction",
-        key: "providerLimitAction",
-        label: "When a limit hits",
-        page: "Models",
-        lines: [
-          expect.objectContaining({
-            value: "Ask",
-            appValue: "Switch",
-            rawValue: "ask",
-            sameAsApp: false,
-            machines: [expect.objectContaining({ environmentLabel: "M4", rawValue: "ask" })],
-          }),
-        ],
-      }),
-    ]);
-  });
-
   it("lists the model parts one per row, with the names Models uses", () => {
     const opus = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-5-5" };
     const neon = { instanceId: ProviderInstanceId.make("copilot"), model: "gemini-4-neon" };

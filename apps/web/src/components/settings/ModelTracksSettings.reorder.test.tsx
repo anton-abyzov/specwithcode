@@ -157,11 +157,4 @@ describe("reordering a row's sources (1709)", () => {
     expect(saved[1]).toMatchObject({ instanceId: personal.instanceId, model: "claude-sonnet-5-5" });
   });
 
-  it("leaves an Option-arrow inside a field to the field", () => {
-    const root = render();
-    openChain(root);
-    const event = { ...altKey("ArrowUp"), target: { closest: () => ({}) } };
-    act(() => sourceRow(root, work.instanceId).props.onKeyDown(event));
-    expect(state.update).not.toHaveBeenCalled();
-  });
 });

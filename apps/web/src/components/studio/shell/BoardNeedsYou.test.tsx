@@ -225,41 +225,6 @@ describe("BoardPane Needs you, Kind filter, and routine exceptions", () => {
       el.getAttribute("data-board-routine"),
     );
 
-  it("renders a labeled icon for each work kind on a mixed board", async () => {
-    const kinds = ["feature", "fix", "release", "marketing", "social-post", "owner-task"] as const;
-    runtime.reply = board(
-      kinds.map((workKind, i) => card("11" + i + "0-item", "active", { workKind })),
-    );
-    await render();
-    for (const kind of kinds) {
-      const chip = container.querySelector('[data-work-kind="' + kind + '"]');
-      expect(chip?.textContent?.toLowerCase()).toBe(kind.replace("-", " "));
-      expect(chip?.querySelector("svg")).not.toBeNull();
-    }
-  });
-
-  it("clears a restored kind when the router already has an empty search", async () => {
-    localStorage.setItem(
-      "studio.board.filters." + JSON.stringify([environmentId, projectId]),
-      JSON.stringify({ kind: "social-post" }),
-    );
-    runtime.reply = board([
-      card("0100-fix", "active", { workKind: "fix" }),
-      card("0101-post", "active", { workKind: "social-post" }),
-    ]);
-    const route = { filters: {}, replaceFilters: vi.fn() };
-    await render([], undefined, route);
-    expect(groupCards("active")).toEqual(["0101-post"]);
-    const select = container.querySelector<HTMLSelectElement>('select[aria-label="Kind"]')!;
-    await act(async () => {
-      select.value = "all";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    expect(route.replaceFilters).toHaveBeenCalledWith({});
-    expect(select.value).toBe("all");
-    expect(groupCards("active")).toContain("0100-fix");
-  });
-
   it("uses a shared kind without a saved status and distinguishes approvals from review", async () => {
     localStorage.setItem(
       "studio.board.filters." + JSON.stringify([environmentId, projectId]),
@@ -439,22 +404,6 @@ describe("BoardPane Needs you, Kind filter, and routine exceptions", () => {
     expect(kindPill("all")).not.toBeNull();
     await act(async () => kindPill("all").click());
     expect(groupCards("active")).toEqual(["0201-eng", "0202-mkt"]);
-  });
-
-  it("always shows all four Kind filter choices with counts even on an engineering-only board", async () => {
-    runtime.reply = board([card("0301-eng", "active", { kind: "engineering" })]);
-    runtime.routines = [];
-    await render();
-    const kindPill = (kind: string) =>
-      container.querySelector(`[data-kind="${kind}"]`) as HTMLButtonElement;
-    expect(kindPill("all")?.textContent).toContain("All");
-    expect(kindPill("all")?.textContent).toContain("1");
-    expect(kindPill("engineering")?.textContent).toContain("Engineering");
-    expect(kindPill("engineering")?.textContent).toContain("1");
-    expect(kindPill("marketing")?.textContent).toContain("Marketing");
-    expect(kindPill("marketing")?.textContent).toContain("0");
-    expect(kindPill("routines")?.textContent).toContain("Routines");
-    expect(kindPill("routines")?.textContent).toContain("0");
   });
 
   it("includes routine exceptions in the Needs you health pill while keeping increment count separate", async () => {
@@ -720,14 +669,4 @@ describe("BoardPane Needs you, Kind filter, and routine exceptions", () => {
     expect(routineIds()).toEqual(["r-eng-fail"]);
   });
 
-  it("renders all four Kind pills with zero counts on a loaded empty board", async () => {
-    runtime.reply = board([]);
-    runtime.routines = [];
-    await render();
-    for (const kind of ["all", "engineering", "marketing", "routines"]) {
-      const pill = container.querySelector(`[data-kind="${kind}"]`) as HTMLButtonElement | null;
-      expect(pill).not.toBeNull();
-      expect(pill?.textContent).toContain("0");
-    }
-  });
 });

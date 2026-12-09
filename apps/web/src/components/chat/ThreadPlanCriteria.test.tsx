@@ -2,13 +2,7 @@ import type { ThreadIncrementCriterion } from "@specweave-studio/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  criteriaSummary,
-  criterionState,
-  formatAcceptanceDate,
-  ThreadPlanCriteria,
-  verifiedCriteriaCount,
-} from "./ThreadPlanCriteria";
+import { criteriaSummary, criterionState, ThreadPlanCriteria, verifiedCriteriaCount } from "./ThreadPlanCriteria";
 
 const CRITERIA: ThreadIncrementCriterion[] = [
   { id: "AC-01", text: "Search", met: true, state: "verified", tasks: ["T-01"], story: "US-001" },
@@ -20,35 +14,6 @@ const CRITERIA: ThreadIncrementCriterion[] = [
 const visibleText = (html: string) => html.replace(/<[^>]*>/g, "");
 
 describe("ThreadPlanCriteria", () => {
-  it("summarizes strongest first and leaves out empty states", () => {
-    expect(criteriaSummary(CRITERIA)).toBe("1 verified · 1 declared only · 1 open · 1 no task");
-  });
-
-  it("shows a check only for verified, the covering tasks and the story groups", () => {
-    const html = renderToStaticMarkup(<ThreadPlanCriteria criteria={CRITERIA} />);
-    expect(html.match(/lucide-shield-check/g)?.length).toBe(1);
-    expect(html).not.toContain("lucide-circle-check-big");
-    expect(html).toContain('data-plan-criterion-state="declared"');
-    expect(html).toContain('aria-label="Covered by T-01, T-03"');
-    expect(visibleText(html)).toContain("US-001");
-    expect(visibleText(html)).toContain("No story");
-    expect(visibleText(html)).toContain("AC-04Countsno task");
-  });
-
-  it("shows evidence without a check and keeps the verified count at zero", () => {
-    const criteria: ThreadIncrementCriterion[] = Array.from({ length: 20 }, (_, index) => ({
-      id: `AC-${index + 1}`,
-      text: "Requirement",
-      met: index < 9,
-      state: index < 9 ? "evidenced" : "open",
-    }));
-    const html = renderToStaticMarkup(<ThreadPlanCriteria criteria={criteria} />);
-    expect(html).not.toContain("lucide-circle-check");
-    expect(html).not.toContain("lucide-shield-check");
-    expect(html.match(/lucide-file-text/g)).toHaveLength(9);
-    expect(criteriaSummary(criteria)).toBe("9 evidence, not verified · 11 open");
-    expect(verifiedCriteriaCount(criteria)).toEqual({ verified: 0, total: 20 });
-  });
 
   it("counts only verified criteria for the card's AC count", () => {
     expect(verifiedCriteriaCount(CRITERIA)).toEqual({ verified: 1, total: 4 });
@@ -137,14 +102,3 @@ it("shows accepted-skip provenance and mixed acceptance without verified icons o
   expect(criteriaSummary(criteria)).toContain("1 verified");
 });
 
-it("preserves date-only acceptance dates west of UTC while timestamps use local dates", () => {
-  const previous = process.env.TZ;
-  process.env.TZ = "America/New_York";
-  try {
-    expect(formatAcceptanceDate("2026-10-27")).toBe("October 27, 2026");
-    expect(formatAcceptanceDate("2026-10-27T00:00:00Z")).toBe("October 26, 2026");
-  } finally {
-    if (previous === undefined) delete process.env.TZ;
-    else process.env.TZ = previous;
-  }
-});

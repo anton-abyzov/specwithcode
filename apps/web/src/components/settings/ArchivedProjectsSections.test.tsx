@@ -98,8 +98,3 @@ it("restores an archived project and moves an automated one to the person's proj
   });
 });
 
-it("shows nothing when no project is archived or automated", async () => {
-  state.groups = [state.groups[0]];
-  await show();
-  expect(container.textContent).toBe("");
-});

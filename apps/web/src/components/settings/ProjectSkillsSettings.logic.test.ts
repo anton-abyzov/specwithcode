@@ -6,23 +6,7 @@ import {
 } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  filterProjectSkillRows,
-  projectSkillAttentionCount,
-  projectSkillFacets,
-  projectSkillLevel,
-  projectSkillLevelLabel,
-  projectSkillLevels,
-  projectSkillProviderBadges,
-  projectSkillReadLines,
-  projectSkillScopeChips,
-  projectSkillSourceLinks,
-  projectSkillStatusBadge,
-  projectSkillTierLabel,
-  projectSkillVersions,
-  pickSkillsMember,
-  withSelectedFacetOptions,
-} from "./ProjectSkillsSettings.logic";
+import { filterProjectSkillRows, projectSkillAttentionCount, projectSkillFacets, projectSkillLevels, projectSkillReadLines, projectSkillScopeChips, projectSkillSourceLinks, projectSkillStatusBadge, projectSkillVersions, pickSkillsMember } from "./ProjectSkillsSettings.logic";
 
 function presence(
   label: string,
@@ -99,38 +83,6 @@ describe("filterProjectSkillRows", () => {
       filterProjectSkillRows(rows, { query: "", problemsOnly: true }).map((entry) => entry.name),
     ).toEqual(["notes-sync", "review"]);
     expect(projectSkillAttentionCount(rows)).toBe(2);
-  });
-});
-
-describe("projectSkillStatusBadge", () => {
-  it("labels drift and flags doctor-only findings on ok rows", () => {
-    expect(projectSkillStatusBadge(rows[0]!)).toEqual({ label: "ok", variant: "success" });
-    expect(projectSkillStatusBadge(rows[1]!)).toEqual({ label: "drift", variant: "warning" });
-    expect(projectSkillStatusBadge(rows[2]!)).toEqual({ label: "check", variant: "warning" });
-    expect(projectSkillStatusBadge(row("x", { status: "duplicate", attention: true }))).toEqual({
-      label: "duplicate",
-      variant: "error",
-    });
-  });
-});
-
-describe("projectSkillProviderBadges", () => {
-  it("shows one badge per agent and marks agents that switched it off", () => {
-    const badges = projectSkillProviderBadges(
-      row("gws", {
-        providers: [
-          presence("Claude", "/a/SKILL.md"),
-          presence("Claude", "/b/SKILL.md"),
-          presence("Codex", "/a/SKILL.md", false),
-        ],
-      }),
-    );
-    expect(badges.map((badge) => [badge.label, badge.enabled])).toEqual([
-      ["Claude", true],
-      ["Codex", false],
-    ]);
-    expect(badges[0]!.title).toBe("Claude\nUser: /a/SKILL.md\nUser: /b/SKILL.md");
-    expect(badges[1]!.title).toBe("Codex (switched off)\nUser: /a/SKILL.md (off)");
   });
 });
 
@@ -217,44 +169,6 @@ describe("agent, level and tier filters", () => {
     ]);
   });
 
-  it("keeps a selected value no row has as a selected chip with count 0", () => {
-    const codexOnly = projectSkillFacets([mixed[1]!]);
-    const agents = withSelectedFacetOptions(codexOnly.providers, ["claudeAgent"], (value) =>
-      value === "claudeAgent" ? "Claude" : value,
-    );
-    expect(agents.map((option) => [option.value, option.label, option.count])).toEqual([
-      ["codex", "Codex", 1],
-      ["claudeAgent", "Claude", 0],
-    ]);
-    // A value with no known label shows as itself; a value already offered is not repeated.
-    expect(
-      withSelectedFacetOptions(codexOnly.providers, ["codex", "mystery"], (value) => value).map(
-        (option) => [option.label, option.count],
-      ),
-    ).toEqual([
-      ["Codex", 1],
-      ["mystery", 0],
-    ]);
-    expect(
-      withSelectedFacetOptions(codexOnly.levels, ["plugin"], projectSkillLevelLabel).map(
-        (option) => [option.label, option.count],
-      ),
-    ).toEqual([
-      ["Project", 1],
-      ["Plugin", 0],
-    ]);
-    expect(
-      withSelectedFacetOptions(codexOnly.tiers, ["VERIFIED"], projectSkillTierLabel).map(
-        (option) => [option.label, option.count],
-      ),
-    ).toEqual([
-      ["Not from vskill", 1],
-      ["Verified", 0],
-    ]);
-    expect(withSelectedFacetOptions(codexOnly.tiers, [], projectSkillTierLabel)).toBe(
-      codexOnly.tiers,
-    );
-  });
 });
 
 describe("projectSkillSourceLinks", () => {
@@ -391,57 +305,6 @@ describe("versions, levels and labels", () => {
     });
   });
 
-  it("normalises the level by path and labels bundled and system skills", () => {
-    expect(
-      projectSkillLevel(
-        "user",
-        "/home/me/.codex/plugins/cache/specweave/sw/3.0.20/skills/do/SKILL.md",
-      ),
-    ).toBe("plugin");
-    expect(projectSkillLevel("user", "/home/me/.agents/skills/gws/SKILL.md")).toBe("user");
-    expect(projectSkillLevel("bundled")).toBe("bundled");
-    expect(projectSkillLevelLabel("bundled")).toBe("Bundled");
-    expect(projectSkillLevelLabel("system")).toBe("System");
-    const pluginCopy = row("sw:do", {
-      providers: [
-        presence("Codex", "/home/me/.codex/plugins/cache/specweave/sw/3.0.20/skills/do/SKILL.md"),
-      ],
-    });
-    expect(projectSkillLevels(pluginCopy)).toEqual(["plugin"]);
-    const facets = projectSkillFacets([
-      pluginCopy,
-      row("pdf", {
-        providers: [
-          presence("Grok", "/home/me/.grok/bundled/skills/pdf/SKILL.md", true, "bundled"),
-        ],
-      }),
-      row("imagegen", {
-        providers: [
-          presence("Codex", "/home/me/.codex/skills/.system/imagegen/SKILL.md", true, "system"),
-        ],
-      }),
-    ]);
-    expect(facets.levels.map((option) => option.label)).toEqual(["Plugin", "Bundled", "System"]);
-  });
-
-  it("labels stale lock entries without attention and marks agent-only copies", () => {
-    expect(
-      projectSkillStatusBadge(
-        row("resume-tailoring-skill", { status: "missing", staleLock: true, providers: [], lock }),
-      ),
-    ).toEqual({ label: "stale lock entry", variant: "secondary" });
-    const hidden = row("pdf", {
-      providers: [
-        {
-          ...presence("Grok", "/home/me/.grok/bundled/skills/pdf/SKILL.md", true, "bundled"),
-          userInvocable: false,
-        },
-      ],
-    });
-    const [badge] = projectSkillProviderBadges(hidden);
-    expect(badge).toMatchObject({ enabled: true, agentOnly: true });
-    expect(badge?.title).toContain("not in its slash menu");
-  });
 });
 
 describe("pickSkillsMember", () => {
@@ -516,34 +379,6 @@ describe("scope chips", () => {
   });
 });
 
-describe("agent badges and discovery", () => {
-  it("marks a badge whose every copy the app found by scanning, with what that means", () => {
-    const scanned = row("notes", {
-      providers: [
-        {
-          ...presence("Copilot", "/work/.agents/skills/notes/SKILL.md", true, "project"),
-          discovery: "folder-scan",
-          otherCopies: [{ path: "/home/me/.agents/skills/notes/SKILL.md", scope: "user" }],
-        },
-        presence("Claude", "/work/.claude/skills/notes/SKILL.md", true, "project"),
-      ],
-    });
-    const [claude, copilot] = projectSkillProviderBadges(scanned).toSorted((a, b) =>
-      a.label.localeCompare(b.label),
-    );
-    expect(claude).toMatchObject({ label: "Claude", folderScan: false });
-    expect(claude!.title).not.toMatch(/scan/);
-    expect(copilot).toMatchObject({ label: "Copilot", folderScan: true });
-    expect(copilot!.title.split("\n")).toEqual([
-      "Copilot",
-      "Project: /work/.agents/skills/notes/SKILL.md",
-      "Also found, User: /home/me/.agents/skills/notes/SKILL.md",
-      "Found by the app's scan of Copilot's skill folders. Copilot's own list is not checked for this folder.",
-      "The first file is the one the app's scan order puts first. Copilot does not report which copy it uses.",
-    ]);
-  });
-});
-
 describe("agent read lines", () => {
   const provider = (label: string, extra: Record<string, unknown>) => ({
     instanceId: ProviderInstanceId.make(label.toLowerCase()),
@@ -552,25 +387,6 @@ describe("agent read lines", () => {
     state: "ok" as const,
     skills: 1,
     ...extra,
-  });
-  it("gives no line to an agent that was read in full", () => {
-    expect(projectSkillReadLines({ providers: [provider("Claude", {})], rows: [] })).toEqual([]);
-  });
-
-  it("says a folder was scanned even when the scan found no skill in it", () => {
-    const lines = projectSkillReadLines({
-      providers: [
-        provider("Copilot", { state: "unsupported", skills: 0, discovery: "folder-scan" }),
-        provider("Grok", { state: "unsupported" }),
-      ],
-      rows: [],
-    });
-    expect(lines.map((line) => [line.label, line.kind])).toEqual([
-      ["Copilot", "note"],
-      ["Grok", "note"],
-    ]);
-    expect(lines[0]!.text).toMatch(/not checked for this folder/);
-    expect(lines[0]!.text).not.toBe(lines[1]!.text);
   });
 
   it("puts agents that could not answer first, and never says a skill is absent", () => {

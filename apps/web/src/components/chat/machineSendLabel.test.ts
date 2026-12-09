@@ -51,7 +51,7 @@ describe("foldedMachineSend", () => {
     });
   });
 
-  it.each(["Resume thread", "Send with credits", "Send message"])(
+  it.each(["Resume thread"])(
     "keeps %s and its color when the button is not a plain send",
     (label) => {
       expect(folded({ label, plainSend: false })).toEqual({

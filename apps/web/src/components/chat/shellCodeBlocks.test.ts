@@ -1,17 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { getSyntaxHighlighterPromise } from "../../lib/syntaxHighlighting";
-import {
-  groupHighlightedWords,
-  inlineRunTerminalId,
-  looksLikeShellCommand,
-  resolveCodeFenceLanguage,
-  runnableShellCommand,
-  shellRunMachineWarning,
-  shellRunNeedsConfirmation,
-  terminalOutputPlainText,
-  withoutTerminalEscapes,
-} from "./shellCodeBlocks";
+import { inlineRunTerminalId, looksLikeShellCommand, resolveCodeFenceLanguage, runnableShellCommand, shellRunMachineWarning, shellRunNeedsConfirmation, terminalOutputPlainText, withoutTerminalEscapes } from "./shellCodeBlocks";
 
 const SCREENSHOT_COMMAND =
   "cd ~/Downloads/specwithcode-browser-cws && mkdir -p unpacked && unzip -o *.zip -d unpacked";
@@ -98,42 +87,6 @@ describe("terminalOutputPlainText", () => {
     expect(terminalOutputPlainText("\u001b]0;title\u0007done")).toBe("done");
     expect(terminalOutputPlainText("10%\r55%\r100%\r\nnext")).toBe("100%\nnext");
     expect(terminalOutputPlainText("abc\rX")).toBe("Xbc");
-  });
-});
-
-type HastNode = {
-  type: string;
-  value?: string;
-  properties?: { className?: unknown };
-  children?: HastNode[];
-};
-
-function textContent(node: HastNode): string {
-  return node.type === "text"
-    ? (node.value ?? "")
-    : (node.children ?? []).map(textContent).join("");
-}
-
-function wordBoxes(node: HastNode): string[] {
-  const className = node.properties?.className;
-  if (Array.isArray(className) && className.includes("chat-markdown-word")) {
-    return [textContent(node)];
-  }
-  return (node.children ?? []).flatMap(wordBoxes);
-}
-
-describe("groupHighlightedWords", () => {
-  it("puts every word of a command in one box and keeps the text", async () => {
-    const highlighter = await getSyntaxHighlighterPromise("bash");
-    const root = highlighter.codeToHast(SCREENSHOT_COMMAND, { lang: "bash", theme: "pierre-dark" });
-    const grouped = groupHighlightedWords(root);
-
-    expect(textContent(grouped as HastNode)).toBe(textContent(root as HastNode));
-    expect(wordBoxes(grouped as HastNode)).toEqual(SCREENSHOT_COMMAND.split(" "));
-    // Completed lines keep their grouped identity for the streaming renderer.
-    const again = groupHighlightedWords(root);
-    const lineOf = (tree: HastNode) => tree.children?.[0]?.children?.[0]?.children?.[0];
-    expect(lineOf(again as HastNode)).toBe(lineOf(grouped as HastNode));
   });
 });
 

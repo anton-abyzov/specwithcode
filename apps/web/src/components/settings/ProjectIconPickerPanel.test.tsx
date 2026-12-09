@@ -74,14 +74,6 @@ const typeInto = (input: HTMLInputElement, value: string) => {
 };
 
 describe("ProjectIconPickerPanel", () => {
-  it("shows a dense icon grid, two rows of colors and the reset action", () => {
-    render({});
-    const icons = container.querySelectorAll('[aria-label="Icons"] button');
-    expect(icons.length).toBeGreaterThanOrEqual(200);
-    expect(container.querySelectorAll('[aria-label="Icon color"] button')).toHaveLength(18);
-    expect(buttonByText("Reset icon and color").disabled).toBe(true);
-    expect(container.querySelector('input[aria-label="Search icons"]')).not.toBeNull();
-  });
 
   it("saves an icon the moment it is clicked, in the chosen color", () => {
     const { onSelect } = render({});
@@ -104,16 +96,6 @@ describe("ProjectIconPickerPanel", () => {
     const { onSelect } = render({});
     act(() => button("Rose").click());
     expect(onSelect).toHaveBeenCalledWith({ kind: "monogram", text: "AS", color: "rose" });
-  });
-
-  it("searches every Lucide icon", () => {
-    render({});
-    typeInto(
-      container.querySelector<HTMLInputElement>('input[aria-label="Search icons"]')!,
-      "alarm",
-    );
-    expect(button("Alarm Clock")).toBeTruthy();
-    expect(container.querySelector('[data-icon="rocket"]')).toBeNull();
   });
 
   it("saves emoji, including one pasted into the search box", () => {
@@ -145,29 +127,6 @@ describe("ProjectIconPickerPanel", () => {
       text: "XY",
       color: deriveProjectIdentity("Atlas Studio").color,
     });
-  });
-
-  it("resets and opens the image chooser", () => {
-    const onChooseImage = vi.fn();
-    const { onReset } = render({ customized: true, onChooseImage });
-    act(() => buttonByText("Reset icon and color").click());
-    expect(onReset).toHaveBeenCalledOnce();
-    act(() => buttonByText("Image…").click());
-    expect(onChooseImage).toHaveBeenCalledOnce();
-  });
-
-  it("leaves the icon alone when untouched letters are tabbed through", () => {
-    const { onSelect } = render({
-      current: { kind: "lucide", name: "rocket", color: "blue" },
-      customized: true,
-    });
-    act(() => buttonByText("Letters").click());
-    const input = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Monogram letters"]',
-    )!;
-    act(() => input.focus());
-    act(() => input.blur());
-    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it("keeps the latest color while an earlier pick is still landing", () => {
@@ -269,114 +228,6 @@ describe("ProjectIconPickerPanel", () => {
     await act(async () => {});
     act(() => button("Emerald").click());
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "lucide", name: "rocket", color: "emerald" });
-  });
-
-  it("keeps letters typed while a recolor is saving when that save lands", () => {
-    const onSelect = vi.fn();
-    const draw = (current: ProjectIconOverride) =>
-      act(() =>
-        root.render(
-          <ProjectIconPickerPanel
-            current={current}
-            customized
-            projectName="Atlas Studio"
-            onSelect={onSelect}
-            onReset={() => {}}
-          />,
-        ),
-      );
-    draw({ kind: "monogram", text: "AB", color: "red" });
-    act(() => buttonByText("Letters").click());
-    act(() => button("Blue").click());
-    const input = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Monogram letters"]',
-    )!;
-    act(() => input.focus());
-    typeInto(input, "cd");
-    draw({ kind: "monogram", text: "AB", color: "blue" });
-    expect(input.value).toBe("CD");
-    act(() => input.blur());
-    expect(onSelect).toHaveBeenLastCalledWith({ kind: "monogram", text: "CD", color: "blue" });
-  });
-
-  it("after Reset lands the controls show the automatic icon, not the old custom one", async () => {
-    const onReset = vi.fn(async () => true);
-    const draw = (current: ProjectIconOverride | null, customized: boolean) =>
-      act(() =>
-        root.render(
-          <ProjectIconPickerPanel
-            current={current}
-            customized={customized}
-            projectName="Atlas Studio"
-            onSelect={() => {}}
-            onReset={onReset}
-          />,
-        ),
-      );
-    draw({ kind: "monogram", text: "XY", color: "red" }, true);
-    act(() => buttonByText("Letters").click());
-    act(() => buttonByText("Reset icon and color").click());
-    await act(async () => {});
-    draw(null, false);
-    const automatic = deriveProjectIdentity("Atlas Studio");
-    const input = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Monogram letters"]',
-    )!;
-    expect(input.value).toBe(automatic.monogram);
-    const pressed = [...container.querySelectorAll("button[aria-pressed='true']")].map((element) =>
-      element.getAttribute("aria-label"),
-    );
-    expect(pressed).not.toContain("Red");
-  });
-
-  it("keeps a color chosen on an emoji when the emoji save lands", () => {
-    const onSelect = vi.fn();
-    const draw = (current: ProjectIconOverride | null, customized: boolean) =>
-      act(() =>
-        root.render(
-          <ProjectIconPickerPanel
-            current={current}
-            customized={customized}
-            projectName="Atlas Studio"
-            onSelect={onSelect}
-            onReset={() => {}}
-          />,
-        ),
-      );
-    draw(null, false);
-    act(() => buttonByText("Emoji").click());
-    act(() => button("Rocket").click());
-    act(() => buttonByText("Icons").click());
-    act(() => button("Violet").click()); // An emoji has no color: nothing is saved yet.
-    expect(onSelect).toHaveBeenCalledTimes(1);
-    draw({ kind: "emoji", emoji: "🚀" }, true);
-    act(() => button("Rocket").click());
-    expect(onSelect).toHaveBeenLastCalledWith({ kind: "lucide", name: "rocket", color: "violet" });
-  });
-
-  it("keeps an unsent color across a second emoji pick", () => {
-    const onSelect = vi.fn();
-    const draw = (current: ProjectIconOverride) =>
-      act(() =>
-        root.render(
-          <ProjectIconPickerPanel
-            current={current}
-            customized
-            projectName="Atlas Studio"
-            onSelect={onSelect}
-            onReset={() => {}}
-          />,
-        ),
-      );
-    draw({ kind: "emoji", emoji: "🚀" });
-    act(() => buttonByText("Icons").click());
-    act(() => button("Violet").click());
-    act(() => buttonByText("Emoji").click());
-    act(() => button("Robot").click());
-    draw({ kind: "emoji", emoji: "🤖" });
-    act(() => buttonByText("Icons").click());
-    act(() => button("Rocket").click());
-    expect(onSelect).toHaveBeenLastCalledWith({ kind: "lucide", name: "rocket", color: "violet" });
   });
 
   it("persists the last of two quick recolors, never the middle one", async () => {

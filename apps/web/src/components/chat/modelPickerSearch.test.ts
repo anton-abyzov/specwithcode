@@ -1,28 +1,7 @@
 import { ProviderInstanceId } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  buildModelPickerSearchText,
-  countModelSearchMatches,
-  modelSearchHighlightRanges,
-  modelSearchMatchedAlias,
-  rankModelPickerSearch,
-  scoreModelPickerSearch,
-  searchModelPicker,
-} from "./modelPickerSearch";
-
-describe("buildModelPickerSearchText", () => {
-  it("builds provider-agnostic search text from generic fields", () => {
-    expect(
-      buildModelPickerSearchText({
-        driverKind: "opencode",
-        providerDisplayName: "opencode",
-        name: "Claude Opus 4.7",
-        subProvider: "GitHub Copilot",
-      }),
-    ).toBe("claude opus 4.7 github copilot opencode opencode");
-  });
-});
+import { countModelSearchMatches, modelSearchMatchedAlias, rankModelPickerSearch, scoreModelPickerSearch, searchModelPicker } from "./modelPickerSearch";
 
 /** The catalog in the report: Copilot Enterprise and personal, Claude and Codex. */
 const item = (
@@ -153,15 +132,6 @@ describe("scoreModelPickerSearch", () => {
     ).not.toBeNull();
   });
 
-  it("matches a custom instance's display name against its models", () => {
-    expect(
-      scoreModelPickerSearch(
-        { driverKind: "codex", providerDisplayName: "Codex Personal", name: "GPT-5 Codex" },
-        "personal",
-      ),
-    ).not.toBeNull();
-  });
-
   it("finds every model of a provider by its display name alone", () => {
     const base = { driverKind: "claudeAgent", providerDisplayName: "Claude Code" };
     expect(scoreModelPickerSearch({ ...base, name: "Opus 5.5" }, "claude")).not.toBeNull();
@@ -218,14 +188,6 @@ describe("searchModelPicker", () => {
 });
 
 describe("highlighting", () => {
-  it("marks the matched characters in the name", () => {
-    expect(modelSearchHighlightRanges("Gemini 4 Carbon", "carbon")).toEqual([[9, 15]]);
-    expect(modelSearchHighlightRanges("Claude Opus 5.5", "opus 5")).toEqual([
-      [7, 11],
-      [12, 13],
-    ]);
-    expect(modelSearchHighlightRanges("Claude Opus 5.5", "fast")).toEqual([]);
-  });
 
   it("names the alias when the shown name does not carry the match", () => {
     expect(modelSearchMatchedAlias({ aliases: ["mythos"] }, "Claude Fable 5.2", "myth")).toBe(

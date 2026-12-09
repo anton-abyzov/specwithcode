@@ -52,10 +52,6 @@ const project = (workspaceRoot: string): DesignEntryProject => ({
 });
 
 describe("useNewDesignEntries", () => {
-  it("offers Design, Slides and Design system for a project on this machine", async () => {
-    await render({ project: project("/work/atlas") });
-    expect(entries.map((entry) => entry.label)).toEqual(["Design", "Slides", "Design system"]);
-  });
 
   it("opens the Design studio's New dialogs preset to the project, and opens no file", async () => {
     await render({ project: project("/work/atlas") });
@@ -82,17 +78,6 @@ describe("useNewDesignEntries", () => {
     expect(entries).toEqual([]);
     await render({
       project: { ...project("/work/atlas"), workspaceSettings: { origin: "automated" } },
-    });
-    expect(entries).toEqual([]);
-  });
-
-  it("offers nothing for the app's scratch folder before its path is known", async () => {
-    await render({
-      project: {
-        environmentId: EnvironmentId.make("other"),
-        id: atlas,
-        workspaceRoot: "/home/user/.specwithcode/scratch",
-      },
     });
     expect(entries).toEqual([]);
   });

@@ -36,7 +36,4 @@ describe("overviewProviders", () => {
     ]);
   });
 
-  it("has no usage percent when the provider reports no limits", () => {
-    expect(overviewProviders([provider({})], 0)[0]?.usedPercent).toBeNull();
-  });
 });

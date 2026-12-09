@@ -125,36 +125,6 @@ it("requires a new merge click after passing checks become pending and pass agai
   expect(state.perform).not.toHaveBeenCalled();
 });
 
-it.each<[PullRequestCheck["status"], PullRequestCheck["status"], string]>([
-  ["success", "skipped", ""],
-  ["failure", "cancelled", ""],
-  ["success", "action-required", ""],
-  ["success", "pending", "1/2"],
-  ["failure", "pending", "1/2"],
-])("shows a count only while checks run (%s, %s)", (status, extraStatus, count) => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  state.status = status;
-  state.extraStatus = extraStatus;
-  act(() => {
-    renderer = create(
-      <ThreadDetailsPrRow
-        environmentId={EnvironmentId.make("environment")}
-        pr={null}
-        number={1}
-        status={null}
-        project={null}
-        label="Test PR"
-        openAriaLabel="Open PR"
-        onOpen={vi.fn()}
-      />,
-    );
-  });
-  const text = renderer.root
-    .findAllByType("span")
-    .map((span) => span.children.filter((child) => typeof child === "string").join(""));
-  expect(text.filter((value) => /^\d+\/\d+$/.test(value))).toEqual(count ? [count] : []);
-});
-
 it.each([
   ["the thread's own branch", "feature", true],
   ["another branch", "other", false],

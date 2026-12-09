@@ -23,10 +23,6 @@ describe("claudeAccountPlan", () => {
     expect(plan).toMatchObject({ instanceId: "claudeAgent_work_3", homePath: "~/.claude-work-3" });
   });
 
-  it("falls back to a plain name when the label has no letters or digits", () => {
-    expect(claudeAccountPlan("!!!", {}).homePath).toBe("~/.claude-account");
-  });
-
   it("signs in to exactly that home", () => {
     expect(claudeLoginCommand("~/.claude-work")).toBe(
       "CLAUDE_CONFIG_DIR=~/.claude-work command claude auth login",

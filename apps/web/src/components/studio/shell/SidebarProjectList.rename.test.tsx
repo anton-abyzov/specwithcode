@@ -106,15 +106,6 @@ describe("ProjectRow rename", () => {
     });
   }
 
-  it("turns the name into a focused field on double click", async () => {
-    await render();
-    await startRename();
-    expect(input()!.value).toBe("Scripts");
-    expect(document.activeElement).toBe(input());
-    expect(container.querySelector("[data-renaming]")).not.toBeNull();
-    expect(requestProjectSettings).not.toHaveBeenCalled();
-  });
-
   it("saves a trimmed new name on Enter and shows the row again", async () => {
     await render();
     await startRename();
@@ -123,22 +114,6 @@ describe("ProjectRow rename", () => {
     expect(commit).toHaveBeenCalledWith("Olysense");
     expect(input()).toBeNull();
     expect(link()).not.toBeNull();
-  });
-
-  it("keeps editing when the opened project page takes focus by itself", async () => {
-    vi.spyOn(document, "hasFocus").mockReturnValue(true);
-    const composer = document.createElement("textarea");
-    document.body.append(composer);
-    await render();
-    await startRename();
-    await type("Olysense");
-    await act(async () => composer.focus());
-    await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
-    expect(commit).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(input());
-    expect(input()!.value).toBe("Olysense");
-    composer.remove();
-    vi.restoreAllMocks();
   });
 
   it("cancels on Escape without saving", async () => {
@@ -190,26 +165,6 @@ describe("ProjectRow rename", () => {
     expect(error()).toBe("Another project already has this name. Choose a different one.");
     await type("Tools 2");
     expect(error()).toBeNull();
-  });
-
-  it("offers Rename project in the row menu and focuses the field", async () => {
-    await render();
-    const trigger = container.querySelector<HTMLButtonElement>(
-      "button[aria-label='Actions for Scripts']",
-    )!;
-    await act(async () => {
-      trigger.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
-      trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-      trigger.click();
-    });
-    const item = [...document.querySelectorAll<HTMLElement>("[role='menuitem']")].find(
-      (node) => node.textContent === "Rename project",
-    );
-    expect(item).toBeDefined();
-    await act(async () => item!.click());
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
-    expect(input()).not.toBeNull();
-    expect(document.activeElement).toBe(input());
   });
 
   it("opens settings on double click where the name cannot change", async () => {

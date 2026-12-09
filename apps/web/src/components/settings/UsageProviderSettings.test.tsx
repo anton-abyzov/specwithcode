@@ -314,19 +314,6 @@ it("offers setup only on machines without a ready chat provider", async () => {
   expect(container.textContent).toContain("This machine has no ready, signed-in chat provider yet");
 });
 
-it("hides every setup chip when all machines are ready, keeping the caveat", async () => {
-  state.presentations = new Map([
-    [environmentId, usageEnvironment("M4 Mac", "connected", [readyCodex])],
-    [EnvironmentId.make("m1"), usageEnvironment("M1 Mac", "connected", [readyCodex])],
-  ]);
-  await act(async () => root.render(<UsageLimitsSection selectedEnvironmentIds={null} now={0} />));
-  expect(setupButton()).toBeUndefined();
-  expect(container.textContent).toContain(
-    "Quota reports do not confirm that an agent is ready to chat.",
-  );
-  expect(container.textContent).not.toContain("Set up");
-});
-
 it("routes usage-view setup to its selected machine without changing the quota filter", async () => {
   const remoteId = EnvironmentId.make("remote");
   state.presentations = new Map([

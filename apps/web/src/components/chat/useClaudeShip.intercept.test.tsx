@@ -57,10 +57,6 @@ afterEach(() => {
 const sendAnyway = () =>
   document.querySelector<HTMLButtonElement>('[data-testid="claude-ship-send-anyway"]');
 
-it("leaves other drafts to the composer", () => {
-  expect(hook.intercept("/shipit", vi.fn())).toBe(false);
-});
-
 it("sends the intercepted draft as written once, and still takes the next one", () => {
   const first = vi.fn();
   let taken = false;

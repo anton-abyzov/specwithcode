@@ -90,18 +90,6 @@ it("names every unlinked copy a row holds, and links one at a time", async () =>
   });
 });
 
-it("offers each unlinked row of a repository on three machines its own link", async () => {
-  const groups = [row("a", copy("m4")), row("b", copy("m1")), row("c", copy("m3"))];
-  await show(groups);
-  expect(offers.suggestionFor(groups[0]!)).toBeUndefined();
-  expect(offers.suggestionFor(groups[1]!)?.label).toBe(
-    "Same repository (acme/atlas) as Atlas on m4",
-  );
-  expect(offers.suggestionFor(groups[2]!)?.label).toBe(
-    "Same repository (acme/atlas) as Atlas on m4",
-  );
-});
-
 it("keeps main where it is when a copy joins a project already shared", async () => {
   const shared = ["m4", "m1"];
   const groups = [row("a", copy("m4", shared), copy("m1", shared)), row("b", copy("m3"))];

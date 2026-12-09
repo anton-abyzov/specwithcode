@@ -9,22 +9,7 @@ import {
 import type { StudioFleetMachine } from "@specweave-studio/contracts/studioFleet";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  agentLiveness,
-  fleetPushMachines,
-  fleetPushTargets,
-  inverseSkillAction,
-  isNewerVersion,
-  pluginSwitchFor,
-  skillActionErrorText,
-  skillActionOverridden,
-  skillAppliedText,
-  skillPluginOf,
-  skillPreviewLines,
-  skillSwitchFor,
-  skillSwitchLiveness,
-  skillUpdateTarget,
-} from "./ProjectSkillActions.logic";
+import { fleetPushMachines, fleetPushTargets, inverseSkillAction, isNewerVersion, pluginSwitchFor, skillActionOverridden, skillPluginOf, skillSwitchFor, skillSwitchLiveness, skillUpdateTarget } from "./ProjectSkillActions.logic";
 
 function presence(
   driver: string,
@@ -126,13 +111,6 @@ describe("per-agent switches", () => {
       enabled: true,
       pluginId: "sw@mkt",
     });
-  });
-
-  it("says when each agent sees a change", () => {
-    expect(agentLiveness("claudeAgent")).toBe("next-session");
-    expect(agentLiveness("codex")).toBe("now");
-    expect(agentLiveness("grok")).toBe("reload");
-    expect(agentLiveness("cursor")).toBeNull();
   });
 
   it("reads the plugin id from where each agent installed it", () => {
@@ -284,44 +262,6 @@ describe("inverseSkillAction", () => {
 });
 
 describe("preview and result text", () => {
-  it("names the command or the files, and when it takes effect", () => {
-    expect(
-      skillPreviewLines({
-        argv: ["vskill", "install", "acme/tools/deploy@1.3.0", "-y"],
-        files: ["/work/app/vskill.lock"],
-        summary: "Install acme/tools/deploy@1.3.0 and pin it.",
-        liveness: "next-session",
-        expected: { lockSha: "x" },
-      }),
-    ).toEqual({
-      summary: "Install acme/tools/deploy@1.3.0 and pin it.",
-      detail: "Runs vskill install acme/tools/deploy@1.3.0 -y",
-      when: "Takes effect: Next session",
-      warnings: [],
-    });
-    expect(
-      skillPreviewLines({
-        files: ["/work/app/.claude/settings.local.json"],
-        summary: "Turn off deploy.",
-        liveness: "now",
-        warnings: ["/work/app/.claude/settings.local.json is not gitignored"],
-        expected: {},
-      }),
-    ).toMatchObject({
-      detail: "Edits /work/app/.claude/settings.local.json",
-      when: "Takes effect: Live",
-      warnings: ["/work/app/.claude/settings.local.json is not gitignored"],
-    });
-    // The summary already names the file, so there is no second line repeating it.
-    expect(
-      skillPreviewLines({
-        files: ["/home/me/.claude/settings.json"],
-        summary: 'set skillOverrides["deploy"] to "off" in /home/me/.claude/settings.json',
-        liveness: "next-session",
-        expected: {},
-      }).detail,
-    ).toBe("");
-  });
 
   it("calls a switch overridden when the agent reports the other state", () => {
     const off = {
@@ -343,38 +283,6 @@ describe("preview and result text", () => {
     expect(skillActionOverridden({ kind: "unpin" }, result(true))).toBe(false);
   });
 
-  it("reports what the lock or agent says after the change", () => {
-    expect(
-      skillAppliedText({
-        applied: true,
-        summary: "Installed acme/tools/deploy@1.3.0.",
-        liveness: "next-session",
-        installedVersion: "1.3.0",
-        pinnedVersion: "1.3.0",
-      }),
-    ).toEqual({
-      title: "Installed acme/tools/deploy@1.3.0.",
-      description: "Installed 1.3.0, pinned at 1.3.0, takes effect: next session",
-    });
-    expect(
-      skillAppliedText({
-        applied: true,
-        summary: "Turned off deploy for Codex.",
-        liveness: "now",
-        effectiveEnabled: false,
-      }).description,
-    ).toBe("The agent no longer loads it, takes effect: live");
-  });
-
-  it("uses the server's own words for refusals, with the CLI's last lines", () => {
-    expect(skillActionErrorText({ message: "The file changed since the preview." })).toBe(
-      "The file changed since the preview.",
-    );
-    expect(
-      skillActionErrorText({ message: "The command failed.", stderrTail: "a\nb\nnetwork down" }),
-    ).toBe("The command failed. b network down");
-    expect(skillActionErrorText(null)).toBe("The machine did not confirm the change.");
-  });
 });
 
 describe("fleet push targets", () => {

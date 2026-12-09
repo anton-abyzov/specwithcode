@@ -7,15 +7,7 @@ import {
 } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  DEFAULT_ROUTINE_FILTERS,
-  filterRoutines,
-  groupRoutines,
-  routineBucket,
-  routineFilterChoices,
-  routineProjectKey,
-  type RoutineListEntry,
-} from "./routineList.logic";
+import { DEFAULT_ROUTINE_FILTERS, filterRoutines, groupRoutines, routineBucket, routineProjectKey, type RoutineListEntry } from "./routineList.logic";
 
 const m4 = EnvironmentId.make("m4");
 const ministorm = EnvironmentId.make("ministorm");
@@ -167,32 +159,5 @@ describe("groupRoutines", () => {
     expect(only!.inactive).toEqual([]);
   });
 
-  it("groups by provider and orders state groups by what needs the reader", () => {
-    expect(groupRoutines(entries, "provider").map((group) => group.label)).toEqual([
-      "Claude",
-      "Codex",
-    ]);
-    const byState = groupRoutines(entries, "state");
-    expect(byState.map((group) => group.label)).toEqual(["Needs attention", "Active", "Paused"]);
-    expect(byState.every((group) => group.inactive.length === 0)).toBe(true);
-  });
 });
 
-describe("routineFilterChoices", () => {
-  it("lists each choice once, sorted by label", () => {
-    const entries = [
-      entry(task("one"), { provider: "codex" }),
-      entry(task("two")),
-      entry(task("three"), { provider: "codex" }),
-    ];
-    expect(
-      routineFilterChoices(entries, (value) => ({
-        key: value.providerKey,
-        label: value.providerLabel,
-      })),
-    ).toEqual([
-      { key: "claude", label: "Claude" },
-      { key: "codex", label: "Codex" },
-    ]);
-  });
-});

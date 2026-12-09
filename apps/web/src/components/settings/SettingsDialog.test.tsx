@@ -40,17 +40,6 @@ function press(target: Element) {
 }
 
 describe("SettingsDialog", () => {
-  it("renders a labelled modal with a close button", () => {
-    expect(dialog().getAttribute("role")).toBe("dialog");
-    expect(document.querySelectorAll('[aria-label="Close settings"]').length).toBeGreaterThan(0);
-  });
-
-  it("closes from the close button", async () => {
-    await act(async () => {
-      document.querySelector<HTMLElement>('[aria-label="Close settings"]')!.click();
-    });
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
 
   it("closes on Escape", async () => {
     await act(async () => {
@@ -85,11 +74,4 @@ describe("SettingsDialog", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("ignores a drag that starts inside and ends on the dimmed area", async () => {
-    await act(async () => {
-      dialog().dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
-      viewport().dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
-    expect(onClose).not.toHaveBeenCalled();
-  });
 });

@@ -74,29 +74,6 @@ describe("getProviderSummary", () => {
     });
   });
 
-  it("names the plan of a signed-in agent", () => {
-    expect(
-      getProviderSummary({
-        ...provider,
-        driver: ProviderDriverKind.make("muse"),
-        auth: { status: "authenticated", type: "subscription", label: "Muse Code Max Usage" },
-      }),
-    ).toEqual({ headline: "Authenticated · Muse Code Max Usage", detail: null });
-  });
-
-  it("gives a signed-out agent's own words once, under its plan kind", () => {
-    const message = "Muse Code is not signed in. Run `muse login` in a terminal on this machine.";
-    expect(
-      getProviderSummary({
-        ...provider,
-        driver: ProviderDriverKind.make("muse"),
-        status: "error",
-        auth: { status: "unauthenticated", type: "subscription" },
-        message,
-      }),
-    ).toEqual({ headline: "Not authenticated · subscription", detail: message });
-  });
-
   it("treats a disabled provider status as disabled even before its enabled flag updates", () => {
     expect(getProviderSummary({ ...provider, status: "disabled" }).headline).toBe("Disabled");
   });

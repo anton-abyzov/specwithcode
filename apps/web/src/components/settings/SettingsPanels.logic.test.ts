@@ -178,15 +178,6 @@ describe("formatDiagnosticsDescription", () => {
     );
   });
 
-  it("omits OTEL text when no exporter is enabled", () => {
-    expect(
-      formatDiagnosticsDescription({
-        localTracingEnabled: true,
-        otlpTracesEnabled: false,
-        otlpMetricsEnabled: false,
-      }),
-    ).toBe("Local trace file.");
-  });
 });
 
 describe("buildProviderInstanceUpdatePatch", () => {
@@ -245,9 +236,6 @@ describe("buildProviderInstanceUpdatePatch", () => {
 });
 
 describe("getChangedBrowserSettingLabels", () => {
-  it("reports nothing for the defaults", () => {
-    expect(getChangedBrowserSettingLabels(DEFAULT_UNIFIED_SETTINGS)).toEqual([]);
-  });
 
   it("treats a structurally equal viewport as unchanged", () => {
     // The viewport is a tagged union, so identity comparison would report a

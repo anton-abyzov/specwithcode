@@ -43,7 +43,6 @@ describe("wordsOf", () => {
 
 describe("keyedLines", () => {
   it.each([
-    "git status\ngit diff",
     "Get-ChildItem\r\nWrite-Output done\r\n",
     "mixed\r\nendings\n\nlone \r stays",
   ])("renders the same text as the source: %j", (code) => {

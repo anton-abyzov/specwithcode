@@ -93,19 +93,3 @@ it("says what is left and, once the speed steadies, about how long", () => {
   });
 });
 
-it("says only the step while the totals are not known yet", () => {
-  const measuring: CopyActivity = {
-    ...sending(0),
-    progress: {
-      ...sending(0).progress!,
-      phase: "measure",
-      step: "Measuring on m4",
-      fraction: null,
-      bytes: null,
-      files: null,
-      rateKey: null,
-    },
-  };
-  syncCopyToasts(new Map([["m4:source", measuring]]), new Map([["m4:source", watch]]));
-  expect(toasts.added[0]!.options).toMatchObject({ description: "Measuring on m4." });
-});

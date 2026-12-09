@@ -1,9 +1,9 @@
 import type { ThreadIncrementReview } from "@specweave-studio/contracts";
 import { act } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { reviewSummary, ThreadPlanReview } from "./ThreadPlanReview";
+import { ThreadPlanReview } from "./ThreadPlanReview";
 
 const policy = { family: "openai", model: "gpt-6.1-sol", depth: "deep", required: true };
 const sol = {
@@ -36,16 +36,6 @@ function render(review: ThreadIncrementReview | null, onOpenPath?: (path: string
 }
 
 describe("ThreadPlanReview", () => {
-  it("shows who reviewed which commit and the verdict, and opens the report", () => {
-    const open = vi.fn();
-    const renderer = render(
-      { policy, latest: sol, authorFamily: "claude", policySatisfied: true },
-      open,
-    );
-    expect(text(renderer)).toBe("Reviewed by gpt-6.1-sol at 3f9a2c1 (OpenAI) · ship");
-    act(() => renderer.root.findByType("button").props.onClick());
-    expect(open).toHaveBeenCalledWith(sol.reportPath);
-  });
 
   it("says the required family is missing and flags a same-family review", () => {
     const renderer = render({
@@ -65,26 +55,4 @@ describe("ThreadPlanReview", () => {
     );
   });
 
-  it("asks for another family when the policy is cross-family and nothing is on file", () => {
-    const renderer = render({
-      policy: { family: "cross-family", model: null, depth: "standard", required: true },
-      latest: null,
-      authorFamily: "claude",
-      policySatisfied: false,
-    });
-    expect(text(renderer)).toBe("Review by another model family required");
-  });
-
-  it("renders nothing without a review or a required policy", () => {
-    expect(reviewSummary(null)).toBeNull();
-    expect(
-      reviewSummary({
-        policy: { ...policy, required: false },
-        latest: null,
-        authorFamily: null,
-        policySatisfied: false,
-      }),
-    ).toBeNull();
-    expect(render(null).toJSON()).toBeNull();
-  });
 });

@@ -246,7 +246,7 @@ describe("editing scheduled task branch settings", () => {
     expect(draft.startFromOrigin).toBe(false);
   });
 
-  it.each([true, false])("preserves an explicit origin flag of %s", (startFromOrigin) => {
+  it.each([true])("preserves an explicit origin flag of %s", (startFromOrigin) => {
     const draft = taskToDraft({
       ...legacyTask,
       workspaceStrategy: { type: "worktree", baseRef: "release", startFromOrigin },

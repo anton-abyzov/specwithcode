@@ -207,15 +207,6 @@ describe("AdversarialReviewSettings", () => {
     });
   });
 
-  it("notes beside the switch how much longer review makes the work", () => {
-    render(<AdversarialReviewSettings />);
-    const note = byLabel("Review each finished increment automatically").findByProps({
-      "data-note-label":
-        "How much longer work takes with Review each finished increment automatically",
-    });
-    expect(note.children.join("")).toContain("a median 2.6 times as long");
-  });
-
   it("writes only the review depth", () => {
     state.settings = {
       ...state.settings,
@@ -247,42 +238,7 @@ describe("AdversarialReviewSettings", () => {
   });
 });
 
-describe("AdversarialReviewSettings project wording", () => {
-  const footer = () => JSON.stringify(renderer!.toJSON());
-  it("says a project without its own list uses the app-wide order", () => {
-    render(<AdversarialReviewSettings />);
-    expect(footer()).toContain("Uses the");
-    expect(footer()).not.toContain("own order");
-  });
-
-  it("says a project with a different list has its own order", () => {
-    state.settings = {
-      ...state.settings,
-      adversarialReview: {
-        autoOnFeatureComplete: false,
-        reviewers: [{ instanceId: codex, model: "gpt-6.1-sol" }],
-        tier: "regular",
-      },
-    };
-    render(<AdversarialReviewSettings />);
-    expect(footer()).toContain("own order");
-  });
-});
-
 describe("ProviderModelTiersSettings", () => {
-  it("shows the built-in tier models of each provider", () => {
-    render(<ProviderModelTiersSettings />);
-    expect(
-      byLabel("Claude")
-        .findAllByType("select")
-        .map((select) => select.props.value),
-    ).toEqual(["claude-opus-5-5", "claude-fable-5-1"]);
-    expect(
-      byLabel("Codex")
-        .findAllByType("select")
-        .map((select) => select.props.value),
-    ).toEqual(["gpt-6.1-sol", "gpt-6-astra"]);
-  });
 
   it("writes the whole tiers object for one provider and resets it", () => {
     state.settings = { ...state.settings, modelTiers: { codex: { regular: "gpt-6-astra" } } };

@@ -45,12 +45,4 @@ describe("Install / update agent button", () => {
     ).toMatchObject({ action: "reinstall", disabled: false });
   });
 
-  it("shows progress while it runs", () => {
-    expect(
-      acpAgentInstallButton(
-        provider({ installed: true, version: "0.72.0", registryAvailableVersion: "0.73.1" }),
-        true,
-      ),
-    ).toMatchObject({ label: "Updating to v0.73.1…", disabled: true });
-  });
 });

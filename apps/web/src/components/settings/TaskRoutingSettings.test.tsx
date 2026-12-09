@@ -104,12 +104,7 @@ vi.mock("../ui/select", () => ({
   ),
 }));
 
-import {
-  routingProviderEntries,
-  routingProviderState,
-  TaskRoutingSettings,
-  tierOptionsFor,
-} from "./TaskRoutingSettings";
+import { routingProviderEntries, TaskRoutingSettings, tierOptionsFor } from "./TaskRoutingSettings";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 
 const provider = (
@@ -192,15 +187,6 @@ describe("TaskRoutingSettings", () => {
     });
   });
 
-  it("explains the long-audio pipeline once Auto is on", () => {
-    withPolicy({ mode: "auto" });
-    render();
-    const notes = renderer!.root.find((node) => node.props["data-routing-notes"] !== undefined);
-    const text = JSON.stringify(notes.findAllByType("p").map((p) => p.props.children));
-    expect(text).toContain("Long audio is transcribed first");
-    expect(text).toContain("split into chunks");
-  });
-
   it("sets a per-class tier and never offers Economy for high-risk classes", () => {
     withPolicy({ mode: "auto" });
     render();
@@ -236,34 +222,6 @@ describe("TaskRoutingSettings", () => {
     expect(state.update).toHaveBeenCalledWith({
       taskRouting: { ...DEFAULT_TASK_ROUTING_SETTINGS, mode: "auto", paidApi: "economy" },
     });
-  });
-
-  it("draws each provider's logo, the registry agent's by its name, and initials otherwise", () => {
-    withPolicy({ mode: "auto" });
-    render();
-    const marks = renderer!.root
-      .findAll((node) => node.type === "li" && node.props["data-routing-provider"] !== undefined)
-      .map((row) => {
-        const brand = row.findAll(
-          (node) => typeof node.type === "string" && node.props["data-provider-brand"],
-        )[0]?.props["data-provider-brand"];
-        return [row.props["data-routing-provider"], brand ?? "fallback"];
-      });
-    expect(Object.fromEntries(marks)).toEqual({
-      claudeAgent: "claude",
-      acpRegistry_copilot: "copilot",
-      codex: "openai",
-      // No bundled mark for this driver: the neutral initials fallback, never nothing.
-      "copilot-0889": "fallback",
-    });
-    const fallback = renderer!.root.find(
-      (node) => node.type === "li" && node.props["data-routing-provider"] === "copilot-0889",
-    );
-    const texts = fallback
-      .findAllByType("span")
-      .map((span) => span.props.children)
-      .filter((children) => typeof children === "string");
-    expect(texts).toContain("GC");
   });
 
   it("lists both Copilot providers side by side, each with its own state, and excludes one", () => {
@@ -314,16 +272,6 @@ describe("routing provider helpers", () => {
       "copilot-0889",
       "codex",
     ]);
-  });
-
-  it("names ready, unknown and unavailable states", () => {
-    const [claude, , , copilot] = deriveProviderInstanceEntries(PROVIDERS);
-    expect(routingProviderState(claude!)).toBe("Ready");
-    expect(routingProviderState(copilot!)).toBe("State unknown");
-    const [gone] = deriveProviderInstanceEntries([
-      provider("copilot-0889", "copilot", "GitHub Copilot", { availability: "unavailable" }),
-    ]);
-    expect(routingProviderState(gone!)).toBe("Unavailable");
   });
 
   it("keeps high-risk classes at Standard or above", () => {

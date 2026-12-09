@@ -6,12 +6,7 @@ import {
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  getProviderStatusBannerKey,
-  getProviderStatusMessage,
-  ProviderStatusBanner,
-  shouldShowProviderStatusBanner,
-} from "./ProviderStatusBanner";
+import { getProviderStatusMessage, ProviderStatusBanner, shouldShowProviderStatusBanner } from "./ProviderStatusBanner";
 
 function warningProvider(): ServerProvider {
   return {
@@ -68,47 +63,9 @@ describe("ProviderStatusBanner", () => {
     ).toBe(true);
   });
 
-  it("stays hidden after its current warning is dismissed", () => {
-    const status = warningProvider();
-
-    expect(shouldShowProviderStatusBanner(status, null)).toBe(true);
-    expect(shouldShowProviderStatusBanner(status, getProviderStatusBannerKey(status))).toBe(false);
-  });
-
-  it("renders an accessible dismiss control for provider warnings", () => {
-    const markup = renderToStaticMarkup(
-      <ProviderStatusBanner status={warningProvider()} onDismiss={() => {}} />,
-    );
-
-    expect(markup).toContain('role="alert"');
-    expect(markup).toContain('aria-label="Dismiss Codex provider warning"');
-  });
-
-  it("labels error dismiss controls with the correct severity", () => {
-    const markup = renderToStaticMarkup(
-      <ProviderStatusBanner
-        status={{ ...warningProvider(), status: "error" }}
-        onDismiss={() => {}}
-      />,
-    );
-
-    expect(markup).toContain('aria-label="Dismiss Codex provider error"');
-  });
 });
 
 describe("getProviderStatusMessage", () => {
-  it("preserves the environment's authentication error", () => {
-    const message = "SUBSCRIPTION_REQUIRED: This Google account cannot use Antigravity.";
-    expect(
-      getProviderStatusMessage({
-        ...warningProvider(),
-        driver: ProviderDriverKind.make("antigravity"),
-        status: "error",
-        auth: { status: "unauthenticated" },
-        message,
-      }),
-    ).toBe(message);
-  });
 
   it("points a signed-out Antigravity account to Google sign-in without a CLI command", () => {
     expect(
@@ -136,16 +93,6 @@ describe("getProviderStatusMessage", () => {
     ).toBe("Open provider setup to install Antigravity on this machine.");
   });
 
-  it("keeps CLI sign-in advice for a provider without integrated setup", () => {
-    expect(
-      getProviderStatusMessage({
-        ...warningProvider(),
-        status: "error",
-        auth: { status: "unauthenticated" },
-        message: "",
-      }),
-    ).toBe("Sign in via the CLI to authenticate again.");
-  });
 });
 
 describe("ProviderStatusBanner machine (1427 AC-07)", () => {

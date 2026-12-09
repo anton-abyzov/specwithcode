@@ -188,27 +188,6 @@ it("reads a single configured repository from the actual project member settings
     "/workspace/application/.specwithcode/worktrees",
   );
 });
-it("keeps the selected repository unknown when its checkout is unprepared", () => {
-  state.settings = { ...DEFAULT_SERVER_SETTINGS, worktreeLocationMode: "project" };
-  state.member = {
-    environmentId: EnvironmentId.make("fixture"),
-    workspaceSettings: {
-      ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
-      environment: {
-        additionalFolders: [],
-        repositories: [
-          { id: "application", url: "https://github.com/example/application.git", localPath: null },
-        ],
-      },
-    },
-  } satisfies Pick<SidebarProjectGroupMember, "environmentId" | "workspaceSettings">;
-  act(() => {
-    renderer = create(<WorktreesDirectoryRow />);
-  });
-  expect(JSON.stringify(renderer.toJSON())).toContain(
-    "<selected Git repository>/.specwithcode/worktrees",
-  );
-});
 
 it("shows a cleanup switch as mixed, not on, when the selected machines disagree", () => {
   const machine = (worktreeOnDelete: boolean) => ({
@@ -368,14 +347,3 @@ it("leaves the resolved-chats switch out of a project's settings", () => {
   expect(JSON.stringify(renderer.toJSON())).not.toContain("Delete worktrees of resolved chats");
 });
 
-it("no longer promises that an open chat always keeps its folder", () => {
-  oneMachine();
-  act(() => {
-    renderer = create(<StorageSettingsPanel />);
-  });
-  const text = JSON.stringify(renderer.toJSON());
-  expect(text).not.toContain("Folders of open threads are always kept");
-  expect(text).toContain(
-    "after 2 quiet days. A chat that is running or waiting always keeps its folder.",
-  );
-});

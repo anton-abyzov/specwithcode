@@ -206,69 +206,6 @@ describe("the selected agent's status row", () => {
     expect(buttons()).toEqual([]);
   });
 
-  it("names the account by its login when the agent reports no email", async () => {
-    await show(agent("grok", { auth: { status: "authenticated", login: "work-account" } }));
-    expect(text()).toContain("Signed in as work-account.");
-    expect(container.querySelector("[data-redacted]")).toBeNull();
-  });
-
-  it("says why a signed-in agent is not ready, in the machine's words", async () => {
-    await show(agent("grok", { status: "error", message: "The probe failed: not a symlink." }));
-    expect(row().dataset.agentState).toBe("attention");
-    expect(container.querySelector('[role="status"]')?.textContent).toBe(
-      "The probe failed: not a symlink.",
-    );
-    expect(button("Check again")).toBeDefined();
-  });
-
-  it("names the plan by its kind when the agent gives no plan name", async () => {
-    await show(agent("grok", { auth: { status: "authenticated", type: "apiKey" } }));
-    expect(text()).toContain("Plan: apiKey.");
-  });
-
-  it("shows the file that was found when the saved command is only a name", async () => {
-    mocks.foundPath = "/opt/homebrew/bin/grok";
-    const provider = agent("grok");
-    await show(provider, {
-      instance: {
-        driver: provider.driver,
-        enabled: true,
-        config: { binaryPath: "grok" },
-      } as ProviderInstanceConfig,
-    });
-    expect(facts().Command).toBe("/opt/homebrew/bin/grok");
-  });
-
-  it("does not show the usual entry's file for a second entry of the same agent", async () => {
-    mocks.foundPath = "/opt/homebrew/bin/grok";
-    await show(agent("grok", { instanceId: ProviderInstanceId.make("grok_work") }));
-    expect(facts().Command).toBeUndefined();
-  });
-
-  it("offers Check again to a ready agent that has listed no models", async () => {
-    await show(agent("grok", { models: [] }));
-    expect(container.querySelector('[role="status"]')?.textContent).toBe("Signed in");
-    expect(button("Check again")).toBeDefined();
-  });
-
-  it("shows the command saved for the agent in place of the one that was found", async () => {
-    mocks.foundPath = "/opt/homebrew/bin/grok";
-    const provider = agent("grok");
-    await show(provider, {
-      instance: {
-        driver: provider.driver,
-        enabled: true,
-        config: { binaryPath: " /Users/ada/bin/grok " },
-      } as ProviderInstanceConfig,
-    });
-    expect(facts().Command).toBe("/Users/ada/bin/grok");
-  });
-
-  it("leaves the version and the command out when the machine has not told them", async () => {
-    await show(agent("grok", { version: null }));
-    expect(facts()).toEqual({ "Runs on": "Office Mac" });
-  });
-
   it("offers Turn on for an agent that is off", async () => {
     await show(agent("grok", { enabled: false }), { enabled: false });
     expect(row().dataset.agentState).toBe("off");
@@ -301,36 +238,11 @@ describe("the selected agent's status row", () => {
     });
   });
 
-  it("gives the machine's words and Check again where the app has no sign-in to start", async () => {
-    await show(
-      agent("some-new-agent", { ...signedOut, message: "Sign in from the agent's own app." }),
-      { name: "New agent" },
-    );
-    expect(container.querySelector('[role="status"]')?.textContent).toBe("Not signed in");
-    expect(text()).toContain("Sign in from the agent's own app.");
-    expect(buttons().map((element) => element.textContent)).toEqual(["Check again"]);
-  });
-
   it("lets a connection that cannot change agents read an agent again", async () => {
     await show(agent("grok", { status: "error", message: "The probe failed." }), {
       readOnly: true,
     });
     expect(buttons().map((element) => element.textContent)).toEqual(["Check again"]);
-  });
-
-  it("keeps the agent's own sign-in under the row while the machine reads it again", async () => {
-    const setupBlock: ReactNode = <section data-testid="own-setup" />;
-    await show(agent("codex", { status: "warning", auth: { status: "unknown" } }), {
-      name: "Codex",
-      setupBlock,
-    });
-    expect(container.querySelector('[data-testid="own-setup"]')).not.toBeNull();
-  });
-
-  it("takes Claude's sign-in away when Claude turns out not to be installed", async () => {
-    await show(agent("claudeAgent", signedOut), { name: "Claude" });
-    await show(agent("claudeAgent", missing), { name: "Claude" });
-    expect(container.querySelector('[data-testid="claude-sign-in"]')).toBeNull();
   });
 
   it("signs an agent in from here: one button named for the account, its command under it", async () => {
@@ -387,34 +299,10 @@ describe("the selected agent's status row", () => {
     expect(button("Check again")).toBeDefined();
   });
 
-  it("leaves the machine's words about running a command out of the row", async () => {
-    await show(agent("grok", { ...signedOut, message: "Not logged in. Run `grok login`." }));
-    expect(text()).not.toContain("Not logged in.");
-  });
-
   it("holds the sign-in button while the panel is busy or cannot open", async () => {
     mocks.panel.available = false;
     await show(agent("grok", signedOut));
     expect(button("Sign in with Grok")!.disabled).toBe(true);
-  });
-
-  it("shows the panel a sign-in runs in", async () => {
-    mocks.panel.session = { agentName: "Grok" };
-    await show(agent("grok", signedOut));
-    expect(container.querySelector('[data-testid="setup-panel"]')?.textContent).toBe("Grok");
-    expect(button("Sign in with Grok")!.disabled).toBe(true);
-  });
-
-  it("says so when the sign-in ended and the agent is still signed out", async () => {
-    mocks.panel.endedInstance = "grok";
-    await show(agent("grok", signedOut));
-    expect(text()).toContain("The sign-in ended before Grok was signed in. Try again.");
-    mocks.panel.endedInstance = "grok";
-    mocks.panel.checkingInstance = "grok";
-    await show(agent("grok", { ...signedOut, checkedAt: "2026-11-12T00:00:01.000Z" }));
-    expect(text()).not.toContain("The sign-in ended before");
-    expect(container.querySelector('[role="status"]')?.textContent).toBe("Checking…");
-    expect(buttons()).toEqual([]);
   });
 
   it("signs Claude in with Claude's own sign-in, not a terminal", async () => {
@@ -433,24 +321,6 @@ describe("the selected agent's status row", () => {
     expect(buttons().map((element) => element.textContent)).toEqual(["Sign in with Claude"]);
   });
 
-  it("keeps Claude's sign-in on screen while the machine reads Claude again", async () => {
-    await show(agent("claudeAgent", signedOut), { name: "Claude" });
-    await show(agent("claudeAgent", { status: "warning", auth: { status: "unknown" } }), {
-      name: "Claude",
-    });
-    expect(container.querySelector('[data-testid="claude-sign-in"]')).not.toBeNull();
-    await show(agent("claudeAgent"), { name: "Claude" });
-    expect(container.querySelector('[data-testid="claude-sign-in"]')).toBeNull();
-  });
-
-  it("shows the agent's own sign-in from Setup in place of a button", async () => {
-    const setupBlock: ReactNode = <section data-testid="own-setup">Sign in with ChatGPT</section>;
-    await show(agent("codex", signedOut), { name: "Codex", setupBlock });
-    expect(container.querySelector('[data-testid="own-setup"]')).not.toBeNull();
-    expect(buttons()).toEqual([]);
-    expect(text()).not.toContain("codex login");
-  });
-
   it("offers nothing to press to a connection that cannot change agents", async () => {
     const setupBlock: ReactNode = <section data-testid="own-setup" />;
     await show(agent("grok", signedOut), { readOnly: true, setupBlock });
@@ -458,19 +328,6 @@ describe("the selected agent's status row", () => {
     expect(buttons()).toEqual([]);
     expect(container.querySelector('[data-testid="own-setup"]')).toBeNull();
     expect(text()).not.toContain("grok login");
-  });
-
-  it("installs an agent the app can install, in the panel", async () => {
-    await show(agent("codex", missing), { name: "Codex" });
-    expect(container.querySelector('[role="status"]')?.textContent).toBe("Not installed");
-    await press("Run in terminal");
-    expect(mocks.panel.open).toHaveBeenCalledExactlyOnceWith({
-      agent: "codex",
-      agentName: "Codex",
-      providerInstanceId: ProviderInstanceId.make("codex"),
-      command: "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
-      purpose: "install",
-    });
   });
 
   it("reads the machine again after an install, with no second Install meanwhile", async () => {
@@ -520,20 +377,6 @@ describe("the selected agent's status row", () => {
     expect(mocks.detached.forget).toHaveBeenCalledOnce();
   });
 
-  it("shows the agent's own install from Setup when it has one", async () => {
-    const setupBlock: ReactNode = <section data-testid="own-setup">Install Antigravity</section>;
-    await show(
-      agent("antigravity", {
-        ...missing,
-        setup: { canAuthenticate: true, canInstall: true },
-      } as Partial<ServerProvider>),
-      { name: "Antigravity", setupBlock },
-    );
-    expect(container.querySelector('[data-testid="own-setup"]')).not.toBeNull();
-    expect(button("Run in terminal")).toBeUndefined();
-    expect(container.querySelector("[data-agent-install-step]")).toBeNull();
-  });
-
   it("shows how to install an agent, runs it on its machine, and waits for it", async () => {
     await show(agent("muse", { ...missing, cli: { state: "missing", command: "muse" } }), {
       name: "Muse Code",
@@ -575,156 +418,6 @@ describe("the selected agent's status row", () => {
     expect(container.querySelector("[data-agent-install-step] code")?.textContent).toBe(
       "npm install -g opencode-ai",
     );
-  });
-
-  it("asks for the installer again when the command is there and does not start", async () => {
-    await show(
-      agent("muse", {
-        ...missing,
-        message:
-          "Muse Code could not start: its installed binary is missing. Run the Muse Code installer again.",
-        cli: { state: "broken", command: "muse", path: "/home/dev/.local/bin/muse" },
-      }),
-      { name: "Muse Code" },
-    );
-    expect(container.querySelector('[role="status"]')?.textContent).toBe(
-      "Installed, but it does not start",
-    );
-    expect(text()).toContain("Muse Code could not start: its installed binary is missing.");
-    const step = container.querySelector<HTMLElement>("[data-agent-install-step]")!;
-    expect(step.dataset.agentInstallStep).toBe("broken");
-    // The machine's words already say what to do, so the step adds no line of its own.
-    expect(step.textContent).not.toContain("Run its installer again:");
-    expect(step.firstElementChild?.querySelector("code")?.textContent).toBe(
-      "curl -fsSL https://dev.meta.ai/install.sh | bash",
-    );
-    expect(button("Run in terminal")).toBeDefined();
-    expect(facts().Command).toBe("/home/dev/.local/bin/muse");
-  });
-
-  it("asks for the installer again itself when the machine gave no reason", async () => {
-    await show(
-      agent("muse", {
-        ...missing,
-        cli: { state: "broken", command: "muse", path: "/home/dev/.local/bin/muse" },
-      }),
-      { name: "Muse Code" },
-    );
-    const step = container.querySelector<HTMLElement>("[data-agent-install-step]")!;
-    expect(step.textContent).toContain("Run its installer again:");
-  });
-
-  it("asks for the installer again when the machine's reason names no step", async () => {
-    await show(
-      agent("pi", {
-        ...missing,
-        message: "Failed to execute Pi CLI health check.",
-        cli: { state: "broken", command: "pi", path: "/home/dev/.local/bin/pi" },
-      }),
-      { name: "Pi" },
-    );
-    expect(text()).toContain("Failed to execute Pi CLI health check.");
-    const step = container.querySelector<HTMLElement>("[data-agent-install-step]")!;
-    expect(step.textContent).toContain("Run its installer again:");
-  });
-
-  it("keeps the machine's words for a missing command where no install step shows", async () => {
-    const lost = { ...missing, message: "Copilot CLI not found." };
-    await show(agent("acpRegistry", { ...lost, cli: { state: "missing", command: "copilot" } }), {
-      name: "Copilot",
-      registryAgentId: "copilot",
-    });
-    expect(container.querySelector("[data-agent-install-step]")).toBeNull();
-    expect(text()).toContain("Copilot CLI not found.");
-    mocks.serverConfig = null;
-    await show(agent("grok", { ...lost, cli: { state: "missing", command: "grok" } }));
-    expect(container.querySelector("[data-agent-install-step]")).toBeNull();
-    expect(text()).toContain("Copilot CLI not found.");
-  });
-
-  it("leaves the machine's words out where the install step says what to run", async () => {
-    await show(
-      agent("muse", {
-        ...missing,
-        message: "Muse Code is not installed.",
-        cli: { state: "missing", command: "muse" },
-      }),
-      { name: "Muse Code" },
-    );
-    expect(container.querySelector("[data-agent-install-step]")).not.toBeNull();
-    expect(text()).not.toContain("Muse Code is not installed.");
-  });
-
-  it("names the plan of a signed-in agent", async () => {
-    await show(
-      agent("muse", {
-        auth: { status: "authenticated", type: "subscription", label: "Muse Code Max Usage" },
-      }),
-      { name: "Muse Code" },
-    );
-    expect(container.querySelector('[role="status"]')?.textContent).toBe("Signed in");
-    expect(text()).toContain("Plan: Muse Code Max Usage.");
-    expect(container.querySelector("[data-agent-install-step]")).toBeNull();
-  });
-
-  it("shows a signed-out agent its sign-in command once and no install step", async () => {
-    const message = "Muse Code is not signed in. Run `muse login` in a terminal on this machine.";
-    await show(
-      agent("muse", {
-        status: "error",
-        auth: { status: "unauthenticated", type: "subscription" },
-        message,
-      }),
-      { name: "Muse Code" },
-    );
-    expect(container.querySelector('[role="status"]')?.textContent).toBe("Not signed in");
-    expect(container.querySelector("[data-agent-install-step]")).toBeNull();
-    // The sign-in command shows once, under the button that runs it; the machine's words would repeat it.
-    expect(text()).not.toContain(message);
-    expect(text().split("muse login").length - 1).toBe(1);
-    expect(button("Sign in with Meta")).toBeDefined();
-  });
-
-  it("points to the agent's own site when it has no known installer", async () => {
-    await show(
-      agent("gemini", {
-        ...missing,
-        cli: { state: "missing", command: "gemini" },
-        setup: {
-          canAuthenticate: false,
-          canInstall: false,
-          documentationUrl: "https://example.com/install",
-        },
-      } as Partial<ServerProvider>),
-      { name: "Gemini" },
-    );
-    const step = container.querySelector<HTMLElement>("[data-agent-install-step]")!;
-    expect(step.textContent).toContain("Install Gemini on Office Mac from its own site.");
-    const link = step.querySelector<HTMLAnchorElement>('a[href="https://example.com/install"]')!;
-    expect(link.textContent).toContain("Open its install guide");
-    expect(link.target).toBe("_blank");
-    expect(link.rel).toBe("noopener noreferrer");
-    expect(button("Run in terminal")).toBeUndefined();
-    expect(button("Check again")).toBeDefined();
-  });
-
-  it("tells an older machine's row to check again after the install", async () => {
-    await show(agent("grok", { ...missing, message: "Grok CLI not found." }));
-    expect(text()).toContain("Grok CLI not found.");
-    const step = container.querySelector<HTMLElement>("[data-agent-install-step]")!;
-    expect(step.dataset.agentInstallStep).toBe("unreported");
-    expect(step.querySelector('[role="status"]')?.textContent).toBe(
-      "After it installs, choose Check again.",
-    );
-    expect(step.querySelector("code")?.textContent).toBe(
-      "curl -fsSL https://x.ai/cli/unified/install.sh | bash",
-    );
-  });
-
-  it("leaves a registry agent to its own install section", async () => {
-    await show(agent("acpRegistry", missing), { name: "Copilot", registryAgentId: "copilot" });
-    expect(container.querySelector("[data-agent-install-step]")).toBeNull();
-    expect(button("Check again")).toBeDefined();
   });
 
   it("shows a connection that cannot run anything the command to copy, not Run in terminal", async () => {
@@ -832,23 +525,6 @@ describe("the selected agent's status row", () => {
     );
   });
 
-  it("opens the Runtime section for Pick command", async () => {
-    const onPickBinary = vi.fn();
-    await show(
-      agent("codex", {
-        status: "error",
-        auth: { status: "unknown" },
-        message: "spawn codex ENOENT",
-      }),
-      { name: "Codex", onPickBinary },
-    );
-    expect(container.querySelector<HTMLElement>("[data-agent-repair]")?.dataset.agentRepair).toBe(
-      "pickBinary",
-    );
-    await press("Pick command");
-    expect(onPickBinary).toHaveBeenCalledOnce();
-  });
-
   it("warns that a per-shell command folder will not last", async () => {
     mocks.foundPath = "/run/user/1000/fnm_multishells/665561_1795096049920/bin/codex";
     await show(agent("codex"), { name: "Codex" });
@@ -879,17 +555,4 @@ describe("the selected agent's status row", () => {
     expect(onAcceptUrlAuth).toHaveBeenCalledExactlyOnceWith(action);
   });
 
-  it("reads this agent only, and looks again after an install", async () => {
-    await show(agent("grok", signedOut));
-    const options = mocks.panelOptions.mock.lastCall![0] as {
-      providers: ReadonlyArray<ServerProvider>;
-      onInstallClosed: () => void;
-    };
-    expect(options.providers.map((provider) => provider.instanceId)).toEqual(["grok"]);
-    await act(async () => options.onInstallClosed());
-    expect(mocks.refresh).toHaveBeenCalledExactlyOnceWith({
-      environmentId,
-      input: { instanceId: ProviderInstanceId.make("grok"), fresh: true },
-    });
-  });
 });

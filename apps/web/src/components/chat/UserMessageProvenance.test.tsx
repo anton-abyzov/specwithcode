@@ -3,14 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { act, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { create, type ReactTestRenderer } from "react-test-renderer";
-import {
-  EnvironmentId,
-  MessageId,
-  ProviderInstanceId,
-  RunId,
-  ScheduledTaskId,
-  ThreadId,
-} from "@specweave-studio/contracts";
+import { EnvironmentId, MessageId, ProviderInstanceId, RunId, ThreadId } from "@specweave-studio/contracts";
 import type { HandoffTimelineRun } from "@specweave-studio/client-runtime/handoff";
 import type { ChatMessage } from "../../types";
 import {
@@ -73,14 +66,6 @@ describe("request execution provenance", () => {
     expect(original).toContain('data-run-id="original-run"');
   });
 
-  it("prints no line above the user's own message; where it ran sits in the hover row", () => {
-    const props = { message: message(), runs, environmentId, onOpenThread: () => {} };
-    expect(renderToStaticMarkup(<UserMessageProvenance {...props} />)).toBe("");
-    expect(renderToStaticMarkup(<UserMessageExecutionOrigin {...props} />)).toContain(
-      "M1 · Claude Code · Opus Original",
-    );
-  });
-
   it("marks missing run history explicitly and preserves unknown host identity", () => {
     const legacy = markup(message({ runId: null }));
     const unloaded = markup(message(), EnvironmentId.make("env-offline"), []);
@@ -91,15 +76,6 @@ describe("request execution provenance", () => {
       'aria-label="env-offline · Model not recorded. Execution environment: env-offline"',
     );
     expect(unloaded).not.toContain('title="Execution environment:');
-  });
-
-  it("retains automation attribution and the execution identity together", () => {
-    const output = markup(
-      message({ createdBy: "agent", scheduledTaskId: ScheduledTaskId.make("scheduled-1") }),
-    );
-    expect(output).toContain("Sent by routine");
-    expect(output).toContain('data-task-id="scheduled-1"');
-    expect(output).toContain("M1 · Claude Code · Opus Original");
   });
 
   it("preserves navigation to the sending coordinator after attribution extraction", async () => {

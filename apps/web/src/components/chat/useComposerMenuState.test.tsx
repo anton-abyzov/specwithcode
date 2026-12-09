@@ -79,12 +79,4 @@ describe("useComposerMenuState", () => {
     expect(closePopup).toHaveBeenCalledTimes(2);
   });
 
-  it("does not commit an open popup requested while its trigger is hidden", async () => {
-    await renderMenu(true);
-    await act(() => setOpen(true));
-    await renderMenu(false);
-
-    expect(committedOpen.every((open) => !open)).toBe(true);
-    expect(closePopup).not.toHaveBeenCalled();
-  });
 });

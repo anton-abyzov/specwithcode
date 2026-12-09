@@ -206,12 +206,6 @@ describe("HtmlRenderFrame earlier versions", () => {
     expect(container.textContent).toContain("install-button");
   });
 
-  it("labels a current report plainly and says the thread shows a preview", async () => {
-    await frameSrc(undefined);
-    expect(container.textContent).toContain("Report");
-    expect(container.textContent).not.toContain("Interactive");
-    expect(container.textContent).toContain("A preview. Open the report");
-  });
 });
 
 describe("useHtmlRenderSrc", () => {

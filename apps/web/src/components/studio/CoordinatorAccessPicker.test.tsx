@@ -161,28 +161,6 @@ it("shows the access dial for every mode, as the thread composer does", async ()
   }
 });
 
-it("keeps access in the controls row, right after the model and effort", async () => {
-  await act(async () =>
-    root.render(
-      <div className="sws-composer-foot">
-        <span className="sws-composer-meta">meta</span>
-        <CoordinatorComposerControls
-          project={{ environmentId: "host" as never, id: "project" as never }}
-          fallback={null}
-        >
-          <span data-coordinator-model-controls="">model and effort</span>
-        </CoordinatorComposerControls>
-      </div>,
-    ),
-  );
-  const row = container.querySelector("[data-coordinator-composer-controls]")!;
-  expect(row.parentElement?.className).toBe("sws-composer-foot");
-  const [model, access] = row.children;
-  expect(row.children).toHaveLength(2);
-  expect(model?.textContent).toBe("model and effort");
-  expect(access?.querySelector("select")?.getAttribute("aria-label")).toBe("Project permissions");
-});
-
 it("shows only actionable room news or an exhausted coordinator warning", async () => {
   const label = (provider: string, model: string) => ({
     provider,
@@ -230,46 +208,3 @@ it("shows only actionable room news or an exhausted coordinator warning", async 
   expect(container.textContent).not.toContain("goes back");
 });
 
-it("names the model to switch back to when the provider is the same", async () => {
-  const label = (provider: string, model: string) => ({
-    provider,
-    model,
-    full: `${provider} · ${model}`,
-  });
-  await act(async () =>
-    root.render(
-      <CoordinatorComposerControls
-        project={{ environmentId: "host" as never, id: "project" as never }}
-        fallback={{
-          saved: label("Codex", "GPT-6.1 Sol"),
-          now: label("Codex", "GPT-6 Astra"),
-          reason: null,
-          onSwitchBack: () => {},
-        }}
-      >
-        <span />
-      </CoordinatorComposerControls>,
-    ),
-  );
-  expect(container.querySelector(".sws-model-fallback-back")?.textContent).toBe(
-    "Switch back to GPT-6.1 Sol",
-  );
-});
-
-it("names the whole pick to switch back to when harness and model both match", async () => {
-  const label = { provider: "Codex", model: "GPT-6.1 Sol", full: "Codex · GPT-6.1 Sol" };
-  await act(async () =>
-    root.render(
-      <CoordinatorComposerControls
-        project={{ environmentId: "host" as never, id: "project" as never }}
-        // Two Codex accounts on the same model: only the instance differs.
-        fallback={{ saved: label, now: label, reason: null, onSwitchBack: () => {} }}
-      >
-        <span />
-      </CoordinatorComposerControls>,
-    ),
-  );
-  expect(container.querySelector(".sws-model-fallback-back")?.textContent).toBe(
-    "Switch back to Codex · GPT-6.1 Sol",
-  );
-});

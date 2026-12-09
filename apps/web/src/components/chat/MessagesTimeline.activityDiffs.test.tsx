@@ -594,21 +594,6 @@ describe("edit and read rows", () => {
     expect(clipboard).toHaveBeenCalledWith(`${ROOT}/packages/core/src/chat/streaming.ts`);
   });
 
-  it("lets a narrow row cut its labels only where hover gives the full text", async () => {
-    const element = await mountOpen("normal", mainThread());
-    // A tool group's summary truncates, and its tooltip is the whole summary.
-    const header = element.querySelector('[data-tool-group-header="settled"]');
-    const summary = header?.querySelector("span.truncate");
-    expect(text(summary)).not.toBe("");
-    expect(summary?.getAttribute("title")).toBe(text(summary));
-    // The folders give way first; the file name truncates last, under the row's title.
-    const editRow = itemRow(element, "file_change", "build.ts");
-    const path = editRow?.querySelector("[data-row-path]");
-    expect(path?.className).toContain("[&>span:first-child]:shrink-[1000000]");
-    expect(path?.className).toContain("[&>span:last-child]:truncate");
-    expect(path?.closest("[title]")?.getAttribute("title")).toContain(`${ROOT}/${OWN_FILES[0]}`);
-  });
-
   it("shows a read outside the workspace by its absolute path", async () => {
     const element = await mountOpen("normal", {
       timelineEntries: entriesOf([

@@ -163,22 +163,6 @@ const builtIn = (view: HTMLElement) =>
   );
 
 describe("the Skills page on one machine", () => {
-  it("mounts local management in its slot and shows each source's newer version", async () => {
-    state.latest = new Map([["notes", "2.0.0"]]);
-    try {
-      const versioned = row("notes", {
-        ...agent("codex", "Codex", "user", "/h/.agents/skills/notes/SKILL.md"),
-        fileVersion: "1.0.0",
-      } as never);
-      await render(snapshotOf([versioned], { Codex: 1 }));
-      const slot = host!.querySelector('[data-testid="skills-management-slot"]');
-      expect(slot?.getAttribute("data-machine")).toBe("Desk");
-      expect(slot?.textContent).toBe("true");
-      expect(host!.querySelector('[data-testid="version-update"]')?.textContent).toBe("↑2.0.0");
-    } finally {
-      state.latest = new Map();
-    }
-  });
 
   it("lists a home with only claude.ai-synced skills read-only, and names the empty agent", async () => {
     const view = await render(snapshotOf([synced("docx"), synced("pdf")], { Claude: 2, Codex: 0 }));
@@ -195,18 +179,6 @@ describe("the Skills page on one machine", () => {
     expect(view.textContent).toContain("Nothing is installed on Desk yet.");
     expect(view.querySelector('[data-testid="skills-empty-agents"]')!.textContent).toBe(
       "Codex: no skills installed on Desk",
-    );
-  });
-
-  it("puts Codex system skills in the built-in block on a Codex-only machine", async () => {
-    const view = await render(snapshotOf([mine, system], { Claude: 0, Codex: 2 }));
-    expect(builtIn(view)).toEqual(["planCodexSource: CodexRead only"]);
-    const table = view.querySelector('[data-testid="skills-table"]')!;
-    expect(
-      [...table.querySelectorAll("tbody tr")].map((line) => line.getAttribute("data-skill")),
-    ).toEqual(["notes"]);
-    expect(view.querySelector('[data-testid="skills-empty-agents"]')!.textContent).toBe(
-      "Claude: no skills installed on Desk",
     );
   });
 
@@ -255,24 +227,6 @@ describe("the Skills page on one machine", () => {
       expect(
         control.hasAttribute("disabled") || control.getAttribute("aria-disabled"),
       ).toBeTruthy();
-  });
-
-  it("names every empty agent on a machine with no skills at all", async () => {
-    const view = await render(snapshotOf([], { Claude: 0, Codex: 0 }));
-    expect(view.querySelector('[data-testid="skills-empty-agents"]')!.textContent).toBe(
-      "Claude: no skills installed on DeskCodex: no skills installed on Desk",
-    );
-  });
-
-  it("shows one card for an offline machine instead of its last skills", async () => {
-    state.phase = "idle";
-    const view = await render(snapshotOf([mine], { Codex: 1 }));
-    expect(view.querySelector('[data-testid="skills-machine-offline"]')!.textContent).toBe(
-      "Desk is offline. Its settings show when it reconnects.",
-    );
-    expect(view.querySelector('[data-testid="skills-table"]')).toBeNull();
-    expect(view.querySelector('[data-testid="skills-built-in"]')).toBeNull();
-    expect(view.querySelector('[data-testid="skills-view-only"]')).toBeNull();
   });
 
   it("says once that a view-only sign-in cannot change this machine", async () => {

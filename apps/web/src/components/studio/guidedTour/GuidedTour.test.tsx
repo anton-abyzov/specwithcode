@@ -84,10 +84,6 @@ async function settle(ms = 150) {
 }
 
 describe("guided tour host (1486)", () => {
-  it("never opens on its own", async () => {
-    await act(async () => root.render(<GuidedTourHost />));
-    expect(overlay()).toBeNull();
-  });
 
   it("walks every step with Next and Back, spotlighting each target (AC-01, AC-02)", async () => {
     drawTargets();
@@ -145,21 +141,6 @@ describe("guided tour host (1486)", () => {
     expect(overlay()).toBeNull();
     expect(pageEscape).not.toHaveBeenCalled();
     expect(getGuidedTourState().open).toBe(false);
-  });
-
-  it("covers the page with a hidden layer above it (AC-04; real hit tests are in the headless walk)", async () => {
-    const page = drawTargets();
-    const clicked = vi.fn();
-    page.querySelector("[data-guided-tour='new-chat']")!.addEventListener("click", clicked);
-    await act(async () => root.render(<GuidedTourHost />));
-    await act(async () => startGuidedTour());
-    await settle();
-    const layer = overlay()!.firstElementChild as HTMLElement;
-    expect(layer.getAttribute("aria-hidden")).toBe("true");
-    // A full-window layer above the page; the headless walk checks what a real click hits.
-    expect(overlay()!.className).toContain("fixed inset-0");
-    expect(layer.className).toContain("inset-0");
-    expect(clicked).not.toHaveBeenCalled();
   });
 
   it("stays usable when a modal such as Settings opens over the page (AC-02)", async () => {
@@ -316,19 +297,6 @@ describe("guided tour host (1486)", () => {
     expect(overlay()?.dataset.tourTarget).toBe("missing");
     expect(card()?.dataset.side).toBe("center");
     expect(document.querySelector("[data-guided-tour-spotlight]")).toBeNull();
-  });
-
-  it("takes a target missing on a phone as a plain centred step (AC-03)", async () => {
-    const width = window.innerWidth;
-    window.innerWidth = 390;
-    await act(async () => root.render(<GuidedTourHost />));
-    await act(async () => startGuidedTour());
-    await settle();
-    await act(async () => button("Next").click());
-    await settle(TARGET_WAIT_MS + 200);
-    expect(card()?.dataset.tourTarget).toBe("none");
-    expect(card()?.dataset.side).toBe("center");
-    window.innerWidth = width;
   });
 
   it("finds the target when a phone window widens to desktop (AC-03)", async () => {

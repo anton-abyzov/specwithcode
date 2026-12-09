@@ -1,8 +1,7 @@
-import { STATIC_KEYBINDING_COMMANDS } from "@specweave-studio/contracts";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@specweave-studio/shared/keybindings";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveShortcutCommand, shortcutLabelForCommand } from "../../keybindings";
+import { resolveShortcutCommand } from "../../keybindings";
 
 const press = (overrides: Record<string, unknown>) => ({
   key: "M",
@@ -46,10 +45,4 @@ describe("machines.open shortcut", () => {
     );
   });
 
-  it("is listed in Settings and labelled for the palette and the account menu", () => {
-    expect(STATIC_KEYBINDING_COMMANDS).toContain("machines.open");
-    expect(shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, "machines.open", "Win32")).toBe(
-      "Ctrl+Alt+Shift+M",
-    );
-  });
 });

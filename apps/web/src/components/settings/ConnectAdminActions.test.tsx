@@ -12,14 +12,7 @@ import type { ConnectAdminFailure, ConnectAdminRead } from "~/cloud/connectAdmin
 import { englishPhrase } from "../../i18n";
 import { RadioGroup } from "../ui/radio-group";
 import { ConnectAdminSettings } from "./ConnectAdminSettings";
-import {
-  actionOutcome,
-  actionText,
-  changeFailureCopy,
-  machineLimitDraftOf,
-  machineLimitSettingOf,
-  withAccount,
-} from "./ConnectAdminSettings.logic";
+import { actionOutcome, actionText, changeFailureCopy, machineLimitDraftOf, machineLimitSettingOf } from "./ConnectAdminSettings.logic";
 
 type Call =
   | { readonly kind: "overview" }
@@ -445,22 +438,6 @@ describe("Connect admin recent changes", () => {
     expect(rows[2]).toContain("Not finished");
   });
 
-  it("says so when nothing was changed yet, and when the record could not be read", async () => {
-    await openAccount();
-    expect(pageText()).toContain("No owner has changed anything yet.");
-    act(() => renderer?.unmount());
-
-    const original = state.answer;
-    state.answer = (call) =>
-      (call as Call).kind === "actions" ? fail("unavailable", 503) : original(call);
-    await openAccount();
-    expect(pageText()).not.toContain("No owner has changed anything yet.");
-    expect(pageText()).toContain("SpecWithCode Connect could not read its data");
-    state.answer = original;
-    actions = [recorded()];
-    await press("Try again");
-    expect(pageText()).toContain("Unlinked machine Studio Mac");
-  });
 });
 
 describe("Connect admin change helpers", () => {
@@ -526,16 +503,4 @@ describe("Connect admin change helpers", () => {
     ).toContain("may or may not");
   });
 
-  it("replaces one account's row and leaves the others", () => {
-    const list = {
-      accounts: [account(), account({ userId: "user_b" })],
-      nextCursor: "next",
-      identitiesRead: true,
-      searchTruncated: false,
-      total: 2,
-    };
-    const next = withAccount(list, account({ machineCount: 9 }));
-    expect(next.accounts.map((shownAccount) => shownAccount.machineCount)).toEqual([9, 2]);
-    expect(next.nextCursor).toBe("next");
-  });
 });

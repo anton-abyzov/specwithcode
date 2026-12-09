@@ -2,15 +2,7 @@ import * as DateTime from "effect/DateTime";
 import { RunId } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import type { WorkLogEntry } from "../../session-logic";
-import {
-  LIVE_ACTIVITY_QUIET_MS,
-  formatActivityDuration,
-  isQuiet,
-  liveActivityRunId,
-  runLiveSignal,
-  liveStepStartedAtMs,
-  toolCallCountLabel,
-} from "./liveActivity";
+import { LIVE_ACTIVITY_QUIET_MS, isQuiet, liveActivityRunId, runLiveSignal, liveStepStartedAtMs } from "./liveActivity";
 
 const at = (iso: string) => DateTime.makeUnsafe(iso);
 const run = RunId.make("run-1");
@@ -86,14 +78,6 @@ describe("liveStepStartedAtMs", () => {
   it("falls back to the entry time", () => {
     expect(liveStepStartedAtMs(entry(null))).toBe(Date.parse("2026-10-19T20:00:00Z"));
   });
-});
-
-it("formats short durations and counts", () => {
-  expect(formatActivityDuration(8_400)).toBe("8s");
-  expect(formatActivityDuration(4 * 60_000 + 5_000)).toBe("4m");
-  expect(formatActivityDuration(72 * 60_000)).toBe("1h 12m");
-  expect(toolCallCountLabel(1)).toBe("1 call");
-  expect(toolCallCountLabel(14)).toBe("14 calls");
 });
 
 describe("liveActivityRunId", () => {

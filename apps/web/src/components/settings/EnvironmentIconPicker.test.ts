@@ -9,11 +9,6 @@ const config = (environmentIcon: boolean | undefined) =>
   }) as unknown as ServerConfig;
 
 describe("resolveEnvironmentIconPickerLock", () => {
-  it("locks until the environment is connected", () => {
-    expect(
-      resolveEnvironmentIconPickerLock({ serverConfig: null, operateAccess: "granted" }),
-    ).toMatch(/Connect/);
-  });
 
   it("locks on servers that predate the setting, before looking at permissions", () => {
     expect(

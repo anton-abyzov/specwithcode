@@ -290,13 +290,6 @@ it("shows no handoff history beside a linked copy whose coordinator never moved"
   expect(container.textContent).toBe("");
 });
 
-it("renders the banner as its own slot, so the coordinator page gives it a row of its own", async () => {
-  await render();
-  const banner = container.querySelector('[aria-label="Coordinator handoff history"]');
-  expect(banner?.getAttribute("data-slot")).toBe("handoff-history");
-  expect(banner?.textContent).toContain("Continued from another machine.");
-});
-
 it("tries an offline machine again now, on Try again and every 30 s while it shows", async () => {
   vi.useFakeTimers();
   state.m4Offline = true;

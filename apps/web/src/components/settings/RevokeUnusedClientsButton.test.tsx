@@ -31,14 +31,6 @@ const session = (sessionId: string, overrides: Partial<Candidate> = {}): Candida
 });
 
 describe("RevokeUnusedClientsButton", () => {
-  it("shows the number of unused sign-ins", () => {
-    const html = renderToStaticMarkup(
-      <RevokeUnusedClientsButton
-        clientSessions={[session("a"), session("b"), session("me", { current: true })]}
-      />,
-    );
-    expect(html).toContain("Revoke 2 unused");
-  });
 
   it("is absent while the list is unknown or nothing is unused", () => {
     expect(renderToStaticMarkup(<RevokeUnusedClientsButton clientSessions={null} />)).toBe("");

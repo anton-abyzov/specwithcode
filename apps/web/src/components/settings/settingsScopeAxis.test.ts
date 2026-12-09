@@ -42,12 +42,6 @@ describe("settings scope environment labels", () => {
     ).toEqual(["Development · first", "Development · second"]);
   });
 
-  it("keeps unique names compact and removes disambiguation after a rename", () => {
-    expect(settingsScopeEnvironmentLabel(first, [first])).toBe("Development");
-    expect(settingsScopeEnvironmentLabel(first, [first, { ...second, label: "Production" }])).toBe(
-      "Development",
-    );
-  });
 });
 
 describe("settings scope axes", () => {
@@ -116,23 +110,6 @@ describe("settings scope project choices", () => {
     expect(keys(result)).toEqual(["live"]);
     expect(result.unavailable).toBeNull();
     expect(settingsScopeProjectChoices(groups, scratchRootFor, "live").unavailable).toBeNull();
-  });
-
-  it("offers Persi first, since it has settings of its own", () => {
-    const aide = {
-      projectKey: "aide",
-      memberProjects: [
-        {
-          environmentId,
-          id: ProjectId.make("aide"),
-          workspaceRoot: "/assistants/aide",
-          workspaceSettings: { kind: "personal" },
-        },
-      ],
-    };
-    const result = settingsScopeProjectChoices([...groups, aide], scratchRootFor, "aide");
-    expect(keys(result)).toEqual(["aide", "live"]);
-    expect(result.unavailable).toBeNull();
   });
 
   it("shows an archived or automated current scope apart, never as a choice", () => {

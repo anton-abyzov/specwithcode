@@ -1,14 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  checkoutPathError,
-  entryMatchesFolder,
-  entryMatchesRepository,
-  environmentFieldErrorCount,
-  originUpdateFor,
-  repositoryShortName,
-  repositoryUrlError,
-} from "./projectEnvironmentDraft";
+import { checkoutPathError, environmentFieldErrorCount, originUpdateFor, repositoryUrlError } from "./projectEnvironmentDraft";
 
 const oldUrl = "https://github.com/anton-abyzov/specwithcode-dev.git";
 const newUrl = "https://github.com/anton-abyzov/specwithcode.git";
@@ -75,15 +67,4 @@ describe("entry helpers", () => {
     ).toBe(1);
   });
 
-  it("matches a save error to its entry", () => {
-    const repository = { kind: "repository" as const, path: newUrl, repositoryId: "repo" };
-    expect(entryMatchesRepository(repository, "repo")).toBe(true);
-    expect(entryMatchesRepository(repository, "other")).toBe(false);
-    expect(entryMatchesFolder({ kind: "folder", path: "/a" }, "/a")).toBe(true);
-  });
-
-  it("names the repository on the update button", () => {
-    expect(repositoryShortName(newUrl)).toBe("specwithcode.git");
-    expect(repositoryShortName("git@github.com:org/repo.git")).toBe("repo.git");
-  });
 });

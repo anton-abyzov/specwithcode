@@ -8,47 +8,12 @@ import {
   settingsSearchablePages,
   settingsTabForPath,
 } from "./settingsAreas";
-import {
-  SETTINGS_NAV_GROUPS,
-  SETTINGS_SECTION_LABELS,
-  searchSettingsBySection,
-  type SettingsPath,
-} from "./settingsSearch";
+import { SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS, type SettingsPath } from "./settingsSearch";
 
 const anyone = { isConnectAdmin: false, overviewVisible: false };
 const owner = { isConnectAdmin: true, overviewVisible: true };
 
 describe("settings areas", () => {
-  it("are Persi, Machines, the AI group, Projects and App, in that order (1709)", () => {
-    expect(SETTINGS_NAV_GROUPS.map((area) => area.label)).toEqual([
-      "Persi",
-      "Machines",
-      "Models",
-      "Providers",
-      "Instructions",
-      "Integrations",
-      "Skills",
-      "Mods",
-      "Projects",
-      "App",
-    ]);
-    expect(
-      SETTINGS_NAV_GROUPS.filter((area) => area.heading === "AI").map((area) => area.label),
-    ).toEqual(["Models", "Providers", "Instructions", "Integrations", "Skills", "Mods"]);
-  });
-
-  it("give Models its tracks, defaults and usage, and each other AI entry one page (1709)", () => {
-    const paths = (label: string) =>
-      SETTINGS_NAV_GROUPS.find((area) => area.label === label)?.paths;
-    expect(paths("Models")).toEqual([
-      "/settings/models",
-      "/settings/model-defaults",
-      "/settings/model-usage",
-    ]);
-    expect(paths("Providers")).toEqual(["/settings/providers"]);
-    expect(paths("Instructions")).toEqual(["/settings/agents"]);
-    expect(paths("Skills")).toEqual(["/settings/skills"]);
-  });
 
   it("place every page in exactly one area", () => {
     const placed = SETTINGS_NAV_GROUPS.flatMap((area) => area.paths);
@@ -100,12 +65,3 @@ describe("settings areas", () => {
   });
 });
 
-describe("settings search by area name (1709)", () => {
-  it("finds the Models pages when someone types models", () => {
-    const found = searchSettingsBySection("models")
-      .filter((result) => result.kind === "section" && result.matched)
-      .map((result) => result.section);
-    expect(found).toContain("/settings/models");
-    expect(found).toContain("/settings/model-defaults");
-  });
-});

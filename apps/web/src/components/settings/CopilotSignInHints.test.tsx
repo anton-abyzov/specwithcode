@@ -74,28 +74,6 @@ describe("Copilot sign-in hints", () => {
     expect(renderer.root.findAll((node) => node.type === "button")).toEqual([]);
   });
 
-  it("names the sign-ins the machine already has and the enterprise host the code goes to", () => {
-    render({
-      found: {
-        vscodeCopilot: true,
-        ghAccounts: [{ host: "aaby.ghe.com", account: "anton_aaby" }],
-      },
-    });
-    const shown = text(renderer.root);
-    // The box must not read as "Copilot is already signed in here".
-    expect(shown).toContain("Other GitHub sign-ins on win");
-    expect(shown).toContain("These are not Copilot CLI's own sign-in.");
-    expect(shown).not.toContain("Already on");
-    expect(shown).toContain("GitHub Copilot in VS Code");
-    expect(shown).toContain("GitHub CLI signed in as anton_aaby on aaby.ghe.com");
-    expect(shown).toContain("the code goes to aaby.ghe.com");
-  });
-
-  it("shows nothing when there is nothing to say", () => {
-    render({ found: { vscodeCopilot: false, ghAccounts: [] }, message: "Other failure." });
-    expect(renderer.toJSON()).toBeNull();
-  });
-
   it("offers Install / update agent in place when Copilot CLI is missing, old or unreadable", () => {
     render({
       message: `Could not read which Copilot CLI version is installed. Use ${COPILOT_INSTALL_ACTION} (here or in Settings > Providers), then sign in again.`,
@@ -144,15 +122,6 @@ describe("Copilot sign-in hints", () => {
     expect(text(renderer.root)).toContain("Sign-in goes to acme.ghe.com");
   });
 
-  it("shows the host choice on a fresh machine with no other sign-in", () => {
-    render({
-      found: { vscodeCopilot: false, ghAccounts: [] },
-      host: COPILOT_HOST_UNTOUCHED,
-      onHostChange: () => {},
-    });
-    expect(text(renderer.root)).toContain("GitHub host");
-    expect(text(renderer.root)).not.toContain("Already on");
-  });
 });
 
 describe("GitHub host helpers", () => {

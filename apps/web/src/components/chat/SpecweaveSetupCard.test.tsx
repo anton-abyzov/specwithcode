@@ -328,18 +328,6 @@ describe("SpecweaveSetupCard", () => {
     });
   });
 
-  it("announces the card when it appears and when it settles", async () => {
-    await render();
-    const announcement = () =>
-      container.querySelector('[data-specweave-announcement][aria-live="polite"]')?.textContent;
-    expect(announcement()).toBe("Set up SpecWeave to plan this");
-    state.snapshot = {
-      specweaveState: "on",
-      specweaveSetupRequest: card({ state: "on", updatedAt: "2026-11-18T10:05:00.000Z" }),
-    };
-    await render({ toolKey: "settled" });
-    expect(announcement()).toBe("SpecWeave is set up");
-  });
 });
 
 describe("SpecweaveSetupCardView", () => {

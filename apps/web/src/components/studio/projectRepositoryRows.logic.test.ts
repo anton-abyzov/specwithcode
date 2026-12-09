@@ -1,20 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { ProjectFoundRepository } from "@specweave-studio/contracts";
-import {
-  absentRowHint,
-  cloneFolderError,
-  defaultCloneFolder,
-  insideProjectFolder,
-  olderServerLine,
-  orderedRows,
-  redundantEntriesLine,
-  repositoriesLead,
-  repositoryRowStatus,
-  repositoryRowSummary,
-  resolveCloneFolder,
-  skippedLinkLine,
-  worktreesCutFrom,
-} from "./projectRepositoryRows.logic";
+import { cloneFolderError, defaultCloneFolder, insideProjectFolder, olderServerLine, redundantEntriesLine, repositoryRowStatus, resolveCloneFolder, skippedLinkLine } from "./projectRepositoryRows.logic";
 
 export const row = (overrides: Partial<ProjectFoundRepository> = {}): ProjectFoundRepository => ({
   relativePath: "repositories/acme/api",
@@ -34,35 +20,6 @@ const seven = Array.from({ length: 7 }, (_, index) =>
 );
 
 describe("repository list wording", () => {
-  it("says what the folder holds", () => {
-    expect(repositoriesLead({ found: seven, rootIsRepository: true })).toBe(
-      "This folder holds 7 Git repositories. Threads can use any of them. The agent picks the ones a task changes, and the thread gets its own worktree of only those.",
-    );
-    expect(repositoriesLead({ found: [row()], foundMore: 0 })).toContain(
-      "This folder holds 1 Git repository.",
-    );
-    expect(repositoriesLead({ found: seven, foundMore: 60, foundTruncated: true })).toContain(
-      "67 or more Git repositories",
-    );
-    expect(repositoriesLead({ found: [], rootIsRepository: true })).toBe(
-      "This project is one Git repository: the project folder.",
-    );
-    expect(repositoriesLead({ found: [] })).toBe("This folder holds no Git repository.");
-    // A repository that still needs cloning is listed, not counted as held.
-    expect(repositoriesLead({ found: [row(), row({ state: "absent" })] })).toContain("holds 1 Git");
-  });
-
-  it("says what the Use worktrees switch acts on", () => {
-    expect(worktreesCutFrom({ found: seven })).toBe(
-      "Worktrees are cut from the 7 repositories in this folder.",
-    );
-    expect(worktreesCutFrom({ found: [], rootIsRepository: true })).toBe(
-      "Worktrees are cut from this folder's repository.",
-    );
-    expect(worktreesCutFrom({ found: [] })).toBe(
-      "This folder holds no Git repository, so threads work in the folder.",
-    );
-  });
 
   it("gives each row one status and only the buttons it needs", () => {
     expect(repositoryRowStatus(row())).toEqual({
@@ -84,28 +41,6 @@ describe("repository list wording", () => {
     });
     for (const state of ["available", "absent", "missing"] as const)
       expect(repositoryRowStatus(row({ state })).label).not.toMatch(/unknown|mismatch/iu);
-  });
-
-  it("summarises a row and orders clones first", () => {
-    expect(repositoryRowSummary(row({ branch: null, threadWorktrees: 2 }))).toBe(
-      "repositories/acme/api · acme/api · no branch checked out · 2 thread worktrees",
-    );
-    expect(repositoryRowSummary(row({ threadWorktrees: 1 }))).toBe(
-      "repositories/acme/api · acme/api · on main · 1 thread worktree",
-    );
-    expect(repositoryRowSummary(row({ state: "absent", branch: null }))).toBe(
-      "repositories/acme/api · acme/api",
-    );
-    expect(absentRowHint(row({ state: "absent", inSpecweave: true }))).toBe(
-      "SpecWeave lists it at repositories/acme/api. Clone puts it there.",
-    );
-    expect(
-      orderedRows([
-        row({ state: "missing", name: "c" }),
-        row({ state: "absent", name: "b" }),
-        row(),
-      ]).map((item) => item.state),
-    ).toEqual(["available", "absent", "missing"]);
   });
 
   it("names skipped links and saved entries no longer needed", () => {

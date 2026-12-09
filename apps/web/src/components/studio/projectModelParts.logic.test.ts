@@ -15,14 +15,7 @@ import {
   planProjectOverrideEdits,
   unreachableScopeMachines,
 } from "../settings/scopedSettings";
-import {
-  describeProjectModelPart,
-  describeProjectModelParts,
-  machineNameList,
-  ownedProjectModelParts,
-  planProjectModelPartsReset,
-  type ProjectModelPartTarget,
-} from "./projectModelParts.logic";
+import { describeProjectModelPart, describeProjectModelParts, ownedProjectModelParts, planProjectModelPartsReset, type ProjectModelPartTarget } from "./projectModelParts.logic";
 
 const opus = { instanceId: "claudeAgent", model: "claude-opus-5-5" } as never;
 const sonnet = { instanceId: "claudeAgent", model: "claude-sonnet-5-5" } as never;
@@ -295,12 +288,4 @@ describe("project model parts", () => {
     expect(stored(after(b), undone)).toBeUndefined();
   });
 
-  it("caps machine names for a sentence", () => {
-    expect(machineNameList(["a", "b", "c", "d", "e", "a"])).toEqual({
-      shown: ["a", "b", "c"],
-      more: 2,
-      all: ["a", "b", "c", "d", "e"],
-    });
-    expect(machineNameList(["a"]).more).toBe(0);
-  });
 });

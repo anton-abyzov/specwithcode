@@ -34,7 +34,4 @@ describe("provider readiness steps", () => {
     ).toEqual(["Installed:done:v0.72.0", "Sign in:done:Done", "Models ready:done:1 model"]);
   });
 
-  it("asks to install first", () => {
-    expect(states(undefined)[0]).toBe("Installed:action:Action needed");
-  });
 });

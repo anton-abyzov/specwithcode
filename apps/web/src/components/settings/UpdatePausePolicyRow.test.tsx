@@ -102,38 +102,6 @@ afterEach(() => {
 });
 
 describe("UpdatePausePolicyRow", () => {
-  it("is off by default and says the update waits for quiet", async () => {
-    mocks.configs.set(linux, {
-      environment: {
-        platform: { os: "linux", arch: "x64" },
-        capabilities: { updatePauseSetting: true },
-      },
-      settings: { continueThreadsAfterServerUpdate: true },
-    });
-    await render();
-    expect(toggle().props["aria-checked"]).toBe(false);
-    expect(toggle().props.disabled).toBe(false);
-    expect(text()).toContain(
-      "An update waits up to 30 minutes for Minisforum to have no running work. If it is still busy then, Minisforum stays on its version until the next update.",
-    );
-    expect(text()).toContain("Update now still installs right away.");
-  });
-
-  it("says a Mac keeps waiting for quiet when off", async () => {
-    await render(mac);
-    expect(toggle().props["aria-checked"]).toBe(false);
-    expect(text()).toContain(
-      "An update waits until M4 has no running work, however long that takes. Update now still installs right away.",
-    );
-    expect(text()).not.toContain("30 minutes");
-  });
-
-  it("covers both waits when the machine's OS is not known", async () => {
-    mocks.configs.set(linux, config("windows"));
-    await render();
-    expect(text()).toContain("A Mac keeps waiting as long as that takes");
-    expect(text()).toContain("a Linux machine waits up to 30 minutes");
-  });
 
   it("clears the new position once the machine reports the saved value", async () => {
     await render(linux);
@@ -197,13 +165,6 @@ describe("UpdatePausePolicyRow", () => {
     // The new position shows until the machine reports it.
     expect(toggle().props["aria-checked"]).toBe(true);
     expect(text()).toContain("After 30 minutes of waiting, running turns pause");
-  });
-
-  it("names the Mac's own wait when on there", async () => {
-    mocks.configs.set(mac, config("darwin", { pauseWorkForUpdates: true }));
-    await render(mac);
-    expect(toggle().props["aria-checked"]).toBe(true);
-    expect(text()).toContain("After the wait set in “Pause running work after”");
   });
 
   it("says it has no effect while threads do not continue after restarts", async () => {

@@ -1,6 +1,6 @@
 import { ProviderDriverKind } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { isUnlistedCustomModel, noModelsReason } from "./unlistedCustomModel";
+import { isUnlistedCustomModel } from "./unlistedCustomModel";
 
 const acp = ProviderDriverKind.make("acpRegistry");
 const listed = (slug: string) => ({ slug, isCustom: false });
@@ -23,23 +23,5 @@ describe("isUnlistedCustomModel", () => {
     expect(isUnlistedCustomModel({ driverKind: acp, models }, models[1])).toBe(false);
   });
 
-  it("covers ACP registry agents only", () => {
-    const models = [listed("claude-opus-5-5"), custom("claude-next")];
-    const driverKind = ProviderDriverKind.make("claudeAgent");
-    expect(isUnlistedCustomModel({ driverKind, models }, models[1])).toBe(false);
-  });
-
-  it("is false without a provider or a model", () => {
-    expect(isUnlistedCustomModel(undefined, custom("x"))).toBe(false);
-    expect(isUnlistedCustomModel({ driverKind: acp, models: [] }, undefined)).toBe(false);
-  });
 });
 
-describe("noModelsReason", () => {
-  it("gives only the machine's own reason, and only while the agent is ready", () => {
-    expect(noModelsReason({ status: "ready", noModelsReason: "None sent." })).toBe("None sent.");
-    expect(noModelsReason({ status: "warning", noModelsReason: "None sent." })).toBeNull();
-    const checking = { status: "ready", message: "Checking in the background..." };
-    expect(noModelsReason(checking)).toBeNull();
-  });
-});

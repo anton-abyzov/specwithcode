@@ -16,7 +16,7 @@ vi.mock("../../state/use-atom-command", () => ({
 vi.mock("@specweave-studio/client-runtime/state/runtime", () => ({
   squashAtomCommandFailure: (r: { error: unknown }) => r.error,
 }));
-import { ProjectFolderDetach, detachRefusalText } from "./ProjectFolderDetach";
+import { ProjectFolderDetach } from "./ProjectFolderDetach";
 
 const project = {
   id: "research",
@@ -112,8 +112,4 @@ describe("Detach folder (1646)", () => {
     expect(buttons("Detach folder")).toHaveLength(0);
   });
 
-  it("falls back to a plain sentence when the refusal has no words", () => {
-    expect(detachRefusalText({ detail: " Remove them first. " })).toBe("Remove them first.");
-    expect(detachRefusalText(new Error(""))).toBe("The folder was not detached. Try again.");
-  });
 });

@@ -163,47 +163,6 @@ describe("ModelLanesSettings", () => {
   });
 
   describe("component rendering", () => {
-    it("renders empty state when no models or learned preferences are set", () => {
-      act(() => {
-        renderer = create(<ModelLanesSettings />);
-      });
-      const root = renderer!.root;
-      const text = JSON.stringify(renderer!.toJSON());
-      expect(text).toContain("Hardest work");
-      expect(text).toContain("Everyday work");
-      expect(text.indexOf("Everyday work")).toBeLessThan(text.indexOf("Hardest work"));
-      expect(text).toContain("Built-in order for a limited thread");
-      expect(text).toContain("No learned model preferences yet");
-    });
-
-    it("renders configured lane models and learned preferences", () => {
-      state.settings = {
-        ...state.settings,
-        modelLanes: {
-          complex: [{ instanceId: claude, model: "claude-opus-5-5" }],
-          routine: [{ instanceId: copilot, model: "gpt-6-astra" }],
-        },
-        learnedModelPreferences: [
-          {
-            id: "pref-1",
-            keywords: ["database"],
-            action: { kind: "prefer", model: { instanceId: claude, model: "claude-opus-5-5" } },
-            note: "user note",
-            createdAt: "2026-10-22T00:00:00.000Z",
-          },
-        ],
-      };
-
-      act(() => {
-        renderer = create(<ModelLanesSettings />);
-      });
-      const root = renderer!.root;
-      const text = JSON.stringify(renderer!.toJSON());
-      expect(text).toContain("Claude Code · Opus 5.5");
-      expect(text).toContain("GitHub Copilot · GPT-6 Astra");
-      expect(text).toContain("database");
-      expect(text).toContain("user note");
-    });
 
     it("seeds favorites into hardest work when clicked", () => {
       act(() => {

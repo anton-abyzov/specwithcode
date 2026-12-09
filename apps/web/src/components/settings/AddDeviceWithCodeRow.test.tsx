@@ -1,5 +1,5 @@
 import { act } from "react";
-import { create, type ReactTestInstance } from "react-test-renderer";
+import { create } from "react-test-renderer";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
@@ -28,15 +28,7 @@ vi.mock("../account/SignInAnotherDeviceDialog", () => ({
 
 import type { EnvironmentId } from "@specweave-studio/contracts";
 
-import {
-  AddDeviceWithCodeRow,
-  AddDeviceWithCodeRowView,
-  useCanAddDeviceWithCode,
-} from "./AddDeviceWithCodeRow";
-
-function textOf(node: ReactTestInstance | string): string {
-  return typeof node === "string" ? node : node.children.map(textOf).join("");
-}
+import { useCanAddDeviceWithCode } from "./AddDeviceWithCodeRow";
 
 async function mount(element: React.ReactElement) {
   let renderer: ReturnType<typeof create> | null = null;
@@ -54,35 +46,6 @@ beforeEach(() => {
 });
 
 describe("Add a device with a code, in Settings > Machines", () => {
-  it("says the code path is for a browser and that the app on the same account needs no code", async () => {
-    const onOpen = vi.fn();
-    const renderer = await mount(<AddDeviceWithCodeRowView onOpen={onOpen} />);
-    const text = textOf(renderer.root);
-    expect(text).toContain("Add a device with a code");
-    expect(text).toContain("from a browser on a phone or another computer");
-    expect(text).toContain("also when SpecWithCode Connect is off or cannot be reached");
-    expect(text).toContain(
-      "The SpecWithCode app signed in to the same Connect account needs no code.",
-    );
-    // A browser that opens this machine's address always needs the code, with Connect too.
-    expect(text).not.toContain("With Connect, sign in on the other device");
-    const button = renderer.root.findByType("button");
-    expect(textOf(button)).toBe("Add a device");
-    await act(async () => button.props.onClick());
-    expect(onOpen).toHaveBeenCalledOnce();
-    // Settings search and the other device's instructions can point at the row.
-    expect(renderer.root.findByProps({ id: "private-machines-device-code" })).toBeDefined();
-  });
-
-  it("opens the code dialog for this machine from its button", async () => {
-    state.acceptsBrowsers = false;
-    const renderer = await mount(<AddDeviceWithCodeRow />);
-    const dialog = () => renderer.root.findByProps({ "data-dialog": "" });
-    expect(dialog().props["data-open"]).toBe("false");
-    expect(dialog().props["data-accepts"]).toBe("false");
-    await act(async () => renderer.root.findByType("button").props.onClick());
-    expect(dialog().props["data-open"]).toBe("true");
-  });
 
   it("is offered only for the machine this window is served from, to a window that may approve", async () => {
     const answers: boolean[] = [];

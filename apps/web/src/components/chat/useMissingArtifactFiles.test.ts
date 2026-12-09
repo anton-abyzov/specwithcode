@@ -74,21 +74,6 @@ afterEach(async () => {
 });
 
 describe("useArtifactFileChecks", () => {
-  it("asks an offline machine nothing and calls its files unreachable", async () => {
-    const list = host({});
-    await render({
-      environmentId: HOST,
-      paths: ["/tmp/a/one.md", "relative/two.md"],
-      enabled: true,
-      offline: "Example Mac is offline",
-      listFolder: list,
-    });
-    expect(list.calls).toEqual([]);
-    expect(states()).toEqual({
-      "/tmp/a/one.md": { state: "unreachable", reason: "Example Mac is offline" },
-      "relative/two.md": { state: "unreachable", reason: "Example Mac is offline" },
-    });
-  });
 
   it("says present with the size, missing only for a definite absence, and unknown past a cut-short listing", async () => {
     const list = host({

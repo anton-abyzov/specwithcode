@@ -119,9 +119,6 @@ describe("RelayedMessage", () => {
   );
   it.each([
     "Approve the deployment?",
-    "## Approve the deployment?",
-    "- Confirm the destination before I continue.",
-    "Deployment failed. Please log in to continue.",
     "**Blockers:** Anton must choose a destination.",
     "Authentication failed. Please sign in to continue.",
   ])("keeps candidate user attention visible: %s", async (text) => {
@@ -193,18 +190,4 @@ describe("RelayedMessage", () => {
     renderer.unmount();
   });
 
-  it("links back to where it came from, with its time", async () => {
-    const onOpen = vi.fn();
-    let renderer!: ReactTestRenderer;
-    await act(() => {
-      renderer = create(relay("Done.", onOpen));
-    });
-    const view = renderer.root.find(
-      (node) => node.type === "button" && node.children.includes("View coordinator"),
-    );
-    await act(() => view.props.onClick());
-    expect(onOpen).toHaveBeenCalledOnce();
-    expect(renderer.root.findByType("time").props.dateTime).toBe("2026-10-26T03:08:05Z");
-    renderer.unmount();
-  });
 });

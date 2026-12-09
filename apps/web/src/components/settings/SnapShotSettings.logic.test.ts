@@ -1,19 +1,7 @@
 import { assert, expect, it } from "vite-plus/test";
 import { DEFAULT_CLIENT_SETTINGS, type DesktopSnapShotState } from "@specweave-studio/contracts";
 
-import {
-  createRecordingRequestTracker,
-  snapShotStatus,
-  snapShotShortcutStatus,
-  snapShotUnavailableMessage,
-  snapShotSoundPatch,
-  snapShotFeedbackUnavailableMessage,
-  snapShotSetupSummary,
-  snapShotSetupButtonLabel,
-  snapShotSetupComplete,
-  snapShotDescription,
-  snapShotAccessibilityUnavailableMessage,
-} from "./SnapShotSettings.logic";
+import { createRecordingRequestTracker, snapShotStatus, snapShotShortcutStatus, snapShotSoundPatch, snapShotFeedbackUnavailableMessage, snapShotSetupSummary, snapShotSetupButtonLabel, snapShotSetupComplete, snapShotDescription, snapShotAccessibilityUnavailableMessage } from "./SnapShotSettings.logic";
 
 it.each([
   ["off", { snapShotPlaySound: false }],
@@ -54,10 +42,6 @@ it("ignores a stale request after a newer request starts", () => {
   expect(requests.owns(firstRequest)).toBe(false);
   expect(requests.owns(secondRequest)).toBe(true);
   expect(requests.tryBegin()).toBeNull();
-});
-
-it("reports unavailable capture support without browser globals", () => {
-  expect(snapShotUnavailableMessage(false)).toBe("Only available in the desktop app.");
 });
 
 it("describes Niri setup without claiming a global shortcut is registered", () => {

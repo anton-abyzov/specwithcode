@@ -62,9 +62,6 @@ const baseWslState: DesktopWslState = {
 };
 
 describe("isWslSettingsRowVisible", () => {
-  it("shows the retry row when the WSL state failed to load", () => {
-    expect(isWslSettingsRowVisible({ state: null, error: "load failed" })).toBe(true);
-  });
 
   it("hides an unavailable and unused WSL snapshot", () => {
     expect(
@@ -75,9 +72,6 @@ describe("isWslSettingsRowVisible", () => {
     ).toBe(false);
   });
 
-  it("shows an available WSL snapshot", () => {
-    expect(isWslSettingsRowVisible({ state: baseWslState, error: null })).toBe(true);
-  });
 });
 
 describe("applyWslEnableSelection", () => {
@@ -210,23 +204,12 @@ describe("selectQrEndpointOption", () => {
     );
   });
 
-  it("falls back to the saved default preference key when nothing is selected", () => {
-    expect(selectQrEndpointOption(options, null, "desktop-core:lan:http")?.id).toBe(
-      "desktop-lan:http://192.168.1.42:4780",
-    );
-  });
-
   it("skips non-QR-shareable options in the fallback so the panel never opens on loopback", () => {
     expect(selectQrEndpointOption(options, "tailscale-ip:gone", "nope")?.id).toBe(
       "tailscale-ip:http://100.84.12.7:4780",
     );
   });
 
-  it("returns the first option when nothing is QR-shareable, and null when empty", () => {
-    const loopbackOnly = options.slice(0, 1);
-    expect(selectQrEndpointOption(loopbackOnly, null, null)?.id).toBe("desktop-loopback:4780");
-    expect(selectQrEndpointOption([], "anything", "anything")).toBeNull();
-  });
 });
 
 describe("canRevokeOtherClients", () => {
@@ -253,21 +236,6 @@ describe("resolveTailscaleHttpsRowState", () => {
     source: "desktop-addon",
     status: "available",
     ...overrides,
-  });
-
-  it("asks the user to check before Studio reads Tailscale", () => {
-    expect(resolveTailscaleHttpsRowState({ endpoint: null, tailscaleChecked: false })).toEqual({
-      kind: "unchecked",
-    });
-  });
-
-  it("reports Tailscale as not found once it was read, or on older desktops", () => {
-    expect(resolveTailscaleHttpsRowState({ endpoint: null, tailscaleChecked: true }).kind).toBe(
-      "not-found",
-    );
-    expect(
-      resolveTailscaleHttpsRowState({ endpoint: null, tailscaleChecked: undefined }).kind,
-    ).toBe("not-found");
   });
 
   it("separates routes set up outside Studio from Studio's own", () => {

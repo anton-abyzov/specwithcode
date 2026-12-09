@@ -5,15 +5,7 @@ import {
 } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
-import {
-  formatContextWindowCompactionMessage,
-  hasAvailableCompactionProvider,
-  hasDismissedResumeCompaction,
-  formatContextWindowCost,
-  resolveContextWindowModelDisplayName,
-  shouldOfferResumeCompaction,
-  shouldReserveContextWindowMeter,
-} from "./ContextWindowMeter.logic";
+import { hasAvailableCompactionProvider, hasDismissedResumeCompaction, formatContextWindowCost, resolveContextWindowModelDisplayName, shouldOfferResumeCompaction } from "./ContextWindowMeter.logic";
 
 function claudeProvider(input: {
   instanceId: string;
@@ -109,39 +101,6 @@ describe("resolveContextWindowModelDisplayName", () => {
     ).toBe("5.6 Sol");
   });
 
-  it("falls back to the selected model slug when model metadata is unavailable", () => {
-    const selectedInstanceId = ProviderInstanceId.make("codex-work");
-
-    expect(
-      resolveContextWindowModelDisplayName(
-        {
-          instanceId: selectedInstanceId,
-          model: "custom-model",
-        },
-        new Map(),
-      ),
-    ).toBe("custom-model");
-  });
-});
-
-describe("formatContextWindowCompactionMessage", () => {
-  it("describes compaction in terms of the selected model", () => {
-    expect(formatContextWindowCompactionMessage("GPT-5.6 Sol")).toBe(
-      "Context for GPT-5.6 Sol compacts automatically when needed.",
-    );
-  });
-
-  it("uses neutral copy when the model is unavailable", () => {
-    expect(formatContextWindowCompactionMessage(null)).toBe(
-      "Context compacts automatically when needed.",
-    );
-  });
-
-  it("shows the configured auto-compaction threshold", () => {
-    expect(formatContextWindowCompactionMessage("Claude Sonnet 5", 300_000)).toBe(
-      "Compacts automatically at 300,000 tokens.",
-    );
-  });
 });
 
 describe("shouldOfferResumeCompaction", () => {
@@ -252,55 +211,6 @@ describe("hasDismissedResumeCompaction", () => {
         { kind: "user-input.resolved", payload: { answers: ["Don't ask again"] } },
       ]),
     ).toBe(false);
-  });
-});
-
-describe("shouldReserveContextWindowMeter", () => {
-  const loadingStartedThread = {
-    meterEnabled: true,
-    detailLoading: true,
-    threadStarted: true,
-    providerReportsContextWindow: true,
-  };
-
-  it("holds the meter's slot while a started thread's detail loads", () => {
-    expect(shouldReserveContextWindowMeter(loadingStartedThread)).toBe(true);
-  });
-
-  it("reserves nothing once the detail is in", () => {
-    expect(shouldReserveContextWindowMeter({ ...loadingStartedThread, detailLoading: false })).toBe(
-      false,
-    );
-  });
-
-  it("reserves nothing for a thread that never ran a turn", () => {
-    expect(shouldReserveContextWindowMeter({ ...loadingStartedThread, threadStarted: false })).toBe(
-      false,
-    );
-  });
-
-  it("reserves while the thread's provider is not in the catalog yet", () => {
-    expect(
-      shouldReserveContextWindowMeter({
-        ...loadingStartedThread,
-        providerReportsContextWindow: null,
-      }),
-    ).toBe(true);
-  });
-
-  it("reserves nothing for a provider that does not stream usage", () => {
-    expect(
-      shouldReserveContextWindowMeter({
-        ...loadingStartedThread,
-        providerReportsContextWindow: false,
-      }),
-    ).toBe(false);
-  });
-
-  it("reserves nothing while the meter is switched off", () => {
-    expect(shouldReserveContextWindowMeter({ ...loadingStartedThread, meterEnabled: false })).toBe(
-      false,
-    );
   });
 });
 

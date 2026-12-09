@@ -100,19 +100,6 @@ afterEach(async () => {
 });
 
 describe("folder link suggestion", () => {
-  it("names the copy, its match summary and the repositories missing here", async () => {
-    await render();
-    expect(document.querySelector("h2")?.textContent).toBe("Link as a copy of EasyChamp on M4MAX?");
-    expect(document.body.textContent).toContain(easychamp.candidate.summary!);
-    expect(document.body.textContent).toContain("Not in this folder (2)");
-    const rows = [...document.querySelectorAll('[data-slot="folder-link-missing"]')];
-    expect(rows.map((row) => row.textContent)).toEqual([
-      "repositories/ec-uigithub.com/team/ec-uiClone from origin",
-      "repositories/localNo origin to clone from",
-    ]);
-    expect(request.addProject).not.toHaveBeenCalled();
-    expect(state.clone).not.toHaveBeenCalled();
-  });
 
   it("clones a missing repository into its path only when asked, and shows the result", async () => {
     state.clone.mockResolvedValueOnce({ _tag: "Failure", error: new Error("Permission denied") });

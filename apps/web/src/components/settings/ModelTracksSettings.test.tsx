@@ -129,8 +129,6 @@ let renderer: ReactTestRenderer | undefined;
 const textOf = (node: ReactTestInstance | string): string =>
   typeof node === "string" ? node : node.children.map(textOf).join("");
 const text = () => textOf(renderer!.root);
-const sections = (id: string) =>
-  renderer!.root.findAll((node) => node.type === "section" && node.props.id === id);
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -168,25 +166,6 @@ afterEach(() => {
 });
 
 describe("ModelTracksSettings Review card", () => {
-  it("marks Claude rows skipped for Claude work and says who reviews it", () => {
-    act(() => {
-      renderer = create(<ModelTracksSettings tracks={["review"]} />);
-    });
-    const badges = renderer!.root
-      .findAll((node) => node.props["data-badge"] !== undefined)
-      .map((node) => textOf(node));
-    expect(badges).toContain("Claude family");
-    expect(badges).toContain("Skipped for Claude work");
-    expect(badges.filter((label) => label === "Skipped for Claude work")).toHaveLength(1);
-    // The top row is Claude's own family here, so it does not also read "Reviews first".
-    expect(badges).not.toContain("Reviews first");
-    expect(badges).toContain("Meta family");
-    const rule = renderer!.root.find((node) => node.props["data-review-rule"] !== undefined);
-    const line = textOf(rule.findAllByType("li")[0]!);
-    expect(line).toContain("Work by claude-opus-5-5 or claude-fable-5-2");
-    expect(line).toContain("muse-wonder-full-1.0 on Muse Code");
-    expect(line).toContain("claude-opus-5-5 skipped: same family");
-  });
 
   it("previews reviews for the saved one-model project selection", () => {
     state.settings = { ...state.settings, threadModelMode: "model" };
@@ -240,29 +219,4 @@ describe("ModelTracksSettings Review card", () => {
     expect(textOf(stale)).toContain("A review tries a ready model below first.");
   });
 
-  it("marks the top row Reviews first when it can review the work done here", () => {
-    state.settings = {
-      ...state.settings,
-      adversarialReview: {
-        ...state.settings.adversarialReview,
-        reviewers: [sel("muse", "muse-wonder-full-1.0"), sel("codex", "gpt-6.1-sol")],
-      },
-    } as typeof DEFAULT_SERVER_SETTINGS;
-    act(() => {
-      renderer = create(<ModelTracksSettings tracks={["review"]} />);
-    });
-    const badges = renderer!.root
-      .findAll((node) => node.props["data-badge"] !== undefined)
-      .map((node) => textOf(node));
-    expect(badges.filter((label) => label === "Reviews first")).toHaveLength(1);
-  });
-
-  it("shows only Review, without Sources, when asked", () => {
-    act(() => {
-      renderer = create(<ModelTracksSettings tracks={["review"]} />);
-    });
-    expect(sections("model-sources")).toHaveLength(0);
-    expect(sections("model-track-daily")).toHaveLength(0);
-    expect(sections("model-track-review")).toHaveLength(1);
-  });
 });

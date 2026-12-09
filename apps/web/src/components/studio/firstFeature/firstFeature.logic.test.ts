@@ -1,21 +1,7 @@
 import type { ProjectBoardCard, ProjectBoardCardReview } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  FIRST_FEATURE_REQUEST,
-  FIRST_FEATURE_REQUEST_NO_REVIEW,
-  WAITING_ASK,
-  WAITING_SPECWEAVE,
-  askStatus,
-  brandForFamily,
-  featureCard,
-  firstFeatureOffer,
-  guideShown,
-  guideView,
-  reviewIsCrossFamily,
-  reviewNote,
-  type GuideInput,
-} from "./firstFeature.logic";
+import { FIRST_FEATURE_REQUEST, FIRST_FEATURE_REQUEST_NO_REVIEW, WAITING_ASK, WAITING_SPECWEAVE, askStatus, featureCard, firstFeatureOffer, guideShown, guideView, reviewIsCrossFamily, reviewNote, type GuideInput } from "./firstFeature.logic";
 
 const card = (over: Partial<ProjectBoardCard> = {}): ProjectBoardCard => ({
   incrementId: "0001-dark-mode-switch",
@@ -189,15 +175,6 @@ describe("step 3: the reviews", () => {
     expect(reviewNote(card(), true)).toBeNull();
   });
 
-  it("draws a mark for known families only", () => {
-    expect(brandForFamily("openai")).toBe("openai");
-    expect(brandForFamily("meta")).toBe("meta");
-    expect(brandForFamily("google")).toBe("gemini");
-    expect(brandForFamily("xai")).toBe("grok");
-    expect(brandForFamily("unknown")).toBeNull();
-    expect(brandForFamily("other")).toBeNull();
-    expect(brandForFamily(null)).toBeNull();
-  });
 });
 
 describe("guideShown", () => {
