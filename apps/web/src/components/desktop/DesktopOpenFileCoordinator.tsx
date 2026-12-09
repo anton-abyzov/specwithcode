@@ -160,7 +160,8 @@ export function DesktopOpenFileCoordinator() {
         setLoose(null);
         openInProject({ environmentId: loose.environmentId, projectId }, relativePath, {
           root: null,
-          origin: "Loose files",
+          // The copy is a project file now, wherever its original came from.
+          origin: "Artifacts",
         });
       }}
     />
