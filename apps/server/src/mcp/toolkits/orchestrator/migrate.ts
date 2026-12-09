@@ -281,7 +281,8 @@ export const migrateThreads = (input: OrchestratorMcpThreadMigrateInput) =>
       );
     if (
       work !== undefined &&
-      work.grant.legacy !== true &&
+      // A single-hop worker moves nothing to a further machine, whatever the grant.
+      (work.grant.legacy !== true || work.origin?.singleHop === true) &&
       destination.kind === "remote" &&
       !mayReturnToOrigin({
         grant: work.grant,

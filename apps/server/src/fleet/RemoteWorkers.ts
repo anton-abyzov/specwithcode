@@ -933,14 +933,15 @@ const make = Effect.gen(function* () {
         );
       // A worker too old to hold a carried ceiling would drop it the moment it arrives.
       const carried = input.delegation.carried;
-      if (carried !== undefined) {
+      if (carried !== undefined || input.delegation.singleHop) {
         const peer = yield* client.peerRules(machine.id).pipe(Effect.catch(failedOn(machine)));
+        // Nor would one too old to keep the worker from starting work on a further machine.
         if (input.delegation.singleHop && !peer?.singleHopWorkers)
           return yield* failure(
             "machine_unsupported",
             `Update SpecWithCode on ${machine.label} so it can enforce single-hop workers.`,
           );
-        if (peer?.carried !== true)
+        if (carried !== undefined && peer?.carried !== true)
           return yield* failure(
             "machine_unsupported",
             `${carried.owner}'s rules travel with this work, and ${machine.label} runs a SpecWithCode too old to enforce them. Update SpecWithCode on ${machine.label}.`,
