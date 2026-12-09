@@ -70,6 +70,6 @@ export function withOpenDecisionNote(input: {
   const sender = input.sentByPerson
     ? "The user's message below may answer it, part of it, or something else."
     : "The message below is not from the user, so it is not their answer unless it quotes one.";
-  const note = `[SpecWithCode: this thread still shows the user a decision your earlier report asked for: ${JSON.stringify(input.openDecision)}. It stays open until a report of yours says otherwise. ${sender} End your reply with a **Blockers:** paragraph that restates whatever is still unanswered, or "**Blockers:** none" once the user's answer settles all of it.]`;
+  const note = `[Persi: this thread still shows the user a decision your earlier report asked for: ${JSON.stringify(input.openDecision)}. It stays open until a report of yours says otherwise. ${sender} End your reply with a **Blockers:** paragraph that restates whatever is still unanswered, or "**Blockers:** none" once the user's answer settles all of it.]`;
   return input.text.length === 0 ? note : `${note}\n\n${input.text}`;
 }

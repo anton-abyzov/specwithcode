@@ -56,7 +56,7 @@ describe("Chrome facts", () => {
         },
       }),
     );
-    expect(chromeProfileNames(home)).toEqual(["Personal", "Persi"]);
+    expect(chromeProfileNames(home)).toEqual(["Persi", "Personal"]);
   });
   it("counts native hosts whose process is alive", async () => {
     const bridge = `claude-mcp-browser-bridge-${NodeOS.userInfo().username}`;

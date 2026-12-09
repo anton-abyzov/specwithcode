@@ -77,7 +77,10 @@ export const LINE_RULES = [
   [/SpecWithCode-Page/, "meta tag name, in another letter case"],
   [/SpecWithCode Apps/, "installed pages folder"],
   [/Persi\|SpecWithCode/, "pattern that reads both names"],
-  [/\b(earlier|formerly|former)\b/i, "names the earlier brand on purpose"],
+  [
+    /\b(?:earlier (?:name|brand|product)\b|earlier "SpecWithCode"|formerly\b|former (?:name|brand)\b)/i,
+    "names the earlier brand on purpose",
+  ],
   [/\.join\([^)]*["']SpecWithCode["']/, "folder name"],
   [/AGENT_CHROME_PROFILE|keptIn/, "saved or compared value"],
   [/(?:===|!==|startsWith\(|endsWith\()\s*["']SpecWithCode/, "compared value"],
