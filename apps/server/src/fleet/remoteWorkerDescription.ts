@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@specweave-studio/contracts";
+import { EnvironmentId, type ProjectId, ThreadId } from "@specweave-studio/contracts";
 import type {
   StudioFleetProjectRemoteWorkers,
   StudioFleetRemoteWorker,
@@ -44,7 +44,7 @@ function describeRemoteWorker(
 }
 
 export function describeWorkersByProject(
-  projectIds: ReadonlyArray<string>,
+  projectIds: ReadonlyArray<ProjectId>,
   rows: ReadonlyArray<RemoteWorkerRecord>,
   configured: ReadonlyArray<{ readonly id: string; readonly label: string }>,
   here: { readonly environmentId: string; readonly label: string },
