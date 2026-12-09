@@ -270,7 +270,7 @@ function isOutdatedProvider(provider: ServerProvider | undefined): boolean {
  * and still reads behind. Say which version it read, the latest, and that the
  * updater may have written another copy than the one this machine runs.
  */
-export function stillOutdatedMessage(
+function stillOutdatedMessage(
   verifiedProviders: ReadonlyArray<ServerProvider>,
   updater: string,
 ): string {
