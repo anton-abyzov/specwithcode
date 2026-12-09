@@ -49,6 +49,7 @@ import * as DesktopNetworkInterfaces from "./backend/DesktopNetworkInterfaces.ts
 import * as DesktopEnvironment from "./app/DesktopEnvironment.ts";
 import * as DesktopLifecycle from "./app/DesktopLifecycle.ts";
 import * as DesktopLinuxUrlHandler from "./app/DesktopLinuxUrlHandler.ts";
+import * as DesktopLooseFileGrant from "./app/DesktopLooseFileGrant.ts";
 import * as DesktopOpenFile from "./app/DesktopOpenFile.ts";
 import * as DesktopShutdown from "./app/DesktopShutdown.ts";
 import * as DesktopObservability from "./app/DesktopObservability.ts";
@@ -314,6 +315,8 @@ const layerDesktopApplication = Layer.mergeAll(
   DesktopApplicationMenu.layer,
   DesktopLinuxUrlHandler.layer,
   DesktopOpenFile.layer(earlyOpenFiles),
+  // Asks this machine's server for a one-file grant on a board Finder opened (1728).
+  DesktopLooseFileGrant.layer,
   DesktopShellEnvironment.layer,
   layerDesktopSsh,
   layerArtifactApps,
