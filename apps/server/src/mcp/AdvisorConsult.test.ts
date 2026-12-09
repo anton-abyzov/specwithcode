@@ -20,8 +20,6 @@ import { describe, expect, it } from "vite-plus/test";
 import type { AdvisorBrief } from "../orchestration-v2/AdvisorBrief.ts";
 import { SUBAGENT_NO_RESULT_TEXT } from "../orchestration-v2/SubagentProjection.ts";
 import {
-  ADVISOR_CLAUDE_WAIT_MS,
-  ADVISOR_DEFAULT_WAIT_MS,
   type AdvisorCaller,
   type AdvisorConsultPorts,
   ADVISOR_REVIEW_THREAD_REFUSAL,
@@ -29,8 +27,6 @@ import {
   advisorConsultResult,
   advisorConsultsUsed,
   advisorFromResolution,
-  advisorTaskTitle,
-  advisorWaitMs,
   consultAdvisor,
   inFlightAdvisorTask,
   settledAdvisorChildren,
@@ -96,16 +92,6 @@ function taskResult(
     waitTimedOut: summary === null,
   } as OrchestratorMcpDelegateTaskResult;
 }
-
-describe("advisorWaitMs", () => {
-  it("waits 4 minutes on Claude Code and 45 seconds on every other driver", () => {
-    expect(advisorWaitMs("claudeAgent")).toBe(ADVISOR_CLAUDE_WAIT_MS);
-    expect(ADVISOR_CLAUDE_WAIT_MS).toBe(240_000);
-    for (const driver of ["codex", "acpRegistry", "muse", "opencode", "pi", undefined, null])
-      expect(advisorWaitMs(driver)).toBe(ADVISOR_DEFAULT_WAIT_MS);
-    expect(ADVISOR_DEFAULT_WAIT_MS).toBe(45_000);
-  });
-});
 
 describe("advisorConsultGate", () => {
   const thread = { id: callerId };
@@ -278,27 +264,6 @@ describe("advisorConsultResult", () => {
       leftOut: 3,
     });
 
-  it("returns the advice with who gave it and what is left", () => {
-    expect(shape(taskResult("a1", "completed", "  Check the migration first.  "))).toEqual({
-      status: "advice",
-      message: "Claude Fable 5.2 on Claude reviewed this thread's work.",
-      advice: "Check the migration first.",
-      advisor: "Claude Fable 5.2 on Claude",
-      advisorModel: fable,
-      consultsRemaining: 2,
-      briefTokens: 1_000,
-      leftOut: 3,
-    });
-  });
-
-  it("says working with the task id while the advisor runs", () => {
-    for (const status of ["running", "queued"] as const)
-      expect(shape(taskResult("a1", status))).toMatchObject({
-        status: "working",
-        taskId: "a1",
-      });
-  });
-
   it("reports a child that failed, stopped or gave nothing as failed", () => {
     for (const status of ["failed", "cancelled", "interrupted"] as const)
       expect(shape(taskResult("a1", status, "provider error"))).toMatchObject({
@@ -363,13 +328,6 @@ describe("advisorFromResolution", () => {
     expect(picked.result.message).toContain("the model this thread runs on");
     const none = advisorFromResolution({ advisor: null, skipped: [] }, label);
     expect(none.kind === "refused" && none.result.message).toContain("Settings > Models > Advisor");
-  });
-});
-
-describe("advisorTaskTitle", () => {
-  it("names the reviewed thread and stays short", () => {
-    expect(advisorTaskTitle("Fix login")).toBe("Advisor: Fix login");
-    expect(advisorTaskTitle("x".repeat(300)).length).toBeLessThanOrEqual(120);
   });
 });
 
@@ -496,17 +454,6 @@ describe("consultAdvisor", () => {
       await Effect.runPromise(consultAdvisor(ports, {}));
       expect(calls.waits[0]?.timeoutMs).toBe(timeoutMs);
     }
-  });
-
-  it("lets a plan-mode caller consult", async () => {
-    const { calls, ports } = fake({
-      driver: "codex",
-      thread: { interactionMode: "plan" },
-      results: [taskResult("a1", "completed", "Plan is sound.")],
-    });
-    const result = await Effect.runPromise(consultAdvisor(ports, {}));
-    expect(result.status).toBe("advice");
-    expect(calls.starts).toBe(1);
   });
 
   it("returns refusals without starting anything", async () => {

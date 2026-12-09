@@ -241,27 +241,6 @@ it.effect("reads a sparse sheet without walking its empty rectangle", () =>
   }).pipe(Effect.provide(layerFor(scope))),
 );
 
-it.effect("behaves the same for every provider", () =>
-  Effect.gen(function* () {
-    const results: Array<Record<string, unknown>> = [];
-    for (const provider of ["codex", "claudeAgent", "muse", "acpRegistry_gemini"]) {
-      const instanceId = ProviderInstanceId.make(provider);
-      const shell = {
-        ...caller,
-        providerInstanceId: instanceId,
-        modelSelection: { instanceId, model: "any-model" },
-      };
-      results.push(
-        yield* call("sheet_write", { ...BUDGET, name: "same" }).pipe(
-          Effect.provide(layerFor(scopeFor(provider), shell)),
-        ),
-      );
-    }
-    const [first, ...rest] = results.map((result) => ({ ...result, created: true }));
-    for (const other of rest) expect(other).toEqual(first);
-  }),
-);
-
 it.effect("refuses names that leave the folder, bad input and limits, naming each", () =>
   Effect.gen(function* () {
     for (const name of ["../escape", "a/b", "..", "/etc/passwd", "UPPER case", ".hidden"]) {

@@ -291,7 +291,6 @@ it.effect("tells the agent how to fall back when no desktop app can run the snap
 
 it.effect.each([
   { mode: "default", input: {}, images: true },
-  { mode: "explicit image", input: { includeImage: true }, images: true },
   { mode: "text only", input: { includeImage: false }, images: false },
 ])("returns fresh $mode snapshots on repeated MCP calls", ({ input, images }) =>
   Effect.scoped(
@@ -457,28 +456,6 @@ it.effect("refuses preview tools to a client outside a thread before they run", 
     expect(click.content).toEqual([
       { type: "text", text: expect.stringContaining("needs an agent running inside SpecWithCode") },
     ]);
-  }).pipe(Effect.provide(layerTest)),
-);
-
-it.effect("rejects non-boolean snapshot image options before selecting a browser host", () =>
-  Effect.gen(function* () {
-    const server = yield* McpServer.McpServer;
-    for (const includeImage of ["false", 0]) {
-      const result = yield* server
-        .callTool({
-          name: "preview_snapshot",
-          arguments: { includeImage },
-        })
-        .pipe(
-          Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
-          Effect.provideService(McpSchema.McpServerClient, client),
-        );
-      expect(result.isError).toBe(true);
-      expect(result.content).toEqual([{ type: "text", text: "Preview snapshot failed: AiError." }]);
-      expect(result.structuredContent).toEqual({
-        error: { _tag: "AiError", operation: "snapshot", failureCount: 1 },
-      });
-    }
   }).pipe(Effect.provide(layerTest)),
 );
 

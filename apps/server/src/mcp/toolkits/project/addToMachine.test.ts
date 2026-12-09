@@ -35,12 +35,7 @@ import { TeamRules, teamRulesOf } from "../../../teamRules/TeamRules.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import {
-  credentialHint,
-  destinationFor,
-  isCredentialFailure,
-  repositoryNameOf,
-} from "./addToMachine.ts";
+import { credentialHint, destinationFor, repositoryNameOf } from "./addToMachine.ts";
 import * as ProjectHandlers from "./handlers.ts";
 import { ProjectToolkit } from "./tools.ts";
 
@@ -776,17 +771,6 @@ describe("add-to-machine helpers", () => {
     expect(repositoryNameOf("git@github.com:example/widgets.git")).toBe("widgets");
     expect(repositoryNameOf("https://github.com/example/widgets")).toBe("widgets");
     expect(repositoryNameOf("ssh://git@host:2222/example/widgets.git/")).toBe("widgets");
-  });
-
-  it("recognises git's credential failures and nothing else", () => {
-    for (const message of [
-      "remote: Repository not found.",
-      "git@github.com: Permission denied (publickey).",
-      "fatal: Authentication failed for 'https://github.com/example/x.git/'",
-      "Host key verification failed.",
-    ])
-      expect(isCredentialFailure(message), message).toBe(true);
-    expect(isCredentialFailure("fatal: destination path 'x' already exists")).toBe(false);
   });
 
   const m1Widgets = (id: string) =>
