@@ -100,4 +100,5 @@ export const sharedModelSetupKo: PhraseCatalog = {
   "signed out": "로그아웃됨",
   "not installed": "설치되지 않음",
   "runs without Ultracode": "Ultracode 없이 실행",
+  "this source has another id there": "이 소스는 그쪽에서 다른 ID를 씁니다",
 };

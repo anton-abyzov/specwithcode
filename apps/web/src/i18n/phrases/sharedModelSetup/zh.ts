@@ -97,4 +97,5 @@ export const sharedModelSetupZh: PhraseCatalog = {
   "signed out": "未登录",
   "not installed": "未安装",
   "runs without Ultracode": "不使用 Ultracode 运行",
+  "this source has another id there": "此来源在那台机器上使用另一个 ID",
 };

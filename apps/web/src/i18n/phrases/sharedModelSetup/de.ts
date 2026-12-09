@@ -103,4 +103,5 @@ export const sharedModelSetupDe: PhraseCatalog = {
   "signed out": "abgemeldet",
   "not installed": "nicht installiert",
   "runs without Ultracode": "läuft ohne Ultracode",
+  "this source has another id there": "diese Quelle hat dort eine andere Kennung",
 };

@@ -50,7 +50,14 @@ export interface SetupListChange {
   /** Same model on the same source, with another effort or Ultracode. */
   readonly updated: ReadonlyArray<string>;
   /** Added rows that cannot run on the machine as saved, with the reason. */
-  readonly blocked: ReadonlyArray<{ readonly row: string; readonly problem: RowProblem }>;
+  readonly blocked: ReadonlyArray<BlockedRow>;
+}
+
+export interface BlockedRow {
+  readonly row: string;
+  readonly problem: RowProblem;
+  /** The machine has a source of the same name under another id, so the row still cannot run. */
+  readonly otherId?: true;
 }
 
 export interface SetupFieldChange {
@@ -206,7 +213,7 @@ function listDiff<T>(
   more: {
     /** False for a set: its order means nothing, so a move is not a change. */
     readonly ordered?: boolean;
-    readonly problem?: (entry: T) => RowProblem | null;
+    readonly problem?: (entry: T) => Omit<BlockedRow, "row"> | null;
   } = {},
 ): SetupListChange | null {
   const added = after.filter((entry) => !before.some((old) => same(old, entry)));
@@ -233,7 +240,7 @@ function listDiff<T>(
     updated: updated.map(name),
     blocked: added.flatMap((entry) => {
       const problem = more.problem?.(entry) ?? null;
-      return problem === null ? [] : [{ row: name(entry), problem }];
+      return problem === null ? [] : [{ row: name(entry), ...problem }];
     }),
   };
 }
@@ -281,7 +288,17 @@ export function diffSetupValues(
         (x, y) => sameRow(x, y, providers),
         (entry) => rowName(entry, providers, others),
         (x, y) => optionsKey(x) !== optionsKey(y),
-        { problem: (entry) => rowProblem(entry, providers) },
+        {
+          problem: (entry) => {
+            const problem = rowProblem(entry, providers);
+            if (problem === null) return null;
+            const label = sourceName(entry.instanceId, [], others);
+            const otherId =
+              problem === "no-source" &&
+              providers.some((p) => p.instanceId !== entry.instanceId && p.displayName === label);
+            return otherId ? { problem, otherId } : { problem };
+          },
+        },
       ),
     );
   const field = (key: SetupFieldKey, a: unknown, b: unknown) => {

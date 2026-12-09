@@ -14,7 +14,7 @@ import { Button } from "../ui/button";
 import { Radio, RadioGroup } from "../ui/radio-group";
 import {
   diffSetupValues,
-  type RowProblem,
+  type BlockedRow,
   type SetupFieldChange,
   type SetupListChange,
   setupDistance,
@@ -40,7 +40,8 @@ const shown = (tx: TranslatePhrase, value: string) =>
 
 /**
  * The other machine whose setup differs least from this machine's, or null
- * when fewer than two differ or the least is shared by two.
+ * when one is already the same, fewer than two differ or the least is shared
+ * by two.
  */
 export function closestMachine(
   environments: ReadonlyArray<SetupEnvironment>,
@@ -65,9 +66,9 @@ export function closestMachine(
             },
           ],
     )
-    .filter((entry) => entry.distance > 0)
     .sort((a, b) => a.distance - b.distance);
   const [first, second] = distances;
+  if (first?.distance === 0) return null;
   if (first === undefined || second === undefined || first.distance === second.distance)
     return null;
   return first.id;
@@ -112,7 +113,7 @@ function RowGroup(props: {
   readonly label: string;
   readonly rows: ReadonlyArray<string>;
   readonly limit: number;
-  readonly problems: ReadonlyMap<string, RowProblem>;
+  readonly problems: ReadonlyMap<string, BlockedRow>;
   readonly machine: string;
 }) {
   const tx = useTx();
@@ -154,7 +155,9 @@ function RowGroup(props: {
                     <span className="block text-warning-foreground">
                       {tx("Skipped on {machine}: {reason}", {
                         machine: props.machine,
-                        reason: tx(PROBLEMS_THERE[problem]),
+                        reason: problem.otherId
+                          ? tx("this source has another id there")
+                          : tx(PROBLEMS_THERE[problem.problem]),
                       })}
                     </span>
                   ) : null}
@@ -175,7 +178,7 @@ function ChangeDetail(props: { readonly diff: Diff; readonly machine: string }) 
     <div className="mt-2 flex flex-col divide-y divide-border/60 border-t border-border/60 text-xs">
       {props.diff.lists.map((change) => {
         const limit = change.list === "excluded" ? 0 : GROUP_ROWS;
-        const problems = new Map(change.blocked.map((entry) => [entry.row, entry.problem]));
+        const problems = new Map(change.blocked.map((entry) => [entry.row, entry]));
         const group = { limit, problems, machine: props.machine };
         return (
           <div

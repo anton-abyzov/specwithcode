@@ -99,4 +99,5 @@ export const sharedModelSetupJa: PhraseCatalog = {
   "signed out": "サインアウト中",
   "not installed": "未インストール",
   "runs without Ultracode": "Ultracode なしで実行",
+  "this source has another id there": "このソースは向こうでは別の ID です",
 };

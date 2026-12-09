@@ -54,7 +54,11 @@ try {
         const collapsed = await m4.innerText();
         NodeAssert.match(collapsed, /What M5's setup changes on m4:/);
         NodeAssert.match(collapsed, /Never continue on\s*(adds\s*)?\+4\s*(removes\s*)?−9/);
-        NodeAssert.match(collapsed, /Closest to this machine/);
+        NodeAssert.doesNotMatch(collapsed, /Closest to this machine/);
+        NodeAssert.match(
+          await page.locator('[data-machine="m1"]').innerText(),
+          /Closest to this machine[\s\S]*Advisor\s*Off → On/,
+        );
         NodeAssert.match(collapsed, /Added rows that cannot run on m4: 4/);
         NodeAssert.doesNotMatch(text, /Gemini 4 Neon|acpRegistry|gpt-|reorder/);
         await card.screenshot({ path: NodePath.join(output, `${state}-${theme}.png`) });
@@ -63,6 +67,7 @@ try {
         const open = await m4.innerText();
         NodeAssert.match(open, /Gemini 4 Neon \(Copilot Enterprise \(abycrash\)\)/);
         NodeAssert.match(open, /Skipped on m4: its source is not set up/);
+        NodeAssert.match(open, /Skipped on m4: this source has another id there/);
         NodeAssert.doesNotMatch(open, /acpRegistry|gemini-4-neon|gpt-5-mini/);
         await card.screenshot({ path: NodePath.join(output, `${state}-open-${theme}.png`) });
         await m4.locator('[data-list="excluded"] [data-group="removed"] button').click();

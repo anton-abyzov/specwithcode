@@ -400,6 +400,21 @@ describe("readable machine differences (1732)", () => {
       { row: "gpt-6-astra (Codex)", problem: "signed-out" },
       { row: "Gemini 4 Neon (Copilot Enterprise (abycrash))", problem: "no-source" },
     ]);
+    // The receiving machine has that account under another id: say so.
+    const renamed = diffSetupValues(
+      machineSetupValues(withLanes([fable])),
+      machineSetupValues(withLanes([fable, sel("acp_2", "gemini-4-neon")])),
+      ["tracks"],
+      [claude, { ...enterprise, instanceId: ProviderInstanceId.make("copilotEnterprise") }],
+      [[enterprise]],
+    );
+    expect(renamed.lists[0]!.blocked).toEqual([
+      {
+        row: "Gemini 4 Neon (Copilot Enterprise (abycrash))",
+        problem: "no-source",
+        otherId: true,
+      },
+    ]);
 
     state.environments = [
       machine("M5", withLanes([fable, astra, sel("acp_2", "gemini-4-neon")]), [
@@ -443,7 +458,13 @@ describe("readable machine differences (1732)", () => {
       machine("mini", null),
     ];
     expect(closestMachine(environments, "M5" as EnvironmentId)).toBe("m4");
-    // A tie, one differing machine, or none: no badge.
+    // A machine that is already the same, a tie, or one differing machine: no badge.
+    expect(
+      closestMachine(
+        [...environments, machine("m2", withLanes([fable, astra]))],
+        "M5" as EnvironmentId,
+      ),
+    ).toBeNull();
     expect(
       closestMachine(
         [environments[0]!, environments[1]!, machine("m1", withLanes([astra]))],

@@ -284,7 +284,7 @@ if (params.get("state") === "status") {
   fixture.environments = [
     machine("m4", m4Wide, m4Providers),
     machine("linux-mini", miniWide, miniProviders),
-    machine("m1", m5Wide, m5Providers),
+    machine("m1", applyServerSettingsPatch(m5Wide, { advisor: { enabled: false } }), m5Providers),
     machine("M5", m5Wide, m5Providers),
     machine("mini", null),
   ];

@@ -101,4 +101,5 @@ export const sharedModelSetupRu: PhraseCatalog = {
   "signed out": "вход не выполнен",
   "not installed": "не установлено",
   "runs without Ultracode": "работает без Ultracode",
+  "this source has another id there": "там у этого источника другой идентификатор",
 };
