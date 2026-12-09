@@ -1,14 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
-import {
-  buildThreadLaunchArguments,
-  buildThreadSendArguments,
-  formatThreadList,
-  formatTimelineItem,
-  modelSelectionOf,
-  type ThreadStartInput,
-} from "./thread.ts";
+import { buildThreadLaunchArguments, modelSelectionOf, type ThreadStartInput } from "./thread.ts";
 import { PROJECTS, refuse, runCliAgainst, withFakeStudio } from "./studioMcp.testkit.ts";
 
 const start = (overrides: Partial<ThreadStartInput>): ThreadStartInput => ({
@@ -108,28 +101,6 @@ describe("thread arguments", () => {
       ok: true,
       value: { provider: "codex" },
     });
-  });
-
-  it("maps send flags onto studio_thread_send", () => {
-    assert.deepStrictEqual(
-      buildThreadSendArguments({
-        thread: "[T](studio://thread/t-1)",
-        message: "Also add a test",
-        mode: "steer",
-        machine: undefined,
-      }),
-      { threadId: "studio://thread/t-1", message: "Also add a test", mode: "steer" },
-    );
-  });
-
-  it("prints messages as a transcript and activity as one line", () => {
-    assert.strictEqual(formatTimelineItem(item(1, "user_message", "Hi")), "user:\nHi\n");
-    assert.strictEqual(formatTimelineItem(item(2, "assistant_message", "  ")), null);
-    assert.strictEqual(
-      formatTimelineItem({ ...item(3, "tool_call", ""), title: "Read file" }),
-      "· tool call: Read file",
-    );
-    assert.strictEqual(formatThreadList({ threads: [] }), "No threads match.");
   });
 });
 

@@ -51,7 +51,10 @@ const BOOK: SheetDocument = {
         E4: "=IFNA(1,0)",
         F4: "=B4>5",
       },
-      formats: { "B2:B4": { kind: "currency", currency: "USD", decimals: 2 }, D4: { kind: "number", decimals: 2 } },
+      formats: {
+        "B2:B4": { kind: "currency", currency: "USD", decimals: 2 },
+        D4: { kind: "number", decimals: 2 },
+      },
       styles: {
         "A1:B1": { bold: true, fill: true },
         A4: { italic: true, underline: true, borderTop: true, borderBottom: true, align: "right" },
@@ -97,10 +100,20 @@ describe("xlsx export", () => {
       F4: "=B4>5",
     });
     expect(summary?.cells.B1).toBe("=Data!B4*2");
-    expect(Object.values(data?.formats ?? {})).toContainEqual({ kind: "currency", currency: "USD", decimals: 2 });
+    expect(Object.values(data?.formats ?? {})).toContainEqual({
+      kind: "currency",
+      currency: "USD",
+      decimals: 2,
+    });
     const styles = Object.values(data?.styles ?? {});
     expect(styles).toContainEqual({ bold: true, fill: true });
-    expect(styles).toContainEqual({ italic: true, underline: true, borderTop: true, borderBottom: true, align: "right" });
+    expect(styles).toContainEqual({
+      italic: true,
+      underline: true,
+      borderTop: true,
+      borderBottom: true,
+      align: "right",
+    });
     expect(styles).toContainEqual({ fillTone: "positive", tone: "negative" });
     expect(data?.widths?.A).toBeGreaterThan(170);
     const evaluation = evaluateSheet(parsed.document);
@@ -115,11 +128,17 @@ describe("xlsx export", () => {
         // Wrong cached values prove LibreOffice computed the formulas itself.
         const parts = buildXlsxParts(BOOK);
         for (const name of Object.keys(parts)) {
-          parts[name] = parts[name]!.replace("<v>10.5</v>", "<v>999</v>").replace("<v>21</v>", "<v>777</v>");
+          parts[name] = parts[name]!.replace("<v>10.5</v>", "<v>999</v>").replace(
+            "<v>21</v>",
+            "<v>777</v>",
+          );
         }
         const encoder = new TextEncoder();
         const file = NodePath.join(scratch, "wrong.xlsx");
-        NodeFS.writeFileSync(file, zipFiles(xlsxPartOrder(parts).map((n) => [n, encoder.encode(parts[n]!)] as const)));
+        NodeFS.writeFileSync(
+          file,
+          zipFiles(xlsxPartOrder(parts).map((n) => [n, encoder.encode(parts[n]!)] as const)),
+        );
         // A private profile that always recalculates Excel files on load.
         NodeFS.mkdirSync(NodePath.join(scratch, "profile", "user"), { recursive: true });
         NodeFS.writeFileSync(
@@ -132,15 +151,20 @@ describe("xlsx export", () => {
             `-env:UserInstallation=${new URL(`file://${NodePath.join(scratch, "profile").replaceAll("\\", "/")}`).href}`,
             "--headless",
             "--convert-to",
-            'csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true,false,false,false,-1',
+            "csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true,false,false,false,-1",
             "--outdir",
             scratch,
             file,
           ],
           { stdio: "ignore", timeout: 120_000 },
         );
-        const data = NodeFS.readFileSync(NodePath.join(scratch, "wrong-Data.csv"), "utf8").trim().split(/\r?\n/);
-        const summary = NodeFS.readFileSync(NodePath.join(scratch, "wrong-Summary.csv"), "utf8").trim();
+        const data = NodeFS.readFileSync(NodePath.join(scratch, "wrong-Data.csv"), "utf8")
+          .trim()
+          .split(/\r?\n/);
+        const summary = NodeFS.readFileSync(
+          NodePath.join(scratch, "wrong-Summary.csv"),
+          "utf8",
+        ).trim();
         const total = data[3]!.split(",");
         const ours = evaluateSheet(BOOK);
         expect(Number(total[1])).toBe(ours.valueAt(0, { col: 1, row: 3 }));
@@ -177,7 +201,11 @@ describe("workbook save and import", () => {
         ),
       };
       const sheetJson = serializeSheetDocument(edited);
-      const saved = yield* saveWorkbook({ path: file, sheetJson, expectedRevision: opened.revision! });
+      const saved = yield* saveWorkbook({
+        path: file,
+        sheetJson,
+        expectedRevision: opened.revision!,
+      });
       expect(saved.revision).toBe(workbookRevision(yield* fs.readFile(file)));
 
       const again = yield* previewWorkbook({ path: file });
@@ -185,7 +213,11 @@ describe("workbook save and import", () => {
       expect(reread.ok && reread.document.tabs[0]?.cells.B2).toBe(40);
 
       // The old revision no longer matches the file.
-      const stale = yield* saveWorkbook({ path: file, sheetJson, expectedRevision: opened.revision! }).pipe(Effect.flip);
+      const stale = yield* saveWorkbook({
+        path: file,
+        sheetJson,
+        expectedRevision: opened.revision!,
+      }).pipe(Effect.flip);
       expect(stale.code).toBe("conflict");
 
       const missing = yield* saveWorkbook({
@@ -195,14 +227,18 @@ describe("workbook save and import", () => {
       }).pipe(Effect.flip);
       expect(missing.code).toBe("not_found");
 
-      const wrongType = yield* saveWorkbook({ path: path.join(root, "a.csv"), sheetJson, expectedRevision: "x" }).pipe(
-        Effect.flip,
-      );
+      const wrongType = yield* saveWorkbook({
+        path: path.join(root, "a.csv"),
+        sheetJson,
+        expectedRevision: "x",
+      }).pipe(Effect.flip);
       expect(wrongType.code).toBe("invalid");
 
-      const badJson = yield* saveWorkbook({ path: file, sheetJson: "{}", expectedRevision: saved.revision }).pipe(
-        Effect.flip,
-      );
+      const badJson = yield* saveWorkbook({
+        path: file,
+        sheetJson: "{}",
+        expectedRevision: saved.revision,
+      }).pipe(Effect.flip);
       expect(badJson.code).toBe("invalid");
     }).pipe(Effect.provide(layerTest)),
   );
@@ -227,14 +263,22 @@ describe("workbook save and import", () => {
       const edit = (cell: string) =>
         serializeSheetDocument({
           ...BOOK,
-          tabs: BOOK.tabs.map((tab, index) => (index === 0 ? { ...tab, cells: { ...tab.cells, [cell]: 1 } } : tab)),
+          tabs: BOOK.tabs.map((tab, index) =>
+            index === 0 ? { ...tab, cells: { ...tab.cells, [cell]: 1 } } : tab,
+          ),
         });
       const results = yield* Effect.all(
         [
-          Effect.result(saveWorkbook({ path: file, sheetJson: edit("G1"), expectedRevision: revision })),
+          Effect.result(
+            saveWorkbook({ path: file, sheetJson: edit("G1"), expectedRevision: revision }),
+          ),
           // The same file through a linked folder still waits for the first save.
           Effect.result(
-            saveWorkbook({ path: path.join(root, "linked", "budget.xlsx"), sheetJson: edit("H1"), expectedRevision: revision }),
+            saveWorkbook({
+              path: path.join(root, "linked", "budget.xlsx"),
+              sheetJson: edit("H1"),
+              expectedRevision: revision,
+            }),
           ),
         ],
         { concurrency: "unbounded" },
@@ -252,20 +296,34 @@ describe("workbook save and import", () => {
       '</sheetData><autoFilter ref="A1:B4"/><dataValidations count="1"><dataValidation sqref="A2"/></dataValidations>',
     );
     const encoder = new TextEncoder();
-    const bytes = zipFiles(xlsxPartOrder(parts).map((n) => [n, encoder.encode(parts[n]!)] as const));
+    const bytes = zipFiles(
+      xlsxPartOrder(parts).map((n) => [n, encoder.encode(parts[n]!)] as const),
+    );
     const result = await readXlsxWorkbook(bytes, "Filtered");
-    expect(result.unsupportedFeatures).toEqual(expect.arrayContaining(["Filters", "Data validation (dropdowns)"]));
+    expect(result.unsupportedFeatures).toEqual(
+      expect.arrayContaining(["Filters", "Data validation (dropdowns)"]),
+    );
   });
 
   it("keeps quoted text that mentions a function prefix", async () => {
-    const book: SheetDocument = { ...BOOK, tabs: [{ name: "T", cells: { A1: '="literal _xlfn.example"' } }] };
-    const parsed = parseSheetDocument((await readXlsxWorkbook(writeXlsxWorkbook(book), "T")).sheetJson);
+    const book: SheetDocument = {
+      ...BOOK,
+      tabs: [{ name: "T", cells: { A1: '="literal _xlfn.example"' } }],
+    };
+    const parsed = parseSheetDocument(
+      (await readXlsxWorkbook(writeXlsxWorkbook(book), "T")).sheetJson,
+    );
     expect(parsed.ok && parsed.document.tabs[0]?.cells.A1).toBe('="literal _xlfn.example"');
   });
 
   it("reads column widths back at the width it wrote, and at Excel's rounding of them", async () => {
-    const book: SheetDocument = { ...BOOK, tabs: [{ name: "T", cells: { A1: 1 }, widths: { A: 160, B: 120, C: 180 } }] };
-    const parsed = parseSheetDocument((await readXlsxWorkbook(writeXlsxWorkbook(book), "T")).sheetJson);
+    const book: SheetDocument = {
+      ...BOOK,
+      tabs: [{ name: "T", cells: { A1: 1 }, widths: { A: 160, B: 120, C: 180 } }],
+    };
+    const parsed = parseSheetDocument(
+      (await readXlsxWorkbook(writeXlsxWorkbook(book), "T")).sheetJson,
+    );
     expect(parsed.ok && parsed.document.tabs[0]?.widths).toEqual({ A: 160, B: 120, C: 180 });
     // Excel saved our 160 px and 120 px columns as these widths.
     const parts = buildXlsxParts(book);
@@ -274,23 +332,35 @@ describe("workbook save and import", () => {
       '<cols><col min="1" max="1" width="22.1640625" customWidth="1"/><col min="2" max="2" width="16.5" customWidth="1"/></cols>',
     );
     const encoder = new TextEncoder();
-    const bytes = zipFiles(xlsxPartOrder(parts).map((n) => [n, encoder.encode(parts[n]!)] as const));
+    const bytes = zipFiles(
+      xlsxPartOrder(parts).map((n) => [n, encoder.encode(parts[n]!)] as const),
+    );
     const excel = parseSheetDocument((await readXlsxWorkbook(bytes, "T")).sheetJson);
     expect(excel.ok && excel.document.tabs[0]?.widths).toEqual({ A: 160, B: 121 });
   });
 
   it("keeps text that starts with an apostrophe and an equals sign as that text", async () => {
-    const book: SheetDocument = { ...BOOK, tabs: [{ name: "T", cells: { A1: "'=1+2", A2: "''=x", A3: "=1+2" } }] };
-    const parsed = parseSheetDocument((await readXlsxWorkbook(writeXlsxWorkbook(book), "T")).sheetJson);
+    const book: SheetDocument = {
+      ...BOOK,
+      tabs: [{ name: "T", cells: { A1: "'=1+2", A2: "''=x", A3: "=1+2" } }],
+    };
+    const parsed = parseSheetDocument(
+      (await readXlsxWorkbook(writeXlsxWorkbook(book), "T")).sheetJson,
+    );
     const cells = parsed.ok ? parsed.document.tabs[0]!.cells : {};
     expect(cells).toMatchObject({ A1: "'=1+2", A2: "''=x", A3: "=1+2" });
   });
 
   it("names text it had to shorten, so a save cannot write the cut text back unasked", async () => {
     const parts = buildXlsxParts({ ...BOOK, tabs: [{ name: "T", cells: { A1: "PLACEHOLDER" } }] });
-    parts["xl/sharedStrings.xml"] = parts["xl/sharedStrings.xml"]!.replace("PLACEHOLDER", `'=${"x".repeat(4998)}`);
+    parts["xl/sharedStrings.xml"] = parts["xl/sharedStrings.xml"]!.replace(
+      "PLACEHOLDER",
+      `'=${"x".repeat(4998)}`,
+    );
     const encoder = new TextEncoder();
-    const bytes = zipFiles(xlsxPartOrder(parts).map((n) => [n, encoder.encode(parts[n]!)] as const));
+    const bytes = zipFiles(
+      xlsxPartOrder(parts).map((n) => [n, encoder.encode(parts[n]!)] as const),
+    );
     const result = await readXlsxWorkbook(bytes, "Long");
     expect(result.unsupportedFeatures).toContain("Text over 5,000 characters (shortened)");
   });
@@ -302,9 +372,13 @@ describe("workbook save and import", () => {
       '</sheets><definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">Data!$A$1:$B$4</definedName><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">Data!$A$1:$B$4</definedName><definedName name="Costs">Data!$B$2:$B$3</definedName></definedNames>',
     );
     const encoder = new TextEncoder();
-    const bytes = zipFiles(xlsxPartOrder(parts).map((n) => [n, encoder.encode(parts[n]!)] as const));
+    const bytes = zipFiles(
+      xlsxPartOrder(parts).map((n) => [n, encoder.encode(parts[n]!)] as const),
+    );
     const result = await readXlsxWorkbook(bytes, "Printed");
-    expect(result.unsupportedFeatures).toEqual(expect.arrayContaining(["Print settings", "Named ranges"]));
+    expect(result.unsupportedFeatures).toEqual(
+      expect.arrayContaining(["Print settings", "Named ranges"]),
+    );
   });
 
   it.effect("imports uploaded bytes as a sheet without writing anything", () =>
@@ -314,9 +388,10 @@ describe("workbook save and import", () => {
       const parsed = parseSheetDocument(result.sheetJson);
       expect(parsed.ok && parsed.document.title).toBe("budget");
       expect(result.sheetCount).toBe(2);
-      const bad = yield* importWorkbook({ title: "x", data: Buffer.from("not a zip").toString("base64") }).pipe(
-        Effect.flip,
-      );
+      const bad = yield* importWorkbook({
+        title: "x",
+        data: Buffer.from("not a zip").toString("base64"),
+      }).pipe(Effect.flip);
       expect(bad.code).toBe("invalid");
     }).pipe(Effect.provide(layerTest)),
   );

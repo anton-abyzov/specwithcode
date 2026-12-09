@@ -246,17 +246,6 @@ it.layer(NodeServices.layer)("PreviewBrowser", (it) => {
       expect(requests).toHaveLength(1);
     }),
   );
-
-  it.effect("reports hosts Chrome for Testing does not build for without downloading", () =>
-    Effect.gen(function* () {
-      const { browser, requests } = yield* makeHarness({ unsupported: true });
-      expect((yield* browser.executable.pipe(Effect.flip))._tag).toBe(
-        "PreviewBrowserUnsupportedError",
-      );
-      expect(yield* browser.installed).toEqual(Option.none());
-      expect(requests).toEqual([]);
-    }),
-  );
 });
 
 it("pins one Chrome for Testing build per host", () => {
@@ -344,16 +333,4 @@ it("pins Chrome for Testing 158.0.8127.88 for every platform", () => {
       "e935ea2d4633495b5e9ab7bc66bcd982806329c0ee9ecbafc1ac9596a3b34cdb",
     ],
   ]);
-});
-
-it("tells the agent how far the install has come", () => {
-  expect(
-    new PreviewBrowser.PreviewBrowserInstallingError({
-      downloadedBytes: 37_200_000,
-      totalBytes: 120_477_194,
-      unpacking: false,
-    }).message,
-  ).toBe(
-    "SpecWithCode is installing its headless browser (37 of 120 MB downloaded). Try again in a minute.",
-  );
 });

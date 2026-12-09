@@ -4,14 +4,27 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
-import type { StudioCapacityPolicyInput, StudioCapacitySelectInput } from "@specweave-studio/contracts/studio";
+import type {
+  StudioCapacityPolicyInput,
+  StudioCapacitySelectInput,
+} from "@specweave-studio/contracts/studio";
 
 const SWITCH_ORIGIN = "http://127.0.0.1:8318";
 const MAX_RESPONSE_BYTES = 128 * 1024;
-export class SwitchRequestError extends Schema.TaggedError<SwitchRequestError>()("SwitchRequestError", {
-  category: Schema.Literals(["switch-unavailable", "switch-timeout", "switch-invalid-response", "switch-busy"]),
-}) {
-  override get message() { return "The local subscription capacity service could not answer."; }
+export class SwitchRequestError extends Schema.TaggedError<SwitchRequestError>()(
+  "SwitchRequestError",
+  {
+    category: Schema.Literals([
+      "switch-unavailable",
+      "switch-timeout",
+      "switch-invalid-response",
+      "switch-busy",
+    ]),
+  },
+) {
+  override get message() {
+    return "The local subscription capacity service could not answer.";
+  }
 }
 
 /** External transport dependency only; tests never contact a native provider. */
@@ -19,19 +32,31 @@ export const SwitchFetch = Context.Reference<typeof fetch>("studio/capacity/Swit
   defaultValue: () => fetch,
 });
 
-export class SwitchClient extends Context.Service<SwitchClient, {
-  readonly read: Effect.Effect<unknown, SwitchRequestError>;
-  readonly refresh: Effect.Effect<unknown, SwitchRequestError>;
-  readonly policy: (input: StudioCapacityPolicyInput) => Effect.Effect<unknown, SwitchRequestError>;
-  readonly select: (input: StudioCapacitySelectInput) => Effect.Effect<unknown, SwitchRequestError>;
-}>()("specweave-studio/studio/SwitchClient") {}
+export class SwitchClient extends Context.Service<
+  SwitchClient,
+  {
+    readonly read: Effect.Effect<unknown, SwitchRequestError>;
+    readonly refresh: Effect.Effect<unknown, SwitchRequestError>;
+    readonly policy: (
+      input: StudioCapacityPolicyInput,
+    ) => Effect.Effect<unknown, SwitchRequestError>;
+    readonly select: (
+      input: StudioCapacitySelectInput,
+    ) => Effect.Effect<unknown, SwitchRequestError>;
+  }
+>()("specweave-studio/studio/SwitchClient") {}
 
 const make = Effect.gen(function* () {
   const requestFetch = yield* SwitchFetch;
-  const request = (path: "/api/state" | "/api/refresh" | "/api/policy" | "/api/select", body?: object) =>
+  const request = (
+    path: "/api/state" | "/api/refresh" | "/api/policy" | "/api/select",
+    body?: object,
+  ) =>
     Effect.tryPromise({
       try: async (signal) => {
-        const timeout = AbortSignal.timeout(path === "/api/refresh" ? 40000 : body === undefined ? 3000 : 5000);
+        const timeout = AbortSignal.timeout(
+          path === "/api/refresh" ? 40000 : body === undefined ? 3000 : 5000,
+        );
         const response = await requestFetch(`${SWITCH_ORIGIN}${path}`, {
           method: body === undefined ? "GET" : "POST",
           headers: {

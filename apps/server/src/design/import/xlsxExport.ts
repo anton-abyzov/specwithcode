@@ -75,5 +75,7 @@ export function writeXlsxWorkbook(
 ): Uint8Array {
   const parts = buildXlsxParts(document, evaluation);
   const encoder = new TextEncoder();
-  return zipFiles(xlsxPartOrder(parts).map((name) => [name, encoder.encode(parts[name]!)] as const));
+  return zipFiles(
+    xlsxPartOrder(parts).map((name) => [name, encoder.encode(parts[name]!)] as const),
+  );
 }

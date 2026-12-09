@@ -248,7 +248,12 @@ function layers(state: World) {
       getProviders: Effect.map(DateTime.now, (now) => {
         const ms = DateTime.toEpochMillis(now);
         return [
-          withWindow(provider(claudeId, "claudeAgent", ms), opus, state.claudeUsed, state.claudeResetAt),
+          withWindow(
+            provider(claudeId, "claudeAgent", ms),
+            opus,
+            state.claudeUsed,
+            state.claudeResetAt,
+          ),
           withWindow(provider(codexId, "codex", state.codexReadAt ?? ms), "gpt-6", 30),
         ];
       }),
@@ -263,8 +268,7 @@ function layers(state: World) {
       getInstance: () => Effect.succeed(undefined),
     }),
     Layer.mock(ProjectionStore.ProjectionStoreV2)({
-      getShellSnapshot: () =>
-        Effect.sync(() => ({ threads: state.threads.map(shellOf) }) as never),
+      getShellSnapshot: () => Effect.sync(() => ({ threads: state.threads.map(shellOf) }) as never),
       getThreadShell: (threadId) =>
         Effect.sync(() => {
           const thread = find(threadId);
@@ -275,7 +279,11 @@ function layers(state: World) {
         Effect.sync(() => {
           const thread = find(threadId);
           return {
-            thread: { ...shellOf(thread), limitPreswitchFrom: thread.preswitch, limitRecovery: null },
+            thread: {
+              ...shellOf(thread),
+              limitPreswitchFrom: thread.preswitch,
+              limitRecovery: null,
+            },
             runs: thread.runs,
             turnItems:
               thread.stopped && filter?.turnItemTypes?.includes("run_interrupt_request")
@@ -496,7 +504,9 @@ describe("the idle move before the limit, from the sweep (1089)", () => {
         considered: [],
         settings: {
           ...settings,
-          providerLimitMachineTargets: [{ environmentId: "other", modelSelection: onCodex }] as never,
+          providerLimitMachineTargets: [
+            { environmentId: "other", modelSelection: onCodex },
+          ] as never,
           providerLimitTargetOrder: "other-machine-first",
         },
       });

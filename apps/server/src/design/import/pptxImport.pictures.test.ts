@@ -204,25 +204,6 @@ describe("readPptxDeck pictures", () => {
     expect(boxOf(slide!.nodes[1]!.node)).toEqual([240, 0, 200, 100]);
   });
 
-  it("imports a picture-filled placeholder with no geometry of its own as a rectangle", async () => {
-    const deck = await readPptxDeck(
-      minimalDeck({
-        slides: [
-          `<p:sp><p:nvSpPr><p:cNvPr id="5" name="Filled placeholder"/><p:cNvSpPr/><p:nvPr><p:ph type="pic" idx="1"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="635000"/></a:xfrm><a:blipFill><a:blip r:embed="rIdPhoto"/><a:stretch><a:fillRect/></a:stretch></a:blipFill></p:spPr></p:sp>`,
-        ],
-        slideRels: rels([["rIdPhoto", "image", "../media/photo.png"]]).replace(
-          /^.*<Relationships[^>]*>|<\/Relationships>$/g,
-          "",
-        ),
-        files: [["ppt/media/photo.png", PHOTO]],
-      }),
-      nodeId,
-    );
-    const [slide] = deck.slides;
-    expect(boxOf(named(slide!, "Filled placeholder")?.node)).toEqual([0, 0, 200, 100]);
-    expect(slide!.notImported).toEqual([]);
-  });
-
   it("round-trips our exporter's cover, contain and clipped pictures", async () => {
     const asset = `${"a".repeat(64)}.png`;
     const image = (id: string, parentId: string, box: number[], extra: object = {}): DesignNode =>

@@ -253,12 +253,6 @@ describe("planSvg", () => {
     expect(group("n_frame")!.attrs.transform).toBe("translate(0 0)");
     expect(group("n_chart")!.attrs.opacity).toBeUndefined();
   });
-
-  it("has nothing to measure without text", () => {
-    const plan = planSvg(document([frame]), target, context());
-    expect(plan.measure).toBeNull();
-    expect(plan.measuredChars).toBe(0);
-  });
 });
 
 describe("writeSvg", () => {

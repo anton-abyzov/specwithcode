@@ -131,7 +131,8 @@ const WhiteboardWriteTool = Tool.make(WHITEBOARD_WRITE_TOOL_NAME, {
     elements: Schema.Array(SkeletonElement).check(Schema.isMaxLength(2_000)),
     append: Schema.optional(
       Schema.Boolean.annotate({
-        description: "Add these elements to the saved whiteboard of this name instead of replacing it.",
+        description:
+          "Add these elements to the saved whiteboard of this name instead of replacing it.",
       }),
     ),
     dark: Schema.optional(

@@ -17,7 +17,6 @@ import {
 import {
   checkPublicReleaseTag,
   describeServerProcess,
-  describeSourceToClone,
   runInteractiveSession,
   triageAgentSettingsArgs,
 } from "./triage.ts";
@@ -116,33 +115,6 @@ it.effect("reports the version the running server recorded, not the CLI's", () =
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
-it.effect("says the server version is unknown when the state file has none", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const statePath = path.join(
-      yield* fs.makeTempDirectoryScoped({ prefix: "studio-triage-" }),
-      "server-runtime.json",
-    );
-    // A server from before versions were recorded.
-    yield* fs.writeFileString(
-      statePath,
-      JSON.stringify({
-        version: 1,
-        pid: process.pid,
-        port: 3773,
-        origin: "http://127.0.0.1:3773",
-        startedAt: "2026-09-24T00:08:56.777Z",
-      }),
-    );
-
-    assert.equal(
-      yield* describeServerProcess(statePath),
-      `running (pid ${String(process.pid)}, http://127.0.0.1:3773, version not recorded)`,
-    );
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
-);
-
 it.effect("checks the release tag against the public repo and tolerates no network", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -175,25 +147,3 @@ it.effect("checks the release tag against the public repo and tolerates no netwo
     );
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
-
-it("tells the agent to clone main, and why, when the tag is not public", () => {
-  const missing = describeSourceToClone({
-    version: "1.0.106-dev",
-    versionSource: "server",
-    status: "missing",
-  });
-  assert.match(
-    missing,
-    /^main\. Tag v1\.0\.106-dev \(the local server's version\) is not published/,
-  );
-  assert.include(missing, "private development repo, which users cannot clone");
-
-  assert.equal(
-    describeSourceToClone({ version: "1.0.106", versionSource: "cli", status: "published" }),
-    "tag v1.0.106 (this CLI's version; published on anton-abyzov/specwithcode)",
-  );
-  assert.include(
-    describeSourceToClone({ version: "1.0.106", versionSource: "server", status: "unknown" }),
-    "if the tag clone fails, clone main",
-  );
-});

@@ -341,10 +341,7 @@ it("backs off only a one-time slot that is already due after a stuck run", () =>
   const now = DateTime.makeUnsafe(Date.parse(AT) + HOUR);
   const backoff = 15 * 60_000;
   const due = { enabled: true, schedule: { type: "once", at: AT }, nextRunAt: AT } as const;
-  assert.equal(
-    nextRunAfterStuck(due, now, backoff),
-    iso(Date.parse(AT) + HOUR + backoff),
-  );
+  assert.equal(nextRunAfterStuck(due, now, backoff), iso(Date.parse(AT) + HOUR + backoff));
   const ahead = "2026-10-22T07:00:00.000Z";
   assert.equal(nextRunAfterStuck({ ...due, nextRunAt: ahead }, now, backoff), ahead);
   assert.isNull(nextRunAfterStuck({ ...due, enabled: false }, now, backoff));

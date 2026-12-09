@@ -546,14 +546,14 @@ describe("status catalog", () => {
       (entry) => entry.id === "connect",
     )!;
     expect(down.level).toBe("degraded");
-    expect(down.detail).toBe("Tunnel: Connector is not running; the relay cannot reach this machine.");
+    expect(down.detail).toBe(
+      "Tunnel: Connector is not running; the relay cannot reach this machine.",
+    );
     expect(down.tracksIncidents).toBe(true);
   });
 
   it("names the host as this machine, not a Mac, for Linux and Windows hosts", () => {
-    const services = buildStatusServices(
-      inputs({ connect: { mode: "managed", tunnel: "down" } }),
-    );
+    const services = buildStatusServices(inputs({ connect: { mode: "managed", tunnel: "down" } }));
     const text = services
       .flatMap((entry) => [entry.source, entry.detail, ...entry.components.map((c) => c.detail)])
       .join("\n");

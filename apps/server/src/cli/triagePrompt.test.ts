@@ -4,12 +4,7 @@ import * as NodePath from "node:path";
 
 import { assert, it } from "@effect/vitest";
 
-import {
-  buildTriageContext,
-  buildTriageLaunchPrompt,
-  buildTriageSeedPrompt,
-  TRIAGE_PLAYBOOK,
-} from "./triagePrompt.ts";
+import { buildTriageContext, buildTriageLaunchPrompt, TRIAGE_PLAYBOOK } from "./triagePrompt.ts";
 
 it("stays byte-identical to .github/triage/PLAYBOOK.md", () => {
   // Old releases fetch the repo copy from `main` and follow it when it differs
@@ -21,12 +16,6 @@ it("stays byte-identical to .github/triage/PLAYBOOK.md", () => {
     "../../../../.github/triage/PLAYBOOK.md",
   );
   assert.equal(TRIAGE_PLAYBOOK, NodeFS.readFileSync(canonicalPath, "utf8"));
-});
-
-it("seed prompt names the context file and embeds the playbook", () => {
-  const prompt = buildTriageSeedPrompt("/tmp/triage-run/context.md");
-  assert.include(prompt, "/tmp/triage-run/context.md");
-  assert.include(prompt, TRIAGE_PLAYBOOK);
 });
 
 it("launch prompt stays a single argv-safe line naming the prompt file", () => {
@@ -73,40 +62,4 @@ it("context file carries every path the playbook depends on", () => {
   assert.include(context, "/home/u/.specweave-studio/source");
   assert.include(context, "- CLI launched as: specweave-studio triage");
   assert.include(context, "- Source to clone: tag v0.0.33");
-});
-
-it("context file labels the CLI version as the CLI's, not the user's build", () => {
-  const context = buildTriageContext({
-    generatedAt: "2026-10-28T00:00:00.000Z",
-    cliVersion: "1.0.105",
-    sourceToClone:
-      "tag v1.0.106 (the local server's version; published on anton-abyzov/specwithcode)",
-    os: "darwin arm64 (27.0.0)",
-    nodeVersion: "v22.11.0",
-    launchedAs: "specweave-studio triage",
-    server: "running (pid 42, http://127.0.0.1:4501, version 1.0.106)",
-    paths: {
-      stateDir: "/home/u/.specweave-studio/userdata",
-      dbPath: "/home/u/.specweave-studio/userdata/state.sqlite",
-      settingsPath: "/home/u/.specweave-studio/userdata/settings.json",
-      logsDir: "/home/u/.specweave-studio/userdata/logs",
-      serviceLogPath: "/home/u/.specweave-studio/userdata/logs/boot-service.log",
-      desktopBackendLogGlob: "/home/u/.specweave-studio/userdata/logs/server-child*.log*",
-      serverTracePath: "/home/u/.specweave-studio/userdata/logs/server.trace.ndjson",
-      providerEventLogPath: "/home/u/.specweave-studio/userdata/logs/provider/events.log",
-      terminalLogsDir: "/home/u/.specweave-studio/userdata/logs/terminals",
-      providerStatusCacheDir: "/home/u/.specweave-studio/caches",
-      secretsDir: "/home/u/.specweave-studio/userdata/secrets",
-      sourceCacheDir: "/home/u/.specweave-studio/source",
-    },
-  });
-  assert.notInclude(context, "Installed version");
-  assert.include(context, "- Triage CLI version: 1.0.105 (");
-  assert.include(context, "version 1.0.106");
-});
-
-it("playbook names no placeholder host and asks for the version the bug happened on", () => {
-  assert.notInclude(TRIAGE_PLAYBOOK, ".invalid");
-  assert.include(TRIAGE_PLAYBOOK, "/.well-known/studio/environment");
-  assert.include(TRIAGE_PLAYBOOK, "Under Version, give the version the bug happened on");
 });

@@ -1071,8 +1071,7 @@ describe("create_threads in a narrow personal project", () => {
         assert.equal(error.code, "invalid_request");
         assert.include(error.message, "providers that enforce it");
         assert.equal(
-          (yield* Ref.get(dispatched)).filter((command) => command.type === "thread.create")
-            .length,
+          (yield* Ref.get(dispatched)).filter((command) => command.type === "thread.create").length,
           0,
         );
       }),

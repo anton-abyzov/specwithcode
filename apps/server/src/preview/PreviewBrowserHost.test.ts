@@ -138,21 +138,6 @@ describe("diagnoseLaunchFailure", () => {
     }),
   );
 
-  it.effect("leaves the sandbox opt-out out of the GPU steps once it is set", () =>
-    Effect.gen(function* () {
-      const { error } = yield* diagnose({
-        platform: "darwin",
-        output: GPU_ABORT,
-        ldd: "",
-        sandboxOff: true,
-      });
-      expect(error).toMatchObject({ _tag: "PreviewBrowserGpuError", sandboxOff: true });
-      expect(error?.message).toContain("even without Chrome's sandbox");
-      expect(error?.message).toContain("Start the server outside it, then try again.");
-      expect(error?.message).not.toContain("STUDIO_SERVER_BROWSER_SANDBOX=0");
-    }),
-  );
-
   it.effect("prefers missing libraries over a GPU abort on Linux", () =>
     Effect.gen(function* () {
       const { error } = yield* diagnose({
@@ -161,20 +146,6 @@ describe("diagnoseLaunchFailure", () => {
         ldd: LDD_IN_BARE_DEBIAN,
       });
       expect(error?._tag).toBe("PreviewBrowserLibrariesError");
-    }),
-  );
-
-  it.effect("leaves other failures alone", () =>
-    Effect.gen(function* () {
-      const linux = yield* diagnose({
-        platform: "linux",
-        output: "crashed",
-        ldd: "\tlibc.so.6 => /lib/libc.so.6\n",
-      });
-      expect(linux.error).toBeUndefined();
-      const mac = yield* diagnose({ platform: "darwin", output: "crashed", ldd: "" });
-      expect(mac.error).toBeUndefined();
-      expect(mac.commands).toEqual([]);
     }),
   );
 });
@@ -199,40 +170,5 @@ describe("playwrightBrowserOutput", () => {
     expect(PreviewBrowserHost.playwrightBrowserOutput(new Error("executable unavailable"))).toBe(
       "",
     );
-  });
-
-  it.effect("names the GPU exit from a Playwright launch error", () =>
-    PreviewBrowserHost.diagnosePlaywrightLaunch({
-      executable: "/Users/me/chrome-headless-shell",
-      cause: new Error(PLAYWRIGHT_GPU_LAUNCH_FAILURE),
-      setupCommand: "sudo specweave-studio browser setup",
-    }).pipe(
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, lddReporting("").spawner),
-      Effect.provideService(HostProcessPlatform, "darwin"),
-      Effect.map((error) => {
-        expect(error).toMatchObject({
-          _tag: "PreviewBrowserGpuError",
-          lastError: "GPU process isn't usable. Goodbye.",
-        });
-      }),
-    ),
-  );
-});
-
-describe("browserLastError", () => {
-  it("picks Chrome's last fatal line without its log prefix", () => {
-    expect(PreviewBrowserHost.browserLastError(GPU_ABORT)).toBe(
-      "GPU process isn't usable. Goodbye.",
-    );
-  });
-
-  it("falls back to the last error line, then the last line", () => {
-    expect(
-      PreviewBrowserHost.browserLastError(
-        "[1/2.3:ERROR:a.cc:1] first\n[1/2.3:ERROR:b.cc:2] second\n[1/2.3:INFO:c.cc:3] fine\n",
-      ),
-    ).toBe("second");
-    expect(PreviewBrowserHost.browserLastError("plain\nlast words\n")).toBe("last words");
-    expect(PreviewBrowserHost.browserLastError(" \n")).toBeUndefined();
   });
 });

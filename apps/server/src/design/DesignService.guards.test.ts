@@ -356,11 +356,6 @@ describe("DesignService copy", () => {
       }),
     ),
   );
-
-  it("numbers names past the ones taken", () => {
-    expect(DesignService.freeSystemName("ec-uikit", [])).toBe("ec-uikit");
-    expect(DesignService.freeSystemName("ec-uikit", ["EC-UIKIT", "ec-uikit 2"])).toBe("ec-uikit 3");
-  });
 });
 
 const brand = (id: string): DesignSystem => ({

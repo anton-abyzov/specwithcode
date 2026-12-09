@@ -88,7 +88,9 @@ describe("carriedOriginOf", () => {
       expect(await carriedOriginOf(root)).toBe("https://example.invalid/global.git");
       expect(await carriedOriginOf(root, { localOnly: true })).toBeNull();
       git(root, "remote", "add", "origin", "https://private:token@example.invalid/r.git?ref=x");
-      expect(await carriedOriginOf(root, { localOnly: true })).toBe("https://example.invalid/r.git");
+      expect(await carriedOriginOf(root, { localOnly: true })).toBe(
+        "https://example.invalid/r.git",
+      );
       git(root, "remote", "set-url", "origin", NodePath.join(root, "elsewhere.git"));
       expect(await carriedOriginOf(root, { localOnly: true })).toBeNull();
     } finally {

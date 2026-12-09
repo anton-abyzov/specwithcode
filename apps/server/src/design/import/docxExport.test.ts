@@ -159,7 +159,10 @@ describe("docx writer", () => {
     );
     zip.file("word/_rels/document.xml.rels", rels);
     const documentXml = (await zip.file("word/document.xml")!.async("string"))
-      .replace("<w:document ", '<w:document xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" ')
+      .replace(
+        "<w:document ",
+        '<w:document xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" ',
+      )
       .replace(
         /<w:sectPr>[\s\S]*<\/w:sectPr>/,
         '<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>',
@@ -197,14 +200,23 @@ describe("docx writer", () => {
     const edited: OfficeDocument = {
       blocks: [
         { type: "paragraph", runs: [] },
-        { type: "list", ordered: false, items: [{ level: 0, runs: [] }, { level: 0, runs: [{ text: "x" }] }] },
+        {
+          type: "list",
+          ordered: false,
+          items: [
+            { level: 0, runs: [] },
+            { level: 0, runs: [{ text: "x" }] },
+          ],
+        },
         { type: "image", src: `asset:${image?.type === "image" ? image.asset : ""}`, alt: "Kept" },
         { type: "paragraph", runs: [{ text: "end" }] },
       ],
     };
     const reopened = await openDocxForEditing(await buildDocx(edited, { base }));
     expect(reopened.document.blocks[0]).toEqual({ type: "paragraph", runs: [] });
-    expect(reopened.document.blocks[1]).toMatchObject({ items: [{ runs: [] }, { runs: [{ text: "x" }] }] });
+    expect(reopened.document.blocks[1]).toMatchObject({
+      items: [{ runs: [] }, { runs: [{ text: "x" }] }],
+    });
     expect(reopened.document.blocks[2]).toMatchObject({ type: "image", src: PNG, alt: "Kept" });
     await expect(buildDocx(edited)).rejects.toBeInstanceOf(DocxWriteError);
   });
@@ -236,7 +248,9 @@ describe("docx writer", () => {
     expect(styles).not.toContain('w:styleId="Heading1"');
     expect(styles).toContain('w:styleId="Heading2"');
     const reopened = await openDocxForEditing(saved);
-    expect(reopened.document.blocks.map((block) => block.type === "heading" && block.level)).toEqual([1, 2]);
+    expect(
+      reopened.document.blocks.map((block) => block.type === "heading" && block.level),
+    ).toEqual([1, 2]);
   });
 
   it("tells what a save would drop", async () => {
@@ -308,7 +322,10 @@ describe("docx writer", () => {
     );
     zip.file("word/_rels/document.xml.rels", rels);
     const base = await zip.generateAsync({ type: "uint8array" });
-    const saved = await buildDocx({ blocks: [{ type: "paragraph", runs: [{ text: "x" }] }] }, { base });
+    const saved = await buildDocx(
+      { blocks: [{ type: "paragraph", runs: [{ text: "x" }] }] },
+      { base },
+    );
     expect(await partText(saved, "word/_rels/document.xml.rels")).toContain("footer1.xml");
     expect(await partText(saved, "word/footer1.xml")).toContain("Footer text");
   });
@@ -361,7 +378,9 @@ describe("docx writer", () => {
     );
     zip.file("word/document.xml", documentXml);
     const opened = await openDocxForEditing(await zip.generateAsync({ type: "uint8array" }));
-    expect(opened.lossOnSave).toContain("Paragraph styles from the file's template (become plain paragraphs)");
+    expect(opened.lossOnSave).toContain(
+      "Paragraph styles from the file's template (become plain paragraphs)",
+    );
   });
 
   it("opens again every paragraph it saved", async () => {
@@ -408,102 +427,108 @@ function findSoffice(): string | null {
 const soffice = findSoffice();
 
 describe.skipIf(soffice === null)("docx writer in LibreOffice", () => {
-  it(
-    "converts our output to PDF and text with the same content",
-    async () => {
-      const scratch = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "swc-docx-lo-"));
-      try {
-        const input = NodePath.join(scratch, "sample.docx");
-        NodeFS.writeFileSync(input, await buildDocx(SAMPLE));
-        // A private profile, so the run never touches a person's LibreOffice settings.
-        const profile = NodeURL.pathToFileURL(NodePath.join(scratch, "profile")).href;
-        for (const format of ["pdf", "txt:Text"]) {
-          NodeChildProcess.execFileSync(
-            soffice!,
-            [
-              `-env:UserInstallation=${profile}`,
-              "--headless",
-              "--convert-to",
-              format,
-              "--outdir",
-              scratch,
-              input,
-            ],
-            { stdio: "ignore", timeout: 120_000 },
-          );
-        }
-        const pdf = NodeFS.readFileSync(NodePath.join(scratch, "sample.pdf"));
-        expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
-        expect(pdf.byteLength).toBeGreaterThan(2_000);
-        const text = NodeFS.readFileSync(NodePath.join(scratch, "sample.txt"), "utf8");
-        for (const expected of [
-          "Quarterly plan",
-          "Plain, bold, italic, underlined, struck and code. See the site or the intro.",
-          "Goals & risks",
-          "Right <aligned>",
-          "First bullet",
-          "Nested bullet",
-          "1. Step one",
-          "2. Step two",
-          "A quoted line",
-          "const x = 1;",
-          "Revenue",
-          "second line",
-        ]) {
-          expect(text).toContain(expected);
-        }
-      } finally {
-        NodeFS.rmSync(scratch, { recursive: true, force: true });
-      }
-    },
-    180_000,
-  );
-
-  it(
-    "opens a file LibreOffice wrote, saves an edit over it, and LibreOffice reads the edit",
-    async () => {
-      const scratch = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "swc-docx-lo-base-"));
-      try {
-        const profile = NodeURL.pathToFileURL(NodePath.join(scratch, "profile")).href;
-        const convert = (input: string, format: string, outdir: string) =>
-          NodeChildProcess.execFileSync(
-            soffice!,
-            [`-env:UserInstallation=${profile}`, "--headless", "--convert-to", format, "--outdir", outdir, input],
-            { stdio: "ignore", timeout: 120_000 },
-          );
-        const source = NodePath.join(scratch, "source.docx");
-        NodeFS.writeFileSync(source, await buildDocx(SAMPLE));
-        const authored = NodePath.join(scratch, "authored");
-        NodeFS.mkdirSync(authored);
-        // LibreOffice writes its own package: its own style ids, settings and parts.
-        convert(source, "docx:MS Word 2007 XML", authored);
-        const base = new Uint8Array(NodeFS.readFileSync(NodePath.join(authored, "source.docx")));
-        const opened = await openDocxForEditing(base);
-        expect(opened.document.blocks.some((block) => block.type === "heading")).toBe(true);
-        const edited: OfficeDocument = {
-          blocks: [
-            ...opened.document.blocks,
-            { type: "heading", level: 2, runs: [{ text: "Added in SpecWithCode" }] },
-            { type: "list", ordered: true, items: [{ level: 0, runs: [{ text: "New step" }] }] },
+  it("converts our output to PDF and text with the same content", async () => {
+    const scratch = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "swc-docx-lo-"));
+    try {
+      const input = NodePath.join(scratch, "sample.docx");
+      NodeFS.writeFileSync(input, await buildDocx(SAMPLE));
+      // A private profile, so the run never touches a person's LibreOffice settings.
+      const profile = NodeURL.pathToFileURL(NodePath.join(scratch, "profile")).href;
+      for (const format of ["pdf", "txt:Text"]) {
+        NodeChildProcess.execFileSync(
+          soffice!,
+          [
+            `-env:UserInstallation=${profile}`,
+            "--headless",
+            "--convert-to",
+            format,
+            "--outdir",
+            scratch,
+            input,
           ],
-        };
-        const savedPath = NodePath.join(scratch, "saved.docx");
-        NodeFS.writeFileSync(savedPath, await buildDocx(edited, { base }));
-        convert(savedPath, "txt:Text", scratch);
-        const text = NodeFS.readFileSync(NodePath.join(scratch, "saved.txt"), "utf8");
-        for (const expected of ["Quarterly plan", "First bullet", "Revenue", "Added in SpecWithCode", "New step"]) {
-          expect(text).toContain(expected);
-        }
-        const reopened = await openDocxForEditing(new Uint8Array(NodeFS.readFileSync(savedPath)));
-        expect(reopened.document.blocks.at(-2)).toEqual({
-          type: "heading",
-          level: 2,
-          runs: [{ text: "Added in SpecWithCode" }],
-        });
-      } finally {
-        NodeFS.rmSync(scratch, { recursive: true, force: true });
+          { stdio: "ignore", timeout: 120_000 },
+        );
       }
-    },
-    240_000,
-  );
+      const pdf = NodeFS.readFileSync(NodePath.join(scratch, "sample.pdf"));
+      expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+      expect(pdf.byteLength).toBeGreaterThan(2_000);
+      const text = NodeFS.readFileSync(NodePath.join(scratch, "sample.txt"), "utf8");
+      for (const expected of [
+        "Quarterly plan",
+        "Plain, bold, italic, underlined, struck and code. See the site or the intro.",
+        "Goals & risks",
+        "Right <aligned>",
+        "First bullet",
+        "Nested bullet",
+        "1. Step one",
+        "2. Step two",
+        "A quoted line",
+        "const x = 1;",
+        "Revenue",
+        "second line",
+      ]) {
+        expect(text).toContain(expected);
+      }
+    } finally {
+      NodeFS.rmSync(scratch, { recursive: true, force: true });
+    }
+  }, 180_000);
+
+  it("opens a file LibreOffice wrote, saves an edit over it, and LibreOffice reads the edit", async () => {
+    const scratch = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "swc-docx-lo-base-"));
+    try {
+      const profile = NodeURL.pathToFileURL(NodePath.join(scratch, "profile")).href;
+      const convert = (input: string, format: string, outdir: string) =>
+        NodeChildProcess.execFileSync(
+          soffice!,
+          [
+            `-env:UserInstallation=${profile}`,
+            "--headless",
+            "--convert-to",
+            format,
+            "--outdir",
+            outdir,
+            input,
+          ],
+          { stdio: "ignore", timeout: 120_000 },
+        );
+      const source = NodePath.join(scratch, "source.docx");
+      NodeFS.writeFileSync(source, await buildDocx(SAMPLE));
+      const authored = NodePath.join(scratch, "authored");
+      NodeFS.mkdirSync(authored);
+      // LibreOffice writes its own package: its own style ids, settings and parts.
+      convert(source, "docx:MS Word 2007 XML", authored);
+      const base = new Uint8Array(NodeFS.readFileSync(NodePath.join(authored, "source.docx")));
+      const opened = await openDocxForEditing(base);
+      expect(opened.document.blocks.some((block) => block.type === "heading")).toBe(true);
+      const edited: OfficeDocument = {
+        blocks: [
+          ...opened.document.blocks,
+          { type: "heading", level: 2, runs: [{ text: "Added in SpecWithCode" }] },
+          { type: "list", ordered: true, items: [{ level: 0, runs: [{ text: "New step" }] }] },
+        ],
+      };
+      const savedPath = NodePath.join(scratch, "saved.docx");
+      NodeFS.writeFileSync(savedPath, await buildDocx(edited, { base }));
+      convert(savedPath, "txt:Text", scratch);
+      const text = NodeFS.readFileSync(NodePath.join(scratch, "saved.txt"), "utf8");
+      for (const expected of [
+        "Quarterly plan",
+        "First bullet",
+        "Revenue",
+        "Added in SpecWithCode",
+        "New step",
+      ]) {
+        expect(text).toContain(expected);
+      }
+      const reopened = await openDocxForEditing(new Uint8Array(NodeFS.readFileSync(savedPath)));
+      expect(reopened.document.blocks.at(-2)).toEqual({
+        type: "heading",
+        level: 2,
+        runs: [{ text: "Added in SpecWithCode" }],
+      });
+    } finally {
+      NodeFS.rmSync(scratch, { recursive: true, force: true });
+    }
+  }, 240_000);
 });
