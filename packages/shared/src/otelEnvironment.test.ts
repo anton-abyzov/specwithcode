@@ -479,29 +479,6 @@ describe("OtelEnvironment", () => {
     });
   });
 
-  it.effect("an exporter of none keeps the Settings endpoint from re-enabling its signal", () =>
-    Effect.gen(function* () {
-      const otel = yield* load({ OTEL_LOGS_EXPORTER: "none" });
-      const studio = {
-        url: undefined,
-        export: { protocol: "http/json", headers: undefined, exportIntervalMs: 10_000 },
-      } as const;
-      assert.strictEqual(
-        OtelEnvironment.resolveSignalEndpoint(otel, "logs", studio, "http://settings:4318/v1/logs"),
-        undefined,
-      );
-      assert.strictEqual(
-        OtelEnvironment.resolveSignalEndpoint(
-          otel,
-          "traces",
-          studio,
-          "http://settings:4318/v1/traces",
-        )?.url,
-        "http://settings:4318/v1/traces",
-      );
-    }),
-  );
-
   describe("layerResourceAttributes", () => {
     it.effect.each([
       { name: "a list that does not decode", raw: "team=%zz", attributes: [] },

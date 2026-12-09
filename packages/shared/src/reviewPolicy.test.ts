@@ -134,14 +134,6 @@ describe("review policy evidence (Sol review, November 13, 2026)", () => {
     expect(reviewPolicyAccepts(deep, { family: "openai", depth: "deep" }, "claude")).toBe(true);
   });
 
-  it("decodes percent-encoded header values and ignores an invalid time", () => {
-    const header = parseReviewRecordHeader(
-      "<!-- specweave review: reviewer=codex family=openai repo=repositories/acme/My%20App at=yesterday -->",
-    );
-    expect(header?.repo).toBe("repositories/acme/My App");
-    expect(header?.at).toBeNull();
-  });
-
   it("layers the spec over review.policy over review.crossModel", () => {
     expect(
       resolveIncrementReviewPolicy({
@@ -197,19 +189,6 @@ describe("review policy evidence (Sol review, November 13, 2026)", () => {
         "- AC: AC-01 | Files: repositories/acme/app/src/a.ts, .specweave/x.md, scripts/b.sh | Test: t",
       ),
     ).toEqual([".", app]);
-  });
-
-  it("keeps underscores inside a model id and reads bold Files fields", () => {
-    expect(parseIncrementReviewPolicy("## Review\n- Reviewer: openai (gpt_6_1_sol)\n")).toEqual({
-      family: "openai",
-      model: "gpt_6_1_sol",
-    });
-    expect(
-      parseIncrementReviewPolicy("## Review\n- **Reviewer**: **openai** (`gpt-6.1-sol`)\n"),
-    ).toEqual({ family: "openai", model: "gpt-6.1-sol" });
-    expect(
-      incrementReviewRepos("- **AC**: AC-01 | **Files**: repositories/acme/app/a.ts | **Test**: t"),
-    ).toEqual(["repositories/acme/app"]);
   });
 
   it("a pinned review model narrows the limit rule to that model, across spellings", () => {

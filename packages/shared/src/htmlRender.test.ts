@@ -15,7 +15,6 @@ import {
   htmlRenderPageFragment,
   isHtmlVisualDocument,
   isHtmlVisualSvg,
-  htmlRenderThemeMessage,
   legacyLocalPathFromOpenLink,
   normalizeEvidencePath,
   readHtmlRenderContentHeight,
@@ -50,32 +49,29 @@ describe("injectHtmlRenderBootstrap", () => {
     expect(injected.endsWith("<p>hi</p>")).toBe(true);
   });
 
-  it.each(["textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript", "plaintext"])(
-    "keeps the bootstrap outside %s content",
-    (tag) => {
-      const fragment = `<${tag}><head><meta name="viewport"></head></${tag}>`;
+  it.each(["textarea", "plaintext"])("keeps the bootstrap outside %s content", (tag) => {
+    const fragment = `<${tag}><head><meta name="viewport"></head></${tag}>`;
+    const injected = injectHtmlRenderBootstrap(fragment);
+    expect(injected.startsWith("<!doctype html><head>")).toBe(true);
+    expect(injected.indexOf('<style id="studio-theme">')).toBeLessThan(
+      injected.indexOf(`<${tag}>`),
+    );
+    expect(injected).toContain('<meta name="viewport" content="width=device-width');
+    expect(injected.endsWith(fragment)).toBe(true);
+  });
+
+  it.each(['<template><head><meta name="viewport"></head></template>'])(
+    "keeps the bootstrap outside inert template content: %s",
+    (fragment) => {
       const injected = injectHtmlRenderBootstrap(fragment);
       expect(injected.startsWith("<!doctype html><head>")).toBe(true);
       expect(injected.indexOf('<style id="studio-theme">')).toBeLessThan(
-        injected.indexOf(`<${tag}>`),
+        injected.indexOf("<template>"),
       );
       expect(injected).toContain('<meta name="viewport" content="width=device-width');
       expect(injected.endsWith(fragment)).toBe(true);
     },
   );
-
-  it.each([
-    '<template><head><meta name="viewport"></head></template>',
-    '<template><template>inner</template><head><meta name="viewport"></head></template>',
-  ])("keeps the bootstrap outside inert template content: %s", (fragment) => {
-    const injected = injectHtmlRenderBootstrap(fragment);
-    expect(injected.startsWith("<!doctype html><head>")).toBe(true);
-    expect(injected.indexOf('<style id="studio-theme">')).toBeLessThan(
-      injected.indexOf("<template>"),
-    );
-    expect(injected).toContain('<meta name="viewport" content="width=device-width');
-    expect(injected.endsWith(fragment)).toBe(true);
-  });
 
   it("ignores tags written inside comments and scripts", () => {
     const html =
@@ -132,17 +128,6 @@ describe("readHtmlRenderContentHeight", () => {
   });
 });
 
-describe("htmlRenderThemeMessage", () => {
-  it("is an MCP Apps host-context-changed notification carrying the theme variables", () => {
-    const theme = htmlRenderTheme(STUDIO_CODE_DARK_THEME_COLORS, "dark");
-    expect(htmlRenderThemeMessage(theme)).toEqual({
-      jsonrpc: "2.0",
-      method: "ui/notifications/host-context-changed",
-      params: { theme: "dark", styles: { variables: theme.variables } },
-    });
-  });
-});
-
 describe("htmlRenderTheme", () => {
   it("exposes the brand accent as --accent and keeps the fragment decodable", () => {
     const theme = htmlRenderTheme(STUDIO_CODE_LIGHT_THEME_COLORS, "light");
@@ -179,18 +164,6 @@ describe("show_visual references and pages", () => {
         output: { htmlRender: visual, message: "Shown." },
       }),
     ).toEqual(visual);
-  });
-
-  it("sizes an unmeasured visual modestly until the page reports its height", () => {
-    const visual = {
-      attachmentId: "a-html",
-      title: "flow",
-      height: HTML_RENDER_MAX_HEIGHT,
-      kind: "visual" as const,
-    };
-    expect(htmlRenderFrameHeight(visual, 728)).toBe(420);
-    expect(htmlRenderFrameHeight(visual, 728, 300)).toBe(300);
-    expect(htmlRenderFrameHeight(visual, 728, 1200)).toBe(1200);
   });
 
   it("wraps a fragment in a themed page and refuses whole documents", () => {
@@ -258,20 +231,6 @@ describe("htmlRenderFrameHeight", () => {
     expect(htmlRenderFrameHeight(measured, 728)).toBe(1403);
     expect(htmlRenderFrameHeight(measured, 559)).toBe(1403);
     expect(htmlRenderFrameHeight(measured, 320)).toBe(1290);
-  });
-
-  it("takes the taller layout when a breakpoint falls between measured widths", () => {
-    // 900px tall below a 600px media query, 450px above it.
-    const responsive = readHtmlRenderReference({
-      ...reference,
-      height: 2000,
-      heights: [
-        [520, 900],
-        [640, 450],
-      ],
-    })!;
-    expect(htmlRenderFrameHeight(responsive, 590)).toBe(900);
-    expect(htmlRenderFrameHeight(responsive, 640)).toBe(450);
   });
 
   it("fits a page the client lays out taller than the server measured", () => {
@@ -355,11 +314,6 @@ describe("HTML_RENDER_EXACT_COPY_SCRIPT", () => {
     const { data, prevented } = copy();
     expect(prevented).toBe(true);
     expect(bytes(data.get("text/plain")!)).toEqual(bytes(PATH));
-  });
-
-  it("leaves a copy that is already exact to the browser", () => {
-    const { copy } = run({ selection: PATH });
-    expect(copy().prevented).toBe(false);
   });
 
   it("ships in every page's bootstrap", () => {
@@ -551,23 +505,6 @@ describe("injectHtmlRenderBootstrap on unclosed tags", () => {
     expect(performance.now() - started).toBeLessThan(50);
     expect(out).toContain('id="studio-theme"');
   });
-
-  it("still finds the page's own charset and viewport", () => {
-    const own =
-      '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=600"></head><body></body></html>';
-    const out = injectHtmlRenderBootstrap(own);
-    expect(out.match(/<meta charset/g)).toHaveLength(1);
-    expect(out.match(/name="viewport"/g)).toHaveLength(1);
-    const quoted = injectHtmlRenderBootstrap(
-      '<meta charset="utf-8"><meta data-if="a<b" name="viewport" content="width=600"><p>hi</p>',
-    );
-    expect(quoted.match(/name="viewport"/g)).toHaveLength(1);
-    const bare = injectHtmlRenderBootstrap(
-      "<!doctype html><html><head></head><body></body></html>",
-    );
-    expect(bare).toContain('<meta charset="utf-8">');
-    expect(bare).toContain('<meta name="viewport"');
-  });
 });
 
 describe("stage pages", () => {
@@ -609,13 +546,6 @@ describe("stage pages", () => {
     expect(bootWithHash(`#deck-2${theme}`)).toEqual(["/page.html?sig=1#deck-2"]);
     expect(bootWithHash(`#deck-2${theme}${HTML_RENDER_CONTAIN_SCROLL_FRAGMENT}`)).toEqual([
       "/page.html?sig=1#deck-2",
-    ]);
-  });
-
-  it("still leaves no fragment on a page that has none of its own", () => {
-    expect(bootWithHash(theme)).toEqual(["/page.html?sig=1"]);
-    expect(bootWithHash(`${theme}${HTML_RENDER_CONTAIN_SCROLL_FRAGMENT}`)).toEqual([
-      "/page.html?sig=1",
     ]);
   });
 

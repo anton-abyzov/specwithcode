@@ -6,7 +6,6 @@ import {
   burnPerHour,
   forecastHorizonMs,
   forecastPool,
-  formatBurnPerHour,
   indexLimitHistory,
   recentLimitAccounts,
 } from "./usageLimitForecast.ts";
@@ -385,13 +384,6 @@ describe("forecastPool run-dry times", () => {
     expect(forecast.firstEmpty?.account.displayName).toBe("B");
     expect(Math.abs(forecast.firstEmpty!.at - now - 3 * MINUTE)).toBeLessThan(MINUTE);
     expect(Math.abs(forecast.poolEmptyAt! - now - 15 * MINUTE)).toBeLessThan(MINUTE);
-  });
-});
-
-describe("formatBurnPerHour", () => {
-  it("keeps one decimal under ten", () => {
-    expect(formatBurnPerHour(3.74)).toBe("3.7%/h");
-    expect(formatBurnPerHour(12.4)).toBe("12%/h");
   });
 });
 

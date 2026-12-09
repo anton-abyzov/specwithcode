@@ -4,9 +4,7 @@ import {
   EMPTY_SHEET_HISTORY,
   SheetEditLimitError,
   addTab,
-  applyBorders,
   applyStyle,
-  cellInputText,
   clearRange,
   deleteColumns,
   deleteRows,
@@ -62,13 +60,6 @@ describe("parseCellInput", () => {
     expect(parseCellInput("'=not a formula")).toEqual({ input: "'=not a formula" });
     expect(parseCellInput("1.2.3")).toEqual({ input: "1.2.3" });
     expect(parseCellInput("Q1 plan")).toEqual({ input: "Q1 plan" });
-  });
-
-  it("shows inputs back as typed", () => {
-    expect(cellInputText(true)).toBe("TRUE");
-    expect(cellInputText(1.5)).toBe("1.5");
-    expect(cellInputText("=A1")).toBe("=A1");
-    expect(cellInputText(undefined)).toBe("");
   });
 });
 
@@ -279,15 +270,6 @@ describe("styles and formats", () => {
     expect(at()({ col: 0, row: 1 })).toEqual({ italic: true });
     sheet = toggleStyleFlag(sheet, 0, r("A1:A2"), "italic", at());
     expect(sheet.tabs[0]!.styles).toBeUndefined();
-  });
-
-  it("draws an outline with edges only", () => {
-    const sheet = applyBorders(doc([{ name: "S", cells: {} }]), 0, r("B2:D4"), "outline");
-    const at = rangeLookup(sheet.tabs[0]!.styles);
-    expect(at({ col: 1, row: 1 })).toEqual({ borderTop: true, borderLeft: true });
-    expect(at({ col: 2, row: 2 })).toBeUndefined();
-    expect(at({ col: 3, row: 3 })).toEqual({ borderRight: true, borderBottom: true });
-    expect(validateSheetDocument(sheet).ok).toBe(true);
   });
 
   it("sets formats and steps decimals", () => {

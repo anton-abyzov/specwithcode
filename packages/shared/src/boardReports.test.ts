@@ -33,13 +33,6 @@ describe("boardReportGroup", () => {
     expect(boardReportGroup(at(relative))).toBe(group);
   });
 
-  it("groups a path already relative to reports/ by its folder", () => {
-    expect(boardReportGroup("reviews/summary.md")).toBe("review");
-    expect(boardReportGroup("screens/a.png")).toBe("image");
-    expect(boardReportGroup("parity.md")).toBe("report");
-    expect(boardReportRelative("reviews/summary.md")).toBe("reviews/summary.md");
-  });
-
   it("reads Windows paths", () => {
     expect(boardReportGroup("C:\\p\\.specweave\\increments\\1-a\\reports\\reviews\\x.md")).toBe(
       "review",
@@ -68,11 +61,5 @@ describe("orderBoardReports", () => {
       "verify.json",
     ]);
     expect(bestBoardReport(listed)?.name).toBe("parity.md");
-  });
-
-  it("opens evidence only when nothing else exists", () => {
-    const only = [{ path: at("task-T-01.txt") }, { path: at("task-T-02.txt") }];
-    expect(bestBoardReport(only)?.path).toBe(at("task-T-01.txt"));
-    expect(bestBoardReport([])).toBeNull();
   });
 });

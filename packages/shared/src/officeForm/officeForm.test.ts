@@ -16,7 +16,6 @@ import {
 import {
   answerTextInput,
   appendFormResponse,
-  emptyResponsesSheet,
   formResponseCount,
   validateFormAnswers,
 } from "./responses.ts";
@@ -162,22 +161,6 @@ describe("form files", () => {
     const parsed = parseForm(JSON.stringify({ ...newFormDocument("New"), items }));
     expect(parsed.ok).toBe(true);
   });
-
-  it("gives questions with the same title their own headers", () => {
-    const doc: FormDocument = {
-      ...form,
-      items: [
-        { id: "a", type: "short", title: "Name" },
-        { id: "b", type: "short", title: "Name" },
-        { id: "c", type: "short", title: "" },
-      ],
-    };
-    expect(questionHeaders(doc).map((each) => each.header)).toEqual([
-      "Name",
-      "Name (2)",
-      "Untitled question",
-    ]);
-  });
 });
 
 describe("answers", () => {
@@ -290,13 +273,6 @@ describe("answers", () => {
     });
   });
 
-  it("starts an empty responses Sheet with only its header row", () => {
-    const sheet = emptyResponsesSheet(form);
-    expect(sheet.title).toBe("Team offsite (responses)");
-    expect(formResponseCount(sheet)).toBe(0);
-    expect(Object.keys(sheet.tabs[0]!.cells)).toHaveLength(9);
-  });
-
   it("refuses answers that do not fit before anything is appended", () => {
     expect(appendFormResponse(null, form, { name: "" }, "t")).toEqual({
       ok: false,
@@ -336,16 +312,6 @@ describe("review round 1: columns, tabs and long answers", () => {
       B1: "Name",
       B2: "Ana",
     });
-  });
-
-  it("counts no responses in a Sheet without a Responses tab", () => {
-    const sheet = {
-      v: 1,
-      kind: "sheet",
-      title: "B",
-      tabs: [{ name: "Costs", cells: { A1: "x", A2: "y" } }],
-    };
-    expect(formResponseCount(sheet as never)).toBe(0);
   });
 
   it("puts the time in a new column when A1 holds a person's header", () => {

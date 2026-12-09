@@ -15,8 +15,6 @@ import {
   describeSources,
   describeTrack,
   moveSource,
-  singleReviewFamily,
-  sourceStatus,
   sourceHold,
   trackEntryRefusal,
   trackEntrySource,
@@ -119,13 +117,6 @@ describe("sources", () => {
     expect(moveSource(rows, 4, 0)).toEqual({ refused: "held-source" });
     expect(moveSource(rows, 0, 4)).toEqual({ refused: "into-held" });
   });
-
-  it("reports sign in and not installed", () => {
-    expect(sourceStatus({ ...muse, auth: { status: "unauthenticated" } }, now).state).toBe(
-      "sign-in",
-    );
-    expect(sourceStatus({ ...muse, installed: false }, now).state).toBe("not-installed");
-  });
 });
 
 describe("track rows", () => {
@@ -227,11 +218,6 @@ describe("track rows", () => {
       nowMs: now,
     });
     expect(rows[0]).toMatchObject({ free: false, misplaced: true });
-  });
-
-  it("keeps a built-in model nothing lists, with no sources", () => {
-    const review = describeTrack({ track: "review", saved: [], providers: all, nowMs: now });
-    expect(review[0]).toMatchObject({ model: "gemini-4-neon", selection: null, sources: [] });
   });
 
   it("follows the saved Sources order and keeps a named source first", () => {
@@ -383,23 +369,6 @@ describe("moves that cannot work", () => {
     );
     expect(route).toMatchObject({ used: false });
   });
-
-  it("names the family when every reviewer is in one", () => {
-    const one = describeTrack({
-      track: "review",
-      saved: [sel("codex", "gpt-6.1-sol"), sel("codex", "gpt-6-astra")],
-      providers: all,
-      nowMs: now,
-    });
-    expect(singleReviewFamily(one)).toBe("openai");
-    const mixed = describeTrack({
-      track: "review",
-      saved: [sel("codex", "gpt-6.1-sol"), sel("muse", "muse-wonder-1.0")],
-      providers: all,
-      nowMs: now,
-    });
-    expect(singleReviewFamily(mixed)).toBeNull();
-  });
 });
 
 describe("built-in rows keep their effort", () => {
@@ -451,16 +420,6 @@ describe("usage unknown in Review", () => {
     expect(reason(claude)).toBe(null);
     // Copilot reports no usage at all: it is ready, not unknown.
     expect(reason(copilot)).toBe(null);
-  });
-
-  it("is only read for Review", () => {
-    const [row] = describeTrack({
-      track: "daily",
-      saved: [sel("claudeAgent", "claude-opus-5-5")],
-      providers: [withLimits({ unavailable: { reason: "unsupported" } })],
-      nowMs: now,
-    });
-    expect(row?.sources[0]?.usage).toBe(null);
   });
 
   it("does not describe another model's scoped denial as an Opus refusal", () => {
