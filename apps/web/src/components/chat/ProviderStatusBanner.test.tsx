@@ -69,7 +69,6 @@ describe("ProviderStatusBanner", () => {
 });
 
 describe("getProviderStatusMessage", () => {
-
   it("points a signed-out Antigravity account to Google sign-in without a CLI command", () => {
     expect(
       getProviderStatusMessage({
@@ -95,7 +94,6 @@ describe("getProviderStatusMessage", () => {
       }),
     ).toBe("Open provider setup to install Antigravity on this machine.");
   });
-
 });
 
 describe("ProviderStatusBanner machine (1427 AC-07)", () => {

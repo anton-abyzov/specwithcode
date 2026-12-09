@@ -44,5 +44,4 @@ describe("Install / update agent button", () => {
       ),
     ).toMatchObject({ action: "reinstall", disabled: false });
   });
-
 });

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { adminFilterParams, parseAdminAccountsView, readDates, readRange, writeRange } from "./ConnectAdminFilters.logic";
+import {
+  adminFilterParams,
+  parseAdminAccountsView,
+  readDates,
+  readRange,
+  writeRange,
+} from "./ConnectAdminFilters.logic";
 
 const NOW = Date.parse("2026-12-08T12:00:00.000Z");
 
@@ -83,5 +89,4 @@ describe("the Accounts view in the URL", () => {
     expect(params.firstSeenFrom).toBe(new Date(2026, 11, 1).toISOString());
     expect(params.firstSeenBefore).toBe(new Date(2026, 11, 9).toISOString());
   });
-
 });

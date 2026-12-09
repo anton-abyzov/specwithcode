@@ -26,7 +26,6 @@ describe("whatYouCanDoItems", () => {
         .map((item) => item.id),
     ).toEqual(["routine"]);
   });
-
 });
 
 describe("showWhatYouCanDo", () => {

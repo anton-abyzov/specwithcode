@@ -22,6 +22,4 @@ describe("isUnlistedCustomModel", () => {
     const models = [listed("default"), custom("claude-opus-5.5")];
     expect(isUnlistedCustomModel({ driverKind: acp, models }, models[1])).toBe(false);
   });
-
 });
-

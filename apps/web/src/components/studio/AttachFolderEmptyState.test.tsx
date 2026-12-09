@@ -41,7 +41,6 @@ afterEach(() => {
 });
 
 describe("the empty state of a project with no folder (1646)", () => {
-
   it("opens Project settings at the project folder row from a thread view", () => {
     open.mockReset();
     function Panel({ projectId }: { projectId: string }) {

@@ -254,7 +254,6 @@ describe("MachineSummary", () => {
     const view = page();
     expect(textOf(byAttr(view.root, "data-machine-about")[0]!)).toContain("Not set up");
   });
-
 });
 
 describe("the machine's short name", () => {

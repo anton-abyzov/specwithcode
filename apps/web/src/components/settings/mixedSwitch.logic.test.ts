@@ -30,5 +30,4 @@ describe("mixedSwitchWords", () => {
     expect(words?.hint).toContain("Switching sets it on for every machine.");
     expect(words?.hintValues).toEqual({ onNames: "M4", offNames: "M5, linux-mini" });
   });
-
 });

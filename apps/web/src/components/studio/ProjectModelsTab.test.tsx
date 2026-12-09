@@ -230,7 +230,6 @@ afterEach(() => {
 });
 
 describe("Project settings > Models", () => {
-
   it("opens one part as a draft on Customize and saves nothing until it changes", async () => {
     await render([machine("M5")]);
     await click(customize());

@@ -668,5 +668,4 @@ describe("BoardPane Needs you, Kind filter, and routine exceptions", () => {
     expect(groupCards("active")).toEqual(["0902-eng"]);
     expect(routineIds()).toEqual(["r-eng-fail"]);
   });
-
 });

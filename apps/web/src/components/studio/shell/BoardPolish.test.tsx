@@ -238,5 +238,4 @@ describe("BoardPane polish and provenance", () => {
     expect(article("0003-c").querySelector("button.sws-board-machine")).toBeNull();
     expect(article("0003-c").querySelector("span.sws-board-machine")).not.toBeNull();
   });
-
 });

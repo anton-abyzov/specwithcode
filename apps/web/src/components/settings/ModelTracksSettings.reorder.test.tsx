@@ -156,5 +156,4 @@ describe("reordering a row's sources (1709)", () => {
     expect(saved[0]).toMatchObject({ instanceId: work.instanceId, model: "claude-opus-5-5" });
     expect(saved[1]).toMatchObject({ instanceId: personal.instanceId, model: "claude-sonnet-5-5" });
   });
-
 });

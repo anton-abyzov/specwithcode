@@ -96,7 +96,6 @@ const flush = () => act(async () => new Promise((resolve) => setTimeout(resolve,
 const notFound = () => Promise.reject({ _tag: "AssetAttachmentNotFoundError" });
 
 describe("PinnedPageTab", () => {
-
   it("shows the page in the transcript's sandboxed frame", async () => {
     env.cached = "link";
     await render();

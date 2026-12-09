@@ -111,5 +111,4 @@ describe("Detach folder (1646)", () => {
     render({ ...project, workspaceRoot: null });
     expect(buttons("Detach folder")).toHaveLength(0);
   });
-
 });

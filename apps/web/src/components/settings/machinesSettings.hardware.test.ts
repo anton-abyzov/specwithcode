@@ -52,7 +52,6 @@ describe("formatMachineHardware", () => {
     };
     expect(formatMachineHardware(hardware, enTx)).toBe("4 cores · 7.5 GB RAM");
   });
-
 });
 
 describe("formatMachineLoad", () => {
@@ -173,5 +172,4 @@ describe("formatMachineLoad", () => {
       text: "Disponible · 8,4 Go libres",
     });
   });
-
 });

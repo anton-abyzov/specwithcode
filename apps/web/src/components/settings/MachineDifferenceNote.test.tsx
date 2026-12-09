@@ -123,5 +123,4 @@ describe("MachineDifferenceNote (1709)", () => {
     expect(text(values[0]!)).toContain("Not available on M4");
     expect(values[1]!.findAll((node) => node.type === "button")).toHaveLength(1);
   });
-
 });

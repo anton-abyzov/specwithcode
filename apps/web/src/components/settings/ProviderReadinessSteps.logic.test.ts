@@ -33,5 +33,4 @@ describe("provider readiness steps", () => {
       }),
     ).toEqual(["Installed:done:v0.72.0", "Sign in:done:Done", "Models ready:done:1 model"]);
   });
-
 });

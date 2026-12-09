@@ -15,7 +15,13 @@ import {
   planProjectOverrideEdits,
   unreachableScopeMachines,
 } from "../settings/scopedSettings";
-import { describeProjectModelPart, describeProjectModelParts, ownedProjectModelParts, planProjectModelPartsReset, type ProjectModelPartTarget } from "./projectModelParts.logic";
+import {
+  describeProjectModelPart,
+  describeProjectModelParts,
+  ownedProjectModelParts,
+  planProjectModelPartsReset,
+  type ProjectModelPartTarget,
+} from "./projectModelParts.logic";
 
 const opus = { instanceId: "claudeAgent", model: "claude-opus-5-5" } as never;
 const sonnet = { instanceId: "claudeAgent", model: "claude-sonnet-5-5" } as never;
@@ -287,5 +293,4 @@ describe("project model parts", () => {
     expect(stored(after(a), undone)).toEqual({ modelLanes: { routine: [opus] } });
     expect(stored(after(b), undone)).toBeUndefined();
   });
-
 });
