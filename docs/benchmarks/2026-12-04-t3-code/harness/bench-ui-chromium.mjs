@@ -14,9 +14,9 @@ import os from "node:os";
 import path from "node:path";
 
 const SCRATCH = process.env.BENCH_SCRATCH || path.join(os.tmpdir(), "specwithcode-speed-bench");
-// A Persi checkout with dependencies installed; ws and playwright-core are loaded from it.
+// A SpecWithCode checkout with dependencies installed; ws and playwright-core are loaded from it.
 const CHECKOUT = process.env.BENCH_CHECKOUT || process.cwd();
-const SW_APP = path.join(SCRATCH, "Persi-isolated.app");
+const SW_APP = path.join(SCRATCH, "SpecWithCode-isolated.app");
 const T3_APP = path.join(SCRATCH, "t3code/desktop/T3 Code (Beta).app");
 const OUT_FILE = path.join(SCRATCH, "results-ui-chromium.json");
 

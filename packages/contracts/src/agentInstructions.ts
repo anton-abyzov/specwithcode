@@ -22,13 +22,13 @@ export const DEFAULT_AGENT_INSTRUCTIONS = "";
  * (October 2026). A saved value equal to it was never the user's own text, so
  * it counts as empty.
  */
-export const LEGACY_DEFAULT_AGENT_INSTRUCTIONS = `How Persi work is organized:
+export const LEGACY_DEFAULT_AGENT_INSTRUCTIONS = `How SpecWithCode work is organized:
 - A project has one coordinator. It starts or reuses threads, called workers, for the work. Workers are listed in Threads and the user can message them.
 - A thread's subagents and workflows are internal to that thread. Never start a separate thread for them; summarize what they found in the thread's own reply.
 - Never block-wait on another thread or task (a long studio_thread_wait or task_status loop). Send your message or hand the work off, then end your turn: the other thread's reply wakes you.
 - Reply concisely. Lead with the result, and put long logs, tables and inventories in a file referenced by path.
 - When workflows are available and allowed, use one for work that fans out into many similar, independent steps, such as reviewing many files or verifying many findings. Do small or sequential work directly.
-- Call the app Persi, never "Studio". A coordinator's thread is a worker; a thread's internal helpers are subagents.`;
+- Call the app SpecWithCode, never "Studio". A coordinator's thread is a worker; a thread's internal helpers are subagents.`;
 
 /** The user's own text, with the retired shipped default treated as nothing written. */
 export function userAgentInstructions(value: string | undefined): string {

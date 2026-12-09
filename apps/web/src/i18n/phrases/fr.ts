@@ -5116,8 +5116,8 @@ export const fr: PhraseCatalog = {
     "{path} n'a pas pu être lu en entier, l'app ne l'a donc pas modifié. Ajoutez la ligne vous-même.",
   "Could not change {path} ({error}). Add the line yourself.":
     "Impossible de modifier {path} ({error}). Ajoutez la ligne vous-même.",
-  "The command was removed, but the line in {path} could not be taken out ({error}). Delete the line marked Added by Persi yourself.":
-    "La commande a été supprimée, mais la ligne de {path} n'a pas pu être retirée ({error}). Supprimez vous-même la ligne marquée Added by Persi.",
+  "The command was removed, but the line in {path} could not be taken out ({error}). Delete the line marked Added by SpecWithCode yourself.":
+    "La commande a été supprimée, mais la ligne de {path} n'a pas pu être retirée ({error}). Supprimez vous-même la ligne marquée Added by SpecWithCode.",
   "The command was removed, but {folder} is still on your user PATH. Remove it in Environment Variables yourself.":
     "La commande a été supprimée, mais {folder} est encore dans votre PATH utilisateur. Retirez-le vous-même dans Variables d'environnement.",
   "Could not read your user PATH.": "Impossible de lire votre PATH utilisateur.",

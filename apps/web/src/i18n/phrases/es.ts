@@ -5100,8 +5100,8 @@ export const es: PhraseCatalog = {
     "No se pudo leer {path} completo, así que la app no lo modificó. Añade la línea tú mismo.",
   "Could not change {path} ({error}). Add the line yourself.":
     "No se pudo modificar {path} ({error}). Añade la línea tú mismo.",
-  "The command was removed, but the line in {path} could not be taken out ({error}). Delete the line marked Added by Persi yourself.":
-    "El comando se eliminó, pero no se pudo quitar la línea de {path} ({error}). Borra tú mismo la línea marcada Added by Persi.",
+  "The command was removed, but the line in {path} could not be taken out ({error}). Delete the line marked Added by SpecWithCode yourself.":
+    "El comando se eliminó, pero no se pudo quitar la línea de {path} ({error}). Borra tú mismo la línea marcada Added by SpecWithCode.",
   "The command was removed, but {folder} is still on your user PATH. Remove it in Environment Variables yourself.":
     "El comando se eliminó, pero {folder} sigue en tu PATH de usuario. Quítalo tú mismo en Variables de entorno.",
   "Could not read your user PATH.": "No se pudo leer tu PATH de usuario.",

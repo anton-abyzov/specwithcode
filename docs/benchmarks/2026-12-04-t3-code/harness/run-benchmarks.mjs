@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Reproducible entry point for Persi (1.1.28) vs T3 Code (0.1.13) & Claude Code CLI speed benchmarks.
+ * Reproducible entry point for SpecWithCode (1.1.28) vs T3 Code (0.1.13) & Claude Code CLI speed benchmarks.
  *
  * Usage:
  *   node run-benchmarks.mjs               # Runs all 3 benchmark suites in sequence and merges into ../raw-results.json

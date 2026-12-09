@@ -241,7 +241,8 @@ const setup = (
       client: options.outside
         ? {
             sessionId: "s",
-            label: options.otherMachine === "label" ? "Persi workers · env-a" : "Outside agent",
+            label:
+              options.otherMachine === "label" ? "SpecWithCode workers · env-a" : "Outside agent",
             access: options.outsideAccess ?? "read-only",
             ...(options.otherMachine === "principal"
               ? {

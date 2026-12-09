@@ -1137,7 +1137,7 @@ export const make = Effect.gen(function* () {
     "SessionStore.renewWorkerGrant",
   )(function* (input) {
     const invalid = () => new WorkerGrantRenewalError({ code: "grant_invalid" });
-    const label = `Persi workers · ${input.coordinatorEnvironmentId}`;
+    const label = `SpecWithCode workers · ${input.coordinatorEnvironmentId}`;
     if (input.environmentId !== cookieInput.environmentId || label.length > 100) {
       return yield* invalid();
     }

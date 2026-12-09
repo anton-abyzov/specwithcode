@@ -164,7 +164,7 @@ it.effect("never probes third machines with a machine credential when grants are
       },
       {
         sessionId: "worker-label",
-        label: "Persi workers · env-m3",
+        label: "SpecWithCode workers · env-m3",
         access: "full-access",
       },
     ];

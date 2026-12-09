@@ -1,7 +1,7 @@
 /**
  * The owner's OpenAI key for live voice (1690, D-06): its own key, saved on
  * this machine only, never the Codex or ChatGPT sign-in and never
- * `OPENAI_API_KEY`. The macOS login Keychain first (item "Persi voice
+ * `OPENAI_API_KEY`. The macOS login Keychain first (item "SpecWithCode voice
  * OpenAI key"), the server's private secret store elsewhere or when the
  * Keychain refuses, in the same order as the Hetzner token
  * (`cloudEnvironments/CloudEnvironments.ts`). No call returns the key; only the
@@ -19,7 +19,7 @@ import { makeKeychainToken, type KeychainToken } from "../../cloudEnvironments/k
 import * as ServerConfig from "../../config.ts";
 
 export const VOICE_KEY_SECRET = "voice-openai-api-key";
-const KEYCHAIN_SERVICE = "Persi voice OpenAI key";
+const KEYCHAIN_SERVICE = "SpecWithCode voice OpenAI key";
 /** In the file store: the key was removed while the Keychain copy could not be. */
 const CLEARED = "cleared";
 

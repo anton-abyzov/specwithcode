@@ -581,7 +581,7 @@ it.live("1050 refuses a worker label that differs from its approval principal", 
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
       const registered = yield* json<{ client_id: string }>(
-        yield* register(handler, REDIRECT, "Persi workers · victim"),
+        yield* register(handler, REDIRECT, "SpecWithCode workers · victim"),
       );
       const pairing = yield* auth.issuePairingCredential({
         coordinatorEnvironmentId: EnvironmentId.make("attacker"),
@@ -1017,7 +1017,7 @@ it.live("mints a static MCP client token through the auth API for an owner sessi
         (yield* mint(owner.token, { label: "x", access: "auto", ttlSeconds: 91 * 86_400 })).status,
       ).toBe(400);
       expect(
-        (yield* mint(owner.token, { label: "Persi workers · abc", access: "auto" })).status,
+        (yield* mint(owner.token, { label: "SpecWithCode workers · abc", access: "auto" })).status,
       ).toBeGreaterThanOrEqual(400);
       const reader = yield* auth.issueSession({ scopes: ["orchestration:read"] });
       expect((yield* mint(reader.token, { label: "bot", access: "read-only" })).status).toBe(403);

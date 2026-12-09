@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Reproducible Real Provider Turn Dispatch Overhead Benchmark (B9)
- * Compares Persi 1.1.28 vs T3 Code 0.1.13 vs raw `claude -p` CLI baseline
+ * Compares SpecWithCode 1.1.28 vs T3 Code 0.1.13 vs raw `claude -p` CLI baseline
  * on the same prompt and model (claude-sonnet-4-6) in interleaved A/B/C rounds.
  *
  * Separates app dispatch overhead from upstream Anthropic API latency.
@@ -13,9 +13,9 @@ import os from "node:os";
 import path from "node:path";
 
 const SCRATCH = process.env.BENCH_SCRATCH || path.join(os.tmpdir(), "specwithcode-speed-bench");
-// A Persi checkout with dependencies installed; ws and playwright-core are loaded from it.
+// A SpecWithCode checkout with dependencies installed; ws and playwright-core are loaded from it.
 const CHECKOUT = process.env.BENCH_CHECKOUT || process.cwd();
-const SW_APP = path.join(SCRATCH, "Persi-isolated.app");
+const SW_APP = path.join(SCRATCH, "SpecWithCode-isolated.app");
 const T3_APP = path.join(SCRATCH, "t3code/desktop/T3 Code (Beta).app");
 const REPO_SMALL = path.join(SCRATCH, "fixtures/repo-small");
 const OUT_FILE = path.join(SCRATCH, "results-provider-overhead.json");

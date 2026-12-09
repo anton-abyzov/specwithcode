@@ -745,8 +745,8 @@ export const connectCommand = Command.make("connect", {
           const platform = yield* HostProcessPlatform;
           yield* Console.log(
             platform === "darwin"
-              ? "\n✓ Background service ready\n\nSpecWithCode is set to run while you are logged in to this Mac. The server establishes the Persi Connect link on startup."
-              : "\n✓ Background service ready\n\nSpecWithCode is set to keep running after you log out. The server establishes the Persi Connect link on startup.",
+              ? "\n✓ Background service ready\n\nPersi is set to run while you are logged in to this Mac. The server establishes the Persi Connect link on startup."
+              : "\n✓ Background service ready\n\nPersi is set to keep running after you log out. The server establishes the Persi Connect link on startup.",
           );
           return;
         }

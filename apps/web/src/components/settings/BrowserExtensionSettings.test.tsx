@@ -362,7 +362,7 @@ describe("BrowserExtensionCard", () => {
           {
             id: "s1",
             machine: "M1 Air",
-            label: "Persi workers · env-m1",
+            label: "SpecWithCode workers · env-m1",
             environmentId: "env-m1",
             state: "pending",
             requestedAt: "2026-10-16T09:02:00Z",
@@ -370,7 +370,7 @@ describe("BrowserExtensionCard", () => {
           {
             id: "s2",
             machine: "Mini",
-            label: "Persi workers · env-mini",
+            label: "SpecWithCode workers · env-mini",
             environmentId: "env-mini",
             state: "allowed",
             requestedAt: "2026-10-16T08:00:00Z",
@@ -382,7 +382,7 @@ describe("BrowserExtensionCard", () => {
       expect(text()).toContain("needs answer");
       expect(text()).toContain("M1 Air");
       expect(text()).toContain("wants its threads to use Chrome on M4 Max");
-      expect(text()).not.toContain("Persi workers · env-m1");
+      expect(text()).not.toContain("SpecWithCode workers · env-m1");
       expect(text()).not.toContain("s1");
       expect(text()).toContain("can use Chrome on M4 Max");
       state.command.mockResolvedValue({ _tag: "Success", value: status });

@@ -5074,8 +5074,8 @@ export const ru: PhraseCatalog = {
     "{path} не удалось прочитать полностью, поэтому приложение его не изменило. Добавьте строку сами.",
   "Could not change {path} ({error}). Add the line yourself.":
     "Не удалось изменить {path} ({error}). Добавьте строку сами.",
-  "The command was removed, but the line in {path} could not be taken out ({error}). Delete the line marked Added by Persi yourself.":
-    "Команда удалена, но строку в {path} убрать не удалось ({error}). Удалите строку с пометкой Added by Persi сами.",
+  "The command was removed, but the line in {path} could not be taken out ({error}). Delete the line marked Added by SpecWithCode yourself.":
+    "Команда удалена, но строку в {path} убрать не удалось ({error}). Удалите строку с пометкой Added by SpecWithCode сами.",
   "The command was removed, but {folder} is still on your user PATH. Remove it in Environment Variables yourself.":
     "Команда удалена, но {folder} всё ещё в вашем пользовательском PATH. Уберите его сами в переменных среды.",
   "Could not read your user PATH.": "Не удалось прочитать ваш пользовательский PATH.",

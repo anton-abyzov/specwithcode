@@ -218,8 +218,10 @@ export const COMPUTER_USE_PERMISSION_ERROR_PHRASES: Record<ComputerUsePermission
   accessibility: "Persi needs Accessibility",
 };
 
-// Desktop builds up to 1.0.43 wrote "The user did not allow Screen Recording for SpecWithCode".
-const LEGACY_PERMISSION_ERROR = /did not allow (Screen Recording|Accessibility) for SpecWithCode/;
+// Desktop builds up to 1.0.43 wrote "The user did not allow Screen Recording for SpecWithCode";
+// later builds before the Persi name wrote "SpecWithCode needs Screen Recording".
+const LEGACY_PERMISSION_ERROR =
+  /did not allow (Screen Recording|Accessibility) for SpecWithCode|SpecWithCode needs (Screen Recording|Accessibility)/;
 
 /** Which permission a computer-use error says is missing, if any. */
 export function computerUsePermissionFromError(text: string): ComputerUsePermission | undefined {
@@ -227,7 +229,8 @@ export function computerUsePermissionFromError(text: string): ComputerUsePermiss
     return "screen-recording";
   }
   if (text.includes(COMPUTER_USE_PERMISSION_ERROR_PHRASES.accessibility)) return "accessibility";
-  const legacy = LEGACY_PERMISSION_ERROR.exec(text)?.[1];
+  const match = LEGACY_PERMISSION_ERROR.exec(text);
+  const legacy = match?.[1] ?? match?.[2];
   if (legacy === "Screen Recording") return "screen-recording";
   if (legacy === "Accessibility") return "accessibility";
   return undefined;

@@ -877,6 +877,16 @@ check("approval default and propagated headless policy", () => {
     );
   }
 });
+check("the earlier product name stays out of visible text", () => {
+  // scripts/brand/persi-rename.mjs holds the rules: identifiers, paths, notices and the surfaces
+  // with their own release keep the earlier name; anything else a person reads says Persi.
+  const visible = scanBrandMentions(root).rows.filter((row) => row[2] === "a");
+  assert.deepEqual(
+    visible.slice(0, 20).map(([file, line]) => `${file}:${line}`),
+    [],
+    `${visible.length} visible mention(s) of the earlier name; rename them or add a keep rule`,
+  );
+});
 console.log(
   JSON.stringify(
     {
@@ -908,16 +918,6 @@ console.log(
     2,
   ),
 );
-check("the earlier product name stays out of visible text", () => {
-  // scripts/brand/persi-rename.mjs holds the rules: identifiers, paths, notices and the surfaces
-  // with their own release keep the earlier name; anything else a person reads says Persi.
-  const visible = scanBrandMentions(root).rows.filter((row) => row[2] === "a");
-  assert.deepEqual(
-    visible.slice(0, 20).map(([file, line]) => `${file}:${line}`),
-    [],
-    `${visible.length} visible mention(s) of the earlier name; rename them or add a keep rule`,
-  );
-});
 if (failures.length > 0) {
   for (const failure of failures) console.error(`\nFAILED: ${failure.check}\n${failure.message}`);
   console.error(`\n${failures.length} of ${checks.length + failures.length} checks failed.`);

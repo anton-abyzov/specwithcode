@@ -313,14 +313,14 @@ it.live(
               authorization: `Bearer ${invited.token}`,
             },
             body: encodeJson({
-              label: "Persi workers · invited-peer",
+              label: "SpecWithCode workers · invited-peer",
               scopes: ["orchestration:read", "orchestration:operate"],
             }),
           }),
         );
         expect(codeResponse.status).toBe(200);
         const pairing = yield* json<{ credential: string }>(codeResponse);
-        const reg = yield* register(handler, REDIRECT, "Persi workers · invited-peer");
+        const reg = yield* register(handler, REDIRECT, "SpecWithCode workers · invited-peer");
         const { client_id } = yield* json<{ client_id: string }>(reg);
         const approved = yield* decide(handler, authorizeParams(client_id), {
           _tag: "pairing-code",

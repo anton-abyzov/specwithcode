@@ -236,7 +236,7 @@ export function reasonText(tx: Tx, reason: DesktopCommandLineToolReason): string
       return tx("Could not change {path} ({error}). Add the line yourself.", { path, error });
     case "remove-partial":
       return tx(
-        "The command was removed, but the line in {path} could not be taken out ({error}). Delete the line marked Added by Persi yourself.",
+        "The command was removed, but the line in {path} could not be taken out ({error}). Delete the line marked Added by SpecWithCode yourself.",
         { path, error },
       );
     case "remove-partial-path":

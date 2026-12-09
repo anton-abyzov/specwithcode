@@ -2110,7 +2110,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
   // Persi terminals have on PATH. Link it into the user's own command
   // folder so a system terminal or SSH session on this machine runs it by name
   // too. A command the user put there themselves is never replaced.
-  const SHIM_MARKER = "@rem Persi managed command";
+  const SHIM_MARKER = "@rem SpecWithCode managed command";
   /** A link or shim this code made earlier, which it may update. */
   const isManagedUserCommand = (commandPath: string) =>
     platform === "win32"

@@ -1115,6 +1115,11 @@ describe("workEntryComputerUsePermission", () => {
         },
       }),
     ).toBe("screen-recording");
+    expect(
+      workEntryComputerUsePermission({
+        detail: "SpecWithCode needs Accessibility to click and type",
+      }),
+    ).toBe("accessibility");
   });
 
   it("ignores other failures", () => {

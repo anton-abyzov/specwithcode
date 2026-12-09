@@ -1193,7 +1193,7 @@ export function describeReaskedRequests(
 
 /** What the restart warning asks when the service cannot say what runs. */
 export const APP_RESTART_UNKNOWN =
-  "Restart to install the update now?\nSpecWithCode could not check for running work. Any running task is interrupted.";
+  "Restart to install the update now?\nPersi could not check for running work. Any running task is interrupted.";
 
 /** What the toast says while the work of a restarted service is held again. */
 export const SERVICE_RESTARTED =

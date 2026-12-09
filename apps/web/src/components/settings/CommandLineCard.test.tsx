@@ -19,7 +19,7 @@ const base: DesktopCommandLineToolState = {
   onPath: "yes",
   shadowedBy: null,
   startupFile: "/Users/ada/.zprofile",
-  pathLine: 'export PATH="$HOME/.local/bin:$PATH" # Added by Persi',
+  pathLine: 'export PATH="$HOME/.local/bin:$PATH" # Added by SpecWithCode',
   startupLineAdded: false,
 };
 
@@ -67,13 +67,15 @@ describe("CommandLineToolView", () => {
     const html = render({ install: "installed", version: "1.0.310", onPath: "no" });
     expect(html).toContain("/Users/ada/.local/bin is not on your terminal&#x27;s PATH yet");
     expect(html).toContain("Add it to /Users/ada/.zprofile");
-    expect(html).toContain("export PATH=&quot;$HOME/.local/bin:$PATH&quot; # Added by Persi");
+    expect(html).toContain(
+      "export PATH=&quot;$HOME/.local/bin:$PATH&quot; # Added by SpecWithCode",
+    );
   });
 
   it("only shows the line for a shell the app does not know", () => {
     const html = render({ install: "installed", onPath: "no", startupFile: null });
     expect(html).not.toContain("Add it to");
-    expect(html).toContain("# Added by Persi");
+    expect(html).toContain("# Added by SpecWithCode");
   });
 
   it("tells Windows users to open a new terminal instead of editing files", () => {

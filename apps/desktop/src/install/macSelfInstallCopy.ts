@@ -164,7 +164,7 @@ const COPY: Readonly<Record<SelfInstallLocale, SelfInstallCopy>> = {
       "{folder}フォルダに同じ名前の別のアプリがあります。そのアプリを別の場所に移動してから、もう一度 Persi を開いてください。",
     failedTitle: "Persi をインストールできませんでした",
     failedDetail:
-      "{error}\n\nSpecWithCode を「アプリケーション」フォルダにドラッグしてもインストールできます。",
+      "{error}\n\nPersi を「アプリケーション」フォルダにドラッグしてもインストールできます。",
     ok: "OK",
   },
   "pt-BR": {
@@ -213,7 +213,7 @@ const COPY: Readonly<Record<SelfInstallLocale, SelfInstallCopy>> = {
     blockedDetail:
       "{folder} 폴더에 이름이 같은 다른 앱이 있습니다. 그 앱을 다른 곳으로 옮긴 다음 Persi를 다시 여세요.",
     failedTitle: "Persi를 설치하지 못했습니다",
-    failedDetail: "{error}\n\nSpecWithCode를 응용 프로그램 폴더로 드래그해도 됩니다.",
+    failedDetail: "{error}\n\nPersi를 응용 프로그램 폴더로 드래그해도 됩니다.",
     ok: "확인",
   },
   de: {

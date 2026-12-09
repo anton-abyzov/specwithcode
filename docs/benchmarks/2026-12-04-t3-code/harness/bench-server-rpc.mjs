@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
  * Reproducible Server & RPC Speed Benchmark Harness
- * Compares Persi 1.1.28 vs T3 Code 0.1.13 (Desktop Server w/ & w/o compile cache + CLI)
+ * Compares SpecWithCode 1.1.28 vs T3 Code 0.1.13 (Desktop Server w/ & w/o compile cache + CLI)
  * + raw git & Claude CLI baselines on M5 Max.
  *
  * Strictly isolated: uses scratch --base-dir and scratch git clones only.
- * Never touches live Persi userdata/statev2.sqlite* or shared checkouts.
+ * Never touches live SpecWithCode userdata/statev2.sqlite* or shared checkouts.
  */
 import { spawn, execSync, execFileSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -14,9 +14,9 @@ import os from "node:os";
 import path from "node:path";
 
 const SCRATCH = process.env.BENCH_SCRATCH || path.join(os.tmpdir(), "specwithcode-speed-bench");
-// A Persi checkout with dependencies installed; ws and playwright-core are loaded from it.
+// A SpecWithCode checkout with dependencies installed; ws and playwright-core are loaded from it.
 const CHECKOUT = process.env.BENCH_CHECKOUT || process.cwd();
-const SW_APP = path.join(SCRATCH, "Persi-isolated.app");
+const SW_APP = path.join(SCRATCH, "SpecWithCode-isolated.app");
 const T3_APP = path.join(SCRATCH, "t3code/desktop/T3 Code (Beta).app");
 const T3_CLI = path.join(SCRATCH, "t3code/cli/t3-0.1.13-darwin-arm64/t3");
 const REPO_SMALL = path.join(SCRATCH, "fixtures/repo-small");
@@ -33,7 +33,7 @@ const { default: WebSocket } = await import(wsPath);
 
 const TARGETS = {
   specwithcode: {
-    label: "Persi 1.1.28 (Desktop Server)",
+    label: "SpecWithCode 1.1.28 (Desktop Server)",
     cmd: [
       path.join(SW_APP, "Contents/MacOS/SpecWithCode"),
       path.join(SW_APP, "Contents/Resources/app.asar/apps/server/dist/bin.mjs"),

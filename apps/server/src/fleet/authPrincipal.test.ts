@@ -131,8 +131,9 @@ it.effect("1050 grant lookup uses the principal and refuses a label-only imperso
     const grants = yield* WorkGrants.WorkGrants;
     const peer = EnvironmentId.make("approved-peer");
     expect(
-      (yield* Effect.flip(grants.forClient({ label: "Persi workers · victim", access: "auto" })))
-        .message,
+      (yield* Effect.flip(
+        grants.forClient({ label: "SpecWithCode workers · victim", access: "auto" }),
+      )).message,
     ).toContain("Approve this device again");
     expect(
       (yield* grants.forClient({

@@ -764,7 +764,7 @@ const make = Effect.gen(function* () {
             : draftClause || "read nothing yet";
         return callbackPage({
           ok: true,
-          message: `Persi can now ${capability}${account.email ? ` for ${account.email}` : ""}. Persi can use it now; turn it on for projects under Settings > Google account. You can close this tab.`,
+          message: `Persi can now ${capability}${account.email ? ` for ${account.email}` : ""}. Turn it on for projects under Settings > Google account. You can close this tab.`,
         });
       }),
       Effect.catch((error) => Effect.succeed(callbackPage({ ok: false, message: error.detail }))),

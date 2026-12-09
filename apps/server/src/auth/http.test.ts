@@ -975,7 +975,7 @@ it.effect("mints client tokens only for this machine's own sessions, never a wor
           const refused = await mint(coordinator.token, "Grok");
           expect(refused.status).toBe(401);
           // The worker label claims a machine's grant, so no static token may carry it.
-          const reserved = await mint(own.token, "Persi workers · env-other");
+          const reserved = await mint(own.token, "SpecWithCode workers · env-other");
           expect(reserved.status).toBe(400);
           expect(JSON.stringify(await reserved.json())).toContain("reserved");
         }),

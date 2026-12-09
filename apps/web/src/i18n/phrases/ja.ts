@@ -5071,8 +5071,8 @@ export const ja: PhraseCatalog = {
     "{path} を最後まで読めなかったため変更していません。行を自分で追加してください。",
   "Could not change {path} ({error}). Add the line yourself.":
     "{path} を変更できませんでした（{error}）。行を自分で追加してください。",
-  "The command was removed, but the line in {path} could not be taken out ({error}). Delete the line marked Added by Persi yourself.":
-    "コマンドは削除しましたが、{path} の行を取り除けませんでした（{error}）。Added by Persi と書かれた行を自分で削除してください。",
+  "The command was removed, but the line in {path} could not be taken out ({error}). Delete the line marked Added by SpecWithCode yourself.":
+    "コマンドは削除しましたが、{path} の行を取り除けませんでした（{error}）。Added by SpecWithCode と書かれた行を自分で削除してください。",
   "The command was removed, but {folder} is still on your user PATH. Remove it in Environment Variables yourself.":
     "コマンドは削除しましたが、{folder} がユーザー PATH に残っています。環境変数から自分で削除してください。",
   "Could not read your user PATH.": "ユーザー PATH を読み取れませんでした。",

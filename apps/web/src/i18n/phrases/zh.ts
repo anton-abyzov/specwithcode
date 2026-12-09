@@ -4884,8 +4884,8 @@ export const zh: PhraseCatalog = {
     "无法完整读取 {path}，因此应用没有修改它。请自行添加这一行。",
   "Could not change {path} ({error}). Add the line yourself.":
     "无法修改 {path}（{error}）。请自行添加这一行。",
-  "The command was removed, but the line in {path} could not be taken out ({error}). Delete the line marked Added by Persi yourself.":
-    "命令已删除，但无法移除 {path} 中的那一行（{error}）。请自行删除标有 Added by Persi 的行。",
+  "The command was removed, but the line in {path} could not be taken out ({error}). Delete the line marked Added by SpecWithCode yourself.":
+    "命令已删除，但无法移除 {path} 中的那一行（{error}）。请自行删除标有 Added by SpecWithCode 的行。",
   "The command was removed, but {folder} is still on your user PATH. Remove it in Environment Variables yourself.":
     "命令已删除，但 {folder} 仍在你的用户 PATH 中。请在“环境变量”中自行移除。",
   "Could not read your user PATH.": "无法读取你的用户 PATH。",

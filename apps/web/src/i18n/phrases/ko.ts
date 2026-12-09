@@ -5019,8 +5019,8 @@ export const ko: PhraseCatalog = {
     "{path}를 끝까지 읽지 못해 바꾸지 않았습니다. 줄을 직접 추가하세요.",
   "Could not change {path} ({error}). Add the line yourself.":
     "{path}를 바꾸지 못했습니다({error}). 줄을 직접 추가하세요.",
-  "The command was removed, but the line in {path} could not be taken out ({error}). Delete the line marked Added by Persi yourself.":
-    "명령은 제거했지만 {path}의 줄을 빼지 못했습니다({error}). Added by Persi 표시가 있는 줄을 직접 지우세요.",
+  "The command was removed, but the line in {path} could not be taken out ({error}). Delete the line marked Added by SpecWithCode yourself.":
+    "명령은 제거했지만 {path}의 줄을 빼지 못했습니다({error}). Added by SpecWithCode 표시가 있는 줄을 직접 지우세요.",
   "The command was removed, but {folder} is still on your user PATH. Remove it in Environment Variables yourself.":
     "명령은 제거했지만 {folder}가 아직 사용자 PATH에 있습니다. 환경 변수에서 직접 제거하세요.",
   "Could not read your user PATH.": "사용자 PATH를 읽지 못했습니다.",

@@ -9,14 +9,14 @@ describe("Chrome peer attention", () => {
       {
         id: "s1",
         machine: "M1",
-        label: "Persi workers",
+        label: "SpecWithCode workers",
         state: "pending",
         requestedAt: "2026-12-06T10:00:00Z",
       },
       {
         id: "s2",
         machine: "Mini",
-        label: "Persi workers",
+        label: "SpecWithCode workers",
         state: "allowed",
         requestedAt: "2026-12-06T09:00:00Z",
       },

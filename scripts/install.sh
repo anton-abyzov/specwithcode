@@ -994,7 +994,7 @@ run_invite() {
       return 0
     fi
     tries=$((tries + 1))
-    if ! grep -q 'No running Persi server found' "${scratch}/invite.out" "${scratch}/invite.err" ||
+    if ! grep -qE 'No running (Persi|SpecWithCode) server found' "${scratch}/invite.out" "${scratch}/invite.err" ||
       [ "$tries" -ge "$attempts" ]; then
       clear_line
       cat "${scratch}/invite.out" "${scratch}/invite.err" >&2

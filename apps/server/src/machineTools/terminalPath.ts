@@ -27,8 +27,8 @@ import * as NodePath from "node:path";
 
 import { existingManagedToolDirs } from "./machineTools.ts";
 
-export const TERMINAL_PATH_START = "# >>> Persi commands >>>";
-export const TERMINAL_PATH_END = "# <<< Persi commands <<<";
+export const TERMINAL_PATH_START = "# >>> SpecWithCode commands >>>";
+export const TERMINAL_PATH_END = "# <<< SpecWithCode commands <<<";
 /** A startup file larger than this is someone's own machinery; leave it alone. */
 export const TERMINAL_PATH_MAX_BYTES = 1024 * 1024;
 
