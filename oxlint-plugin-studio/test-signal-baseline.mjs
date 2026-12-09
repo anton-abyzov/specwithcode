@@ -9,7 +9,7 @@
 //   node oxlint-plugin-studio/test-signal-baseline.mjs --init     write it from scratch (rule landing only)
 //
 // The default never adds a file or raises a count: the baseline only shrinks.
-import * as ChildProcess from "node:child_process";
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
@@ -30,7 +30,7 @@ const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 const IGNORED = [/^\.repos\//u, /(?:^|\/)node_modules\//u, /^apps\/mobile\/(?:android|ios)\//u];
 
 const git = (...args) =>
-  ChildProcess.execFileSync("git", args, { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 28 });
+  NodeChildProcess.execFileSync("git", args, { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 28 });
 
 const testFiles = () =>
   git("ls-files", "-z")
@@ -62,7 +62,7 @@ const countHits = () => {
   try {
     for (let start = 0; start < files.length; start += 400) {
       const batch = files.slice(start, start + 400);
-      const run = ChildProcess.spawnSync(
+      const run = NodeChildProcess.spawnSync(
         process.execPath,
         [oxlint, "--config", config, "--format", "json", ...batch],
         { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 28 },
