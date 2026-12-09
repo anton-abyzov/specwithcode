@@ -3,6 +3,7 @@ import {
   type OrchestrationV2ConversationMessage,
   type UserInputQuestion,
 } from "@specweave-studio/contracts";
+import { questionRecommendation } from "@specweave-studio/shared/questionRecommendation";
 import * as Effect from "effect/Effect";
 
 import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
@@ -59,17 +60,54 @@ export function questionAnswerMessageText(
     .join("\n\n");
 }
 
+/**
+ * One line per question that had a recommendation: what the agent
+ * recommended and whether the person followed it, so it knows when they went
+ * against it (1746). Questions without one add nothing.
+ */
+export function questionAnswerRecommendationLines(
+  questions: ReadonlyArray<
+    Pick<UserInputQuestion, "id" | "header"> & {
+      readonly options?: UserInputQuestion["options"] | undefined;
+      readonly multiSelect?: boolean | undefined;
+    }
+  >,
+  answers: Readonly<Record<string, unknown>> | undefined,
+): string[] {
+  if (answers === undefined) return [];
+  const labels = questionAnswerLabels(questions);
+  return questions.flatMap((question, index) => {
+    const recommendation = questionRecommendation(
+      { options: question.options ?? [], multiSelect: question.multiSelect },
+      answers[question.id],
+    );
+    if (recommendation.status === "none") return [];
+    const named = recommendation.recommended
+      .map((option) => `${option.letter}, ${option.label}`)
+      .join("; ");
+    const verdict =
+      recommendation.status === "followed"
+        ? "They chose your recommendation."
+        : "Their answer differs from your recommendation.";
+    const line = `You recommended: ${named}. ${verdict}`;
+    return [questions.length === 1 ? line : `${labels[index]}: ${line}`];
+  });
+}
+
 /** What the agent reads: the questions it asked, then the person's message. */
 export function questionAnswerProviderText(
   questions: ReadonlyArray<Pick<UserInputQuestion, "header" | "question">>,
   text: string,
+  recommendationLines: ReadonlyArray<string> = [],
 ): string {
   const labels = questionAnswerLabels(questions);
   const asked = questions.map((question, index) => `${labels[index]}: ${question.question}`);
   const answer = text.trim().length > 0 ? text : "(The answer is in the attached files.)";
-  return questions.length === 1
-    ? `The user answered the question you asked with ask_user.\nYou asked: ${asked[0]}\nTheir answer:\n${answer}`
-    : `The user answered the questions you asked with ask_user.\nYou asked:\n${asked.join("\n")}\nTheir answers, labelled by question:\n${answer}`;
+  const body =
+    questions.length === 1
+      ? `The user answered the question you asked with ask_user.\nYou asked: ${asked[0]}\nTheir answer:\n${answer}`
+      : `The user answered the questions you asked with ask_user.\nYou asked:\n${asked.join("\n")}\nTheir answers, labelled by question:\n${answer}`;
+  return recommendationLines.length === 0 ? body : `${body}\n\n${recommendationLines.join("\n")}`;
 }
 
 /**
@@ -90,5 +128,9 @@ export const withAskedQuestions = (
       .pipe(Effect.orElseSucceed(() => undefined));
     const item = context?.item;
     if (item?.type !== "user_input_request" || item.questions.length === 0) return text;
-    return questionAnswerProviderText(item.questions, text);
+    return questionAnswerProviderText(
+      item.questions,
+      text,
+      questionAnswerRecommendationLines(item.questions, item.questionAnswer?.answers),
+    );
   });

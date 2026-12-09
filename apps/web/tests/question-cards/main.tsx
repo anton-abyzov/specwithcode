@@ -33,7 +33,8 @@ document.body.style.backgroundColor = dark ? "#1f1f1f" : "#fafafa";
 // November 19, 2026. `?panel=<px>` sets the thread panel height the card sizes itself against.
 const linkCase = params.get("case") === "link";
 const panelHeight = params.get("panel");
-if (panelHeight) document.documentElement.style.setProperty("--chat-panel-height", `${panelHeight}px`);
+if (panelHeight)
+  document.documentElement.style.setProperty("--chat-panel-height", `${panelHeight}px`);
 
 const linkPrompt: PendingUserInput = {
   requestId: RuntimeRequestId.make("ask-user:fixture-links"),
@@ -46,14 +47,14 @@ const linkPrompt: PendingUserInput = {
       id: "q1",
       header: "0898",
       question:
-        "Increment 0898 (hosted private skills) is planned, and no content leaves a machine. It needs two answers before it can start: hosted on https://verified-skill.com tenants, and Cursor seats shown as \"usage not readable yet\". What do you want?",
+        'Increment 0898 (hosted private skills) is planned, and no content leaves a machine. It needs two answers before it can start: hosted on https://verified-skill.com tenants, and Cursor seats shown as "usage not readable yet". What do you want?',
       multiSelect: false,
       allowCustomAnswer: true,
       options: [
         {
           label: "Start, as recommended",
           description:
-            "Tenants live on https://verified-skill.com under each team's own name, and Cursor seats say \"usage not readable yet\" until Cursor offers a reader.",
+            'Tenants live on https://verified-skill.com under each team\'s own name, and Cursor seats say "usage not readable yet" until Cursor offers a reader.',
           recommended: true,
         },
         {
@@ -143,6 +144,47 @@ const answered = {
   },
 } as AnsweredQuestionItem;
 
+// Three answers: one against the recommendation, one with it, one with none (1746).
+const differed = {
+  ...answered,
+  id: TurnItemId.make("turn-item:differed"),
+  requestId: RuntimeRequestId.make("ask-user:differed"),
+  questions: [
+    {
+      id: "q1",
+      header: "Plan",
+      question: "Which star plan do we run first?",
+      options: [
+        { label: "Curator outreach", description: "Lists and newsletters", recommended: true },
+        { label: "Launch thread", description: "One post with a demo" },
+      ],
+    },
+    {
+      id: "q2",
+      header: "Timing",
+      question: "When should it start?",
+      options: [
+        { label: "This week (Recommended)", description: "While the release is fresh" },
+        { label: "Next month", description: "After the docs refresh" },
+      ],
+    },
+    {
+      id: "q3",
+      header: "Owner",
+      question: "Who drafts the posts?",
+      options: [
+        { label: "Coordinator", description: "Drafts for approval" },
+        { label: "Me", description: "I write them" },
+      ],
+    },
+  ],
+  questionAnswer: {
+    requestId: "ask-user:differed",
+    answers: { q1: "Launch thread", q2: "This week (Recommended)", q3: "Me" },
+    attachmentsByQuestionId: {},
+  },
+} as AnsweredQuestionItem;
+
 const renderText: QuestionTextRenderer = (text, variant) => (
   <ChatMarkdown
     text={linkifyQuestionPaths(text)}
@@ -165,6 +207,10 @@ function Fixture() {
           <main className="mx-auto max-w-2xl space-y-6 p-6">
             <section data-fixture="decision">
               <DecisionCard item={answered} renderText={(text) => text} />
+            </section>
+            <section data-fixture="decision-differs" className="space-y-3">
+              <DecisionCard item={differed} renderText={(text) => text} />
+              <DecisionCard item={differed} renderText={(text) => text} defaultExpanded />
             </section>
             <section data-fixture="pending" className="space-y-0">
               <ComposerBanner.Root>

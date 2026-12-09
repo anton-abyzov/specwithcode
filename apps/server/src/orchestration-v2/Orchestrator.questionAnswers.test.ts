@@ -290,6 +290,45 @@ it.effect("an answer sent from the card stores only the person's words", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("the agent reads that an answer went against its recommendation", () =>
+  Effect.gen(function* () {
+    const { orchestrator, projections, threadId, requestId } = yield* askUser("against", [
+      {
+        ...layoutQuestion,
+        options: [
+          { label: "Compact", description: "One row", recommended: true },
+          { label: "Tall", description: "Two rows" },
+        ],
+      },
+    ]);
+    yield* orchestrator.dispatch({
+      type: "runtime-request.respond",
+      commandId: CommandId.make("respond:against"),
+      answeredBy: { presence: "person", route: "own-app" },
+      threadId,
+      requestId,
+      answers: { q1: "Tall" },
+    });
+    const reply = (yield* projections.getThreadProjection(threadId)).messages.find(
+      (message) => message.id === MessageId.make(`async-answer:${requestId}`),
+    );
+    assert.ok(reply);
+    // The person's message stays their words; only the agent reads the recommendation.
+    assert.equal(reply.text, "Tall");
+    assert.equal(
+      yield* withAskedQuestions(projections, reply, reply.text),
+      [
+        "The user answered the question you asked with ask_user.",
+        "You asked: Layout: Which header layout?",
+        "Their answer:",
+        "Tall",
+        "",
+        "You recommended: A, Compact. Their answer differs from your recommendation.",
+      ].join("\n"),
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("a resent answer is delivered once", () =>
   Effect.gen(function* () {
     const { orchestrator, projections, threadId, requestId } = yield* askUser("resend", [

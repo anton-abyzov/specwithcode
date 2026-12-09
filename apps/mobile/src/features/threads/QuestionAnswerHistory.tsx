@@ -5,6 +5,10 @@ import type {
 } from "@specweave-studio/contracts";
 import { Image, Linking, Pressable, View } from "react-native";
 import { getQuestionAnswerText } from "@specweave-studio/client-runtime/work-log/user-input";
+import {
+  questionRecommendation,
+  type RecommendationQuestionLike,
+} from "@specweave-studio/shared/questionRecommendation";
 import { AppText as Text } from "../../components/AppText";
 import { useAssetUrl } from "../../state/assets";
 
@@ -34,10 +38,26 @@ function AnswerFile(props: {
   );
 }
 
+function DifferedRecommendation(props: {
+  recommendation: ReturnType<typeof questionRecommendation>;
+}) {
+  if (props.recommendation.status !== "differed") return null;
+  return (
+    <Text className="ml-3 text-xs text-foreground-subtle">
+      {`Recommended: ${props.recommendation.recommended
+        .map((option) => `${option.letter}, ${option.label}`)
+        .join(" · ")}`}
+    </Text>
+  );
+}
+
 export function QuestionAnswerHistory(props: {
   environmentId: EnvironmentId;
   answer: UserInputAttachmentAnswerPayload;
+  /** The card's questions, to name a recommendation the answer went against (1746). */
+  questions?: ReadonlyArray<RecommendationQuestionLike & { readonly id: string }> | undefined;
 }) {
+  const questionById = new Map((props.questions ?? []).map((question) => [question.id, question]));
   return (
     <View className="gap-2">
       {[
@@ -58,6 +78,12 @@ export function QuestionAnswerHistory(props: {
               {getQuestionAnswerText(props.answer.answers[questionId])}
             </Text>
           ) : null}
+          <DifferedRecommendation
+            recommendation={questionRecommendation(
+              questionById.get(questionId),
+              props.answer.answers[questionId],
+            )}
+          />
           {(props.answer.attachmentsByQuestionId[questionId] ?? []).map((attachment) => (
             <AnswerFile
               key={attachment.id}

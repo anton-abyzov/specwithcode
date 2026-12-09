@@ -4,6 +4,7 @@ import {
   questionAnswerLabels,
   questionAnswerMessageText,
   questionAnswerProviderText,
+  questionAnswerRecommendationLines,
   questionAnswerRequestId,
 } from "./questionAnswerText.ts";
 
@@ -39,6 +40,51 @@ describe("question answer text", () => {
       questionAnswerProviderText([{ header: "Binding", question: "Which repository?" }], ""),
     ).toBe(
       "The user answered the question you asked with ask_user.\nYou asked: Binding: Which repository?\nTheir answer:\n(The answer is in the attached files.)",
+    );
+  });
+
+  it("tells the agent whether the answer followed its recommendation", () => {
+    const binding = {
+      id: "q1",
+      header: "Binding",
+      options: [
+        { label: "Umbrella", description: "x", recommended: true },
+        { label: "App", description: "y" },
+      ],
+    };
+    expect(questionAnswerRecommendationLines([binding], { q1: "Umbrella" })).toEqual([
+      "You recommended: A, Umbrella. They chose your recommendation.",
+    ]);
+    expect(questionAnswerRecommendationLines([binding], { q1: "App" })).toEqual([
+      "You recommended: A, Umbrella. Their answer differs from your recommendation.",
+    ]);
+    const plain = {
+      id: "q2",
+      header: "Scope",
+      options: [
+        { label: "All (Recommended)", description: "z" },
+        { label: "Some", description: "w" },
+      ],
+    };
+    expect(
+      questionAnswerRecommendationLines([binding, plain], { q1: "App", q2: "All (Recommended)" }),
+    ).toEqual([
+      "Binding: You recommended: A, Umbrella. Their answer differs from your recommendation.",
+      "Scope: You recommended: A, All. They chose your recommendation.",
+    ]);
+    expect(
+      questionAnswerRecommendationLines(
+        [{ ...binding, options: [{ label: "Umbrella", description: "x" }] }],
+        { q1: "Umbrella" },
+      ),
+    ).toEqual([]);
+    expect(questionAnswerRecommendationLines([binding], undefined)).toEqual([]);
+    expect(
+      questionAnswerProviderText([{ header: "Binding", question: "Which repository?" }], "App", [
+        "You recommended: A, Umbrella. Their answer differs from your recommendation.",
+      ]),
+    ).toBe(
+      "The user answered the question you asked with ask_user.\nYou asked: Binding: Which repository?\nTheir answer:\nApp\n\nYou recommended: A, Umbrella. Their answer differs from your recommendation.",
     );
   });
 
