@@ -463,8 +463,10 @@ describe("Chrome on another machine", () => {
     }),
   );
 
-  it.effect("keeps a single-hop worker on this machine's own Chrome", () =>
+  it.effect("never forwards a single-hop worker's Chrome call to another machine", () =>
     Effect.gen(function* () {
+      // The tool layer already refuses Chrome to a single-hop worker (McpToolAccess); this is
+      // the handler's own second line, called here without that layer.
       const b = machineB();
       const a = machineA(b, true);
       // The thread is a worker another machine's assistant started here.

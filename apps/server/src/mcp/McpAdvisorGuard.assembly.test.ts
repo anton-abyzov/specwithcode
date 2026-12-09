@@ -195,7 +195,27 @@ const argumentsFor: Record<string, Record<string, unknown>> = {
   create_threads: { threads: [{ prompt: "Go" }] },
   studio_threads_wait: { threads: ["thread-missing"], timeoutMs: 1 },
   studio_thread_search: { query: "plan" },
+  preview_navigate: { url: "http://localhost:1" },
+  preview_click: { selector: "button" },
+  preview_hover: { selector: "button" },
+  preview_select: { selector: "select", value: "x", values: ["x"] },
+  preview_scroll: { deltaY: 1 },
+  studio_thread_update: { action: "rename", title: "x" },
+  studio_thread_send_attachments: { threadId: "thread-missing", attachments: [{ id: "x" }] },
+  studio_google_gmail_propose_send: { draftIds: ["x"] },
+  chrome_upload: { paths: ["/x"], selector: "input" },
+  studio_project_link_accept: { operationId: "11111111-1111-4111-8111-111111111111" },
 };
+
+const UNDECODED: ReadonlyArray<string> = [
+  "design_apply",
+  "schedule_task",
+  "studio_attachment_prepare_upload",
+  "studio_project_link_accept",
+  "studio_thread_configure",
+  "studio_thread_record_delivery",
+  "studio_thread_send_attachments",
+];
 
 const ADVISOR_UNKNOWN = "could not confirm that the calling thread is not an advisor";
 
@@ -380,6 +400,20 @@ it.effect(
         ])
           missing.push(...(refusedSingleHop.includes(name) ? [] : [name]));
         expect(missing).toEqual([]);
+        expect(
+          changing
+            .map((tool) => tool.name)
+            .filter(
+              (name) =>
+                changes(name) &&
+                !McpToolAccess.SINGLE_HOP_TOOLS.has(name) &&
+                !refusedSingleHop.includes(name),
+            )
+            .toSorted(),
+          // Refused while their arguments were decoded, before any handler or guard ran: the
+          // samples above do not satisfy these schemas. The guard is put in front of a tool by
+          // its name and annotation alone, so it stands in front of these as of the others.
+        ).toEqual(UNDECODED);
         for (const name of McpToolAccess.SINGLE_HOP_TOOLS)
           expect(refusedSingleHop, name).not.toContain(name);
         // Read-only tools such as studio_thread_list never reach the guard.
