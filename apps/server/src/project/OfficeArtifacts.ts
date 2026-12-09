@@ -851,15 +851,18 @@ export async function replaceFileCompareAndSet(input: {
   await oneWriteAtATime(lockIdentity, () =>
     withKernelSheetLock(lockIdentity, label, async () => {
       await check();
+      // The saved file keeps the permissions the board had; until then only its owner reads it.
+      const mode = (await NodeFSP.lstat(target)).mode & 0o7777;
       const tempPath = `${target}.${NodeCrypto.randomUUID()}.tmp`;
       const noFollow = NodeFS.constants.O_NOFOLLOW ?? 0;
       const handle = await NodeFSP.open(
         tempPath,
         NodeFS.constants.O_CREAT | NodeFS.constants.O_EXCL | NodeFS.constants.O_WRONLY | noFollow,
-        0o644,
+        0o600,
       );
       try {
         await handle.writeFile(contents, "utf8");
+        await handle.chmod(mode);
         await handle.sync();
       } catch (error) {
         await handle.close().catch(() => undefined);

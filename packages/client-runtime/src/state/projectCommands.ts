@@ -147,7 +147,8 @@ export function createProjectEnvironmentAtoms<R, E>(
       scheduler: fileScheduler,
       concurrency: {
         mode: "serial",
-        key: ({ environmentId, input }) => JSON.stringify([environmentId, "loose", input.grantId]),
+        // One loose save at a time per machine; the grant id is no key anywhere.
+        key: ({ environmentId }) => JSON.stringify([environmentId, "loose-file"]),
       },
     }),
     folderStop: createEnvironmentRpcCommand(runtime, {

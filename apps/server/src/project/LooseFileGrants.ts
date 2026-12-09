@@ -191,10 +191,7 @@ export async function inspectLooseFile(
  * link, one name, not protected for writing, and its folder's real path is the
  * one it had. Null when it is; a short reason when not.
  */
-export async function grantedFileChange(
-  realPath: string,
-  disk: LooseFileDisk,
-): Promise<string | null> {
+async function grantedFileChange(realPath: string, disk: LooseFileDisk): Promise<string | null> {
   if (disk.isDenied(realPath, "write")) return "protected";
   const stat = await disk.lstat(realPath).catch(() => null);
   if (stat === null) return "missing";

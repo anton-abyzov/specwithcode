@@ -45,7 +45,7 @@ import { makeComponentLogger } from "./DesktopObservability.ts";
 const { logInfo } = makeComponentLogger("desktop-loose-file-grant");
 
 /** How long one ask may take before the file opens without a grant (view-only). */
-export const LOOSE_FILE_GRANT_TIMEOUT_MS = 5_000;
+const LOOSE_FILE_GRANT_TIMEOUT_MS = 5_000;
 
 export interface LocalServerPlace {
   readonly httpBaseUrl: URL;

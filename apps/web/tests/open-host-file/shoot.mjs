@@ -73,10 +73,16 @@ NodeFS.writeFileSync(grantedPath, BOARD);
 // packages/shared/src/desktopBootstrapToken.ts derives the window's token and the host proof.
 const launchSecret = NodeCrypto.randomBytes(32).toString("hex");
 const hmac = (label) => NodeCrypto.createHmac("sha256", launchSecret).update(label).digest("hex");
+// Every secret value of the run, so the logs and the scratch home can be searched for them.
+const secretValues = new Set([launchSecret]);
+const keep = (value) => {
+  if (typeof value === "string" && value.length > 0) secretValues.add(value);
+  return value;
+};
 const desktopToken = () =>
-  hmac(`studio-desktop-bootstrap:${Math.floor(Date.now() / (12 * 60 * 60 * 1000))}`);
+  keep(hmac(`studio-desktop-bootstrap:${Math.floor(Date.now() / (12 * 60 * 60 * 1000))}`));
 const hostProof = () =>
-  hmac(`studio-screen-share-host:${Math.floor(Date.now() / (10 * 60 * 1000))}`);
+  keep(hmac(`studio-screen-share-host:${Math.floor(Date.now() / (10 * 60 * 1000))}`));
 const projectId = NodeCrypto.randomUUID();
 const projectTitle = "Board project";
 
@@ -134,8 +140,13 @@ child.stdio[3].end(
   })}\n`,
 );
 let serverLog = "";
-child.stdout.on("data", (chunk) => (serverLog = (serverLog + chunk).slice(-20000)));
-child.stderr.on("data", (chunk) => (serverLog = (serverLog + chunk).slice(-20000)));
+// All of it, kept apart from the tail, for the search for secrets at the end.
+let serverLogFull = "";
+for (const stream of [child.stdout, child.stderr])
+  stream.on("data", (chunk) => {
+    serverLog = (serverLog + chunk).slice(-20000);
+    serverLogFull += chunk;
+  });
 
 const playwrightEntry =
   process.env.STUDIO_PLAYWRIGHT_MODULE ??
@@ -312,7 +323,7 @@ try {
     if (response?.status === 200) exchanged = response;
     else await new Promise((done) => setTimeout(done, 500));
   }
-  const accessToken = (await exchanged.json()).access_token;
+  const accessToken = keep((await exchanged.json()).access_token);
   browser = await chromium.launch({
     headless: true,
     ...(process.env.STUDIO_TEST_CHROMIUM
@@ -724,7 +735,7 @@ try {
   // The CLI's session on this machine: a real session that is not the desktop app's.
   const cliToken = (() => {
     const file = NodePath.join(state, "userdata/secrets/local-cli-credential.bin");
-    return NodeFS.existsSync(file) ? NodeFS.readFileSync(file, "utf8").trim() : null;
+    return NodeFS.existsSync(file) ? keep(NodeFS.readFileSync(file, "utf8").trim()) : null;
   })();
   result.grantSetup = { cliSession: cliToken !== null };
   let grantId = null;
@@ -735,7 +746,7 @@ try {
       "x-specwithcode-desktop-proof": hostProof(),
     });
     const body = await granted.json();
-    grantId = body.kind === "granted" ? body.grantId : null;
+    grantId = body.kind === "granted" ? keep(body.grantId) : null;
     // The same ask without the proof (what the app's window could send), from the CLI,
     // and for a board a project owns.
     const noProof = await askGrant(grantedPath, { Authorization: `Bearer ${accessToken}` });
@@ -846,6 +857,67 @@ try {
           temporaryFilesBeside: beside,
         },
       );
+      // E2b: another app rewrites the file while it is open; the viewer follows, and the next
+      // edit builds on that version instead of overwriting it.
+      if (saved !== null) {
+        const scene = JSON.parse(saved);
+        const drawn = scene.elements.find((element) => element.type === "rectangle");
+        const outside = {
+          ...drawn,
+          id: "written-by-another-app",
+          type: "ellipse",
+          x: drawn.x + 400,
+          seed: 7,
+          versionNonce: 7,
+          version: 1,
+        };
+        NodeFS.writeFileSync(
+          grantedPath,
+          JSON.stringify({ ...scene, elements: [...scene.elements, outside] }),
+        );
+        await page.waitForTimeout(2500);
+        const afterOutside = NodeFS.readFileSync(grantedPath, "utf8");
+        await page.keyboard.press("r");
+        const from2 = {
+          x: frameBox.x + frameBox.width * 0.3,
+          y: frameBox.y + frameBox.height * 0.7,
+        };
+        const to2 = { x: frameBox.x + frameBox.width * 0.4, y: frameBox.y + frameBox.height * 0.8 };
+        await page.mouse.move(from2.x, from2.y);
+        await page.mouse.down();
+        for (let step = 1; step <= 8; step += 1)
+          await page.mouse.move(
+            from2.x + ((to2.x - from2.x) * step) / 8,
+            from2.y + ((to2.y - from2.y) * step) / 8,
+          );
+        await page.mouse.up();
+        let resaved = null;
+        for (let wait = 0; wait < 40 && resaved === null; wait += 1) {
+          await page.waitForTimeout(500);
+          const now = NodeFS.readFileSync(grantedPath, "utf8");
+          if (now !== afterOutside) resaved = now;
+        }
+        await page.waitForTimeout(500);
+        await shot("case-e2b-loose-board-followed");
+        const live =
+          resaved === null ? [] : (JSON.parse(resaved).elements ?? []).filter((e) => !e.isDeleted);
+        const conflict = (await page.getByText("Reload latest").count()) > 0;
+        record(
+          "E2b: a change on disk shows in the open loose board, and the next edit keeps it",
+          resaved !== null &&
+            live.some((element) => element.id === "written-by-another-app") &&
+            live.filter((element) => element.type === "rectangle").length >= 2 &&
+            !conflict,
+          {
+            resaved: resaved !== null,
+            elements: live.map(
+              (element) =>
+                `${element.type}:${element.id === "written-by-another-app" ? "outside" : "drawn"}`,
+            ),
+            conflictBanner: conflict,
+          },
+        );
+      }
     } catch (error) {
       await shot("case-e1-loose-board-with-grant").catch(() => undefined);
       record("E1: a loose board with a grant opens editable, with Add to project", false, {
@@ -954,6 +1026,45 @@ try {
 } finally {
   await browser?.close().catch(() => {});
   child.kill("SIGTERM");
+  await new Promise((done) => {
+    if (child.exitCode !== null) return done();
+    const timer = setTimeout(done, 10000);
+    child.once("exit", () => {
+      clearTimeout(timer);
+      done();
+    });
+  });
+  // AC-04: the grant id, the proof, the launch secret and the sessions' tokens never reach a
+  // log. Searched in all the server wrote and in every file of the scratch home, except the
+  // databases and the secrets folder (which holds the CLI's credential by design).
+  try {
+    const found = [];
+    const values = [...secretValues];
+    const holds = (text) => values.filter((value) => text.includes(value)).length;
+    if (holds(serverLogFull) > 0) found.push("server output");
+    const walk = (dir) => {
+      for (const entry of NodeFS.readdirSync(dir, { withFileTypes: true })) {
+        const full = NodePath.join(dir, entry.name);
+        const relative = NodePath.relative(state, full);
+        if (entry.isDirectory()) {
+          if (relative === NodePath.join("userdata", "secrets")) continue;
+          walk(full);
+        } else if (entry.isFile() && !/\.sqlite/.test(entry.name)) {
+          if (holds(NodeFS.readFileSync(full).toString("latin1")) > 0) found.push(relative);
+        }
+      }
+    };
+    walk(state);
+    record("F: no grant id, proof, launch secret or token in any log or file", found.length === 0, {
+      valuesSearched: values.length,
+      serverOutputBytes: serverLogFull.length,
+      foundIn: found,
+    });
+  } catch (error) {
+    record("F: no grant id, proof, launch secret or token in any log or file", false, {
+      error: String(error.message ?? error),
+    });
+  }
   result.finishedAt = new Date().toISOString();
   const failures = Object.entries(result.cases).filter(([, value]) => value.status === "fail");
   result.ok = !failed && failures.length === 0;

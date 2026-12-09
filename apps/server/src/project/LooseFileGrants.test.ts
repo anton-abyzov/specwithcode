@@ -280,6 +280,22 @@ describe("reading and saving by grant", () => {
     expect(await NodeFSP.readdir(dir)).toEqual(["plan.excalidraw"]);
   });
 
+  it.skipIf(process.platform === "win32")("keeps the board's own permissions on save", async () => {
+    const { access, grantId, path } = await setup();
+    await NodeFSP.chmod(path, 0o600);
+    await access.write(
+      { grantId, contents: board(1), expectedRevision: whiteboardRevision(board()) },
+      app,
+    );
+    expect((await NodeFSP.stat(path)).mode & 0o777).toBe(0o600);
+    await NodeFSP.chmod(path, 0o664);
+    await access.write(
+      { grantId, contents: board(2), expectedRevision: whiteboardRevision(board(1)) },
+      app,
+    );
+    expect((await NodeFSP.stat(path)).mode & 0o777).toBe(0o664);
+  });
+
   it("refuses a save that builds on an older revision, and runs two saves one at a time", async () => {
     const { access, grantId, path } = await setup();
     const base = whiteboardRevision(board());
