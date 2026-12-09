@@ -540,6 +540,7 @@ describe("DesktopRendererHistory", () => {
             }) satisfies Electron.ProcessMetric,
         );
       // The recorder's debugger calls and file writes run on real promises.
+      // @effect-diagnostics-next-line globalTimers:off -- real I/O outside the Effect runtime; the test clock cannot advance it.
       const settle = Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
       const profiles = () =>
         fileSystem
