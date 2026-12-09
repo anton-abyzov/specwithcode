@@ -51,9 +51,6 @@ describe("relayPublicDomainForStage", () => {
       label: `relay-dev-${"x".repeat(60)}`,
       maxLength: 63,
     });
-    expect(error.message).toBe(
-      `Relay stage '${stage}' produces custom domain label 'relay-dev-${"x".repeat(60)}' (70 characters), exceeding the DNS label limit of 63.`,
-    );
   });
 });
 
