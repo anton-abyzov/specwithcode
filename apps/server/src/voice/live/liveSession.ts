@@ -79,7 +79,9 @@ import { observePercy, sendToPercy, type PercyTarget } from "./percyLink.ts";
 /** How long a dropped phone stream may come back with the same session id. */
 export const GRACE_MS = 20_000;
 /** Nothing heard, said or awaited for this long closes the session. */
-const IDLE_CLOSE_MS = 30_000;
+// Two minutes: a pause to think no longer ends the conversation (1742 AC-04).
+// Session and monthly limits are unchanged.
+const IDLE_CLOSE_MS = 120_000;
 const IDLE_CHECK_MS = 5_000;
 /** Answer audio waiting for a slow phone beyond this is dropped, not queued. */
 const MAX_QUEUED_AUDIO_MS = 8_000;
