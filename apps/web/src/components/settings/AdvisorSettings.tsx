@@ -31,6 +31,7 @@ import {
 } from "../ui/number-field";
 import { Switch } from "../ui/switch";
 import { useSettingsScope } from "./SettingsScopeContext";
+import { useProjectPartMode } from "./projectPartMode";
 import { planScopedSettingFieldClear, scopedSettingFieldMixed } from "./scopedSettings";
 import {
   PolicyTooltip,
@@ -145,6 +146,7 @@ export function AdvisorSettings(props: {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const runPlan = useRunScopedPlan();
+  const inProjectPart = useProjectPartMode() !== null;
   if (!advisorSettingsAvailable(connectedEnvironments)) return null;
 
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
@@ -169,7 +171,9 @@ export function AdvisorSettings(props: {
   // Each row shows and resets its own field: "Mixed" only when that field
   // differs between the selected machines, and at project scope "Overridden"
   // only when the project's override holds that field.
-  const mixedField = (field: AdvisorField) => scopedSettingFieldMixed(targets, "advisor", field);
+  // Inside a project's model part the fields stay editable: the part names the machines that differ.
+  const mixedField = (field: AdvisorField) =>
+    !inProjectPart && scopedSettingFieldMixed(targets, "advisor", field);
   const mixed = {
     enabled: mixedField("enabled"),
     model: mixedField("model"),

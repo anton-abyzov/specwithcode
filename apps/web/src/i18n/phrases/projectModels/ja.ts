@@ -53,4 +53,6 @@ export const projectModelsJa: PhraseCatalog = {
   "When a limit hits": "上限に達したとき",
   "{parts}: this project's own. Everything else follows Settings > Models.":
     "{parts}: このプロジェクト独自。それ以外は 設定 > モデル に従います。",
+  "Still following Settings > Models. A part becomes this project's own when you change it.":
+    "引き続き 設定 > モデル に従います。変更した部分だけがこのプロジェクト独自の設定になります。",
 };

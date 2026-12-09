@@ -29,6 +29,8 @@ vi.mock("react/compiler-runtime", async () => {
   const { reactHookHarness } = await import("../../test/reactHookHarness");
   return { c: reactHookHarness.useMemoCache };
 });
+// The page is no part of a project's model setup.
+vi.mock("./projectPartMode", () => ({ useProjectPartMode: () => null }));
 vi.mock("./SettingsScopeContext", () => ({
   useSettingsScope: () => ({ environment: state.environment }),
 }));

@@ -53,4 +53,6 @@ export const projectModelsKo: PhraseCatalog = {
   "When a limit hits": "한도에 도달하면",
   "{parts}: this project's own. Everything else follows Settings > Models.":
     "{parts}: 이 프로젝트 자체 값. 나머지는 모두 설정 > 모델을 따릅니다.",
+  "Still following Settings > Models. A part becomes this project's own when you change it.":
+    "계속 설정 > 모델을 따릅니다. 변경한 부분만 이 프로젝트의 자체 설정이 됩니다.",
 };

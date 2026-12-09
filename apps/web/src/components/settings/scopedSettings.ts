@@ -310,6 +310,7 @@ function projectOverrideWrites(
           NonNullable<ScopedSettingsEnvironment["serverConfig"]>["environment"]
         >["capabilities"]
       | undefined,
+    environmentId: EnvironmentId,
   ) => ProjectSettingsOverrideChange | null,
 ): ScopedServerWrite[] {
   const byId = new Map(environments.map((environment) => [environment.environmentId, environment]));
@@ -322,7 +323,12 @@ function projectOverrideWrites(
       : [];
   });
   return projectOverrideChangeWrites(environments, targets, (settings, projectId, environmentId) =>
-    change(settings, projectId, byId.get(environmentId)?.serverConfig?.environment?.capabilities),
+    change(
+      settings,
+      projectId,
+      byId.get(environmentId)?.serverConfig?.environment?.capabilities,
+      environmentId,
+    ),
   );
 }
 
@@ -584,50 +590,49 @@ export function planProjectPartsClear(
   const labels = new Map(
     environments.map((environment) => [environment.environmentId, environment.label]),
   );
-  const byMember = new Map(
-    writableMembers(scope, environments).map(({ member }) => [member.id, member.environmentId]),
-  );
   const serverWrites =
     scope.kind === "project" || scope.kind === "checkout"
-      ? projectOverrideWrites(scope, environments, (settings, projectId, capabilities) => {
-          const entry = settings.projectSettingsOverrides[projectId];
-          const set: Record<string, unknown> = {};
-          const clear = new Set<string>();
-          for (const key of new Set(parts.map((part) => part.key))) {
-            const own: unknown = entry?.[key];
-            if (!isPlainObject(own)) continue;
-            const fields = parts
-              .filter((part) => part.key === key && ownsField(own, part.field))
-              .map((part) => part.field);
-            if (fields.length === 0) continue;
-            const rest = Object.fromEntries(
-              Object.entries(own).filter(
-                ([name, value]) => !fields.includes(name) && value !== undefined,
-              ),
-            );
-            if (Object.keys(rest).length === 0) {
-              clear.add(key);
-            } else if (storesWholeValue(key, capabilities)) {
-              clear.add(key);
-              const environmentId = byMember.get(projectId);
-              if (environmentId !== undefined)
+      ? projectOverrideWrites(
+          scope,
+          environments,
+          (settings, projectId, capabilities, environmentId) => {
+            const entry = settings.projectSettingsOverrides[projectId];
+            const set: Record<string, unknown> = {};
+            const clear = new Set<string>();
+            for (const key of new Set(parts.map((part) => part.key))) {
+              const own: unknown = entry?.[key];
+              if (!isPlainObject(own)) continue;
+              const fields = parts
+                .filter((part) => part.key === key && ownsField(own, part.field))
+                .map((part) => part.field);
+              if (fields.length === 0) continue;
+              const rest = Object.fromEntries(
+                Object.entries(own).filter(
+                  ([name, value]) => !fields.includes(name) && value !== undefined,
+                ),
+              );
+              if (Object.keys(rest).length === 0) {
+                clear.add(key);
+              } else if (storesWholeValue(key, capabilities)) {
+                clear.add(key);
                 wholeKeyResets.push({
                   environmentId,
                   label: labels.get(environmentId) ?? environmentId,
                   key,
                   alsoReset: Object.keys(rest),
                 });
-            } else {
-              set[key] = rest;
+              } else {
+                set[key] = rest;
+              }
             }
-          }
-          return Object.keys(set).length === 0 && clear.size === 0
-            ? null
-            : {
-                ...(Object.keys(set).length > 0 ? { set: set as ProjectSettingsOverrides } : {}),
-                ...(clear.size > 0 ? { clear: [...clear] } : {}),
-              };
-        })
+            return Object.keys(set).length === 0 && clear.size === 0
+              ? null
+              : {
+                  ...(Object.keys(set).length > 0 ? { set: set as ProjectSettingsOverrides } : {}),
+                  ...(clear.size > 0 ? { clear: [...clear] } : {}),
+                };
+          },
+        )
       : [];
   const writable = writableMembers(scope, environments).length > 0;
   return {

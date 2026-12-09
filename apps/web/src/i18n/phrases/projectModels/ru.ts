@@ -54,4 +54,6 @@ export const projectModelsRu: PhraseCatalog = {
   "When a limit hits": "При достижении лимита",
   "{parts}: this project's own. Everything else follows Settings > Models.":
     "{parts}: своё значение проекта. Всё остальное следует Настройки > Модели.",
+  "Still following Settings > Models. A part becomes this project's own when you change it.":
+    "По-прежнему следует Настройки > Модели. Часть становится собственной для проекта, когда вы её измените.",
 };

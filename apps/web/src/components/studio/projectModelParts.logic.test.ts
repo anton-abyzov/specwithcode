@@ -239,6 +239,15 @@ describe("project model parts", () => {
     ).toEqual({
       modelLanes: { complex: [sonnet] },
     });
+    // Nothing left of the project's own there: the entry is removed, not left empty.
+    const last = machine("x", {
+      perKey: false,
+      own: { modelLanes: { routine: [opus] }, providerLimitAction: "wait" as never },
+    });
+    const emptied = planProjectModelPartsReset(scopeOf([last]), [last], ["daily", "limits"]);
+    expect(emptied.serverWrites[0]!.patch).toEqual({
+      projectSettingsOverrides: { [last.projectId]: null },
+    });
   });
 
   it("clears the whole key on a whole-value server and says what else reset", () => {

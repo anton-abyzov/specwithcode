@@ -53,4 +53,6 @@ export const projectModelsZh: PhraseCatalog = {
   "When a limit hits": "达到限制时",
   "{parts}: this project's own. Everything else follows Settings > Models.":
     "{parts}：此项目自有。其余都跟随 设置 > 模型。",
+  "Still following Settings > Models. A part becomes this project's own when you change it.":
+    "仍然跟随 设置 > 模型。只有你更改的部分才会成为此项目自己的设置。",
 };

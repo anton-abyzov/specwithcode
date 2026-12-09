@@ -411,4 +411,51 @@ describe("Project settings > Models", () => {
       "Not the same on every machine: Tracks on M5; One model on win.",
     );
   });
+
+  it("keeps Customize on after the last owned part is reset", async () => {
+    await render([machine("M5", { own: { modelLanes: { routine: [opus] } as never } })]);
+    await click(button(part("daily"), "Reset to global"));
+    // The server now reports nothing of the project's own.
+    await render([machine("M5")]);
+    expect(customize().getAttribute("aria-checked")).toBe("true");
+    expect(container.textContent).toContain("Still following Settings > Models.");
+    expect(button(part("daily"), "Customize")).toBeDefined();
+  });
+
+  it("shows and saves the machine in view when another machine owns the part", async () => {
+    // M5 is in view and follows global (off); win holds the project's own On.
+    await render([
+      machine("M5"),
+      machine("win", { own: { adversarialReview: { autoOnFeatureComplete: true } as never } }),
+    ]);
+    expect(container.querySelector("[data-auto-review]")?.getAttribute("data-auto-review")).toBe(
+      "follow",
+    );
+    await click(button(part("autoReview"), "Use this on all 2 machines"));
+    expect(lastWrites()).toEqual({
+      M5: { set: { adversarialReview: { autoOnFeatureComplete: false } } },
+      win: { set: { adversarialReview: { autoOnFeatureComplete: false } } },
+    });
+  });
+
+  it("names the parts a whole-value server resets with the one asked for", async () => {
+    await render([
+      machine("old", {
+        trackOverrides: false,
+        own: { modelLanes: { routine: [opus], complex: [sonnet] } as never },
+      }),
+    ]);
+    await click(button(part("daily"), "Reset to global"));
+    expect(state.confirm.mock.calls[0]![0]).toContain(
+      "On old the server stores these together, so Complex track there follows global again too.",
+    );
+  });
+
+  it("leaves the page as it is when a reset saves nowhere", async () => {
+    await render([machine("M5", { own: { modelLanes: { routine: [opus] } as never } })]);
+    state.confirm.mockResolvedValueOnce(true);
+    await click(customize());
+    // The mocked run saved on no machine: Customize stays on.
+    expect(customize().getAttribute("aria-checked")).toBe("true");
+  });
 });

@@ -35,6 +35,7 @@ import {
   machineNameWords,
   ownedProjectModelParts,
   planProjectModelPartsReset,
+  PROJECT_MODEL_PART_IDS,
   PROJECT_MODEL_PART_LABELS,
   PROJECT_MODEL_PART_STORAGE,
   projectModelPartKeys,
@@ -132,21 +133,34 @@ export function ProjectModelsTab(props: {
           .flatMap((state) => state.owners.map((owner) => owner.label)),
         locale,
       ).title;
-      const also =
-        whole.length > 0
-          ? ` On ${[...new Set(whole.map((entry) => entry.label))].join(", ")} the server stores these together, so the project's other track and review parts there follow global again too.`
-          : "";
+      // A server that stores the key whole resets its other parts too: name them per machine.
+      const also = whole
+        .map((entry) => {
+          const others = entry.alsoReset.map((field) => {
+            const id = PROJECT_MODEL_PART_IDS.find((candidate) => {
+              const storage = PROJECT_MODEL_PART_STORAGE[candidate];
+              return !("keys" in storage) && storage.key === entry.key && storage.field === field;
+            });
+            return id === undefined ? field : PROJECT_MODEL_PART_LABELS[id];
+          });
+          return ` On ${entry.label} the server stores these together, so ${others.join(", ")} there ${others.length === 1 ? "follows" : "follow"} global again too.`;
+        })
+        .join("");
       const message = `Reset ${names.join(", ")} to global${machines ? ` on ${machines}` : ""}? The project follows Settings > Models for ${names.length === 1 ? "it" : "them"} again.${also} You can undo right after.`;
       if (!(await confirm(message, "Reset to global"))) return false;
     }
-    await run(plan, {
+    // The switch stays on after a single reset; only the switch itself turns it off.
+    if (!ask) setCustomizeOn(true);
+    const result = await run(plan, {
       title:
         names.length === 1
           ? `${names[0]} follows global again`
           : `${names.length} parts follow global again`,
-      ...projectPartNotice(unreachable),
+      ...projectPartNotice(unreachable, locale),
       undo: undoFor(ids.flatMap((id) => projectModelPartKeys(id))),
     });
+    // Nothing saved: the parts are still the project's own, so the page stays as it is.
+    if (plan.serverWrites.length > 0 && result.savedEnvironmentIds.size === 0) return false;
     setOpened((current) => new Set([...current].filter((id) => !ids.includes(id))));
     return true;
   };
@@ -164,10 +178,13 @@ export function ProjectModelsTab(props: {
             ) as ScopedSettingsPatch,
             { explicit: true },
           )
-        : planProjectPartSet(scope, environments, storage.key, { [storage.field]: state.seed });
+        : planProjectPartSet(scope, environments, storage.key, {
+            // What the page shows for the machine in view, never another machine's hidden value.
+            [storage.field]: state.resolved,
+          });
     void run(plan, {
       title: `${PROJECT_MODEL_PART_LABELS[state.id]} saved for this project`,
-      ...projectPartNotice(unreachable),
+      ...projectPartNotice(unreachable, locale),
       undo: undoFor(projectModelPartKeys(state.id)),
     });
   };
@@ -183,7 +200,7 @@ export function ProjectModelsTab(props: {
       }),
       {
         title: `Automatic review ${value} for this project`,
-        ...projectPartNotice(unreachable),
+        ...projectPartNotice(unreachable, locale),
         undo: undoFor(["adversarialReview"]),
       },
     );
@@ -274,7 +291,11 @@ export function ProjectModelsTab(props: {
           </h3>
           <p className="text-xs leading-normal text-muted-foreground">
             {owned.length === 0
-              ? tx("This project follows Settings > Models. Changes there apply here.")
+              ? customizing
+                ? tx(
+                    "Still following Settings > Models. A part becomes this project's own when you change it.",
+                  )
+                : tx("This project follows Settings > Models. Changes there apply here.")
               : tx("{parts}: this project's own. Everything else follows Settings > Models.", {
                   parts: new Intl.ListFormat(locale, { type: "conjunction" }).format(ownedNames),
                 })}
@@ -297,7 +318,9 @@ export function ProjectModelsTab(props: {
                 return;
               }
               void reset(owned, true).then((done) => {
-                if (done) setCustomizeOn(false);
+                if (!done) return;
+                setCustomizeOn(false);
+                setOpened(new Set());
               });
             }}
           />
@@ -329,7 +352,14 @@ export function ProjectModelsTab(props: {
               ? {
                   control: (
                     <ProjectAutoReviewChoice
-                      value={state.owned ? (state.resolved === true ? "on" : "off") : "follow"}
+                      value={
+                        // The machine in view decides: it follows unless it holds the project's own value.
+                        state.owners.some((owner) => owner.environmentId === target?.environmentId)
+                          ? state.resolved === true
+                            ? "on"
+                            : "off"
+                          : "follow"
+                      }
                       globalOn={state.global === true}
                       disabled={disabled}
                       onChange={setAutoReview}

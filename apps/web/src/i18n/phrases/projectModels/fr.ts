@@ -54,4 +54,6 @@ export const projectModelsFr: PhraseCatalog = {
   "When a limit hits": "Quand une limite est atteinte",
   "{parts}: this project's own. Everything else follows Settings > Models.":
     "{parts} : propre à ce projet. Tout le reste suit Réglages > Modèles.",
+  "Still following Settings > Models. A part becomes this project's own when you change it.":
+    "Suit toujours Réglages > Modèles. Une partie devient propre à ce projet quand vous la modifiez.",
 };

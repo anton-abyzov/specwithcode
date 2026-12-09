@@ -307,6 +307,10 @@ function mergeOverridePatches(a: OverridePatch, b: OverridePatch): OverridePatch
         : first === null || entry === null
           ? (null as never)
           : keepOnlySharedKeys(first, entry);
+    // Nothing left of the project's own: the entry goes, as a whole-entry server expects.
+    const merged = entries[projectId as keyof typeof entries];
+    if (merged && Object.keys(merged).length === 0)
+      entries[projectId as keyof typeof entries] = null as never;
   }
   return {
     ...(Object.keys(changes).length > 0 ? { projectSettingsOverrideChanges: changes } : {}),

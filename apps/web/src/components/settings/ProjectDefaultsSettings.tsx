@@ -1,5 +1,5 @@
 import { mixedSwitchWords } from "./mixedSwitch.logic";
-import { useTx } from "../../i18n";
+import { useLocale, useTx } from "../../i18n";
 import { renderRich } from "../../i18n/rich";
 import {
   DEFAULT_SERVER_SETTINGS,
@@ -1002,6 +1002,7 @@ export function UseWorktreesSetting({
 } = {}) {
   const tx = useTx();
   const { scope, target, targets } = useSettingsScope();
+  const locale = useLocale();
   const updateSettings = useUpdateScopedSettings();
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
   // The switch shows the project's own choice, so it is mixed only when the
@@ -1012,7 +1013,7 @@ export function UseWorktreesSetting({
       candidate.sources.defaultThreadEnvMode === "project" &&
       candidate.settings.defaultThreadEnvMode === "worktree",
   }));
-  const worktreesWords = mixedSwitchWords(copies, isProjectScope ? "project" : "machines");
+  const worktreesWords = mixedSwitchWords(copies, isProjectScope ? "project" : "machines", locale);
   const mixedWorkspace = worktreesWords !== null;
   // What the project's folder holds, for the Use worktrees recommendation.
   const folderProject = isProjectScope

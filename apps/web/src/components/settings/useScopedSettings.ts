@@ -25,6 +25,7 @@ import {
 } from "../../hooks/useSettings";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useLocale } from "../../i18n";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { toastManager } from "../ui/toast";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
@@ -220,6 +221,7 @@ export function useUpdateScopedSettings() {
   const { scope, environments } = useSettingsScope();
   const run = useRunScopedPlan();
   const part = useProjectPartMode();
+  const locale = useLocale();
   return useCallback(
     (patch: ScopedSettingsPatch) => {
       if (part === null) {
@@ -229,21 +231,24 @@ export function useUpdateScopedSettings() {
       const keys = Object.keys(patch).filter(isProjectScopedSettingKey);
       void run(planScopedSettingsPatch(scope, environments, patch, { explicit: true }), {
         title: `${part} saved for this project`,
-        ...projectPartNotice(unreachableScopeMachines(scope, environments)),
+        ...projectPartNotice(unreachableScopeMachines(scope, environments), locale),
         undo: planProjectOverrideEdits(
           environments,
           snapshotProjectOverrideEdits(scope, environments, keys),
         ),
       });
     },
-    [environments, part, run, scope],
+    [environments, locale, part, run, scope],
   );
 }
 
 /** Names the machines a project part's save or reset could not reach, so nobody assumes they changed. */
-export function projectPartNotice(unreachable: readonly string[]): { description?: string } {
+export function projectPartNotice(
+  unreachable: readonly string[],
+  locale = "en",
+): { description?: string } {
   if (unreachable.length === 0) return {};
-  const names = new Intl.ListFormat("en", { type: "conjunction" }).format(unreachable);
+  const names = new Intl.ListFormat(locale, { type: "conjunction" }).format(unreachable);
   return {
     description: `Not changed on ${names}: ${unreachable.length === 1 ? "it is" : "they are"} offline or run an older version.`,
   };
