@@ -3,8 +3,10 @@ import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/st
 import { reportBlocker } from "@specweave-studio/shared/reportDocument";
 import type { ThreadPullRequestLink } from "@specweave-studio/contracts";
 import type { CSSProperties } from "react";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 
+import { threadOpenDecision } from "../../src/components/chat/openDecision";
 import { ThreadBlockerNote } from "../../src/components/chat/ThreadBlockerNote";
 import { ThreadErrorBanner } from "../../src/components/chat/ThreadErrorBanner";
 import { ThreadMetaRow } from "../../src/components/chat/ThreadMetaRow";
@@ -138,6 +140,47 @@ function OverlayLane() {
   );
 }
 
+// A side question arrived at a thread that waits on two decisions: the turn
+// runs, the row says Working, and the thread view keeps the decision in
+// view with Dismiss (1737).
+const openDecisionText =
+  "two decisions are yours. Hero: Glass (my recommendation), Molten or Metal? App icon: should I refine D, or stay with A?";
+function OpenDecisionWhileRunning() {
+  const [dismissed, setDismissed] = useState(false);
+  const thread = {
+    ...shell("Persi brand, wordplay and site concept", dismissed ? null : openDecisionText),
+    runtime: { status: "running" },
+    source: { creationSource: "mcp" },
+    lineage: {
+      relationshipToParent: "subagent",
+      parentThreadId: "project-coordinator:p1",
+      rootThreadId: "project-coordinator:p1",
+    },
+  } as unknown as EnvironmentThreadShell;
+  const decision = threadOpenDecision(thread);
+  return (
+    <section
+      data-case="open-decision-running"
+      data-row-blocker={threadBlocker(thread) ?? ""}
+      className="flex flex-col gap-1.5"
+    >
+      <div className="sws-thread-text rounded-lg border p-3">
+        <strong>{thread.title}</strong>
+        <span className="sws-thread-meta">
+          <span data-row-status>Working</span>
+          <span>Opus 5.5</span>
+        </span>
+      </div>
+      {decision !== null ? (
+        <ThreadBlockerNote blocker={decision} onDismiss={() => setDismissed(true)} />
+      ) : null}
+      <pre className="whitespace-pre-wrap rounded-lg border p-3 text-xs text-muted-foreground">
+        Message from coordinator: Question from Anton, answer only. Persi or Persi Studio?
+      </pre>
+    </section>
+  );
+}
+
 function Fixture() {
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-6 p-6">
@@ -167,6 +210,7 @@ function Fixture() {
         );
       })}
       <OverlayLane />
+      <OpenDecisionWhileRunning />
     </main>
   );
 }

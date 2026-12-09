@@ -8,7 +8,7 @@ import { reportBlockerVerdict, reportWaitReason } from "@specweave-studio/shared
  */
 export const REPORT_BLOCKER_CARRY_SINCE = "2026-12-10T00:00:00.000Z";
 
-export interface ReportedBlockerInput {
+interface ReportedBlockerInput {
   /** The thread's newest finished assistant message. */
   readonly latest: {
     readonly text: string;

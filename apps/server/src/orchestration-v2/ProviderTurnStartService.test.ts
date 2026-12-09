@@ -19,6 +19,7 @@ import {
   ThreadId,
   ProjectId,
   type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadShell,
   OrchestrationV2DomainEvent,
 } from "@specweave-studio/contracts";
 import * as Clock from "effect/Clock";
@@ -515,6 +516,8 @@ function makeLocalCommandHarness(input: {
   readonly projectContext?: ProjectContextDelivery.ProjectContextDelivery["Service"];
   /** What the run's provider instance lists as slash commands. */
   readonly listedCommands?: ReadonlyArray<string>;
+  /** The decision the thread's shell still reports as waiting on the person. */
+  readonly reportedBlocker?: string;
 }) {
   const now = DateTime.makeUnsafe("2026-09-04T12:00:00Z");
   const threadId = ThreadId.make("thread-native-account-command");
@@ -926,7 +929,19 @@ function makeLocalCommandHarness(input: {
                 (item) => item.type === "user_input_request" && item.requestId === requestId,
               ),
             })),
-          getThreadShell: () => Effect.succeed(null),
+          getThreadShell: () =>
+            Effect.succeed(
+              input.reportedBlocker === undefined
+                ? null
+                : ({
+                    reportedBlocker: input.reportedBlocker,
+                    lineage: {
+                      parentThreadId: null,
+                      relationshipToParent: null,
+                      rootThreadId: threadId,
+                    },
+                  } as unknown as OrchestrationV2ThreadShell),
+            ),
           getTurnStartContext: () =>
             Effect.succeed({
               ...projection,
@@ -1876,6 +1891,81 @@ effectIt.effect("sends a person's message to the agent as typed", () =>
     yield* harness.start;
 
     expect(harness.startRootRun.mock.calls[0]?.[0].message.text).toBe("Run the tests");
+  }),
+);
+
+const OPEN_DECISION = "two decisions are yours. Hero: Glass, Molten or Metal?";
+
+effectIt.effect("tells the agent which decision is still open when a person writes", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "What do you mean by Glass?",
+      startsRootRun: true,
+      reportedBlocker: OPEN_DECISION,
+    });
+
+    yield* harness.start;
+
+    const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+    expect(sent.startsWith("[SpecWithCode: this thread still shows the user a decision")).toBe(
+      true,
+    );
+    expect(sent).toContain(JSON.stringify(OPEN_DECISION));
+    expect(sent).toContain("**Blockers:** none");
+    expect(sent).not.toContain("not from the user");
+    expect(sent.endsWith("What do you mean by Glass?")).toBe(true);
+  }),
+);
+
+effectIt.effect("says an agent's message is not the answer to the open decision", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Answer only: Persi or Persi Studio?",
+      startsRootRun: true,
+      reportedBlocker: OPEN_DECISION,
+    });
+    harness.editProjection((value) => ({
+      ...value,
+      messages: value.messages.map((message) => ({
+        ...message,
+        createdBy: "agent",
+        creationSource: "mcp",
+        senderThreadId: AGENT_SENDER,
+      })) as typeof value.messages,
+    }));
+
+    yield* harness.start;
+
+    const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+    // The sender is named first, then the open decision, then the message.
+    expect(sent.startsWith("[SpecWithCode: the agent in thread")).toBe(true);
+    expect(sent).toContain(JSON.stringify(OPEN_DECISION));
+    expect(sent).toContain("not from the user");
+    expect(sent.endsWith("Answer only: Persi or Persi Studio?")).toBe(true);
+  }),
+);
+
+effectIt.effect("puts no note in front of a command the provider runs in a waiting thread", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "/goal Ship it",
+      startsRootRun: true,
+      listedCommands: ["compact", "goal", "feedback"],
+      reportedBlocker: OPEN_DECISION,
+    });
+    harness.editProjection((value) => ({
+      ...value,
+      messages: value.messages.map((message) => ({
+        ...message,
+        createdBy: "agent",
+        creationSource: "mcp",
+        senderThreadId: AGENT_SENDER,
+      })) as typeof value.messages,
+    }));
+
+    yield* harness.start;
+
+    expect(harness.startRootRun.mock.calls[0]?.[0].message.text).toBe("/goal Ship it");
   }),
 );
 

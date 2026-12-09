@@ -17,7 +17,18 @@ const CLAMP_AFTER_CHARS = 90;
  * background must be opaque: a see-through tint lets scrolled rows show
  * through and overlap its text.
  */
-export function ThreadBlockerNote({ blocker }: { blocker: string }) {
+export function ThreadBlockerNote({
+  blocker,
+  onDismiss,
+}: {
+  blocker: string;
+  /**
+   * Closes a decision the person no longer owes: they answered it elsewhere
+   * or dropped it. Without it the note has no button, as for a wait the
+   * thread itself ends.
+   */
+  onDismiss?: (() => void) | undefined;
+}) {
   const tx = useTx();
   const long = blocker.length > CLAMP_AFTER_CHARS;
   const [expanded, setExpanded] = useState(false);
@@ -49,6 +60,13 @@ export function ThreadBlockerNote({ blocker }: { blocker: string }) {
           </span>
         ) : null}
       </div>
+      {onDismiss ? (
+        <span className="mt-0.5 shrink-0 text-xs">
+          <InlineButton tone="muted" onClick={onDismiss} data-thread-blocker-dismiss>
+            {tx("Dismiss")}
+          </InlineButton>
+        </span>
+      ) : null}
     </section>
   );
 }

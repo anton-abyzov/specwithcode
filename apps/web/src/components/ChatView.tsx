@@ -457,7 +457,6 @@ import { resolveChatShortcutCommand, shortcutLabelForCommand } from "../keybindi
 import ThreadTerminalDrawer from "./ThreadTerminalDrawer";
 import {
   AlarmClockIcon,
-  CircleHelpIcon,
   MonitorIcon,
   CheckCircle2Icon,
   PaperclipIcon,
@@ -9425,31 +9424,6 @@ function useChatViewActions(
     isStoppingBackgroundWork,
     onOpenRelatedThread,
   ]);
-  // A decision the thread's report asked for stays above the composer while
-  // later turns run: a side question or a worker's wake does not answer it.
-  // It leaves when a report settles it or the person dismisses it here.
-  const openDecision = threadOpenDecision(activeThreadShell);
-  const openDecisionThreadId = activeThreadShell?.id ?? null;
-  const openDecisionEnvironmentId = activeThreadShell?.environmentId ?? null;
-  const dismissOpenDecision = useCallback(() => {
-    if (openDecisionThreadId === null || openDecisionEnvironmentId === null) return;
-    void updateThreadMetadata({
-      environmentId: openDecisionEnvironmentId,
-      input: { threadId: openDecisionThreadId, dismissReportBlocker: true },
-    });
-  }, [openDecisionEnvironmentId, openDecisionThreadId, updateThreadMetadata]);
-  const openDecisionBannerItem = useMemo<ComposerBannerStackItem | null>(() => {
-    if (openDecision === null || openDecisionThreadId === null) return null;
-    return {
-      id: `open-decision:${openDecisionThreadId}:${openDecision}`,
-      variant: "warning",
-      icon: <CircleHelpIcon />,
-      title: "Waiting on you",
-      description: openDecision,
-      dismissLabel: "Dismiss this decision",
-      onDismiss: dismissOpenDecision,
-    };
-  }, [dismissOpenDecision, openDecision, openDecisionThreadId]);
   // A woken thread announces itself in the open view, not just the sidebar
   // pill. Dismissing marks the wake as seen (same acknowledgment as the
   // pill); sending a message clears it as a side effect of the send path.
@@ -10056,7 +10030,6 @@ function useChatViewActions(
     visiblePullRequestCount,
     visiblePullRequests,
     wokeThreadBannerItem,
-    openDecisionBannerItem,
     computerUsePermissionBannerItem,
     retryAfterComputerUsePermission,
   };
@@ -10493,7 +10466,21 @@ export default function ChatView(props: ChatViewProps) {
       activeEnvironmentIsThisMachine && isThisMachineCatchingUp(activeEnvironmentConnectionPhase),
   });
   // The same rule that files the thread under Blocked, so the two never disagree.
-  const activeThreadBlocker = activeThreadShell ? threadBlocker(activeThreadShell) : null;
+  // A decision the report asked the person for stays in view while later
+  // turns run: a side question or a worker's wake does not answer it. It
+  // leaves when a report settles it or the person dismisses it here.
+  const activeOpenDecision = threadOpenDecision(activeThreadShell);
+  const activeThreadBlocker =
+    activeOpenDecision ?? (activeThreadShell ? threadBlocker(activeThreadShell) : null);
+  const openDecisionThreadId = activeThreadShell?.id ?? null;
+  const openDecisionEnvironmentId = activeThreadShell?.environmentId ?? null;
+  const dismissOpenDecision = useCallback(() => {
+    if (openDecisionThreadId === null || openDecisionEnvironmentId === null) return;
+    void updateThreadMetadata({
+      environmentId: openDecisionEnvironmentId,
+      input: { threadId: openDecisionThreadId, dismissReportBlocker: true },
+    });
+  }, [openDecisionEnvironmentId, openDecisionThreadId, updateThreadMetadata]);
   const {
     claudeShip,
     acknowledgeActiveThreadWoke,
@@ -10642,7 +10629,6 @@ export default function ChatView(props: ChatViewProps) {
     visiblePullRequestCount,
     visiblePullRequests,
     wokeThreadBannerItem,
-    openDecisionBannerItem,
     computerUsePermissionBannerItem,
     retryAfterComputerUsePermission,
   } = useChatViewActions(props, chatViewState);
@@ -11544,7 +11530,6 @@ export default function ChatView(props: ChatViewProps) {
     const resumeCompactionItems =
       resumeCompactionBannerItem === null ? [] : [resumeCompactionBannerItem];
     const wokeThreadItems = wokeThreadBannerItem === null ? [] : [wokeThreadBannerItem];
-    const openDecisionItems = openDecisionBannerItem === null ? [] : [openDecisionBannerItem];
     const computerUseItems =
       computerUsePermissionBannerItem === null ? [] : [computerUsePermissionBannerItem];
     const parkedThreadItems = [
@@ -11558,7 +11543,6 @@ export default function ChatView(props: ChatViewProps) {
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
       return [
         ...teamRulesItems,
-        ...openDecisionItems,
         ...feedbackBannerItems,
         ...limitRecoveryItems,
         ...usageLimitsItems,
@@ -11573,7 +11557,6 @@ export default function ChatView(props: ChatViewProps) {
     }
     return [
       ...teamRulesItems,
-      ...openDecisionItems,
       ...feedbackBannerItems,
       ...limitRecoveryItems,
       ...usageLimitsItems,
@@ -11658,7 +11641,6 @@ export default function ChatView(props: ChatViewProps) {
     systemComposerBannerItems,
     usageLimitsBanner,
     wokeThreadBannerItem,
-    openDecisionBannerItem,
     setBranchMismatchDismissTick,
   ]);
   const composerNotices = useStarOnGitHubNotice(composerBannerItems, {
@@ -16394,7 +16376,10 @@ export default function ChatView(props: ChatViewProps) {
                     ) : null}
                   </ThreadHeaderLine>
                   {activeThreadBlocker !== null ? (
-                    <ThreadBlockerNote blocker={activeThreadBlocker} />
+                    <ThreadBlockerNote
+                      blocker={activeThreadBlocker}
+                      onDismiss={activeOpenDecision === null ? undefined : dismissOpenDecision}
+                    />
                   ) : null}
                 </ThreadProgressDock>
               ) : null}
