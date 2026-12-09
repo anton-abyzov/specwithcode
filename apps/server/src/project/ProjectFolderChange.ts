@@ -119,6 +119,12 @@ export class ProjectFolderService extends Context.Service<
       readonly commandId: CommandId;
       readonly projectId: ProjectId;
     }) => Effect.Effect<Project, ProjectService.ProjectServiceError>;
+    /**
+     * After the app moved a folderless project's workspace to `~/Persi` (1729): copies
+     * its threads' Claude transcripts to the new folder and releases agent processes
+     * still in the old one. Safe to repeat; returns the transcripts copied.
+     */
+    readonly relocateManagedThreads: (projectId: ProjectId) => Effect.Effect<number>;
   }
 >()("specweave-studio/project/ProjectFolderService") {}
 
@@ -1238,7 +1244,24 @@ export const make = Effect.gen(function* () {
     return detached;
   });
 
-  return ProjectFolderService.of({ check, stop, change, detach });
+  const relocateManagedThreads: ProjectFolderService["Service"]["relocateManagedThreads"] = (
+    projectId,
+  ) =>
+    Effect.gen(function* () {
+      if (Option.isNone(serverConfig)) return 0;
+      const project = yield* projects.getById(projectId).pipe(Effect.map(Option.getOrNull));
+      // Only a project that still has no folder runs in its managed workspace.
+      if (project === null || project.workspaceRoot !== null) return 0;
+      const cwd = managedProjectWorkspace(serverConfig.value.baseDir, projectId);
+      const threads = yield* projectThreads(projectId);
+      return yield* relocateSessions(
+        threads
+          .filter((thread) => thread.worktreePath === null)
+          .map((thread) => ({ threadId: thread.id, cwd })),
+      );
+    }).pipe(Effect.orElseSucceed(() => 0));
+
+  return ProjectFolderService.of({ check, stop, change, detach, relocateManagedThreads });
 });
 
 export const layer = Layer.effect(ProjectFolderService, make);
