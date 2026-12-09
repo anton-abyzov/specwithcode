@@ -95,7 +95,7 @@ function eachRowObstacle(item, rowNumbers) {
     callback.parameters.length > 0 &&
     callback.parameters.every((parameter) => parameter.type);
   if ((item.wrapper.typeArguments?.length ?? 0) > 0 || annotated) return null;
-  const keptShapes = new Set(kept.map(rowShape));
+  const keptShapes = new Set(kept.map((row) => rowShape(row)));
   const narrowing = rowNumbers.find((n) => !keptShapes.has(rowShape(table.elements[n - 1])));
   if (narrowing !== undefined) {
     return `no kept row has the shape of row ${narrowing}, so the inferred row type could change`;
