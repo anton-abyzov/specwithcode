@@ -7,6 +7,7 @@ import {
   reviewDelegationTarget,
   reviewerLabel,
 } from "../review/reviewDelegation.ts";
+import { openDecisionOf } from "../orchestration-v2/openDecisionNote.ts";
 import { simulatedUsageLimitInstances } from "../orchestration-v2/ProviderFailure.ts";
 import { ProviderFallbackEnv } from "../orchestration-v2/ProviderFallbackWorker.ts";
 import { usageLimitHeldInstances } from "../orchestration-v2/UnopenableHolds.ts";
@@ -5047,6 +5048,18 @@ const make = Effect.gen(function* () {
           notOpen.length > 0
             ? `Not open in this thread, so nothing was closed for: ${notOpen.join(", ")}.`
             : undefined;
+        // A decision the target's report asked the user for is not answered by a
+        // message: it stays open until the target's report says otherwise or the
+        // user dismisses it. The sender is told, so it does not report the
+        // target as unblocked.
+        const waitingOnUser =
+          parent !== undefined && target.thread.id !== parent.thread.id
+            ? openDecisionOf(
+                yield* threadManagement
+                  .getThreadShell(input.threadId)
+                  .pipe(Effect.orElseSucceed(() => null)),
+              )
+            : null;
         const heldReport = threadSendHeldQueueReport({
           run: result.run,
           runs: result.projection.runs,
@@ -5061,6 +5074,7 @@ const make = Effect.gen(function* () {
           status: result.run.status,
           delivery: result.delivery,
           ...(openQuestions.length > 0 ? { openQuestions } : {}),
+          ...(waitingOnUser === null ? {} : { waitingOnUser }),
           ...heldReport,
           ...(notice === "" ? {} : { notice }),
         } satisfies OrchestratorMcpThreadSendResult;

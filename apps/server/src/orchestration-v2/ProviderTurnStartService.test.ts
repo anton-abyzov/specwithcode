@@ -19,6 +19,7 @@ import {
   ThreadId,
   ProjectId,
   type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadShell,
   OrchestrationV2DomainEvent,
 } from "@specweave-studio/contracts";
 import * as Clock from "effect/Clock";
@@ -132,6 +133,7 @@ it("does not commit running state when inherited background routing cannot be re
             ),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getThreadShell: () => Effect.succeed(null),
           getTurnStartContext: () => {
             projectionReadCount += 1;
             return Effect.succeed({
@@ -270,6 +272,7 @@ function deletedBranchHarness(
             ),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getThreadShell: () => Effect.succeed(null),
           getTurnStartContext: () => Effect.succeed({ ...projection, hasConversation: true }),
           getRuntimeRecoveryProjection: () =>
             Effect.fail(
@@ -513,6 +516,8 @@ function makeLocalCommandHarness(input: {
   readonly projectContext?: ProjectContextDelivery.ProjectContextDelivery["Service"];
   /** What the run's provider instance lists as slash commands. */
   readonly listedCommands?: ReadonlyArray<string>;
+  /** The decision the thread's shell still reports as waiting on the person. */
+  readonly reportedBlocker?: string;
 }) {
   const now = DateTime.makeUnsafe("2026-09-04T12:00:00Z");
   const threadId = ThreadId.make("thread-native-account-command");
@@ -924,6 +929,19 @@ function makeLocalCommandHarness(input: {
                 (item) => item.type === "user_input_request" && item.requestId === requestId,
               ),
             })),
+          getThreadShell: () =>
+            Effect.succeed(
+              input.reportedBlocker === undefined
+                ? null
+                : ({
+                    reportedBlocker: input.reportedBlocker,
+                    lineage: {
+                      parentThreadId: null,
+                      relationshipToParent: null,
+                      rootThreadId: threadId,
+                    },
+                  } as unknown as OrchestrationV2ThreadShell),
+            ),
           getTurnStartContext: () =>
             Effect.succeed({
               ...projection,
@@ -1873,6 +1891,188 @@ effectIt.effect("sends a person's message to the agent as typed", () =>
     yield* harness.start;
 
     expect(harness.startRootRun.mock.calls[0]?.[0].message.text).toBe("Run the tests");
+  }),
+);
+
+const OPEN_DECISION = "two decisions are yours. Hero: Glass, Molten or Metal?";
+
+effectIt.effect("tells the agent which decision is still open when a person writes", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "What do you mean by Glass?",
+      startsRootRun: true,
+      reportedBlocker: OPEN_DECISION,
+    });
+
+    yield* harness.start;
+
+    const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+    expect(sent.startsWith("[SpecWithCode: this thread still shows the user a decision")).toBe(
+      true,
+    );
+    expect(sent).toContain(JSON.stringify(OPEN_DECISION));
+    expect(sent).toContain("**Blockers:** none");
+    expect(sent).not.toContain("not from the user");
+    expect(sent.endsWith("What do you mean by Glass?")).toBe(true);
+  }),
+);
+
+effectIt.effect("says an agent's message is not the answer to the open decision", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Answer only: Persi or Persi Studio?",
+      startsRootRun: true,
+      reportedBlocker: OPEN_DECISION,
+    });
+    harness.editProjection((value) => ({
+      ...value,
+      messages: value.messages.map((message) => ({
+        ...message,
+        createdBy: "agent",
+        creationSource: "mcp",
+        senderThreadId: AGENT_SENDER,
+      })) as typeof value.messages,
+    }));
+
+    yield* harness.start;
+
+    const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+    // The open decision first, then who sent the message, then the message.
+    expect(sent.startsWith("[SpecWithCode: this thread still shows the user a decision")).toBe(
+      true,
+    );
+    expect(sent).toContain("[SpecWithCode: the agent in thread");
+    expect(sent).toContain(JSON.stringify(OPEN_DECISION));
+    expect(sent).toContain("not from the user");
+    expect(sent.endsWith("Answer only: Persi or Persi Studio?")).toBe(true);
+  }),
+);
+
+effectIt.effect("does not take a server continuation for the person's word on the decision", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Continue where you left off.",
+      startsRootRun: true,
+      reportedBlocker: OPEN_DECISION,
+    });
+    // Recovery workers store their continuation as the user's message.
+    harness.editProjection((value) => ({
+      ...value,
+      messages: value.messages.map((message) => ({
+        ...message,
+        createdBy: "user",
+        creationSource: "server",
+      })) as typeof value.messages,
+    }));
+
+    yield* harness.start;
+
+    const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+    expect(sent).toContain(JSON.stringify(OPEN_DECISION));
+    expect(sent).toContain("not from the user");
+  }),
+);
+
+// A card answer is stored as a server message; the card records who answered.
+effectIt.effect.each([
+  { case: "the person", answer: { answeredBy: { presence: "person" } }, person: true },
+  {
+    case: "an agent",
+    answer: { answeredByThreadId: "thread-sending-agent", answeredBy: { presence: "code" } },
+    person: false,
+  },
+] as const)(
+  "reads an ask_user answer by $case as theirs, with the open decision in front",
+  ({ answer, person }) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "Glass",
+        startsRootRun: true,
+        reportedBlocker: OPEN_DECISION,
+      });
+      const answerId = MessageId.make(`async-answer:${ANSWERED_CARD}`);
+      harness.editProjection((value) => ({
+        ...value,
+        runs: value.runs.map((run) =>
+          run.userMessageId === value.messages.at(-1)?.id
+            ? { ...run, userMessageId: answerId }
+            : run,
+        ),
+        messages: value.messages.map((message) => ({
+          ...message,
+          id: answerId,
+          createdBy: "user",
+          creationSource: "server",
+        })),
+        turnItems: [answeredCard(value.thread.id, answer)],
+      }));
+
+      yield* harness.start;
+
+      const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+      expect(sent.startsWith("[SpecWithCode: this thread still shows the user a decision")).toBe(
+        true,
+      );
+      expect(sent.includes("not from the user")).toBe(!person);
+      // The note is in front of the questions and the answer, never between them.
+      const noteEnd = sent.indexOf("]\n\n");
+      expect(noteEnd).toBeGreaterThan(0);
+      expect(sent.slice(noteEnd)).toContain("What now?");
+      expect(sent.endsWith("Glass")).toBe(true);
+    }),
+);
+
+effectIt.effect("reads a reply from the person's phone as theirs", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Go with Glass",
+      startsRootRun: true,
+      reportedBlocker: OPEN_DECISION,
+    });
+    const phoneId = MessageId.make("telegram-message:42:7");
+    harness.editProjection((value) => ({
+      ...value,
+      runs: value.runs.map((run) =>
+        run.userMessageId === value.messages.at(-1)?.id ? { ...run, userMessageId: phoneId } : run,
+      ),
+      messages: value.messages.map((message) => ({
+        ...message,
+        id: phoneId,
+        createdBy: "user",
+        creationSource: "server",
+      })),
+    }));
+
+    yield* harness.start;
+
+    const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+    expect(sent).toContain(JSON.stringify(OPEN_DECISION));
+    expect(sent).not.toContain("not from the user");
+    expect(sent.endsWith("Go with Glass")).toBe(true);
+  }),
+);
+
+effectIt.effect("puts no note in front of a command the provider runs in a waiting thread", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "/goal Ship it",
+      startsRootRun: true,
+      listedCommands: ["compact", "goal", "feedback"],
+      reportedBlocker: OPEN_DECISION,
+    });
+    harness.editProjection((value) => ({
+      ...value,
+      messages: value.messages.map((message) => ({
+        ...message,
+        createdBy: "agent",
+        creationSource: "mcp",
+        senderThreadId: AGENT_SENDER,
+      })) as typeof value.messages,
+    }));
+
+    yield* harness.start;
+
+    expect(harness.startRootRun.mock.calls[0]?.[0].message.text).toBe("/goal Ship it");
   }),
 );
 

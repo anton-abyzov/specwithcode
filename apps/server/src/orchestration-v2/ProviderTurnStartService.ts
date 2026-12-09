@@ -1,6 +1,12 @@
 import * as HandoffMode from "../handoff/HandoffMode.ts";
 import { isProviderContinuationMessage, noteTurnPolicy } from "../project/narrowTurns.ts";
 import {
+  canCarryOpenDecisionNote,
+  openDecisionOf,
+  sentFromPersonsPhone,
+  withOpenDecisionNote,
+} from "./openDecisionNote.ts";
+import {
   childContinuationContext,
   childContinuationPointer,
   childResultRevision,
@@ -98,7 +104,7 @@ import {
   messageSentByPerson,
   withMessageSenderNote,
 } from "./messageSenderNote.ts";
-import { withAskedQuestions } from "./questionAnswerText.ts";
+import { questionAnswerRequestId, withAskedQuestions } from "./questionAnswerText.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import { missedBeforeRun } from "./startOnlyDispatch.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
@@ -268,7 +274,11 @@ const markNarrowTurns = (
     started.pipe(
       Effect.tap(() =>
         Effect.sync(() =>
-          noteTurnPolicy(threadId, runId, noShell && !isProviderContinuationMessage(turnInput.message)),
+          noteTurnPolicy(
+            threadId,
+            runId,
+            noShell && !isProviderContinuationMessage(turnInput.message),
+          ),
         ),
       ),
     );
@@ -1496,19 +1506,48 @@ export const layer: Layer.Layer<
       const routableSubagents = projection.subagents.filter((subagent) =>
         RunExecutionService.canRouteRelatedSubagent(subagent.status),
       );
+      // A decision the thread still shows the person outlives this turn unless
+      // its report says otherwise, so the agent is told what is open. An
+      // unreadable shell costs only the note.
+      const providerText = projectComposerContextForProvider({
+        text: message.text,
+        records: message.context?.records ?? [],
+      });
+      // The shell is read only when a note could be added: not for a thread
+      // whose report an agent reads, and not in front of a command.
+      const openDecision = canCarryOpenDecisionNote(projection.thread, providerText)
+        ? openDecisionOf(
+            yield* projectionStore
+              .getThreadShell(projection.thread.id)
+              .pipe(Effect.orElseSucceed(() => null)),
+          )
+        : null;
+      // Whose words start the turn. A card answer is stored as a server
+      // message: the card records who answered it. A reply from the person's
+      // phone is a server message too. Any other server message is an
+      // automatic continuation, stored as the person's but not their word.
+      const typedByPerson =
+        openDecision !== null &&
+        messageSentByPerson(message) &&
+        (questionAnswerRequestId(message.id) !== null
+          ? yield* answeredCardByPerson(projectionStore, message)
+          : message.creationSource !== "server" || sentFromPersonsPhone(message.id));
       // An agent's, a routine's or a tool's message names its sender to the model.
       const composedUserText = withMessageSenderNote(
         message,
-        projectComposerContextForProvider({
-          text: message.text,
-          records: message.context?.records ?? [],
-        }),
+        providerText,
         messageSentByPerson(message)
           ? undefined
           : yield* knownProviderCommands(run.providerInstanceId),
       );
-      // An answer to a question reads, for the agent, with the questions it answers.
-      const userText = yield* withAskedQuestions(projectionStore, message, composedUserText);
+      // An answer to a question reads, for the agent, with the questions it
+      // answers. The open decision goes in front of all of it, never between
+      // "Their answer:" and the answer.
+      const userText = withOpenDecisionNote({
+        text: yield* withAskedQuestions(projectionStore, message, composedUserText),
+        openDecision,
+        sentByPerson: typedByPerson,
+      });
       // Inside the environment runtime: a fenced project or a moved folder is refused before
       // anything here touches a repository.
       const environmentSession = environmentRuntime(

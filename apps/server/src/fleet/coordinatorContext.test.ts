@@ -225,6 +225,17 @@ describe("fitCoordinatorContext", () => {
       "w0007",
     ]);
   });
+  it("keeps an open decision first when a newer reply mentions a wait", () => {
+    // The decision is carried from an earlier report; `reportedWait` reads the newest one.
+    const threads = [
+      shell(2, { reportedWait: "Waiting for CI" }),
+      shell(1, {
+        reportedBlocker: "Hero: Glass, Molten or Metal?",
+        reportedWait: "Waiting for CI",
+      }),
+    ];
+    expect(workerSummaries(threads, env).map((w) => w.threadId)).toEqual(["w0001", "w0002"]);
+  });
   it("lists unmerged workers most needed first", () => {
     const context = fitCoordinatorContext({
       base,

@@ -18,6 +18,7 @@ import {
   type ProjectId,
   type ThreadId,
 } from "@specweave-studio/contracts";
+import { reportWaitReason } from "@specweave-studio/shared/reportDocument";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { stringifyJson } from "../json.ts";
@@ -153,7 +154,12 @@ export function workerRank(thread: OrchestrationV2ThreadShell): number {
     request != null ||
     thread.hasActionableProposedPlan === true ||
     (!running && (thread.heldQueuedCount ?? 0) > 0) ||
-    (!running && thread.reportedWait == null && Boolean(thread.reportedBlocker?.trim()))
+    // A decision the report asked for outlives later replies, so a newer reply
+    // that mentions a wait (`reportedWait`) does not make it one; only the
+    // blocker's own words do, as in the clients' attention rules.
+    (!running &&
+      Boolean(thread.reportedBlocker?.trim()) &&
+      reportWaitReason(thread.reportedBlocker ?? "") === null)
   )
     return 0;
   if (running || (thread.pendingBackgroundTasks?.length ?? 0) > 0) return 1;

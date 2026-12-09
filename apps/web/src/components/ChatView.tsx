@@ -713,6 +713,7 @@ import {
 import { queuedRunActionsUnavailableReason } from "./chat/queuedRunSummary";
 import { useLinkedThreadPullRequest } from "./ThreadStatusIndicators";
 import type { ComposerBannerStackItem } from "./chat/ComposerBannerStack";
+import { threadOpenDecision } from "./chat/openDecision";
 import { useStarOnGitHubNotice } from "./github/StarOnGitHubNotice";
 import { lifecycleDeliveryBannerItem } from "./chat/LifecycleDeliveryBanner";
 import {
@@ -10465,7 +10466,21 @@ export default function ChatView(props: ChatViewProps) {
       activeEnvironmentIsThisMachine && isThisMachineCatchingUp(activeEnvironmentConnectionPhase),
   });
   // The same rule that files the thread under Blocked, so the two never disagree.
-  const activeThreadBlocker = activeThreadShell ? threadBlocker(activeThreadShell) : null;
+  // A decision the report asked the person for stays in view while later
+  // turns run: a side question or a worker's wake does not answer it. It
+  // leaves when a report settles it or the person dismisses it here.
+  const activeOpenDecision = threadOpenDecision(activeThreadShell);
+  const activeThreadBlocker =
+    activeOpenDecision ?? (activeThreadShell ? threadBlocker(activeThreadShell) : null);
+  const openDecisionThreadId = activeThreadShell?.id ?? null;
+  const openDecisionEnvironmentId = activeThreadShell?.environmentId ?? null;
+  const dismissOpenDecision = useCallback(() => {
+    if (openDecisionThreadId === null || openDecisionEnvironmentId === null) return;
+    void updateThreadMetadata({
+      environmentId: openDecisionEnvironmentId,
+      input: { threadId: openDecisionThreadId, dismissReportBlocker: true },
+    });
+  }, [openDecisionEnvironmentId, openDecisionThreadId, updateThreadMetadata]);
   const {
     claudeShip,
     acknowledgeActiveThreadWoke,
@@ -16361,7 +16376,15 @@ export default function ChatView(props: ChatViewProps) {
                     ) : null}
                   </ThreadHeaderLine>
                   {activeThreadBlocker !== null ? (
-                    <ThreadBlockerNote blocker={activeThreadBlocker} />
+                    <ThreadBlockerNote
+                      blocker={activeThreadBlocker}
+                      decision={activeOpenDecision !== null}
+                      onDismiss={
+                        activeOpenDecision !== null && canOperateThread && !transcriptOnly
+                          ? dismissOpenDecision
+                          : undefined
+                      }
+                    />
                   ) : null}
                 </ThreadProgressDock>
               ) : null}

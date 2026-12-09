@@ -60,6 +60,7 @@ describe("V2 preview upgrade", () => {
         [77, "ScheduledTaskCopyDefinitions"],
         [78, "ProjectWorkspaceRootOptional"],
         [79, "ProjectMemoryStats"],
+        [80, "ReportBlockerVerdict"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -162,6 +163,7 @@ describe("V2 preview upgrade", () => {
         [77, "ScheduledTaskCopyDefinitions"],
         [78, "ProjectWorkspaceRootOptional"],
         [79, "ProjectMemoryStats"],
+        [80, "ReportBlockerVerdict"],
       ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
