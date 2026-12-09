@@ -87,6 +87,8 @@ interface Machine {
   /** What the next clones do: fail, or wait on this before finishing. */
   failClone?: boolean;
   gate?: Promise<void>;
+  /** Called when a clone has started. */
+  entered?: () => void;
 }
 
 const machine = (name: string): Machine => {
@@ -109,6 +111,7 @@ const servicesOf = (on: Machine, note: ReadonlyArray<ProjectNestedRepository>) =
             Effect.tryPromise({
               try: async () => {
                 on.clones.push(input.destinationPath);
+                on.entered?.();
                 await on.gate;
                 if (on.failClone) throw new Error("no access");
                 const repository = note.find((entry) => entry.remoteUrl === input.remoteUrl)!;
@@ -235,9 +238,10 @@ describe("DeclaredRepositories.resolve", () => {
           checkouts: [],
           entries: ["app"],
         });
-        const opened = Effect.promise(
-          () => new Promise<void>((resolve) => setTimeout(resolve, 50)),
-        ).pipe(Effect.tap(() => Effect.sync(open)));
+        // The clone finishes only after it has started, so the second request finds it running
+        // or finished, never absent.
+        const started = new Promise<void>((resolve) => (here.entered = resolve));
+        const opened = Effect.promise(() => started).pipe(Effect.tap(() => Effect.sync(open)));
         return yield* Effect.all([ask, ask, opened], { concurrency: "unbounded" });
       }).pipe(Effect.provide(servicesOf(here, [app])));
       expect(both[0]).toEqual(both[1]);
