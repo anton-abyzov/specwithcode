@@ -1,6 +1,6 @@
 /**
- * What the owner and a waiting device see (1327). Views take plain props so the
- * hosts and the fixture under tests/device-approval render the same thing.
+ * What the owner and a waiting device see (1327). Views take plain props, so every
+ * host renders the same thing.
  */
 import {
   ChevronRightIcon,
