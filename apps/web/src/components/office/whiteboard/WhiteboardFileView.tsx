@@ -2,7 +2,7 @@ import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state
 import { AuthFilesystemWriteScope, type EnvironmentId } from "@specweave-studio/contracts";
 import { WHITEBOARD_LIMITS, isWhiteboardPath } from "@specweave-studio/shared/officeWhiteboard";
 import { Cause } from "effect";
-import { type ReactNode, useCallback, useEffect } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useState } from "react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { useTheme } from "~/hooks/useTheme";
@@ -12,6 +12,7 @@ import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { useTx } from "../../../i18n";
+import { LooseFileGrantContext, looseFileFailure } from "../../../lib/openHostFile";
 import { fileSaveErrorMessage } from "../../files/filePreviewMode";
 import {
   clearProjectFileQueryData,
@@ -32,7 +33,26 @@ export function WhiteboardFileView(props: {
   readonly environmentId: EnvironmentId;
   readonly cwd: string;
   readonly path: string;
-  /** Shown without saving, as a board no project owns is (1728). */
+  /** Shown without saving, as a board no project owns is without a grant (1728). */
+  readonly readOnly?: boolean | undefined;
+}): ReactNode {
+  // A loose board opened from Finder with a one-file grant reads and saves by the grant.
+  const loose = useContext(LooseFileGrantContext);
+  if (loose !== null && loose.path === props.path && props.readOnly !== true)
+    return (
+      <LooseWhiteboardFileView
+        environmentId={props.environmentId}
+        path={props.path}
+        grantId={loose.grantId}
+      />
+    );
+  return <ProjectWhiteboardFileView {...props} />;
+}
+
+function ProjectWhiteboardFileView(props: {
+  readonly environmentId: EnvironmentId;
+  readonly cwd: string;
+  readonly path: string;
   readonly readOnly?: boolean | undefined;
 }): ReactNode {
   const tx = useTx();
@@ -134,6 +154,127 @@ export function WhiteboardFileView(props: {
       mode={mode}
       onReload={reload}
       onSave={canWrite && relativePath !== null && props.readOnly !== true ? save : undefined}
+    />
+  );
+}
+
+const folderOf = (path: string) => {
+  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  return cut <= 0 ? path.slice(0, cut + 1) || "/" : path.slice(0, cut);
+};
+
+/**
+ * A board no project owns, opened from Finder with a one-file grant (1728 D-03):
+ * read and saved only by the grant, never by its path. The grant id stays in
+ * this component's memory and goes nowhere else: not in a key, a toast or a
+ * failure report.
+ */
+function LooseWhiteboardFileView(props: {
+  readonly environmentId: EnvironmentId;
+  readonly path: string;
+  readonly grantId: string;
+}): ReactNode {
+  const tx = useTx();
+  const { resolvedTheme } = useTheme();
+  const mode = resolvedTheme === "dark" ? "dark" : "light";
+  const { environmentId, grantId, path } = props;
+  const readFile = useAtomCommand(projectEnvironment.readLooseFile, {
+    reportFailure: false,
+    reportDefect: false,
+  });
+  const writeFile = useAtomCommand(projectEnvironment.writeLooseFile, {
+    reportFailure: false,
+    reportDefect: false,
+  });
+  const [file, setFile] = useState<
+    | { readonly kind: "loaded"; readonly text: string; readonly realPath: string }
+    | { readonly kind: "error"; readonly message: string }
+    | null
+  >(null);
+  const load = useCallback(async (): Promise<void> => {
+    const result = await readFile({ environmentId, input: { grantId } });
+    if (result._tag === "Success")
+      setFile({ kind: "loaded", text: result.value.contents, realPath: result.value.path });
+    else
+      setFile({
+        kind: "error",
+        message: looseFileFailure(squashAtomCommandFailure(result)).message,
+      });
+  }, [environmentId, grantId, readFile]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  // The read let this connection follow the file: a change on disk is read again at once.
+  const realPath = file?.kind === "loaded" ? file.realPath : null;
+  const watched = useEnvironmentQuery(
+    realPath === null
+      ? null
+      : projectEnvironment.watchFile({
+          environmentId,
+          input: { cwd: folderOf(realPath), relativePath: realPath },
+        }),
+  );
+  const change = watched.data?.sequence ?? 0;
+  useEffect(() => {
+    if (change > 0) void load();
+  }, [change, load]);
+  const save = useCallback(
+    async (contents: string, expectedRevision: string): Promise<WhiteboardSaveOutcome> => {
+      if (new TextEncoder().encode(contents).byteLength > WHITEBOARD_LIMITS.bytes) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: "Could not save whiteboard",
+            description: `A whiteboard holds at most ${WHITEBOARD_LIMITS.bytes / (1024 * 1024)} MB. Remove an image or two.`,
+          }),
+        );
+        return false;
+      }
+      const result = await writeFile({
+        environmentId,
+        input: { grantId, contents, expectedRevision },
+      });
+      if (result._tag === "Success") {
+        setFile((current) =>
+          current?.kind === "loaded" ? { ...current, text: contents } : current,
+        );
+        return true;
+      }
+      const failed = looseFileFailure(squashAtomCommandFailure(result));
+      if (failed.failure === "conflict") {
+        void load();
+        return "conflict";
+      }
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: "Could not save file",
+          description: failed.message,
+        }),
+      );
+      return false;
+    },
+    [environmentId, grantId, load, writeFile],
+  );
+  if (file === null || file.kind === "error") {
+    return (
+      <p
+        className="m-auto p-6 text-center text-muted-foreground text-sm"
+        role={file === null ? "status" : "alert"}
+      >
+        {file === null ? tx("Loading…") : file.message}
+      </p>
+    );
+  }
+  return (
+    <WhiteboardView
+      key={`${environmentId}\0loose\0${path}`}
+      draftKey={`${environmentId}\0loose\0${path}`}
+      text={file.text}
+      name={whiteboardName(path)}
+      mode={mode}
+      onReload={load}
+      onSave={save}
     />
   );
 }

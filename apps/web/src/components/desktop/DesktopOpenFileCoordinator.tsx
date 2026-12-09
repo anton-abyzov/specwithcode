@@ -3,8 +3,11 @@
  * double-clicked in Finder, or a `studio://app/artifact` link.
  *
  * A file goes to the project whose folder holds it, in that project's viewer.
- * A file no project owns opens as a loose file: shown, not saved, with "Add to
- * project…", which copies it into a project and opens the copy there. A link
+ * A file no project owns opens as a loose file with "Add to project…", which
+ * copies it into a project and opens the copy there. Opened from Finder, it
+ * comes with a one-file grant from the desktop app's own process and is
+ * editable in place; the grant id stays in this component's memory only.
+ * Without one (an older desktop app, the server said no) it is shown, not saved. A link
  * names a project and a path inside it and never a full path; one that names
  * something this machine does not have says so and opens nothing.
  */
@@ -19,6 +22,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import {
+  LooseFileGrantContext,
   copyDestination,
   hostFileName,
   planHostFileOpen,
@@ -62,7 +66,12 @@ export function DesktopOpenFileCoordinator() {
     reportFailure: false,
     reportDefect: false,
   });
-  const [loose, setLoose] = useState<{ environmentId: EnvironmentId; path: string } | null>(null);
+  const [loose, setLoose] = useState<{
+    environmentId: EnvironmentId;
+    path: string;
+    /** Only for a file the desktop app's own process got a grant for; never stored anywhere. */
+    grantId: string | null;
+  } | null>(null);
   const queueRef = useRef(Promise.resolve());
   const bridge = typeof window === "undefined" ? undefined : window.desktopBridge;
   const take = bridge?.takeOpenRequests;
@@ -103,7 +112,7 @@ export function DesktopOpenFileCoordinator() {
     return true;
   };
 
-  const openFile = async (machine: EnvironmentId, path: string) => {
+  const openFile = async (machine: EnvironmentId, path: string, grantId: string | null) => {
     const name = hostFileName(path);
     // Another type sent through "Open With" is named and refused before anything is asked.
     const unsupported = planHostFileOpen(path, []);
@@ -116,14 +125,15 @@ export function DesktopOpenFileCoordinator() {
     }
     const plan = planHostFileOpen(path, result.value.matches);
     if (plan.kind === "unsupported") return refused(`Could not open ${name}`, plan.reason);
-    if (plan.kind === "loose") return setLoose({ environmentId: machine, path });
+    if (plan.kind === "loose") return setLoose({ environmentId: machine, path, grantId });
     const opened = openInProject(
       { environmentId: machine, projectId: plan.projectId },
       plan.relativePath,
       { root: plan.root, origin: "Finder" },
     );
     // The project is known to the machine and not to this window yet, or the path is one a link cannot carry.
-    if (!opened) setLoose({ environmentId: machine, path });
+    // No grant here: the server makes none for a file a project owns.
+    if (!opened) setLoose({ environmentId: machine, path, grantId: null });
   };
 
   const openLink = (machine: EnvironmentId, url: string) => {
@@ -150,7 +160,8 @@ export function DesktopOpenFileCoordinator() {
 
   const handle = useEffectEvent(async (request: DesktopOpenRequest) => {
     if (environmentId === null) return;
-    if (request.kind === "file") await openFile(environmentId, request.path);
+    if (request.kind === "file")
+      await openFile(environmentId, request.path, request.grantId ?? null);
     else openLink(environmentId, request.url);
   });
 
@@ -181,6 +192,7 @@ export function DesktopOpenFileCoordinator() {
       key={loose.path}
       environmentId={loose.environmentId}
       path={loose.path}
+      grantId={loose.grantId}
       onClose={() => setLoose(null)}
       onAdded={(projectId, relativePath) => {
         setLoose(null);
@@ -194,10 +206,14 @@ export function DesktopOpenFileCoordinator() {
   );
 }
 
-/** A board no project owns: shown as it is on disk, with the one way to keep it in a project. */
+/**
+ * A board no project owns, with the one way to keep it in a project. With a
+ * grant it is edited in place; without one it is shown as it is on disk.
+ */
 function LooseFile(props: {
   readonly environmentId: EnvironmentId;
   readonly path: string;
+  readonly grantId: string | null;
   readonly onClose: () => void;
   readonly onAdded: (projectId: string, relativePath: string) => void;
 }) {
@@ -206,58 +222,69 @@ function LooseFile(props: {
   const folder = props.path.slice(0, props.path.length - name.length) || "/";
   const projects = useProjects().filter((project) => project.environmentId === props.environmentId);
   const [target, setTarget] = useState<string | null>(null);
+  const editable = props.grantId !== null;
+  const grant = editable ? { path: props.path, grantId: props.grantId } : null;
   return (
-    <FeatureSlot feature={LibraryFileViewer} placement="overlay" onDismiss={props.onClose}>
-      <LibraryFileViewer
-        environmentId={props.environmentId}
-        workspaceRoot={folder}
-        files={[{ path: props.path, name }]}
-        path={props.path}
-        onPath={() => undefined}
-        onClose={props.onClose}
-        origin="Loose files"
-        readOnly
-        extraActions={
-          <>
-            <span className="px-1 text-muted-foreground text-xs" data-loose-file-note="">
-              View only. Add it to a project to edit.
-            </span>
-            <Menu>
-              <MenuTrigger
-                render={<Button type="button" size="xs" variant="outline" data-loose-file-add="" />}
-              >
-                Add to project…
-              </MenuTrigger>
-              <MenuPopup align="end">
-                {projects.length === 0 ? (
-                  <MenuItem disabled>No projects on this machine</MenuItem>
-                ) : (
-                  projects.map((project) => (
-                    <MenuItem key={project.id} onClick={() => setTarget(project.id)}>
-                      {project.title}
-                    </MenuItem>
-                  ))
-                )}
-              </MenuPopup>
-            </Menu>
-          </>
-        }
-      />
-      {target === null ? null : (
-        <AddLooseFile
-          key={target}
+    <LooseFileGrantContext.Provider value={grant}>
+      <FeatureSlot feature={LibraryFileViewer} placement="overlay" onDismiss={props.onClose}>
+        <LibraryFileViewer
           environmentId={props.environmentId}
-          projectId={target}
-          folder={folder}
+          workspaceRoot={folder}
+          files={[{ path: props.path, name }]}
           path={props.path}
-          name={name}
-          onDone={(relativePath) => {
-            setTarget(null);
-            if (relativePath !== null) props.onAdded(target, relativePath);
-          }}
+          onPath={() => undefined}
+          onClose={props.onClose}
+          origin="Loose files"
+          readOnly={!editable}
+          extraActions={
+            <>
+              <span
+                className="px-1 text-muted-foreground text-xs"
+                data-loose-file-note={editable ? "editable" : "view-only"}
+              >
+                {editable
+                  ? "In no project. Edits save to this file."
+                  : "View only. Add it to a project to edit."}
+              </span>
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button type="button" size="xs" variant="outline" data-loose-file-add="" />
+                  }
+                >
+                  Add to project…
+                </MenuTrigger>
+                <MenuPopup align="end">
+                  {projects.length === 0 ? (
+                    <MenuItem disabled>No projects on this machine</MenuItem>
+                  ) : (
+                    projects.map((project) => (
+                      <MenuItem key={project.id} onClick={() => setTarget(project.id)}>
+                        {project.title}
+                      </MenuItem>
+                    ))
+                  )}
+                </MenuPopup>
+              </Menu>
+            </>
+          }
         />
-      )}
-    </FeatureSlot>
+        {target === null ? null : (
+          <AddLooseFile
+            key={target}
+            environmentId={props.environmentId}
+            projectId={target}
+            folder={folder}
+            path={props.path}
+            name={name}
+            onDone={(relativePath) => {
+              setTarget(null);
+              if (relativePath !== null) props.onAdded(target, relativePath);
+            }}
+          />
+        )}
+      </FeatureSlot>
+    </LooseFileGrantContext.Provider>
   );
 }
 

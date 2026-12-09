@@ -135,6 +135,21 @@ export function createProjectEnvironmentAtoms<R, E>(
       label: "environment-data:projects:resolve-path",
       tag: WS_METHODS.projectsResolvePath,
     }),
+    // A board no project owns, by the one-file grant the desktop app got for it (1728).
+    // Commands, not a cached query: the grant id stays in the viewer's own memory.
+    readLooseFile: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:read-loose-file",
+      tag: WS_METHODS.projectsReadLooseFile,
+    }),
+    writeLooseFile: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:write-loose-file",
+      tag: WS_METHODS.projectsWriteLooseFile,
+      scheduler: fileScheduler,
+      concurrency: {
+        mode: "serial",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, "loose", input.grantId]),
+      },
+    }),
     folderStop: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:projects:folder-stop",
       tag: WS_METHODS.projectsFolderStop,
