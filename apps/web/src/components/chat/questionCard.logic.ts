@@ -1,7 +1,7 @@
 import type { UserInputAttachmentAnswerPayload } from "@specweave-studio/contracts";
-import { getQuestionAnswerText } from "@specweave-studio/client-runtime/work-log/user-input";
 import {
   isRecommendedOption,
+  questionAnswerValues,
   questionRecommendation,
   stripRecommendedSuffix,
   type QuestionRecommendation,
@@ -148,10 +148,8 @@ export function deriveDecision(
   return ids.flatMap((id) => {
     const question = known.get(id);
     const raw = answer.answers[id];
-    const values = Array.isArray(raw) ? raw : [raw];
-    const choices = values.flatMap((value): DecisionChoice[] => {
-      const text = getQuestionAnswerText(value).trim();
-      if (text.length === 0) return [];
+    // Each value on its own, a `{ answers }` list included, as the recommendation reads them.
+    const choices = questionAnswerValues(raw).flatMap((text): DecisionChoice[] => {
       const index =
         question?.options.findIndex((option) => (option.value ?? option.label) === text) ?? -1;
       const option = index === -1 ? undefined : question?.options[index];

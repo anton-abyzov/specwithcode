@@ -41,7 +41,10 @@ function AnswerFile(props: {
 function DifferedRecommendation(props: {
   recommendation: ReturnType<typeof questionRecommendation>;
 }) {
-  if (props.recommendation.status !== "differed") return null;
+  // A typed answer may qualify the recommendation, so it is named there too.
+  if (props.recommendation.status !== "differed" && props.recommendation.status !== "typed") {
+    return null;
+  }
   return (
     <Text className="ml-3 text-xs text-foreground-subtle">
       {`Recommended: ${props.recommendation.recommended

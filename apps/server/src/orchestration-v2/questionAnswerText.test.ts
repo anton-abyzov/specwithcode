@@ -79,6 +79,12 @@ describe("question answer text", () => {
       ),
     ).toEqual([]);
     expect(questionAnswerRecommendationLines([binding], undefined)).toEqual([]);
+    // Typed words may accept or qualify it, so they are never called a disagreement.
+    expect(
+      questionAnswerRecommendationLines([binding], { q1: "Umbrella, but only for docs" }),
+    ).toEqual([
+      "You recommended: A, Umbrella. They answered in their own words; read them against it.",
+    ]);
     expect(
       questionAnswerProviderText([{ header: "Binding", question: "Which repository?" }], "App", [
         "You recommended: A, Umbrella. Their answer differs from your recommendation.",

@@ -88,7 +88,9 @@ export function questionAnswerRecommendationLines(
     const verdict =
       recommendation.status === "followed"
         ? "They chose your recommendation."
-        : "Their answer differs from your recommendation.";
+        : recommendation.status === "typed"
+          ? "They answered in their own words; read them against it."
+          : "Their answer differs from your recommendation.";
     const line = `You recommended: ${named}. ${verdict}`;
     return [questions.length === 1 ? line : `${labels[index]}: ${line}`];
   });

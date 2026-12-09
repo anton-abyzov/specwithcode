@@ -126,7 +126,28 @@ describe("deriveDecision", () => {
       status: "differed",
       recommended: [{ index: 0, letter: "A", label: "Clear caches" }],
     });
-    expect(answered("Something else")?.recommendation.status).toBe("differed");
+    expect(answered("Something else")?.recommendation.status).toBe("typed");
+  });
+
+  it("letters each value of an { answers } list", () => {
+    const multi = [
+      {
+        id: "q1",
+        question: "Which parts?",
+        multiSelect: true,
+        options: [
+          { label: "Web", description: "", recommended: true },
+          { label: "Server", description: "", recommended: true },
+        ],
+      },
+    ];
+    const [decided] = deriveDecision(multi, {
+      requestId: "r",
+      answers: { q1: { answers: ["Server", "Web"] } },
+      attachmentsByQuestionId: {},
+    });
+    expect(decided?.choices.map((choice) => choice.letter)).toEqual(["B", "A"]);
+    expect(decided?.recommendation.status).toBe("followed");
   });
 
   it("keeps a typed reply without a letter", () => {

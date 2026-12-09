@@ -34,7 +34,11 @@ describe("questionRecommendation", () => {
   it("differs when another option or typed text is chosen", () => {
     expect(questionRecommendation(flagged, "Leave as is").status).toBe("differed");
     expect(questionRecommendation(flagged, "later").status).toBe("differed");
-    expect(questionRecommendation(flagged, "Only Xcode caches").status).toBe("differed");
+  });
+
+  it("never calls a typed answer a disagreement", () => {
+    expect(questionRecommendation(flagged, "Only Xcode caches").status).toBe("typed");
+    expect(questionRecommendation(flagged, "Go with A, and add a border").status).toBe("typed");
   });
 
   it("matches a suffixed provider label as answered", () => {
@@ -59,6 +63,8 @@ describe("questionRecommendation", () => {
     expect(questionRecommendation(multi, ["Web"]).status).toBe("differed");
     expect(questionRecommendation(multi, ["Web", "Mobile"]).status).toBe("differed");
     expect(questionRecommendation(multi, { answers: ["Server", "Web"] }).status).toBe("followed");
+    // Unticking every pre-ticked recommendation is a choice against it.
+    expect(questionRecommendation(multi, []).status).toBe("differed");
   });
 
   it("is none when nothing was recommended or answered", () => {
@@ -68,6 +74,9 @@ describe("questionRecommendation", () => {
     });
     expect(questionRecommendation(flagged, "").status).toBe("none");
     expect(questionRecommendation(flagged, []).status).toBe("none");
+    expect(questionRecommendation({ ...flagged, multiSelect: true }, undefined).status).toBe(
+      "none",
+    );
     expect(questionRecommendation(undefined, "A").status).toBe("none");
     expect(questionAnswerValues([" a ", "", 3])).toEqual(["a"]);
   });

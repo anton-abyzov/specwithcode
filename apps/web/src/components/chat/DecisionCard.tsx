@@ -98,20 +98,23 @@ export function DecisionCard(props: {
                     ) : null,
                 })}
               </span>
-              <span
-                data-decision-summary
-                className="min-w-0 flex-1 truncate text-sm font-medium text-foreground group-data-panel-open/decision:invisible @max-[26rem]:order-last @max-[26rem]:basis-full @max-[26rem]:group-data-panel-open/decision:hidden"
-              >
-                {chosen.join(", ")}
-              </span>
-              {differed ? (
+              {/* The choices and the mark move together to the second line when narrow. */}
+              <span className="flex min-w-0 flex-1 items-baseline gap-2 group-data-panel-open/decision:invisible @max-[26rem]:order-last @max-[26rem]:basis-full @max-[26rem]:group-data-panel-open/decision:hidden">
                 <span
-                  data-decision-differs=""
-                  className="shrink-0 rounded px-1.5 py-px text-3xs font-medium bg-info/12 text-info-foreground group-data-panel-open/decision:hidden"
+                  data-decision-summary
+                  className="min-w-0 flex-1 truncate text-sm font-medium text-foreground"
                 >
-                  {tx("Not the recommended choice")}
+                  {chosen.join(", ")}
                 </span>
-              ) : null}
+                {differed ? (
+                  <span
+                    data-decision-differs=""
+                    className="shrink-0 rounded px-1.5 py-px text-3xs font-medium bg-info/12 text-info-foreground"
+                  >
+                    {tx("Not the recommended choice")}
+                  </span>
+                ) : null}
+              </span>
               <span className="ms-auto shrink-0 text-xs text-muted-foreground">
                 {answerLine !== null ? (
                   <span data-card-answer-line="">{answerLine}</span>
@@ -193,7 +196,8 @@ export function DecisionCard(props: {
                       : tx("chose")}
                   </span>
                 </div>
-                {question.recommendation.status === "differed" ? (
+                {question.recommendation.status === "differed" ||
+                question.recommendation.status === "typed" ? (
                   <p
                     data-decision-recommendation=""
                     className="mt-1 min-w-0 text-xs text-muted-foreground"

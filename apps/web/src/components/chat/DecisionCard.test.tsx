@@ -126,11 +126,21 @@ describe("DecisionCard recommendation", () => {
     expect(markup).not.toContain("data-decision-recommended=");
   });
 
-  it("shows a typed reply against the recommendation even when closed", () => {
+  it("shows another option against the recommendation even when closed", () => {
     const markup = renderToStaticMarkup(
-      <DecisionCard item={item({ answers: { q1: "Only Xcode caches" } })} />,
+      <DecisionCard item={item({ answers: { q1: "Leave as is" } })} />,
     );
     expect(markup).toMatch(/data-decision-differs[^>]*>Not the recommended choice</);
+  });
+
+  it("names the recommendation beside a typed reply without calling it a disagreement", () => {
+    const typed = item({ answers: { q1: "Clear caches, but keep Xcode" } });
+    expect(renderToStaticMarkup(<DecisionCard item={typed} />)).not.toContain(
+      "data-decision-differs",
+    );
+    expect(renderToStaticMarkup(<DecisionCard item={typed} defaultExpanded />)).toMatch(
+      /data-decision-recommendation[^>]*>Recommended: A, Clear caches</,
+    );
   });
 
   it("adds nothing when the question had no recommendation", () => {

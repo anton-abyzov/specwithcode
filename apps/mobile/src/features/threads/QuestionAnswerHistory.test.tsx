@@ -77,5 +77,6 @@ describe("QuestionAnswerHistory", () => {
       );
     expect(render("Leave as is")).toContain("Recommended: A, Clear caches");
     expect(render("Clear caches")).not.toContain("Recommended:");
+    expect(render("Clear only Xcode")).toContain("Recommended: A, Clear caches");
   });
 });

@@ -50,10 +50,13 @@ export interface RecommendedOption {
 
 /**
  * `followed`: the choice is a recommended option; on a multi-select, the
- * chosen set is exactly the recommended set. `differed`: anything else, a typed
- * answer included. `none`: nothing was recommended, or nothing was answered.
+ * chosen set is exactly the recommended set. `differed`: another option was
+ * chosen, or a multi-select left a recommended option out (unticking every
+ * pre-ticked one included). `typed`: the answer is the person's own words,
+ * which may accept or qualify the recommendation, so it is never called a
+ * disagreement. `none`: nothing was recommended, or nothing was answered.
  */
-export type QuestionRecommendationStatus = "followed" | "differed" | "none";
+export type QuestionRecommendationStatus = "followed" | "differed" | "typed" | "none";
 
 export interface QuestionRecommendation {
   readonly status: QuestionRecommendationStatus;
@@ -75,16 +78,23 @@ export function questionRecommendation(
         ]
       : [],
   );
+  if (recommended.length === 0) return { status: "none", recommended };
   const values = questionAnswerValues(answer);
-  if (recommended.length === 0 || values.length === 0) return { status: "none", recommended };
-  const chosen = values.map(
+  const multiSelect = question?.multiSelect === true;
+  if (values.length === 0) {
+    // An optional multi-select sent with nothing ticked left every recommendation out.
+    return { status: multiSelect && Array.isArray(answer) ? "differed" : "none", recommended };
+  }
+  const indexes = values.map(
     (text) =>
       question?.options.findIndex((option) => (option.value ?? option.label) === text) ?? -1,
   );
+  const chosen = indexes.filter((index) => index !== -1);
   const recommendedIndexes = new Set(recommended.map((option) => option.index));
-  const allRecommended = chosen.every((index) => recommendedIndexes.has(index));
-  const followed =
-    allRecommended &&
-    (question?.multiSelect === true ? new Set(chosen).size === recommendedIndexes.size : true);
+  if (chosen.some((index) => !recommendedIndexes.has(index))) {
+    return { status: "differed", recommended };
+  }
+  if (chosen.length < indexes.length) return { status: "typed", recommended };
+  const followed = multiSelect ? new Set(chosen).size === recommendedIndexes.size : true;
   return { status: followed ? "followed" : "differed", recommended };
 }
