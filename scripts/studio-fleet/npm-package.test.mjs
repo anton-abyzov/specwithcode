@@ -115,7 +115,11 @@ test("a runtime archive becomes one npm tarball with both commands and no links 
     assert.equal(pkg.name, "specwithcode");
     assert.equal(pkg.license, "MIT");
     assert.equal(readFileSync(join(result.packageDir, "LICENSE"), "utf8"), "MIT\n");
-    assert.deepEqual(pkg.bin, { specwithcode: "bin.mjs", "specweave-studio": "bin.mjs" });
+    assert.deepEqual(pkg.bin, {
+      specwithcode: "bin.mjs",
+      "specweave-studio": "bin.mjs",
+      persi: "bin.mjs",
+    });
     assert.equal(pkg.dependencies, undefined);
     // The server's range, not the workspace's pinned build version (EBADENGINE on Node 22.19).
     assert.equal(pkg.engines.node, NPM_NODE_ENGINES);

@@ -12,6 +12,10 @@
  *
  * Only entries this file recognises as the app's own are ever replaced or removed. A launcher that
  * install.sh or the fleet installer wrote, or anything else at that path, is reported and kept.
+ *
+ * `persi` follows along: the same command under the new name, written beside `specwithcode` the
+ * same way (the bundle ships a `persi` shim too). It is best effort and never reported as a
+ * failure; another program's `persi` is left alone. The state the app shows stays `specwithcode`.
  * Everything here goes through `CommandLineToolHost`, so the Windows rules are tested on any OS.
  */
 import * as NodePath from "node:path";
@@ -20,6 +24,9 @@ export const SHIM_MARKER = "specwithcode-desktop-shim 1";
 export const LAUNCHER_MARKER = "specwithcode-desktop-launcher 1";
 export const STARTUP_LINE_MARKER = "# Added by SpecWithCode";
 export const COMMAND_NAME = "specwithcode";
+/** The command that follows `specwithcode` wherever the app installs it. */
+export const FOLLOWING_COMMAND_NAME = "persi";
+export type CommandName = typeof COMMAND_NAME | typeof FOLLOWING_COMMAND_NAME;
 const MAX_LAUNCHER_BYTES = 64 * 1024;
 const VERSION_TIMEOUT_MS = 10_000;
 const SHELL_PROBE_TIMEOUT_MS = 5_000;
@@ -197,18 +204,24 @@ export const binDirectoryFor = (host: CommandLineToolHost): string => {
   return path.join(host.homeDirectory, ".local", "bin");
 };
 
-export const commandPathFor = (host: CommandLineToolHost): string =>
+export const commandPathFor = (
+  host: CommandLineToolHost,
+  name: CommandName = COMMAND_NAME,
+): string =>
   pathFor(host.platform).join(
     binDirectoryFor(host),
-    host.platform === "win32" ? `${COMMAND_NAME}.cmd` : COMMAND_NAME,
+    host.platform === "win32" ? `${name}.cmd` : name,
   );
 
 /** The shim inside the running bundle. */
-export const bundleShimPathFor = (host: CommandLineToolHost): string =>
+export const bundleShimPathFor = (
+  host: CommandLineToolHost,
+  name: CommandName = COMMAND_NAME,
+): string =>
   pathFor(host.platform).join(
     host.resourcesPath,
     "cli",
-    host.platform === "win32" ? `${COMMAND_NAME}.cmd` : COMMAND_NAME,
+    host.platform === "win32" ? `${name}.cmd` : name,
   );
 
 /** The running AppImage, or null outside an AppImage. */
@@ -250,20 +263,26 @@ const shellUnquote = (value: string): string | null => {
   return parts.join("'");
 };
 
-/** The AppImage launcher: mounts `appImage` and runs the shim inside it. */
-export const renderAppImageLauncher = (appImage: string): string =>
+/**
+ * The AppImage launcher: mounts `appImage` and runs the shim inside it. The `specwithcode` text is
+ * the one earlier versions wrote, byte for byte, so their launchers are still recognised.
+ */
+export const renderAppImageLauncher = (
+  appImage: string,
+  name: CommandName = COMMAND_NAME,
+): string =>
   [
     "#!/bin/sh",
     `# ${LAUNCHER_MARKER}`,
-    "# Runs the specwithcode command inside the SpecWithCode AppImage named below. The app wrote",
+    `# Runs the ${name} command inside the SpecWithCode AppImage named below. The app wrote`,
     "# this (Settings > Machines > Command line) and keeps it pointed at the app.",
     "set -eu",
     `appimage=${shellQuote(appImage)}`,
     'if [ ! -x "$appimage" ]; then',
-    '  echo "specwithcode: the SpecWithCode app is no longer at $appimage. Open the app once to repair this command." >&2',
+    `  echo "${name}: the SpecWithCode app is no longer at $appimage. Open the app once to repair this command." >&2`,
     "  exit 127",
     "fi",
-    'work=$(mktemp -d "${TMPDIR:-/tmp}/specwithcode.XXXXXX")',
+    `work=$(mktemp -d "\${TMPDIR:-/tmp}/${name}.XXXXXX")`,
     '"$appimage" --appimage-mount >"$work/mount" 2>"$work/error" </dev/null &',
     "mounter=$!",
     'cleanup() { kill "$mounter" 2>/dev/null || :; wait "$mounter" 2>/dev/null || :; rm -rf "$work"; }',
@@ -280,34 +299,34 @@ export const renderAppImageLauncher = (appImage: string): string =>
     "done",
     "mount=''",
     'IFS= read -r mount <"$work/mount" || :',
-    'if [ -z "$mount" ] || [ ! -x "$mount/resources/cli/specwithcode" ]; then',
-    '  echo "specwithcode: could not open $appimage. AppImages need FUSE; see https://docs.appimage.org/user-guide/troubleshooting/fuse.html" >&2',
+    `if [ -z "$mount" ] || [ ! -x "$mount/resources/cli/${name}" ]; then`,
+    `  echo "${name}: could not open $appimage. AppImages need FUSE; see https://docs.appimage.org/user-guide/troubleshooting/fuse.html" >&2`,
     "  exit 127",
     "fi",
     "status=0",
-    '"$mount/resources/cli/specwithcode" "$@" || status=$?',
+    `"$mount/resources/cli/${name}" "$@" || status=$?`,
     'exit "$status"',
     "",
   ].join("\n");
 
-const parseAppImageLauncher = (text: string): string | null => {
+const parseAppImageLauncher = (text: string, name: CommandName = COMMAND_NAME): string | null => {
   if (!text.startsWith(`#!/bin/sh\n# ${LAUNCHER_MARKER}\n`)) return null;
   const line = text.split("\n").find((item) => item.startsWith("appimage="));
   if (line === undefined) return null;
   const value = shellUnquote(line.slice("appimage=".length));
   if (value === null || !value.startsWith("/")) return null;
-  return renderAppImageLauncher(value) === text ? value : null;
+  return renderAppImageLauncher(value, name) === text ? value : null;
 };
 
 /**
  * The Windows launcher. `call` returns to a batch file that runs the command; the shim's path goes
  * through a variable so `call`'s second round of `%` expansion cannot touch it.
  */
-export const renderWindowsLauncher = (shim: string): string =>
+export const renderWindowsLauncher = (shim: string, name: CommandName = COMMAND_NAME): string =>
   [
     "@echo off",
     `rem ${LAUNCHER_MARKER}`,
-    "rem Runs the specwithcode command inside the SpecWithCode app. The app wrote this",
+    `rem Runs the ${name} command inside the SpecWithCode app. The app wrote this`,
     "rem (Settings > Machines > Command line) and keeps it pointed at the app.",
     "setlocal",
     `set "SWC_SHIM=${shim.replaceAll("%", "%%")}"`,
@@ -316,18 +335,18 @@ export const renderWindowsLauncher = (shim: string): string =>
     "",
   ].join("\r\n");
 
-const parseWindowsLauncher = (text: string): string | null => {
+const parseWindowsLauncher = (text: string, name: CommandName = COMMAND_NAME): string | null => {
   if (!text.startsWith(`@echo off\r\nrem ${LAUNCHER_MARKER}\r\n`)) return null;
   const line = text.split("\r\n").find((item) => item.startsWith('set "SWC_SHIM='));
   if (line === undefined || !line.endsWith('"')) return null;
   const shim = line.slice('set "SWC_SHIM='.length, -1).replaceAll("%%", "%");
-  if (!/\\cli\\specwithcode\.cmd$/i.test(shim)) return null;
-  return renderWindowsLauncher(shim) === text ? shim : null;
+  if (!shim.toLowerCase().endsWith(`\\cli\\${name}.cmd`)) return null;
+  return renderWindowsLauncher(shim, name) === text ? shim : null;
 };
 
 /** A link target that is the shim inside some copy of the app. */
-const isBundleShimTarget = (target: string) =>
-  /\/(Contents\/Resources|resources)\/cli\/specwithcode$/.test(target);
+const isBundleShimTarget = (target: string, name: CommandName = COMMAND_NAME) =>
+  /\/(Contents\/Resources|resources)\/cli\/[^/]+$/.test(target) && target.endsWith(`/cli/${name}`);
 
 /** The `#!/bin/sh` launcher install.sh and scripts/studio-fleet/launcher.py write. */
 const isManagedWrapperText = (text: string) =>
@@ -374,9 +393,12 @@ interface Classified {
 }
 
 /** What is at the command's path, and whether it is the app's own. */
-export const classify = async (host: CommandLineToolHost): Promise<Classified> => {
+export const classify = async (
+  host: CommandLineToolHost,
+  name: CommandName = COMMAND_NAME,
+): Promise<Classified> => {
   const path = pathFor(host.platform);
-  const commandPath = commandPathFor(host);
+  const commandPath = commandPathFor(host, name);
   const identity = await identityOf(host, commandPath);
   const result = (install: CommandLineToolInstall, pointsAt: string | null = null) => ({
     install,
@@ -390,14 +412,14 @@ export const classify = async (host: CommandLineToolHost): Promise<Classified> =
     const raw = await host.fs.readlink(commandPath);
     if (raw === null) return result("blocked-other");
     const target = path.resolve(path.dirname(commandPath), raw);
-    if (!isBundleShimTarget(target)) {
+    if (!isBundleShimTarget(target, name)) {
       // install.sh used to link into $STUDIO_HOME/runtime/versions.
       return result(target.includes("/runtime/versions/") ? "blocked-managed" : "blocked-other");
     }
     if (!(await host.fs.exists(target))) return result("broken", target);
     // A lookalike path that is not a shim inside an app is someone else's.
     if (!(await isRealShim(host, target))) return result("blocked-other");
-    if (isAppImage(host) || !samePath(host.platform, target, bundleShimPathFor(host))) {
+    if (isAppImage(host) || !samePath(host.platform, target, bundleShimPathFor(host, name))) {
       return result("other-copy", target);
     }
     return result("installed", target);
@@ -406,15 +428,15 @@ export const classify = async (host: CommandLineToolHost): Promise<Classified> =
   const text = await host.fs.readFile(commandPath, MAX_LAUNCHER_BYTES);
   if (text === null) return result("blocked-other");
   if (host.platform === "win32") {
-    const shim = parseWindowsLauncher(text);
+    const shim = parseWindowsLauncher(text, name);
     if (shim === null) return result("blocked-other");
     if (!(await host.fs.exists(shim))) return result("broken", shim);
     if (!(await isRealShim(host, shim))) return result("blocked-other");
-    return samePath(host.platform, shim, bundleShimPathFor(host))
+    return samePath(host.platform, shim, bundleShimPathFor(host, name))
       ? result("installed", shim)
       : result("other-copy", shim);
   }
-  const appImage = parseAppImageLauncher(text);
+  const appImage = parseAppImageLauncher(text, name);
   if (appImage !== null) {
     if (!(await host.fs.exists(appImage))) return result("broken", appImage);
     const running = appImagePathFor(host);
@@ -810,9 +832,13 @@ export const inspect = async (host: CommandLineToolHost): Promise<CommandLineToo
 // Actions
 
 /** Stops when what is at the command's path is no longer what was classified. */
-const ensureUnchanged = async (host: CommandLineToolHost, identity: string) => {
-  if ((await identityOf(host, commandPathFor(host))) !== identity) {
-    throw new ToolFailure("changed", commandPathFor(host));
+const ensureUnchanged = async (
+  host: CommandLineToolHost,
+  identity: string,
+  name: CommandName = COMMAND_NAME,
+) => {
+  if ((await identityOf(host, commandPathFor(host, name))) !== identity) {
+    throw new ToolFailure("changed", commandPathFor(host, name));
   }
 };
 
@@ -820,9 +846,13 @@ const ensureUnchanged = async (host: CommandLineToolHost, identity: string) => {
  * Points the command at this app: creates it when nothing is there (an exclusive create), or
  * replaces the app's own older entry after checking it is still the one classified.
  */
-const writeCommand = async (host: CommandLineToolHost, identity: string) => {
+const writeCommand = async (
+  host: CommandLineToolHost,
+  identity: string,
+  name: CommandName = COMMAND_NAME,
+) => {
   const path = pathFor(host.platform);
-  const commandPath = commandPathFor(host);
+  const commandPath = commandPathFor(host, name);
   const replace = identity !== "none";
   const appImage = appImagePathFor(host);
   // The launcher names the AppImage for good: a relative path or a line break could never be
@@ -836,11 +866,15 @@ const writeCommand = async (host: CommandLineToolHost, identity: string) => {
     : commandPath;
   try {
     if (host.platform === "win32") {
-      await host.fs.writeNewFile(temporary, renderWindowsLauncher(bundleShimPathFor(host)), 0o644);
+      await host.fs.writeNewFile(
+        temporary,
+        renderWindowsLauncher(bundleShimPathFor(host, name), name),
+        0o644,
+      );
     } else if (appImage !== null) {
-      await host.fs.writeNewFile(temporary, renderAppImageLauncher(appImage), 0o755);
+      await host.fs.writeNewFile(temporary, renderAppImageLauncher(appImage, name), 0o755);
     } else {
-      await host.fs.symlink(bundleShimPathFor(host), temporary);
+      await host.fs.symlink(bundleShimPathFor(host, name), temporary);
     }
   } catch (error) {
     // Something appeared at the path after it was checked: the exclusive create refused it.
@@ -849,7 +883,7 @@ const writeCommand = async (host: CommandLineToolHost, identity: string) => {
   }
   if (replace) {
     try {
-      await ensureUnchanged(host, identity);
+      await ensureUnchanged(host, identity, name);
       await host.fs.rename(temporary, commandPath);
     } catch (error) {
       await host.fs.unlink(temporary).catch(() => undefined);
@@ -886,7 +920,41 @@ export const install = async (host: CommandLineToolHost): Promise<CommandLineToo
   } catch (error) {
     return failure(host, reasonOf(error, commandPathFor(host)));
   }
+  await followAlong(host, "install");
   return { ok: true, state: await inspect(host) };
+};
+
+/**
+ * Puts `persi` beside the app's own `specwithcode`, pointing at this app the same way. Best
+ * effort: it needs the bundle's persi shim, writes only where nothing is or the app's own entry
+ * is, and never fails the action it follows. At launch it only creates or repairs.
+ */
+const followAlong = async (host: CommandLineToolHost, when: "install" | "launch") => {
+  try {
+    if (!(await host.fs.exists(bundleShimPathFor(host, FOLLOWING_COMMAND_NAME)))) return;
+    const { install: current, identity } = await classify(host, FOLLOWING_COMMAND_NAME);
+    if (
+      current === "none" ||
+      current === "broken" ||
+      (when === "install" && current === "other-copy")
+    ) {
+      await writeCommand(host, identity, FOLLOWING_COMMAND_NAME);
+    }
+  } catch {
+    // Best effort: specwithcode is in place, and persi is tried again at the next launch.
+  }
+};
+
+/** Removes the app's own `persi`; anything else at that name stays. Never fails the removal. */
+const removeFollower = async (host: CommandLineToolHost) => {
+  try {
+    const { install: current, identity } = await classify(host, FOLLOWING_COMMAND_NAME);
+    if (current === "none" || current === "blocked-managed" || current === "blocked-other") return;
+    await ensureUnchanged(host, identity, FOLLOWING_COMMAND_NAME);
+    await host.fs.unlink(commandPathFor(host, FOLLOWING_COMMAND_NAME));
+  } catch {
+    // Best effort: what could not be removed is the app's own command and does no harm.
+  }
 };
 
 /** Adds the marked PATH line to the shell startup file (macOS and Linux), after the user asked. */
@@ -981,6 +1049,7 @@ export const remove = async (host: CommandLineToolHost): Promise<CommandLineTool
   } catch (error) {
     return failure(host, reasonOf(error, commandPathFor(host)));
   }
+  await removeFollower(host);
   // The command is gone; say plainly what of the PATH change could not be undone.
   if (host.platform === "win32") {
     try {
@@ -1002,13 +1071,17 @@ export const remove = async (host: CommandLineToolHost): Promise<CommandLineTool
 /**
  * At launch: re-points the app's own command when it points at a copy of the app that is gone
  * (the app moved, or an old copy was deleted). Never creates the command or touches anything else.
+ * Where the app's own command points at this app, `persi` follows along: created when the name
+ * is free, repaired when broken (an install from before persi gains it on its first launch).
  */
 export const repairAtLaunch = async (
   host: CommandLineToolHost,
 ): Promise<"repaired" | "unchanged"> => {
   if ((await unavailableReason(host)) !== null) return "unchanged";
   const { install: current, identity } = await classify(host);
+  if (current === "installed") await followAlong(host, "launch");
   if (current !== "broken") return "unchanged";
   await writeCommand(host, identity);
+  await followAlong(host, "launch");
   return "repaired";
 };

@@ -197,7 +197,7 @@ jobs:
             --tarball "$RUNNER_TEMP/npm/$NPM_PACKAGE-$VERSION.tgz" --version "$VERSION"
 
       # A published version cannot be replaced, so the tarball is installed and run first.
-      - name: Install the tarball and run both commands
+      - name: Install the tarball and run every command
         shell: bash
         env:
           VERSION: ${{ steps.plan.outputs.version }}
@@ -206,7 +206,7 @@ jobs:
           prefix="$RUNNER_TEMP/npm-prefix"
           cd "$RUNNER_TEMP"
           npm install --global --prefix "$prefix" "$RUNNER_TEMP/npm/$NPM_PACKAGE-$VERSION.tgz"
-          for bin in specwithcode specweave-studio; do
+          for bin in specwithcode specweave-studio persi; do
             seen="$("$prefix/bin/$bin" --version)"
             echo "$seen"
             if [[ "$seen" != *"v$VERSION" ]]; then

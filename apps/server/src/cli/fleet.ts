@@ -63,7 +63,7 @@ import {
   removeFleetMachineEverywhere,
   revokeWorkerAccessByLabel,
 } from "../studioFleetJoin.ts";
-import { invokedCliName } from "./cliName.ts";
+import { crossMachineCliName, invokedCliName } from "./cliName.ts";
 import { baseDirFlag, DurationFromString } from "./config.ts";
 import { type FleetInviteVia, fleetInviteLabel } from "../studioFleetInvite.ts";
 import {
@@ -244,7 +244,8 @@ const inviteCommand = Command.make("invite", {
           "",
           "On your primary machine, run:",
           "",
-          `  ${cliName()} fleet add ${code}`,
+          // Run on the primary machine, which may predate the persi name.
+          `  ${crossMachineCliName(cliName())} fleet add ${code}`,
           "",
           "or paste the line below into Settings > Machines > Add a machine there.",
           "",
@@ -356,7 +357,7 @@ const listCommand = Command.make("list", { baseDir: baseDirFlag }).pipe(
           return;
         }
         yield* Console.log(
-          `No other machines are configured. Run \`${cliName()} fleet invite --coordinator '<main-machine-environment-id>'\` on one. Replace <main-machine-environment-id> with the environment ID from Settings > Machines on your main machine. This explicitly approves that machine to manage access here. Then \`fleet add\` here.\n`,
+          `No other machines are configured. Run \`${crossMachineCliName(cliName())} fleet invite --coordinator '<main-machine-environment-id>'\` on one. Replace <main-machine-environment-id> with the environment ID from Settings > Machines on your main machine. This explicitly approves that machine to manage access here. Then \`fleet add\` here.\n`,
         );
         return;
       }
@@ -483,7 +484,8 @@ const removeCommand = Command.make("remove", {
           hubEnvironmentId,
         });
       }
-      yield* Console.log(`${fleetRemoveSummary(removed, cliName())}\n`);
+      // Its one command runs on the removed machine, which may predate the persi name.
+      yield* Console.log(`${fleetRemoveSummary(removed, crossMachineCliName(cliName()))}\n`);
       const sent = yield* Effect.promise(() => secretsSentTo(baseDir, removed.environmentId));
       if (sent.length > 0)
         yield* Console.log(

@@ -9,7 +9,8 @@
 #   STUDIO_VERSION           exact version to install (overrides STUDIO_CHANNEL)
 #   STUDIO_HOME              Studio home directory (default: ~\.specwithcode; an
 #                            existing real ~\.specweave-studio is kept until migrated)
-#   STUDIO_INSTALL_BIN_DIR   where specweave-studio.exe is linked (default: ~\.local\bin)
+#   STUDIO_INSTALL_BIN_DIR   where the specweave-studio.cmd and persi.cmd commands go
+#                            (default: ~\.local\bin)
 #   STUDIO_RELEASE_BASE_URL  mirror for releases/download (default: GitHub)
 #
 # The archive is unpacked into $STUDIO_HOME\runtime\versions\<version>, the
@@ -265,8 +266,25 @@ try {
   # UTF-8 without a BOM: cmd.exe reads the shim as-is, and ASCII would corrupt
   # non-ASCII characters in the user's home path.
   [System.IO.File]::WriteAllText($shim, "@echo off`r`n`"$(Join-Path $targetDir 'specweave-studio.exe')`" %*", (New-Object System.Text.UTF8Encoding $false))
+  # persi.cmd calls the shim above, which every update rewrites, so it follows updates. setlocal
+  # keeps STUDIO_CLI_NAME out of the caller's cmd session. Best effort: another program's
+  # persi.cmd stays, and nothing about it fails the install.
+  $persiShim = Join-Path $binDir "persi.cmd"
+  $persiText = "@echo off`r`nsetlocal`r`nset `"STUDIO_CLI_NAME=persi`"`r`ncall `"%~dp0specweave-studio.cmd`" %*`r`nexit /b %ERRORLEVEL%`r`n"
+  $persiNote = $null
+  try {
+    $persiItem = Get-Item -LiteralPath $persiShim -Force -ErrorAction SilentlyContinue
+    if (-not $persiItem) {
+      [System.IO.File]::WriteAllText($persiShim, $persiText, (New-Object System.Text.UTF8Encoding $false))
+    } elseif ($persiItem.LinkType -or $persiItem.PSIsContainer -or [System.IO.File]::ReadAllText($persiShim) -cne $persiText) {
+      $persiNote = "$persiShim belongs to another program and was left as it is; use specweave-studio."
+    }
+  } catch {
+    $persiNote = "Could not add ${persiShim}; use specweave-studio."
+  }
   if ($interactive) { [Console]::Error.Write("`r$esc[2K") }
   [Console]::Error.WriteLine("  ${green}Installed SpecWithCode $version$reset`n")
+  if ($persiNote) { [Console]::Error.WriteLine("  $persiNote`n") }
   if (($env:PATH -split ";") -notcontains $binDir) {
     Write-Host "  Add $binDir to your PATH, then run ${bold}specweave-studio$reset.`n"
   } else {

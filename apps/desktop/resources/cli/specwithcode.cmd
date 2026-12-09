@@ -5,7 +5,9 @@ rem command-line tool, so the command and the app are always the same version.
 setlocal
 for %%I in ("%~dp0..") do set "SWC_RESOURCES=%%~fI"
 for %%I in ("%SWC_RESOURCES%\..") do set "SWC_ROOT=%%~fI"
-set "SWC_EXE=%SWC_ROOT%\SpecWithCode.exe"
+set "SWC_EXE=%SWC_ROOT%\Persi.exe"
+if not exist "%SWC_EXE%" set "SWC_EXE=%SWC_ROOT%\Persi (Nightly).exe"
+if not exist "%SWC_EXE%" set "SWC_EXE=%SWC_ROOT%\SpecWithCode.exe"
 if not exist "%SWC_EXE%" set "SWC_EXE=%SWC_ROOT%\SpecWithCode (Nightly).exe"
 if not exist "%SWC_EXE%" goto missing
 set "ELECTRON_RUN_AS_NODE=1"

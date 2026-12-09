@@ -267,6 +267,12 @@ describe.skipIf(
     expect(await NodeFSP.readFile(NodePath.join(fixture.bin, "specweave-studio"), "utf8")).toBe(
       wrapper,
     );
+    expect(await NodeFSP.readFile(NodePath.join(fixture.bin, "persi"), "utf8")).toBe(wrapper);
+    expect(
+      NodeChildProcess.execFileSync(NodePath.join(fixture.bin, "persi"), ["--version"], {
+        encoding: "utf8",
+      }).trim(),
+    ).toBe("persi v1.2.3");
     expect(NodeFS.lstatSync(NodePath.join(fixture.bin, "specwithcode")).isSymbolicLink()).toBe(
       false,
     );
@@ -465,6 +471,21 @@ describe.skipIf(
     expect(fixture.requests).toEqual([]);
   });
 
+  it("installs next to another program's persi and leaves it alone", async () => {
+    const fixture = await makeFixture({ platform: "linux", arch: hostArch });
+    await NodeFSP.mkdir(fixture.bin, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(fixture.bin, "persi"), "#!/bin/sh\necho mine\n", {
+      mode: 0o755,
+    });
+    const result = await runInstaller(fixture, ["--no-service"]);
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stderr).toContain("persi belongs to another program and was left as it is");
+    expect(await NodeFSP.readFile(NodePath.join(fixture.bin, "persi"), "utf8")).toBe(
+      "#!/bin/sh\necho mine\n",
+    );
+    expect(NodeFS.existsSync(NodePath.join(fixture.bin, "specwithcode"))).toBe(true);
+  });
+
   it("resumes a download cut off part way, once, before checking it", async () => {
     const fixture = await makeFixture({ platform: "linux", arch: hostArch, dropOnce: true });
     const result = await runInstaller(fixture, ["--no-service"]);
@@ -581,6 +602,156 @@ describe.skipIf(
       }
     },
   );
+});
+
+/** Runs `snippet` after install.sh's own definitions, without main, in a private HOME. */
+const withInstallerFunctions = async (snippet: string, env: Record<string, string>) => {
+  const definitions = (await NodeFSP.readFile(INSTALLER, "utf8")).replace(/main "\$@"\s*$/, "");
+  return NodeChildProcess.spawnSync("/bin/sh", ["-c", `${definitions}\n${snippet}`], {
+    env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", LC_ALL: "C", ...env },
+    encoding: "utf8",
+    timeout: 5000,
+  });
+};
+
+const infoPlist = (values: Record<string, string>) =>
+  [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<plist version="1.0">',
+    "<dict>",
+    ...Object.entries(values).flatMap(([key, value]) => [
+      `\t<key>${key}</key>`,
+      `\t<string>${value}</string>`,
+    ]),
+    "</dict>",
+    "</plist>",
+    "",
+  ].join("\n");
+
+describe.skipIf(HostProcessPlatform.defaultValue() === "win32")("install.sh helpers", () => {
+  const roots: Array<string> = [];
+  afterEach(async () => {
+    for (const root of roots.splice(0)) await NodeFSP.rm(root, { recursive: true, force: true });
+  });
+  const makeRoot = async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "install-helpers-"));
+    roots.push(root);
+    await NodeFSP.mkdir(NodePath.join(root, "home"));
+    return root;
+  };
+  const app = async (root: string, name: string, executables: string[], plist?: string) => {
+    const bundle = NodePath.join(root, name);
+    await NodeFSP.mkdir(NodePath.join(bundle, "Contents/MacOS"), { recursive: true });
+    for (const executable of executables)
+      await NodeFSP.writeFile(NodePath.join(bundle, "Contents/MacOS", executable), "#!/bin/sh\n", {
+        mode: 0o755,
+      });
+    if (plist !== undefined)
+      await NodeFSP.writeFile(NodePath.join(bundle, "Contents/Info.plist"), plist);
+    return bundle;
+  };
+
+  it("finds the app's executable by its Info.plist, then as Persi or SpecWithCode", async () => {
+    const root = await makeRoot();
+    const persi = await app(
+      root,
+      "Persi.app",
+      ["Persi"],
+      infoPlist({ CFBundleExecutable: "Persi" }),
+    );
+    // An update installed Persi into the old bundle, which renames itself on its first launch.
+    const midUpgrade = await app(
+      root,
+      "SpecWithCode.app",
+      ["Persi"],
+      infoPlist({ CFBundleExecutable: "Persi" }),
+    );
+    const old = await app(root, "Old/SpecWithCode.app", ["SpecWithCode"]);
+    const named = await app(
+      root,
+      "Named.app",
+      ["Other", "SpecWithCode"],
+      infoPlist({ CFBundleExecutable: "Other" }),
+    );
+    const missing = await app(root, "Missing.app", [], infoPlist({ CFBundleExecutable: "../x" }));
+    const probe = await withInstallerFunctions(
+      'for app in "$A" "$B" "$C" "$D" "$E"; do app_executable "$app" || echo none; done',
+      { HOME: NodePath.join(root, "home"), A: persi, B: midUpgrade, C: old, D: named, E: missing },
+    );
+    expect(probe.status, probe.stderr).toBe(0);
+    expect(probe.stdout.trim().split("\n")).toEqual([
+      `${persi}/Contents/MacOS/Persi`,
+      `${midUpgrade}/Contents/MacOS/Persi`,
+      `${old}/Contents/MacOS/SpecWithCode`,
+      `${named}/Contents/MacOS/Other`,
+      "none",
+    ]);
+  });
+
+  it("reads the bundle id that decides whether a Persi.app is this app", async () => {
+    const root = await makeRoot();
+    const ours = await app(
+      root,
+      "Persi.app",
+      ["Persi"],
+      infoPlist({ CFBundleIdentifier: "com.specweave.studio" }),
+    );
+    const other = await app(
+      root,
+      "Other/Persi.app",
+      ["Persi"],
+      infoPlist({ CFBundleIdentifier: "dev.other.persi" }),
+    );
+    const bare = await app(root, "Bare/Persi.app", ["Persi"]);
+    const probe = await withInstallerFunctions(
+      'for app in "$A" "$B" "$C"; do printf "[%s]\\n" "$(plist_value "$app" CFBundleIdentifier)"; done',
+      { HOME: NodePath.join(root, "home"), A: ours, B: other, C: bare },
+    );
+    expect(probe.status, probe.stderr).toBe(0);
+    expect(probe.stdout).toBe("[com.specweave.studio]\n[dev.other.persi]\n[]\n");
+  });
+
+  it("adds persi where the name is free or ours, and never replaces another program's", async () => {
+    const root = await makeRoot();
+    const bin = NodePath.join(root, "bin");
+    await NodeFSP.mkdir(bin);
+    const ours =
+      "#!/bin/sh\nset -eu\numask 077\nexec /usr/bin/env -i HOME=/h /n '/v/1.0.0/bin.mjs' \"$@\"\n";
+    await NodeFSP.writeFile(NodePath.join(bin, "specwithcode"), "launcher v2\n", { mode: 0o700 });
+    const install = (versionsDir: string) =>
+      withInstallerFunctions(
+        'versions_dir="$VERSIONS" legacy_home=/nowhere bin_dir="$BIN"; install_persi_launcher; printf "%s" "$persi_note"',
+        { HOME: NodePath.join(root, "home"), BIN: bin, VERSIONS: versionsDir },
+      );
+    const persi = NodePath.join(bin, "persi");
+
+    let result = await install("/v");
+    expect([result.status, result.stdout], result.stderr).toEqual([0, ""]);
+    expect(await NodeFSP.readFile(persi, "utf8")).toBe("launcher v2\n");
+    expect((await NodeFSP.stat(persi)).mode & 0o777).toBe(0o700);
+
+    // An older launcher of ours (it runs this home's versions) is replaced.
+    await NodeFSP.rm(persi);
+    await NodeFSP.writeFile(persi, ours);
+    result = await install("/v");
+    expect([result.status, result.stdout], result.stderr).toEqual([0, ""]);
+    expect(await NodeFSP.readFile(persi, "utf8")).toBe("launcher v2\n");
+
+    // Another program's persi, and a link to somewhere else, stay exactly as they are.
+    await NodeFSP.rm(persi);
+    await NodeFSP.writeFile(persi, "#!/bin/sh\necho mine\n", { mode: 0o755 });
+    result = await install("/v");
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("belongs to another program");
+    expect(await NodeFSP.readFile(persi, "utf8")).toBe("#!/bin/sh\necho mine\n");
+    await NodeFSP.rm(persi);
+    await NodeFSP.symlink(NodePath.join(root, "elsewhere"), persi);
+    result = await install("/v");
+    expect(result.stdout).toContain("belongs to another program");
+    expect(await NodeFSP.readlink(persi)).toBe(NodePath.join(root, "elsewhere"));
+    expect(NodeFS.existsSync(NodePath.join(root, "elsewhere"))).toBe(false);
+    expect((await NodeFSP.readdir(bin)).sort()).toEqual(["persi", "specwithcode"]);
+  });
 });
 
 // These dispatch-only probes never run installer discovery, services, downloads or sign-in.

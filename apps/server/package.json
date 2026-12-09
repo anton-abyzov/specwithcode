@@ -9,7 +9,8 @@
   },
   "bin": {
     "specweave-studio": "./dist/bin.mjs",
-    "specwithcode": "./dist/bin.mjs"
+    "specwithcode": "./dist/bin.mjs",
+    "persi": "./dist/bin.mjs"
   },
   "files": [
     "dist"

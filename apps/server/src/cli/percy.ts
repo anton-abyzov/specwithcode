@@ -1,10 +1,11 @@
 /**
- * `specwithcode percy` - the owner's switch for the one personal assistant of
- * a SpecWithCode Connect account (1448 D-12), from this machine's terminal.
+ * `specwithcode persi` (also `percy`, its first name) - the owner's switch for the
+ * one personal assistant of a SpecWithCode Connect account (1448 D-12), from this
+ * machine's terminal.
  *
- * `percy on` lets this machine use your Persi, `percy off` takes it out again
- * (its own memory and chats stay), `percy status` says where this machine and
- * the others stand, and `percy undo` puts this machine's Persi back to a saved
+ * `persi on` lets this machine use your Persi, `persi off` takes it out again
+ * (its own memory and chats stay), `persi status` says where this machine and
+ * the others stand, and `persi undo` puts this machine's Persi back to a saved
  * copy. Each command asks the service running from this home over its socket,
  * with the credential that service published for the local command line, so it
  * acts as this machine's owner and opens no database.
@@ -39,7 +40,7 @@ import * as Socket from "effect/socket/Socket";
 
 import { PERSONAL_LINK_BACKUP_SEGMENTS } from "../project/personalRestorePoint.ts";
 import { type FleetTarget, readFleetConfig } from "../studioFleet.ts";
-import { invokedCliName } from "./cliName.ts";
+import { crossMachineCliName, invokedCliName } from "./cliName.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import { type LiveServiceConfig, liveServiceAccess, liveWebSocketTicket } from "./liveService.ts";
 import { serviceWebSocketUrl } from "./servicePrepareUpdate.ts";
@@ -111,7 +112,7 @@ export const resolveWithMachines = (
     }
     return Effect.fail(
       new PercyCommandError({
-        reason: `No machine named "${value}" is in this machine's list (\`${name} fleet list\`). Give its environment id instead; \`${name} percy status\` on that machine shows it.`,
+        reason: `No machine named "${value}" is in this machine's list (\`${name} fleet list\`). Give its environment id instead; \`${crossMachineCliName(name)} percy status\` on that machine shows it.`,
       }),
     );
   }
@@ -155,7 +156,7 @@ const REFUSAL_WORDS = {
   assistant_off: "the personal assistant is turned off in Settings > Persi",
 } as const;
 
-/** What `percy status` prints: plain sentences, or the service's answer as one JSON line. */
+/** What `persi status` prints: plain sentences, or the service's answer as one JSON line. */
 export function formatPercyStatus(
   status: PersonalShareStatus,
   options: {
@@ -188,7 +189,7 @@ export function formatPercyStatus(
     );
   if (status.machines.length === 0) {
     lines.push(
-      `No other machine is confirmed here. Confirm one with \`${name} percy on --with <machine>\`.`,
+      `No other machine is confirmed here. Confirm one with \`${name} persi on --with <machine>\`.`,
     );
   } else {
     lines.push("Other machines:");
@@ -197,7 +198,7 @@ export function formatPercyStatus(
   if (status.restorePoints.length === 0) {
     lines.push("No copy of this machine's Persi has been saved yet.");
   } else {
-    lines.push(`Saved copies (\`${name} percy undo --restore-point <id>\` goes back to one):`);
+    lines.push(`Saved copies (\`${name} persi undo --restore-point <id>\` goes back to one):`);
     for (const point of status.restorePoints)
       lines.push(
         `- ${point.id}: saved ${whenText(point.savedAt, options.timeZone)}, ${
@@ -286,10 +287,10 @@ const withService = <A>(
     return yield* run({ url, baseDir: config.baseDir, copies });
   });
 
-/** Where the copies are, in the words `percy on` and `percy undo` print. */
+/** Where the copies are, in the words `persi on` and `persi undo` print. */
 export const copiesLine = (copies: string, after: "on" | "undo", name = cliName()) =>
   after === "on"
-    ? `Before this machine first links, it saves a copy of its Persi in ${copies}. \`${name} percy undo\` goes back to it.`
+    ? `Before this machine first links, it saves a copy of its Persi in ${copies}. \`${name} persi undo\` goes back to it.`
     : `The copy it went back to, and the state from just before this undo, are in ${copies}.`;
 
 const fleetMachines = (baseDir: string) =>
@@ -393,7 +394,7 @@ const undoCommand = Command.make("undo", {
   ...projectLocationFlags,
   restorePoint: Flag.String("restore-point").pipe(
     Flag.withDescription(
-      "The saved copy to go back to, as `percy status` lists it. Left out, the one saved before the current link; an older copy must be named.",
+      "The saved copy to go back to, as `persi status` lists it. Left out, the one saved before the current link; an older copy must be named.",
     ),
     Flag.optional,
   ),
@@ -419,7 +420,9 @@ const undoCommand = Command.make("undo", {
   ),
 );
 
-export const percyCommand = Command.make("percy").pipe(
+/** `persi`, with its first name `percy` still accepted. */
+export const persiCommand = Command.make("persi").pipe(
+  Command.withAlias("percy"),
   Command.withDescription(
     "Use the one personal assistant of your SpecWithCode Connect account on this machine.",
   ),

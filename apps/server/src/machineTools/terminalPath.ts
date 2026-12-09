@@ -42,6 +42,7 @@ const COMMANDS = [
   "gh",
   "specwithcode",
   "specweave-studio",
+  "persi",
 ] as const;
 
 /** The commands the commands folder links: the block's commands plus npx. */

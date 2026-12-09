@@ -106,7 +106,7 @@ test("standalone verification checks emitted CLI version and file digests, witho
       name: "specweave-studio",
       version: "0.2.0",
       type: "module",
-      bin: { "specweave-studio": "./bin.mjs", specwithcode: "./bin.mjs" },
+      bin: { "specweave-studio": "./bin.mjs", specwithcode: "./bin.mjs", persi: "./bin.mjs" },
     }),
     "bin.mjs":
       "console.log(process.argv.includes('--version') ? 'specweave-studio v0.2.0' : 'specweave-studio start');\n",

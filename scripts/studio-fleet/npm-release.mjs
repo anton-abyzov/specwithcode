@@ -265,7 +265,7 @@ function checkTarballCommand({ tarball, version }) {
   if (problems.length > 0) throw new Error(`${path.basename(tarball)}: ${problems.join("; ")}`);
   const sha256 = createHash("sha256").update(fs.readFileSync(tarball)).digest("hex");
   console.log(
-    `${manifest.name}@${manifest.version}: ${entries.length} entries, commands ${NPM_BINS.join(" and ")}`,
+    `${manifest.name}@${manifest.version}: ${entries.length} entries, commands ${NPM_BINS.join(", ")}`,
   );
   output({ tarball_sha256: sha256 });
 }

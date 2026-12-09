@@ -176,8 +176,56 @@ it.layer(NodeServices.layer)("shell launchers", (it) => {
         }
         expect(NodeFS.statSync(ours).mode & 0o777).toBe(0o700);
         expect(NodeFS.statSync(alias).mode & 0o777).toBe(0o755);
+        // An install from before persi gains it on update: the same bytes, run as persi.
+        const persi = NodePath.join(home, ".local/bin/persi");
+        expect(NodeFS.readFileSync(persi, "utf8")).toBe(wanted);
+        expect(NodeFS.lstatSync(persi).isSymbolicLink()).toBe(false);
+        expect(run(persi).stdout).toBe("2.0.0\n");
         expect(NodeFS.readdirSync(NodePath.join(home, ".local/bin")).sort()).toEqual([
+          "persi",
           "specweave-studio",
+          "specwithcode",
+        ]);
+      }),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "adds persi beside a launcher that is already current, and never over another persi",
+    () =>
+      Effect.gen(function* () {
+        const { home } = makeHome();
+        const baseDir = NodePath.join(home, ".specwithcode");
+        const versions = NodePath.join(baseDir, "runtime/versions");
+        release(NodePath.join(versions, "2.0.0"), "2.0.0");
+        const current = installShLauncher({
+          home,
+          studioHome: baseDir,
+          versionDir: NodePath.join(versions, "2.0.0"),
+        });
+        const ours = NodePath.join(home, ".local/bin/specwithcode");
+        const persi = NodePath.join(home, ".local/bin/persi");
+        install(ours, current, 0o700);
+
+        // Another program's persi stays exactly as it was, and the update still succeeds.
+        install(persi, "#!/bin/sh\necho another persi\n", 0o755);
+        const env = { PATH: "/nonexistent", HOME: home };
+        const versionDir = NodePath.join(versions, "2.0.0");
+        expect(yield* repoint({ baseDir, versionDir, env })).toEqual([]);
+        expect(NodeFS.readFileSync(persi, "utf8")).toBe("#!/bin/sh\necho another persi\n");
+        // A link at the name is never followed or replaced either.
+        NodeFS.rmSync(persi);
+        NodeFS.symlinkSync(NodePath.join(home, "elsewhere"), persi);
+        expect(yield* repoint({ baseDir, versionDir, env })).toEqual([]);
+        expect(NodeFS.existsSync(NodePath.join(home, "elsewhere"))).toBe(false);
+        expect(NodeFS.readlinkSync(persi)).toBe(NodePath.join(home, "elsewhere"));
+
+        // With the name free, the current launcher gets its persi; nothing is reported repointed.
+        NodeFS.rmSync(persi);
+        expect(yield* repoint({ baseDir, versionDir, env })).toEqual([]);
+        expect(NodeFS.readFileSync(persi, "utf8")).toBe(current);
+        expect(NodeFS.statSync(persi).mode & 0o777).toBe(0o700);
+        expect(NodeFS.readdirSync(NodePath.join(home, ".local/bin")).sort()).toEqual([
+          "persi",
           "specwithcode",
         ]);
       }),
