@@ -565,6 +565,23 @@ describe("limit handoff in the fallback sweep", () => {
     }),
   );
 
+  itEffect.effect("asks with the target's model label, for the thread's notice", () =>
+    Effect.gen(function* () {
+      const result = yield* run({
+        settings: {
+          providerLimitMachineTargets: [
+            { ...target(minis, "Minis"), modelLabel: "Claude Opus 5.5" },
+          ],
+        },
+        machines: [machine(minis, "Minis")],
+      });
+      expect(result.requests[0]).toMatchObject({
+        sourceSummary: "Claude limit reached on M4",
+        modelLabel: "Claude Opus 5.5",
+      });
+    }),
+  );
+
   itEffect.effect("an in-doubt answer holds the thread and asks the same machine again", () =>
     Effect.gen(function* () {
       const result = yield* run(

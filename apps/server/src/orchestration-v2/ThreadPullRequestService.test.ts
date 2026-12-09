@@ -35,6 +35,47 @@ import { awaitGateOpen, makeGatedHold } from "../serviceUpdate/UpdateInstallGate
 import { SWEEP_SHELL_SNAPSHOT_MAX_AGE_MS } from "./ShellSnapshotCache.ts";
 
 describe("ThreadPullRequestServiceV2 project guard", () => {
+  it.effect("discovers a repository from a project shell without enrichment", () =>
+    Effect.gen(function* () {
+      const project: OrchestrationProjectShell & { readonly workspaceRoot: string } = {
+        id: ProjectId.make("project-1"),
+        title: "Project",
+        workspaceRoot: "/workspace/project",
+        defaultModelSelection: null,
+        scripts: [],
+        repositoryIdentity: null,
+        createdAt: "2026-08-01T00:00:00.000Z",
+        updatedAt: "2026-08-01T00:00:00.000Z",
+      };
+      let resolvedRoot: string | null = null;
+      const result = yield* ThreadPullRequestService.resolveProjectForPullRequestDiscovery(
+        project,
+        {
+          resolve: (root) => {
+            resolvedRoot = root;
+            return Effect.succeed({
+              canonicalKey: "github.com/anton-abyzov/specwithcode",
+              locator: {
+                source: "git-remote" as const,
+                remoteName: "origin",
+                remoteUrl: "git@github.com:anton-abyzov/specwithcode.git",
+              },
+              provider: "github" as const,
+              displayName: "anton-abyzov/specwithcode",
+              owner: "anton-abyzov",
+              name: "specweave-studio",
+            });
+          },
+        },
+      );
+      expect(resolvedRoot).toBe("/workspace/project");
+      expect(result.repository).toBe("anton-abyzov/specwithcode");
+      expect(result.project.repositoryIdentity?.canonicalKey).toBe(
+        "github.com/anton-abyzov/specwithcode",
+      );
+    }),
+  );
+
   it.effect("refreshes the cached repository identity only when asked", () =>
     Effect.gen(function* () {
       const project: OrchestrationProjectShell & { readonly workspaceRoot: string } = {

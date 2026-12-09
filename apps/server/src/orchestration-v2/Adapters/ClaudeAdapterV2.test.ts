@@ -557,7 +557,7 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
       ClaudeAdapterV2.makeClaudeUserMessage({ text: "ultracode: delivered job" }).origin,
     );
   });
-  it.each([false])("requests thinking summaries with resume=%s", (resume) => {
+  it.each([false, true])("requests thinking summaries with resume=%s", (resume) => {
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
       nativeThreadId: "thinking-thread",

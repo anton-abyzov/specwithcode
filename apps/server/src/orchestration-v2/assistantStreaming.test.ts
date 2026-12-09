@@ -79,6 +79,14 @@ describe("V2 assistant streaming", () => {
       rest: "rest",
     });
   });
+  it("holds streaming text until the full response completes", () => {
+    const running = message("partial");
+    const final = message("complete", false);
+    const buffered = makeAssistantStreamingFilter("turn");
+    expect(buffered(running, 0)).toBeNull();
+    expect(buffered(message("First\n\nSecond\n\n"), 500)).toBeNull();
+    expect(buffered(final, 501)).toBe(final);
+  });
 
   it.each(["assistant_message", "reasoning"] as const)(
     "buffers %s at paragraph boundaries and flushes the final item",
