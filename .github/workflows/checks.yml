@@ -317,6 +317,13 @@ jobs:
           else
             node apps/server/node_modules/playwright-core/cli.js install --with-deps --only-shell chromium
           fi
+          # The real-browser render tests (HtmlRender, design previews) skip without this.
+          shell="$(find ~/.cache/ms-playwright -path '*chromium_headless_shell-*' -type f -name chrome-headless-shell | sort | tail -n 1)"
+          if [ -z "$shell" ]; then
+            echo "No Chromium headless shell under ~/.cache/ms-playwright."
+            exit 1
+          fi
+          echo "STUDIO_TEST_HEADLESS_SHELL=$shell" >> "$GITHUB_ENV"
 
       - name: Run server shards ${{ matrix.run }} of 6
         env:
