@@ -35,7 +35,7 @@ function clip(text: string): string {
  * A title a spec template left unfilled, such as `[First task]` or
  * `T-01 [Second task]`: it names no work, so no row shows it.
  */
-export function isPlaceholderStepText(text: string): boolean {
+function isPlaceholderStepText(text: string): boolean {
   return /^(?:T-\d+:?\s+)?\[[^\]]*\]$/u.test(text.trim());
 }
 

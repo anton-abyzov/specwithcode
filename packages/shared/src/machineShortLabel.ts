@@ -52,7 +52,7 @@ function ownLabel(name: string): string | null {
 }
 
 /** Two-letter abbreviations of a name, most telling first. */
-export function machineShortLabelCandidates(name: string): ReadonlyArray<string> {
+function machineShortLabelCandidates(name: string): ReadonlyArray<string> {
   const words = name
     .normalize("NFKD")
     .replace(/\p{M}+/gu, "")
