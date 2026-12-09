@@ -259,7 +259,7 @@ function plainLine(line: string): string {
  * The spec's `## Problem` section as plain text, paragraphs kept apart by one
  * blank line, cut at a word boundary with "…" when longer than the limit.
  */
-export function problemText(spec: string | null): string | null {
+function problemText(spec: string | null): string | null {
   if (spec === null) return null;
   const lines = spec.split(/\r?\n/u);
   const start = lines.findIndex((line) => /^##\s+problem\b/iu.test(line.trim()));

@@ -70,7 +70,7 @@ const PIN_TIMEOUT = "60 seconds";
 const MAX_LOCK_BYTES = 4 * 1024 * 1024;
 
 /** The fixed argv of every vskill run here. */
-export const vskillArgs = {
+const vskillArgs = {
   versions: (skillId: string) => ["versions", skillId, "--json"],
   outdated: (user: boolean) => ["outdated", "--json", ...(user ? ["--global"] : [])],
   install: (skillId: string, version: string, user: boolean) => [
