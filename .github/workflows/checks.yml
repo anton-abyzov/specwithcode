@@ -415,21 +415,7 @@ jobs:
   # can never pass silently. Server artifacts prove all 6 shards ran when server tests were selected.
   verdict:
     name: PR Gate
-    needs:
-      [
-        changes,
-        attribution,
-        gate,
-        server,
-        web,
-        typecheck,
-        security,
-        google,
-        release,
-        fleet,
-        fleet-linux,
-        native,
-      ]
+    needs: [changes, attribution, gate, server, web, typecheck, security, google, release, fleet, fleet-linux, native]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
