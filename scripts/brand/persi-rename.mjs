@@ -64,6 +64,10 @@ export const LINE_RULES = [
   [/userData|appDataDirectory|Application Support|AppData|\.config\//, "profile folder"],
   [/\/Applications\/|Contents\/MacOS|Program Files|LOCALAPPDATA|Programs\\\\/, "install path"],
   [/user-agent|clientInfo|serverInfo|user agent|agent_name_hint/i, "protocol identity"],
+  [
+    /["'`]SpecWithCode (Desktop|Web|Mobile|Connect connect|Connect device)["'`]/,
+    "session label that saved sessions carry",
+  ],
   [/SpecWithCode Desktop/, "session label that saved sessions carry"],
   [/SpecWithCode Display/, "font family name"],
   [/did not allow (Screen Recording|Accessibility) for SpecWithCode/, "wording of old builds"],

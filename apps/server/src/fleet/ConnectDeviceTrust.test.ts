@@ -381,7 +381,7 @@ it.effect("a waiting device is named from its session, never by the pairing link
       const session = {
         subject: ConnectDeviceTrust.CONNECT_SUBJECT,
         proofKeyThumbprint: "m5-key",
-        clientLabel: "Persi Connect connect",
+        clientLabel: "SpecWithCode Connect connect",
         clientDeviceType: "desktop",
         clientOs: "macOS",
         clientBrowser: "Electron",
@@ -413,7 +413,7 @@ it.effect("a waiting device is named from its session, never by the pairing link
       });
       expect(approved.device?.firstSeenAt).toBe(waiting?.askedAt);
       const listed = JSON.stringify(yield* trust.snapshot);
-      expect(listed).not.toContain("Persi Connect connect");
+      expect(listed).not.toContain("SpecWithCode Connect connect");
       // The notice carries its parts, so each window can say it in its own language.
       expect((yield* trust.snapshot).notices.at(-1)).toMatchObject({
         machine: "this machine",

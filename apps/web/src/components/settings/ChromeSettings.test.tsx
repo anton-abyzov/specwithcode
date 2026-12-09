@@ -130,7 +130,7 @@ describe("diagnoseChrome", () => {
     const result = diagnoseChrome(status, check("not_connected"), "M4 Max");
     expect(result?.action).toBe("reconnect");
     expect(result?.detail).toContain("owner@example.com");
-    expect(result?.detail).toContain("Persi");
+    expect(result?.detail).toContain("SpecWithCode"); // persi-rename-keep: the Chrome profile name
   });
   it("puts machine facts before the check result", () => {
     expect(

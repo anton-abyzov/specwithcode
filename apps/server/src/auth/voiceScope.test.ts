@@ -354,7 +354,7 @@ describe("minting a voice credential", () => {
     });
     expect(mintPairingOf(["environment:connect"])).toEqual({
       scopes: AuthStandardClientScopes,
-      label: "Persi Connect connect",
+      label: "SpecWithCode Connect connect",
     });
   });
 

@@ -103,7 +103,7 @@ describe("the machines offered", () => {
       { machineId: "m4", ok: false, reason: "unsupported", message: "update it first" },
       { machineId: "m1", ok: false, reason: "unauthorized", message: "token" },
     ]);
-    expect(text(list[0]!.disabled!)).toMatch(/m4 needs a newer SpecWithCode/);
+    expect(text(list[0]!.disabled!)).toMatch(/m4 needs a newer Persi/);
     expect(text(list[1]!.disabled!)).toMatch(/sign-in cannot change skills on m1/);
   });
 

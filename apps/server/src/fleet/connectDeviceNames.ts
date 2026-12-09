@@ -1,7 +1,7 @@
 /**
  * How a device asking to use this machine is named (1327). Each Connect
  * session used to carry the pairing link's fixed label, so every computer
- * read "Persi Connect connect" and the owner could not tell a known
+ * read "SpecWithCode Connect connect" and the owner could not tell a known
  * window from a stranger. The name is the device's own word: a hint for the
  * owner, never what approves (the typed code does).
  */
@@ -10,11 +10,11 @@ import { isReservedDeviceName } from "@specweave-studio/shared/reservedDeviceNam
 
 /** Labels every client of one kind shares: they name no device. */
 const SHARED_LABELS: ReadonlySet<string> = new Set([
-  "Persi Connect connect",
-  "Persi Connect device",
+  "SpecWithCode Connect connect",
+  "SpecWithCode Connect device",
   "SpecWithCode Desktop",
-  "Persi Web",
-  "Persi Mobile",
+  "SpecWithCode Web",
+  "SpecWithCode Mobile",
   "Phone",
 ]);
 

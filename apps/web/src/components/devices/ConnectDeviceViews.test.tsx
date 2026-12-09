@@ -527,7 +527,7 @@ describe("where the code is (1447)", () => {
       for (const step of shown) expect(step).not.toMatch(/on An? /);
     }
     // A label every window used to share, and an empty one, are no name either.
-    for (const label of ["Persi Mobile", "  "])
+    for (const label of ["SpecWithCode Mobile", "  "])
       expect(codeSteps({ ...first, label, app: "Persi 0.1.9" }, "m4")[0]).toBe(
         "Open Persi on the device that is asking.",
       );

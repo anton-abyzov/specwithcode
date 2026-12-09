@@ -76,7 +76,7 @@ describe("device approval copy", () => {
     // Rows from before 1327 and machines that still send the link's label.
     expect(
       connectDeviceName({
-        label: "Persi Connect connect",
+        label: "SpecWithCode Connect connect",
         kind: "connect",
         system: "macOS",
       }),
@@ -233,7 +233,7 @@ describe("Devices that can use this machine", () => {
     expect(html).not.toContain("data-device-code-form");
   });
 
-  it("names a kept row from its session, never as Persi Connect connect (1327)", () => {
+  it("names a kept row from its session, never by the label every client shares (1327)", () => {
     const kept = snapshot({
       pending: [],
       needsReview: true,
@@ -241,7 +241,7 @@ describe("Devices that can use this machine", () => {
         {
           key: "jkt:m5",
           kind: "connect",
-          label: "Persi Connect connect",
+          label: "SpecWithCode Connect connect",
           deviceType: "desktop",
           system: "macOS",
           app: "Persi 1.0.338",
@@ -255,7 +255,7 @@ describe("Devices that can use this machine", () => {
     const html = renderToStaticMarkup(
       <ConnectDevicesList snapshot={kept} actions={actions} allowedOpenAtStart />,
     );
-    expect(html).not.toContain("Persi Connect connect");
+    expect(html).not.toContain("SpecWithCode Connect connect");
     expect(html).toContain("A Mac");
     expect(html).toContain("macOS · 1.0.338 · First seen Nov 16, 2026");
   });

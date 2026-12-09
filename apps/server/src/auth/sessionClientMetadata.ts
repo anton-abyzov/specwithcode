@@ -16,7 +16,7 @@ export const clientDescriptionFacts = (client: AuthClientMetadata) => ({
 
 /**
  * A pairing link's label names the link, not the device: every Connect window
- * came out as "Persi Connect connect" (1327). A gated device keeps the
+ * came out as "SpecWithCode Connect connect" (1327). A gated device keeps the
  * name it gave itself; everything else keeps the grant's label as before.
  */
 export const sessionClient = (

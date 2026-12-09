@@ -65,7 +65,7 @@ describe("machineNicknamePatch", () => {
 });
 
 it("explains why a rename is unavailable", () => {
-  expect(renameMachineLockText("unsupported")).toMatch(/Update SpecWithCode/);
+  expect(renameMachineLockText("unsupported")).toMatch(/Update Persi/);
   expect(renameMachineLockText("no-access")).toMatch(/can't change settings/);
   expect(renameMachineLockText(null)).toBeNull();
 });

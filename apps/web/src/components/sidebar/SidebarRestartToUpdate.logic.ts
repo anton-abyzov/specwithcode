@@ -138,6 +138,15 @@ const LEGACY_REFUSALS: ReadonlyArray<readonly [legacy: string, current: string]>
 const REFUSAL_PREFIX = "Persi cannot be updated right now: ";
 
 /**
+ * The update agent's text in today's words. The agent on a machine is updated on its own
+ * schedule and its Python source still writes the earlier product name, so its messages are
+ * compared and shown with the name replaced. // persi-rename-keep
+ */
+export function agentTextInCurrentWords(message: string): string {
+  return message.replaceAll("SpecWithCode", "Persi"); // persi-rename-keep
+}
+
+/**
  * The agent's refusals that an Update now request gets past, exactly as
  * update_agent.py (refusal_reason) writes them, in both wordings: the service
  * lost its SQLite locks or its database log, and update.py
@@ -155,7 +164,8 @@ const RESTART_NEEDED_REFUSALS: ReadonlySet<string> = new Set(
  * Persi, then update" for these refusals becomes the current wording,
  * which offers Update now instead. Any other message is returned unchanged.
  */
-export function serviceRefusalText(message: string): string {
+export function serviceRefusalText(rawMessage: string): string {
+  const message = agentTextInCurrentWords(rawMessage);
   for (const [legacy, current] of LEGACY_REFUSALS) {
     if (message.includes(legacy)) return message.replace(legacy, current);
   }
@@ -228,7 +238,7 @@ export function isAgentStartFailure(state: StudioServiceUpdateState): boolean {
 export function isServiceErrorWithRelease(
   state: StudioServiceUpdateState | null,
 ): state is StudioServiceUpdateState & { readonly message: string } {
-  const message = state?.message ?? "";
+  const message = agentTextInCurrentWords(state?.message ?? "");
   return (
     state?.status === "error" &&
     !isAgentStartFailure(state) &&
@@ -244,7 +254,10 @@ export function isServiceErrorWithRelease(
  * (update.py restarts the service for one), with the release on disk.
  */
 export function isRestartRefusalWithRelease(state: StudioServiceUpdateState | null): boolean {
-  return isServiceErrorWithRelease(state) && RESTART_NEEDED_REFUSALS.has(state.message);
+  return (
+    isServiceErrorWithRelease(state) &&
+    RESTART_NEEDED_REFUSALS.has(agentTextInCurrentWords(state.message))
+  );
 }
 
 function takesRequests(state: StudioServiceUpdateState): boolean {

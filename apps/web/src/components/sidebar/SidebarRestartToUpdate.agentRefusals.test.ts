@@ -12,6 +12,7 @@ import {
   isServiceErrorWithRelease,
   LOCKS_LOST_REFUSAL,
   serviceRefusalText,
+  agentTextInCurrentWords,
 } from "./SidebarRestartToUpdate.logic";
 
 /**
@@ -53,16 +54,23 @@ describe("the agent's restart-needed refusals", () => {
   const source = NodeFS.readFileSync(SERVICE_HANDLES, "utf8");
 
   it("are the texts service_handles.py writes", () => {
-    expect(pythonConstant(source, "DETACHED_DATABASE")).toBe(DETACHED_DATABASE_REFUSAL);
-    expect(pythonConstant(source, "LOCKS_LOST")).toBe(LOCKS_LOST_REFUSAL);
+    expect(agentTextInCurrentWords(pythonConstant(source, "DETACHED_DATABASE"))).toBe(
+      DETACHED_DATABASE_REFUSAL,
+    );
+    expect(agentTextInCurrentWords(pythonConstant(source, "LOCKS_LOST"))).toBe(LOCKS_LOST_REFUSAL);
   });
 
   it("offer Update now for either, as the agent writes it", () => {
     for (const name of ["DETACHED_DATABASE", "LOCKS_LOST"]) {
-      const message = `${PREFIX}${pythonConstant(source, name)}`;
-      expect(isServiceErrorWithRelease(refused(message))).toBe(true);
-      expect(isRestartRefusalWithRelease(refused(message))).toBe(true);
-      expect(serviceRefusalText(message)).toBe(message);
+      // As an installed agent writes it, under the earlier name, and as the app shows it.
+      const written = `SpecWithCode cannot be updated right now: ${pythonConstant(source, name)}`; // persi-rename-keep
+      const message = agentTextInCurrentWords(written);
+      expect(message.startsWith(PREFIX)).toBe(true);
+      for (const text of [written, message]) {
+        expect(isServiceErrorWithRelease(refused(text))).toBe(true);
+        expect(isRestartRefusalWithRelease(refused(text))).toBe(true);
+        expect(serviceRefusalText(text)).toBe(message);
+      }
     }
   });
 

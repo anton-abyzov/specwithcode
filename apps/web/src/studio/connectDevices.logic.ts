@@ -18,11 +18,11 @@ export function isCompleteApprovalCode(code: string): boolean {
 
 /** Labels every client of one kind shares, as older machines sent them: they name no device. */
 const SHARED_LABELS: ReadonlySet<string> = new Set([
-  "Persi Connect connect",
-  "Persi Connect device",
+  "SpecWithCode Connect connect",
+  "SpecWithCode Connect device",
   "SpecWithCode Desktop",
-  "Persi Web",
-  "Persi Mobile",
+  "SpecWithCode Web",
+  "SpecWithCode Mobile",
   "Phone",
 ]);
 
@@ -129,7 +129,7 @@ export function codePlace(
   if (device.system === "iOS" && handheld) {
     // A browser on an iPhone has no chat to open and no app to update.
     const app = device.app?.trim() ?? "";
-    if (app !== "" && !/^SpecWithCode\b/.test(app)) return "unknown";
+    if (app !== "" && !/^(?:Persi|SpecWithCode)\b/.test(app)) return "unknown";
     // "Allow this phone" is the iPhone's wording; an iPad gets the general steps.
     if (deviceType === "tablet") return "unknown";
     return versionAtLeast(app, IPHONE_CODE_BLOCK_VERSION) ? "phone-top" : "phone-chat";
@@ -395,7 +395,7 @@ export function compactDeviceDetails(
 ) {
   const parts: Array<string> = [];
   if (device.system) parts.push(device.system);
-  if (device.app) parts.push(device.app.replace(/^SpecWithCode\s+(?=\d)/, ""));
+  if (device.app) parts.push(device.app.replace(/^(?:Persi|SpecWithCode)\s+(?=\d)/, ""));
   if (device.firstSeenAt)
     parts.push(tx("First seen {date}", { date: shortDate(device.firstSeenAt, locale) }));
   return parts.join(" · ");

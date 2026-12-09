@@ -6,10 +6,10 @@ import { describeDeviceClient, isOwnDeviceName } from "./connectDeviceNames.ts";
 describe("connect device names (1327)", () => {
   it("never takes a label every client of one kind shares as a device's name", () => {
     for (const label of [
-      "Persi Connect connect",
+      "SpecWithCode Connect connect",
       "SpecWithCode Desktop",
-      "Persi Web",
-      "Persi Mobile",
+      "SpecWithCode Web",
+      "SpecWithCode Mobile",
       "Phone",
       "  ",
       undefined,
@@ -24,7 +24,7 @@ describe("connect device names (1327)", () => {
   it("names a nameless desktop from its session: system, app and version", () => {
     expect(
       describeDeviceClient({
-        label: "Persi Connect connect",
+        label: "SpecWithCode Connect connect",
         deviceType: "desktop",
         os: "macOS",
         browser: "Electron",
@@ -32,7 +32,7 @@ describe("connect device names (1327)", () => {
       }),
     ).toEqual({ label: "A Mac", named: false, system: "macOS", app: "Persi 1.0.338" });
     expect(
-      describeDeviceClient({ label: "Persi Web", deviceType: "desktop", browser: "Chrome" }),
+      describeDeviceClient({ label: "SpecWithCode Web", deviceType: "desktop", browser: "Chrome" }),
     ).toEqual({ label: "A computer", named: false, app: "Chrome" });
     expect(describeDeviceClient({ deviceType: "mobile", os: "iOS" })).toMatchObject({
       label: "An iPhone",
@@ -48,16 +48,16 @@ describe("connect device names (1327)", () => {
 
   it("a Connect session keeps the name the device sent, not the pairing link's label", () => {
     const request = { label: "M5", deviceType: "desktop" as const, os: "macOS" };
-    const link = { subject: "cloud-connect", label: "Persi Connect connect" };
+    const link = { subject: "cloud-connect", label: "SpecWithCode Connect connect" };
     expect(sessionClient(request, link).label).toBe("M5");
     // A client that sent only its kind gets the link's label, which reads as a stand-in.
     expect(
       sessionClient({ label: "SpecWithCode Desktop", deviceType: "desktop" }, link).label,
-    ).toBe("Persi Connect connect");
+    ).toBe("SpecWithCode Connect connect");
     // Phones keep a name the hub gave them over the app's generic label.
     expect(
       sessionClient(
-        { label: "Persi Mobile", deviceType: "mobile" },
+        { label: "SpecWithCode Mobile", deviceType: "mobile" },
         { subject: "phone-link:hub:s", label: "Anton's iPhone" },
       ).label,
     ).toBe("Anton's iPhone");
