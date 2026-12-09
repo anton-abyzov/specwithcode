@@ -423,6 +423,20 @@ describe("readable machine differences (1732)", () => {
         otherId: true,
       },
     ]);
+    // The source is on the machine but switched off: that is not another id.
+    const off = diffSetupValues(
+      machineSetupValues(withLanes([fable])),
+      machineSetupValues(withLanes([fable, sel("acp_2", "gemini-4-neon")])),
+      ["tracks"],
+      [
+        claude,
+        { ...enterprise, enabled: false },
+        { ...enterprise, instanceId: ProviderInstanceId.make("copilotEnterprise") },
+      ],
+    );
+    expect(off.lists[0]!.blocked).toEqual([
+      { index: 0, row: "Gemini 4 Neon (Copilot Enterprise (abycrash))", problem: "no-source" },
+    ]);
 
     state.environments = [
       machine("M5", withLanes([fable, astra, sel("acp_2", "gemini-4-neon")]), [
@@ -526,6 +540,20 @@ describe("readable machine differences (1732)", () => {
     expect(text(byMachine("m4").find((node) => node.props["data-field"] === "advisor.model"))).toBe(
       "Advisor modelgpt-6-astra (Codex) → claude-fable-5-2 (Claude)",
     );
+    expect(text(byMachine("m4"))).not.toContain("cannot run on m4");
+
+    // An advisor model m4 cannot run is counted and explained like an added row.
+    act(() => renderer?.unmount());
+    state.environments = [
+      machine("M5", withAdvisor(fable)),
+      machine("m4", withAdvisor(astra), [codex, copilot]),
+    ];
+    render("M5");
+    expect(text(byMachine("m4"))).toContain("Added rows that cannot run on m4: 1");
+    act(() => button("Show changes").props.onClick());
+    expect(
+      text(byMachine("m4").find((node) => node.props["data-field"] === "advisor.model")),
+    ).toContain("Skipped on m4: its source is not set up");
   });
 
   it("marks the other machine nearest this one's setup, whichever is selected (AC-06)", () => {

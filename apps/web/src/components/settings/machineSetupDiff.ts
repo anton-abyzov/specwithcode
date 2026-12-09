@@ -66,6 +66,8 @@ export interface SetupFieldChange {
   readonly field: SetupFieldKey;
   readonly from: string;
   readonly to: string;
+  /** The new value is a model row that cannot run on the machine as saved. */
+  readonly problem?: RowProblem;
 }
 
 /** Normalised spelling of a model id, for matching one model across catalogs. */
@@ -261,6 +263,8 @@ function show(value: unknown, providers: Providers, others: ReadonlyArray<Provid
   return String(value);
 }
 
+const problemOf = (problem: RowProblem | null) => (problem === null ? {} : { problem });
+
 /**
  * What changes on one machine when `next` replaces `current`, for the given
  * sections. `providers` is that machine's catalog: it decides which rows are
@@ -300,9 +304,11 @@ export function diffSetupValues(
             const problem = rowProblem(entry, providers);
             if (problem === null) return null;
             const label = sourceName(entry.instanceId, [], others);
+            // Another id only when this one is absent: a source that is here but off is not it.
             const otherId =
               problem === "no-source" &&
-              providers.some((p) => p.instanceId !== entry.instanceId && p.displayName === label);
+              !providers.some((p) => p.instanceId === entry.instanceId) &&
+              providers.some((p) => p.displayName === label);
             return otherId ? { problem, otherId } : { problem };
           },
         },
@@ -314,6 +320,9 @@ export function diffSetupValues(
         field: key,
         from: show(a, providers, others),
         to: show(b, providers, others),
+        ...(key === "advisor.model" && typeof b === "object" && b !== null
+          ? problemOf(rowProblem(b as ModelSelection, providers))
+          : {}),
       });
   };
   if (keys.has("modelLanes")) {

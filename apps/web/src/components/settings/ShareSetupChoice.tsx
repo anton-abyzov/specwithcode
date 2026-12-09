@@ -220,6 +220,14 @@ function ChangeDetail(props: { readonly diff: Diff; readonly machine: string }) 
             <span className="font-medium">{tx(FIELD_LABELS[field.field])}</span>
             <span className="min-w-0 break-words">
               {`${shown(tx, field.from)} → ${shown(tx, field.to)}`}
+              {field.problem !== undefined ? (
+                <span className="block text-warning-foreground">
+                  {tx("Skipped on {machine}: {reason}", {
+                    machine: props.machine,
+                    reason: tx(PROBLEMS_THERE[field.problem]),
+                  })}
+                </span>
+              ) : null}
             </span>
           </div>
         ))}
@@ -297,7 +305,11 @@ export function ShareSetupChoice(props: {
             const hasDetail =
               differs &&
               (diff.lists.length > 0 || diff.fields.some((field) => field.field in ROW_FIELDS));
-            const blocked = diff?.lists.reduce((sum, change) => sum + change.blocked.length, 0);
+            const blocked =
+              diff === null
+                ? 0
+                : diff.lists.reduce((sum, change) => sum + change.blocked.length, 0) +
+                  diff.fields.filter((field) => field.problem !== undefined).length;
             const isOpen = open.has(environment.environmentId);
             return (
               <li
@@ -391,7 +403,7 @@ export function ShareSetupChoice(props: {
                         </li>
                       ))}
                     </ul>
-                    {blocked !== undefined && blocked > 0 ? (
+                    {blocked > 0 ? (
                       <span className="text-warning-foreground">
                         {tx("Added rows that cannot run on {machine}: {count}", {
                           machine: environment.label,
