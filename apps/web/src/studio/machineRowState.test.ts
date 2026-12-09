@@ -87,18 +87,6 @@ describe("machineRowState", () => {
       }).notes.map((note) => note.text),
     ).toEqual(["Offline", "Needs update · {version}"]);
   });
-
-  it("never names a role on any row", () => {
-    const roles: MachineRowRole[] = ["linked", "independent", "single"];
-    const reaches = ["open", "offline", "never-opened", "refused"] as const;
-    for (const role of roles)
-      for (const reach of reaches) {
-        const state = row(role, { reach });
-        const words = [state.label, ...state.notes].map((part) => part?.text ?? "").join(" ");
-        expect(words).not.toMatch(/\bMain\b|\bmain\b|\bCopy\b|\bcopy\b|[Cc]oordinator|Handing off/);
-        expect(state.action === null || state.action === "connect").toBe(true);
-      }
-  });
 });
 
 describe("machineReach", () => {

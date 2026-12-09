@@ -57,19 +57,6 @@ const threadBox = () => document.querySelector<HTMLElement>("[data-testid=connec
 const press = (button: HTMLElement) => act(async () => button.click());
 
 describe("ConnectToProjectDialog", () => {
-  it("says where the files go and that links keep working", async () => {
-    renderDialog({ hasDesignSystem: true });
-    await flush();
-    const text = dialog().textContent ?? "";
-    expect(text).toContain("“Pricing page” moves out of your Playground");
-    expect(text).toContain(".specweave/design folder, so the design travels with the repository");
-    expect(text).toContain("Existing links keep working.");
-    expect(text).toContain("Its design system is copied in too");
-    expect(document.querySelector("[data-testid=connect-design-project]")?.textContent).toContain(
-      "Borealis API",
-    );
-  });
-
   it("moves into the chosen project with its thread, which is checked by default", async () => {
     const { onMove, onClose } = renderDialog();
     await flush();

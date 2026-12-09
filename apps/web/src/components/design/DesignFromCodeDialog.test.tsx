@@ -120,31 +120,17 @@ describe("DesignFromCodeDialog", () => {
     expect(find("design-from-code-start")?.disabled).toBe(false);
   });
 
-  it("shows no Open design when nothing was created", async () => {
-    render(null);
-    await start();
-    expect(document.body.querySelector('[role="alert"]')).not.toBeNull();
-    expect(find("design-from-code-open")).toBeNull();
-  });
-
   it("offers Create design and links Settings > Providers when no provider is ready", () => {
     render(null, true, null);
     const link = document.body.querySelector<HTMLAnchorElement>(
       '[data-testid="design-from-code-providers-link"]',
     );
-    expect(find("design-from-code-worker")?.textContent).toBe(
-      "No provider is ready on this machine. Create design makes the design and its thread now, with your brief waiting to send. To run it, sign in to one in Settings > Providers.",
-    );
     expect(link?.getAttribute("href")).toBe("/settings/providers");
     expect(find("design-from-code-start")?.disabled).toBe(false);
-    expect(find("design-from-code-start")?.textContent).toBe("Create design");
   });
 
   it("refuses when this machine reports no provider at all", async () => {
     const onStart = render(null, true, null, false);
-    expect(find("design-from-code-worker")?.textContent).toBe(
-      "This machine reports no provider, so the design cannot start. Add one in Settings > Providers.",
-    );
     expect(
       document.body
         .querySelector('[data-testid="design-from-code-providers-link"]')

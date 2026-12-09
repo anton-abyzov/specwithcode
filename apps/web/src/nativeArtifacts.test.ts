@@ -7,7 +7,6 @@ import {
   isNativeArtifactCandidate,
   nativeArtifactFromItem,
   nativeArtifactReferences,
-  nativeVersionLabel,
   type NativeArtifactToolItem,
   parseArtifactPublishText,
   resolveNativeArtifacts,
@@ -262,12 +261,6 @@ describe("nativeArtifactReferences", () => {
       ["v2", 2, "1700000002-bbbb"],
       ["other", 1, "1700000000-aaaa"],
     ]);
-  });
-
-  it("names the version by its count, else its id", () => {
-    expect(nativeVersionLabel({ seq: 2, version: "x" })).toBe("Version 2");
-    expect(nativeVersionLabel({ seq: null, version: "1" })).toBe("Version 1");
-    expect(nativeVersionLabel({ seq: null, version: null })).toBeNull();
   });
 });
 

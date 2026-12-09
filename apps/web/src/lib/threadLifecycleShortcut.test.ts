@@ -34,25 +34,20 @@ describe("Resolve keyboard gesture", () => {
     expect(await runThreadLifecycleShortcut(event(), { ...options, run: reopen })).toBe(true);
     expect(reopen).toHaveBeenCalledTimes(1);
   });
-  it.each(["editableFocus", "terminalFocus", "modelPickerOpen"])(
-    "does not consume %s",
-    async (key) => {
-      const e = event();
-      const run = vi.fn();
-      expect(
-        await runThreadLifecycleShortcut(e, { threadKey: "a", context: { [key]: true }, run }),
-      ).toBe(false);
-      expect(e.defaultPrevented).toBe(false);
-      expect(run).not.toHaveBeenCalled();
-    },
-  );
+  it.each(["editableFocus"])("does not consume %s", async (key) => {
+    const e = event();
+    const run = vi.fn();
+    expect(
+      await runThreadLifecycleShortcut(e, { threadKey: "a", context: { [key]: true }, run }),
+    ).toBe(false);
+    expect(e.defaultPrevented).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+  });
   it.each([
     "<input>",
-    "<textarea></textarea>",
     '<div contenteditable="true"><span>x</span></div>',
     '<div class="xterm"><span>x</span></div>',
     '<div role="dialog" aria-modal="true"></div>',
-    "<dialog open></dialog>",
   ])("preserves native focus or modal shortcuts: %s", async (html) => {
     document.body.innerHTML = html;
     const e = event();

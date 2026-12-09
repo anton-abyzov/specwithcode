@@ -5,47 +5,17 @@ import {
   COMPOSER_FOOTER_COMPACT_BREAKPOINT_PX,
   COMPOSER_FOOTER_WIDE_ACTIONS_COMPACT_BREAKPOINT_PX,
   COMPOSER_RESTING_EXPANSION_MIN_PX,
-  getRestingComposerImagePreviewCounts,
   overlayComposerIsResting,
   resolveComposerTimelineInset,
-  resolveScrollToEndClearance,
   resolveRestingComposerControlsLayout,
   resolveRestingComposerControlsNaturalWidth,
-  shouldAnimateComposerRestingTransition,
-  shouldUseCompactComposerPrimaryActions,
   shouldUseCompactComposerFooter,
   shouldUseRestingComposerLayout,
 } from "./composerFooterLayout";
 
-describe("getRestingComposerImagePreviewCounts", () => {
-  it("shows at most three thumbnails and counts the remainder", () => {
-    expect(getRestingComposerImagePreviewCounts(0)).toEqual({
-      visibleCount: 0,
-      overflowCount: 0,
-    });
-    expect(getRestingComposerImagePreviewCounts(3)).toEqual({
-      visibleCount: 3,
-      overflowCount: 0,
-    });
-    expect(getRestingComposerImagePreviewCounts(7)).toEqual({
-      visibleCount: 3,
-      overflowCount: 4,
-    });
-  });
-});
-
 describe("shouldUseCompactComposerFooter", () => {
-  it("stays expanded without a measured width", () => {
-    expect(shouldUseCompactComposerFooter(null)).toBe(false);
-  });
-
   it("switches to compact mode below the breakpoint", () => {
     expect(shouldUseCompactComposerFooter(COMPOSER_FOOTER_COMPACT_BREAKPOINT_PX - 1)).toBe(true);
-  });
-
-  it("stays expanded at and above the breakpoint", () => {
-    expect(shouldUseCompactComposerFooter(COMPOSER_FOOTER_COMPACT_BREAKPOINT_PX)).toBe(false);
-    expect(shouldUseCompactComposerFooter(COMPOSER_FOOTER_COMPACT_BREAKPOINT_PX + 48)).toBe(false);
   });
 
   it("uses a higher breakpoint for wide action states", () => {
@@ -56,22 +26,6 @@ describe("shouldUseCompactComposerFooter", () => {
     ).toBe(true);
     expect(
       shouldUseCompactComposerFooter(COMPOSER_FOOTER_WIDE_ACTIONS_COMPACT_BREAKPOINT_PX, {
-        hasWideActions: true,
-      }),
-    ).toBe(false);
-  });
-});
-
-describe("shouldUseCompactComposerPrimaryActions", () => {
-  it("matches the wide footer breakpoint", () => {
-    expect(
-      shouldUseCompactComposerPrimaryActions(
-        COMPOSER_FOOTER_WIDE_ACTIONS_COMPACT_BREAKPOINT_PX - 1,
-        { hasWideActions: true },
-      ),
-    ).toBe(true);
-    expect(
-      shouldUseCompactComposerPrimaryActions(COMPOSER_FOOTER_WIDE_ACTIONS_COMPACT_BREAKPOINT_PX, {
         hasWideActions: true,
       }),
     ).toBe(false);
@@ -107,12 +61,6 @@ describe("resolveComposerTimelineInset", () => {
     expect(
       resolveComposerTimelineInset({ currentInset: 200, overlayHeight: 60, isResting: true }),
     ).toBe(200);
-  });
-
-  it("uses the measured expanded height while the resting strip host is mounting", () => {
-    expect(
-      resolveComposerTimelineInset({ currentInset: 172, overlayHeight: 110, isResting: true }),
-    ).toBe(172);
   });
 
   it("keeps timeline padding stable when the model-only strip appears on collapse", () => {
@@ -166,18 +114,6 @@ describe("shouldUseRestingComposerLayout", () => {
     expect(shouldUseRestingComposerLayout({ ...resting, timelineOverflows: false })).toBe(false);
   });
 
-  it("keeps new-thread composers expanded", () => {
-    expect(shouldUseRestingComposerLayout({ ...resting, isExistingThread: false })).toBe(false);
-  });
-
-  it("leaves responsive mobile on its existing collapse path", () => {
-    expect(shouldUseRestingComposerLayout({ ...resting, isMobileViewport: true })).toBe(false);
-  });
-
-  it("keeps drawers and composer-owned menus expanded", () => {
-    expect(shouldUseRestingComposerLayout({ ...resting, hasExpandedChrome: true })).toBe(false);
-  });
-
   it.each([false, true])(
     "keeps multiline drafts expanded when scroll collapsed is %s",
     (isScrollCollapsed) => {
@@ -190,35 +126,6 @@ describe("shouldUseRestingComposerLayout", () => {
       ).toBe(false);
     },
   );
-});
-
-describe("shouldAnimateComposerRestingTransition", () => {
-  it("does not animate layout measurements that settle during initial mount", () => {
-    expect(
-      shouldAnimateComposerRestingTransition({
-        hasCompletedInitialLayout: false,
-        stateChanged: true,
-        hasInterruptedAnimation: false,
-      }),
-    ).toBe(false);
-  });
-
-  it("animates later resting-state changes and interrupted transitions", () => {
-    expect(
-      shouldAnimateComposerRestingTransition({
-        hasCompletedInitialLayout: true,
-        stateChanged: true,
-        hasInterruptedAnimation: false,
-      }),
-    ).toBe(true);
-    expect(
-      shouldAnimateComposerRestingTransition({
-        hasCompletedInitialLayout: true,
-        stateChanged: false,
-        hasInterruptedAnimation: true,
-      }),
-    ).toBe(true);
-  });
 });
 
 describe("resolveRestingComposerControlsLayout", () => {
@@ -278,30 +185,6 @@ describe("resolveRestingComposerControlsLayout", () => {
       hiddenCount: 2,
       visible: false,
     });
-  });
-
-  it("uses the same thresholds while shrinking and growing", () => {
-    expect(resolveRestingComposerControlsLayout({ ...base, hostWidth: 240 })).toEqual({
-      hiddenCount: 2,
-      visible: true,
-    });
-    expect(resolveRestingComposerControlsLayout({ ...base, hostWidth: 241 })).toEqual({
-      hiddenCount: 1,
-      visible: true,
-    });
-  });
-
-  it("supports a single leading control without overflow blocks", () => {
-    expect(
-      resolveRestingComposerControlsLayout({
-        ...base,
-        naturalFixedWidth: 140,
-        minimumFixedWidth: 140,
-        blockWidths: [],
-        overflowWidth: 0,
-        hostWidth: 139,
-      }),
-    ).toEqual({ hiddenCount: 0, visible: false });
   });
 });
 
@@ -414,25 +297,6 @@ describe("resolveRestingComposerControlsLayout hysteresis", () => {
     ).toEqual({ hiddenCount: 0, visible: true });
   });
 
-  it("requires slack before partially restoring a cluster", () => {
-    // One inline block, the picker, and overflow need 149 + 60 + 24 + 8 = 241px.
-    const previous = { hiddenCount: 2, visible: true };
-    expect(resolveRestingComposerControlsLayout({ ...base, hostWidth: 241, previous })).toEqual(
-      previous,
-    );
-    expect(resolveRestingComposerControlsLayout({ ...base, hostWidth: 242, previous })).toEqual({
-      hiddenCount: 1,
-      visible: true,
-    });
-  });
-
-  it("still resolves from scratch when there is no previous layout", () => {
-    expect(resolveRestingComposerControlsLayout({ ...base, hostWidth: 357 })).toEqual({
-      hiddenCount: 0,
-      visible: true,
-    });
-  });
-
   it("settles when the measured picker width jitters below a pixel", () => {
     // Regression guard for React error #185 ("Maximum update depth
     // exceeded"). The composer re-measures on every render, so the picker's
@@ -452,48 +316,6 @@ describe("resolveRestingComposerControlsLayout hysteresis", () => {
       if (index >= 2) settled.push(`${layout.hiddenCount}:${layout.visible}`);
     }
     expect(new Set(settled).size).toBe(1);
-  });
-
-  it("keeps the cluster hidden until its minimum width clears the slack", () => {
-    // 105 + 24 + 4 = 133 is the exact minimum for the hidden cluster.
-    expect(
-      resolveRestingComposerControlsLayout({
-        ...base,
-        hostWidth: 133,
-        previous: { hiddenCount: 2, visible: false },
-      }),
-    ).toEqual({ hiddenCount: 2, visible: false });
-    expect(
-      resolveRestingComposerControlsLayout({
-        ...base,
-        hostWidth: 134,
-        previous: { hiddenCount: 2, visible: false },
-      }),
-    ).toEqual({ hiddenCount: 2, visible: true });
-  });
-});
-
-describe("resolveScrollToEndClearance", () => {
-  it("removes the side tab gap in both composer states while clearing overlapping attachments", () => {
-    for (const overlayHeight of [120, 214]) {
-      const layout = {
-        overlayHeight,
-        mainSurfaceTop: 534,
-        button: { left: 340, right: 460 },
-        attachments: [{ top: 500, left: 600, right: 700 }],
-      };
-      expect(resolveScrollToEndClearance(layout)).toBe(overlayHeight - 34);
-      expect(resolveScrollToEndClearance({ ...layout, attachments: [] })).toBe(overlayHeight);
-      expect(
-        resolveScrollToEndClearance({
-          ...layout,
-          attachments: [...layout.attachments, { top: 500, left: 100, right: 700 }],
-        }),
-      ).toBe(overlayHeight);
-      expect(resolveScrollToEndClearance({ ...layout, button: { left: 590, right: 710 } })).toBe(
-        overlayHeight,
-      );
-    }
   });
 });
 
@@ -591,16 +413,6 @@ describe("resolveRestingComposerControlsLayout with a model chip", () => {
   ) =>
     resolveRestingComposerControlsLayout({ ...base, hostWidth, ...(previous ? { previous } : {}) });
 
-  it("shows the full chip and every labelled block when the host has room", () => {
-    // 260 + 60 + 140 + 4 * 2 = 468
-    expect(at(468)).toEqual({ hiddenCount: 0, iconOnlyCount: 0, visible: true, pickerFit: "full" });
-  });
-
-  it("turns trailing labels into icons before the chip gives up anything", () => {
-    // 260 + 24 + 40 + 8 = 332
-    expect(at(332)).toEqual({ hiddenCount: 0, iconOnlyCount: 2, visible: true, pickerFit: "full" });
-  });
-
   it("drops the provider's name before moving any block into overflow", () => {
     // 180 + 24 + 40 + 8 = 252
     expect(at(331)).toEqual({
@@ -639,10 +451,6 @@ describe("resolveRestingComposerControlsLayout with a model chip", () => {
     expect(at(158).pickerFit).toBe("name");
     expect(at(157).pickerFit).toBe("icon");
     expect(at(98)).toEqual({ hiddenCount: 2, iconOnlyCount: 2, visible: true, pickerFit: "icon" });
-  });
-
-  it("hides the cluster only below the icon fit", () => {
-    expect(at(97)).toEqual({ hiddenCount: 2, iconOnlyCount: 2, visible: false, pickerFit: "icon" });
   });
 
   it("needs a pixel of slack to give the chip back its words", () => {

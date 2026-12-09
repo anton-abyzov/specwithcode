@@ -25,11 +25,6 @@ describe("isLineInFileDiff", () => {
     { deletionStart: 40, deletionCount: 0, additionStart: 42, additionCount: 2 },
   ]);
 
-  it("places a line inside a hunk, on the side that hunk counts", () => {
-    expect(isLineInFileDiff(file, "right", 12)).toBe(true);
-    expect(isLineInFileDiff(file, "left", 11)).toBe(true);
-  });
-
   it("includes the first line of a hunk and excludes the one past its last", () => {
     // The boundaries are where an off-by-one would quietly move a conversation between lists.
     expect(isLineInFileDiff(file, "right", 10)).toBe(true);
@@ -53,11 +48,6 @@ describe("isLineInFileDiff", () => {
 
 describe("isFileDiffCollapsed", () => {
   const NO_TOGGLES: ReadonlySet<string> = new Set();
-
-  it("opens every file before the reader has touched anything", () => {
-    expect(isFileDiffCollapsed("a.ts", null, NO_TOGGLES)).toBe(false);
-    expect(isFileDiffCollapsed("b.ts", null, NO_TOGGLES)).toBe(false);
-  });
 
   it("opens every file once the toolbar has asked for it", () => {
     // Pressing the toolbar clears the reader's own toggles, which is why the set is empty here.

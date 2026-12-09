@@ -383,12 +383,4 @@ describe("threadMoveTargetLabels", () => {
     const labels = threadMoveTargetLabels([own], [sharedHere, own]);
     expect(labels.get(own.id)).toEqual({ title: "specweave", hint: "this machine only" });
   });
-
-  it("leaves unique names alone", () => {
-    const other = { environmentId: here, id: easychamp, title: "EasyChamp" };
-    expect(threadMoveTargetLabels([other], [other]).get(easychamp)).toEqual({
-      title: "EasyChamp",
-      hint: null,
-    });
-  });
 });

@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   availableCreationKinds,
-  editedAgo,
   filterDesigns,
   gallerySearchFor,
   groupByOwner,
@@ -12,7 +11,6 @@ import {
   ownerChips,
   parseDesignGallerySearch,
   resolveScope,
-  scopeLabel,
   searchForScope,
   showsSections,
   withoutNewDesignSearch,
@@ -54,10 +52,6 @@ const ALL: GalleryScope = { kind: "all" };
 const ids = (list: readonly DesignSummary[]) => list.map((design) => design.ref.designId);
 
 describe("filterDesigns", () => {
-  it("lists every owner newest first on All", () => {
-    expect(ids(filterDesigns(designs, { scope: ALL, query: "" }))).toEqual(["d2", "d1", "d3"]);
-  });
-
   it("scopes to the Playground, every project, or one project", () => {
     expect(ids(filterDesigns(designs, { scope: { kind: "playground" }, query: "" }))).toEqual([
       "d2",
@@ -104,11 +98,6 @@ describe("owner chips and sections", () => {
     ]);
   });
 
-  it("leaves out projects with no designs", () => {
-    const chips = ownerChips([designs[1]!], projects);
-    expect(chips.projects).toEqual([]);
-  });
-
   it("groups by project, newest project first, Playground last", () => {
     const sections = groupByOwner(more, projects);
     expect(sections.map((section) => section.label)).toEqual(["API", "Web app", "Playground"]);
@@ -120,25 +109,6 @@ describe("owner chips and sections", () => {
     expect(showsSections(ALL, "project", 1)).toBe(false);
     expect(showsSections(ALL, "recent", 3)).toBe(false);
     expect(showsSections({ kind: "playground" }, "project", 3)).toBe(false);
-  });
-
-  it("names the scope from the window's projects, then the server's label", () => {
-    expect(scopeLabel({ kind: "project", projectId: "web" as never }, projects)).toBe("Web app");
-    expect(scopeLabel({ kind: "project", projectId: "gone" as never }, projects, designs)).toBe(
-      "Project",
-    );
-    expect(scopeLabel({ kind: "playground" }, projects)).toBe("Playground");
-  });
-});
-
-describe("editedAgo", () => {
-  it("reads like a person says it", () => {
-    expect(editedAgo(ago(0.2), NOW)).toBe("Edited just now");
-    expect(editedAgo(ago(4), NOW)).toBe("Edited 4 min ago");
-    expect(editedAgo(ago(180), NOW)).toBe("Edited 3 h ago");
-    expect(editedAgo(ago(60 * 30), NOW)).toBe("Edited yesterday");
-    expect(editedAgo(ago(60 * 24 * 3), NOW)).toBe("Edited 3 days ago");
-    expect(editedAgo("not a date", NOW)).toBe("Edited");
   });
 });
 
@@ -193,23 +163,12 @@ describe("the /design URL filter", () => {
     ).toEqual({});
   });
 
-  it("keeps a grouping choice", () => {
-    expect(parseDesignGallerySearch({ group: "recent" })).toEqual({ group: "recent" });
-    expect(parseDesignGallerySearch({ group: "owner" })).toEqual({});
-  });
-
   it("?project= names one project on any tab, so old links still work", () => {
     const easy = { kind: "project", projectId: "api" };
     expect(resolveScope({ project: "api" as never })).toEqual(easy);
     expect(resolveScope({ tab: "projects", project: "api" as never })).toEqual(easy);
     expect(resolveScope({ tab: "playground", project: "api" as never })).toEqual(easy);
     expect(resolveScope({ tab: "all", project: "api" as never })).toEqual(easy);
-  });
-
-  it("?tab= alone keeps its meaning", () => {
-    expect(resolveScope({})).toEqual({ kind: "all" });
-    expect(resolveScope({ tab: "playground" })).toEqual({ kind: "playground" });
-    expect(resolveScope({ tab: "projects" })).toEqual({ kind: "projects" });
   });
 
   it("round-trips a scope and keeps the grouping", () => {

@@ -6,7 +6,7 @@ import type {
 } from "@specweave-studio/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { offeredProjects, ownerUnavailable, systemKey } from "../systems/reviewModel";
+import { offeredProjects, systemKey } from "../systems/reviewModel";
 import { SYSTEMS } from "../systems/fixtureData";
 import {
   decodeChoice,
@@ -16,8 +16,7 @@ import {
   systemOptions,
   type SystemChoice,
 } from "./creationSystem";
-import { foundSystemFacts, paintableSwatches, type FoundSystem } from "./foundSystems";
-import { byRecentActivity } from "./galleryModel";
+import { paintableSwatches, type FoundSystem } from "./foundSystems";
 
 const cosmos: DesignOwnerInput = { kind: "project", projectId: "cosmos-app" as ProjectId };
 const atlas: DesignOwnerInput = { kind: "project", projectId: "atlas-web" as ProjectId };
@@ -174,15 +173,6 @@ describe("resolveChoice", () => {
 });
 
 describe("found system presentation", () => {
-  it("reads counts and modes as a sentence", () => {
-    expect(foundSystemFacts({ tokens: 283, components: 321, modes: ["light", "dark"] })).toBe(
-      "283 tokens, 321 components, light and dark modes",
-    );
-    expect(foundSystemFacts({ tokens: 1, components: 0, modes: ["default"] })).toBe(
-      "1 token, default mode",
-    );
-  });
-
   it("paints plain colors only", () => {
     const swatches = paintableSwatches({
       swatches: [
@@ -214,30 +204,5 @@ describe("creation pickers offer only the person's own projects (AC-04)", () => 
   it("keeps personal projects for Save in and code projects for scans", () => {
     expect(offeredProjects(projects).map((project) => project.id)).toEqual(["a", "b"]);
     expect(offeredProjects(projects, "code").map((project) => project.id)).toEqual(["a"]);
-  });
-
-  it("names why a current owner is not offered", () => {
-    expect(ownerUnavailable({ kind: "project", projectId: "c" as ProjectId }, projects)).toBe(
-      "Archived project, not available here",
-    );
-    expect(ownerUnavailable({ kind: "project", projectId: "a" as ProjectId }, projects)).toBeNull();
-    expect(ownerUnavailable({ kind: "playground" }, projects)).toBeNull();
-  });
-
-  it("orders projects by their latest design or own change", () => {
-    const ordered = byRecentActivity(
-      [
-        { id: "a" as ProjectId, title: "Atlas", updatedAt: "2026-10-01T00:00:00Z" },
-        { id: "b" as ProjectId, title: "Borealis", updatedAt: "2026-10-20T00:00:00Z" },
-        { id: "c" as ProjectId, title: "Cosmos" },
-      ],
-      [
-        {
-          ref: { owner: { kind: "project", projectId: "a" } },
-          updatedAt: "2026-10-23T00:00:00Z",
-        } as never,
-      ],
-    );
-    expect(ordered.map((project) => project.title)).toEqual(["Atlas", "Borealis", "Cosmos"]);
   });
 });

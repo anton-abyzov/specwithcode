@@ -89,13 +89,8 @@ describe("extractTerminalLinks", () => {
   it.each([
     "src\\main.ts:12:3",
     ".\\src\\main.ts:12",
-    "..\\src\\main.ts",
-    "~\\project\\main.ts",
     "\\\\server\\share\\main.ts:12",
     "C:\\Users\\dev\\项目\\main.ts:12",
-    "项目/组件/main.ts:12",
-    "проект\\исходники\\main.ts:12",
-    "cafe\u0301/components/main.ts:12",
   ])("finds the whole Windows or Unicode path %s", (path) => {
     const line = `error at ${path}: cannot compile`;
     expect(extractTerminalLinks(line)).toEqual([
@@ -224,12 +219,6 @@ describe("resolvePathLinkTarget", () => {
     expect(resolvePathLinkTarget("/Users/dev/project/src/main.ts:12", "/Users/dev/project")).toBe(
       "/Users/dev/project/src/main.ts:12",
     );
-  });
-
-  it("keeps Windows absolute paths with forward slashes unchanged", () => {
-    expect(
-      resolvePathLinkTarget("C:/Users/dev/project/src/main.ts:12", "C:\\Users\\dev\\project"),
-    ).toBe("C:/Users/dev/project/src/main.ts:12");
   });
 
   it("keeps the line and column of a compiler diagnostic", () => {

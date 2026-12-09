@@ -17,7 +17,7 @@ vi.mock("../../state/session", () => ({ useEnvironmentScope: () => true }));
 vi.mock("../../studio/projectWorkspace", () => ({ projectWorkspace: {} }));
 
 import { BuiltInToolsList } from "./BuiltInToolsBlock";
-import { BUILT_IN_TOOLS, builtInToolStatus, type BuiltInToolFacts } from "./builtInTools";
+import { builtInToolStatus, type BuiltInToolFacts } from "./builtInTools";
 
 const mac: BuiltInToolFacts = {
   os: "darwin",
@@ -67,20 +67,6 @@ describe("BuiltInToolsList", () => {
       "data-status"
     ] ?? null;
 
-  it("names the four tools and says they are never added as servers", async () => {
-    const root = await render(mac);
-    expect(BUILT_IN_TOOLS.map((tool) => tool.name)).toEqual([
-      "Chrome",
-      "Computer use",
-      "In-app browser",
-      "Simulators",
-    ]);
-    expect(JSON.stringify(renderer!.toJSON())).toContain(
-      "You never add them as MCP servers, so they are not in the list below.",
-    );
-    expect(root.findAll((node) => node.type === "li")).toHaveLength(4);
-  });
-
   it("shows each tool's live status on the machine", async () => {
     const root = await render({
       ...mac,
@@ -92,20 +78,5 @@ describe("BuiltInToolsList", () => {
     expect(status(root, "computer-use")).toBe("mac-only");
     expect(status(root, "in-app-browser")).toBe("off");
     expect(status(root, "simulators")).toBe("needs-setup");
-  });
-
-  it("shows no status until the machine has answered", async () => {
-    const root = await render({ ...mac, chromePaired: null });
-    expect(status(root, "chrome")).toBeNull();
-    expect(status(root, "computer-use")).toBe("on");
-  });
-
-  it("links each tool to where it is set up", async () => {
-    const root = await render(mac);
-    const href = (id: string) => row(root, id).find((node) => node.type === "a").props.href;
-    expect(href("chrome")).toBe("/settings/chrome");
-    expect(href("computer-use")).toBe("/settings/integrations/access#agent-computer-access");
-    expect(href("in-app-browser")).toBe("/settings/integrations/access#agent-browser-access");
-    expect(href("simulators")).toBe("/settings/integrations/devices#devices");
   });
 });

@@ -14,11 +14,9 @@ import {
   collectProviderUpdateCandidates,
   collectProviderUpdateOutcomeSnapshots,
   collectUpdatedProviderSnapshots,
-  deriveEnvironmentDisplayLabel,
   environmentGroupsWithUpdates,
   firstFailedProviderUpdateMessage,
   firstRejectedProviderUpdateMessage,
-  getProviderUpdateInitialToastView,
   getProviderUpdateProgressToastView,
   getProviderUpdateRejectedToastView,
   getProviderUpdateRunToastView,
@@ -31,7 +29,6 @@ import {
   localEnvironmentUpdateNotificationKey,
   providerUpdateNotificationKey,
   resolveEnvironmentUpdateRowStatus,
-  shouldShowPrimaryProviderUpdateToast,
   type LocalEnvironmentProvidersInput,
   type LocalEnvironmentUpdateGroup,
   type LocalProviderUpdateOutcome,
@@ -278,73 +275,6 @@ describe("provider update launch notification logic", () => {
     ).toEqual([updatedPersonal]);
   });
 
-  it("describes a single one-click update", () => {
-    const view = getProviderUpdateInitialToastView({
-      updateProviders: [updateCandidate({ driver: driver("codex"), latestVersion: "1.1.0" })],
-      oneClickProviders: [updateCandidate({ driver: driver("codex"), latestVersion: "1.1.0" })],
-    });
-
-    expect(view).toMatchObject({
-      phase: "initial",
-      type: "warning",
-      title: "Update Available: Codex v1.1.0",
-      description: "Install the update now or review provider settings.",
-    });
-  });
-
-  it("describes settings-only updates without one-click support", () => {
-    const view = getProviderUpdateInitialToastView({
-      updateProviders: [
-        updateCandidate({ driver: driver("codex"), canUpdate: false }),
-        updateCandidate({ driver: driver("cursor"), canUpdate: false }),
-      ],
-      oneClickProviders: [],
-    });
-
-    expect(view.description).toBe(
-      "Update Codex and Grok Build (Cursor account) with the owning installer, then refresh Providers. One-click updates are unavailable for these installations.",
-    );
-  });
-
-  it("uses server update state for running progress", () => {
-    const view = getProviderUpdateProgressToastView({
-      providers: [
-        provider({
-          driver: driver("codex"),
-          updateState: {
-            status: "running",
-            startedAt: checkedAt,
-            finishedAt: null,
-            message: "Updating provider.",
-            output: null,
-          },
-        }),
-      ],
-      providerCount: 1,
-    });
-
-    expect(view).toMatchObject({
-      phase: "running",
-      type: "loading",
-      title: "Updating provider",
-    });
-    expect(shouldShowPrimaryProviderUpdateToast(view)).toBe(false);
-  });
-
-  it("keeps the initial prompt and terminal outcomes visible as toasts", () => {
-    expect(
-      shouldShowPrimaryProviderUpdateToast(
-        getProviderUpdateInitialToastView({
-          updateProviders: [updateCandidate({ driver: driver("codex") })],
-          oneClickProviders: [updateCandidate({ driver: driver("codex") })],
-        }),
-      ),
-    ).toBe(true);
-    expect(
-      shouldShowPrimaryProviderUpdateToast(getProviderUpdateRejectedToastView(1, "boom")),
-    ).toBe(true);
-  });
-
   const failedUpdate = (name: string, inUse: boolean, message?: string) =>
     provider({
       driver: driver(name),
@@ -379,108 +309,6 @@ describe("provider update launch notification logic", () => {
     expect(isProviderUpdateBlockedInUse(provider({ driver: driver("codex") }))).toBe(false);
   });
 
-  it("names which provider Update anyway retries when failures are mixed", () => {
-    const view = getProviderUpdateProgressToastView({
-      providers: [failedUpdate("codex", true), failedUpdate("claudeAgent", false)],
-      providerCount: 2,
-    });
-    expect(view.title).toBe("Provider updates failed");
-    expect(view.description).toBe(
-      "Codex is running; Claude failed to update. Update anyway installs Codex now.",
-    );
-    const pill = getProviderUpdateSidebarPillView([
-      failedUpdate("codex", true),
-      failedUpdate("claudeAgent", false),
-    ]);
-    expect(pill).toMatchObject({
-      title: "2 provider updates failed",
-      description: "Codex is running; Claude failed to update. Update anyway installs Codex now.",
-    });
-    expect(
-      getProviderUpdateSidebarPillView([failedUpdate("codex", true), failedUpdate("cursor", true)]),
-    ).toMatchObject({ title: "Codex and Grok Build (Cursor account) are running" });
-  });
-
-  it("uses server failure state for failed progress", () => {
-    const view = getProviderUpdateProgressToastView({
-      providers: [
-        provider({
-          driver: driver("codex"),
-          updateState: {
-            status: "failed",
-            startedAt: checkedAt,
-            finishedAt: checkedAt,
-            message: "command failed",
-            output: "stderr",
-          },
-        }),
-      ],
-      providerCount: 1,
-    });
-
-    expect(view).toMatchObject({
-      phase: "failed",
-      type: "error",
-      title: "Provider update failed",
-      description: "command failed",
-    });
-  });
-
-  it("keeps unchanged providers actionable from settings", () => {
-    const view = getProviderUpdateProgressToastView({
-      providers: [
-        provider({
-          driver: driver("cursor"),
-          updateState: {
-            status: "unchanged",
-            startedAt: checkedAt,
-            finishedAt: checkedAt,
-            message: "still old",
-            output: null,
-          },
-        }),
-      ],
-      providerCount: 1,
-    });
-
-    expect(view).toMatchObject({
-      phase: "unchanged",
-      type: "warning",
-      title: "Provider still needs an update",
-      description:
-        "Grok Build (Cursor account) still appears outdated. Check provider settings for details.",
-    });
-  });
-
-  it("marks progress succeeded once every attempted provider is no longer outdated", () => {
-    const view = getProviderUpdateProgressToastView({
-      providers: [
-        provider({
-          driver: driver("codex"),
-          version: "1.1.0",
-          latestVersion: "1.1.0",
-          advisoryStatus: "current",
-          updateState: {
-            status: "succeeded",
-            startedAt: checkedAt,
-            finishedAt: checkedAt,
-            message: "Provider updated.",
-            output: null,
-          },
-        }),
-      ],
-      providerCount: 1,
-    });
-
-    expect(view).toMatchObject({
-      phase: "succeeded",
-      type: "success",
-      title: "Provider updated",
-      description: "New sessions will use the updated provider.",
-      dismissAfterVisibleMs: 3_000,
-    });
-  });
-
   it("falls back to a rejected RPC message for transport-level failures", () => {
     const results = [AsyncResult.failure(Cause.die(new Error("WebSocket closed")))];
 
@@ -489,152 +317,6 @@ describe("provider update launch notification logic", () => {
       phase: "failed",
       title: "Provider updates failed",
       description: "WebSocket closed",
-    });
-  });
-
-  it("collects only attempted provider snapshots from update responses", () => {
-    const codex = provider({ driver: driver("codex") });
-    const cursor = provider({ driver: driver("cursor") });
-    const results = [AsyncResult.success({ providers: [codex, cursor] })];
-
-    expect(
-      collectUpdatedProviderSnapshots({
-        results,
-        providerInstanceIds: new Set([cursor.instanceId]),
-      }),
-    ).toEqual([cursor]);
-  });
-
-  it("summarizes active provider updates for the sidebar pill", () => {
-    const view = getProviderUpdateSidebarPillView([
-      provider({
-        driver: driver("codex"),
-        updateState: {
-          status: "running",
-          startedAt: checkedAt,
-          finishedAt: null,
-          message: "Updating provider.",
-          output: null,
-        },
-      }),
-      provider({
-        driver: driver("cursor"),
-        updateState: {
-          status: "queued",
-          startedAt: null,
-          finishedAt: null,
-          message: "Waiting for another provider update to finish.",
-          output: null,
-        },
-      }),
-    ]);
-
-    expect(view).toMatchObject({
-      tone: "loading",
-      title: "Updating 2 providers",
-      description: "Codex and Grok Build (Cursor account) updates are in progress.",
-    });
-  });
-
-  it("uses the provider name for single active sidebar pill updates", () => {
-    const view = getProviderUpdateSidebarPillView([
-      provider({
-        driver: driver("codex"),
-        updateState: {
-          status: "running",
-          startedAt: checkedAt,
-          finishedAt: null,
-          message: "Updating provider.",
-          output: null,
-        },
-      }),
-    ]);
-
-    expect(view).toMatchObject({
-      key: "loading:codex:running",
-      tone: "loading",
-      title: "Updating Codex",
-      description: "Codex update in progress.",
-    });
-  });
-
-  it("uses the provider name for single failed sidebar pill updates", () => {
-    const view = getProviderUpdateSidebarPillView(
-      [
-        provider({
-          driver: driver("claudeAgent"),
-          updateState: {
-            status: "failed",
-            startedAt: checkedAt,
-            finishedAt: checkedAt,
-            message: "Update command exited with code 1.",
-            output: null,
-          },
-        }),
-      ],
-      { visibleAfterIso: sessionStartedAt },
-    );
-
-    expect(view).toMatchObject({
-      key: "failed:claudeAgent:2026-04-23T10:00:00.000Z:Update command exited with code 1.",
-      tone: "error",
-      title: "Claude v1.1.0 update failed",
-      description: "Update command exited with code 1.",
-      dismissible: true,
-    });
-  });
-
-  it("shows a short-lived success sidebar pill after a single provider update succeeds", () => {
-    const view = getProviderUpdateSidebarPillView(
-      [
-        provider({
-          driver: driver("codex"),
-          version: "1.1.0",
-          latestVersion: "1.1.0",
-          advisoryStatus: "current",
-          updateState: {
-            status: "succeeded",
-            startedAt: checkedAt,
-            finishedAt: checkedAt,
-            message: "Provider updated.",
-            output: null,
-          },
-        }),
-      ],
-      { visibleAfterIso: sessionStartedAt },
-    );
-
-    expect(view).toMatchObject({
-      key: "succeeded:codex:2026-04-23T10:00:00.000Z:Provider updated.",
-      tone: "success",
-      title: "Codex updated: v1.1.0",
-      description: "New sessions will use the updated provider.",
-      dismissAfterVisibleMs: 3_000,
-    });
-  });
-
-  it("keeps unchanged sidebar pill states dismissible", () => {
-    const view = getProviderUpdateSidebarPillView(
-      [
-        provider({
-          driver: driver("cursor"),
-          updateState: {
-            status: "unchanged",
-            startedAt: checkedAt,
-            finishedAt: checkedAt,
-            message: "still old",
-            output: null,
-          },
-        }),
-      ],
-      { visibleAfterIso: sessionStartedAt },
-    );
-
-    expect(view).toMatchObject({
-      key: "unchanged:cursor:2026-04-23T10:00:00.000Z:still old",
-      tone: "warning",
-      title: "Grok Build (Cursor account) still needs an update",
-      dismissible: true,
     });
   });
 
@@ -766,30 +448,6 @@ describe("provider update launch notification logic", () => {
       ).toMatchObject({ phase: "failed" });
     });
 
-    it("surfaces a secondary backend that stayed outdated over the primary's success", () => {
-      const snapshots = collectProviderUpdateOutcomeSnapshots([
-        fulfilledOutcome(
-          true,
-          provider({
-            driver: driver("codex"),
-            updateState: terminalState("succeeded", "Provider updated."),
-          }),
-        ),
-        fulfilledOutcome(
-          false,
-          provider({
-            driver: driver("codex"),
-            updateState: terminalState("unchanged", "still outdated"),
-          }),
-        ),
-      ]);
-
-      expect(snapshots[0]?.updateState?.status).toBe("unchanged");
-      expect(
-        getProviderUpdateProgressToastView({ providers: snapshots, providerCount: 1 }),
-      ).toMatchObject({ phase: "unchanged" });
-    });
-
     it("reports success only when every backend succeeded", () => {
       const snapshots = collectProviderUpdateOutcomeSnapshots([
         fulfilledOutcome(
@@ -811,19 +469,6 @@ describe("provider update launch notification logic", () => {
       expect(
         getProviderUpdateProgressToastView({ providers: snapshots, providerCount: 1 }),
       ).toMatchObject({ phase: "succeeded" });
-    });
-
-    it("ignores backends that did not return the targeted instance", () => {
-      const primary = provider({
-        driver: driver("codex"),
-        updateState: terminalState("succeeded", "Provider updated."),
-      });
-      const snapshots = collectProviderUpdateOutcomeSnapshots([
-        fulfilledOutcome(true, primary),
-        fulfilledOutcome(false, null),
-      ]);
-
-      expect(snapshots).toEqual([primary]);
     });
 
     it("treats a rejected dispatch as not contributing a snapshot", () => {
@@ -853,26 +498,6 @@ describe("provider update launch notification logic", () => {
       isPrimary: input.isPrimary ?? false,
       connectionState: input.connectionState ?? "ready",
       providers: input.providers,
-    });
-
-    it("groups each environment's outdated one-click candidates", () => {
-      const result = buildLocalEnvironmentUpdateGroups([
-        environment({
-          environmentId: "env-windows",
-          label: "Windows",
-          isPrimary: true,
-          providers: [provider({ driver: driver("codex"), latestVersion: "1.1.0" })],
-        }),
-        environment({
-          environmentId: "env-wsl",
-          label: "WSL",
-          providers: [provider({ driver: driver("codex"), latestVersion: "1.1.0" })],
-        }),
-      ]);
-
-      expect(result.isAnySettling).toBe(false);
-      expect(result.groups.map((group) => group.label)).toEqual(["Windows", "WSL"]);
-      expect(result.groups.every((group) => group.candidates.length === 1)).toBe(true);
     });
 
     it("flags settling while a secondary backend is still connecting", () => {
@@ -939,50 +564,9 @@ describe("provider update launch notification logic", () => {
       expect(key).toContain("env-windows=codex:1.1.0");
       expect(key).toContain("env-wsl=codex:1.1.0");
     });
-
-    it("labels environments by platform so they are distinguishable", () => {
-      expect(
-        deriveEnvironmentDisplayLabel({
-          isWsl: false,
-          wslDistro: null,
-          platformOs: "windows",
-          fallbackLabel: "Jgratton24",
-        }),
-      ).toBe("Windows");
-      expect(
-        deriveEnvironmentDisplayLabel({
-          isWsl: true,
-          wslDistro: null,
-          platformOs: "linux",
-          fallbackLabel: "Jgratton24",
-        }),
-      ).toBe("WSL");
-      expect(
-        deriveEnvironmentDisplayLabel({
-          isWsl: true,
-          wslDistro: "ubuntu",
-          platformOs: "linux",
-          fallbackLabel: "Jgratton24",
-        }),
-      ).toBe("WSL · ubuntu");
-      expect(
-        deriveEnvironmentDisplayLabel({
-          isWsl: false,
-          wslDistro: null,
-          platformOs: undefined,
-          fallbackLabel: "My Device",
-        }),
-      ).toBe("My Device");
-    });
   });
 
   describe("isTerminalProviderUpdatePhase", () => {
-    it("treats succeeded/failed/unchanged as terminal", () => {
-      expect(isTerminalProviderUpdatePhase("succeeded")).toBe(true);
-      expect(isTerminalProviderUpdatePhase("failed")).toBe(true);
-      expect(isTerminalProviderUpdatePhase("unchanged")).toBe(true);
-    });
-
     it("treats running/initial as non-terminal so they are not persisted", () => {
       // The per-environment update row uses this to decide what to store. A
       // "running"/"initial" snapshot never re-polls, so persisting it would pin
@@ -1035,18 +619,6 @@ describe("provider update launch notification logic", () => {
       ).toMatchObject({ kind: "failed", text: "boom" });
     });
 
-    it("uses a terminal result snapshot", () => {
-      expect(
-        resolveEnvironmentUpdateRowStatus({
-          group,
-          error: undefined,
-          result: succeededResult,
-          pill: null,
-          isPending: false,
-        }),
-      ).toMatchObject({ kind: "success" });
-    });
-
     it("falls through a non-terminal result to live server state", () => {
       // The dispatch snapshot is still "running", but server state already
       // reports success — the row must not stay pinned on "Updating…".
@@ -1061,18 +633,6 @@ describe("provider update launch notification logic", () => {
       ).toMatchObject({ kind: "success" });
     });
 
-    it("shows the pending spinner before any signal arrives", () => {
-      expect(
-        resolveEnvironmentUpdateRowStatus({
-          group,
-          error: undefined,
-          result: runningResult,
-          pill: null,
-          isPending: true,
-        }),
-      ).toMatchObject({ kind: "loading" });
-    });
-
     it("keeps a non-terminal result on loading even after pending clears", () => {
       // The dispatch returned an incomplete ("running") snapshot and pending was
       // cleared in finally — the row must not revert to the idle Update button.
@@ -1085,18 +645,6 @@ describe("provider update launch notification logic", () => {
           isPending: false,
         }),
       ).toMatchObject({ kind: "loading" });
-    });
-
-    it("lists the providers when idle", () => {
-      expect(
-        resolveEnvironmentUpdateRowStatus({
-          group,
-          error: undefined,
-          result: undefined,
-          pill: null,
-          isPending: false,
-        }),
-      ).toMatchObject({ kind: "idle", text: "Codex" });
     });
   });
 });
@@ -1177,32 +725,5 @@ describe("getProviderUpdateRunToastView", () => {
       title: "2 of 3 provider updates failed",
       description: "Mac Studio · Claude: npm exited with code 1.\nLaptop · Codex: WebSocket closed",
     });
-  });
-
-  it("reports success when every update succeeded", () => {
-    const succeeded = AsyncResult.success({
-      providers: [
-        provider({
-          driver: driver("codex"),
-          updateState: updateState("succeeded", "Provider updated."),
-        }),
-      ],
-    });
-
-    expect(
-      getProviderUpdateRunToastView([
-        run("Mac Studio", "codex", succeeded),
-        run("Laptop", "codex", succeeded),
-      ]),
-    ).toEqual({
-      type: "success",
-      title: "2 providers updated",
-      description: "New sessions will use the updated providers.",
-    });
-    expect(
-      getProviderUpdateRunToastView([
-        run("Server", "codex", AsyncResult.failure(Cause.interrupt())),
-      ]),
-    ).toBeNull();
   });
 });

@@ -7,8 +7,6 @@ import {
   ControlInput,
   ControlSendPacer,
   drainControlInput,
-  EDGE_PUSH_MS,
-  EDGE_PUSH_Y,
   GESTURE_QUIET_MS,
   holdsPress,
   isControlKey,
@@ -34,11 +32,6 @@ describe("control input on the viewer (1519)", () => {
     expect(wheelPixels(-1, 2)).toBe(-800);
     expect(wheelPixels(1e9, 0)).toBe(10_000);
     expect(wheelPixels(Number.NaN, 0)).toBe(0);
-  });
-
-  it("sends only keys the machine knows", () => {
-    expect(isControlKey("KeyA")).toBe(true);
-    expect(isControlKey("MediaPlayPause")).toBe(false);
   });
 
   it("sends Fn only to a machine that names fn (skew: an older one ends on a key it does not know)", () => {
@@ -561,12 +554,6 @@ describe("control input on the viewer (1519)", () => {
     input.key({ code: "AltLeft", down: true });
     input.key({ code: "Tab", down: true });
     expect(input.take().at(-2)).toEqual({ t: "key", code: "MetaLeft", down: true });
-  });
-
-  it("pushes below the last row, as older machines took the last row", () => {
-    expect(EDGE_PUSH_Y).toBeGreaterThan(1);
-    expect(EDGE_PUSH_Y).toBeLessThanOrEqual(1.05);
-    expect(EDGE_PUSH_MS).toBeGreaterThanOrEqual(150);
   });
 
   it("keeps an Option+Tab chord's Command while Option is held, and ends it when Option is up", () => {

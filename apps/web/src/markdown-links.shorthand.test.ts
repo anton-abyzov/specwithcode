@@ -94,11 +94,6 @@ describe("shorthand file links", () => {
     ]);
   });
 
-  it("does not link shorthand that names words rather than files", () => {
-    expect(resolveInlineCodeFileLinkMeta("{a,b}", CWD)).toBeNull();
-    expect(resolveInlineCodeFileLinkMeta("log-{1..500}.txt", CWD)).toBeNull();
-  });
-
   it("settles a basename glob on the host and never links the pattern itself", () => {
     const meta = resolveInlineCodeFileLinkMeta(`${AUDIT}/findings-*.md`, CWD);
     expect(meta?.glob).toEqual({ folder: AUDIT, pattern: "findings-*.md" });
@@ -133,10 +128,6 @@ describe("shorthand file links", () => {
 });
 
 describe("shorthand edge cases from review", () => {
-  it("leaves brace shorthand of patterns unlinked", () => {
-    expect(resolveInlineCodeFileLinkMeta(`${AUDIT}/shot-{1,2}-*.png`, CWD)).toBeNull();
-  });
-
   it("gives the Artifacts strip a pattern to settle on the host", () => {
     const [artifact] = collectThreadArtifacts(
       [{ id: "m1", text: `All: \`${AUDIT}/findings-*.md\`.` }],

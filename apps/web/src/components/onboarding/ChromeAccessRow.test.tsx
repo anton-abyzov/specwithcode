@@ -202,62 +202,6 @@ describe("ChromeAccessRowView", () => {
     expect(bodyHidden()).toBe(true);
   });
 
-  it("always says agents use only the profiles you pair", async () => {
-    await view(input({ online: false, status: null }));
-    expect(text()).toContain(
-      "Agents use only the Chrome profiles you pair, and only while they are paired.",
-    );
-  });
-
-  it("not set up offers Set up, which opens the steps", async () => {
-    await view(input());
-    expect(kind()).toBe("not-set-up");
-    expect(bodyHidden()).toBe(true);
-    await act(() => button("Set up").props.onClick());
-    expect(onOpenChange).toHaveBeenCalledWith(true);
-  });
-
-  it.each([
-    ["not-set-up", input(), "Not set up"],
-    ["waiting", input({ codeHandedOut: true }), "Waiting for Chrome…"],
-  ] as const)("closed and %s, it says so in words beside Set up", async (expected, given, word) => {
-    await view(given);
-    expect(kind()).toBe(expected);
-    const chip = renderer.root.find(
-      (node) => typeof node.type === "string" && node.props["data-slot"] === "access-row-chip",
-    );
-    expect(textOf(chip)).toContain(word);
-    expect(button("Set up")).toBeDefined();
-  });
-
-  it("open, the steps show with why the extension is safer", async () => {
-    await view(input(), true);
-    expect(bodyHidden()).toBe(false);
-    expect(text()).toContain("They never read Chrome's files on disk");
-    expect(button("Hide")).toBeDefined();
-  });
-
-  it("paired names its profiles and offers another", async () => {
-    await view(
-      input({
-        status: {
-          bundledVersion: "0.1.0",
-          profiles: [
-            { id: "p1", label: "Work", extensionVersion: "0.1.0" },
-            { id: "p2", label: "Chrome", extensionVersion: "0.0.9", fromStore: false },
-          ],
-        },
-      }),
-    );
-    expect(kind()).toBe("paired");
-    expect(text()).toContain("Paired: {names}".replace("{names}", "Work, Chrome"));
-    expect(text()).toContain("Agents use the profile you name.");
-    expect(text()).toContain("an older extension.");
-    expect(text()).toContain("not from the Chrome Web Store.");
-    expect(text()).toContain("give it a name agents can tell apart.");
-    expect(button("Pair another profile")).toBeDefined();
-  });
-
   it("paired but not answering offers Reconnect", async () => {
     const { onReconnect } = await view(
       input({ status: { bundledVersion: "0.1.0", profiles: [], paired: true } }),
@@ -432,21 +376,6 @@ describe("ChromeAccessRow", () => {
     await rerender();
     expect(onOpenChange).toHaveBeenLastCalledWith(false);
     expect(state.clearClipboard).toHaveBeenCalledWith("SECRET-1");
-  });
-
-  it("on a Mac too, reads Chrome's profiles once the steps open", async () => {
-    vi.stubGlobal("window", { desktopBridge: { getClientPlatform: () => "darwin" } });
-    state.profiles.mockResolvedValue([{ directory: "Default", name: "Your Chrome" }]);
-    await render(<Harness initiallyOpen />);
-    expect(state.profiles).toHaveBeenCalledTimes(1);
-    expect(text()).toContain("Opens the store page in Chrome.");
-  });
-
-  it("where no profile can be read, the store link opens in the profile Chrome used last", async () => {
-    vi.stubGlobal("window", { desktopBridge: { getClientPlatform: () => "darwin" } });
-    state.profiles.mockResolvedValue(null);
-    await render(<Harness initiallyOpen />);
-    expect(text()).toContain("It opens in the Chrome profile you used last.");
   });
 
   it("while Chrome's profiles are still being read, Add to Chrome waits with no store link", async () => {

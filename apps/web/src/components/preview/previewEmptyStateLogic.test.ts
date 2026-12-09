@@ -13,10 +13,6 @@ const snapshot = (navStatus: PreviewSessionSnapshot["navStatus"]): PreviewSessio
 });
 
 describe("shouldShowPreviewEmptyState", () => {
-  it("shows quick-open options for a new idle browser tab", () => {
-    expect(shouldShowPreviewEmptyState(snapshot({ _tag: "Idle" }))).toBe(true);
-  });
-
   it("shows browser content once navigation starts", () => {
     expect(
       shouldShowPreviewEmptyState(

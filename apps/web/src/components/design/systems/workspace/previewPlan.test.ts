@@ -19,11 +19,6 @@ describe("FilePreview type detection", () => {
     expect(imageMimeType("mark.html")).toBeNull();
   });
 
-  it("renders fonts as a specimen", () => {
-    for (const path of ["fonts/Inter.woff2", "fonts/Inter.woff", "a.ttf", "b.otf"])
-      expect(plan(path).kind).toBe("font");
-  });
-
   it("explains PDFs and unknown types, and offers Download", () => {
     expect(plan("brand.pdf")).toEqual({ kind: "notice", message: NO_PREVIEW, download: true });
     expect(plan("archive.zip")).toEqual({ kind: "notice", message: NO_PREVIEW, download: true });

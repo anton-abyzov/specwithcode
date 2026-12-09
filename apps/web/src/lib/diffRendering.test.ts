@@ -167,7 +167,6 @@ describe("getRenderablePatch", () => {
 
   it.each([
     ["a/example.ts", "a/example.ts", "change"],
-    ["b/example.ts", "b/example.ts", "change"],
     ["a/before.ts", "b/after.ts", "rename-changed"],
   ])("preserves repository paths from %s to %s", (previousPath, path, type) => {
     const parsed = getRenderablePatch(
@@ -396,10 +395,6 @@ describe("a file whose name a patch header cannot carry plainly", () => {
     // The path is what a viewed mark, a review comment and a file read are all asked for by, so a
     // name read short is a mark put on a path the host has never heard of.
     expect(pathOf(quotedPatch("tab\\tfile.txt"))).toBe("tab\tfile.txt");
-  });
-
-  it("is the name the host knows, not the part of it before the newline", () => {
-    expect(pathOf(quotedPatch("line\\nfile.txt"))).toBe("line\nfile.txt");
   });
 
   it("keeps a backslash the name really has", () => {

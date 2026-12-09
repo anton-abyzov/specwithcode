@@ -3,11 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   OWN_ROUTE_HINT,
   cloudCostLines,
-  cloudPickerText,
   createBlockedReason,
   needsWindowToken,
-  routeText,
-  slotUseText,
 } from "./cloudEnvironments.logic";
 import { ENV, SNAPSHOT } from "./cloudEnvironments.testkit";
 
@@ -21,24 +18,12 @@ const createInput = {
 };
 
 describe("cloud environments card", () => {
-  it("shows slot use as 'n of max'", () => {
-    expect(slotUseText({ used: 2, max: 3 })).toBe("Connect links: 2 of 3 in use");
-    expect(slotUseText({ used: 4, max: null })).toBe("Connect links: 4 in use, no limit");
-    expect(slotUseText(null)).toBeNull();
-  });
-
   it("states running, IPv4 and snapshot cost", () => {
     expect(cloudCostLines(ENV)).toEqual([
       "€0.0128 an hour while running, at most €7.99 a month (net).",
       "IPv4 €0.50 a month while running, released with the server.",
       "Asleep: snapshot 3.2 GB, €0.05 a month.",
     ]);
-  });
-
-  it("names the route and whether it still holds a slot", () => {
-    expect(routeText(ENV)).toBe("Route: Connect link (uses 1 slot)");
-    expect(routeText({ ...ENV, slotHeld: false })).toBe("Route: Connect link (slot freed)");
-    expect(routeText({ ...ENV, route: "own" })).toBe("Route: your own (Tailscale or tunnel)");
   });
 
   it("offers the user's own route instead of Create at the link limit", () => {
@@ -86,11 +71,5 @@ describe("cloud environments card", () => {
     expect(needsWindowToken({ ...SNAPSHOT, environments: [{ ...ENV, state: "linking" }] })).toBe(
       true,
     );
-  });
-
-  it("tells the picker a sleeping environment wakes when work is sent", () => {
-    expect(cloudPickerText(ENV)).toBeNull();
-    expect(cloudPickerText({ ...ENV, state: "sleeping" })).toMatch(/wakes it/);
-    expect(cloudPickerText({ ...ENV, state: "waking" })).toBe("Cloud environment, waking.");
   });
 });

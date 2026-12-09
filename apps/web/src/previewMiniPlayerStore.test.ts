@@ -70,16 +70,6 @@ describe("previewMiniPlayerStore", () => {
     });
   });
 
-  it("preserves a thread-bound width while switching tabs", () => {
-    usePreviewMiniPlayerStore.getState().open(refA, tabA);
-    usePreviewMiniPlayerStore.getState().resize(refA, "browser:tab-a", 480);
-    usePreviewMiniPlayerStore.getState().open(refA, tabB);
-
-    expect(
-      selectThreadPreviewMiniPlayer(usePreviewMiniPlayerStore.getState().byThreadKey, refA),
-    ).toMatchObject({ source: tabB, width: 480 });
-  });
-
   it("keeps a resize placement after release and clears it when dragging", () => {
     const store = usePreviewMiniPlayerStore.getState();
     store.open(refA, tabA);

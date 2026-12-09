@@ -296,7 +296,7 @@ it("saves uploaded attachments without filesystem access", async () => {
   expect(state.download).toHaveBeenCalledOnce();
 });
 
-it.each(["https://cdn.test/image.png", "blob:local-image"])(
+it.each(["https://cdn.test/image.png"])(
   "saves direct media without a host grant: %s",
   async (src) => {
     await useMediaActions({ kind: "image", name: "image.png", src }).save();

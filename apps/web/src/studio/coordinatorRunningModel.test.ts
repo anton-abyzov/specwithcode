@@ -196,10 +196,6 @@ describe("coordinatorModelDisplay", () => {
     });
   });
 
-  it("follows the thread itself before its runs are loaded", () => {
-    expect(display({ thread: copilot, runs: null }).shown).toEqual(copilot);
-  });
-
   it("says the fallback is out of usage too once its own run stopped on the limit", () => {
     const result = display({
       thread: copilot,

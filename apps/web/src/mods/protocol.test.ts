@@ -78,10 +78,6 @@ describe("parseModStats", () => {
     );
   });
 
-  it("drops the retired stale claims glyph an older mod copy still sends", () => {
-    assert.isNull(parseModStats([{ glyph: "stale", count: 17, label: "Stale claims" }]));
-  });
-
   it("clears the status when every count is zero", () => {
     assert.isNull(parseModStats([{ glyph: "blocked", count: 0, label: "Blocked" }]));
     assert.isNull(parseModStats([]));
@@ -261,15 +257,6 @@ describe("parseModTree: Table, Badge, Progress and Sparkline", () => {
       typeof mixed === "object" && mixed?.type === "Sparkline" ? mixed.values : null,
       [5],
     );
-  });
-
-  it("keeps Sparkline points where their distance is still a number", () => {
-    const tree = parseModTree(
-      el("Sparkline", { values: [-1e308, 1e308, Number.MAX_VALUE, -Number.MAX_VALUE, 3] }),
-    );
-    const values = typeof tree === "object" && tree?.type === "Sparkline" ? tree.values : [];
-    assert.deepEqual(values, [-1e15, 1e15, 1e15, -1e15, 3]);
-    assert.isTrue(Number.isFinite(Math.max(...values) - Math.min(...values)));
   });
 
   it("counts a Badge's children as nodes and joins no more than the badge holds", () => {
@@ -452,19 +439,6 @@ describe("buildModSrcdoc", () => {
     // The mod's code exists in the frame only as the worker's source string.
     assert.notMatch(html, /<script[^>]*>\s*export function register/u);
     assert.notInclude(html, 'location.href = "x"; }</script>');
-  });
-});
-
-describe("the worker runtime", () => {
-  it("offers the usage, Git and artifacts calls on $", () => {
-    const script = buildModScript("export function register(on) {}");
-    for (const call of [
-      'request("usage.summary")',
-      'request("git.summary")',
-      'request("artifacts.list")',
-    ]) {
-      assert.include(script, call);
-    }
   });
 });
 

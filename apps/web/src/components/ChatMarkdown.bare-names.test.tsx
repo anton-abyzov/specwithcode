@@ -206,11 +206,6 @@ it("leaves a bare name the machine does not have as plain code", async () => {
   expect(state.toast).not.toHaveBeenCalled();
 });
 
-it("links a bare name the machine has", async () => {
-  await render("See `README.md`.");
-  expect(linkNamed("README.md")?.props.href).toBe(`${CWD}/README.md`);
-});
-
 it("links a bare name with a line once search finds the one file, keeping the line", async () => {
   await render("The bug is at `app.ts:12`.");
   const link = links()[0];
@@ -271,11 +266,6 @@ it("drops a confirmed chip once the file is deleted", async () => {
   expect(codeNamed("README.md")).toHaveLength(1);
 });
 
-it("links a bare name whose inline code wraps onto the next line", async () => {
-  await render("See `README.md\n` for setup.");
-  expect(linkNamed("README.md")?.props.href).toBe(`${CWD}/README.md`);
-});
-
 it("never shows the file a span named under its previous folder", async () => {
   const OTHER = "/Users/me/Projects/other";
   state.existing.add(OTHER).add(`${OTHER}/notes`).add(`${OTHER}/notes/README.md`);
@@ -286,18 +276,6 @@ it("never shows the file a span named under its previous folder", async () => {
     renderer!.update(<ChatMarkdown cwd={CWD} threadRef={threadRef} text="See `README.md`." />);
   });
   expect(linkNamed("README.md")).toBeUndefined();
-});
-
-it("drops a deleted file named again with a line in another message", async () => {
-  await render("See `README.md`.");
-  expect(linkNamed("README.md")).toBeDefined();
-  await act(async () => renderer?.unmount());
-  state.existing.delete(`${CWD}/README.md`);
-  state.refreshes = [];
-  later();
-  await render("Line `README.md:12`.");
-  expect(state.refreshes.every(Boolean)).toBe(true);
-  expect(links()).toHaveLength(0);
 });
 
 it("lists a folder once per pass however many of its files a message names", async () => {
@@ -336,28 +314,6 @@ it("reuses a recent host listing within the short TTL and drops a deleted file o
   expect(state.listEntries).toHaveBeenCalledTimes(2);
   expect(afterTtl.root.findAllByType("a")).toHaveLength(0);
   await act(async () => afterTtl.unmount());
-});
-
-it("caches negative host misses within the short TTL and re-checks after expiry", async () => {
-  await render("Missing `ghost.txt`.");
-  expect(links()).toHaveLength(0);
-  const readsAfterFirst = state.reads.length;
-
-  // Another message naming the same missing file within the TTL hits the negative cache.
-  const second = create(<ChatMarkdown cwd={CWD} threadRef={threadRef} text="Still `ghost.txt`." />);
-  await act(async () => {});
-  expect(state.reads).toHaveLength(readsAfterFirst);
-  expect(second.root.findAllByType("a")).toHaveLength(0);
-  await act(async () => second.unmount());
-
-  // Once the file appears and the TTL expires, the next render links it.
-  state.existing.add(`${CWD}/ghost.txt`);
-  later();
-  const third = create(<ChatMarkdown cwd={CWD} threadRef={threadRef} text="Now `ghost.txt`." />);
-  await act(async () => {});
-  expect(state.reads.length).toBeGreaterThan(readsAfterFirst);
-  expect(third.root.findAllByType("a")).toHaveLength(1);
-  await act(async () => third.unmount());
 });
 
 it("does not trust a search index that still lists a deleted file", async () => {

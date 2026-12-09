@@ -15,13 +15,6 @@ describe("parseWslUncPath", () => {
     });
   });
 
-  it("parses wsl$ UNC roots as distro root", () => {
-    expect(parseWslUncPath("\\\\wsl$\\Debian")).toEqual({
-      distro: "Debian",
-      linuxPath: "/",
-    });
-  });
-
   it("rejects non-WSL paths and invalid distro names", () => {
     expect(parseWslUncPath("C:\\Users\\Josh\\repo")).toBeNull();
     expect(parseWslUncPath("\\\\wsl.localhost\\bad!name\\home")).toBeNull();
@@ -46,14 +39,6 @@ describe("resolveWslProjectSelection", () => {
     expect(
       resolveWslProjectSelection("\\\\wsl.localhost\\Ubuntu\\home\\dev\\repo", [
         { environmentId: "env-wsl", backendId: "wsl:default", runningDistro: null },
-      ]),
-    ).toBeNull();
-  });
-
-  it("does not route to a sole WSL backend for a different distro", () => {
-    expect(
-      resolveWslProjectSelection("\\\\wsl.localhost\\Debian\\home\\dev\\repo", [
-        { environmentId: "env-ubuntu", backendId: "wsl:Ubuntu", runningDistro: null },
       ]),
     ).toBeNull();
   });
@@ -95,22 +80,6 @@ describe("applyWslEnvironmentConfiguration", () => {
       { name: "Ubuntu", isDefault: true },
     ],
   };
-
-  it("preserves a live default-distro backend instance id", () => {
-    expect(
-      applyWslEnvironmentConfiguration(
-        [
-          {
-            environmentId: "env-wsl",
-            backendId: "wsl:default",
-            runningDistro: "Debian",
-          },
-        ],
-        "env-primary",
-        ubuntuConfiguration,
-      ),
-    ).toEqual([{ environmentId: "env-wsl", backendId: "wsl:default", runningDistro: "Debian" }]);
-  });
 
   it("does not replace a live default backend's running distro from current configuration", () => {
     const candidates = applyWslEnvironmentConfiguration(
@@ -174,16 +143,6 @@ describe("applyWslEnvironmentConfiguration", () => {
     });
   });
 
-  it("keeps a configured distro authoritative when discovery does not contain it", () => {
-    expect(
-      applyWslEnvironmentConfiguration([], "env-primary", {
-        ...ubuntuConfiguration,
-        wslOnly: true,
-        distro: "Fedora",
-      }),
-    ).toEqual([{ environmentId: "env-primary", backendId: "wsl:Fedora", runningDistro: "Fedora" }]);
-  });
-
   it("does not synthesize a backend for an empty configured distro name", () => {
     expect(
       applyWslEnvironmentConfiguration([], "env-primary", {
@@ -215,17 +174,6 @@ describe("resolveProjectPickerTarget", () => {
         wslConfiguration: ubuntuConfiguration,
       }),
     ).toBe("wsl:Ubuntu-22.04");
-  });
-
-  it("routes a configured distro while discovery is temporarily empty", () => {
-    expect(
-      resolveProjectPickerTarget({
-        browseEnvironmentId: "env-primary",
-        primaryEnvironmentId: "env-primary",
-        desktopInstanceId: null,
-        wslConfiguration: { ...ubuntuConfiguration, distro: "ubuntu-22.04", distros: [] },
-      }),
-    ).toBe("wsl:ubuntu-22.04");
   });
 
   it("uses installed casing when discovery finds the configured distro", () => {

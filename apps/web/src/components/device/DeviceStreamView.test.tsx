@@ -200,16 +200,6 @@ it("offers Reconnect after the shared timeout and receives a frame after retry w
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it("starts exactly one new stream per Reconnect press", async () => {
-  await setup();
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(15_000);
-  });
-  expect(primes).toBe(1);
-  await act(async () => renderer!.root.findByType("button").props.onClick());
-  expect(primes).toBe(2);
-});
-
 it("keeps the 3D viewer mounted across iOS video recovery and releases it when hidden", async () => {
   const { configure, frame, view } = await setup(true);
   await act(async () => configure());

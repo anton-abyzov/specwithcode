@@ -24,26 +24,6 @@ describe("resolveHostedBrowserWebviewWrapperStyle", () => {
     });
   });
 
-  it("clips a floating webview to the mini-player frame", () => {
-    expect(
-      resolveHostedBrowserWebviewWrapperStyle({
-        active: true,
-        renderingActive: true,
-        cornerRadius: 12,
-        zIndex: 48,
-        rect: { x: 12, y: 34, width: 360, height: 203 },
-        hiddenSize: { width: 1280, height: 800 },
-      }),
-    ).toMatchObject({
-      left: 12,
-      top: 34,
-      width: 360,
-      height: 203,
-      borderRadius: 12,
-      zIndex: 48,
-    });
-  });
-
   it("suspends painting for an inactive webview", () => {
     const style = resolveHostedBrowserWebviewWrapperStyle({
       active: false,

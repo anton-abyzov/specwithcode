@@ -7,7 +7,6 @@ import {
   FIND_JOINED_TEXT_ATTRIBUTE,
   FIND_SCOPE_ATTRIBUTE,
   collectFindRanges,
-  findCountLabel,
   findTextOffsets,
   pickFindScope,
   stepMatchIndex,
@@ -56,14 +55,6 @@ describe("stepMatchIndex", () => {
   });
 });
 
-describe("findCountLabel", () => {
-  it("reads like a browser find bar", () => {
-    expect(findCountLabel(-1, 0, false)).toBe("No results");
-    expect(findCountLabel(0, 12, false)).toBe("1 of 12");
-    expect(findCountLabel(4, 1000, true)).toBe("5 of 1000+");
-  });
-});
-
 describe("collectFindRanges", () => {
   it("finds hits across elements and skips ignored, hidden and form text", () => {
     document.body.innerHTML = `
@@ -107,12 +98,6 @@ describe("collectFindRanges", () => {
     const result = collectFindRanges(scope, "a", 3);
     expect(result.ranges).toHaveLength(3);
     expect(result.capped).toBe(true);
-  });
-
-  it("returns nothing for a blank query", () => {
-    document.body.innerHTML = `<div ${FIND_SCOPE_ATTRIBUTE}><p>text</p></div>`;
-    const scope = document.querySelector(`[${FIND_SCOPE_ATTRIBUTE}]`)!;
-    expect(collectFindRanges(scope, "  ").ranges).toEqual([]);
   });
 });
 

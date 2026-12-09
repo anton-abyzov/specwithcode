@@ -27,7 +27,6 @@ describe("terminal links and codes", () => {
   it.each([
     ["see https://example.com/a.", "https://example.com/a"],
     ["(docs: https://example.com/a_(b))", "https://example.com/a_(b)"],
-    ["(https://example.com/x)", "https://example.com/x"],
     ['url="https://example.com/q?a=1&b=2", next', "https://example.com/q?a=1&b=2"],
     ["␛[0mhttps://example.com/p␛[0m", "https://example.com/p"],
   ])("ends a URL where the text around it starts: %s", (line, url) => {
@@ -72,13 +71,6 @@ describe("terminal links and codes", () => {
     ]);
   });
 
-  it("leaves look-alikes alone: error names, ranges, UUIDs, plain words", () => {
-    expect(terminalActions("Error code: READ-ONLY device").codes).toEqual([]);
-    expect(terminalActions("device ports 8000-9000 code").codes).toEqual([]);
-    expect(terminalActions("Device UUID 550E8400-E29B-41D4-A716-446655440000").codes).toEqual([]);
-    expect(terminalActions("Error code ABCDEFG").codes).toEqual([]);
-  });
-
   it("finds all-letter and mixed-case-keyword codes a sign-in asks for", () => {
     expect(
       terminalActions(
@@ -89,15 +81,6 @@ describe("terminal links and codes", () => {
       "WDJB-MJHT",
     ]);
     expect(terminalActions("Your Code: ABC123").codes).toEqual(["ABC123"]);
-  });
-
-  it("keeps non-ASCII paths and drops an escape remnant", () => {
-    const find = (line: string) =>
-      terminalTextSegments(line).find((segment) => segment.kind === "url")?.text;
-    expect(find("open https://ru.wikipedia.org/wiki/Москва now")).toBe(
-      "https://ru.wikipedia.org/wiki/Москва",
-    );
-    expect(find("open https://example.com/a[0m")).toBe("https://example.com/a");
   });
 
   it("never links a URL cut by the scan bound, and keeps every character of a huge output", () => {

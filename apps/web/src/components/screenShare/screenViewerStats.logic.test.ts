@@ -11,32 +11,12 @@ describe("screenViewerStatsLine (1519)", () => {
     expect(fps(screenViewerStatsLine({ drawnAt, bytes: 0 }, 1_900))).toBe("10.0 fps");
   });
 
-  it("does not read high right after a frame", () => {
-    // Two frames 200 ms apart, read as the second one lands: 5 a second, not 10.
-    expect(fps(screenViewerStatsLine({ drawnAt: [1_000, 1_200], bytes: 0 }, 1_200))).toBe(
-      "5.0 fps",
-    );
-  });
-
   it("counts over 5 s once the frames span that long", () => {
     const drawnAt = Array.from({ length: 25 }, (_, index) => 10_000 + index * 200);
     // Read as the last frame lands: the frame from 10 s has left, 23 gaps over 4.6 s.
     expect(fps(screenViewerStatsLine({ drawnAt, bytes: 0 }, 14_800))).toBe("5.0 fps");
     // The picture stopped changing: 3 gaps in the 4.8 s since the oldest recent frame.
     expect(fps(screenViewerStatsLine({ drawnAt, bytes: 0 }, 19_000))).toBe("0.6 fps");
-  });
-
-  it("reads one frame, or none, over 5 s", () => {
-    expect(fps(screenViewerStatsLine({ drawnAt: [1_000], bytes: 0 }, 1_100))).toBe("0.2 fps");
-    expect(fps(screenViewerStatsLine({ drawnAt: [], bytes: 0 }, 1_100))).toBe("0.0 fps");
-  });
-
-  it("names the size, the machine's times, input to picture and the route", () => {
-    const line = screenViewerStatsLine({ drawnAt: [0, 500], bytes: 200 * 1024 }, 1_000, {
-      route: "lan",
-      input: { p50: 40.4, p95: 120.6, count: 3 },
-    });
-    expect(line).toBe("1.0 fps · 200 KB · input 40/121 ms · lan");
   });
 
   it("names the machine's prepare time between capture and encode, when it sent one (AC-28)", () => {

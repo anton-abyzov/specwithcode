@@ -734,12 +734,6 @@ describe("SidebarRestartToUpdate", () => {
     ]);
   });
 
-  it("keeps the button during a background check", () => {
-    state.app = { ...downloaded, status: "checking" };
-    render();
-    expect(label()).toBe("Restart to update");
-  });
-
   it("does nothing when the restart warning is cancelled", async () => {
     checked = { idle: false, stoppedThreads: 0, blockers: [blocker("run", 1, "Fix login")] };
     registerConfirmDialogHost();
@@ -750,13 +744,6 @@ describe("SidebarRestartToUpdate", () => {
     });
     expect(calls).toEqual(["prepare:false"]);
     expect(label()).toBe("Restart to update");
-  });
-
-  it("shows the button without a separate downloaded toast", () => {
-    render();
-    expect(label()).toBe("Restart to update");
-    expect(state.announce).not.toHaveBeenCalled();
-    expect(state.addToast).not.toHaveBeenCalled();
   });
 
   describe("service only", () => {

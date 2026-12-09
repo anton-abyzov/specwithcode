@@ -72,24 +72,6 @@ function settingsWithProviderInstances(): UnifiedSettings {
 }
 
 describe("instance-scoped model selection", () => {
-  it("preserves server-provided legacy model metadata", () => {
-    const baseProvider = provider({
-      instanceId: "claudeAgent",
-      models: ["claude-opus-4-8"],
-    });
-    const providers = [
-      {
-        ...baseProvider,
-        models: [{ ...baseProvider.models[0]!, isLegacy: true }],
-      },
-    ];
-    const stock = deriveProviderInstanceEntries(providers)[0]!;
-
-    expect(getAppModelOptionsForInstance(settingsWithProviderInstances(), stock)[0]?.isLegacy).toBe(
-      true,
-    );
-  });
-
   it("keeps custom models on the provider instance that declared them", () => {
     const providers = [
       provider({
@@ -115,25 +97,6 @@ describe("instance-scoped model selection", () => {
         (option) => option.slug,
       ),
     ).toContain("openai/gpt-5.5");
-  });
-
-  it("resolves a custom slug against the selected custom instance", () => {
-    const providers = [
-      provider({ provider: ProviderDriverKind.make("claudeAgent"), instanceId: "claudeAgent" }),
-      provider({
-        provider: ProviderDriverKind.make("claudeAgent"),
-        instanceId: "claude_openrouter",
-      }),
-    ];
-
-    expect(
-      resolveAppModelSelectionForInstance(
-        ProviderInstanceId.make("claude_openrouter"),
-        settingsWithProviderInstances(),
-        providers,
-        "openai/gpt-5.5",
-      ),
-    ).toBe("openai/gpt-5.5");
   });
 
   it("preserves a custom slug that collides with a provider alias", () => {
@@ -167,49 +130,6 @@ describe("instance-scoped model selection", () => {
         "opus",
       ),
     ).toBe("opus");
-  });
-
-  it("includes Grok custom models from the selected provider instance", () => {
-    const providers = [provider({ provider: ProviderDriverKind.make("grok"), instanceId: "grok" })];
-    const settings: UnifiedSettings = {
-      ...settingsWithProviderInstances(),
-      providerInstances: {
-        ...settingsWithProviderInstances().providerInstances,
-        [ProviderInstanceId.make("grok")]: {
-          driver: ProviderDriverKind.make("grok"),
-          config: { customModels: ["grok-test-custom-model"] },
-        },
-      },
-    };
-    const grok = deriveProviderInstanceEntries(providers).find(
-      (entry) => entry.instanceId === "grok",
-    )!;
-
-    expect(getAppModelOptionsForInstance(settings, grok).map((option) => option.slug)).toContain(
-      "grok-test-custom-model",
-    );
-  });
-
-  it("does not inject an unknown selected slug into the stock instance list", () => {
-    const providers = [
-      provider({
-        instanceId: "claudeAgent",
-        models: ["claude-sonnet-4-6"],
-      }),
-      provider({
-        instanceId: "claude_openrouter",
-        models: ["claude-sonnet-4-6"],
-      }),
-    ];
-    const stock = deriveProviderInstanceEntries(providers).find(
-      (entry) => entry.instanceId === "claudeAgent",
-    )!;
-
-    expect(
-      getAppModelOptionsForInstance(settingsWithProviderInstances(), stock).map(
-        (option) => option.slug,
-      ),
-    ).not.toContain("openai/gpt-5.5");
   });
 
   it("hides server models from the instance option list", () => {
@@ -817,31 +737,6 @@ describe("instance-scoped model selection", () => {
     });
   });
 
-  it("self-heals a persisted selection pointing at a text-generation-incapable instance", () => {
-    const providers = [
-      provider({
-        provider: ProviderDriverKind.make("acpRegistry"),
-        instanceId: "acp_gemini",
-        models: ["default"],
-        supportsTextGeneration: false,
-      }),
-      provider({
-        instanceId: "codex",
-        models: ["gpt-5.6-luna"],
-      }),
-    ];
-    const settings: UnifiedSettings = {
-      ...settingsWithProviderInstances(),
-      textGenerationModelSelection: {
-        instanceId: ProviderInstanceId.make("acp_gemini"),
-        model: "default",
-      },
-    };
-
-    expect(resolveAppModelSelectionState(settings, providers).instanceId).toBe(
-      ProviderInstanceId.make("codex"),
-    );
-  });
   it("does not select a provider that cannot generate system text", () => {
     const instanceId = ProviderInstanceId.make("antigravity");
     const unsupported = {

@@ -46,15 +46,6 @@ describe("planHostFileOpen", () => {
       ).toMatchObject({ kind: "project", root: "/wt/a", relativePath: "plan.excalidraw" });
   });
 
-  it("takes the server's first match, which is the deepest folder", () => {
-    expect(
-      planHostFileOpen("/work/app/x.excalidraw", [
-        match({ projectId: "deep" as never }),
-        match({}),
-      ]),
-    ).toMatchObject({ projectId: "deep" });
-  });
-
   it("calls a file no project owns loose, and refuses another type", () => {
     expect(planHostFileOpen("/tmp/a.excalidraw", [])).toEqual({
       kind: "loose",

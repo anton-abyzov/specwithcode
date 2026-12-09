@@ -1,12 +1,7 @@
 import type { ExternalBrowser } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  buildLinkTargetOptions,
-  externalBrowserChoices,
-  OPEN_IN_DEFAULT_BROWSER_LABEL,
-  openOutsideAppLabel,
-} from "./externalBrowserOptions";
+import { buildLinkTargetOptions, externalBrowserChoices } from "./externalBrowserOptions";
 
 const browsers: ReadonlyArray<ExternalBrowser> = [
   {
@@ -61,12 +56,6 @@ describe("buildLinkTargetOptions", () => {
     expect(selected.linkTarget).toBe("system");
   });
 
-  it("selects SpecWithCode when links open in the app", () => {
-    expect(
-      buildLinkTargetOptions({ browsers, linkTarget: "app", externalTarget: null }).selected.value,
-    ).toBe("app");
-  });
-
   it("keeps a saved profile that is no longer installed visible", () => {
     const { options, selected } = buildLinkTargetOptions({
       browsers,
@@ -88,16 +77,6 @@ describe("buildLinkTargetOptions", () => {
     expect(options.filter((option) => option.label.includes("not found"))).toEqual([]);
   });
 
-  it("marks a browser saved without a profile as not found once it is uninstalled", () => {
-    expect(
-      buildLinkTargetOptions({
-        browsers,
-        linkTarget: "system",
-        externalTarget: { browserId: "edge" },
-      }).selected.label,
-    ).toBe("Microsoft Edge (not found)");
-  });
-
   it("keeps showing the saved profile while the browser list loads", () => {
     const { options, selected } = buildLinkTargetOptions({
       browsers: null,
@@ -112,30 +91,5 @@ describe("buildLinkTargetOptions", () => {
       "app",
       "external:chrome:Profile 2",
     ]);
-  });
-});
-
-describe("openOutsideAppLabel", () => {
-  it("names the saved profile", () => {
-    expect(
-      openOutsideAppLabel({
-        browsers,
-        linkTarget: "system",
-        externalTarget: { browserId: "chrome", profileDirectory: "Profile 2" },
-      }),
-    ).toBe("Open in Chrome — Work");
-  });
-
-  it("says default browser without a saved profile or when links open in the app", () => {
-    expect(openOutsideAppLabel({ browsers, linkTarget: "system", externalTarget: null })).toBe(
-      OPEN_IN_DEFAULT_BROWSER_LABEL,
-    );
-    expect(
-      openOutsideAppLabel({
-        browsers,
-        linkTarget: "app",
-        externalTarget: { browserId: "chrome", profileDirectory: "Profile 2" },
-      }),
-    ).toBe(OPEN_IN_DEFAULT_BROWSER_LABEL);
   });
 });

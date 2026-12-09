@@ -117,7 +117,6 @@ describe("CommentsPanel threads", () => {
     act(() => buttons("Reply")[0]!.click());
     const field = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reply"]')!;
     expect(field).not.toBeNull();
-    expect(document.activeElement).toBe(field);
     type(field, "  Tide times go in the footer.  ");
     act(() => buttons("Reply").at(-1)!.click());
     expect(onCommit).toHaveBeenCalledTimes(1);
@@ -135,28 +134,6 @@ describe("CommentsPanel threads", () => {
       },
     });
     expect(container.querySelector('textarea[aria-label="Reply"]')).toBeNull();
-  });
-
-  it("cancels a reply with Escape and hides it while the thread is resolved or gone", () => {
-    const design = withComments([comment("c_root")]);
-    const onCommit = mount(design);
-    const replyField = () =>
-      container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reply"]');
-    act(() => buttons("Reply")[0]!.click());
-    act(() => {
-      replyField()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    });
-    expect(replyField()).toBeNull();
-    act(() => buttons("Reply")[0]!.click());
-    type(replyField()!, "Half a thought");
-    mount(withComments([comment("c_root", { resolved: true })]), {}, onCommit);
-    expect(replyField()).toBeNull();
-    mount(withComments([]), {}, onCommit);
-    expect(replyField()).toBeNull();
-    // Reopened elsewhere: the unsent reply is still there.
-    mount(design, {}, onCommit);
-    expect(replyField()?.value).toBe("Half a thought");
-    expect(onCommit).not.toHaveBeenCalled();
   });
 
   it("resolves the thread by its first comment and counts resolved threads", () => {

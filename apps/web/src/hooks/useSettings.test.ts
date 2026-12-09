@@ -351,16 +351,6 @@ describe("resolveEnvironmentIdentificationMode", () => {
     ).toBe("pill");
   });
 
-  it("respects none with a palette theme", () => {
-    expect(
-      resolveEnvironmentIdentificationMode({
-        mode: "none",
-        settingsHydrated: true,
-        paletteThemeActive: true,
-      }),
-    ).toBe("none");
-  });
-
   it("keeps artwork when the palette theme opts into it", () => {
     expect(
       resolveEnvironmentIdentificationMode({

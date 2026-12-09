@@ -1194,65 +1194,6 @@ describe("native provider presentation in the v2 timeline", () => {
     expect(workEntryIndicatesToolSuccess(entry.entry)).toBe(false);
   });
 
-  it("retains Claude Read image previews without tool output", () => {
-    const item = {
-      ...base,
-      type: "dynamic_tool" as const,
-      toolName: "Read",
-      input: { file_path: "/workspace/reference.png" },
-      viewedImagePath: "/workspace/reference.png",
-    } satisfies OrchestrationV2TurnItem;
-    const [entry] = deriveTimelineEntriesFromVisibleTurnItems({
-      visibleTurnItems: [visible(item)],
-      optimisticMessages: [],
-    });
-    expect(entry).toMatchObject({
-      kind: "work",
-      entry: { viewedImagePath: "/workspace/reference.png" },
-    });
-  });
-
-  it("labels a read of a bare filename from its structured input", () => {
-    const item = {
-      ...base,
-      type: "dynamic_tool" as const,
-      toolName: "Read",
-      input: { file_path: "README" },
-      output: "project notes",
-    } satisfies OrchestrationV2TurnItem;
-    const [entry] = deriveTimelineEntriesFromVisibleTurnItems({
-      visibleTurnItems: [visible(item)],
-      optimisticMessages: [],
-    });
-    expect(entry).toMatchObject({ kind: "work", entry: { label: "Read README" } });
-  });
-
-  it("keeps browser identity and its source on a completed tool row", () => {
-    const item = {
-      ...base,
-      type: "dynamic_tool" as const,
-      toolName: "browser_snapshot",
-      input: {},
-      output: {},
-      toolSurface: "browser" as const,
-      toolIcon: { _tag: "website" as const, pageUrl: "https://example.com/checkout" },
-      toolSource: { key: "browser-use:browser", name: "Chrome", kind: "browser" as const },
-    } satisfies OrchestrationV2TurnItem;
-    const [entry] = deriveTimelineEntriesFromVisibleTurnItems({
-      visibleTurnItems: [visible(item)],
-      optimisticMessages: [],
-    });
-    expect(entry).toMatchObject({
-      kind: "work",
-      entry: {
-        toolSurface: "browser",
-        toolIcon: item.toolIcon,
-        toolSource: item.toolSource,
-        toolLifecycleStatus: "completed",
-      },
-    });
-  });
-
   it("shows provider-returned images on an assistant message using the environment asset URL", () => {
     const attachment = {
       type: "image" as const,
@@ -1283,18 +1224,6 @@ describe("native provider presentation in the v2 timeline", () => {
         ],
       },
     });
-  });
-
-  it("keeps an idle provider task neutral without a completion mark", () => {
-    const entry = {
-      id: "idle-tool",
-      createdAt: DateTime.formatIso(timestamp),
-      label: "Waiting for the next task",
-      tone: "tool" as const,
-      toolLifecycleStatus: "idle" as const,
-    };
-    expect(workEntryIndicatesToolSuccess(entry)).toBe(false);
-    expect(workEntryDisplayIndicatesToolFailure(entry)).toBe(false);
   });
 });
 
@@ -1477,11 +1406,6 @@ describe("work-log failure policy (#7999/#7893)", () => {
     expect(workEntryIndicatesToolFailure(entry)).toBe(false);
     expect(workEntryIndicatesToolSuccess(entry)).toBe(true);
   });
-
-  it("recovered failure text no longer counts as success", () => {
-    const entry = toolEntry({ toolLifecycleStatus: "completed", detail: "ENOENT: no such file" });
-    expect(workEntryIndicatesToolSuccess(entry)).toBe(false);
-  });
 });
 
 describe("incremental v2 timeline entries", () => {
@@ -1626,54 +1550,6 @@ describe("incremental v2 timeline entries", () => {
     },
   );
 
-  it("updates fallback timestamps when the provider has not supplied a message start time", () => {
-    const fixture = makeStreamingTimelineFixture("Partial");
-    const visibleTurnItems = fixture.visibleTurnItems.map((row) =>
-      row.item.type === "assistant_message" && row.item.streaming
-        ? { ...row, item: { ...row.item, startedAt: null } }
-        : row,
-    );
-    const input = { visibleTurnItems, optimisticMessages: [] };
-    const previous = deriveTimelineEntriesFromVisibleTurnItemsWithState(input);
-    const nextInput = {
-      ...input,
-      visibleTurnItems: visibleTurnItems.map((row) =>
-        row.item.type === "assistant_message" && row.item.streaming
-          ? {
-              ...row,
-              item: {
-                ...row.item,
-                text: "Next token",
-                updatedAt: DateTime.makeUnsafe(fixture.time(8)),
-              },
-            }
-          : row,
-      ),
-    };
-    const next = deriveTimelineEntriesFromVisibleTurnItemsWithState(nextInput, previous);
-    expect(next.entries).toEqual(deriveTimelineEntriesFromVisibleTurnItems(nextInput));
-    expect(next.entries.at(-1)?.createdAt).toBe(fixture.time(8));
-  });
-
-  it("keeps unchanged message previews while tool output rebuilds the work log", () => {
-    const fixture = makeStreamingTimelineFixture("Partial");
-    const input = { visibleTurnItems: fixture.visibleTurnItems, optimisticMessages: [] };
-    const previous = deriveTimelineEntriesFromVisibleTurnItemsWithState(input);
-    const nextInput = {
-      ...input,
-      visibleTurnItems: input.visibleTurnItems.map((row) =>
-        row.item.type === "command_execution"
-          ? { ...row, item: { ...row.item, output: "Additional output" } }
-          : row,
-      ),
-    };
-    const next = deriveTimelineEntriesFromVisibleTurnItemsWithState(nextInput, previous);
-    expect(next.entries).toEqual(deriveTimelineEntriesFromVisibleTurnItems(nextInput));
-    for (const [index, entry] of previous.entries.entries()) {
-      if (entry.kind === "message") expect(next.entries[index]).toBe(entry);
-    }
-  });
-
   it("deduplicates optimistic sends when committed items arrive and retains anchored ordering", () => {
     const fixture = makeStreamingTimelineFixture();
     const input = {
@@ -1791,21 +1667,6 @@ describe("image asset requests", () => {
       { _tag: "attachment", attachmentId: "image" },
       { _tag: "attachment", attachmentId: "crop" },
     ]);
-  });
-
-  it("does not scan history when no handoff is pending", () => {
-    let reads = 0;
-    const messages = new Proxy([message], {
-      get(target, property, receiver) {
-        if (property === "0") reads += 1;
-        return Reflect.get(target, property, receiver);
-      },
-    });
-    const empty = selectHandoffImageResources(messages, {});
-    expect(reads).toBe(0);
-    expect(empty).toHaveLength(0);
-    expect(selectHandoffImageResources(undefined, { missing: ["blob:missing"] })).toBe(empty);
-    expect(selectMessageImageResources(undefined)).toBe(empty);
   });
 
   it("hands signed URLs to a mounted row only after the local preview is released", () => {

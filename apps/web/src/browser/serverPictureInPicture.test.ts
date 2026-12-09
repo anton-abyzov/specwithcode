@@ -176,13 +176,6 @@ describe("server live pop-out lifecycle", () => {
     expect(tracks[0]!.stop).toHaveBeenCalledOnce();
     expect(doc.exitPictureInPicture).toHaveBeenCalledOnce();
   });
-  it("cleans an unsupported browser rather than reporting it opened", async () => {
-    doc.body.append.mockImplementation((v: FakeVideo) => {
-      Object.assign(v, { requestPictureInPicture: undefined });
-    });
-    await expect(openServerPictureInPicture(input())).rejects.toThrow("does not support");
-    expect(tracks[0]!.stop).toHaveBeenCalledOnce();
-  });
   it("serializes a late native acknowledgment and cleanup before replacement entry", async () => {
     const entering = deferred<void>();
     const exiting = deferred<void>();

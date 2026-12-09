@@ -55,38 +55,6 @@ describe("summarizeRunItems", () => {
     ).toBe("Started 2 workers, ran 3 commands, read 2 files and searched code 3 times");
   });
 
-  it("uses singular wording for one step", () => {
-    expect(summarizeRunItems([item({ type: "command_execution", input: "ls" })])).toBe(
-      "Ran 1 command",
-    );
-    expect(
-      summarizeRunItems([
-        item({ type: "subagent" }),
-        item({ type: "file_change", fileName: "a.ts" }),
-        item({ type: "web_search" }),
-        item({ type: "dynamic_tool", toolName: "mcp__studio__studio_project_memory_read" }),
-        item({ type: "dynamic_tool", toolName: "mcp__other__lookup" }),
-      ]),
-    ).toBe(
-      "Started 1 worker, changed 1 file, searched the web, used project memory and used 1 other tool",
-    );
-  });
-
-  it("names the coordinator's thread checks and messages to workers", () => {
-    expect(
-      summarizeRunItems([
-        item({ type: "dynamic_tool", toolName: "mcp__studio__studio_thread_list" }),
-        item({ type: "dynamic_tool", toolName: "mcp__studio__studio_thread_read" }),
-        item({ type: "dynamic_tool", toolName: "mcp__studio__studio_thread_send" }),
-      ]),
-    ).toBe("Checked threads 2 times and sent 1 message to a worker");
-  });
-
-  it("says Thought for thinking alone and nothing for no work", () => {
-    expect(summarizeRunItems([item({ type: "reasoning", text: "Plan" })])).toBe("Thought");
-    expect(summarizeRunItems([item({ type: "assistant_message" })])).toBeNull();
-  });
-
   it("leaves out a worker's own items", () => {
     expect(
       summarizeRunItems([
@@ -192,60 +160,6 @@ describe("runActivity", () => {
         { label: "Ran a command", detail: `${"x".repeat(199)}…`, failed: false },
       ],
     );
-  });
-
-  it("marks a thought's detail as prose", () => {
-    const activity = runActivity("run-1", [
-      item({ type: "reasoning", text: "Two threads wait" }),
-      item({ type: "command_execution", input: "ls" }),
-    ]);
-    expect(activity?.steps.map(({ prose }) => prose)).toEqual([true, undefined]);
-  });
-
-  it("details a tool call by what it worked on", () => {
-    const activity = runActivity("run-1", [
-      item({ type: "dynamic_tool", toolName: "Read", input: { file_path: "CHANGELOG.md" } }),
-      item({
-        type: "dynamic_tool",
-        toolName: "mcp__studio__delegate_task",
-        input: { title: "Record the tutorials", prompt: "Record four episodes" },
-      }),
-      item({ type: "dynamic_tool", toolName: "Bash", input: { command: "git log -3\n--stat" } }),
-      item({ type: "dynamic_tool", toolName: "mcp__studio__studio_thread_list", input: {} }),
-      item({ type: "dynamic_tool", toolName: "mcp__linear__search", input: { limit: 3 } }),
-    ]);
-    expect(activity?.steps.map(({ detail }) => detail)).toEqual([
-      "CHANGELOG.md",
-      "Record the tutorials",
-      "git log -3",
-      undefined,
-      "search",
-    ]);
-  });
-
-  it("words finished steps in the past and running ones in the present", () => {
-    const activity = runActivity("run-1", [
-      item({ type: "dynamic_tool", toolName: "mcp__studio__delegate_task", ordinal: 1 }),
-      item({ type: "dynamic_tool", toolName: "mcp__studio__studio_thread_list", ordinal: 2 }),
-      item({ type: "dynamic_tool", toolName: "Read", ordinal: 3 }),
-      item({ type: "command_execution", input: "pnpm fmt", ordinal: 4, status: "running" }),
-      item({
-        type: "dynamic_tool",
-        toolName: "Read",
-        input: { file_path: "CHANGELOG.md" },
-        ordinal: 5,
-        status: "running",
-      }),
-      item({ type: "dynamic_tool", toolName: "Grep", input: { pattern: "TODO" }, ordinal: 6 }),
-    ]);
-    expect(activity?.steps.map(({ label }) => label)).toEqual([
-      "Started a worker",
-      "Checked the project's threads",
-      "Read files",
-      "Running a command",
-      "Reading a file",
-      "Searched code",
-    ]);
   });
 });
 

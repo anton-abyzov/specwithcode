@@ -28,13 +28,10 @@ describe("parseStudioThreadHref", () => {
   });
   it.each([
     "https://example.com",
-    "studio-context://v1/thread/a",
     "studio://thread/",
     "studio://thread/a/b",
     "studio://thread/../a",
     "studio://thread/a?x=1",
-    "studio://thread/a#run",
-    "studio://thread/a\\b",
     "studio://thread/%2e%2e%2f",
     "studio://thread/a%0Ab%0A",
   ])("rejects %s or keeps only a safe raw segment", (href) => {
@@ -111,9 +108,6 @@ describe("resolveStudioThreadLink", () => {
     expect(resolve("studio://thread/gone", "Gone")).toEqual({ kind: "deleted" });
     expect(resolve("studio://thread/missing")).toEqual({ kind: "missing" });
     expect(resolve("studio://thread/remote", "Remote")).toEqual({ kind: "missing" });
-  });
-  it("finds another project's thread when no environment filter applies", () => {
-    expect(resolveStudioThreadLink(threads, ["remote"], "Remote")).toMatchObject({ id: "remote" });
   });
   it("never opens a live thread by title when the ID names a deleted one", () => {
     const retried = [

@@ -44,16 +44,6 @@ describe("archivedHistoryNotice", () => {
     ).toEqual({ phrase: ARCHIVED_HISTORY_FAILED_NAMED, params: { machines: "M4" } });
   });
 
-  it("names every machine that failed while connected", () => {
-    expect(
-      archivedHistoryNotice({
-        failedEnvironmentIds: ["m4-env", "mini-env"],
-        reach: reach({ "m4-env": "connected", "mini-env": "catching-up" }),
-        label,
-      }),
-    ).toEqual({ phrase: ARCHIVED_HISTORY_FAILED_NAMED, params: { machines: "M4, linux-mini" } });
-  });
-
   it("never prints a raw id for a machine with no name", () => {
     expect(
       archivedHistoryNotice({

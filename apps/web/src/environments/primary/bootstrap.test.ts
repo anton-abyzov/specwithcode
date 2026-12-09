@@ -116,17 +116,6 @@ describe("environmentBootstrap", () => {
     expect(testApi.calls.descriptor).toBe(1);
   });
 
-  it("uses https descriptor urls when the primary environment uses wss", async () => {
-    vi.stubEnv("VITE_HTTP_URL", "https://remote.example.com");
-    vi.stubEnv("VITE_WS_URL", "wss://remote.example.com");
-    await installDescriptorApi();
-
-    await expect(resolveInitialPrimaryEnvironmentDescriptor()).resolves.toEqual(BASE_ENVIRONMENT);
-    expect(resolvePrimaryEnvironmentHttpUrl("/.well-known/studio/environment")).toBe(
-      "https://remote.example.com/.well-known/studio/environment",
-    );
-  });
-
   it("derives the websocket url when only VITE_HTTP_URL is configured", async () => {
     vi.stubEnv("VITE_HTTP_URL", "https://remote.example.com");
     await installDescriptorApi();

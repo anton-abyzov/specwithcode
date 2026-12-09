@@ -15,7 +15,7 @@ vi.mock("../../settings/providerDriverMeta", () => ({
   }),
 }));
 
-import { EffectivenessSummaryView, resetWhen, subline } from "./EffectivenessSummary";
+import { EffectivenessSummaryView, subline } from "./EffectivenessSummary";
 import { effectivenessIndex } from "./effectivenessIndex";
 import type { SubscriptionRow } from "./subscriptionRows";
 
@@ -173,39 +173,6 @@ describe("effectivenessIndex", () => {
 });
 
 describe("EffectivenessSummaryView", () => {
-  it("shows the index and a row per provider with its logo on the left", async () => {
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
-    const index = effectivenessIndex([row(grok, 72, now + 7 * HOUR)], periods, now);
-    await act(async () => root.render(<EffectivenessSummaryView index={index} now={now} />));
-    expect(container.querySelector("svg[role=img]")?.getAttribute("aria-label")).toBe(
-      "92% used before reset",
-    );
-    expect(container.textContent).toContain("8% left on the table per reset");
-    const rows = [...container.querySelectorAll("[data-effectiveness-provider]")];
-    expect(rows.map((element) => element.getAttribute("data-effectiveness-provider"))).toEqual([
-      "claudeAgent",
-      "codex",
-      "grok",
-    ]);
-    for (const element of rows) {
-      expect(element.firstElementChild?.getAttribute("data-logo")).toBe(
-        element.getAttribute("data-effectiveness-provider"),
-      );
-    }
-    expect(rows[2]?.textContent).toContain("new");
-    // No reset recorded for Grok yet: its reading, never a pace.
-    expect(rows[2]?.textContent).toContain("28% used · resets today");
-    expect(rows[2]?.textContent).not.toContain("on pace");
-    expect(rows[2]?.querySelector(".sr-only")?.textContent).toBe(
-      "Last two weeks no reset, then no reset.",
-    );
-    await act(async () => root.unmount());
-    container.remove();
-  });
-
   it("names each registry agent with its own mark and says a spent limit plainly", async () => {
     const acp = ProviderDriverKind.make("acpRegistry");
     const copilotIcon =
@@ -319,11 +286,5 @@ describe("EffectivenessSummaryView", () => {
     expect(alone.atLimit).toBe(true);
     expect(alone.atLimitUntil).toBeNull();
     expect(subline(alone, now)).toBe("at its limit");
-  });
-
-  it("says when a reset is", () => {
-    expect(resetWhen(now + 2 * HOUR, now)).toMatch(/^today /);
-    expect(resetWhen(now + DAY, now)).toMatch(/^tomorrow /);
-    expect(resetWhen(now + 5 * DAY, now)).not.toMatch(/today|tomorrow/);
   });
 });

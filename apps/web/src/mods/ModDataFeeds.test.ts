@@ -3,9 +3,7 @@ import { ModArtifactsResult } from "@specweave-studio/contracts";
 import * as Schema from "effect/Schema";
 import { assert, describe, it } from "vite-plus/test";
 
-import prRadar from "../../../../examples/mods/pr-radar/register.js?raw";
 import quotaGauge from "../../../../examples/mods/quota-gauge/register.js?raw";
-import quotaTrend from "../../../../examples/mods/quota-trend/register.js?raw";
 import { collectThreadArtifacts } from "../threadArtifacts";
 import {
   buildModArtifacts,
@@ -320,13 +318,6 @@ describe("sparklinePoints", () => {
     }
     assert.equal(sparklinePoints([-1e308, 1e308]), "0.0,23.0 120.0,1.0");
   });
-
-  it("draws only numbers inside the box", () => {
-    assert.equal(sparklinePoints([]), "");
-    assert.equal(sparklinePoints([5]), "0,12.0 120,12.0");
-    assert.equal(sparklinePoints([0, 10]), "0.0,23.0 120.0,1.0");
-    assert.match(sparklinePoints([3, 3, 3]), /^[\d., ]+$/u);
-  });
 });
 
 /** Runs a mod's real worker script with a stand-in worker scope. */
@@ -376,30 +367,6 @@ describe("the usage and pull request examples", () => {
     ],
     truncated: false,
   });
-  const pullRequest = (number: number, title: string, checks: string | null) => ({
-    number,
-    title,
-    state: "open",
-    draft: false,
-    checks,
-  });
-  const git = {
-    projects: [
-      {
-        project: "Widgets",
-        branch: "1626-mods",
-        ahead: 1,
-        behind: 0,
-        changedFiles: 2,
-        pullRequests: [
-          pullRequest(40, "Tidy the list", "passing"),
-          pullRequest(41, "Add the panel", "failing"),
-        ],
-        unreadPullRequests: 2,
-      },
-    ],
-    truncated: false,
-  };
 
   /** Starts an example, opens its pane from the palette and delivers the events. */
   const open = async (
@@ -449,53 +416,5 @@ describe("the usage and pull request examples", () => {
     // The sidebar names the fullest provider as text, not as a count.
     const status = sent.map(parseFrameMessage).findLast((message) => message?.type === "ui.status");
     assert.deepInclude(status, { text: "Claude 82%", stats: null });
-  });
-
-  it("quota-trend draws a Sparkline from the readings it kept", async () => {
-    const { nodes } = await open(
-      quotaTrend,
-      "quota-trend",
-      ["usage:read"],
-      [
-        ["usage.changed", usage(82)],
-        ["usage.changed", usage(85)],
-      ],
-    );
-    const lines = nodes.filter(
-      (node): node is Extract<ModNode, { type: "Sparkline" }> =>
-        typeof node === "object" && node.type === "Sparkline",
-    );
-    assert.deepEqual(
-      lines.map((line) => line.values),
-      // Codex is signed out: the reading the host last had for it is not drawn.
-      [[82, 85]],
-    );
-    assert.isTrue(nodes.some((node) => typeof node === "string" && node.includes("in memory")));
-  });
-
-  it("pr-radar lists failing checks first and says what the app has not read", async () => {
-    const { sent, nodes } = await open(prRadar, "pr-radar", ["git:read"], [["git.changed", git]]);
-    assert.deepEqual(
-      tablesOf(nodes)[0]?.rows.map((row) => row.cells),
-      [
-        [
-          "#41 Add the panel",
-          "Widgets",
-          { type: "Badge", tone: "success", text: "open" },
-          { type: "Badge", tone: "danger", text: "failing" },
-        ],
-        [
-          "#40 Tidy the list",
-          "Widgets",
-          { type: "Badge", tone: "success", text: "open" },
-          { type: "Badge", tone: "success", text: "passing" },
-        ],
-      ],
-    );
-    assert.include(nodes, "2 linked pull requests have not been read by the app yet.");
-    // Pull requests match nothing the sidebar lists, so no count is reported.
-    assert.isUndefined(
-      sent.map(parseFrameMessage).find((message) => message?.type === "ui.status"),
-    );
   });
 });

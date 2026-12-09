@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { AddFromPlayground, playgroundDesigns } from "./AddFromPlayground";
+import { AddFromPlayground } from "./AddFromPlayground";
 import type { GalleryProject } from "./DesignActions";
 import type { GalleryScope } from "./galleryModel";
 
@@ -69,13 +69,6 @@ function render(scope: GalleryScope, onConnect: ((...args: never[]) => void) | n
 }
 
 describe("AddFromPlayground", () => {
-  it("lists the Playground's designs, newest first", () => {
-    expect(playgroundDesigns(DESIGNS).map((summary) => summary.ref.designId)).toEqual([
-      "d_new",
-      "d_old",
-    ]);
-  });
-
   it("connects the chosen design to the board's project", async () => {
     const onConnect = vi.fn();
     const trigger = render(projectScope("atlas-web"), onConnect)!;

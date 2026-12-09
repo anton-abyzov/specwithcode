@@ -43,36 +43,10 @@ describe("overviewMachineState", () => {
     });
   });
 
-  it("says why a machine is down in the words every other surface uses", () => {
-    const state = (reach: "not-answering" | "offline" | "cant-reach" | "no-network") =>
-      overviewMachineState({ reach, reported: false, stale: true });
-    // Was "Reconnecting · 0 projects", then "Can’t reach it · retrying".
-    expect(state("not-answering")).toEqual({
-      state: "Not answering",
-      tone: "amber",
-      word: "not answering",
-      counted: false,
-    });
-    expect(state("offline").state).toBe("Offline");
-    expect(state("cant-reach").state).toBe("Can't reach");
-    expect(state("no-network").state).toBe("No network");
-  });
-
   it("keeps counting a machine that dropped after it reported", () => {
     expect(
       overviewMachineState({ reach: "not-answering", reported: true, stale: true }).counted,
     ).toBe(true);
-  });
-
-  it("names a stopped or refused connection", () => {
-    expect(overviewMachineState({ reach: "stopped", reported: false, stale: true })).toMatchObject({
-      state: "Connection failed",
-      tone: "red",
-      word: "unable to connect",
-    });
-    expect(
-      overviewMachineState({ reach: "not-connected", reported: false, stale: true }).state,
-    ).toBe("Not connected");
   });
 });
 

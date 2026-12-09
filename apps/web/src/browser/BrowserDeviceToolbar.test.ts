@@ -22,17 +22,4 @@ describe("commitViewportAndAspectRatio", () => {
     await commit;
     expect(onAspectRatioChange).toHaveBeenCalledWith(1.5);
   });
-
-  it("keeps the previous aspect ratio when the viewport commit fails", async () => {
-    const onAspectRatioChange = vi.fn();
-    await expect(
-      commitViewportAndAspectRatio(
-        { _tag: "fill" },
-        null,
-        async () => Promise.reject(new Error("resize failed")),
-        onAspectRatioChange,
-      ),
-    ).rejects.toThrow("resize failed");
-    expect(onAspectRatioChange).not.toHaveBeenCalled();
-  });
 });

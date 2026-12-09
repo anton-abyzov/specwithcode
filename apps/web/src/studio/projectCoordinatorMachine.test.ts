@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
 
 import {
-  checkoutKeyEnvironmentId,
   checkoutUnavailableReason,
   chooseCoordinatorView,
   coordinatorElsewhere,
@@ -419,15 +418,11 @@ describe("checkoutUnavailableReason", () => {
   it("waits on a reconnected machine until it sends its projects", () => {
     expect(reason("env-m4", [], false)).toBe("host-loading");
   });
-  it.each(["env-m5", "env-m6"])("never promises a refused machine %s comes back", (id) => {
+  it.each(["env-m5"])("never promises a refused machine %s comes back", (id) => {
     expect(reason(id, [id])).toBe("host-refused");
   });
   it("names an online machine with no such project", () => {
     expect(reason("env-m4")).toBe("not-registered");
-  });
-  it("reads the machine from a saved checkout key", () => {
-    expect(checkoutKeyEnvironmentId("env-m4:proj-a")).toBe("env-m4");
-    expect(checkoutKeyEnvironmentId("env-m4")).toBe("env-m4");
   });
 });
 

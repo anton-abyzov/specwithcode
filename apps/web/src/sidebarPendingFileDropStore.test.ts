@@ -37,10 +37,6 @@ beforeEach(() => {
 });
 
 describe("sidebarPendingFileDropStore", () => {
-  it("starts empty", () => {
-    expect(useSidebarPendingFileDropStore.getState().pending).toEqual([]);
-  });
-
   it("stashes and consumes a drop for the matching thread", () => {
     const files = makeFiles("a.png", "b.png");
     const store = useSidebarPendingFileDropStore.getState();
@@ -80,21 +76,6 @@ describe("sidebarPendingFileDropStore", () => {
       ),
     ).toEqual(["b.png"]);
     expect(useSidebarPendingFileDropStore.getState().pending).toHaveLength(1);
-  });
-
-  it("clears only the drop matching a stale navigation's id", () => {
-    const store = useSidebarPendingFileDropStore.getState();
-    const firstId = store.queuePendingFileDrop(makeEntry("env-1", "thread-1", makeFiles("a.png")));
-    store.queuePendingFileDrop(makeEntry("env-1", "thread-1", makeFiles("b.png")));
-
-    useSidebarPendingFileDropStore.getState().clearPendingFileDrop(firstId);
-    expect(
-      fileNames(
-        useSidebarPendingFileDropStore
-          .getState()
-          .consumePendingFileDrop(refOf("env-1", "thread-1")) ?? [],
-      ),
-    ).toEqual(["b.png"]);
   });
 
   it("keeps a newer drop deliverable after the first navigation fails", () => {

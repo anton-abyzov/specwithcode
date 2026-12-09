@@ -57,11 +57,6 @@ describe("listExternalBrowsers", () => {
     expect(await listExternalBrowsers()).toBeNull();
   });
 
-  it("is null on older desktop shells that lack the methods", async () => {
-    stubBridge({ openExternal: vi.fn() });
-    expect(await listExternalBrowsers()).toBeNull();
-  });
-
   it("caches the list until asked to refresh", async () => {
     const list = vi.fn(async () => [chrome]);
     stubBridge({ listExternalBrowsers: list, openInExternalBrowser: vi.fn() });

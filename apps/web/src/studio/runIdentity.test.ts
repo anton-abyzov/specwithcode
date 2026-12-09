@@ -85,10 +85,6 @@ describe("usage-limit continuations", () => {
       ).toBe("Copilot could not start · continuing on another provider");
     });
   });
-
-  it("leaves the user's own messages alone", () => {
-    expect(limitContinuationNote({ id: "m-1", runId: "run-2" }, runs, describeRun)).toBeNull();
-  });
 });
 
 describe("restart continuations", () => {

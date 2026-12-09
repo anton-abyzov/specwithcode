@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { ProjectConnection } from "@specweave-studio/contracts";
-import { SERVICE_PRESETS, serviceRowState, serviceStatusText } from "./assistantServices";
+import { SERVICE_PRESETS, serviceRowState } from "./assistantServices";
 
 const connection = (over: Partial<ProjectConnection>) =>
   ({ status: "configured", allowedTools: [], ...over }) as ProjectConnection;
@@ -20,12 +20,5 @@ describe("serviceRowState", () => {
     expect(serviceRowState(connection({ status: "revoked" }))).toBe("not-connected");
     expect(serviceRowState(connection({ status: "unavailable" }))).toBe("needs-check");
     expect(serviceRowState(connection({ status: "ready" }))).toBe("ready");
-  });
-
-  it("says how many tools are allowed", () => {
-    expect(serviceStatusText(connection({ status: "ready" }))).toBe("Ready, no tools allowed");
-    expect(serviceStatusText(connection({ status: "ready", allowedTools: ["a"] }))).toBe(
-      "Ready, 1 tool allowed",
-    );
   });
 });

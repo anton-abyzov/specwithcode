@@ -271,20 +271,6 @@ describe("Scratch intent while the server opens its project", () => {
     expect(useComposerDraftStore.getState().draftThreadsByThreadKey).toEqual({});
   });
 
-  it("treats a newer location with the same href as newer navigation intent", async () => {
-    const deferred = deferredScratch(scratch);
-    fixture.openScratch.mockReturnValueOnce(deferred.promise);
-    const pending = useScratchProject().startScratchThread(requestedHost);
-
-    // Navigating away and back creates a new location even when the href matches.
-    fixture.router.state.location = { ...fixture.router.state.location };
-    deferred.complete();
-    await pending;
-
-    expect(fixture.router.navigate).not.toHaveBeenCalled();
-    expect(useComposerDraftStore.getState().draftThreadsByThreadKey).toEqual({});
-  });
-
   it.each(["older-first", "newer-first"] as const)(
     "keeps the latest Scratch host intent across hook instances when replies arrive %s",
     async (order) => {

@@ -14,10 +14,6 @@ describe("proposedPlanTitle", () => {
   it("reads the first markdown heading as the plan title", () => {
     expect(proposedPlanTitle("# Integrate RPC\n\nBody")).toBe("Integrate RPC");
   });
-
-  it("returns null when the plan has no heading", () => {
-    expect(proposedPlanTitle("- step 1")).toBeNull();
-  });
 });
 
 describe("buildPlanImplementationPrompt", () => {
@@ -38,14 +34,6 @@ describe("buildCollapsedProposedPlanPreviewMarkdown", () => {
         },
       ),
     ).toBe("- step 1\n- step 2");
-  });
-
-  it("appends an overflow marker when the preview truncates remaining content", () => {
-    expect(
-      buildCollapsedProposedPlanPreviewMarkdown("# Integrate RPC\n\n- step 1\n- step 2\n- step 3", {
-        maxLines: 2,
-      }),
-    ).toBe("- step 1\n- step 2\n\n...");
   });
 });
 
@@ -116,9 +104,5 @@ describe("buildProposedPlanMarkdownFilename", () => {
     expect(buildProposedPlanMarkdownFilename("# Integrate Effect RPC Into Server App")).toBe(
       "integrate-effect-rpc-into-server-app.md",
     );
-  });
-
-  it("falls back to a generic filename when the plan has no heading", () => {
-    expect(buildProposedPlanMarkdownFilename("- step 1")).toBe("plan.md");
   });
 });

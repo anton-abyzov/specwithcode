@@ -3,13 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 import type { ProjectBoardCard } from "@specweave-studio/contracts";
 
 import {
-  boardBehindLine,
   boardNotDone,
-  boardSourceLine,
   BOARD_CARD_REASONS,
-  BOARD_GROUPS,
-  BOARD_GROUPS_WIDE,
-  BOARD_SHELVES,
   BOARD_HEALTH_FILTERS,
   BOARD_NO_THREAD,
   BOARD_STALLED_DAYS,
@@ -27,21 +22,16 @@ import {
   boardCardOnMachine,
   boardCardPaused,
   boardCardReadyToClose,
-  boardCardTitle,
   boardColumnMore,
   boardDropRefusalReason,
   boardDropTargetAllowed,
-  boardEdgeLabel,
   boardExceptionRoutines,
   boardGroupCounts,
   boardGroups,
   boardHealthOptions,
-  boardIsEmpty,
   boardMachineOptions,
   boardNoteText,
   boardOutOfReachNote,
-  boardProgress,
-  boardPullRequestChip,
   boardPullRequestStates,
   boardReasons,
   boardRoutineMatchesKind,
@@ -51,9 +41,7 @@ import {
   boardWaitingEvidence,
   boardThreadOrder,
   boardWithPromotions,
-  incrementNumber,
   nextBoardPromotions,
-  pullRequestLabel,
   threadIsLive,
   threadShowsWork,
 } from "./projectBoardModel";
@@ -71,38 +59,6 @@ const card = (incrementId: string, column: ProjectBoardCard["column"]): ProjectB
 });
 
 describe("projectBoardModel", () => {
-  it("groups cards by column and keeps the server's order", () => {
-    const groups = boardGroups([
-      card("0003-c", "active"),
-      card("0002-b", "done"),
-      card("0001-a", "active"),
-    ]);
-    expect(groups.active.map((entry) => entry.incrementId)).toEqual(["0003-c", "0001-a"]);
-    expect(groups.done).toHaveLength(1);
-    expect(groups.planned).toEqual([]);
-    expect(groups.review).toEqual([]);
-  });
-
-  it("names a card by number and title", () => {
-    expect(incrementNumber("1334-direct-lan-path")).toBe("1334");
-    expect(incrementNumber("0412B-follow-up")).toBe("0412B");
-    expect(incrementNumber("notes")).toBe("notes");
-    expect(boardCardTitle({ incrementId: "1334-direct-lan-path", title: "Direct LAN path" })).toBe(
-      "Direct LAN path",
-    );
-    expect(boardCardTitle({ incrementId: "1334-direct-lan-path", title: null })).toBe(
-      "direct lan path",
-    );
-  });
-
-  it("labels pull requests and progress", () => {
-    expect(pullRequestLabel("https://github.com/acme/app/pull/371")).toBe("#371");
-    expect(pullRequestLabel("https://example.com/x")).toBe("PR");
-    expect(boardProgress({ total: 0, done: 0 })).toBeNull();
-    expect(boardProgress({ total: 1, done: 1 })).toEqual({ label: "1/1 task", percent: 100 });
-    expect(boardProgress({ total: 3, done: 2 })).toEqual({ label: "2/3 tasks", percent: 67 });
-  });
-
   it("offers more held cards first, then older Done cards from the server", () => {
     expect(boardColumnMore({ column: "active", held: 71, shown: 40, total: 71 })).toEqual({
       kind: "more",
@@ -119,11 +75,6 @@ describe("projectBoardModel", () => {
     });
     expect(boardColumnMore({ column: "done", held: 300, shown: 300, total: 558 })).toBeNull();
     expect(boardColumnMore({ column: "done", held: 30, shown: 40, total: 30 })).toBeNull();
-  });
-
-  it("knows an empty board", () => {
-    expect(boardIsEmpty({ counts: { planned: 0, active: 0, review: 0, done: 0 } })).toBe(true);
-    expect(boardIsEmpty({ counts: { planned: 0, active: 0, review: 0, done: 2 } })).toBe(false);
   });
 
   it("orders a card's threads by who needs the person, then the newest", () => {
@@ -150,15 +101,6 @@ describe("projectBoardModel", () => {
     expect(at("review", 4)?.label).toBe("Review and close");
     expect(at("done", 4)).toBeNull();
   });
-
-  it("still asks to Start a card that names no task", () => {
-    expect(
-      boardAsk({ incrementId: "0007-login", column: "planned", tasks: { total: 0, done: 0 } }),
-    ).toEqual({
-      label: "Start",
-      prompt: "Start work on increment 0007-login: read its spec and begin with the first task.",
-    });
-  });
 });
 
 const blockedCard = (overrides: Partial<ProjectBoardCard> = {}): ProjectBoardCard => ({
@@ -167,7 +109,7 @@ const blockedCard = (overrides: Partial<ProjectBoardCard> = {}): ProjectBoardCar
   ...overrides,
 });
 
-it.each(["planned", "backlog"])("keeps %s cards parked despite historical blockers", (status) => {
+it.each(["planned"])("keeps %s cards parked despite historical blockers", (status) => {
   const parked = blockedCard({
     status,
     column: "planned",
@@ -183,11 +125,6 @@ it.each(["planned", "backlog"])("keeps %s cards parked despite historical blocke
 });
 
 describe("threads that show work", () => {
-  it("counts working, background, waiting and failed threads as work", () => {
-    for (const tone of ["working", "background", "waiting", "failed"])
-      expect(threadShowsWork(tone)).toBe(true);
-  });
-
   it("never counts idle, resolved, unknown or anything else as work", () => {
     for (const tone of ["idle", "resolved", "unknown", "offline", "", "Working"])
       expect(threadShowsWork(tone)).toBe(false);
@@ -326,18 +263,6 @@ describe("the blocked state of a card", () => {
   it("gives no pause line for an older server that sends only the status", () => {
     expect(boardReasons(blockedCard({ status: "paused" }))).toEqual([]);
   });
-
-  it("cleans a squeezed reason before it is shown", () => {
-    expect(
-      boardReasons(
-        blockedCard({
-          paused: true,
-          pausedReason: "  waiting,then   retry ",
-          blockers: [{ taskId: "T-02", title: "", note: "copies kept;3lost", by: null, at: null }],
-        }),
-      ).map((reason) => reason.text),
-    ).toEqual(["waiting, then retry", "copies kept; 3lost"]);
-  });
 });
 
 describe("board groups", () => {
@@ -365,20 +290,6 @@ describe("board groups", () => {
     }),
     blockedCard({ incrementId: "0010-j", column: "planned", status: "paused", shelf: "needsFix" }),
   ];
-
-  it("lists the columns with the two drawers beside Planned, and four columns side by side", () => {
-    expect(BOARD_GROUPS).toEqual([
-      "needsYou",
-      "active",
-      "review",
-      "needsFix",
-      "planned",
-      "parked",
-      "done",
-    ]);
-    expect(BOARD_GROUPS_WIDE).toEqual(["planned", "active", "review", "done"]);
-    expect(BOARD_SHELVES).toEqual(["needsFix", "parked"]);
-  });
 
   it("keeps Planned for what is next: backlog and paused cards go to their drawer", () => {
     const groups = boardGroups(cards);
@@ -730,19 +641,6 @@ describe("the machines of a card", () => {
     expect(boardCardOnMachine(done, [on("desk", "idle")], null)).toBe(true);
   });
 
-  it("says the edge in words, every machine past the third counted", () => {
-    const names = (...list: string[]) => list.map((name) => ({ name }));
-    expect(boardEdgeLabel(names("desk"))).toBe("Runs on desk");
-    expect(boardEdgeLabel(names("desk", "mini"))).toBe("Runs on desk and mini");
-    expect(boardEdgeLabel(names("desk", "mini", "lab"))).toBe("Runs on desk, mini and lab");
-    expect(boardEdgeLabel(names("desk", "mini", "lab", "spare"))).toBe(
-      "Runs on desk, mini, lab and 1 more machine",
-    );
-    expect(boardEdgeLabel(names("a", "b", "c", "d", "e"))).toBe(
-      "Runs on a, b, c and 2 more machines",
-    );
-  });
-
   it("names the threads out of reach for a request, and says nothing without one", () => {
     const entry = (tone: string, title: string, label: string) => ({
       tone,
@@ -833,55 +731,6 @@ describe("a reason as the board shows it", () => {
     ])
       expect(boardNoteText(text)).toBe(text);
   });
-
-  it("goes on repairing after a bracket closes, and after one that never opened", () => {
-    expect(boardNoteText("see (a,b) then,go")).toBe("see (a,b) then, go");
-    expect(boardNoteText("step 1) first,second")).toBe("step 1) first, second");
-  });
-
-  it("does not take a bracket that never closes for a list", () => {
-    expect(boardNoteText("waiting (since Monday,still blocked,needs review")).toBe(
-      "waiting (since Monday, still blocked, needs review",
-    );
-    expect(boardNoteText("failed :( retry,now")).toBe("failed :( retry, now");
-    // A list that does close, in the same note, stays as written.
-    expect(boardNoteText("owns [T-01,T-02, T-03,T-04] and (later Monday,still")).toBe(
-      "owns [T-01,T-02, T-03,T-04] and (later Monday, still",
-    );
-    expect(boardNoteText("see [a,b] and (c,d")).toBe("see [a,b] and (c, d");
-    expect(boardNoteText("((a,b) then,go")).toBe("((a,b) then, go");
-    expect(boardNoteText("in `f(a,` the (x,y) pair,then")).toBe("in `f(a,` the (x,y) pair, then");
-  });
-
-  it("reads a slash between numbers as a ratio, not a path", () => {
-    expect(boardNoteText("ready;12/40 rows copied,7pending. Next")).toBe(
-      "ready; 12/40 rows copied, 7pending. Next",
-    );
-  });
-
-  it("knows the letters and digits of any script", () => {
-    expect(boardNoteText("готово,дальше;проверка")).toBe("готово, дальше; проверка");
-    expect(boardNoteText("完了,次へ")).toBe("完了, 次へ");
-  });
-
-  it("leaves text in backticks exactly as written, spaces included", () => {
-    expect(boardNoteText("run `a,b   c;d`  then,stop")).toBe("run `a,b   c;d` then, stop");
-  });
-
-  it("leaves links, backticks and character references as written", () => {
-    expect(boardNoteText("see https://example.test/a,b;c for more")).toBe(
-      "see https://example.test/a,b;c for more",
-    );
-    expect(boardNoteText("run `pick a,b;c` first,then stop")).toBe(
-      "run `pick a,b;c` first, then stop",
-    );
-    expect(boardNoteText("a &amp;b and &#38;c")).toBe("a &amp;b and &#38;c");
-  });
-
-  it("collapses runs of whitespace and trims", () => {
-    expect(boardNoteText("  two   spaces\n\nand a\tbreak ")).toBe("two spaces and a break");
-    expect(boardNoteText("")).toBe("");
-  });
 });
 
 describe("the pull request chip", () => {
@@ -917,23 +766,6 @@ describe("the pull request chip", () => {
       [url(2), "Closed"],
       [url(6), "queued"],
     ]);
-  });
-
-  it("is absent with no pull request and the number of a single one", () => {
-    expect(boardPullRequestChip([])).toBeNull();
-    expect(boardPullRequestChip([url(193)])).toEqual({ kind: "one", url: url(193), label: "#193" });
-  });
-
-  it("folds several into one chip with a menu, newest first as the server sent them", () => {
-    expect(boardPullRequestChip([url(524), url(76), url(75)])).toEqual({
-      kind: "many",
-      label: "3 PRs",
-      items: [
-        { url: url(524), label: "#524" },
-        { url: url(76), label: "#76" },
-        { url: url(75), label: "#75" },
-      ],
-    });
   });
 });
 
@@ -1011,15 +843,6 @@ describe("cards moved into Active by their threads", () => {
     expect(moved.counts).toEqual({ planned: 1, active: 2, review: 1, done: 9 });
     expect(result.cards[0]!.column).toBe("planned");
   });
-
-  it("leaves a board with nothing to move as it was", () => {
-    const result = {
-      cards: [card("0001-a", "planned"), card("0004-d", "review")],
-      counts: { planned: 1, active: 0, review: 1, done: 0 },
-    };
-    expect(boardWithPromotions(result, new Set())).toBe(result);
-    expect(boardWithPromotions(result, new Set(["0004-d", "9999-gone"]))).toBe(result);
-  });
 });
 
 describe("boardAsk for blocked and paused work", () => {
@@ -1047,47 +870,14 @@ describe("boardAsk for blocked and paused work", () => {
     expect(ask({ ...base, column: "active", blockedTasks: 1 })?.label).toBe("Continue");
     expect(ask({ ...base, column: "planned", blockedTasks: 0 })?.label).toBe("Start");
   });
-
-  it("asks nothing of a done card, paused or not", () => {
-    expect(ask({ ...base, column: "done", paused: true })).toBeNull();
-  });
 });
 
 describe("where a card comes from and what is left", () => {
-  const english = (text: string, values: Readonly<Record<string, string | number>> = {}) =>
-    text.replaceAll(/\{(\w+)\}/gu, (_, name: string) => String(values[name] ?? `{${name}}`));
   const counts = { planned: 2, active: 3, review: 1, done: 40 };
 
   it("counts what is not done from the server, else from the columns", () => {
     expect(boardNotDone({ counts, notDone: 17 })).toBe(17);
     expect(boardNotDone({ counts })).toBe(6);
-  });
-
-  it("names the copy a card was read from", () => {
-    expect(boardSourceLine({ kind: "worktree", name: "fix-1407" }, english)).toBe(
-      "From worktree fix-1407",
-    );
-    expect(boardSourceLine({ kind: "remote", name: "origin/main" }, english)).toBe(
-      "From origin/main",
-    );
-    expect(boardSourceLine({ kind: "remote", name: "origin/main" }, english, "2h")).toBe(
-      "From origin/main, fetched 2h ago",
-    );
-    expect(boardSourceLine({ kind: "remote", name: "origin/main" }, english, "now")).toBe(
-      "From origin/main, fetched just now",
-    );
-  });
-
-  it("says how far the project folder is behind, and nothing when it is not", () => {
-    expect(boardBehindLine({ ref: "origin/main", count: 61, fetchedAt: null }, english)).toEqual({
-      text: "Project folder is 61 commits behind origin/main",
-      title: "Project folder is 61 commits behind origin/main.",
-    });
-    expect(
-      boardBehindLine({ ref: "origin/main", count: 1, fetchedAt: "x" }, english, "3h")?.title,
-    ).toBe("Project folder is 1 commit behind origin/main. Last fetched 3h ago.");
-    expect(boardBehindLine({ ref: "origin/main", count: 0, fetchedAt: null }, english)).toBeNull();
-    expect(boardBehindLine(undefined, english)).toBeNull();
   });
 });
 

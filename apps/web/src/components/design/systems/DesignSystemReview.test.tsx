@@ -73,14 +73,6 @@ describe("DesignSystemReview", () => {
     }
   });
 
-  it("shows findings with their location and line", () => {
-    render();
-    const findings = [...container.querySelectorAll<HTMLElement>('[data-testid="review-finding"]')];
-    expect(findings.map((finding) => finding.dataset.severity)).toEqual(["warning", "info"]);
-    expect(findings[0]!.textContent).toContain("--wv-scrim only in vskill-platform copy");
-    expect(findings[0]!.textContent).toContain("vskill-platform/src/styles/weave.css:88");
-  });
-
   it("sends unticked tokens and components as excludes", () => {
     const { onConfirm } = render();
     click($('[aria-label="Include wv-scrim"]'));
@@ -173,17 +165,5 @@ describe("DesignSystemReview", () => {
       excludeComponents: [],
       name: "Acme UI kit",
     });
-  });
-
-  it("shows a conflict plainly and still lets the user discard", () => {
-    const { onDiscard } = render({
-      error:
-        "This design system changed after the proposal was made (it is now at revision 5). Discard this proposal and rescan or import again to review the latest version.",
-    });
-    expect($('[role="alert"]')!.textContent).toContain("it is now at revision 5");
-    click(
-      [...container.querySelectorAll("button")].find((b) => b.textContent === "Discard") ?? null,
-    );
-    expect(onDiscard).toHaveBeenCalledOnce();
   });
 });

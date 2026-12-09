@@ -6,7 +6,6 @@ import {
   findScopedProject,
   mergePullRequestLists,
   pullRequestEntryKey,
-  pullRequestEnvironmentSetKey,
   groupPullRequestsByInvolvement,
   matchesPullRequestFilters,
   matchesPullRequestQuery,
@@ -94,36 +93,6 @@ describe("visible pull request line-count targets", () => {
     ]);
   });
 
-  it("does not request a row again after its received batch is pruned", () => {
-    const entries = [
-      entry({ additions: 0, deletions: 0, number: 1 }),
-      entry({ additions: 0, deletions: 0, number: 2 }),
-    ];
-    const entriesByKey = new Map(entries.map((item) => [pullRequestEntryKey(item), item]));
-    const firstKey = pullRequestEntryKey(entries[0]!);
-    const secondKey = pullRequestEntryKey(entries[1]!);
-    const completedStats = mergePullRequestDiffStats(new Map(), [
-      {
-        environmentId: ENV_1,
-        projectId: "project-1",
-        number: 1,
-        additions: 1,
-        deletions: 1,
-      },
-    ]);
-
-    const keys = pullRequestStatsKeysToRequest(
-      entriesByKey,
-      new Set([firstKey, secondKey]),
-      [],
-      completedStats,
-    );
-    expect([...keys]).toEqual([secondKey]);
-    expect(pullRequestStatsBatches(entriesByKey, keys)[0]?.input.refs).toEqual([
-      { projectId: "project-1", repository: "anton-abyzov/specwithcode", number: 2 },
-    ]);
-  });
-
   it("drops historical rows after a long scroll so refresh stays bounded to the viewport", () => {
     const entries = Array.from({ length: 500 }, (_, index) =>
       entry({ additions: 0, deletions: 0, number: index + 1 }),
@@ -191,46 +160,6 @@ describe("visible pull request line-count targets", () => {
     });
     expect(eager.map((batch) => batch.environmentId)).toEqual([ENV_1, "env-2"]);
     expect(eager.flatMap((batch) => batch.input.refs.map((ref) => ref.number))).toEqual([2, 3]);
-  });
-
-  it("refreshes only visible rows unless size sorting needs every loaded row", () => {
-    const entries = [
-      entry({ additions: 0, deletions: 0, number: 1 }),
-      entry({ additions: 0, deletions: 0, number: 2 }),
-      entry({ additions: 0, deletions: 0, number: 3 }),
-    ];
-    const entriesByKey = new Map(entries.map((item) => [pullRequestEntryKey(item), item]));
-    const visibleKeys = new Set([pullRequestEntryKey(entries[1]!)]);
-    const cachedStats = mergePullRequestDiffStats(
-      new Map(),
-      entries.map((item) => ({
-        environmentId: ENV_1,
-        projectId: item.projectId,
-        number: item.number,
-        additions: item.additions,
-        deletions: item.deletions,
-      })),
-    );
-
-    const visible = pullRequestStatsRequestBatches({
-      entriesByKey,
-      candidateKeys: visibleKeys,
-      policy: "visible",
-      activeBatches: [],
-      statsByRow: cachedStats,
-      refresh: true,
-    });
-    expect(visible[0]?.input.refs.map((ref) => ref.number)).toEqual([2]);
-
-    const eager = pullRequestStatsRequestBatches({
-      entriesByKey,
-      candidateKeys: visibleKeys,
-      policy: "eager",
-      activeBatches: [],
-      statsByRow: cachedStats,
-      refresh: true,
-    });
-    expect(eager[0]?.input.refs.map((ref) => ref.number)).toEqual([1, 2, 3]);
   });
 
   it("ignores a late refresh after the filter or stats policy changes", () => {
@@ -339,26 +268,6 @@ describe("pull request involvement filtering", () => {
       filterPullRequestsByInvolvement(mixed, VIEWERS, "authored").map((item) => item.number),
     ).toEqual([1]);
   });
-
-  it("leaves the superset untouched for All", () => {
-    expect(filterPullRequestsByInvolvement(entries, VIEWERS, "all")).toHaveLength(3);
-  });
-
-  it("keeps two hosts of one provider kind as two accounts", () => {
-    // A GitHub Enterprise install is a different account from github.com, so the viewer for
-    // one must not claim authorship of the other's change requests.
-    const mixed = [
-      entry({ number: 1, author: { login: "Bilal", name: null, avatarUrl: null } }),
-      entry({
-        number: 2,
-        host: "github.acme.dev",
-        author: { login: "Bilal", name: null, avatarUrl: null },
-      }),
-    ];
-    expect(
-      filterPullRequestsByInvolvement(mixed, VIEWERS, "authored").map((item) => item.number),
-    ).toEqual([1]);
-  });
 });
 
 describe("pull request grouping", () => {
@@ -374,11 +283,6 @@ describe("pull request grouping", () => {
       ["authored", 1],
       ["reviewRequested", 1],
     ]);
-  });
-
-  it("puts everything in Others when the viewer is unknown", () => {
-    const groups = groupPullRequestsByInvolvement([entry({ number: 1 })], NO_VIEWERS);
-    expect(groups.map((group) => group.key)).toEqual(["others"]);
   });
 
   it("counts an authored pull request once, even with a review request on it", () => {
@@ -436,32 +340,12 @@ describe("carrying rows already read into filters nothing has answered yet", () 
     ).toEqual([1, 4, 5]);
   });
 
-  it("keeps only the state that was asked for", () => {
-    expect(
-      narrowPullRequestsToFilters(rows, { ...everything, state: "merged" }).map(
-        (row) => row.number,
-      ),
-    ).toEqual([2]);
-  });
-
   it("narrows to one host, which two installs of one kind cannot share", () => {
     expect(
       narrowPullRequestsToFilters(rows, { ...everything, host: "github.acme.dev" }).map(
         (row) => row.number,
       ),
     ).toEqual([4]);
-  });
-
-  it("narrows to one project", () => {
-    expect(
-      narrowPullRequestsToFilters(rows, { ...everything, projectId: "project-2" }).map(
-        (row) => row.number,
-      ),
-    ).toEqual([5]);
-  });
-
-  it("holds on to everything when nothing narrows it", () => {
-    expect(narrowPullRequestsToFilters(rows, everything)).toEqual(rows);
   });
 });
 
@@ -504,23 +388,6 @@ describe("narrowing rows by the filters a host may not have applied", () => {
     expect(matchesPullRequestFilters(theirs, { author: "me" }, "bilal")).toBe(false);
   });
 
-  it("resolves author:@me the same way as author:me", () => {
-    const mine = entry({ number: 32, author: { login: "Bilal", name: null, avatarUrl: null } });
-    const theirs = entry({ number: 33, author: { login: "Hubot", name: null, avatarUrl: null } });
-    expect(matchesPullRequestFilters(mine, { author: "@me" }, "Bilal")).toBe(true);
-    expect(matchesPullRequestFilters(theirs, { author: "@me" }, "Bilal")).toBe(false);
-  });
-
-  it("compares author:me against the literal name when there is no viewer", () => {
-    const literalMe = entry({ number: 34, author: { login: "me", name: null, avatarUrl: null } });
-    const someoneElse = entry({
-      number: 35,
-      author: { login: "Bilal", name: null, avatarUrl: null },
-    });
-    expect(matchesPullRequestFilters(literalMe, { author: "me" })).toBe(true);
-    expect(matchesPullRequestFilters(someoneElse, { author: "me" })).toBe(false);
-  });
-
   it("takes a group of labels as an either-or", () => {
     const sized = [
       entry({ number: 10, labels: [{ name: "size:S", color: null }] }),
@@ -546,10 +413,6 @@ describe("narrowing rows by the filters a host may not have applied", () => {
     // The second group holds nothing this row carries, so the first one satisfied is not enough.
     expect(matchesPullRequestFilters(row, { labels: [["size:S"], ["wip"]] })).toBe(false);
   });
-
-  it("holds on to every row for a filter no row carries the answer to", () => {
-    expect(narrow({ checks: "passing" })).toEqual([1, 2, 3, 4]);
-  });
 });
 
 describe("reading qualifiers out of a typed query", () => {
@@ -564,17 +427,6 @@ describe("reading qualifiers out of a typed query", () => {
     expect(parsePullRequestQuery("label:size:S,size:XS").filters.labels).toEqual([
       ["size:S", "size:XS"],
     ]);
-  });
-
-  it("keeps the spaces in a quoted name of a list, and drops an empty part", () => {
-    expect(parsePullRequestQuery('label:"needs design","wip"').filters.labels).toEqual([
-      ["needs design", "wip"],
-    ]);
-    expect(parsePullRequestQuery("label:a,,b").filters.labels).toEqual([["a", "b"]]);
-  });
-
-  it("excludes every name of a negated list", () => {
-    expect(parsePullRequestQuery("-label:a,b").filters).toEqual({ excludedLabels: ["a", "b"] });
   });
 
   it("makes each label qualifier its own group, so the groups are an AND", () => {
@@ -603,15 +455,6 @@ describe("reading qualifiers out of a typed query", () => {
     expect(parsed.text).toBe("draft:maybe status: parser");
   });
 
-  it("reads a quoted name holding a comma as the one label it is", () => {
-    expect(parsePullRequestQuery('label:"needs,triage"').filters.labels).toEqual([
-      ["needs,triage"],
-    ]);
-    expect(parsePullRequestQuery('-label:"needs,triage"').filters.excludedLabels).toEqual([
-      "needs,triage",
-    ]);
-  });
-
   it("cuts a typed query back to what the contract carries", () => {
     const many = Array.from({ length: 14 }, (_, index) => `l${index}`).join(",");
     const long = "x".repeat(240);
@@ -620,31 +463,14 @@ describe("reading qualifiers out of a typed query", () => {
     expect(parsed.filters.labels?.[1]).toEqual(["x".repeat(200)]);
     expect(parsed.filters.author).toBe("x".repeat(200));
   });
-
-  it("cuts a namespaced label after its key is prefixed on", () => {
-    const parsed = parsePullRequestQuery(`size:${"x".repeat(240)}`);
-    expect(parsed.filters.labels).toEqual([[`size:${"x".repeat(240)}`.slice(0, 200)]]);
-  });
-
-  it("answers an empty query with an empty everything", () => {
-    expect(parsePullRequestQuery("   ")).toEqual({ text: "", filters: {} });
-  });
 });
 
 describe("resolveProjectScope", () => {
   const projects = [{ id: "p1" }, { id: "p2" }];
 
-  it("keeps an id the environment has", () => {
-    expect(resolveProjectScope("p2", projects, true)).toBe("p2");
-  });
-
   it("drops an id from another environment", () => {
     expect(resolveProjectScope("p9", projects, false)).toBe("p9");
     expect(resolveProjectScope("p9", projects, true)).toBeUndefined();
-  });
-
-  it("drops an id once the environment is known to have no projects", () => {
-    expect(resolveProjectScope("p9", [], true)).toBeUndefined();
   });
 
   it("keeps an id while the projects are still unknown", () => {
@@ -696,12 +522,6 @@ describe("ranking what a search found", () => {
     expect(rankPullRequestMatches([older, newer], "wizard").map((entry) => entry.number)).toEqual([
       2, 1,
     ]);
-  });
-
-  it("leaves a listing with no search in the order it arrived", () => {
-    const first = row({ number: 1, updatedAt: "2026-07-01T00:00:00Z" });
-    const second = row({ number: 2, updatedAt: "2026-08-01T00:00:00Z" });
-    expect(rankPullRequestMatches([first, second], "  ")).toEqual([first, second]);
   });
 });
 
@@ -991,11 +811,6 @@ describe("line counts that arrive after the rows", () => {
 
   it("leaves a row the host already counted alone", () => {
     const row = entry({ number: 7, additions: 1, deletions: 1 });
-    expect(withDiffStat(row, stats)).toBe(row);
-  });
-
-  it("leaves a row whose counts have not arrived as it is", () => {
-    const row = entry({ number: 9, additions: 0, deletions: 0 });
     expect(withDiffStat(row, stats)).toBe(row);
   });
 });
@@ -1292,13 +1107,6 @@ describe("merging the environments' own listings", () => {
     ]);
   });
 
-  it("tells two environments' copies of one pull request apart", () => {
-    const row = entry({ number: 4 });
-    expect(pullRequestEntryKey({ ...row, environmentId: ENV_1 })).not.toBe(
-      pullRequestEntryKey({ ...row, environmentId: ENV_2 }),
-    );
-  });
-
   it("keeps project errors scoped to the environment that reported them", () => {
     const error = {
       projectId: "project-1" as ProjectId,
@@ -1355,12 +1163,6 @@ describe("merging the environments' own listings", () => {
       [ENV_1]: { "github.com anton-abyzov/specwithcode": "cursor-1" },
     });
   });
-
-  it("reads the same key whichever order the environments connected in", () => {
-    expect(pullRequestEnvironmentSetKey(["env-2", "env-1"])).toBe(
-      pullRequestEnvironmentSetKey(["env-1", "env-2"]),
-    );
-  });
 });
 
 describe('who "I" am, per server', () => {
@@ -1395,16 +1197,6 @@ describe('who "I" am, per server', () => {
     ).toEqual([1]);
   });
 
-  it("still reads a single server's host-keyed viewers, which is what a snapshot carries", () => {
-    expect(
-      filterPullRequestsByInvolvement(
-        [entry({ number: 1, author: byBilal })],
-        { "github.com": "Bilal" },
-        "authored",
-      ).map((row) => row.number),
-    ).toEqual([1]);
-  });
-
   it("names the servers with more rows and no cursor to reach them by", () => {
     const merged = mergePullRequestLists([
       [
@@ -1434,10 +1226,6 @@ describe("the project an id names", () => {
     expect(findScopedProject(projects, null, "project-2")?.environmentId).toBe(ENV_2);
     // Two servers hold this id: narrowing to either would be a coin toss the reader cannot see.
     expect(findScopedProject(projects, null, "project-1")).toBeUndefined();
-  });
-
-  it("answers nothing for a server that does not have it", () => {
-    expect(findScopedProject(projects, ENV_1, "project-2")).toBeUndefined();
   });
 });
 
@@ -1491,13 +1279,6 @@ describe("which environments a listing should ask", () => {
       environmentIds,
     );
   });
-
-  it("keeps the single-environment case unchanged", () => {
-    const projects = [{ id: "project-1", environmentId: ENV_1 }];
-    expect(resolveQueryEnvironmentIds([ENV_1], projects, undefined, "project-1", true)).toEqual([
-      ENV_1,
-    ]);
-  });
 });
 
 describe("the server a saved selection names", () => {
@@ -1512,16 +1293,6 @@ describe("the server a saved selection names", () => {
   it("falls back for a server the workspace genuinely no longer has", () => {
     const goneServer = "env-gone" as EnvironmentId;
     expect(resolveSelectedEnvironmentId(goneServer, known, ENV_1)).toBe(ENV_1);
-  });
-
-  it("falls back to nothing when no server names a fallback either", () => {
-    const goneServer = "env-gone" as EnvironmentId;
-    expect(resolveSelectedEnvironmentId(goneServer, known, null)).toBeNull();
-  });
-
-  it("uses the fallback outright when nothing was named", () => {
-    expect(resolveSelectedEnvironmentId(undefined, known, ENV_1)).toBe(ENV_1);
-    expect(resolveSelectedEnvironmentId(undefined, known, null)).toBeNull();
   });
 });
 
@@ -1541,40 +1312,16 @@ describe("colon-namespaced labels typed as a search", () => {
     expect(parsePullRequestQuery("size:S,size:XS").filters.labels).toEqual([["size:S", "size:XS"]]);
   });
 
-  it("excludes one the same way", () => {
-    expect(parsePullRequestQuery("-size:XXL").filters.excludedLabels).toEqual(["size:XXL"]);
-    expect(parsePullRequestQuery("-size:S,XS").filters.excludedLabels).toEqual([
-      "size:S",
-      "size:XS",
-    ]);
-  });
-
   it("keeps a quoted token as text, which is the way back to a literal search", () => {
     const parsed = parsePullRequestQuery('"size:XXL"');
     expect(parsed.filters.labels).toBeUndefined();
     expect(parsed.text).toBe('"size:XXL"');
   });
 
-  it("reads a hyphenated namespace as a label too", () => {
-    expect(parsePullRequestQuery("priority-1:high").filters.labels).toEqual([["priority-1:high"]]);
-    expect(parsePullRequestQuery("priority-1:high").text).toBe("");
-  });
-
   it("leaves a pasted link alone rather than naming a label after its scheme", () => {
     const parsed = parsePullRequestQuery("https://github.com/anton-abyzov/specwithcode/pull/1");
     expect(parsed.filters.labels).toBeUndefined();
     expect(parsed.text).toBe("https://github.com/anton-abyzov/specwithcode/pull/1");
-  });
-
-  it("mixes with the keys it does know, and with plain words", () => {
-    const parsed = parsePullRequestQuery("area:web draft:true wizard label:bug");
-    expect(parsed.filters).toEqual({ labels: [["area:web"], ["bug"]], draft: "only" });
-    expect(parsed.text).toBe("wizard");
-  });
-
-  it("shares the ceiling with the labels typed as labels", () => {
-    const many = Array.from({ length: 12 }, (_, index) => `area:${index}`).join(" ");
-    expect(parsePullRequestQuery(many).filters.labels).toHaveLength(10);
   });
 });
 

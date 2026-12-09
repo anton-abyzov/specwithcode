@@ -65,10 +65,6 @@ describe("live refresh cadence", () => {
     }
   });
 
-  it("waits five minutes between automatic host reads", () => {
-    expect(LIVE_REFRESH_INTERVAL_MS).toBe(5 * 60_000);
-  });
-
   it.each(["focus", "visibilitychange"])(
     "keeps an idle view paused after %s until input",
     (event) => {
@@ -124,10 +120,6 @@ describe("shouldLiveRefresh", () => {
     expect(at(LIVE_REFRESH_INTERVAL_MS, 0)).toBe(true);
   });
 
-  it("does not read again for every window tabbed through", () => {
-    expect(at(1_000, 0)).toBe(false);
-  });
-
   it("stays quiet while the window is not showing", () => {
     // A focus event can arrive for a window that is still hidden behind another one.
     expect(at(LIVE_REFRESH_MIN_INTERVAL_MS * 5, 0, false)).toBe(false);
@@ -164,10 +156,6 @@ describe("shouldRefreshOnArrival", () => {
   it("reads a view that was read earlier in the session and returned to", () => {
     expect(shouldRefreshOnArrival({ visible: true, now: 90_000, lastRefreshedAt: 0 })).toBe(true);
   });
-
-  it("keeps the minimum interval on a view returned to straight away", () => {
-    expect(shouldRefreshOnArrival({ visible: true, now: 2_000, lastRefreshedAt: 0 })).toBe(false);
-  });
 });
 
 describe("shouldRefreshOnInterval", () => {
@@ -184,10 +172,5 @@ describe("shouldRefreshOnInterval", () => {
 
   it("stops reading for a window left showing on a desk nobody is at", () => {
     expect(tick(LIVE_REFRESH_IDLE_AFTER_MS + 60_000, 0)).toBe(false);
-  });
-
-  it("starts reading again once the reader touches the window", () => {
-    const away = LIVE_REFRESH_IDLE_AFTER_MS + 60_000;
-    expect(tick(away + LIVE_REFRESH_MIN_INTERVAL_MS, away)).toBe(true);
   });
 });

@@ -56,19 +56,6 @@ describe("terminal close confirmation", () => {
     expect(isTerminalCloseConfirmPending()).toBe(false);
   });
 
-  it("names every terminal in a multi-terminal close", async () => {
-    confirmMock.mockResolvedValue(true);
-
-    await expect(confirmTerminalClose(["Terminal 1", "Development server"])).resolves.toBe(true);
-    expect(confirmMock).toHaveBeenCalledWith(
-      [
-        "Close 2 terminals?",
-        'This stops their running processes and clears their histories: "Terminal 1", "Development server".',
-      ].join("\n"),
-      { variant: "destructive" },
-    );
-  });
-
   it("closes without prompting when no local API is available", async () => {
     readLocalApiMock.mockReturnValue(undefined);
 

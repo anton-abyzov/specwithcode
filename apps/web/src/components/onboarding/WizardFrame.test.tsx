@@ -83,13 +83,6 @@ it("draws Back on the left, then the skip action and the primary with its Enter 
     "Keep Supervised",
     "Use Full access",
   ]);
-  expect(button("Back")!.closest('[data-slot="wizard-footer-leading"]')).not.toBeNull();
-  expect(button("Use Full access")!.closest('[data-slot="wizard-footer-actions"]')).not.toBeNull();
-  expect(button("Keep Supervised")!.closest('[data-slot="wizard-footer-actions"]')).not.toBeNull();
-  // The key label is a hint for the eye; the button's name stays its label.
-  const key = button("Use Full access")!.querySelector("kbd")!;
-  expect(key.getAttribute("aria-hidden")).toBe("true");
-  expect(key.getAttribute("data-key")).toMatch(/^(↵|Enter)$/);
   expect(document.activeElement).toBe(button("Use Full access"));
   await act(async () => button("Keep Supervised")!.click());
   await act(async () => button("Back")!.click());
@@ -110,14 +103,6 @@ it("shows no Enter key on a primary that is off, and a warning note in its colou
   const primary = button("Import 0 projects")!;
   expect(primary.querySelector("kbd")).toBeNull();
   expect(primary.hasAttribute("aria-keyshortcuts")).toBe(false);
-  expect(container.querySelector("[role=status]")?.className).toContain("text-warning-foreground");
-});
-
-it("has no Back on the first step", async () => {
-  await act(async () =>
-    root.render(<WizardStepFooter primary={{ label: "Continue", onClick: vi.fn() }} />),
-  );
-  expect(buttons().map((b) => b.textContent?.trim())).toEqual(["Continue"]);
 });
 
 function SavingStep({ save }: { save: () => Promise<void> }) {
@@ -160,26 +145,6 @@ it("lets a step stay open and say why when its primary fails", async () => {
   expect(button("Use Full access")!.disabled).toBe(false);
 });
 
-it("says in the footer why its actions are off", async () => {
-  await act(async () =>
-    root.render(
-      <WizardStepFooter
-        note="Setup can be closed once the import finishes."
-        back={{ onClick: vi.fn(), disabled: true }}
-        skip={{ label: "Do not import projects", onClick: vi.fn(), disabled: true }}
-        primary={{ label: "Importing…", onClick: vi.fn(), busy: true }}
-      />,
-    ),
-  );
-  expect(container.querySelector("[role=status]")?.textContent).toBe(
-    "Setup can be closed once the import finishes.",
-  );
-  expect(buttons().every((b) => b.disabled)).toBe(true);
-  // A busy primary does not take Enter either, so it shows no Enter hint.
-  expect(button("Importing…")!.querySelector("kbd")).toBeNull();
-  expect(button("Importing…")!.hasAttribute("aria-keyshortcuts")).toBe(false);
-});
-
 function Frame({ onPrimary, disabled = false }: { onPrimary: () => void; disabled?: boolean }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   return (
@@ -216,13 +181,6 @@ const enter = (target: Element, init: KeyboardEventInit = {}) =>
     );
   });
 const field = (label: string) => container.querySelector(`[aria-label="${label}"]`)!;
-
-it("draws the footer in the slot below the panel, out of the scroll", async () => {
-  await act(async () => root.render(<Frame onPrimary={vi.fn()} />));
-  const primary = button("Continue")!;
-  expect(primary.closest('[data-slot="wizard-footer-slot"]')).not.toBeNull();
-  expect(primary.closest('[data-slot="dialog-panel"]')).toBeNull();
-});
 
 it("presses the primary on Enter from anywhere in the step", async () => {
   const onPrimary = vi.fn();

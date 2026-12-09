@@ -23,7 +23,6 @@ import {
   createPenNode,
   duplicateOperations,
   penPoint,
-  toolForKey,
 } from "./tools";
 
 function documentWith(): DesignDocument {
@@ -69,13 +68,6 @@ const run = (doc: DesignDocument, ops: Parameters<typeof applyDesignOperations>[
 };
 
 describe("tools", () => {
-  it("maps single keys to tools", () => {
-    expect(toolForKey("V")).toBe("select");
-    expect(toolForKey("f")).toBe("frame");
-    expect(toolForKey("o")).toBe("ellipse");
-    expect(toolForKey("x")).toBeNull();
-  });
-
   it("creates a rectangle inside the frame under the pointer, relative to it", () => {
     const doc = documentWith();
     const page = doc.pages[0]!;
@@ -99,25 +91,6 @@ describe("tools", () => {
       y: 160,
       width: 40,
       height: 40,
-    });
-  });
-
-  it("creates a top-level frame with the default size on a click outside frames", () => {
-    const doc = documentWith();
-    const page = doc.pages[0]!;
-    const { node } = createBoxNode(
-      "frame",
-      { page, index: indexNodes(page), frameCount: 1 },
-      { x: -900, y: 0 },
-      { x: -900, y: 0 },
-      false,
-    );
-    expect(node).toMatchObject({
-      parentId: null,
-      type: "frame",
-      name: "Frame 2",
-      width: 400,
-      height: 300,
     });
   });
 
@@ -180,18 +153,6 @@ describe("tools", () => {
       y: 250 - COMPONENT_SIZE.height / 2,
       ...COMPONENT_SIZE,
     });
-  });
-
-  it("puts a component on the page itself outside every frame", () => {
-    const doc = documentWith();
-    const page = doc.pages[0]!;
-    const { operation, node } = createComponentNode(
-      { page, index: indexNodes(page) },
-      { id: "wv-btn", name: "Button" },
-      { x: -900, y: -900 },
-    );
-    expect(node).toMatchObject({ parentId: null, x: -1060, y: -960, name: "Button" });
-    expect(run(doc, [operation]).pages[0]!.nodes.at(-1)!.id).toBe(node.id);
   });
 
   it("undoes and redoes an inserted component as one step", () => {

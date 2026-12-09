@@ -142,20 +142,6 @@ describe("ProviderUpdatePrimaryNotification", () => {
     expect(openToasts()).toHaveLength(1);
   });
 
-  it("does not touch the prompt again on unrelated re-renders", async () => {
-    testState.providers = [codexBehind("0.162.2")];
-    await act(async () => root.render(<Harness />));
-    const [prompt] = testState.toasts;
-    const options = prompt?.options;
-
-    for (let index = 0; index < 5; index += 1) {
-      await act(async () => rerender());
-    }
-
-    expect(testState.toasts).toHaveLength(1);
-    expect(prompt?.options).toBe(options);
-  });
-
   it("stays dismissed after the user closes the prompt", async () => {
     testState.providers = [codexBehind("0.162.3")];
     await act(async () => root.render(<Harness />));

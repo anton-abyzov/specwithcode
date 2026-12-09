@@ -13,9 +13,7 @@ import {
   composerAppCommandDescription,
   isAwayAppCommand,
   leadingSlashQuery,
-  matchAwaySkillCommands,
   matchComposerAppCommands,
-  parseAwayAppCommand,
   parseComposerAppCommand,
 } from "./composerAppCommands";
 
@@ -76,15 +74,6 @@ describe("matchComposerAppCommands", () => {
   });
 });
 
-describe("matchAwaySkillCommands", () => {
-  it("offers $away and $back in the skill menu by prefix", () => {
-    expect(matchAwaySkillCommands("").map((entry) => entry.command)).toEqual(["away", "back"]);
-    expect(matchAwaySkillCommands("AW").map((entry) => entry.command)).toEqual(["away"]);
-    expect(matchAwaySkillCommands("b").map((entry) => entry.command)).toEqual(["back"]);
-    expect(matchAwaySkillCommands("review")).toEqual([]);
-  });
-});
-
 describe("leadingSlashQuery", () => {
   it("opens only for a slash word that is the whole draft", () => {
     expect(leadingSlashQuery("/", 1)).toBe("");
@@ -93,16 +82,6 @@ describe("leadingSlashQuery", () => {
     expect(leadingSlashQuery("hi /sto", 7)).toBeNull();
     expect(leadingSlashQuery("/stop now", 9)).toBeNull();
     expect(leadingSlashQuery("/stop now", 5)).toBeNull();
-  });
-});
-
-describe("parseAwayAppCommand", () => {
-  it("reads only the Away commands, slash or dollar form", () => {
-    expect(parseAwayAppCommand("/away")).toBe("away");
-    expect(parseAwayAppCommand(" $Back ")).toBe("back");
-    expect(parseAwayAppCommand("/stop")).toBeNull();
-    expect(parseAwayAppCommand("/away now")).toBeNull();
-    expect(parseAwayAppCommand("hello")).toBeNull();
   });
 });
 

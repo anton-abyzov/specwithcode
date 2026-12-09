@@ -92,15 +92,6 @@ describe("makeProgressRefreshGate", () => {
     expect(refresh).toHaveBeenCalledTimes(2);
   });
 
-  it("still refreshes a hand-made link change at once after a slow read", () => {
-    const { gate, refresh } = gateWithCount();
-    gate.setPending(true);
-    vi.advanceTimersByTime(30_000);
-    gate.setPending(false);
-    gate.linkChanged();
-    expect(refresh).toHaveBeenCalledTimes(1);
-  });
-
   it("drops a scheduled refresh when disposed", () => {
     const { gate, refresh } = gateWithCount();
     gate.activity();

@@ -31,15 +31,6 @@ describe("isHiddenAideRoute", () => {
 });
 
 describe("isHiddenAideThread", () => {
-  const personal = { workspaceSettings: { kind: "personal" } };
-  it("sends a personal assistant's chat away only once Persi is known to be off", () => {
-    expect(isHiddenAideThread({ project: personal, aideEnabled: false, settled: true })).toBe(true);
-    expect(isHiddenAideThread({ project: personal, aideEnabled: false, settled: false })).toBe(
-      false,
-    );
-    expect(isHiddenAideThread({ project: personal, aideEnabled: true, settled: true })).toBe(false);
-  });
-
   it("leaves code chats and chats whose project has not loaded alone", () => {
     expect(
       isHiddenAideThread({

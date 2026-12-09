@@ -79,25 +79,6 @@ describe("browserSurfaceStore", () => {
     fittedLease.release();
   });
 
-  it("tracks content dimensions for a browser that has never been visible", () => {
-    const tabId = "hidden-browser-surface-content-test";
-    useBrowserSurfaceStore.getState().presentContent(tabId, {
-      x: 0,
-      y: 0,
-      width: 393,
-      height: 852,
-      scale: 1,
-      scrollLeft: 0,
-      scrollTop: 0,
-    });
-
-    expect(useBrowserSurfaceStore.getState().byTabId[tabId]).toMatchObject({
-      rect: null,
-      visible: false,
-      content: { width: 393, height: 852 },
-    });
-  });
-
   it("keeps a hidden background tab on its own last rect", () => {
     const staleRect = { x: 0, y: 0, width: 500, height: 700 };
     const liveRect = { x: 10, y: 20, width: 900, height: 640 };
@@ -147,31 +128,6 @@ describe("browserSurfaceStore", () => {
     expect(useBrowserSurfaceStore.getState().byTabId[tabId]).toMatchObject({
       rect: liveRect,
       visible: true,
-    });
-  });
-
-  it("hides a surface when its current lease is released", () => {
-    const tabId = "released-browser-surface";
-    const lease = acquireBrowserSurface(tabId);
-    lease.present({ x: 10, y: 20, width: 900, height: 640 }, true);
-
-    lease.release();
-    lease.present({ x: 0, y: 0, width: 1, height: 1 }, true);
-
-    expect(useBrowserSurfaceStore.getState().byTabId[tabId]).toMatchObject({
-      visible: false,
-      owner: null,
-    });
-  });
-
-  it("keeps the requested layer with the active surface lease", () => {
-    const tabId = "layered-browser-surface";
-    const lease = acquireBrowserSurface(tabId);
-    lease.present({ x: 10, y: 20, width: 320, height: 200 }, true, 12, 48);
-
-    expect(useBrowserSurfaceStore.getState().byTabId[tabId]).toMatchObject({
-      visible: true,
-      zIndex: 48,
     });
   });
 

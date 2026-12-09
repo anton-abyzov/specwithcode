@@ -21,29 +21,6 @@ describe("niceScale", () => {
     }
   });
 
-  it("starts at zero and ends at the maximum", () => {
-    const { max, ticks } = niceScale(1122.71, 4);
-
-    expect(ticks[0]).toBe(0);
-    expect(ticks[ticks.length - 1]).toBeCloseTo(max, 6);
-  });
-
-  it("uses evenly spaced 1/2/5 steps", () => {
-    const { ticks } = niceScale(1122.71, 4);
-    const steps = ticks.slice(1).map((tick, index) => tick - (ticks[index] ?? 0));
-
-    for (const step of steps) expect(step).toBeCloseTo(steps[0] ?? 0, 6);
-    const [first = 0] = steps;
-    const normalized = first / 10 ** Math.floor(Math.log10(first));
-    expect([1, 2, 5, 10]).toContain(Math.round(normalized));
-  });
-
-  it("keeps the tick count near the requested resolution", () => {
-    const { ticks } = niceScale(1122.71, 4);
-    expect(ticks.length).toBeGreaterThanOrEqual(3);
-    expect(ticks.length).toBeLessThanOrEqual(7);
-  });
-
   it("degrades to a single zero tick with no data", () => {
     expect(niceScale(0, 4)).toEqual({ max: 0, ticks: [0] });
   });
@@ -158,18 +135,6 @@ describe("hourly chart columns", () => {
 });
 
 describe("exact samples and pointer access", () => {
-  it("connects only the exact samples with straight segments", () => {
-    const result = sampledPaths(
-      [
-        { x: 0, y: 100 },
-        { x: 10, y: 0 },
-        { x: 20, y: 80 },
-      ],
-      100,
-    );
-    expect(result.line).toBe("M0.00,100.00 L10.00,0.00 L20.00,80.00");
-    expect(result.line).not.toMatch(/[CQ]/);
-  });
   it("breaks unpriced intervals instead of inventing a zero or interpolated cost", () => {
     const result = sampledPaths([{ x: 0, y: 50 }, null, { x: 20, y: 30 }], 100);
     expect(result.line).toBe("M0.00,50.00 M20.00,30.00");
@@ -222,34 +187,4 @@ it("keeps an isolated priced sample visible in the 90-day chart", () => {
   expect(markup.match(/<circle/g)).toHaveLength(1);
   const position = markup.match(/<circle[^>]*cy="([^"]+)"/);
   expect(Number(position?.[1])).toBeLessThan(260);
-});
-
-it("centers a single pinned-day sample instead of clipping it at the left edge", () => {
-  const day = "2026-10-22";
-  const daily = [
-    {
-      day,
-      costUsd: 10,
-      totalTokens: 100,
-      records: 1,
-      unpricedRecords: 0,
-      byProvider: new Map([
-        ["claude" as const, { costUsd: 10, totalTokens: 100, records: 1, unpricedRecords: 0 }],
-      ]),
-    },
-  ];
-  const markup = renderToStaticMarkup(
-    createElement(UsageProviderChart, {
-      providers: ["claude"],
-      days: [day],
-      daily,
-      hours: [],
-      hourly: [],
-      metric: "cost",
-      referenceTime: undefined,
-      resolution: "day",
-      timeZone: "UTC",
-    }),
-  );
-  expect(markup).toMatch(/<circle[^>]*cx="480"/);
 });

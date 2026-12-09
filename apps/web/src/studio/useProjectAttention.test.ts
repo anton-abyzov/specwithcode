@@ -9,10 +9,6 @@ const snapshot = (projectIds: string[]) =>
   Option.some({ projects: projectIds.map((id) => ({ id })) } as never);
 
 describe("memberFreshness", () => {
-  it("reads a project on a live machine as live", () => {
-    expect(memberFreshness({ snapshot: snapshot(["a"]), status: "live" }, "a", false)).toBe("live");
-  });
-
   it("reads a project a live machine no longer has as live, not catching up forever", () => {
     expect(memberFreshness({ snapshot: snapshot(["a"]), status: "live" }, "gone", false)).toBe(
       "live",

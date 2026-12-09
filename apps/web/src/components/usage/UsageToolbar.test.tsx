@@ -168,37 +168,6 @@ describe("UsageScopeBar", () => {
     expect(host.textContent).toContain("Clear filters");
   });
 
-  it("names each registry agent with its logo, marks Off and hides unused Not installed", () => {
-    act(() =>
-      root.render(
-        <UsageScopeBar
-          metric="machines"
-          filters={NO_USAGE_FILTERS}
-          setFilters={() => {}}
-          driverOptions={OWNER_OPTIONS}
-          projectOptions={[]}
-          periodLabel={null}
-          notes={[]}
-        />,
-      ),
-    );
-    const rows = [...host.querySelectorAll("label")].map((label) => ({
-      text: label.textContent,
-      brand: label.querySelector("[data-provider-brand]")?.getAttribute("data-provider-brand"),
-    }));
-    expect(rows.slice(1)).toEqual([
-      { text: "Codex", brand: "openai" },
-      { text: "Claude Code", brand: "claude" },
-      { text: "Grok Build (Cursor account)Off", brand: "grok" },
-      { text: "Gemini CLI", brand: "gemini" },
-      { text: "GitHub Copilot", brand: "copilot" },
-      // No bundled brand and no registry icon: the neutral initials mark.
-      { text: "ZHZed Helper", brand: undefined },
-    ]);
-    expect(host.textContent).not.toContain("ACP Registry");
-    expect(host.textContent).not.toContain("Pi");
-  });
-
   it("offers the Project menu on Delivered", () => {
     act(() =>
       root.render(

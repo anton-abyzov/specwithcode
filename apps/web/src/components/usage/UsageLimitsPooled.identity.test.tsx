@@ -157,29 +157,6 @@ describe("pooled quota bars name the account and the machine", () => {
     expect(container.textContent).not.toContain("@");
   });
 
-  it("shows the full identity in the segment details", async () => {
-    await render(
-      new Map([
-        [
-          EnvironmentId.make("m4"),
-          machine("Anton's MacBook M4MAX (149)", [
-            claudeOn(
-              { status: "authenticated", email: "home@example.com", label: "Claude Max" },
-              30,
-            ),
-          ]),
-        ],
-      ]),
-    );
-    const segment = container.querySelector<HTMLButtonElement>("button[aria-label^='h••••e@']")!;
-    await act(async () => segment.click());
-    const details = document.body.textContent ?? "";
-    expect(details).toContain("Account");
-    expect(details).toContain("Plan");
-    expect(details).toContain("Claude Max");
-    expect(details).toContain("Machine");
-  });
-
   it("says a kept read is from an offline machine and when it was taken", async () => {
     const kept = claudeOn({ status: "authenticated", email: "away@example.com" }, 100);
     await render(

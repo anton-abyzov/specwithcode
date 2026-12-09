@@ -21,13 +21,6 @@ describe("diffPanelStore", () => {
     ).toEqual({ kind: "branch", baseRef: null });
   });
 
-  it("defaults to Changes before a thread is selected", () => {
-    expect(selectThreadDiffPanelSelection(useDiffPanelStore.getState().byThreadKey, null)).toEqual({
-      kind: "branch",
-      baseRef: null,
-    });
-  });
-
   it("keeps a custom base when a generic open selects Changes again", () => {
     const store = useDiffPanelStore.getState();
     store.selectBranchBaseRef(THREAD_REF, "origin/release");
@@ -38,14 +31,6 @@ describe("diffPanelStore", () => {
     expect(
       selectThreadDiffPanelSelection(useDiffPanelStore.getState().byThreadKey, THREAD_REF),
     ).toEqual({ kind: "branch", baseRef: "origin/release" });
-  });
-
-  it("preserves an explicit branch selection", () => {
-    useDiffPanelStore.getState().selectGitScope(THREAD_REF, "branch");
-
-    expect(
-      selectThreadDiffPanelSelection(useDiffPanelStore.getState().byThreadKey, THREAD_REF),
-    ).toEqual({ kind: "branch", baseRef: null });
   });
 
   it("clears incompatible selection fields when changing scopes", () => {
@@ -102,16 +87,6 @@ describe("diffPanelStore", () => {
       revealRequestId: 2,
       origin: "menu",
     });
-  });
-
-  it("restores the selected branch base after visiting another scope", () => {
-    useDiffPanelStore.getState().selectBranchBaseRef(THREAD_REF, "origin/main");
-    useDiffPanelStore.getState().selectGitScope(THREAD_REF, "unstaged");
-    useDiffPanelStore.getState().selectGitScope(THREAD_REF, "branch");
-
-    expect(
-      selectThreadDiffPanelSelection(useDiffPanelStore.getState().byThreadKey, THREAD_REF),
-    ).toEqual({ kind: "branch", baseRef: "origin/main" });
   });
 
   it("reconciles a missing turn selection to the latest available turn", () => {

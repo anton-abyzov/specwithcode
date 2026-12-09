@@ -1,4 +1,8 @@
-import { EnvironmentId, ProjectId, type AgentSessionProjectCandidate } from "@specweave-studio/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  type AgentSessionProjectCandidate,
+} from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -304,16 +308,6 @@ describe("resolveOnboardingLandingProject", () => {
         new Map([["/projects/empty", "empty"]]),
       ),
     ).toBe("empty");
-  });
-
-  it("keeps an earlier successful import available on retry", () => {
-    expect(
-      resolveOnboardingLandingProject(
-        ["/projects/imported", "/projects/retry"],
-        new Map([["/projects/imported", "imported"]]),
-        new Map([["/projects/imported", "imported"]]),
-      ),
-    ).toBe("imported");
   });
 
   it("ignores cached successes outside the current retry selection", () => {

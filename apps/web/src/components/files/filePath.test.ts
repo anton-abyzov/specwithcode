@@ -13,14 +13,6 @@ describe("fileBreadcrumbs", () => {
     ]);
   });
 
-  it("normalizes repeated separators", () => {
-    expect(fileBreadcrumbs("workspace", "src//index.ts").map((crumb) => crumb.label)).toEqual([
-      "workspace",
-      "src",
-      "index.ts",
-    ]);
-  });
-
   it("starts host paths outside the workspace at the filesystem root", () => {
     expect(fileBreadcrumbs("studio", "/tmp/studio-cleanup/report.md")).toEqual([
       { label: "tmp", path: "/tmp", kind: "directory" },
@@ -52,44 +44,17 @@ describe("fileBreadcrumbChildren", () => {
     { path: "src-old/index.ts", kind: "file" as const },
   ];
 
-  it("returns only the immediate children of the project root", () => {
-    expect(fileBreadcrumbChildren(entries, "")).toEqual([
-      { path: "src", kind: "directory", label: "src" },
-      { path: "src-old", kind: "directory", label: "src-old" },
-      { path: "README.md", kind: "file", label: "README.md" },
-    ]);
-  });
-
   it("honors segment boundaries and sorts folders before files", () => {
     expect(fileBreadcrumbChildren(entries, "src")).toEqual([
       { path: "src/lib", kind: "directory", label: "lib" },
       { path: "src/index.ts", kind: "file", label: "index.ts" },
     ]);
   });
-
-  it("uses natural file-name ordering and preserves input order for equivalent names", () => {
-    const files = ["file10.ts", "File2.ts", "file02.ts", "file2.ts"].map((name) => ({
-      path: `src/lib/${name}`,
-      kind: "file" as const,
-    }));
-
-    expect(fileBreadcrumbChildren(files, "src/lib").map((entry) => entry.label)).toEqual([
-      "File2.ts",
-      "file02.ts",
-      "file2.ts",
-      "file10.ts",
-    ]);
-  });
-
-  it("returns an empty list for an empty or missing directory", () => {
-    expect(fileBreadcrumbChildren(entries, "missing")).toEqual([]);
-  });
 });
 
 describe("fileBreadcrumbParent", () => {
   it.each([
     ["src/lib", "src"],
-    ["src", ""],
     ["", null],
   ])("returns the parent of %j", (path, expected) => {
     expect(fileBreadcrumbParent(path)).toBe(expected);

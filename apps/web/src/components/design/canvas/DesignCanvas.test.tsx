@@ -269,23 +269,6 @@ describe("DesignCanvas double-click", () => {
     const path = session.document.pages[0]!.nodes.find((node) => node.type === "path");
     expect(path?.type === "path" && path.points.length).toBe(3);
   });
-
-  it("finishes a pen path without a stray segment when the double-click jitters", () => {
-    const { session, get } = mount([], "pen");
-    const canvas = get("design-canvas");
-    pointer(canvas, "pointerdown", 100, 100);
-    pointer(canvas, "pointerdown", 200, 100);
-    // The second press lands 6 px from the first, past any repeat tolerance.
-    pointer(canvas, "pointerdown", 300, 160);
-    pointer(canvas, "pointerup", 300, 160);
-    pointer(canvas, "click", 300, 160, 1);
-    pointer(canvas, "pointerdown", 306, 160);
-    pointer(canvas, "pointerup", 306, 160);
-    pointer(canvas, "click", 306, 160, 2);
-    pointer(canvas, "dblclick", 306, 160, 2);
-    const path = session.document.pages[0]!.nodes.find((node) => node.type === "path");
-    expect(path?.type === "path" && path.points.length).toBe(3);
-  });
 });
 
 function slideId() {

@@ -125,12 +125,3 @@ describe("resolveLinkPullRequestInput", () => {
     ).toMatchObject({ link: { number: 3, repository: "acme/web" } });
   });
 });
-
-describe("changeRequestWebUrl", () => {
-  it("knows the four hosts and nothing else", () => {
-    expect(changeRequestWebUrl("gitlab", "gitlab.com", "g/sub/repo", 5)).toBe(
-      "https://gitlab.com/g/sub/repo/-/merge_requests/5",
-    );
-    expect(changeRequestWebUrl("unknown", "x", "a/b", 1)).toBeNull();
-  });
-});

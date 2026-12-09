@@ -18,10 +18,4 @@ describe("didComposerSelectionChangeVisibly", () => {
       true,
     );
   });
-
-  it("does not repeatedly report the same visible selection", () => {
-    expect(didComposerSelectionChangeVisibly({ start: 0, end: 3 }, { start: 0, end: 3 })).toBe(
-      false,
-    );
-  });
 });

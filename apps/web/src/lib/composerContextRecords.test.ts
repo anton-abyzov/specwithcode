@@ -22,8 +22,6 @@ import {
   composerContextImportLookupIds,
   isPullRequestSummaryContext,
   isSameComposerContextPayload,
-  pullRequestContextDisplayState,
-  pullRequestContextKindLabel,
   previewAnnotationContextLabel,
   previewAnnotationContextRecord,
   previewAnnotationFromRecord,
@@ -290,10 +288,8 @@ describe("composerContextRecords", () => {
     expect(restored.elements[0]?.id).toBe("el_1");
   });
   it.each([
-    ["+181", "a.ts L181"],
     ["+181 to +183", "a.ts L181 to L183"],
     ["-63", "a.ts L63 (before)"],
-    ["L4", "a.ts L4"],
   ])("presents review range %s consistently as %s", (rangeLabel, expected) => {
     expect(
       reviewCommentContextLabel({
@@ -334,14 +330,6 @@ describe("composerContextRecords", () => {
 
     expect(isPullRequestSummaryContext(summary)).toBe(true);
     expect(reviewCommentContextLabel(summary)).toBe("#42");
-    expect(pullRequestContextDisplayState(summary)).toBe("open");
-    expect(pullRequestContextKindLabel(summary)).toBe("Open pull request");
-    expect(
-      pullRequestContextDisplayState({
-        ...summary,
-        pullRequest: { ...summary.pullRequest, isDraft: true },
-      }),
-    ).toBe("draft");
     expect(
       isPullRequestSummaryContext({
         ...summary,

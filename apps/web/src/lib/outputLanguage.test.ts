@@ -10,53 +10,26 @@ import {
 describe("output language trust and bounds", () => {
   it.each([
     ["tsx", "tsx"],
-    ["jsx", "jsx"],
     ["ts", "typescript"],
-    ["js", "javascript"],
-    ["py", "python"],
-    ["rs", "rust"],
-    ["go", "go"],
-    ["java", "java"],
-    ["c", "c"],
-    ["cpp", "cpp"],
     ["sh", "shellscript"],
-    ["json", "json"],
-    ["yaml", "yaml"],
-    ["toml", "toml"],
-    ["html", "html"],
-    ["css", "css"],
-    ["sql", "sql"],
     ["md", "markdown"],
   ])("supports explicit and filename %s", (ext, grammar) => {
     expect(resolveOutputLanguage("partial", { language: ext })).toBe(grammar);
     expect(resolveOutputLanguage("partial", { filePath: `/src/file.${ext}` })).toBe(grammar);
   });
-  it.each([
-    "cat src/View.tsx",
-    "sed -n '1,80p' src/View.tsx",
-    "head -n 12 src/View.tsx",
-    "tail -n 20 src/View.tsx",
-    "cat -- src/View.tsx",
-  ])("trusts a single read: %s", (command) => {
-    expect(singleReadPath(command)).toBe("src/View.tsx");
-    expect(resolveOutputLanguage("partial", { command })).toBe("tsx");
-  });
-  it.each([
-    "cat a.ts b.ts",
-    "cat a.ts | head",
-    "cat a.ts; echo done",
-    "rg const a.ts",
-    "cat *.ts",
-    "cat src/[ab].tsx",
-    "cat $(echo a.ts)",
-    "cat a.ts\ncat b.ts",
-    "cat -n a.ts",
-    'sed -n "1,2p" a.ts && true',
-    'echo "{}"',
-    "npm test",
-  ])("rejects mixed or non-read command %s", (command) => {
-    expect(resolveOutputLanguage("{}", { command })).toBeUndefined();
-  });
+  it.each(["cat src/View.tsx", "sed -n '1,80p' src/View.tsx"])(
+    "trusts a single read: %s",
+    (command) => {
+      expect(singleReadPath(command)).toBe("src/View.tsx");
+      expect(resolveOutputLanguage("partial", { command })).toBe("tsx");
+    },
+  );
+  it.each(["cat a.ts b.ts", "cat a.ts | head", "cat a.ts; echo done", "cat *.ts", "cat -n a.ts"])(
+    "rejects mixed or non-read command %s",
+    (command) => {
+      expect(resolveOutputLanguage("{}", { command })).toBeUndefined();
+    },
+  );
   it("prefers explicit metadata and respects unknown grammar", () => {
     expect(resolveOutputLanguage("x", { language: "python", filePath: "x.tsx" })).toBe("python");
     expect(

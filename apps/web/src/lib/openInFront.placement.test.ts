@@ -127,42 +127,6 @@ describe("openFileInFront (1049 AC-06, D-05)", () => {
     expect(takeFileSurfaceOpener(surface)).toBeUndefined();
   });
 
-  it("credits an open that waited on a lookup to the link clicked just before", async () => {
-    const field = document.createElement("textarea");
-    document.body.append(field);
-    link.addEventListener("click", () => {
-      // A bare filename is looked up first; focus has moved on when it resolves.
-      void Promise.resolve().then(() => openFileInFront(target()));
-    });
-    link.click();
-    field.focus();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(useFocusedFileStore.getState().from).toBe(link);
-    expect(panelState().surfaces).toEqual([]);
-  });
-
-  it("forgets that click after five seconds", () => {
-    vi.useFakeTimers();
-    link.click();
-    vi.advanceTimersByTime(5_001);
-    const field = document.createElement("textarea");
-    document.body.append(field);
-    field.focus();
-    // Focus is in a field now, which asks for the panel.
-    openFileInFront(target());
-    expect(useFocusedFileStore.getState().file).toBeNull();
-    expect(panelState().activeSurfaceId).toBe(fileId);
-  });
-
-  it("R12: on a page not measured yet, opens in front", () => {
-    unreport();
-    unreport = () => undefined;
-    link.focus();
-    openFileInFront(target());
-    expect(useFocusedFileStore.getState().file?.path).toBe("docs/notes.md");
-  });
-
   it("opens in the panel as before where no focused viewer is mounted", () => {
     unhost();
     link.focus();

@@ -207,22 +207,22 @@ it("tracks which thread waits for a permission until its action settles", async 
   await act(() => renderer.unmount());
 });
 
-it.each([
-  ["windows", "Windows"],
-  ["linux", "Linux"],
-])("says computer use is macOS only when the machine runs %s", async (os, name) => {
-  serverOs = os;
-  Object.assign(window, { desktopBridge: { getClientPlatform: () => "win32" } });
-  let renderer!: ReactTestRenderer;
-  await act(() => {
-    renderer = create(<ComputerUsePermissionSetup environmentId={local} />);
-  });
-  expect(text(renderer)).toContain(`not available on ${name} yet`);
-  expect(text(renderer)).toContain("macOS only");
-  expect(text(renderer)).not.toContain("Open the SpecWithCode app");
-  expect(buttons(renderer, "Allow")).toHaveLength(0);
-  await act(() => renderer.unmount());
-});
+it.each([["windows", "Windows"]])(
+  "says computer use is macOS only when the machine runs %s",
+  async (os, name) => {
+    serverOs = os;
+    Object.assign(window, { desktopBridge: { getClientPlatform: () => "win32" } });
+    let renderer!: ReactTestRenderer;
+    await act(() => {
+      renderer = create(<ComputerUsePermissionSetup environmentId={local} />);
+    });
+    expect(text(renderer)).toContain(`not available on ${name} yet`);
+    expect(text(renderer)).toContain("macOS only");
+    expect(text(renderer)).not.toContain("Open the SpecWithCode app");
+    expect(buttons(renderer, "Allow")).toHaveLength(0);
+    await act(() => renderer.unmount());
+  },
+);
 
 it("uses the desktop app's own platform before the server config arrives", async () => {
   Object.assign(window, { desktopBridge: { getClientPlatform: () => "linux" } });

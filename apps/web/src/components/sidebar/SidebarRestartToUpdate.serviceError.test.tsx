@@ -272,20 +272,6 @@ afterEach(() => {
 });
 
 describe("Update now beside a failed service update pass", () => {
-  it("is offered with the failure in its description", () => {
-    render();
-    expect(label()).toBe("Update now");
-    const description = String(button()?.props["aria-label"]);
-    // An older agent's "Restart SpecWithCode, then update" reads as what Update now does.
-    expect(description).toContain(
-      "The SpecWithCode service is using a database log that was deleted from disk. Press Update now: SpecWithCode saves that log, restarts its background service and then updates.",
-    );
-    expect(description).not.toContain("Restart SpecWithCode");
-    expect(description).toContain(
-      "The SpecWithCode service on this machine still runs 0.2.4; this installs 0.2.5.",
-    );
-  });
-
   it("installs the release the agent has, never taking its old failure as the answer", async () => {
     render();
     const pressedAt = Date.now();

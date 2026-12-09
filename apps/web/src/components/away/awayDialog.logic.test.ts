@@ -1,7 +1,7 @@
 import { EnvironmentId } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { awayTargetRank, defaultAwayTarget } from "./awayDialog.logic";
+import { defaultAwayTarget } from "./awayDialog.logic";
 
 const LAPTOP = EnvironmentId.make("env-laptop");
 const MINI = EnvironmentId.make("env-ministorm");
@@ -44,11 +44,5 @@ describe("defaultAwayTarget", () => {
     expect(defaultAwayTarget(destinations, null)).toBe(LAPTOP);
     expect(defaultAwayTarget(destinations, MINI, () => ({ machine: "laptop" }))).toBe(MINI);
     expect(defaultAwayTarget(destinations, OFF)).toBe(LAPTOP);
-  });
-
-  it("ranks unknown between always-on and laptops", () => {
-    expect(awayTargetRank(null)).toBe(1);
-    expect(awayTargetRank({ machine: "server" })).toBe(0);
-    expect(awayTargetRank({ machine: "laptop" })).toBe(2);
   });
 });

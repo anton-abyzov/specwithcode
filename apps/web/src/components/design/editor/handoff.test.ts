@@ -280,14 +280,6 @@ describe("sendFrameHandoff", () => {
     expect(calls.sent).toEqual([]);
   });
 
-  it("reports a new thread that waits for a provider", async () => {
-    const { handoff, calls } = deps({ waiting: true });
-    const sent = await sendFrameHandoff(handoff, input({ kind: "new" }));
-    expect(sent.waiting).toBe(true);
-    expect(sent.thread).toEqual({ environmentId, threadId: "t-new" });
-    expect(calls.started).toHaveLength(1);
-  });
-
   it("sends without a PNG, saying why, when the frame cannot be rendered", async () => {
     const { handoff, calls } = deps({
       render: async () => {

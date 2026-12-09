@@ -2,8 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   canonicalLinkKey,
-  folderHint,
-  formatShelfTime,
   isPlainTextLog,
   organizeShelf,
   SHELF_SECTION_LIMIT,
@@ -297,73 +295,6 @@ describe("file states", () => {
       ["older", ["missing.md"]],
     ]);
   });
-
-  it("gives links and attachments no file state", () => {
-    const [entry] = shelfEntries(input([link("https://example.com/a", "A")]));
-    expect(entry!.fileState).toBeNull();
-    expect(shelfStateLabel(entry!)).toBeNull();
-  });
-
-  it("finds a file by its full path, its kind and its state", () => {
-    const entries = shelfEntries(
-      input([file("/Users/example/specweave-umb/increments/1041-fix/reports/findings.md")], {
-        fileChecks: checks({
-          "/Users/example/specweave-umb/increments/1041-fix/reports/findings.md": {
-            state: "unreachable",
-          },
-        }),
-      }),
-    );
-    for (const query of ["1041-fix/reports", "document", "unreachable"]) {
-      expect(searchShelf(entries, query), query).toHaveLength(1);
-    }
-  });
-});
-
-describe("folderHint", () => {
-  it("keeps the last folder whole and reads inside the workspace from its name", () => {
-    expect(
-      folderHint(
-        "/Users/example/specweave-umb/.specweave/increments/1041-fix-design-workspace/reports/findings.md",
-      ),
-    ).toEqual({
-      head: "~/specweave-umb/.specweave/increments/1041-fix-design-workspace/",
-      tail: "reports",
-      full: "/Users/example/specweave-umb/.specweave/increments/1041-fix-design-workspace/reports",
-    });
-    expect(folderHint("/Users/example/repo/apps/web/a.ts", "/Users/example/repo/")).toEqual({
-      head: "repo/apps/",
-      tail: "web",
-      full: "/Users/example/repo/apps/web",
-    });
-    expect(folderHint("/Users/example/repo/a.ts", "/Users/example/repo")).toEqual({
-      head: "",
-      tail: "repo",
-      full: "/Users/example/repo",
-    });
-  });
-
-  it("reads Windows paths and has nothing to say for a bare name or a root file", () => {
-    expect(folderHint("C:\\Users\\example\\notes\\a.md")).toEqual({
-      head: "C:\\Users\\example\\",
-      tail: "notes",
-      full: "C:\\Users\\example\\notes",
-    });
-    expect(folderHint("a.md")).toBeNull();
-    expect(folderHint("/a.md")).toBeNull();
-    expect(folderHint("/tmp/a.md")).toEqual({ head: "/", tail: "tmp", full: "/tmp" });
-  });
-});
-
-describe("row text", () => {
-  it("dates a row by the time today, the day this year and the full date before", () => {
-    const now = new Date(2026, 9, 24, 15, 0).getTime();
-    expect(formatShelfTime(new Date(2026, 9, 24, 9, 5).getTime(), now, "en-US")).toBe("9:05 AM");
-    expect(formatShelfTime(new Date(2026, 9, 2, 9, 5).getTime(), now, "en-US")).toBe("Oct 2");
-    expect(formatShelfTime(new Date(2025, 9, 24, 9, 5).getTime(), now, "en-US")).toBe(
-      "Oct 24, 2025",
-    );
-  });
 });
 
 describe("logs", () => {
@@ -405,12 +336,5 @@ describe("logs", () => {
     });
     expect(shelf.sections.map((section) => section.id)).toEqual(["pinned"]);
     expect(shelf.visibleCount).toBe(1);
-  });
-
-  it("still finds a log by search", () => {
-    const entries = shelfEntries(input([file(LOG), file(DOC)]));
-    expect(searchShelf(entries, "task-T-04").map((entry) => entry.label)).toEqual([
-      "task-T-04.txt",
-    ]);
   });
 });

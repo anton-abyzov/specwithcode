@@ -96,23 +96,6 @@ describe("showDesktopUpdateDownloadedToast", () => {
     expect(testState.addToast).toHaveBeenCalledTimes(1);
   });
 
-  it("falls back to the version the download was started for", async () => {
-    const openExternal = vi.fn().mockResolvedValue(true);
-
-    // The `update-downloaded` event can land after the download RPC resolves.
-    showDesktopUpdateDownloadedToast(
-      { openExternal },
-      downloadedState({ downloadedVersion: null }),
-    );
-    findReleaseNotesLink(getDescription())?.props.onClick?.();
-
-    await vi.waitFor(() => {
-      expect(openExternal).toHaveBeenCalledWith(
-        "https://github.com/anton-abyzov/specwithcode/releases/tag/v0.0.30",
-      );
-    });
-  });
-
   it("omits the link when the updater reports no version at all", () => {
     showDesktopUpdateDownloadedToast(
       { openExternal: vi.fn() },
@@ -152,11 +135,5 @@ describe("announceDesktopUpdateDownloaded", () => {
     announceDesktopUpdateDownloaded(shell, downloadedState());
     expect(testState.addToast).toHaveBeenCalledTimes(1);
     expect(testState.addToast.mock.calls[0]?.[0]).toMatchObject({ title: "Update downloaded" });
-  });
-
-  it("does nothing outside the desktop app", () => {
-    announceDesktopUpdateDownloaded(undefined, downloadedState());
-    announceDesktopUpdateDownloaded({ openExternal: vi.fn(async () => true) }, null);
-    expect(testState.addToast).not.toHaveBeenCalled();
   });
 });

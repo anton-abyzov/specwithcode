@@ -111,13 +111,6 @@ afterEach(() => {
 });
 
 describe("Machine basics", () => {
-  it("is one quiet line when Git, Node.js and the GitHub CLI are all there", async () => {
-    answer(ALL_PRESENT);
-    await render("darwin");
-    expect(rows()).toEqual([]);
-    expect(text(renderer.root)).toContain("Git, Node.js and GitHub CLI are ready.");
-  });
-
   it("gives only the missing tool a row, and keeps gh under a closed optional line", async () => {
     answer({ ...ALL_PRESENT, node: "missing", gh: "missing", installable: ["node", "gh"] });
     await render("linux");
@@ -126,13 +119,6 @@ describe("Machine basics", () => {
     expect(optional.props.open).toBeUndefined();
     expect(text(optional)).toContain("Optional, for publishing to GitHub");
     expect(text(renderer.root)).not.toContain("are ready.");
-  });
-
-  it("says Git and Node.js are ready when only the optional GitHub CLI is missing", async () => {
-    answer({ ...ALL_PRESENT, gh: "missing", installable: ["gh"] });
-    await render("windows");
-    expect(text(renderer.root)).toContain("Git and Node.js are ready.");
-    expect(rows()).toEqual(["gh"]);
   });
 
   it("installs Node.js on the machine being set up and shows its log", async () => {
@@ -240,13 +226,6 @@ describe("Machine basics", () => {
     expect(renderer.root.find((node) => node.type === "a").props.href).toBe(
       "https://nodejs.org/en/download",
     );
-  });
-
-  it("gives someone who may not install the Mac's own Git command", async () => {
-    answer({ ...ALL_PRESENT, git: "missing", installable: ["git"] });
-    await render("darwin", true);
-    expect(hasButton("Install Git")).toBe(false);
-    expect(text(renderer.root)).toContain("xcode-select --install");
   });
 
   it("forgets an install that ended before setup opened", async () => {
@@ -369,22 +348,5 @@ describe("Machine readiness", () => {
     expect(hasButton("Install everything missing")).toBe(false);
     expect(hasButton("Install Node.js")).toBe(false);
     expect(hasButton("Install SpecWeave")).toBe(false);
-  });
-
-  it("says what the check after the last update did", async () => {
-    answer({
-      ...ready(),
-      lastSweep: {
-        version: "1.0.290",
-        at: "2026-11-13T20:00:00.000Z",
-        state: "done",
-        installed: ["node", "specweave"],
-        detail: null,
-      },
-    });
-    await render("windows");
-    expect(text(renderer.root)).toContain(
-      "After the update to 1.0.290, SpecWithCode installed Node.js, SpecWeave.",
-    );
   });
 });

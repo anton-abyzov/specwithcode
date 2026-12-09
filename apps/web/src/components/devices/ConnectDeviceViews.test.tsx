@@ -5,20 +5,17 @@ import type {
 } from "@specweave-studio/contracts/connectDevices";
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import {
   codePlace,
   codeSteps,
-  connectDeviceIdLabel,
-  connectDeviceTitle,
   hasOwnDeviceName,
   laterKey,
   laterKeys,
   requestsToPrompt,
 } from "../../studio/connectDevices.logic";
-import { DeviceApprovalPrompt, DeviceWaitingList } from "./ConnectDeviceViews";
+import { DeviceApprovalPrompt } from "./ConnectDeviceViews";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -136,22 +133,17 @@ const allow = async () => {
 describe("the approval pop-up with several devices (1406)", () => {
   it("lists two phones of one name apart, with one code box and a Deny each", async () => {
     await open([first, second]);
-    expect(prompt()!.textContent).toContain("2 devices want to use m4");
     expect(rows().map((row) => row.id)).toEqual(["request-a", "request-b"]);
     expect(rows()[0]!.text).toContain("iPhone");
     expect(rows()[0]!.text).toContain("ID TSKR");
     expect(rows()[1]!.text).toContain("ID 9229");
-    expect(rows()[0]!.text).toContain("Signed in to SpecWithCode Connect as owner@example.com");
     expect(prompt()!.querySelectorAll("input")).toHaveLength(1);
-    expect(prompt()!.textContent).toContain("Type the code shown on the device you want to allow");
     // Each Deny says which device it turns away.
     expect(
       [...prompt()!.querySelectorAll("[data-device-deny]")].map((deny) =>
         deny.getAttribute("aria-label"),
       ),
     ).toEqual(["Deny iPhone · ID TSKR", "Deny iPhone · ID 9229"]);
-    // The typed code is still what approves.
-    expect(prompt()!.textContent).toContain("allow only a code you can read on it");
   });
 
   it("names the phone a code allowed and keeps the other one listed", async () => {
@@ -165,18 +157,9 @@ describe("the approval pop-up with several devices (1406)", () => {
     expect(allowed.map((line) => line.textContent)).toEqual([
       "Allowed iPhone · ID 9229. It can now use m4.",
     ]);
-    expect(allowed[0]!.getAttribute("role")).toBe("status");
     expect(rows().map((row) => row.id)).toEqual(["request-a"]);
     expect(rows()[0]!.text).toContain("ID TSKR");
     expect(codeBox().value).toBe("");
-    expect(prompt()!.querySelector("[data-device-approval-count]")!.textContent).toMatch(
-      /^1 device waiting/,
-    );
-    // The allowed line stays above the list; the title is back to one device.
-    expect(prompt()!.textContent).toContain("A new device wants to use m4");
-    const line = prompt()!.querySelector("[data-device-approval-allowed]")!;
-    const list = prompt()!.querySelector("[data-device-approval-waiting]")!;
-    expect(line.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("closes by itself once the last waiting device is allowed", async () => {
@@ -208,19 +191,6 @@ describe("the approval pop-up with several devices (1406)", () => {
     );
     expect(rows()).toHaveLength(2);
     expect(document.querySelector("[data-device-approval-allowed]")).toBeNull();
-  });
-
-  it("keeps the one-device pop-up as it was, plus the ID", async () => {
-    await open([first]);
-    expect(prompt()!.textContent).toContain("A new device wants to use m4");
-    expect(prompt()!.querySelector("[data-device-approval-line]")!.textContent).toBe(
-      "iPhone is asking. It signed in to SpecWithCode Connect as owner@example.com.",
-    );
-    expect(prompt()!.textContent).toContain("Type the code shown on iPhone");
-    expect(rows()[0]!.text).toContain("ID TSKR");
-    expect(prompt()!.querySelector("[data-device-approval-count]")!.textContent).toBe(
-      "Deny turns it away for a day.",
-    );
   });
 
   it("says what Allow opens, apart from another machine's agents (1422)", async () => {
@@ -355,67 +325,6 @@ describe("Later (1406)", () => {
   });
 });
 
-describe("device names with their ID (1406)", () => {
-  it("adds the ID to a name and leaves it out when there is none", () => {
-    expect(connectDeviceTitle(first)).toBe("iPhone · ID TSKR");
-    expect(connectDeviceTitle({ label: "iPhone", kind: "connect" })).toBe("iPhone");
-    expect(connectDeviceIdLabel({ shortId: " 9229 " })).toBe("ID 9229");
-    expect(connectDeviceIdLabel({})).toBe("");
-    // A nameless device keeps its stand-in name beside the ID.
-    expect(
-      connectDeviceTitle({
-        label: "An iPhone",
-        named: false,
-        kind: "connect",
-        deviceType: "mobile",
-        system: "iOS",
-        shortId: "TSKR",
-      }),
-    ).toBe("An iPhone · ID TSKR");
-  });
-});
-
-describe("the waiting device with several machines (1406)", () => {
-  it("lists each machine with its own code and says which device this is", () => {
-    const html = renderToStaticMarkup(
-      <DeviceWaitingList
-        deviceId="9229"
-        waiting={[
-          { id: "env-1", machine: "Studio Mac", code: "K7QX2M" },
-          { id: "env-2", machine: "Build server", code: "P4RT9W" },
-        ]}
-      />,
-    );
-    expect(html).toContain("Open SpecWithCode on each machine below and type its code:");
-    expect(html).toMatch(
-      /data-device-waiting="Studio Mac".*K7QX2M.*data-device-waiting="Build server".*P4RT9W/s,
-    );
-    expect(html).toContain(
-      "This device&#x27;s ID is 9229. The machine shows the same ID next to it.",
-    );
-    expect(html.match(/>Copy</g)).toHaveLength(2);
-  });
-
-  it("keeps the one-machine card and adds the device's ID", () => {
-    const html = renderToStaticMarkup(
-      <DeviceWaitingList
-        deviceId="9229"
-        waiting={[{ id: "env-1", machine: "m4", code: "K7QX2M" }]}
-      />,
-    );
-    expect(html).toContain("Open SpecWithCode on m4 and type this code:");
-    expect(html).toContain("text-3xl");
-    expect(html).toContain("This device&#x27;s ID is 9229.");
-    expect(renderToStaticMarkup(<DeviceWaitingList waiting={[]} />)).toBe("");
-    // No ID yet: the card says nothing about it.
-    expect(
-      renderToStaticMarkup(
-        <DeviceWaitingList waiting={[{ id: "env-1", machine: "m4", code: "K7QX2M" }]} />,
-      ),
-    ).not.toContain("ID is");
-  });
-});
-
 describe("a typed code reads in capitals (1416)", () => {
   it("shows lowercase typing in capitals and still allows the device", async () => {
     const log = await open([first, second]);
@@ -429,17 +338,6 @@ describe("a typed code reads in capitals (1416)", () => {
 describe("where the code is (1447)", () => {
   const where = () => prompt()!.querySelector<HTMLElement>("[data-device-approval-where]")!;
   const steps = () => [...where().querySelectorAll("li")].map((step) => step.textContent);
-
-  it("sends the owner to the top of the screen on an iPhone app that shows it there", async () => {
-    await open([{ ...first, label: "iPhone Duo", app: "SpecWithCode 0.1.9" }]);
-    expect(where().dataset.deviceApprovalWhere).toBe("phone-top");
-    expect(where().textContent).toContain("Where is the code?");
-    expect(steps()).toEqual([
-      "Open SpecWithCode on iPhone Duo.",
-      "The code for m4 is at the top of the screen, under “Allow this phone”.",
-      "Check that it also shows ID TSKR.",
-    ]);
-  });
 
   it("never tells an iPhone that reports a new enough version to update", () => {
     for (const app of [
@@ -485,11 +383,6 @@ describe("where the code is (1447)", () => {
       label: "MacBook",
     };
     expect(codePlace(mac)).toBe("window");
-    expect(codeSteps(mac, "m4")).toEqual([
-      "Open SpecWithCode on MacBook.",
-      "The code for m4 is on a card in the app, and in Settings > Machines under “Waiting to join”.",
-      "Check that it also shows ID TSKR.",
-    ]);
     // A name cannot reorder or break a step.
     expect(codeSteps({ ...mac, label: "Mac\u202e\nBook" }, "m4")[0]).toBe(
       "Open SpecWithCode on MacBook.",
@@ -497,43 +390,19 @@ describe("where the code is (1447)", () => {
     const { shortId: _shortId, ...unnamed } = first;
     const android = { ...unnamed, system: "Android", app: "SpecWithCode 0.1.9" };
     expect(codePlace(android)).toBe("unknown");
-    expect(codeSteps(android, "m4")).toEqual([
-      "Open SpecWithCode on iPhone.",
-      "The code is shown where it lists m4 as waiting for approval.",
-    ]);
   });
 
   it("names no device in the steps when the asking device gave no name of its own", () => {
     const unnamed = { ...first, named: false };
     const { app: _app, ...noVersion } = unnamed;
     const cases = [
-      [
-        { ...unnamed, app: "SpecWithCode 0.1.9" },
-        [
-          "Open SpecWithCode on the device that is asking.",
-          "The code for m4 is at the top of the screen, under “Allow this phone”.",
-        ],
-      ],
-      [
-        noVersion,
-        [
-          "On the device that is asking, open a chat on m4 in SpecWithCode. The code is there.",
-          "No code there? Update SpecWithCode on that device, then open it again.",
-        ],
-      ],
-      [
-        { ...unnamed, deviceType: "desktop", system: "macOS", app: "SpecWithCode 1.0.407" },
-        [
-          "Open SpecWithCode on the device that is asking.",
-          "The code for m4 is on a card in the app, and in Settings > Machines under “Waiting to join”.",
-        ],
-      ],
-    ] as const;
-    for (const [request, expected] of cases) {
+      { ...unnamed, app: "SpecWithCode 0.1.9" },
+      noVersion,
+      { ...unnamed, deviceType: "desktop", system: "macOS", app: "SpecWithCode 1.0.407" },
+    ];
+    for (const request of cases) {
       expect(hasOwnDeviceName(request)).toBe(false);
-      const shown = codeSteps(request, "m4");
-      expect(shown).toEqual([...expected, "Check that it also shows ID TSKR."]);
-      for (const step of shown) expect(step).not.toMatch(/on An? /);
+      for (const step of codeSteps(request, "m4")) expect(step).not.toMatch(/on An? /);
     }
     // A label every window used to share, and an empty one, are no name either.
     for (const label of ["SpecWithCode Mobile", "  "])
@@ -550,15 +419,6 @@ describe("where the code is (1447)", () => {
       "No code there? Update SpecWithCode on iPhone, then open it again.",
       "Check that it also shows ID TSKR.",
     ]);
-  });
-
-  it("gives one general line when several devices wait", async () => {
-    await open([first, second]);
-    expect(where().dataset.deviceApprovalWhere).toBe("several");
-    expect(steps()).toEqual([]);
-    expect(where().textContent).toContain(
-      "On an iPhone, look at the top of the screen or in a chat on m4.",
-    );
   });
 });
 

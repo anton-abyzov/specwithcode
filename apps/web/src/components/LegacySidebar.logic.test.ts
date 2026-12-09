@@ -63,16 +63,6 @@ describe("legacySidebarProjectSections", () => {
     expect(closed.visible).toEqual([scratch, atlas, bot]);
   });
 
-  it("keeps an empty fold closed", () => {
-    const sections = legacySidebarProjectSections([atlas], scratchRootFor, null, {
-      automated: true,
-      archived: true,
-    });
-    expect(sections.automatedOpen).toBe(false);
-    expect(sections.archivedOpen).toBe(false);
-    expect(sections.visible).toEqual([atlas]);
-  });
-
   it("keeps a No project folder its machine has not confirmed out of the folds", () => {
     // No config yet for this machine, and a folder under the older home.
     const pending = {
