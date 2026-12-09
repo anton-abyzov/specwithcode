@@ -151,6 +151,7 @@ export const OrchestratorMcpDelegation = Schema.Struct({
     Schema.isMaxLength(ORCHESTRATOR_MCP_DELEGATION_MAX_PATH),
   ),
   hops: PositiveInt.check(Schema.isLessThanOrEqualTo(ORCHESTRATOR_MCP_DELEGATION_MAX_PATH)),
+  singleHop: Schema.optionalKey(Schema.Literal(true)),
   /** The ceiling the work carries. An older machine ignores it, so the sender checks first. */
   carried: Schema.optional(TeamRulesCarried),
 }).annotate({

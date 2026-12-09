@@ -36,6 +36,7 @@ import {
 import { FileOffers, type OfferCaller } from "../../../fleet/fileTransfer/offers.ts";
 import { newReceivingKey, seal, unseal } from "../../../fleet/fileTransfer/seal.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
+import { threadIsConversation } from "../../../project/assistantNarrowMode.ts";
 import { refuseNarrowProjectFileTransfer } from "../../../project/assistantAccess.ts";
 import { mayReturnToOrigin, projectInGrant } from "../../../fleet/workGrantPolicy.ts";
 import * as ProjectActionRequests from "../../../project/ProjectActionRequests.ts";
@@ -444,9 +445,6 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
       const thread = context.caller;
       if (thread === undefined)
         return yield* invalid("Only an agent in a SpecWithCode thread can move a file this way.");
-      // A transfer reads and writes approved folders here and on another
-      // machine, both outside a narrow conversation's own folder (1687 AC-05).
-      yield* refuseNarrowProjectFileTransfer(thread.projectId);
       if (input.transferId !== undefined) {
         const running = jobs.get(input.transferId);
         if (running === undefined || running.threadId !== thread.id)
@@ -458,6 +456,10 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
       if (input.machine === undefined || input.direction === undefined || input.path === undefined)
         return yield* invalid("Pass machine, direction and path, or transferId alone.");
       const { machine: machineName, direction, path } = input;
+      yield* refuseNarrowProjectFileTransfer(
+        thread.projectId,
+        threadIsConversation(thread) && direction === "get" && input.destinationPath === undefined,
+      );
       const remote = yield* RemoteWorkers.RemoteWorkers;
       const work = yield* workGrantOf(context);
       // Work another machine started here moves files only with that machine, and only

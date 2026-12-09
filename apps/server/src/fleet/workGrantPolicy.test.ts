@@ -78,6 +78,32 @@ describe("work grant policy", () => {
     expect(delegationRefusal(refused, labels, M1)).toContain("M4MAX → M3 → M1");
   });
 
+  it("keeps a single-hop worker on its destination even with an owner grant", () => {
+    const admitted = checkIncomingDelegation({
+      ownEnvironmentId: M3,
+      coordinatorEnvironmentId: M4,
+      delegation: { path: [M4], hops: 1, singleHop: true },
+      hopLimit: 2,
+    });
+    expect(admitted.ok).toBe(true);
+    if (!admitted.ok) throw new Error("Expected a first hop");
+    expect(
+      outgoingDelegation({
+        localEnvironmentId: M3,
+        targetEnvironmentId: M1,
+        origin: admitted.origin,
+      }),
+    ).toMatchObject({ ok: false, code: "delegation_limit" });
+    expect(
+      checkIncomingDelegation({
+        ownEnvironmentId: M1,
+        coordinatorEnvironmentId: M3,
+        delegation: { path: [M4, M3], hops: 2, singleHop: true },
+        hopLimit: 2,
+      }),
+    ).toMatchObject({ ok: false, code: "delegation_limit" });
+  });
+
   it("ends the path with the machine whose grant sent it, whatever the sender claims", () => {
     const checked = checkIncomingDelegation({
       ownEnvironmentId: M1,

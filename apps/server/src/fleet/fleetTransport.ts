@@ -57,6 +57,7 @@ export interface FleetAddressBook {
 export interface FleetPeerRules {
   readonly teamRules?: TeamRulesPeerRules;
   readonly carried: boolean;
+  readonly singleHopWorkers?: boolean;
   /** It keeps a review thread's reviewer lock (`handoffReviewLock`); absent or false: never sent one. */
   readonly reviewLock?: boolean;
 }
@@ -262,6 +263,7 @@ export async function reachFleetMachine(
       machineName = descriptor.label;
       peerRules = {
         ...(descriptor.teamRules === undefined ? {} : { teamRules: descriptor.teamRules }),
+        ...(descriptor.capabilities.singleHopWorkers === true ? { singleHopWorkers: true } : {}),
         carried: descriptor.capabilities.teamRulesCarried === true,
         reviewLock: descriptor.capabilities.handoffReviewLock === true,
       };
