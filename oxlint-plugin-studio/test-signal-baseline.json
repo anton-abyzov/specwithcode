@@ -59,11 +59,6 @@
   "apps/server/src/bin.test.ts": {
     "no-test-timeout-or-retry": 2
   },
-  "apps/server/src/cli/heavyCheckLock.test.ts": {
-    "no-real-time-wait-in-tests": 1,
-    "no-wall-clock-in-tests": 1,
-    "no-polling-loop-in-tests": 1
-  },
   "apps/server/src/cli/percy.test.ts": {
     "no-test-timeout-or-retry": 5
   },
@@ -445,7 +440,6 @@
     "no-test-timeout-or-retry": 1
   },
   "apps/server/src/orchestration-v2/ProjectionStore.slowQueries.test.ts": {
-    "no-wall-clock-in-tests": 1,
     "no-test-timeout-or-retry": 1
   },
   "apps/server/src/orchestration-v2/ProviderRuntimeRecoveryPerformance.test.ts": {
@@ -962,9 +956,7 @@
     "no-real-time-wait-in-tests": 1
   },
   "scripts/release/verify-built-app.test.mjs": {
-    "no-real-time-wait-in-tests": 2,
-    "no-wall-clock-in-tests": 3,
-    "no-polling-loop-in-tests": 1
+    "no-wall-clock-in-tests": 2
   },
   "scripts/studio-projects/first-feature.test.mjs": {
     "no-test-timeout-or-retry": 1

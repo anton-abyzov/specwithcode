@@ -1,7 +1,8 @@
 import "vite-plus/test/config";
 import { defineConfig } from "vite-plus";
-import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
+
+import testSignalBaseline from "./oxlint-plugin-studio/test-signal-baseline.json" with { type: "json" };
 
 // Exclude private state inside this checkout, not a managed worktree's parent home.
 const WORKSPACE_GLOB_ROOT = NodeURL.fileURLToPath(new URL("./", import.meta.url))
@@ -64,19 +65,15 @@ const RESTRICTED_PULL_REQUEST_GLYPH_IMPORTS = {
  * (`docs/internals/testing.md`). Each becomes that file's `maxOccurrences`, so new hits fail.
  * Lower it with `node oxlint-plugin-studio/test-signal-baseline.mjs`; it never grows.
  */
-const TEST_SIGNAL_BASELINE: Record<string, Record<string, number>> = JSON.parse(
-  NodeFS.readFileSync(
-    new URL("./oxlint-plugin-studio/test-signal-baseline.json", import.meta.url),
-    "utf8",
-  ),
-);
+const TEST_SIGNAL_BASELINE: Readonly<Record<string, Readonly<Record<string, number>>>> =
+  testSignalBaseline;
 const TEST_SIGNAL_BASELINE_OVERRIDES = Object.entries(TEST_SIGNAL_BASELINE).map(
   ([file, rules]) => ({
     files: [file.replace(/([*?[\]{}()!+@])/g, "\\$1")],
     rules: Object.fromEntries(
       Object.entries(rules).map(([rule, maxOccurrences]) => [
         `studio/${rule}`,
-        ["error", { maxOccurrences }],
+        ["error", { maxOccurrences }] as ["error", { maxOccurrences: number }],
       ]),
     ),
   }),
