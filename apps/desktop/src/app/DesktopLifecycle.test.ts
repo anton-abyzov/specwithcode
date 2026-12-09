@@ -37,7 +37,7 @@ function layerElectronApp(
 
   return Layer.succeed(ElectronApp.ElectronApp, {
     metadata: Effect.die("unexpected metadata read"),
-    name: Effect.succeed("SpecWithCode"),
+    name: Effect.succeed("Persi"),
     systemLocale: Effect.succeed("en-US"),
     whenReady: Effect.void,
     quit,
@@ -508,7 +508,7 @@ describe("DesktopLifecycle", () => {
             appListeners.get("window-all-closed")?.();
             const tray = yield* Effect.promise(() => trayCreated.promise);
             assert.equal(tray.iconPath, platform === "win32" ? "C:/app/icon.ico" : "/app/icon.png");
-            assert.equal(tray.quitLabel, "Quit SpecWithCode");
+            assert.equal(tray.quitLabel, "Quit Persi");
             assert.deepEqual(
               tray.items?.map((item) => item.label),
               ["Quick Ask", "Leave This Machine...", "Bring Work Back"],

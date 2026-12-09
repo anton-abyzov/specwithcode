@@ -261,7 +261,7 @@ describe("desktop update UI helpers", () => {
         availableVersion: "1.1.0",
         downloadedVersion: "1.1.1",
       }),
-    ).toContain("Install update 1.1.1 and restart SpecWithCode?");
+    ).toContain("Install update 1.1.1 and restart Persi?");
   });
 
   it("falls back to generic install confirmation copy when no version is available", () => {
@@ -270,7 +270,7 @@ describe("desktop update UI helpers", () => {
         availableVersion: null,
         downloadedVersion: null,
       }),
-    ).toContain("Install update and restart SpecWithCode?");
+    ).toContain("Install update and restart Persi?");
   });
 
   it("keeps the same install confirmation copy across desktop platforms", () => {
@@ -280,7 +280,7 @@ describe("desktop update UI helpers", () => {
         downloadedVersion: "1.1.0",
       }),
     ).toBe(
-      "Install update 1.1.0 and restart SpecWithCode?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing.",
+      "Install update 1.1.0 and restart Persi?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing.",
     );
   });
 });

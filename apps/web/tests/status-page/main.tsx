@@ -214,7 +214,7 @@ function inputsFor(
           ]
         : [],
     coordinators: [
-      { projectTitle: "SpecWithCode", status: "running", lastErrorClass: null },
+      { projectTitle: "Persi", status: "running", lastErrorClass: null },
       { projectTitle: "EasyChamp", status: "idle", lastErrorClass: null },
     ],
     fleet: {

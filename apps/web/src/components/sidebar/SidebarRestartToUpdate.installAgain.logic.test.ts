@@ -67,13 +67,13 @@ describe("an install the agent leaves for another pass", () => {
     const at = requestedAt + 2 * MINUTE;
     const back = advanceServiceUpdateProgress(
       installing,
-      agent("downloading", at, "Downloading SpecWithCode 0.2.6"),
+      agent("downloading", at, "Downloading Persi 0.2.6"),
       at,
     );
-    expect(back).toMatchObject({ phase: "requesting", message: "Downloading SpecWithCode 0.2.6" });
+    expect(back).toMatchObject({ phase: "requesting", message: "Downloading Persi 0.2.6" });
     expect(back.installingSince).toBeUndefined();
     expect(advanceServiceUpdateProgress(installing, agent("downloading", at), at).message).toBe(
-      "Downloading SpecWithCode 0.2.5…",
+      "Downloading Persi 0.2.5…",
     );
   });
 

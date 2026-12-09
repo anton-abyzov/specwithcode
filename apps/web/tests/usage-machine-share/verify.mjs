@@ -171,7 +171,7 @@ try {
       // Keyboard focus names a part; choosing it filters the breakdown to its machine.
       const laptop = first.locator('[data-share-part="laptop:app"]');
       await laptop.focus();
-      const tip = page.getByText(/Work laptop, in SpecWithCode: \$[\d.,]+, \d+%/).last();
+      const tip = page.getByText(/Work laptop, in Persi: \$[\d.,]+, \d+%/).last();
       await tip.waitFor();
       await laptop.press("Enter");
       await first.locator('[data-share-breakdown="laptop"]').waitFor();

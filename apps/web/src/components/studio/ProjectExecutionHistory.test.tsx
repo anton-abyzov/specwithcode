@@ -400,9 +400,7 @@ it("adds the network hint only when the relay itself could not be reached", asyn
       ),
     );
     expect(container.textContent).toContain("Can't reach M4");
-    expect(container.textContent).toContain(
-      "Your DNS or firewall may be blocking SpecWithCode Connect.",
-    );
+    expect(container.textContent).toContain("Your DNS or firewall may be blocking Persi Connect.");
   } finally {
     state.m4Offline = false;
   }

@@ -4,7 +4,7 @@ import { EnvironmentAuthorizationError } from "./auth.ts";
 import { EnvironmentId } from "./baseSchemas.ts";
 
 /**
- * A machine's GitHub access as SpecWithCode sees it, and copying another
+ * A machine's GitHub access as Persi sees it, and copying another
  * machine's sign-in into it. Detection reads names and logins only. A copied
  * token goes from the source server straight to the destination server over
  * their tailnet link and lands in the destination's secret store; it never
@@ -12,13 +12,13 @@ import { EnvironmentId } from "./baseSchemas.ts";
  */
 const bounded = (max: number) => Schema.String.check(Schema.isMaxLength(max));
 
-/** Where the credential SpecWithCode uses on this machine comes from. */
+/** Where the credential Persi uses on this machine comes from. */
 export const GitHubCredentialSource = Schema.Literals(["copied", "saved", "env", "gh"]);
 export type GitHubCredentialSource = typeof GitHubCredentialSource.Type;
 
 export const GitHubCredentialState = Schema.Struct({
   host: bounded(255),
-  /** False when the host is turned off in Settings; SpecWithCode then uses nothing. */
+  /** False when the host is turned off in Settings; Persi then uses nothing. */
   hostEnabled: Schema.Boolean,
   gh: Schema.Struct({
     installed: Schema.Boolean,
@@ -48,7 +48,7 @@ export const GitHubCredentialState = Schema.Struct({
   credentialHelpers: Schema.Array(bounded(255)),
   /** A helper configured for https://github.com specifically. */
   gitHubCredentialHelper: Schema.Boolean,
-  /** What SpecWithCode's GitHub features use here, in GitHubCredentials' order. */
+  /** What Persi's GitHub features use here, in GitHubCredentials' order. */
   inUse: Schema.NullOr(
     Schema.Struct({ source: GitHubCredentialSource, login: Schema.NullOr(bounded(255)) }),
   ),

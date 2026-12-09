@@ -64,7 +64,7 @@ function SignInDialogStandIn() {
         aria-label="Sign in (stand-in)"
         className="mt-16 w-[25rem] rounded-xl border border-border bg-card p-8 text-card-foreground shadow-xl"
       >
-        <h1 className="text-center text-base font-semibold">Sign in to SpecWithCode Connect</h1>
+        <h1 className="text-center text-base font-semibold">Sign in to Persi Connect</h1>
         <p className="mt-1 text-center text-sm text-muted-foreground">
           Stand-in for the hosted sign-in dialog
         </p>

@@ -1,6 +1,6 @@
 # Adversarial review and model tiers
 
-SpecWithCode can have a different model family review work another model did: Codex GPT-6.1 Sol
+Persi can have a different model family review work another model did: Codex GPT-6.1 Sol
 reviewing a feature Claude built, for example. The reviewer looks for bugs, risky assumptions,
 missed requirements and security problems, ranks findings by severity with `path:line` evidence,
 and is told not to edit anything. That is an instruction in its prompt, not a sandbox: the review

@@ -273,7 +273,7 @@ const setup = (
             return Effect.fail(
               new OrchestratorMcpFailure({
                 code: "machine_unsupported",
-                message: "M1 needs a newer SpecWithCode for this.",
+                message: "M1 needs a newer Persi for this.",
               }),
             );
           const step = input.arguments as {
@@ -752,12 +752,12 @@ describe("studio_project_add_to_machine without a Git remote", () => {
     });
   });
 
-  it.effect("tells the agent to update SpecWithCode there when M1 cannot receive a copy", () => {
+  it.effect("tells the agent to update Persi there when M1 cannot receive a copy", () => {
     const { add, handoffCalls } = setup({ noRemote: true, noFolderCopy: true });
     return Effect.gen(function* () {
       const refused = yield* add({ machine: "M1", projectId });
       expect(refused).toMatchObject({ code: "machine_unsupported" });
-      expect(String(refused.message)).toContain("Update SpecWithCode on M1");
+      expect(String(refused.message)).toContain("Update Persi on M1");
       expect(String(refused.message)).not.toContain("cloneUrl");
       expect(handoffCalls).toEqual([]);
     });

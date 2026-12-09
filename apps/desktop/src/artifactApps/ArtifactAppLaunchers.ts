@@ -34,7 +34,7 @@ export interface ArtifactAppShimHost {
   readonly serverName: string;
 }
 
-/** What a shim passes when it has to start SpecWithCode itself. */
+/** What a shim passes when it has to start Persi itself. */
 export const ARTIFACT_APP_SHIM_LAUNCH_ARGUMENT = "--specwithcode-artifact-app-launch";
 
 const DEFAULT_MINIMUM_SYSTEM_VERSION = "12.0";
@@ -167,7 +167,7 @@ export function macArtifactAppBundle(input: {
   ].join("\n");
 
   if (shim !== undefined) {
-    // The shim connects to SpecWithCode's shim server; SpecWithCode checks it and opens
+    // The shim connects to Persi's shim server; Persi checks it and opens
     // the page's window inside it, so the page has its own Dock icon and menu bar.
     return {
       bundleName: `${input.name}.app`,
@@ -180,7 +180,7 @@ export function macArtifactAppBundle(input: {
     };
   }
 
-  // The launcher hands the install id to SpecWithCode and exits; the app owns the window.
+  // The launcher hands the install id to Persi and exits; the app owns the window.
   const launcher = [
     "#!/bin/sh",
     `exec /usr/bin/open ${singleQuoteShell(input.launchUrl)}`,
@@ -234,14 +234,14 @@ export function linuxArtifactAppDesktopEntry(input: {
     "[Desktop Entry]",
     "Type=Application",
     `Name=${escapeDesktopEntryString(input.name)}`,
-    "Comment=A page installed from SpecWithCode",
+    "Comment=A page installed from Persi",
     `Exec=xdg-open ${escapeDesktopEntryExecArgument(input.launchUrl)}`,
     ...(input.iconPath === null ? [] : [`Icon=${escapeDesktopEntryString(input.iconPath)}`]),
     "Terminal=false",
     "Categories=Utility;",
     "StartupNotify=true",
     // The page's window reports this as its WM_CLASS and Wayland app id, so the
-    // dock groups it under this entry rather than under SpecWithCode.
+    // dock groups it under this entry rather than under Persi.
     `StartupWMClass=${desktopId}`,
     `X-SpecWithCode-Artifact-App=${input.installId}`,
     "",
@@ -279,11 +279,19 @@ export function windowsArtifactAppShortcut(input: {
     options: {
       target: input.executablePath,
       args: `"${input.launchUrl}"`,
-      description: `${input.name}, a page installed from SpecWithCode`,
+      description: `${input.name}, a page installed from Persi`,
       ...(input.iconPath === null ? {} : { icon: input.iconPath, iconIndex: 0 }),
       appUserModelId: input.appUserModelId,
     },
   };
+}
+
+/**
+ * The folder installed pages live in. It kept the name it had before the app was renamed to
+ * Persi, because pages people already installed are in it and their shortcuts point there.
+ */
+export function artifactAppsFolderName(displayName: string): string {
+  return `${displayName.replace(/^Persi\b/, "SpecWithCode")} Apps`; // persi-rename-keep
 }
 
 /** Where launchers go. Joined with the target platform's path rules, not the host's. */
@@ -294,7 +302,7 @@ export function artifactAppInstallFolders(input: {
   readonly desktopDir: string;
   readonly displayName: string;
 }): { readonly primary: string; readonly desktop: string | null } {
-  const appsFolder = `${input.displayName} Apps`;
+  const appsFolder = artifactAppsFolderName(input.displayName);
   if (input.platform === "darwin") {
     return {
       primary: NodePath.posix.join(input.homeDir, "Applications", appsFolder),

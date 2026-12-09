@@ -1,6 +1,6 @@
 # Provider logos
 
-SpecWithCode draws every provider mark through one component, `ProviderLogo`
+Persi draws every provider mark through one component, `ProviderLogo`
 (`apps/web/src/components/ProviderLogo.tsx`). `ProviderInstanceIcon`, the model
 picker, thread headers, settings, usage views, the ACP Registry cards and the
 Skills page all resolve a provider to a brand with `providerBrandFor` and render

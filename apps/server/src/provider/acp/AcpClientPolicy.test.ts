@@ -233,7 +233,7 @@ describe("acpRequestDisposition", () => {
     return { ...request, toolCall: { ...request.toolCall, title } };
   };
 
-  it("runs SpecWithCode's own read-only tools without asking, in any spelling", () => {
+  it("runs Persi's own read-only tools without asking, in any spelling", () => {
     for (const title of [
       "mcp__studio_code__studio_google_status",
       "mcp__studio-code__task_status",
@@ -265,7 +265,7 @@ describe("acpRequestDisposition", () => {
     );
   });
 
-  it("overrides a provider rule only for SpecWithCode's own read-only tools", () => {
+  it("overrides a provider rule only for Persi's own read-only tools", () => {
     const alwaysAsk = () => "ask" as const;
     assert.equal(
       acpRequestDisposition(approval, titled("mcp__studio_code__studio_google_status"), alwaysAsk),

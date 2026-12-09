@@ -416,7 +416,7 @@ describe("AddClaudeAccountDialog", () => {
 
   it("falls back to the command on a machine that cannot run the sign-in", async () => {
     state.auth = null;
-    state.authError = "This provider does not support sign-in in SpecWithCode.";
+    state.authError = "This provider does not support sign-in in Persi.";
     await onSignInStep();
     expect(button("Sign in with Claude")).toBeUndefined();
     expect(container.querySelector("details")?.open).toBe(true);

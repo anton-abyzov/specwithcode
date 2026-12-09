@@ -1,4 +1,4 @@
-# Signed out of SpecWithCode Connect
+# Signed out of Persi Connect
 
 The headless fixture renders the production Threads pane, signed-out banner and account button for a window whose Connect sign-in has ended (increment 1417). Synthetic machines only:
 

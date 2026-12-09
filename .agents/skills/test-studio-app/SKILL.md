@@ -1,6 +1,6 @@
 ---
 name: test-studio-app
-description: Test SpecWithCode's web and desktop UI through its built-in Browser panel against isolated development state. Use for browser verification, browser pairing recovery, and test fixtures. Use test-studio-mobile for native mobile verification.
+description: Test Persi's web and desktop UI through its built-in Browser panel against isolated development state. Use for browser verification, browser pairing recovery, and test fixtures. Use test-studio-mobile for native mobile verification.
 ---
 
 # Test Studio web and desktop

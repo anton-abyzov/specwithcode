@@ -71,7 +71,7 @@ createRoot(document.getElementById("root")!).render(
             priority: "urgent",
             icon: <MonitorIcon />,
             title: `The agent is waiting for ${waiting}`,
-            description: `Allow ${waiting} for SpecWithCode and its action continues by itself.`,
+            description: `Allow ${waiting} for Persi and its action continues by itself.`,
             children: <ComputerUsePermissionWaitNotice permission="screen-recording" />,
           },
         ]}

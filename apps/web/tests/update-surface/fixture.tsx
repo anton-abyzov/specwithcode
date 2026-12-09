@@ -47,8 +47,8 @@ function BrandWidthProbe() {
       >
         <div className="ml-[var(--workspace-titlebar-content-left)] flex">
           <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium tracking-tight">
-            <StudioWordmark aria-label="SpecWithCode" className="size-[18px] shrink-0" />
-            <span className="truncate leading-5 text-muted-foreground">SpecWithCode</span>
+            <StudioWordmark aria-label="Persi" className="size-[18px] shrink-0" />
+            <span className="truncate leading-5 text-muted-foreground">Persi</span>
           </span>
         </div>
       </div>

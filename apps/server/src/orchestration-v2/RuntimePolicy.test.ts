@@ -319,7 +319,7 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
     }),
   );
 
-  it.effect("carries the SpecWithCode Browser preference, on by default", () =>
+  it.effect("carries the Persi Browser preference, on by default", () =>
     Effect.gen(function* () {
       const policy = yield* RuntimePolicy.RuntimePolicyV2;
       const settings = yield* ServerSettings.ServerSettingsService;

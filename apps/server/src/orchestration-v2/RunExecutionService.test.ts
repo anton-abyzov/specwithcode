@@ -3515,7 +3515,7 @@ it.effect("emits run_interrupt_result when hard-stop finalizes the active attemp
 // October 23, 2026: the flyers thread showed "Run interrupted by user" on turns
 // the service update stopped, because every result said so whoever asked.
 it.effect.each([
-  ["service_update", "Stopped for the SpecWithCode update"],
+  ["service_update", "Stopped for the Persi update"],
   ["user", "Stopped by the user"],
   ["delegated_cancel", "Cancelled by its coordinator"],
   [null, "Run interrupted"],
@@ -3540,7 +3540,7 @@ it.effect.each([
 // leaves as an outage the parent is told about; only a person's Stop is final.
 it.each([
   ["system", "interrupted", "Stopped when the provider session ended", true],
-  ["service_update", "interrupted", "Stopped when SpecWithCode restarted for an update", true],
+  ["service_update", "interrupted", "Stopped when Persi restarted for an update", true],
   ["person", "cancelled", "Stopped by you", false],
   ["agent", "cancelled", "Stopped by an agent", false],
 ] as const)(
@@ -3606,7 +3606,7 @@ it.effect("labels a superseded attempt's Stop result by its cause", () =>
     });
     assert.deepEqual(
       written.map((item) => (item.type === "run_interrupt_result" ? item.message : item.type)),
-      ["Stopped for the SpecWithCode update"],
+      ["Stopped for the Persi update"],
     );
   }),
 );

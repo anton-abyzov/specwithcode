@@ -16,7 +16,10 @@ const state = vi.hoisted(() => ({
   updates: new Map<string, unknown>(),
   session: null as unknown,
   continueThreadsAfterServerUpdate: false,
-  desktopUpdate: null as { availableVersion: string | null; downloadedVersion: string | null } | null,
+  desktopUpdate: null as {
+    availableVersion: string | null;
+    downloadedVersion: string | null;
+  } | null,
   primaryEnvironmentId: null as string | null,
   updateServer: vi.fn(),
   toast: vi.fn(),
@@ -189,7 +192,7 @@ describe("SidebarServerUpdate", () => {
 
     const [row] = rows();
     const description =
-      "SpecWithCode on ministorm runs 1.0.65; this app runs 1.0.66. " +
+      "Persi on ministorm runs 1.0.65; this app runs 1.0.66. " +
       "Update installs 1.0.66 on ministorm and restarts its server. " +
       "Threads running there stop for the restart. " +
       "Nothing else on ministorm changes: no settings, no other software.";
@@ -216,7 +219,7 @@ describe("SidebarServerUpdate", () => {
 
     expect(text(label!.trigger)).toBe("m5 1.0.65 → 1.0.70");
     expect(update!.popup).toBe(
-      "SpecWithCode on m5 runs 1.0.65; the newest release is 1.0.70. " +
+      "Persi on m5 runs 1.0.65; the newest release is 1.0.70. " +
         "Update installs 1.0.70 on m5 and restarts its server. " +
         "Threads running there stop for the restart. " +
         "Nothing else on m5 changes: no settings, no other software.",
@@ -296,8 +299,8 @@ describe("SidebarServerUpdate", () => {
     expect(ministorm![0]!.trigger.props["aria-label"]).toBe("ministorm 1.0.65 to 1.0.66");
     for (const { popup } of ministorm!) {
       expect(popup).toBe(
-        "SpecWithCode on ministorm runs 1.0.65; this app runs 1.0.66. " +
-          "Update installs the newest SpecWithCode release on ministorm and relaunches the app there. " +
+        "Persi on ministorm runs 1.0.65; this app runs 1.0.66. " +
+          "Update installs the newest Persi release on ministorm and relaunches the app there. " +
           "Threads running there stop for the relaunch. " +
           "Nothing else on ministorm changes: no settings, no other software.",
       );
@@ -309,7 +312,7 @@ describe("SidebarServerUpdate", () => {
     expect(box![0]!.trigger.props["aria-label"]).toBe("Build box 1.0.64 to 1.0.66");
     for (const { popup } of box!) {
       expect(popup).toBe(
-        "SpecWithCode on Build box runs 1.0.64; this app runs 1.0.66. " +
+        "Persi on Build box runs 1.0.64; this app runs 1.0.66. " +
           "Update installs 1.0.66 on Build box and restarts its server. " +
           "Threads running there stop for the restart. " +
           "Nothing else on Build box changes: no settings, no other software.",
@@ -379,7 +382,7 @@ describe("SidebarServerUpdate", () => {
       expect.objectContaining({
         status: "confirming",
         message:
-          "Update the SpecWithCode desktop app that runs the ministorm server? It will close and relaunch on that machine.",
+          "Update the Persi desktop app that runs the ministorm server? It will close and relaunch on that machine.",
       }),
     );
     await act(async () => {

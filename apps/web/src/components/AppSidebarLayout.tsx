@@ -312,7 +312,7 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
       if (action === "open-screen-share-settings") {
         void navigate({ to: "/settings/machines", hash: "screen-sharing" });
       }
-      // "Open in SpecWithCode" from the quick pop-up (1678): its conversation, here.
+      // "Open in Persi" from the quick pop-up (1678): its conversation, here.
       const quickAsk = parseQuickAskOpenAction(action);
       if (quickAsk) {
         void navigate({ to: "/$environmentId/$threadId", params: quickAsk });

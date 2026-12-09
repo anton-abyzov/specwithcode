@@ -32,7 +32,7 @@ Scenes (`?scene=`), each at 1440x900 in light and dark:
 - `restart`: desktop update 1.0.25 downloaded with release notes. Captures the idle
   "Restart to update" button with the "What's new" sparkle button, the hover tooltip with
   release notes ("and 1 more" for the fifth item), the three-choice dialog "Restart to install
-  SpecWithCode 1.0.25?" shown when `prepareServiceUpdate` reports 3 running jobs and 1 queued
+  Persi 1.0.25?" shown when `prepareServiceUpdate` reports 3 running jobs and 1 queued
   message in EasyChamp ("Restart when idle", "Restart now", "Cancel"), and the button reading
   "Restarts when idle, or in m:ss" (the forced-restart countdown) after that choice. The fake
   update feed answers that 1.0.25 is already the newest release. It asserts no install call
@@ -42,7 +42,7 @@ Scenes (`?scene=`), each at 1440x900 in light and dark:
   "1.0.20 → 1.0.25" with its Update and × buttons ("Build box" above "→ 1.0.25" at the 20px
   text size where the sidebar is narrowest), that screen readers hear it as "Build box 1.0.20
   to 1.0.25", and that hovering the row text and the Update button shows the same tooltip:
-  "SpecWithCode on Build box runs 1.0.20; this app runs 1.0.25. Update installs 1.0.25 on Build
+  "Persi on Build box runs 1.0.20; this app runs 1.0.25. Update installs 1.0.25 on Build
   box and restarts its server. Threads running there stop for the restart. Nothing else on
   Build box changes: no settings, no other software." Only the Update button carries that text
   as its `aria-description`, so a screen reader reads it once per row. The runner then switches
@@ -52,7 +52,7 @@ Scenes (`?scene=`), each at 1440x900 in light and dark:
 - `server-desktop`: "ministorm" on 1.0.20 with `serverSelfUpdate: "desktop-managed"` and
   `desktopAppUpdate`, next to a second server already on 1.0.25 (no row), so the row is named
   by its machine, "ministorm", over the versions. Asserts the tooltip says Update installs the
-  newest SpecWithCode release on ministorm and relaunches the app there, and that threads
+  newest Persi release on ministorm and relaunches the app there, and that threads
   running there stop for the relaunch; clicking Update opens the confirm dialog naming "the
   ministorm server", and Cancel makes no update call.
 - `server-continue`: "Office Mac mini build box" on 1.0.20 with `serverSelfUpdate: "respawn"`,

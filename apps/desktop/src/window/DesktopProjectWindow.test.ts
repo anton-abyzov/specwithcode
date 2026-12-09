@@ -289,7 +289,7 @@ describe("DesktopWindow project windows", () => {
       assert.deepEqual(mainFake?.raw.loadURL.mock.calls, [["studio-dev://app/"]]);
 
       const options = harness.createdOptions[1];
-      assert.equal(options?.title, "Atlas - SpecWithCode (Dev)");
+      assert.equal(options?.title, "Atlas - Persi (Dev)");
       assert.equal(options?.show, false);
       assert.equal(options?.minWidth, 840);
       assert.equal(options?.minHeight, 620);
@@ -346,7 +346,7 @@ describe("DesktopWindow project windows", () => {
       assert.deepEqual(harness.created[1]?.raw.loadURL.mock.calls, [
         ["studio-dev://app/#/projects/env%3A%2FUsers%2Fa%20b%2F%23repo%3A%3Aapps%2Fweb"],
       ]);
-      assert.equal(harness.createdOptions[1]?.title, "SpecWithCode (Dev)");
+      assert.equal(harness.createdOptions[1]?.title, "Persi (Dev)");
     }).pipe(Effect.provide(harness.layer));
   });
 
@@ -401,12 +401,12 @@ describe("DesktopWindow project windows", () => {
       fake?.raw.setTitle.mockClear();
 
       yield* desktopWindow.openProjectWindow({ projectKey: "atlas", title: "Atlas Web" });
-      assert.deepEqual(fake?.raw.setTitle.mock.calls, [["Atlas Web - SpecWithCode (Dev)"]]);
+      assert.deepEqual(fake?.raw.setTitle.mock.calls, [["Atlas Web - Persi (Dev)"]]);
 
       // The page cannot put its own title back.
       fake?.raw.setTitle.mockClear();
       fake?.emitWith("page-title-updated", { preventDefault: () => undefined });
-      assert.deepEqual(fake?.raw.setTitle.mock.calls, [["Atlas Web - SpecWithCode (Dev)"]]);
+      assert.deepEqual(fake?.raw.setTitle.mock.calls, [["Atlas Web - Persi (Dev)"]]);
 
       // A request without a title keeps the current one.
       fake?.raw.setTitle.mockClear();

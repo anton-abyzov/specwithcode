@@ -66,7 +66,7 @@ describe("file preview read errors", () => {
       reason: "protected",
     });
     expect(filePreviewReadErrorMessage(readError)).toBe(
-      "This file is protected from viewing inside SpecWithCode. Use another editor to open it.",
+      "This file is protected from viewing inside Persi. Use another editor to open it.",
     );
     const writeError = new ProjectWriteFileError({
       cwd: "/home/owner",
@@ -76,7 +76,7 @@ describe("file preview read errors", () => {
       reason: "protected",
     });
     expect(fileSaveErrorMessage(writeError)).toBe(
-      "This file is protected from edits inside SpecWithCode. Use another editor to change it.",
+      "This file is protected from edits inside Persi. Use another editor to change it.",
     );
     const otherWriteError = new ProjectWriteFileError({
       cwd: "/home/owner",

@@ -20,7 +20,7 @@ function Fixture() {
     <main
       style={{ maxWidth: 760, margin: "40px auto", padding: 24, fontFamily: "Inter, sans-serif" }}
     >
-      <h1 style={{ fontSize: 20, marginBottom: 28 }}>SpecWithCode coordinator</h1>
+      <h1 style={{ fontSize: 20, marginBottom: 28 }}>Persi coordinator</h1>
       <p style={{ fontSize: 13, color: "var(--muted-foreground)" }}>
         Message from Mobile app link on /code page ›
       </p>

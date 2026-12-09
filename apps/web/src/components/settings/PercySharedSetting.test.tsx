@@ -650,13 +650,13 @@ describe("PercySharedSetting", () => {
   });
 
   it("stops when this machine refuses, and keeps the confirmation open with the reason", async () => {
-    mocks.set.mockResolvedValue(failure("Sign in to SpecWithCode Connect first."));
+    mocks.set.mockResolvedValue(failure("Sign in to Persi Connect first."));
     await render();
     await click(toggle());
     await click(one({ "data-share-confirm": true }));
     expect(mocks.set).toHaveBeenCalledTimes(1);
     expect(all({ "data-dialog-part": "popup" })).toHaveLength(1);
-    expect(pageText()).toContain("Sign in to SpecWithCode Connect first.");
+    expect(pageText()).toContain("Sign in to Persi Connect first.");
   });
 
   it("names a machine that did not take it, after turning it on here", async () => {
@@ -1071,7 +1071,7 @@ describe("PercySharedSetting", () => {
     await render();
     expect(toggle().props.disabled).toBe(true);
     expect(text(one({ "data-percy-shared-note": true }))).toBe(
-      "Sign in to SpecWithCode Connect on Studio first: Persi belongs to your Connect account.",
+      "Sign in to Persi Connect on Studio first: Persi belongs to your Connect account.",
     );
     mocks.status.mockResolvedValue(success(statusOf({ refusal: "assistant_off" })));
     await render();

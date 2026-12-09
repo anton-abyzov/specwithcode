@@ -1034,7 +1034,7 @@ describe("BoardIncrementView", () => {
     it("says so when the increment is not on the board either", async () => {
       await render({ card: null, supported: false });
       expect(container.textContent).toContain(
-        "This increment is not on the board, and the machine that serves this project needs a newer SpecWithCode to read it.",
+        "This increment is not on the board, and the machine that serves this project needs a newer Persi to read it.",
       );
     });
   });

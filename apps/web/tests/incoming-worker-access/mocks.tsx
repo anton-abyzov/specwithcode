@@ -1,5 +1,5 @@
 // Stand-ins for everything the join card reads, driven by the page's query:
-//   ?connect=signed-in|signed-out|loading|off|none   SpecWithCode Connect on this machine
+//   ?connect=signed-in|signed-out|loading|off|none   Persi Connect on this machine
 //   ?machines=account|mixed|none|offline             which machines there are to list
 //   ?grants=loading                                  who can run work here is still being read
 //   ?view=setup                                      the first step of setup around the card
@@ -127,7 +127,7 @@ export const useCloudLinkController = () => {
       link = failed
         ? {
             ...link,
-            error: "SpecWithCode Connect did not answer. Check this Mac's internet connection.",
+            error: "Persi Connect did not answer. Check this Mac's internet connection.",
           }
         : { data: { linked: true, managedTunnelActive: true }, error: null };
       changed();
@@ -189,7 +189,7 @@ export const useAtomCommand =
     }
     return { _tag: "Success" };
   };
-// This app manages access here and holds only a SpecWithCode Connect sign-in elsewhere.
+// This app manages access here and holds only a Persi Connect sign-in elsewhere.
 export const useEnvironmentScope = (environmentId: string, scope: string) =>
   environmentId === HERE || scope === AuthOrchestrationOperateScope;
 export const useMachineNicknames = () => (_id: string, label: string) => label;

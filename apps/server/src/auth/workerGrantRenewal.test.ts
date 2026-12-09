@@ -51,7 +51,7 @@ const originalInput = {
   ttl: Duration.seconds(1),
   scopes: ["orchestration:read", "orchestration:operate"],
   runtimeModeCeiling: "approval-required",
-  client: { label: "SpecWithCode workers · coordinator", deviceType: "bot" },
+  client: { label: "Persi workers · coordinator", deviceType: "bot" },
 } as const;
 const request = (accessToken: string) => ({ accessToken, environmentId, coordinatorEnvironmentId });
 const layerConfig = ServerConfig.layerTest(process.cwd(), { prefix: "studio-worker-renewal-" });

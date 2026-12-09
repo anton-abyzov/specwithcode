@@ -1,6 +1,6 @@
 /*
  * Synthetic machines only: the production Threads pane, signed-out banner and
- * account button for a window whose SpecWithCode Connect sign-in has ended
+ * account button for a window whose Persi Connect sign-in has ended
  * (1417). "Office Mac" is reached only through Connect and needs the sign-in;
  * "Build box" is one this machine's server reaches and this window is still
  * retrying; "Mac mini" is connected by a paired route.

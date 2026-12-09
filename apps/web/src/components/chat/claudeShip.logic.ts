@@ -155,7 +155,7 @@ const BINARY = /^[A-Za-z0-9_./~ +@:-]{1,1024}$/;
  * Printed by the launch right before it becomes Claude Code. Whatever the login
  * shell prints first is not a start, so the card waits for this line.
  */
-export const CLAUDE_SHIP_LAUNCH_LINE = "[SpecWithCode] Starting Claude Code";
+export const CLAUDE_SHIP_LAUNCH_LINE = "[Persi] Starting Claude Code";
 const LAUNCH_SCRIPT =
   'command -v "$0" >/dev/null 2>&1 || { echo "$0: program not found"; exit 127; }; ' +
   `echo "${CLAUDE_SHIP_LAUNCH_LINE}"; exec "$0" "$@"`;

@@ -26,7 +26,7 @@ interface Frame {
 // Grok's Auto mode runs routine commands on its own classifier's say-so and
 // asks about the ones it holds, but only a client declaring a prompting type
 // gets asked; any other client gets a silent "Auto mode blocked this action".
-// SpecWithCode must then leave that question to the user instead of answering it by
+// Persi must then leave that question to the user instead of answering it by
 // its own policy, which would approve it in Auto mode.
 export function assertGrokAutoBlockedCommandOutput(
   result: OrchestratorV2ScenarioResult,

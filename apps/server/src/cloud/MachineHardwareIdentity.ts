@@ -1,5 +1,5 @@
 /**
- * This machine's hardware identity for SpecWithCode Connect. A machine that
+ * This machine's hardware identity for Persi Connect. A machine that
  * loses its local state (a reinstall, a reset, a wiped home folder) comes back
  * with a new environment id; the relay uses this identity to replace the
  * account's older record for the same machine instead of listing it twice.

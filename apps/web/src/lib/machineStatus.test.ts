@@ -113,7 +113,7 @@ describe("machineUnavailableTitle", () => {
   it("never says this machine can't be reached or is offline", () => {
     for (const phase of ["connecting", "reconnecting", "offline", "available"] as const) {
       const title = machineUnavailableTitle("Anton's MacBook M4MAX", { phase, error: "x" }, true);
-      expect(title).toBe("SpecWithCode on this machine is busy");
+      expect(title).toBe("Persi on this machine is busy");
     }
     const failed = machineUnavailableTitle("M4", { phase: "error", error: null }, true);
     expect(failed).toMatch(/failed/);
@@ -189,7 +189,7 @@ describe("savedMachineStatus", () => {
   });
   it("keeps the status short and returns the reason apart", () => {
     const reason =
-      "Approve this device again in SpecWithCode. Create a new pairing code on the receiving machine and sign in again.";
+      "Approve this device again in Persi. Create a new pairing code on the receiving machine and sign in again.";
     const status = savedMachineStatus({ phase: "error", error: reason }, true, false);
     expect(status.text).toBe("Connection failed");
     expect(status.reason).toBe(reason);
@@ -200,7 +200,7 @@ describe("reasonNeedsPairing", () => {
   it("is true only when the machine wants this device paired again", () => {
     expect(
       reasonNeedsPairing(
-        "Approve this device again in SpecWithCode. Create a new pairing code on the receiving machine and sign in again.",
+        "Approve this device again in Persi. Create a new pairing code on the receiving machine and sign in again.",
       ),
     ).toBe(true);
     expect(reasonNeedsPairing("Failed to fetch environment endpoint")).toBe(false);
@@ -264,7 +264,7 @@ describe("a send refused while the machine is not connected", () => {
       isThisMachineCatchingUp: true,
       continueOn: null,
     });
-    expect(toast.title).toBe("SpecWithCode on this machine is busy: not sent yet");
+    expect(toast.title).toBe("Persi on this machine is busy: not sent yet");
     expect(toast.description).toBe(
       "Your message stays in the composer. Send it once it catches up.",
     );
@@ -292,7 +292,7 @@ describe("a send refused while the machine is not connected", () => {
 describe("a send held while this machine catches up", () => {
   it("says the message will be sent and how to stop it", () => {
     expect(HELD_SEND_TOAST.title).toBe(
-      "SpecWithCode on this machine is busy: will send when it catches up",
+      "Persi on this machine is busy: will send when it catches up",
     );
     expect(HELD_SEND_TOAST.description).toMatch(/stays in the composer and is sent once/);
     expect(HELD_SEND_TOAST.description).toMatch(/Edit it or press Cancel to stop/);

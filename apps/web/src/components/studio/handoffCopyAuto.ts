@@ -318,7 +318,7 @@ export type SecretsSender = "here" | "source-only" | "unconfirmed";
 
 /**
  * "3 secret-like files (.env and similar) stayed on M4. …" with the action that sends them:
- * from this window only when it can, otherwise from SpecWithCode on the source, which
+ * from this window only when it can, otherwise from Persi on the source, which
  * always can. No action is named (a null sender) when a fresh copy would carry none of
  * them. Null when none stayed.
  */
@@ -332,8 +332,8 @@ export function secretsLeftText(
   if (sender === null) return stayed;
   if (sender === "here") return `${stayed} To send them, copy again with Secrets ticked.`;
   return sender === "source-only"
-    ? `${stayed} This window can't send them: only SpecWithCode on ${sourceLabel} can. Start the copy again there with Secrets ticked.`
-    : `${stayed} To send them, start the copy again in SpecWithCode on ${sourceLabel} with Secrets ticked.`;
+    ? `${stayed} This window can't send them: only Persi on ${sourceLabel} can. Start the copy again there with Secrets ticked.`
+    : `${stayed} To send them, start the copy again in Persi on ${sourceLabel} with Secrets ticked.`;
 }
 
 /** The left-behind secret files a fresh copy could carry: those among the ones that can travel. */

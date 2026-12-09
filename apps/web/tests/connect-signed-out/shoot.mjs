@@ -1,4 +1,4 @@
-// Headless check and screenshots of a window signed out of SpecWithCode Connect (1417).
+// Headless check and screenshots of a window signed out of Persi Connect (1417).
 //
 //   node apps/web/tests/connect-signed-out/shoot.mjs [out dir]              builds, then shoots
 //   node apps/web/tests/connect-signed-out/shoot.mjs <site dir> <out dir>   shoots a built site
@@ -101,7 +101,7 @@ for (const account of ["signed-out", "signed-in", "ending", "rejected"]) {
       if (!bannerShown) fail("no signed-out banner");
       else {
         const text = await banner.innerText();
-        if (!text.includes("Signed out of SpecWithCode Connect")) fail("banner title missing");
+        if (!text.includes("Signed out of Persi Connect")) fail("banner title missing");
         if (!text.replace(/\s+/g, " ").includes(RUNNING)) fail(`banner body reads: ${text}`);
         if (/keep running|keeps running|can't be opened/i.test(text)) fail("banner overclaims");
         await banner.getByRole("button", { name: "Sign in" }).click();
@@ -129,7 +129,7 @@ for (const account of ["signed-out", "signed-in", "ending", "rejected"]) {
       // AC-13: the relay refuses the sign-in; the window asks, it never signs out.
       const refused = page.locator("[data-connect-session-rejected]");
       const text = (await refused.count()) > 0 ? await refused.innerText() : "";
-      if (!text.includes("SpecWithCode Connect did not accept this sign-in"))
+      if (!text.includes("Persi Connect did not accept this sign-in"))
         fail(`rejected banner reads: ${text}`);
       await refused.getByRole("button", { name: "Sign in again" }).click();
       const renewed = await page.evaluate(() => document.body.dataset.renewStarted === "true");

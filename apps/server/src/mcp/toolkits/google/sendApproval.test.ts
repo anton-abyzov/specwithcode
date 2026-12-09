@@ -168,7 +168,7 @@ describe("sendRefusal", () => {
     );
   });
 
-  it("says a message drafted in SpecWithCode has no Gmail draft", () => {
+  it("says a message drafted in Persi has no Gmail draft", () => {
     const [question] = sendQuestions([
       {
         draftId: "0123456789ab:swc-00112233445566778899aabb",
@@ -181,7 +181,7 @@ describe("sendRefusal", () => {
       },
     ]);
     expect(question?.header).toBe("Email to dana@example.com from me@example.com");
-    expect(question?.question).toContain("kept in SpecWithCode, not in your Gmail drafts");
+    expect(question?.question).toContain("kept in Persi, not in your Gmail drafts");
     expect(question?.options.map((option) => option.description)).toEqual([
       "Send this exact message from me@example.com.",
       "Do not send it. To change it, reply in chat instead.",

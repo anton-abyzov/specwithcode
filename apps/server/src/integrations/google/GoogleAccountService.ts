@@ -205,18 +205,18 @@ const LocalDraft = Schema.Struct({
   expiresAt: Schema.Number,
 });
 type LocalDraft = typeof LocalDraft.Type;
-/** Drafts kept inside SpecWithCode, saved in the host's secret store so a restart keeps them. */
+/** Drafts kept inside Persi, saved in the host's secret store so a restart keeps them. */
 const LOCAL_DRAFTS_SECRET = "gmail-local-drafts-v1";
 const LocalDrafts = Schema.Array(Schema.Tuple([Schema.String, LocalDraft]));
 const decodeLocalDrafts = Schema.decodeUnknownExit(Schema.fromJsonString(LocalDrafts));
 const encodeLocalDrafts = Schema.encodeSync(Schema.fromJsonString(LocalDrafts));
 
 export const OWN_CLIENT_FOR_GMAIL_READ =
-  "Reading Gmail needs the person's own Google OAuth client: SpecWithCode's shared client can only send mail the person approves on a reply card. The user can set one up under Settings > Google account > Use your own OAuth client.";
+  "Reading Gmail needs the person's own Google OAuth client: Persi's shared client can only send mail the person approves on a reply card. The user can set one up under Settings > Google account > Use your own OAuth client.";
 const LEGACY_SHARED_NOTE =
-  "SpecWithCode's shared Google client no longer reads Gmail or searches all of Drive. Reconnect to choose Drive files, or use your own OAuth client to keep reading mail and Drive.";
+  "Persi's shared Google client no longer reads Gmail or searches all of Drive. Reconnect to choose Drive files, or use your own OAuth client to keep reading mail and Drive.";
 const SHARED_DRIVE_NOTE =
-  "This account uses SpecWithCode's shared client, so only Drive files the person chose are visible. To add one, the user picks it under Settings > Google account > Choose Drive files. Searching all of Drive needs their own OAuth client.";
+  "This account uses Persi's shared client, so only Drive files the person chose are visible. To add one, the user picks it under Settings > Google account > Choose Drive files. Searching all of Drive needs their own OAuth client.";
 
 const make = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
@@ -289,7 +289,7 @@ const make = Effect.gen(function* () {
   /** The last failure that belongs to no one account, such as a failed sign-in. */
   const lastErrorRef = yield* Ref.make<string | null>(null);
   const accountErrorsRef = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
-  /** Messages drafted inside SpecWithCode for `gmail.send`, by id. */
+  /** Messages drafted inside Persi for `gmail.send`, by id. */
   const savedLocalDrafts = Option.getOrNull(yield* readSecret(LOCAL_DRAFTS_SECRET));
   const decodedLocalDrafts = savedLocalDrafts === null ? null : decodeLocalDrafts(savedLocalDrafts);
   const localDraftsRef = yield* Ref.make<ReadonlyMap<string, LocalDraft>>(
@@ -328,8 +328,7 @@ const make = Effect.gen(function* () {
     secrets.set(GOOGLE_STATE_SECRET, textEncoder.encode(encodeState(state))).pipe(
       Effect.andThen(Ref.set(stateRef, state)),
       Effect.mapError(
-        () =>
-          new GoogleAccountError({ detail: "SpecWithCode could not save the Google settings." }),
+        () => new GoogleAccountError({ detail: "Persi could not save the Google settings." }),
       ),
     );
 
@@ -361,7 +360,7 @@ const make = Effect.gen(function* () {
         clientId: null,
         services: [],
       }));
-      yield* setAccountError(account.id, "SpecWithCode's Google client changed. Connect again.");
+      yield* setAccountError(account.id, "Persi's Google client changed. Connect again.");
     }
   }
   // Accounts the shared client signed in before it dropped the restricted scopes still hold
@@ -511,8 +510,7 @@ const make = Effect.gen(function* () {
           )
           .pipe(
             Effect.mapError(
-              () =>
-                new GoogleAccountError({ detail: "SpecWithCode could not save the OAuth client." }),
+              () => new GoogleAccountError({ detail: "Persi could not save the OAuth client." }),
             ),
           );
         yield* Ref.set(
@@ -575,7 +573,7 @@ const make = Effect.gen(function* () {
         .randomBytes(64)
         .pipe(
           Effect.mapError(
-            () => new GoogleAccountError({ detail: "SpecWithCode could not start sign-in." }),
+            () => new GoogleAccountError({ detail: "Persi could not start sign-in." }),
           ),
         );
       const codeVerifier = base64Url(random.slice(0, 32));
@@ -584,7 +582,7 @@ const make = Effect.gen(function* () {
         .digest("SHA-256", textEncoder.encode(codeVerifier))
         .pipe(
           Effect.mapError(
-            () => new GoogleAccountError({ detail: "SpecWithCode could not start sign-in." }),
+            () => new GoogleAccountError({ detail: "Persi could not start sign-in." }),
           ),
         );
       const authorizationUrl = buildAuthorizationUrl({
@@ -623,9 +621,7 @@ const make = Effect.gen(function* () {
         const pending = yield* Ref.get(pendingRef);
         const now = yield* Clock.currentTimeMillis;
         if (pending === null || pending.state !== params.state) {
-          return yield* fail(
-            "This sign-in is not the one SpecWithCode started. Start sign-in again.",
-          );
+          return yield* fail("This sign-in is not the one Persi started. Start sign-in again.");
         }
         if (pending.expiresAt <= now) {
           yield* Ref.set(pendingRef, null);
@@ -655,7 +651,7 @@ const make = Effect.gen(function* () {
           );
         if (tokens.refreshToken === null) {
           return yield* fail(
-            "Google did not return a refresh token. Remove SpecWithCode under Google Account > Security > Third-party access, then sign in again.",
+            "Google did not return a refresh token. Remove Persi under Google Account > Security > Third-party access, then sign in again.",
           );
         }
         const refreshToken = tokens.refreshToken;
@@ -678,7 +674,7 @@ const make = Effect.gen(function* () {
         const existing = accountForSignIn(previous, email, connectedIds, pending.account);
         if (existing === undefined && previous.accounts.length >= MAX_GOOGLE_ACCOUNTS) {
           return yield* fail(
-            `SpecWithCode keeps at most ${MAX_GOOGLE_ACCOUNTS} Google accounts. Remove one before adding another.`,
+            `Persi keeps at most ${MAX_GOOGLE_ACCOUNTS} Google accounts. Remove one before adding another.`,
           );
         }
         const accountId =
@@ -728,8 +724,7 @@ const make = Effect.gen(function* () {
                   existing === undefined ? persistState(previous).pipe(Effect.ignore) : Effect.void,
                 ),
                 Effect.mapError(
-                  () =>
-                    new GoogleAccountError({ detail: "SpecWithCode could not save the sign-in." }),
+                  () => new GoogleAccountError({ detail: "Persi could not save the sign-in." }),
                 ),
               );
             yield* Ref.update(refreshRef, (saved) => withEntry(saved, accountId, refreshToken));
@@ -769,7 +764,7 @@ const make = Effect.gen(function* () {
             : draftClause || "read nothing yet";
         return callbackPage({
           ok: true,
-          message: `SpecWithCode can now ${capability}${account.email ? ` for ${account.email}` : ""}. Persi can use it now; turn it on for projects under Settings > Google account. You can close this tab.`,
+          message: `Persi can now ${capability}${account.email ? ` for ${account.email}` : ""}. Persi can use it now; turn it on for projects under Settings > Google account. You can close this tab.`,
         });
       }),
       Effect.catch((error) => Effect.succeed(callbackPage({ ok: false, message: error.detail }))),
@@ -791,13 +786,13 @@ const make = Effect.gen(function* () {
         return yield* fail("Reconnect this account with Google Drive ticked, then choose files.");
       }
       if (pickerApiKey === null) {
-        return yield* fail("This SpecWithCode build cannot open Google Picker.");
+        return yield* fail("This Persi build cannot open Google Picker.");
       }
       const random = yield* crypto
         .randomBytes(24)
         .pipe(
           Effect.mapError(
-            () => new GoogleAccountError({ detail: "SpecWithCode could not open Google Picker." }),
+            () => new GoogleAccountError({ detail: "Persi could not open Google Picker." }),
           ),
         );
       const nonce = base64Url(random);
@@ -829,7 +824,7 @@ const make = Effect.gen(function* () {
         return callbackPage({
           ok: false,
           message:
-            "This link has expired or was already used. Open Choose Drive files in SpecWithCode again.",
+            "This link has expired or was already used. Open Choose Drive files in Persi again.",
         });
       }
       const account = (yield* Ref.get(stateRef)).accounts.find(
@@ -974,12 +969,9 @@ const make = Effect.gen(function* () {
                   // Revoked or expired at Google, or obtained by a client Studio no longer
                   // uses; a new sign-in is the only fix.
                   yield* forgetSignIn(account.id);
-                  yield* setAccountError(
-                    account.id,
-                    "Google ended SpecWithCode's access. Sign in again.",
-                  );
+                  yield* setAccountError(account.id, "Google ended Persi's access. Sign in again.");
                   return yield* fail(
-                    `Google ended SpecWithCode's access to ${accountName(account)}. The user needs to sign in again under Settings > Google account.`,
+                    `Google ended Persi's access to ${accountName(account)}. The user needs to sign in again under Settings > Google account.`,
                   );
                 }
                 yield* setAccountError(account.id, error.message);
@@ -1285,7 +1277,7 @@ const make = Effect.gen(function* () {
       };
     });
 
-  /** A draft kept inside SpecWithCode, checked for this project; null for a Gmail draft id. */
+  /** A draft kept inside Persi, checked for this project; null for a Gmail draft id. */
   const localDraft = (projectId: ProjectId, accountId: string, id: string) =>
     Effect.gen(function* () {
       if (!id.startsWith(LOCAL_DRAFT_PREFIX)) return null;
@@ -1298,14 +1290,14 @@ const make = Effect.gen(function* () {
         draft.projectId !== projectId
       ) {
         return yield* fail(
-          "That draft is no longer kept in SpecWithCode. Drafts last two days; write it again with studio_google_gmail_compose.",
+          "That draft is no longer kept in Persi. Drafts last two days; write it again with studio_google_gmail_compose.",
         );
       }
       return draft;
     });
 
   /**
-   * Drafts a new plain-text message inside SpecWithCode. It works with either client:
+   * Drafts a new plain-text message inside Persi. It works with either client:
    * `gmail.send` and `gmail.compose` both allow the approved send, and nothing is
    * saved in the mailbox.
    */
@@ -1335,7 +1327,7 @@ const make = Effect.gen(function* () {
         .randomBytes(12)
         .pipe(
           Effect.mapError(
-            () => new GoogleAccountError({ detail: "SpecWithCode could not save the draft." }),
+            () => new GoogleAccountError({ detail: "Persi could not save the draft." }),
           ),
         );
       const id = `${LOCAL_DRAFT_PREFIX}${Buffer.from(random).toString("hex")}`;
@@ -1365,7 +1357,7 @@ const make = Effect.gen(function* () {
             .set(LOCAL_DRAFTS_SECRET, textEncoder.encode(encodeLocalDrafts(next)))
             .pipe(
               Effect.mapError(
-                () => new GoogleAccountError({ detail: "SpecWithCode could not save the draft." }),
+                () => new GoogleAccountError({ detail: "Persi could not save the draft." }),
               ),
             );
           yield* Ref.set(localDraftsRef, new Map(next));
@@ -1594,7 +1586,7 @@ const make = Effect.gen(function* () {
         return {
           file: summary,
           content: null,
-          note: "SpecWithCode reads Google Docs, Sheets, Slides and text files. This file type was not read.",
+          note: "Persi reads Google Docs, Sheets, Slides and text files. This file type was not read.",
         };
       }
       const content = yield* withToken(account, (token) =>

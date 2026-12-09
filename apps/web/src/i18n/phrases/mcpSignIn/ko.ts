@@ -38,8 +38,8 @@ export const mcpSignInKo: PhraseCatalog = {
     "도구가 로그인 대신 설정의 키를 보냅니다.",
   "This address may imitate another site. Check {host} before you sign in.":
     "이 주소는 다른 사이트를 흉내 낼 수 있습니다. 로그인하기 전에 {host}을(를) 확인하세요.",
-  "Update SpecWithCode on {machine} to check sign-in from here.":
-    "여기서 로그인을 확인하려면 {machine}의 SpecWithCode를 업데이트하세요.",
+  "Update Persi on {machine} to check sign-in from here.":
+    "여기서 로그인을 확인하려면 {machine}의 Persi를 업데이트하세요.",
   "Uses a key": "키 사용",
   "{tool} on {machine} is signed in to {name}.":
     "{machine}의 {tool}이(가) {name}에 로그인했습니다.",

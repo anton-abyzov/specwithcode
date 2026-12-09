@@ -1,14 +1,14 @@
 # Using the app
 
-A short tour of what you do after [installing SpecWithCode](./install.md), with links to the page for each part.
+A short tour of what you do after [installing Persi](./install.md), with links to the page for each part.
 
-Before the first task, install and sign in to at least one coding agent, for example Claude Code or Codex, and install git (on a Mac it comes with the Xcode Command Line Tools). No SpecWithCode account is needed to use the app on one machine; [SpecWithCode Connect](./remote-access.md) is optional and only joins machines and devices.
+Before the first task, install and sign in to at least one coding agent, for example Claude Code or Codex, and install git (on a Mac it comes with the Xcode Command Line Tools). No Persi account is needed to use the app on one machine; [Persi Connect](./remote-access.md) is optional and only joins machines and devices.
 
 ## Threads, projects and machines
 
 - **Start a thread**: pick a folder, a provider and a model, and talk to the agent. Plans, approvals, steering, queued turns and git checkpoints work as in the agent's own app.
 - **Start a project** when the work is bigger than one thread: give it a goal and let the coordinator hand tasks to workers. See [project orchestration](../studio/project-orchestration.md).
-- **Add a machine**: run SpecWithCode on it, then pair it. Being reachable is not permission; every machine and browser is paired separately. To pair a browser:
+- **Add a machine**: run Persi on it, then pair it. Being reachable is not permission; every machine and browser is paired separately. To pair a browser:
 
   ```sh
   specwithcode auth pairing create --ttl 5m --label "My laptop" --base-url http://127.0.0.1:8319
@@ -48,10 +48,10 @@ Settings > Skills manages versions and agent visibility. Claude plugin skills us
 
 A project can add local MCP servers as connections. **Check connection** discovers their tools, and you grant each tool one by one; see [project orchestration](../studio/project-orchestration.md).
 
-**Settings → Connections** includes a read-only [MCP connections library](../connections-library.md) for Codex and Claude Code on each machine. Project **Environment** adds project declarations and overrides alongside SpecWithCode-managed tool grants. Configuration is shown separately from unverified authentication and session availability.
+**Settings → Connections** includes a read-only [MCP connections library](../connections-library.md) for Codex and Claude Code on each machine. Project **Environment** adds project declarations and overrides alongside Persi-managed tool grants. Configuration is shown separately from unverified authentication and session availability.
 
 ## The local service
 
 The local service listens on `http://127.0.0.1:8319/` and keeps its data in `~/.specwithcode`; installs that started before that default keep using `~/.specweave-studio`. The command line tool is `specwithcode`, also installed under its original name `specweave-studio`.
 
-The app updates itself from the repository's releases. Turn that off in **Settings → About**, or set `SPECWITHCODE_DISABLE_AUTO_UPDATE=true` (the older `STUDIO_DISABLE_AUTO_UPDATE` is still accepted). An install from before 1.0.0, named SpecWeave Studio (Alpha), renames itself to SpecWithCode when it updates and keeps its settings and sign-ins.
+The app updates itself from the repository's releases. Turn that off in **Settings → About**, or set `SPECWITHCODE_DISABLE_AUTO_UPDATE=true` (the older `STUDIO_DISABLE_AUTO_UPDATE` is still accepted). An install from before 1.0.0, named SpecWeave Studio (Alpha), renames itself to Persi when it updates and keeps its settings and sign-ins.

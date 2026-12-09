@@ -20,7 +20,7 @@ const base: StudioFleetRemoteWorker = {
   callerThreadId: ThreadId.make("coordinator"),
   remoteThreadId: null,
   threadRef: null,
-  title: "Read back installed SpecWithCode versions on m4",
+  title: "Read back installed Persi versions on m4",
   state: "launch_unknown",
   lastStatus: null,
   reachable: false,

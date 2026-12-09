@@ -349,7 +349,7 @@ describe("runProvision", () => {
     expect(byId(readback.items, "server").status).toBe("failed");
     for (const id of ["service", "legacy-names"]) {
       const item = byId(readback.items, id);
-      if (item.status !== "ok") expect(item.detail).toMatch(/^Waits for the SpecWithCode server/u);
+      if (item.status !== "ok") expect(item.detail).toMatch(/^Waits for the Persi server/u);
     }
     expect(host.calls.some((call) => /service install/u.test(call))).toBe(false);
   });
@@ -713,7 +713,7 @@ describe("optional Tailscale", () => {
     expect(tailscale.status).toBe("skipped");
     expect(tailscale.label).toBe("Tailscale (optional)");
     expect(tailscale.detail).toBe(
-      "Not needed: this machine is reached through SpecWithCode Connect. Install Tailscale only if you also want a direct tailnet route.",
+      "Not needed: this machine is reached through Persi Connect. Install Tailscale only if you also want a direct tailnet route.",
     );
     expect(readback.rootStep).toBeNull();
     expect(readback.ok).toBe(true);

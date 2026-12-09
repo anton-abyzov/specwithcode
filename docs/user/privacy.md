@@ -11,7 +11,7 @@ directory without inspecting it.
 
 Starting an agent turn sends the context required for that turn to the selected provider. Connected
 services receive the requests you initiate. Those providers and services have their own privacy
-policies; SpecWithCode's diagnostic report controls do not change their processing or retention.
+policies; Persi's diagnostic report controls do not change their processing or retention.
 
 Product usage collection is off by default, with no built-in PostHog destination. It is enabled only
 through the server's environment configuration; see [Product usage data](telemetry.md). The privacy

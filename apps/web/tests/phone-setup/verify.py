@@ -1,4 +1,4 @@
-"""Run against the isolated fixture, never a live SpecWithCode service."""
+"""Run against the isolated fixture, never a live Persi service."""
 import json
 import os
 from pathlib import Path
@@ -31,10 +31,10 @@ with sync_playwright() as p:
     open_setup()
     check("Opening setup does not mint a credential", page.evaluate("phoneFixture.calls === 0"))
     expect(page.get_by_text("Install Tailscale on your phone.", exact=False)).to_be_visible()
-    check("Preflight has no QR", page.get_by_role("img", name="Pairing code for the SpecWithCode phone app").count() == 0)
+    check("Preflight has no QR", page.get_by_role("img", name="Pairing code for the Persi phone app").count() == 0)
     page.screenshot(path=str(out / "setup-light.png"), full_page=True)
     page.get_by_role("button", name="Generate pairing code", exact=True).click()
-    expect(page.get_by_role("img", name="Pairing code for the SpecWithCode phone app")).to_be_visible()
+    expect(page.get_by_role("img", name="Pairing code for the Persi phone app")).to_be_visible()
     check("Generate mints once using only delegated scopes", page.evaluate("phoneFixture.calls === 1 && phoneFixture.scopes.length === 2"))
     page.wait_for_function("document.getAnimations().every(a => a.playState !== 'running')")
     page.screenshot(path=str(out / "qr-light.png"), full_page=True)
@@ -42,14 +42,14 @@ with sync_playwright() as p:
     expect(page.get_by_text("This code expired.", exact=False)).to_be_visible(timeout=8000)
     check("Expired QR and copy action are hidden", page.get_by_role("img").count() == 0 and page.get_by_role("button", name="Copy pairing link").count() == 0)
     page.get_by_role("button", name="Generate new code", exact=True).click()
-    expect(page.get_by_role("img", name="Pairing code for the SpecWithCode phone app")).to_be_visible()
+    expect(page.get_by_role("img", name="Pairing code for the Persi phone app")).to_be_visible()
     check("Expired code can be renewed in place", page.evaluate("phoneFixture.calls === 2"))
     # Simulate an external endpoint update while the modal is open.
     page.evaluate("document.querySelector('aside button').click()")
     expect(page.get_by_text("The computer address changed.", exact=False)).to_be_visible()
     check("Route change hides existing QR and copy action", page.get_by_role("img").count() == 0 and page.get_by_role("button", name="Copy pairing link").count() == 0)
     page.get_by_role("button", name="Generate new code", exact=True).click()
-    expect(page.get_by_role("img", name="Pairing code for the SpecWithCode phone app")).to_be_visible()
+    expect(page.get_by_role("img", name="Pairing code for the Persi phone app")).to_be_visible()
     check("New route uses a fresh credential", page.evaluate("phoneFixture.calls === 3"))
     page.evaluate("[...document.querySelectorAll('aside button')].find(b=>b.textContent==='Revoke permission').click()")
     expect(page.get_by_role("alert")).to_be_visible()
@@ -69,7 +69,7 @@ with sync_playwright() as p:
     expect(page.get_by_role("alert")).to_have_text("Synthetic credential failure")
     page.evaluate("phoneFixture.reject = false")
     page.get_by_role("button", name="Generate pairing code", exact=True).click()
-    expect(page.get_by_role("img", name="Pairing code for the SpecWithCode phone app")).to_be_visible()
+    expect(page.get_by_role("img", name="Pairing code for the Persi phone app")).to_be_visible()
     check("Credential errors are recoverable without leaving setup", page.evaluate("phoneFixture.calls === 2"))
     reset()
     open_setup()

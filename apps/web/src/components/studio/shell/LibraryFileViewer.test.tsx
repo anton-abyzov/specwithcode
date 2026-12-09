@@ -279,7 +279,7 @@ it("says an older server refused the Board's copy, and where the spec lives", as
     "From origin/main, fetched 2h ago",
   );
   expect(alertText()).toEqual([
-    "This machine's SpecWithCode cannot open the Board's copy of .specweave/increments/1342-office/spec.md. From origin/main, fetched 2h ago. Update SpecWithCode on the machine that serves this project, or open the file in its project folder.",
+    "This machine's Persi cannot open the Board's copy of .specweave/increments/1342-office/spec.md. From origin/main, fetched 2h ago. Update Persi on the machine that serves this project, or open the file in its project folder.",
   ]);
   expect(alertText()[0]).not.toContain("credential");
 });

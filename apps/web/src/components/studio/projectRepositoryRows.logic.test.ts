@@ -144,7 +144,7 @@ describe("repository list wording", () => {
     // An entry already removed from the draft is not named again.
     expect(redundantEntriesLine([{ repositoryId: "gone", reason: "no_folder" }], saved)).toBeNull();
     expect(olderServerLine("studio")).toBe(
-      "Update SpecWithCode on studio to find the repositories in this folder.",
+      "Update Persi on studio to find the repositories in this folder.",
     );
   });
 

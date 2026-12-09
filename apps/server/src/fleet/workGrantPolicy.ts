@@ -21,7 +21,7 @@ import {
  */
 
 /** The label a worker grant is minted under; the rest names the coordinator's environment. */
-export const WORKER_CLIENT_LABEL_PREFIX = "SpecWithCode workers · ";
+export const WORKER_CLIENT_LABEL_PREFIX = "Persi workers · ";
 
 /** The coordinator a worker grant's client label names, or undefined for any other client. */
 export function coordinatorOfWorkerLabel(label: string | undefined): EnvironmentId | undefined {

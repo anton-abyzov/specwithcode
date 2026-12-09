@@ -106,12 +106,10 @@ it.effect("says a Claude projects session ID cannot be reached from here", () =>
     ]) {
       const answer = yield* explain(id);
       expect(answer.code).toBe("thread_not_found");
-      expect(answer.message).toContain("not a SpecWithCode thread");
+      expect(answer.message).toContain("not a Persi thread");
       expect(answer.message).toContain("Do not open a browser");
       expect(answer.message).not.toContain("studio_thread_search");
-      expect((yield* explain(id, { granted: true })).message).toContain(
-        "not a SpecWithCode thread",
-      );
+      expect((yield* explain(id, { granted: true })).message).toContain("not a Persi thread");
     }
   }),
 );

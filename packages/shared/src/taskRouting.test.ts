@@ -112,7 +112,7 @@ const copilotManaged = provider(
   "acpRegistry_copilot",
   "acpRegistry",
   copilotMine.models,
-  { displayName: "GitHub Copilot (SpecWithCode-managed)" },
+  { displayName: "GitHub Copilot (Persi-managed)" },
   null,
 );
 const codex = provider("codex", "codex", [

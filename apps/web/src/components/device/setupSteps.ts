@@ -158,7 +158,7 @@ function stepFor(code: DevicePlatformSetupCode, availability: Availability): Set
     case "android_sdk_missing":
       return {
         code,
-        title: "Tell SpecWithCode where the Android SDK is",
+        title: "Tell Persi where the Android SDK is",
         sentence: {
           text:
             availability.androidStudioFound === true
@@ -229,7 +229,7 @@ export function localPlatformSetup(
         code: "update_needed",
         title: platform === "ios" ? "iOS is not ready" : "Android is not ready",
         sentence: {
-          text: "This machine did not say which step is next. Update SpecWithCode there, or open Details.",
+          text: "This machine did not say which step is next. Update Persi there, or open Details.",
         },
         actions: [],
       },

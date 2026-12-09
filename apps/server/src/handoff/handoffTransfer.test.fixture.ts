@@ -246,7 +246,7 @@ const unknownPath = (label: string) =>
   new HandoffPeerError({
     code: "invalid",
     check: "version",
-    message: `Needs update: ${label} runs a SpecWithCode from before handoff transfer records. Update SpecWithCode on ${label} first.`,
+    message: `Needs update: ${label} runs a Persi from before handoff transfer records. Update Persi on ${label} first.`,
     uncertain: false,
     needsUpdate: true,
   });

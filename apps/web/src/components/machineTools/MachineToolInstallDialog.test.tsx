@@ -157,6 +157,6 @@ describe("the install dialog where a tool turned out missing", () => {
     await act(async () =>
       requestMachineToolInstall({ environmentId: ENV, tool: "git", machineLabel: null }),
     );
-    expect(host.textContent).toContain("older SpecWithCode");
+    expect(host.textContent).toContain("older Persi");
   });
 });

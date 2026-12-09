@@ -1,6 +1,13 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowDownIcon, ArrowUpIcon, SparklesIcon, Trash2Icon, XIcon, RouteIcon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  SparklesIcon,
+  Trash2Icon,
+  XIcon,
+  RouteIcon,
+} from "lucide-react";
 import "./fixture.css";
 
 const params = new URLSearchParams(location.search);
@@ -28,13 +35,22 @@ function Fixture() {
 
   const [routine, setRoutine] = useState<ModelEntry[]>([
     { instanceId: "claudeAgent", provider: "Claude Code", model: "Opus 5.5" },
-    { instanceId: "copilot", provider: "GitHub Copilot", model: "Opus 5.5", unavailable: "usage limit held" },
+    {
+      instanceId: "copilot",
+      provider: "GitHub Copilot",
+      model: "Opus 5.5",
+      unavailable: "usage limit held",
+    },
     { instanceId: "claudeAgent", provider: "Claude Code", model: "Haiku 5.5" },
   ]);
 
   const [preferences, setPreferences] = useState<PreferenceRule[]>([
-    { id: "pref-1", description: "\"database\", \"migration\": use Claude Code · Opus 5.5", note: "User preferred Opus for DB tasks" },
-    { id: "pref-2", description: "\"readme\", \"docs\": avoid GitHub Copilot · GPT-6 Astra" },
+    {
+      id: "pref-1",
+      description: '"database", "migration": use Claude Code · Opus 5.5',
+      note: "User preferred Opus for DB tasks",
+    },
+    { id: "pref-2", description: '"readme", "docs": avoid GitHub Copilot · GPT-6 Astra' },
     { id: "pref-3", description: "Summary tasks: treat as Routine" },
   ]);
 
@@ -44,10 +60,16 @@ function Fixture() {
     <main className="mx-auto min-h-screen max-w-4xl space-y-8 p-6 sm:p-10 bg-background text-foreground">
       <div>
         <div className="flex items-center gap-2">
-          <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">SpecWithCode</span>
-          <span className="text-xs text-muted-foreground">Settings &gt; Providers &gt; Model lanes</span>
+          <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
+            Persi
+          </span>
+          <span className="text-xs text-muted-foreground">
+            Settings &gt; Providers &gt; Model lanes
+          </span>
         </div>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight">Model Lanes &amp; Learned Preferences</h1>
+        <h1 className="mt-2 text-2xl font-bold tracking-tight">
+          Model Lanes &amp; Learned Preferences
+        </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Ordered fallback lists for complex and routine tasks, plus per-project learned rules.
         </p>
@@ -59,7 +81,8 @@ function Fixture() {
             <div>
               <h2 className="text-base font-semibold">Complex and creative lane</h2>
               <p className="text-xs text-muted-foreground">
-                Frontier models for architecture, design, deep debugging and creative tasks. A worker starts on the first available model.
+                Frontier models for architecture, design, deep debugging and creative tasks. A
+                worker starts on the first available model.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -126,7 +149,8 @@ function Fixture() {
             <div>
               <h2 className="text-base font-semibold">Routine lane</h2>
               <p className="text-xs text-muted-foreground">
-                Default models for well-specified work, led by Opus 5.5. When a provider is exhausted or limited, advances to the next available model.
+                Default models for well-specified work, led by Opus 5.5. When a provider is
+                exhausted or limited, advances to the next available model.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -198,7 +222,8 @@ function Fixture() {
             <div>
               <h2 className="text-base font-semibold">Learned model preferences</h2>
               <p className="text-xs text-muted-foreground">
-                Rules this project learned from your feedback in chat, or recorded by the coordinator. Prefer rules are tried first; avoid rules are skipped.
+                Rules this project learned from your feedback in chat, or recorded by the
+                coordinator. Prefer rules are tried first; avoid rules are skipped.
               </p>
             </div>
             {preferences.length > 0 ? (
@@ -242,10 +267,13 @@ function Fixture() {
 
       <div className="rounded-xl border border-border/70 bg-card p-6 shadow-sm space-y-4">
         <div>
-          <span className="rounded bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">In Chat</span>
+          <span className="rounded bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+            In Chat
+          </span>
           <h2 className="mt-1 text-base font-semibold">Routing Chip &amp; Feedback Popover</h2>
           <p className="text-xs text-muted-foreground">
-            Shows how the routing decision is displayed in the thread header, and how users teach the project directly from chat.
+            Shows how the routing decision is displayed in the thread header, and how users teach
+            the project directly from chat.
           </p>
         </div>
 
@@ -257,7 +285,10 @@ function Fixture() {
           </div>
         </div>
 
-        <div data-testid="popover-preview" className="rounded-lg border border-border/70 bg-popover text-popover-foreground p-4 shadow-md max-w-lg space-y-3">
+        <div
+          data-testid="popover-preview"
+          className="rounded-lg border border-border/70 bg-popover text-popover-foreground p-4 shadow-md max-w-lg space-y-3"
+        >
           <div className="flex items-center justify-between border-b border-border/60 pb-2">
             <strong className="text-sm font-semibold">Model lane routing</strong>
             <span className="text-xs text-muted-foreground">Moved from baseline</span>
@@ -286,9 +317,7 @@ function Fixture() {
           </dl>
 
           <div className="border-t border-border/60 pt-3 bg-muted/20 -mx-4 -mb-4 p-4 rounded-b-lg space-y-2">
-            <div className="text-xs font-semibold text-muted-foreground">
-              Teach this project:
-            </div>
+            <div className="text-xs font-semibold text-muted-foreground">Teach this project:</div>
             {chipFeedbackSaved ? (
               <div className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
                 ✓ Learned preference saved for this project!

@@ -68,7 +68,7 @@ function Fixture() {
           <main className="mx-auto max-w-3xl space-y-8 p-5 text-foreground">
             <header>
               <p className="text-sm text-muted-foreground">
-                SpecWithCode · isolated shell code run fixture
+                Persi · isolated shell code run fixture
               </p>
               <h1 className="text-2xl font-semibold">Run commands inline</h1>
             </header>

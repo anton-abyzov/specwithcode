@@ -18,7 +18,7 @@ import {
  * The refusals Update now gets past are matched by their exact text, so the
  * web copy must stay the agent's: scripts/studio-fleet/service_handles.py
  * words them (DETACHED_DATABASE, LOCKS_LOST) and update_agent writes them
- * after "SpecWithCode cannot be updated right now: ".
+ * after "Persi cannot be updated right now: ".
  */
 const sidebar = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
 const SERVICE_HANDLES = NodePath.resolve(
@@ -35,7 +35,7 @@ function pythonConstant(source: string, name: string): string {
   return pieces.map((piece) => piece[1]).join("");
 }
 
-const PREFIX = "SpecWithCode cannot be updated right now: ";
+const PREFIX = "Persi cannot be updated right now: ";
 
 const refused = (message: string): StudioServiceUpdateState => ({
   status: "error",
@@ -68,9 +68,9 @@ describe("the agent's restart-needed refusals", () => {
 
   it("does not offer Update now as the fix for any other restart-needed text", () => {
     for (const message of [
-      `${PREFIX}The SpecWithCode service lost its hold on its database. SpecWithCode will try again`,
-      `${PREFIX}The SpecWithCode service needs a restart. SpecWithCode will try again`,
-      "SpecWithCode will try again",
+      `${PREFIX}The Persi service lost its hold on its database. Persi will try again`,
+      `${PREFIX}The Persi service needs a restart. Persi will try again`,
+      "Persi will try again",
     ]) {
       expect(isServiceErrorWithRelease(refused(message))).toBe(false);
       expect(isRestartRefusalWithRelease(refused(message))).toBe(false);

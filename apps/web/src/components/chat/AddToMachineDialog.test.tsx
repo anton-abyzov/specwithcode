@@ -287,7 +287,7 @@ it("blocks the clone when the destination can't read the repository", async () =
 it("asks an older destination to update", async () => {
   state.environments.mini = machine("Mini", { projectCloneTracking: true });
   await render();
-  expect(text()).toContain("Mini needs a newer SpecWithCode to add projects.");
+  expect(text()).toContain("Mini needs a newer Persi to add projects.");
   expect(button("Clone to Mini")?.disabled).toBe(true);
   expect(calls("inspectDestination")).toEqual([]);
 });
@@ -462,7 +462,7 @@ it("leaves secrets on the source in a window that may not send them", async () =
   state.sourceAccess = "denied";
   await render();
   expect(text()).toContain(
-    "Only SpecWithCode on M4 can send secrets. To include them, start this copy in the SpecWithCode window on M4.",
+    "Only Persi on M4 can send secrets. To include them, start this copy in the Persi window on M4.",
   );
   await act(async () => button("Clone to Mini")!.click());
   expect(readAddToMachineJob("mini" as EnvironmentId, "project-new" as ProjectId)).toMatchObject({

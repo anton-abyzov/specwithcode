@@ -210,7 +210,7 @@ describe("why a saved machine can't be reached", () => {
       "No answer from its Tailscale address (m3.tailnet.ts.net).",
     );
     expect(fleetConnectionReason(raw(m3.connectUrl), m3.environmentId, machines)).toBe(
-      "No answer from its SpecWithCode Connect address (prod-m3.example.com).",
+      "No answer from its Persi Connect address (prod-m3.example.com).",
     );
   });
   it("leaves other reasons as they are", () => {
@@ -228,7 +228,7 @@ describe("private machine address", () => {
       "fixture.tailnet.ts.net",
     );
   });
-  it("shows the SpecWithCode Connect host when that is the address that answered", () => {
+  it("shows the Persi Connect host when that is the address that answered", () => {
     const viaConnect = {
       id: "m2",
       label: "Mac M2",
@@ -384,7 +384,7 @@ describe("private machine roster", () => {
     before.props.onRemove(snapshot.machines[1]!);
     await vi.waitFor(() => expect(runtime.removeMachine).toHaveBeenCalledExactlyOnceWith(m4, "m1"));
     expect(runtime.confirm.mock.calls[0]![0]).toContain(
-      "If Mac M1 is on your SpecWithCode Connect account, it stays registered there until you deregister it: account menu > Manage account > Machines > Deregister.",
+      "If Mac M1 is on your Persi Connect account, it stays registered there until you deregister it: account menu > Manage account > Machines > Deregister.",
     );
     await vi.waitFor(() => expect(container().props.removedLabel).toBe("Mac M1"));
     expect(hint(StudioFleetRoster(container().props))?.props.label).toBe("Mac M1");
@@ -405,7 +405,7 @@ describe("private machine roster", () => {
         signedIn,
         (element) =>
           element.props.children ===
-          "If Mac M1 is on your SpecWithCode Connect account, it is still registered there. Deregister it under account menu > Manage account > Machines.",
+          "If Mac M1 is on your Persi Connect account, it is still registered there. Deregister it under account menu > Manage account > Machines.",
       ),
     ).not.toBeNull();
     expect(button(ConnectDeregisterHintView({ label: "Mac M1", onOpen: null }))).toBeNull();
@@ -433,7 +433,7 @@ describe("private machine roster", () => {
     const older = roster();
     expect(removeButton(older)).toBeNull();
     expect(note(older)?.props.children).toBe(
-      "Removing a machine from this list needs SpecWithCode 1.0.58 or later on this server. Connecting, workers and everything else here work as is.",
+      "Removing a machine from this list needs Persi 1.0.58 or later on this server. Connecting, workers and everything else here work as is.",
     );
     expect(connectButton(older)?.props.disabled).toBe(false);
     expect(
@@ -508,7 +508,7 @@ describe("private machine roster", () => {
           text: "Connection failed",
           connected: false,
           lastSeen: null,
-          reason: "Approve this device again in SpecWithCode.",
+          reason: "Approve this device again in Persi.",
           retryable: false,
           tone: "error",
         },
@@ -574,7 +574,7 @@ describe("private machine roster", () => {
           connected: false,
           lastSeen: "last seen 2h ago",
           reason:
-            "Approve this device again in SpecWithCode. Create a new pairing code on the receiving machine and sign in again.",
+            "Approve this device again in Persi. Create a new pairing code on the receiving machine and sign in again.",
           retryable: true,
           tone: "error",
         },
@@ -1086,9 +1086,9 @@ describe("inviting this machine from its own roster", () => {
     expect(label(action)).toBe("Manage access required");
     expect(action.props.disabled).toBe(true);
   });
-  it("asks for SpecWithCode Connect before making the line", () => {
+  it("asks for Persi Connect before making the line", () => {
     const tree = label(render({ canManageWorkers: true, onInvite: vi.fn() }));
-    expect(tree).toContain("Link SpecWithCode Connect here first");
+    expect(tree).toContain("Link Persi Connect here first");
     expect(tree).not.toContain("Tailscale");
   });
   it("says which address reached a machine, and when a bearer-only line needs renewing", () => {
@@ -1105,9 +1105,9 @@ describe("inviting this machine from its own roster", () => {
       ],
     };
     const text = label(render({ snapshot: viaConnect }));
-    expect(text).toContain("via SpecWithCode Connect");
+    expect(text).toContain("via Persi Connect");
     expect(text).toContain(
-      "On that machine, choose Join one of your machines again and add the new line here to use SpecWithCode Connect.",
+      "On that machine, choose Join one of your machines again and add the new line here to use Persi Connect.",
     );
     const bound = label(
       render({
@@ -1117,18 +1117,18 @@ describe("inviting this machine from its own roster", () => {
         },
       }),
     );
-    expect(bound).toContain("via SpecWithCode Connect");
+    expect(bound).toContain("via Persi Connect");
     expect(bound).not.toContain("Join one of your machines again");
     expect(label(render())).toContain("Reachable");
   });
-  it("puts SpecWithCode Connect first in the Add a machine steps, with this machine's id", () => {
+  it("puts Persi Connect first in the Add a machine steps, with this machine's id", () => {
     const tree = render({
       onAddMachine: vi.fn(),
       onInvitationChange: vi.fn(),
       canManageWorkers: true,
     });
     const hint = label(tree);
-    expect(hint).toContain("Open Settings > Machines > SpecWithCode Connect there");
+    expect(hint).toContain("Open Settings > Machines > Persi Connect there");
     expect(
       visitElements(tree, (element) => element.props.value === fleetInviteCommand(m4)),
     ).not.toBeNull();
@@ -1137,9 +1137,7 @@ describe("inviting this machine from its own roster", () => {
     expect(hint).not.toContain("no line needed");
     expect(hint).not.toContain("<main-machine-environment-id>");
     expect(hint).not.toContain("Tailscale");
-    expect(hint.indexOf("SpecWithCode Connect")).toBeLessThan(
-      hint.indexOf("Join one of your machines"),
-    );
+    expect(hint.indexOf("Persi Connect")).toBeLessThan(hint.indexOf("Join one of your machines"));
   });
   describe("folded under Another account, or no Connect", () => {
     const fold = (tree: unknown) =>
@@ -1174,7 +1172,7 @@ describe("inviting this machine from its own roster", () => {
       expect(fold(render({ ...both, pending: "m1" }))!.props.openFor).toBe(false);
       expect(fold(render({ ...both, inviteOpen: true }))!.props.openFor).toBe(true);
     });
-    it("stays open in a build without SpecWithCode Connect, where it is the only way to join", () => {
+    it("stays open in a build without Persi Connect, where it is the only way to join", () => {
       runtime.cloud = false;
       try {
         expect(fold(render(both))!.props.openFor).toBe(true);

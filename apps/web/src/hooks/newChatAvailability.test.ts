@@ -96,7 +96,7 @@ describe("this window's own machine", () => {
         for: "connection",
       });
       expect(toastOf(machineNewChatDecision(target, new Set(), true))).toEqual({
-        title: "SpecWithCode on this machine is busy",
+        title: "Persi on this machine is busy",
         description: "The new chat was not started. Try again once it catches up.",
       });
     }
@@ -106,7 +106,7 @@ describe("this window's own machine", () => {
     const decision = machineNewChatDecision(
       machine({ connection: { phase: "error", error: "refused" } }),
     );
-    expect(toastOf(decision).title).toBe("Connection to SpecWithCode on this machine failed");
+    expect(toastOf(decision).title).toBe("Connection to Persi on this machine failed");
   });
 
   it("is busy when it is connected but never confirms this window's permission", () => {
@@ -117,7 +117,7 @@ describe("this window's own machine", () => {
       for: "permission",
     });
     expect(toastOf(machineNewChatDecision(target, new Set([here]))).title).toBe(
-      "SpecWithCode on this machine is busy",
+      "Persi on this machine is busy",
     );
   });
 });
@@ -324,7 +324,7 @@ describe("a request the machine never answered", () => {
         startsChat: true,
       }),
     ).toEqual({
-      title: "SpecWithCode on this machine is busy",
+      title: "Persi on this machine is busy",
       description: "The new chat was not started. Try again once it catches up.",
     });
   });
@@ -356,6 +356,6 @@ describe("a request the machine never answered", () => {
         machine: machine(),
         startsChat: false,
       }).description,
-    ).toBe("SpecWithCode on this machine is busy. Try again once it catches up.");
+    ).toBe("Persi on this machine is busy. Try again once it catches up.");
   });
 });

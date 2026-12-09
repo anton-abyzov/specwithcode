@@ -99,7 +99,7 @@ describe("studio_project_add_to_machine for a project with no folder (1647)", ()
     const exit = await env.run();
     expect(Exit.isFailure(exit)).toBe(true);
     expect(String(Exit.isFailure(exit) ? exit.cause : "")).toContain(
-      "M3 runs an older SpecWithCode that cannot link one. Update SpecWithCode on M3",
+      "M3 runs an older Persi that cannot link one. Update Persi on M3",
     );
     expect(env.tools).toEqual(["orchestrator_capabilities"]);
     expect(env.m3.projects.size).toBe(0);

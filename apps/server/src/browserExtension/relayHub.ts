@@ -1,6 +1,6 @@
 // @effect-diagnostics globalDate:off globalTimers:off -- plain TypeScript with no Effect services; see the header.
 /**
- * The SpecWithCode side of the SpecWithCode Browser extension: every paired
+ * The Persi side of the Persi Browser extension: every paired
  * Chrome profile keeps one WebSocket open to this hub, proves itself with the
  * machine's pairing token, and then answers allow-listed chrome.* calls (see
  * apps/chrome-extension/src/relayConnection.js). Threads share a profile:
@@ -77,7 +77,7 @@ export interface RelayHello {
   readonly instanceId: string;
   /** Random nonce from chrome.storage.session (1.0.8+); changes when Chrome restarts. */
   readonly sessionId: string;
-  /** Agent tab ids the extension still holds in its SpecWithCode group (1.0.8+). */
+  /** Agent tab ids the extension still holds in its Persi group (1.0.8+). */
   readonly agentTabs: ReadonlyArray<number> | null;
   readonly userAgent: string;
 }
@@ -993,7 +993,7 @@ export class BrowserRelayHub {
     if (profiles.length === 0)
       throw new BrowserRelayError(
         "not_connected",
-        `The SpecWithCode Browser extension is not connected on this machine. Ask the user to open Chrome, then pair the extension in Settings › Chrome (it shows a Connect Chrome card in this thread). ${OTHER_BROWSERS_LAST}`,
+        `The Persi Browser extension is not connected on this machine. Ask the user to open Chrome, then pair the extension in Settings › Chrome (it shows a Connect Chrome card in this thread). ${OTHER_BROWSERS_LAST}`,
       );
     const wanted = name?.trim().toLowerCase();
     if (wanted) {
@@ -1112,7 +1112,7 @@ export class BrowserRelayHub {
     if (owner && owner.threadId !== threadId && this.ownerLive(owner))
       throw new BrowserRelayError(
         "tab_in_use",
-        `Tab ${tabId} in the Chrome profile "${profile.label}" belongs to another SpecWithCode thread. Open your own tab with chrome_open; threads share the profile, each in its own tabs.`,
+        `Tab ${tabId} in the Chrome profile "${profile.label}" belongs to another Persi thread. Open your own tab with chrome_open; threads share the profile, each in its own tabs.`,
       );
     if (owner && owner.threadId === threadId) owner.lastActionAt = now;
     else profile.tabOwners.set(tabId, { threadId, since: now, lastActionAt: now });

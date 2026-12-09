@@ -49,7 +49,7 @@ function Page() {
       refreshing={false}
       error={
         state === "error" || state === "stale"
-          ? "SpecWithCode Connect did not answer. Check this machine's connection."
+          ? "Persi Connect did not answer. Check this machine's connection."
           : null
       }
       confirmingEnvironmentId={confirming}

@@ -269,7 +269,7 @@ export const make = Effect.gen(function* () {
           turnItems: projection.turnItems ?? [],
         },
         status: "interrupted",
-        progress: `Stopped when SpecWithCode ${trigger === "startup" ? "restarted" : "shut down"}`,
+        progress: `Stopped when Persi ${trigger === "startup" ? "restarted" : "shut down"}`,
         now,
         allocateEventId,
       });

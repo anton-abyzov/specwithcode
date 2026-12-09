@@ -27,7 +27,7 @@ export function threadCardStatus(
   thread: StatusShell,
   hostOffline = false,
   hostReach?: MachineReachState,
-  /** The fleet says the host's address now answers as a different SpecWithCode. */
+  /** The fleet says the host's address now answers as a different Persi. */
   hostIdentityMismatch = false,
   /** Why the host is out of reach beyond its reach state ("Needs sign-in"). */
   hostNote: HostDownNote | null = null,

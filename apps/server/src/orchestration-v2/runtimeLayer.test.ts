@@ -3513,7 +3513,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           commandId: CommandId.make(`restart-${status}-continuation`),
           threadId,
           messageId: MessageId.make(`restart-${status}-continuation`),
-          text: "Note: the SpecWithCode server restarted.",
+          text: "Note: the Persi server restarted.",
           attachments: [],
           modelSelection,
           dispatchMode: { type: "start_immediately" },

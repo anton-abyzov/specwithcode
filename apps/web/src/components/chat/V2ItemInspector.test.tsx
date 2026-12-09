@@ -330,7 +330,7 @@ describe("command output, one page at a time", () => {
     expect(clipboard.mock.calls.at(-1)![0]).toBe(bounded);
   });
 
-  it("says when SpecWithCode's ingestion kept only the tail", async () => {
+  it("says when Persi's ingestion kept only the tail", async () => {
     const acp = turnItem({
       type: "command_execution",
       input: "cat big.log",
@@ -340,7 +340,7 @@ describe("command output, one page at a time", () => {
     serve({ wire: acp, texts: { output: "tail of the log\n" } });
     const element = await mount(inspector(acp));
     expect(panel(element, "output").textContent).toContain(
-      "SpecWithCode kept only the last 8,000 characters of this output",
+      "Persi kept only the last 8,000 characters of this output",
     );
   });
 

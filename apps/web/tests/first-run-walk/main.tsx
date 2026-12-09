@@ -1,6 +1,6 @@
 // The real first-run setup (WelcomeWizard and its steps) over stand-in answers,
 // for the shared walker to go through. Query:
-//   ?entry=start        the desktop app with SpecWithCode Connect: setup opens on the sign-in
+//   ?entry=start        the desktop app with Persi Connect: setup opens on the sign-in
 //   ?entry=connection   a browser, or a build without Connect: it opens on the connection step
 //   ?theme=light|dark
 //   ?fixture=motion     the frame with its pictures and a busy step, for motion.mjs

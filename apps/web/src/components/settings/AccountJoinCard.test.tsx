@@ -161,7 +161,7 @@ function world({ saved = [], discovered = [], refreshing = false, offline = fals
   vi.mocked(useMachineNicknames).mockReturnValue(
     ((_id: string, label?: string | null) => label ?? "") as never,
   );
-  // This app manages access here and holds only a SpecWithCode Connect sign-in elsewhere.
+  // This app manages access here and holds only a Persi Connect sign-in elsewhere.
   vi.mocked(useEnvironmentScope).mockImplementation(
     ((environmentId: EnvironmentId, scope: string) =>
       environmentId === here || scope === AuthOrchestrationOperateScope) as never,
@@ -318,7 +318,7 @@ describe("the machines the join card lists", () => {
     });
     const view = await mount(body());
     await act(async () => view.radio("m5").props.onChange());
-    expect(view.text()).toContain("Opening M5 through SpecWithCode Connect…");
+    expect(view.text()).toContain("Opening M5 through Persi Connect…");
     // Arrow keys on a radio group choose as they move: the next one must not open too.
     expect(view.radio("m3").props["aria-disabled"]).toBe(true);
     expect(view.radio("m3").props.disabled).toBe(false);
@@ -339,7 +339,7 @@ describe("the machines the join card lists", () => {
     await act(async () => view.radio("m5").props.onChange());
     expect(view.radio("m5").props.checked).toBe(false);
     expect(view.root().findByProps({ role: "alert" }).props.children).toContain(
-      "Could not open M5 through SpecWithCode Connect",
+      "Could not open M5 through Persi Connect",
     );
     await act(async () => view.radio("m5").props.onChange());
     expect(open).toHaveBeenCalledTimes(2);
@@ -501,11 +501,11 @@ describe("allowing the chosen machine", () => {
     await view.unmount();
   });
 
-  it("names the SpecWithCode Connect switch when this machine has no Connect address to hand over", async () => {
+  it("names the Persi Connect switch when this machine has no Connect address to hand over", async () => {
     world({ saved: [savedMachine(m1, "M1")] });
     vi.mocked(requestConfirmDialog).mockResolvedValue(true);
     vi.mocked(joinAccountMachineForWorkers).mockRejectedValue(
-      Object.assign(new Error("This machine is not linked to SpecWithCode Connect."), {
+      Object.assign(new Error("This machine is not linked to Persi Connect."), {
         reason: "connect_not_linked",
       }),
     );
@@ -513,7 +513,7 @@ describe("allowing the chosen machine", () => {
     await act(async () => view.radio("m1").props.onChange());
     await act(async () => view.button("Allow M1")?.props.onClick());
     expect(view.root().findByProps({ role: "alert" }).props.children).toBe(
-      "SpecWithCode Connect is off on M4, so M1 has no address to reach it. On M4, turn on the SpecWithCode Connect switch in Settings > Machines, then choose Allow again.",
+      "Persi Connect is off on M4, so M1 has no address to reach it. On M4, turn on the Persi Connect switch in Settings > Machines, then choose Allow again.",
     );
     expect(view.text()).not.toContain("can run work here ·");
     await view.unmount();
@@ -629,18 +629,18 @@ describe("Not now", () => {
 });
 
 describe("the join card with no machine to list", () => {
-  it("asks for the SpecWithCode Connect sign-in and opens it", async () => {
+  it("asks for the Persi Connect sign-in and opens it", async () => {
     world({});
     const onSignIn = vi.fn();
     const view = await mount(body({ kind: "signed-out" }, { onSignIn }));
     expect(view.text()).toContain(
-      "Sign in to SpecWithCode Connect on this machine. Your other machines on the same account are then listed here.",
+      "Sign in to Persi Connect on this machine. Your other machines on the same account are then listed here.",
     );
-    await act(async () => view.button("Sign in to SpecWithCode Connect")?.props.onClick());
+    await act(async () => view.button("Sign in to Persi Connect")?.props.onClick());
     expect(onSignIn).toHaveBeenCalledTimes(1);
     expect(view.button("Check again")).toBeUndefined();
     // Signed out, the card does not speak of an account it cannot see.
-    expect(view.text()).not.toContain("your SpecWithCode Connect account are listed");
+    expect(view.text()).not.toContain("your Persi Connect account are listed");
     // With nothing to choose there is one next step, not a dead Allow form under it.
     expect(view.button("Choose a machine")).toBeUndefined();
     expect(
@@ -655,8 +655,8 @@ describe("the join card with no machine to list", () => {
   it("waits while the sign-in is read", async () => {
     world({});
     const view = await mount(body({ kind: "loading" }));
-    expect(view.text()).toContain("Checking your SpecWithCode Connect sign-in…");
-    expect(view.button("Sign in to SpecWithCode Connect")).toBeUndefined();
+    expect(view.text()).toContain("Checking your Persi Connect sign-in…");
+    expect(view.button("Sign in to Persi Connect")).toBeUndefined();
     await view.unmount();
   });
 
@@ -666,7 +666,7 @@ describe("the join card with no machine to list", () => {
     const off: JoinCardConnect = { ...signedIn, connectOn: false } as JoinCardConnect;
     const view = await mount(body(off, { onShowConnectSwitch }));
     expect(view.text()).toContain(
-      "SpecWithCode Connect is off on this machine, so your other machines cannot reach it. Turn on the SpecWithCode Connect switch in Settings > Machines, then choose Allow.",
+      "Persi Connect is off on this machine, so your other machines cannot reach it. Turn on the Persi Connect switch in Settings > Machines, then choose Allow.",
     );
     await act(async () => view.button("Show the switch")?.props.onClick());
     expect(onShowConnectSwitch).toHaveBeenCalledTimes(1);
@@ -682,7 +682,7 @@ describe("the join card with no machine to list", () => {
     world({});
     for (const connectOn of [null, true]) {
       const view = await mount(body({ ...signedIn, connectOn } as JoinCardConnect));
-      expect(view.text()).not.toContain("SpecWithCode Connect is off");
+      expect(view.text()).not.toContain("Persi Connect is off");
       await view.unmount();
     }
   });
@@ -691,16 +691,14 @@ describe("the join card with no machine to list", () => {
     const { refreshDiscovery } = world({});
     const view = await mount(body());
     expect(view.text()).toContain(
-      "No other machine is signed in to anton@example.com yet. On the other machine, install SpecWithCode and sign in to SpecWithCode Connect with this account. It is then listed here.",
+      "No other machine is signed in to anton@example.com yet. On the other machine, install Persi and sign in to Persi Connect with this account. It is then listed here.",
     );
     refreshDiscovery.mockClear();
     await act(async () => view.button("Check again")?.props.onClick());
     expect(refreshDiscovery).toHaveBeenCalledTimes(1);
     await view.unmount();
     const unnamed = await mount(body({ ...signedIn, account: null } as JoinCardConnect));
-    expect(unnamed.text()).toContain(
-      "No other machine is on your SpecWithCode Connect account yet.",
-    );
+    expect(unnamed.text()).toContain("No other machine is on your Persi Connect account yet.");
     await unnamed.unmount();
   });
 
@@ -720,7 +718,7 @@ describe("the join card with no machine to list", () => {
     await view.unmount();
     // Signed out, signing in may still list more machines: that step comes first.
     const signedOut = await mount(body({ kind: "signed-out" }, { snapshot: allAllowed }));
-    expect(signedOut.text()).toContain("Sign in to SpecWithCode Connect on this machine.");
+    expect(signedOut.text()).toContain("Sign in to Persi Connect on this machine.");
     expect(signedOut.text()).not.toContain("Every other machine");
     await signedOut.unmount();
     // One machine left to allow: it is listed, and nothing claims they all are.
@@ -774,21 +772,21 @@ describe("the join card with no machine to list", () => {
     await view.unmount();
   });
 
-  it("says SpecWithCode Connect cannot be reached instead of claiming there is no machine", async () => {
+  it("says Persi Connect cannot be reached instead of claiming there is no machine", async () => {
     world({ offline: true });
     const view = await mount(body());
-    expect(view.text()).toContain("SpecWithCode Connect cannot be reached right now");
+    expect(view.text()).toContain("Persi Connect cannot be reached right now");
     expect(view.text()).not.toContain("No other machine");
     expect(view.button("Check again")).toBeDefined();
     await view.unmount();
   });
 
-  it("points a build without SpecWithCode Connect at the code and join line", async () => {
+  it("points a build without Persi Connect at the code and join line", async () => {
     world({});
     const settings = await mount(body({ kind: "none" }));
     expect(settings.text()).toContain("open Another account, or no Connect below.");
-    // A build without SpecWithCode Connect is not told about a Connect account.
-    expect(settings.text()).not.toContain("your SpecWithCode Connect account");
+    // A build without Persi Connect is not told about a Connect account.
+    expect(settings.text()).not.toContain("your Persi Connect account");
     await settings.unmount();
     const firstRun = await mount(body({ kind: "none" }, { variant: "first-run" }));
     expect(firstRun.text()).toContain(
@@ -799,7 +797,7 @@ describe("the join card with no machine to list", () => {
 });
 
 describe("the join card on its own", () => {
-  it("reads the sign-in and the Connect switch by itself in a build with SpecWithCode Connect", async () => {
+  it("reads the sign-in and the Connect switch by itself in a build with Persi Connect", async () => {
     world({});
     vi.mocked(hasCloudPublicConfig).mockReturnValue(true);
     vi.mocked(useAuth).mockReturnValue({ isLoaded: true, isSignedIn: false } as never);
@@ -815,7 +813,7 @@ describe("the join card on its own", () => {
     const signedOut = await mount(<AccountJoinCard environmentId={here} />);
     // A pending Clerk session is not "signed out": the card must not ask to sign in again.
     expect(useAuth).toHaveBeenCalledWith({ treatPendingAsSignedOut: false });
-    await act(async () => signedOut.button("Sign in to SpecWithCode Connect")?.props.onClick());
+    await act(async () => signedOut.button("Sign in to Persi Connect")?.props.onClick());
     expect(openAuthPrompt).toHaveBeenCalledTimes(1);
     await signedOut.unmount();
 
@@ -827,12 +825,12 @@ describe("the join card on its own", () => {
       data: { linked: true, managedTunnelActive: false },
     } as never);
     const off = await mount(<AccountJoinCard environmentId={here} />);
-    expect(off.text()).toContain("SpecWithCode Connect is off on this machine");
+    expect(off.text()).toContain("Persi Connect is off on this machine");
     expect(off.text()).toContain("No other machine is signed in to anton@example.com yet.");
     await off.unmount();
   });
 
-  it("works in a build without SpecWithCode Connect, where no sign-in is read", async () => {
+  it("works in a build without Persi Connect, where no sign-in is read", async () => {
     world({ saved: [savedMachine(m1, "M1")] });
     vi.mocked(hasCloudPublicConfig).mockReturnValue(false);
     vi.mocked(useAuth).mockClear();

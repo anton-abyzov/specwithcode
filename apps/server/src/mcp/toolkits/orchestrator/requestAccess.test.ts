@@ -173,11 +173,11 @@ describe("requestAccess", () => {
     }),
   );
 
-  it.effect("refuses to grant SpecWithCode itself, in any of its builds", () =>
+  it.effect("refuses to grant Persi itself, in any of its builds", () =>
     Effect.gen(function* () {
       const asked: Array<AccessRequestCardInput> = [];
-      for (const name of ["SpecWithCode", "specwithcode (Dev)", "Notes"]) {
-        const apps = name === "Notes" ? ["Notes", "SpecWithCode Preview"] : [name];
+      for (const name of ["Persi", "specwithcode (Dev)", "Notes"]) {
+        const apps = name === "Notes" ? ["Notes", "Persi Preview"] : [name];
         const error = yield* requestAccess(scope, { reason: "To answer my card.", apps }).pipe(
           Effect.flip,
           Effect.provide(layer([], asked)),
@@ -288,13 +288,21 @@ describe("fullDiskAccessSubject", () => {
     runningAgentsNeedRestart: false,
   });
 
-  it("names the app, the executable, or SpecWithCode when the host is unknown", () => {
-    const detail = (host: PrivacyAccess["agentHost"]) => fullDiskAccessSubject(access(host)).detail ?? "";
+  it("names the app, the executable, or Persi when the host is unknown", () => {
+    const detail = (host: PrivacyAccess["agentHost"]) =>
+      fullDiskAccessSubject(access(host)).detail ?? "";
     assert.include(
-      detail({ kind: "app", path: "/System/Applications/Utilities/Terminal.app", name: "Terminal" }),
+      detail({
+        kind: "app",
+        path: "/System/Applications/Utilities/Terminal.app",
+        name: "Terminal",
+      }),
       "Turn on Terminal in System Settings.",
     );
-    assert.include(detail({ kind: "executable", path: "/opt/node/bin/node", name: "node" }), "Add /opt/node/bin/node");
-    assert.include(detail(null), "Turn on SpecWithCode in System Settings.");
+    assert.include(
+      detail({ kind: "executable", path: "/opt/node/bin/node", name: "node" }),
+      "Add /opt/node/bin/node",
+    );
+    assert.include(detail(null), "Turn on Persi in System Settings.");
   });
 });

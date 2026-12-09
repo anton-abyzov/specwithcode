@@ -26,7 +26,7 @@ export const CLONE_STAGING_MARK = "swc-clone-staging";
 /** The folder inside a staging folder that Git clones into. */
 export const CLONE_STAGING_CLONE = "clone";
 const MARK_TEXT =
-  "SpecWithCode is cloning a repository into this folder and moves it into place when it is whole.\n" +
+  "Persi is cloning a repository into this folder and moves it into place when it is whole.\n" +
   "If no Sync is running, the clone was stopped and this folder can be deleted.\n";
 const OWNER_PREFIX = "owner ";
 const MARK_MAX_BYTES = 4096;

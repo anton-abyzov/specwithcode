@@ -34,7 +34,7 @@ it("reports the installed service version and host paths", () => {
   assert.equal(
     formatServiceStatus(status, "0.0.29"),
     [
-      "SpecWithCode service",
+      "Persi service",
       "  Status: installed · specweave-studio@0.0.29",
       "  Unit: /home/me/.config/systemd/user/studio.service",
       "  Logs: /home/me/.specweave-studio/userdata/logs/boot-service.log",

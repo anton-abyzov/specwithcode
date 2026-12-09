@@ -84,7 +84,7 @@ await shot("team-rules-safe-hold");
 
 await open("settings");
 body = await text();
-for (const expected of ["Phones", "SpecWithCode Connect", "Other machines", "Webhooks"]) {
+for (const expected of ["Phones", "Persi Connect", "Other machines", "Webhooks"]) {
   assert.ok(body.includes(expected), `settings reach: ${expected}`);
 }
 for (const expected of ["Chrome", "Computer use", "Google account", "Telegram"]) {
@@ -97,7 +97,7 @@ await page.setViewportSize({ width: 1000, height: 820 });
 await open("reach");
 body = await text();
 assert.ok(body.includes("rules turn off phones"));
-assert.ok(body.includes("rules turn off SpecWithCode Connect"));
+assert.ok(body.includes("rules turn off Persi Connect"));
 assert.ok(body.includes("rules turn off webhooks"));
 assert.ok(body.includes("has different rules"), "same-rules names the machine it refuses");
 assert.ok((await page.locator("[inert]").count()) >= 3);

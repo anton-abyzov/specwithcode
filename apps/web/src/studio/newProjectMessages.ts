@@ -59,7 +59,7 @@ export function createFailureDescription(error: unknown, machine: ProjectMachine
     case "name_exhausted":
       return `Every folder name for "${failure.detail ?? "the project"}" in ${folder} ${where} is taken, up to 100. Choose another name or folder.`;
     case "refused":
-      return `SpecWithCode does not make folders in ${folder}.`;
+      return `Persi does not make folders in ${folder}.`;
     default:
       return namedInMessage(messageOf(error), machine);
   }

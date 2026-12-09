@@ -1,7 +1,7 @@
 import { englishPhrase, type TranslatePhrase } from "../../../i18n";
 
 /**
- * The Threads panel's banner while this window is signed out of SpecWithCode
+ * The Threads panel's banner while this window is signed out of Persi
  * Connect and that cuts it off from a saved machine (1417). Connect is
  * optional: with nothing cut off there is no banner. It says only what the
  * window knows: a machine "is running" only when this machine's server
@@ -77,7 +77,7 @@ export function signedOutBanner(
     working.length > 0 ? tx("Still connected: {machines}.", { machines: join(working) }) : null,
   ];
   return {
-    title: tx("Signed out of SpecWithCode Connect"),
+    title: tx("Signed out of Persi Connect"),
     body: lines.filter((line) => line !== null).join(" "),
     cutOff: cut.map(({ name }) => name),
   };
@@ -114,7 +114,7 @@ export function sessionRejectedBanner(
   tx: TranslatePhrase = englishPhrase,
 ): Omit<SignedOutBannerContent, "cutOff"> {
   return {
-    title: tx("SpecWithCode Connect did not accept this sign-in"),
-    body: tx("Sign in again to reach your machines through SpecWithCode Connect."),
+    title: tx("Persi Connect did not accept this sign-in"),
+    body: tx("Sign in again to reach your machines through Persi Connect."),
   };
 }

@@ -149,7 +149,7 @@ it("disables the call with a reason when an older desktop build reports no platf
   vi.mocked(bridge.getVoiceStatus!).mockResolvedValue({
     ...ready,
     supported: false,
-    reason: "Voice calls need the SpecWithCode app on macOS.",
+    reason: "Voice calls need the Persi app on macOS.",
   });
   await mount();
   expect(

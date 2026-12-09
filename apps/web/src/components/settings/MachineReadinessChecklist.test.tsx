@@ -189,9 +189,7 @@ it("hides sign-in for a browser without provider permission and explains an olde
   state.fail = new Error("");
   await mount();
   expect(container.textContent).not.toContain("Sign in on M3");
-  expect(container.textContent).toContain(
-    "M3 could not be checked. It may run an older SpecWithCode.",
-  );
+  expect(container.textContent).toContain("M3 could not be checked. It may run an older Persi.");
 });
 
 const withGitHub = (github: unknown) => {

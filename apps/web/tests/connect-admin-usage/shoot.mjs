@@ -54,7 +54,7 @@ const cases = {
   },
   loading: { has: ["Loading usage…", "Loading downloads…"], hasNot: ["Machines linked"] },
   failed: {
-    has: ["SpecWithCode Connect could not read its data", "Try again", "Mac installer"],
+    has: ["Persi Connect could not read its data", "Try again", "Mac installer"],
     hasNot: ["Machines linked"],
   },
   "no-downloads": {

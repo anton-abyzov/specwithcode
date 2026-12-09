@@ -31,7 +31,7 @@ const FLEET = [
 describe("signedOutBanner", () => {
   it("says a machine this machine's server reaches is running, and what is still connected", () => {
     expect(signedOutBanner({ signedOut: true, machines: FLEET })).toEqual({
-      title: "Signed out of SpecWithCode Connect",
+      title: "Signed out of Persi Connect",
       body: "M5 is running, but this window can't reach it until you sign in. This machine is not affected. Still connected: m1, m3 and linux-mini.",
       cutOff: ["M5"],
     });
@@ -124,8 +124,8 @@ describe("sessionEndingBanner (1417, AC-11)", () => {
 describe("sessionRejectedBanner (1417, AC-13)", () => {
   it("says the relay did not accept the sign-in and asks for a new one", () => {
     expect(sessionRejectedBanner()).toEqual({
-      title: "SpecWithCode Connect did not accept this sign-in",
-      body: "Sign in again to reach your machines through SpecWithCode Connect.",
+      title: "Persi Connect did not accept this sign-in",
+      body: "Sign in again to reach your machines through Persi Connect.",
     });
   });
 });

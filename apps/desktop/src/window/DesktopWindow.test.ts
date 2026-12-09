@@ -1533,7 +1533,12 @@ describe("DesktopWindow", () => {
         fakeWindow.windowListeners.get("move")?.();
         yield* TestClock.adjust(500);
         yield* Effect.promise(() => Promise.resolve());
-        assert.deepEqual(mainWindowBoundsUpdates.at(-1), { x: 220, y: 160, width: 1000, height: 800 });
+        assert.deepEqual(mainWindowBoundsUpdates.at(-1), {
+          x: 220,
+          y: 160,
+          width: 1000,
+          height: 800,
+        });
       }).pipe(Effect.provide(layer));
     }).pipe(
       Effect.ensuring(Effect.sync(() => vi.mocked(Electron.screen.getAllDisplays).mockReset())),
@@ -2403,7 +2408,7 @@ describe("DesktopWindow", () => {
         yield* desktopWindow.showServiceUpdateSplash;
         assert.equal(yield* Ref.get(scenario.createCalls), 1);
         const [url] = splash.loadURL.mock.calls[0] as unknown as [string];
-        assert.include(decodeURIComponent(url), "Waiting for the SpecWithCode service update…");
+        assert.include(decodeURIComponent(url), "Waiting for the Persi service update…");
         assert.notInclude(decodeURIComponent(url), "Connecting to WSL");
 
         // A Dock click while the app waits brings the splash back, not nothing.
@@ -2570,7 +2575,7 @@ describe("DesktopWindow", () => {
         createCount,
         mainWindow,
         onReveal: () => {
-          foreground = "SpecWithCode";
+          foreground = "Persi";
           operations.push("reveal");
         },
       });
@@ -2579,7 +2584,7 @@ describe("DesktopWindow", () => {
         const desktopWindow = yield* DesktopWindow.DesktopWindow;
         yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:8319"));
         yield* desktopWindow.dispatchSnapShotEvent({ type: "started", id: captureOne });
-        assert.equal(foreground, "SpecWithCode");
+        assert.equal(foreground, "Persi");
         foreground = "Explorer";
         yield* desktopWindow.dispatchSnapShotEvent({ type: "ready", id: captureOne });
         yield* desktopWindow.dispatchSnapShotEvent({ type: "failed", id: captureTwo });

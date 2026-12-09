@@ -131,7 +131,7 @@ describe("AddOpenModelDialog", () => {
         tree,
         (props) =>
           props.children ===
-          "Your key goes from this machine straight to the vendor. SpecWithCode never sells, pools or resells model access.",
+          "Your key goes from this machine straight to the vendor. Persi never sells, pools or resells model access.",
       ),
     ).not.toBeNull();
     expect(find(tree, (props) => props.children === "Add an open model")).not.toBeNull();

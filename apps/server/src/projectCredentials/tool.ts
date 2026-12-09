@@ -340,7 +340,7 @@ export interface ToolMachine {
   readonly folders: ReadonlyArray<string>;
   /** The part of `folders` a new Terminal window searches. */
   readonly terminalFolders: ReadonlyArray<string>;
-  /** The part of `folders` SpecWithCode installed tools into. */
+  /** The part of `folders` Persi installed tools into. */
   readonly appFolders: ReadonlyArray<string>;
   /** Every project registered here: a tool from inside one is passed over. */
   readonly projectRoots: ReadonlyArray<string>;
@@ -372,7 +372,7 @@ export async function locateTool(
   );
   if (found !== null)
     return {
-      // `app` is for SpecWithCode's own folders only. A system folder the Terminal's PATH
+      // `app` is for Persi's own folders only. A system folder the Terminal's PATH
       // happens to lack is still the machine's own tool, with the plain row.
       state:
         !machine.terminalFolders.includes(found.folder) && machine.appFolders.includes(found.folder)

@@ -27,7 +27,7 @@ beforeAll(async () => {
         const n = start + offset;
         const id = `${String(n).padStart(4, "0")}-feature-${n}`;
         await NodeFSP.mkdir(NodePath.join(folder, id));
-        // Every 100th increment has no metadata, like one made without SpecWithCode.
+        // Every 100th increment has no metadata, like one made without Persi.
         if (n % 100 === 0) return;
         await NodeFSP.writeFile(
           NodePath.join(folder, id, "metadata.json"),

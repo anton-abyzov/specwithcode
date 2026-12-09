@@ -290,7 +290,7 @@ export const PROJECT_SETTINGS_SEARCH_ROWS: readonly ProjectSettingsSearchRow[] =
     id: "project-connections",
     title: "Connections",
     tab: "environment",
-    anchors: ["SpecWithCode-managed connections"],
+    anchors: ["Persi-managed connections"],
     searchTerms: ["mcp server command tools integrations"],
   },
   {

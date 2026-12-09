@@ -27,7 +27,7 @@ import {
 } from "./macSelfInstallCopy.ts";
 
 /**
- * "Install SpecWithCode": when the app is opened straight from its disk image
+ * "Install Persi": when the app is opened straight from its disk image
  * (or from the read-only copy macOS makes of a quarantined app, App
  * Translocation), it offers to install itself before anything else starts.
  *

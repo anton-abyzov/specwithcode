@@ -27,7 +27,7 @@ export function isPhoneConnectShown(): boolean {
 
 /**
  * "Your phone": three steps to reach this machine from an iPhone or an Android
- * phone through SpecWithCode Connect, worded from the live state. A browser
+ * phone through Persi Connect, worded from the live state. A browser
  * shows it too, with the state read from the machine. The page hands in the
  * setup it already read; alone, the card reads its own.
  */

@@ -70,13 +70,13 @@ export function useCloudLinkController() {
 
   const reportUpdateFailure = (cause: unknown) => {
     const message =
-      cause instanceof Error ? cause.message : "Could not update SpecWithCode Connect access.";
+      cause instanceof Error ? cause.message : "Could not update Persi Connect access.";
     const traceId = findErrorTraceId(cause);
     console.error("[studio-connect] Could not update Studio Connect", { message, traceId, cause });
     setOperationError(traceId ? `${message} Trace ID: ${traceId}` : message);
     toastManager.add({
       type: "error",
-      title: "Could not update SpecWithCode Connect",
+      title: "Could not update Persi Connect",
       description: message,
       data: traceId
         ? {
@@ -111,9 +111,7 @@ export function useCloudLinkController() {
         !readEnvironmentScope(environmentId, AuthRelayWriteScope)
       ) {
         reportUpdateFailure(
-          new Error(
-            "This connection needs permission to view and manage SpecWithCode Connect settings.",
-          ),
+          new Error("This connection needs permission to view and manage Persi Connect settings."),
         );
         return false;
       }
@@ -123,7 +121,7 @@ export function useCloudLinkController() {
       const state = readCachedPrimaryCloudLinkState(target);
       if (state === null) {
         reportUpdateFailure(
-          new Error("Wait until the current SpecWithCode Connect settings can be read."),
+          new Error("Wait until the current Persi Connect settings can be read."),
         );
       }
       return state;
@@ -139,7 +137,7 @@ export function useCloudLinkController() {
       // it: the link may be another account's. Signed out, it unlinks as before.
       if (state === null && userId) {
         reportUpdateFailure(
-          new Error("Wait until the current SpecWithCode Connect settings can be read."),
+          new Error("Wait until the current Persi Connect settings can be read."),
         );
         return true;
       }
@@ -180,7 +178,7 @@ export function useCloudLinkController() {
       }
       const clerkToken = tokenResult.value;
       if (!clerkToken) {
-        reportUpdateFailure(new Error("Sign in to SpecWithCode Connect before enabling this."));
+        reportUpdateFailure(new Error("Sign in to Persi Connect before enabling this."));
         return false;
       }
       const currentManagedTunnel = currentLinkState.managedTunnelActive ?? currentLinkState.linked;

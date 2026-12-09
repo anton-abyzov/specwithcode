@@ -48,7 +48,7 @@ describe("Another account, or no Connect", () => {
     const view = await mount();
     expect(view.details().props.open).toBe(false);
     expect(view.summary()).toBe(
-      "Another account, or no ConnectA friend's machine, or one that cannot reach SpecWithCode Connect, joins with a code or a join line.Show",
+      "Another account, or no ConnectA friend's machine, or one that cannot reach Persi Connect, joins with a code or a join line.Show",
     );
     // Still in the page while closed, so a settings-search jump can find it.
     expect(view.details().findByProps({ id: "private-machines-invite" })).toBeDefined();

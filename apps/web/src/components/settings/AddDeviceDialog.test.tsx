@@ -116,9 +116,7 @@ describe("Add a device or machine", () => {
   it("folds finished setup into one line instead of a checklist", () => {
     const view = show({ setup: done });
     expect(view.has("data-add-device-ready")).toBe(true);
-    expect(view.text()).toContain(
-      "M4 is on SpecWithCode Connect as sam@example.com. 2 phones linked.",
-    );
+    expect(view.text()).toContain("M4 is on Persi Connect as sam@example.com. 2 phones linked.");
     expect(view.has("data-next-step")).toBe(false);
   });
 
@@ -158,7 +156,7 @@ describe("Add a device or machine", () => {
     });
     expect(view.has("data-next-step")).toBe(true);
     expect(view.qr()).toEqual([]);
-    expect(view.text()).toContain("once M4 is on SpecWithCode Connect");
+    expect(view.text()).toContain("once M4 is on Persi Connect");
   });
 
   it("offers only the fallback in a build without Connect", () => {

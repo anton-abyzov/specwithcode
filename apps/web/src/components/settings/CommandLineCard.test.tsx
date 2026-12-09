@@ -19,7 +19,7 @@ const base: DesktopCommandLineToolState = {
   onPath: "yes",
   shadowedBy: null,
   startupFile: "/Users/ada/.zprofile",
-  pathLine: 'export PATH="$HOME/.local/bin:$PATH" # Added by SpecWithCode',
+  pathLine: 'export PATH="$HOME/.local/bin:$PATH" # Added by Persi',
   startupLineAdded: false,
 };
 
@@ -67,15 +67,13 @@ describe("CommandLineToolView", () => {
     const html = render({ install: "installed", version: "1.0.310", onPath: "no" });
     expect(html).toContain("/Users/ada/.local/bin is not on your terminal&#x27;s PATH yet");
     expect(html).toContain("Add it to /Users/ada/.zprofile");
-    expect(html).toContain(
-      "export PATH=&quot;$HOME/.local/bin:$PATH&quot; # Added by SpecWithCode",
-    );
+    expect(html).toContain("export PATH=&quot;$HOME/.local/bin:$PATH&quot; # Added by Persi");
   });
 
   it("only shows the line for a shell the app does not know", () => {
     const html = render({ install: "installed", onPath: "no", startupFile: null });
     expect(html).not.toContain("Add it to");
-    expect(html).toContain("# Added by SpecWithCode");
+    expect(html).toContain("# Added by Persi");
   });
 
   it("tells Windows users to open a new terminal instead of editing files", () => {
@@ -116,9 +114,7 @@ describe("CommandLineToolView", () => {
       expect(html).not.toContain("Install command-line tool");
       expect(html).not.toContain(">Remove<");
     }
-    expect(render({ install: "blocked-managed" })).toContain(
-      "command-line install of SpecWithCode",
-    );
+    expect(render({ install: "blocked-managed" })).toContain("command-line install of Persi");
   });
 
   it("names another specwithcode earlier on PATH", () => {
@@ -131,7 +127,7 @@ describe("CommandLineToolView", () => {
 
   it("refuses from a disk image with the reason and no button", () => {
     const html = render({ unavailable: "temporary-location" });
-    expect(html).toContain("Move SpecWithCode to Applications");
+    expect(html).toContain("Move Persi to Applications");
     expect(html).not.toContain("Install command-line tool");
   });
 

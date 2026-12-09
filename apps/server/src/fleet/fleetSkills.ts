@@ -1,5 +1,5 @@
 /**
- * Fleet skill installs over SpecWithCode Connect (increment 1125).
+ * Fleet skill installs over Persi Connect (increment 1125).
  *
  * The fleet primary asks one of its machines to install one published skill
  * at one exact version with vskill, using the management token it already

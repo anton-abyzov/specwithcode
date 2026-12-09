@@ -14,18 +14,20 @@ import os from "node:os";
 import path from "node:path";
 
 const SCRATCH = process.env.BENCH_SCRATCH || path.join(os.tmpdir(), "specwithcode-speed-bench");
-// A SpecWithCode checkout with dependencies installed; ws and playwright-core are loaded from it.
+// A Persi checkout with dependencies installed; ws and playwright-core are loaded from it.
 const CHECKOUT = process.env.BENCH_CHECKOUT || process.cwd();
-const SW_APP = path.join(SCRATCH, "SpecWithCode-isolated.app");
+const SW_APP = path.join(SCRATCH, "Persi-isolated.app");
 const T3_APP = path.join(SCRATCH, "t3code/desktop/T3 Code (Beta).app");
 const OUT_FILE = path.join(SCRATCH, "results-ui-chromium.json");
 
 const CHROME_BIN = path.join(
   os.homedir(),
-  "Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell"
+  "Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell",
 );
-const PW_PATH =
-  path.join(CHECKOUT, "node_modules/.pnpm/playwright-core@1.60.0/node_modules/playwright-core/index.mjs");
+const PW_PATH = path.join(
+  CHECKOUT,
+  "node_modules/.pnpm/playwright-core@1.60.0/node_modules/playwright-core/index.mjs",
+);
 const { chromium } = await import(PW_PATH);
 
 const TARGETS = {
@@ -75,16 +77,32 @@ async function startServer(key, baseDir, { reset = false } = {}) {
   const port = portCounter++;
   const proc = spawn(
     t.cmd[0],
-    [...t.cmd.slice(1), "serve", "--no-browser", "--host", "127.0.0.1", "--port", String(port), "--base-dir", baseDir],
-    { env: { ...process.env, ...t.env }, stdio: ["ignore", "pipe", "pipe"] }
+    [
+      ...t.cmd.slice(1),
+      "serve",
+      "--no-browser",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      String(port),
+      "--base-dir",
+      baseDir,
+    ],
+    { env: { ...process.env, ...t.env }, stdio: ["ignore", "pipe", "pipe"] },
   );
   let buf = "";
   const token = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`${key} start timeout: ${buf.slice(-400)}`)), 25000);
+    const timer = setTimeout(
+      () => reject(new Error(`${key} start timeout: ${buf.slice(-400)}`)),
+      25000,
+    );
     const onData = (c) => {
       buf += c.toString();
       const m = buf.match(/Token:\s*(\S+)/);
-      if (m) { clearTimeout(timer); resolve(m[1]); }
+      if (m) {
+        clearTimeout(timer);
+        resolve(m[1]);
+      }
     };
     proc.stdout.on("data", onData);
     proc.stderr.on("data", onData);
@@ -114,8 +132,16 @@ async function stopServer(proc) {
   if (!proc || proc.exitCode !== null) return;
   proc.kill("SIGTERM");
   await new Promise((r) => {
-    const t = setTimeout(() => { try { proc.kill("SIGKILL"); } catch {} r(); }, 3000);
-    proc.once("exit", () => { clearTimeout(t); r(); });
+    const t = setTimeout(() => {
+      try {
+        proc.kill("SIGKILL");
+      } catch {}
+      r();
+    }, 3000);
+    proc.once("exit", () => {
+      clearTimeout(t);
+      r();
+    });
   });
 }
 
@@ -129,7 +155,9 @@ async function measureColdLoad(browser, srv, { expectThreadText = null } = {}) {
   await cdp.send("Network.enable");
   let httpBytes = 0;
   let wsBytes = 0;
-  cdp.on("Network.loadingFinished", (ev) => { httpBytes += ev.encodedDataLength || 0; });
+  cdp.on("Network.loadingFinished", (ev) => {
+    httpBytes += ev.encodedDataLength || 0;
+  });
   cdp.on("Network.webSocketFrameReceived", (ev) => {
     wsBytes += ev.response?.payloadData ? Buffer.byteLength(ev.response.payloadData, "utf8") : 0;
   });
@@ -153,15 +181,17 @@ async function measureColdLoad(browser, srv, { expectThreadText = null } = {}) {
     await page.waitForFunction(
       (needle) => document.body && document.body.innerText.includes(needle),
       expectThreadText,
-      { timeout: 15000 }
+      { timeout: 15000 },
     );
   } else {
     await page.waitForFunction(
       () => document.querySelectorAll("button, a, [role='button'], aside, nav").length >= 3,
-      { timeout: 15000 }
+      { timeout: 15000 },
     );
   }
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+  );
   const readyMs = performance.now() - t0;
 
   const perf = await page.evaluate(() => {
@@ -208,26 +238,33 @@ async function measureSidebarAndSwitch(browser, srv, appKey) {
   await page.goto(`http://127.0.0.1:${srv.port}/`, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(
     () => document.body && document.body.innerText.includes("Workspace Thread #499"),
-    { timeout: 15000 }
+    { timeout: 15000 },
   );
   // If there's a "Show more" / "Show all" button in sidebar, note it and click it to test full 500-thread list
   const showMoreClicked = await page.evaluate(() => {
     const btns = [...document.querySelectorAll("button")];
     const more = btns.find((b) => /show (all|more)|\+\d+ more/i.test(b.innerText || ""));
-    if (more) { more.click(); return more.innerText.trim(); }
+    if (more) {
+      more.click();
+      return more.innerText.trim();
+    }
     return null;
   });
   await page.waitForTimeout(500);
 
   const domInfo = await page.evaluate(() => {
     const allNodes = document.querySelectorAll("*").length;
-    const threadNodes = [...document.querySelectorAll("a, button, [role='button'], [role='listitem'], li")]
-      .filter((el) => /Workspace Thread #|Bench Thread /.test(el.textContent || "")).length;
-    const sidebar = [...document.querySelectorAll("aside, nav, [data-sidebar], [class*='sidebar']")].find(
-      (el) => el.scrollHeight > el.clientHeight + 20
-    ) || [...document.querySelectorAll("div")].find(
-      (el) => el.scrollHeight > el.clientHeight + 200 && el.clientWidth > 150 && el.clientWidth < 450
-    );
+    const threadNodes = [
+      ...document.querySelectorAll("a, button, [role='button'], [role='listitem'], li"),
+    ].filter((el) => /Workspace Thread #|Bench Thread /.test(el.textContent || "")).length;
+    const sidebar =
+      [...document.querySelectorAll("aside, nav, [data-sidebar], [class*='sidebar']")].find(
+        (el) => el.scrollHeight > el.clientHeight + 20,
+      ) ||
+      [...document.querySelectorAll("div")].find(
+        (el) =>
+          el.scrollHeight > el.clientHeight + 200 && el.clientWidth > 150 && el.clientWidth < 450,
+      );
     return {
       allNodes,
       threadNodes,
@@ -238,13 +275,18 @@ async function measureSidebarAndSwitch(browser, srv, appKey) {
   });
 
   // Scroll benchmark (30 steps: 15 down, 15 back up, clamped to actual max scroll range)
-  await page.evaluate(() => { window.__longTasks = []; });
+  await page.evaluate(() => {
+    window.__longTasks = [];
+  });
   const scrollRes = await page.evaluate(async () => {
-    const sidebar = [...document.querySelectorAll("aside, nav, [data-sidebar], [class*='sidebar']")].find(
-      (el) => el.scrollHeight > el.clientHeight + 20
-    ) || [...document.querySelectorAll("div")].find(
-      (el) => el.scrollHeight > el.clientHeight + 200 && el.clientWidth > 150 && el.clientWidth < 450
-    );
+    const sidebar =
+      [...document.querySelectorAll("aside, nav, [data-sidebar], [class*='sidebar']")].find(
+        (el) => el.scrollHeight > el.clientHeight + 20,
+      ) ||
+      [...document.querySelectorAll("div")].find(
+        (el) =>
+          el.scrollHeight > el.clientHeight + 200 && el.clientWidth > 150 && el.clientWidth < 450,
+      );
     if (!sidebar) return { error: "no scrollable sidebar found" };
     const maxScrollTop = Math.max(0, sidebar.scrollHeight - sidebar.clientHeight);
     const deltas = [];
@@ -285,8 +327,20 @@ async function measureSidebarAndSwitch(browser, srv, appKey) {
 
 async function measureInterleavedThreadSwitches(swSession, t3Session, targetTitles) {
   const out = {
-    specwithcode: { verifiedMs: [], longTasksPerSwitch: [], tbtMsPerSwitch: [], samples: [], failedCount: 0 },
-    t3code: { verifiedMs: [], longTasksPerSwitch: [], tbtMsPerSwitch: [], samples: [], failedCount: 0 },
+    specwithcode: {
+      verifiedMs: [],
+      longTasksPerSwitch: [],
+      tbtMsPerSwitch: [],
+      samples: [],
+      failedCount: 0,
+    },
+    t3code: {
+      verifiedMs: [],
+      longTasksPerSwitch: [],
+      tbtMsPerSwitch: [],
+      samples: [],
+      failedCount: 0,
+    },
   };
   const sessions = { specwithcode: swSession.page, t3code: t3Session.page };
 
@@ -296,7 +350,9 @@ async function measureInterleavedThreadSwitches(swSession, t3Session, targetTitl
     for (const app of order) {
       const page = sessions[app];
       const loc = page.locator("a, button, [role='button']").filter({ hasText: title }).first();
-      await page.evaluate(() => { window.__longTasks = []; });
+      await page.evaluate(() => {
+        window.__longTasks = [];
+      });
       const prevUrl = page.url();
       const t0 = performance.now();
       let verified = false;
@@ -310,14 +366,18 @@ async function measureInterleavedThreadSwitches(swSession, t3Session, targetTitl
         await page.waitForFunction(
           (expected) => {
             const main = document.querySelector("main") || document.body;
-            const headerOrMain = document.querySelector("header, main, [data-thread-header], [role='main']");
+            const headerOrMain = document.querySelector(
+              "header, main, [data-thread-header], [role='main']",
+            );
             const text = (headerOrMain?.textContent || "") + " " + (document.title || "");
             return text.includes(expected);
           },
           title,
-          { timeout: 5000 }
+          { timeout: 5000 },
         );
-        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        await page.evaluate(
+          () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+        );
         dt = Number((performance.now() - t0).toFixed(2));
         verified = true;
       } catch (e) {
@@ -331,7 +391,14 @@ async function measureInterleavedThreadSwitches(swSession, t3Session, targetTitl
           tbtMs: Number(tasks.reduce((acc, t) => acc + Math.max(0, t.duration - 50), 0).toFixed(2)),
         };
       });
-      out[app].samples.push({ title, ms: dt, verified, error, longTasks: ltInfo.count, tbtMs: ltInfo.tbtMs });
+      out[app].samples.push({
+        title,
+        ms: dt,
+        verified,
+        error,
+        longTasks: ltInfo.count,
+        tbtMs: ltInfo.tbtMs,
+      });
       if (verified) {
         out[app].verifiedMs.push(dt);
         out[app].longTasksPerSwitch.push(ltInfo.count);
@@ -379,7 +446,9 @@ const browser = await chromium.launch({ executablePath: CHROME_BIN, headless: tr
 
 try {
   console.log("=== B2a: Web Client Cold Load — Empty DB (10 interleaved runs) ===");
-  const swEmpty = await startServer("specwithcode", path.join(SCRATCH, "ui-empty-sw"), { reset: true });
+  const swEmpty = await startServer("specwithcode", path.join(SCRATCH, "ui-empty-sw"), {
+    reset: true,
+  });
   const t3Empty = await startServer("t3code", path.join(SCRATCH, "ui-empty-t3"), { reset: true });
   try {
     const emptyRuns = { specwithcode: [], t3code: [] };
@@ -411,8 +480,12 @@ try {
     console.log("  Empty DB readyMs:", {
       sw: results.benchmarks.B2a_web_cold_load_empty_db.specwithcode.readyMs.median,
       t3: results.benchmarks.B2a_web_cold_load_empty_db.t3code.readyMs.median,
-      swWireKB: (results.benchmarks.B2a_web_cold_load_empty_db.specwithcode.totalWireBytesMedian / 1024).toFixed(1),
-      t3WireKB: (results.benchmarks.B2a_web_cold_load_empty_db.t3code.totalWireBytesMedian / 1024).toFixed(1),
+      swWireKB: (
+        results.benchmarks.B2a_web_cold_load_empty_db.specwithcode.totalWireBytesMedian / 1024
+      ).toFixed(1),
+      t3WireKB: (
+        results.benchmarks.B2a_web_cold_load_empty_db.t3code.totalWireBytesMedian / 1024
+      ).toFixed(1),
     });
   } finally {
     await stopServer(swEmpty.proc);
@@ -420,8 +493,12 @@ try {
   }
 
   console.log("\n=== B2b, B7b, B8: 500-Thread DB Cold Load, Sidebar Scroll & Thread Switch ===");
-  const sw500 = await startServer("specwithcode", path.join(SCRATCH, "bench-live-specwithcode"), { reset: false });
-  const t3500 = await startServer("t3code", path.join(SCRATCH, "bench-live-t3code"), { reset: false });
+  const sw500 = await startServer("specwithcode", path.join(SCRATCH, "bench-live-specwithcode"), {
+    reset: false,
+  });
+  const t3500 = await startServer("t3code", path.join(SCRATCH, "bench-live-t3code"), {
+    reset: false,
+  });
   try {
     const runs500 = { specwithcode: [], t3code: [] };
     await measureColdLoad(browser, sw500, { expectThreadText: "Workspace Thread #499" });
@@ -429,7 +506,9 @@ try {
     for (let i = 0; i < 10; i++) {
       const order = i % 2 === 0 ? ["specwithcode", "t3code"] : ["t3code", "specwithcode"];
       for (const app of order) {
-        const m = await measureColdLoad(browser, app === "specwithcode" ? sw500 : t3500, { expectThreadText: "Workspace Thread #499" });
+        const m = await measureColdLoad(browser, app === "specwithcode" ? sw500 : t3500, {
+          expectThreadText: "Workspace Thread #499",
+        });
         runs500[app].push(m);
       }
     }
@@ -451,8 +530,12 @@ try {
     console.log("  500-thread DB readyMs:", {
       sw: results.benchmarks.B2b_web_cold_load_500thread_db.specwithcode.readyMs.median,
       t3: results.benchmarks.B2b_web_cold_load_500thread_db.t3code.readyMs.median,
-      swWsKB: (results.benchmarks.B2b_web_cold_load_500thread_db.specwithcode.wsBytesMedian / 1024).toFixed(1),
-      t3WsKB: (results.benchmarks.B2b_web_cold_load_500thread_db.t3code.wsBytesMedian / 1024).toFixed(1),
+      swWsKB: (
+        results.benchmarks.B2b_web_cold_load_500thread_db.specwithcode.wsBytesMedian / 1024
+      ).toFixed(1),
+      t3WsKB: (
+        results.benchmarks.B2b_web_cold_load_500thread_db.t3code.wsBytesMedian / 1024
+      ).toFixed(1),
       swDom: results.benchmarks.B2b_web_cold_load_500thread_db.specwithcode.domNodesMedian,
       t3Dom: results.benchmarks.B2b_web_cold_load_500thread_db.t3code.domNodesMedian,
     });
@@ -462,9 +545,17 @@ try {
     let switchRes;
     try {
       // Pick 20 distinct visible Workspace Thread # titles present on BOTH pages
-      const swTitles = await swUi.page.locator("a, button, [role='button']").filter({ hasText: /Workspace Thread #\d+/ }).allInnerTexts();
-      const t3Titles = await t3Ui.page.locator("a, button, [role='button']").filter({ hasText: /Workspace Thread #\d+/ }).allInnerTexts();
-      const extract = (arr) => [...new Set(arr.map((t) => (t.match(/Workspace Thread #\d+/) || [])[0]).filter(Boolean))];
+      const swTitles = await swUi.page
+        .locator("a, button, [role='button']")
+        .filter({ hasText: /Workspace Thread #\d+/ })
+        .allInnerTexts();
+      const t3Titles = await t3Ui.page
+        .locator("a, button, [role='button']")
+        .filter({ hasText: /Workspace Thread #\d+/ })
+        .allInnerTexts();
+      const extract = (arr) => [
+        ...new Set(arr.map((t) => (t.match(/Workspace Thread #\d+/) || [])[0]).filter(Boolean)),
+      ];
       const t3Set = new Set(extract(t3Titles));
       const commonTitles = extract(swTitles).filter((t) => t3Set.has(t));
       // Pick up to 20 distinct targets (if fewer than 20 are rendered on initial page, cycle across distinct targets so every click targets a different thread than previous)
@@ -488,8 +579,20 @@ try {
     console.log("  Sidebar DOM & scroll:", {
       swDom: swUiData.domInfo,
       t3Dom: t3UiData.domInfo,
-      swSwitch: { verified: switchRes.specwithcode.verifiedCount, failed: switchRes.specwithcode.failedCount, med: switchRes.specwithcode.clickToPaintMs.median, lt: switchRes.specwithcode.totalLongTasks, tbt: switchRes.specwithcode.totalTbtMs },
-      t3Switch: { verified: switchRes.t3code.verifiedCount, failed: switchRes.t3code.failedCount, med: switchRes.t3code.clickToPaintMs.median, lt: switchRes.t3code.totalLongTasks, tbt: switchRes.t3code.totalTbtMs },
+      swSwitch: {
+        verified: switchRes.specwithcode.verifiedCount,
+        failed: switchRes.specwithcode.failedCount,
+        med: switchRes.specwithcode.clickToPaintMs.median,
+        lt: switchRes.specwithcode.totalLongTasks,
+        tbt: switchRes.specwithcode.totalTbtMs,
+      },
+      t3Switch: {
+        verified: switchRes.t3code.verifiedCount,
+        failed: switchRes.t3code.failedCount,
+        med: switchRes.t3code.clickToPaintMs.median,
+        lt: switchRes.t3code.totalLongTasks,
+        tbt: switchRes.t3code.totalTbtMs,
+      },
     });
   } finally {
     await stopServer(sw500.proc);

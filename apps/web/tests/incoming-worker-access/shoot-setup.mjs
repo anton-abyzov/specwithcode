@@ -108,7 +108,7 @@ const cases = [
     },
     "Choose a machine",
   ],
-  ["connect-off", "setup=off", null, "Turn on SpecWithCode Connect"],
+  ["connect-off", "setup=off", null, "Turn on Persi Connect"],
   ["first-machine", "setup=linked&machines=none", null, "Continue"],
 ];
 const report = [];

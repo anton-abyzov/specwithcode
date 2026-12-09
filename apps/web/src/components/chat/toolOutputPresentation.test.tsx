@@ -355,7 +355,7 @@ describe("terminal output and paging", () => {
       toolCodePagingLabel({ anchor: "start", offset: 0, end: 262_144, totalLength: 348_160 }),
     ).toBe("Showing 262,144 of 348,160 characters");
     expect(outputKeptTailNotice(8_000)).toBe(
-      "SpecWithCode kept only the last 8,000 characters of this output",
+      "Persi kept only the last 8,000 characters of this output",
     );
   });
   it("opens command output at its end with Load earlier above it, and copies the full text", async () => {

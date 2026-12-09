@@ -111,11 +111,11 @@ describe("electron development launcher", () => {
 
     assert.equal(
       values.NSScreenCaptureUsageDescription,
-      "SpecWithCode captures the active window when you use the snapshot shortcut.",
+      "Persi captures the active window when you use the snapshot shortcut.",
     );
     assert.equal(
       values.NSDocumentsFolderUsageDescription,
-      "SpecWithCode reads project files you open in the desktop app.",
+      "Persi reads project files you open in the desktop app.",
     );
   });
 

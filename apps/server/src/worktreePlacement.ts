@@ -77,7 +77,7 @@ export function ignoreProjectWorktrees(
 export function worktreeSetFolder(input: {
   readonly setting: string;
   readonly mode?: WorktreeLocationMode | undefined;
-  /** `<SpecWithCode home>/worktrees`. */
+  /** `<Persi home>/worktrees`. */
   readonly defaultDir: string;
   readonly projectRoot: string;
   readonly branch: string;

@@ -9,7 +9,7 @@ import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import type { WorkGrantContext } from "./workGrantAccess.ts";
 
 /** The app that sends fleet work between machines, as the badge names it. */
-export const FLEET_ORIGIN_APP_LABEL = "SpecWithCode";
+export const FLEET_ORIGIN_APP_LABEL = "Persi";
 
 const MAX_LABEL_LENGTH = 80;
 

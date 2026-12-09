@@ -85,7 +85,7 @@ describe("withOpenDecisionNote", () => {
   it("stands alone for a message without text", () => {
     expect(
       withOpenDecisionNote({ text: "", openDecision: ask, sentByPerson: true }).startsWith(
-        "[SpecWithCode:",
+        "[Persi:",
       ),
     ).toBe(true);
   });

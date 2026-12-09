@@ -238,7 +238,7 @@ describe("a machine's vouch for one of its windows", () => {
 describe("whose key a vouch was signed with", () => {
   const expected = {
     workerSubject: "mcp-client",
-    workerLabel: "SpecWithCode workers · env-viewer-machine",
+    workerLabel: "Persi workers · env-viewer-machine",
     iss: THERE,
     keyThumbprint: "key-of-that-machine",
   };
@@ -273,10 +273,7 @@ describe("whose key a vouch was signed with", () => {
     for (const subject of ["cloud-connect", "one-time-token", "desktop-bootstrap", ""])
       expect(workerSessionVouchesFor({ ...grant, subject }, expected)).toBe(false);
     expect(
-      workerSessionVouchesFor(
-        { ...grant, label: "SpecWithCode workers · env-third-machine" },
-        expected,
-      ),
+      workerSessionVouchesFor({ ...grant, label: "Persi workers · env-third-machine" }, expected),
     ).toBe(false);
     for (const label of [undefined, null])
       expect(workerSessionVouchesFor({ ...grant, label }, expected)).toBe(false);

@@ -215,7 +215,7 @@ vi.mock("./ConnectionsSettings", () => ({
       routing: <div data-part="routing" />,
     }),
 }));
-// The summary, the next step and the phone card read SpecWithCode Connect; they have their own tests.
+// The summary, the next step and the phone card read Persi Connect; they have their own tests.
 vi.mock("./MachineSummary", () => ({
   MachineHardwareLoadLine: () => null,
   MachineSetupState: ({ children }: { children: (setup: unknown) => ReactNode }) =>

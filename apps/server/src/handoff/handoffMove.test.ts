@@ -209,7 +209,7 @@ describe("handoff between two machines", () => {
       NodeFS.writeFileSync(NodePath.join(destinationRoot, ".env.local"), "TOKEN=minis\n");
       network.olderDestination = true;
       const failure = yield* handOff(moves).pipe(Effect.flip);
-      expect(failure.message).toContain("Minis runs SpecWithCode an older version");
+      expect(failure.message).toContain("Minis runs Persi an older version");
       expect(failure.message).toContain("Update Minis first.");
       expect(source.document.threads[threadId]?.lease).toMatchObject({ epoch: 1, state: "active" });
       expect(source.dispatched).toHaveLength(0);
@@ -226,7 +226,7 @@ describe("handoff between two machines", () => {
       const { moves, network, destination } = yield* scenario();
       network.newerDestination = true;
       const failure = yield* handOff(moves).pipe(Effect.flip);
-      expect(failure.message).toContain("Minis runs SpecWithCode 9.0.0");
+      expect(failure.message).toContain("Minis runs Persi 9.0.0");
       expect(failure.message).toContain("Update M4 first.");
       expect(failure.message).not.toContain("the source machine");
       expect(destination.launches).toHaveLength(0);

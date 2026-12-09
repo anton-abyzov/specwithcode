@@ -44,7 +44,7 @@ describe("external chat link context menu", () => {
 
     expect(harness.showContextMenu).toHaveBeenCalledWith(
       [
-        { id: "open-in-preview", label: "Open in SpecWithCode" },
+        { id: "open-in-preview", label: "Open in Persi" },
         { id: "open-external", label: "Open in default browser" },
         { id: "copy-link", label: "Copy Link" },
       ],

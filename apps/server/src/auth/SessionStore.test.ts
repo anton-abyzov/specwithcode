@@ -632,7 +632,7 @@ it.layer(NodeServices.layer)("SessionStore.layer", (it) => {
         method: "dpop-access-token",
         proofKeyThumbprint: "phone-key",
         ttl: Duration.hours(1),
-        client: { label: "SpecWithCode Connect connect", deviceType: "mobile" },
+        client: { label: "Persi Connect connect", deviceType: "mobile" },
       } as const;
       const first = yield* sessions.issue(phone);
       const second = yield* sessions.issue(phone);
@@ -682,7 +682,7 @@ it.layer(NodeServices.layer)("SessionStore.layer", (it) => {
         method: "dpop-access-token",
         proofKeyThumbprint: "phone-key",
         ttl: Duration.hours(1),
-        client: { label: "SpecWithCode Connect connect", deviceType: "mobile" },
+        client: { label: "Persi Connect connect", deviceType: "mobile" },
       } as const;
       const older = yield* sessions.issue(phone);
       const relay = yield* sessions.issue(relaySessionInput);
@@ -959,7 +959,7 @@ it.layer(NodeServices.layer)("SessionStore.layer", (it) => {
           subject: "local-cli-credential",
           method: "bearer-access-token",
           scopes: AuthStandardClientScopes,
-          client: { label: "SpecWithCode CLI on this machine", deviceType: "bot" },
+          client: { label: "Persi CLI on this machine", deviceType: "bot" },
           inMemory: true,
         });
         const rows = yield* sql<{

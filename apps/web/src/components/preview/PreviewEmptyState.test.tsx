@@ -69,9 +69,9 @@ describe("PreviewEmptyState", () => {
     expect(html).toContain("node");
   });
 
-  it("names servers by page title and lists SpecWithCode instances last", () => {
+  it("names servers by page title and lists Persi instances last", () => {
     mocks.servers = [
-      { ...server(28319), processName: "ssh", pageTitle: "SpecWithCode", specWithCode: true },
+      { ...server(28319), processName: "ssh", pageTitle: "Persi", specWithCode: true },
       { ...server(5173), pageTitle: "Ads Dashboard" },
       { ...server(8000), processName: "python3" },
     ];
@@ -79,8 +79,8 @@ describe("PreviewEmptyState", () => {
     expect(html).toContain("Ads Dashboard");
     expect(html).toContain("localhost:5173 \u00b7 node");
     expect(html).toContain("Python server");
-    expect(html.indexOf("Ads Dashboard")).toBeLessThan(html.indexOf("SpecWithCode"));
-    expect(html.indexOf("Python server")).toBeLessThan(html.indexOf("SpecWithCode"));
+    expect(html.indexOf("Ads Dashboard")).toBeLessThan(html.indexOf("Persi"));
+    expect(html.indexOf("Python server")).toBeLessThan(html.indexOf("Persi"));
   });
 
   it("headlines an unknown binary as Local server, keeping its name on the second line", () => {

@@ -58,9 +58,7 @@ function Fixture() {
           kind="laptop"
           label="m1"
           hostLabel="Office Mac"
-          subtitle={
-            enabled ? "Connected via SpecWithCode Connect" : "Disconnected from this device"
-          }
+          subtitle={enabled ? "Connected via Persi Connect" : "Disconnected from this device"}
           detail={
             <>
               <ManagedUpdatesView

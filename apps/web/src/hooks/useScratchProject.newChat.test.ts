@@ -145,7 +145,7 @@ describe("New chat", () => {
     expect(toasts()).toEqual([
       {
         type: "error",
-        title: "SpecWithCode on this machine is busy",
+        title: "Persi on this machine is busy",
         description: "The new chat was not started. Try again once it catches up.",
       },
     ]);
@@ -203,7 +203,7 @@ describe("New chat", () => {
     expect(fixture.toast).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1_000);
     await expect(Promise.all(presses)).resolves.toEqual([null, null, null, null]);
-    expect(toasts().map((toast) => toast.title)).toEqual(["SpecWithCode on this machine is busy"]);
+    expect(toasts().map((toast) => toast.title)).toEqual(["Persi on this machine is busy"]);
     // The next press starts a wait of its own.
     const again = startNewChat(here);
     await vi.advanceTimersByTimeAsync(NEW_CHAT_WAIT_MS - 500);
@@ -235,7 +235,7 @@ describe("New chat", () => {
     expect(fixture.toast).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1_000);
     await expect(later).resolves.toBeNull();
-    expect(toasts().map((toast) => toast.title)).toEqual(["SpecWithCode on this machine is busy"]);
+    expect(toasts().map((toast) => toast.title)).toEqual(["Persi on this machine is busy"]);
   });
 
   it("never waits longer than the one wait, even when the permission is asked for late", async () => {
@@ -250,7 +250,7 @@ describe("New chat", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     await expect(pending).resolves.toBeNull();
     expect(fixture.awaitScope).toHaveBeenCalledTimes(1);
-    expect(toasts().map((toast) => toast.title)).toEqual(["SpecWithCode on this machine is busy"]);
+    expect(toasts().map((toast) => toast.title)).toEqual(["Persi on this machine is busy"]);
   });
 
   it("with no current machine, asks every connected machine at once and does not wait for one that is connecting", async () => {
@@ -320,7 +320,7 @@ describe("New chat", () => {
         error: new Error("SocketReadError: An error occurred during Read"),
       });
     await expect(Promise.all([first, second])).resolves.toEqual([null, null]);
-    expect(toasts().map((toast) => toast.title)).toEqual(["SpecWithCode on this machine is busy"]);
+    expect(toasts().map((toast) => toast.title)).toEqual(["Persi on this machine is busy"]);
   });
 
   it("says nothing when a replaced request fails after its chat folder was opened", async () => {
@@ -336,7 +336,7 @@ describe("New chat", () => {
     expect(drafts).toHaveLength(2);
     for (const fail of drafts) fail(new Error("SocketReadError: An error occurred during Read"));
     await expect(Promise.all([first, second])).resolves.toEqual([null, null]);
-    expect(toasts().map((toast) => toast.title)).toEqual(["SpecWithCode on this machine is busy"]);
+    expect(toasts().map((toast) => toast.title)).toEqual(["Persi on this machine is busy"]);
   });
 
   it("reads a request the machine never answered as the machine being busy", async () => {
@@ -349,7 +349,7 @@ describe("New chat", () => {
     expect(toasts()).toEqual([
       {
         type: "error",
-        title: "SpecWithCode on this machine is busy",
+        title: "Persi on this machine is busy",
         description: "The new chat was not started. Try again once it catches up.",
       },
     ]);

@@ -1,4 +1,4 @@
-// What `?view=page` reads instead of a server, a SpecWithCode Connect account and the app's
+// What `?view=page` reads instead of a server, a Persi Connect account and the app's
 // settings. `?state=` picks this machine's setup; see page.tsx for the list.
 const params = new URLSearchParams(location.search);
 export const pageState = params.get("state") ?? "add-phone";

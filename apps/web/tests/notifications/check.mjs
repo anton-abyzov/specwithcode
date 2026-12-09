@@ -1,4 +1,4 @@
-// Standalone CI entrypoint. Agent verification can use SpecWithCode's headless preview instead.
+// Standalone CI entrypoint. Agent verification can use Persi's headless preview instead.
 // Build first: node node_modules/vite-plus/bin/vp build --config apps/web/tests/notifications/vite.config.ts
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";

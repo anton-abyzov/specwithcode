@@ -60,10 +60,8 @@ describe("Add a device with a code, in Settings > Machines", () => {
     const text = textOf(renderer.root);
     expect(text).toContain("Add a device with a code");
     expect(text).toContain("from a browser on a phone or another computer");
-    expect(text).toContain("also when SpecWithCode Connect is off or cannot be reached");
-    expect(text).toContain(
-      "The SpecWithCode app signed in to the same Connect account needs no code.",
-    );
+    expect(text).toContain("also when Persi Connect is off or cannot be reached");
+    expect(text).toContain("The Persi app signed in to the same Connect account needs no code.");
     // A browser that opens this machine's address always needs the code, with Connect too.
     expect(text).not.toContain("With Connect, sign in on the other device");
     const button = renderer.root.findByType("button");

@@ -45,8 +45,8 @@ describe("machineReadinessModel (1519)", () => {
       "Viewing ready · control needs Device Control and Data Access on Mac Studio",
     );
     expect(model.steps.map(fill)).toEqual([
-      "On Mac Studio: turn on SpecWithCode in System Settings > Privacy & Security > Device Control and Data Access.",
-      "On Mac Studio: if it already reads as on, turn it off and on again. If control is still refused, click Reset and ask again in Screen sharing settings, or remove SpecWithCode from that list and add it again.",
+      "On Mac Studio: turn on Persi in System Settings > Privacy & Security > Device Control and Data Access.",
+      "On Mac Studio: if it already reads as on, turn it off and on again. If control is still refused, click Reset and ask again in Screen sharing settings, or remove Persi from that list and add it again.",
     ]);
     expect(model.askable).toBe(true);
     const older = machineReadinessModel(
@@ -76,7 +76,7 @@ describe("machineReadinessModel (1519)", () => {
 
   it("says what it can when the machine cannot answer fully", () => {
     expect(fill(machineReadinessModel("old", MACHINE).summary)).toBe(
-      "Update SpecWithCode on Mac Studio to see what screen sharing needs there.",
+      "Update Persi on Mac Studio to see what screen sharing needs there.",
     );
     // Not approved there, or out of reach, is not a reason to update.
     expect(fill(machineReadinessModel("refused", MACHINE).summary)).toContain("approved list");
@@ -89,7 +89,7 @@ describe("machineReadinessModel (1519)", () => {
       { app: "not_running", supported: false, enabled: false },
       MACHINE,
     );
-    expect(closed.steps.map(fill)).toEqual(["On Mac Studio: open SpecWithCode."]);
+    expect(closed.steps.map(fill)).toEqual(["On Mac Studio: open Persi."]);
     expect(closed.askable).toBe(false);
     expect(machineReadinessModel(attached({ supported: false }), MACHINE).summary.text).toContain(
       "cannot share",
@@ -100,7 +100,7 @@ describe("machineReadinessModel (1519)", () => {
     expect(other.askable).toBe(false);
     expect(other.steps).toEqual([]);
     const helper = machineReadinessModel(attached({}, { control: "helper_missing" }), MACHINE);
-    expect(helper.steps.map(fill)).toEqual(["On Mac Studio: update SpecWithCode."]);
+    expect(helper.steps.map(fill)).toEqual(["On Mac Studio: update Persi."]);
   });
 });
 

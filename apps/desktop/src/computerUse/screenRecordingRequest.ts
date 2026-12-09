@@ -9,7 +9,7 @@
  * `not-determined`. So the app remembers that it asked, in memory and in a
  * marker file, and asks the system at most once per install or reset.
  * The request is the app's own first capture attempt (`desktopCapturer`), in
- * the app's process, so the prompt names SpecWithCode.
+ * the app's process, so the prompt names Persi.
  */
 
 export interface ScreenRecordingRequestDeps {

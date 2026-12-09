@@ -1,6 +1,6 @@
 # Design guidelines
 
-SpecWithCode has one set of design tokens for the web app and the desktop window that wraps it. They live in `apps/web/src/styles/base.css` (typefaces, type scale, corner scale, shadows) and `apps/web/src/index.css` (colors, per theme). Every stylesheet and component reads those tokens. Nothing defines its own font stack, size, corner or status color.
+Persi has one set of design tokens for the web app and the desktop window that wraps it. They live in `apps/web/src/styles/base.css` (typefaces, type scale, corner scale, shadows) and `apps/web/src/index.css` (colors, per theme). Every stylesheet and component reads those tokens. Nothing defines its own font stack, size, corner or status color.
 
 `apps/web/src/designTokens.guard.test.ts` fails when a stylesheet or component goes around the tokens. Run it with `node ../../node_modules/vite-plus/bin/vp test run src/designTokens.guard.test.ts` from `apps/web`.
 
@@ -84,13 +84,13 @@ A floating list (popover, menu, select, combobox) uses `shadow-popup dark:shadow
 
 Menus, popovers, selects, comboboxes, dialogs, sheets and toasts follow one standard. The primitives in `apps/web/src/components/ui/` apply it by default, so a call site that passes no width already complies.
 
-| Kind | Width | Inset |
-| --- | --- | --- |
-| Menu (`MenuPopup width`) | sizes to its rows, 10rem minimum; cap `sm` 16rem, `md` 20rem (default), `lg` 24rem, `xl` 32rem | 4px frame, rows `px-2`, 28px rows (40px touch) |
-| Popover (`PopoverPopup width`) | `auto` sizes to content up to 32rem; fixed `sm` 16rem, `md` 20rem, `lg` 24rem, `xl` 32rem | 16px, `compact` 12px |
-| Select, combobox, autocomplete | the trigger's width; long rows widen it only up to 24rem, never past a trigger that is wider | 4px frame |
-| Dialog | `max-w-lg` (32rem) by default; larger only for viewers and workspaces, listed in `EXEMPT` in `apps/web/tests/popup-standard/inventory.mjs`; below 640px a bottom sheet | 24px |
-| Toast | 24rem stack | 12px |
+| Kind                           | Width                                                                                                                                                                  | Inset                                          |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Menu (`MenuPopup width`)       | sizes to its rows, 10rem minimum; cap `sm` 16rem, `md` 20rem (default), `lg` 24rem, `xl` 32rem                                                                         | 4px frame, rows `px-2`, 28px rows (40px touch) |
+| Popover (`PopoverPopup width`) | `auto` sizes to content up to 32rem; fixed `sm` 16rem, `md` 20rem, `lg` 24rem, `xl` 32rem                                                                              | 16px, `compact` 12px                           |
+| Select, combobox, autocomplete | the trigger's width; long rows widen it only up to 24rem, never past a trigger that is wider                                                                           | 4px frame                                      |
+| Dialog                         | `max-w-lg` (32rem) by default; larger only for viewers and workspaces, listed in `EXEMPT` in `apps/web/tests/popup-standard/inventory.mjs`; below 640px a bottom sheet | 24px                                           |
+| Toast                          | 24rem stack                                                                                                                                                            | 12px                                           |
 
 - Every popup is also capped at the window width minus 2rem and keeps 8px from the window's edges (`collisionPadding`), flipping or shifting to stay inside and scrolling inside itself when taller than the window.
 - Section headers are `MenuGroupLabel`: one style, `text-xs` medium, muted. Separators only between groups.

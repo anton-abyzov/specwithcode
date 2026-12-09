@@ -30,8 +30,8 @@ example an EasyChamp folder on the M4 and another on the M3.
 
 1. Connect both machines to the app you are using, with permission to change
    settings and run work (**Settings > Machines**). Both must run a version
-   of SpecWithCode that can link projects; an older one shows "Update
-   SpecWithCode on <machine> to link projects."
+   of Persi that can link projects; an older one shows "Update
+   Persi on <machine> to link projects."
 2. Start the link from any of these, on either machine:
    - **The sidebar.** A project that is the same repository as a project on
      another machine shows **Link** on its row. Point at it to read which
@@ -93,7 +93,7 @@ readable.
 | Message                                                        | What to do                                                                                       |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | "Connect <machine> first."                                     | Connect that machine in **Settings > Machines**, then try again.                                 |
-| "Update SpecWithCode on <machine> to link projects."           | Update the app or server on that machine.                                                        |
+| "Update Persi on <machine> to link projects."                  | Update the app or server on that machine.                                                        |
 | "… needs permission to change settings and run work."          | Pair again with a link that grants those permissions.                                            |
 | "The copy on <machine> is already shared with other machines." | A copy can join only one shared project. Unlink it there first, or keep its coordinator instead. |
 | "These folders are not copies of one project."                 | The root repositories differ. Pick the right folder.                                             |
@@ -145,12 +145,12 @@ current coordinator. Project settings cannot clear that.
 ## Keeping copies in step
 
 The machines keep their copies in step on their own, about once a minute, even
-when no SpecWithCode window is open: the coordinator's notes, goal and
+when no Persi window is open: the coordinator's notes, goal and
 instructions, project memory, and task claims. One of the two machines does
 the work for each pair of copies; nothing is sent when nothing changed.
 
 This needs each machine to have added the other, so it can reach it. If a
-machine runs an older version of SpecWithCode, or has not added the other, the
+machine runs an older version of Persi, or has not added the other, the
 open app keeps the copies in step instead, as before, while it can reach both
 machines.
 
@@ -176,14 +176,14 @@ the two machines could not see each other are listed. Choose **Review turns**
 on its row to see them, and move any work that still matters to the new
 coordinator. Code stays in git on each machine; nothing is merged for you.
 
-The machine you take over on must run a version of SpecWithCode with takeover;
-an older one shows **Update SpecWithCode on <machine> to take over.**
+The machine you take over on must run a version of Persi with takeover;
+an older one shows **Update Persi on <machine> to take over.**
 
 ## Automatic takeover (off by default)
 
 You can choose one copy that takes over the coordinator on its own when the
 coordinator's machine goes quiet, for example while your laptop lid is closed.
-It is off until you turn it on, and only the SpecWithCode desktop app can turn
+It is off until you turn it on, and only the Persi desktop app can turn
 it on, with full access to every machine involved.
 
 In **Settings > Project > Machines**, under **If this Mac goes quiet**, pick the
@@ -238,8 +238,8 @@ Turning it off, changing the standby, unlinking, archiving or a coordinator
 handoff first tells the standby to stand down. If it does not answer, the change
 waits for you to choose **Change anyway**.
 
-Automatic takeover needs both machines to run a version of SpecWithCode with it.
-The machines reach each other over Tailscale or over SpecWithCode Connect.
+Automatic takeover needs both machines to run a version of Persi with it.
+The machines reach each other over Tailscale or over Persi Connect.
 
 ## How remote workers find the project
 

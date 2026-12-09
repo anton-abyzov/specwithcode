@@ -1,6 +1,6 @@
 /**
  * Which address an invitation carries, and that nothing is minted before an
- * address is settled: Tailscale (v1 line with a management token), SpecWithCode
+ * address is settled: Tailscale (v1 line with a management token), Persi
  * Connect (v2 line with a one-time credential), or both.
  */
 import { AuthSessionId, EnvironmentId } from "@specweave-studio/contracts";
@@ -167,7 +167,7 @@ async function invite(input: {
   return { result, auth, tailscale, fetched };
 }
 
-describe("fleet invitation over SpecWithCode Connect", () => {
+describe("fleet invitation over Persi Connect", () => {
   it("without Tailscale, carries the Connect address and a one-time credential, no bearer", async () => {
     const { result, auth } = await invite({
       via: "auto",
@@ -305,7 +305,7 @@ describe("fleet invitation over SpecWithCode Connect", () => {
     expect(run.result._tag).toBe("Failure");
     if (run.result._tag !== "Failure") return;
     const problem = fleetInviteProblem(run.result.failure as never);
-    expect(problem.message).toContain("SpecWithCode Connect");
+    expect(problem.message).toContain("Persi Connect");
     expect(problem.message).toContain("Tailscale is not installed");
   });
 

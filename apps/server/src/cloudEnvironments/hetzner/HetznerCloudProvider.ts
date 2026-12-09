@@ -283,7 +283,7 @@ export const makeHetznerProvider = Effect.fnUntraced(function* (options: Hetzner
           : Effect.fail(
               new CloudProviderError({
                 operation,
-                detail: `Server ${serverId} does not carry this environment's SpecWithCode labels, so it was left alone.`,
+                detail: `Server ${serverId} does not carry this environment's Persi labels, so it was left alone.`,
               }),
             ),
       ),
@@ -434,7 +434,7 @@ export const makeHetznerProvider = Effect.fnUntraced(function* (options: Hetzner
           `/servers/${serverId}/actions/create_image`,
           {
             type: "snapshot",
-            description: `SpecWithCode ${environmentKey}`,
+            description: `Persi ${environmentKey}`,
             labels: hetznerLabels(environmentKey),
           },
           CreateImageResponse,

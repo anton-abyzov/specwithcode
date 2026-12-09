@@ -39,7 +39,7 @@ const resolve = (
           ? "Anton's MacBook M4MAX"
           : undefined,
     dismissed: new Set(dismissed),
-    appName: "SpecWithCode",
+    appName: "Persi",
   });
 
 describe("resolveLowDiskSpaceNotices", () => {
@@ -49,8 +49,8 @@ describe("resolveLowDiskSpaceNotices", () => {
       { environmentId: THIS_MAC, os: "darwin", storage: storage("low", 3_249_000_000) },
     ]);
     expect(notices.map(({ message }) => message)).toEqual([
-      "This Mac is almost out of disk space (3.2 GB free). SpecWithCode may stop responding until you free some space.",
-      "Anton's MacBook M1 is almost out of disk space (640 MB free). SpecWithCode on it may stop responding until you free some space.",
+      "This Mac is almost out of disk space (3.2 GB free). Persi may stop responding until you free some space.",
+      "Anton's MacBook M1 is almost out of disk space (640 MB free). Persi on it may stop responding until you free some space.",
     ]);
     expect(notices.map(({ level }) => level)).toEqual(["low", "critical"]);
   });
@@ -65,8 +65,8 @@ describe("resolveLowDiskSpaceNotices", () => {
       false,
     );
     expect(notices.map(({ message }) => message)).toEqual([
-      "Anton's MacBook M4MAX is almost out of disk space (3.2 GB free). SpecWithCode on it may stop responding until you free some space.",
-      "Anton's MacBook M1 is almost out of disk space (640 MB free). SpecWithCode on it may stop responding until you free some space.",
+      "Anton's MacBook M4MAX is almost out of disk space (3.2 GB free). Persi on it may stop responding until you free some space.",
+      "Anton's MacBook M1 is almost out of disk space (640 MB free). Persi on it may stop responding until you free some space.",
     ]);
   });
 
@@ -145,7 +145,7 @@ describe("app folder size", () => {
         action: "review-storage",
         title: "Low disk space",
         message:
-          "This Mac is almost out of disk space (3.0 GB free). SpecWithCode may stop responding until you free some space. The SpecWithCode folder takes 172 GB (worktrees 102 GB, database 23 GB, update backups 21 GB, remaining categories 26 GB), counting cloned files in full.",
+          "This Mac is almost out of disk space (3.0 GB free). Persi may stop responding until you free some space. The Persi folder takes 172 GB (worktrees 102 GB, database 23 GB, update backups 21 GB, remaining categories 26 GB), counting cloned files in full.",
       }),
     ]);
     const markup = renderToStaticMarkup(
@@ -171,7 +171,7 @@ describe("app folder size", () => {
       ["env-m1:critical", "review-storage"],
     ]);
     expect(notices[0]?.message).toBe(
-      "Anton's MacBook M1 is almost out of disk space (600 MB free). SpecWithCode on it may stop responding until you free some space. The SpecWithCode folder takes 172 GB (worktrees 102 GB, database 23 GB, update backups 21 GB, remaining categories 26 GB), counting cloned files in full.",
+      "Anton's MacBook M1 is almost out of disk space (600 MB free). Persi on it may stop responding until you free some space. The Persi folder takes 172 GB (worktrees 102 GB, database 23 GB, update backups 21 GB, remaining categories 26 GB), counting cloned files in full.",
     );
   });
 
@@ -215,7 +215,7 @@ describe("dismissals", () => {
     ]);
     expect(
       notice?.message.endsWith(
-        "The SpecWithCode folder takes at least 40 GB, counting cloned files in full.",
+        "The Persi folder takes at least 40 GB, counting cloned files in full.",
       ),
     ).toBe(true);
   });
@@ -346,7 +346,7 @@ describe("roomier volume", () => {
       },
     ]);
     expect(notices[0]?.message).toBe(
-      "This computer is almost out of disk space (4.4 GB free). SpecWithCode may stop responding until you free some space. /srv on this computer has 1400 GB free: keep the SpecWithCode folder there (Review storage shows how).",
+      "This computer is almost out of disk space (4.4 GB free). Persi may stop responding until you free some space. /srv on this computer has 1400 GB free: keep the Persi folder there (Review storage shows how).",
     );
     expect(notices[0]?.action).toBe("review-storage");
   });

@@ -410,7 +410,7 @@ export function ScreenViewerView({
               .catch(() => {})
           }
         >
-          {tx("Allow SpecWithCode in Accessibility to send Mac shortcuts")}
+          {tx("Allow Persi in Accessibility to send Mac shortcuts")}
         </button>
       ) : null}
       {controlling && onAction !== undefined ? (

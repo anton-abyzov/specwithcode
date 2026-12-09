@@ -119,7 +119,7 @@ vi.mock("../../state/environments", async (importOriginal) => ({
 }));
 vi.mock("../access/FullDiskAccess", () => ({
   useFullDiskAccess: () => ({
-    access: { fullDiskAccess: machine.fullDiskAccess, agentHost: { name: "SpecWithCode" } },
+    access: { fullDiskAccess: machine.fullDiskAccess, agentHost: { name: "Persi" } },
     openSettings: machine.openSettings,
   }),
   useCanOpenSettingsFor: () => true,
@@ -457,7 +457,7 @@ describe("administrator code blocks", () => {
       "Changes system settings: /Library/Preferences/a.plist, /Library/Preferences/a.plist.bak",
     );
     expect(row).toContain(
-      "A local password dialog on MacBook M4MAX will authenticate sudo. SpecWithCode's app, server, and logs never see it.",
+      "A local password dialog on MacBook M4MAX will authenticate sudo. Persi's app, server, and logs never see it.",
     );
 
     await confirm(renderer);
@@ -687,7 +687,7 @@ describe("administrator code blocks", () => {
     const off = await render(fence(ADMIN_COMMAND), target("full-access"));
     const note = off.root.findByProps({ "data-shell-run-note": "protected-file" });
     expect(allText(note)).toContain(
-      "macOS blocked a protected file. SpecWithCode does not have Full Disk Access on MacBook M4MAX. Turning it on may not unlock this file.",
+      "macOS blocked a protected file. Persi does not have Full Disk Access on MacBook M4MAX. Turning it on may not unlock this file.",
     );
     await act(async () => button(off, "Open System Settings").onClick?.({} as never));
     expect(machine.openSettings).toHaveBeenCalledOnce();

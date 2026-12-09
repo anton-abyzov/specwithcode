@@ -14,14 +14,14 @@ it.layer(Layer.mergeAll(NodeSqliteClient.layer({ filename: ":memory:" })))(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* runMigrations({ toMigrationInclusive: 66 });
-          yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at, client_label) VALUES ('old', 'mcp-client', '[]', 'bearer-access-token', '2026-10-24T00:00:00Z', '2026-11-24T00:00:00Z', 'SpecWithCode workers · victim')`;
-          yield* sql`INSERT INTO auth_pairing_links (id, credential, method, scopes, subject, created_at, expires_at, label) VALUES ('link', 'synthetic-code', 'one-time-token', '[]', 'one-time-token', '2026-10-24T00:00:00Z', '2026-11-24T00:00:00Z', 'SpecWithCode workers · victim')`;
+          yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at, client_label) VALUES ('old', 'mcp-client', '[]', 'bearer-access-token', '2026-10-24T00:00:00Z', '2026-11-24T00:00:00Z', 'Persi workers · victim')`;
+          yield* sql`INSERT INTO auth_pairing_links (id, credential, method, scopes, subject, created_at, expires_at, label) VALUES ('link', 'synthetic-code', 'one-time-token', '[]', 'one-time-token', '2026-10-24T00:00:00Z', '2026-11-24T00:00:00Z', 'Persi workers · victim')`;
           yield* runMigrations();
           expect(yield* sql`SELECT session_id, client_label, principal FROM auth_sessions`).toEqual(
-            [{ session_id: "old", client_label: "SpecWithCode workers · victim", principal: null }],
+            [{ session_id: "old", client_label: "Persi workers · victim", principal: null }],
           );
           expect(yield* sql`SELECT id, label, principal FROM auth_pairing_links`).toEqual([
-            { id: "link", label: "SpecWithCode workers · victim", principal: null },
+            { id: "link", label: "Persi workers · victim", principal: null },
           ]);
           expect(yield* sql`SELECT principal_generation FROM auth_sessions`).toEqual([
             { principal_generation: 0 },

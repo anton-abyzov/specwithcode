@@ -47,5 +47,5 @@ export const mintAllowed = (
  */
 export const mintPairingOf = (proofScopes: ReadonlyArray<string>) =>
   hasExactScope({ scopes: proofScopes, expected: AuthVoiceConverseScope })
-    ? { scopes: [AuthVoiceConverseScope], label: "SpecWithCode Connect voice" }
-    : { scopes: AuthStandardClientScopes, label: "SpecWithCode Connect connect" };
+    ? { scopes: [AuthVoiceConverseScope], label: "Persi Connect voice" }
+    : { scopes: AuthStandardClientScopes, label: "Persi Connect connect" };

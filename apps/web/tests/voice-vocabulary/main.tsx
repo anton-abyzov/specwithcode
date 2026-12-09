@@ -14,7 +14,7 @@ const vocabulary = {
   count: 3,
   refused: 0,
   builtIn: [
-    "SpecWithCode",
+    "Persi",
     "SpecWeave",
     "worktree",
     "worktrees",

@@ -85,8 +85,8 @@ export class HtmlRenderLibraryError extends Schema.TaggedError<HtmlRenderLibrary
   override get message(): string {
     const known = SPECWITHCODE_ARTIFACT_LIBRARIES.map((name) => `specwithcode:${name}`).join(", ");
     return this.unknown.length > 0
-      ? `${this.unknown.map((name) => `specwithcode:${name}`).join(", ")} is not a SpecWithCode library. The libraries are ${known}.`
-      : `This SpecWithCode build does not carry ${this.unavailable.map((name) => `specwithcode:${name}`).join(", ")}; update SpecWithCode or load the library another way.`;
+      ? `${this.unknown.map((name) => `specwithcode:${name}`).join(", ")} is not a Persi library. The libraries are ${known}.`
+      : `This Persi build does not carry ${this.unavailable.map((name) => `specwithcode:${name}`).join(", ")}; update Persi or load the library another way.`;
   }
 }
 
@@ -586,7 +586,7 @@ const make = Effect.gen(function* () {
       if (!/\.html?$/i.test(real)) return yield* refuse("only .html and .htm files can be shown.");
       // A credential store never reaches the page, also through a link named *.html.
       if ((yield* agentPathGuard.isProtected(path)) || (yield* agentPathGuard.isProtected(real))) {
-        return yield* refuse("SpecWithCode keeps this path away from agents.");
+        return yield* refuse("Persi keeps this path away from agents.");
       }
       const checked = yield* Effect.tryPromise({
         try: () => NodeFS.promises.stat(real, { bigint: true }),

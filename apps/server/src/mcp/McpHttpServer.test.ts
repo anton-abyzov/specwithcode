@@ -455,7 +455,7 @@ it.effect("refuses preview tools to a client outside a thread before they run", 
       );
     expect(click.isError).toBe(true);
     expect(click.content).toEqual([
-      { type: "text", text: expect.stringContaining("needs an agent running inside SpecWithCode") },
+      { type: "text", text: expect.stringContaining("needs an agent running inside Persi") },
     ]);
   }).pipe(Effect.provide(layerTest)),
 );

@@ -246,7 +246,7 @@ it("says a refused start in plain words, marks Where stopped and lets the person
   const alert = document.querySelector('[role="alert"]')?.textContent ?? "";
   // Names the machine it happened on and what to do, without "staging" or "drive".
   expect(alert).toContain(
-    "SpecWithCode's working folder on Kiosk D (/Users/sam/.specwithcode/staging) is behind a shortcut, so the copy can't start. Use a normal folder that isn't a shortcut or inside one, then try again.",
+    "Persi's working folder on Kiosk D (/Users/sam/.specwithcode/staging) is behind a shortcut, so the copy can't start. Use a normal folder that isn't a shortcut or inside one, then try again.",
   );
   expect(alert).not.toContain("Private folder resolves elsewhere");
   expect(step("where").getAttribute("data-tone")).toBe("failed");

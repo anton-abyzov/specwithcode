@@ -184,7 +184,7 @@ describe("cloud environment offline reasons", () => {
 
     discovery.listEnvironments.mockResolvedValue(new Map([[newMachineId, offlineEntry()]]));
     await mount();
-    expect(rowText()).toContain("SpecWithCode Connect · Not added · Offline");
+    expect(rowText()).toContain("Persi Connect · Not added · Offline");
 
     await act(async () => {
       publish({
@@ -469,7 +469,7 @@ describe("adding Connect to a machine saved another way", () => {
       type: "success",
       title: "Another way to reach Work laptop",
       description:
-        "This app can now also open Work laptop through SpecWithCode Connect. It doesn't change what agents can do.",
+        "This app can now also open Work laptop through Persi Connect. It doesn't change what agents can do.",
     });
   });
 });
@@ -491,7 +491,7 @@ describe("a machine waiting to approve this device (1416)", () => {
     await mount(true, [
       waitingOn({
         phase: "reconnecting",
-        error: "Open SpecWithCode on Work laptop and type this code: ABC234",
+        error: "Open Persi on Work laptop and type this code: ABC234",
         traceId: null,
         deviceApprovalCode: "ABC234",
       }),
@@ -500,7 +500,7 @@ describe("a machine waiting to approve this device (1416)", () => {
     expect(text()).not.toContain("Reconnecting");
     expect(text()).toContain("ABC234");
     expect(text()).toContain(
-      "Open SpecWithCode on {machine} and type this code:".replace("{machine}", "Work laptop"),
+      "Open Persi on {machine} and type this code:".replace("{machine}", "Work laptop"),
     );
     expect(text()).toContain("R2DK");
     const buttons = renderer!.root.findAllByType("button").map((button) => button.props.children);
@@ -521,7 +521,7 @@ describe("a machine waiting to approve this device (1416)", () => {
           savedEnvironments={[
             waitingOn({
               phase: "reconnecting",
-              error: "Open SpecWithCode on Work laptop and type this code: XYZ789",
+              error: "Open Persi on Work laptop and type this code: XYZ789",
               traceId: null,
               deviceApprovalCode: "XYZ789",
             }),
@@ -540,7 +540,7 @@ describe("a machine waiting to approve this device (1416)", () => {
   it("shows no code when the machine turned this device away, and names the refusal", async () => {
     discovery.listEnvironments.mockResolvedValue(linkedMachines);
     const refusal =
-      "Work laptop turned this device away. Ask again tomorrow, or approve it in SpecWithCode on Work laptop.";
+      "Work laptop turned this device away. Ask again tomorrow, or approve it in Persi on Work laptop.";
     await mount(true, [waitingOn({ phase: "reconnecting", error: refusal, traceId: null })]);
     expect(text()).not.toContain("Waiting for approval");
     expect(text()).not.toContain("data-device-waiting-code");

@@ -42,7 +42,7 @@ const GONE_FOLDER = "/scratch/removed-checkout";
 
 type Patch = Record<string, any>;
 
-/** A private state folder under the OS temp dir; never the live SpecWithCode data. */
+/** A private state folder under the OS temp dir; never the live Persi data. */
 const makeScratchHome = Effect.acquireRelease(
   Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "studio-percy-restore-"))),
   (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),

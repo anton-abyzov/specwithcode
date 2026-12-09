@@ -61,7 +61,7 @@ try {
       assert.equal(await page.locator('[data-case="remote"] button').count(), 0);
       assert.match(
         await page.locator('[data-case="remote"]').innerText(),
-        /On M1, open the SpecWithCode app/,
+        /On M1, open the Persi app/,
       );
       assert.match(
         await page.locator('[data-case="connections"]').innerText(),
@@ -88,7 +88,7 @@ try {
       await failed.getByRole("button", { name: "Asked the agent" }).waitFor();
       assert.ok(
         (await page.evaluate(() => window.__calls)).includes(
-          "retry:Screen Recording is allowed for SpecWithCode now. Please try again.",
+          "retry:Screen Recording is allowed for Persi now. Please try again.",
         ),
       );
       check(`${theme}-${width}: a grant updates every view and retry asks the agent`);

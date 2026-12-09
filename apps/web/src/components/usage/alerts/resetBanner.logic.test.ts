@@ -64,7 +64,7 @@ describe("reset banner", () => {
     expect(banner.confirm).toEqual({
       title: "Use 1 reset now?",
       spends:
-        "Spends 1 reset, and Codex picks which, usually the one that expires first (Mon, Nov 30 at 3:15 PM EST). SpecWithCode on this account's machine cannot choose it; update it to choose exactly.",
+        "Spends 1 reset, and Codex picks which, usually the one that expires first (Mon, Nov 30 at 3:15 PM EST). Persi on this account's machine cannot choose it; update it to choose exactly.",
       limit: "Weekly goes from 61% used to 0% used (100% left) right away.",
       banked: "3 resets stay banked. This does not use them.",
     });

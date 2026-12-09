@@ -1,5 +1,5 @@
 /**
- * Machines of this SpecWithCode Connect account that the move dialog cannot
+ * Machines of this Persi Connect account that the move dialog cannot
  * list yet, and what to do about each. A machine that let this one run work
  * on it is saved on its own (see grantedAccountMachines); while that runs it
  * says so, and when it fails or is held (Connect automatically off, removed
@@ -18,7 +18,7 @@ import {
 export interface HandoffAccountMachine {
   readonly environmentId: string;
   readonly label: string;
-  /** False when SpecWithCode Connect says the machine is not answering now. */
+  /** False when Persi Connect says the machine is not answering now. */
   readonly answering: boolean;
 }
 
@@ -27,7 +27,7 @@ export interface HandoffConnectFallback extends HandoffAccountMachine {
   readonly reason: string;
   /** The relay's own words for a failure, shown untranslated after the reason. */
   readonly detail?: string;
-  /** Being saved over SpecWithCode Connect now: Connect waits. */
+  /** Being saved over Persi Connect now: Connect waits. */
   readonly connecting: boolean;
   /** Connect by hand can do something now (not while Connect is unreachable). */
   readonly canConnect: boolean;
@@ -45,7 +45,7 @@ interface FleetEntry {
   readonly workers?: { readonly status: string };
 }
 
-export const CONNECTING_REASON = "Connecting over SpecWithCode Connect…";
+export const CONNECTING_REASON = "Connecting over Persi Connect…";
 export const NOT_CONNECTED_REASON = "Not connected to this app yet.";
 
 function withState(
@@ -126,7 +126,7 @@ export function handoffAccountMachines(input: {
     // machine: offered as if outside this fleet.
     if (!inFleet || (input.sourceFleet !== undefined && !state && !fleetMachineGranted(inFleet))) {
       // Allowed by the project's machine, not by this one: this app saves it
-      // only when asked, over SpecWithCode Connect.
+      // only when asked, over Persi Connect.
       if (input.sourceFleet !== undefined && allowedIds !== null)
         fallback.push(
           state
@@ -137,7 +137,7 @@ export function handoffAccountMachines(input: {
     }
     if (state) fallback.push(withState(machine, state));
     // A tailnet machine is paired by the fleet; once that has finished without
-    // saving it, Connect over SpecWithCode Connect is the way left.
+    // saving it, Connect over Persi Connect is the way left.
     else if (fleetMachineHasTailnetAddress(inFleet) && input.fleetPairingSettled(id))
       fallback.push({
         ...machine,

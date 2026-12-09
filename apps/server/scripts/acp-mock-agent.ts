@@ -1445,9 +1445,9 @@ const program = Effect.gen(function* () {
             rawInput: { variant: "WebFetch", url: "https://studio.invalid" },
             rawOutput: {
               type: "WebFetch",
-              Content: { url: "https://studio.invalid", content: "SpecWithCode page" },
+              Content: { url: "https://studio.invalid", content: "Persi page" },
             },
-            content: [{ type: "content", content: { type: "text", text: "SpecWithCode page" } }],
+            content: [{ type: "content", content: { type: "text", text: "Persi page" } }],
           },
           {
             sessionUpdate: "tool_call_update",

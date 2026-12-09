@@ -11,7 +11,7 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&
  * never "not connected", which would tell someone on that machine it is offline.
  */
 export const THIS_MACHINE_RPC_UNAVAILABLE_MESSAGE =
-  "SpecWithCode on this machine is busy. Try again once it catches up.";
+  "Persi on this machine is busy. Try again once it catches up.";
 
 const TRANSPORT_ERROR_PATTERNS = [
   // Transient like "<machine> is not connected." below; the busy banner already says it.

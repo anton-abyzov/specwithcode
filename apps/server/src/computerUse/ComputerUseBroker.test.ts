@@ -160,7 +160,7 @@ it.effect("passes the host's error message to the agent", () =>
     yield* broker.respond({
       hostId: host.hostId,
       requestId: request.request.requestId,
-      error: "SpecWithCode does not have Accessibility permission",
+      error: "Persi does not have Accessibility permission",
     });
     const exit = yield* Fiber.await(pending);
     expect(Exit.isFailure(exit)).toBe(true);

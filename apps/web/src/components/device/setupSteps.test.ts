@@ -93,7 +93,7 @@ describe("device setup steps", () => {
       ["Get Android Studio -> android_studio_download"],
     ]);
     expect(row("android_sdk_missing", { androidStudioFound: true })).toEqual([
-      "Tell SpecWithCode where the Android SDK is",
+      "Tell Persi where the Android SDK is",
       null,
       ["sdk-folder"],
     ]);

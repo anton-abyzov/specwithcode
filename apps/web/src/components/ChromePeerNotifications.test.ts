@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { BrowserExtensionPeer } from "@specweave-studio/contracts";
 
-import {
-  chromePeerNotificationText,
-  pendingChromePeers,
-} from "./ChromePeerNotifications";
+import { chromePeerNotificationText, pendingChromePeers } from "./ChromePeerNotifications";
 
 describe("Chrome peer attention", () => {
   it("only raises pending peers", () => {
@@ -12,14 +9,14 @@ describe("Chrome peer attention", () => {
       {
         id: "s1",
         machine: "M1",
-        label: "SpecWithCode workers",
+        label: "Persi workers",
         state: "pending",
         requestedAt: "2026-12-06T10:00:00Z",
       },
       {
         id: "s2",
         machine: "Mini",
-        label: "SpecWithCode workers",
+        label: "Persi workers",
         state: "allowed",
         requestedAt: "2026-12-06T09:00:00Z",
       },
@@ -28,8 +25,6 @@ describe("Chrome peer attention", () => {
   });
 
   it("names machines without exposing an internal id", () => {
-    expect(chromePeerNotificationText("M1", "M4")).toBe(
-      "M1 wants to use Chrome on M4.",
-    );
+    expect(chromePeerNotificationText("M1", "M4")).toBe("M1 wants to use Chrome on M4.");
   });
 });

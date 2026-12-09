@@ -5,7 +5,7 @@ import { MCP_SIGN_IN_RPC_METHODS, type EnvironmentId } from "@specweave-studio/c
 import { connectionAtomRuntime } from "../connection/runtime";
 import { serverEnvironment } from "../state/server";
 
-/** The machine's SpecWithCode answers mcpSignIn.*; older ones keep "Sign-in is not checked". */
+/** The machine's Persi answers mcpSignIn.*; older ones keep "Sign-in is not checked". */
 export function useMcpSignInSupported(environmentId: EnvironmentId): boolean {
   return (
     useAtomValue(serverEnvironment.configValueAtom(environmentId))?.environment?.capabilities
@@ -13,7 +13,7 @@ export function useMcpSignInSupported(environmentId: EnvironmentId): boolean {
   );
 }
 
-/** The machine's SpecWithCode can list the claude.ai connectors Claude Code has there. */
+/** The machine's Persi can list the claude.ai connectors Claude Code has there. */
 export function useMcpAccountConnectorsSupported(environmentId: EnvironmentId): boolean {
   return (
     useAtomValue(serverEnvironment.configValueAtom(environmentId))?.environment?.capabilities

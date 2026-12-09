@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Reproducible entry point for SpecWithCode (1.1.28) vs T3 Code (0.1.13) & Claude Code CLI speed benchmarks.
+ * Reproducible entry point for Persi (1.1.28) vs T3 Code (0.1.13) & Claude Code CLI speed benchmarks.
  *
  * Usage:
  *   node run-benchmarks.mjs               # Runs all 3 benchmark suites in sequence and merges into ../raw-results.json
@@ -22,11 +22,7 @@ const OUT_MERGED = path.join(REPORTS_DIR, "raw-results.json");
 const mergeOnly = process.argv.includes("--merge-only");
 
 if (!mergeOnly) {
-  const suites = [
-    "bench-server-rpc.mjs",
-    "bench-ui-chromium.mjs",
-    "bench-provider-overhead.mjs",
-  ];
+  const suites = ["bench-server-rpc.mjs", "bench-ui-chromium.mjs", "bench-provider-overhead.mjs"];
   for (const script of suites) {
     console.log(`\n>>> Running ${script}`);
     execFileSync(process.execPath, [path.join(__dirname, script)], {
@@ -38,7 +34,9 @@ if (!mergeOnly) {
 
 const srv = JSON.parse(fs.readFileSync(path.join(RAW_DIR, "results-server-rpc.json"), "utf8"));
 const ui = JSON.parse(fs.readFileSync(path.join(RAW_DIR, "results-ui-chromium.json"), "utf8"));
-const prov = JSON.parse(fs.readFileSync(path.join(RAW_DIR, "results-provider-overhead.json"), "utf8"));
+const prov = JSON.parse(
+  fs.readFileSync(path.join(RAW_DIR, "results-provider-overhead.json"), "utf8"),
+);
 
 const merged = {
   schemaVersion: 1,

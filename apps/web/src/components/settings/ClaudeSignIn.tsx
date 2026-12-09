@@ -93,7 +93,7 @@ export function ClaudeSignIn({
   const sent = flowId !== null && sentFlow === flowId;
   const link =
     auth?.phase === "waiting" && auth.interaction?.type === "browser" ? auth.interaction.url : null;
-  // A machine whose SpecWithCode cannot run the sign-in still has the command.
+  // A machine whose Persi cannot run the sign-in still has the command.
   const commandOnly = query.error !== null;
   // Another window started it: only that window can finish or cancel it.
   const elsewhere = active && flowId === null;

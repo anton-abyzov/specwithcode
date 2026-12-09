@@ -284,7 +284,7 @@ export function useMcpSignIn({
     <div className="grid min-w-0 gap-2 text-xs" data-slot="mcp-sign-in-bar">
       {!supported ? (
         <p className="text-muted-foreground">
-          {tx("Update SpecWithCode on {machine} to check sign-in from here.", {
+          {tx("Update Persi on {machine} to check sign-in from here.", {
             machine: environmentLabel,
           })}
         </p>

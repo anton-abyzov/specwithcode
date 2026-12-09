@@ -87,16 +87,16 @@ function startsWithKnownCommand(text: string, known: KnownProviderCommands | und
 function senderNote(message: SenderFields): string | undefined {
   // An agent's message, or one it forwarded under the person's name.
   if (message.senderThreadId !== undefined) {
-    return `[SpecWithCode: the agent in thread ${JSON.stringify(message.senderThreadId)} sent this message, not the person using this chat.]`;
+    return `[Persi: the agent in thread ${JSON.stringify(message.senderThreadId)} sent this message, not the person using this chat.]`;
   }
   if (message.peerMessage !== undefined && message.peerMessage.direction === "incoming") {
-    return `[SpecWithCode: the coordinator on linked machine ${JSON.stringify(message.peerMessage.fromEnvironmentId)} sent this message, not the person using this chat.]`;
+    return `[Persi: the coordinator on linked machine ${JSON.stringify(message.peerMessage.fromEnvironmentId)} sent this message, not the person using this chat.]`;
   }
   if (message.scheduledTaskId !== undefined) {
-    return `[SpecWithCode: routine ${JSON.stringify(message.scheduledTaskId)} sent this prompt on its schedule, not the person using this chat.]`;
+    return `[Persi: routine ${JSON.stringify(message.scheduledTaskId)} sent this prompt on its schedule, not the person using this chat.]`;
   }
   if (message.creationSource === "mcp") {
-    return "[SpecWithCode: a tool caller sent this message through SpecWithCode's tools, not the person using this chat.]";
+    return "[Persi: a tool caller sent this message through Persi's tools, not the person using this chat.]";
   }
   return undefined;
 }
@@ -131,7 +131,7 @@ export function withMessageSenderNote(
 /**
  * Whether a person answered the ask_user card this message answers. The
  * answer is dispatched as the person's message even when an agent answered
- * it through SpecWithCode's tools; the card records who answered, as this
+ * it through Persi's tools; the card records who answered, as this
  * machine derived it from the answering session (1550). A card that cannot
  * be read, holds no answer, or records no person (code, the app itself, or
  * no record at all) counts as not a person. Any other message is the person's.

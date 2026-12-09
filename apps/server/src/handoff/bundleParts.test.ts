@@ -324,7 +324,7 @@ describe("a bundle over one frame", () => {
         overLimitHint: bundlePartsHint("M4"),
       }),
     ).rejects.toThrow(
-      /over the 0 MB handoff limit\. Update SpecWithCode on M4 to send a larger bundle in parts\./,
+      /over the 0 MB handoff limit\. Update Persi on M4 to send a larger bundle in parts\./,
     );
   });
 

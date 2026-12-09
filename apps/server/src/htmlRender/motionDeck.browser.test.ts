@@ -303,12 +303,12 @@ describe("motion deck runtime", () => {
     expect(lit).toBeGreaterThan(20);
     expect(errors).toEqual([]);
     // The display face is registered with its width axis.
-    expect(
-      await tab.evaluate<boolean>(`document.fonts.check('700 20px "SpecWithCode Display"')`),
-    ).toBe(true);
+    expect(await tab.evaluate<boolean>(`document.fonts.check('700 20px "Persi Display"')`)).toBe(
+      true,
+    );
     expect(
       await tab.evaluate<string>(
-        `[...document.fonts].find((f) => f.family.includes("SpecWithCode Display")).stretch`,
+        `[...document.fonts].find((f) => f.family.includes("Persi Display")).stretch`,
       ),
     ).toBe("62% 125%");
     await tab.close();

@@ -30,10 +30,10 @@ describe("the path line of a copy (1334 S-11)", () => {
       "Over your local network",
     );
     expect(line({ path: "connect", bytesLan: 0, bytesConnect: 10 })).toContain(
-      "Over SpecWithCode Connect",
+      "Over Persi Connect",
     );
     expect(line({ path: "mixed", bytesLan: 4, bytesConnect: 6 })).toContain(
-      "Partly over your local network, the rest over SpecWithCode Connect",
+      "Partly over your local network, the rest over Persi Connect",
     );
   });
 

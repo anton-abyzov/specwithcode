@@ -165,7 +165,7 @@ describe("machines that cannot be chosen", () => {
       "Read-only access: this device may not create projects there.",
     );
     expect(projectMachineUnavailableReason({ ...base, supportsCreate: false })).toBe(
-      "Needs a newer SpecWithCode to create projects.",
+      "Needs a newer Persi to create projects.",
     );
   });
   it("disables the machine and puts the reason in its description", () => {

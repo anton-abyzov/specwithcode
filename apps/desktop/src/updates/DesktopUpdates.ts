@@ -113,7 +113,7 @@ const DOWNLOAD_STALL_LIMIT = Duration.minutes(30);
 const SQUIRREL_STAGE_WAIT_POLLS = 240;
 const SQUIRREL_STAGE_POLL = Duration.millis(500);
 const INSTALL_NOT_STAGED = "macOS did not prepare the update. Try restarting to update again.";
-const INSTALL_DID_NOT_QUIT = "SpecWithCode did not restart to install the update.";
+const INSTALL_DID_NOT_QUIT = "Persi did not restart to install the update.";
 // A quitAndInstall that really quits starts the app's quit at once (Electron
 // emits before-quit-for-update, then before-quit). No quit begun by then, it
 // did nothing, as when Squirrel.Mac lost its staged bundle.

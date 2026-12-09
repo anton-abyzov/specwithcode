@@ -94,7 +94,7 @@ describe("built-in engine: ask and reply", () => {
 
           // A long answer is cut for the ear; the rest waits for the person to ask.
           const answer = [
-            "Best match: Fix iPhone notification badges, in SpecWithCode, from last Tuesday.",
+            "Best match: Fix iPhone notification badges, in Persi, from last Tuesday.",
             "It changed the push registration and the badge count.",
             ...Array.from(
               { length: 30 },

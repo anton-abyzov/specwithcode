@@ -9,7 +9,7 @@
  * the same terminal. sudo ties its ticket to that terminal, so the block's own
  * `sudo` lines find it and no other shell on the machine does. The password is
  * handled only by that short-lived helper on this Mac and wiped immediately: it
- * never enters SpecWithCode's app, server, terminal output, or logs.
+ * never enters Persi's app, server, terminal output, or logs.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -183,8 +183,8 @@ function labelCommandLines(command: string): string[] {
   const more = `… ${hidden} more ${hidden === 1 ? "line" : "lines"}`;
   result.push(
     hiddenAdministrator > 0
-      ? `${more}, ${hiddenAdministrator} of them as administrator. Read the whole command in SpecWithCode first.`
-      : `${more}. Read the whole command in SpecWithCode first.`,
+      ? `${more}, ${hiddenAdministrator} of them as administrator. Read the whole command in Persi first.`
+      : `${more}. Read the whole command in Persi first.`,
   );
   return result;
 }
@@ -196,7 +196,7 @@ export function elevationPromptLabel(input: {
   readonly elevation: TerminalElevationRequest;
 }): string {
   const lines = [
-    `SpecWithCode wants to run a command as administrator on ${plainLine(input.machineName, 80)}.`,
+    `Persi wants to run a command as administrator on ${plainLine(input.machineName, 80)}.`,
     "",
   ];
   const thread = plainLine(input.elevation.threadTitle ?? "", 80);
@@ -206,7 +206,7 @@ export function elevationPromptLabel(input: {
   lines.push("", "Command:", ...labelCommandLines(input.command));
   lines.push(
     "",
-    "Used only by this Mac's isolated sudo authentication helper. SpecWithCode's app, server, and logs never see or store it.",
+    "Used only by this Mac's isolated sudo authentication helper. Persi's app, server, and logs never see or store it.",
   );
   return lines.join("\n");
 }
@@ -254,7 +254,7 @@ exec ${shellQuote(tools.env)} -i \\
 on run argv
   set labelText to read POSIX file (item 1 of argv) as «class utf8»
   try
-    set answer to display dialog labelText default answer "" with hidden answer with title "SpecWithCode" buttons {"Cancel", "OK"} default button "OK" giving up after ${ELEVATION_PROMPT_TIMEOUT_SECONDS} with icon caution
+    set answer to display dialog labelText default answer "" with hidden answer with title "Persi" buttons {"Cancel", "OK"} default button "OK" giving up after ${ELEVATION_PROMPT_TIMEOUT_SECONDS} with icon caution
   on error errorText number errorNumber
     if errorNumber is -128 then
       my recordAnswer(item 2 of argv, "cancelled")

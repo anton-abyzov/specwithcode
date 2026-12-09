@@ -92,7 +92,7 @@ export function clientPresentationMetadata(input: {
   }
 
   return {
-    label: "SpecWithCode Web",
+    label: "Persi Web",
     deviceType: browserDeviceType(input.identity),
     os: browserClientOs(input.identity),
     surface: "web",

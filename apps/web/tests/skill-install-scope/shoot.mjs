@@ -54,7 +54,7 @@ const CASES = [
   },
   { name: "percy", query: "view=project&percy=1", expect: ["Persi installs skills for you"] },
   { name: "machine-view", query: "view=machine", expect: ["When a project is open, install for"] },
-  { name: "older-server", query: "view=project&older=1", expect: ["runs an older SpecWithCode"] },
+  { name: "older-server", query: "view=project&older=1", expect: ["runs an older Persi"] },
   {
     name: "installing",
     query: "view=project&hold=1",

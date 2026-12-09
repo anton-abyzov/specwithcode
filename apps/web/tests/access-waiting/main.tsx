@@ -41,16 +41,11 @@ function waitingThread(
 }
 
 const threads = [
-  waitingThread(
-    "thread-showcase",
-    "Launch SpecWithCode iPhone Duo showcase",
-    "2026-11-04T12:18:00.000Z",
-    {
-      accessTitle: "Use Notes",
-      reason: "Draft the launch post in Notes from the showcase captions.",
-      subjects: [{ kind: "app", label: "Notes", hostLabel: "M4" }],
-    },
-  ),
+  waitingThread("thread-showcase", "Launch Persi iPhone Duo showcase", "2026-11-04T12:18:00.000Z", {
+    accessTitle: "Use Notes",
+    reason: "Draft the launch post in Notes from the showcase captions.",
+    subjects: [{ kind: "app", label: "Notes", hostLabel: "M4" }],
+  }),
   waitingThread("thread-sim", "Verify the pairing flow on iPhone", "2026-11-04T12:19:00.000Z", {
     accessTitle: "Control iPhone 17 Pro",
     reason: "To run the pairing flow end to end on a simulator.",

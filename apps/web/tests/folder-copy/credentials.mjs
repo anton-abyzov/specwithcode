@@ -128,10 +128,7 @@ try {
       // npm from the app's own folder: where it comes from, and a command that reaches it.
       const npm = section.locator('[data-credential="npm"]');
       await npm.locator('[data-slot="copy-credential-sign-in"]').click();
-      NodeAssert.match(
-        await npm.textContent(),
-        /npm comes with the Node\.js that SpecWithCode installs/,
-      );
+      NodeAssert.match(await npm.textContent(), /npm comes with the Node\.js that Persi installs/);
       NodeAssert.equal(
         await npm.locator('[data-slot="copy-credential-command"] code').first().textContent(),
         'export PATH=/Users/you/.specwithcode/commands:"$PATH" && npm login',

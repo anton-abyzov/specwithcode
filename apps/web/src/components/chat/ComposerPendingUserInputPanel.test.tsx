@@ -50,7 +50,7 @@ describe("ComposerPendingUserInputPanel", () => {
           header: "Approval",
           question:
             'Delete the project "140 provider verification grok" and its 1 thread?\n\nThis cannot be undone.\n\nReason: Leftover test project.',
-          options: [{ label: "Approve", description: "SpecWithCode makes the change." }],
+          options: [{ label: "Approve", description: "Persi makes the change." }],
           multiSelect: false,
           allowCustomAnswer: false,
         },
@@ -268,7 +268,9 @@ describe("ComposerPendingUserInputPanel machine (1427 AC-07)", () => {
       />,
     );
     expect(markup).toContain("Release notes asks");
-    expect(markup).toMatch(/data-action-machine-tag[^>]*>on <span[^>]*data-machine-color="teal"[^>]*>M5</);
+    expect(markup).toMatch(
+      /data-action-machine-tag[^>]*>on <span[^>]*data-machine-color="teal"[^>]*>M5</,
+    );
   });
 
   it("names no machine on the window's own", () => {

@@ -47,12 +47,12 @@ const dependencies = [
 const ChromeToolFailure = Schema.Union([BrowserExtensionToolError, OrchestratorMcpFailure]);
 
 /**
- * The user's own Chrome, through the SpecWithCode Browser extension. Unlike
+ * The user's own Chrome, through the Persi Browser extension. Unlike
  * preview_* (a headless browser with no logins), these act in a real Chrome
  * profile with the user's sessions, so they are for tasks the user asked for.
  */
 const USER_CHROME =
-  "Acts in the user's real, signed-in Chrome profile through the SpecWithCode Browser extension; use preview_* for testing your own app.";
+  "Acts in the user's real, signed-in Chrome profile through the Persi Browser extension; use preview_* for testing your own app.";
 
 const make = <
   const Name extends string,
@@ -85,7 +85,7 @@ const ACT = { readonly: false, destructive: false } as const;
 const ChromeProfilesTool = make(
   "chrome_profiles",
   "List Chrome profiles",
-  "List the Chrome profiles paired with SpecWithCode on this machine and on the other machines it is connected to. Call first when you do not know the profile names. Several threads can use one profile at the same time, each in its own tabs. These profiles are the one route to the user's signed-in Chrome, ahead of Claude in Chrome and other browser tools. When none is connected, ask the user to pair as the hint says; use another browser only when the user asks for it, pairing is not possible or the extension has a real fault.",
+  "List the Chrome profiles paired with Persi on this machine and on the other machines it is connected to. Call first when you do not know the profile names. Several threads can use one profile at the same time, each in its own tabs. These profiles are the one route to the user's signed-in Chrome, ahead of Claude in Chrome and other browser tools. When none is connected, ask the user to pair as the hint says; use another browser only when the user asks for it, pairing is not possible or the extension has a real fault.",
   ChromeProfilesInput,
   ChromeProfilesResult,
   READ,
@@ -101,7 +101,7 @@ const ChromeTabsTool = make(
 const ChromeOpenTool = make(
   "chrome_open",
   "Open Chrome tab",
-  "Open a URL in a new tab in the user's Chrome. The tab joins the blue SpecWithCode tab group and becomes this thread's own current tab, which other threads cannot drive.",
+  "Open a URL in a new tab in the user's Chrome. The tab joins the blue Persi tab group and becomes this thread's own current tab, which other threads cannot drive.",
   ChromeOpenInput,
   ChromePageResult,
   ACT,
@@ -182,7 +182,7 @@ const ChromeCloseTool = make(
 const ChromePeerTool = make(
   "chrome_peer",
   "Chrome for another machine",
-  "Used by other SpecWithCode machines in the owner's fleet to run a chrome_* call here for one of their threads. Agents never call it; use the chrome_* tools.",
+  "Used by other Persi machines in the owner's fleet to run a chrome_* call here for one of their threads. Agents never call it; use the chrome_* tools.",
   ChromePeerInput,
   ChromePeerResult,
   ACT,

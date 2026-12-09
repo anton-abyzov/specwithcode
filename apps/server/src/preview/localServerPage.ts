@@ -4,7 +4,7 @@
  * The port scanner already fetches each listening port once to decide whether
  * it serves a web page. This module reads a bounded prefix of that same
  * response and pulls out a human name for it (the `<title>`) and whether the
- * page is a SpecWithCode app, so the "Local servers" list can show
+ * page is a Persi app, so the "Local servers" list can show
  * "My Dashboard" instead of the raw process name `node`.
  *
  * @module localServerPage
@@ -12,7 +12,7 @@
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
-/** The `<title>` sits in the head; SpecWithCode's own head is about 20 KB. */
+/** The `<title>` sits in the head; Persi's own head is about 20 KB. */
 export const PAGE_HEAD_MAX_BYTES = 64 * 1024;
 export const PAGE_TITLE_MAX_LENGTH = 120;
 
@@ -91,10 +91,10 @@ export function extractHtmlTitle(html: string): string | null {
 }
 
 const APPLICATION_NAME_META =
-  /<meta\b(?=[^>]*\bname\s*=\s*["']?application-name["']?)(?=[^>]*\bcontent\s*=\s*["']?SpecWithCode["']?)[^>]*>/i;
+  /<meta\b(?=[^>]*\bname\s*=\s*["']?application-name["']?)(?=[^>]*\bcontent\s*=\s*["']?(?:Persi|SpecWithCode)["']?)[^>]*>/i;
 
 /**
- * Whether the page is a SpecWithCode app. Current builds declare it with an
+ * Whether the page is a Persi app. Current builds declare it with an
  * `application-name` meta tag; older builds are recognised by their title
  * together with the theme storage key the boot script reads.
  */

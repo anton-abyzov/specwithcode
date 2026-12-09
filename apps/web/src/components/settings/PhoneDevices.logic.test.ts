@@ -117,7 +117,7 @@ describe("copy", () => {
     expect(removePhoneDialogCopy(phone())).toEqual({
       title: "Remove Anton's iPhone?",
       description:
-        "It stops getting alerts and can no longer reach your computers. To use it again, sign in to SpecWithCode Connect on that phone.",
+        "It stops getting alerts and can no longer reach your computers. To use it again, sign in to Persi Connect on that phone.",
     });
   });
 

@@ -65,9 +65,7 @@ function Fixture() {
         <TooltipProvider>
           <main className="mx-auto max-w-2xl space-y-6 p-5 text-foreground">
             <header>
-              <p className="text-sm text-muted-foreground">
-                SpecWithCode · isolated inline media fixture
-              </p>
+              <p className="text-sm text-muted-foreground">Persi · isolated inline media fixture</p>
               <h1 className="text-2xl font-semibold">
                 {mediaFallback ? "Media named by path shows a thumbnail" : "Before: a chip only"}
               </h1>

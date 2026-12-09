@@ -167,8 +167,8 @@ describe("ClientSettings rich text composer", () => {
   });
 });
 
-describe("ServerSettings SpecWithCode Browser preference", () => {
-  it("prefers SpecWithCode Browser unless the user turned it off", () => {
+describe("ServerSettings Persi Browser preference", () => {
+  it("prefers Persi Browser unless the user turned it off", () => {
     expect(DEFAULT_SERVER_SETTINGS.preferSpecWithCodeBrowser).toBe(true);
     expect(decodeServerSettings({}).preferSpecWithCodeBrowser).toBe(true);
     const off = { preferSpecWithCodeBrowser: false };

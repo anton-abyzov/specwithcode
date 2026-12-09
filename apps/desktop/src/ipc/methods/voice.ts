@@ -328,7 +328,7 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
       return {
         supported: false,
         microphone: "unknown",
-        reason: "Voice needs the SpecWithCode app on macOS or Linux.",
+        reason: "Voice needs the Persi app on macOS or Linux.",
       };
     }
     const reason = await linux.unsupportedReason();

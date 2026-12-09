@@ -431,7 +431,7 @@ it.effect("names an older machine and how to fix it", () =>
       proxy: () =>
         Effect.fail(new OrchestratorMcpFailure({ code: "machine_unsupported", message: "old" })),
     })("studio_file_transfer", { machine: "m1", direction: "send", path: source });
-    expect(String(result.message)).toContain("older SpecWithCode without file transfer");
+    expect(String(result.message)).toContain("older Persi without file transfer");
   }),
 );
 

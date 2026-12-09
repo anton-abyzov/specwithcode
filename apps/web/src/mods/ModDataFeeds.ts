@@ -293,7 +293,7 @@ function useOpenThreadArtifacts(
   ]);
 }
 
-const PREDATES = "This SpecWithCode service predates this access for mods. Update it first.";
+const PREDATES = "This Persi service predates this access for mods. Update it first.";
 
 /** Polls one of the server's summaries while `active`. */
 function useServerSummary<A, E>(

@@ -76,7 +76,7 @@ describe("device approval copy", () => {
     // Rows from before 1327 and machines that still send the link's label.
     expect(
       connectDeviceName({
-        label: "SpecWithCode Connect connect",
+        label: "Persi Connect connect",
         kind: "connect",
         system: "macOS",
       }),
@@ -96,11 +96,11 @@ describe("device approval copy", () => {
   it("tells devices apart by system, app and first seen", () => {
     expect(
       connectDeviceDetails(
-        { system: "macOS", app: "SpecWithCode 1.0.338", firstSeenAt: "2026-11-17T15:00:00.000Z" },
+        { system: "macOS", app: "Persi 1.0.338", firstSeenAt: "2026-11-17T15:00:00.000Z" },
         undefined,
         "en-US",
       ),
-    ).toBe("macOS · SpecWithCode 1.0.338 · First seen November 17, 2026");
+    ).toBe("macOS · Persi 1.0.338 · First seen November 17, 2026");
     expect(connectDeviceDetails({})).toBe("");
     expect(
       connectDeviceDetails(
@@ -115,11 +115,11 @@ describe("device approval copy", () => {
     const tx = (english: string, values?: Readonly<Record<string, string | number>>) =>
       `T:${english.replace(/\{(\w+)\}/g, (_m, name: string) => String(values?.[name]))}`;
     for (const message of [
-      "Open SpecWithCode on m4 and type this code: K7QX2M",
-      "m4 turned this device away. Ask again tomorrow, or approve it in SpecWithCode on m4.",
+      "Open Persi on m4 and type this code: K7QX2M",
+      "m4 turned this device away. Ask again tomorrow, or approve it in Persi on m4.",
       "Too many devices are waiting for approval on m4. Try again in a few minutes.",
-      "m4 no longer lets this device in. Approve it again in SpecWithCode on m4.",
-      "The device list on m4 is damaged. Open SpecWithCode on m4 to repair it.",
+      "m4 no longer lets this device in. Approve it again in Persi on m4.",
+      "The device list on m4 is damaged. Open Persi on m4 to repair it.",
     ])
       expect(translateDeviceRefusal(message, tx)).toMatch(/^T:/);
     expect(translateDeviceRefusal("Something else.", tx)).toBe("Something else.");
@@ -166,7 +166,7 @@ describe("the waiting device", () => {
 
   it("says where to go and shows the code large with Copy", () => {
     const html = renderToStaticMarkup(<DeviceWaitingCard machine="m4" code="K7QX2M" />);
-    expect(html).toContain("Open SpecWithCode on m4 and type this code:");
+    expect(html).toContain("Open Persi on m4 and type this code:");
     expect(html).toMatch(/data-device-waiting-code[^>]*>K7QX2M</);
     expect(html).toContain("text-3xl");
     expect(html).toContain("Copy");
@@ -233,7 +233,7 @@ describe("Devices that can use this machine", () => {
     expect(html).not.toContain("data-device-code-form");
   });
 
-  it("names a kept row from its session, never as SpecWithCode Connect connect (1327)", () => {
+  it("names a kept row from its session, never as Persi Connect connect (1327)", () => {
     const kept = snapshot({
       pending: [],
       needsReview: true,
@@ -241,10 +241,10 @@ describe("Devices that can use this machine", () => {
         {
           key: "jkt:m5",
           kind: "connect",
-          label: "SpecWithCode Connect connect",
+          label: "Persi Connect connect",
           deviceType: "desktop",
           system: "macOS",
-          app: "SpecWithCode 1.0.338",
+          app: "Persi 1.0.338",
           firstSeenAt: "2026-11-16T15:00:00.000Z",
           approvedAt: "2026-11-17T15:00:00.000Z",
           approvedBy: "the update",
@@ -255,7 +255,7 @@ describe("Devices that can use this machine", () => {
     const html = renderToStaticMarkup(
       <ConnectDevicesList snapshot={kept} actions={actions} allowedOpenAtStart />,
     );
-    expect(html).not.toContain("SpecWithCode Connect connect");
+    expect(html).not.toContain("Persi Connect connect");
     expect(html).toContain("A Mac");
     expect(html).toContain("macOS · 1.0.338 · First seen Nov 16, 2026");
   });

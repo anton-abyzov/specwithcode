@@ -72,7 +72,7 @@ export function planCapabilityFailure(input: {
 }
 
 const needsUpdate = (label: string) =>
-  `Needs update: ${label} runs a SpecWithCode from before hand off plans, so nothing is planned between it and this machine. Update SpecWithCode on ${label} first.`;
+  `Needs update: ${label} runs a Persi from before hand off plans, so nothing is planned between it and this machine. Update Persi on ${label} first.`;
 
 /** What the peer client makes of a 404 for `check`: the machine is from before it and changed nothing. */
 export function unknownCheckPath(label: string) {

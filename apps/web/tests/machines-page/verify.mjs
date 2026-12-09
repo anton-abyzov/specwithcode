@@ -86,7 +86,7 @@ for (const position of ["off", "on", "old"]) {
       : position === "old"
         ? [
             "An update waits until M4 has no running work, however long that takes",
-            "Minisforum runs a SpecWithCode version without this setting. Update Minisforum first.",
+            "Minisforum runs a Persi version without this setting. Update Minisforum first.",
           ]
         : [
             "An update waits until M4 has no running work, however long that takes",

@@ -66,16 +66,16 @@ const thread = (id: string, title: string, project: string, created: string) => 
   updatedAt: created,
 });
 const THREADS = [
-  thread("t-android", "Android build cache", "SpecWithCode app", day(12, 3)),
-  thread("t-old", "iPhone notification design", "SpecWithCode app", day(9, 10)),
+  thread("t-android", "Android build cache", "Persi app", day(12, 3)),
+  thread("t-old", "iPhone notification design", "Persi app", day(9, 10)),
   thread("t-cleanup", "Old cleanup", "specweave-umb", day(8, 4)),
-  thread("t-fix", "Fix iPhone notification badge", "SpecWithCode app", day(12, 2)),
+  thread("t-fix", "Fix iPhone notification badge", "Persi app", day(12, 2)),
   thread("t-triage", "Morning triage", "specweave-umb", day(12, 1)),
   thread("t-goal", "Goal celebration physics", "Football sim", day(12, 4)),
 ];
 const PROJECTS = [
   { id: "p-umb", name: "specweave-umb" },
-  { id: "p-app", name: "SpecWithCode app" },
+  { id: "p-app", name: "Persi app" },
   { id: "p-football", name: "Football sim" },
 ];
 /** What the server returns for the query (synthetic): message matches, ranked server-side. */
@@ -410,7 +410,7 @@ const CODING_THREADS = [
   ...THREADS,
   thread("t-x1", "Release notes", "specweave-umb", day(11, 1)),
   thread("t-x2", "Docs cleanup", "specweave-umb", day(11, 2)),
-  thread("t-x3", "Pricing page", "SpecWithCode app", day(11, 3)),
+  thread("t-x3", "Pricing page", "Persi app", day(11, 3)),
 ].map((entry) => ({ binding: { environmentId: env, threadId: entry.id }, title: entry.title }));
 
 // The shells ImplementFrameDialog reads its threads' activity dates from.
@@ -418,7 +418,7 @@ const CODING_THREADS = [
   ...THREADS,
   thread("t-x1", "Release notes", "specweave-umb", day(11, 1)),
   thread("t-x2", "Docs cleanup", "specweave-umb", day(11, 2)),
-  thread("t-x3", "Pricing page", "SpecWithCode app", day(11, 3)),
+  thread("t-x3", "Pricing page", "Persi app", day(11, 3)),
 ].map((entry) => ({ ...entry, latestUserMessageAt: null }));
 
 /** The real ImplementFrameDialog (its "Find a thread" finder shows past six threads). */

@@ -35,7 +35,7 @@ export interface GmailCreateDraftInput {
   readonly messageId: string;
   readonly body: string;
 }
-/** A new message drafted inside SpecWithCode, sent only after the person clicks Send. */
+/** A new message drafted inside Persi, sent only after the person clicks Send. */
 export interface GmailComposeDraftInput extends AccountChoice {
   /** Plain addresses, comma separated. */
   readonly to: string;
@@ -123,7 +123,7 @@ export interface GoogleAccountServiceShape {
     },
     GoogleAccountError
   >;
-  /** Drafts a new message inside SpecWithCode; nothing is saved in the mailbox or sent. */
+  /** Drafts a new message inside Persi; nothing is saved in the mailbox or sent. */
   readonly gmailComposeDraft: (
     projectId: ProjectId,
     input: GmailComposeDraftInput,

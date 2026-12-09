@@ -44,7 +44,7 @@ import { SUBAGENT_NO_RESULT_TEXT } from "../orchestration-v2/SubagentProjection.
 
 /**
  * Claude Code keeps a studio-code call open for an hour (its timeout is
- * raised for SpecWithCode), so a Claude thread waits as long as a
+ * raised for Persi), so a Claude thread waits as long as a
  * `delegate_task` wait does, under the 300 s a silent Node fetch call allows.
  */
 export const ADVISOR_CLAUDE_WAIT_MS = 4 * 60 * 1_000;
@@ -334,7 +334,7 @@ export function advisorBlockedResult(input: {
 }): AdvisorConsultResult {
   return {
     status: "failed",
-    message: `${input.advisor} stopped to ask for an approval or an answer, which an advisor never gets, so SpecWithCode ended that consult; carry on without its advice.`,
+    message: `${input.advisor} stopped to ask for an approval or an answer, which an advisor never gets, so Persi ended that consult; carry on without its advice.`,
     taskId: input.taskId,
     advisor: input.advisor,
     ...(input.advisorModel === undefined ? {} : { advisorModel: input.advisorModel }),

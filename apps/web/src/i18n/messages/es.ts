@@ -5,10 +5,10 @@ export const es: Messages = {
   "common.sentenceSpace": " ",
   "settings.language.title": "Idioma",
   "settings.language.description":
-    "El idioma de SpecWithCode en este dispositivo. Algunas pantallas siguen en inglés.",
+    "El idioma de Persi en este dispositivo. Algunas pantallas siguen en inglés.",
   "settings.language.system": "Sistema ({language})",
 
-  "wizard.title": "Configura SpecWithCode",
+  "wizard.title": "Configura Persi",
   "wizard.stage.connect": "Ordenadores",
   "wizard.stage.agents": "Agentes",
   "wizard.stage.access": "Acceso",
@@ -34,7 +34,7 @@ export const es: Messages = {
   "wizard.connection.connecting": "Conectando…",
   "wizard.connection.addComputer": "Añadir un equipo",
   "wizard.connection.telemetry":
-    "La telemetría de uso está desactivada por defecto. SpecWithCode no envía datos de uso del producto salvo que la actives en el entorno del servidor.",
+    "La telemetría de uso está desactivada por defecto. Persi no envía datos de uso del producto salvo que la actives en el entorno del servidor.",
   "wizard.connect.loadingSignIn": "Cargando inicio de sesión…",
   "wizard.connect.signIn": "Iniciar sesión",
   "wizard.connect.loadingComputers": "Cargando equipos…",
@@ -42,7 +42,7 @@ export const es: Messages = {
   "wizard.connect.runThis":
     "Ejecuta esto en cada equipo que quieras conectar. El equipo será accesible desde tus otros dispositivos, sin Tailscale ni redirección de puertos.",
   "wizard.connect.keepRunning":
-    "Mantén SpecWithCode abierto. Selecciona arriba los equipos que quieres configurar.",
+    "Mantén Persi abierto. Selecciona arriba los equipos que quieres configurar.",
 
   "wizard.pairing.failed": "No se pudo emparejar.",
   "wizard.pairing.label": "Enlace de emparejamiento",
@@ -51,7 +51,7 @@ export const es: Messages = {
   "wizard.pairing.pair": "Emparejar",
   "wizard.pairing.runThis": "Ejecuta esto en el equipo donde está tu código.",
   "wizard.pairing.startFirst":
-    "Primero abre SpecWithCode o ejecuta {serve}. Añade {tailscale} para usar tu tailnet.",
+    "Primero abre Persi o ejecuta {serve}. Añade {tailscale} para usar tu tailnet.",
 
   "wizard.agents.title": "Conecta tus agentes",
   "wizard.agents.description":
@@ -147,9 +147,9 @@ export const es: Messages = {
   "update.startFailed": "No se pudo iniciar la descarga de la actualización",
   "update.unexpected": "Se produjo un error inesperado.",
   "update.downloaded": "Actualización descargada",
-  "update.quitReopen": "Cierra y vuelve a abrir SpecWithCode para instalarla.",
-  "update.productVersion": "SpecWithCode {version}",
-  "update.productNewer": "Una versión más reciente de SpecWithCode",
+  "update.quitReopen": "Cierra y vuelve a abrir Persi para instalarla.",
+  "update.productVersion": "Persi {version}",
+  "update.productNewer": "Una versión más reciente de Persi",
   "update.available": "{product} está disponible. Actualiza antes de configurar.",
   "update.downloading": "Descargando la actualización…",
   "update.downloadingPercent": "Descargando la actualización ({percent} %)…",
@@ -197,7 +197,7 @@ export const es: Messages = {
   "limit.error.recovery": "No se pudo cambiar la recuperación del límite.",
   "limit.error.project": "No se pudo cambiar la configuración del proyecto.",
   "limit.auto.savedHint":
-    "Guardado para este hilo. SpecWithCode continúa el turno detenido por sí solo, incluso tras un reinicio.",
+    "Guardado para este hilo. Persi continúa el turno detenido por sí solo, incluso tras un reinicio.",
   "limit.auto.whenUsage": "Continuar automáticamente cuando haya uso disponible",
   "limit.auto.whenReset": "Continuar automáticamente cuando se reinicie el límite",
   "limit.saving": "Guardando...",
@@ -298,7 +298,7 @@ export const es: Messages = {
   },
   "fallback.noProviders": "Aún no hay proveedores en este equipo.",
   "fallback.footnote":
-    "Excluir un modelo lo deja fuera de todo cambio automático en todos los proveedores; aún puedes elegirlo tú. Los modelos nuevos se permiten hasta que los excluyas. El acceso que se muestra es solo el que SpecWithCode puede ver: los minutos de GitHub Actions, una suscripción de X o los créditos para startups no dan acceso a modelos salvo que uno de estos proveedores haya iniciado sesión con ellos.",
+    "Excluir un modelo lo deja fuera de todo cambio automático en todos los proveedores; aún puedes elegirlo tú. Los modelos nuevos se permiten hasta que los excluyas. El acceso que se muestra es solo el que Persi puede ver: los minutos de GitHub Actions, una suscripción de X o los créditos para startups no dan acceso a modelos salvo que uno de estos proveedores haya iniciado sesión con ellos.",
   "fallback.summary.models": { one: "{count} modelo", other: "{count} modelos" },
   "fallback.summary.ready": "{count} listos ahora",
   "fallback.summary.excluded": "{count} excluidos",
@@ -326,7 +326,7 @@ export const es: Messages = {
     "Déjala vacía para seguir tus niveles de modelos; una lista aquí los reemplaza para los límites.",
   "limitSettings.order.descriptionWaits": "Si ninguno tiene margen, el hilo espera.",
   "limitSettings.order.descriptionAny":
-    "Después de estos, SpecWithCode prueba cualquier otro proveedor listo.",
+    "Después de estos, Persi prueba cualquier otro proveedor listo.",
   "limitSettings.order.statusTiers": "Usa tus niveles de modelos",
   "limitSettings.order.statusAny": "Cualquier proveedor listo",
   "limitSettings.order.addModel": "Añadir modelo",
@@ -361,7 +361,7 @@ export const es: Messages = {
     "Cuando un turno se detiene en el límite y una lectura de uso reciente confirma que la cuenta lo alcanzó, usa uno de los reinicios guardados de la cuenta (Claude y Codex los otorgan) y continúa en el mismo proveedor antes de cualquier respaldo. Como máximo uno por ventana de límite, nunca mientras se simulan límites.",
   "limitSettings.spend.title": "Gastar primero créditos de Codex",
   "limitSettings.spend.description":
-    "Cuando un turno de Codex se detiene en el límite del plan y la cuenta tiene créditos pagados, continúa ese turno con créditos antes de cualquier respaldo. SpecWithCode nunca compra créditos ni cambia la recarga automática.",
+    "Cuando un turno de Codex se detiene en el límite del plan y la cuenta tiene créditos pagados, continúa ese turno con créditos antes de cualquier respaldo. Persi nunca compra créditos ni cambia la recarga automática.",
   "limitSettings.api.title": "Usar primero créditos de API",
   "limitSettings.api.description":
     "Cuando un turno de una suscripción de Claude se detiene en el límite y una nueva lectura de uso lo confirma, continúa ese turno con el mismo modelo en una instancia de Claude facturada con créditos de la API de Anthropic (con su propia clave de API o un inicio de sesión en Claude Console), antes de cualquier respaldo. Con varias cuentas de API, un turno que una rechaza por falta de créditos pasa a la siguiente. El hilo vuelve a la suscripción cuando se reinicia el límite o en cuanto se desactiva esto. Nunca mientras se simulan límites. Sin esto, el aviso de límite igualmente ofrece cada cuenta como un botón.",
@@ -386,9 +386,9 @@ export const es: Messages = {
   "limitSettings.spend.confirm": "Gastar créditos",
   "limitSettings.api.confirmTitle": "¿Usar créditos de Claude API automáticamente?",
   "limitSettings.api.confirmProject":
-    "Los turnos de este proyecto que se detengan en un límite confirmado de la suscripción de Claude continuarán en tu instancia de Claude con clave de API sin preguntar, pasando a tu siguiente cuenta de API si una se queda sin créditos, y el hilo se queda allí hasta que se reinicie el límite. Cada turno que se ejecute allí, y cualquier hilo que se inicie desde allí, se factura a la organización de API de la clave con tarifas de API. SpecWithCode no puede leer ni limitar ese saldo; fija un límite de gasto en Claude Console.",
+    "Los turnos de este proyecto que se detengan en un límite confirmado de la suscripción de Claude continuarán en tu instancia de Claude con clave de API sin preguntar, pasando a tu siguiente cuenta de API si una se queda sin créditos, y el hilo se queda allí hasta que se reinicie el límite. Cada turno que se ejecute allí, y cualquier hilo que se inicie desde allí, se factura a la organización de API de la clave con tarifas de API. Persi no puede leer ni limitar ese saldo; fija un límite de gasto en Claude Console.",
   "limitSettings.api.confirmGlobal":
-    "Los turnos que se detengan en un límite confirmado de la suscripción de Claude continuarán en tu instancia de Claude con clave de API sin preguntar, pasando a tu siguiente cuenta de API si una se queda sin créditos, en todos los proyectos que no lo cambien, y el hilo se queda allí hasta que se reinicie el límite. Cada turno que se ejecute allí, y cualquier hilo que se inicie desde allí, se factura a la organización de API de la clave con tarifas de API. SpecWithCode no puede leer ni limitar ese saldo; fija un límite de gasto en Claude Console.",
+    "Los turnos que se detengan en un límite confirmado de la suscripción de Claude continuarán en tu instancia de Claude con clave de API sin preguntar, pasando a tu siguiente cuenta de API si una se queda sin créditos, en todos los proyectos que no lo cambien, y el hilo se queda allí hasta que se reinicie el límite. Cada turno que se ejecute allí, y cualquier hilo que se inicie desde allí, se factura a la organización de API de la clave con tarifas de API. Persi no puede leer ni limitar ese saldo; fija un límite de gasto en Claude Console.",
   "limitSettings.api.confirm": "Usar créditos de API",
   "providerModels.count": { one: "{count} modelo", other: "{count} modelos" },
   "providerModels.favorites": { one: "{count} favorito", other: "{count} favoritos" },

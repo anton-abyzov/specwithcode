@@ -107,7 +107,7 @@ it("shows where the switches are when it cannot turn one on itself", () => {
 
 it("says where to go in a window that has no such switches", () => {
   const r = render({ address: null, hasAccessControls: false });
-  expect(text(r)).toContain("Open SpecWithCode on this computer");
+  expect(text(r)).toContain("Open Persi on this computer");
   expect(buttons(r)).toEqual([]);
 });
 

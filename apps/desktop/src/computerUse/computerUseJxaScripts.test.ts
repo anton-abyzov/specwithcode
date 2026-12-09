@@ -51,7 +51,7 @@ describe("JXA_INPUT_SCRIPT safety invariants", () => {
               return originReplaced
                 ? {
                     isNil: () => false,
-                    localizedName: { js: "SpecWithCode" },
+                    localizedName: { js: "Persi" },
                     processIdentifier: 300,
                   }
                 : { isNil: () => false, localizedName: { js: "Notes" }, processIdentifier: 100 };
@@ -62,7 +62,7 @@ describe("JXA_INPUT_SCRIPT safety invariants", () => {
           ...(originReplaced || originChangedAfterEscape
             ? [
                 {
-                  kCGWindowOwnerName: "SpecWithCode",
+                  kCGWindowOwnerName: "Persi",
                   kCGWindowOwnerPID: 300,
                   kCGWindowNumber: 999,
                   kCGWindowLayer: 0,
@@ -160,7 +160,7 @@ describe("JXA_INPUT_SCRIPT safety invariants", () => {
           if (event.down === true) {
             frontApp = {
               isNil: () => false,
-              localizedName: { js: "SpecWithCode" },
+              localizedName: { js: "Persi" },
               processIdentifier: 300,
             };
           }

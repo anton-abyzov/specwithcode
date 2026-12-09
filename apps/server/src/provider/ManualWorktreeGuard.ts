@@ -13,7 +13,7 @@ import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
 
 export const MANUAL_WORKTREE_REFUSAL =
-  "Use worktrees is off for this project, so this checkout cannot add a worktree. Do not stop for this: keep working in the checkout this thread was given. In SpecWithCode the thread shows the user a one-click Turn on Use worktrees for this project button; once it is on, move into a worktree with studio_worktree_handoff.";
+  "Use worktrees is off for this project, so this checkout cannot add a worktree. Do not stop for this: keep working in the checkout this thread was given. In Persi the thread shows the user a one-click Turn on Use worktrees for this project button; once it is on, move into a worktree with studio_worktree_handoff.";
 
 /** Global options that take their value as the next argument (`-C <dir>`). */
 export const GIT_GLOBAL_OPTIONS_WITH_VALUE = [
@@ -86,7 +86,7 @@ const shSingleQuoted = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 export function posixGitShim(realGit: string, temporaryRoot?: string): string {
   const refusal = shSingleQuoted(`fatal: ${MANUAL_WORKTREE_REFUSAL}`);
   return `#!/bin/sh
-# Written by SpecWithCode for threads that work in the project's own checkout.
+# Written by Persi for threads that work in the project's own checkout.
 real_git=${shSingleQuoted(realGit)}
 # Fixture permission is limited to one physical temporary sandbox. The source
 # repository and destination must both stay there; project repositories still
@@ -196,7 +196,7 @@ exec "$real_git" "$@"
 export function posixCloneGuardShim(realGit: string, projectRoot: string): string {
   const refusal = shSingleQuoted(`fatal: ${PROJECT_CLONE_REFUSAL}`);
   return `#!/bin/sh
-# Written by SpecWithCode for threads that work in a folder of their own.
+# Written by Persi for threads that work in a folder of their own.
 real_git=${shSingleQuoted(realGit)}
 project_root=${shSingleQuoted(projectRoot.replace(/[\\/]+$/u, ""))}
 # Exit 0 when the command runs in a clone inside the project folder.
@@ -305,7 +305,7 @@ export function cloneGuardDirectory(
  */
 export function windowsGitShim(realGit: string): string {
   return `@echo off\r
-rem Written by SpecWithCode for threads that work in the project's own checkout.\r
+rem Written by Persi for threads that work in the project's own checkout.\r
 call :sw_scan %*\r
 if errorlevel 1 (\r
   >&2 echo fatal: ${MANUAL_WORKTREE_REFUSAL}\r

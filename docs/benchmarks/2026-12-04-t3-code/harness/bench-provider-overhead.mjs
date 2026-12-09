@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Reproducible Real Provider Turn Dispatch Overhead Benchmark (B9)
- * Compares SpecWithCode 1.1.28 vs T3 Code 0.1.13 vs raw `claude -p` CLI baseline
+ * Compares Persi 1.1.28 vs T3 Code 0.1.13 vs raw `claude -p` CLI baseline
  * on the same prompt and model (claude-sonnet-4-6) in interleaved A/B/C rounds.
  *
  * Separates app dispatch overhead from upstream Anthropic API latency.
@@ -13,17 +13,19 @@ import os from "node:os";
 import path from "node:path";
 
 const SCRATCH = process.env.BENCH_SCRATCH || path.join(os.tmpdir(), "specwithcode-speed-bench");
-// A SpecWithCode checkout with dependencies installed; ws and playwright-core are loaded from it.
+// A Persi checkout with dependencies installed; ws and playwright-core are loaded from it.
 const CHECKOUT = process.env.BENCH_CHECKOUT || process.cwd();
-const SW_APP = path.join(SCRATCH, "SpecWithCode-isolated.app");
+const SW_APP = path.join(SCRATCH, "Persi-isolated.app");
 const T3_APP = path.join(SCRATCH, "t3code/desktop/T3 Code (Beta).app");
 const REPO_SMALL = path.join(SCRATCH, "fixtures/repo-small");
 const OUT_FILE = path.join(SCRATCH, "results-provider-overhead.json");
 
 const wsPath = execSync(
   `find "${CHECKOUT}/node_modules/.pnpm" -name 'wrapper.mjs' -path '*/ws/*'`,
-  { encoding: "utf8" }
-).trim().split("\n")[0];
+  { encoding: "utf8" },
+)
+  .trim()
+  .split("\n")[0];
 const { default: WebSocket } = await import(wsPath);
 
 const TARGETS = {
@@ -73,8 +75,18 @@ async function startServer(key, baseDir) {
   const port = portCounter++;
   const proc = spawn(
     t.cmd[0],
-    [...t.cmd.slice(1), "serve", "--no-browser", "--host", "127.0.0.1", "--port", String(port), "--base-dir", baseDir],
-    { env: { ...process.env, ...t.env }, stdio: ["ignore", "pipe", "pipe"] }
+    [
+      ...t.cmd.slice(1),
+      "serve",
+      "--no-browser",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      String(port),
+      "--base-dir",
+      baseDir,
+    ],
+    { env: { ...process.env, ...t.env }, stdio: ["ignore", "pipe", "pipe"] },
   );
   let buf = "";
   const token = await new Promise((resolve, reject) => {
@@ -82,7 +94,10 @@ async function startServer(key, baseDir) {
     const onData = (c) => {
       buf += c.toString();
       const m = buf.match(/Token:\s*(\S+)/);
-      if (m) { clearTimeout(timer); resolve(m[1]); }
+      if (m) {
+        clearTimeout(timer);
+        resolve(m[1]);
+      }
     };
     proc.stdout.on("data", onData);
     proc.stderr.on("data", onData);
@@ -108,8 +123,16 @@ async function stopServer(proc) {
   if (!proc || proc.exitCode !== null) return;
   proc.kill("SIGTERM");
   await new Promise((r) => {
-    const t = setTimeout(() => { try { proc.kill("SIGKILL"); } catch {} r(); }, 3000);
-    proc.once("exit", () => { clearTimeout(t); r(); });
+    const t = setTimeout(() => {
+      try {
+        proc.kill("SIGKILL");
+      } catch {}
+      r();
+    }, 3000);
+    proc.once("exit", () => {
+      clearTimeout(t);
+      r();
+    });
   });
 }
 
@@ -117,7 +140,10 @@ async function connectRpc(port, cookie) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?orchestrationProtocol=2`, {
     headers: { Cookie: cookie, Origin: `http://127.0.0.1:${port}` },
   });
-  await new Promise((res, rej) => { ws.once("open", res); ws.once("error", rej); });
+  await new Promise((res, rej) => {
+    ws.once("open", res);
+    ws.once("error", rej);
+  });
   let nextId = 1;
   const pending = new Map();
   const listeners = new Map();
@@ -125,7 +151,11 @@ async function connectRpc(port, cookie) {
     const raw = data.toString();
     const text = raw.startsWith("\x1e") ? raw.slice(1) : raw;
     let msg;
-    try { msg = JSON.parse(text); } catch { return; }
+    try {
+      msg = JSON.parse(text);
+    } catch {
+      return;
+    }
     const id = msg.requestId;
     if (id !== undefined && listeners.has(id)) listeners.get(id)(msg);
     if (id !== undefined && pending.has(id) && msg._tag === "Exit") {
@@ -135,11 +165,12 @@ async function connectRpc(port, cookie) {
       else p.reject(new Error(JSON.stringify(msg.exit)));
     }
   });
-  const call = (tag, payload) => new Promise((resolve, reject) => {
-    const id = nextId++;
-    pending.set(id, { resolve, reject });
-    ws.send(JSON.stringify({ _tag: "Request", id, tag, payload, headers: [] }));
-  });
+  const call = (tag, payload) =>
+    new Promise((resolve, reject) => {
+      const id = nextId++;
+      pending.set(id, { resolve, reject });
+      ws.send(JSON.stringify({ _tag: "Request", id, tag, payload, headers: [] }));
+    });
   const subscribe = (tag, payload, onMsg) => {
     const id = nextId++;
     listeners.set(id, (msg) => {
@@ -159,7 +190,7 @@ async function runRawClaudeTurn(prompt) {
     const p = spawn(
       "claude",
       ["-p", "--model", "claude-sonnet-4-6", "--output-format", "stream-json", "--verbose", prompt],
-      { cwd: REPO_SMALL, stdio: ["ignore", "pipe", "pipe"] }
+      { cwd: REPO_SMALL, stdio: ["ignore", "pipe", "pipe"] },
     );
     let buf = "";
     let errBuf = "";
@@ -177,7 +208,9 @@ async function runRawClaudeTurn(prompt) {
         } catch {}
       }
     });
-    p.stderr.on("data", (c) => { errBuf += c.toString(); });
+    p.stderr.on("data", (c) => {
+      errBuf += c.toString();
+    });
     p.on("exit", (code) => {
       const totalMs = performance.now() - t0;
       if (code !== 0) reject(new Error(`claude exit ${code}: ${errBuf.slice(-300)}`));
@@ -233,7 +266,8 @@ async function runAppTurn(rpc, projectId, appKey, idx, prompt) {
           if (st === "completed" || st === "failed" || st === "cancelled") {
             finalStatus = st;
             if (st !== "completed") {
-              errorDetail = p.error || p.lastError || p.run?.error || JSON.stringify(p).slice(0, 200);
+              errorDetail =
+                p.error || p.lastError || p.run?.error || JSON.stringify(p).slice(0, 200);
             }
             totalMs = performance.now() - tStart;
             clearTimeout(timer);
@@ -243,7 +277,11 @@ async function runAppTurn(rpc, projectId, appKey, idx, prompt) {
         if (ev.type === "message.updated" || ev.type === "assistant_message") {
           const role = p.role || p.message?.role;
           const text = p.text ?? p.message?.text ?? "";
-          if (ttftMs === null && (role === "assistant" || ev.type === "assistant_message") && String(text).length > 0) {
+          if (
+            ttftMs === null &&
+            (role === "assistant" || ev.type === "assistant_message") &&
+            String(text).length > 0
+          ) {
             ttftMs = performance.now() - tStart;
           }
         }
@@ -288,31 +326,46 @@ try {
   const swRpc = await connectRpc(swSrv.port, swSrv.cookie);
   const t3Rpc = await connectRpc(t3Srv.port, t3Srv.cookie);
   await swRpc.call("projects.mutate", {
-    type: "project.create", commandId: `cmd-${crypto.randomUUID()}`, projectId: "proj-b9-sw",
-    title: "B9", workspaceRoot: REPO_SMALL, createdAt: new Date().toISOString(),
+    type: "project.create",
+    commandId: `cmd-${crypto.randomUUID()}`,
+    projectId: "proj-b9-sw",
+    title: "B9",
+    workspaceRoot: REPO_SMALL,
+    createdAt: new Date().toISOString(),
   });
   await t3Rpc.call("projects.mutate", {
-    type: "project.create", commandId: `cmd-${crypto.randomUUID()}`, projectId: "proj-b9-t3",
-    title: "B9", workspaceRoot: REPO_SMALL, createdAt: new Date().toISOString(),
+    type: "project.create",
+    commandId: `cmd-${crypto.randomUUID()}`,
+    projectId: "proj-b9-t3",
+    title: "B9",
+    workspaceRoot: REPO_SMALL,
+    createdAt: new Date().toISOString(),
   });
 
-  console.log("=== B9: Real Claude Turn Dispatch Overhead (5 interleaved rounds, claude-sonnet-4-6) ===");
+  console.log(
+    "=== B9: Real Claude Turn Dispatch Overhead (5 interleaved rounds, claude-sonnet-4-6) ===",
+  );
   for (let i = 0; i < 5; i++) {
-    const order = i % 2 === 0
-      ? ["specwithcode", "t3code", "raw_claude_cli"]
-      : ["raw_claude_cli", "t3code", "specwithcode"];
+    const order =
+      i % 2 === 0
+        ? ["specwithcode", "t3code", "raw_claude_cli"]
+        : ["raw_claude_cli", "t3code", "specwithcode"];
     for (const target of order) {
       try {
         if (target === "raw_claude_cli") {
           const r = await runRawClaudeTurn(PROMPT);
           rounds.raw_claude_cli.push(r);
-          console.log(`  round ${i} raw_claude_cli: ttft=${r.ttftMs.toFixed(0)}ms total=${r.totalMs.toFixed(0)}ms`);
+          console.log(
+            `  round ${i} raw_claude_cli: ttft=${r.ttftMs.toFixed(0)}ms total=${r.totalMs.toFixed(0)}ms`,
+          );
         } else {
           const rpc = target === "specwithcode" ? swRpc : t3Rpc;
           const pid = target === "specwithcode" ? "proj-b9-sw" : "proj-b9-t3";
           const r = await runAppTurn(rpc, pid, target, i, PROMPT);
           rounds[target].push(r);
-          console.log(`  round ${i} ${target}: ack=${r.rpcAckMs.toFixed(1)}ms running=${r.runningMs?.toFixed(0)}ms ttft=${r.ttftMs.toFixed(0)}ms total=${r.totalMs.toFixed(0)}ms`);
+          console.log(
+            `  round ${i} ${target}: ack=${r.rpcAckMs.toFixed(1)}ms running=${r.runningMs?.toFixed(0)}ms ttft=${r.ttftMs.toFixed(0)}ms total=${r.totalMs.toFixed(0)}ms`,
+          );
         }
       } catch (e) {
         console.error(`  round ${i} ${target} FAILED:`, e.message);
@@ -338,14 +391,22 @@ const output = {
   results: {
     specwithcode: {
       rpcAckMs: stats(ok(rounds.specwithcode).map((x) => x.rpcAckMs)),
-      runningMs: stats(ok(rounds.specwithcode).map((x) => x.runningMs).filter((x) => x != null)),
+      runningMs: stats(
+        ok(rounds.specwithcode)
+          .map((x) => x.runningMs)
+          .filter((x) => x != null),
+      ),
       ttftMs: stats(ok(rounds.specwithcode).map((x) => x.ttftMs)),
       totalMs: stats(ok(rounds.specwithcode).map((x) => x.totalMs)),
       raw: rounds.specwithcode,
     },
     t3code: {
       rpcAckMs: stats(ok(rounds.t3code).map((x) => x.rpcAckMs)),
-      runningMs: stats(ok(rounds.t3code).map((x) => x.runningMs).filter((x) => x != null)),
+      runningMs: stats(
+        ok(rounds.t3code)
+          .map((x) => x.runningMs)
+          .filter((x) => x != null),
+      ),
       ttftMs: stats(ok(rounds.t3code).map((x) => x.ttftMs)),
       totalMs: stats(ok(rounds.t3code).map((x) => x.totalMs)),
       raw: rounds.t3code,

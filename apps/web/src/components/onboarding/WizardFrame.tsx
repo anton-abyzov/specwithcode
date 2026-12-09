@@ -20,6 +20,7 @@ import { StudioWordmark } from "../StudioWordmark";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { DialogCloseButton } from "../ui/dialog-close-button";
+import { FORMERLY_NOTE } from "../../branding";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup } from "../ui/wizard";
 import { FirstRunUpdateNotice } from "./FirstRunUpdateNotice";
 import { stepStartControl } from "./wizardFocus";
@@ -445,10 +446,17 @@ export function FirstRunFrame<Id extends string>({
           title={t("wizard.title")}
           identity={
             <div className="flex flex-wrap items-center justify-between gap-3 pe-10">
-              <div className="flex items-center gap-2" role="img" aria-label="SpecWithCode">
+              <div
+                className="flex items-center gap-2"
+                role="img"
+                aria-label={`Persi, ${FORMERLY_NOTE}`}
+              >
                 <StudioWordmark className="size-6 shrink-0" aria-hidden />
                 <span className="text-2xl font-medium tracking-tight text-muted-foreground">
-                  SpecWithCode
+                  Persi
+                </span>
+                <span className="text-xs text-muted-foreground" data-formerly-note="">
+                  {FORMERLY_NOTE}
                 </span>
               </div>
               {/* Wraps on a narrow window, so the language select is never cut off at the edge. */}

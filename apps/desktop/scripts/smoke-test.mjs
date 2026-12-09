@@ -79,7 +79,7 @@ const child = NodeChildProcess.spawn(electronCommand.electronPath, electronComma
   stdio: ["ignore", "pipe", "pipe"],
   detached: ownGroup,
   env: {
-    // A STUDIO_PORT or STUDIO_MODE inherited from a running SpecWithCode would
+    // A STUDIO_PORT or STUDIO_MODE inherited from a running Persi would
     // point the app at that live service instead of its own backend.
     ...Object.fromEntries(
       Object.entries(process.env).filter(([key]) => !key.startsWith("STUDIO_")),

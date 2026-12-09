@@ -1,6 +1,6 @@
 # Installed follow and project return checks
 
-These checks drive the installed SpecWithCode app's own server and web client, not a fixture. Each one starts the bundled server (`ELECTRON_RUN_AS_NODE`) on a private base dir, a private `HOME` and a free loopback port, so the live app and its state are never touched. They always run headless and never open a report.
+These checks drive the installed Persi app's own server and web client, not a fixture. Each one starts the bundled server (`ELECTRON_RUN_AS_NODE`) on a private base dir, a private `HOME` and a free loopback port, so the live app and its state are never touched. They always run headless and never open a report.
 
 Run them with Node 22.20 from `apps/web`. Set `PLAYWRIGHT_MODULE` (absolute path to a `playwright-core` `index.mjs`) and `PLAYWRIGHT_EXECUTABLE_PATH` when the default runtime is missing. `SPECWITHCODE_APP` picks another app bundle (default `/Applications/SpecWithCode.app`); `SPECWITHCODE_SOURCE_ENTRY` runs a checkout's `apps/server/src/bin.ts` instead. `INSTALLED_CHECK_ROOT` moves the private state, which lives under `~/.local/share/specwithcode/verification/` by default. Each server is stopped when its check ends, and a check exits 1 when any step fails. Neither the pairing token, the pairing URL nor its QR code is written to the evidence folder, and the fake binary logs only flag names.
 

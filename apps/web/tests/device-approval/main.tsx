@@ -63,7 +63,7 @@ const twoPhones: ReadonlyArray<ConnectDeviceRequest & { readonly code: string }>
     shortId: "TSKR",
     deviceType: "mobile",
     system: "iOS",
-    app: "SpecWithCode",
+    app: "Persi",
     askedAt: "2026-11-13T23:10:00.000Z",
     expiresAt: "2026-11-13T23:20:00.000Z",
     code: "K7QX2M",
@@ -76,7 +76,7 @@ const twoPhones: ReadonlyArray<ConnectDeviceRequest & { readonly code: string }>
     shortId: "9229",
     deviceType: "mobile",
     system: "iOS",
-    app: "SpecWithCode",
+    app: "Persi",
     askedAt: "2026-11-13T23:11:00.000Z",
     expiresAt: "2026-11-13T23:21:00.000Z",
     code: "P4RT9W",
@@ -103,14 +103,14 @@ function whereRequest(app: string | null): ConnectDeviceRequest {
       label: "MacBook",
       deviceType: "desktop",
       system: "macOS",
-      app: "SpecWithCode",
+      app: "Persi",
     };
   return {
     ...asked,
     label: "iPhone Duo",
     deviceType: "mobile",
     system: "iOS",
-    app: app === "old" ? "SpecWithCode" : "SpecWithCode 0.1.9",
+    app: app === "old" ? "Persi" : "Persi 0.1.9",
   };
 }
 
@@ -141,7 +141,7 @@ function TwoPhones({ note }: { note: (line: string) => void }) {
             shortId: match.shortId!,
             deviceType: "mobile",
             system: "iOS",
-            app: "SpecWithCode",
+            app: "Persi",
             approvedAt: "2026-11-13T23:12:00.000Z",
             approvedBy: "this machine",
             keptByUpdate: false,
@@ -250,7 +250,7 @@ function JoinDialog() {
       : FLOATING_CODE_LAYER_CLASS;
   return (
     <div className="fixture-shell">
-      <div className="fixture-bar">SpecWithCode · Laptop</div>
+      <div className="fixture-bar">Persi · Laptop</div>
       <div className="fixture-page">
         <div className="fixture-thread">Ship the device approval pop-up</div>
       </div>
@@ -267,7 +267,7 @@ function JoinDialog() {
       <Dialog open>
         <DialogPopup showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle>Set up SpecWithCode Connect</DialogTitle>
+            <DialogTitle>Set up Persi Connect</DialogTitle>
             <DialogDescription>Connect your other machines to this one.</DialogDescription>
           </DialogHeader>
           <DialogPanel>
@@ -325,7 +325,7 @@ function PageRowUnderDialog() {
   const [open, setOpen] = useState(false);
   return (
     <div className="fixture-shell">
-      <div className="fixture-bar">SpecWithCode · Laptop</div>
+      <div className="fixture-bar">Persi · Laptop</div>
       {shown ? null : <HostFloatingCard />}
       <div
         className="fixture-page"
@@ -369,7 +369,7 @@ function FirstRunCollapsed() {
   const shown = inlineCodeShown("env-work-mac");
   return (
     <div className="fixture-shell">
-      <div className="fixture-bar">SpecWithCode · Laptop</div>
+      <div className="fixture-bar">Persi · Laptop</div>
       {shown ? null : <HostFloatingCard />}
       <div
         className="fixture-page"
@@ -378,7 +378,7 @@ function FirstRunCollapsed() {
       >
         <Collapsible className="rounded-xl border border-border">
           <CollapsibleTrigger className="w-full px-3 py-3 text-left text-sm" data-fixture-toggle>
-            SpecWithCode Connect
+            Persi Connect
           </CollapsibleTrigger>
           <CollapsiblePanel keepMounted>
             <div className="px-3 pb-3">
@@ -421,7 +421,7 @@ function Fixture() {
   if (scene === "waiting")
     return (
       <div className="fixture-shell">
-        <div className="fixture-bar">SpecWithCode · Anton's iPhone</div>
+        <div className="fixture-bar">Persi · Anton's iPhone</div>
         <div className="pointer-events-none fixed inset-x-0 top-14 z-50 flex flex-col items-center gap-2">
           <div className="pointer-events-auto">
             <DeviceWaitingList
@@ -446,7 +446,7 @@ function Fixture() {
   if (scene === "put-off")
     return (
       <div className="fixture-shell">
-        <div className="fixture-bar">SpecWithCode · m4</div>
+        <div className="fixture-bar">Persi · m4</div>
         <div className="fixture-page">
           <PutOff note={note} />
         </div>
@@ -456,7 +456,7 @@ function Fixture() {
   if (scene === "two-phones")
     return (
       <div className="fixture-shell">
-        <div className="fixture-bar">SpecWithCode · m4</div>
+        <div className="fixture-bar">Persi · m4</div>
         <div className="fixture-page">
           <div className="fixture-thread">Ship the device approval pop-up</div>
           <div className="fixture-thread">Weekly release notes</div>
@@ -468,7 +468,7 @@ function Fixture() {
   if (scene === "where")
     return (
       <div className="fixture-shell">
-        <div className="fixture-bar">SpecWithCode · m4</div>
+        <div className="fixture-bar">Persi · m4</div>
         <div className="fixture-page">
           <div className="fixture-thread">Ship the device approval pop-up</div>
           <div className="fixture-thread">Weekly release notes</div>
@@ -487,7 +487,7 @@ function Fixture() {
   if (scene === "prompt")
     return (
       <div className="fixture-shell">
-        <div className="fixture-bar">SpecWithCode · m4</div>
+        <div className="fixture-bar">Persi · m4</div>
         <div className="fixture-page">
           <div className="fixture-thread">Ship the device approval pop-up</div>
           <div className="fixture-thread">Weekly release notes</div>

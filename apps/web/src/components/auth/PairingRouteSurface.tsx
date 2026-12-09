@@ -116,9 +116,9 @@ export function PairingRouteSurface({
           Get the phone app
         </h2>
         <p className="text-muted-foreground text-sm">
-          On a phone, the app is the easy way in. Install it, then sign in to SpecWithCode Connect
-          in the app with the same account as this computer. The computer shows up there once
-          Connect is on for it.
+          On a phone, the app is the easy way in. Install it, then sign in to Persi Connect in the
+          app with the same account as this computer. The computer shows up there once Connect is on
+          for it.
         </p>
         <Button
           size="sm"

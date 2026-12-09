@@ -581,7 +581,7 @@ it.live("1050 refuses a worker label that differs from its approval principal", 
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
       const registered = yield* json<{ client_id: string }>(
-        yield* register(handler, REDIRECT, "SpecWithCode workers · victim"),
+        yield* register(handler, REDIRECT, "Persi workers · victim"),
       );
       const pairing = yield* auth.issuePairingCredential({
         coordinatorEnvironmentId: EnvironmentId.make("attacker"),
@@ -672,7 +672,7 @@ it.live("1050 delegated managers cannot change their coordinator when minting ap
   ),
 );
 
-/** A request that came through this machine's SpecWithCode Connect tunnel. */
+/** A request that came through this machine's Persi Connect tunnel. */
 const MANAGED_HOST = "prod-0123456789abcdef.spec-weave.com";
 const viaConnect = (path: string, init?: RequestInit) =>
   new Request(`http://127.0.0.1${path}`, {
@@ -843,7 +843,7 @@ it.live("binds an MCP grant to the key whose proof came with the token request",
   ),
 );
 
-it.live("refuses another machine's unbound MCP grant over SpecWithCode Connect only", () =>
+it.live("refuses another machine's unbound MCP grant over Persi Connect only", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
       const coordinator = yield* approvedCode(handler, auth, "coordinator");
@@ -1017,7 +1017,7 @@ it.live("mints a static MCP client token through the auth API for an owner sessi
         (yield* mint(owner.token, { label: "x", access: "auto", ttlSeconds: 91 * 86_400 })).status,
       ).toBe(400);
       expect(
-        (yield* mint(owner.token, { label: "SpecWithCode workers · abc", access: "auto" })).status,
+        (yield* mint(owner.token, { label: "Persi workers · abc", access: "auto" })).status,
       ).toBeGreaterThanOrEqual(400);
       const reader = yield* auth.issueSession({ scopes: ["orchestration:read"] });
       expect((yield* mint(reader.token, { label: "bot", access: "read-only" })).status).toBe(403);

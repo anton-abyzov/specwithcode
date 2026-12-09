@@ -137,7 +137,7 @@ it.layer(layer)("cascadeRebaseStack", (it) => {
       // The author is untouched; the committer is attributable to nobody.
       for (const head of [bottom, top]) {
         expect(yield* repo.git("log", "-1", "--format=%an <%ae> / %cn <%ce>", head)).toBe(
-          "t <t@t> / SpecWithCode <noreply@specweave-studio.invalid>",
+          "t <t@t> / Persi <noreply@specweave-studio.invalid>",
         );
       }
     }).pipe(Effect.scoped),

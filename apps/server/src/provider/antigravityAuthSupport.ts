@@ -387,7 +387,7 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
     helperExecutable.includes("%s")
   ) {
     return yield* authSupportError(
-      "The SpecWithCode runtime path cannot be used to suppress Antigravity browser launches.",
+      "The Persi runtime path cannot be used to suppress Antigravity browser launches.",
     );
   }
 

@@ -11,12 +11,12 @@ describe("plainHandoffError", () => {
         destination: "m5",
       }),
     ).toBe(
-      "Only SpecWithCode on m4 can send secrets. Untick Secrets to copy without them, or start this copy in the SpecWithCode window on m4.",
+      "Only Persi on m4 can send secrets. Untick Secrets to copy without them, or start this copy in the Persi window on m4.",
     );
     expect(
       plainHandoffError("This connection requires settings:write.", "copy", { source: "m4" }),
     ).toBe(
-      "This window's sign-in on m4 doesn't allow this step (settings:write). Start this copy in the SpecWithCode window on m4.",
+      "This window's sign-in on m4 doesn't allow this step (settings:write). Start this copy in the Persi window on m4.",
     );
   });
 
@@ -28,11 +28,11 @@ describe("plainHandoffError", () => {
         places,
       ),
     ).toBe(
-      "SpecWithCode's working folder on ministorm (/Users/me/.specwithcode/staging) leads to /Volumes/X/staging through a shortcut, so the move can't start. Use a normal folder that isn't a shortcut or inside one, then try again.",
+      "Persi's working folder on ministorm (/Users/me/.specwithcode/staging) leads to /Volumes/X/staging through a shortcut, so the move can't start. Use a normal folder that isn't a shortcut or inside one, then try again.",
     );
     // An older server names only the folder; nothing says which machine raised it.
     expect(plainHandoffError("Private folder resolves elsewhere: /a/b", "copy")).toBe(
-      "SpecWithCode's working folder (/a/b) is behind a shortcut, so the copy can't start. Use a normal folder that isn't a shortcut or inside one, then try again.",
+      "Persi's working folder (/a/b) is behind a shortcut, so the copy can't start. Use a normal folder that isn't a shortcut or inside one, then try again.",
     );
     const text = plainHandoffError("Private folder resolves elsewhere.", "copy");
     expect(text).not.toMatch(/staging|another drive|Replace it/);
@@ -40,7 +40,7 @@ describe("plainHandoffError", () => {
 
   it("says what a file error means and what to try", () => {
     expect(plainHandoffError("EACCES: permission denied, mkdir '/Volumes/X/app'")).toBe(
-      "SpecWithCode can't write to /Volumes/X/app. Check its permissions, then try again.",
+      "Persi can't write to /Volumes/X/app. Check its permissions, then try again.",
     );
     expect(
       plainHandoffError("The copy failed. ENOSPC: no space left on device, write", "copy"),

@@ -153,7 +153,7 @@ it("keeps who stopped a run for the subagents it ends", () => {
   });
   assert.deepEqual(stopSettlement("service_update", null), {
     status: "interrupted",
-    progress: "Stopped when SpecWithCode restarted for an update",
+    progress: "Stopped when Persi restarted for an update",
     outage: true,
   });
 });
@@ -169,7 +169,7 @@ it("names the outage that ended a subagent", () => {
   );
   assert.equal(
     outageProgress({ driver: null, failureClass: "service_update" }),
-    "Stopped when SpecWithCode restarted for an update",
+    "Stopped when Persi restarted for an update",
   );
   assert.equal(
     outageProgress({ driver: null, failureClass: null }),

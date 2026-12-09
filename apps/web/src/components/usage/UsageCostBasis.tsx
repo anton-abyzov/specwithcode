@@ -60,7 +60,7 @@ function ProviderName({ provider }: { readonly provider: UsageProviderKind }) {
 /**
  * Separates the three things a dollar figure on this page could mean: what the
  * tokens would cost at API rates, what was actually billed, and how much plan
- * allowance is left. Only the first is a number SpecWithCode can compute.
+ * allowance is left. Only the first is a number Persi can compute.
  */
 export function UsageCostBasis({
   estimateText,

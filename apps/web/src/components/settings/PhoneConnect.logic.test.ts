@@ -32,13 +32,13 @@ describe("phoneCardSteps", () => {
     expect(read({ kind: "signed-out" })).toEqual([
       [
         "current",
-        "Sign in to SpecWithCode Connect",
+        "Sign in to Persi Connect",
         "It links Sam's MacBook Pro to your account in the same click. No VPN, open ports or terminal.",
       ],
       [
         "todo",
-        "Get SpecWithCode on your phone",
-        "iPhone or Android. The store code shows here once this machine is on SpecWithCode Connect.",
+        "Get Persi on your phone",
+        "iPhone or Android. The store code shows here once this machine is on Persi Connect.",
       ],
       [
         "todo",
@@ -53,7 +53,7 @@ describe("phoneCardSteps", () => {
     const [first, second] = read({ kind: "off", account: "sam@example.com" });
     expect(first).toEqual([
       "current",
-      "Turn on SpecWithCode Connect for Sam's MacBook Pro",
+      "Turn on Persi Connect for Sam's MacBook Pro",
       "Signed in as sam@example.com. It gets a private address that only your account can use.",
     ]);
     expect(second![0]).toBe("todo");
@@ -64,13 +64,13 @@ describe("phoneCardSteps", () => {
     expect(read(on)).toEqual([
       [
         "done",
-        "Sam's MacBook Pro is on SpecWithCode Connect",
+        "Sam's MacBook Pro is on Persi Connect",
         "Linked as sam@example.com. Reachable from anywhere, by your account only.",
       ],
       [
         "current",
-        "Get SpecWithCode on your phone",
-        "Scan this with the phone's camera. It opens the App Store on an iPhone and Google Play on Android. Or search the store for “SpecWithCode”.",
+        "Get Persi on your phone",
+        "Scan this with the phone's camera. It opens the App Store on an iPhone and Google Play on Android. Or search the store for “Persi”.",
       ],
       [
         "todo",
@@ -102,12 +102,12 @@ describe("phoneCardSteps", () => {
   it("says so while checking and when the check fails", () => {
     expect(read({ kind: "loading" })[0]).toEqual([
       "todo",
-      "Checking SpecWithCode Connect…",
+      "Checking Persi Connect…",
       "One moment.",
     ]);
     expect(read({ kind: "unknown" })[0]).toEqual([
       "current",
-      "Could not check SpecWithCode Connect",
+      "Could not check Persi Connect",
       "Try again in a moment.",
     ]);
   });

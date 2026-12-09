@@ -80,7 +80,7 @@ describe("AcpSessionRuntime environment", () => {
       const appImage = {
         APPIMAGE: "/home/a/SpecWithCode.AppImage",
         APPDIR: "/tmp/.mount_Spec1",
-        ARGV0: "SpecWithCode",
+        ARGV0: "Persi",
         OWD: "/home/a",
         LD_LIBRARY_PATH: "/tmp/.mount_Spec1/usr/lib",
         XDG_DATA_DIRS: "/tmp/.mount_Spec1/usr/share:/usr/share",

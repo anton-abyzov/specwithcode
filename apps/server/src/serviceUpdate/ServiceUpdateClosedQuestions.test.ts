@@ -104,7 +104,7 @@ describe("whether the update closed a request", () => {
 describe("the reopen note and question", () => {
   it("quotes the closed question and says how it comes back", () => {
     expect(ClosedQuestions.closedQuestionNote(entry("q"), "card")).toBe(
-      "The SpecWithCode update closed this question while it waited for your answer:\n\n> Which database should I use?\n\nIt is asked again below.",
+      "The Persi update closed this question while it waited for your answer:\n\n> Which database should I use?\n\nIt is asked again below.",
     );
     expect(ClosedQuestions.closedQuestionNote(entry("q"), "agent")).toContain(
       "The agent continues and asks it again.",
@@ -139,7 +139,7 @@ describe("the reopen note and question", () => {
       entry("a", { kind: "command", text: "Run npm publish" }),
     ]);
     expect(prompt).toContain(
-      "the SpecWithCode update closed your question before the person answered:\n\n> Which database should I use?\n\nAsk it again",
+      "the Persi update closed your question before the person answered:\n\n> Which database should I use?\n\nAsk it again",
     );
     expect(prompt).toContain("> Run npm publish\n\nIf you still need that step, run it again");
     // A question closed twice (asked again, then closed by a later drain) is said once.

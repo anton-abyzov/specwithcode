@@ -25,7 +25,7 @@ const state = (overrides: Partial<StudioServiceUpdateState>): StudioServiceUpdat
 
 // A refusal Update now gets past: update.py restarts the service for a held request.
 const LOG_DELETED =
-  "SpecWithCode cannot be updated right now: The SpecWithCode service is using a database log that was deleted from disk. Restart SpecWithCode, then update";
+  "Persi cannot be updated right now: The Persi service is using a database log that was deleted from disk. Restart Persi, then update";
 
 describe("UpdatePreferencesSection.logic", () => {
   it("reads the automatic pause wait, defaulting to 10 minutes", () => {
@@ -112,9 +112,9 @@ describe("UpdatePreferencesSection.logic", () => {
     expect(waiting).not.toContain("no session has worked");
     expect(
       describeServiceUpdate(
-        state({ status: "manual-required", message: "SpecWithCode 0.2.0 needs a manual upgrade." }),
+        state({ status: "manual-required", message: "Persi 0.2.0 needs a manual upgrade." }),
       ),
-    ).toBe("SpecWithCode 0.2.0 needs a manual upgrade.");
+    ).toBe("Persi 0.2.0 needs a manual upgrade.");
   });
 
   it("offers install when a release is waiting and check otherwise", () => {
@@ -163,7 +163,7 @@ describe("UpdatePreferencesSection.logic", () => {
     // The failure stays shown next to the action, offering Update now
     // instead of the older agent's restart Cmd+Q cannot do.
     expect(describeServiceUpdate(failed)).toBe(
-      "SpecWithCode cannot be updated right now: The SpecWithCode service is using a database log that was deleted from disk. Press Update now: SpecWithCode saves that log, restarts its background service and then updates",
+      "Persi cannot be updated right now: The Persi service is using a database log that was deleted from disk. Press Update now: Persi saves that log, restarts its background service and then updates",
     );
     // Offered by its feed, not yet on disk, is not enough.
     expect(

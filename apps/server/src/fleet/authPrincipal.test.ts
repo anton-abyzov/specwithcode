@@ -109,7 +109,7 @@ it.effect("1050 legacy label-only sessions fail closed and reapproval restores a
     expect(yield* auth.getSessionState(request(old.token))).toMatchObject({
       authenticated: false,
       reapprovalRequired: true,
-      message: "Approve this device again in SpecWithCode.",
+      message: "Approve this device again in Persi.",
     });
     const reapproved = yield* auth.issuePairingCredential({ label: "Known machine" });
     const token = yield* auth.exchangeBootstrapCredentialForAccessToken(
@@ -131,9 +131,8 @@ it.effect("1050 grant lookup uses the principal and refuses a label-only imperso
     const grants = yield* WorkGrants.WorkGrants;
     const peer = EnvironmentId.make("approved-peer");
     expect(
-      (yield* Effect.flip(
-        grants.forClient({ label: "SpecWithCode workers · victim", access: "auto" }),
-      )).message,
+      (yield* Effect.flip(grants.forClient({ label: "Persi workers · victim", access: "auto" })))
+        .message,
     ).toContain("Approve this device again");
     expect(
       (yield* grants.forClient({

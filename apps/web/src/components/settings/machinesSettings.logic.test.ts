@@ -263,7 +263,7 @@ describe("machine rows", () => {
       hostBlocks: [],
     });
     expect(rows.slice(1).map((row) => [row.label, row.seen.state, row.seen.text])).toEqual([
-      ["m1", "reachable", "Reachable via SpecWithCode Connect · not open in this window"],
+      ["m1", "reachable", "Reachable via Persi Connect · not open in this window"],
       ["m3", "reachable", "Reachable via Tailscale · not open in this window"],
       ["Laptop", "not-connected", "Unreachable"],
       ["Moved", "not-connected", "Address needs attention"],
@@ -807,7 +807,7 @@ describe("withAccountConnectState", () => {
   it("says it is connecting while it is saved, and the reason once it failed", () => {
     const row = connectOnlyRow();
     const connecting = withAccountConnectState(row, { phase: "connecting" }, true, false);
-    expect(connecting.seen.text).toBe("Connecting over SpecWithCode Connect…");
+    expect(connecting.seen.text).toBe("Connecting over Persi Connect…");
     expect(connecting.connect).toEqual({ enabled: false, label: "Connecting…" });
     const failed = withAccountConnectState(
       row,

@@ -194,7 +194,7 @@ try {
       NodeAssert.equal(await request.getAttribute("data-screen-control-blocked"), "accessibility");
       NodeAssert.match(
         await blockedView.locator("[data-screen-control-note]").innerText(),
-        /On Mac Studio: turn on SpecWithCode in System Settings > Privacy & Security > Device Control and Data Access\./,
+        /On Mac Studio: turn on Persi in System Settings > Privacy & Security > Device Control and Data Access\./,
       );
       NodeAssert.match(
         await blockedView.locator("[data-screen-control-note]").innerText(),
@@ -248,7 +248,7 @@ try {
       // Control worked on an earlier version: the row says the switch is likely stale (1519).
       const stale = at("control-stale-here").locator('[data-screen-share-control-stale="likely"]');
       NodeAssert.match(await stale.innerText(), /earlier version of SpecWithCode/);
-      NodeAssert.match(await stale.innerText(), /Turn SpecWithCode off and on again/);
+      NodeAssert.match(await stale.innerText(), /Turn Persi off and on again/);
       NodeAssert.equal(await here.locator('[data-screen-share-control-stale="likely"]').count(), 0);
       check(`${tag}: a likely stale control switch is named, toggle first`);
 
@@ -279,7 +279,7 @@ try {
       );
       NodeAssert.match(
         await at("card-old").innerText(),
-        /Update SpecWithCode on Mac Studio to see what screen sharing needs there/,
+        /Update Persi on Mac Studio to see what screen sharing needs there/,
       );
       NodeAssert.equal(await at("card-old").locator("[data-screen-share-ask-setup]").count(), 0);
       NodeAssert.match(
@@ -555,7 +555,7 @@ try {
     await page.close();
   }
 
-  // 1519 AC-39: Mac shortcuts are off because this Mac has not allowed SpecWithCode in
+  // 1519 AC-39: Mac shortcuts are off because this Mac has not allowed Persi in
   // Accessibility. The chip says they stay here, and the link asks macOS for Accessibility.
   {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -570,7 +570,7 @@ try {
     NodeAssert.equal((await chip.innerText()).trim(), "Mac system shortcuts stay on this Mac");
     NodeAssert.equal(await chip.getAttribute("aria-pressed"), "true");
     const access = page.getByRole("button", {
-      name: "Allow SpecWithCode in Accessibility to send Mac shortcuts",
+      name: "Allow Persi in Accessibility to send Mac shortcuts",
     });
     NodeAssert.equal(await access.count(), 1);
     await page.screenshot({ path: NodePath.join(output, "control-keys-shortcuts-off.png") });
@@ -981,7 +981,7 @@ try {
       );
       NodeAssert.match(
         await page.locator("[data-screen-text-unavailable]").innerText(),
-        /Update SpecWithCode on Mac Studio to type characters and text\./,
+        /Update Persi on Mac Studio to type characters and text\./,
       );
       const shot = old === "1" ? "control-text-old-host.png" : "control-text-old-helper.png";
       await page.screenshot({ path: NodePath.join(output, shot) });

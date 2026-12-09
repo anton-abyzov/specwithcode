@@ -39,6 +39,8 @@ const { createHash } = NodeCrypto;
 const { existsSync, lstatSync, readFileSync, readdirSync } = NodeFS;
 const { dirname, join, resolve } = NodePath;
 const { fileURLToPath } = NodeURL;
+import { scan as scanBrandMentions } from "./brand/persi-rename.mjs";
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const expectedVersion = sourceVersion(root);
 const upstream = "10f39eb9ac80c9a4b7f5097575dd2addc3b6f631";
@@ -92,9 +94,9 @@ function check(name, fn) {
   }
 }
 check("independent runtime values", () => {
-  // Display name is SpecWithCode; the runtime identities below keep their
+  // Display name is Persi; the runtime identities below keep their
   // pre-rename values so installed services, homes and update feeds keep working.
-  assert.equal(STUDIO_NAME, "SpecWithCode");
+  assert.equal(STUDIO_NAME, "Persi");
   assert.equal(STUDIO_CLI, "specweave-studio");
   assert.equal(STUDIO_DEFAULT_PORT, 8319);
   assert.equal(studioDefaultHome("/tmp/studio-user"), "/tmp/studio-user/.specwithcode");
@@ -342,7 +344,7 @@ check("real first-party mark replaced", () => {
   assert.ok(read("assets/prod/logo.svg").includes(mark));
   assert.ok(read("apps/web/src/components/StudioWordmark.tsx").includes(mark));
   assert.doesNotMatch(read("apps/web/src/components/StudioWordmark.tsx"), /M33.4509/);
-  assert.match(read("apps/web/index.html"), /SpecWithCode/);
+  assert.match(read("apps/web/index.html"), /<title>Persi<\/title>/);
   for (const p of [
     "apps/desktop/resources/dmg/dmg-background-latest.svg",
     "apps/desktop/resources/dmg/dmg-background-nightly.svg",
@@ -906,6 +908,16 @@ console.log(
     2,
   ),
 );
+check("the earlier product name stays out of visible text", () => {
+  // scripts/brand/persi-rename.mjs holds the rules: identifiers, paths, notices and the surfaces
+  // with their own release keep the earlier name; anything else a person reads says Persi.
+  const visible = scanBrandMentions(root).rows.filter((row) => row[2] === "a");
+  assert.deepEqual(
+    visible.slice(0, 20).map(([file, line]) => `${file}:${line}`),
+    [],
+    `${visible.length} visible mention(s) of the earlier name; rename them or add a keep rule`,
+  );
+});
 if (failures.length > 0) {
   for (const failure of failures) console.error(`\nFAILED: ${failure.check}\n${failure.message}`);
   console.error(`\n${failures.length} of ${checks.length + failures.length} checks failed.`);

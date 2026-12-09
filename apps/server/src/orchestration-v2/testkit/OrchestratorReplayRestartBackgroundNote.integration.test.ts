@@ -38,7 +38,7 @@ const SESSION_ID = "cca274e4-25ae-4171-b972-bbb31118517e";
 const FIRST_AFTER_RESTART = "Is the background subagent done yet?";
 const SECOND_AFTER_RESTART = "Thanks. Anything else?";
 const NOTE = [
-  "Note: this background work was interrupted before it finished (a SpecWithCode server restart, a usage limit or a provider failure ended it). It will not report back. Rerun or finish it yourself if it is still needed:",
+  "Note: this background work was interrupted before it finished (a Persi server restart, a usage limit or a provider failure ended it). It will not report back. Rerun or finish it yourself if it is still needed:",
   "- subagent: Background subagent test",
 ].join("\n");
 

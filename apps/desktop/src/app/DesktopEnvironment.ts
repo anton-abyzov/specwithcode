@@ -102,7 +102,7 @@ export class DesktopEnvironment extends Context.Service<
   }
 >()("@specweave-studio/desktop/app/DesktopEnvironment") {}
 
-const APP_BASE_NAME = "SpecWithCode";
+const APP_BASE_NAME = "Persi";
 // Linux and Windows only: see `electronAppName` and docs/studio/naming.md.
 const LEGACY_ELECTRON_APP_BASE_NAME = "SpecWeave Studio";
 

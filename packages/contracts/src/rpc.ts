@@ -2487,7 +2487,7 @@ export const WsBrowserBridgeRpcGroup = RpcGroup.make(...browserBridgeRpcs).middl
   RpcScopeAuthorization,
 );
 
-/** The SpecWithCode Browser extension; its own group for the same depth reason. */
+/** The Persi Browser extension; its own group for the same depth reason. */
 export const WsBrowserExtensionRpcGroup = RpcGroup.make(...browserExtensionRpcs).middleware(
   RpcScopeAuthorization,
 );

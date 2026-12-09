@@ -284,7 +284,7 @@ describe("a machine waiting to approve this device (1327)", () => {
   const refused = new EnvironmentAuthInvalidError({
     code: "auth_invalid",
     reason: "invalid_credential",
-    teamRulesMessage: "Open SpecWithCode on m4 and type this code: K7QX2M",
+    teamRulesMessage: "Open Persi on m4 and type this code: K7QX2M",
     refusal: "device_not_approved",
     approvalCode: "K7QX2M",
     traceId: "trace-device",
@@ -297,7 +297,7 @@ describe("a machine waiting to approve this device (1327)", () => {
     ]) {
       expect(mapped).toMatchObject({
         _tag: "ConnectionTransientError",
-        detail: "Open SpecWithCode on m4 and type this code: K7QX2M",
+        detail: "Open Persi on m4 and type this code: K7QX2M",
         deviceApprovalCode: "K7QX2M",
         retryAfterMs: 4_000,
       });

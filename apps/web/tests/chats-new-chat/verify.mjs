@@ -291,7 +291,7 @@ async function run(target, browser) {
       const row = page
         .locator(".sws-side-actions button.sws-side-row", { hasText: "New chat" })
         .first();
-      const busy = page.getByText("SpecWithCode on this machine is busy", { exact: true });
+      const busy = page.getByText("Persi on this machine is busy", { exact: true });
       const outcome = { toastShown: false, secondsUntilToast: null, wrongCause: [] };
       child.kill("SIGSTOP");
       const stoppedAt = Date.now();

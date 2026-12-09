@@ -3,7 +3,7 @@
  * source)` cells and an hourly series per account.
  *
  * Two feeds: transcript records, each named by the folder it came from, and
- * turns SpecWithCode recorded for providers that keep no transcript. A record
+ * turns Persi recorded for providers that keep no transcript. A record
  * whose session a thread owns is `app` and takes that thread's project; any
  * other is `native`.
  *
@@ -49,7 +49,7 @@ export interface MachineReportOptions {
   readonly hourlySinceMs: number;
   /**
    * Native session id to the project of the thread that owns it; null for a
-   * thread without a project. A session missing here is not SpecWithCode's.
+   * thread without a project. A session missing here is not Persi's.
    */
   readonly ownedSessions: ReadonlyMap<string, string | null>;
 }

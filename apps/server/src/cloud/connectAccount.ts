@@ -1,5 +1,5 @@
 /**
- * The SpecWithCode Connect account this machine is linked to, read from the
+ * The Persi Connect account this machine is linked to, read from the
  * stored link (`cloud-linked-user-id`, what `CloudLink.linkState` reads) by
  * services that run below `CloudLink` in the layer graph: the peer route and
  * the linked-sync loop (1448). Three outcomes, so a failed read is never

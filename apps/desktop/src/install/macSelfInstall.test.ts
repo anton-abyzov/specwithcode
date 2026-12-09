@@ -646,7 +646,7 @@ describe("runMacSelfInstall", () => {
   it("keeps today's behaviour after Not now", async () => {
     const { host, prompts } = setup({ answers: [1] });
     expect(await runMacSelfInstall(host)).toEqual({ kind: "continue", reason: "not-now" });
-    expect(prompts[0]?.title).toBe("Install SpecWithCode");
+    expect(prompts[0]?.title).toBe("Install Persi");
     expect(prompts[0]?.buttons).toEqual(["Install", "Not now"]);
   });
 
@@ -666,7 +666,7 @@ describe("runMacSelfInstall", () => {
       ...host,
       writable: (path) => path !== "/Applications",
     });
-    expect(prompts[0]?.title).toBe("SpecWithCode is already installed");
+    expect(prompts[0]?.title).toBe("Persi is already installed");
     expect(result).toEqual({ kind: "exit", reason: "open-installed" });
     expect(opened).toEqual([installed]);
   });
@@ -685,8 +685,8 @@ describe("runMacSelfInstall", () => {
       writable: (path) => path !== "/Applications",
     });
     expect(prompts.map((prompt) => prompt.title)).toEqual([
-      "Quit the older SpecWithCode first",
-      "Install SpecWithCode",
+      "Quit the older Persi first",
+      "Install Persi",
     ]);
     expect(prompts[1]?.detail).toContain(
       "The older version in the ~/Applications folder is replaced",
@@ -738,7 +738,7 @@ describe("runMacSelfInstall", () => {
       writable: (path) => path !== "/Applications",
     });
     expect(result).toEqual({ kind: "continue", reason: "failed" });
-    expect(prompts[1]?.title).toBe("SpecWithCode couldn't be installed");
+    expect(prompts[1]?.title).toBe("Persi couldn't be installed");
     expect(prompts[1]?.detail).toContain("No space left on device");
     expect(relaunches).toEqual([]);
   });

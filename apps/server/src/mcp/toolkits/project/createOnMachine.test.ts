@@ -50,7 +50,7 @@ interface RemoteCall {
 
 const setup = (
   options: {
-    /** M1 runs a SpecWithCode without the projectCreateOptions feature. */
+    /** M1 runs a Persi without the projectCreateOptions feature. */
     readonly olderM1?: boolean;
     /** M1 refuses the create with this failure. */
     readonly createFails?: OrchestratorMcpFailure;
@@ -262,7 +262,7 @@ describe("studio_project_create on another machine", () => {
     return Effect.gen(function* () {
       const result = yield* create({ title: "Pinball Stats", machine: "M1" });
       expect(result).toMatchObject({ code: "machine_unsupported" });
-      expect(String(result.message)).toContain("Update SpecWithCode on M1");
+      expect(String(result.message)).toContain("Update Persi on M1");
       expect(calls.map((call) => call.tool)).toEqual(["orchestrator_capabilities"]);
     });
   });

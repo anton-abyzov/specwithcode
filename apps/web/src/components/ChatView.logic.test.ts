@@ -2270,7 +2270,7 @@ describe("environmentUnavailableBanner", () => {
       });
       expect(banner.calm).toBe(true);
       expect(banner.variant).toBe("info");
-      expect(banner.title).toBe("SpecWithCode on this machine is busy");
+      expect(banner.title).toBe("Persi on this machine is busy");
       expect(banner.status.reason).toBeNull();
       expect(banner.status.retryable).toBe(false);
       expect(banner.waitsForGrace).toBe(true);
@@ -2324,7 +2324,7 @@ describe("environmentUnavailableBanner", () => {
     // Only a relay that could not be reached points at the network.
     expect(down("cant-reach").title).toBe("Can't reach M1");
     expect(down("cant-reach").describe(null, now)).toBe(
-      "Retrying by itself. Your DNS or firewall may be blocking SpecWithCode Connect. Try another network, such as a phone hotspot",
+      "Retrying by itself. Your DNS or firewall may be blocking Persi Connect. Try another network, such as a phone hotspot",
     );
     for (const reach of ["not-answering", "offline", "no-network"] as const)
       expect(down(reach).describe(null, now)).not.toContain("DNS or firewall");

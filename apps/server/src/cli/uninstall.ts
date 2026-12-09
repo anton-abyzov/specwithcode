@@ -197,7 +197,7 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
     yield* Console.log(`  every downloaded version under ${plan.runtimeDir}`);
   }
   if (platform !== "win32") {
-    yield* Console.log("  the SpecWithCode commands block in your Terminal startup file, if any");
+    yield* Console.log("  the Persi commands block in your Terminal startup file, if any");
   }
   yield* Console.log(
     `Your projects, threads, and settings under ${plan.userdataDir} are kept. Delete that directory yourself if you want them gone too.`,
@@ -261,7 +261,7 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
   }
   if (platform !== "win32") yield* removeTerminalCommands(input.baseDir);
   yield* Console.log("");
-  yield* Console.log("specweave-studio is uninstalled. Thanks for trying SpecWithCode.");
+  yield* Console.log("specweave-studio is uninstalled. Thanks for trying Persi.");
 });
 
 /** The Terminal block and the commands folder it lists; a file that refused is named, not fatal. */
@@ -274,12 +274,12 @@ const removeTerminalCommands = Effect.fn("cli.uninstall.terminal_commands")(func
   ).pipe(Effect.orElseSucceed(() => ["your Terminal startup file"]));
   for (const file of left) {
     yield* Console.log(
-      `Could not edit ${file}. Delete the lines between "# >>> SpecWithCode commands >>>" and "# <<< SpecWithCode commands <<<" yourself.`,
+      `Could not edit ${file}. Delete the lines between "# >>> Persi commands >>>" and "# <<< Persi commands <<<" yourself.`,
     );
   }
   yield* fs
     .remove(terminalCommandsDir(baseDir), { recursive: true, force: true })
     .pipe(Effect.ignore);
   if (left.length === 0)
-    yield* Console.log("No SpecWithCode commands block is left in your Terminal startup files.");
+    yield* Console.log("No Persi commands block is left in your Terminal startup files.");
 });

@@ -26,7 +26,7 @@ import {
   readArtifactAppIconDrawing,
   type ArtifactAppIconDrawing,
 } from "./ArtifactAppIcons.ts";
-import type { ArtifactAppShimHost } from "./ArtifactAppLaunchers.ts";
+import { artifactAppsFolderName, type ArtifactAppShimHost } from "./ArtifactAppLaunchers.ts";
 import { ArtifactAppCdHashSchema } from "./ArtifactAppShimRecords.ts";
 
 const { logInfo, logWarning } = makeComponentLogger("desktop-artifact-app-installer");
@@ -127,7 +127,7 @@ export class ArtifactAppInstallerHost extends Context.Service<
   ArtifactAppInstallerHost,
   {
     readonly platform: NodeJS.Platform;
-    /** "SpecWithCode", or the development build's name; the folder is "<displayName> Apps". */
+    /** "Persi", or the development build's name; the folder is named by `artifactAppsFolderName`. */
     readonly displayName: string;
     readonly scheme: string;
     readonly bundleIdPrefix: string;
@@ -255,7 +255,7 @@ const makeElectronHost = Effect.gen(function* () {
       return [...(yield* namesWithExtension(folder, ".app")), ...nested.flat()];
     });
 
-  const ownAppsFolder = `${environment.displayName} Apps`;
+  const ownAppsFolder = artifactAppsFolderName(environment.displayName);
 
   // Start menu folders hold shortcuts at the top and one folder deep; this app's own folder
   // holds installed pages, which are counted as taken names instead.

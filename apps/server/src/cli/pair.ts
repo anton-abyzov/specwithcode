@@ -79,9 +79,9 @@ export class NoRunningServerError extends Schema.TaggedError<NoRunningServerErro
 ) {
   override get message(): string {
     return [
-      "No running SpecWithCode server found.",
+      "No running Persi server found.",
       ...this.checkedStatePaths.map((statePath) => `  checked ${statePath}`),
-      "Start one with `specweave-studio serve`, or connect this machine with SpecWithCode Connect: `specweave-studio connect`.",
+      "Start one with `specweave-studio serve`, or connect this machine with Persi Connect: `specweave-studio connect`.",
     ].join("\n");
   }
 }
@@ -322,7 +322,7 @@ export const pairCommand = Command.make("pair", {
   tailscaleServePort: tailscaleServePortFlag,
 }).pipe(
   Command.withDescription(
-    "Mint a pairing token for a running SpecWithCode server and print it as a QR code.",
+    "Mint a pairing token for a running Persi server and print it as a QR code.",
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {

@@ -945,7 +945,7 @@ export function capturePosixOwnershipLedger(input: {
 
 export function terminatePosixOwnedProcessTree(input: {
   readonly controller: AcpPosixProcessTreeController;
-  /** This SpecWithCode process: never signalled, nor its group or session. Defaults to `process.pid`. */
+  /** This Persi process: never signalled, nor its group or session. Defaults to `process.pid`. */
   readonly currentPid?: number;
   readonly discoveryPasses?: number;
   readonly grace?: Duration.Input;
@@ -981,7 +981,7 @@ export function terminatePosixOwnedProcessTree(input: {
     discover(table);
     const byPid = new Map(table.map((entry) => [entry.pid, entry]));
     const current = input.controller.identity(currentPid);
-    if (current === undefined) throw fail("Cannot identify the current SpecWithCode process group");
+    if (current === undefined) throw fail("Cannot identify the current Persi process group");
     const ledgerByPid = new Map(
       [...ledger.values()].map((process) => [process.pid, process] as const),
     );

@@ -92,7 +92,7 @@ export const layer = Access.toLayer(GoogleToolkit, {
       service.gmailCreateDraft(projectId, input),
     ),
   ),
-  // Keeps a new message inside SpecWithCode; it is never sent from here.
+  // Keeps a new message inside Persi; it is never sent from here.
   studio_google_gmail_compose: Access.actsAsCaller((input) =>
     read("studio_google_gmail_compose", (service, projectId) =>
       service.gmailComposeDraft(projectId, input),

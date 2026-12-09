@@ -8,7 +8,7 @@ import * as Option from "effect/Option";
 import { isThisMachineTarget } from "../connection/desktopLocal";
 
 /**
- * The warning before this window's SpecWithCode Connect sign-in ends (1417,
+ * The warning before this window's Persi Connect sign-in ends (1417,
  * AC-11). Clerk ends every sign-in after 7 days and nothing extends one, so
  * the window says so in time: the account button from 24 hours before, a
  * banner from 2 hours before. Only when a saved machine depends on the

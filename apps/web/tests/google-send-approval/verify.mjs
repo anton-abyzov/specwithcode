@@ -52,7 +52,7 @@ try {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ colorScheme: theme });
       await page.goto(`${origin}/?theme=${theme}`);
-      const disclosure = page.getByText(/Pick what SpecWithCode may read/);
+      const disclosure = page.getByText(/Pick what Persi may read/);
       await disclosure.waitFor();
       NodeAssert.match(await disclosure.innerText(), /only after you choose Send/);
       NodeAssert.match(await disclosure.innerText(), /original draft stays in Gmail/);

@@ -83,7 +83,7 @@ const DROPPED_REQUEST_HEADERS = new Set([
   "content-length",
   "accept-encoding",
   // Describes the client's HTTPS hop to the app. The hub builds its own origin from it and then
-  // rejects the loopback Origin set below, so every mutation fails over SpecWithCode Connect.
+  // rejects the loopback Origin set below, so every mutation fails over Persi Connect.
   "x-forwarded-proto",
 ]);
 

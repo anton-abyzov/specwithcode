@@ -342,7 +342,7 @@ describe("SidebarRestartToUpdate", () => {
     });
     // One title and one short line: the live list under it names the threads.
     expect(dialog.status === "confirming" && dialog.message).toBe(
-      "Restart to install SpecWithCode 0.2.5?\nWork cut off can be continued after the restart.",
+      "Restart to install Persi 0.2.5?\nWork cut off can be continued after the restart.",
     );
     expect(dialog.status === "confirming" && dialog.details).toBeTruthy();
     await act(async () => {
@@ -364,7 +364,7 @@ describe("SidebarRestartToUpdate", () => {
     await click();
     const dialog = readConfirmDialogState();
     // The dialog names the version that will actually be installed.
-    expect(dialog.status === "confirming" && dialog.message).toContain("SpecWithCode 0.2.7");
+    expect(dialog.status === "confirming" && dialog.message).toContain("Persi 0.2.7");
     await act(async () => {
       respondToConfirmDialog("alternate");
     });
@@ -556,14 +556,14 @@ describe("SidebarRestartToUpdate", () => {
       vi.advanceTimersByTime(DESKTOP_INSTALL_APPLY_MS - 1);
     });
     expect(state.addToast).not.toHaveBeenCalledWith(
-      expect.objectContaining({ title: "SpecWithCode did not restart" }),
+      expect.objectContaining({ title: "Persi did not restart" }),
     );
     await act(async () => {
       vi.advanceTimersByTime(1);
     });
     expect(label()).toBe("Restart to update");
     expect(state.addToast).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "SpecWithCode did not restart" }),
+      expect.objectContaining({ title: "Persi did not restart" }),
     );
   });
 
@@ -588,7 +588,7 @@ describe("SidebarRestartToUpdate", () => {
     expect(calls.filter((call) => call === "installUpdate:0.2.5")).toHaveLength(1);
     expect(lastToast()).toMatchObject({
       type: "success",
-      title: expect.stringMatching(/^Updated the service to SpecWithCode 0\.2\.5 in \d+:\d{2}$/),
+      title: expect.stringMatching(/^Updated the service to Persi 0\.2\.5 in \d+:\d{2}$/),
       description: "Restarting the app to finish the update…",
     });
     expect(label()).toBe("Restarting…");
@@ -782,18 +782,18 @@ describe("SidebarRestartToUpdate", () => {
       expect(label()).toBe("Updating…");
       expect(button()?.props.disabled).toBe(true);
 
-      agent = { ...serviceWaiting, status: "installing", message: "Installing SpecWithCode 0.2.5" };
+      agent = { ...serviceWaiting, status: "installing", message: "Installing Persi 0.2.5" };
       await advance(2_000);
       expect(label()).toBe("Installing…");
       expect(button()?.props.disabled).toBe(true);
-      expect(lastToast().title).toBe("Installing SpecWithCode 0.2.5 · 0:02");
+      expect(lastToast().title).toBe("Installing Persi 0.2.5 · 0:02");
 
       agent = { ...serviceWaiting, status: "installed", installedVersion: "0.2.5" };
       await advance(2_000);
       expect(label()).toBe("Restarting…");
       expect(lastToast()).toMatchObject({
         type: "success",
-        title: "Updated to SpecWithCode 0.2.5 in 0:04",
+        title: "Updated to Persi 0.2.5 in 0:04",
         description: "Reloading this window…",
       });
       await advance(1_500);
@@ -826,7 +826,7 @@ describe("SidebarRestartToUpdate", () => {
         expect(label()).toBe("Restarting…");
         expect(lastToast()).toMatchObject({
           type: "success",
-          title: expect.stringMatching(/^Updated to SpecWithCode 0\.2\.5 in \d+:\d{2}$/),
+          title: expect.stringMatching(/^Updated to Persi 0\.2\.5 in \d+:\d{2}$/),
         });
         expect(lastToast().description).toContain(agent.message);
         expect(lastToast().description).toContain("Installed successfully");
@@ -857,7 +857,7 @@ describe("SidebarRestartToUpdate", () => {
       });
       const message = dialog.status === "idle" ? "" : dialog.message;
       expect(message.split("\n")).toEqual([
-        "Restart to install SpecWithCode 0.2.5?",
+        "Restart to install Persi 0.2.5?",
         "Work cut off can be continued after the restart. 2 terminals close.",
       ]);
       // The threads it cuts off are listed live under the question.
@@ -902,7 +902,7 @@ describe("SidebarRestartToUpdate", () => {
     it("offers only Cancel while the agent works on the request, and Update now once its hold ends", async () => {
       agent = {
         ...serviceWaiting,
-        message: "Waiting for open SpecWithCode terminals and agent processes to close",
+        message: "Waiting for open Persi terminals and agent processes to close",
         updatedAt: new Date(Date.now() + 1_000).toISOString(),
       };
       render();
@@ -910,9 +910,9 @@ describe("SidebarRestartToUpdate", () => {
       await advance(2_000);
       expect(lastToast()).toMatchObject({
         type: "loading",
-        title: "Updating to SpecWithCode 0.2.5 · 0:02",
+        title: "Updating to Persi 0.2.5 · 0:02",
         description:
-          "The SpecWithCode service on this machine still runs 0.2.4. Waiting for open SpecWithCode terminals and agent processes to close",
+          "The Persi service on this machine still runs 0.2.4. Waiting for open Persi terminals and agent processes to close",
         actionProps: { children: null },
         data: { secondaryActionProps: { children: "Cancel update" } },
       });
@@ -929,7 +929,7 @@ describe("SidebarRestartToUpdate", () => {
       await advance(22_000);
       expect(lastToast()).toMatchObject({
         type: "warning",
-        title: expect.stringMatching(/^Waiting to install SpecWithCode 0\.2\.5 · 0:2\d$/),
+        title: expect.stringMatching(/^Waiting to install Persi 0\.2\.5 · 0:2\d$/),
         actionProps: { children: null },
       });
       // The agent stops retrying when the hold ends; Update now asks again.
@@ -956,7 +956,7 @@ describe("SidebarRestartToUpdate", () => {
       await click();
       await advance(2_000);
       expect(lastToast().description).toBe(
-        "The SpecWithCode service on this machine still runs 0.2.4. Still running: 1 running task in “Fix login” (EasyChamp).",
+        "The Persi service on this machine still runs 0.2.4. Still running: 1 running task in “Fix login” (EasyChamp).",
       );
     });
 
@@ -971,9 +971,9 @@ describe("SidebarRestartToUpdate", () => {
       await click();
       await advance(4_000);
       expect(lastToast()).toMatchObject({
-        title: "Updating to SpecWithCode 0.2.5 · 0:04",
+        title: "Updating to Persi 0.2.5 · 0:04",
         description:
-          "The SpecWithCode service on this machine still runs 0.2.4. Checking that nothing is running, then installing…",
+          "The Persi service on this machine still runs 0.2.4. Checking that nothing is running, then installing…",
         actionProps: { children: null },
         data: { secondaryActionProps: { children: "Cancel update" } },
       });
@@ -983,7 +983,7 @@ describe("SidebarRestartToUpdate", () => {
       agent = { ...agent, message: "Retrying (attempt 2)", updatedAt: new Date().toISOString() };
       await advance(2_000);
       expect(lastToast().description).toBe(
-        "The SpecWithCode service on this machine still runs 0.2.4. Retrying (attempt 2)",
+        "The Persi service on this machine still runs 0.2.4. Retrying (attempt 2)",
       );
     });
 
@@ -1150,13 +1150,13 @@ describe("SidebarRestartToUpdate", () => {
       agent = {
         ...serviceWaiting,
         status: "error",
-        message: "SpecWithCode 0.2.5 did not install; SpecWithCode stayed on 0.2.4.",
+        message: "Persi 0.2.5 did not install; Persi stayed on 0.2.4.",
       };
       await advance(2_000);
       expect(label()).toBe("Retry update");
       expect(lastToast()).toMatchObject({
         type: "error",
-        description: "SpecWithCode 0.2.5 did not install; SpecWithCode stayed on 0.2.4.",
+        description: "Persi 0.2.5 did not install; Persi stayed on 0.2.4.",
         actionProps: { children: "Try again" },
       });
       expect(button()?.props.disabled).toBe(false);
@@ -1174,7 +1174,7 @@ describe("SidebarRestartToUpdate", () => {
         availableVersion: "0.2.6",
         downloadedVersion: null,
         message:
-          "SpecWithCode 0.2.5 was asked for, but 0.2.6 is the update now available; choose Update now again to install it.",
+          "Persi 0.2.5 was asked for, but 0.2.6 is the update now available; choose Update now again to install it.",
       };
       await advance(2_000);
       expect(label()).toBe("Retry update");
@@ -1216,7 +1216,7 @@ describe("SidebarRestartToUpdate", () => {
       await advance(4_000);
       expect(label()).toBe("Updating…");
       expect(lastToast().description).toBe(
-        "The SpecWithCode service on this machine still runs 0.2.4. Checking that nothing is running, then installing…",
+        "The Persi service on this machine still runs 0.2.4. Checking that nothing is running, then installing…",
       );
       agent = { ...serviceWaiting, status: "installed", installedVersion: "0.2.5" };
       await advance(2_000);
@@ -1267,7 +1267,7 @@ describe("SidebarRestartToUpdate", () => {
       const installingAt = Date.now();
       vi.setSystemTime(installingAt + 10 * 60_000);
       await advance(2_000);
-      expect(lastToast().title).toMatch(/^Installing SpecWithCode 0\.2\.5 · 10:0\d$/);
+      expect(lastToast().title).toMatch(/^Installing Persi 0\.2\.5 · 10:0\d$/);
       vi.setSystemTime(installingAt + 45 * 60_000);
       await advance(2_000);
       expect(lastToast().description).toContain("has not finished after 45 minutes");
@@ -1331,7 +1331,7 @@ describe("SidebarRestartToUpdate", () => {
       await advance(0);
       expect(mountCalls).toEqual(["prepare:false"]);
       expect(lastToast()).toMatchObject({
-        title: "Preparing to install SpecWithCode 0.2.5",
+        title: "Preparing to install Persi 0.2.5",
         actionProps: { children: "Update now" },
         data: { secondaryActionProps: { children: "Cancel update" } },
       });
@@ -1367,7 +1367,7 @@ describe("SidebarRestartToUpdate", () => {
       // Timed from the press in the window that made it.
       expect(lastToast()).toMatchObject({
         type: "loading",
-        title: "Updating to SpecWithCode 0.2.5 · 1:30",
+        title: "Updating to Persi 0.2.5 · 1:30",
         actionProps: { children: null },
         data: { secondaryActionProps: { children: "Cancel update" } },
       });
@@ -1515,14 +1515,14 @@ describe("SidebarRestartToUpdate", () => {
       render();
       await advance(0);
       expect(label()).toBe("Installing…");
-      expect(lastToast().title).toBe("Installing SpecWithCode 0.2.5 · 0:30");
+      expect(lastToast().title).toBe("Installing Persi 0.2.5 · 0:30");
       // Nothing is asked of the agent or the service: it is only followed.
       expect(calls).toEqual([]);
       agent = { ...serviceWaiting, status: "installed", installedVersion: "0.2.5" };
       await advance(2_000);
       expect(lastToast()).toMatchObject({
         type: "success",
-        title: "Updated to SpecWithCode 0.2.5 in 0:32",
+        title: "Updated to Persi 0.2.5 in 0:32",
       });
       await advance(1_500);
       expect(reload).toHaveBeenCalledTimes(1);

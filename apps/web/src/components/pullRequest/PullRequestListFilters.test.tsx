@@ -119,7 +119,7 @@ describe("pull request filters menu", () => {
         {
           id: projectId,
           environmentId,
-          title: "SpecWithCode",
+          title: "Persi",
           workspaceRoot: "/work/studio",
         },
       ],
@@ -145,13 +145,13 @@ describe("pull request filters menu", () => {
         {
           id: projectId,
           environmentId: "env-1" as EnvironmentId,
-          title: "SpecWithCode · one",
+          title: "Persi · one",
           workspaceRoot: "/work/studio-1",
         },
         {
           id: projectId,
           environmentId: "env-2" as EnvironmentId,
-          title: "SpecWithCode · two",
+          title: "Persi · two",
           workspaceRoot: "/work/studio-2",
         },
       ],

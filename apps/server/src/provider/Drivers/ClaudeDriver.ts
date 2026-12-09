@@ -344,7 +344,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
                 resolveClaudeModelCatalog(manifest),
                 scopedLimitNames,
                 // Banked resets need Claude's sign-in token, which only Claude
-                // Code may use; SpecWithCode reads limits from the SDK alone.
+                // Code may use; Persi reads limits from the SDK alone.
                 undefined,
                 catalogState.current(),
               ),

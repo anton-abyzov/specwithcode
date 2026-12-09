@@ -256,7 +256,7 @@ describe("language preference", () => {
     setLocalePreference("ru");
     expect(getLocale()).toBe("ru");
     expect(document.documentElement.lang).toBe("ru");
-    expect(t("wizard.title")).toBe("Настройка SpecWithCode");
+    expect(t("wizard.title")).toBe("Настройка Persi");
     setLocalePreference("system");
     expect(t("wizard.title")).toBe(translate(getLocale(), "wizard.title"));
   });

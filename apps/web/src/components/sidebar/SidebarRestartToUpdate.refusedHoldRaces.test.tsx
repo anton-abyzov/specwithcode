@@ -90,12 +90,12 @@ const IDLE: ServerPrepareServiceUpdateResult = { idle: true, stoppedThreads: 0, 
 
 // What the agent writes for M4's refusal, and around the restart it makes for a held request.
 const DETACHED =
-  "SpecWithCode cannot be updated right now: The SpecWithCode service is using a database log that was deleted from disk. Restart SpecWithCode, then update";
+  "Persi cannot be updated right now: The Persi service is using a database log that was deleted from disk. Restart Persi, then update";
 // What the toast shows for it: the older agent's restart reads as what Update now does.
 const DETACHED_SHOWN =
-  "SpecWithCode cannot be updated right now: The SpecWithCode service is using a database log that was deleted from disk. Press Update now: SpecWithCode saves that log, restarts its background service and then updates";
-const RESTARTING = "Restarting SpecWithCode to recover its database";
-const RESTARTED = "Restarted SpecWithCode to recover its database; installing after a quiet moment";
+  "Persi cannot be updated right now: The Persi service is using a database log that was deleted from disk. Press Update now: Persi saves that log, restarts its background service and then updates";
+const RESTARTING = "Restarting Persi to recover its database";
+const RESTARTED = "Restarted Persi to recover its database; installing after a quiet moment";
 
 const calls: string[] = [];
 let installResult: Omit<DesktopUpdateActionResult, "state">;
@@ -371,7 +371,7 @@ async function installAndFinish() {
   await publish({
     ...agent,
     status: "installing",
-    message: "Installing SpecWithCode 0.2.5",
+    message: "Installing Persi 0.2.5",
     updatedAt: iso(Date.now() + 500),
     pendingInstall: { ...agent.pendingInstall!, handled: true },
   });
@@ -558,12 +558,11 @@ describe("A window following a request the agent refused before its window held 
     await releaseFetched();
     await advance(2_000);
     await refuses({
-      message:
-        "SpecWithCode cannot be updated right now: the service does not match its installation",
+      message: "Persi cannot be updated right now: the service does not match its installation",
     });
     await advance(2_000);
     expect(errorToasts()).toEqual([
-      "SpecWithCode cannot be updated right now: the service does not match its installation",
+      "Persi cannot be updated right now: the service does not match its installation",
     ]);
   });
 
@@ -951,7 +950,7 @@ describe("Update now when the window asked again while the agent downloaded the 
     await publish({
       ...agent,
       status: "downloading",
-      message: "Downloading SpecWithCode 0.2.5",
+      message: "Downloading Persi 0.2.5",
       updatedAt: iso(Date.now() + 500),
     });
     await advance(45_000);

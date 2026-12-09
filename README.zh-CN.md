@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/prod/black-macos-1024.png" width="88" height="88" alt="SpecWithCode 应用图标" />
+  <img src="assets/prod/black-macos-1024.png" width="88" height="88" alt="Persi 应用图标" />
 </p>
 
-<h1 align="center">SpecWithCode</h1>
+<h1 align="center">Persi</h1>
 
 <p align="center"><a href="README.md">English</a> | 简体中文</p>
 
@@ -10,7 +10,7 @@
 
 <p align="center"><b>把你已经在付费的 Claude Code、Codex 和 Copilot 订阅用得更充分。</b><br/>一个桌面应用，让多个编程智能体在你自己的电脑上并行工作。协调者把一个目标拆成多个并行任务；某个订阅到达上限时，线程可以按项目规则切换到另一个符合条件、已登录且仍有额度的服务继续（<a href="docs/user/usage.md#when-a-provider-runs-out">条件</a>）。</p>
 
-<p align="center">MIT 开源，无需注册账号。使用你自己的订阅或 API Key，SpecWithCode 不出售任何模型额度。</p>
+<p align="center">MIT 开源，无需注册账号。使用你自己的订阅或 API Key，Persi 不出售任何模型额度。</p>
 
 <p align="center">
   <img src="assets/readme/hero.webp" width="800" alt="真实运行：项目协调者启动一个 Claude Code 工作线程和一个 Codex 工作线程，随后由 Codex 进行评审。" />
@@ -48,7 +48,7 @@ curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download
 
 ## 状态
 
-早期版本，更新频繁。SpecWithCode 不是云服务：任务在你选择的机器上运行，机器休眠时任务会停止。
+早期版本，更新频繁。Persi 不是云服务：任务在你选择的机器上运行，机器休眠时任务会停止。
 
 ## 参与
 

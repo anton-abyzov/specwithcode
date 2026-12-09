@@ -1,7 +1,7 @@
 import type { AccountOwners, PendingOwnerSave } from "@specweave-studio/client-runtime/connection";
 
 /**
- * Where this window keeps which SpecWithCode Connect account saved each machine
+ * Where this window keeps which Persi Connect account saved each machine
  * (1434, D-01). The registry plans and applies the owners
  * (`planAccountOwners`); this is only its storage, beside the Connect session
  * record, so a restart or a crash mid-cleanup still finds the previous account

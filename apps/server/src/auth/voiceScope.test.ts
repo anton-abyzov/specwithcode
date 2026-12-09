@@ -350,11 +350,11 @@ describe("minting a voice credential", () => {
   it("issues only the voice scope, on the same Connect subject", () => {
     expect(mintPairingOf([AuthVoiceConverseScope])).toEqual({
       scopes: [AuthVoiceConverseScope],
-      label: "SpecWithCode Connect voice",
+      label: "Persi Connect voice",
     });
     expect(mintPairingOf(["environment:connect"])).toEqual({
       scopes: AuthStandardClientScopes,
-      label: "SpecWithCode Connect connect",
+      label: "Persi Connect connect",
     });
   });
 

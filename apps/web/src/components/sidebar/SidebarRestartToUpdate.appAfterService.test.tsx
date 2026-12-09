@@ -344,14 +344,14 @@ describe("SidebarRestartToUpdate", () => {
       ...serviceWaiting,
       status: "downloading",
       downloadedVersion: null,
-      message: "Downloading SpecWithCode 0.2.5",
+      message: "Downloading Persi 0.2.5",
       updatedAt: new Date().toISOString(),
     };
     await advance(2_000);
     expect(label()).toBe("Updating…");
     // The toast says what the agent does, not that it checks for running work.
     expect(lastToast().description).toBe(
-      "The SpecWithCode service on this machine still runs 0.2.4. Downloading SpecWithCode 0.2.5",
+      "The Persi service on this machine still runs 0.2.4. Downloading Persi 0.2.5",
     );
     expect(calls.filter((call) => call === "prepare:true+hold")).toHaveLength(1);
     // The agent has it now: work that started meanwhile is stopped and held once more.
@@ -488,7 +488,7 @@ describe("SidebarRestartToUpdate", () => {
     expect(label()).toBe("Restarting…");
     await advance(DESKTOP_INSTALL_APPLY_MS);
     expect(state.addToast).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "SpecWithCode did not restart" }),
+      expect.objectContaining({ title: "Persi did not restart" }),
     );
     // The update ends with it: the button works again and nothing is followed.
     expect(state.closeToast).toHaveBeenCalledWith("toast-1");
@@ -516,7 +516,7 @@ describe("SidebarRestartToUpdate", () => {
     await advance(12_000);
     expect(lastToast()).toMatchObject({
       type: "error",
-      title: "Could not install SpecWithCode 0.2.5",
+      title: "Could not install Persi 0.2.5",
       description: SERVICE_HOLD_ENDED,
       actionProps: { children: "Try again" },
     });
@@ -551,7 +551,7 @@ describe("SidebarRestartToUpdate", () => {
       await advance(2_000);
       expect(lastToast()).toMatchObject({
         type: "error",
-        description: "SpecWithCode 0.2.5 is not available to the service on this machine yet.",
+        description: "Persi 0.2.5 is not available to the service on this machine yet.",
       });
       expect(label()).toBe("Retry update");
       // Work may start again at once.
@@ -570,7 +570,7 @@ describe("SidebarRestartToUpdate", () => {
         availableVersion: "0.2.6",
         downloadedVersion: null,
         message:
-          "SpecWithCode 0.2.5 was asked for, but 0.2.6 is the update now available; choose Update now again to install it.",
+          "Persi 0.2.5 was asked for, but 0.2.6 is the update now available; choose Update now again to install it.",
       };
       await advance(2_000);
       await advance(60_000);
@@ -709,7 +709,7 @@ describe("SidebarRestartToUpdate", () => {
       // for it still runs, and the service keeps the work held meanwhile.
       agent = {
         ...serviceWaiting,
-        message: "Waiting for a quiet moment before installing SpecWithCode 0.2.5 (attempt 41)",
+        message: "Waiting for a quiet moment before installing Persi 0.2.5 (attempt 41)",
         updatedAt: new Date(pressedAt + 15 * 60_000 - 30_000).toISOString(),
         pendingInstall: null,
       };
@@ -763,7 +763,7 @@ describe("SidebarRestartToUpdate", () => {
       expect(calls.at(-1)).toBe("installUpdate:0.2.5");
       expect(lastToast()).toMatchObject({
         type: "success",
-        title: "Updated the service to SpecWithCode 0.2.5",
+        title: "Updated the service to Persi 0.2.5",
       });
       await advance(5_000);
       expect(reload).not.toHaveBeenCalled();

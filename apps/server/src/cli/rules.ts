@@ -90,7 +90,7 @@ const CANNOT_DO = [
   "A carried ceiling limits the permission mode. The model list stays with each machine's own rules.",
   "A restart during a hold restores a stored Connect tunnel; the rules stop it again once the file is fixed.",
   "Older builds ignore these rules. Device application control handles that.",
-  "Repository rules bind only people using SpecWithCode on that repository. They are a team agreement, not a security boundary.",
+  "Repository rules bind only people using Persi on that repository. They are a team agreement, not a security boundary.",
   "A repository's rules can only tighten. They cannot set reach, tools, telemetry, updates, zones or a pin, and they reach a machine only after a fetch updates its remote-tracking ref.",
   "Anyone who can run a shell in the repository, agents included, can move that ref or change its remotes, so repository rules and zones bind cooperative use.",
   "Zones match the Git remotes of a thread's working folder. A folder that is not a Git repository matches nothing, even if it holds a client's repository. A zone cannot set a pin.",

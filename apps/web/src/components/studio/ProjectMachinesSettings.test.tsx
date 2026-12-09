@@ -376,7 +376,7 @@ it("unlinks a coordinator started beside main, and only that one", async () => {
       (node) => node.textContent?.trim() === "Unlink",
     )!,
   );
-  expect(text()).toContain("Update SpecWithCode on M1 to unlink it.");
+  expect(text()).toContain("Update Persi on M1 to unlink it.");
   expect(
     state.calls
       .filter((call) => call.tag === "projectLink.unlink")

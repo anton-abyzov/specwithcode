@@ -115,7 +115,7 @@ function artifacts(pinned: ReadonlySet<string>) {
         updatedAt: ago(60 * 26),
         pageCount: 9,
         designSystem: null,
-        ownerLabel: "SpecWithCode",
+        ownerLabel: "Persi",
         thread: { environmentId: env, threadId: "t3" },
       } as never,
     ],

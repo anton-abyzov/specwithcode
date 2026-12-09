@@ -211,7 +211,7 @@ function Fixture() {
     >
       <header className="fixture-header">
         <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-          SpecWithCode · isolated UI fixture
+          Persi · isolated UI fixture
         </p>
         <h1 className="mt-2 text-xl font-semibold">Provider error recovery</h1>
         <p className="mt-1 text-sm text-muted-foreground">

@@ -34,7 +34,7 @@ const coordinatorId = ThreadId.make("project-coordinator:project");
 const providerInstanceId = ProviderInstanceId.make("codex");
 const MINI = { id: "mini", label: "Mac mini", environmentId: EnvironmentId.make("env-mini") };
 const M1 = EnvironmentId.make("env-m1");
-const LATER = "Handing a machine off arrives in a later SpecWithCode update.";
+const LATER = "Handing a machine off arrives in a later Persi update.";
 
 const shell = (id: string, overrides: Record<string, unknown> = {}) =>
   ({

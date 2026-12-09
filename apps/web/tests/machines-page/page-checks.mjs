@@ -57,7 +57,7 @@ function readPage() {
     order: [
       top("[data-machine-summary]"),
       top("[data-machine-here-details]"),
-      // A build without SpecWithCode Connect has no card: pairing stands in its place.
+      // A build without Persi Connect has no card: pairing stands in its place.
       top("[data-phone-card]") ?? heading("Phone"),
       heading("Other machines"),
       heading("Let another of your machines run work here"),
@@ -118,8 +118,7 @@ export async function checkMachinesPage({ browser, url, out }) {
             fail(where, `order reads ${seen.order.join(", ")}`);
           const has = (line) => seen.text.includes(line);
           if (state === "no-connect") {
-            if (seen.phoneCard !== null)
-              fail(where, "shows the phone card without SpecWithCode Connect");
+            if (seen.phoneCard !== null) fail(where, "shows the phone card without Persi Connect");
           } else {
             if (seen.phoneCard === null) fail(where, "no phone card");
             if (!seen.pairRowInCard) fail(where, "the pairing row is missing from the card");
@@ -130,7 +129,7 @@ export async function checkMachinesPage({ browser, url, out }) {
             if (state === "add-phone" && (!has("App Store") || !has("Google Play")))
               fail(where, "the stores are not named");
           }
-          if (state === "sign-in-browser" && !has("Open SpecWithCode on MacBook Air to do this."))
+          if (state === "sign-in-browser" && !has("Open Persi on MacBook Air to do this."))
             fail(where, "does not say where to sign in");
           if (state === "add-phone" && (!has("Waiting for your phone…") || !has("Not now")))
             fail(where, "no waiting line or Not now");
@@ -139,7 +138,7 @@ export async function checkMachinesPage({ browser, url, out }) {
             if (!has("iPhone 16")) fail(where, "no phone row");
             if (has("You are set")) fail(where, "still draws a done line");
             if (seen.phoneSteps > 0) fail(where, `${seen.phoneSteps} finished phone steps drawn`);
-            if (has("is on SpecWithCode Connect")) fail(where, "repeats the Connect fact");
+            if (has("is on Persi Connect")) fail(where, "repeats the Connect fact");
           }
           if (state !== "no-connect" && !has("Add a device or machine"))
             fail(where, "no way to add a device from the summary");
@@ -174,11 +173,7 @@ export async function checkMachinesPage({ browser, url, out }) {
   await page.keyboard.press("Escape");
   await page.locator("summary", { hasText: "Advanced:" }).click();
   const advanced = await page.locator("details", { hasText: "Advanced:" }).last().innerText();
-  for (const line of [
-    "SpecWithCode Connect",
-    "Activity for phone notifications",
-    "Saved connections",
-  ])
+  for (const line of ["Persi Connect", "Activity for phone notifications", "Saved connections"])
     if (!advanced.includes(line)) fail("advanced", `missing "${line}"`);
   await page.screenshot({ path: NodePath.join(out, "page-advanced-open.png"), fullPage: true });
   await page.close();

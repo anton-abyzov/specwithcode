@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
  * another process could list. Elsewhere, or when the Keychain refuses (locked,
  * no login session), the caller falls back to the server's private secret store.
  */
-const HETZNER_SERVICE = "SpecWithCode Hetzner token";
+const HETZNER_SERVICE = "Persi Hetzner token";
 const SECURITY = "/usr/bin/security";
 /** Hetzner tokens are 64 letters and digits; anything else never reaches `security -i`. */
 const KEYCHAIN_SAFE = /^[A-Za-z0-9_-]{20,512}$/;

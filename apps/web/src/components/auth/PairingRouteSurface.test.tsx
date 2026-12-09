@@ -76,7 +76,7 @@ describe("the page at a computer's address", () => {
     await show(withCodes);
     const phone = container.querySelector('[data-testid="pair-phone-app"]')!;
     expect(phone.querySelector("h2")?.textContent).toBe("Get the phone app");
-    expect(phone.textContent).toContain("sign in to SpecWithCode Connect in the app");
+    expect(phone.textContent).toContain("sign in to Persi Connect in the app");
     const link = phone.querySelector("a")!;
     expect(link.textContent).toBe("Get the phone app");
     expect(link.getAttribute("href")).toBe("https://specwithcode.com/get");

@@ -1,14 +1,14 @@
 /**
  * What Settings > Machines says about this machine before anything else: its
- * link to SpecWithCode Connect, its role, its version, three facts, and the one
+ * link to Persi Connect, its role, its version, three facts, and the one
  * step to take next. Pure, so the page, the phone card and their tests agree.
  */
 
 import { isLinkedToAnotherAccount } from "../../cloud/cloudLinkAccount";
 
-/** This machine's link to SpecWithCode Connect. */
+/** This machine's link to Persi Connect. */
 export type MachineConnect =
-  /** A build without SpecWithCode Connect. */
+  /** A build without Persi Connect. */
   | { readonly kind: "unavailable" }
   | { readonly kind: "loading" }
   /** The link could not be read, so the page does not guess. */
@@ -22,7 +22,7 @@ export type MachineConnect =
   | { readonly kind: "on"; readonly account: string | null; readonly otherAccount?: true };
 
 export function machineConnect(input: {
-  /** SpecWithCode Connect is configured in this build. */
+  /** Persi Connect is configured in this build. */
   readonly configured: boolean;
   readonly authLoaded: boolean;
   readonly signedIn: boolean;
@@ -68,7 +68,7 @@ export function machineConnect(input: {
 /** Why the machine is off Connect, when someone took it off from another device; null otherwise. */
 export function machineDeregisteredNote(connect: MachineConnect): string | null {
   return (connect.kind === "off" || connect.kind === "signed-out") && connect.deregistered
-    ? "This machine was deregistered from another device, so it is off SpecWithCode Connect."
+    ? "This machine was deregistered from another device, so it is off Persi Connect."
     : null;
 }
 
@@ -87,14 +87,14 @@ export type MachineNextStep =
   | { readonly kind: "done" };
 
 /**
- * The one step the page highlights, in this order: sign in to SpecWithCode
+ * The one step the page highlights, in this order: sign in to Persi
  * Connect, turn it on for this machine, add your phone, none.
  */
 export function machineNextStep(input: {
   readonly connect: MachineConnect;
   /** This window may sign in and switch Connect for this machine. */
   readonly canChangeConnect: boolean;
-  /** Team rules keep this machine off SpecWithCode Connect. */
+  /** Team rules keep this machine off Persi Connect. */
   readonly connectLocked: boolean;
   /** Team rules keep phones off this machine. */
   readonly phonesLocked: boolean;
@@ -126,9 +126,9 @@ export function machineNextStep(input: {
 export function machineNextStepTitle(step: MachineNextStep): string | null {
   switch (step.kind) {
     case "sign-in":
-      return "Sign in to SpecWithCode Connect";
+      return "Sign in to Persi Connect";
     case "turn-on":
-      return "Turn on SpecWithCode Connect for this machine";
+      return "Turn on Persi Connect for this machine";
     case "add-phone":
       return "Add your phone";
     case "done":

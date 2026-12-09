@@ -660,9 +660,9 @@ describe("stage pages", () => {
         '<head><title>r</title></head><body><meta name="specwithcode-page" content="stage"></body>',
       ),
     ).toBe(false);
-    expect(
-      isHtmlRenderStagePage('<META NAME="SpecWithCode-Page" CONTENT=" stage "><body></body>'),
-    ).toBe(true); // A quoted > does not end the tag.
+    expect(isHtmlRenderStagePage('<META NAME="Persi-Page" CONTENT=" stage "><body></body>')).toBe(
+      true,
+    ); // A quoted > does not end the tag.
     expect(
       isHtmlRenderStagePage(
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Deck</title><meta title="Q > A" name="specwithcode-page" content="stage"></head>',

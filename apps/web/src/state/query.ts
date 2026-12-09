@@ -37,7 +37,7 @@ export function formatEnvironmentQueryError(cause: Cause.Cause<unknown>): string
 
 /** A reply this build could not decode: a version difference or a server bug, never the person's doing. */
 export const UNREADABLE_ANSWER =
-  "SpecWithCode could not read the machine's answer. Try again; if it repeats, update SpecWithCode on that machine.";
+  "Persi could not read the machine's answer. Try again; if it repeats, update Persi on that machine.";
 /** Said only when a failure carries no text at all. */
 export const UNEXPLAINED_FAILURE = "The machine refused the request without saying why. Try again.";
 

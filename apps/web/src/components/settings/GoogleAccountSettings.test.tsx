@@ -5,7 +5,7 @@ import { GoogleAccountCapabilitiesOverview } from "./GoogleAccountCapabilitiesOv
 import { GooglePercyAccessSection } from "./GooglePercyAccessSection";
 
 describe("GoogleAccountCapabilitiesOverview", () => {
-  it("separates Read mail from Draft replies and explains Google vs SpecWithCode boundaries", () => {
+  it("separates Read mail from Draft replies and explains Google vs Persi boundaries", () => {
     const html = renderToStaticMarkup(
       <GoogleAccountCapabilitiesOverview
         connected={true}
@@ -13,7 +13,7 @@ describe("GoogleAccountCapabilitiesOverview", () => {
       />,
     );
 
-    expect(html).toContain("What Google lets SpecWithCode do");
+    expect(html).toContain("What Google lets Persi do");
     expect(html).toContain("Read mail");
     expect(html).toContain("Draft replies (you send)");
     expect(html).toContain("gmail.readonly");
@@ -21,7 +21,7 @@ describe("GoogleAccountCapabilitiesOverview", () => {
     expect(html).toContain("Google has no draft-only scope");
     expect(html).toContain("Requires Read mail");
     expect(html).toContain("Google does not grant:");
-    expect(html).toContain("SpecWithCode blocks:");
+    expect(html).toContain("Persi blocks:");
     expect(html).toContain("Stays on this machine:");
     expect(html).toContain("How permissions stack");
     expect(html).toContain("An agent can use a capability only when every gate above it is on.");

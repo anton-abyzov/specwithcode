@@ -27,7 +27,7 @@ export const SETTLE_CAP_MS = 4_000;
 const SEEN_LIMIT = 512;
 const DELEGATION_LIMIT = 32;
 
-export const NEEDS_YOU_LINE = "Persi needs your OK. Open SpecWithCode on your phone.";
+export const NEEDS_YOU_LINE = "Persi needs your OK. Open Persi on your phone.";
 export const NOT_HEARD_LINE = "Sorry, I did not catch that. Please say it again.";
 
 type DelegationStatus = "settling" | "asked" | "answered" | "superseded";

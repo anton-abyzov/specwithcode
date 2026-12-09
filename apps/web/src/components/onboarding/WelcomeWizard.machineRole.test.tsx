@@ -221,7 +221,7 @@ const tailscaleRunning = {
   magicDns: true,
   platform: "darwin",
   homebrew: true,
-  // A server that knows SpecWithCode Connect, so the request names `via`.
+  // A server that knows Persi Connect, so the request names `via`.
   connect: { linked: false, origin: null },
 };
 
@@ -460,7 +460,7 @@ it("does not call Connect optional with no server here", async () => {
   cloud.configured = true;
   try {
     await act(async () => root.render(<WelcomeWizard localAvailable={false} onDone={vi.fn()} />));
-    expect(document.body.textContent).toContain("SpecWithCode Connect");
+    expect(document.body.textContent).toContain("Persi Connect");
     expect(document.body.textContent).not.toContain("Optional.");
   } finally {
     cloud.configured = false;

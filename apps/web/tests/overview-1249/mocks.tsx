@@ -77,7 +77,7 @@ const plan = { hasActionableProposedPlan: true };
 const done = { settledOverride: "settled" } as Partial<EnvironmentThreadShell>;
 const running = { runtime: { status: "running" } } as Partial<EnvironmentThreadShell>;
 const shells: EnvironmentThreadShell[] = [
-  shell("a1", "Open-source SpecWithCode (MIT)", "sw-m4", 7, ask),
+  shell("a1", "Open-source Persi (MIT)", "sw-m4", 7, ask),
   shell("a2", "Rethink onboarding steps", "sw-m4", 28, ask),
   shell("a3", "Persi missing on Ministorm", "sw-m4", 28, ask),
   shell("a4", "Fix Sadiya Datadog role revert", "oly", 360, approve),

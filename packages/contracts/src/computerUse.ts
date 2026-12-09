@@ -7,7 +7,7 @@ import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 /**
  * Computer use: agents see and drive the desktop of the machine the
- * SpecWithCode desktop app runs on. The server owns the MCP tools; the desktop
+ * Persi desktop app runs on. The server owns the MCP tools; the desktop
  * app is the host that performs each action, so the operating system's
  * Screen Recording and Accessibility permissions belong to the app.
  *
@@ -48,7 +48,7 @@ export const computerUseHostPlatformFor = (nodePlatform: string | undefined): st
 
 /** What agents and users are told on an operating system without computer use yet. */
 export const computerUseUnsupportedPlatformReason = (platform: string): string =>
-  `Computer use is not available on ${HOST_PLATFORM_NAMES[platform] ?? "this operating system"} yet: SpecWithCode supports it on macOS only.`;
+  `Computer use is not available on ${HOST_PLATFORM_NAMES[platform] ?? "this operating system"} yet: Persi supports it on macOS only.`;
 
 const Coordinate = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
   .check(Schema.isLessThanOrEqualTo(100_000))
@@ -194,7 +194,7 @@ export const ComputerUsePermissions = Schema.Struct({
 });
 export type ComputerUsePermissions = typeof ComputerUsePermissions.Type;
 
-/** A macOS permission computer use needs. Both belong to the SpecWithCode app. */
+/** A macOS permission computer use needs. Both belong to the Persi app. */
 export const ComputerUsePermission = Schema.Literals(["screen-recording", "accessibility"]);
 export type ComputerUsePermission = typeof ComputerUsePermission.Type;
 
@@ -214,11 +214,11 @@ export function computerUsePermissionFor(
  * so a thread can tell that failure apart and show the permission card.
  */
 export const COMPUTER_USE_PERMISSION_ERROR_PHRASES: Record<ComputerUsePermission, string> = {
-  "screen-recording": "SpecWithCode needs Screen Recording",
-  accessibility: "SpecWithCode needs Accessibility",
+  "screen-recording": "Persi needs Screen Recording",
+  accessibility: "Persi needs Accessibility",
 };
 
-// Desktop builds up to 1.0.43 wrote "The user did not allow Screen Recording for SpecWithCode".
+// Desktop builds up to 1.0.43 wrote "The user did not allow Screen Recording for Persi".
 const LEGACY_PERMISSION_ERROR = /did not allow (Screen Recording|Accessibility) for SpecWithCode/;
 
 /** Which permission a computer-use error says is missing, if any. */

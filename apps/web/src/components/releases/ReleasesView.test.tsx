@@ -211,7 +211,7 @@ describe("the 1.0.192 release record", () => {
 describe("ReleasesView", () => {
   it("shows the newest run's stage graph with each stage's state", () => {
     const html = render();
-    expect(html).toContain("SpecWithCode 1.0.190");
+    expect(html).toContain("Persi 1.0.190");
     expect(html).toContain("Held");
     for (const [stage, state] of [
       ["canary", "passed"],
@@ -245,7 +245,7 @@ describe("ReleasesView", () => {
 
   it("shows the run picked in the list", () => {
     const html = render({ selectedRunId: done.runId });
-    expect(html).toContain("SpecWithCode 1.0.189");
+    expect(html).toContain("Persi 1.0.189");
     expect(html).toContain("Released");
     expect(html).toContain("3 of 3 required machines verified");
   });

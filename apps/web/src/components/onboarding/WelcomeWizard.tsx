@@ -56,7 +56,7 @@ import {
  * presses the step's primary, and Escape leaves setup as the close button does.
  *
  * Setup asks no question about what this machine is for. On a first run in
- * the desktop app with SpecWithCode Connect it starts at the sign-in
+ * the desktop app with Persi Connect it starts at the sign-in
  * (`SignInFirstStep`): that links this machine, lists the account's other
  * machines and lets one start work here. In a browser, or in a build without
  * Connect, it starts at the connection step. The close button, on any step,
@@ -97,7 +97,7 @@ export function WelcomeWizard({
   // Until the person moves, the step follows saved settings, which can
   // finish loading after the first render.
   const [chosenStep, setStep] = useState<WizardStep | null>(resumeEnvironmentId ? "agents" : null);
-  // A first run in the desktop app with SpecWithCode Connect starts at the
+  // A first run in the desktop app with Persi Connect starts at the
   // sign-in, which links this machine and lists the account's others.
   const signInFirst = hasCloudPublicConfig() && window.desktopBridge !== undefined;
   const entryStep: WizardStep = firstRun && signInFirst ? "start" : "connection";
@@ -174,7 +174,8 @@ export function WelcomeWizard({
   // Whether this Mac has iPhone Mirroring, read once from the desktop app (1395).
   const [iphoneMirroring, setIphoneMirroring] = useState<IphoneMirroringFact>("unknown");
   useEffect(() => {
-    const read = typeof window === "undefined" ? undefined : window.desktopBridge?.getIphoneMirroring;
+    const read =
+      typeof window === "undefined" ? undefined : window.desktopBridge?.getIphoneMirroring;
     if (read === undefined) return;
     let live = true;
     void read()

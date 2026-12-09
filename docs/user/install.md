@@ -1,14 +1,14 @@
-# Install SpecWithCode
+# Install Persi
 
 Replace `<main-machine-environment-id>` with the environment ID from Settings > Machines on your main machine. This explicitly approves that machine to manage access here.
 
-SpecWithCode runs coding agents on your computer and lets you control them from its
+Persi runs coding agents on your computer and lets you control them from its
 desktop or web app. Set up the machine where the agents will work first.
 
 ## Requirements
 
 You need an installed, authenticated provider before starting a thread. You can
-launch SpecWithCode and configure providers afterwards.
+launch Persi and configure providers afterwards.
 
 ## Desktop app
 
@@ -20,7 +20,7 @@ The desktop app starts the local service for you.
 ### macOS
 
 Download [SpecWithCode-arm64.dmg](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg),
-the latest release, and drag SpecWithCode to Applications. It runs on Apple
+the latest release, and drag Persi to Applications. It runs on Apple
 silicon Macs with macOS 13 or later. Releases are signed with an Apple Developer ID and notarized,
 so the app opens without a security override. The desktop app starts the local service for you.
 There is no Intel Mac build.
@@ -33,7 +33,7 @@ curl -fsSL https://specwithcode.com/install.sh | bash
 
 It downloads the same `SpecWithCode-arm64.dmg`, checks it against the release's `SHA256SUMS`, the
 Apple Developer ID signature and notarization, and opens the app, which offers to install itself into
-Applications. On a Mac that already has SpecWithCode it only opens it. Add `-s -- --dry-run` after
+Applications. On a Mac that already has Persi it only opens it. Add `-s -- --dry-run` after
 `bash` to see what it would do. On Linux the same line runs the [command-line installer](#command-line)
 below, which sets up the server and not the desktop app.
 
@@ -71,12 +71,12 @@ Download one of these from the latest release (x64 or arm64, glibc 2.35 or newer
 always fetches the newest one; the [releases page](https://github.com/anton-abyzov/specwithcode/releases)
 also has them under their versioned names (`SpecWithCode-<version>-amd64.deb`).
 
-- [SpecWithCode-amd64.deb](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-amd64.deb)
+- [Persi-amd64.deb](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-amd64.deb)
   (or [SpecWithCode-arm64.deb](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.deb))
   for Debian and Ubuntu: `sudo apt install ./SpecWithCode-amd64.deb`. The app goes to
   `/opt/SpecWithCode` with a menu entry; the package is named `studio`, so remove it with
   `sudo apt remove studio`.
-- [SpecWithCode-x86_64.AppImage](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-x86_64.AppImage)
+- [Persi-x86_64.AppImage](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-x86_64.AppImage)
   (or [SpecWithCode-arm64.AppImage](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.AppImage))
   for other distributions: `chmod +x` it and run it. AppImages need FUSE 2 (`libfuse2`, or
   `libfuse2t64` on Ubuntu 24.04).
@@ -152,7 +152,7 @@ machines**; on 1.0.43, [one Terminal command](./add-a-machine.md#desktop-app-104
 
 ## Command line
 
-On an Apple silicon Mac, or on Linux (x64 or arm64, with glibc and systemd), install SpecWithCode
+On an Apple silicon Mac, or on Linux (x64 or arm64, with glibc and systemd), install Persi
 and start it as a [background service](./background-service.md) with one line:
 
 ```bash
@@ -194,20 +194,20 @@ curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download
 ```
 
 1. It sets up [Tailscale](https://tailscale.com/download) first, the route this installer uses.
-   (SpecWithCode Connect alone is also enough; see [Add a machine](./add-a-machine.md) for
+   (Persi Connect alone is also enough; see [Add a machine](./add-a-machine.md) for
    joining without Tailscale.) If Tailscale is missing, it asks
    to install it (Tailscale's signed package on macOS, Tailscale's own installer on Linux; both
    ask for your password). If Tailscale is signed out, it opens the sign-in page in your
    browser and waits. Sign in with the account your main machine uses. Add `--yes` to install
    Tailscale without the question.
-2. It installs and starts SpecWithCode as above, then runs `specwithcode fleet invite --coordinator '<main-machine-environment-id>'`, which
+2. It installs and starts Persi as above, then runs `specwithcode fleet invite --coordinator '<main-machine-environment-id>'`, which
    publishes this machine on its Tailscale name and prints one line starting with `swc-machine-`.
-   On a machine that already runs SpecWithCode, it only prints that line. Treat it like a password.
+   On a machine that already runs Persi, it only prints that line. Treat it like a password.
 3. On your main machine, run the `specwithcode fleet add <line>` it shows, or paste the line into
    **Settings > Machines > Add a machine**.
 
 Later you can print a new line with `specwithcode fleet invite --coordinator '<main-machine-environment-id>'` on its own. Every other way to
-join, including over SpecWithCode Connect, the optional Tailscale settings and troubleshooting are in
+join, including over Persi Connect, the optional Tailscale settings and troubleshooting are in
 [Add a machine](./add-a-machine.md).
 
 ### npm
@@ -243,10 +243,10 @@ Run `specwithcode help` or `specwithcode --help` for the full reference. To star
 directory, use an explicit path such as `specwithcode ./my-project`. A bare directory name
 is accepted only if it already exists.
 
-If SpecWithCode already runs on this machine (the desktop app, the service or another terminal),
+If Persi already runs on this machine (the desktop app, the service or another terminal),
 `specwithcode` and `specwithcode start` open that server in your browser rather than starting a
 second one; with `--no-browser` they print where it runs. Versions 1.0.43 and 1.0.44 instead stop
-with "A SpecWithCode server is already running for …": open the app or run `specwithcode pair`. Use a
+with "A Persi server is already running for …": open the app or run `specwithcode pair`. Use a
 different `--base-dir` for an independent server.
 
 The npm package is `specwithcode`; there is no `specweave-studio` package on npm.
@@ -278,13 +278,13 @@ Releases ship a server archive for Linux x64 and arm64 (`studio-<version>-linux-
 It runs on Node.js 22.20 or later 22.x and needs no compiler. For a server-only install,
 control it from the desktop app on another computer, the web app or a phone. [Linux worker](./linux-worker.md)
 walks through install, the user service and pairing it with your main computer as a fleet worker.
-To only reach it from your other devices, [SpecWithCode Connect](./remote-access.md#specwithcode-connect)
+To only reach it from your other devices, [Persi Connect](./remote-access.md#specwithcode-connect)
 needs no Tailscale.
 
 ## Windows Subsystem for Linux
 
 In the Windows desktop app, choose a WSL distro in **Settings → Machines** to run agents and projects
-there. Install the provider CLIs inside that distro. SpecWithCode installs its own
+there. Install the provider CLIs inside that distro. Persi installs its own
 server runtime there automatically; the first launch after an app update can
 take longer.
 
@@ -303,14 +303,14 @@ command cannot reach the app, start or update the desktop app and try again.
 
 ## Phone app
 
-SpecWithCode has a phone app for iPhone and Android. Open
+Persi has a phone app for iPhone and Android. Open
 [specwithcode.com/get](https://specwithcode.com/get) on the phone: it opens the App Store on
 an iPhone and Google Play on an Android phone. You can also search the store for
-"SpecWithCode".
+"Persi".
 
 To reach a computer from the phone:
 
-1. On the computer, sign in to SpecWithCode Connect. First-run setup in the desktop app offers this on
+1. On the computer, sign in to Persi Connect. First-run setup in the desktop app offers this on
    its first screen, and **Settings → Machines → Your phone** shows it later. Signing in links that
    computer to your account.
 2. Get the app on the phone. **Your phone** on the Machines page shows a code to scan that
@@ -318,7 +318,7 @@ To reach a computer from the phone:
 3. Sign in on the phone with the same account. The computer shows up there by itself, and the
    phone shows up on the Machines page. There is nothing to scan or type.
 
-If you cannot use SpecWithCode Connect, pair over your own network instead: see
+If you cannot use Persi Connect, pair over your own network instead: see
 [remote access](./remote-access.md). The phone's browser also works, through the same page.
 
 If the app crashes during launch, open Settings → Diagnostics on the next launch that
@@ -339,20 +339,20 @@ computer.
 | Claude      | Install [Claude Code](https://claude.com/product/claude-code), then run `claude auth login`.                                                                                                                   |
 | Grok Build  | Install [Grok Build CLI](https://x.ai/cli), then run `grok login`. With a Cursor account instead: sign in from **Settings → Providers → Grok Build (Cursor account)**, or set `CURSOR_API_KEY`; no CLI needed. |
 | OpenCode    | Install [OpenCode](https://opencode.ai), then run `opencode auth login`.                                                                                                                                       |
-| Antigravity | Install and sign in with Google from SpecWithCode's provider settings.                                                                                                                                         |
+| Antigravity | Install and sign in with Google from Persi's provider settings.                                                                                                                                                |
 | Pi          | Install [Pi](https://pi.dev), then run `pi` once to finish its login or API-key setup.                                                                                                                         |
 
 ### Signing in to an agent on macOS, Windows and Linux
 
-An agent signs in on the machine that runs it, as the user that runs SpecWithCode there. A
+An agent signs in on the machine that runs it, as the user that runs Persi there. A
 sign-in on another computer, or on your phone, does not carry over.
 
-- **Claude.** SpecWithCode uses the Claude Code command line, not the Claude desktop app.
+- **Claude.** Persi uses the Claude Code command line, not the Claude desktop app.
   Being signed in to the Claude desktop app is a separate sign-in and is not enough. Choose
   **Sign in with Claude** in first-run setup or in Settings > Providers: the app runs Claude
   Code's own sign-in and opens its page in your browser, with no terminal. **Show command**
   gives `claude auth login` for those who prefer a terminal.
-- **Codex.** If the Codex CLI on the machine is already signed in, SpecWithCode uses that
+- **Codex.** If the Codex CLI on the machine is already signed in, Persi uses that
   sign-in and asks for nothing. Otherwise **Sign in with ChatGPT** in first-run setup
   (**Continue with ChatGPT** in Settings) opens the sign-in page in your browser and returns
   to the app by itself in the desktop app.
@@ -363,9 +363,9 @@ sign-in on another computer, or on your phone, does not carry over.
   may not be on the app's `PATH`; set its **Binary path** in provider settings.
 - **Windows.** A sign-in inside WSL, or under another Windows user, does not count for an
   app that runs on Windows itself. Sign in from a Windows terminal as the same user.
-- **Linux.** Sign in as the user that runs SpecWithCode on that machine.
+- **Linux.** Sign in as the user that runs Persi on that machine.
 
-Provider CLIs must be on the server's `PATH`. If SpecWithCode cannot find one, set its
+Provider CLIs must be on the server's `PATH`. If Persi cannot find one, set its
 **Binary path** in provider settings, especially when using a version manager.
 
 A CLI you install after the app started is picked up by itself within a few seconds while
@@ -379,7 +379,7 @@ Grok Build with a Cursor account runs through the Cursor SDK as a local agent, s
 want Cursor history and limits on **Usage**. Codex connected through ChatGPT and Antigravity can use their
 managed runtimes without a `PATH` entry.
 
-SpecWithCode warns when a provider version has known compatibility problems with your
+Persi warns when a provider version has known compatibility problems with your
 release. Check **Settings → Providers** on that environment for the recommended
 version or range. When its package manager supports installing a specific version,
 you can install the recommendation there. Otherwise use the provider's installer
@@ -388,14 +388,14 @@ on the environment's machine. An unlisted version is unverified.
 When a provider CLI is behind its latest release, its provider card shows the
 available version. **Update now** runs the installer that owns the CLI
 (Homebrew, or a global npm, pnpm, Yarn, Bun, Volta, or Vite+ install), or the
-CLI's own update command when SpecWithCode cannot tell. Update a CLI installed with
-mise through mise. Cursor and Antigravity update with SpecWithCode. Homebrew installs
+CLI's own update command when Persi cannot tell. Update a CLI installed with
+mise through mise. Cursor and Antigravity update with Persi. Homebrew installs
 compare against the version Homebrew offers, which can trail the npm release by
 a few hours.
 
 Add another provider instance for a separate account or configuration. Each
 instance can have its own environment variables, such as API keys or a custom
-base URL. Mark secret values as sensitive; after saving, SpecWithCode does not display
+base URL. Mark secret values as sensitive; after saving, Persi does not display
 their original values.
 
 For provider-specific setup and accounts, see [Codex](./providers-codex.md),
@@ -410,4 +410,4 @@ For provider-specific setup and accounts, see [Codex](./providers-codex.md),
 - [Add a machine](./add-a-machine.md): let your main machine start work on your other computers.
 - [Linux worker](./linux-worker.md): run workers on a Linux machine or VPS.
 - [Running in the background](./background-service.md): keep a Windows, Linux or macOS host available.
-- [Updating SpecWithCode](./updating.md): update the app and connected servers.
+- [Updating Persi](./updating.md): update the app and connected servers.

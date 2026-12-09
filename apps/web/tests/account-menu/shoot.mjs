@@ -30,7 +30,7 @@ const browser = await chromium.launch({
   headless: true,
   executablePath: process.env.STUDIO_CHROME,
 });
-const SIGN_IN = "Sign in to SpecWithCode Connect";
+const SIGN_IN = "Sign in to Persi Connect";
 const cases = {
   local: { button: "Ada's MacBook Pro", has: [], hasNot: [SIGN_IN, "Sign in here", "Sign out"] },
   unlinked: {

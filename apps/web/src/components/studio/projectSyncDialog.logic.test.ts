@@ -732,7 +732,7 @@ describe("extraResultLine", () => {
     expect(stays("bundle-too-large")).toBe(
       'Stays on Laptop E: it is over a size limit. "Compare all files…" can bring it.',
     );
-    expect(stays("needs-update")).toBe("Stays on Laptop E: update SpecWithCode on Rack F first.");
+    expect(stays("needs-update")).toBe("Stays on Laptop E: update Persi on Rack F first.");
     // The source could not reach the target, perhaps after the target wrote the branch.
     const lost = extraResultLine(
       sent({ status: "stays", arrivedAs: null, landed: null, stays: "unreachable", bytes: 0 }),
@@ -1014,7 +1014,7 @@ describe("an answer outside the contract", () => {
     const failure = syncFailure(cause, "Rack F");
     expect(failure.kind).toBe("unreadable");
     expect(readSyncText(failure.line)).toBe(
-      "Rack F answered in a way this version does not read. Update SpecWithCode on this machine, then check again.",
+      "Rack F answered in a way this version does not read. Update Persi on this machine, then check again.",
     );
   });
 });
@@ -1044,7 +1044,7 @@ describe("syncFailure", () => {
     ).toBe(false);
     expect(read("Unknown request tag: projectSync.fetch")).toEqual([
       "needs-update",
-      'Update SpecWithCode on Rack F to sync with Git. "Compare all files…" works now.',
+      'Update Persi on Rack F to sync with Git. "Compare all files…" works now.',
     ]);
   });
 
@@ -1054,7 +1054,7 @@ describe("syncFailure", () => {
     ).toEqual(["offline", "Rack F is offline. Sync needs both machines connected."]);
     expect(read({ _tag: "EnvironmentAuthorizationError", message: "needs a scope" })).toEqual([
       "read-only",
-      "This window can only read Rack F, so it cannot sync it. Open SpecWithCode on Rack F, or connect to it with full access.",
+      "This window can only read Rack F, so it cannot sync it. Open Persi on Rack F, or connect to it with full access.",
     ]);
     expect(read({ _tag: "ProjectSyncError", code: "not_found", reason: "x" })).toEqual([
       "not-found",
@@ -1077,7 +1077,7 @@ describe("syncFailure", () => {
       read({ _tag: "SchemaError", message: 'Expected "behind", got "held-by-policy"' }),
     ).toEqual([
       "unreadable",
-      "Rack F answered in a way this version does not read. Update SpecWithCode on this machine, then check again.",
+      "Rack F answered in a way this version does not read. Update Persi on this machine, then check again.",
     ]);
     expect(read(undefined)).toEqual([
       "failed",

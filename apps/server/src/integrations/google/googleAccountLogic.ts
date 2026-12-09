@@ -24,11 +24,11 @@ export const GOOGLE_SERVICE_SCOPES: Record<GoogleService, string> = {
 };
 
 /**
- * The scopes SpecWithCode's shared client asks for. None is restricted, so the
+ * The scopes Persi's shared client asks for. None is restricted, so the
  * shared client needs only Google's sensitive-scope review, not a security audit:
  * no mail reading, Drive limited to files the person picks (`drive.file`), and
  * Gmail send-only (`gmail.send`), where the message is drafted inside
- * SpecWithCode and sent only after the person clicks Send on the reply card.
+ * Persi and sent only after the person clicks Send on the reply card.
  * Reading mail and searching all of Drive need the person's own client.
  */
 export const GOOGLE_SHARED_CLIENT_SCOPES: Partial<Record<GoogleService, string>> = {
@@ -105,7 +105,7 @@ export function buildAuthorizationUrl(input: {
   readonly codeChallenge: string;
   /** The address to preselect when reconnecting one saved account. */
   readonly loginHint?: string | null | undefined;
-  /** `shared` for SpecWithCode's own client; `full` (the default) for a person's own client. */
+  /** `shared` for Persi's own client; `full` (the default) for a person's own client. */
   readonly scopeSet?: GoogleScopeSet | undefined;
 }): string {
   const url = new URL(input.authorizeUrl);
@@ -195,7 +195,7 @@ export function emailFromIdToken(idToken: string | undefined): string | null {
 export function describeCallbackError(error: string): string {
   if (error === "access_denied") return "Google sign-in was cancelled.";
   if (error === "admin_policy_enforced") {
-    return "Your Google Workspace admin does not allow SpecWithCode. Ask them to allow it, or use your own OAuth client.";
+    return "Your Google Workspace admin does not allow Persi. Ask them to allow it, or use your own OAuth client.";
   }
   return `Google sign-in failed: ${error}.`;
 }
@@ -362,7 +362,7 @@ export function accountForSignIn(
 /**
  * Gmail drafts requires Read mail (`gmail`); drop `gmailDrafts` when `gmail` is absent.
  * An account on the shared client's scopes never reads mail: there `gmailDrafts` means
- * messages drafted in SpecWithCode and sent with `gmail.send`, so it stands alone.
+ * messages drafted in Persi and sent with `gmail.send`, so it stands alone.
  */
 export function coupleGoogleServices(
   services: ReadonlyArray<GoogleService>,
@@ -509,10 +509,10 @@ export function splitQualifiedId(value: string): { readonly account: string; rea
     : { account: value.slice(0, at), id: value.slice(at + 1) };
 }
 
-/** Messages drafted inside SpecWithCode carry this prefix; Gmail ids never do. */
+/** Messages drafted inside Persi carry this prefix; Gmail ids never do. */
 export const LOCAL_DRAFT_PREFIX = "swc-";
 
-/** A draft kept inside SpecWithCode rather than in the Gmail mailbox. */
+/** A draft kept inside Persi rather than in the Gmail mailbox. */
 export const isLocalDraftId = (value: string): boolean =>
   splitQualifiedId(value).id.startsWith(LOCAL_DRAFT_PREFIX);
 
@@ -525,7 +525,7 @@ export const ACCOUNT_LABEL_LIMIT = 40;
 export const truncateText = (text: string, limit: number): string =>
   text.length <= limit
     ? text
-    : `${text.slice(0, limit)}\n[Truncated by SpecWithCode at ${limit} characters.]`;
+    : `${text.slice(0, limit)}\n[Truncated by Persi at ${limit} characters.]`;
 
 interface GmailHeader {
   readonly name?: string;
@@ -721,7 +721,7 @@ export function parseRecipientList(value: string | undefined): string[] | null {
 }
 
 /**
- * A new plain-text message drafted inside SpecWithCode, for the shared client's
+ * A new plain-text message drafted inside Persi, for the shared client's
  * `gmail.send` scope, which cannot read mail or save drafts in the mailbox. Gmail
  * fills in From with the signed-in address when it sends.
  */
@@ -871,7 +871,7 @@ const scriptJson = (value: unknown) =>
 
 /**
  * The Google Picker page. Files the person picks here become readable with the
- * shared client's `drive.file` scope; nothing is sent back to SpecWithCode.
+ * shared client's `drive.file` scope; nothing is sent back to Persi.
  */
 export function drivePickerPage(input: {
   readonly accessToken: string;
@@ -888,7 +888,7 @@ export function drivePickerPage(input: {
     .replace(/&/gu, "&amp;")
     .replace(/</gu, "&lt;")
     .replace(/>/gu, "&gt;");
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Choose Drive files for SpecWithCode</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:36rem;margin:10vh auto;padding:0 1rem;color:#1f2328;background:#fff}@media(prefers-color-scheme:dark){body{color:#e6edf3;background:#0d1117}}h1{font-size:1.25rem}button{font:inherit;padding:.4rem .9rem;border-radius:6px;border:1px solid #8c959f;background:transparent;color:inherit;cursor:pointer}ul{padding-left:1.2rem}</style></head><body><h1>Choose Drive files for SpecWithCode</h1><p>Pick the files in ${who} that your agents may read. They can read only the files you choose here.</p><p><button id="open" type="button" disabled>Choose files</button></p><div id="result" role="status"></div><script>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Choose Drive files for Persi</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:36rem;margin:10vh auto;padding:0 1rem;color:#1f2328;background:#fff}@media(prefers-color-scheme:dark){body{color:#e6edf3;background:#0d1117}}h1{font-size:1.25rem}button{font:inherit;padding:.4rem .9rem;border-radius:6px;border:1px solid #8c959f;background:transparent;color:inherit;cursor:pointer}ul{padding-left:1.2rem}</style></head><body><h1>Choose Drive files for Persi</h1><p>Pick the files in ${who} that your agents may read. They can read only the files you choose here.</p><p><button id="open" type="button" disabled>Choose files</button></p><div id="result" role="status"></div><script>
 const config = ${config};
 const result = document.getElementById("result");
 const button = document.getElementById("open");
@@ -926,7 +926,7 @@ button.addEventListener("click", open);
 const s = document.createElement("script");
 s.src = "https://apis.google.com/js/api.js";
 s.onload = () => gapi.load("picker", () => { button.disabled = false; open(); });
-s.onerror = () => say("Google Picker could not load. Check this computer's connection and open the page again from SpecWithCode.");
+s.onerror = () => say("Google Picker could not load. Check this computer's connection and open the page again from Persi.");
 document.head.append(s);
 </script></body></html>`;
 }

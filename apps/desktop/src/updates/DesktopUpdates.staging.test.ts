@@ -464,7 +464,7 @@ describe("DesktopUpdates Squirrel staging", () => {
           assert.isTrue(result.accepted);
           assert.isTrue(result.failed);
           assert.equal(result.state.errorContext, "install");
-          assert.equal(result.state.message, "SpecWithCode did not restart to install the update.");
+          assert.equal(result.state.message, "Persi did not restart to install the update.");
           assert.isFalse(yield* Ref.get(desktopState.quitting));
           assert.isFalse(yield* updates.isActionActive);
           yield* settle;

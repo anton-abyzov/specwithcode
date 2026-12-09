@@ -198,8 +198,7 @@ describe("pi Studio MCP injection", () => {
     assert.isFalse(launch.hasStudioMcp);
     assert.deepInclude(resolvePiLaunchArgs("--mode text"), {
       ok: false,
-      message:
-        "Pi launch argument '--mode' is controlled by SpecWithCode and cannot be overridden.",
+      message: "Pi launch argument '--mode' is controlled by Persi and cannot be overridden.",
     });
     assert.deepInclude(resolvePiLaunchArgs("--session old.jsonl"), { ok: false });
     assert.deepInclude(resolvePiLaunchArgs("prompt pi immediately"), { ok: false });

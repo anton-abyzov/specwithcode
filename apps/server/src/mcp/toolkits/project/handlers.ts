@@ -164,7 +164,7 @@ const requestProjectAction = Effect.fn("mcp.requestProjectAction")(function* (in
     return yield* new OrchestratorMcpFailure({
       code: "invalid_request",
       message:
-        "Only an agent in a SpecWithCode thread can ask for this. Ask the user to do it in the project's settings.",
+        "Only an agent in a Persi thread can ask for this. Ask the user to do it in the project's settings.",
     });
   const projectId = yield* resolveProjectId(context, input.projectId);
   // Another machine's work asks only about projects its grant covers, as when it
@@ -1597,7 +1597,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       if (work === undefined || work.origin !== undefined)
         return yield* new OrchestratorMcpFailure({
           code: "capability_denied",
-          message: "Only another SpecWithCode machine copies a project folder here.",
+          message: "Only another Persi machine copies a project folder here.",
         });
       yield* refuseRevoked(work);
       if (work.grant.projects.kind !== "all")
@@ -1624,7 +1624,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       if (work === undefined || work.origin !== undefined)
         return yield* new OrchestratorMcpFailure({
           code: "capability_denied",
-          message: "Only another SpecWithCode machine links a project it added here.",
+          message: "Only another Persi machine links a project it added here.",
         });
       yield* refuseRevoked(work);
       if (work.grant.projects.kind !== "all")

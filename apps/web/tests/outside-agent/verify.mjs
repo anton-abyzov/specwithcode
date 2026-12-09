@@ -72,7 +72,7 @@ try {
           );
           assert.match(
             await page.locator('[data-thread-origin="fleet_machine"]').innerText(),
-            /From SpecWithCode · M3/,
+            /From Persi · M3/,
           );
           const readiness = page.getByRole("region", { name: "Ready to work on Fixture M4" });
           assert.match(await readiness.innerText(), /Git has no credential helper for GitHub/);

@@ -223,7 +223,7 @@ describe("inlineArtifactLibraries", () => {
     expect(result.unknown).toEqual(["missing"]);
   });
 
-  it("inlines Mermaid beside a SpecWithCode library, in either order", () => {
+  it("inlines Mermaid beside a Persi library, in either order", () => {
     const mermaid =
       '<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>';
     const three = '<script src="specwithcode:three"></script>';
@@ -257,7 +257,7 @@ describe("inlineArtifactLibraries", () => {
     const dir = NodeURL.fileURLToPath(new URL("./artifact-libs", import.meta.url));
     const joined = joinMotionDeck(dir);
     // The core comes first, so later parts find window.SpecWithCodeDeck.
-    expect(joined.startsWith("/*! SpecWithCode motion deck runtime |")).toBe(true);
+    expect(joined.startsWith("/*! Persi motion deck runtime |")).toBe(true);
     const order = MOTION_DECK_PARTS.map((part) =>
       joined.indexOf(NodeFS.readFileSync(NodePath.join(dir, part), "utf8").slice(0, 80)),
     );

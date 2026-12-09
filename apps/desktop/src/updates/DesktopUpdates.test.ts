@@ -1287,7 +1287,7 @@ describe("DesktopUpdates", () => {
           harness.notices.map(({ notice }) => `${notice.kind}:${notice.version}`),
           ["available:1.2.4"],
         );
-        assert.equal(harness.notices[0]?.notice.title, "SpecWithCode 1.2.4 is available");
+        assert.equal(harness.notices[0]?.notice.title, "Persi 1.2.4 is available");
 
         harness.emit("update-downloaded", { version: "1.2.4" });
         yield* flushCallbacks;
@@ -1375,7 +1375,7 @@ describe("DesktopUpdates", () => {
     );
     assert.equal(
       DesktopUpdates.describeUpdateNotice("downloaded", "1.0.44", true).title,
-      "SpecWithCode 1.0.44 is ready to install",
+      "Persi 1.0.44 is ready to install",
     );
   });
 });

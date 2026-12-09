@@ -272,7 +272,7 @@ describe("HtmlRender", () => {
     ),
   );
 
-  it.effect("inlines SpecWithCode libraries and refuses unknown ones", () =>
+  it.effect("inlines Persi libraries and refuses unknown ones", () =>
     Effect.gen(function* () {
       const htmlRender = yield* HtmlRender.HtmlRender;
       const prepared = yield* htmlRender.prepare(
@@ -287,7 +287,7 @@ describe("HtmlRender", () => {
         .prepare('<script src="specwithcode:gsap"></script>')
         .pipe(Effect.flip);
       expect(error._tag).toBe("HtmlRenderLibraryError");
-      expect(error.message).toContain("specwithcode:gsap is not a SpecWithCode library");
+      expect(error.message).toContain("specwithcode:gsap is not a Persi library");
     }).pipe(Effect.provide(layerTest)),
   );
 
@@ -339,9 +339,9 @@ describe("HtmlRender", () => {
       expect(reasons).toEqual([
         "the path must be absolute.",
         "only .html and .htm files can be shown.",
-        "SpecWithCode keeps this path away from agents.",
+        "Persi keeps this path away from agents.",
         "the file does not exist or cannot be read.",
-        "SpecWithCode keeps this path away from agents.",
+        "Persi keeps this path away from agents.",
         "the path must not have . or .. parts.",
         "it is 26214401 bytes, over the 25.0 MiB limit.",
         "it is not a file.",

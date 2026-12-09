@@ -94,9 +94,9 @@ describe("resolvePhonePairingAddress", () => {
 });
 
 describe("describePhoneNetworkHint", () => {
-  it("points a same Wi-Fi pairing to SpecWithCode Connect for reaching it from anywhere", () => {
+  it("points a same Wi-Fi pairing to Persi Connect for reaching it from anywhere", () => {
     expect(describePhoneNetworkHint("same-network")).toBe(
-      "Your phone needs to be on the same Wi-Fi as this computer. To reach it from anywhere, sign in to SpecWithCode Connect instead.",
+      "Your phone needs to be on the same Wi-Fi as this computer. To reach it from anywhere, sign in to Persi Connect instead.",
     );
     expect(describePhoneNetworkHint("tailnet")).toContain("Tailscale app");
   });

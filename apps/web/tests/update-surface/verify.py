@@ -26,10 +26,10 @@ receipt = {"synthetic": True, "installs": 0, "sourceRoot": str(root), "ownedServ
 FOOTER = {"x": 0, "y": 560, "width": 620, "height": 340}
 # What Update changes, word for word, per server update scene.
 SERVER_TOOLTIPS = {
-    "server": "SpecWithCode on Build box runs 1.0.20; this app runs 1.0.25. Update installs 1.0.25 on Build box and restarts its server. Threads running there stop for the restart. Nothing else on Build box changes: no settings, no other software.",
-    "server-desktop": "SpecWithCode on ministorm runs 1.0.20; this app runs 1.0.25. Update installs the newest SpecWithCode release on ministorm and relaunches the app there. Threads running there stop for the relaunch. Nothing else on ministorm changes: no settings, no other software.",
-    "server-continue": "SpecWithCode on Office Mac mini build box runs 1.0.20; this app runs 1.0.25. Update installs 1.0.25 on Office Mac mini build box and restarts its server. Threads running there continue after the restart. Nothing else on Office Mac mini build box changes: no settings, no other software.",
-    "server-nightly": "SpecWithCode on Build box runs 1.0.66; this app runs 1.0.67-nightly.20261021.882. Update installs 1.0.67-nightly.20261021.882 on Build box and restarts its server. Threads running there stop for the restart. Nothing else on Build box changes: no settings, no other software.",
+    "server": "Persi on Build box runs 1.0.20; this app runs 1.0.25. Update installs 1.0.25 on Build box and restarts its server. Threads running there stop for the restart. Nothing else on Build box changes: no settings, no other software.",
+    "server-desktop": "Persi on ministorm runs 1.0.20; this app runs 1.0.25. Update installs the newest Persi release on ministorm and relaunches the app there. Threads running there stop for the relaunch. Nothing else on ministorm changes: no settings, no other software.",
+    "server-continue": "Persi on Office Mac mini build box runs 1.0.20; this app runs 1.0.25. Update installs 1.0.25 on Office Mac mini build box and restarts its server. Threads running there continue after the restart. Nothing else on Office Mac mini build box changes: no settings, no other software.",
+    "server-nightly": "Persi on Build box runs 1.0.66; this app runs 1.0.67-nightly.20261021.882. Update installs 1.0.67-nightly.20261021.882 on Build box and restarts its server. Threads running there stop for the restart. Nothing else on Build box changes: no settings, no other software.",
 }
 # Each row's server version and the version Update installs.
 SERVER_VERSIONS = {
@@ -297,7 +297,7 @@ try:
                 button.click()
                 dialog = page.get_by_role("alertdialog")
                 expect(dialog).to_be_visible()
-                expect(dialog.get_by_text("Restart to install SpecWithCode 1.0.25?", exact=True)).to_be_visible()
+                expect(dialog.get_by_text("Restart to install Persi 1.0.25?", exact=True)).to_be_visible()
                 for label in ["Restart when idle", "Restart now", "Cancel"]:
                     expect(dialog.get_by_role("button", name=label, exact=True)).to_be_visible()
                 description = dialog.inner_text()
@@ -416,7 +416,7 @@ try:
                 dialog = page.get_by_role("alertdialog")
                 expect(dialog).to_be_visible()
                 # The confirm dialog keeps naming the machine's server.
-                expect(dialog.get_by_text("Update the SpecWithCode desktop app that runs the ministorm server?", exact=True)).to_be_visible()
+                expect(dialog.get_by_text("Update the Persi desktop app that runs the ministorm server?", exact=True)).to_be_visible()
                 page.wait_for_timeout(300)
                 capture(page, "5-server-desktop-confirm")
                 dialog.get_by_role("button", name="Cancel", exact=True).click()

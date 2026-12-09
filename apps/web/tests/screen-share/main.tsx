@@ -372,7 +372,7 @@ function ControlKeys() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const areaRef = useRef<HTMLDivElement | null>(null);
   // 1519 AC-39 (`shortcuts=off`): the desktop app's capture is off because this Mac has not
-  // allowed SpecWithCode in Accessibility; the chip says so and the link asks for it.
+  // allowed Persi in Accessibility; the chip says so and the link asks for it.
   const shortcutsOff = new URLSearchParams(location.search).get("shortcuts") === "off";
   const [sendShortcuts, setSendShortcuts] = useState(true);
   const [model] = useState(() =>

@@ -1,5 +1,5 @@
 /**
- * GitHub access for the processes SpecWithCode starts: agent sessions,
+ * GitHub access for the processes Persi starts: agent sessions,
  * terminals and its own git commands. When this machine's chosen GitHub
  * credential is the token saved (or copied) in Settings, each such process gets
  * `GH_TOKEN` and `GITHUB_TOKEN` plus a git credential helper for

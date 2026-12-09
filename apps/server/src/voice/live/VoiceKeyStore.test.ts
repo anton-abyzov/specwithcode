@@ -50,7 +50,9 @@ describe("the voice OpenAI key store (1690)", () => {
         available: true,
         get: Effect.sync(() => inKeychain),
         lookup: Effect.sync(() =>
-          inKeychain === null ? { type: "missing" as const } : { type: "found" as const, value: inKeychain },
+          inKeychain === null
+            ? { type: "missing" as const }
+            : { type: "found" as const, value: inKeychain },
         ),
         set: () => Effect.succeed(false),
         clear: Effect.succeed(false),
@@ -65,7 +67,7 @@ describe("the voice OpenAI key store (1690)", () => {
 
   it.effect("never hands a key with spaces or quotes to `security -i`", () =>
     Effect.gen(function* () {
-      const keychain = makeKeychainToken("/state", "darwin", "SpecWithCode voice OpenAI key");
+      const keychain = makeKeychainToken("/state", "darwin", "Persi voice OpenAI key");
       expect(yield* keychain.set('sk-test" -w x; delete-keychain login')).toBe(false);
     }),
   );

@@ -14,7 +14,7 @@ import type * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
  * parsing. When Keychain is unavailable (non-macOS, locked Keychain, or tests),
  * callers fall back to `ServerSecretStore`.
  */
-const SERVICE = "SpecWithCode Google OAuth";
+const SERVICE = "Persi Google OAuth";
 const SECURITY = "/usr/bin/security";
 const SAFE_KEY = /^[A-Za-z0-9._:-]{1,256}$/;
 

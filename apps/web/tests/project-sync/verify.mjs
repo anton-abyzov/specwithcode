@@ -405,14 +405,13 @@ try {
       const failures = {
         offline: "rackF is offline. Sync needs both machines connected.",
         "read-only":
-          "This window can only read rackF, so it cannot sync it. Open SpecWithCode on rackF, or connect to it with full access.",
-        "needs-update":
-          'Update SpecWithCode on rackF to sync with Git. "Compare all files…" works now.',
+          "This window can only read rackF, so it cannot sync it. Open Persi on rackF, or connect to it with full access.",
+        "needs-update": 'Update Persi on rackF to sync with Git. "Compare all files…" works now.',
         "not-found": "rackF does not have this project.",
         "not-git": 'The project folder on rackF is not a Git repository. Use "Compare all files…".',
         failed: "rackF could not sync: The project folder is on a drive that is not connected.",
         unreadable:
-          "rackF answered in a way this version does not read. Update SpecWithCode on this machine, then check again.",
+          "rackF answered in a way this version does not read. Update Persi on this machine, then check again.",
       };
       for (const [kind, line] of Object.entries(failures)) {
         page = await at(`case=dialog&state=${kind}`);

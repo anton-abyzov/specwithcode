@@ -39,22 +39,22 @@ describe("addDevicePlan", () => {
     expect(plan.fallback.target).toBe(OTHER_ACCOUNT_TARGET);
     // Phones are not a computer's business: the ready line leaves them out.
     expect(plan.ready).toEqual({
-      text: "{machine} is on SpecWithCode Connect as {account}.",
+      text: "{machine} is on Persi Connect as {account}.",
       values: { machine, account: "sam@example.com" },
     });
   });
 
   it("folds finished setup into one line that counts the phones", () => {
     expect(addDevicePlan({ choice: "phone", connect: on, phones: 1, machine }).ready?.text).toBe(
-      "{machine} is on SpecWithCode Connect as {account}. 1 phone linked.",
+      "{machine} is on Persi Connect as {account}. 1 phone linked.",
     );
     expect(addDevicePlan({ choice: "phone", connect: on, phones: 3, machine }).ready).toEqual({
-      text: "{machine} is on SpecWithCode Connect as {account}. {count} phones linked.",
+      text: "{machine} is on Persi Connect as {account}. {count} phones linked.",
       values: { machine, account: "sam@example.com", count: 3 },
     });
     expect(
       addDevicePlan({ choice: "phone", connect: on, phones: "loading", machine }).ready?.text,
-    ).toBe("{machine} is on SpecWithCode Connect as {account}.");
+    ).toBe("{machine} is on Persi Connect as {account}.");
   });
 
   it("asks for Connect first while this machine is signed out or off", () => {

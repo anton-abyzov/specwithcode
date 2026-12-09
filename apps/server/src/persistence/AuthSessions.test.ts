@@ -18,7 +18,7 @@ const original = {
   method: "bearer-access-token",
   scopes: ["orchestration:read", "orchestration:operate"],
   client: {
-    label: "SpecWithCode workers · coordinator",
+    label: "Persi workers · coordinator",
     deviceType: "bot",
     ipAddress: null,
     userAgent: null,

@@ -16,7 +16,7 @@ import {
 } from "../mcp/toolkits/orchestrator/tools.ts";
 import { ProjectToolkit } from "../mcp/toolkits/project/tools.ts";
 
-describe("SpecWithCode orchestration provider instructions", () => {
+describe("Persi orchestration provider instructions", () => {
   it("distinguishes delegated subagents from ordinary top-level threads", () => {
     assert.include(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, "otherwise `delegate_task`");
     assert.include(
@@ -335,7 +335,7 @@ describe("SpecWithCode orchestration provider instructions", () => {
     assert.equal(studioOrchestrationSystemPrompt(true), STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS);
   });
 
-  it("only exposes the system prompt when the SpecWithCode MCP server is attached", () => {
+  it("only exposes the system prompt when the Persi MCP server is attached", () => {
     assert.equal(studioOrchestrationSystemPrompt(false), undefined);
     assert.equal(studioOrchestrationSystemPrompt(true), STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS);
   });
@@ -346,9 +346,9 @@ describe("SpecWithCode orchestration provider instructions", () => {
       state: { interactionMode: "default", hasStudioMcp: true },
     });
 
-    assert.include(injected, "SpecWithCode interaction mode: Default");
-    assert.include(injected, "SpecWithCode collaborative browser");
-    assert.include(injected, "SpecWithCode orchestration");
+    assert.include(injected, "Persi interaction mode: Default");
+    assert.include(injected, "Persi collaborative browser");
+    assert.include(injected, "Persi orchestration");
     assert.include(injected, "<user_request>\nInspect the repository.\n</user_request>");
   });
 
@@ -366,14 +366,14 @@ describe("SpecWithCode orchestration provider instructions", () => {
         state: { ...defaultState, interactionMode: "plan" },
         previousState: defaultState,
       }),
-      "SpecWithCode interaction mode: Plan",
+      "Persi interaction mode: Plan",
     );
     const withoutMcp = studioAcpPromptWithInstructions({
       prompt,
       state: { interactionMode: "default", hasStudioMcp: false },
     });
-    assert.include(withoutMcp, "SpecWithCode interaction mode: Default");
-    assert.notInclude(withoutMcp, "SpecWithCode collaborative browser");
-    assert.notInclude(withoutMcp, "SpecWithCode orchestration");
+    assert.include(withoutMcp, "Persi interaction mode: Default");
+    assert.notInclude(withoutMcp, "Persi collaborative browser");
+    assert.notInclude(withoutMcp, "Persi orchestration");
   });
 });

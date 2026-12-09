@@ -10,8 +10,8 @@ export const accountConnectorsKo: PhraseCatalog = {
   "Claude Code on {machine} did not answer.": "{machine}의 Claude Code가 응답하지 않았습니다.",
   "Claude Code on {machine} is not signed in to claude.ai.":
     "{machine}의 Claude Code가 claude.ai에 로그인되어 있지 않습니다.",
-  "Update SpecWithCode on {machine} to see its claude.ai connectors.":
-    "claude.ai 커넥터를 보려면 {machine}의 SpecWithCode를 업데이트하세요.",
+  "Update Persi on {machine} to see its claude.ai connectors.":
+    "claude.ai 커넥터를 보려면 {machine}의 Persi를 업데이트하세요.",
   "This claude.ai account has no connectors.": "이 claude.ai 계정에는 커넥터가 없습니다.",
   "As reported by Claude Code on {machine}, {time}": "{machine}의 Claude Code 보고 기준, {time}",
   "Sign in once": "한 번 로그인",

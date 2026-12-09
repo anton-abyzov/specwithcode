@@ -49,7 +49,7 @@ try {
       const builtIn = page.locator("[data-voice-built-in-words]");
       await builtIn.scrollIntoViewIfNeeded();
       const words = await builtIn.innerText();
-      NodeAssert.match(words, /^Always recognized: SpecWithCode, SpecWeave, worktree/);
+      NodeAssert.match(words, /^Always recognized: Persi, SpecWeave, worktree/);
       NodeAssert.match(words, /A line of your own for the same word wins\.$/);
       await page.screenshot({ path: `${out}/${mode}-${theme}-vocabulary.png` });
       checks.push({ mode, theme, detectOffered: mode === "linux", builtInWords: true });

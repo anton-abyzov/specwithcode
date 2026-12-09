@@ -24,7 +24,7 @@ describe("resolveStudioMcpToolPresentation", () => {
     }
   });
 
-  it("recognizes every SpecWithCode tool across provider prefixes and completion suffixes", () => {
+  it("recognizes every Persi tool across provider prefixes and completion suffixes", () => {
     for (const tool of STUDIO_MCP_TOOL_NAMES) {
       const presentation = resolveStudioMcpToolPresentation(tool);
       for (const prefix of [
@@ -48,35 +48,35 @@ describe("resolveStudioMcpToolPresentation", () => {
       expect(resolveStudioMcpToolPresentation(`mcp__another-server__${tool}`), tool).toBeNull();
     }
   });
-  it("pretty prints Claude and Cursor SpecWithCode MCP tool names", () => {
+  it("pretty prints Claude and Cursor Persi MCP tool names", () => {
     expect(resolveStudioMcpToolPresentation("mcp__studio-code__studio_thread_read")).toEqual({
-      displayName: "Read a SpecWithCode thread",
+      displayName: "Read a Persi thread",
       logo: "studio-code",
     });
   });
 
-  it("pretty prints Codex SpecWithCode MCP tool names", () => {
+  it("pretty prints Codex Persi MCP tool names", () => {
     expect(resolveStudioMcpToolPresentation("studio-code.create_threads")).toEqual({
-      displayName: "Create SpecWithCode threads",
+      displayName: "Create Persi threads",
       logo: "studio-code",
     });
   });
 
   it("pretty prints thread metadata updates", () => {
     expect(resolveStudioMcpToolPresentation("mcp__studio-code__studio_thread_update")).toEqual({
-      displayName: "Update SpecWithCode thread metadata",
+      displayName: "Update Persi thread metadata",
       logo: "studio-code",
     });
   });
 
-  it("pretty prints bare SpecWithCode MCP toolkit names", () => {
+  it("pretty prints bare Persi MCP toolkit names", () => {
     expect(resolveStudioMcpToolPresentation("list_scheduled_tasks")).toEqual({
       displayName: "List routines",
       logo: "studio-code",
     });
   });
 
-  it("pretty prints worktree SpecWithCode MCP tool names", () => {
+  it("pretty prints worktree Persi MCP tool names", () => {
     expect(resolveStudioMcpToolPresentation("mcp__studio-code__studio_worktree_handoff")).toEqual({
       displayName: "Hand off thread to a git worktree",
       logo: "studio-code",
@@ -87,7 +87,7 @@ describe("resolveStudioMcpToolPresentation", () => {
     });
   });
 
-  it("pretty prints preview SpecWithCode MCP tool names", () => {
+  it("pretty prints preview Persi MCP tool names", () => {
     expect(resolveStudioMcpToolPresentation("Studio-code.preview_open")).toEqual({
       displayName: "Open a page in the preview browser",
       logo: "studio-code",

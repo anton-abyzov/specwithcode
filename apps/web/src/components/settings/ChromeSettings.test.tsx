@@ -130,7 +130,7 @@ describe("diagnoseChrome", () => {
     const result = diagnoseChrome(status, check("not_connected"), "M4 Max");
     expect(result?.action).toBe("reconnect");
     expect(result?.detail).toContain("owner@example.com");
-    expect(result?.detail).toContain("SpecWithCode");
+    expect(result?.detail).toContain("Persi");
   });
   it("puts machine facts before the check result", () => {
     expect(
@@ -224,7 +224,7 @@ describe("MachineChromeCard", () => {
     expect(text()).toContain("--claude-in-chrome-mcp");
   });
 
-  it("says Claude threads skip Claude in Chrome while SpecWithCode Browser is paired", async () => {
+  it("says Claude threads skip Claude in Chrome while Persi Browser is paired", async () => {
     state.query = {
       ...state.query,
       data: {
@@ -233,7 +233,7 @@ describe("MachineChromeCard", () => {
       },
     };
     await render();
-    expect(text()).toContain("Off in threads: SpecWithCode Browser is paired");
+    expect(text()).toContain("Off in threads: Persi Browser is paired");
     expect(text()).not.toContain("Built in");
   });
 

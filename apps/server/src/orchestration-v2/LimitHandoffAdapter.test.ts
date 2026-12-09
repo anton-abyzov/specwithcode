@@ -478,7 +478,7 @@ describe("the automatic track start through the adapter (1390 T-13)", () => {
             : Effect.fail(
                 new HandoffPeerError({
                   code: "invalid",
-                  message: "Needs update: OLD runs an older SpecWithCode.",
+                  message: "Needs update: OLD runs an older Persi.",
                   check: "version",
                   uncertain: false,
                   needsUpdate: true,
@@ -514,7 +514,7 @@ describe("the automatic track start through the adapter (1390 T-13)", () => {
       // A machine with no check path is a failure that says so, never an answer.
       expect(yield* port.check!(EnvironmentId.make("env-old"), input)).toEqual({
         kind: "failed",
-        error: { message: "Needs update: OLD runs an older SpecWithCode.", needsUpdate: true },
+        error: { message: "Needs update: OLD runs an older Persi.", needsUpdate: true },
       });
     }),
   );

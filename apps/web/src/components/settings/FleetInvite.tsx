@@ -38,7 +38,7 @@ import { Input } from "../ui/input";
 
 /**
  * The in-app `specwithcode fleet invite`: this machine publishes itself on its
- * own Tailscale name and/or names its SpecWithCode Connect address, and shows
+ * own Tailscale name and/or names its Persi Connect address, and shows
  * one line to paste on the main machine. The line is a credential, so it
  * lives only in this component's state and is dropped as soon as the person
  * leaves.
@@ -74,9 +74,9 @@ export function fleetInviteProblemTitle(reason: FleetInviteReason): string {
     case "tailscale_sign_in_failed":
       return "Could not start signing in";
     case "connect_not_linked":
-      return "SpecWithCode Connect is not linked";
+      return "Persi Connect is not linked";
     case "connect_unreachable":
-      return "SpecWithCode Connect is not answering";
+      return "Persi Connect is not answering";
     case "coordinator_is_this_machine":
       return "That ID is this machine";
     case "permission":
@@ -98,10 +98,10 @@ export function fleetInviteAddresses(
     }
   };
   if (invitation.connectUrl)
-    return `Reached at ${host(invitation.url)} over Tailscale, or ${host(invitation.connectUrl)} over SpecWithCode Connect.`;
+    return `Reached at ${host(invitation.url)} over Tailscale, or ${host(invitation.connectUrl)} over Persi Connect.`;
   return invitation.sessionId
     ? `Reached at ${host(invitation.url)} over Tailscale.`
-    : `Reached at ${host(invitation.url)} over SpecWithCode Connect.`;
+    : `Reached at ${host(invitation.url)} over Persi Connect.`;
 }
 
 /** "valid for 365 days, until Oct 18, 2027" in the viewer's own date format. */
@@ -130,7 +130,7 @@ export interface FleetInviteController {
 }
 
 /**
- * `connectAware`: the server reported a SpecWithCode Connect status, so it
+ * `connectAware`: the server reported a Persi Connect status, so it
  * understands `via`. An older server rejects that field, and gets the
  * original Tailscale-only request instead.
  */
@@ -153,7 +153,7 @@ export function useFleetInvite(
       const made = await inviteStudioFleetMachine(environmentId, {
         label: name,
         coordinatorEnvironmentId: EnvironmentId.make(coordinatorEnvironmentId.trim()),
-        // Tailscale, SpecWithCode Connect, or both: whatever works here.
+        // Tailscale, Persi Connect, or both: whatever works here.
         ...(connectAware ? { via: "auto" as const } : {}),
       });
       setInvitation(made);
@@ -379,7 +379,7 @@ export function FleetInvitePanel({
   readonly copied: boolean;
   readonly onCopy: (code: string) => void;
   readonly createLabel?: string;
-  /** Neither Tailscale nor SpecWithCode Connect is ready here, so making the line would fail. */
+  /** Neither Tailscale nor Persi Connect is ready here, so making the line would fail. */
   readonly blocked?: boolean;
   /** Other machines this app knows, offered before asking for an ID. */
   readonly mainMachines?: ReadonlyArray<MainMachineOption>;
@@ -405,11 +405,11 @@ export function FleetInvitePanel({
           <AlertDescription>
             {here === ""
               ? tx(
-                  "Agents here already start work on {machines}. A line made here lets the machine you pick start work on this one. To add a new machine to this one instead, open SpecWithCode on the new machine, choose Join one of your machines there and paste its line here under Add a machine.",
+                  "Agents here already start work on {machines}. A line made here lets the machine you pick start work on this one. To add a new machine to this one instead, open Persi on the new machine, choose Join one of your machines there and paste its line here under Add a machine.",
                   { machines: managed },
                 )
               : tx(
-                  "Agents on {here} already start work on {machines}. A line made here lets the machine you pick start work on {here}. To add a new machine to {here} instead, open SpecWithCode on the new machine, choose Join one of your machines there and paste its line here under Add a machine.",
+                  "Agents on {here} already start work on {machines}. A line made here lets the machine you pick start work on {here}. To add a new machine to {here} instead, open Persi on the new machine, choose Join one of your machines there and paste its line here under Add a machine.",
                   { here, machines: managed },
                 )}
           </AlertDescription>
@@ -704,7 +704,7 @@ export function useTailscaleReadiness(
     status,
     failed,
     ready,
-    // A line can carry this machine's SpecWithCode Connect address instead.
+    // A line can carry this machine's Persi Connect address instead.
     blocksInvite: !ready && !(failed && status === null) && !status?.connect?.linked,
     signingIn,
     loginUrl,
@@ -733,7 +733,7 @@ export function TailscaleReadinessNotice({
   if (view.kind !== "checking" && readiness.status?.connect?.linked)
     return (
       <p role="status" className="text-xs text-muted-foreground">
-        {tx("Tailscale is off here, so the line uses SpecWithCode Connect.")}
+        {tx("Tailscale is off here, so the line uses Persi Connect.")}
       </p>
     );
   if (view.kind === "checking")
@@ -811,7 +811,7 @@ export function TailscaleReadinessNotice({
 }
 
 /**
- * SpecWithCode Connect comes first: the line carries this machine's Connect
+ * Persi Connect comes first: the line carries this machine's Connect
  * address, which the main machine reaches from anywhere. Nothing once Connect
  * is linked, or while a Tailscale fallback someone set up already works. A
  * build without Connect keeps the Tailscale guidance, its only way.
@@ -842,16 +842,16 @@ export function ConnectReadinessNotice({
   if (status === null)
     return failed ? null : (
       <p role="status" className="text-xs text-muted-foreground">
-        {tx("Checking SpecWithCode Connect…")}
+        {tx("Checking Persi Connect…")}
       </p>
     );
   return (
-    <Alert variant="warning" role="status" aria-label={tx("Link SpecWithCode Connect first")}>
-      <AlertTitle>{tx("Link SpecWithCode Connect first")}</AlertTitle>
+    <Alert variant="warning" role="status" aria-label={tx("Link Persi Connect first")}>
+      <AlertTitle>{tx("Link Persi Connect first")}</AlertTitle>
       <AlertDescription>
         <span className="block">
           {tx(
-            "The line carries this machine’s SpecWithCode Connect address, so your main machine can reach it from anywhere. This updates on its own once Connect is linked here. Your main machine does not need to be signed in.",
+            "The line carries this machine’s Persi Connect address, so your main machine can reach it from anywhere. This updates on its own once Connect is linked here. Your main machine does not need to be signed in.",
           )}
         </span>
         <ConnectNextStep canManage={canManage} />
@@ -862,7 +862,7 @@ export function ConnectReadinessNotice({
 
 /**
  * Beside Join one of your machines, once this machine's server reports its own
- * SpecWithCode Connect link: the line can be made now, with no sign-in in
+ * Persi Connect link: the line can be made now, with no sign-in in
  * this window. The link is the server's, so a window that never signed in
  * (a paired browser) still sees it.
  */
@@ -876,7 +876,7 @@ export function ConnectLinkedNote({
   return (
     <p role="status" className="text-xs text-muted-foreground">
       {tx(
-        "SpecWithCode Connect is linked on this machine, so you can make the line now. No sign-in is needed in this window.",
+        "Persi Connect is linked on this machine, so you can make the line now. No sign-in is needed in this window.",
       )}
     </p>
   );
@@ -892,7 +892,7 @@ function ConnectNextStep({ canManage }: { readonly canManage: boolean }) {
   return (
     <span className="mt-2 flex flex-wrap items-center gap-2">
       <Button size="xs" variant="outline" disabled={!canManage} onClick={openAuthPrompt}>
-        {canManage ? tx("Sign in to SpecWithCode Connect") : tx("Manage access required")}
+        {canManage ? tx("Sign in to Persi Connect") : tx("Manage access required")}
       </Button>
     </span>
   );
@@ -925,7 +925,7 @@ function ConnectLinkHere({ canManage }: { readonly canManage: boolean }) {
           ? tx("Manage access required")
           : pending
             ? tx("Linking…")
-            : tx("Turn on SpecWithCode Connect")}
+            : tx("Turn on Persi Connect")}
       </Button>
       <span>{tx("Signed in here. This links the machine without leaving this window.")}</span>
     </span>
@@ -985,7 +985,7 @@ export function FleetInviteDialog({
           <DialogTitle>{tx("Join one of your machines")}</DialogTitle>
           <DialogDescription>
             {tx(
-              "Your main machine can then start work here. The line carries this machine’s SpecWithCode Connect address, so link Connect here first. After that, the main machine’s own keys reach this machine; no one needs to stay signed in.",
+              "Your main machine can then start work here. The line carries this machine’s Persi Connect address, so link Connect here first. After that, the main machine’s own keys reach this machine; no one needs to stay signed in.",
             )}
           </DialogDescription>
         </DialogHeader>

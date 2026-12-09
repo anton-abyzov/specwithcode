@@ -765,7 +765,7 @@ export function makeRemoval(deps: {
         cwd: at,
         args: [
           "-c",
-          "user.name=SpecWithCode storage cleanup",
+          "user.name=Persi storage cleanup",
           "-c",
           "user.email=storage-cleanup@specwithcode.invalid",
           "commit-tree",

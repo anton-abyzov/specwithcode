@@ -27,7 +27,7 @@ export function coordinatorMachineKey(member: CoordinatorMachineMember): string 
 
 /** A machine on a version from before every machine ran its own coordinator. */
 export const COORDINATOR_NEEDS_UPDATE_PROBLEM =
-  "This machine needs an update before its coordinator can take messages. Update SpecWithCode there.";
+  "This machine needs an update before its coordinator can take messages. Update Persi there.";
 export const UNCONFIRMED_COORDINATOR_PROBLEM =
   "This machine has not confirmed where the coordinator is yet. Reconnect it to send messages.";
 

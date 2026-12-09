@@ -1,5 +1,5 @@
 // Headless interaction check of coordinator follow (0960) and project return (0946)
-// on the INSTALLED SpecWithCode build. Runs the app's own bundled server
+// on the INSTALLED Persi build. Runs the app's own bundled server
 // (ELECTRON_RUN_AS_NODE) on a private base dir and port. Every provider is disabled
 // except claudeAgent, whose binary is fake-claude.mjs: a scripted stand-in with no
 // model and no network, so coordinator replies (including streamed ones) are real
@@ -256,7 +256,11 @@ try {
   if (await automated.isVisible().catch(() => false)) {
     await automated.click();
     await sidebarProject("Atlas Studio").click();
-  } else if (await sidebarProject("Atlas Studio").isVisible().catch(() => false)) {
+  } else if (
+    await sidebarProject("Atlas Studio")
+      .isVisible()
+      .catch(() => false)
+  ) {
     await sidebarProject("Atlas Studio").click();
   } else {
     await page.goto(`${origin}/settings/archived`);

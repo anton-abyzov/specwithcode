@@ -34,7 +34,7 @@ const plan = [
   item("node", "Node.js", "planned", "18.19.1", "22.20.0"),
   item("gh", "GitHub CLI (gh)", "planned", null, "2.102.0"),
   item("claude", "Claude Code", "planned", null, "2.1.304"),
-  item("server", "SpecWithCode server", "ok", "1.0.63", "1.0.63"),
+  item("server", "Persi server", "ok", "1.0.63", "1.0.63"),
   item("linger", "Service keeps running after logout", "planned", "off", "on"),
 ];
 const done = [
@@ -42,7 +42,7 @@ const done = [
   item("node", "Node.js", "changed", "22.20.0", "22.20.0"),
   item("gh", "GitHub CLI (gh)", "changed", "2.102.0", "2.102.0"),
   item("claude", "Claude Code", "changed", "2.1.304", "2.1.304"),
-  item("server", "SpecWithCode server", "ok", "1.0.63", "1.0.63"),
+  item("server", "Persi server", "ok", "1.0.63", "1.0.63"),
   {
     ...item("linger", "Service keeps running after logout", "needs-root", "off", "on"),
     detail: "loginctl enable-linger needs root",

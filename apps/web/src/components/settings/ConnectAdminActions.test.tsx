@@ -364,7 +364,7 @@ describe("Connect admin changes", () => {
     await press("Remove");
     changeAnswer = () => fail("timeout");
     await press("Remove phone", dialog());
-    expect(dialogText()).toContain("No clear answer from SpecWithCode Connect");
+    expect(dialogText()).toContain("No clear answer from Persi Connect");
     expect(dialogText()).toContain("The change may or may not have been made.");
     expect(dialogText()).not.toContain("Nothing was changed");
   });
@@ -393,7 +393,7 @@ describe("Connect admin changes", () => {
     await press("Remove");
     changeAnswer = () => fail("not_recorded", 503);
     await press("Remove phone", dialog());
-    expect(dialogText()).toContain("SpecWithCode Connect could not record the change");
+    expect(dialogText()).toContain("Persi Connect could not record the change");
     expect(dialogText()).toContain("Nothing was changed.");
   });
 
@@ -455,7 +455,7 @@ describe("Connect admin recent changes", () => {
       (call as Call).kind === "actions" ? fail("unavailable", 503) : original(call);
     await openAccount();
     expect(pageText()).not.toContain("No owner has changed anything yet.");
-    expect(pageText()).toContain("SpecWithCode Connect could not read its data");
+    expect(pageText()).toContain("Persi Connect could not read its data");
     state.answer = original;
     actions = [recorded()];
     await press("Try again");
@@ -513,7 +513,7 @@ describe("Connect admin change helpers", () => {
 
   it("uses the read copy for failures that changed nothing", () => {
     expect(changeFailureCopy({ kind: "not_recorded", status: 503, traceId: null }).title).toBe(
-      "SpecWithCode Connect could not record the change",
+      "Persi Connect could not record the change",
     );
     expect(
       changeFailureCopy({ kind: "unavailable", status: 503, traceId: null }).description,

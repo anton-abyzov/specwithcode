@@ -71,7 +71,7 @@ try {
       await row.getByRole("button", { name: "Also add on…" }).click();
       const rollout = row.getByTestId("skill-rollout");
       // Every machine starts unticked; the ones nothing may be sent to say why.
-      await rollout.getByText("Old desk needs a newer SpecWithCode to preview this").waitFor();
+      await rollout.getByText("Old desk needs a newer Persi to preview this").waitFor();
       await rollout.getByText("Tower is offline").waitFor();
       await rollout.getByText("This sign-in cannot change skills on Mini").waitFor();
       assert.equal(

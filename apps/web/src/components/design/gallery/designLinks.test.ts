@@ -12,7 +12,7 @@ describe("designLinkReach", () => {
       const reach = designLinkReach(link);
       expect(reach.loopback).toBe(true);
       expect(reach.text).toBe(
-        "This link opens on this computer only. On a paired device, open the design from SpecWithCode there.",
+        "This link opens on this computer only. On a paired device, open the design from Persi there.",
       );
       // On a paired device the loopback address is that device's own, and the server may not be a Mac.
       expect(reach.text).not.toMatch(/Mac|after you pair|your paired devices/);

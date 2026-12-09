@@ -74,7 +74,7 @@ export function versionFailure(input: {
   const peerVersion = input.peerAppVersion ?? "an older version";
   return {
     check: "version",
-    message: `${input.peerLabel} runs SpecWithCode ${peerVersion} and ${input.selfLabel} runs ${HANDOFF_APP_VERSION}; they cannot hand off between these versions. Update ${mention} first.`,
+    message: `${input.peerLabel} runs Persi ${peerVersion} and ${input.selfLabel} runs ${HANDOFF_APP_VERSION}; they cannot hand off between these versions. Update ${mention} first.`,
   };
 }
 /**
@@ -121,7 +121,7 @@ export function capabilityFailure(input: {
   if (hasHandoffV2(input.capabilities)) return null;
   return {
     check: "version",
-    message: `Needs update: ${input.peerLabel} runs a SpecWithCode from before handoff transfer records, so no thread moves between it and this machine. Update SpecWithCode on ${input.peerLabel} first.`,
+    message: `Needs update: ${input.peerLabel} runs a Persi from before handoff transfer records, so no thread moves between it and this machine. Update Persi on ${input.peerLabel} first.`,
   };
 }
 export const HANDOFF_FRAME_META_MAX_BYTES = 4 * 1024 * 1024;
@@ -350,7 +350,7 @@ export const FolderWorkResponse = Schema.Struct({
 export type FolderWorkResponse = typeof FolderWorkResponse.Type;
 
 export const batchNeedsUpdate = (label: string) =>
-  `Needs update: ${label} runs a SpecWithCode from before hand off batches, so no batch moves work between it and this machine. Update SpecWithCode on ${label} first.`;
+  `Needs update: ${label} runs a Persi from before hand off batches, so no batch moves work between it and this machine. Update Persi on ${label} first.`;
 
 /**
  * The check a batch fails when the other machine does not name the batch

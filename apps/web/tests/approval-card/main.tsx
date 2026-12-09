@@ -30,7 +30,7 @@ const approval = (id: string, question: string): PendingUserInput => ({
       header: "Approval",
       question,
       options: [
-        { label: "Approve", description: "SpecWithCode makes the change and tells the agent." },
+        { label: "Approve", description: "Persi makes the change and tells the agent." },
         { label: "Decline", description: "Nothing changes." },
       ],
       multiSelect: false,

@@ -426,7 +426,7 @@ export const make = Effect.gen(function* () {
         return yield* refuse(
           409,
           "invalid",
-          `Needs update: ${sender} runs a SpecWithCode that does not send coordinator messages, so ${receiver} takes none from it. Update SpecWithCode on ${sender}.`,
+          `Needs update: ${sender} runs a Persi that does not send coordinator messages, so ${receiver} takes none from it. Update Persi on ${sender}.`,
           "version",
         );
       if (!kindAllowed(input.kind, live.grant, input.operate))

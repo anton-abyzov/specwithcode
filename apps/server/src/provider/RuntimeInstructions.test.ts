@@ -124,11 +124,11 @@ describe("buildRuntimeInstructions", () => {
     ).toBeLessThan(60);
   });
 
-  it("does not police the product name: the text agents read already says SpecWithCode", () => {
+  it("does not police the product name: the text agents read already says Persi", () => {
     for (const responseStyle of ["concise", "detailed"] as const) {
       const instructions = buildRuntimeInstructions({ harness: "Codex", responseStyle });
       expect(instructions).not.toMatch(/\bStudio\b/);
-      expect(instructions).toContain("You are running in SpecWithCode");
+      expect(instructions).toContain("You are running in Persi");
     }
   });
 
@@ -303,7 +303,7 @@ describe("buildRuntimeInstructions", () => {
   });
 
   it.each(["concise", "detailed"] as const)(
-    "keeps reports in SpecWithCode for every provider in %s mode",
+    "keeps reports in Persi for every provider in %s mode",
     (responseStyle) => {
       for (const harness of ["Claude Code", "Codex", "Cursor", "OpenCode"]) {
         expect(buildRuntimeInstructions({ harness, responseStyle })).toContain(
@@ -315,7 +315,7 @@ describe("buildRuntimeInstructions", () => {
 
   it("saves documents as reports and never links provider-hosted pages", () => {
     const reports = STUDIO_REPORTS_INSTRUCTIONS;
-    expect(reports).toContain("live in SpecWithCode");
+    expect(reports).toContain("live in Persi");
     expect(reports).toContain("studio_report_save");
     expect(reports).toContain("the increment's reports/ folder");
     expect(reports).toContain("link the saved file");

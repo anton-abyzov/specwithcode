@@ -266,14 +266,14 @@ describe("appSubject cache", () => {
 });
 
 describe("isSpecWithCodeApp", () => {
-  it("matches SpecWithCode in each of its builds and nothing else", () => {
+  it("matches Persi in each of its builds and nothing else", () => {
     for (const name of [
-      "SpecWithCode",
+      "Persi",
       " specwithcode ",
-      "SpecWithCode (Dev)",
-      "SpecWithCode (Nightly)",
-      "SpecWithCode Dev",
-      "SpecWithCode Preview",
+      "Persi (Dev)",
+      "Persi (Nightly)",
+      "Persi Dev",
+      "Persi Preview",
       "SpecWeave Studio (Dev)",
       "SpecWeave Studio (Alpha)",
       "SpecWithCode.app",

@@ -2981,6 +2981,11 @@ export function resolveDesktopProductName(version: string): string {
     : (desktopPackageJson.productName ?? "SpecWithCode");
 }
 
+/** The name people see. It is not the bundle or executable name: that stays the productName. */
+export function resolveDesktopDisplayName(version: string): string {
+  return resolveDesktopUpdateChannel(version) === "nightly" ? "Persi (Nightly)" : "Persi";
+}
+
 /**
  * A download name without the version, so a link to
  * `releases/latest/download/<name>` always fetches the newest installer.
@@ -3130,12 +3135,16 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       icon: MAC_ICON_COMPOSER_FILE,
       category: "public.app-category.developer-tools",
       extendInfo: {
+        // The name macOS shows in the menu bar, permission prompts and Force Quit. The bundle
+        // and its executable keep the productName (docs/studio/naming.md).
+        CFBundleName: resolveDesktopDisplayName(version),
+        CFBundleDisplayName: resolveDesktopDisplayName(version),
         NSScreenCaptureUsageDescription:
-          "SpecWithCode captures the screen for the window capture shortcut, for computer use you allow, and for screen sharing with your own approved devices after you turn it on.",
+          "Persi captures the screen for the window capture shortcut, for computer use you allow, and for screen sharing with your own approved devices after you turn it on.",
         NSMicrophoneUsageDescription:
-          "SpecWithCode listens only during a voice call you start with the coordinator. Audio is transcribed on this Mac.",
+          "Persi listens only during a voice call you start with the coordinator. Audio is transcribed on this Mac.",
         NSSpeechRecognitionUsageDescription:
-          "SpecWithCode turns what you say during a voice call into text on this Mac.",
+          "Persi turns what you say during a voice call into text on this Mac.",
         // Written here, not through `fileAssociations`: the document type has to
         // name the content type, or Finder keeps showing a plain "Document".
         CFBundleDocumentTypes: [

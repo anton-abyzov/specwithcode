@@ -1,6 +1,6 @@
 # Code Review project picker fixture
 
-Uses SpecWithCode's real compact filter control and narrow filter menu with synthetic projects. No server, provider turn, credentials or live state is used. The route imports the same compact control that this fixture exercises.
+Uses Persi's real compact filter control and narrow filter menu with synthetic projects. No server, provider turn, credentials or live state is used. The route imports the same compact control that this fixture exercises.
 
 Start the Vite dev server with `node node_modules/vite-plus/bin/vp dev --config apps/web/tests/active-project-pickers/vite.config.ts`. No production build is required.
 

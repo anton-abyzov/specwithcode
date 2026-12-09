@@ -3,7 +3,7 @@
  * models, from what each machine recorded (`usage.machineReport`, 1357).
  *
  * Registry agents keep no local transcripts, so a machine reports their turns
- * from SpecWithCode's own records: one cell per day, account and model, with
+ * from Persi's own records: one cell per day, account and model, with
  * the turn count as `requests` and the tokens the agent reported. Each machine
  * reports its own turns, so recorded cells add up across machines; a cell read
  * from a transcript folder two machines share is counted once, by its source.

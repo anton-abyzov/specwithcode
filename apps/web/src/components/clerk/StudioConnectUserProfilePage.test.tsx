@@ -143,7 +143,7 @@ describe("Studio Connect machine row after a failed deregistration", () => {
 
   it("tells the person that this machine's own Connect is turned off too", () => {
     expect(renderRow({ confirmationOpen: true, current: true })).toContain(
-      "SpecWithCode Connect is turned off on it too.",
+      "Persi Connect is turned off on it too.",
     );
   });
 

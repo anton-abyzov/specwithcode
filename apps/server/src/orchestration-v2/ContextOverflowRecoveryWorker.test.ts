@@ -256,7 +256,7 @@ describe("contextRecoveryStep", () => {
   it("leaves a handoff that does not fit to the provider fallback, in either wording", () => {
     for (const message of [
       new ContextHandoffBudgetError().message,
-      "Insufficient context allowance for the provider handoff. SpecWithCode compacts the conversation and sends the request again once; if it still does not fit, use a larger-context model. The current request has not been truncated.",
+      "Insufficient context allowance for the provider handoff. Persi compacts the conversation and sends the request again once; if it still does not fit, use a larger-context model. The current request has not been truncated.",
     ])
       expect(
         contextRecoveryStep("t1", failed, {

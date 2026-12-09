@@ -258,7 +258,7 @@ describe("Machine basics", () => {
     expect(state.check).toHaveBeenCalledTimes(1);
   });
 
-  it("falls back to the old Git row for a machine on an older SpecWithCode", async () => {
+  it("falls back to the old Git row for a machine on an older Persi", async () => {
     answer("older-server");
     await render("darwin");
     expect(renderer.root.findAll((node) => node.props["data-fallback"]).length).toBe(1);
@@ -384,7 +384,7 @@ describe("Machine readiness", () => {
     });
     await render("windows");
     expect(text(renderer.root)).toContain(
-      "After the update to 1.0.290, SpecWithCode installed Node.js, SpecWeave.",
+      "After the update to 1.0.290, Persi installed Node.js, SpecWeave.",
     );
   });
 });

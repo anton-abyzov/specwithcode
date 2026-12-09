@@ -378,7 +378,7 @@ export const DiscoveredLocalServer = Schema.Struct({
    * has none or the scanner predates the field.
    */
   pageTitle: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
-  /** Present when the page is a SpecWithCode app, such as another machine's tunnelled service. */
+  /** Present when the page is a Persi app, such as another machine's tunnelled service. */
   specWithCode: Schema.optional(Schema.Literal(true)),
   pid: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
   terminal: Schema.NullOr(

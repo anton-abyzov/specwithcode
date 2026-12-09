@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs one signed SpecWithCode update as root, with no password in an active local session
+# Installs one signed Persi update as root, with no password in an active local session
 # (com.specwithcode.studio.update.policy). Any process of that session can run this, so the only
 # thing it may do is move this package forward to a release this project signed.
 #
@@ -19,7 +19,7 @@ MAX_PACKAGE_BYTES=1073741824
 MAX_SIGNATURE_BYTES=65536
 
 refuse() {
-  printf 'SpecWithCode update refused: %s\n' "$2" >&2
+  printf 'Persi update refused: %s\n' "$2" >&2
   exit "$1"
 }
 
@@ -73,7 +73,7 @@ dpkg --compare-versions "$version" gt "$installed" ||
 umask 022
 if ! DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove -o DPkg::Lock::Timeout=300 \
   -- "$work/update.deb" < /dev/null > "$work/apt.log" 2>&1; then
-  printf 'SpecWithCode update refused: apt-get could not install %s.\n' "$version" >&2
+  printf 'Persi update refused: apt-get could not install %s.\n' "$version" >&2
   tail -n 15 "$work/apt.log" >&2
   exit 67
 fi

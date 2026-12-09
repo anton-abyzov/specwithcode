@@ -18,11 +18,11 @@ export function isCompleteApprovalCode(code: string): boolean {
 
 /** Labels every client of one kind shares, as older machines sent them: they name no device. */
 const SHARED_LABELS: ReadonlySet<string> = new Set([
-  "SpecWithCode Connect connect",
-  "SpecWithCode Connect device",
+  "Persi Connect connect",
+  "Persi Connect device",
   "SpecWithCode Desktop",
-  "SpecWithCode Web",
-  "SpecWithCode Mobile",
+  "Persi Web",
+  "Persi Mobile",
   "Phone",
 ]);
 
@@ -98,7 +98,7 @@ export function connectDeviceTitle(
 /** The first iPhone app that shows every waiting machine's code at the top of each screen (1447). */
 export const IPHONE_CODE_BLOCK_VERSION = "0.1.9";
 
-const APP_VERSION = /^SpecWithCode (\d+)\.(\d+)\.(\d+)$/;
+const APP_VERSION = /^(?:Persi|SpecWithCode) (\d+)\.(\d+)\.(\d+)$/;
 
 const versionAtLeast = (app: string | undefined, least: string): boolean => {
   const have = APP_VERSION.exec(app?.trim() ?? "");
@@ -161,8 +161,8 @@ export function codeSteps(
   const device = hasOwnDeviceName(request) ? request.label.trim().replace(STEP_UNSAFE, "") : "";
   const named = device.trim() !== "";
   const open = named
-    ? tx("Open SpecWithCode on {device}.", { device })
-    : tx("Open SpecWithCode on the device that is asking.");
+    ? tx("Open Persi on {device}.", { device })
+    : tx("Open Persi on the device that is asking.");
   const id = request.shortId?.trim();
   const check = id ? [tx("Check that it also shows ID {id}.", { id })] : [];
   switch (codePlace(request)) {
@@ -177,17 +177,17 @@ export function codeSteps(
     case "phone-chat":
       return [
         named
-          ? tx("On {device}, open a chat on {machine} in SpecWithCode. The code is there.", {
+          ? tx("On {device}, open a chat on {machine} in Persi. The code is there.", {
               device,
               machine,
             })
           : tx(
-              "On the device that is asking, open a chat on {machine} in SpecWithCode. The code is there.",
+              "On the device that is asking, open a chat on {machine} in Persi. The code is there.",
               { machine },
             ),
         named
-          ? tx("No code there? Update SpecWithCode on {device}, then open it again.", { device })
-          : tx("No code there? Update SpecWithCode on that device, then open it again."),
+          ? tx("No code there? Update Persi on {device}, then open it again.", { device })
+          : tx("No code there? Update Persi on that device, then open it again."),
         ...check,
       ];
     case "window":
@@ -244,7 +244,7 @@ export function laterKeys(
   return new Set(machine.map((device) => `device:${device}`));
 }
 
-/** "macOS · SpecWithCode 1.0.338 · First seen November 17, 2026": what tells devices apart. */
+/** "macOS · Persi 1.0.338 · First seen November 17, 2026": what tells devices apart. */
 export function connectDeviceDetails(
   device: Partial<Pick<ConnectDevice, "system" | "app" | "firstSeenAt">> & {
     readonly askedAt?: string;
@@ -460,45 +460,40 @@ const DEVICE_REFUSALS: ReadonlyArray<
   readonly [RegExp, (match: RegExpExecArray, tx: TranslatePhrase) => string]
 > = [
   [
-    /^Open SpecWithCode on (.+) and type this code: ([A-Z0-9]+)$/,
-    (m, tx) =>
-      `${tx("Open SpecWithCode on {machine} and type this code:", { machine: m[1]! })} ${m[2]}`,
+    /^Open (?:Persi|SpecWithCode) on (.+) and type this code: ([A-Z0-9]+)$/,
+    (m, tx) => `${tx("Open Persi on {machine} and type this code:", { machine: m[1]! })} ${m[2]}`,
   ],
   [
-    /^(.+) no longer lets this device in\. Approve it again in SpecWithCode on (.+)\.$/,
+    /^(.+) no longer lets this device in\. Approve it again in (?:Persi|SpecWithCode) on (.+)\.$/,
     (m, tx) =>
-      tx(
-        "{machine} no longer lets this device in. Approve it again in SpecWithCode on {machine}.",
-        {
-          machine: m[1]!,
-        },
-      ),
-  ],
-  [
-    /^The device list on (.+) is damaged\. Open SpecWithCode on (.+) to repair it\.$/,
-    (m, tx) =>
-      tx("The device list on {machine} is damaged. Open SpecWithCode on {machine} to repair it.", {
+      tx("{machine} no longer lets this device in. Approve it again in Persi on {machine}.", {
         machine: m[1]!,
       }),
   ],
   [
-    /^Sign in to SpecWithCode Connect again on this device to ask (.+) for approval\.$/,
+    /^The device list on (.+) is damaged\. Open (?:Persi|SpecWithCode) on (.+) to repair it\.$/,
     (m, tx) =>
-      tx("Sign in to SpecWithCode Connect again on this device to ask {machine} for approval.", {
+      tx("The device list on {machine} is damaged. Open Persi on {machine} to repair it.", {
         machine: m[1]!,
       }),
   ],
   [
-    /^This machine cannot check new devices yet\. Open SpecWithCode on it and update\.$/,
-    (_m, tx) =>
-      tx("This machine cannot check new devices yet. Open SpecWithCode on it and update."),
+    /^Sign in to (?:Persi|SpecWithCode) Connect again on this device to ask (.+) for approval\.$/,
+    (m, tx) =>
+      tx("Sign in to Persi Connect again on this device to ask {machine} for approval.", {
+        machine: m[1]!,
+      }),
+  ],
+  [
+    /^This machine cannot check new devices yet\. Open (?:Persi|SpecWithCode) on it and update\.$/,
+    (_m, tx) => tx("This machine cannot check new devices yet. Open Persi on it and update."),
   ],
   [/^Approve this device on the machine\.$/, (_m, tx) => tx("Approve this device on the machine.")],
   [
-    /^(.+) turned this device away\. Ask again tomorrow, or approve it in SpecWithCode on (.+)\.$/,
+    /^(.+) turned this device away\. Ask again tomorrow, or approve it in (?:Persi|SpecWithCode) on (.+)\.$/,
     (m, tx) =>
       tx(
-        "{machine} turned this device away. Ask again tomorrow, or approve it in SpecWithCode on {machine}.",
+        "{machine} turned this device away. Ask again tomorrow, or approve it in Persi on {machine}.",
         { machine: m[1]! },
       ),
   ],

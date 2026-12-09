@@ -77,7 +77,7 @@ function ask() {
   const remote = scene === "remote";
   void askRestartForWork(
     describeListedRestart({
-      title: remote ? "Update M1 to 1.0.262?" : "Restart to install SpecWithCode 1.0.262?",
+      title: remote ? "Update M1 to 1.0.262?" : "Restart to install Persi 1.0.262?",
       continues: true,
       openTerminals: remote ? 0 : 1,
     }),

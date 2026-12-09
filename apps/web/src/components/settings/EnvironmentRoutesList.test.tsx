@@ -61,7 +61,7 @@ describe("connection path identity", () => {
     const html = renderToStaticMarkup(
       <ConnectionPathDetails route={relay} destinationLabel="M1" position={1} inUse />,
     );
-    expect(html).toContain("SpecWithCode Connect");
+    expect(html).toContain("Persi Connect");
     expect(html).toContain("Connected to: M1");
     expect(html).not.toContain("Address:");
   });

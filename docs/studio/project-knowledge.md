@@ -1,6 +1,6 @@
 # Project knowledge and automatic search mode
 
-Status: built in increment 0927. This reimplements the automatic retrieval mode of [Claude Projects](https://support.claude.com/en/articles/9517075-what-are-projects) for SpecWithCode project workspaces.
+Status: built in increment 0927. This reimplements the automatic retrieval mode of [Claude Projects](https://support.claude.com/en/articles/9517075-what-are-projects) for Persi project workspaces.
 
 While a project's memory files and hub artifacts are small, every worker thread receives them in full with its project context. Once they grow past the inline allowance, the app switches the project to search mode on its own. Threads then receive a short catalog and search the knowledge with two read-only tools. Once the knowledge shrinks well below the allowance, the project switches back.
 
@@ -28,7 +28,7 @@ Two lessons carry over:
 
 ## What is different here
 
-Claude's chat model has the window almost to itself, so Claude inlines up to roughly 90 percent of it. A SpecWithCode thread is a coding agent. Its window also holds the provider's system prompt, tools, MCP schemas, the conversation and the code it reads. Measured first-request overhead is about 52,000 tokens for the app's Claude driver and 31,000 to 36,000 for Codex. Inlined knowledge is also re-sent after every compaction.
+Claude's chat model has the window almost to itself, so Claude inlines up to roughly 90 percent of it. A Persi thread is a coding agent. Its window also holds the provider's system prompt, tools, MCP schemas, the conversation and the code it reads. Measured first-request overhead is about 52,000 tokens for the app's Claude driver and 31,000 to 36,000 for Codex. Inlined knowledge is also re-sent after every compaction.
 
 A fixed allowance far below the window is therefore right for agents. Agents already hold their own file tools, so search mode costs them little.
 
@@ -299,7 +299,7 @@ Scopes:
 - `projects.knowledgeRead` and `projects.knowledgeSearch` need both orchestration read and filesystem read, since they quote Library files.
 - `projects.knowledgeReindex` needs orchestration operate and is client-guarded.
 
-A host that predates this change does not report the `projectKnowledge` capability, so the card says to update SpecWithCode on that machine instead of querying it. A connection without file read permission is told so, without a query.
+A host that predates this change does not report the `projectKnowledge` capability, so the card says to update Persi on that machine instead of querying it. A connection without file read permission is told so, without a query.
 
 ## Lifecycle
 

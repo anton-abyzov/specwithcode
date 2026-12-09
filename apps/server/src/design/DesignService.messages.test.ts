@@ -13,12 +13,12 @@ const errno = (code: string, syscall: string, path: string) =>
 describe("design failure messages", () => {
   it("names the cause and the folder of a failed save", () => {
     expect(fileFailureDetail(errno("EACCES", "mkdir", "/work/app/.specweave/design/d_1"))).toBe(
-      "The design could not be saved: SpecWithCode may not write to /work/app/.specweave/design/d_1.",
+      "The design could not be saved: Persi may not write to /work/app/.specweave/design/d_1.",
     );
     expect(
       fileFailureDetail(errno("EACCES", "copyfile", "/work/app/.specweave/design/d_1/design.json")),
     ).toBe(
-      "The design could not be saved: SpecWithCode may not write to /work/app/.specweave/design/d_1.",
+      "The design could not be saved: Persi may not write to /work/app/.specweave/design/d_1.",
     );
     expect(fileFailureDetail(errno("ENOSPC", "write", "/work/app/a.json"))).toBe(
       "The design could not be saved: the disk holding /work/app is full.",
@@ -27,7 +27,7 @@ describe("design failure messages", () => {
 
   it("says read for a failed read and never 'read or saved'", () => {
     expect(fileFailureDetail(errno("EACCES", "scandir", "/work/app/.specweave/design"))).toBe(
-      "The design could not be read: SpecWithCode may not read /work/app/.specweave/design.",
+      "The design could not be read: Persi may not read /work/app/.specweave/design.",
     );
     expect(fileFailureDetail(new Error("boom"))).toBe("The design could not be saved. Try again.");
   });
@@ -35,10 +35,10 @@ describe("design failure messages", () => {
   it("says read when the caller was reading, even for a failed open", () => {
     const denied = errno("EACCES", "open", "/work/app/.specweave/design/d_1/design.json");
     expect(fileFailureDetail(denied, "read")).toBe(
-      "The design could not be read: SpecWithCode may not read /work/app/.specweave/design/d_1.",
+      "The design could not be read: Persi may not read /work/app/.specweave/design/d_1.",
     );
     expect(fileFailureDetail(denied, "save")).toBe(
-      "The design could not be saved: SpecWithCode may not write to /work/app/.specweave/design/d_1.",
+      "The design could not be saved: Persi may not write to /work/app/.specweave/design/d_1.",
     );
     expect(fileFailureDetail(new Error("boom"), "read")).toBe(
       "The design could not be read. Try again.",

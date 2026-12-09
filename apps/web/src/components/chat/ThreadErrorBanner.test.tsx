@@ -55,7 +55,7 @@ describe("ThreadErrorBanner", () => {
   it("leads an expired sign-in with Sign in again and names the provider and machine", () => {
     const markup = renderToStaticMarkup(
       <ThreadErrorBanner
-        error="Codex's sign-in expired. SpecWithCode restarts Codex with a renewed sign-in for the next message, so press Continue once."
+        error="Codex's sign-in expired. Persi restarts Codex with a renewed sign-in for the next message, so press Continue once."
         errorClass="provider_error"
         errorCode={PROVIDER_SIGN_IN_EXPIRED_FAILURE_CODE}
         onContinue={() => {}}
@@ -214,7 +214,7 @@ describe("ThreadErrorBanner", () => {
     expect(markup).toContain('aria-label="Dismiss error"');
     const busy = renderToStaticMarkup(
       <ThreadErrorBanner
-        error="SpecWithCode could not save this turn because the disk is full or the database could not be opened. Free disk space, then press Continue."
+        error="Persi could not save this turn because the disk is full or the database could not be opened. Free disk space, then press Continue."
         errorClass="unknown"
         onContinue={() => {}}
         continueBusy

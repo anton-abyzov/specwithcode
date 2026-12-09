@@ -4,7 +4,7 @@ Renders the production UsagePage with synthetic local usage and provider state. 
 
 From `/Users/you/.specwithcode/m4/worktrees/usage-cost-dashboard`, build with `node node_modules/vite-plus/bin/vp build --config apps/web/tests/usage-dashboard/vite.config.ts`, then serve `.artifacts/usage-dashboard/site` on a loopback port.
 
-Use the headless SpecWithCode preview (`preview_open` with `open: false`, `show: false`). Open `/?theme=dark`, then `/?theme=light`. Add `&unpriced=1` for entirely unknown cost. Capture 1440px and 390px layouts to files. All standalone browser runs must explicitly use `headless: true`, `PWDEBUG=0` and `PLAYWRIGHT_HTML_OPEN=never`.
+Use the headless Persi preview (`preview_open` with `open: false`, `show: false`). Open `/?theme=dark`, then `/?theme=light`. Add `&unpriced=1` for entirely unknown cost. Capture 1440px and 390px layouts to files. All standalone browser runs must explicitly use `headless: true`, `PWDEBUG=0` and `PLAYWRIGHT_HTML_OPEN=never`.
 
 Acceptance: provider button narrows totals, chart, cost categories and models; the searchbox narrows model rows; chart Home/End/arrow keys move, Enter pins, Escape unpins; Clear filters restores all history. Unknown monetary totals and rows read Unpriced. Billed spend reads Not reported. The Codex fixture plan reads 62% left. GitHub Copilot is explicitly outside these totals. At 390px there is no horizontal document overflow.
 

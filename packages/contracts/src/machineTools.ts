@@ -40,7 +40,7 @@ export const MachineToolStatus = Schema.Struct({
   version: Schema.NullOr(bounded(64)),
   /** The copy found is one the app installed into its own folder. */
   managed: Schema.Boolean,
-  /** Older than SpecWithCode needs, or than the app's current pin for its own copy. */
+  /** Older than Persi needs, or than the app's current pin for its own copy. */
   outdated: Schema.Boolean,
   /** The app can install it, or replace its own older copy, with no admin password. */
   canInstall: Schema.Boolean,

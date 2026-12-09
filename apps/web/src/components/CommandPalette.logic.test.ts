@@ -94,7 +94,7 @@ describe("buildCommandPaletteProjectMetadata", () => {
       projects: [
         {
           environmentId: localEnvironmentId,
-          title: "SpecWithCode",
+          title: "Persi",
           workspaceRoot: "/Users/dev/Projects/studio",
         },
         {
@@ -107,7 +107,7 @@ describe("buildCommandPaletteProjectMetadata", () => {
     });
 
     expect(metadata.searchTerms).toEqual([
-      "SpecWithCode",
+      "Persi",
       "/Users/dev/Projects/studio",
       "Local",
       "studio",
@@ -124,7 +124,7 @@ describe("buildCommandPaletteProjectMetadata", () => {
         {
           kind: "action",
           value: "project:studio",
-          title: "SpecWithCode",
+          title: "Persi",
           searchTerms: metadata.searchTerms,
           icon: null,
           run: async () => undefined,
@@ -140,12 +140,12 @@ describe("buildCommandPaletteProjectMetadata", () => {
       projects: [
         {
           environmentId: remoteEnvironmentId,
-          title: "SpecWithCode",
+          title: "Persi",
           workspaceRoot: "/srv/studio",
         },
         {
           environmentId: remoteEnvironmentId,
-          title: "SpecWithCode worktree",
+          title: "Persi worktree",
           workspaceRoot: "/srv/studio-feature",
         },
       ],
@@ -161,12 +161,12 @@ describe("buildCommandPaletteProjectMetadata", () => {
       projects: [
         {
           environmentId: remoteEnvironmentId,
-          title: "SpecWithCode",
+          title: "Persi",
           workspaceRoot: "/srv/studio",
         },
         {
           environmentId: secondRemoteEnvironmentId,
-          title: "SpecWithCode mirror",
+          title: "Persi mirror",
           workspaceRoot: "/srv/mirror/studio",
         },
       ],
@@ -184,7 +184,7 @@ describe("buildCommandPaletteProjectMetadata", () => {
       projects: [
         {
           environmentId: remoteEnvironmentId,
-          title: "SpecWithCode",
+          title: "Persi",
           workspaceRoot: "/srv/studio",
         },
       ],
@@ -596,7 +596,7 @@ describe("buildThreadActionItems", () => {
     ];
     const items = buildThreadActionItems({
       threads,
-      projectTitleById: new Map([[PROJECT_ID, "SpecWithCode"]]),
+      projectTitleById: new Map([[PROJECT_ID, "Persi"]]),
       sortOrder: "created_at",
       icon: null,
       getContentMatch: (thread) =>
@@ -745,7 +745,7 @@ describe("buildThreadActionItems", () => {
   it("keeps message excerpts searchable without replacing thread metadata", () => {
     const [item] = buildThreadActionItems({
       threads: [makeThread({ branch: "feat/search" })],
-      projectTitleById: new Map([[PROJECT_ID, "SpecWithCode"]]),
+      projectTitleById: new Map([[PROJECT_ID, "Persi"]]),
       sortOrder: "updated_at",
       icon: null,
       getContentMatch: () => ({
@@ -762,7 +762,7 @@ describe("buildThreadActionItems", () => {
       snippet: "The relay reconnect is now bounded.",
       query: "reconnect",
     });
-    expect(item?.description).toBe("SpecWithCode · #feat/search");
+    expect(item?.description).toBe("Persi · #feat/search");
   });
 
   it("surfaces threads when the query is their ID, without outranking title matches", () => {
@@ -778,7 +778,7 @@ describe("buildThreadActionItems", () => {
     });
     const items = buildThreadActionItems({
       threads: [idThread, titleThread],
-      projectTitleById: new Map([[PROJECT_ID, "SpecWithCode"]]),
+      projectTitleById: new Map([[PROJECT_ID, "Persi"]]),
       sortOrder: "updated_at",
       icon: null,
       runThread: async (_thread) => undefined,
@@ -802,7 +802,7 @@ describe("buildThreadActionItems", () => {
   it("prefers renderDescription when provided", () => {
     const [item] = buildThreadActionItems({
       threads: [makeThread({ branch: "feat/search", worktreePath: "/tmp/wt" })],
-      projectTitleById: new Map([[PROJECT_ID, "SpecWithCode"]]),
+      projectTitleById: new Map([[PROJECT_ID, "Persi"]]),
       sortOrder: "updated_at",
       icon: null,
       renderDescription: (thread, { projectTitle }) =>
@@ -810,7 +810,7 @@ describe("buildThreadActionItems", () => {
       runThread: async (_thread) => undefined,
     });
 
-    expect(item?.description).toBe("SpecWithCode:feat/search:wt");
+    expect(item?.description).toBe("Persi:feat/search:wt");
   });
 
   it("filters archived threads out of thread search items", () => {

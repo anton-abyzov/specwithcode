@@ -177,7 +177,7 @@ describe("inviting this machine to another one", () => {
     expect(text(after)).toContain("no longer works");
   });
 
-  it("shows both addresses of a SpecWithCode Connect line and that it works once", async () => {
+  it("shows both addresses of a Persi Connect line and that it works once", async () => {
     const connectLine: StudioFleetInviteResult = {
       code: "swc-machine-synthetic-v2",
       url: "https://m4.tailnet.ts.net",
@@ -192,7 +192,7 @@ describe("inviting this machine to another one", () => {
     await render().create();
     const shown = text(panel(render()));
     expect(shown).toContain("m4.tailnet.ts.net over Tailscale");
-    expect(shown).toContain("prod-0123456789abcdef.spec-weave.com over SpecWithCode Connect");
+    expect(shown).toContain("prod-0123456789abcdef.spec-weave.com over Persi Connect");
     expect(shown).toContain("within an hour");
     // Revoked by its one-time credential, since it holds no session.
     button(panel(render()), "Revoke this line")!.props.onClick();
@@ -200,8 +200,8 @@ describe("inviting this machine to another one", () => {
   });
 
   it.each([
-    ["connect_not_linked", "SpecWithCode Connect is not linked"],
-    ["connect_unreachable", "SpecWithCode Connect is not answering"],
+    ["connect_not_linked", "Persi Connect is not linked"],
+    ["connect_unreachable", "Persi Connect is not answering"],
   ] as const)("names the Connect problem %s", async (reason, title) => {
     runtime.invite.mockRejectedValue(new FleetInviteFailure(reason, "Fixture advice."));
     await render().create();
@@ -337,7 +337,7 @@ describe("Tailscale on this machine before the line", () => {
     expect(button(denied, "Manage access required")?.props.disabled).toBe(true);
   });
 
-  it("says the line uses SpecWithCode Connect when Tailscale is off and Connect is linked", () => {
+  it("says the line uses Persi Connect when Tailscale is off and Connect is linked", () => {
     const tree = TailscaleReadinessNotice({
       readiness: readiness(
         tailscale({
@@ -349,7 +349,7 @@ describe("Tailscale on this machine before the line", () => {
       canManage: true,
       onCopyCommand: vi.fn(),
     });
-    expect(text(tree)).toBe("Tailscale is off here, so the line uses SpecWithCode Connect.");
+    expect(text(tree)).toBe("Tailscale is off here, so the line uses Persi Connect.");
   });
 
   it("shows nothing once Tailscale is ready", () => {
@@ -362,7 +362,7 @@ describe("Tailscale on this machine before the line", () => {
     ).toBeNull();
   });
 
-  it("asks for SpecWithCode Connect first, never to install Tailscale", () => {
+  it("asks for Persi Connect first, never to install Tailscale", () => {
     cloud.configured = true;
     const tree = ConnectReadinessNotice({
       readiness: readiness(
@@ -371,13 +371,13 @@ describe("Tailscale on this machine before the line", () => {
       canManage: true,
       onCopyCommand: vi.fn(),
     });
-    expect(text(tree)).toContain("Link SpecWithCode Connect first");
+    expect(text(tree)).toContain("Link Persi Connect first");
     expect(text(tree)).toContain("Your main machine does not need to be signed in.");
     expect(text(tree)).not.toContain("Install Tailscale");
     expect(text(tree)).not.toContain("brew install");
   });
 
-  it("keeps the Tailscale guidance in a build without SpecWithCode Connect", () => {
+  it("keeps the Tailscale guidance in a build without Persi Connect", () => {
     cloud.configured = false;
     try {
       const tree = ConnectReadinessNotice({
@@ -423,7 +423,7 @@ describe("Tailscale on this machine before the line", () => {
       }),
     );
     expect(text(ConnectLinkedNote({ readiness: linked }))).toContain(
-      "SpecWithCode Connect is linked on this machine",
+      "Persi Connect is linked on this machine",
     );
     expect(
       ConnectLinkedNote({
@@ -452,7 +452,7 @@ describe("Tailscale on this machine before the line", () => {
           onCopyCommand: vi.fn(),
         }),
       ),
-    ).toBe("Checking SpecWithCode Connect…");
+    ).toBe("Checking Persi Connect…");
     expect(
       ConnectReadinessNotice({
         readiness: { ...readiness(null), failed: true },
@@ -548,9 +548,7 @@ describe("a join line made on a machine that already starts work on others", () 
     const before = text(panel(render(), { managedMachines }));
     expect(before).toContain("Adding a machine to this one?");
     expect(before).toContain("Agents on Mac M4 already start work on M1 and M3.");
-    expect(before).toContain(
-      "To add a new machine to Mac M4 instead, open SpecWithCode on the new",
-    );
+    expect(before).toContain("To add a new machine to Mac M4 instead, open Persi on the new");
     runtime.invite.mockResolvedValue(invitation);
     await render().create();
     await vi.waitFor(() => expect(render().invitation).toEqual(invitation));

@@ -64,18 +64,18 @@ describe("decodeHtmlEntities", () => {
 
 describe("isSpecWithCodeDocument", () => {
   it("recognises the application-name marker", () => {
-    expect(
-      isSpecWithCodeDocument('<meta content="SpecWithCode" name="application-name">', null),
-    ).toBe(true);
+    expect(isSpecWithCodeDocument('<meta content="Persi" name="application-name">', null)).toBe(
+      true,
+    );
   });
 
   it("recognises older builds by title and boot script", () => {
-    const html = '<script>const K = "studio:themes:v1";</script><title>SpecWithCode</title>';
-    expect(isSpecWithCodeDocument(html, "SpecWithCode")).toBe(true);
+    const html = '<script>const K = "studio:themes:v1";</script><title>Persi</title>';
+    expect(isSpecWithCodeDocument(html, "Persi")).toBe(true);
   });
 
   it("does not trust the title alone", () => {
-    expect(isSpecWithCodeDocument("<title>SpecWithCode</title>", "SpecWithCode")).toBe(false);
+    expect(isSpecWithCodeDocument("<title>Persi</title>", "Persi")).toBe(false);
     expect(describeLocalServerPage("<title>Other Dev Server (Alpha)</title>")).toEqual({
       title: "Other Dev Server (Alpha)",
       specWithCode: false,

@@ -258,16 +258,16 @@ it.effect("refuses when the app in front changed while the user answered", () =>
   }).pipe(Effect.scoped, Effect.provide(layer));
 });
 
-it.effect("refuses when SpecWithCode is in front after the user answered there", () => {
+it.effect("refuses when Persi is in front after the user answered there", () => {
   const { layer, call, actions } = harness({
     allowed: [],
     answer: "allowed",
-    frontmost: ["Notes", "SpecWithCode"],
+    frontmost: ["Notes", "Persi"],
   });
   return Effect.gen(function* () {
     const result = yield* call("computer_key", { keys: "return" });
     expect(result.isError).toBe(true);
-    expect(text(result)).toContain("SpecWithCode is there now");
+    expect(text(result)).toContain("Persi is there now");
     expect(text(result)).toContain("Bring Notes forward with computer_open");
     expect(actions.some((action) => action.kind === "key")).toBe(false);
   }).pipe(Effect.scoped, Effect.provide(layer));
@@ -286,11 +286,11 @@ it.effect("goes ahead when the app in front changed to another allowed app", () 
   }).pipe(Effect.scoped, Effect.provide(layer));
 });
 
-it.effect("never clicks or types in SpecWithCode, and shows no card", () => {
+it.effect("never clicks or types in Persi, and shows no card", () => {
   const { layer, call, actions, asked } = harness({
     allowed: ["app:specwithcode", "app:specwithcode (dev)"],
     answer: "allowed",
-    frontmost: ["SpecWithCode (Dev)"],
+    frontmost: ["Persi (Dev)"],
   });
   return Effect.gen(function* () {
     for (const [name, args] of [
@@ -309,8 +309,8 @@ it.effect("never clicks or types in SpecWithCode, and shows no card", () => {
     expect(
       actions.filter((action) => !["status", "appAt"].includes(action.kind)).map((a) => a.kind),
     ).toEqual([]);
-    // Bringing SpecWithCode forward and looking at it stay allowed.
-    const opened = yield* call("computer_open", { application: "SpecWithCode" });
+    // Bringing Persi forward and looking at it stay allowed.
+    const opened = yield* call("computer_open", { application: "Persi" });
     expect(opened.isError).toBe(false);
     const shot = yield* call("computer_screenshot", {});
     expect(shot.isError).toBe(false);
@@ -411,28 +411,28 @@ it.effect("gates a scroll on the app under the point", () => {
 });
 
 it.effect(
-  "gates targeted background screenshot, click, and type on the named app and refuses SpecWithCode",
+  "gates targeted background screenshot, click, and type on the named app and refuses Persi",
   () => {
     const { layer, call, actions, asked } = harness({
       allowed: ["app:notes"],
       answer: "denied",
-      frontmost: ["SpecWithCode"],
-      appAt: () => "SpecWithCode",
+      frontmost: ["Persi"],
+      appAt: () => "Persi",
     });
     return Effect.gen(function* () {
-      // SpecWithCode is always refused even when explicitly named.
+      // Persi is always refused even when explicitly named.
       for (const [name, args] of [
-        ["computer_screenshot", { application: "SpecWithCode" }],
-        ["computer_click", { x: 10, y: 10, application: "SpecWithCode" }],
-        ["computer_scroll", { x: 10, y: 10, direction: "down", application: "SpecWithCode" }],
-        ["computer_type", { text: "nope", application: "SpecWithCode" }],
+        ["computer_screenshot", { application: "Persi" }],
+        ["computer_click", { x: 10, y: 10, application: "Persi" }],
+        ["computer_scroll", { x: 10, y: 10, direction: "down", application: "Persi" }],
+        ["computer_type", { text: "nope", application: "Persi" }],
       ] as const) {
         const refused = yield* call(name, args);
         expect(refused.isError).toBe(true);
         expect(text(refused)).toContain(AccessGate.SELF_CONTROL_REFUSAL);
       }
 
-      // Approved background app succeeds even while SpecWithCode is frontmost.
+      // Approved background app succeeds even while Persi is frontmost.
       const shot = yield* call("computer_screenshot", { application: "Notes" });
       expect(shot.isError).toBe(false);
       const click = yield* call("computer_click", { x: 20, y: 30, application: "Notes" });
@@ -479,12 +479,12 @@ it.effect(
 );
 
 it.effect(
-  "allows targeted background click right after the user approves the card in SpecWithCode",
+  "allows targeted background click right after the user approves the card in Persi",
   () => {
     const { layer, call, actions, asked } = harness({
       allowed: [],
       answer: "allowed",
-      frontmost: ["SpecWithCode"],
+      frontmost: ["Persi"],
     });
     return Effect.gen(function* () {
       const click = yield* call("computer_click", { x: 25, y: 35, application: "Notes" });
@@ -507,7 +507,7 @@ it.effect(
     const { layer, call, actions } = harness({
       allowed: ["app:notes"],
       answer: "allowed",
-      frontmost: ["SpecWithCode"],
+      frontmost: ["Persi"],
       appAt: () => "Notes",
     });
     return Effect.gen(function* () {
@@ -539,7 +539,7 @@ it.effect(
     const { layer, call, actions } = harness({
       allowed: ["app:notes", "app:terminal"],
       answer: "allowed",
-      frontmost: ["SpecWithCode"],
+      frontmost: ["Persi"],
       appAt: () => "Terminal",
     });
     return Effect.gen(function* () {
@@ -623,8 +623,8 @@ it.effect(
     const { layer, call, actions } = harness({
       allowed: ["app:notes"],
       answer: "allowed",
-      frontmost: ["SpecWithCode"],
-      appAt: () => "SpecWithCode",
+      frontmost: ["Persi"],
+      appAt: () => "Persi",
       delivery: "background_ax",
       backgroundFieldSelected: true,
     });

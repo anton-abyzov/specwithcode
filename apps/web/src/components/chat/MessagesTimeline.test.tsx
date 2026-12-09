@@ -2955,7 +2955,7 @@ describe("MessagesTimeline", () => {
     expect(markup).toContain("Received 1 update and ran 1 command");
   });
 
-  it("renders SpecWithCode MCP dynamic tools with the product logo and pretty name", async () => {
+  it("renders Persi MCP dynamic tools with the product logo and pretty name", async () => {
     activityTestState.expanded = true;
     const { MessagesTimeline } = await import("./MessagesTimeline");
     const item = {
@@ -3025,9 +3025,9 @@ describe("MessagesTimeline", () => {
     );
 
     // The Studio wordmark replaces the generic tool icon for Studio MCP calls.
-    expect(markup).toContain('aria-label="SpecWithCode"');
+    expect(markup).toContain('aria-label="Persi"');
     expect(markup).toContain('viewBox="0 0 1024 1024"');
-    expect(markup).toContain("Read a SpecWithCode thread");
+    expect(markup).toContain("Read a Persi thread");
     expect(markup).not.toContain("mcp__studio-code__studio_thread_read");
   });
 

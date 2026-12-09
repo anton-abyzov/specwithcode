@@ -202,7 +202,7 @@ describe("searchSettings", () => {
     }
   });
 
-  it("lets browsers find SpecWithCode Connect as the way to reach machines without Tailscale", () => {
+  it("lets browsers find Persi Connect as the way to reach machines without Tailscale", () => {
     const item = SETTINGS_SEARCH_ITEMS.find((entry) => entry.id === "studio-connect");
     expect(item?.desktopOnly).toBeUndefined();
     const terms = item?.searchTerms.join(" ") ?? "";

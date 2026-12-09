@@ -69,10 +69,10 @@ export const ko: PhraseCatalog = {
   "{joining} has joined the project; retry to finish listing it on {kept}.":
     "{joining}이(가) 프로젝트에 참여했습니다. 다시 시도하여 {kept}에 등록을 완료하세요.",
   "Runs its own coordinator for this project.": "이 프로젝트를 위해 자체 코디네이터를 실행합니다.",
-  "Update SpecWithCode on {machine} to link projects.":
-    "프로젝트를 연결하려면 {machine}의 SpecWithCode를 업데이트하세요.",
-  "Use this machine from a browser on a phone or another computer, also when SpecWithCode Connect is off or cannot be reached. The SpecWithCode app signed in to the same Connect account needs no code.":
-    "휴대폰이나 다른 컴퓨터의 브라우저에서 이 컴퓨터를 사용합니다. SpecWithCode Connect가 꺼져 있거나 연결할 수 없을 때도 쓸 수 있습니다. 같은 Connect 계정으로 로그인한 SpecWithCode 앱에는 코드가 필요 없습니다.",
+  "Update Persi on {machine} to link projects.":
+    "프로젝트를 연결하려면 {machine}의 Persi를 업데이트하세요.",
+  "Use this machine from a browser on a phone or another computer, also when Persi Connect is off or cannot be reached. The Persi app signed in to the same Connect account needs no code.":
+    "휴대폰이나 다른 컴퓨터의 브라우저에서 이 컴퓨터를 사용합니다. Persi Connect가 꺼져 있거나 연결할 수 없을 때도 쓸 수 있습니다. 같은 Connect 계정으로 로그인한 Persi 앱에는 코드가 필요 없습니다.",
   "Add a device": "기기 추가",
   "Add a machine": "컴퓨터 추가",
   "Add project starts in": "프로젝트 추가 시작 폴더",
@@ -144,7 +144,7 @@ export const ko: PhraseCatalog = {
   "Context window indicator": "컨텍스트 창 표시기",
   "Continue threads after restarts": "다시 시작한 후 스레드 계속",
   Contrast: "대비",
-  "Could not check SpecWithCode Connect": "SpecWithCode Connect를 확인하지 못했습니다",
+  "Could not check Persi Connect": "Persi Connect를 확인하지 못했습니다",
   "Could not load your phones": "휴대폰을 불러오지 못했습니다",
   "Cursor account": "Cursor 계정",
   "Cursor account usage": "Cursor 계정 사용량",
@@ -196,7 +196,7 @@ export const ko: PhraseCatalog = {
   "Google account": "Google 계정",
   "Hardest work": "가장 어려운 작업",
   "Health check interval": "상태 확인 간격",
-  "Help improve SpecWithCode": "SpecWithCode 개선에 참여",
+  "Help improve Persi": "Persi 개선에 참여",
   "Hide whitespace changes": "공백 변경 숨기기",
   "Hold webhooks while offline": "오프라인일 때 웹훅 보류",
   "Host & collection": "호스트 및 수집",
@@ -322,10 +322,10 @@ export const ko: PhraseCatalog = {
   "Source control writer model": "소스 제어 작성 모델",
   "Source control writing style": "소스 제어 작성 스타일",
   "Span Logs": "스팬 로그",
-  "SpecWithCode Browser extension": "SpecWithCode 브라우저 확장 프로그램",
-  "SpecWithCode Connect": "SpecWithCode Connect",
-  "SpecWithCode Connect account": "SpecWithCode Connect 계정",
-  "SpecWithCode service": "SpecWithCode 서비스",
+  "Persi Browser extension": "Persi 브라우저 확장 프로그램",
+  "Persi Connect": "Persi Connect",
+  "Persi Connect account": "Persi Connect 계정",
+  "Persi service": "Persi 서비스",
   "Start from origin": "origin에서 시작",
   Storage: "저장 공간",
   Submodules: "서브모듈",
@@ -415,8 +415,8 @@ export const ko: PhraseCatalog = {
     "선택한 환경에서 업데이트, 충돌 또는 컴퓨터 재시작 후 중단된 스레드를 자동으로 재개합니다.",
   "Balanced uses the tiers below. Save usage moves routine text work (translation, transcripts, summaries, research) to Economy models. Best model always keeps every task on its usual model.":
     "균형은 아래 등급을 사용합니다. 사용량 절약은 일상적인 텍스트 작업(번역, 녹취록, 요약, 조사)을 Economy 모델로 보냅니다. 항상 최고 모델은 모든 작업을 평소 모델로 처리합니다.",
-  "CLIProxyAPI hubs report Codex account quotas and skip Claude accounts. Adding a hub does not connect its models to SpecWithCode chats.":
-    "CLIProxyAPI 허브는 Codex 계정의 할당량을 보고하고 Claude 계정은 건너뜁니다. 허브를 추가해도 그 모델이 SpecWithCode 채팅에 연결되지는 않습니다.",
+  "CLIProxyAPI hubs report Codex account quotas and skip Claude accounts. Adding a hub does not connect its models to Persi chats.":
+    "CLIProxyAPI 허브는 Codex 계정의 할당량을 보고하고 Claude 계정은 건너뜁니다. 허브를 추가해도 그 모델이 Persi 채팅에 연결되지는 않습니다.",
   "Check installed provider CLIs for newer available versions.":
     "설치된 제공업체 CLI의 새 버전이 있는지 확인합니다.",
   "Choose alerts for completions, failures and stalls. Input-needed alerts have their own switch below. Disconnect turns off all system alerts.":
@@ -490,8 +490,7 @@ export const ko: PhraseCatalog = {
     "스레드가 시작된 후에도 입력창 아래에 브랜치와 워크트리 컨트롤을 유지합니다.",
   "Keep every chat's raw event log (replay detail) this many days. Older activity folds into the chat itself: messages, steps, titles and pull request links stay readable. Chats linked to another machine or still working are never folded. 7 days by default.":
     "각 채팅의 원시 이벤트 로그(재생용 세부 정보)를 이 일수 동안 보관합니다. 그보다 오래된 활동은 채팅 자체로 합쳐지며, 메시지, 단계, 제목, 풀 리퀘스트 링크는 계속 읽을 수 있습니다. 다른 컴퓨터에 연결되었거나 아직 작업 중인 채팅은 합쳐지지 않습니다. 기본값은 7일입니다.",
-  "Link SpecWithCode Connect on the other machine":
-    "다른 컴퓨터에서 SpecWithCode Connect를 연결하세요",
+  "Link Persi Connect on the other machine": "다른 컴퓨터에서 Persi Connect를 연결하세요",
   "Make a join line there": "그곳에서 참여용 줄을 만드세요",
   "Mark the app folder here when it passes this size, or when a part of it grows by 10 GB or more between checks. The size is checked every six hours. A notice appears only when the disk itself runs low.":
     "앱 폴더가 이 크기를 넘거나, 그중 일부가 확인 사이에 10GB 이상 커지면 여기에 표시합니다. 크기는 6시간마다 확인합니다. 알림은 디스크 자체의 공간이 부족할 때만 나타납니다.",
@@ -510,8 +509,8 @@ export const ko: PhraseCatalog = {
     "이 컴퓨터와 프로젝트 선택에 맞는 루틴이 없습니다.",
   "No task routes below this tier, whatever its class allows.":
     "작업 유형이 무엇을 허용하든 이 등급 아래로는 보내지 않습니다.",
-  "Notices for dependencies, assets, and optional tools used by SpecWithCode.":
-    "SpecWithCode가 사용하는 종속성, 리소스, 선택적 도구에 대한 고지입니다.",
+  "Notices for dependencies, assets, and optional tools used by Persi.":
+    "Persi가 사용하는 종속성, 리소스, 선택적 도구에 대한 고지입니다.",
   "Notify when a thread needs your answer or approval. Connect notifications above first. Disconnect overrides this switch on this device.":
     "스레드에 내 답변이나 승인이 필요할 때 알립니다. 먼저 위에서 알림을 연결하세요. 이 기기에서는 연결 해제가 이 스위치보다 우선합니다.",
   "Off by default. The server sends product usage events only when STUDIO_TELEMETRY_ENABLED is set to true in its environment.":
@@ -569,13 +568,13 @@ export const ko: PhraseCatalog = {
     "기본 평면 사이드바 대신 프로젝트별 스레드 트리를 되살립니다.",
   "Restore the Projects and Recent tabs with pinning and snooze instead of projects and chats.":
     "프로젝트와 채팅 대신 고정과 다시 알림이 있는 프로젝트 탭과 최근 탭을 되살립니다.",
-  "Resume agent-owned conversations as SpecWithCode threads.":
-    "에이전트가 소유한 대화를 SpecWithCode 스레드로 재개합니다.",
+  "Resume agent-owned conversations as Persi threads.":
+    "에이전트가 소유한 대화를 Persi 스레드로 재개합니다.",
   "Resume usage-limit stops at the reported reset time. Each thread can cancel its scheduled continuation.":
     "사용량 한도로 멈춘 스레드를 보고된 초기화 시간에 재개합니다. 각 스레드에서 예약된 계속을 취소할 수 있습니다.",
   "Run the selected WSL distro alongside Windows. Projects remain on their current filesystem.":
     "선택한 WSL 배포판을 Windows와 함께 실행합니다. 프로젝트는 현재 파일 시스템에 그대로 남습니다.",
-  "Selected by SpecWithCode.": "SpecWithCode가 선택합니다.",
+  "Selected by Persi.": "Persi가 선택합니다.",
   "Set how fast panels open and close.": "패널이 열리고 닫히는 속도를 설정합니다.",
   "Set how wide messages and the composer can grow on large screens.":
     "큰 화면에서 메시지와 입력창이 넓어질 수 있는 최대 폭을 설정합니다.",
@@ -715,8 +714,8 @@ export const ko: PhraseCatalog = {
   "This device": "이 기기",
   "This machine: {name}": "이 컴퓨터: {name}",
   "This project": "이 프로젝트",
-  "This provider is installed but disabled for new sessions in SpecWithCode.":
-    "이 제공업체는 설치되어 있지만 SpecWithCode의 새 세션에서는 꺼져 있습니다.",
+  "This provider is installed but disabled for new sessions in Persi.":
+    "이 제공업체는 설치되어 있지만 Persi의 새 세션에서는 꺼져 있습니다.",
   Unavailable: "사용할 수 없음",
   "Waiting for the server to report installation and authentication details.":
     "서버가 설치 및 인증 정보를 보고하기를 기다리는 중입니다.",
@@ -864,8 +863,8 @@ export const ko: PhraseCatalog = {
   "Not checked": "확인 안 됨",
   "Other declarations": "기타 선언",
   "Not declared in any tool shown.": "표시된 어떤 도구에도 선언되어 있지 않습니다.",
-  "Project trust, account permissions and runtime policy may prevent use. SpecWithCode project grants apply only to SpecWithCode-managed calls.":
-    "프로젝트 신뢰, 계정 권한, 런타임 정책 때문에 사용하지 못할 수 있습니다. SpecWithCode 프로젝트 권한은 SpecWithCode가 관리하는 호출에만 적용됩니다.",
+  "Project trust, account permissions and runtime policy may prevent use. Persi project grants apply only to Persi-managed calls.":
+    "프로젝트 신뢰, 계정 권한, 런타임 정책 때문에 사용하지 못할 수 있습니다. Persi 프로젝트 권한은 Persi가 관리하는 호출에만 적용됩니다.",
   "Some sources could not be inspected: {value}. Results are incomplete.":
     "일부 출처를 검사하지 못했습니다: {value}. 결과가 완전하지 않습니다.",
   "Connection limit reached. Results are incomplete.":
@@ -929,8 +928,8 @@ export const ko: PhraseCatalog = {
   "No proposals are waiting for review.": "검토를 기다리는 제안이 없습니다.",
   "New: ": "새로 추가: ",
   "Update: ": "업데이트: ",
-  "Design systems give designs in SpecWithCode your real tokens and components. A project's systems are saved in its folder and travel with the repository; Playground systems stay on this machine.":
-    "디자인 시스템은 SpecWithCode의 디자인에 실제 토큰과 컴포넌트를 제공합니다. 프로젝트의 시스템은 프로젝트 폴더에 저장되어 저장소와 함께 이동하고, Playground 시스템은 이 컴퓨터에만 남습니다.",
+  "Design systems give designs in Persi your real tokens and components. A project's systems are saved in its folder and travel with the repository; Playground systems stay on this machine.":
+    "디자인 시스템은 Persi의 디자인에 실제 토큰과 컴포넌트를 제공합니다. 프로젝트의 시스템은 프로젝트 폴더에 저장되어 저장소와 함께 이동하고, Playground 시스템은 이 컴퓨터에만 남습니다.",
   "Loading design systems…": "디자인 시스템을 불러오는 중…",
   "No design systems yet. Start one with New design system.":
     "아직 디자인 시스템이 없습니다. 새 디자인 시스템으로 시작하세요.",
@@ -1075,8 +1074,8 @@ export const ko: PhraseCatalog = {
   "Add project conventions, goals, and verification rules.":
     "프로젝트 규칙, 목표, 검증 규칙을 추가하세요.",
   "Add your working preferences and shared rules.": "작업 선호 사항과 공통 규칙을 추가하세요.",
-  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Grok Build, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
-    "SpecWithCode는 이 지침 뒤에 자체 규칙(응답 스타일, 안전, 오케스트레이션)을 추가하며, 이 텍스트를 편집하거나 지워도 그 규칙은 제거되지 않습니다. 네이티브 프로젝트 지침도 계속 포함됩니다. 이 지침은 Claude Code, Codex, Grok Build, OpenCode, ACP 에이전트의 모든 코디네이터와 워커, 그리고 Claude 워크플로 워커에 전달됩니다. 새 세션과 재개된 턴은 저장된 규칙을 사용하고, 실행 중인 워커는 시작 컨텍스트를 유지합니다.",
+  "Persi adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Grok Build, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
+    "Persi는 이 지침 뒤에 자체 규칙(응답 스타일, 안전, 오케스트레이션)을 추가하며, 이 텍스트를 편집하거나 지워도 그 규칙은 제거되지 않습니다. 네이티브 프로젝트 지침도 계속 포함됩니다. 이 지침은 Claude Code, Codex, Grok Build, OpenCode, ACP 에이전트의 모든 코디네이터와 워커, 그리고 Claude 워크플로 워커에 전달됩니다. 새 세션과 재개된 턴은 저장된 규칙을 사용하고, 실행 중인 워커는 시작 컨텍스트를 유지합니다.",
   "Effective instructions preview": "적용되는 지침 미리보기",
   "Global instructions": "전역 지침",
   "Global instructions + project additions": "전역 지침 + 프로젝트 추가 지침",
@@ -1115,8 +1114,8 @@ export const ko: PhraseCatalog = {
   "You are on {b}. This sets up Chrome on {b2}, a different computer; its pairing code does not work in Chrome here.":
     "지금은 {b}에 있습니다. 여기서는 다른 컴퓨터인 {b2}의 Chrome을 설정합니다. 그 페어링 코드는 이곳의 Chrome에서 작동하지 않습니다.",
   "Set up Chrome on {thisComputer}": "{thisComputer}에서 Chrome 설정",
-  "Every chat, project thread and Persi on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
-    "{machine}의 모든 채팅, 프로젝트 스레드, Persi는 제공업체와 관계없이 페어링된 Chrome 프로필을 동시에 사용합니다. 각각 파란색 SpecWithCode 탭 그룹 안의 자기 탭에서 작업합니다. 여기서 해당 컴퓨터를 허용하면 연결된 다른 컴퓨터의 스레드도 사용할 수 있습니다.",
+  "Every chat, project thread and Persi on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue Persi tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
+    "{machine}의 모든 채팅, 프로젝트 스레드, Persi는 제공업체와 관계없이 페어링된 Chrome 프로필을 동시에 사용합니다. 각각 파란색 Persi 탭 그룹 안의 자기 탭에서 작업합니다. 여기서 해당 컴퓨터를 허용하면 연결된 다른 컴퓨터의 스레드도 사용할 수 있습니다.",
   "Test connection": "연결 테스트",
   Reconnect: "다시 연결",
   "This device can view {machine}'s Chrome but not pair or test it.":
@@ -1130,7 +1129,7 @@ export const ko: PhraseCatalog = {
   "Checked {value}": "확인 {value}",
   Answered: "응답함",
   "No answer": "응답 없음",
-  "Use SpecWithCode Browser in Claude threads": "Claude 스레드에서 SpecWithCode Browser 사용",
+  "Use Persi Browser in Claude threads": "Claude 스레드에서 Persi Browser 사용",
   "While a Chrome profile is paired with {machine}, Claude threads there start without Claude in Chrome, so agents use the profile named above instead of asking you to pick a browser. Off keeps Claude in Chrome. Applies from a thread's next message.":
     "Chrome 프로필이 {machine}과(와) 페어링되어 있는 동안 그곳의 Claude 스레드는 Claude in Chrome 없이 시작되므로, 에이전트는 브라우저를 고르라고 묻는 대신 위에 표시된 프로필을 사용합니다. 끄면 Claude in Chrome을 유지합니다. 스레드의 다음 메시지부터 적용됩니다.",
   "A thread no longer listed": "더 이상 목록에 없는 스레드",
@@ -1150,13 +1149,13 @@ export const ko: PhraseCatalog = {
   "{name} is open, so its cookies can’t be read yet. Quit it, then continue.":
     "{name}이(가) 열려 있어 아직 쿠키를 읽을 수 없습니다. 종료한 다음 계속하세요.",
   "I’ve quit it": "종료했습니다",
-  "Let SpecWithCode read {name}’s cookies": "SpecWithCode가 {name}의 쿠키를 읽도록 허용",
-  "To import cookies from {name}, SpecWithCode needs Full Disk Access. Turn it on in System Settings, then come back to finish the import — you can revoke it again once the import is done.":
-    "{name}에서 쿠키를 가져오려면 SpecWithCode에 전체 디스크 접근 권한이 필요합니다. 시스템 설정에서 켠 다음 돌아와 가져오기를 마치세요. 가져오기가 끝나면 다시 해제할 수 있습니다.",
-  "Access is still required. Quit and reopen SpecWithCode if you just allowed it, then retry the import.":
-    "아직 접근 권한이 필요합니다. 방금 허용했다면 SpecWithCode를 종료했다가 다시 열고 가져오기를 다시 시도하세요.",
-  "If access doesn't update after you allow it, quit and reopen SpecWithCode, then retry the import.":
-    "허용한 뒤에도 접근 권한이 갱신되지 않으면 SpecWithCode를 종료했다가 다시 열고 가져오기를 다시 시도하세요.",
+  "Let Persi read {name}’s cookies": "Persi가 {name}의 쿠키를 읽도록 허용",
+  "To import cookies from {name}, Persi needs Full Disk Access. Turn it on in System Settings, then come back to finish the import — you can revoke it again once the import is done.":
+    "{name}에서 쿠키를 가져오려면 Persi에 전체 디스크 접근 권한이 필요합니다. 시스템 설정에서 켠 다음 돌아와 가져오기를 마치세요. 가져오기가 끝나면 다시 해제할 수 있습니다.",
+  "Access is still required. Quit and reopen Persi if you just allowed it, then retry the import.":
+    "아직 접근 권한이 필요합니다. 방금 허용했다면 Persi를 종료했다가 다시 열고 가져오기를 다시 시도하세요.",
+  "If access doesn't update after you allow it, quit and reopen Persi, then retry the import.":
+    "허용한 뒤에도 접근 권한이 갱신되지 않으면 Persi를 종료했다가 다시 열고 가져오기를 다시 시도하세요.",
   "Import from {name}": "{name}에서 가져오기",
   "Choose which cookies to import for {destinationEnvironmentName}.":
     "{destinationEnvironmentName}에 가져올 쿠키를 선택하세요.",
@@ -1193,19 +1192,19 @@ export const ko: PhraseCatalog = {
     "이 변경 사항만 저장됩니다. 백업을 남겨 둡니다.",
   "Save shortcut": "단축키 저장",
   "Remove shortcut": "단축키 제거",
-  "Allow SpecWithCode to read your desktop settings. You'll review any changes here before saving.":
-    "SpecWithCode가 데스크톱 설정을 읽도록 허용하세요. 저장하기 전에 여기서 모든 변경 사항을 검토하게 됩니다.",
+  "Allow Persi to read your desktop settings. You'll review any changes here before saving.":
+    "Persi가 데스크톱 설정을 읽도록 허용하세요. 저장하기 전에 여기서 모든 변경 사항을 검토하게 됩니다.",
   "Preparing changes…": "변경 사항을 준비하는 중…",
   "Review changes": "변경 사항 검토",
-  "Update SpecWithCode to finish setting up your shortcut.":
-    "단축키 설정을 마치려면 SpecWithCode를 업데이트하세요.",
+  "Update Persi to finish setting up your shortcut.":
+    "단축키 설정을 마치려면 Persi를 업데이트하세요.",
   "Connecting to your desktop…": "데스크톱에 연결하는 중…",
-  "Restart SpecWithCode to finish connecting your shortcut.":
-    "단축키 연결을 마치려면 SpecWithCode를 다시 시작하세요.",
+  "Restart Persi to finish connecting your shortcut.":
+    "단축키 연결을 마치려면 Persi를 다시 시작하세요.",
   Troubleshooting: "문제 해결",
   "Settings file": "설정 파일",
-  "SpecWithCode also reads any files included by this file.":
-    "SpecWithCode는 이 파일이 포함하는 파일도 읽습니다.",
+  "Persi also reads any files included by this file.":
+    "Persi는 이 파일이 포함하는 파일도 읽습니다.",
   "Linked to {resolvedPath}. The link will be kept.":
     "{resolvedPath}에 연결되어 있습니다. 링크는 유지됩니다.",
   "Choose a different file…": "다른 파일 선택…",
@@ -1216,8 +1215,8 @@ export const ko: PhraseCatalog = {
   "Manual setup": "수동 설정",
   "{value} Change the keys if needed.": "{value} 필요하면 키를 바꾸세요.",
   "Copy shortcut": "단축키 복사",
-  "Turn capture off in SpecWithCode to stop it. Remove the shortcut from {desktop} to free up the keys.":
-    "중지하려면 SpecWithCode에서 캡처를 끄세요. 키를 비우려면 {desktop}에서 단축키를 제거하세요.",
+  "Turn capture off in Persi to stop it. Remove the shortcut from {desktop} to free up the keys.":
+    "중지하려면 Persi에서 캡처를 끄세요. 키를 비우려면 {desktop}에서 단축키를 제거하세요.",
   "I've added the shortcut": "단축키를 추가했습니다",
   "Reconnect ChatGPT": "ChatGPT 다시 연결",
   "On OpenAI, sign in with the account you choose here.":
@@ -1227,11 +1226,11 @@ export const ko: PhraseCatalog = {
   "Continue with ChatGPT": "ChatGPT로 계속",
   "Manage usage": "사용량 관리",
   "Your ChatGPT plan is connected": "ChatGPT 요금제가 연결되었습니다",
-  "Eligible usage in SpecWithCode uses your ChatGPT plan. Manage your shared usage and any credit settings in ChatGPT.":
-    "SpecWithCode의 해당 사용량은 ChatGPT 요금제를 사용합니다. 공유 사용량과 크레딧 설정은 ChatGPT에서 관리하세요.",
+  "Eligible usage in Persi uses your ChatGPT plan. Manage your shared usage and any credit settings in ChatGPT.":
+    "Persi의 해당 사용량은 ChatGPT 요금제를 사용합니다. 공유 사용량과 크레딧 설정은 ChatGPT에서 관리하세요.",
   "{providerName} on {environmentLabel}": "{environmentLabel}의 {providerName}",
-  "Agents publish, read dashboards and fill forms in your real Chrome, signed in as you. Pick the computer whose Chrome you are setting up: Chrome pairs only with SpecWithCode on its own computer.":
-    "에이전트는 내 계정으로 로그인된 실제 Chrome에서 게시하고, 대시보드를 읽고, 양식을 작성합니다. 설정할 Chrome이 있는 컴퓨터를 고르세요. Chrome은 같은 컴퓨터의 SpecWithCode와만 페어링됩니다.",
+  "Agents publish, read dashboards and fill forms in your real Chrome, signed in as you. Pick the computer whose Chrome you are setting up: Chrome pairs only with Persi on its own computer.":
+    "에이전트는 내 계정으로 로그인된 실제 Chrome에서 게시하고, 대시보드를 읽고, 양식을 작성합니다. 설정할 Chrome이 있는 컴퓨터를 고르세요. Chrome은 같은 컴퓨터의 Persi와만 페어링됩니다.",
   "Connect a machine to set up Chrome on it.":
     "컴퓨터를 연결하면 그곳에 Chrome을 설정할 수 있습니다.",
   "This computer": "이 컴퓨터",
@@ -1260,14 +1259,14 @@ export const ko: PhraseCatalog = {
   "Retry connection": "연결 다시 시도",
   "Open ChatGPT sign-in": "ChatGPT 로그인 열기",
   "Signing in...": "로그인하는 중...",
-  "If sign-in doesn't return to SpecWithCode, paste the URL from the final localhost page.":
-    "로그인 후 SpecWithCode로 돌아오지 않으면 마지막 localhost 페이지의 URL을 붙여 넣으세요.",
+  "If sign-in doesn't return to Persi, paste the URL from the final localhost page.":
+    "로그인 후 Persi로 돌아오지 않으면 마지막 localhost 페이지의 URL을 붙여 넣으세요.",
   "ChatGPT sign-in redirect URL": "ChatGPT 로그인 리디렉션 URL",
   "Paste the URL from the sign-in tab": "로그인 탭의 URL 붙여 넣기",
   Connect: "연결",
   "Try sign-in in your browser": "브라우저에서 로그인 시도",
   "Other ways to connect": "다른 연결 방법",
-  "Use SpecWithCode desktop for automatic return": "자동으로 돌아오려면 SpecWithCode 데스크톱 사용",
+  "Use Persi desktop for automatic return": "자동으로 돌아오려면 Persi 데스크톱 사용",
   "Having trouble signing in?": "로그인에 문제가 있나요?",
   "Connected to ChatGPT.": "ChatGPT에 연결됨.",
   "Setting up...": "설정하는 중...",
@@ -1283,8 +1282,8 @@ export const ko: PhraseCatalog = {
   "Codex home path": "Codex 홈 경로",
   "Codex shadow home path": "Codex 섀도 홈 경로",
   "Not used": "사용 안 함",
-  "Sign in to SpecWithCode Connect": "SpecWithCode Connect에 로그인",
-  "Use SpecWithCode Connect": "SpecWithCode Connect 사용",
+  "Sign in to Persi Connect": "Persi Connect에 로그인",
+  "Use Persi Connect": "Persi Connect 사용",
   "Retrying…": "다시 시도하는 중…",
   "Retry now": "지금 다시 시도",
   "Show less": "간단히 보기",
@@ -1292,8 +1291,8 @@ export const ko: PhraseCatalog = {
   "Granted scopes": "부여된 권한",
   "Pairing link scopes": "페어링 링크 권한",
   "Create a new link to share from this client.": "이 클라이언트에서 공유할 새 링크를 만드세요.",
-  "No address another machine can open yet. Turn on SpecWithCode Connect, Tailscale HTTPS or Network access above for a shareable link, or copy the code and enter it with this machine's address.":
-    "아직 다른 컴퓨터가 열 수 있는 주소가 없습니다. 공유할 링크를 만들려면 위에서 SpecWithCode Connect, Tailscale HTTPS 또는 네트워크 액세스를 켜거나, 코드를 복사해 이 컴퓨터의 주소와 함께 입력하세요.",
+  "No address another machine can open yet. Turn on Persi Connect, Tailscale HTTPS or Network access above for a shareable link, or copy the code and enter it with this machine's address.":
+    "아직 다른 컴퓨터가 열 수 있는 주소가 없습니다. 공유할 링크를 만들려면 위에서 Persi Connect, Tailscale HTTPS 또는 네트워크 액세스를 켜거나, 코드를 복사해 이 컴퓨터의 주소와 함께 입력하세요.",
   Share: "공유",
   "Copy code": "코드 복사",
   "Show link": "링크 표시",
@@ -1358,9 +1357,9 @@ export const ko: PhraseCatalog = {
   Host: "호스트",
   "Paste a full pairing URL here to fill both fields automatically.":
     "전체 페어링 URL을 여기에 붙여 넣으면 두 필드가 자동으로 채워집니다.",
-  "This machine is on your SpecWithCode Connect account. This app can open it through Connect too.":
-    "이 컴퓨터는 SpecWithCode Connect 계정에 있습니다. 이 앱에서 Connect로도 열 수 있습니다.",
-  "Add SpecWithCode Connect": "SpecWithCode Connect 추가",
+  "This machine is on your Persi Connect account. This app can open it through Connect too.":
+    "이 컴퓨터는 Persi Connect 계정에 있습니다. 이 앱에서 Connect로도 열 수 있습니다.",
+  "Add Persi Connect": "Persi Connect 추가",
   "Add route": "경로 추가",
   "SSH host or alias": "SSH 호스트 또는 별칭",
   "Search hosts or type devbox": "호스트를 검색하거나 devbox 입력",
@@ -1383,10 +1382,10 @@ export const ko: PhraseCatalog = {
     "이 연결은 액세스 링크를 만들 수 있지만 승인된 클라이언트는 볼 수 없습니다.",
   "Enable network access?": "네트워크 액세스를 사용할까요?",
   "Disable network access?": "네트워크 액세스를 끌까요?",
-  "Let your other devices connect to SpecWithCode over your local network. This mode uses plain HTTP, so its traffic is not encrypted: anyone on the same network can capture the sign-in and use it to control the app. Turn it on only on a network you trust, and use SpecWithCode Connect or Tailscale HTTPS for remote access. Pair devices to give them access. The app will restart.":
-    "다른 기기가 로컬 네트워크를 통해 SpecWithCode에 연결하도록 허용합니다. 이 모드는 일반 HTTP를 사용하므로 트래픽이 암호화되지 않습니다. 같은 네트워크의 누구나 로그인 정보를 가로채 앱을 제어할 수 있습니다. 신뢰하는 네트워크에서만 켜고, 원격 액세스에는 SpecWithCode Connect나 Tailscale HTTPS를 사용하세요. 기기에 액세스 권한을 주려면 페어링하세요. 앱이 다시 시작됩니다.",
-  "Devices connected over your local network will disconnect. Existing tunnels, such as SpecWithCode Connect or Tailscale HTTPS, keep working. SpecWithCode will restart.":
-    "로컬 네트워크로 연결된 기기의 연결이 끊어집니다. SpecWithCode Connect나 Tailscale HTTPS 같은 기존 터널은 계속 작동합니다. SpecWithCode가 다시 시작됩니다.",
+  "Let your other devices connect to Persi over your local network. This mode uses plain HTTP, so its traffic is not encrypted: anyone on the same network can capture the sign-in and use it to control the app. Turn it on only on a network you trust, and use Persi Connect or Tailscale HTTPS for remote access. Pair devices to give them access. The app will restart.":
+    "다른 기기가 로컬 네트워크를 통해 Persi에 연결하도록 허용합니다. 이 모드는 일반 HTTP를 사용하므로 트래픽이 암호화되지 않습니다. 같은 네트워크의 누구나 로그인 정보를 가로채 앱을 제어할 수 있습니다. 신뢰하는 네트워크에서만 켜고, 원격 액세스에는 Persi Connect나 Tailscale HTTPS를 사용하세요. 기기에 액세스 권한을 주려면 페어링하세요. 앱이 다시 시작됩니다.",
+  "Devices connected over your local network will disconnect. Existing tunnels, such as Persi Connect or Tailscale HTTPS, keep working. Persi will restart.":
+    "로컬 네트워크로 연결된 기기의 연결이 끊어집니다. Persi Connect나 Tailscale HTTPS 같은 기존 터널은 계속 작동합니다. Persi가 다시 시작됩니다.",
   "Restarting…": "다시 시작하는 중…",
   "Restart and enable": "다시 시작하고 사용",
   "Restart and disable": "다시 시작하고 끄기",
@@ -1396,33 +1395,33 @@ export const ko: PhraseCatalog = {
   "Start the WSL backend": "WSL 백엔드 시작",
   "Run only the WSL backend?": "WSL 백엔드만 실행할까요?",
   "Re-enable the Windows backend?": "Windows 백엔드를 다시 사용할까요?",
-  "SpecWithCode will restart on the Windows backend. Threads and projects opened against WSL stay safe inside the distro and become available again when you re-enable WSL.":
-    "SpecWithCode가 Windows 백엔드에서 다시 시작됩니다. WSL에서 연 스레드와 프로젝트는 배포판 안에 안전하게 남아 있으며 WSL을 다시 켜면 다시 사용할 수 있습니다.",
-  "The WSL backend will stop. Threads and projects opened against WSL stay safe inside the distro, but they'll be unavailable in SpecWithCode until you re-enable WSL.":
-    "WSL 백엔드가 중지됩니다. WSL에서 연 스레드와 프로젝트는 배포판 안에 안전하게 남지만, WSL을 다시 켤 때까지 SpecWithCode에서 사용할 수 없습니다.",
-  "SpecWithCode will restart the WSL backend on the new distro. Sessions still running on the current distro will be interrupted.":
-    "SpecWithCode가 새 배포판에서 WSL 백엔드를 다시 시작합니다. 현재 배포판에서 실행 중인 세션은 중단됩니다.",
+  "Persi will restart on the Windows backend. Threads and projects opened against WSL stay safe inside the distro and become available again when you re-enable WSL.":
+    "Persi가 Windows 백엔드에서 다시 시작됩니다. WSL에서 연 스레드와 프로젝트는 배포판 안에 안전하게 남아 있으며 WSL을 다시 켜면 다시 사용할 수 있습니다.",
+  "The WSL backend will stop. Threads and projects opened against WSL stay safe inside the distro, but they'll be unavailable in Persi until you re-enable WSL.":
+    "WSL 백엔드가 중지됩니다. WSL에서 연 스레드와 프로젝트는 배포판 안에 안전하게 남지만, WSL을 다시 켤 때까지 Persi에서 사용할 수 없습니다.",
+  "Persi will restart the WSL backend on the new distro. Sessions still running on the current distro will be interrupted.":
+    "Persi가 새 배포판에서 WSL 백엔드를 다시 시작합니다. 현재 배포판에서 실행 중인 세션은 중단됩니다.",
   "Run the WSL backend alongside the Windows one, or stop the Windows backend and use only WSL? You can change this later from Settings.":
     "WSL 백엔드를 Windows 백엔드와 함께 실행할까요, 아니면 Windows 백엔드를 중지하고 WSL만 사용할까요? 나중에 설정에서 바꿀 수 있습니다.",
-  "SpecWithCode will restart and start only the WSL backend. Your Windows-side projects won't be accessible until you turn this off again.":
-    "SpecWithCode가 다시 시작되어 WSL 백엔드만 실행합니다. 이 옵션을 다시 끌 때까지 Windows 쪽 프로젝트에는 액세스할 수 없습니다.",
-  "SpecWithCode will restart and bring the Windows backend back up alongside WSL.":
-    "SpecWithCode가 다시 시작되어 WSL과 함께 Windows 백엔드를 다시 실행합니다.",
+  "Persi will restart and start only the WSL backend. Your Windows-side projects won't be accessible until you turn this off again.":
+    "Persi가 다시 시작되어 WSL 백엔드만 실행합니다. 이 옵션을 다시 끌 때까지 Windows 쪽 프로젝트에는 액세스할 수 없습니다.",
+  "Persi will restart and bring the Windows backend back up alongside WSL.":
+    "Persi가 다시 시작되어 WSL과 함께 Windows 백엔드를 다시 실행합니다.",
   "Applying…": "적용하는 중…",
   "Use only WSL": "WSL만 사용",
   "Run both backends": "두 백엔드 모두 실행",
   "Disable WSL": "WSL 끄기",
   "Switch distro": "배포판 전환",
   "Disable Tailscale HTTPS?": "Tailscale HTTPS를 끌까요?",
-  "SpecWithCode will restart the local backend without Tailscale Serve.":
-    "SpecWithCode가 Tailscale Serve 없이 로컬 백엔드를 다시 시작합니다.",
-  "Tailscale will stop serving HTTPS for the SpecWithCode service on this computer.":
-    "Tailscale이 이 컴퓨터의 SpecWithCode 서비스에 대한 HTTPS 제공을 중지합니다.",
+  "Persi will restart the local backend without Tailscale Serve.":
+    "Persi가 Tailscale Serve 없이 로컬 백엔드를 다시 시작합니다.",
+  "Tailscale will stop serving HTTPS for the Persi service on this computer.":
+    "Tailscale이 이 컴퓨터의 Persi 서비스에 대한 HTTPS 제공을 중지합니다.",
   "Set up Tailscale HTTPS?": "Tailscale HTTPS를 설정할까요?",
-  "SpecWithCode will restart the local backend with Tailscale Serve enabled and ask Tailscale to proxy HTTPS traffic to this backend.":
-    "SpecWithCode가 Tailscale Serve를 켠 상태로 로컬 백엔드를 다시 시작하고, 이 백엔드로 HTTPS 트래픽을 프록시하도록 Tailscale에 요청합니다.",
-  "Tailscale will serve HTTPS on your tailnet and forward it to the SpecWithCode service on this computer.":
-    "Tailscale이 tailnet에서 HTTPS를 제공하고 이 컴퓨터의 SpecWithCode 서비스로 전달합니다.",
+  "Persi will restart the local backend with Tailscale Serve enabled and ask Tailscale to proxy HTTPS traffic to this backend.":
+    "Persi가 Tailscale Serve를 켠 상태로 로컬 백엔드를 다시 시작하고, 이 백엔드로 HTTPS 트래픽을 프록시하도록 Tailscale에 요청합니다.",
+  "Tailscale will serve HTTPS on your tailnet and forward it to the Persi service on this computer.":
+    "Tailscale이 tailnet에서 HTTPS를 제공하고 이 컴퓨터의 Persi 서비스로 전달합니다.",
   "HTTPS port": "HTTPS 포트",
   "Enter a port from 1 to 65535.": "1에서 65535 사이의 포트를 입력하세요.",
   "HTTPS endpoint": "HTTPS 주소",
@@ -1515,8 +1514,8 @@ export const ko: PhraseCatalog = {
   "Server PID": "서버 PID",
   "Loading live processes...": "실행 중인 프로세스를 불러오는 중...",
   "Refresh resource history": "리소스 기록 새로 고침",
-  "Approximate active CPU time for the SpecWithCode server root process and its descendants during the selected window. It grows only while sampled processes use CPU and older samples leave as the window moves.":
-    "선택한 기간 동안 SpecWithCode 서버 루트 프로세스와 하위 프로세스의 대략적인 활성 CPU 시간입니다. 샘플링된 프로세스가 CPU를 사용할 때만 늘어나며, 기간이 이동하면 오래된 샘플은 빠집니다.",
+  "Approximate active CPU time for the Persi server root process and its descendants during the selected window. It grows only while sampled processes use CPU and older samples leave as the window moves.":
+    "선택한 기간 동안 Persi 서버 루트 프로세스와 하위 프로세스의 대략적인 활성 CPU 시간입니다. 샘플링된 프로세스가 CPU를 사용할 때만 늘어나며, 기간이 이동하면 오래된 샘플은 빠집니다.",
   Samples: "샘플",
   "In-memory process samples retained by the server. This resets when the server restarts.":
     "서버가 메모리에 보관하는 프로세스 샘플입니다. 서버를 다시 시작하면 초기화됩니다.",
@@ -1584,22 +1583,22 @@ export const ko: PhraseCatalog = {
     "취소했습니다. 이 문자열은 이제 어디서도 작동하지 않습니다.",
   "Making the line…": "문자열을 만드는 중…",
   "Manage access required": "액세스 관리 권한 필요",
-  "Tailscale is off here, so the line uses SpecWithCode Connect.":
-    "여기서는 Tailscale이 꺼져 있으므로 문자열은 SpecWithCode Connect를 사용합니다.",
+  "Tailscale is off here, so the line uses Persi Connect.":
+    "여기서는 Tailscale이 꺼져 있으므로 문자열은 Persi Connect를 사용합니다.",
   "Install Tailscale": "Tailscale 설치",
   "Or in Terminal:": "또는 터미널에서:",
   "Command that installs Tailscale with Homebrew": "Homebrew로 Tailscale을 설치하는 명령",
   "Opening Tailscale…": "Tailscale을 여는 중…",
   "Sign in to Tailscale": "Tailscale에 로그인",
   "Open the sign-in page again": "로그인 페이지 다시 열기",
-  "Checking SpecWithCode Connect…": "SpecWithCode Connect 확인 중…",
-  "Link SpecWithCode Connect first": "먼저 SpecWithCode Connect를 연결하세요",
-  "The line carries this machine’s SpecWithCode Connect address, so your main machine can reach it from anywhere. This updates on its own once Connect is linked here. Your main machine does not need to be signed in.":
-    "문자열에 이 컴퓨터의 SpecWithCode Connect 주소가 담겨 있어 주 컴퓨터가 어디서든 접근할 수 있습니다. 여기서 Connect를 연결하면 자동으로 업데이트됩니다. 주 컴퓨터는 로그인할 필요가 없습니다.",
-  "SpecWithCode Connect is linked on this machine, so you can make the line now. No sign-in is needed in this window.":
-    "이 컴퓨터에 SpecWithCode Connect가 연결되어 있어 지금 문자열을 만들 수 있습니다. 이 창에서 로그인할 필요는 없습니다.",
-  "Your main machine can then start work here. The line carries this machine’s SpecWithCode Connect address, so link Connect here first. After that, the main machine’s own keys reach this machine; no one needs to stay signed in.":
-    "그러면 주 컴퓨터가 여기서 작업을 시작할 수 있습니다. 문자열에 이 컴퓨터의 SpecWithCode Connect 주소가 담기므로 먼저 여기서 Connect를 연결하세요. 그 후에는 주 컴퓨터의 자체 키로 이 컴퓨터에 접근하며, 누구도 로그인 상태를 유지할 필요가 없습니다.",
+  "Checking Persi Connect…": "Persi Connect 확인 중…",
+  "Link Persi Connect first": "먼저 Persi Connect를 연결하세요",
+  "The line carries this machine’s Persi Connect address, so your main machine can reach it from anywhere. This updates on its own once Connect is linked here. Your main machine does not need to be signed in.":
+    "문자열에 이 컴퓨터의 Persi Connect 주소가 담겨 있어 주 컴퓨터가 어디서든 접근할 수 있습니다. 여기서 Connect를 연결하면 자동으로 업데이트됩니다. 주 컴퓨터는 로그인할 필요가 없습니다.",
+  "Persi Connect is linked on this machine, so you can make the line now. No sign-in is needed in this window.":
+    "이 컴퓨터에 Persi Connect가 연결되어 있어 지금 문자열을 만들 수 있습니다. 이 창에서 로그인할 필요는 없습니다.",
+  "Your main machine can then start work here. The line carries this machine’s Persi Connect address, so link Connect here first. After that, the main machine’s own keys reach this machine; no one needs to stay signed in.":
+    "그러면 주 컴퓨터가 여기서 작업을 시작할 수 있습니다. 문자열에 이 컴퓨터의 Persi Connect 주소가 담기므로 먼저 여기서 Connect를 연결하세요. 그 후에는 주 컴퓨터의 자체 키로 이 컴퓨터에 접근하며, 누구도 로그인 상태를 유지할 필요가 없습니다.",
   "Search fonts…": "글꼴 검색…",
   "No fonts found.": "글꼴이 없습니다.",
   "Hidden account": "숨겨진 계정",
@@ -1617,15 +1616,15 @@ export const ko: PhraseCatalog = {
     "서버에 {environmentVariable}이(가) 설정되어 있어, 해제될 때까지 여기서 선택한 계정보다 우선합니다.",
   "When adding a machine, copy this machine's GitHub sign-in":
     "컴퓨터를 추가할 때 이 컴퓨터의 GitHub 로그인 복사",
-  "The token goes to that machine's secret store over the tailnet and is used by SpecWithCode only. Off: a one-time code is offered first.":
-    "토큰은 tailnet을 통해 해당 컴퓨터의 비밀 저장소로 전송되며 SpecWithCode만 사용합니다. 끄면 먼저 일회용 코드를 제공합니다.",
+  "The token goes to that machine's secret store over the tailnet and is used by Persi only. Off: a one-time code is offered first.":
+    "토큰은 tailnet을 통해 해당 컴퓨터의 비밀 저장소로 전송되며 Persi만 사용합니다. 끄면 먼저 일회용 코드를 제공합니다.",
   "Ask before copying": "복사하기 전에 묻기",
   "Ask before copying this machine's GitHub sign-in":
     "이 컴퓨터의 GitHub 로그인을 복사하기 전에 묻기",
-  "gh on {environmentLabel}: {value}. SpecWithCode never switches or removes it.":
-    "{environmentLabel}의 gh: {value}. SpecWithCode는 이를 전환하거나 제거하지 않습니다.",
-  "SpecWithCode's pull requests and reviews on {environmentLabel}, and the agents, terminals and git it starts there, use the copied sign-in for github.com over HTTPS; it wins over GH_TOKEN and gh there. {environmentLabel2}'s gh logins, git config and credential helpers stay as they were, and SSH remotes keep using SSH keys.":
-    "{environmentLabel}에서 SpecWithCode의 풀 리퀘스트와 리뷰, 그리고 그곳에서 시작하는 에이전트, 터미널, git은 HTTPS를 통한 github.com에 복사된 로그인을 사용하며, 그곳의 GH_TOKEN과 gh보다 우선합니다. {environmentLabel2}의 gh 로그인, git 설정, 자격 증명 도우미는 그대로 유지되며, SSH 원격은 계속 SSH 키를 사용합니다.",
+  "gh on {environmentLabel}: {value}. Persi never switches or removes it.":
+    "{environmentLabel}의 gh: {value}. Persi는 이를 전환하거나 제거하지 않습니다.",
+  "Persi's pull requests and reviews on {environmentLabel}, and the agents, terminals and git it starts there, use the copied sign-in for github.com over HTTPS; it wins over GH_TOKEN and gh there. {environmentLabel2}'s gh logins, git config and credential helpers stay as they were, and SSH remotes keep using SSH keys.":
+    "{environmentLabel}에서 Persi의 풀 리퀘스트와 리뷰, 그리고 그곳에서 시작하는 에이전트, 터미널, git은 HTTPS를 통한 github.com에 복사된 로그인을 사용하며, 그곳의 GH_TOKEN과 gh보다 우선합니다. {environmentLabel2}의 gh 로그인, git 설정, 자격 증명 도우미는 그대로 유지되며, SSH 원격은 계속 SSH 키를 사용합니다.",
   " (one for github.com)": " (github.com용 1개)",
   "Confirm copying the GitHub sign-in": "GitHub 로그인 복사 확인",
   "Copy {login}'s GitHub sign-in ({value}) from {sourceLabel}? It is stored only in {environmentLabel}'s secret store and can be removed here; revoking it on GitHub signs out every machine using it.{value2}":
@@ -1634,8 +1633,7 @@ export const ko: PhraseCatalog = {
   "{checkbox}Don't ask again": "{checkbox}다시 묻지 않기",
   "Don't ask again": "다시 묻지 않기",
   "Remove copied sign-in": "복사한 로그인 제거",
-  "Use gh's {otherGhLogin} for SpecWithCode instead":
-    "대신 gh의 {otherGhLogin}을(를) SpecWithCode에 사용",
+  "Use gh's {otherGhLogin} for Persi instead": "대신 gh의 {otherGhLogin}을(를) Persi에 사용",
   "Machines you trust here can read PR data through each other's GitHub access. Enable both machines. Read and act may use broader permissions than the machine that owns them. This applies only to this device.":
     "여기서 신뢰하는 컴퓨터는 서로의 GitHub 액세스를 통해 PR 데이터를 읽을 수 있습니다. 두 컴퓨터 모두 사용 설정하세요. 읽기와 작업에는 소유 컴퓨터보다 넓은 권한이 쓰일 수 있습니다. 이 기기에만 적용됩니다.",
   "Sign in from here: {environmentLabel} runs gh, you approve it on github.com in this browser. The sign-in stays on {environmentLabel2}.":
@@ -1658,8 +1656,8 @@ export const ko: PhraseCatalog = {
   "Make default": "기본값으로 설정",
   "Morning briefing": "아침 브리핑",
   "Not connected": "연결 안 됨",
-  "The SpecWithCode service this app is connected to (version {serverVersion}) is older than Google account support. Update that service to use it.":
-    "이 앱이 연결된 SpecWithCode 서비스(버전 {serverVersion})는 Google 계정 지원 이전 버전입니다. 사용하려면 해당 서비스를 업데이트하세요.",
+  "The Persi service this app is connected to (version {serverVersion}) is older than Google account support. Update that service to use it.":
+    "이 앱이 연결된 Persi 서비스(버전 {serverVersion})는 Google 계정 지원 이전 버전입니다. 사용하려면 해당 서비스를 업데이트하세요.",
   "Your own OAuth client": "자체 OAuth 클라이언트",
   "Desktop app": "데스크톱 앱",
   "Google OAuth client ID": "Google OAuth 클라이언트 ID",
@@ -1676,13 +1674,13 @@ export const ko: PhraseCatalog = {
   "Connect your Google account": "Google 계정 연결",
   "Connect Google": "Google 연결",
   "Add another Google account": "다른 Google 계정 추가",
-  "If Google says it has not verified SpecWithCode yet, choose Advanced, then Go to SpecWithCode.":
-    "Google에서 SpecWithCode를 아직 확인하지 않았다고 표시되면 고급을 선택한 다음 SpecWithCode(으)로 이동을 선택하세요.",
+  "If Google says it has not verified Persi yet, choose Advanced, then Go to Persi.":
+    "Google에서 Persi를 아직 확인하지 않았다고 표시되면 고급을 선택한 다음 Persi(으)로 이동을 선택하세요.",
   "Finish in the {a}. This page updates when Google sends you back.":
     "{a}에서 마치세요. Google이 다시 보내면 이 페이지가 업데이트됩니다.",
   "Google sign-in tab": "Google 로그인 탭",
-  "Google returns to {redirectUri}. If SpecWithCode runs on another machine, that page will not load: copy the address from the browser and paste it here.":
-    "Google은 {redirectUri}(으)로 돌아옵니다. SpecWithCode가 다른 컴퓨터에서 실행 중이면 그 페이지가 열리지 않습니다. 브라우저에서 주소를 복사해 여기에 붙여 넣으세요.",
+  "Google returns to {redirectUri}. If Persi runs on another machine, that page will not load: copy the address from the browser and paste it here.":
+    "Google은 {redirectUri}(으)로 돌아옵니다. Persi가 다른 컴퓨터에서 실행 중이면 그 페이지가 열리지 않습니다. 브라우저에서 주소를 복사해 여기에 붙여 넣으세요.",
   "Address Google sent you to": "Google이 보낸 주소",
   "Finish sign-in": "로그인 마치기",
   "Agents use the default account unless asked for another, and may read every account turned on here.":
@@ -1780,8 +1778,8 @@ export const ko: PhraseCatalog = {
   "Clear data": "데이터 지우기",
   "Only available in the desktop app.": "데스크톱 앱에서만 사용할 수 있습니다.",
   "Search keybindings": "단축키 검색",
-  "SpecWithCode does not recognize this condition yet. It can still be saved, but it may not match unless the runtime provides it.":
-    "SpecWithCode가 아직 이 조건을 인식하지 못합니다. 저장은 할 수 있지만 런타임이 제공하지 않으면 일치하지 않을 수 있습니다.",
+  "Persi does not recognize this condition yet. It can still be saved, but it may not match unless the runtime provides it.":
+    "Persi가 아직 이 조건을 인식하지 못합니다. 저장은 할 수 있지만 런타임이 제공하지 않으면 일치하지 않을 수 있습니다.",
   "{description} The most recent matching binding wins when both conditions can apply.":
     "{description} 두 조건이 모두 적용될 수 있으면 가장 최근에 일치한 바인딩이 우선합니다.",
   Condition: "조건",
@@ -1807,8 +1805,8 @@ export const ko: PhraseCatalog = {
   "Automatically balance load": "자동으로 부하 분산",
   "New threads in shared projects start on the machine with the most free CPU and memory, weighted by each machine's preference.":
     "공유 프로젝트의 새 스레드는 각 컴퓨터의 선호도를 반영해 여유 CPU와 메모리가 가장 많은 컴퓨터에서 시작됩니다.",
-  "SpecWithCode will restart and start running a server on this computer again.":
-    "SpecWithCode가 다시 시작되어 이 컴퓨터에서 다시 서버를 실행합니다.",
+  "Persi will restart and start running a server on this computer again.":
+    "Persi가 다시 시작되어 이 컴퓨터에서 다시 서버를 실행합니다.",
   "Restart and turn off": "다시 시작하고 끄기",
   "Restart and turn on": "다시 시작하고 켜기",
   "other machines": "다른 컴퓨터",
@@ -1878,8 +1876,8 @@ export const ko: PhraseCatalog = {
   "Connect to see its accounts.": "연결하면 계정을 볼 수 있습니다.",
   "No account reported.": "보고된 계정이 없습니다.",
   "allow workers": "워커를 허용하세요",
-  "Works once, until {expiresAt}. Paste it only into SpecWithCode on {machineLabel}, not into a chat.":
-    "{expiresAt}까지 한 번만 작동합니다. {machineLabel}의 SpecWithCode에만 붙여 넣고 채팅에는 붙여 넣지 마세요.",
+  "Works once, until {expiresAt}. Paste it only into Persi on {machineLabel}, not into a chat.":
+    "{expiresAt}까지 한 번만 작동합니다. {machineLabel}의 Persi에만 붙여 넣고 채팅에는 붙여 넣지 마세요.",
   Updates: "업데이트",
   "Service {currentVersion}": "서비스 {currentVersion}",
   "Machine unreachable. Saved update permission has not changed.":
@@ -1916,10 +1914,10 @@ export const ko: PhraseCatalog = {
     "업데이트 요청이 거부되었거나 실패했습니다. 상태를 새로 고친 뒤 다시 시도하세요. 권한이 바뀌면 새로 승인해야 합니다.",
   "Talk to a project's coordinator from your phone, like a personal agent. Messages you send become work for the coordinator on this machine, and its answers, your routines' results and waiting approvals come back to the chat.":
     "개인 에이전트처럼 휴대폰에서 프로젝트 코디네이터와 대화하세요. 보낸 메시지는 이 컴퓨터의 코디네이터 작업이 되고, 그 답변, 루틴 결과, 대기 중인 승인이 채팅으로 돌아옵니다.",
-  "This machine calls Telegram; nothing on it is opened to the internet. Only the one chat that sends the pairing code can reach the coordinator, and approvals still happen in SpecWithCode. Answers arrive while this machine is awake.":
-    "이 컴퓨터가 Telegram을 호출하므로 이 컴퓨터의 어떤 것도 인터넷에 공개되지 않습니다. 페어링 코드를 보낸 채팅 하나만 코디네이터에 닿을 수 있으며, 승인은 계속 SpecWithCode에서 이루어집니다. 답변은 이 컴퓨터가 깨어 있는 동안 도착합니다.",
-  "The SpecWithCode service this app is connected to (version {serverVersion}) is older than the Telegram channel. Update that service to use it.":
-    "이 앱이 연결된 SpecWithCode 서비스(버전 {serverVersion})는 Telegram 채널 이전 버전입니다. 사용하려면 해당 서비스를 업데이트하세요.",
+  "This machine calls Telegram; nothing on it is opened to the internet. Only the one chat that sends the pairing code can reach the coordinator, and approvals still happen in Persi. Answers arrive while this machine is awake.":
+    "이 컴퓨터가 Telegram을 호출하므로 이 컴퓨터의 어떤 것도 인터넷에 공개되지 않습니다. 페어링 코드를 보낸 채팅 하나만 코디네이터에 닿을 수 있으며, 승인은 계속 Persi에서 이루어집니다. 답변은 이 컴퓨터가 깨어 있는 동안 도착합니다.",
+  "The Persi service this app is connected to (version {serverVersion}) is older than the Telegram channel. Update that service to use it.":
+    "이 앱이 연결된 Persi 서비스(버전 {serverVersion})는 Telegram 채널 이전 버전입니다. 사용하려면 해당 서비스를 업데이트하세요.",
   "Bot token": "봇 토큰",
   "Telegram bot token": "Telegram 봇 토큰",
   "In Telegram, message @BotFather, send /newbot and paste the token it gives you. It stays on this machine.":
@@ -1961,8 +1959,8 @@ export const ko: PhraseCatalog = {
     "모드는 작업대에 명령, 창, 상태를 추가합니다. 각 모드는 네트워크, 파일, 자격 증명이 없는 샌드박스에서, 그리고 정확한 내용을 승인한 후에만 실행됩니다. 수정하면 다시 승인할 때까지 일시 중지됩니다.",
   "{value} {span}. Check a mod with {span2}.": "{value} {span}. {span2}(으)로 모드를 확인하세요.",
   "Folder on this host:": "이 호스트의 폴더:",
-  "The SpecWithCode service this app is connected to{value} is older than Mods, so it has no mods to show. Update that service to list, approve and run mods.":
-    "이 앱이 연결된 SpecWithCode 서비스{value}는 모드 이전 버전이어서 표시할 모드가 없습니다. 모드를 나열, 승인, 실행하려면 해당 서비스를 업데이트하세요.",
+  "The Persi service this app is connected to{value} is older than Mods, so it has no mods to show. Update that service to list, approve and run mods.":
+    "이 앱이 연결된 Persi 서비스{value}는 모드 이전 버전이어서 표시할 모드가 없습니다. 모드를 나열, 승인, 실행하려면 해당 서비스를 업데이트하세요.",
   "No mods on this host yet.": "이 호스트에는 아직 모드가 없습니다.",
   "Approve {name}?": "{name}을(를) 승인할까요?",
   "Read the files in {value}/{name} first. This approves exactly the contents with this fingerprint; the CLI's validate command prints the same one.":
@@ -1987,8 +1985,8 @@ export const ko: PhraseCatalog = {
   "Pair with a private QR code": "비공개 QR 코드로 페어링",
   "Computer address · no pairing code": "컴퓨터 주소 · 페어링 코드 없음",
   "Copy computer address": "컴퓨터 주소 복사",
-  "This window cannot create pairing codes. Reopen SpecWithCode with access to this computer.":
-    "이 창에서는 페어링 코드를 만들 수 없습니다. 이 컴퓨터에 액세스할 수 있는 상태로 SpecWithCode를 다시 여세요.",
+  "This window cannot create pairing codes. Reopen Persi with access to this computer.":
+    "이 창에서는 페어링 코드를 만들 수 없습니다. 이 컴퓨터에 액세스할 수 있는 상태로 Persi를 다시 여세요.",
   "Ready to scan. The phone has not confirmed a connection yet.":
     "스캔할 준비가 되었습니다. 휴대폰이 아직 연결을 확인하지 않았습니다.",
   "This code expired. Generate a new code when your phone is ready.":
@@ -2278,15 +2276,15 @@ export const ko: PhraseCatalog = {
   "Retry setup status": "설정 상태 다시 확인",
   "Skip for now": "지금은 건너뛰기",
   "One step needs the administrator password": "한 단계에 관리자 암호가 필요합니다",
-  "SpecWithCode never asks for it. In a terminal on {environmentLabel}, read the script, run this line, then press Retry.":
-    "SpecWithCode는 암호를 묻지 않습니다. {environmentLabel}의 터미널에서 스크립트를 읽고 이 줄을 실행한 다음 다시 시도를 누르세요.",
+  "Persi never asks for it. In a terminal on {environmentLabel}, read the script, run this line, then press Retry.":
+    "Persi는 암호를 묻지 않습니다. {environmentLabel}의 터미널에서 스크립트를 읽고 이 줄을 실행한 다음 다시 시도를 누르세요.",
   "Your steps": "내 단계",
   "Provisioning never signs in, copies sign-ins, allows workers or turns on billing.":
     "프로비저닝은 로그인, 로그인 복사, 워커 허용, 결제 활성화를 절대 하지 않습니다.",
   "Log: {logPath}": "로그: {logPath}",
   "Provision {environmentLabel}": "{environmentLabel} 프로비저닝",
-  "Installs the tools workers need, at the versions this release pins, on {environmentLabel} itself. It never restarts the SpecWithCode server there, signs in, allows workers or turns on billing.":
-    "워커에 필요한 도구를 이 릴리스가 고정한 버전으로 {environmentLabel} 자체에 설치합니다. 그곳의 SpecWithCode 서버를 다시 시작하거나, 로그인하거나, 워커를 허용하거나, 결제를 켜지 않습니다.",
+  "Installs the tools workers need, at the versions this release pins, on {environmentLabel} itself. It never restarts the Persi server there, signs in, allows workers or turns on billing.":
+    "워커에 필요한 도구를 이 릴리스가 고정한 버전으로 {environmentLabel} 자체에 설치합니다. 그곳의 Persi 서버를 다시 시작하거나, 로그인하거나, 워커를 허용하거나, 결제를 켜지 않습니다.",
   "Checking {environmentLabel}…": "{environmentLabel} 확인 중…",
   "Check and finish": "확인하고 마치기",
   "Provisioning…": "프로비저닝하는 중…",
@@ -2372,7 +2370,7 @@ export const ko: PhraseCatalog = {
   Native: "네이티브",
   "Refresh resource telemetry": "리소스 원격 분석 새로 고침",
   "Refresh telemetry snapshot": "원격 분석 스냅샷 새로 고침",
-  "SpecWithCode system footprint": "SpecWithCode 시스템 사용량",
+  "Persi system footprint": "Persi 시스템 사용량",
   "Live native counters for the server, providers, terminals, desktop processes, and the monitor itself.":
     "서버, 제공업체, 터미널, 데스크톱 프로세스, 모니터 자체의 실시간 네이티브 카운터입니다.",
   "{span}Sampling every {value}": "{span}{value}마다 샘플링",
@@ -2405,8 +2403,8 @@ export const ko: PhraseCatalog = {
   "Identity: {span}": "식별자: {span}",
   "PID + start time": "PID + 시작 시간",
   "Logical bytes by operation": "작업별 논리 바이트",
-  "Native counters identify which process is reading or writing. These application-level counters identify known SpecWithCode operations so process spikes can be correlated with specific persistence and logging paths.":
-    "네이티브 카운터는 어떤 프로세스가 읽거나 쓰는지 보여 줍니다. 이 애플리케이션 수준 카운터는 알려진 SpecWithCode 작업을 식별하므로 프로세스 급증을 특정 저장 및 로깅 경로와 연결할 수 있습니다.",
+  "Native counters identify which process is reading or writing. These application-level counters identify known Persi operations so process spikes can be correlated with specific persistence and logging paths.":
+    "네이티브 카운터는 어떤 프로세스가 읽거나 쓰는지 보여 줍니다. 이 애플리케이션 수준 카운터는 알려진 Persi 작업을 식별하므로 프로세스 급증을 특정 저장 및 로깅 경로와 연결할 수 있습니다.",
   "Delete finished ({length})": "완료된 항목 삭제({length})",
   "Search routines": "루틴 검색",
   Provider: "제공업체",
@@ -2649,8 +2647,8 @@ export const ko: PhraseCatalog = {
     "캡처에 확인이 필요합니다. 돌아가서 접근 권한을 확인하세요.",
   "Couldn't finish this step. Try again or check Advanced for help.":
     "이 단계를 완료하지 못했습니다. 다시 시도하거나 고급에서 도움말을 확인하세요.",
-  "Included with SpecWithCode. No download needed.":
-    "SpecWithCode에 포함되어 있습니다. 다운로드할 필요가 없습니다.",
+  "Included with Persi. No download needed.":
+    "Persi에 포함되어 있습니다. 다운로드할 필요가 없습니다.",
   "Disable extension": "확장 프로그램 사용 중지",
   "Remove capture helper": "캡처 도우미 제거",
   "Update helper": "도우미 업데이트",
@@ -2747,8 +2745,8 @@ export const ko: PhraseCatalog = {
   "Adding a Linux server you rent? Start with the {a}.":
     "임대한 Linux 서버를 추가하나요? {a}부터 시작하세요.",
   "Linux worker guide": "Linux 워커 가이드",
-  "Link SpecWithCode Connect here first, then make a line to paste on your main machine.":
-    "먼저 여기에서 SpecWithCode Connect를 연결한 다음, 메인 컴퓨터에 붙여 넣을 줄을 만드세요.",
+  "Link Persi Connect here first, then make a line to paste on your main machine.":
+    "먼저 여기에서 Persi Connect를 연결한 다음, 메인 컴퓨터에 붙여 넣을 줄을 만드세요.",
   "Make a join line": "참여 줄 만들기",
   "Turn Auto off": "Auto 끄기",
   "Long audio is transcribed first (speech to text), the transcript is split into chunks that fit the model's context, and the cheaper model works through the chunks. Auto never sends audio to a model that cannot hear it.":
@@ -2759,10 +2757,10 @@ export const ko: PhraseCatalog = {
   "task tiers": "작업 등급",
   "Default ({value})": "기본값({value})",
   "Let Auto use paid API models?": "Auto가 유료 API 모델을 사용하도록 허용할까요?",
-  "Workers in this project may run on providers billed per token, up to the tier you picked. Those turns are billed to the provider's API account at API rates. SpecWithCode cannot read or cap that balance; set a spend limit with the provider.":
-    "이 프로젝트의 워커는 선택한 등급까지 토큰당 과금되는 제공업체에서 실행될 수 있습니다. 이러한 턴은 API 요금으로 제공업체의 API 계정에 청구됩니다. SpecWithCode는 그 잔액을 읽거나 제한할 수 없으니 제공업체에서 지출 한도를 설정하세요.",
-  "Workers may run on providers billed per token, up to the tier you picked, in every project that does not override this. Those turns are billed to the provider's API account at API rates. SpecWithCode cannot read or cap that balance; set a spend limit with the provider.":
-    "워커는 이 설정을 재정의하지 않은 모든 프로젝트에서 선택한 등급까지 토큰당 과금되는 제공업체에서 실행될 수 있습니다. 이러한 턴은 API 요금으로 제공업체의 API 계정에 청구됩니다. SpecWithCode는 그 잔액을 읽거나 제한할 수 없으니 제공업체에서 지출 한도를 설정하세요.",
+  "Workers in this project may run on providers billed per token, up to the tier you picked. Those turns are billed to the provider's API account at API rates. Persi cannot read or cap that balance; set a spend limit with the provider.":
+    "이 프로젝트의 워커는 선택한 등급까지 토큰당 과금되는 제공업체에서 실행될 수 있습니다. 이러한 턴은 API 요금으로 제공업체의 API 계정에 청구됩니다. Persi는 그 잔액을 읽거나 제한할 수 없으니 제공업체에서 지출 한도를 설정하세요.",
+  "Workers may run on providers billed per token, up to the tier you picked, in every project that does not override this. Those turns are billed to the provider's API account at API rates. Persi cannot read or cap that balance; set a spend limit with the provider.":
+    "워커는 이 설정을 재정의하지 않은 모든 프로젝트에서 선택한 등급까지 토큰당 과금되는 제공업체에서 실행될 수 있습니다. 이러한 턴은 API 요금으로 제공업체의 API 계정에 청구됩니다. Persi는 그 잔액을 읽거나 제한할 수 없으니 제공업체에서 지출 한도를 설정하세요.",
   "Allow paid API": "유료 API 허용",
   "The team rules file has an error, so no agent turn can start on this machine. Fixing the file resumes agents without a restart.{value}":
     "팀 규칙 파일에 오류가 있어 이 컴퓨터에서는 에이전트 턴을 시작할 수 없습니다. 파일을 고치면 재시작 없이 에이전트가 다시 작동합니다.{value}",
@@ -2804,7 +2802,7 @@ export const ko: PhraseCatalog = {
   "Keep both": "둘 다 유지",
   "Update existing": "기존 항목 업데이트",
   "Theme file": "테마 파일",
-  "Drop SpecWithCode or VS Code .json files": "SpecWithCode 또는 VS Code .json 파일을 끌어다 놓기",
+  "Drop Persi or VS Code .json files": "Persi 또는 VS Code .json 파일을 끌어다 놓기",
   "Add theme": "테마 추가",
   "Use for light mode only": "라이트 모드에만 사용",
   "Use for dark mode only": "다크 모드에만 사용",
@@ -3032,8 +3030,8 @@ export const ko: PhraseCatalog = {
   "New thread in {activeProjectName}": "{activeProjectName}의 새 스레드",
   "Thread title": "스레드 제목",
   "Chrome is not connected on {machine}": "{machine}에 Chrome이 연결되어 있지 않음",
-  "Copy the pairing code from Settings › Chrome and paste it into the SpecWithCode Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
-    "설정 › Chrome에서 페어링 코드를 복사해 에이전트가 사용할 Chrome 프로필의 SpecWithCode Browser 팝업에 붙여 넣은 다음, 에이전트에게 다시 시도하도록 요청하세요.",
+  "Copy the pairing code from Settings › Chrome and paste it into the Persi Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
+    "설정 › Chrome에서 페어링 코드를 복사해 에이전트가 사용할 Chrome 프로필의 Persi Browser 팝업에 붙여 넣은 다음, 에이전트에게 다시 시도하도록 요청하세요.",
   "Connect Chrome on {machine}": "{machine}에서 Chrome 연결",
   "More composer controls": "입력창 추가 컨트롤",
   Mode: "모드",
@@ -3201,8 +3199,8 @@ export const ko: PhraseCatalog = {
   "No other machine can take this thread now.":
     "지금은 이 스레드를 넘겨받을 수 있는 다른 컴퓨터가 없습니다.",
   "Link increment": "인크리먼트 연결",
-  "Choose the SpecWeave increment this thread's plan card follows. SpecWithCode reads its spec and ledger and never writes to them.":
-    "이 스레드의 계획 카드가 따를 SpecWeave 인크리먼트를 선택하세요. SpecWithCode는 그 스펙과 원장을 읽기만 하고 쓰지는 않습니다.",
+  "Choose the SpecWeave increment this thread's plan card follows. Persi reads its spec and ledger and never writes to them.":
+    "이 스레드의 계획 카드가 따를 SpecWeave 인크리먼트를 선택하세요. Persi는 그 스펙과 원장을 읽기만 하고 쓰지는 않습니다.",
   "Search increments by number or title": "번호나 제목으로 인크리먼트 검색",
   Increments: "인크리먼트",
   "Showing {length} of {total}.{value}": "{total}개 중 {length}개 표시.{value}",
@@ -3648,12 +3646,12 @@ export const ko: PhraseCatalog = {
     "이 프로젝트에서 받은 피드백으로 학습했거나 코디네이터가 기록한 규칙입니다. 일치하는 선호 규칙을 먼저 시도하고, 회피 규칙은 건너뜁니다.",
   "Rules learned from your feedback, or recorded by the coordinator. Matching prefer rules are tried first; avoid rules are skipped.":
     "피드백으로 학습했거나 코디네이터가 기록한 규칙입니다. 일치하는 선호 규칙을 먼저 시도하고, 회피 규칙은 건너뜁니다.",
-  "Alerts on this device from connected machines while a SpecWithCode window is open or minimized. No mobile app needed.":
-    "SpecWithCode 창이 열려 있거나 최소화되어 있는 동안 연결된 머신의 알림을 이 기기에 표시합니다. 모바일 앱이 필요 없습니다.",
+  "Alerts on this device from connected machines while a Persi window is open or minimized. No mobile app needed.":
+    "Persi 창이 열려 있거나 최소화되어 있는 동안 연결된 머신의 알림을 이 기기에 표시합니다. 모바일 앱이 필요 없습니다.",
   "Alerts on this device from connected machines while this browser page is open. Closing it stops delivery.":
     "이 브라우저 페이지가 열려 있는 동안 연결된 머신의 알림을 이 기기에 표시합니다. 페이지를 닫으면 전달이 중단됩니다.",
-  "This window cannot create pairing codes. Quit and reopen SpecWithCode so it signs in with full access to this computer.":
-    "이 창에서는 페어링 코드를 만들 수 없습니다. SpecWithCode를 종료하고 다시 열어 이 컴퓨터에 대한 전체 접근 권한으로 로그인하게 하세요.",
+  "This window cannot create pairing codes. Quit and reopen Persi so it signs in with full access to this computer.":
+    "이 창에서는 페어링 코드를 만들 수 없습니다. Persi를 종료하고 다시 열어 이 컴퓨터에 대한 전체 접근 권한으로 로그인하게 하세요.",
   "Selected environment: local tracing on; external diagnostic export configured.":
     "선택한 환경: 로컬 추적 켜짐, 외부 진단 내보내기 구성됨.",
   "Selected environment: local tracing on; external diagnostic export off.":
@@ -3675,10 +3673,10 @@ export const ko: PhraseCatalog = {
     "이 프로젝트의 새 worktree가 git 서브모듈을 채우는 방식입니다.",
   "How new worktrees populate git submodules. Projects and their specweave-studio.json can override it.":
     "새 worktree가 git 서브모듈을 채우는 방식입니다. 프로젝트와 해당 specweave-studio.json에서 재정의할 수 있습니다.",
-  "Fetches this project's upstream refs when SpecWithCode starts. Use Pull to update the checkout.":
-    "SpecWithCode가 시작될 때 이 프로젝트의 upstream 참조를 가져옵니다. 체크아웃을 업데이트하려면 Pull을 사용하세요.",
-  "Fetches upstream refs when SpecWithCode starts. Use Pull to update checkouts. Projects can override it.":
-    "SpecWithCode가 시작될 때 upstream 참조를 가져옵니다. 체크아웃을 업데이트하려면 Pull을 사용하세요. 프로젝트에서 재정의할 수 있습니다.",
+  "Fetches this project's upstream refs when Persi starts. Use Pull to update the checkout.":
+    "Persi가 시작될 때 이 프로젝트의 upstream 참조를 가져옵니다. 체크아웃을 업데이트하려면 Pull을 사용하세요.",
+  "Fetches upstream refs when Persi starts. Use Pull to update checkouts. Projects can override it.":
+    "Persi가 시작될 때 upstream 참조를 가져옵니다. 체크아웃을 업데이트하려면 Pull을 사용하세요. 프로젝트에서 재정의할 수 있습니다.",
   "When a thread in its own worktree finishes, with nothing queued, its branch targets this repository's default branch. Merging waits for required checks and branch protection; nothing is force-pushed.":
     "자체 worktree의 스레드가 대기열 없이 끝나면 해당 브랜치는 이 저장소의 기본 브랜치를 대상으로 합니다. 병합은 필수 검사와 브랜치 보호를 기다리며, 강제 푸시는 하지 않습니다.",
   "When a thread in its own worktree finishes, with nothing queued, its branch targets the repository's default branch. Merging waits for required checks and branch protection; nothing is force-pushed. New projects start on Open PR and auto-merge.":
@@ -3691,12 +3689,12 @@ export const ko: PhraseCatalog = {
     "이 프로젝트의 에이전트가 공유 브라우저를 사용하도록 허용합니다. 에이전트 세션이 다음에 시작될 때 적용됩니다.",
   "Allow agents to use the shared browser. Projects can override it.":
     "에이전트가 공유 브라우저를 사용하도록 허용합니다. 프로젝트에서 재정의할 수 있습니다.",
-  "Let agents on this machine, in every project and with every provider, see and control its desktop through the SpecWithCode app, for System Settings and other native apps. Available on macOS only for now; Windows and Linux are not supported yet. macOS needs Screen Recording and Accessibility for SpecWithCode; allow them below. Applies when an agent session next starts.":
-    "이 머신의 에이전트가 모든 프로젝트와 모든 공급자에서 SpecWithCode 앱을 통해 데스크톱을 보고 제어하도록 합니다(시스템 설정 및 기타 네이티브 앱용). 현재는 macOS에서만 사용할 수 있으며 Windows와 Linux는 아직 지원하지 않습니다. macOS에서는 SpecWithCode에 화면 기록과 손쉬운 사용 권한이 필요합니다. 아래에서 허용하세요. 에이전트 세션이 다음에 시작될 때 적용됩니다.",
-  "The SpecWithCode browser profile this project's agents open pages in, with its saved logins. Isolated tabs keep no logins.":
-    "이 프로젝트의 에이전트가 페이지를 여는 SpecWithCode 브라우저 프로필로, 저장된 로그인이 포함됩니다. 격리된 탭은 로그인을 유지하지 않습니다.",
-  "The SpecWithCode browser profile agents open pages in, with its saved logins. Projects can choose their own.":
-    "에이전트가 페이지를 여는 SpecWithCode 브라우저 프로필로, 저장된 로그인이 포함됩니다. 프로젝트마다 자체 프로필을 고를 수 있습니다.",
+  "Let agents on this machine, in every project and with every provider, see and control its desktop through the Persi app, for System Settings and other native apps. Available on macOS only for now; Windows and Linux are not supported yet. macOS needs Screen Recording and Accessibility for Persi; allow them below. Applies when an agent session next starts.":
+    "이 머신의 에이전트가 모든 프로젝트와 모든 공급자에서 Persi 앱을 통해 데스크톱을 보고 제어하도록 합니다(시스템 설정 및 기타 네이티브 앱용). 현재는 macOS에서만 사용할 수 있으며 Windows와 Linux는 아직 지원하지 않습니다. macOS에서는 Persi에 화면 기록과 손쉬운 사용 권한이 필요합니다. 아래에서 허용하세요. 에이전트 세션이 다음에 시작될 때 적용됩니다.",
+  "The Persi browser profile this project's agents open pages in, with its saved logins. Isolated tabs keep no logins.":
+    "이 프로젝트의 에이전트가 페이지를 여는 Persi 브라우저 프로필로, 저장된 로그인이 포함됩니다. 격리된 탭은 로그인을 유지하지 않습니다.",
+  "The Persi browser profile agents open pages in, with its saved logins. Projects can choose their own.":
+    "에이전트가 페이지를 여는 Persi 브라우저 프로필로, 저장된 로그인이 포함됩니다. 프로젝트마다 자체 프로필을 고를 수 있습니다.",
   "Change accent color for {name}": "{name}의 강조 색상 변경",
   "Add accent color for {name}": "{name}에 강조 색상 추가",
   "{summary} · {count} project override": "{summary} · 프로젝트 재정의 {count}개",
@@ -3722,8 +3720,8 @@ export const ko: PhraseCatalog = {
   "{label} is not authenticated on this server. Sign in or configure credentials using the {tool} tool on the server host to enable change request features.":
     "{label}이(가) 이 서버에서 인증되지 않았습니다. 변경 요청 기능을 사용하려면 서버 호스트에서 {tool} 도구로 로그인하거나 자격 증명을 구성하세요.",
   "Could not verify {label}. {detail}": "{label}을(를) 확인할 수 없습니다. {detail}",
-  "Open Settings > Machines > SpecWithCode Connect there, or run this command. Any Connect account works. This machine does not need to be signed in.":
-    "그곳에서 설정 > 머신 > SpecWithCode Connect를 열거나 이 명령을 실행하세요. 어떤 Connect 계정이든 됩니다. 이 머신은 로그인할 필요가 없습니다.",
+  "Open Settings > Machines > Persi Connect there, or run this command. Any Connect account works. This machine does not need to be signed in.":
+    "그곳에서 설정 > 머신 > Persi Connect를 열거나 이 명령을 실행하세요. 어떤 Connect 계정이든 됩니다. 이 머신은 로그인할 필요가 없습니다.",
   "There, choose Join one of your machines under Settings > Machines and enter this machine’s ID:":
     "그곳에서 설정 > 머신의 내 컴퓨터 중 하나에 연결를 선택하고 이 머신의 ID를 입력하세요:",
   "Picks the model for this project's delegated workers by what the task needs: routine work such as translation, transcripts or a first animation draft can run on a cheaper model, while final code, review and design stay on a strong one. A model named for a thread always wins. Decided by rules, without a model call.":
@@ -3903,7 +3901,7 @@ export const ko: PhraseCatalog = {
   "Connect an agent": "에이전트 연결",
   "Sign in to Claude, Codex or another provider.": "Claude, Codex 또는 다른 공급자에 로그인하세요.",
   "Open Providers": "공급자 열기",
-  "Point SpecWithCode at a folder or repository.": "SpecWithCode에 폴더나 저장소를 지정하세요.",
+  "Point Persi at a folder or repository.": "Persi에 폴더나 저장소를 지정하세요.",
   "Start a session": "세션 시작",
   "Describe a task and an agent works on it.": "작업을 설명하면 에이전트가 작업합니다.",
   "Set up a routine": "루틴 설정",
@@ -4047,15 +4045,15 @@ export const ko: PhraseCatalog = {
   "Each new thread gets its own branch and worktree, so parallel threads never share a checkout. Off: threads work in the project folder.":
     "새 스레드마다 자체 브랜치와 worktree가 생기므로 병렬 스레드가 체크아웃을 공유하지 않습니다. 끄기: 스레드가 프로젝트 폴더에서 작업합니다.",
   "Adding a machine to this one?": "이 컴퓨터에 다른 컴퓨터를 추가하려는 건가요?",
-  "Agents on {here} already start work on {machines}. A line made here lets the machine you pick start work on {here}. To add a new machine to {here} instead, open SpecWithCode on the new machine, choose Join one of your machines there and paste its line here under Add a machine.":
-    "{here}의 에이전트는 이미 {machines}에서 작업을 시작합니다. 여기서 만든 줄은 선택한 컴퓨터가 {here}에서 작업을 시작할 수 있게 합니다. 새 컴퓨터를 {here}에 추가하려면 새 컴퓨터에서 SpecWithCode를 열고 거기서 ‘내 컴퓨터 중 하나에 연결’를 선택한 다음, 그 줄을 여기 ‘컴퓨터 추가’에 붙여넣으세요.",
-  "Agents here already start work on {machines}. A line made here lets the machine you pick start work on this one. To add a new machine to this one instead, open SpecWithCode on the new machine, choose Join one of your machines there and paste its line here under Add a machine.":
-    "이 컴퓨터의 에이전트는 이미 {machines}에서 작업을 시작합니다. 여기서 만든 줄은 선택한 컴퓨터가 이 컴퓨터에서 작업을 시작할 수 있게 합니다. 새 컴퓨터를 이 컴퓨터에 추가하려면 새 컴퓨터에서 SpecWithCode를 열고 거기서 ‘내 컴퓨터 중 하나에 연결’를 선택한 다음, 그 줄을 여기 ‘컴퓨터 추가’에 붙여넣으세요.",
+  "Agents on {here} already start work on {machines}. A line made here lets the machine you pick start work on {here}. To add a new machine to {here} instead, open Persi on the new machine, choose Join one of your machines there and paste its line here under Add a machine.":
+    "{here}의 에이전트는 이미 {machines}에서 작업을 시작합니다. 여기서 만든 줄은 선택한 컴퓨터가 {here}에서 작업을 시작할 수 있게 합니다. 새 컴퓨터를 {here}에 추가하려면 새 컴퓨터에서 Persi를 열고 거기서 ‘내 컴퓨터 중 하나에 연결’를 선택한 다음, 그 줄을 여기 ‘컴퓨터 추가’에 붙여넣으세요.",
+  "Agents here already start work on {machines}. A line made here lets the machine you pick start work on this one. To add a new machine to this one instead, open Persi on the new machine, choose Join one of your machines there and paste its line here under Add a machine.":
+    "이 컴퓨터의 에이전트는 이미 {machines}에서 작업을 시작합니다. 여기서 만든 줄은 선택한 컴퓨터가 이 컴퓨터에서 작업을 시작할 수 있게 합니다. 새 컴퓨터를 이 컴퓨터에 추가하려면 새 컴퓨터에서 Persi를 열고 거기서 ‘내 컴퓨터 중 하나에 연결’를 선택한 다음, 그 줄을 여기 ‘컴퓨터 추가’에 붙여넣으세요.",
   "{count} more": "외 {count}대",
   "The app updates when idle if enabled below, or the next time you quit it. The service updates once no session is working. With “Pause running work for updates” on, running work pauses for it after the wait below and continues after the update. Off means you install from here.":
     "아래에서 켜 두면 앱은 유휴 상태일 때 업데이트되고, 그렇지 않으면 다음에 종료할 때 업데이트됩니다. 서비스는 작업 중인 세션이 없을 때 업데이트됩니다. “업데이트를 위해 실행 중인 작업 일시 중지”를 켜 두면 실행 중인 작업은 아래 대기 시간 후 일시 중지되었다가 업데이트 후 이어집니다. 끄면 여기에서 직접 설치합니다.",
-  "Applies once “Pause running work for updates” is on: how long an automatic update of the SpecWithCode service waits for running work. Then the running turns pause, the service updates, and they continue where they left off. Later in the sidebar waits another hour.":
-    "“업데이트를 위해 실행 중인 작업 일시 중지”가 켜져 있을 때 적용됩니다. SpecWithCode 서비스 자동 업데이트가 실행 중인 작업을 기다리는 시간입니다. 그 후 실행 중인 턴이 일시 중지되고, 서비스가 업데이트된 다음 중단한 곳에서 이어집니다. 사이드바의 나중에는 한 시간을 더 기다립니다.",
+  "Applies once “Pause running work for updates” is on: how long an automatic update of the Persi service waits for running work. Then the running turns pause, the service updates, and they continue where they left off. Later in the sidebar waits another hour.":
+    "“업데이트를 위해 실행 중인 작업 일시 중지”가 켜져 있을 때 적용됩니다. Persi 서비스 자동 업데이트가 실행 중인 작업을 기다리는 시간입니다. 그 후 실행 중인 턴이 일시 중지되고, 서비스가 업데이트된 다음 중단한 곳에서 이어집니다. 사이드바의 나중에는 한 시간을 더 기다립니다.",
   "Pause running work for updates": "업데이트를 위해 실행 중인 작업 일시 중지",
   "After the wait set in “Pause running work after”, running turns pause, the update installs, and they continue where they left off.":
     "“실행 중인 작업 일시 중지 시점”에서 정한 시간이 지나면 실행 중인 턴이 일시 중지되고, 업데이트가 설치된 다음 중단한 곳에서 이어집니다.",
@@ -4076,8 +4074,8 @@ export const ko: PhraseCatalog = {
   "Could not save update settings": "업데이트 설정을 저장하지 못했습니다",
   "The change could not be confirmed on {machine}. The switch shows what {machine} reports.":
     "{machine}에서 변경을 확인하지 못했습니다. 스위치는 {machine}이 보고하는 상태를 보여 줍니다.",
-  "{machine} runs a SpecWithCode version without this setting. Update {machine} first.":
-    "{machine}의 SpecWithCode 버전에는 이 설정이 없습니다. 먼저 {machine}을(를) 업데이트하세요.",
+  "{machine} runs a Persi version without this setting. Update {machine} first.":
+    "{machine}의 Persi 버전에는 이 설정이 없습니다. 먼저 {machine}을(를) 업데이트하세요.",
   "{name} can only run a project it has a copy of. Open a project on this machine first, then add it to {name} here.":
     "{name}은(는) 사본이 있는 프로젝트만 실행할 수 있습니다. 먼저 이 컴퓨터에서 프로젝트를 연 다음 여기에서 {name}에 추가하세요.",
   "{name} can only run a project it has a copy of. Add one, then choose {name} under Run on in a chat, or list it under Machines for workers in the project's settings.":
@@ -4103,11 +4101,11 @@ export const ko: PhraseCatalog = {
     "아래에서 선택하고 허용을 누르세요. 복사하거나 붙여넣을 것이 없습니다.",
   "If this is your first machine, there is nothing to choose: continue.":
     "첫 번째 컴퓨터라면 선택할 것이 없습니다. 계속하세요.",
-  "Your phone: get SpecWithCode at specwithcode.com/get and sign in as {account}. This {machine} shows up there by itself.":
-    "휴대폰: specwithcode.com/get에서 SpecWithCode를 받고 {account} 계정으로 로그인하세요. 이 {machine}가 자동으로 표시됩니다.",
+  "Your phone: get Persi at specwithcode.com/get and sign in as {account}. This {machine} shows up there by itself.":
+    "휴대폰: specwithcode.com/get에서 Persi를 받고 {account} 계정으로 로그인하세요. 이 {machine}가 자동으로 표시됩니다.",
   "Sign in once. This {machine} then links to your account and lists your other machines by itself.":
     "한 번만 로그인하세요. 이 {machine}는 자동으로 계정에 연결되고 다른 컴퓨터를 표시합니다.",
-  "Turn on SpecWithCode Connect": "SpecWithCode Connect 켜기",
+  "Turn on Persi Connect": "Persi Connect 켜기",
   "Set up other computers too": "다른 컴퓨터도 설정",
   "Use without an account": "계정 없이 사용",
   "Link this {machine}": "이 {machine} 연결",
@@ -4134,10 +4132,9 @@ export const ko: PhraseCatalog = {
   "Your other machines and your phone can reach it.":
     "다른 컴퓨터와 휴대폰에서 접속할 수 있습니다.",
   "This {machine} could not be linked": "이 {machine}를 연결하지 못했습니다",
-  "SpecWithCode Connect could not be read on this {machine}. Check its internet connection.":
-    "이 {machine}에서 SpecWithCode Connect를 읽지 못했습니다. 인터넷 연결을 확인하세요.",
-  "SpecWithCode Connect is off on this {machine}":
-    "이 {machine}에서 SpecWithCode Connect가 꺼져 있습니다",
+  "Persi Connect could not be read on this {machine}. Check its internet connection.":
+    "이 {machine}에서 Persi Connect를 읽지 못했습니다. 인터넷 연결을 확인하세요.",
+  "Persi Connect is off on this {machine}": "이 {machine}에서 Persi Connect가 꺼져 있습니다",
   "Turn it on and your other machines can reach this one.":
     "켜면 다른 컴퓨터에서 이 컴퓨터에 접속할 수 있습니다.",
   "Team rules keep it off here, so your other machines cannot reach this one.":
@@ -4176,12 +4173,11 @@ export const ko: PhraseCatalog = {
   "More accounts match than are shown. Narrow the search.":
     "표시된 것보다 일치하는 계정이 더 많습니다. 검색어를 좁혀 주세요.",
   "No account matches that search.": "이 검색과 일치하는 계정이 없습니다.",
-  "No one has signed in to SpecWithCode Connect yet.":
-    "아직 SpecWithCode Connect에 로그인한 사람이 없습니다.",
+  "No one has signed in to Persi Connect yet.": "아직 Persi Connect에 로그인한 사람이 없습니다.",
   "Checking this account…": "이 계정을 확인하는 중…",
   "Could not check whether this account is an owner.": "이 계정이 소유자인지 확인하지 못했습니다.",
-  "This page is only for the owners of SpecWithCode Connect.":
-    "이 페이지는 SpecWithCode Connect 소유자 전용입니다.",
+  "This page is only for the owners of Persi Connect.":
+    "이 페이지는 Persi Connect 소유자 전용입니다.",
   "No machine limit, set by an owner": "컴퓨터 한도 없음, 소유자가 설정",
   "No machine limit": "컴퓨터 한도 없음",
   "Machine limit: {count}, set by an owner": "컴퓨터 한도: {count}, 소유자가 설정",
@@ -4203,21 +4199,21 @@ export const ko: PhraseCatalog = {
   "This page needs a Connect session in this window.":
     "이 페이지는 이 창에서 Connect 세션이 필요합니다.",
   "This account is not a Connect owner": "이 계정은 Connect 소유자가 아닙니다",
-  "SpecWithCode Connect does not list this account as an owner.":
-    "SpecWithCode Connect에 이 계정이 소유자로 등록되어 있지 않습니다.",
+  "Persi Connect does not list this account as an owner.":
+    "Persi Connect에 이 계정이 소유자로 등록되어 있지 않습니다.",
   "No Connect account has that id": "해당 ID의 Connect 계정이 없습니다",
   "It may have been deleted since the list was read.": "목록을 읽은 뒤 삭제되었을 수 있습니다.",
-  "SpecWithCode Connect could not read its data": "SpecWithCode Connect가 데이터를 읽지 못했습니다",
+  "Persi Connect could not read its data": "Persi Connect가 데이터를 읽지 못했습니다",
   "Nothing was changed. Try again in a moment.":
     "아무것도 변경되지 않았습니다. 잠시 후 다시 시도하세요.",
-  "SpecWithCode Connect did not answer in time": "SpecWithCode Connect가 제때 응답하지 않았습니다",
-  "Could not reach SpecWithCode Connect": "SpecWithCode Connect에 연결하지 못했습니다",
+  "Persi Connect did not answer in time": "Persi Connect가 제때 응답하지 않았습니다",
+  "Could not reach Persi Connect": "Persi Connect에 연결하지 못했습니다",
   "Could not read this window's Connect session": "이 창의 Connect 세션을 읽지 못했습니다",
   "Check this computer's connection, then try again.":
     "이 컴퓨터의 연결을 확인한 뒤 다시 시도하세요.",
-  "SpecWithCode Connect sent an answer this page could not read":
-    "SpecWithCode Connect가 이 페이지에서 읽을 수 없는 응답을 보냈습니다",
-  "Get SpecWithCode on your phone": "휴대폰에서 SpecWithCode 사용하기",
+  "Persi Connect sent an answer this page could not read":
+    "Persi Connect가 이 페이지에서 읽을 수 없는 응답을 보냈습니다",
+  "Get Persi on your phone": "휴대폰에서 Persi 사용하기",
   "It gets a private address that only your account can use.":
     "내 계정만 사용할 수 있는 비공개 주소가 생깁니다.",
   "It links {machine} to your account in the same click. No VPN, open ports or terminal.":
@@ -4227,34 +4223,33 @@ export const ko: PhraseCatalog = {
   "Pair over your own network instead.": "대신 내 네트워크로 페어링하기.",
   "Reachable from anywhere, by its account only.":
     "어디서나 접속할 수 있고, 해당 계정만 사용할 수 있습니다.",
-  "Scan this with the phone's camera. It opens the App Store on an iPhone and Google Play on Android. Or search the store for “SpecWithCode”.":
-    "휴대폰 카메라로 스캔하세요. iPhone에서는 App Store가, Android에서는 Google Play가 열립니다. 스토어에서 “SpecWithCode”를 검색해도 됩니다.",
+  "Scan this with the phone's camera. It opens the App Store on an iPhone and Google Play on Android. Or search the store for “Persi”.":
+    "휴대폰 카메라로 스캔하세요. iPhone에서는 App Store가, Android에서는 Google Play가 열립니다. 스토어에서 “Persi”를 검색해도 됩니다.",
   "Sign in on the phone as {account}": "휴대폰에서 {account}(으)로 로그인",
   "Sign in on the phone with the same account": "휴대폰에서 같은 계정으로 로그인",
   "Signed in as {account}. It gets a private address that only your account can use.":
     "{account}(으)로 로그인됨. 내 계정만 사용할 수 있는 비공개 주소가 생깁니다.",
-  "SpecWithCode Connect is not in this build": "이 빌드에는 SpecWithCode Connect가 없습니다",
+  "Persi Connect is not in this build": "이 빌드에는 Persi Connect가 없습니다",
   "To add another phone, scan this with its camera. It opens the App Store on an iPhone and Google Play on Android.":
     "다른 휴대폰을 추가하려면 그 카메라로 스캔하세요. iPhone에서는 App Store가, Android에서는 Google Play가 열립니다.",
-  "Turn on SpecWithCode Connect for {machine}": "{machine}에서 SpecWithCode Connect 켜기",
+  "Turn on Persi Connect for {machine}": "{machine}에서 Persi Connect 켜기",
   "Your phone": "내 휴대폰",
-  "iPhone or Android. The store code shows here once this machine is on SpecWithCode Connect.":
-    "iPhone 또는 Android. 이 컴퓨터가 SpecWithCode Connect를 사용하면 스토어 코드가 여기에 표시됩니다.",
-  "{machine} is on SpecWithCode Connect": "{machine}이(가) SpecWithCode Connect를 사용 중입니다",
+  "iPhone or Android. The store code shows here once this machine is on Persi Connect.":
+    "iPhone 또는 Android. 이 컴퓨터가 Persi Connect를 사용하면 스토어 코드가 여기에 표시됩니다.",
+  "{machine} is on Persi Connect": "{machine}이(가) Persi Connect를 사용 중입니다",
   "{machine} shows up on the phone by itself, and the phone shows up here. Nothing to scan or type.":
     "{machine}이(가) 휴대폰에 자동으로 나타나고, 휴대폰도 여기에 나타납니다. 스캔하거나 입력할 필요가 없습니다.",
   "{machine} shows up there by itself.": "{machine}이(가) 거기에 자동으로 나타납니다.",
   "Next step": "다음 단계",
-  "Open SpecWithCode on {machine} to do this.":
-    "이 작업을 하려면 {machine}에서 SpecWithCode를 여세요.",
+  "Open Persi on {machine} to do this.": "이 작업을 하려면 {machine}에서 Persi를 여세요.",
   "Waiting for your phone…": "휴대폰을 기다리는 중…",
   "You are set": "준비 완료",
   "Agents run on this machine. Turn off and they run only on your other machines.":
     "에이전트가 이 컴퓨터에서 실행됩니다. 끄면 다른 컴퓨터에서만 실행됩니다.",
   "Run agents on this machine": "이 컴퓨터에서 에이전트 실행",
   "Run agents on this machine again?": "이 컴퓨터에서 에이전트를 다시 실행할까요?",
-  "SpecWithCode will restart without running a server on this computer. Any agents and terminals running here will stop, and other devices will no longer be able to connect to this computer. Your projects, history and other machines are unaffected.":
-    "SpecWithCode가 이 컴퓨터에서 서버를 실행하지 않은 상태로 다시 시작됩니다. 여기서 실행 중인 에이전트와 터미널은 모두 중지되고, 다른 기기는 더 이상 이 컴퓨터에 연결할 수 없습니다. 프로젝트, 기록, 다른 컴퓨터는 영향을 받지 않습니다.",
+  "Persi will restart without running a server on this computer. Any agents and terminals running here will stop, and other devices will no longer be able to connect to this computer. Your projects, history and other machines are unaffected.":
+    "Persi가 이 컴퓨터에서 서버를 실행하지 않은 상태로 다시 시작됩니다. 여기서 실행 중인 에이전트와 터미널은 모두 중지되고, 다른 기기는 더 이상 이 컴퓨터에 연결할 수 없습니다. 프로젝트, 기록, 다른 컴퓨터는 영향을 받지 않습니다.",
   "Stop running agents on this machine?": "이 컴퓨터에서 에이전트 실행을 중지할까요?",
   "Turned off. Agents run only on your other machines.":
     "껐습니다. 에이전트는 다른 컴퓨터에서만 실행됩니다.",
@@ -4264,26 +4259,26 @@ export const ko: PhraseCatalog = {
   "This machine’s ID: {code}": "이 컴퓨터의 ID: {code}",
   "Copy the computer address below and open it in the phone's browser. If it does not load, check Tailscale on both devices before making a code.":
     "아래 컴퓨터 주소를 복사해 휴대폰 브라우저에서 여세요. 열리지 않으면 코드를 만들기 전에 두 기기에서 Tailscale을 확인하세요.",
-  "For when you cannot use SpecWithCode Connect. Your phone must reach this computer directly, on the same network or over Tailscale. Prepare the connection first, then make a one-time code.":
-    "SpecWithCode Connect를 쓸 수 없을 때를 위한 방법입니다. 휴대폰이 같은 네트워크나 Tailscale을 통해 이 컴퓨터에 직접 연결할 수 있어야 합니다. 먼저 연결을 준비한 다음 일회용 코드를 만드세요.",
+  "For when you cannot use Persi Connect. Your phone must reach this computer directly, on the same network or over Tailscale. Prepare the connection first, then make a one-time code.":
+    "Persi Connect를 쓸 수 없을 때를 위한 방법입니다. 휴대폰이 같은 네트워크나 Tailscale을 통해 이 컴퓨터에 직접 연결할 수 있어야 합니다. 먼저 연결을 준비한 다음 일회용 코드를 만드세요.",
   "If scanning fails, check the address in the phone's browser, the VPN connection and the code's expiry. A working address on this computer does not prove your phone can reach it.":
     "스캔에 실패하면 휴대폰 브라우저에서 주소, VPN 연결, 코드 만료를 확인하세요. 이 컴퓨터에서 주소가 작동한다고 휴대폰이 접근할 수 있다는 뜻은 아닙니다.",
   "Install Tailscale on your phone. Sign in to the same Tailscale network as this computer and turn the VPN on.":
     "휴대폰에 Tailscale을 설치하세요. 이 컴퓨터와 같은 Tailscale 네트워크에 로그인하고 VPN을 켜세요.",
   "Network access, for a phone on the same Wi-Fi or network.":
     "네트워크 접근. 같은 Wi-Fi나 네트워크에 있는 휴대폰용입니다.",
-  "Open SpecWithCode on your phone, choose Pair a machine, then Scan QR code.":
-    "휴대폰에서 SpecWithCode를 열고 컴퓨터 페어링, QR 코드 스캔 순으로 선택하세요.",
-  "Open the computer address in the phone's browser. Once it loads, open SpecWithCode and choose Pair a machine, then Scan QR code.":
-    "휴대폰 브라우저에서 컴퓨터 주소를 여세요. 열리면 SpecWithCode를 열고 컴퓨터 페어링, QR 코드 스캔 순으로 선택하세요.",
+  "Open Persi on your phone, choose Pair a machine, then Scan QR code.":
+    "휴대폰에서 Persi를 열고 컴퓨터 페어링, QR 코드 스캔 순으로 선택하세요.",
+  "Open the computer address in the phone's browser. Once it loads, open Persi and choose Pair a machine, then Scan QR code.":
+    "휴대폰 브라우저에서 컴퓨터 주소를 여세요. 열리면 Persi를 열고 컴퓨터 페어링, QR 코드 스캔 순으로 선택하세요.",
   "Pair over your own network": "내 네트워크로 페어링",
-  "Pairing code for the SpecWithCode phone app": "SpecWithCode 휴대폰 앱용 페어링 코드",
+  "Pairing code for the Persi phone app": "Persi 휴대폰 앱용 페어링 코드",
   "Scan with your phone": "휴대폰으로 스캔",
   "Show Network access and Tailscale HTTPS": "네트워크 접근과 Tailscale HTTPS 표시",
   "Tailscale HTTPS, for a phone on your Tailscale network, anywhere.":
     "Tailscale HTTPS. 어디서나 Tailscale 네트워크의 휴대폰용입니다.",
-  "This window cannot change how this computer is reached. Open SpecWithCode on this computer and turn on Network access or Tailscale HTTPS there, or sign in to SpecWithCode Connect, which needs neither.":
-    "이 창에서는 이 컴퓨터에 접속하는 방식을 바꿀 수 없습니다. 이 컴퓨터에서 SpecWithCode를 열어 네트워크 접근 또는 Tailscale HTTPS를 켜거나, 둘 다 필요 없는 SpecWithCode Connect에 로그인하세요.",
+  "This window cannot change how this computer is reached. Open Persi on this computer and turn on Network access or Tailscale HTTPS there, or sign in to Persi Connect, which needs neither.":
+    "이 창에서는 이 컴퓨터에 접속하는 방식을 바꿀 수 없습니다. 이 컴퓨터에서 Persi를 열어 네트워크 접근 또는 Tailscale HTTPS를 켜거나, 둘 다 필요 없는 Persi Connect에 로그인하세요.",
   "Turn on Network access": "네트워크 접근 켜기",
   "Your phone needs an address for this computer. Turn on one of these first:":
     "휴대폰에 이 컴퓨터의 주소가 필요합니다. 먼저 다음 중 하나를 켜세요:",
@@ -4295,15 +4290,15 @@ export const ko: PhraseCatalog = {
   "Saved connections": "저장된 연결",
   "Advanced: run agents on this machine, network access, Tailscale, signed-in browsers and apps, saved connections":
     "고급: 이 컴퓨터에서 에이전트 실행, 네트워크 접근, Tailscale, 로그인된 브라우저와 앱, 저장된 연결",
-  "Keep webhook requests for up to 24 hours while this machine is offline, then deliver them. Turn off and SpecWithCode Connect only forwards requests and stores nothing.":
-    "이 컴퓨터가 오프라인인 동안 웹훅 요청을 최대 24시간 보관했다가 전달합니다. 끄면 SpecWithCode Connect는 요청을 전달만 하고 아무것도 저장하지 않습니다.",
+  "Keep webhook requests for up to 24 hours while this machine is offline, then deliver them. Turn off and Persi Connect only forwards requests and stores nothing.":
+    "이 컴퓨터가 오프라인인 동안 웹훅 요청을 최대 24시간 보관했다가 전달합니다. 끄면 Persi Connect는 요청을 전달만 하고 아무것도 저장하지 않습니다.",
   "Optional. Sign in to reach your machines from anywhere and to change the settings below.":
     "선택 사항. 로그인하면 어디서나 내 컴퓨터에 접속하고 아래 설정을 바꿀 수 있습니다.",
   "Send activity for phone notifications": "휴대폰 알림용 활동 보내기",
-  "Send agent activity to your phone's notifications and Live Activities, even while SpecWithCode Connect is off for this machine. Turn off and your phone shows no activity from this machine.":
-    "이 컴퓨터에서 SpecWithCode Connect가 꺼져 있어도 에이전트 활동을 휴대폰 알림과 실시간 현황으로 보냅니다. 끄면 휴대폰에 이 컴퓨터의 활동이 표시되지 않습니다.",
-  "Sign in to SpecWithCode Connect to change this. Notifications go to the phones signed in to your account.":
-    "이 설정을 바꾸려면 SpecWithCode Connect에 로그인하세요. 알림은 내 계정에 로그인된 휴대폰으로 갑니다.",
+  "Send agent activity to your phone's notifications and Live Activities, even while Persi Connect is off for this machine. Turn off and your phone shows no activity from this machine.":
+    "이 컴퓨터에서 Persi Connect가 꺼져 있어도 에이전트 활동을 휴대폰 알림과 실시간 현황으로 보냅니다. 끄면 휴대폰에 이 컴퓨터의 활동이 표시되지 않습니다.",
+  "Sign in to Persi Connect to change this. Notifications go to the phones signed in to your account.":
+    "이 설정을 바꾸려면 Persi Connect에 로그인하세요. 알림은 내 계정에 로그인된 휴대폰으로 갑니다.",
   "Turn on to reach this machine from your phone and your other machines, from anywhere.":
     "켜면 휴대폰과 다른 컴퓨터에서 어디서나 이 컴퓨터에 접속할 수 있습니다.",
   "Your phone and your other machines reach this machine from anywhere. Turn off and they can no longer reach it this way.":
@@ -4314,33 +4309,33 @@ export const ko: PhraseCatalog = {
   "Cannot use Connect? Pair over your own network": "Connect를 쓸 수 없나요? 내 네트워크로 페어링",
   "Cannot use Connect? Pair over your own network.":
     "Connect를 쓸 수 없나요? 내 네트워크로 페어링하세요.",
-  "Scan a one-time code with the SpecWithCode app on your phone. It connects to {url}.":
-    "휴대폰의 SpecWithCode 앱으로 일회용 코드를 스캔하세요. {url}에 연결됩니다.",
-  "To pair over your own network, open these settings in the SpecWithCode desktop app on this computer and turn on Network access or Tailscale HTTPS.":
-    "내 네트워크로 페어링하려면 이 컴퓨터의 SpecWithCode 데스크톱 앱에서 이 설정을 열고 네트워크 접근 또는 Tailscale HTTPS를 켜세요.",
+  "Scan a one-time code with the Persi app on your phone. It connects to {url}.":
+    "휴대폰의 Persi 앱으로 일회용 코드를 스캔하세요. {url}에 연결됩니다.",
+  "To pair over your own network, open these settings in the Persi desktop app on this computer and turn on Network access or Tailscale HTTPS.":
+    "내 네트워크로 페어링하려면 이 컴퓨터의 Persi 데스크톱 앱에서 이 설정을 열고 네트워크 접근 또는 Tailscale HTTPS를 켜세요.",
   "To pair over your own network, your phone needs an address for this computer. Turn on Network access or Tailscale HTTPS first.":
     "내 네트워크로 페어링하려면 휴대폰에 이 컴퓨터의 주소가 필요합니다. 먼저 네트워크 접근 또는 Tailscale HTTPS를 켜세요.",
   "Your phone must be able to open this address. Keep this computer awake and online.":
     "휴대폰에서 이 주소를 열 수 있어야 합니다. 이 컴퓨터를 절전 모드로 두지 말고 온라인 상태로 유지하세요.",
   "Your phone needs the Tailscale app, signed in to the same Tailscale network as this computer.":
     "휴대폰에 Tailscale 앱이 필요하며, 이 컴퓨터와 같은 Tailscale 네트워크에 로그인해야 합니다.",
-  "Your phone needs to be on the same Wi-Fi as this computer. To reach it from anywhere, sign in to SpecWithCode Connect instead.":
-    "휴대폰이 이 컴퓨터와 같은 Wi-Fi에 있어야 합니다. 어디서나 접속하려면 대신 SpecWithCode Connect에 로그인하세요.",
+  "Your phone needs to be on the same Wi-Fi as this computer. To reach it from anywhere, sign in to Persi Connect instead.":
+    "휴대폰이 이 컴퓨터와 같은 Wi-Fi에 있어야 합니다. 어디서나 접속하려면 대신 Persi Connect에 로그인하세요.",
   "Add a connection": "연결 추가",
   "Add connection": "연결 추가",
-  "Click “Add connection” to pair another machine, or connect one from SpecWithCode Connect.":
-    "‘연결 추가’를 눌러 다른 컴퓨터를 페어링하거나 SpecWithCode Connect에서 연결하세요.",
+  "Click “Add connection” to pair another machine, or connect one from Persi Connect.":
+    "‘연결 추가’를 눌러 다른 컴퓨터를 페어링하거나 Persi Connect에서 연결하세요.",
   "Click “Add connection” to pair another machine.":
     "‘연결 추가’를 눌러 다른 컴퓨터를 페어링하세요.",
   "Connect a machine to see its settings and access.":
     "컴퓨터를 연결하면 해당 설정과 접근 권한을 볼 수 있습니다.",
   "No machine connected": "연결된 컴퓨터 없음",
   "No saved connections": "저장된 연결 없음",
-  "Not encrypted: anyone on the same network can capture the sign-in. Turn off and only this machine can open the app. For remote access, use SpecWithCode Connect or Tailscale HTTPS.":
-    "암호화되지 않음: 같은 네트워크에 있는 누구나 로그인 정보를 가로챌 수 있습니다. 끄면 이 컴퓨터에서만 앱을 열 수 있습니다. 원격 접속에는 SpecWithCode Connect 또는 Tailscale HTTPS를 사용하세요.",
+  "Not encrypted: anyone on the same network can capture the sign-in. Turn off and only this machine can open the app. For remote access, use Persi Connect or Tailscale HTTPS.":
+    "암호화되지 않음: 같은 네트워크에 있는 누구나 로그인 정보를 가로챌 수 있습니다. 끄면 이 컴퓨터에서만 앱을 열 수 있습니다. 원격 접속에는 Persi Connect 또는 Tailscale HTTPS를 사용하세요.",
   "Pair another machine with this app.": "이 앱으로 다른 컴퓨터를 페어링합니다.",
-  "Run only the WSL backend. Turn off and the Windows backend runs beside it again. SpecWithCode restarts when this changes.":
-    "WSL 백엔드만 실행합니다. 끄면 Windows 백엔드가 다시 함께 실행됩니다. 변경하면 SpecWithCode가 다시 시작됩니다.",
+  "Run only the WSL backend. Turn off and the Windows backend runs beside it again. Persi restarts when this changes.":
+    "WSL 백엔드만 실행합니다. 끄면 Windows 백엔드가 다시 함께 실행됩니다. 변경하면 Persi가 다시 시작됩니다.",
   "Turn on to reach this machine at an HTTPS address on your tailnet, through Tailscale Serve.":
     "켜면 Tailscale Serve를 통해 tailnet의 HTTPS 주소로 이 컴퓨터에 접속할 수 있습니다.",
   "Add your phone": "휴대폰 추가",
@@ -4363,7 +4358,7 @@ export const ko: PhraseCatalog = {
   "Phone: none yet": "휴대폰: 아직 없음",
   "Phone: sign in to see": "휴대폰: 로그인하면 표시됨",
   "Phones: {count} linked": "휴대폰: {count}대 연결됨",
-  "Turn on SpecWithCode Connect for this machine": "이 컴퓨터에서 SpecWithCode Connect 켜기",
+  "Turn on Persi Connect for this machine": "이 컴퓨터에서 Persi Connect 켜기",
   "{version}, up to date": "{version}, 최신 상태",
   "{version}, update to {next} available": "{version}, {next}(으)로 업데이트 가능",
   "{url}. Turn off and this address stops answering.": "{url}. 끄면 이 주소는 응답하지 않습니다.",
@@ -4388,17 +4383,16 @@ export const ko: PhraseCatalog = {
   "Unlink machine": "컴퓨터 연결 해제",
   "Unlinking…": "연결 해제 중…",
   "Remove “{phone}” from {account}?": "{account}에서 “{phone}”을(를) 제거할까요?",
-  "The phone is signed out of SpecWithCode Connect, and the account's machines stop accepting its keys.":
-    "이 휴대폰은 SpecWithCode Connect에서 로그아웃되고, 계정의 컴퓨터는 그 키를 더 이상 받지 않습니다.",
+  "The phone is signed out of Persi Connect, and the account's machines stop accepting its keys.":
+    "이 휴대폰은 Persi Connect에서 로그아웃되고, 계정의 컴퓨터는 그 키를 더 이상 받지 않습니다.",
   "That machine or phone is no longer on this account":
     "그 컴퓨터나 휴대폰은 더 이상 이 계정에 없습니다",
   "Refresh to see the account as it is now.": "새로 고치면 계정의 현재 상태가 표시됩니다.",
-  "SpecWithCode Connect could not record the change":
-    "SpecWithCode Connect가 변경을 기록하지 못했습니다",
+  "Persi Connect could not record the change": "Persi Connect가 변경을 기록하지 못했습니다",
   "The change stopped part way": "변경이 도중에 멈췄습니다",
   "It is recorded as failed. Check the account, then send it again if needed.":
     "실패로 기록되었습니다. 계정을 확인한 뒤 필요하면 다시 보내세요.",
-  "No clear answer from SpecWithCode Connect": "SpecWithCode Connect에서 분명한 응답이 없습니다",
+  "No clear answer from Persi Connect": "Persi Connect에서 분명한 응답이 없습니다",
   "The change may or may not have been made. Close this and check the account.":
     "변경이 적용되었을 수도, 아닐 수도 있습니다. 이 창을 닫고 계정을 확인하세요.",
   "Recent changes": "최근 변경",
@@ -4510,15 +4504,15 @@ export const ko: PhraseCatalog = {
   "New accounts on Connect": "Connect의 새 계정",
   "Accounts seen by Connect": "Connect에 접속한 계정",
   "Machines linked": "연결된 컴퓨터",
-  "Sign-ups could not be read from Clerk. The numbers from SpecWithCode Connect are shown.":
-    "Clerk에서 가입자 수를 읽지 못했습니다. SpecWithCode Connect의 수치를 표시합니다.",
+  "Sign-ups could not be read from Clerk. The numbers from Persi Connect are shown.":
+    "Clerk에서 가입자 수를 읽지 못했습니다. Persi Connect의 수치를 표시합니다.",
   "Clerk returned only part of the people in these periods. The sign-up numbers are at least this many.":
     "Clerk가 이 기간의 사람 중 일부만 반환했습니다. 가입자 수는 최소 이만큼입니다.",
   "Sign-ups per week": "주간 가입자",
   "New accounts on Connect per week": "주간 Connect 새 계정",
   "Week of {date}: {count}": "{date} 주: {count}",
-  "These numbers count people signed in to SpecWithCode Connect. The app sends no usage data, so use without signing in is not counted.":
-    "이 수치는 SpecWithCode Connect에 로그인한 사람을 셉니다. 앱은 사용 데이터를 보내지 않으므로 로그인 없이 사용한 경우는 포함되지 않습니다.",
+  "These numbers count people signed in to Persi Connect. The app sends no usage data, so use without signing in is not counted.":
+    "이 수치는 Persi Connect에 로그인한 사람을 셉니다. 앱은 사용 데이터를 보내지 않으므로 로그인 없이 사용한 경우는 포함되지 않습니다.",
   "As of {time}": "{time} 기준",
   Downloads: "다운로드",
   "Loading downloads…": "다운로드 수를 불러오는 중…",
@@ -4572,25 +4566,23 @@ export const ko: PhraseCatalog = {
   "Want another agent or a custom provider, such as Muse Code? Add it any time after setup in Settings > Providers.":
     "Muse Code 같은 다른 에이전트나 사용자 지정 제공업체가 필요한가요? 초기 설정을 마친 뒤 언제든지 설정 > 제공업체에서 추가하세요.",
   "Connect automatically is off.": "자동 연결이 꺼져 있습니다.",
-  "SpecWithCode Connect did not answer for it.":
-    "SpecWithCode Connect가 이 컴퓨터에 대해 응답하지 않았습니다.",
+  "Persi Connect did not answer for it.": "Persi Connect가 이 컴퓨터에 대해 응답하지 않았습니다.",
   "Not listed: {names}. To use one here, open Settings > Machines on it and allow this machine to run work there.":
     "목록에 없음: {names}. 여기서 사용하려면 해당 컴퓨터에서 설정 > 머신을 열고 이 컴퓨터가 그곳에서 작업을 실행하도록 허용하세요.",
-  "Not listed: {names}. This app has no connection to them yet. Sign in to SpecWithCode Connect here with the same account, or connect them in":
-    "목록에 없음: {names}. 이 앱은 아직 연결되지 않았습니다. 여기서 같은 계정으로 SpecWithCode Connect에 로그인하거나 다음에서 연결하세요:",
+  "Not listed: {names}. This app has no connection to them yet. Sign in to Persi Connect here with the same account, or connect them in":
+    "목록에 없음: {names}. 이 앱은 아직 연결되지 않았습니다. 여기서 같은 계정으로 Persi Connect에 로그인하거나 다음에서 연결하세요:",
   "Settings > Machines": "설정 > 머신",
-  "Connecting over SpecWithCode Connect…": "SpecWithCode Connect로 연결하는 중…",
+  "Connecting over Persi Connect…": "Persi Connect로 연결하는 중…",
   "Not connected to this app yet.": "아직 이 앱에 연결되지 않았습니다.",
   "Removed from this app.": "이 앱에서 제거되었습니다.",
-  "SpecWithCode Connect cannot be reached right now.":
-    "지금은 SpecWithCode Connect에 연결할 수 없습니다.",
-  "Could not connect over SpecWithCode Connect.": "SpecWithCode Connect로 연결하지 못했습니다.",
-  "SpecWithCode Connect took it, but it was not added here.":
-    "SpecWithCode Connect가 받아들였지만 여기에는 추가되지 않았습니다.",
+  "Persi Connect cannot be reached right now.": "지금은 Persi Connect에 연결할 수 없습니다.",
+  "Could not connect over Persi Connect.": "Persi Connect로 연결하지 못했습니다.",
+  "Persi Connect took it, but it was not added here.":
+    "Persi Connect가 받아들였지만 여기에는 추가되지 않았습니다.",
   "Not listed: {names}. To use one here, open Settings > Machines on it and allow {machine} to run work there.":
     "목록에 없음: {names}. 여기에서 사용하려면 해당 머신에서 설정 > 머신 을 열고 {machine}이(가) 그곳에서 작업을 실행하도록 허용하세요.",
-  "This machine is reached over SpecWithCode Connect only, and this app's Connect account does not list it yet. Sign in to SpecWithCode Connect here with the same account, wait a moment, then press Connect again.":
-    "이 기기는 SpecWithCode Connect로만 연결되며, 이 앱의 Connect 계정에는 아직 표시되지 않습니다. 여기서 같은 계정으로 SpecWithCode Connect에 로그인하고 잠시 기다린 뒤 연결을 다시 누르세요.",
+  "This machine is reached over Persi Connect only, and this app's Connect account does not list it yet. Sign in to Persi Connect here with the same account, wait a moment, then press Connect again.":
+    "이 기기는 Persi Connect로만 연결되며, 이 앱의 Connect 계정에는 아직 표시되지 않습니다. 여기서 같은 계정으로 Persi Connect에 로그인하고 잠시 기다린 뒤 연결을 다시 누르세요.",
   "1 chosen project (could not read this machine's projects)":
     "선택한 프로젝트 1개 (이 컴퓨터의 프로젝트를 읽지 못함)",
   "1 more machine": "컴퓨터 1대 더",
@@ -4624,7 +4616,7 @@ export const ko: PhraseCatalog = {
   "Cannot manage routines": "루틴 관리 불가",
   "Changing this needs Manage access on this machine.":
     "이 항목을 변경하려면 이 컴퓨터에서 액세스 관리 권한이 필요합니다.",
-  "Checking your SpecWithCode Connect sign-in…": "SpecWithCode Connect 로그인을 확인하는 중…",
+  "Checking your Persi Connect sign-in…": "Persi Connect 로그인을 확인하는 중…",
   "Choose Allow on its card above, on the line about agents here starting work on it.":
     "위의 해당 카드에서 여기의 에이전트가 그 컴퓨터에서 작업을 시작하는 줄의 허용을 선택하세요.",
   Chosen: "선택됨",
@@ -4632,8 +4624,8 @@ export const ko: PhraseCatalog = {
   "Connection details": "연결 세부 정보",
   "Connects this app to your machines that answer, so their projects show here. Off: you connect each one yourself. Changes no permissions. This device only.":
     "응답하는 내 컴퓨터에 이 앱을 연결해 해당 프로젝트를 여기에 표시합니다. 끄면 각 컴퓨터를 직접 연결합니다. 권한은 바뀌지 않습니다. 이 기기에만 적용됩니다.",
-  "Could not open {label} through SpecWithCode Connect. Check that it is online, then choose it again.":
-    "SpecWithCode Connect를 통해 {label}을(를) 열지 못했습니다. 온라인인지 확인한 후 다시 선택하세요.",
+  "Could not open {label} through Persi Connect. Check that it is online, then choose it again.":
+    "Persi Connect를 통해 {label}을(를) 열지 못했습니다. 온라인인지 확인한 후 다시 선택하세요.",
   "Could not read this machine's projects. The grant keeps its choices.":
     "이 컴퓨터의 프로젝트를 읽지 못했습니다. 권한 부여의 선택 사항은 그대로 유지됩니다.",
   "Every other machine this app knows is already listed under Who can run work here in Settings > Machines. Change, revoke or restore it there.":
@@ -4660,16 +4652,16 @@ export const ko: PhraseCatalog = {
   "My machine": "내 컴퓨터",
   "No longer answers. If it was wiped or reinstalled, remove it here; a fresh install joins as a new machine.":
     "더 이상 응답하지 않습니다. 초기화했거나 다시 설치했다면 여기서 제거하세요. 새로 설치하면 새 컴퓨터로 참여합니다.",
-  "No machine to choose yet. This build has no SpecWithCode Connect, so a machine joins with a code or a join line: open Another account, or no Connect below.":
-    "아직 선택할 컴퓨터가 없습니다. 이 빌드에는 SpecWithCode Connect가 없으므로 컴퓨터는 코드나 참여 문자열로 참여합니다. 아래에서 '다른 계정 또는 Connect 없음'을 여세요.",
-  "No machine to choose yet. This build has no SpecWithCode Connect, so a machine joins with a code or a join line: open Settings > Machines, then Another account, or no Connect.":
-    "아직 선택할 컴퓨터가 없습니다. 이 빌드에는 SpecWithCode Connect가 없으므로 컴퓨터는 코드나 참여 문자열로 참여합니다. 설정 > 머신을 연 다음 '다른 계정 또는 Connect 없음'을 여세요.",
+  "No machine to choose yet. This build has no Persi Connect, so a machine joins with a code or a join line: open Another account, or no Connect below.":
+    "아직 선택할 컴퓨터가 없습니다. 이 빌드에는 Persi Connect가 없으므로 컴퓨터는 코드나 참여 문자열로 참여합니다. 아래에서 '다른 계정 또는 Connect 없음'을 여세요.",
+  "No machine to choose yet. This build has no Persi Connect, so a machine joins with a code or a join line: open Settings > Machines, then Another account, or no Connect.":
+    "아직 선택할 컴퓨터가 없습니다. 이 빌드에는 Persi Connect가 없으므로 컴퓨터는 코드나 참여 문자열로 참여합니다. 설정 > 머신을 연 다음 '다른 계정 또는 Connect 없음'을 여세요.",
   "No other machine can start work here. To allow one, choose Allow on its card above, on the line that says its agents can start work on this machine.":
     "여기서 작업을 시작할 수 있는 다른 컴퓨터가 없습니다. 허용하려면 위의 해당 카드에서 그 에이전트가 이 컴퓨터에서 작업을 시작할 수 있다는 줄의 허용을 선택하세요.",
-  "No other machine is on your SpecWithCode Connect account yet. On the other machine, install SpecWithCode and sign in to SpecWithCode Connect with this account. It is then listed here.":
-    "아직 SpecWithCode Connect 계정에 다른 컴퓨터가 없습니다. 다른 컴퓨터에 SpecWithCode를 설치하고 이 계정으로 SpecWithCode Connect에 로그인하세요. 그러면 여기에 표시됩니다.",
-  "No other machine is signed in to {account} yet. On the other machine, install SpecWithCode and sign in to SpecWithCode Connect with this account. It is then listed here.":
-    "아직 {account}에 로그인한 다른 컴퓨터가 없습니다. 다른 컴퓨터에 SpecWithCode를 설치하고 이 계정으로 SpecWithCode Connect에 로그인하세요. 그러면 여기에 표시됩니다.",
+  "No other machine is on your Persi Connect account yet. On the other machine, install Persi and sign in to Persi Connect with this account. It is then listed here.":
+    "아직 Persi Connect 계정에 다른 컴퓨터가 없습니다. 다른 컴퓨터에 Persi를 설치하고 이 계정으로 Persi Connect에 로그인하세요. 그러면 여기에 표시됩니다.",
+  "No other machine is signed in to {account} yet. On the other machine, install Persi and sign in to Persi Connect with this account. It is then listed here.":
+    "아직 {account}에 로그인한 다른 컴퓨터가 없습니다. 다른 컴퓨터에 Persi를 설치하고 이 계정으로 Persi Connect에 로그인하세요. 그러면 여기에 표시됩니다.",
   "No project folder (chats)": "프로젝트 폴더 없음 (채팅)",
   "No projects": "프로젝트 없음",
   "No projects allowed": "허용된 프로젝트 없음",
@@ -4686,16 +4678,15 @@ export const ko: PhraseCatalog = {
   "Nothing to choose on this machine yet.": "아직 이 컴퓨터에서 선택할 항목이 없습니다.",
   "Off: agents on {machine} can start work here, but cannot create, change, run or delete scheduled routines on this machine. Turn it on if {machine} should set up recurring work here.":
     "꺼짐: {machine}의 에이전트가 여기서 작업을 시작할 수 있지만 이 컴퓨터의 예약된 루틴을 만들거나 변경, 실행, 삭제할 수는 없습니다. {machine}이(가) 여기서 반복 작업을 설정해야 한다면 켜세요.",
-  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Stop under Who can run work here in Settings > Machines.":
-    "이제 {coordinatorLabel}의 에이전트가 이 컴퓨터를 선택할 수 있습니다. 여기서 SpecWithCode를 열어 두세요. 이 컴퓨터가 잠자기 상태이거나 앱이 닫혀 있으면 그곳에 응답 없음으로 표시됩니다. 중지하려면 설정 > 머신의 '여기서 작업을 실행할 수 있는 사람'에서 중지를 선택하세요.",
+  "On {coordinatorLabel}, agents can pick this machine now. Keep Persi open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Stop under Who can run work here in Settings > Machines.":
+    "이제 {coordinatorLabel}의 에이전트가 이 컴퓨터를 선택할 수 있습니다. 여기서 Persi를 열어 두세요. 이 컴퓨터가 잠자기 상태이거나 앱이 닫혀 있으면 그곳에 응답 없음으로 표시됩니다. 중지하려면 설정 > 머신의 '여기서 작업을 실행할 수 있는 사람'에서 중지를 선택하세요.",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "켜짐: {machine}의 에이전트가 사용할 수 있는 프로젝트에서 이 컴퓨터의 예약된 루틴을 만들고 변경, 실행, 삭제할 수 있습니다. 여기서 작업은 시작하되 일정은 건드리지 않게 하려면 끄세요.",
-  "Opening {label} through SpecWithCode Connect…":
-    "SpecWithCode Connect를 통해 {label}을(를) 여는 중…",
+  "Opening {label} through Persi Connect…": "Persi Connect를 통해 {label}을(를) 여는 중…",
   "Pick the machine whose agents may start work here.":
     "여기서 에이전트가 작업을 시작할 수 있는 컴퓨터를 선택하세요.",
-  "Pick the machine whose agents may start work here. Machines on your SpecWithCode Connect account show up by themselves.":
-    "여기서 에이전트가 작업을 시작할 수 있는 컴퓨터를 선택하세요. SpecWithCode Connect 계정의 컴퓨터는 자동으로 표시됩니다.",
+  "Pick the machine whose agents may start work here. Machines on your Persi Connect account show up by themselves.":
+    "여기서 에이전트가 작업을 시작할 수 있는 컴퓨터를 선택하세요. Persi Connect 계정의 컴퓨터는 자동으로 표시됩니다.",
   "Projects linked to {machine} (could not read this machine's projects)":
     "{machine}에 연결된 프로젝트 (이 컴퓨터의 프로젝트를 읽지 못함)",
   "Projects linked to {machine} (none yet)": "{machine}에 연결된 프로젝트 (아직 없음)",
@@ -4708,16 +4699,16 @@ export const ko: PhraseCatalog = {
   "Set when it first starts work": "처음 작업을 시작할 때 설정됨",
   Shared: "공유됨",
   "Show the switch": "스위치 표시",
-  "Sign in to SpecWithCode Connect on this machine. Your other machines on the same account are then listed here.":
-    "이 컴퓨터에서 SpecWithCode Connect에 로그인하세요. 그러면 같은 계정의 다른 컴퓨터가 여기에 표시됩니다.",
+  "Sign in to Persi Connect on this machine. Your other machines on the same account are then listed here.":
+    "이 컴퓨터에서 Persi Connect에 로그인하세요. 그러면 같은 계정의 다른 컴퓨터가 여기에 표시됩니다.",
   "Sign-ins": "로그인",
   "Sign-ins {machine} may use": "{machine}이(가) 사용할 수 있는 로그인",
   Skip: "건너뛰기",
   "Someone else's machine": "다른 사람의 컴퓨터",
-  "SpecWithCode Connect cannot be reached right now, so your machines cannot be listed. Check this machine's internet connection, then choose Check again.":
-    "지금 SpecWithCode Connect에 연결할 수 없어 컴퓨터 목록을 표시할 수 없습니다. 이 컴퓨터의 인터넷 연결을 확인한 후 다시 확인을 선택하세요.",
-  "SpecWithCode Connect is off on this machine, so your other machines cannot reach it. Turn on the SpecWithCode Connect switch in Settings > Machines, then choose Allow.":
-    "이 컴퓨터에서 SpecWithCode Connect가 꺼져 있어 다른 컴퓨터가 연결할 수 없습니다. 설정 > 머신에서 SpecWithCode Connect 스위치를 켠 다음 허용을 선택하세요.",
+  "Persi Connect cannot be reached right now, so your machines cannot be listed. Check this machine's internet connection, then choose Check again.":
+    "지금 Persi Connect에 연결할 수 없어 컴퓨터 목록을 표시할 수 없습니다. 이 컴퓨터의 인터넷 연결을 확인한 후 다시 확인을 선택하세요.",
+  "Persi Connect is off on this machine, so your other machines cannot reach it. Turn on the Persi Connect switch in Settings > Machines, then choose Allow.":
+    "이 컴퓨터에서 Persi Connect가 꺼져 있어 다른 컴퓨터가 연결할 수 없습니다. 설정 > 머신에서 Persi Connect 스위치를 켠 다음 허용을 선택하세요.",
   "The most a thread {machine} starts here may do without asking. A thread can run with less, never more. Chosen on {machine}, on this machine's card; change it there.":
     "{machine}이(가) 여기서 시작한 스레드가 묻지 않고 할 수 있는 최대 범위입니다. 스레드는 더 적은 권한으로 실행될 수 있지만 더 많은 권한으로는 실행되지 않습니다. {machine}의 이 컴퓨터 카드에서 선택하며, 변경도 그곳에서 하세요.",
   "The same choice as in a chat.": "채팅에서와 같은 선택입니다.",
@@ -4766,9 +4757,9 @@ export const ko: PhraseCatalog = {
   "{title} (automated)": "{title} (자동화됨)",
   "This window is signed out": "이 창은 로그아웃되었습니다",
   "Quit and reopen the app to sign in again.": "앱을 종료한 뒤 다시 열어 로그인하세요.",
-  "SpecWithCode on this machine stopped answering": "이 컴퓨터의 SpecWithCode가 응답하지 않습니다",
+  "Persi on this machine stopped answering": "이 컴퓨터의 Persi가 응답하지 않습니다",
   "Quit and reopen the app to continue.": "계속하려면 앱을 종료한 뒤 다시 여세요.",
-  "SpecWithCode on this machine is busy": "이 컴퓨터의 SpecWithCode가 바쁩니다",
+  "Persi on this machine is busy": "이 컴퓨터의 Persi가 바쁩니다",
   "You can send once it catches up. Your draft stays here.":
     "따라잡으면 보낼 수 있습니다. 초안은 여기에 남습니다.",
   "Catching up…": "따라잡는 중…",
@@ -4819,10 +4810,10 @@ export const ko: PhraseCatalog = {
     '설치 안 됨. 터미널에서 이 명령을 실행한 다음 "다시 확인"을 누르세요.',
   "Not installed. Install Git with your system's package manager, then press Check again.":
     '설치 안 됨. 시스템의 패키지 관리자로 Git을 설치한 다음 "다시 확인"을 누르세요.',
-  "Not installed. One click installs Node.js 22 in SpecWithCode's own folder, with no admin password. A Node.js you install yourself later still comes first.":
-    "설치 안 됨. 한 번 클릭하면 관리자 암호 없이 SpecWithCode 전용 폴더에 Node.js 22가 설치됩니다. 나중에 직접 설치한 Node.js가 있으면 그것이 먼저 사용됩니다.",
-  "Not installed. One click installs it in SpecWithCode's own folder, with no admin password.":
-    "설치 안 됨. 한 번 클릭하면 관리자 암호 없이 SpecWithCode 전용 폴더에 설치됩니다.",
+  "Not installed. One click installs Node.js 22 in Persi's own folder, with no admin password. A Node.js you install yourself later still comes first.":
+    "설치 안 됨. 한 번 클릭하면 관리자 암호 없이 Persi 전용 폴더에 Node.js 22가 설치됩니다. 나중에 직접 설치한 Node.js가 있으면 그것이 먼저 사용됩니다.",
+  "Not installed. One click installs it in Persi's own folder, with no admin password.":
+    "설치 안 됨. 한 번 클릭하면 관리자 암호 없이 Persi 전용 폴더에 설치됩니다.",
   "Not installed. Get it from its own site, then press Check again.":
     '설치 안 됨. 공식 사이트에서 받은 다음 "다시 확인"을 누르세요.',
   "Install {tool}": "{tool} 설치",
@@ -4837,8 +4828,8 @@ export const ko: PhraseCatalog = {
   "A new project is a Git repository. Once Git is installed, create it again.":
     "새 프로젝트는 Git 저장소입니다. Git 설치가 끝나면 다시 만드세요.",
   "Publishing to GitHub uses the GitHub CLI.": "GitHub에 게시할 때는 GitHub CLI를 사용합니다.",
-  "This machine runs an older SpecWithCode that cannot install it. Update SpecWithCode there, or install it yourself.":
-    "이 컴퓨터는 이를 설치할 수 없는 이전 버전의 SpecWithCode를 실행 중입니다. 그곳의 SpecWithCode를 업데이트하거나 직접 설치하세요.",
+  "This machine runs an older Persi that cannot install it. Update Persi there, or install it yourself.":
+    "이 컴퓨터는 이를 설치할 수 없는 이전 버전의 Persi를 실행 중입니다. 그곳의 Persi를 업데이트하거나 직접 설치하세요.",
   "{tool} is already on this machine.": "{tool}이(가) 이미 이 컴퓨터에 있습니다.",
   "Not installed. Run this command in a terminal on that Mac, then press Check again.":
     "설치되어 있지 않습니다. 해당 Mac의 터미널에서 이 명령을 실행한 다음 다시 확인을 누르세요.",
@@ -4887,19 +4878,19 @@ export const ko: PhraseCatalog = {
     "권장. SpecWeave 프로젝트의 작업을 계획하고 추적합니다.",
   "Version {version} is older than SpecWeave and Copilot need (Node.js 20 or newer). Update it where you installed it.":
     "버전 {version}은(는) SpecWeave와 Copilot에 필요한 버전(Node.js 20 이상)보다 오래되었습니다. 설치한 곳에서 업데이트하세요.",
-  "Version {version} is older than SpecWithCode needs. Update it where you installed it.":
-    "버전 {version}은(는) SpecWithCode에 필요한 버전보다 오래되었습니다. 설치한 곳에서 업데이트하세요.",
-  "SpecWithCode's copy is version {version}. One click replaces it with the version this release uses.":
-    "SpecWithCode의 사본은 버전 {version}입니다. 클릭 한 번으로 이번 릴리스가 사용하는 버전으로 바꿉니다.",
-  "Not installed. One click installs it in SpecWithCode's own folder with Node.js, with no admin password.":
-    "설치되지 않음. 클릭 한 번으로 Node.js와 함께 SpecWithCode 전용 폴더에 설치합니다. 관리자 암호는 필요 없습니다.",
+  "Version {version} is older than Persi needs. Update it where you installed it.":
+    "버전 {version}은(는) Persi에 필요한 버전보다 오래되었습니다. 설치한 곳에서 업데이트하세요.",
+  "Persi's copy is version {version}. One click replaces it with the version this release uses.":
+    "Persi의 사본은 버전 {version}입니다. 클릭 한 번으로 이번 릴리스가 사용하는 버전으로 바꿉니다.",
+  "Not installed. One click installs it in Persi's own folder with Node.js, with no admin password.":
+    "설치되지 않음. 클릭 한 번으로 Node.js와 함께 Persi 전용 폴더에 설치합니다. 관리자 암호는 필요 없습니다.",
   "Update {tool}": "{tool} 업데이트",
-  "After the update to {version}, SpecWithCode checks these again once no work runs on this machine.":
-    "{version}(으)로 업데이트한 뒤, 이 컴퓨터에서 실행 중인 작업이 없으면 SpecWithCode가 다시 확인합니다.",
+  "After the update to {version}, Persi checks these again once no work runs on this machine.":
+    "{version}(으)로 업데이트한 뒤, 이 컴퓨터에서 실행 중인 작업이 없으면 Persi가 다시 확인합니다.",
   "After the update to {version}, an install did not finish: {detail}":
     "{version}(으)로 업데이트한 뒤 설치 하나가 완료되지 않았습니다: {detail}",
-  "After the update to {version}, SpecWithCode installed {tools}.":
-    "{version}(으)로 업데이트한 뒤 SpecWithCode가 {tools}을(를) 설치했습니다.",
+  "After the update to {version}, Persi installed {tools}.":
+    "{version}(으)로 업데이트한 뒤 Persi가 {tools}을(를) 설치했습니다.",
   "Git, Node.js, SpecWeave and GitHub CLI are ready.":
     "Git, Node.js, SpecWeave, GitHub CLI가 준비되었습니다.",
   "Git, Node.js and SpecWeave are ready.": "Git, Node.js, SpecWeave가 준비되었습니다.",
@@ -4910,11 +4901,11 @@ export const ko: PhraseCatalog = {
   "GitHub CLI signed in as {account} on {host}": "GitHub CLI가 {host}에 {account}(으)로 로그인됨",
   "Copilot CLI keeps its own sign-in. Sign in once with the same account; the code goes to {host}.":
     "Copilot CLI는 자체 로그인을 사용합니다. 같은 계정으로 한 번 로그인하세요. 코드는 {host}(으)로 전송됩니다.",
-  "Copilot CLI keeps its own sign-in, and SpecWithCode never copies another app's. Sign in once with the same account.":
-    "Copilot CLI는 자체 로그인을 사용하며, SpecWithCode는 다른 앱의 로그인을 복사하지 않습니다. 같은 계정으로 한 번 로그인하세요.",
+  "Copilot CLI keeps its own sign-in, and Persi never copies another app's. Sign in once with the same account.":
+    "Copilot CLI는 자체 로그인을 사용하며, Persi는 다른 앱의 로그인을 복사하지 않습니다. 같은 계정으로 한 번 로그인하세요.",
   "Machine basics": "컴퓨터 기본 도구",
-  "SpecWithCode's copy is version {version}, older than this release uses.":
-    "SpecWithCode의 사본은 버전 {version}으로, 이 릴리스가 사용하는 버전보다 오래되었습니다.",
+  "Persi's copy is version {version}, older than this release uses.":
+    "Persi의 사본은 버전 {version}으로, 이 릴리스가 사용하는 버전보다 오래되었습니다.",
   "Tools stay on each machine and are not copied. {machineName} still needs some before agents can work on this project there.":
     "도구는 각 컴퓨터에 남고 복사되지 않습니다. {machineName}에서 에이전트가 이 프로젝트를 작업하려면 아직 몇 가지가 필요합니다.",
   Other: "기타",
@@ -4983,8 +4974,8 @@ export const ko: PhraseCatalog = {
     "설치됨, 하지만 {path}에 있는 다른 앱 사본을 실행합니다.",
   "The command points at a copy of the app that is gone ({path}). Repair points it at this app.":
     "명령이 더 이상 없는 앱 사본({path})을 가리킵니다. 복구하면 이 앱을 가리킵니다.",
-  "{path} comes from the command-line install of SpecWithCode, which keeps it up to date. The app leaves it as it is.":
-    "{path}은(는) SpecWithCode 명령줄 설치에서 온 것이며 그쪽에서 최신으로 유지합니다. 앱은 그대로 둡니다.",
+  "{path} comes from the command-line install of Persi, which keeps it up to date. The app leaves it as it is.":
+    "{path}은(는) Persi 명령줄 설치에서 온 것이며 그쪽에서 최신으로 유지합니다. 앱은 그대로 둡니다.",
   "Something else is already at {path}. The app will not replace it; move it away to install the app's command there.":
     "{path}에 이미 다른 것이 있습니다. 앱은 이를 바꾸지 않습니다. 앱의 명령을 설치하려면 옮겨 주세요.",
   "Not installed.": "설치되지 않음.",
@@ -4994,8 +4985,8 @@ export const ko: PhraseCatalog = {
   "The app could not read your terminal's PATH. If a new terminal says command not found, add this line.":
     "앱이 터미널 PATH를 읽지 못했습니다. 새 터미널에서 command not found가 나오면 이 줄을 추가하세요.",
   "Add it to {file}": "{file}에 추가",
-  "Adds only this line, marked as added by SpecWithCode. Remove takes it out again.":
-    "이 한 줄만 SpecWithCode 표시와 함께 추가합니다. 제거하면 다시 뺍니다.",
+  "Adds only this line, marked as added by Persi. Remove takes it out again.":
+    "이 한 줄만 Persi 표시와 함께 추가합니다. 제거하면 다시 뺍니다.",
   "Added to {file}. Open a new terminal window to use it.":
     "{file}에 추가했습니다. 새 터미널 창을 여세요.",
   "The specwithcode command is this app driven from a terminal: the same version as the app, talking to the app that is already running. It is not a second copy and needs no separate sign-in. Use it over SSH, on a machine with no screen, or in scripts and agents.":
@@ -5011,8 +5002,8 @@ export const ko: PhraseCatalog = {
     "{path}에 있는 다른 specwithcode가 PATH에서 먼저 나와 터미널은 그것을 실행합니다. 앱은 바꾸지 않았습니다.",
   "Command line": "명령줄",
   "A development build has no command to install.": "개발 빌드에는 설치할 명령이 없습니다.",
-  "This copy of the app runs from a disk image or a temporary folder. Move SpecWithCode to Applications and open it from there first.":
-    "이 앱 사본은 디스크 이미지나 임시 폴더에서 실행 중입니다. 먼저 SpecWithCode를 응용 프로그램으로 옮기고 거기서 여세요.",
+  "This copy of the app runs from a disk image or a temporary folder. Move Persi to Applications and open it from there first.":
+    "이 앱 사본은 디스크 이미지나 임시 폴더에서 실행 중입니다. 먼저 Persi를 응용 프로그램으로 옮기고 거기서 여세요.",
   "This copy of the app has no specwithcode command inside it. Reinstall the app.":
     "이 앱 사본에는 specwithcode 명령이 없습니다. 앱을 다시 설치하세요.",
   "Add to PATH": "PATH에 추가",
@@ -5028,8 +5019,8 @@ export const ko: PhraseCatalog = {
     "{path}를 끝까지 읽지 못해 바꾸지 않았습니다. 줄을 직접 추가하세요.",
   "Could not change {path} ({error}). Add the line yourself.":
     "{path}를 바꾸지 못했습니다({error}). 줄을 직접 추가하세요.",
-  "The command was removed, but the line in {path} could not be taken out ({error}). Delete the line marked Added by SpecWithCode yourself.":
-    "명령은 제거했지만 {path}의 줄을 빼지 못했습니다({error}). Added by SpecWithCode 표시가 있는 줄을 직접 지우세요.",
+  "The command was removed, but the line in {path} could not be taken out ({error}). Delete the line marked Added by Persi yourself.":
+    "명령은 제거했지만 {path}의 줄을 빼지 못했습니다({error}). Added by Persi 표시가 있는 줄을 직접 지우세요.",
   "The command was removed, but {folder} is still on your user PATH. Remove it in Environment Variables yourself.":
     "명령은 제거했지만 {folder}가 아직 사용자 PATH에 있습니다. 환경 변수에서 직접 제거하세요.",
   "Could not read your user PATH.": "사용자 PATH를 읽지 못했습니다.",
@@ -5225,16 +5216,15 @@ export const ko: PhraseCatalog = {
     "{device}을(를) 허용했습니다. 이제 {machine}을(를) 사용할 수 있습니다.",
   "ID {id}": "ID {id}",
   "Deny {device}": "{device} 거부",
-  "Signed in to SpecWithCode Connect as {account}":
-    "{account}(으)로 SpecWithCode Connect에 로그인함",
-  "Signed in to your SpecWithCode Connect account": "내 SpecWithCode Connect 계정에 로그인함",
+  "Signed in to Persi Connect as {account}": "{account}(으)로 Persi Connect에 로그인함",
+  "Signed in to your Persi Connect account": "내 Persi Connect 계정에 로그인함",
   "Paired through {hub}": "{hub}을(를) 통해 페어링됨",
   "Paired through another of your machines": "내 다른 컴퓨터를 통해 페어링됨",
   "Waiting for approval": "승인 대기 중",
   "This device's ID is {id}. The machine shows the same ID next to it.":
     "이 기기의 ID는 {id}입니다. 컴퓨터에서도 같은 ID가 옆에 표시됩니다.",
-  "Open SpecWithCode on each machine below and type its code:":
-    "아래 각 컴퓨터에서 SpecWithCode를 열고 해당 코드를 입력하세요:",
+  "Open Persi on each machine below and type its code:":
+    "아래 각 컴퓨터에서 Persi를 열고 해당 코드를 입력하세요:",
   "This device connects on its own once a machine allows it.":
     "컴퓨터 중 하나가 허용하면 이 기기가 자동으로 연결됩니다.",
   "A phone": "휴대폰",
@@ -5270,26 +5260,25 @@ export const ko: PhraseCatalog = {
   "New device approved on {machine} by {approver}": "{machine}에서 새 기기가 승인됨 ({approver})",
   "No device is waiting with that code. Check the code shown on the device that asked for {machine}.":
     "그 코드로 대기 중인 기기가 없습니다. {machine} 사용을 요청한 기기에 표시된 코드를 확인하세요.",
-  "No other devices yet. A phone or computer signed in to SpecWithCode Connect asks here first, with a code.":
-    "아직 다른 기기가 없습니다. SpecWithCode Connect에 로그인한 휴대폰이나 컴퓨터는 먼저 여기서 코드로 요청합니다.",
+  "No other devices yet. A phone or computer signed in to Persi Connect asks here first, with a code.":
+    "아직 다른 기기가 없습니다. Persi Connect에 로그인한 휴대폰이나 컴퓨터는 먼저 여기서 코드로 요청합니다.",
   "Not sent on their own. Each secret transfer asks first, and that card appears on the machine that asks, not on this one.":
     "자동으로 전송되지 않습니다. 비밀 전송은 매번 먼저 확인하며, 그 카드는 이 컴퓨터가 아니라 요청한 컴퓨터에 표시됩니다.",
-  "Open SpecWithCode on {machine} and type this code:":
-    "{machine}에서 SpecWithCode를 열고 이 코드를 입력하세요:",
+  "Open Persi on {machine} and type this code:": "{machine}에서 Persi를 열고 이 코드를 입력하세요:",
   "Remove {device}?": "{device}을(를) 제거할까요?",
-  "Sign in to SpecWithCode Connect again on this device to ask {machine} for approval.":
-    "{machine}에 승인을 요청하려면 이 기기에서 SpecWithCode Connect에 다시 로그인하세요.",
+  "Sign in to Persi Connect again on this device to ask {machine} for approval.":
+    "{machine}에 승인을 요청하려면 이 기기에서 Persi Connect에 다시 로그인하세요.",
   "The device list on {machine} is damaged, so other devices are turned away until it is repaired. Repair starts an empty list; devices then ask again with a code.":
     "{machine}의 기기 목록이 손상되어 복구할 때까지 다른 기기는 거부됩니다. 복구하면 빈 목록에서 시작하며, 이후 기기는 코드로 다시 요청합니다.",
-  "The device list on {machine} is damaged. Open SpecWithCode on {machine} to repair it.":
-    "{machine}의 기기 목록이 손상되었습니다. 복구하려면 {machine}에서 SpecWithCode를 여세요.",
+  "The device list on {machine} is damaged. Open Persi on {machine} to repair it.":
+    "{machine}의 기기 목록이 손상되었습니다. 복구하려면 {machine}에서 Persi를 여세요.",
   "The list is right": "목록이 맞습니다",
   "These devices were in use when {machine} updated, so they were kept. Remove any you do not know.":
     "{machine}이(가) 업데이트될 때 사용 중이던 기기라서 유지되었습니다. 모르는 기기는 제거하세요.",
   "This device connects on its own once {machine} allows it.":
     "{machine}이(가) 허용하면 이 기기가 자동으로 연결됩니다.",
-  "This machine cannot check new devices yet. Open SpecWithCode on it and update.":
-    "이 컴퓨터는 아직 새 기기를 확인할 수 없습니다. 이 컴퓨터에서 SpecWithCode를 열고 업데이트하세요.",
+  "This machine cannot check new devices yet. Open Persi on it and update.":
+    "이 컴퓨터는 아직 새 기기를 확인할 수 없습니다. 이 컴퓨터에서 Persi를 열고 업데이트하세요.",
   "This machine does not ask before new devices connect yet. Update it to choose which devices can use it.":
     "이 컴퓨터는 아직 새 기기가 연결되기 전에 묻지 않습니다. 사용할 수 있는 기기를 선택하려면 업데이트하세요.",
   "Too many wrong codes. Type the code on {machine} itself, or wait 10 minutes.":
@@ -5304,16 +5293,16 @@ export const ko: PhraseCatalog = {
     "{coordinatorLabel}은(는) {hereLabel}의 키를 1년 동안 받습니다. 터미널, 파일, 설정, 로그인과 함께 권한, 업데이트, 스킬이 포함됩니다. 작업 한도는 {cap}입니다. 프로젝트 제한은 계속 적용됩니다. 비밀 전송은 매번 먼저 {coordinatorLabel}에서 확인합니다.",
   "{count} devices waiting": "기기 {count}대 대기 중",
   "{device} can now use {machine}": "이제 {device}에서 {machine}을(를) 사용할 수 있습니다",
-  "{device} is asking. It signed in to SpecWithCode Connect as {account}.":
-    "{device}에서 요청하고 있습니다. {account}(으)로 SpecWithCode Connect에 로그인했습니다.",
-  "{device} is asking. It signed in to your SpecWithCode Connect account.":
-    "{device}에서 요청하고 있습니다. 내 SpecWithCode Connect 계정에 로그인했습니다.",
+  "{device} is asking. It signed in to Persi Connect as {account}.":
+    "{device}에서 요청하고 있습니다. {account}(으)로 Persi Connect에 로그인했습니다.",
+  "{device} is asking. It signed in to your Persi Connect account.":
+    "{device}에서 요청하고 있습니다. 내 Persi Connect 계정에 로그인했습니다.",
   "{device} is waiting to use {machine}.": "{device}이(가) {machine} 사용을 기다리고 있습니다.",
   "{label} joined": "{label} 참여함",
-  "{machine} no longer lets this device in. Approve it again in SpecWithCode on {machine}.":
-    "{machine}에서 더 이상 이 기기의 연결을 허용하지 않습니다. {machine}의 SpecWithCode에서 다시 승인하세요.",
-  "Allow lets that device's SpecWithCode app open {machine} and use its chats and the work they start, terminals, files, settings and sign-ins, and approve or remove other devices. Letting another machine's agents run work here is a separate choice.":
-    "허용하면 그 기기의 SpecWithCode 앱이 {machine}을(를) 열고 채팅과 채팅이 시작하는 작업, 터미널, 파일, 설정, 로그인을 사용하며 다른 기기를 승인하거나 제거할 수 있습니다. 다른 머신의 에이전트가 여기서 작업하게 할지는 별도의 선택입니다.",
+  "{machine} no longer lets this device in. Approve it again in Persi on {machine}.":
+    "{machine}에서 더 이상 이 기기의 연결을 허용하지 않습니다. {machine}의 Persi에서 다시 승인하세요.",
+  "Allow lets that device's Persi app open {machine} and use its chats and the work they start, terminals, files, settings and sign-ins, and approve or remove other devices. Letting another machine's agents run work here is a separate choice.":
+    "허용하면 그 기기의 Persi 앱이 {machine}을(를) 열고 채팅과 채팅이 시작하는 작업, 터미널, 파일, 설정, 로그인을 사용하며 다른 기기를 승인하거나 제거할 수 있습니다. 다른 머신의 에이전트가 여기서 작업하게 할지는 별도의 선택입니다.",
   "Asked at {time}": "{time}에 요청",
   "The name is what the device calls itself. The code is what proves it is the device in front of you, so allow only a code you can read on it.":
     "이름은 기기가 스스로 정한 것입니다. 눈앞의 기기임을 증명하는 것은 코드뿐이니, 그 기기에서 읽을 수 있는 코드만 허용하세요.",
@@ -5323,13 +5312,13 @@ export const ko: PhraseCatalog = {
     "{device}에서 요청하고 있습니다. 다른 컴퓨터를 통해 페어링되었습니다.",
   "{device} is asking. It was paired through {hub}.":
     "{device}에서 요청하고 있습니다. {hub}을(를) 통해 페어링되었습니다.",
-  "{machine} turned this device away. Ask again tomorrow, or approve it in SpecWithCode on {machine}.":
-    "{machine}이(가) 이 기기를 거부했습니다. 내일 다시 요청하거나 {machine}의 SpecWithCode에서 승인하세요.",
+  "{machine} turned this device away. Ask again tomorrow, or approve it in Persi on {machine}.":
+    "{machine}이(가) 이 기기를 거부했습니다. 내일 다시 요청하거나 {machine}의 Persi에서 승인하세요.",
   "Different machine at address": "주소에 다른 기기",
-  "{machine}'s address now answers as a different SpecWithCode":
-    "{machine}의 주소가 이제 다른 SpecWithCode로 응답합니다",
-  "This host's address now answers as a different SpecWithCode":
-    "이 호스트의 주소가 이제 다른 SpecWithCode로 응답합니다",
+  "{machine}'s address now answers as a different Persi":
+    "{machine}의 주소가 이제 다른 Persi로 응답합니다",
+  "This host's address now answers as a different Persi":
+    "이 호스트의 주소가 이제 다른 Persi로 응답합니다",
   "Open Settings > Machines to fix it.": "해결하려면 설정 > 컴퓨터를 여세요.",
   "Resolved history from {machines} could not be loaded.":
     "{machines}의 해결된 기록을 불러올 수 없습니다.",
@@ -5436,8 +5425,8 @@ export const ko: PhraseCatalog = {
     "다시 연결되면 설정이 표시됩니다. 다른 컴퓨터를 설정하려면 위에서 선택하세요.",
   "Needs an app update": "앱 업데이트 필요",
   "No permission": "권한 없음",
-  "Agents use your signed-in Chrome through the SpecWithCode extension. It has its own settings page.":
-    "에이전트는 SpecWithCode 확장 프로그램을 통해 로그인된 Chrome을 사용합니다. 전용 설정 페이지가 있습니다.",
+  "Agents use your signed-in Chrome through the Persi extension. It has its own settings page.":
+    "에이전트는 Persi 확장 프로그램을 통해 로그인된 Chrome을 사용합니다. 전용 설정 페이지가 있습니다.",
   "Open Chrome settings": "Chrome 설정 열기",
   "Manage hosts": "호스트 관리",
   "Manage profiles": "프로필 관리",
@@ -5526,14 +5515,14 @@ export const ko: PhraseCatalog = {
   "Not reachable from here": "여기서 연결할 수 없음",
   "Sign in to reach {machine}": "{machine}에 연결하려면 로그인",
   "Can't reach {machine} from this window": "이 창에서 {machine}에 연결할 수 없습니다",
-  "Signed out of SpecWithCode Connect": "SpecWithCode Connect에서 로그아웃됨",
+  "Signed out of Persi Connect": "Persi Connect에서 로그아웃됨",
   "This machine is not affected.": "이 컴퓨터는 영향을 받지 않습니다.",
-  "Needs sign-in. Sign in to SpecWithCode Connect to reach it from this window":
-    "로그인 필요. 이 창에서 연결하려면 SpecWithCode Connect에 로그인하세요",
-  "Sign in to SpecWithCode Connect to reach it from this window.":
-    "이 창에서 연결하려면 SpecWithCode Connect에 로그인하세요.",
-  "This window reaches it through SpecWithCode Connect and is signed out. Sign in to reach it again.":
-    "이 창은 SpecWithCode Connect를 통해 연결되며 로그아웃 상태입니다. 로그인하면 다시 연결할 수 있습니다.",
+  "Needs sign-in. Sign in to Persi Connect to reach it from this window":
+    "로그인 필요. 이 창에서 연결하려면 Persi Connect에 로그인하세요",
+  "Sign in to Persi Connect to reach it from this window.":
+    "이 창에서 연결하려면 Persi Connect에 로그인하세요.",
+  "This window reaches it through Persi Connect and is signed out. Sign in to reach it again.":
+    "이 창은 Persi Connect를 통해 연결되며 로그아웃 상태입니다. 로그인하면 다시 연결할 수 있습니다.",
   "{machines} can't be reached from this window until you sign in.":
     "{machines}은(는) 로그인할 때까지 이 창에서 연결할 수 없습니다.",
   "Still connected: {machines}.": "연결됨: {machines}.",
@@ -5594,8 +5583,8 @@ export const ko: PhraseCatalog = {
   "That did not go through. Try again.": "처리되지 않았습니다. 다시 시도하세요.",
   "Screen Recording and Accessibility are allowed.": "화면 기록과 손쉬운 사용이 허용되어 있습니다.",
   "Partly allowed: {missing} is still off.": "일부만 허용됨: {missing}이(가) 아직 꺼져 있습니다.",
-  "Needs reopening: macOS applies Screen Recording after SpecWithCode reopens.":
-    "다시 열어야 함: macOS는 SpecWithCode를 다시 연 뒤에 화면 기록을 적용합니다.",
+  "Needs reopening: macOS applies Screen Recording after Persi reopens.":
+    "다시 열어야 함: macOS는 Persi를 다시 연 뒤에 화면 기록을 적용합니다.",
   "Could not check the Mac's permissions.": "Mac의 권한을 확인할 수 없습니다.",
   "Agents see the screen and click and type in any app.":
     "에이전트가 화면을 보고 어떤 앱에서든 클릭하고 입력합니다.",
@@ -5604,8 +5593,8 @@ export const ko: PhraseCatalog = {
     "에이전트는 페어링한 Chrome 프로필만, 페어링된 동안에만 사용합니다.",
   "They work in the live browser, in a blue tab group you can pull a tab out of. They never read Chrome's files on disk, which Full Disk Access would open to every agent.":
     "에이전트는 실행 중인 브라우저의 파란색 탭 그룹 안에서 작업하며, 탭을 그룹 밖으로 끌어낼 수 있습니다. 디스크에 있는 Chrome 파일은 읽지 않습니다. 전체 디스크 접근 권한은 그 파일을 모든 에이전트에게 열어 줍니다.",
-  "SpecWithCode reads Chrome's profile names to show this list.":
-    "이 목록을 보여 주기 위해 SpecWithCode가 Chrome 프로필 이름을 읽습니다.",
+  "Persi reads Chrome's profile names to show this list.":
+    "이 목록을 보여 주기 위해 Persi가 Chrome 프로필 이름을 읽습니다.",
   "Pick the profile where the accounts agents need are signed in.":
     "에이전트에게 필요한 계정이 로그인된 프로필을 고르세요.",
   "One profile is enough when everything agents need is signed in there. Pair a second one for a work account or another brand's accounts. The browser tools never reach a profile you did not pair.":
@@ -5628,8 +5617,8 @@ export const ko: PhraseCatalog = {
     "코드를 복사할 수 없습니다. 대신 표시를 누르세요.",
   "Developer: allow copies not from the Chrome Web Store":
     "개발자: Chrome 웹 스토어에서 받지 않은 사본 허용",
-  "Off, only the SpecWithCode Browser from the Chrome Web Store can connect to {machine}. On, any other extension id can connect too, such as a copy loaded by hand in chrome://extensions, but still only with the pairing code, and it is marked not from the Chrome Web Store. Turning it off disconnects those copies.":
-    "끄면 Chrome 웹 스토어의 SpecWithCode Browser만 {machine}에 연결할 수 있습니다. 켜면 chrome://extensions에서 직접 불러온 사본 같은 다른 확장 프로그램 ID도 연결할 수 있지만, 여전히 페어링 코드가 있어야 하며 Chrome 웹 스토어에서 받지 않은 것으로 표시됩니다. 끄면 그 사본들의 연결이 끊깁니다.",
+  "Off, only the Persi Browser from the Chrome Web Store can connect to {machine}. On, any other extension id can connect too, such as a copy loaded by hand in chrome://extensions, but still only with the pairing code, and it is marked not from the Chrome Web Store. Turning it off disconnects those copies.":
+    "끄면 Chrome 웹 스토어의 Persi Browser만 {machine}에 연결할 수 있습니다. 켜면 chrome://extensions에서 직접 불러온 사본 같은 다른 확장 프로그램 ID도 연결할 수 있지만, 여전히 페어링 코드가 있어야 하며 Chrome 웹 스토어에서 받지 않은 것으로 표시됩니다. 끄면 그 사본들의 연결이 끊깁니다.",
   "Give it a name agents can tell apart": "에이전트가 구별할 수 있는 이름을 붙이세요",
   "What agents can use on this {machine}": "이 {machine}에서 에이전트가 사용할 수 있는 것",
   "What agents can use": "에이전트가 사용할 수 있는 것",
@@ -5660,7 +5649,7 @@ export const ko: PhraseCatalog = {
     "의 에이전트는 Chrome이나 Safari 프로필, Mail, 메시지, 메모, 다른 앱의 데이터를 읽을 수 없습니다.",
   "What this allows": "이 설정으로 허용되는 것",
   "Open System Settings": "시스템 설정 열기",
-  "Open SpecWithCode on": "SpecWithCode를",
+  "Open Persi on": "Persi를",
   "to allow it there.": "에서 열고 그곳에서 허용하세요.",
   "Full Disk Access for agents (optional)": "에이전트의 전체 디스크 접근 권한 (선택 사항)",
   "Already allowed on this Mac.": "이 Mac에서는 이미 허용되어 있습니다.",
@@ -5670,10 +5659,9 @@ export const ko: PhraseCatalog = {
   "Sign in again to keep reaching {machines} from this window.":
     "이 창에서 {machines}에 계속 접근하려면 다시 로그인하세요.",
   "Sign in again now": "지금 다시 로그인",
-  "SpecWithCode Connect did not accept this sign-in":
-    "SpecWithCode Connect가 이 로그인을 받아들이지 않았습니다",
-  "Sign in again to reach your machines through SpecWithCode Connect.":
-    "SpecWithCode Connect를 통해 머신에 접근하려면 다시 로그인하세요.",
+  "Persi Connect did not accept this sign-in": "Persi Connect가 이 로그인을 받아들이지 않았습니다",
+  "Sign in again to reach your machines through Persi Connect.":
+    "Persi Connect를 통해 머신에 접근하려면 다시 로그인하세요.",
   "Sign in again": "다시 로그인",
   first: "먼저",
   "None of the ready agents runs a model on this list.":
@@ -5728,8 +5716,8 @@ export const ko: PhraseCatalog = {
   "On for all projects on this Mac. Each review uses the reviewer's plan.":
     "이 Mac의 모든 프로젝트에서 켜졌습니다. 리뷰마다 리뷰어의 요금제를 사용합니다.",
   "Remove the sample project": "샘플 프로젝트 제거",
-  "Remove {name} from SpecWithCode? Its folder and files stay on disk.":
-    "SpecWithCode에서 {name}을(를) 제거할까요? 폴더와 파일은 디스크에 남습니다.",
+  "Remove {name} from Persi? Its folder and files stay on disk.":
+    "Persi에서 {name}을(를) 제거할까요? 폴더와 파일은 디스크에 남습니다.",
   "Build a first feature": "첫 기능 만들기",
   "Your agents plan and build one small feature and another model reviews it, on your own plans.":
     "에이전트가 작은 기능 하나를 계획하고 만들면, 다른 모델이 리뷰합니다. 내 요금제로 실행됩니다.",
@@ -5780,8 +5768,8 @@ export const ko: PhraseCatalog = {
     "이 사본의 파일을 이 컴퓨터에서 읽을 수 없습니다.",
   "Review stays here: no permitted reviewer on {machine}":
     "리뷰는 여기에 남습니다: {machine}에 허용된 리뷰어가 없음",
-  "Review stays here: update SpecWithCode on {machine}":
-    "리뷰는 여기에 남습니다: {machine}의 SpecWithCode를 업데이트하세요",
+  "Review stays here: update Persi on {machine}":
+    "리뷰는 여기에 남습니다: {machine}의 Persi를 업데이트하세요",
   "Close. The code stays in Settings > Machines.": "닫기. 코드는 설정 > 머신에 남아 있습니다.",
   "Waiting for {machine}": "{machine} 기다리는 중",
   "Waiting for machines to allow this device": "머신이 이 기기를 허용하기를 기다리는 중",
@@ -5909,8 +5897,8 @@ export const ko: PhraseCatalog = {
   Column: "세로 막대",
   "Runs as administrator on {host}": "{host}에서 관리자로 실행됩니다",
   "Changes system settings: {items}": "시스템 설정을 변경합니다: {items}",
-  "A local password dialog on {host} will authenticate sudo. SpecWithCode's app, server, and logs never see it.":
-    "{host}의 로컬 암호 대화 상자에서 sudo를 인증합니다. SpecWithCode 앱, 서버 및 로그는 암호를 보지 않습니다.",
+  "A local password dialog on {host} will authenticate sudo. Persi's app, server, and logs never see it.":
+    "{host}의 로컬 암호 대화 상자에서 sudo를 인증합니다. Persi 앱, 서버 및 로그는 암호를 보지 않습니다.",
   "Open in Terminal": "터미널에서 열기",
   "Waiting for your password on {host}": "{host}에서 암호 입력을 기다리는 중",
   "Enter the password on {host}'s screen": "{host}의 화면에서 암호를 입력하세요",
@@ -5921,8 +5909,8 @@ export const ko: PhraseCatalog = {
   "Password not accepted. Nothing has run.": "암호가 맞지 않습니다. 아무것도 실행되지 않았습니다.",
   "This needs an administrator password. Run it in a terminal on {host}.":
     "관리자 암호가 필요합니다. {host}의 터미널에서 실행하세요.",
-  "Opened in Terminal on {host}. The output stays there. Terminal has its own Full Disk Access switch, separate from SpecWithCode's.":
-    "{host}의 터미널에서 열었습니다. 출력은 그곳에 남습니다. 터미널에는 SpecWithCode와 별도인 전체 디스크 접근 권한 스위치가 있습니다.",
+  "Opened in Terminal on {host}. The output stays there. Terminal has its own Full Disk Access switch, separate from Persi's.":
+    "{host}의 터미널에서 열었습니다. 출력은 그곳에 남습니다. 터미널에는 Persi와 별도인 전체 디스크 접근 권한 스위치가 있습니다.",
   "This command is asking for an administrator password.":
     "이 명령이 관리자 암호를 요청하고 있습니다.",
   "Run again with the Mac's prompt": "Mac의 암호 창으로 다시 실행",
@@ -5946,7 +5934,7 @@ export const ko: PhraseCatalog = {
   Paired: "페어링됨",
   "Needs setup": "설정 필요",
   "Mac only": "Mac 전용",
-  "Built into SpecWithCode": "SpecWithCode에 내장",
+  "Built into Persi": "Persi에 내장",
   "These are part of the app. You never add them as MCP servers, so they are not in the list below.":
     "앱의 일부입니다. MCP 서버로 추가하는 것이 아니므로 아래 목록에 없습니다.",
   "Web address": "웹 주소",
@@ -5974,24 +5962,24 @@ export const ko: PhraseCatalog = {
   Removed: "제거됨",
   "Some configuration files could not be read, so this list may be incomplete. “Compare by AI tool” shows which.":
     "일부 구성 파일을 읽을 수 없어 이 목록이 불완전할 수 있습니다. “AI 도구별 비교”에서 어떤 파일인지 볼 수 있습니다.",
-  "SpecWithCode reads each tool's own configuration files on {machine}. It cannot tell whether a server is signed in or running.":
-    "SpecWithCode는 {machine}에서 각 도구의 구성 파일을 읽습니다. 서버가 로그인되어 있는지, 실행 중인지는 알 수 없습니다.",
+  "Persi reads each tool's own configuration files on {machine}. It cannot tell whether a server is signed in or running.":
+    "Persi는 {machine}에서 각 도구의 구성 파일을 읽습니다. 서버가 로그인되어 있는지, 실행 중인지는 알 수 없습니다.",
   "Scanned {when}.": "스캔: {when}.",
   "No MCP servers yet.": "아직 MCP 서버가 없습니다.",
   "Where is the code?": "코드는 어디에 있나요?",
-  "Open SpecWithCode on {device}.": "{device}에서 SpecWithCode를 엽니다.",
+  "Open Persi on {device}.": "{device}에서 Persi를 엽니다.",
   "The code for {machine} is at the top of the screen, under “Allow this phone”.":
     "{machine}의 코드는 화면 상단 “Allow this phone” 아래에 있습니다.",
   "Check that it also shows ID {id}.": "ID {id}도 표시되는지 확인합니다.",
-  "On {device}, open a chat on {machine} in SpecWithCode. The code is there.":
-    "{device}의 SpecWithCode에서 {machine}의 채팅을 엽니다. 코드가 거기에 있습니다.",
-  "No code there? Update SpecWithCode on {device}, then open it again.":
-    "코드가 없나요? {device}에서 SpecWithCode를 업데이트한 뒤 다시 엽니다.",
-  "Open SpecWithCode on the device that is asking.": "요청 중인 기기에서 SpecWithCode를 엽니다.",
-  "On the device that is asking, open a chat on {machine} in SpecWithCode. The code is there.":
-    "요청 중인 기기의 SpecWithCode에서 {machine}의 채팅을 엽니다. 코드가 거기에 있습니다.",
-  "No code there? Update SpecWithCode on that device, then open it again.":
-    "코드가 없나요? 그 기기에서 SpecWithCode를 업데이트한 뒤 다시 엽니다.",
+  "On {device}, open a chat on {machine} in Persi. The code is there.":
+    "{device}의 Persi에서 {machine}의 채팅을 엽니다. 코드가 거기에 있습니다.",
+  "No code there? Update Persi on {device}, then open it again.":
+    "코드가 없나요? {device}에서 Persi를 업데이트한 뒤 다시 엽니다.",
+  "Open Persi on the device that is asking.": "요청 중인 기기에서 Persi를 엽니다.",
+  "On the device that is asking, open a chat on {machine} in Persi. The code is there.":
+    "요청 중인 기기의 Persi에서 {machine}의 채팅을 엽니다. 코드가 거기에 있습니다.",
+  "No code there? Update Persi on that device, then open it again.":
+    "코드가 없나요? 그 기기에서 Persi를 업데이트한 뒤 다시 엽니다.",
   "The code for {machine} is on a card in the app, and in Settings > Machines under “Waiting to join”.":
     "{machine}의 코드는 앱의 카드와 설정 > 머신의 “참여 대기 중”에 있습니다.",
   "The code is shown where it lists {machine} as waiting for approval.":

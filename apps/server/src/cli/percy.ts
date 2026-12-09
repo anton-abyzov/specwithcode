@@ -1,6 +1,6 @@
 /**
  * `specwithcode percy` - the owner's switch for the one personal assistant of
- * a SpecWithCode Connect account (1448 D-12), from this machine's terminal.
+ * a Persi Connect account (1448 D-12), from this machine's terminal.
  *
  * `percy on` lets this machine use your Persi, `percy off` takes it out again
  * (its own memory and chats stay), `percy status` says where this machine and
@@ -125,7 +125,7 @@ const STATE_WORDS: Readonly<Record<PersonalShareMachineState, string>> = {
   not_confirmed: "it has not confirmed this machine",
   no_grant: "the two machines have no access to each other",
   legacy_grant: "its access is an older kind; pair the two machines again",
-  other_account: "it is linked to another SpecWithCode Connect account",
+  other_account: "it is linked to another Persi Connect account",
   older_version: "it runs a version without the shared Persi; update it",
   offline: "offline",
 };
@@ -151,7 +151,7 @@ const machineLine = (machine: PersonalShareMachine, timeZone: string | undefined
 };
 
 const REFUSAL_WORDS = {
-  not_connected: "this machine is not linked to SpecWithCode Connect",
+  not_connected: "this machine is not linked to Persi Connect",
   assistant_off: "the personal assistant is turned off in Settings > Persi",
 } as const;
 
@@ -171,8 +171,8 @@ export function formatPercyStatus(
     `Your Persi is ${status.enabled ? "on" : "off"} for ${status.machineLabel}.`,
     `This machine's id: ${status.environmentId}`,
     status.linkId === null
-      ? "This machine is not linked to SpecWithCode Connect, so it has no link to join."
-      : `Link: ...${status.linkId.slice(-8)}, the same on every machine of your SpecWithCode Connect account.`,
+      ? "This machine is not linked to Persi Connect, so it has no link to join."
+      : `Link: ...${status.linkId.slice(-8)}, the same on every machine of your Persi Connect account.`,
     status.projectId === null
       ? "This machine has no personal assistant yet; turning Persi on makes one."
       : `Assistant here: ${personalAssistantDisplayName(status.assistantName ?? DEFAULT_PERSONAL_ASSISTANT_NAME)}, ${
@@ -248,7 +248,7 @@ const callService = <A, E extends { readonly message: string }>(
       orElse: () =>
         Effect.fail(
           new PercyCommandError({
-            reason: `SpecWithCode did not answer within ${Duration.format(CALL_TIMEOUT)}.`,
+            reason: `Persi did not answer within ${Duration.format(CALL_TIMEOUT)}.`,
           }),
         ),
     }),
@@ -261,7 +261,7 @@ const serviceSocket = Effect.fn("cli.percy.serviceSocket")(function* (
   const access = yield* liveServiceAccess(config).pipe(Effect.provide(FetchHttpClient.layer));
   if (Option.isNone(access))
     return yield* new PercyCommandError({
-      reason: `SpecWithCode is not running for ${config.baseDir}. Start it, then run this again: the switch is kept by the running service.`,
+      reason: `Persi is not running for ${config.baseDir}. Start it, then run this again: the switch is kept by the running service.`,
     });
   const ticket = yield* liveWebSocketTicket(access.value).pipe(
     Effect.provide(FetchHttpClient.layer),
@@ -341,7 +341,7 @@ const onCommand = Command.make("on", {
   ),
 }).pipe(
   Command.withDescription(
-    "Use your Persi on this machine. Needs SpecWithCode Connect; makes this machine's assistant when it has none.",
+    "Use your Persi on this machine. Needs Persi Connect; makes this machine's assistant when it has none.",
   ),
   Command.withHandler((flags) =>
     withService(flags, ({ url, baseDir, copies }) =>
@@ -421,7 +421,7 @@ const undoCommand = Command.make("undo", {
 
 export const percyCommand = Command.make("percy").pipe(
   Command.withDescription(
-    "Use the one personal assistant of your SpecWithCode Connect account on this machine.",
+    "Use the one personal assistant of your Persi Connect account on this machine.",
   ),
   Command.withSubcommands([statusCommand, onCommand, offCommand, undoCommand]),
 );

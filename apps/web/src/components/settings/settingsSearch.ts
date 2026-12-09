@@ -122,7 +122,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/storage": "Storage",
   "/settings/chrome": "Chrome",
   "/settings/connections": "Advanced connections",
-  // Owners of SpecWithCode Connect only; the sidebar hides it from everyone else.
+  // Owners of Persi Connect only; the sidebar hides it from everyone else.
   "/settings/connect-admin": "Connect admin",
   "/settings/models": "Tracks",
   "/settings/model-defaults": "Defaults",
@@ -213,7 +213,7 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<{
 ];
 
 /**
- * Pages only the owners of SpecWithCode Connect may find. A search lists one
+ * Pages only the owners of Persi Connect may find. A search lists one
  * only when its caller names it, as the sidebar does once the relay confirmed
  * the account; the command palette never does.
  */

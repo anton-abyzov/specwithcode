@@ -1057,9 +1057,9 @@ describe("AcpAdapterV2", () => {
       assert.isTrue(command.prompt.startsWith("/compact"));
       assert.notInclude(command.prompt, "<studio_code_instructions>");
       const firstDefault = yield* runTurn(1, defaultPolicy, "First default request.");
-      assert.include(firstDefault.prompt, "SpecWithCode interaction mode: Default");
-      assert.include(firstDefault.prompt, "SpecWithCode collaborative browser");
-      assert.include(firstDefault.prompt, "SpecWithCode orchestration");
+      assert.include(firstDefault.prompt, "Persi interaction mode: Default");
+      assert.include(firstDefault.prompt, "Persi collaborative browser");
+      assert.include(firstDefault.prompt, "Persi orchestration");
       assert.include(firstDefault.prompt, '<response_style mode="concise">');
       assert.notInclude(
         firstDefault.methods,
@@ -1073,7 +1073,7 @@ describe("AcpAdapterV2", () => {
 
       const planPolicy = policy("plan");
       const firstPlan = yield* runTurn(3, planPolicy, "Plan this change.");
-      assert.include(firstPlan.prompt, "SpecWithCode interaction mode: Plan");
+      assert.include(firstPlan.prompt, "Persi interaction mode: Plan");
       assert.include(firstPlan.methods, "session/set_config_option");
       assert.include(
         (yield* runTurn(4, planPolicy, "Continue planning.")).prompt,
@@ -1087,7 +1087,7 @@ describe("AcpAdapterV2", () => {
       assert.include(detailed.prompt, '<response_style mode="detailed">');
       assert.notInclude(detailed.prompt, '<response_style mode="concise">');
       const restoredBuild = yield* runTurn(6, defaultPolicy, "Implement the change.");
-      assert.include(restoredBuild.prompt, "SpecWithCode interaction mode: Default");
+      assert.include(restoredBuild.prompt, "Persi interaction mode: Default");
       assert.include(
         restoredBuild.methods,
         "session/set_config_option",
@@ -1109,7 +1109,7 @@ describe("AcpAdapterV2", () => {
       // Without the studio-code tools the guidance would name a tool the agent lacks.
       McpProviderSession.clearMcpProviderSession(threadId);
       const noTools = yield* runTurn(9, advisorPolicy, "Continue without tools.");
-      assert.notInclude(noTools.prompt, "SpecWithCode orchestration");
+      assert.notInclude(noTools.prompt, "Persi orchestration");
       assert.notInclude(noTools.prompt, "<advisor>");
     }).pipe(Effect.provide(layerTest), Effect.scoped),
   );
@@ -1910,7 +1910,7 @@ describe("AcpAdapterV2", () => {
         ],
       });
       assert.deepEqual(webItem("grok-web-fetch", "completed")?.results, [
-        { url: "https://studio.invalid", snippet: "SpecWithCode page" },
+        { url: "https://studio.invalid", snippet: "Persi page" },
       ]);
       const completedCompaction = items.find(
         (item) =>

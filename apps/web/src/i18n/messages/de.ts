@@ -8,10 +8,10 @@ export const de: Messages = {
   "common.sentenceSpace": " ",
   "settings.language.title": "Sprache",
   "settings.language.description":
-    "Die Sprache von SpecWithCode auf diesem Gerät. Einige Bildschirme sind noch auf Englisch.",
+    "Die Sprache von Persi auf diesem Gerät. Einige Bildschirme sind noch auf Englisch.",
   "settings.language.system": "System ({language})",
 
-  "wizard.title": "SpecWithCode einrichten",
+  "wizard.title": "Persi einrichten",
   "wizard.stage.connect": "Computer",
   "wizard.stage.agents": "Agenten",
   "wizard.stage.access": "Zugriff",
@@ -41,7 +41,7 @@ export const de: Messages = {
   "wizard.connection.connecting": "Verbinde…",
   "wizard.connection.addComputer": "Computer hinzufügen",
   "wizard.connection.telemetry":
-    "Nutzungstelemetrie ist standardmäßig aus. SpecWithCode sendet keine Nutzungsdaten, solange du sie nicht in der Serverumgebung einschaltest.",
+    "Nutzungstelemetrie ist standardmäßig aus. Persi sendet keine Nutzungsdaten, solange du sie nicht in der Serverumgebung einschaltest.",
   "wizard.connect.loadingSignIn": "Anmeldung wird geladen…",
   "wizard.connect.signIn": "Anmelden",
   "wizard.connect.loadingComputers": "Computer werden geladen…",
@@ -49,7 +49,7 @@ export const de: Messages = {
   "wizard.connect.runThis":
     "Führe das auf jedem Computer aus, den du verbinden willst. Dann ist er von deinen anderen Geräten erreichbar, ohne Tailscale oder Portweiterleitung.",
   "wizard.connect.keepRunning":
-    "Lass SpecWithCode laufen. Wähle oben die Computer aus, die du einrichten willst.",
+    "Lass Persi laufen. Wähle oben die Computer aus, die du einrichten willst.",
 
   "wizard.pairing.failed": "Kopplung fehlgeschlagen.",
   "wizard.pairing.label": "Kopplungslink",
@@ -58,7 +58,7 @@ export const de: Messages = {
   "wizard.pairing.pair": "Koppeln",
   "wizard.pairing.runThis": "Führe das auf dem Computer mit deinem Code aus.",
   "wizard.pairing.startFirst":
-    "Starte zuerst SpecWithCode oder führe {serve} aus. Füge {tailscale} hinzu, um dein Tailnet zu nutzen.",
+    "Starte zuerst Persi oder führe {serve} aus. Füge {tailscale} hinzu, um dein Tailnet zu nutzen.",
 
   "wizard.agents.title": "Verbinde deine Agenten",
   "wizard.agents.description":
@@ -155,9 +155,9 @@ export const de: Messages = {
   "update.startFailed": "Update-Download konnte nicht gestartet werden",
   "update.unexpected": "Ein unerwarteter Fehler ist aufgetreten.",
   "update.downloaded": "Update heruntergeladen",
-  "update.quitReopen": "Beende SpecWithCode und öffne es erneut, um es zu installieren.",
-  "update.productVersion": "SpecWithCode {version}",
-  "update.productNewer": "Ein neueres SpecWithCode",
+  "update.quitReopen": "Beende Persi und öffne es erneut, um es zu installieren.",
+  "update.productVersion": "Persi {version}",
+  "update.productNewer": "Ein neueres Persi",
   "update.available": "{product} ist verfügbar. Aktualisiere vor der Einrichtung.",
   "update.downloading": "Update wird heruntergeladen…",
   "update.downloadingPercent": "Update wird heruntergeladen ({percent} %)…",
@@ -206,7 +206,7 @@ export const de: Messages = {
   "limit.error.recovery": "Die Limit-Wiederaufnahme konnte nicht geändert werden.",
   "limit.error.project": "Die Projekteinstellung konnte nicht geändert werden.",
   "limit.auto.savedHint":
-    "Für diesen Thread gespeichert. SpecWithCode setzt den gestoppten Turn von selbst fort, auch nach einem Neustart.",
+    "Für diesen Thread gespeichert. Persi setzt den gestoppten Turn von selbst fort, auch nach einem Neustart.",
   "limit.auto.whenUsage": "Automatisch weitermachen, wenn Nutzung verfügbar ist",
   "limit.auto.whenReset": "Automatisch weitermachen, wenn das Limit zurückgesetzt wird",
   "limit.saving": "Speichere...",
@@ -309,7 +309,7 @@ export const de: Messages = {
   },
   "fallback.noProviders": "Noch keine Anbieter auf diesem Rechner.",
   "fallback.footnote":
-    "Ein ausgeschlossenes Modell bleibt bei jedem automatischen Wechsel auf jedem Anbieter außen vor; du kannst es trotzdem selbst wählen. Neue Modelle sind erlaubt, bis du sie ausschließt. Der hier gezeigte Zugriff ist nur das, was SpecWithCode sehen kann: GitHub-Actions-Minuten, ein X-Abo oder Startup-Guthaben sind kein Modellzugriff, es sei denn, einer dieser Anbieter ist damit angemeldet.",
+    "Ein ausgeschlossenes Modell bleibt bei jedem automatischen Wechsel auf jedem Anbieter außen vor; du kannst es trotzdem selbst wählen. Neue Modelle sind erlaubt, bis du sie ausschließt. Der hier gezeigte Zugriff ist nur das, was Persi sehen kann: GitHub-Actions-Minuten, ein X-Abo oder Startup-Guthaben sind kein Modellzugriff, es sei denn, einer dieser Anbieter ist damit angemeldet.",
   "fallback.summary.models": { one: "{count} Modell", other: "{count} Modelle" },
   "fallback.summary.ready": "{count} jetzt bereit",
   "fallback.summary.excluded": "{count} ausgeschlossen",
@@ -336,8 +336,7 @@ export const de: Messages = {
   "limitSettings.order.descriptionTiers":
     "Lass sie leer, um stattdessen deinen Modellstufen zu folgen; eine Liste hier ersetzt sie bei Limits.",
   "limitSettings.order.descriptionWaits": "Wenn keines davon Luft hat, wartet der Thread.",
-  "limitSettings.order.descriptionAny":
-    "Danach versucht SpecWithCode jeden anderen bereiten Anbieter.",
+  "limitSettings.order.descriptionAny": "Danach versucht Persi jeden anderen bereiten Anbieter.",
   "limitSettings.order.statusTiers": "Nutzt deine Modellstufen",
   "limitSettings.order.statusAny": "Jeder bereite Anbieter",
   "limitSettings.order.addModel": "Modell hinzufügen",
@@ -372,7 +371,7 @@ export const de: Messages = {
     "Wenn ein Turn am Limit stoppt und ein frischer Nutzungswert bestätigt, dass das Konto am Limit ist, wird einer der gesparten Resets des Kontos eingelöst (Claude und Codex vergeben sie) und vor jedem Fallback auf demselben Anbieter weitergemacht. Höchstens einer pro Limitfenster, nie während Limits simuliert werden.",
   "limitSettings.spend.title": "Zuerst Codex-Guthaben verwenden",
   "limitSettings.spend.description":
-    "Wenn ein Codex-Turn am Tariflimit stoppt und das Konto bezahltes Guthaben hat, wird dieser Turn vor jedem Fallback mit Guthaben fortgesetzt. SpecWithCode kauft nie Guthaben und ändert nie das automatische Aufladen.",
+    "Wenn ein Codex-Turn am Tariflimit stoppt und das Konto bezahltes Guthaben hat, wird dieser Turn vor jedem Fallback mit Guthaben fortgesetzt. Persi kauft nie Guthaben und ändert nie das automatische Aufladen.",
   "limitSettings.api.title": "Zuerst API-Guthaben verwenden",
   "limitSettings.api.description":
     "Wenn ein Turn mit Claude-Abo am Limit stoppt und ein neuer Nutzungswert das bestätigt, wird dieser Turn vor jedem Fallback mit demselben Modell auf einer Claude-Instanz fortgesetzt, die über Anthropic-API-Guthaben abrechnet (eigener API-Schlüssel oder Anmeldung über die Claude Console). Bei mehreren API-Konten wechselt ein Turn, den eines mangels Guthaben ablehnt, zum nächsten. Der Thread kehrt zum Abo zurück, wenn das Limit zurückgesetzt wird oder sobald das ausgeschaltet wird. Nie während Limits simuliert werden. Ohne diese Option bietet das Limit-Banner trotzdem jedes Konto als Schaltfläche an.",
@@ -397,9 +396,9 @@ export const de: Messages = {
   "limitSettings.spend.confirm": "Guthaben verwenden",
   "limitSettings.api.confirmTitle": "Claude-API-Guthaben automatisch verwenden?",
   "limitSettings.api.confirmProject":
-    "Turns in diesem Projekt, die an einem bestätigten Claude-Abo-Limit stoppen, machen ohne Nachfrage auf deiner Claude-Instanz mit API-Schlüssel weiter, wechseln zum nächsten API-Konto, wenn eines kein Guthaben mehr hat, und der Thread bleibt dort, bis das Limit zurückgesetzt wird. Jeder Turn dort und jeder Thread, der von dort startet, wird der API-Organisation des Schlüssels zu API-Preisen berechnet. SpecWithCode kann dieses Guthaben weder lesen noch begrenzen; lege in der Claude Console ein Ausgabenlimit fest.",
+    "Turns in diesem Projekt, die an einem bestätigten Claude-Abo-Limit stoppen, machen ohne Nachfrage auf deiner Claude-Instanz mit API-Schlüssel weiter, wechseln zum nächsten API-Konto, wenn eines kein Guthaben mehr hat, und der Thread bleibt dort, bis das Limit zurückgesetzt wird. Jeder Turn dort und jeder Thread, der von dort startet, wird der API-Organisation des Schlüssels zu API-Preisen berechnet. Persi kann dieses Guthaben weder lesen noch begrenzen; lege in der Claude Console ein Ausgabenlimit fest.",
   "limitSettings.api.confirmGlobal":
-    "Turns, die an einem bestätigten Claude-Abo-Limit stoppen, machen ohne Nachfrage auf deiner Claude-Instanz mit API-Schlüssel weiter, wechseln zum nächsten API-Konto, wenn eines kein Guthaben mehr hat, in jedem Projekt, das das nicht überschreibt, und der Thread bleibt dort, bis das Limit zurückgesetzt wird. Jeder Turn dort und jeder Thread, der von dort startet, wird der API-Organisation des Schlüssels zu API-Preisen berechnet. SpecWithCode kann dieses Guthaben weder lesen noch begrenzen; lege in der Claude Console ein Ausgabenlimit fest.",
+    "Turns, die an einem bestätigten Claude-Abo-Limit stoppen, machen ohne Nachfrage auf deiner Claude-Instanz mit API-Schlüssel weiter, wechseln zum nächsten API-Konto, wenn eines kein Guthaben mehr hat, in jedem Projekt, das das nicht überschreibt, und der Thread bleibt dort, bis das Limit zurückgesetzt wird. Jeder Turn dort und jeder Thread, der von dort startet, wird der API-Organisation des Schlüssels zu API-Preisen berechnet. Persi kann dieses Guthaben weder lesen noch begrenzen; lege in der Claude Console ein Ausgabenlimit fest.",
   "limitSettings.api.confirm": "API-Guthaben verwenden",
   "providerModels.count": { one: "{count} Modell", other: "{count} Modelle" },
   "providerModels.favorites": { one: "{count} Favorit", other: "{count} Favoriten" },

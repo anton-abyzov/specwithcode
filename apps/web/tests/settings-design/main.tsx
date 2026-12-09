@@ -108,7 +108,7 @@ function App() {
       <main className="mx-auto max-w-6xl space-y-8 p-4 sm:p-8">
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="text-xs text-muted-foreground">SpecWithCode</p>
+            <p className="text-xs text-muted-foreground">Persi</p>
             <h1 className="text-2xl font-semibold">Settings</h1>
           </div>
           <button

@@ -89,11 +89,9 @@ try {
           "true",
           tool,
         );
-      await summary.getByText("SpecWithCode cannot add web addresses to Claude Desktop").waitFor();
+      await summary.getByText("Persi cannot add web addresses to Claude Desktop").waitFor();
       // Every other machine starts unticked; the ones nothing may be sent to say why.
-      await summary
-        .getByText("Update SpecWithCode on Old desk to add servers from here.")
-        .waitFor();
+      await summary.getByText("Update Persi on Old desk to add servers from here.").waitFor();
       await summary.getByText("This sign-in cannot change files on Mini").waitFor();
       await summary.getByText("Tower is offline").waitFor();
       assert.equal(

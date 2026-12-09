@@ -27,8 +27,8 @@ import * as NodePath from "node:path";
 
 import { existingManagedToolDirs } from "./machineTools.ts";
 
-export const TERMINAL_PATH_START = "# >>> SpecWithCode commands >>>";
-export const TERMINAL_PATH_END = "# <<< SpecWithCode commands <<<";
+export const TERMINAL_PATH_START = "# >>> Persi commands >>>";
+export const TERMINAL_PATH_END = "# <<< Persi commands <<<";
 /** A startup file larger than this is someone's own machinery; leave it alone. */
 export const TERMINAL_PATH_MAX_BYTES = 1024 * 1024;
 
@@ -283,8 +283,8 @@ export function terminalPathBlock(dirs: ReadonlyArray<string>, home: string): st
   if (listed.length === 0) return null;
   return [
     TERMINAL_PATH_START,
-    "# Lets Terminal run claude, codex, specweave and the tools SpecWithCode installed.",
-    "# Turn it off in SpecWithCode: Settings > General > Use these commands in Terminal.",
+    "# Lets Terminal run claude, codex, specweave and the tools Persi installed.",
+    "# Turn it off in Persi: Settings > General > Use these commands in Terminal.",
     `${LOOP_START}${listed.map((dir) => shellWord(dir, home)).join(" ")}${LOOP_END}`,
     '  case ":$PATH:" in *":$_swc_dir:"*) ;; *) PATH="$PATH:$_swc_dir" ;; esac',
     "done",
@@ -619,7 +619,10 @@ export const nodeTerminalPathFs: TerminalPathFs = {
   setLink: async (path, target) => {
     const dir = NodePath.dirname(path);
     await NodeFSP.mkdir(dir, { recursive: true });
-    const temporary = NodePath.join(dir, `.${NodePath.basename(path)}.swc-${NodeCrypto.randomUUID()}`);
+    const temporary = NodePath.join(
+      dir,
+      `.${NodePath.basename(path)}.swc-${NodeCrypto.randomUUID()}`,
+    );
     await NodeFSP.symlink(target, temporary);
     try {
       await NodeFSP.rename(temporary, path);

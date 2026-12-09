@@ -159,7 +159,7 @@ describe("Your phone", () => {
     expect(view.card()).toBe("add-phone");
     expect(view.text()).toContain("Waiting for your phone…");
     // Connect being on is done, so it folds away: the summary's facts already say it.
-    expect(view.text()).not.toContain("Sam's MacBook Pro is on SpecWithCode Connect");
+    expect(view.text()).not.toContain("Sam's MacBook Pro is on Persi Connect");
     expect(view.steps().map(([state]) => state)).toEqual(["current", "todo"]);
     expect(view.text()).toContain("Sign in on the phone as sam@example.com");
     expect(view.text()).toContain("App Store · Google Play");
@@ -192,7 +192,7 @@ describe("Your phone", () => {
     const setup = setupOf({ kind: "unknown" }, { kind: "done" }, { error: "offline" });
     const view = show(setup);
     expect(view.card()).toBe("failed");
-    expect(view.text()).toContain("Could not check SpecWithCode Connect");
+    expect(view.text()).toContain("Could not check Persi Connect");
     expect(view.text()).toContain("offline");
     expect(view.buttons()).toEqual(["Try again"]);
     view.press("Try again");
@@ -201,7 +201,7 @@ describe("Your phone", () => {
 
   it("says where to do it in a window that cannot change this machine's link", () => {
     const view = show(setupOf({ kind: "signed-out" }, { kind: "sign-in", canAct: false }));
-    expect(view.text()).toContain("Open SpecWithCode on Sam's MacBook Pro to do this.");
+    expect(view.text()).toContain("Open Persi on Sam's MacBook Pro to do this.");
     expect(view.buttons()).toEqual([]);
   });
 
@@ -270,7 +270,7 @@ describe("Your phone", () => {
     expect(view.card()).toBe("sign-in");
   });
 
-  it("draws nothing in a build without SpecWithCode Connect or before the machine is known", () => {
+  it("draws nothing in a build without Persi Connect or before the machine is known", () => {
     vi.mocked(hasCloudPublicConfig).mockReturnValue(false);
     expect(show(setupOf(on, { kind: "add-phone" })).empty()).toBe(true);
     act(() => renderer?.unmount());

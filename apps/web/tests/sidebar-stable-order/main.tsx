@@ -318,7 +318,7 @@ if (params.get("scenario") === "chat-machines") {
         ...on("host"),
         latestUserMessageAt: minutesAgo(1),
       }),
-      shell("version", "M1 SpecWithCode version check", on("m1", { updatedAt: minutesAgo(4) })),
+      shell("version", "M1 Persi version check", on("m1", { updatedAt: minutesAgo(4) })),
       shell("disk", "Disk audit", {
         ...on("ministorm", { updatedAt: minutesAgo(8) }),
         runtime: { status: "running" } as EnvironmentThreadShell["runtime"],
@@ -436,7 +436,7 @@ if (params.get("scenario") === "reviewers") {
         ...reviewer("review-341", "Review: asked for by the specweave worker (PR 341)", 22),
         origin: {
           kind: "fleet_machine",
-          label: "SpecWithCode",
+          label: "Persi",
           machineLabel: "m4",
           parentThreadRef: { environmentId: "host", threadId: "worker" },
         },
@@ -461,7 +461,7 @@ if (params.get("scenario") === "reviewers") {
         ),
         origin: {
           kind: "fleet_machine",
-          label: "SpecWithCode",
+          label: "Persi",
           machineLabel: "m4",
           environmentId: "host",
           parentThreadRef: { environmentId: "host", threadId: "thread:delegated-task:push" },
@@ -476,7 +476,7 @@ if (params.get("scenario") === "reviewers") {
         ),
         origin: {
           kind: "fleet_machine",
-          label: "SpecWithCode",
+          label: "Persi",
           machineLabel: "m4",
           environmentId: "host",
           parentProjectLabel: "specweave",

@@ -182,7 +182,7 @@ export function readThreadShell() {
 
 export function useFullDiskAccess() {
   return {
-    access: { fullDiskAccess: "not-allowed", agentHost: { name: "SpecWithCode" } },
+    access: { fullDiskAccess: "not-allowed", agentHost: { name: "Persi" } },
     openSettings: () => Promise.resolve(),
   };
 }

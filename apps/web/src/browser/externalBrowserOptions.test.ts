@@ -61,7 +61,7 @@ describe("buildLinkTargetOptions", () => {
     expect(selected.linkTarget).toBe("system");
   });
 
-  it("selects SpecWithCode when links open in the app", () => {
+  it("selects Persi when links open in the app", () => {
     expect(
       buildLinkTargetOptions({ browsers, linkTarget: "app", externalTarget: null }).selected.value,
     ).toBe("app");

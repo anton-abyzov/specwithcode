@@ -14,7 +14,7 @@ import "./fixture.css";
 const status = {
   supported: mode !== "unsupported",
   microphone: "granted",
-  reason: mode === "unsupported" ? "Voice calls need the SpecWithCode app on macOS." : null,
+  reason: mode === "unsupported" ? "Voice calls need the Persi app on macOS." : null,
 } as const;
 // "browser" is a page with no desktop bridge, like the web UI on a phone.
 if (mode !== "browser")

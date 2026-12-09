@@ -96,7 +96,7 @@ it("asks macOS on Allow, then offers to ask the agent to try again once granted"
   expect(text(renderer)).toContain("Screen Recording is allowed.");
   await act(() => buttons(renderer, "Ask the agent to try again")[0]!.props.onClick());
   expect(retry).toHaveBeenCalledWith(
-    "Screen Recording is allowed for SpecWithCode now. Please try again.",
+    "Screen Recording is allowed for Persi now. Please try again.",
   );
   expect(text(renderer)).toContain("Asked the agent");
   await act(() => renderer.unmount());
@@ -120,7 +120,7 @@ it("offers a reset when Accessibility stays refused after Allow, then sees the n
   expect(resetComputerUsePermission).toHaveBeenCalledTimes(1);
   expect(resetComputerUsePermission).toHaveBeenCalledWith("accessibility");
   await flush();
-  expect(text(renderer)).toContain("Reset. Turn SpecWithCode on again in the Accessibility list.");
+  expect(text(renderer)).toContain("Reset. Turn Persi on again in the Accessibility list.");
   expect(buttons(renderer, "Reset and ask again")).toHaveLength(0);
 
   status = { screenRecording: true, accessibility: true };
@@ -159,7 +159,7 @@ it("explains where to allow it when the thread runs on another machine", async (
       <ComputerUsePermissionCard permission="accessibility" environmentId={remote} />,
     );
   });
-  expect(text(renderer)).toContain("On M1, open the SpecWithCode app");
+  expect(text(renderer)).toContain("On M1, open the Persi app");
   expect(buttons(renderer, "Allow")).toHaveLength(0);
   await act(() => renderer.unmount());
 });
@@ -219,7 +219,7 @@ it.each([
   });
   expect(text(renderer)).toContain(`not available on ${name} yet`);
   expect(text(renderer)).toContain("macOS only");
-  expect(text(renderer)).not.toContain("Open the SpecWithCode app");
+  expect(text(renderer)).not.toContain("Open the Persi app");
   expect(buttons(renderer, "Allow")).toHaveLength(0);
   await act(() => renderer.unmount());
 });

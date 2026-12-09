@@ -148,9 +148,9 @@ async function api(
   options: {
     /** The fleet line for m1 has no management token. */
     readonly noManagementToken?: boolean;
-    /** This machine's SpecWithCode Connect origin, as a linked machine stores it. */
+    /** This machine's Persi Connect origin, as a linked machine stores it. */
     readonly connectOrigin?: string;
-    /** What made the session; a sign-in through SpecWithCode Connect is `cloud-connect`. */
+    /** What made the session; a sign-in through Persi Connect is `cloud-connect`. */
     readonly subject?: string;
     /** The device the session's client says it is. */
     readonly deviceType?: string;
@@ -1048,7 +1048,7 @@ describe("a machine of this Connect account handing over its line", () => {
     try {
       const refused = await owner.workers("account-join", join);
       expect(refused.status).toBe(403);
-      expect(await refused.text()).toContain("SpecWithCode Connect account");
+      expect(await refused.text()).toContain("Persi Connect account");
       expect((await coordinator.workers("account-join", join, bearer)).status).toBe(403);
       expect((await reader.workers("account-join", join, bearer)).status).toBe(403);
       expect((await reader.workers("account-join", join, {})).status).toBe(401);
@@ -1215,7 +1215,7 @@ describe("letting a fleet machine run workers here, from here", () => {
       const outdated = await owner.workers("incoming", { id: "m1", access: "auto" });
       expect(outdated.status).toBe(400);
       expect(await outdated.text()).toContain(
-        "Mac M1 runs an older SpecWithCode; update it, then try again.",
+        "Mac M1 runs an older Persi; update it, then try again.",
       );
       expect(older.selfAllow).toEqual([]);
       expect(phoneAuth.pairingLinks).toEqual([]);

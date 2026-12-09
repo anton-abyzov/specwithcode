@@ -903,7 +903,7 @@ describe("ArtifactAppInstaller on Windows", () => {
         const options: Electron.ShortcutDetails = {
           target: "C:\\Program Files\\SpecWithCode\\SpecWithCode.exe",
           args: `"studio://app/artifact-app/${result.app.installId}"`,
-          description: "Morning dashboard, a page installed from SpecWithCode",
+          description: "Morning dashboard, a page installed from Persi",
           icon: "C:\\Program Files\\SpecWithCode\\SpecWithCode.exe",
           iconIndex: 0,
           appUserModelId: `com.specweave.studio.artifactapp.${result.app.installId}`,

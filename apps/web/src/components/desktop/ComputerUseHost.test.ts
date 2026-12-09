@@ -13,7 +13,7 @@ it("offers the macOS app as a host that runs actions", () => {
         getClientPlatform: () => "darwin",
       }),
     ),
-  ).toEqual({ label: "SpecWithCode desktop app", platform: "macos" });
+  ).toEqual({ label: "Persi desktop app", platform: "macos" });
 });
 
 it.each([
@@ -21,7 +21,7 @@ it.each([
   ["linux", "linux"],
 ])("connects on %s with its platform so agents hear computer use is unsupported", (node, host) => {
   expect(computerUseHostInput(bridge({ getClientPlatform: () => node }))).toEqual({
-    label: "SpecWithCode desktop app",
+    label: "Persi desktop app",
     platform: host,
   });
 });

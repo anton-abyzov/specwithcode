@@ -642,7 +642,7 @@ export function GoogleAccountSettingsPanel() {
           <p className="px-3 py-3 text-muted-foreground text-sm sm:px-4">
             {renderRich(
               tx(
-                "The SpecWithCode service this app is connected to (version {serverVersion}) is older than Google account support. Update that service to use it.",
+                "The Persi service this app is connected to (version {serverVersion}) is older than Google account support. Update that service to use it.",
               ),
               { serverVersion: config.environment.serverVersion },
             )}
@@ -659,10 +659,10 @@ export function GoogleAccountSettingsPanel() {
               <span className="text-muted-foreground text-xs">
                 {status.clientConfigured
                   ? tx(
-                      "SpecWithCode's shared client can read your calendar, read Drive files you choose and send mail you approve. To let agents read your mail and search all of Drive, set up your own client. It takes about ten minutes and is free.",
+                      "Persi's shared client can read your calendar, read Drive files you choose and send mail you approve. To let agents read your mail and search all of Drive, set up your own client. It takes about ten minutes and is free.",
                     )
                   : tx(
-                      "This SpecWithCode build has no Google client of its own, so connecting needs one from your Google account.",
+                      "This Persi build has no Google client of its own, so connecting needs one from your Google account.",
                     )}
               </span>
             </div>
@@ -1036,7 +1036,7 @@ export function GoogleAccountSettingsPanel() {
                   {untickedGranted ? (
                     <span className="text-muted-foreground text-xs">
                       {tx(
-                        "Unticking a permission asks for fewer permissions next time you reconnect. To revoke a permission you already granted at Google, disconnect this account or remove SpecWithCode in your Google Account settings.",
+                        "Unticking a permission asks for fewer permissions next time you reconnect. To revoke a permission you already granted at Google, disconnect this account or remove Persi in your Google Account settings.",
                       )}
                     </span>
                   ) : null}
@@ -1095,7 +1095,7 @@ export function GoogleAccountSettingsPanel() {
             {clientSource === "studio" && !status.connected ? (
               <span className="text-muted-foreground text-xs">
                 {tx(
-                  "If Google says it has not verified SpecWithCode yet, choose Advanced, then Go to SpecWithCode.",
+                  "If Google says it has not verified Persi yet, choose Advanced, then Go to Persi.",
                 )}
               </span>
             ) : null}
@@ -1122,7 +1122,7 @@ export function GoogleAccountSettingsPanel() {
                 <span className="text-muted-foreground text-xs">
                   {renderRich(
                     tx(
-                      "Google returns to {redirectUri}. If SpecWithCode runs on another machine, that page will not load: copy the address from the browser and paste it here.",
+                      "Google returns to {redirectUri}. If Persi runs on another machine, that page will not load: copy the address from the browser and paste it here.",
                     ),
                     { redirectUri: status.signIn.redirectUri },
                   )}

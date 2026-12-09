@@ -217,16 +217,13 @@ try {
     assert.equal(await page.evaluate(() => window.githubToggled === true), false);
     // A server too old to set SpecWeave up: the row stays, off, and says so.
     const oldSpecweave = page.getByRole("option", { name: /Use SpecWeave/ });
-    assert.match(
-      await oldSpecweave.innerText(),
-      /This machine's SpecWithCode is too old to set it up\./,
-    );
+    assert.match(await oldSpecweave.innerText(), /This machine's Persi is too old to set it up\./);
     assert.equal(await oldSpecweave.getAttribute("aria-disabled"), "true");
     // Machines that cannot be chosen say why, to assistive tech and on hover.
     for (const [label, reason] of [
       ["Studio Linux", "Offline: it cannot be used right now."],
       ["Shared iMac", "Read-only access: this device may not create projects there."],
-      ["Old Mini", "Needs a newer SpecWithCode to create projects."],
+      ["Old Mini", "Needs a newer Persi to create projects."],
     ]) {
       const radio = page.getByRole("radio", { name: new RegExp(label) });
       assert.equal(await radio.isDisabled(), true);

@@ -935,7 +935,7 @@ it("says why a machine could not take part, changes nothing, and offers the slow
   await render(api, [target(RACK_F)], { onCompare, onClose });
   expect(stage()).toBe("failed");
   expect(document.querySelector('[data-sync-failure="needs-update"]')?.textContent).toBe(
-    'Update SpecWithCode on Rack F to sync with Git. "Compare all files…" works now.',
+    'Update Persi on Rack F to sync with Git. "Compare all files…" works now.',
   );
   expect(api.run).not.toHaveBeenCalled();
   // Laptop E's fetch ran, so the dialog does not say nothing changed: nothing was moved or sent.

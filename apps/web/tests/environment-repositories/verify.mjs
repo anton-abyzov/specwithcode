@@ -159,7 +159,7 @@ try {
       receipt.checks.push(`composer names cli from the draft (${theme} ${width})`);
       await page.keyboard.press("Escape");
       // Product names in prose pick nothing.
-      await draft.fill("Make SpecWithCode and the cli faster");
+      await draft.fill("Make Persi and the cli faster");
       assert.equal((await control.textContent())?.trim(), "Repositories: Agent decides▾");
       await control.click();
       const options = page.getByRole("group", { name: "Repositories" });
@@ -235,7 +235,7 @@ try {
       const older = await open(theme, width, "case=older");
       assert.ok(
         ((await older.page.locator("[data-older-server]").textContent()) ?? "").includes(
-          "Update SpecWithCode on This Mac (M4) to find the repositories in this folder.",
+          "Update Persi on This Mac (M4) to find the repositories in this folder.",
         ),
       );
       await noOverflow(older.page, width, `older ${theme}`);

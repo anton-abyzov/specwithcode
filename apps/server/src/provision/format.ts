@@ -28,7 +28,7 @@ export function formatItemLine(item: ProvisionItem): string {
 /** The text readback `specwithcode provision` prints; --json prints the object itself. */
 export function formatReadback(readback: ProvisionReadback): string {
   const lines = [
-    `SpecWithCode provision ${readback.manifestVersion}${readback.dryRun ? " (dry run)" : ""}`,
+    `Persi provision ${readback.manifestVersion}${readback.dryRun ? " (dry run)" : ""}`,
     `  Machine: ${readback.target.prettyName} ${readback.target.arch}, ${readback.target.libc}, ${readback.target.init}`,
   ];
   if (!readback.target.supported) {

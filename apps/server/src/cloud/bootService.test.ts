@@ -625,9 +625,9 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
             ? ["systemctl --user stop studio.service", "systemctl --user restart studio.service"]
             : platform === "win32"
               ? [
-                  "schtasks.exe /Change /TN SpecWithCode Service - dev /DISABLE",
-                  "schtasks.exe /Change /TN SpecWithCode Service - dev /ENABLE",
-                  "schtasks.exe /Run /TN SpecWithCode Service - dev",
+                  "schtasks.exe /Change /TN Persi Service - dev /DISABLE",
+                  "schtasks.exe /Change /TN Persi Service - dev /ENABLE",
+                  "schtasks.exe /Run /TN Persi Service - dev",
                 ]
               : [
                   "launchctl bootout --wait gui/501/com.specweave.studio.service",
@@ -986,7 +986,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       const plan = yield* service.install();
       const directory = path.dirname(plan.unitPath);
       const scriptPath = path.join(directory, "studio-service.cmd");
-      const taskName = "SpecWithCode Service - dev";
+      const taskName = "Persi Service - dev";
 
       expect(
         plan.unitPath.endsWith(path.join("AppData", "Local", "SpecWithCode", "studio-service.xml")),
@@ -1055,7 +1055,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       commands.length = 0;
 
       expect(yield* service.restart).toBe(true);
-      const taskName = "SpecWithCode Service - dev";
+      const taskName = "Persi Service - dev";
       expect(commands[0]).toBe(`schtasks.exe /Change /TN ${taskName} /DISABLE`);
       // Only launchers that run from this home's pinned runtimes are ended.
       const versionsDir = path.join(plan.baseDir, "runtime", "versions");
@@ -1072,7 +1072,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     Effect.gen(function* () {
       const { service, commands, control } = yield* makeHarness("win32");
       const plan = yield* service.install();
-      const taskName = "SpecWithCode Service - dev";
+      const taskName = "Persi Service - dev";
       control.failCommand = `powershell.exe $ErrorActionPreference = 'Stop'\n$xml = [System.IO.File]::ReadAllText('${plan.unitPath}')\nRegister-ScheduledTask -TaskName '${taskName}' -Xml $xml -Force | Out-Null`;
       commands.length = 0;
 

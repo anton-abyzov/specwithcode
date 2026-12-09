@@ -250,9 +250,7 @@ export function HostDeckPreview(props: {
     />
   );
   if (!supported) {
-    return card(
-      "This machine's SpecWithCode is too old to preview decks. Update it to see slides.",
-    );
+    return card("This machine's Persi is too old to preview decks. Update it to see slides.");
   }
   if (deck.data) return <DeckSlides name={props.name} preview={deck.data} />;
   if (deck.error !== null) return card(deckFailureReason(deck.failure, deck.error), "alert");

@@ -144,7 +144,7 @@ export function resolveClaudeUltracode(
 /**
  * Tools that publish a document to a provider's site instead of the project:
  * Claude Code's native Artifact tool and the write tools of the claude.ai Docs
- * connector. A SpecWithCode report is a file in the project that opens in the
+ * connector. A Persi report is a file in the project that opens in the
  * app's viewer for every provider and machine; a claude.ai page opens only for
  * the account that made it. Exact names, so the connector's read tools (read,
  * query, export, guide) stay available to import a document another tool made.

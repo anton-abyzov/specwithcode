@@ -240,7 +240,7 @@ describe("card answer helpers", () => {
 
   it("says where to answer a person-only card", () => {
     expect(personOnlyTailnetNote(englishPhrase, "Desk")).toBe(
-      "Answer this over SpecWithCode Connect or in Desk's own app.",
+      "Answer this over Persi Connect or in Desk's own app.",
     );
   });
 
@@ -300,7 +300,7 @@ describe("card answer helpers", () => {
 });
 
 describe("personOnlyAnswerRefusal (1550 AC-06): the composer's typed answer", () => {
-  const NOTE = "Answer this over SpecWithCode Connect or in Desk's own app.";
+  const NOTE = "Answer this over Persi Connect or in Desk's own app.";
   const refusal = (
     requestId: string,
     answers: Record<string, unknown>,

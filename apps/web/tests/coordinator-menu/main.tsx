@@ -184,7 +184,7 @@ function Page() {
   return (
     <div className="fixture-page">
       <div className="fixture-row" data-fixture="sidebar-header">
-        <span className="text-sm font-medium">SpecWithCode</span>
+        <span className="text-sm font-medium">Persi</span>
         <SidebarWindowMachine />
       </div>
       <div className="sws-topbar fixture-row" data-fixture="project-header">

@@ -45,7 +45,7 @@ const ON_YOUR_PHONE = {
   more: "The rest is on your phone.",
   none: "My answer is on your phone.",
 };
-const FAILED_LINE = "Persi's turn failed. Open SpecWithCode for details.";
+const FAILED_LINE = "Persi's turn failed. Open Persi for details.";
 const STOPPED_LINE = "Persi stopped before answering.";
 
 const SURFACE_NAME: Record<VoiceSurface, string> = {

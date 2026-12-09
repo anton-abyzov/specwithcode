@@ -178,7 +178,7 @@ export function AddOpenModelDialog({
               </div>
               <p className="text-xs text-muted-foreground">
                 {tx(
-                  "Your key goes from this machine straight to the vendor. SpecWithCode never sells, pools or resells model access.",
+                  "Your key goes from this machine straight to the vendor. Persi never sells, pools or resells model access.",
                 )}
               </p>
             </div>

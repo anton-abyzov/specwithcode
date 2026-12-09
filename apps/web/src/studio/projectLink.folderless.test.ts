@@ -72,7 +72,7 @@ describe("linking a project with no folder in the app (1647)", () => {
   it("names the update a machine needs before it can link a project with no folder", () => {
     expect(
       folderlessLinkProblem({ folderless: true, supportsOptionalProjectFolder: undefined }),
-    ).toBe("Update SpecWithCode on {machine} to link a project with no folder.");
+    ).toBe("Update Persi on {machine} to link a project with no folder.");
     expect(
       folderlessLinkProblem({ folderless: true, supportsOptionalProjectFolder: true }),
     ).toBeNull();

@@ -555,8 +555,8 @@ export async function writePptx(
   pres.defineLayout({ name: "DESIGN", width: plan.width, height: plan.height });
   pres.layout = "DESIGN";
   pres.title = meta.title;
-  pres.author = "SpecWithCode";
-  pres.company = "SpecWithCode";
+  pres.author = "Persi";
+  pres.company = "Persi";
   const shapes = {
     rect: pres.ShapeType.rect,
     roundRect: pres.ShapeType.roundRect,

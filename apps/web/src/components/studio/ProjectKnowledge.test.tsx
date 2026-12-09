@@ -245,7 +245,7 @@ describe("Project knowledge card", () => {
     state.supported = undefined;
     await render();
     expect(container.textContent).toContain(
-      "Update SpecWithCode on Mac mini to see this project's knowledge.",
+      "Update Persi on Mac mini to see this project's knowledge.",
     );
     expect(state.queried.every((atom) => atom === null)).toBe(true);
     expect(container.querySelector("button")).toBeNull();
@@ -254,7 +254,7 @@ describe("Project knowledge card", () => {
   it("says nothing until the host's config arrives", async () => {
     state.config = false;
     await render();
-    expect(container.textContent).not.toContain("Update SpecWithCode");
+    expect(container.textContent).not.toContain("Update Persi");
     expect(container.querySelector("[role='status']")).toBeNull();
     expect(state.queried.every((atom) => atom === null)).toBe(true);
   });

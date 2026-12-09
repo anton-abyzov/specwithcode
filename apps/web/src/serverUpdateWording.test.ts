@@ -46,7 +46,7 @@ describe("describeServerUpdate", () => {
     "says a %s server installs this app's release and restarts",
     (selfUpdate) => {
       expect(describeServerUpdate({ ...ministorm, selfUpdate })).toBe(
-        "SpecWithCode on ministorm runs 1.0.65; this app runs 1.0.66. " +
+        "Persi on ministorm runs 1.0.65; this app runs 1.0.66. " +
           "Update installs 1.0.66 on ministorm and restarts its server. " +
           "Threads running there stop for the restart. " +
           "Nothing else on ministorm changes: no settings, no other software.",
@@ -56,8 +56,8 @@ describe("describeServerUpdate", () => {
 
   it("says a desktop-managed server relaunches the app on the newest release", () => {
     expect(describeServerUpdate({ ...ministorm, selfUpdate: "desktop-managed" })).toBe(
-      "SpecWithCode on ministorm runs 1.0.65; this app runs 1.0.66. " +
-        "Update installs the newest SpecWithCode release on ministorm and relaunches the app there. " +
+      "Persi on ministorm runs 1.0.65; this app runs 1.0.66. " +
+        "Update installs the newest Persi release on ministorm and relaunches the app there. " +
         "Threads running there stop for the relaunch. " +
         "Nothing else on ministorm changes: no settings, no other software.",
     );
@@ -65,7 +65,7 @@ describe("describeServerUpdate", () => {
 
   it("says the server instead of a machine name when there is one server", () => {
     expect(describeServerUpdate({ ...ministorm, machine: null })).toBe(
-      "SpecWithCode on the server runs 1.0.65; this app runs 1.0.66. " +
+      "Persi on the server runs 1.0.65; this app runs 1.0.66. " +
         "Update installs 1.0.66 on the server and restarts it. " +
         "Threads running there stop for the restart. " +
         "Nothing else on the server changes: no settings, no other software.",
@@ -73,8 +73,8 @@ describe("describeServerUpdate", () => {
     expect(
       describeServerUpdate({ ...ministorm, machine: null, selfUpdate: "desktop-managed" }),
     ).toBe(
-      "SpecWithCode on the server runs 1.0.65; this app runs 1.0.66. " +
-        "Update installs the newest SpecWithCode release on the server and relaunches the app there. " +
+      "Persi on the server runs 1.0.65; this app runs 1.0.66. " +
+        "Update installs the newest Persi release on the server and relaunches the app there. " +
         "Threads running there stop for the relaunch. " +
         "Nothing else on the server changes: no settings, no other software.",
     );

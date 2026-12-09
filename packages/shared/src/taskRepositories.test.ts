@@ -68,7 +68,7 @@ describe("repositoriesNamedInTask", () => {
   });
 
   it("never counts bare words, other files with the same stem, or URLs", () => {
-    expect(picked("SpecWithCode and specweave need vskill to ship.")).toEqual([]);
+    expect(picked("Persi and specweave need vskill to ship.")).toEqual([]);
     expect(picked("Compare repositories/anton-abyzov/vskill.ts")).toEqual([]);
     expect(
       picked("Review https://github.com/x/repositories/anton-abyzov/vskill/pull/12 please"),

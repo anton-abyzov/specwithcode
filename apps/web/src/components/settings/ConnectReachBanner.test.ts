@@ -10,7 +10,7 @@ describe("connectReachCopy", () => {
   it("tells a signed-out window that fleet work does not need its sign-in", () => {
     const copy = connectReachCopy([m1, ministorm], false, new Set());
     expect(copy).toMatchObject({
-      title: "M1 and Ministorm are on SpecWithCode Connect",
+      title: "M1 and Ministorm are on Persi Connect",
       signIn: true,
     });
     expect(copy?.description).toContain("Work this machine sends there does not need this sign-in");
@@ -23,7 +23,7 @@ describe("connectReachCopy", () => {
 
   it("names only unlinked machines once signed in", () => {
     const copy = connectReachCopy([m1, anna], true, new Set());
-    expect(copy?.title).toBe("Anna isn't on SpecWithCode Connect");
+    expect(copy?.title).toBe("Anna isn't on Persi Connect");
     expect(copy?.signIn).toBe(false);
   });
 
@@ -31,13 +31,13 @@ describe("connectReachCopy", () => {
     const m3 = { environmentId: "env-m3", label: "M3", onConnect: true, hasConnectRoute: false };
     const copy = connectReachCopy([m3, anna], true, new Set(["env-m3"]));
     expect(copy).toMatchObject({
-      title: "M3 is on SpecWithCode Connect",
+      title: "M3 is on Persi Connect",
       signIn: false,
       addRoutes: [m3],
     });
     expect(copy?.description).toContain("Tailscale stays as a fallback");
     // An unlinked machine still gets its guidance alongside.
-    expect(copy?.description).toContain("Anna isn't on SpecWithCode Connect yet");
+    expect(copy?.description).toContain("Anna isn't on Persi Connect yet");
   });
 
   it("stays quiet about a machine that already has its Connect route", () => {
@@ -49,7 +49,7 @@ describe("connectReachCopy", () => {
     const old = { environmentId: "env-m5-old", label: "m5", onConnect: false, replacedBy: "m5" };
     const copy = connectReachCopy([old], true, new Set(["env-m5-new"]));
     expect(copy?.title).toBe("An old record of m5 can't connect");
-    expect(copy?.description).toContain("m5 joined SpecWithCode again as a new machine");
+    expect(copy?.description).toContain("m5 joined Persi again as a new machine");
     expect(copy?.description).not.toContain("connect link");
     expect(copy?.signIn).toBe(false);
     // Signed out, it is not offered a sign-in either.
@@ -59,7 +59,7 @@ describe("connectReachCopy", () => {
   it("keeps the real advice for other machines next to an old record", () => {
     const old = { environmentId: "env-m5-old", label: "m5", onConnect: false, replacedBy: "m5" };
     expect(connectReachCopy([old, anna], true, new Set())?.title).toBe(
-      "Anna isn't on SpecWithCode Connect",
+      "Anna isn't on Persi Connect",
     );
   });
 });

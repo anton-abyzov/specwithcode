@@ -132,7 +132,7 @@ try {
         size: [1280, 800],
         place: "phone-top",
         steps: [
-          "Open SpecWithCode on iPhone Duo.",
+          "Open Persi on iPhone Duo.",
           "The code for m4 is at the top of the screen, under “Allow this phone”.",
           "Check that it also shows ID BJ96.",
         ],
@@ -144,8 +144,8 @@ try {
         place: "phone-chat",
         later: true,
         steps: [
-          "On iPhone Duo, open a chat on m4 in SpecWithCode. The code is there.",
-          "No code there? Update SpecWithCode on iPhone Duo, then open it again.",
+          "On iPhone Duo, open a chat on m4 in Persi. The code is there.",
+          "No code there? Update Persi on iPhone Duo, then open it again.",
           "Check that it also shows ID BJ96.",
         ],
       },
@@ -155,7 +155,7 @@ try {
         size: [1280, 800],
         place: "window",
         steps: [
-          "Open SpecWithCode on MacBook.",
+          "Open Persi on MacBook.",
           "The code for m4 is on a card in the app, and in Settings > Machines under “Waiting to join”.",
           "Check that it also shows ID BJ96.",
         ],
@@ -166,7 +166,7 @@ try {
         size: [390, 844],
         place: "phone-top",
         steps: [
-          "Open SpecWithCode on iPhone Duo.",
+          "Open Persi on iPhone Duo.",
           "The code for m4 is at the top of the screen, under “Allow this phone”.",
           "Check that it also shows ID BJ96.",
         ],
@@ -279,7 +279,7 @@ try {
       assert.match(await card.locator("[data-own-device-id]").textContent(), /ID is 9229/);
       assert.equal(
         await card.locator("[data-device-waiting-line]").textContent(),
-        "Open SpecWithCode on m4 and type this code:",
+        "Open Persi on m4 and type this code:",
       );
       assert.equal(await card.locator("[data-device-waiting-code]").textContent(), "K7QX2M");
       const fontSize = await card
@@ -355,7 +355,7 @@ try {
       const inline = row.locator("[data-inline-device-approval]");
       assert.equal(
         await inline.locator("[data-device-waiting-line]").textContent(),
-        "Open SpecWithCode on Work Mac and type this code:",
+        "Open Persi on Work Mac and type this code:",
       );
       assert.equal(await inline.locator("[data-device-waiting-code]").textContent(), "K7QX2M");
       assert.match(await inline.locator("[data-own-device-id]").textContent(), /ID is R2DK/);

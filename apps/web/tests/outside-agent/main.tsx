@@ -15,9 +15,7 @@ createRoot(document.getElementById("root")!).render(
       <h1 className="text-xl">Outside agent controls</h1>
       <section className="flex flex-wrap gap-3">
         <ThreadOriginBadge origin={{ kind: "mcp_client", label: "Claude.ai" }} />
-        <ThreadOriginBadge
-          origin={{ kind: "fleet_machine", label: "SpecWithCode", machineLabel: "M3" }}
-        />
+        <ThreadOriginBadge origin={{ kind: "fleet_machine", label: "Persi", machineLabel: "M3" }} />
       </section>
       <SavedBackendListRow
         environment={fixtureEnvironment as never}

@@ -56,7 +56,7 @@ const isLimitAnswer = (answer: RelayAnswer): boolean =>
   JSON.stringify(answer.body).includes("environment_link_limit_exceeded");
 
 export const OWN_ROUTE_ADVICE =
-  "Your SpecWithCode Connect machine limit is reached. Free a slot (sleep or unlink another machine), or give this VM your own route: Tailscale, or your own Cloudflare tunnel (see docs/user/cloud-environments.md).";
+  "Your Persi Connect machine limit is reached. Free a slot (sleep or unlink another machine), or give this VM your own route: Tailscale, or your own Cloudflare tunnel (see docs/user/cloud-environments.md).";
 
 export interface CloudEnvironmentCoreOptions {
   readonly now?: () => number;
@@ -157,7 +157,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
     if (token === null) {
       return yield* fail(
         "no_token",
-        "Save a Hetzner API token first: make a dedicated Hetzner project for SpecWithCode and a Read & Write token in it.",
+        "Save a Hetzner API token first: make a dedicated Hetzner project for Persi and a Read & Write token in it.",
       );
     }
     return yield* ports.provider(token);
@@ -345,7 +345,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
       if (broker.address === null) {
         return yield* fail(
           "no_broker",
-          `A new VM links through ${broker.machineLabel}, so turn on SpecWithCode Connect here first (Settings > Connect). Or set the VM up on your own route: docs/user/linux-worker.md.`,
+          `A new VM links through ${broker.machineLabel}, so turn on Persi Connect here first (Settings > Connect). Or set the VM up on your own route: docs/user/linux-worker.md.`,
         );
       }
       // Count the slot before any VM exists, so a full account costs nothing.
@@ -368,7 +368,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
         sizeId: input.sizeId,
         location: input.location,
         state: "creating",
-        detail: "Making the server and installing SpecWithCode. This takes a few minutes.",
+        detail: "Making the server and installing Persi. This takes a few minutes.",
         route: "connect",
         serverId: null,
         snapshotId: null,
@@ -463,7 +463,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
         slotHeld: !freed,
         detail: freed
           ? "Asleep: only its snapshot bills."
-          : "Asleep: only its snapshot bills. Its Connect slot frees the next time a SpecWithCode window is open here.",
+          : "Asleep: only its snapshot bills. Its Connect slot frees the next time a Persi window is open here.",
         cost:
           costFor(prices, current.sizeId, current.location, slept.success.snapshotGb) ??
           current.cost,
@@ -540,7 +540,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
       if (broker.address === null) {
         return yield* fail(
           "no_broker",
-          `It relinks through ${broker.machineLabel}, so turn on SpecWithCode Connect here first.`,
+          `It relinks through ${broker.machineLabel}, so turn on Persi Connect here first.`,
         );
       }
       const bearer = yield* currentBearer;
@@ -770,8 +770,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
               current.state === "linking"),
           () => ({
             state: "linking",
-            detail:
-              "Up and waiting to link. Open SpecWithCode on this machine and it links on its own.",
+            detail: "Up and waiting to link. Open Persi on this machine and it links on its own.",
           }),
         );
         bearer = yield* waitForBearer;
@@ -959,7 +958,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
           enrolmentHash: null,
           enrolmentExpiresAt: null,
           detail: removed
-            ? "It did not relink within 30 minutes, so the new server was deleted and the snapshot kept. Wake it again while a SpecWithCode window is open on this machine."
+            ? "It did not relink within 30 minutes, so the new server was deleted and the snapshot kept. Wake it again while a Persi window is open on this machine."
             : "It did not relink within 30 minutes and its server could not be deleted, so it still bills: destroy it here.",
         }));
         return;
@@ -983,7 +982,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
         enrolmentHash: null,
         enrolmentExpiresAt: null,
         detail: removed
-          ? "It did not link within 30 minutes, so its server was deleted and nothing bills. Create it again while a SpecWithCode window is open on this machine."
+          ? "It did not link within 30 minutes, so its server was deleted and nothing bills. Create it again while a Persi window is open on this machine."
           : "It did not link within 30 minutes and its server could not be deleted, so it still bills: destroy it here.",
       }));
     });

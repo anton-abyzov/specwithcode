@@ -54,9 +54,7 @@ function Fixture() {
         <TooltipProvider>
           <main className="mx-auto max-w-4xl space-y-6 p-5 text-foreground">
             <header>
-              <p className="text-sm text-muted-foreground">
-                SpecWithCode · isolated output fixture
-              </p>
+              <p className="text-sm text-muted-foreground">Persi · isolated output fixture</p>
               <h1 className="text-2xl font-semibold">Readable output</h1>
             </header>
             <section className="space-y-3" aria-label="Coordinator conversation preview">

@@ -263,7 +263,7 @@ describe("handoff: lost takeovers, sleep and silence", () => {
       yield* moves.preflight({ destinationEnvironmentId: minis, threadIds: [threadId] });
       fixture.activeRunId = "run-1";
       yield* moves.tick;
-      // Minis went to sleep; M4 still reaches SpecWithCode Connect.
+      // Minis went to sleep; M4 still reaches Persi Connect.
       network.down = true;
       for (let tick = 0; tick < 4; tick += 1) {
         yield* TestClock.adjust("60 seconds");

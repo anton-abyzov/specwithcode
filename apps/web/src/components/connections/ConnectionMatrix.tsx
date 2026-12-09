@@ -228,7 +228,7 @@ export function ConnectionMatrix({
   snapshot: NativeConnectionsSnapshot;
   project?: boolean;
   /**
-   * Shown in a `computer-use` row's details: agents use SpecWithCode's own computer
+   * Shown in a `computer-use` row's details: agents use Persi's own computer
    * use whatever Codex or Claude Code declare, so the note says what it needs.
    */
   computerUseNote?: ReactNode;
@@ -420,7 +420,7 @@ export function ConnectionMatrix({
       glyph: found.state,
       title: `${stateName[found.state]} in ${tool}`,
       text: glyphLabel[found.state],
-      where: `${found.parked ? "Kept aside by SpecWithCode" : "User"} · ${found.transport}`,
+      where: `${found.parked ? "Kept aside by Persi" : "User"} · ${found.transport}`,
       offer: null,
       selectId: found.id,
     };
@@ -563,7 +563,7 @@ export function ConnectionMatrix({
   }
   const locationOf = (c: NativeConnection) => {
     const file = sourceFiles[c.sourceId];
-    // A kept-aside entry lives in SpecWithCode's own state, not in the tool's file.
+    // A kept-aside entry lives in Persi's own state, not in the tool's file.
     if (!file || c.plugin !== undefined || c.parked) return null;
     if (c.provider === "codex") return `${file} [mcp_servers.${c.name}]`;
     if (c.project !== undefined) return `${file} projects.<${c.project}>.mcpServers.${c.name}`;
@@ -724,7 +724,7 @@ export function ConnectionMatrix({
         ) : selectedOther ? (
           <p className="text-sm">
             {selectedOther.parked
-              ? `Turned off: SpecWithCode keeps the entry until you turn it on again.`
+              ? `Turned off: Persi keeps the entry until you turn it on again.`
               : `Declared in ${otherToolFiles[selectedOther.tool]}.`}
           </p>
         ) : (
@@ -763,7 +763,7 @@ export function ConnectionMatrix({
         ) : null}
         <p className="text-xs text-muted-foreground">
           {tx(
-            "Project trust, account permissions and runtime policy may prevent use. SpecWithCode project grants apply only to SpecWithCode-managed calls.",
+            "Project trust, account permissions and runtime policy may prevent use. Persi project grants apply only to Persi-managed calls.",
           )}
         </p>
       </div>
@@ -1019,7 +1019,7 @@ export function ConnectionMatrix({
                                     {name === COMPUTER_USE_CONNECTION && computerUseNote ? (
                                       <Hint
                                         inline={false}
-                                        text="Agents in SpecWithCode use the app's own computer use. Open for the permissions it needs."
+                                        text="Agents in Persi use the app's own computer use. Open for the permissions it needs."
                                       />
                                     ) : null}
                                   </th>

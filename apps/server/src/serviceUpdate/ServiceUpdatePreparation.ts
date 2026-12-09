@@ -155,8 +155,8 @@ export const WORKING_SESSION_STATUSES = ServiceUpdateCleanup.WORKING_SESSION_STA
 
 export const STOP_REASON = SERVICE_UPDATE_STOP_REASON;
 export const ROLLBACK_CANCELLED_MESSAGE =
-  "The rollback was cancelled to install the SpecWithCode update. Run it again.";
-const RELEASE_DETAIL = "Closed to install the SpecWithCode update.";
+  "The rollback was cancelled to install the Persi update. Run it again.";
+const RELEASE_DETAIL = "Closed to install the Persi update.";
 /** Effects enqueued after the drain's own cancel get at least this long to finish. */
 const LATE_EFFECT_POLLS = 5;
 /** Passes over new work an interrupted worker can start on its coordinator. */

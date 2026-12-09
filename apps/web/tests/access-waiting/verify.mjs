@@ -59,7 +59,7 @@ try {
       const first = cards.first();
       assert.equal(
         await first.locator(".sws-access-wait-title").textContent(),
-        "Launch SpecWithCode iPhone Duo showcase",
+        "Launch Persi iPhone Duo showcase",
       );
       assert.equal(
         await first.locator(".sws-access-wait-subtitle").textContent(),

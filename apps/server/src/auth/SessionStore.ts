@@ -130,7 +130,7 @@ export class DeviceReapprovalRequiredError extends Schema.TaggedError<DeviceReap
   {},
 ) {
   override get message(): string {
-    return "Approve this device again in SpecWithCode.";
+    return "Approve this device again in Persi.";
   }
 }
 
@@ -442,7 +442,7 @@ export class WorkerGrantRenewalError extends Schema.TaggedError<WorkerGrantRenew
 ) {
   override get message(): string {
     return this.reapprovalRequired
-      ? "Approve this device again in SpecWithCode with a new pairing code."
+      ? "Approve this device again in Persi with a new pairing code."
       : "The original worker grant cannot be renewed.";
   }
 }
@@ -1137,7 +1137,7 @@ export const make = Effect.gen(function* () {
     "SessionStore.renewWorkerGrant",
   )(function* (input) {
     const invalid = () => new WorkerGrantRenewalError({ code: "grant_invalid" });
-    const label = `SpecWithCode workers · ${input.coordinatorEnvironmentId}`;
+    const label = `Persi workers · ${input.coordinatorEnvironmentId}`;
     if (input.environmentId !== cookieInput.environmentId || label.length > 100) {
       return yield* invalid();
     }

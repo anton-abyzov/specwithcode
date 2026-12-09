@@ -146,14 +146,14 @@ function Reach({ summary }: { readonly summary: TeamRulesSummary | undefined }) 
         onShowAccessSettings={() => undefined}
         teamRulesLock={teamRulesReachLock(summary, "phones")}
       />
-      <SettingsSection title="SpecWithCode Connect">
+      <SettingsSection title="Persi Connect">
         <SettingsRow
-          title="SpecWithCode Connect"
+          title="Persi Connect"
           description={connect?.message ?? "Make this environment available to your other devices."}
           status={connect ? <TeamRulesLabel>{connect.setBy}</TeamRulesLabel> : undefined}
           control={
             <TeamRulesInert lock={connect}>
-              <Switch aria-label="SpecWithCode Connect" checked={false} />
+              <Switch aria-label="Persi Connect" checked={false} />
             </TeamRulesInert>
           }
         />

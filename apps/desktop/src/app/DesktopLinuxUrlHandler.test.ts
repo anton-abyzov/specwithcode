@@ -28,7 +28,7 @@ const makeEnvironment = (path: Path.Path, overrides: Record<string, unknown> = {
     platform: "linux",
     isPackaged: true,
     isDevelopment: false,
-    displayName: "SpecWithCode (Alpha)",
+    displayName: "Persi (Alpha)",
     linuxDesktopEntryName: "com.specweave.SpecWeaveStudio.desktop",
     linuxWmClass: "studio",
     linuxApplicationsDir: "/home/alice/.local/share/applications",
@@ -167,14 +167,14 @@ const emptyRecording = (): RecordedRegistration => ({
 describe("DesktopLinuxUrlHandler", () => {
   it("renders a scheme-handler desktop entry with freedesktop Exec quoting", () => {
     const entry = DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
-      displayName: "SpecWithCode (Nightly)",
+      displayName: "Persi (Nightly)",
       execTarget: '/home/al ice/Apps/Studio "100%" $HOME\\x.AppImage',
       scheme: "studio",
       iconPath: "/home/al ice/icons/Studio\\x.png",
     });
 
     assert.include(entry, "[Desktop Entry]");
-    assert.include(entry, "Name=SpecWithCode (Nightly)");
+    assert.include(entry, "Name=Persi (Nightly)");
     // Exec composes both escaping layers: a literal backslash becomes four
     // backslashes in the file, a quote three characters, a dollar sign two
     // backslashes plus the sign.
@@ -268,7 +268,7 @@ describe("DesktopLinuxUrlHandler", () => {
     return Effect.gen(function* () {
       yield* runRegister(recorded, {
         existingEntry: DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
-          displayName: "SpecWithCode (Alpha)",
+          displayName: "Persi (Alpha)",
           execTarget: "/home/alice/Applications/SpecWeave-Studio.AppImage",
           scheme: "studio",
           iconPath: "/home/alice/.local/share/icons/com.specweave.SpecWeaveStudio.desktop.png",
@@ -297,7 +297,7 @@ describe("DesktopLinuxUrlHandler", () => {
       yield* runRegister(recorded, {
         iconSource: "/tmp/.mount_Studio/resources/icon.png",
         existingEntry: DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
-          displayName: "SpecWithCode (Alpha)",
+          displayName: "Persi (Alpha)",
           execTarget: "/home/alice/Applications/SpecWeave-Studio.AppImage",
           scheme: "studio",
           iconPath,

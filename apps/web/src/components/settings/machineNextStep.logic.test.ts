@@ -73,7 +73,7 @@ describe("machineConnect", () => {
     );
   });
 
-  it("has nothing to say in a build without SpecWithCode Connect", () => {
+  it("has nothing to say in a build without Persi Connect", () => {
     expect(machineConnect({ ...read, configured: false })).toEqual({ kind: "unavailable" });
   });
 
@@ -202,10 +202,10 @@ describe("machineNextStep", () => {
 
   it("names each step", () => {
     expect(machineNextStepTitle({ kind: "sign-in", canAct: true })).toBe(
-      "Sign in to SpecWithCode Connect",
+      "Sign in to Persi Connect",
     );
     expect(machineNextStepTitle({ kind: "turn-on", canAct: true })).toBe(
-      "Turn on SpecWithCode Connect for this machine",
+      "Turn on Persi Connect for this machine",
     );
     expect(machineNextStepTitle({ kind: "add-phone" })).toBe("Add your phone");
     expect(machineNextStepTitle({ kind: "done" })).toBe("You are set");

@@ -358,7 +358,7 @@ describe("a thread in a worktree set", () => {
       const row = yield* batchOf(a, b, t1);
 
       expect(row.outcome).toBe("stayed");
-      expect(row.detail).toContain("Update SpecWithCode on B");
+      expect(row.detail).toContain("Update Persi on B");
       expect(replicated(rig, b)).toHaveLength(0);
       expect(rig.callsOf("takeover", b)).toHaveLength(0);
       expect(b.launches).toHaveLength(0);
@@ -721,7 +721,7 @@ describe("the worktree set capability with a machine that does not name it", () 
       const row = yield* batchOf(a, b, t1);
 
       expect(row.outcome).toBe("stayed");
-      expect(row.detail).toContain("Update SpecWithCode on B");
+      expect(row.detail).toContain("Update Persi on B");
       expect(transfersOf(a, t1)[0]?.state).toBe("stayed");
       // Not one repository of the set was offered or sent.
       expect(rig.callsOf("negotiate", b)).toHaveLength(0);
@@ -867,7 +867,7 @@ describe("the worktree set capability with a machine that does not name it", () 
       const row = yield* batchOf(a, old, t1);
 
       expect(row.outcome).toBe("stayed");
-      expect(row.detail).toContain("Update SpecWithCode on OLD");
+      expect(row.detail).toContain("Update Persi on OLD");
       expect(rig.callsOf("negotiate", old)).toHaveLength(0);
       expect(replicated(rig, old)).toHaveLength(0);
       expect(old.launches).toHaveLength(0);

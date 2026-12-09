@@ -125,7 +125,7 @@ const outsideFleet = () =>
   new OrchestratorMcpFailure({
     code: "capability_denied",
     message:
-      "Work on another machine is for an agent running inside a SpecWithCode thread on this one, or an MCP client the user approved on it.",
+      "Work on another machine is for an agent running inside a Persi thread on this one, or an MCP client the user approved on it.",
   });
 
 /** A client signed in as another machine's coordinator, or under a worker grant's label. */

@@ -441,7 +441,7 @@ it("starts with the repositories the task names by path, and says why", async ()
   const named = await emptyThreadFolderLaunch(
     worktree,
     project,
-    "Fix repositories/acme/api/src/a.ts. SpecWithCode and web need nothing.",
+    "Fix repositories/acme/api/src/a.ts. Persi and web need nothing.",
   );
   expect(named.workspaceStrategy).toEqual({ ...worktree, repositories: ["repositories/acme/api"] });
   expect(named.notice).toContain(

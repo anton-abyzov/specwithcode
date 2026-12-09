@@ -3,7 +3,7 @@
 //   ?link=helper|linked              sign-in step: signed in, with the Connect helper being
 //                                    installed (&stage=downloading), or with this machine linked
 //   ?found=0                         setup found no project to import
-//   ?connect=off                     a build without SpecWithCode Connect
+//   ?connect=off                     a build without Persi Connect
 import { useSyncExternalStore } from "react";
 
 const params = new URLSearchParams(location.search);

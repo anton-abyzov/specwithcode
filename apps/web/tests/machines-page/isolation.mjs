@@ -9,7 +9,7 @@ const UPDATE_CARD_MOCKED =
   /^@effect\/atom-react$|\/(state\/(managedUpdates|query|session|server|use-atom-command)|studio\/machineNickname|confirmDialog|ServerUpdateAction|ui\/toast)$/;
 
 // `?view=page` and `?view=add-device`: the summary, the add dialog, the phone card, the pairing row and the Advanced fold, with
-// this machine's SpecWithCode Connect state chosen by `?state=`.
+// this machine's Persi Connect state chosen by `?state=`.
 const PAGE =
   /(MachineSummary|AddDeviceDialog|PhoneConnectSettings|PhoneDevicesSettings|PairPhoneSettings|ThisMachineAdvanced|settingsLayout)\.tsx$/;
 const PAGE_MOCKED =

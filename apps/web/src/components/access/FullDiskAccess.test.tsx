@@ -123,7 +123,7 @@ it("shows an off row with the risk and an Open System Settings button on this Ma
 it("names the step to take on another machine instead of a deep link", async () => {
   state.access = access({});
   await render(<FullDiskAccessRow environmentId={"env-m1" as never} environmentLabel="M1" />);
-  expect(container.textContent).toContain("Open SpecWithCode on M1 to allow it there.");
+  expect(container.textContent).toContain("Open Persi on M1 to allow it there.");
   expect(
     [...container.querySelectorAll("button")].some(
       (button) => button.textContent === "Open System Settings",

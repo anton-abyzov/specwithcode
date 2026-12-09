@@ -1,6 +1,6 @@
 # Storage and retained history
 
-SpecWithCode keeps its application bundle, private data home, project folders and task worktrees separately. The private home contains runtime versions, settings, history, attachments, caches and update recovery. A worktree folder contains source checkouts and their local dependencies and build outputs; it is not the application installation.
+Persi keeps its application bundle, private data home, project folders and task worktrees separately. The private home contains runtime versions, settings, history, attachments, caches and update recovery. A worktree folder contains source checkouts and their local dependencies and build outputs; it is not the application installation.
 
 ## Folder settings
 

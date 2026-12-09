@@ -39,9 +39,7 @@ describe("machine assistant", () => {
   });
 
   it("says Persi is the account's, and that a chat stays on its machine (1448 AC-23)", () => {
-    expect(PERSONAL_ASSISTANT_PRIVATE_MESSAGE).toContain(
-      "belongs to your SpecWithCode Connect account",
-    );
+    expect(PERSONAL_ASSISTANT_PRIVATE_MESSAGE).toContain("belongs to your Persi Connect account");
     expect(PERSONAL_ASSISTANT_PRIVATE_MESSAGE).toContain(
       "the same on each machine where you turned it on",
     );

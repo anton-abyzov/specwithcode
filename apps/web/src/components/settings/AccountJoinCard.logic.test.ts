@@ -115,7 +115,7 @@ describe("joinCardMachines", () => {
 });
 
 describe("platformName", () => {
-  it("names the systems SpecWithCode runs on and nothing else", () => {
+  it("names the systems Persi runs on and nothing else", () => {
     expect(["darwin", "linux", "windows"].map(platformName)).toEqual(["macOS", "Linux", "Windows"]);
     expect(platformName("freebsd")).toBeNull();
     expect(platformName(undefined)).toBeNull();

@@ -34,7 +34,7 @@ function Case({ id }: { id: keyof typeof cases }) {
     primaryIsThisMachine: true,
     labelFor: () => "Ministorm",
     dismissed: new Set(),
-    appName: "SpecWithCode",
+    appName: "Persi",
   });
   return (
     <section data-case={id} style={{ width: 480, padding: 16 }}>

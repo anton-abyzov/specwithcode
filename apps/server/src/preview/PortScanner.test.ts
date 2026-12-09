@@ -1130,7 +1130,7 @@ effectIt.effect("keeps skipping agy's port for configured URLs while lsof is fai
   }).pipe(Effect.provide(layer));
 });
 
-effectIt.effect("names a server by its page title and marks SpecWithCode pages", () => {
+effectIt.effect("names a server by its page title and marks Persi pages", () => {
   let body = "<html><head><title>Ads &amp; Billing</title></head><body></body></html>";
   let pid = 2001;
   const fetchFn = ((_input: Parameters<typeof globalThis.fetch>[0]) =>
@@ -1148,9 +1148,9 @@ effectIt.effect("names a server by its page title and marks SpecWithCode pages",
 
     pid += 1;
     body =
-      '<html><head><meta name="application-name" content="SpecWithCode" /><title>SpecWithCode</title></head></html>';
+      '<html><head><meta name="application-name" content="Persi" /><title>Persi</title></head></html>';
     const [studio] = yield* scanner.scan();
-    expect(studio?.pageTitle).toBe("SpecWithCode");
+    expect(studio?.pageTitle).toBe("Persi");
     expect(studio?.specWithCode).toBe(true);
 
     pid += 1;
@@ -1164,7 +1164,7 @@ effectIt.effect("names a server by its page title and marks SpecWithCode pages",
 effectIt.effect("hides the listener owned by this server process", () => {
   const fetchFn = ((_input: Parameters<typeof globalThis.fetch>[0]) =>
     Promise.resolve(
-      new Response("<title>SpecWithCode</title>", { headers: { "content-type": "text/html" } }),
+      new Response("<title>Persi</title>", { headers: { "content-type": "text/html" } }),
     )) as typeof globalThis.fetch;
   const layer = layerLsofScanner({ pid: () => process.pid, fetch: fetchFn });
 

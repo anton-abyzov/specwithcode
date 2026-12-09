@@ -353,7 +353,7 @@ describe("Settings > Machines shows the pending join", () => {
   it("lists the code, this device's ID and Copy", async () => {
     await mount(<WaitingJoinCodes />);
     const section = document.querySelector<HTMLElement>("[data-waiting-join-codes]")!;
-    expect(section.textContent).toContain("Open SpecWithCode on PRCTY-AABYZOV and type this code:");
+    expect(section.textContent).toContain("Open Persi on PRCTY-AABYZOV and type this code:");
     expect(section.querySelector("[data-device-waiting-code]")?.textContent).toBe("UN5MBB");
     expect(section.querySelector("[data-own-device-id]")).not.toBeNull();
     expect(

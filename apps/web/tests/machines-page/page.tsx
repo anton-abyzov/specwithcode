@@ -22,7 +22,7 @@ const nothing = () => undefined;
  * This machine's setup for each `?state=`:
  * `sign-in`, `sign-in-browser` (a window that cannot change it), `turn-on`,
  * `add-phone` (the default), `done` (a phone is linked) and `no-connect`
- * (a build without SpecWithCode Connect).
+ * (a build without Persi Connect).
  */
 export function setupFor(state: string): MachineSetup {
   const base = {

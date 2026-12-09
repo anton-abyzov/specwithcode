@@ -20,7 +20,7 @@ If no microphone is found, plug in a headset or USB microphone and check the inp
 
 Two lists feed speech recognition: the product's own words, and yours.
 
-The product's words (SpecWithCode, SpecWeave, worktree, increment, coordinator, Claude Code, Codex and the like) ship with the app in `apps/desktop/src/voice/productVocabulary.ts` and work on a new install with nothing typed. Voice settings shows them under the editor. A built-in `heard => written` pair is only ever a form that is not ordinary English ("work tree", "spec wave"); "cloud code" is real English, so correcting it to "Claude Code" is a line for your own list. To switch a built-in pair off, add a line that writes it as heard, such as `ultra code => ultra code`.
+The product's words (Persi, SpecWeave, worktree, increment, coordinator, Claude Code, Codex and the like) ship with the app in `apps/desktop/src/voice/productVocabulary.ts` and work on a new install with nothing typed. Voice settings shows them under the editor. A built-in `heard => written` pair is only ever a form that is not ordinary English ("work tree", "spec wave"); "cloud code" is real English, so correcting it to "Claude Code" is a line for your own list. To switch a built-in pair off, add a line that writes it as heard, such as `ultra code => ultra code`.
 
 In Voice settings, **Your vocabulary** lists your names and terms, one per line, or `heard => written`. Earlier lines count most. The list stays in `vocabulary.json` in the voice folder, per machine, and is never sent to a server. Lines that look like passwords, keys, emails or phone numbers are refused.
 

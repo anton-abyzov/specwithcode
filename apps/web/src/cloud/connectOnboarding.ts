@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 import { getLocalStorageItem, setLocalStorageItem } from "~/hooks/useLocalStorage";
 
 /**
- * How every reader of the SpecWithCode Connect account asks Clerk for it. A
+ * How every reader of the Persi Connect account asks Clerk for it. A
  * pending session already has its account, so a choice made during one is
  * saved for the same account the sign-in wizard later reads it for.
  */
@@ -27,7 +27,7 @@ export const EMPTY_CONNECT_ONBOARDING_OPT_OUT_STATE: ConnectOnboardingOptOutStat
 };
 
 /**
- * Accounts whose owner turned SpecWithCode Connect off on this machine. A
+ * Accounts whose owner turned Persi Connect off on this machine. A
  * sign-in turns Connect on by itself, and must never undo that choice.
  */
 export const CONNECT_TURNED_OFF_STORAGE_KEY = "studio:connect-turned-off:v1";
@@ -101,7 +101,7 @@ export interface ConnectAtSignInInput {
   readonly canManageLink: boolean;
   /** This machine's Team rules have been read. */
   readonly rulesKnown: boolean;
-  /** Team rules forbid reaching this machine over SpecWithCode Connect. */
+  /** Team rules forbid reaching this machine over Persi Connect. */
   readonly rulesLockConnect: boolean;
   /** Null until the server's link state has been read. */
   readonly linkState: { readonly linked: boolean } | null;
@@ -118,7 +118,7 @@ export interface ConnectAtSignInInput {
 }
 
 /**
- * Whether a sign-in that just completed turns SpecWithCode Connect on for this
+ * Whether a sign-in that just completed turns Persi Connect on for this
  * machine by itself. Only a machine that is not linked at all is turned on:
  * a link the owner already shaped (tunnel off, another account) is theirs to
  * change, as is a choice to turn it off or to stop hearing about it.

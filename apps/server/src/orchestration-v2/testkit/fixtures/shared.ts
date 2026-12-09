@@ -1382,7 +1382,7 @@ export function assertConversationMessageRoles(
 }
 
 /**
- * ACP agents run their own file and shell work: SpecWithCode advertises neither
+ * ACP agents run their own file and shell work: Persi advertises neither
  * capability (the transcript pins its initialize) and the agent never asks.
  */
 export function assertNoAcpClientFileOrTerminalRequests(transcript: ProviderReplayTranscript) {
@@ -1403,7 +1403,7 @@ export function assertNoAcpClientFileOrTerminalRequests(transcript: ProviderRepl
         : [],
     ),
     [],
-    "the agent must not route file or terminal work through SpecWithCode",
+    "the agent must not route file or terminal work through Persi",
   );
 }
 

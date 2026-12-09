@@ -202,11 +202,11 @@ describe("HandoffMachineResults", () => {
 describe("a machine without transfer records", () => {
   // The two sentences the server sends, exactly: the preflight check and a missing peer path.
   const fromCheck =
-    "Needs update: Desk runs a SpecWithCode from before handoff transfer records, so no thread moves between it and this machine. Update SpecWithCode on Desk first.";
+    "Needs update: Desk runs a Persi from before handoff transfer records, so no thread moves between it and this machine. Update Persi on Desk first.";
   const fromPath =
-    "Needs update: Desk runs a SpecWithCode from before handoff transfer records. Update SpecWithCode on Desk first.";
+    "Needs update: Desk runs a Persi from before handoff transfer records. Update Persi on Desk first.";
   const fromSource =
-    "Desk: Needs update: The source machine runs a SpecWithCode from before handoff transfer records, so no thread moves between it and this machine. Update SpecWithCode on The source machine first.";
+    "Desk: Needs update: The source machine runs a Persi from before handoff transfer records, so no thread moves between it and this machine. Update Persi on The source machine first.";
   const failed = (message: string) =>
     preflight({ ok: false, failures: [{ check: "version", message }] });
   const destinations: HandoffDestination[] = [
