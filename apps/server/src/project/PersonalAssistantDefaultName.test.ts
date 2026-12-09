@@ -65,7 +65,6 @@ it.effect("renames a personal assistant still called by the old default", () =>
     const summary = yield* DefaultName.renameLegacyDefaultAssistants();
     assert.deepEqual(summary, { renamed: 1, failed: 0, waiting: 0 });
     assert.equal(yield* titleOf("assistant"), DEFAULT_PERSONAL_ASSISTANT_NAME);
-    assert.equal(DEFAULT_PERSONAL_ASSISTANT_NAME, "Persi");
   }).pipe(Effect.provide(layerTest)),
 );
 

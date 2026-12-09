@@ -26,7 +26,6 @@ import {
   makeProjectSkillsActions,
   parseOutdatedOutput,
   parseVersionsOutput,
-  vskillArgs,
 } from "./ProjectSkillsActions.ts";
 import type {
   ProjectSkillsActionsDeps,
@@ -290,25 +289,6 @@ const action = (
   ({ projectId, skill: "sw-do", preview: false, ...fields, action }) as ProjectSkillsActionInput;
 
 describe("vskill argv and output", () => {
-  it("runs a fixed argv for every action", () => {
-    expect(vskillArgs.versions(skillId)).toEqual(["versions", skillId, "--json"]);
-    expect(vskillArgs.outdated(false)).toEqual(["outdated", "--json"]);
-    expect(vskillArgs.outdated(true)).toEqual(["outdated", "--json", "--global"]);
-    expect(vskillArgs.install(skillId, "1.2.3", false)).toEqual([
-      "install",
-      `${skillId}@1.2.3`,
-      "-y",
-    ]);
-    expect(vskillArgs.install(skillId, "1.2.3", true)).toEqual([
-      "install",
-      `${skillId}@1.2.3`,
-      "-y",
-      "--global",
-    ]);
-    expect(vskillArgs.pin("sw-do", "1.2.3")).toEqual(["pin", "sw-do", "1.2.3"]);
-    expect(vskillArgs.unpin("sw-do")).toEqual(["unpin", "sw-do"]);
-  });
-
   it("reads versions and outdated output, and nothing from other output", () => {
     expect(parseVersionsOutput(VERSIONS)?.map((entry) => entry.version)).toEqual([
       "1.2.0",

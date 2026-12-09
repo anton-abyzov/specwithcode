@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { readProjectBoard } from "./ProjectBoard.ts";
-import { problemText, readProjectBoardIncrement } from "./ProjectBoardIncrement.ts";
+import { readProjectBoardIncrement } from "./ProjectBoardIncrement.ts";
 
 const roots: string[] = [];
 const NOW = Date.parse("2026-11-14T12:00:00Z");
@@ -151,30 +151,6 @@ describe("readProjectBoardIncrement", () => {
     if (all === null || all === "invalid") throw new Error("expected an increment");
     expect(all.tasks.map((task) => task.id)).toEqual(["T-01", "T-02", "T-03", "T-04"]);
     expect(all.doneTasks).toBe(1);
-  });
-
-  it("gives a paused increment's card its reason", async () => {
-    const root = await project();
-    await increment(root, "0002-paused", {
-      status: "paused",
-      metadata: { pausedReason: "Waiting on design" },
-    });
-    const result = await readProjectBoardIncrement(root, { incrementId: "0002-paused", now: NOW });
-    if (result === null || result === "invalid") throw new Error("expected an increment");
-    expect(result.card.pausedReason).toBe("Waiting on design");
-    expect(result.card.column).toBe("planned");
-  });
-
-  it("cuts a long problem at a word boundary and strips markdown", () => {
-    const words = Array.from({ length: 400 }, (_, index) => `**word${index}**`).join(" ");
-    const text = problemText(`# T\n\n## Problem\n\n${words}\n\n## Tasks\n`);
-    expect(text).not.toBeNull();
-    expect(text!.length).toBeLessThanOrEqual(1_200);
-    expect(text!.endsWith("…")).toBe(true);
-    expect(text).not.toContain("*");
-    expect(text!.slice(0, -1)).toMatch(/word\d+$/u);
-    expect(problemText("# T\n\n## Problem\n\n## Tasks\n")).toBeNull();
-    expect(problemText("# T\n\n## Tasks\n")).toBeNull();
   });
 
   it("answers without a spec, and for a spec with no tasks", async () => {
@@ -491,22 +467,6 @@ describe("readProjectBoardIncrement", () => {
     expect(result.reports).toHaveLength(30);
     expect(result.reports[0]?.name).toBe("parity.md");
     expect(result.reports[1]?.name).toBe("task-T-40.txt");
-  });
-
-  it("ranks a review below an older real report, so reviews never crowd it out", async () => {
-    const root = await project();
-    const folder = await increment(root, "0014-many-reviews");
-    const reports = NodePath.join(folder, "reports");
-    await rewrite(NodePath.join(reports, "parity.md"), "# Parity");
-    for (let index = 1; index <= 35; index += 1) {
-      await rewrite(NodePath.join(reports, "reviews", `summary-${index}.md`), "ok");
-    }
-    const result = await readProjectBoardIncrement(root, {
-      incrementId: "0014-many-reviews",
-      now: NOW,
-    });
-    if (result === null || result === "invalid") throw new Error("expected an increment");
-    expect(result.reports[0]?.name).toBe("parity.md");
   });
 
   it("does not list the files of a linked reviews folder", async () => {

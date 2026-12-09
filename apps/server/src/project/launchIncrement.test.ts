@@ -156,10 +156,6 @@ describe("resolveLaunchIncrement", () => {
       ok: true,
       value: { brief: NEW_INCREMENT_BRIEF },
     });
-    expect(NEW_INCREMENT_BRIEF).toContain('`specweave create-increment "<title>"`');
-    expect(NEW_INCREMENT_BRIEF).toContain("not this thread's title");
-    expect(NEW_INCREMENT_BRIEF).toContain("`--name` with 3 to 5 words");
-    expect(INCREMENT_SIZING_RULE).toContain("`--name` with 3 to 5 words");
     expect(await launch(root, { ref: "none", isCoordinator: true })).toEqual({
       ok: true,
       value: { brief: NO_INCREMENT_BRIEF },

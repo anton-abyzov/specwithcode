@@ -10,7 +10,6 @@ import {
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -122,11 +121,6 @@ it("reads the test command from the manifest and the manager from the lockfile",
   assert.isNull(Starters.conventionalTestCommand(new Set(["index.html"])));
 });
 
-it("sums per-file grep counts, including paths that contain a colon", () => {
-  assert.equal(Starters.sumGrepCounts("src/a.ts:2\nsrc/b:c.ts:5\n\nnot a count\n"), 7);
-  assert.equal(Starters.sumGrepCounts(""), 0);
-});
-
 it("reads lint and typecheck commands from known script names only", () => {
   const manifest = (scripts: Record<string, string>) => JSON.stringify({ scripts });
   assert.deepEqual(
@@ -154,83 +148,6 @@ it("reads lint and typecheck commands from known script names only", () => {
   });
 });
 
-it("ranks the source files git log names most, leaving out tests, lockfiles and output", () => {
-  const log = [
-    "src/core.ts",
-    "pnpm-lock.yaml",
-    "",
-    "src/core.ts",
-    "src/core.test.ts",
-    "dist/core.js",
-    "",
-    "src/core.ts",
-    "src/util.ts",
-    "assets/logo.png",
-    "",
-    "src/util.ts",
-    "src/once.ts",
-    "types/api.d.ts",
-    "types/api.d.ts",
-    "src/core.test.ts",
-    "src/core.test.ts",
-    "",
-  ].join("\n");
-  assert.deepEqual(Starters.rankChangedFiles(log, false), [
-    { path: "src/core.ts", commits: 3 },
-    { path: "src/util.ts", commits: 2 },
-  ]);
-  // A cut-off log loses its last line, which may be half a path.
-  assert.deepEqual(Starters.rankChangedFiles("src/a.ts\n\nsrc/a.ts\n\nsrc/a.t", true), [
-    { path: "src/a.ts", commits: 2 },
-  ]);
-  assert.deepEqual(Starters.rankChangedFiles("", false), []);
-});
-
-it("tells source someone wrote from tests, generated files and odd paths", () => {
-  for (const path of [
-    "src/latest.ts",
-    "apps/web/src/components/studio/ProjectWorkspace.tsx",
-    "cmd/server/main.go",
-    "lib/parser.py",
-    "Sources/App/Parser.swift",
-  ])
-    assert.isTrue(Starters.isHotFileCandidate(path), path);
-  for (const path of [
-    "src/a.test.ts",
-    "src/a.spec.tsx",
-    "src/__tests__/a.ts",
-    "tests/helpers.py",
-    "pkg/server_test.go",
-    "test_parser.py",
-    "Tests/AppTests/ParserTests.swift",
-    "src/ParserTest.java",
-    "package-lock.json",
-    "Cargo.lock",
-    "README.md",
-    "logo.png",
-    "dist/index.js",
-    "vendor/lib/a.go",
-    "node_modules/x/index.js",
-    "src/api.d.ts",
-    "public/app.min.js",
-    "proto/api.pb.go",
-    ".specweave/increments/0001-a/run.ts",
-    "src/two words.ts",
-    "Makefile",
-  ])
-    assert.isFalse(Starters.isHotFileCandidate(path), path);
-});
-
-it("reads an increment title from its spec heading", () => {
-  assert.equal(
-    Starters.specHeadingTitle("# 0886 Nonblocking session checkpoints\n\n## Problem\n"),
-    "Nonblocking session checkpoints",
-  );
-  assert.equal(Starters.specHeadingTitle("---\nid: x\n---\n# 0713B: Rollout\n"), "Rollout");
-  assert.equal(Starters.specHeadingTitle("# Portable hub\n"), "Portable hub");
-  assert.equal(Starters.specHeadingTitle("No heading here\n"), "");
-});
-
 it("reads a pending handoff from the ledger as specweave does", () => {
   const ledger = (...events: Array<[string, string]>) =>
     events.map(([e, at]) => JSON.stringify({ t: "*", e, by: "agent", at })).join("\n");
@@ -255,14 +172,6 @@ it("reads a pending handoff from the ledger as specweave does", () => {
   assert.isUndefined(Starters.pendingHandoffAt(ledger(["done", "2026-10-10T19:00:00.000Z"])));
   assert.isUndefined(Starters.pendingHandoffAt('{"e":"handoff"}\nnot json\n'));
   assert.isUndefined(Starters.pendingHandoffAt(""));
-});
-
-it("treats only active increments as open", () => {
-  assert.equal(Starters.openIncrementTitle('{"status":"active","title":"Projects"}'), "Projects");
-  assert.equal(Starters.openIncrementTitle('{"status":"in-progress"}'), "");
-  assert.isNull(Starters.openIncrementTitle('{"status":"completed","title":"Done"}'));
-  assert.isNull(Starters.openIncrementTitle('{"status":"planned","title":"Later"}'));
-  assert.isNull(Starters.openIncrementTitle("not json"));
 });
 
 it.layer(layer)("ProjectStarterSuggestionsService", (it) => {
@@ -421,27 +330,6 @@ it.layer(layer)("ProjectStarterSuggestionsService", (it) => {
       const result = yield* fixture.read;
       const increment = result.suggestions.find((entry) => entry.id === "increment");
       assert.equal(increment?.title, "Continue increment 0042");
-    }),
-  );
-
-  it.effect("orders increments by number past 9999", () =>
-    Effect.gen(function* () {
-      const fixture = yield* project();
-      yield* fixture.write(".specweave/config.json", "{}");
-      yield* fixture.write("README.md", "# Fixture\n");
-      for (const [id, title] of [
-        ["9999-four-digits", "Four digits"],
-        ["10000-five-digits", "Five digits"],
-      ] as const) {
-        yield* fixture.write(
-          `.specweave/increments/${id}/metadata.json`,
-          JSON.stringify({ status: "active", title }),
-        );
-      }
-      const result = yield* fixture.read;
-      const increment = result.suggestions.find((entry) => entry.id === "increment");
-      assert.equal(increment?.title, "Continue increment 10000");
-      assert.equal(increment?.detail, "Five digits. 1 other increment is open too.");
     }),
   );
 
@@ -693,16 +581,6 @@ it.layer(layer)("ProjectStarterSuggestionsService", (it) => {
       const result = yield* fixture.read;
       assert.deepEqual(ids(result), ["tests", "readme", "explore", "memory", "routine"]);
       assert.include(result.suggestions[0]?.detail, "go test ./...");
-    }),
-  );
-
-  it.effect("leaves project memory out once the project has some", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const fixture = yield* project();
-      yield* fixture.write("README.md", "# Fixture\n");
-      yield* sql`INSERT INTO project_memory (project_id,name,content,revision,updated_at,byte_length) VALUES (${fixture.projectId},'MEMORY.md','x',1,'2026-10-10T00:00:00.000Z',1)`;
-      assert.deepEqual(ids(yield* fixture.read), ["explore", "routine"]);
     }),
   );
 

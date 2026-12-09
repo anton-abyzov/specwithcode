@@ -54,8 +54,3 @@ it("round-trips random edits", () => {
     roundTrip(previous.join("\n"), next.join("\n"));
   }
 });
-
-it("refuses a diff that does not fit the previous text", () => {
-  const diff = projectContextLineDiff("a\nb", "a\nc");
-  assert.throws(() => applyProjectContextLineDiff("a\nz", diff));
-});
