@@ -74,7 +74,7 @@ function hasSeparator(command: string, platform: NodeJS.Platform): boolean {
 }
 
 /** The folder a file sits in, as the machine names it. */
-export function folderOf(file: string, platform: NodeJS.Platform): string {
+function folderOf(file: string, platform: NodeJS.Platform): string {
   const cut = Math.max(file.lastIndexOf("/"), platform === "win32" ? file.lastIndexOf("\\") : -1);
   // `C:` alone is the drive's current folder, not its root: keep the separator.
   const atRoot = cut <= 0 || (platform === "win32" && cut === 2 && file[1] === ":");

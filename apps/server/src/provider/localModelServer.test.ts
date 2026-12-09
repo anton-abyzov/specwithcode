@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 
 import {
   buildLocalModelOpenCodeConfig,
+  isLocalModelSlug,
   fetchLocalModelIds,
   normalizeLocalServerUrl,
   parseLocalModelIds,
@@ -28,6 +29,15 @@ describe("normalizeLocalServerUrl", () => {
       normalizeLocalServerUrl("http://127.0.0.1:8080/api/v1"),
       "http://127.0.0.1:8080/api/v1",
     );
+  });
+});
+
+describe("isLocalModelSlug", () => {
+  it("matches only the local provider's models", () => {
+    assert.isTrue(isLocalModelSlug("local/qwen3-8b"));
+    assert.isFalse(isLocalModelSlug("localai/qwen3-8b"));
+    assert.isFalse(isLocalModelSlug("anthropic/claude"));
+    assert.isFalse(isLocalModelSlug(undefined));
   });
 });
 

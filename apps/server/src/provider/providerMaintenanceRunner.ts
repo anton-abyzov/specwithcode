@@ -239,7 +239,7 @@ export function updatedMessage(verifiedProviders: ReadonlyArray<ServerProvider>)
  * else the binary the installer manages, never the installer (npm, brew) or
  * the bundled Node that runs a staged update.
  */
-export function checkedProviderBinary(
+function checkedProviderBinary(
   action:
     | Pick<ProviderMaintenanceCommandAction, "staged" | "idlePaths" | "executable">
     | null
@@ -257,7 +257,7 @@ function updaterLabel(
 }
 
 /** Every update result names the binary SpecWithCode checked afterwards. */
-export function withCheckedBinary(message: string, binaryPath: string): string {
+function withCheckedBinary(message: string, binaryPath: string): string {
   return binaryPath.trim() ? `${message} Checked ${binaryPath}.` : message;
 }
 
