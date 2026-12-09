@@ -49,6 +49,7 @@ import * as DesktopNetworkInterfaces from "./backend/DesktopNetworkInterfaces.ts
 import * as DesktopEnvironment from "./app/DesktopEnvironment.ts";
 import * as DesktopLifecycle from "./app/DesktopLifecycle.ts";
 import * as DesktopLinuxUrlHandler from "./app/DesktopLinuxUrlHandler.ts";
+import * as DesktopOpenFile from "./app/DesktopOpenFile.ts";
 import * as DesktopShutdown from "./app/DesktopShutdown.ts";
 import * as DesktopObservability from "./app/DesktopObservability.ts";
 import * as DesktopServerExposure from "./backend/DesktopServerExposure.ts";
@@ -96,6 +97,8 @@ configureDesktopOffscreenTest();
 installDesktopProcessErrorGuards();
 // Before anything yields: the open-url that launched the app is dropped unless someone listens.
 const earlyArtifactAppLaunches = ArtifactAppRouting.bufferEarlyArtifactAppLaunches(Electron.app);
+// The same for a board opened from Finder: macOS sends `open-file` before the app is ready.
+const earlyOpenFiles = DesktopOpenFile.bufferEarlyOpenFiles(Electron.app);
 
 if (process.argv.includes("--version")) {
   try {
@@ -310,6 +313,7 @@ const layerDesktopApplication = Layer.mergeAll(
   layerDesktopAppActivation,
   DesktopApplicationMenu.layer,
   DesktopLinuxUrlHandler.layer,
+  DesktopOpenFile.layer(earlyOpenFiles),
   DesktopShellEnvironment.layer,
   layerDesktopSsh,
   layerArtifactApps,

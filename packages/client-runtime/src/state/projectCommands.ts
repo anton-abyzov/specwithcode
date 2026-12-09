@@ -123,6 +123,11 @@ export function createProjectEnvironmentAtoms<R, E>(
       label: "environment-data:projects:folder-check",
       tag: WS_METHODS.projectsFolderCheck,
     }),
+    // Which projects' folders contain a file the operating system handed over (1728).
+    resolvePath: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:resolve-path",
+      tag: WS_METHODS.projectsResolvePath,
+    }),
     folderStop: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:projects:folder-stop",
       tag: WS_METHODS.projectsFolderStop,

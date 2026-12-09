@@ -23,6 +23,7 @@ import { type ReactNode, useEffect, useMemo, useRef } from "react";
 
 import { openCommandPalette } from "../../../commandPaletteBus";
 import { resolveShortcutCommand } from "../../../keybindings";
+import { takeHostFileOpen } from "../../../lib/openHostFile";
 import { isTerminalFocused } from "../../../lib/terminalFocus";
 import { useEnvironmentQuery } from "../../../state/query";
 import { primaryServerKeybindingsAtom } from "../../../state/server";
@@ -255,6 +256,8 @@ export function useWhiteboardDeepLink(input: {
   /** The request names a checkout that is gone; it is dropped with a notice. */
   readonly checkoutGone?: boolean;
   readonly environmentId: EnvironmentId;
+  /** The project, for a board the operating system asked to open (1728). */
+  readonly projectId?: string | undefined;
   readonly workspaceRoot: string;
   readonly artifacts: ReadonlyArray<ProjectArtifact>;
   readonly loaded: boolean;
@@ -263,6 +266,7 @@ export function useWhiteboardDeepLink(input: {
 }): ReactNode {
   const {
     request,
+    projectId,
     ready,
     checkoutGone = false,
     environmentId,
@@ -274,7 +278,7 @@ export function useWhiteboardDeepLink(input: {
   const linkSettled = useWhiteboardLinkSettled(request);
   const access = useEnvironmentScopeAccess(environmentId, AuthFilesystemWriteScope);
   const whiteboards = useCreateWhiteboard(environmentId, workspaceRoot);
-  const opener = useArtifactOpener(environmentId, workspaceRoot);
+  const opener = useArtifactOpener(environmentId, workspaceRoot, undefined, projectId);
   const taken = useRef<string | null>(null);
   const createdRef = useRef(input.onCreated);
   createdRef.current = input.onCreated;
@@ -302,6 +306,13 @@ export function useWhiteboardDeepLink(input: {
       return;
     }
     if (request !== "new") {
+      // Opened from Finder or a link: the viewer says so, and a board under an extra
+      // folder or a worktree is read and saved against that folder.
+      const from = projectId === undefined ? null : takeHostFileOpen(projectId, request);
+      if (from !== null) {
+        openPath(request, request.split("/").pop() ?? request, from);
+        return;
+      }
       const boards = artifacts.filter(
         (artifact) => artifact.kind === "whiteboard" && artifact.root === null,
       );
@@ -336,6 +347,7 @@ export function useWhiteboardDeepLink(input: {
     navigate,
     open,
     openPath,
+    projectId,
     ready,
     request,
   ]);

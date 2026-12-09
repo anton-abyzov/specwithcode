@@ -2996,6 +2996,34 @@ export function resolveStableDmgAssetName(version: string, arch: string): string
 
 export const DESKTOP_COPYRIGHT = "Copyright (c) 2026 Anton Abyzov";
 
+/** The one document type the app opens from Finder, Explorer or a file manager (1728). */
+export const WHITEBOARD_DOCUMENT_TYPE = {
+  extension: "excalidraw",
+  name: "Excalidraw whiteboard",
+  mimeType: "application/vnd.excalidraw+json",
+  // Excalidraw ships no macOS app, so the type is declared as imported here.
+  macTypeIdentifier: "com.excalidraw.excalidraw",
+} as const;
+
+/**
+ * Only a plain X.Y.Z build may become the default opener. Nightly, preview,
+ * pull request and dev builds are offered under "Open With" at most, so
+ * trying one never changes what a double-click does.
+ */
+export function isDefaultOpenerBuild(version: string): boolean {
+  return /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/.test(version);
+}
+
+const WHITEBOARD_FILE_ASSOCIATIONS = [
+  {
+    ext: WHITEBOARD_DOCUMENT_TYPE.extension,
+    name: WHITEBOARD_DOCUMENT_TYPE.name,
+    description: WHITEBOARD_DOCUMENT_TYPE.name,
+    mimeType: WHITEBOARD_DOCUMENT_TYPE.mimeType,
+    role: "Editor",
+  },
+];
+
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   platform: typeof BuildPlatform.Type,
   target: string,
@@ -3108,6 +3136,27 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           "SpecWithCode listens only during a voice call you start with the coordinator. Audio is transcribed on this Mac.",
         NSSpeechRecognitionUsageDescription:
           "SpecWithCode turns what you say during a voice call into text on this Mac.",
+        // Written here, not through `fileAssociations`: the document type has to
+        // name the content type, or Finder keeps showing a plain "Document".
+        CFBundleDocumentTypes: [
+          {
+            CFBundleTypeName: WHITEBOARD_DOCUMENT_TYPE.name,
+            CFBundleTypeRole: "Editor",
+            LSHandlerRank: isDefaultOpenerBuild(version) ? "Default" : "Alternate",
+            LSItemContentTypes: [WHITEBOARD_DOCUMENT_TYPE.macTypeIdentifier],
+          },
+        ],
+        UTImportedTypeDeclarations: [
+          {
+            UTTypeIdentifier: WHITEBOARD_DOCUMENT_TYPE.macTypeIdentifier,
+            UTTypeDescription: WHITEBOARD_DOCUMENT_TYPE.name,
+            UTTypeConformsTo: ["public.json"],
+            UTTypeTagSpecification: {
+              "public.filename-extension": [WHITEBOARD_DOCUMENT_TYPE.extension],
+              "public.mime-type": [WHITEBOARD_DOCUMENT_TYPE.mimeType],
+            },
+          },
+        ],
       },
       protocols: [
         {
@@ -3194,6 +3243,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           StartupWMClass: "specweave-studio",
         },
       },
+      // Adds the board's own MIME type to the .desktop entry. Plain `.json`
+      // keeps its handler: the type is defined in specwithcode-excalidraw.xml.
+      ...(isDefaultOpenerBuild(version) ? { fileAssociations: WHITEBOARD_FILE_ASSOCIATIONS } : {}),
     };
     buildConfig.deb = {
       // FPM runs outside the staged app directory, so source paths must be absolute.
@@ -3206,6 +3258,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         `${path.join(repoRoot, "apps/desktop/resources/linux/update-helper")}=/usr/lib/specwithcode/update-helper`,
         `${path.join(repoRoot, "apps/desktop/resources/linux/update-key.gpg")}=/usr/lib/specwithcode/update-key.gpg`,
         `${path.join(repoRoot, "apps/desktop/resources/linux/com.specwithcode.studio.update.policy")}=/usr/share/polkit-1/actions/com.specwithcode.studio.update.policy`,
+        // Teaches the desktop that `*.excalidraw` is a board, not plain JSON.
+        `${path.join(repoRoot, "apps/desktop/resources/linux/specwithcode-excalidraw.xml")}=/usr/share/mime/packages/specwithcode-excalidraw.xml`,
       ],
       // Electron's runtime libraries. Debian 13 and Ubuntu 24.04 renamed some
       // for 64-bit time; the old name is the fallback for older releases.
@@ -3240,6 +3294,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       // of code signing. Disabling it for local unsigned builds leaves the
       // packaged executable with Electron's stock icon.
       signAndEditExecutable: true,
+      // The installer registers the type; nightly and preview builds share
+      // the install folder and must not take a double-click from the stable app.
+      ...(isDefaultOpenerBuild(version) ? { fileAssociations: WHITEBOARD_FILE_ASSOCIATIONS } : {}),
     };
     if (signed) {
       winConfig.azureSignOptions = yield* AzureTrustedSigningOptionsConfig;

@@ -347,6 +347,12 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.removeListener(IpcChannels.ARTIFACT_APP_UNINSTALL_REQUEST_CHANNEL, handler);
   },
   startFileDrag: (path) => ipcRenderer.invoke(IpcChannels.START_FILE_DRAG_CHANNEL, { path }),
+  takeOpenRequests: () => ipcRenderer.invoke(IpcChannels.TAKE_OPEN_REQUESTS_CHANNEL, undefined),
+  onOpenRequest: (listener) => {
+    const handler = () => listener();
+    ipcRenderer.on(IpcChannels.OPEN_REQUEST_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.OPEN_REQUEST_CHANNEL, handler);
+  },
   printDocumentPdf: (input) => ipcRenderer.invoke(IpcChannels.PRINT_DOCUMENT_PDF_CHANNEL, input),
   onNotificationBadgeClear: (listener) => {
     const handler = () => listener();

@@ -101,6 +101,7 @@ import {
   takeLegacyLocalStorage,
 } from "./methods/legacyLocalStorage.ts";
 import { startFileDrag } from "./methods/fileDrag.ts";
+import { takeOpenRequests } from "./methods/openFile.ts";
 import { printDocumentPdf } from "./methods/documentPdf.ts";
 import { openProjectWindow } from "./methods/projectWindow.ts";
 import {
@@ -210,6 +211,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(artifactAppPermissions);
   yield* ipc.handle(artifactAppPower);
   yield* ipc.handle(startFileDrag);
+  yield* ipc.handle(takeOpenRequests);
   yield* ipc.handle(printDocumentPdf);
   yield* ipc.handle(probeRemoteEditors);
   yield* ipc.handle(getUpdateState);

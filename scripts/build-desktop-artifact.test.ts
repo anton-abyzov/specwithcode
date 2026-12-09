@@ -24,6 +24,7 @@ import {
   createStageWorkspaceConfig,
   createStagePatchedDependencies,
   createBuildConfig,
+  isDefaultOpenerBuild,
   MAC_ICON_COMPOSER_FILE,
   DESKTOP_COPYRIGHT,
   DESKTOP_ELECTRON_LANGUAGES,
@@ -442,6 +443,78 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         channel: "nightly",
       });
     }),
+  );
+
+  it.effect(
+    "registers the whiteboard document type, and as the default only on a stable build",
+    () =>
+      Effect.gen(function* () {
+        const build = (platform: "mac" | "win" | "linux", target: string, version: string) =>
+          createBuildConfig(platform, target, version, false, false, undefined, undefined);
+        const macInfo = (config: Record<string, unknown>) =>
+          (config.mac as { extendInfo: Record<string, any> }).extendInfo;
+
+        const stableMac = macInfo(yield* build("mac", "dmg", "1.2.3"));
+        assert.deepStrictEqual(stableMac.CFBundleDocumentTypes, [
+          {
+            CFBundleTypeName: "Excalidraw whiteboard",
+            CFBundleTypeRole: "Editor",
+            LSHandlerRank: "Default",
+            LSItemContentTypes: ["com.excalidraw.excalidraw"],
+          },
+        ]);
+        // Imported, never exported: the app does not own the format. It claims no other extension.
+        assert.notProperty(stableMac, "UTExportedTypeDeclarations");
+        assert.deepStrictEqual(stableMac.UTImportedTypeDeclarations[0].UTTypeConformsTo, [
+          "public.json",
+        ]);
+        assert.deepStrictEqual(stableMac.UTImportedTypeDeclarations[0].UTTypeTagSpecification, {
+          "public.filename-extension": ["excalidraw"],
+          "public.mime-type": ["application/vnd.excalidraw+json"],
+        });
+
+        for (const version of [
+          "1.2.3-nightly.20261209.4",
+          "0.0.33-pr.8182.1",
+          "0.0.41-preview.20260912.1589",
+        ]) {
+          assert.equal(isDefaultOpenerBuild(version), false);
+          const info = macInfo(yield* build("mac", "dmg", version));
+          assert.equal(info.CFBundleDocumentTypes[0].LSHandlerRank, "Alternate");
+          assert.notProperty(
+            (yield* build("win", "nsis", version)).win as object,
+            "fileAssociations",
+          );
+          assert.notProperty(
+            (yield* build("linux", "AppImage", version)).linux as object,
+            "fileAssociations",
+          );
+        }
+
+        const association = [
+          {
+            ext: "excalidraw",
+            name: "Excalidraw whiteboard",
+            description: "Excalidraw whiteboard",
+            mimeType: "application/vnd.excalidraw+json",
+            role: "Editor",
+          },
+        ];
+        const win = yield* build("win", "nsis", "1.2.3");
+        assert.deepStrictEqual((win.win as Record<string, unknown>).fileAssociations, association);
+        const linux = yield* build("linux", "AppImage", "1.2.3");
+        assert.deepStrictEqual(
+          (linux.linux as Record<string, unknown>).fileAssociations,
+          association,
+        );
+        assert.isTrue(
+          (linux.deb as { fpm: ReadonlyArray<string> }).fpm.some((entry) =>
+            entry.endsWith("=/usr/share/mime/packages/specwithcode-excalidraw.xml"),
+          ),
+        );
+        // Nothing is registered for every platform at once, so no build claims `.json`, `.xlsx` or `.docx`.
+        assert.notProperty(win, "fileAssociations");
+      }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
   );
 
   it.effect("turns off Windows update info when no feed is configured", () =>
