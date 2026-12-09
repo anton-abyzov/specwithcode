@@ -1,7 +1,7 @@
 import { teamRulesReachRefusal } from "@specweave-studio/shared/teamRules";
 import { runtimeRootOf } from "./project/ProjectRuntimeRoot.ts";
 import { checkOfficeWrite } from "./project/OfficeWriteBoundary.ts";
-import { makeProjectPathResolver } from "./project/ProjectPathResolver.ts";
+import * as ProjectPathRpc from "./project/ProjectPathRpc.ts";
 import { currentTeamRules } from "./teamRules/TeamRules.ts";
 import * as ProjectRuntimeAccess from "./project/ProjectRuntimeAccess.ts";
 import * as TemporaryProjects from "./project/TemporaryProjects.ts";
@@ -93,7 +93,6 @@ import {
   type ProjectMutation,
   ProjectListEntriesError,
   ProjectReadFileError,
-  ProjectResolvePathError,
   ProjectSearchContentsError,
   ProjectSearchEntriesError,
   ProjectWriteFileError,
@@ -116,7 +115,7 @@ import {
   EnvironmentAuthorizationError,
   type ProviderDriverKind,
   type ProviderInstanceId,
-  ProjectId,
+  type ProjectId,
   ThreadId,
   type TerminalAttachStreamEvent,
   type TerminalError,
@@ -238,7 +237,6 @@ import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
 import { readWorkflowScript } from "./orchestration-v2/workflowScriptQuery.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
-import * as WorkspaceSensitivePaths from "./workspace/WorkspaceSensitivePaths.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
 import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
@@ -1513,52 +1511,7 @@ const layerWsRpc = (
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
       // Which project owns a path on this machine (1728): opening a file from the desktop,
       // and the rule that sheets, whiteboards and forms are saved inside a project folder.
-      const pathGuard = yield* WorkspaceSensitivePaths.sensitivePathGuard;
-      const projectPathResolver = makeProjectPathResolver({
-        baseDir: config.baseDir,
-        isDenied: (candidate) => pathGuard.isDenied(candidate),
-        loadProjects: () =>
-          Effect.runPromise(
-            projectService.snapshot.pipe(
-              Effect.map((snapshot) =>
-                snapshot.projects.map((project) => ({
-                  id: project.id,
-                  workspaceRoot: project.workspaceRoot,
-                  updatedAt: project.updatedAt,
-                  deletedAt: project.deletedAt,
-                  additionalFolders:
-                    project.workspaceSettings?.environment?.additionalFolders ?? [],
-                })),
-              ),
-            ),
-          ),
-        loadThreads: () =>
-          Effect.runPromise(
-            sql<{
-              readonly thread_id: string;
-              readonly project_id: string;
-              readonly worktree_path: string | null;
-              readonly updated_at: string;
-            }>`
-              SELECT
-                thread_id,
-                project_id,
-                json_extract(payload_json, '$.worktreePath') AS worktree_path,
-                updated_at
-              FROM orchestration_v2_projection_threads
-              WHERE deleted_at IS NULL
-            `.pipe(
-              Effect.map((rows) =>
-                rows.map((row) => ({
-                  threadId: row.thread_id,
-                  projectId: row.project_id,
-                  worktreePath: row.worktree_path,
-                  updatedAt: row.updated_at,
-                })),
-              ),
-            ),
-          ),
-      });
+      const projectPathResolver = yield* ProjectPathRpc.makeServerProjectPathResolver;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
@@ -3142,42 +3095,6 @@ const layerWsRpc = (
                 }),
             ),
           ),
-        [WS_METHODS.projectsResolvePath]: (input) =>
-          Effect.tryPromise({
-            try: () => projectPathResolver.resolve(input.path),
-            catch: () =>
-              new ProjectResolvePathError({
-                failure: "failed",
-                message: "The app could not work out which project holds this file.",
-              }),
-          }).pipe(
-            Effect.flatMap((resolution) =>
-              resolution.kind === "resolved"
-                ? Effect.succeed({
-                    matches: resolution.matches.map((match) => ({
-                      projectId: ProjectId.make(match.projectId),
-                      rootKind: match.rootKind,
-                      rootPath: match.rootPath,
-                      relativePath: match.relativePath,
-                      ...(match.threadId === undefined
-                        ? {}
-                        : { threadId: ThreadId.make(match.threadId) }),
-                    })),
-                  })
-                : Effect.fail(
-                    resolution.kind === "protected"
-                      ? new ProjectResolvePathError({
-                          failure: "protected",
-                          message:
-                            "This is a protected credential or app state file, so the app does not open it.",
-                        })
-                      : new ProjectResolvePathError({
-                          failure: "not_absolute",
-                          message: "Only a full path on this machine can be looked up.",
-                        }),
-                  ),
-            ),
-          ),
         [WS_METHODS.projectsWriteFile]: (input) =>
           Effect.promise(() =>
             // A failed lookup refuses the save: the rule is never skipped.
@@ -3918,6 +3835,7 @@ const inferredWebSocketLayer = Layer.unwrap(
               Layer.merge(
                 Layer.mergeAll(
                   PersonalLinkService.layerRpcHandlers,
+                  ProjectPathRpc.layerRpcHandlers,
                   PersonalShare.layerRpcHandlers,
                   ProjectWorkspaceRpc.layerPlanningRpcHandlers,
                   designLayers.layerRpcHandlers(session),

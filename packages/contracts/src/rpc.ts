@@ -2342,7 +2342,6 @@ export const WsCoreRpcGroup = RpcGroup.make(
   WsProjectsEnsureScratchRpc,
   WsProjectsCreateNewRpc,
   WsProjectsWriteFileRpc,
-  WsProjectsResolvePathRpc,
   WsProjectsMutateRpc,
   ...projectWorkspaceRpcs,
   ...machineHandoffRpcs,
@@ -2551,6 +2550,14 @@ export const WsProjectKnowledgeRpcGroup = RpcGroup.make(...projectKnowledgeRpcs)
 );
 
 /** The Skills control center (versions, switches, fleet push), its own group for depth. */
+/**
+ * Files the operating system hands to the app (1728): which project a path
+ * belongs to. Its own group, so the core group's handler type stays within
+ * what the compiler can expand.
+ */
+export const WsProjectFilesRpcGroup =
+  RpcGroup.make(WsProjectsResolvePathRpc).middleware(RpcScopeAuthorization);
+
 export const WsProjectSkillsActionsRpcGroup = RpcGroup.make(...projectSkillsActionRpcs).middleware(
   RpcScopeAuthorization,
 );
@@ -2668,6 +2675,7 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsProjectKnowledgeRpcGroup)
   .merge(WsProjectPlanningRpcGroup)
   .merge(WsProjectSkillsActionsRpcGroup)
+  .merge(WsProjectFilesRpcGroup)
   .merge(WsHandoffModeRpcGroup)
   .merge(WsAwayRpcGroup)
   .merge(WsProjectSyncRpcGroup)
