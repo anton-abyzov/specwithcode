@@ -1,5 +1,6 @@
 import * as HandoffMode from "../handoff/HandoffMode.ts";
 import { isProviderContinuationMessage, noteTurnPolicy } from "../project/narrowTurns.ts";
+import { openDecisionOf, withOpenDecisionNote } from "./openDecisionNote.ts";
 import {
   childContinuationContext,
   childContinuationPointer,
@@ -268,7 +269,11 @@ const markNarrowTurns = (
     started.pipe(
       Effect.tap(() =>
         Effect.sync(() =>
-          noteTurnPolicy(threadId, runId, noShell && !isProviderContinuationMessage(turnInput.message)),
+          noteTurnPolicy(
+            threadId,
+            runId,
+            noShell && !isProviderContinuationMessage(turnInput.message),
+          ),
         ),
       ),
     );
@@ -1496,12 +1501,24 @@ export const layer: Layer.Layer<
       const routableSubagents = projection.subagents.filter((subagent) =>
         RunExecutionService.canRouteRelatedSubagent(subagent.status),
       );
+      // A decision the thread still shows the person outlives this turn unless
+      // its report says otherwise, so the agent is told what is open. An
+      // unreadable shell costs only the note.
+      const openDecision = openDecisionOf(
+        yield* projectionStore
+          .getThreadShell(projection.thread.id)
+          .pipe(Effect.orElseSucceed(() => null)),
+      );
       // An agent's, a routine's or a tool's message names its sender to the model.
       const composedUserText = withMessageSenderNote(
         message,
-        projectComposerContextForProvider({
-          text: message.text,
-          records: message.context?.records ?? [],
+        withOpenDecisionNote({
+          text: projectComposerContextForProvider({
+            text: message.text,
+            records: message.context?.records ?? [],
+          }),
+          openDecision,
+          sentByPerson: messageSentByPerson(message),
         }),
         messageSentByPerson(message)
           ? undefined

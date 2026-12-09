@@ -325,7 +325,8 @@ export function isLimitBlockedThread(
 /**
  * The one message a limit-blocked thread gets for an account change. Its id
  * is fixed by the report's run and the change, so a later sweep or a restart
- * sends nothing new, and as a user-role message it ends the Blocked state.
+ * sends nothing new. `limitBlockedReportRunId` makes the orchestrator close the
+ * reported blocker with the send: a message alone no longer ends one.
  */
 export function limitBlockedContinuation(
   shell: Pick<OrchestrationV2ThreadShell, "id" | "latestRunId">,

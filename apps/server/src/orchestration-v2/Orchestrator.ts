@@ -4058,6 +4058,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : { title: command.title, automaticTitleSeed: null }),
             ...(command.branch === undefined ? {} : { branch: command.branch }),
             ...(command.worktreePath === undefined ? {} : { worktreePath: command.worktreePath }),
+            ...(command.dismissReportBlocker === true ? { reportBlockerDismissedAt: now } : {}),
             ...(command.linkedPullRequest === undefined
               ? {}
               : {
@@ -6263,6 +6264,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             messageId: command.messageId,
           }),
         ]);
+        projection = yield* getProjectionWithPendingEvents(command.threadId, events);
+      }
+      // The message that says a reported usage limit is gone is the answer to
+      // that blocker. An open decision outlives ordinary messages, so this one
+      // closes it by name (1301 AC-05, 1737 AC-06).
+      if (command.limitBlockedReportRunId !== undefined) {
+        const now = yield* DateTime.now;
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.metadata-updated",
+          threadId: command.threadId,
+          providerInstanceId: projection.thread.providerInstanceId,
+          occurredAt: now,
+          payload: { ...projection.thread, reportBlockerDismissedAt: now, updatedAt: now },
+        });
         projection = yield* getProjectionWithPendingEvents(command.threadId, events);
       }
       if (

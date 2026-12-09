@@ -132,6 +132,7 @@ it("does not commit running state when inherited background routing cannot be re
             ),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getThreadShell: () => Effect.succeed(null),
           getTurnStartContext: () => {
             projectionReadCount += 1;
             return Effect.succeed({
@@ -270,6 +271,7 @@ function deletedBranchHarness(
             ),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getThreadShell: () => Effect.succeed(null),
           getTurnStartContext: () => Effect.succeed({ ...projection, hasConversation: true }),
           getRuntimeRecoveryProjection: () =>
             Effect.fail(
@@ -924,6 +926,7 @@ function makeLocalCommandHarness(input: {
                 (item) => item.type === "user_input_request" && item.requestId === requestId,
               ),
             })),
+          getThreadShell: () => Effect.succeed(null),
           getTurnStartContext: () =>
             Effect.succeed({
               ...projection,

@@ -11,7 +11,7 @@ import {
   usageLimitRunPresentedAsLatest,
 } from "@specweave-studio/shared/orchestrationV2ThreadError";
 import { threadPullRequestsOf } from "@specweave-studio/shared/threadPullRequests";
-import { reportBlocker, reportWaitReason } from "@specweave-studio/shared/reportDocument";
+import { reportWaitReason } from "@specweave-studio/shared/reportDocument";
 import type {
   ModelSelection,
   OrchestrationV2AppThread,
@@ -91,6 +91,11 @@ import * as ShellSnapshotCache from "./ShellSnapshotCache.ts";
 import { cancelledForUpdate } from "./RestartQueueHold.ts";
 import { isDismissedAtTurnEnd, isDismissedTurnEndCard } from "./ClaudeFormResponses.ts";
 import { parsePendingQuestionSource, pendingRequestPrompt } from "./pendingQuestionPrompt.ts";
+import {
+  REPORT_BLOCKER_CARRY_SINCE,
+  reportedBlockerState,
+  storedBlockerVerdict,
+} from "./reportedBlockerState.ts";
 import {
   isBlockingRuntimeRequest,
   type PendingRequestSummary,
@@ -1213,7 +1218,10 @@ type ShellThreadRow = {
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
   readonly latest_assistant_message_at: string | null;
+  readonly latest_assistant_created_at: string | null;
   readonly latest_assistant_text: string | null;
+  readonly blocker_verdict_message_at: string | null;
+  readonly blocker_verdict_text: string | null;
   readonly has_actionable_proposed_plan: number;
   readonly latest_todo_plan_json: string | null;
   readonly item_count: number;
@@ -1239,7 +1247,10 @@ type SettlementThreadRow = Pick<
   | "latest_user_message_at"
   | "latest_user_authored_message_at"
   | "latest_assistant_message_at"
+  | "latest_assistant_created_at"
   | "latest_assistant_text"
+  | "blocker_verdict_message_at"
+  | "blocker_verdict_text"
 >;
 
 type ShellRunItemCountRow = {
@@ -1754,13 +1765,14 @@ export function threadShellFromProjection(
         DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
     );
   const latestUserMessage = userMessages[0] ?? null;
-  const latestAssistantMessage =
-    projection.messages
-      .filter((message) => message.role === "assistant" && !message.streaming)
-      .toSorted(
-        (left, right) =>
-          DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt),
-      )[0] ?? null;
+  const assistantMessages = projection.messages
+    .filter((message) => message.role === "assistant" && !message.streaming)
+    .toSorted(
+      (left, right) =>
+        DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt),
+    );
+  const latestAssistantMessage = assistantMessages[0] ?? null;
+  const blockerVerdictMessage = newestBlockerVerdictMessage(assistantMessages);
   const pendingBackgroundTasks = derivePendingBackgroundWork({
     latestRun,
     providerThreads: projection.providerThreads,
@@ -1894,14 +1906,25 @@ export function threadShellFromProjection(
       (plan) => plan.kind === "proposed_plan" && plan.status === "active",
     ),
     planProgress: summarizeTodoPlanPayload(latestTodoPlan(projection)),
-    reportedBlocker: shellReportedBlocker({
-      text: latestAssistantMessage?.text ?? null,
-      reportedAt:
+    reportedBlocker: reportedBlockerState({
+      latest:
         latestAssistantMessage === null
           ? null
-          : DateTime.formatIso(latestAssistantMessage.updatedAt),
+          : {
+              text: latestAssistantMessage.text,
+              reportedAt: DateTime.formatIso(latestAssistantMessage.updatedAt),
+              createdAt: DateTime.formatIso(latestAssistantMessage.createdAt),
+            },
+      verdictReport:
+        blockerVerdictMessage === null
+          ? null
+          : {
+              text: blockerVerdictMessage.text,
+              reportedAt: DateTime.formatIso(blockerVerdictMessage.updatedAt),
+            },
       latestUserMessageAt:
         latestUserMessage === null ? null : DateTime.formatIso(latestUserMessage.updatedAt),
+      dismissedAt: dismissedAtOf(projection.thread),
     }),
     reportedWait: shellReportedWait({
       text: latestAssistantMessage?.text ?? null,
@@ -2095,19 +2118,69 @@ function shellReportedWait(input: {
   return reportWaitReason(input.text);
 }
 
-export function shellReportedBlocker(input: {
-  readonly text: string | null;
-  readonly reportedAt: string | null;
-  readonly latestUserMessageAt: string | null;
-}): string | null {
-  if (input.text === null || input.reportedAt === null) return null;
-  if (
-    input.latestUserMessageAt !== null &&
-    Date.parse(input.latestUserMessageAt) >= Date.parse(input.reportedAt)
-  ) {
-    return null;
+type AssistantReport = OrchestrationV2ThreadProjection["messages"][number];
+
+/** A message's Blockers verdict is read once; a shell is rebuilt on every event. */
+const blockerVerdictKinds = new WeakMap<AssistantReport, "open" | "none" | null>();
+
+/**
+ * The newest finished assistant message since the carry began whose text has
+ * a Blockers part, from messages sorted newest first: the in-memory twin of
+ * the `blocker_verdict` column the list queries read.
+ */
+function newestBlockerVerdictMessage(
+  newestFirst: ReadonlyArray<AssistantReport>,
+): AssistantReport | null {
+  for (const message of newestFirst) {
+    if (DateTime.formatIso(message.createdAt) < REPORT_BLOCKER_CARRY_SINCE) return null;
+    let kind = blockerVerdictKinds.get(message);
+    if (kind === undefined) {
+      kind = storedBlockerVerdict(message);
+      blockerVerdictKinds.set(message, kind);
+    }
+    if (kind !== null) return message;
   }
-  return reportBlocker(input.text);
+  return null;
+}
+
+const dismissedAtOf = (thread: {
+  readonly reportBlockerDismissedAt?: DateTime.Utc | null | undefined;
+}): string | null =>
+  thread.reportBlockerDismissedAt == null
+    ? null
+    : DateTime.formatIso(thread.reportBlockerDismissedAt);
+
+/** The open decision of a thread read by a list query; see reportedBlockerState. */
+function shellRowReportedBlocker(
+  row: Pick<
+    ShellThreadRow,
+    | "latest_assistant_text"
+    | "latest_assistant_message_at"
+    | "latest_assistant_created_at"
+    | "blocker_verdict_text"
+    | "blocker_verdict_message_at"
+    | "latest_user_message_at"
+  >,
+  thread: { readonly reportBlockerDismissedAt?: DateTime.Utc | null | undefined },
+): string | null {
+  return reportedBlockerState({
+    latest:
+      row.latest_assistant_text === null ||
+      row.latest_assistant_message_at === null ||
+      row.latest_assistant_created_at === null
+        ? null
+        : {
+            text: row.latest_assistant_text,
+            reportedAt: row.latest_assistant_message_at,
+            createdAt: row.latest_assistant_created_at,
+          },
+    verdictReport:
+      row.blocker_verdict_text === null || row.blocker_verdict_message_at === null
+        ? null
+        : { text: row.blocker_verdict_text, reportedAt: row.blocker_verdict_message_at },
+    latestUserMessageAt: row.latest_user_message_at,
+    dismissedAt: dismissedAtOf(thread),
+  });
 }
 
 function shellStatusFromStoredRunStatus(status: string | null): OrchestrationV2ShellThreadStatus {
@@ -2912,7 +2985,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 streaming,
                 created_at,
                 updated_at,
-                payload_json
+                payload_json,
+                blocker_verdict
               )
               VALUES (
                 ${event.payload.id},
@@ -2923,7 +2997,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 ${booleanInt(event.payload.streaming)},
                 ${stringField(payload, "createdAt")},
                 ${stringField(payload, "updatedAt")},
-                ${payloadJson}
+                ${payloadJson},
+                ${storedBlockerVerdict(event.payload)}
               )
               ON CONFLICT(message_id)
               DO UPDATE SET
@@ -2934,7 +3009,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 streaming = excluded.streaming,
                 created_at = excluded.created_at,
                 updated_at = excluded.updated_at,
-                payload_json = excluded.payload_json
+                payload_json = excluded.payload_json,
+                blocker_verdict = excluded.blocker_verdict
             `;
             break;
           }
@@ -6297,6 +6373,36 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 LIMIT 1
               ) AS latest_assistant_message_at,
               (
+                SELECT message.created_at
+                FROM orchestration_v2_projection_messages message
+                WHERE message.thread_id = t.thread_id
+                  AND message.role = 'assistant' AND message.streaming = 0
+                ORDER BY message.created_at DESC, message.message_id DESC
+                LIMIT 1
+              ) AS latest_assistant_created_at,
+              (
+                -- The newest report since the carry began that has a Blockers
+                -- part: an open decision outlives later reports without one.
+                SELECT message.updated_at
+                FROM orchestration_v2_projection_messages message
+                WHERE message.thread_id = t.thread_id
+                  AND message.role = 'assistant' AND message.streaming = 0
+                  AND message.blocker_verdict IS NOT NULL
+                  AND message.created_at >= ${sql.literal(`'${REPORT_BLOCKER_CARRY_SINCE}'`)}
+                ORDER BY message.created_at DESC, message.message_id DESC
+                LIMIT 1
+              ) AS blocker_verdict_message_at,
+              (
+                SELECT json_extract(message.payload_json, '$.text')
+                FROM orchestration_v2_projection_messages message
+                WHERE message.thread_id = t.thread_id
+                  AND message.role = 'assistant' AND message.streaming = 0
+                  AND message.blocker_verdict IS NOT NULL
+                  AND message.created_at >= ${sql.literal(`'${REPORT_BLOCKER_CARRY_SINCE}'`)}
+                ORDER BY message.created_at DESC, message.message_id DESC
+                LIMIT 1
+              ) AS blocker_verdict_text,
+              (
                 SELECT json_extract(message.payload_json, '$.text')
                 FROM orchestration_v2_projection_messages message
                 WHERE message.thread_id = t.thread_id
@@ -6581,6 +6687,36 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 LIMIT 1
               ) AS latest_assistant_message_at,
               (
+                SELECT message.created_at
+                FROM orchestration_v2_projection_messages message
+                WHERE message.thread_id = t.thread_id
+                  AND message.role = 'assistant' AND message.streaming = 0
+                ORDER BY message.created_at DESC, message.message_id DESC
+                LIMIT 1
+              ) AS latest_assistant_created_at,
+              (
+                -- The newest report since the carry began that has a Blockers
+                -- part: an open decision outlives later reports without one.
+                SELECT message.updated_at
+                FROM orchestration_v2_projection_messages message
+                WHERE message.thread_id = t.thread_id
+                  AND message.role = 'assistant' AND message.streaming = 0
+                  AND message.blocker_verdict IS NOT NULL
+                  AND message.created_at >= ${sql.literal(`'${REPORT_BLOCKER_CARRY_SINCE}'`)}
+                ORDER BY message.created_at DESC, message.message_id DESC
+                LIMIT 1
+              ) AS blocker_verdict_message_at,
+              (
+                SELECT json_extract(message.payload_json, '$.text')
+                FROM orchestration_v2_projection_messages message
+                WHERE message.thread_id = t.thread_id
+                  AND message.role = 'assistant' AND message.streaming = 0
+                  AND message.blocker_verdict IS NOT NULL
+                  AND message.created_at >= ${sql.literal(`'${REPORT_BLOCKER_CARRY_SINCE}'`)}
+                ORDER BY message.created_at DESC, message.message_id DESC
+                LIMIT 1
+              ) AS blocker_verdict_text,
+              (
                 SELECT json_extract(message.payload_json, '$.text')
                 FROM orchestration_v2_projection_messages message
                 WHERE message.thread_id = t.thread_id
@@ -6668,11 +6804,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                     row.latest_user_authored_message_at === null
                       ? null
                       : DateTime.makeUnsafe(row.latest_user_authored_message_at),
-                  reportedBlocker: shellReportedBlocker({
-                    text: row.latest_assistant_text,
-                    reportedAt: row.latest_assistant_message_at,
-                    latestUserMessageAt: row.latest_user_message_at,
-                  }),
+                  reportedBlocker: shellRowReportedBlocker(row, thread),
                   activityRunStatus: null,
                   activityRunStartedAt: null,
                   pendingRuntimeRequest: null,
@@ -6860,11 +6992,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               : DateTime.makeUnsafe(row.latest_user_authored_message_at),
           hasActionableProposedPlan: row.has_actionable_proposed_plan === 1,
           planProgress: todoPlanProgressFromJson(row.latest_todo_plan_json),
-          reportedBlocker: shellReportedBlocker({
-            text: row.latest_assistant_text,
-            reportedAt: row.latest_assistant_message_at,
-            latestUserMessageAt: row.latest_user_message_at,
-          }),
+          reportedBlocker: shellRowReportedBlocker(row, thread),
           nativeSubagentStatus: row.native_subagent_status,
           nativeSubagentCompletedAt:
             row.native_subagent_completed_at === null

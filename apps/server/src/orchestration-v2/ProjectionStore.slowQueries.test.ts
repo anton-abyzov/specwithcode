@@ -427,6 +427,19 @@ it.effect(
       const busyIds = (rows: ReadonlyArray<{ readonly thread_id?: unknown }>) =>
         rows.map((row) => String(row.thread_id)).sort();
 
+      // Columns added since the previous statements were frozen (1737): the rest
+      // of each row must still match them.
+      const comparable = (rows: ReadonlyArray<Record<string, unknown>>) =>
+        JSON.stringify(
+          rows.map(
+            ({
+              latest_assistant_created_at: _created,
+              blocker_verdict_message_at: _verdictAt,
+              blocker_verdict_text: _verdictText,
+              ...row
+            }) => row,
+          ),
+        );
       // Before: the previous statements on the schema as migration 073 left it.
       for (const name of INDEX_NAMES) yield* sql.unsafe(`DROP INDEX ${name}`);
       const previousList = previousShellThreadRowsSql("");
@@ -478,13 +491,13 @@ it.effect(
         const rows = yield* readPages(variant.ids);
         assert.isAbove(rows.length, PAGE_SIZE, variant.name);
         assert.isTrue(
-          JSON.stringify(rows) === previousRows.get(variant.name),
+          comparable(rows) === previousRows.get(variant.name),
           `${variant.name}: the paged rows differ from the previous statement's`,
         );
       }
       for (const [index, id] of sampleIds.entries()) {
         assert.strictEqual(
-          JSON.stringify(yield* rowsOf(oneThreadStatement as string, [id])),
+          comparable(yield* rowsOf(oneThreadStatement as string, [id])),
           previousSamples[index],
           id,
         );
