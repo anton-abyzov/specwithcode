@@ -1,20 +1,81 @@
 import Foundation
 import SWCLiveAudio
 
+/// Where the Watch's link to the iPhone stalled or broke (1742 AC-02).
+public enum WatchLiveStall: Error, Hashable, Sendable {
+  /// The iPhone gave no reply within the limit, in seconds.
+  case noReply(seconds: Int)
+  /// WatchConnectivity refused or lost the message; `code` is its `WCError` code.
+  case link(domain: String, code: Int)
+  /// The Watch's WatchConnectivity session never activated.
+  case notActivated
+}
+
+/// Runs `work` and gives up waiting after `limit`. The work is not cancelled:
+/// a WatchConnectivity send cannot be, so its late answer is dropped.
+@MainActor
+public enum WatchLiveLimit {
+  public struct TimedOut: Error {}
+
+  private final class Gate<Value: Sendable> {
+    var waiting: CheckedContinuation<Value, any Error>?
+    func finish(_ result: Result<Value, any Error>) {
+      waiting?.resume(with: result)
+      waiting = nil
+    }
+  }
+
+  public static func run<Value: Sendable>(_ limit: Duration, _ work: @escaping @MainActor () async throws -> Value) async throws -> Value {
+    let gate = Gate<Value>()
+    return try await withCheckedThrowingContinuation { continuation in
+      gate.waiting = continuation
+      let timer = Task {
+        do { try await Task.sleep(for: limit) } catch { return }
+        gate.finish(.failure(TimedOut()))
+      }
+      Task {
+        let result: Result<Value, any Error>
+        do { result = .success(try await work()) } catch { result = .failure(error) }
+        timer.cancel()
+        gate.finish(result)
+      }
+    }
+  }
+}
+
 @MainActor
 public final class WatchLiveChannel: LiveRelayChannel {
   private let exchange: @Sendable (WatchLivePacket) async throws -> WatchLiveAnswer
-  public init(exchange: @escaping @Sendable (WatchLivePacket) async throws -> WatchLiveAnswer) {
+  private let startLimit: Duration
+  private let exchangeLimit: Duration
+
+  /// `startLimit` bounds the whole start, so "Connecting…" always ends;
+  /// `exchangeLimit` bounds each later round trip.
+  public init(startLimit: Duration = .seconds(20), exchangeLimit: Duration = .seconds(10), exchange: @escaping @Sendable (WatchLivePacket) async throws -> WatchLiveAnswer) {
     self.exchange = exchange
+    self.startLimit = startLimit
+    self.exchangeLimit = exchangeLimit
   }
+
   private let id = UUID()
   private var queue: [LiveUplink] = []
   private var loop: Task<Void, Never>?
   private var closed = false
   private var generation = 0
 
+  /// Why the link to the iPhone failed, when it did; nil when the iPhone
+  /// answered and gave its own reason.
+  public private(set) var stall: WatchLiveStall?
+
   public func open(_ request: LiveSessionRequest, onMessage: @escaping @MainActor (LiveDownlink) -> Void) async throws -> LiveSessionInfo {
-    let answer = try await exchange(.start(id, locale: request.locale ?? Locale.current.identifier))
+    let answer: WatchLiveAnswer
+    do {
+      answer = try await bounded(.start(id, locale: request.locale ?? Locale.current.identifier), limit: startLimit)
+    } catch {
+      // The iPhone may still open a session from a start it got late.
+      hangUp()
+      throw note(error, limit: startLimit)
+    }
     if case let .failed(problem) = answer { throw problem }
     guard case let .started(info) = answer, !closed, !Task.isCancelled else {
       hangUp()
@@ -27,7 +88,7 @@ public final class WatchLiveChannel: LiveRelayChannel {
           let batch = Array(queue.prefix(VoiceMethod.sendMax))
           queue.removeFirst(batch.count)
           let sent = generation
-          let result = try await exchange(.exchange(id, batch))
+          let result = try await bounded(.exchange(id, batch), limit: exchangeLimit)
           guard !closed else { return }
           if case let .failed(problem) = result { throw problem }
           guard case let .messages(messages) = result else { throw LiveUnavailable.unreachable }
@@ -40,11 +101,29 @@ public final class WatchLiveChannel: LiveRelayChannel {
       } catch {
         if !closed {
           hangUp()
-          onMessage(.ended(reason: (error as? LiveUnavailable ?? .unreachable).rawValue))
+          onMessage(.ended(reason: note(error, limit: exchangeLimit).rawValue))
         }
       }
     }
     return info
+  }
+
+  private func bounded(_ packet: WatchLivePacket, limit: Duration) async throws -> WatchLiveAnswer {
+    try await WatchLiveLimit.run(limit) { [exchange] in try await exchange(packet) }
+  }
+
+  /// Keeps a link failure for the Watch's message and reads it as the cause.
+  private func note(_ error: any Error, limit: Duration) -> LiveUnavailable {
+    if let problem = error as? LiveUnavailable { return problem }
+    if error is WatchLiveLimit.TimedOut {
+      stall = .noReply(seconds: Int(limit.components.seconds))
+    } else if let known = error as? WatchLiveStall {
+      stall = known
+    } else {
+      let failure = error as NSError
+      stall = .link(domain: failure.domain, code: failure.code)
+    }
+    return .phoneUnreachable
   }
 
   public func send(_ message: LiveUplink) {

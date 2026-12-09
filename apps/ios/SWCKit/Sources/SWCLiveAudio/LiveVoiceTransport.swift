@@ -12,6 +12,47 @@ public enum LiveEvent: Hashable, Sendable {
   case ended(LiveUnavailable?)
 }
 
+/// Why a live session ended, for the person and for the log (1742 AC-03).
+public enum LiveEndCause: String, Hashable, Sendable {
+  /// The person ended it.
+  case user
+  /// Nobody spoke for the Mac's quiet window.
+  case quiet
+  case timeLimit
+  case budget
+  /// iOS took the iPhone's background time back.
+  case phonePaused
+  /// The iPhone is locked and may not carry this session.
+  case phoneLocked
+  /// The iPhone ended it for another reason (another watch took over).
+  case phoneEnded
+  /// The iPhone stopped answering the Watch.
+  case phoneSilent
+  /// The Watch stopped asking the iPhone.
+  case watchSilent
+  /// Persi's Mac ended it or could not be reached.
+  case macEnded
+  case audioInterrupted
+  /// The Watch app left the screen it runs on.
+  case leftScreen
+  case unsupported
+
+  /// What the session's last message says. No cause is the Mac's ordinary
+  /// close, which on a session nobody hung up is its quiet window.
+  public init(ended problem: LiveUnavailable?) {
+    switch problem {
+    case nil: self = .quiet
+    case .sessionLimit: self = .timeLimit
+    case .spendLimit: self = .budget
+    case .phoneSuspended: self = .phonePaused
+    case .needsUnlock, .lockedDisabled, .lockedOff: self = .phoneLocked
+    case .phoneUnreachable, .phoneIncompatible: self = .phoneSilent
+    case .unreachable, .notSetUp: self = .macEnded
+    case .unsupported: self = .unsupported
+    }
+  }
+}
+
 /// One live session, whatever carries it: WebRTC on the phone or audio
 /// relayed by the computer (see the increment's device-spike report). The
 /// voice core only depends on this.

@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import SWCLiveAudio
 import SWCSync
 import SWCWatchCore
@@ -37,8 +38,20 @@ public final class WatchLiveRelay {
     }
   }
 
+  /// Why and when the last session ended, as logged (1742 AC-03).
+  public struct Ended: Hashable, Sendable {
+    public var cause: LiveEndCause
+    public var seconds: Int
+  }
+
+  private static let log = Logger(subsystem: "com.specwithcode.live", category: "watch-relay")
   private let selectedVoice: () -> String?
   private let routes: Routes
+  /// How long the Mac may take to open a session. With the route's own waits
+  /// the reply still reaches the Watch inside its 20 seconds (1742 AC-02).
+  private let startLimit: Duration
+  private var began: ContinuousClock.Instant?
+  public private(set) var lastEnded: Ended?
   private let makeChannel: (any VoiceRpc) -> any LiveRelayChannel
   private var active: UUID?
   /// The open session runs on the voice-only login.
@@ -54,7 +67,8 @@ public final class WatchLiveRelay {
   /// The session waiting for its route, reserved so nothing else starts.
   private var starting: UUID?
 
-  public init(routes: Routes, selectedVoice: @escaping () -> String?, makeChannel: @escaping (any VoiceRpc) -> any LiveRelayChannel = { RpcLiveRelayChannel(rpc: $0) }) {
+  public init(routes: Routes, selectedVoice: @escaping () -> String?, startLimit: Duration = .seconds(12), makeChannel: @escaping (any VoiceRpc) -> any LiveRelayChannel = { RpcLiveRelayChannel(rpc: $0) }) {
+    self.startLimit = startLimit
     self.selectedVoice = selectedVoice
     self.routes = routes
     self.makeChannel = makeChannel
@@ -65,7 +79,7 @@ public final class WatchLiveRelay {
     case let .start(id, locale):
       // One session at a time, reserved before any wait, so a second start,
       // an end or iOS suspending during a cold wake never opens a stray one.
-      guard active == nil, starting == nil else { return .failed(.unreachable) }
+      guard active == nil, starting == nil else { return refuse(.unreachable, "another session is open") }
       suspended = nil
       starting = id
       defer { if starting == id { starting = nil } }
@@ -73,19 +87,19 @@ public final class WatchLiveRelay {
       let rpc: any VoiceRpc
       if locked {
         // Talk while locked off on this iPhone: say so at once, no wait.
-        guard routes.lockedEnabled() else { return .failed(.lockedDisabled) }
+        guard routes.lockedEnabled() else { return refuse(.lockedDisabled, "locked, Talk while locked off") }
         // A cold wake may still be loading Persi's machine; wait briefly for
         // the saved login's route, never for the full session (1702 T-08).
         // Getting the route makes no call, so an abandoned start holds nothing.
         let voice = await routes.lockedReady()
         // Ended or suspended while waiting: nothing opens.
-        guard starting == id else { return .failed(takeSuspended(id) ? .phoneSuspended : .unreachable) }
+        guard starting == id else { return refuse(takeSuspended(id) ? .phoneSuspended : .unreachable, "ended while waiting for the locked route") }
         // Turned off while waiting: the stale route is not used.
-        guard routes.lockedEnabled() else { return .failed(.lockedDisabled) }
-        guard let voice else { return .failed(.needsUnlock) }
+        guard routes.lockedEnabled() else { return refuse(.lockedDisabled, "locked, Talk while locked off") }
+        guard let voice else { return refuse(.needsUnlock, "locked, no voice login") }
         rpc = voice
       } else {
-        guard let full = routes.full() else { return .failed(.unreachable) }
+        guard let full = routes.full() else { return refuse(.unreachable, "no route to Persi's Mac") }
         rpc = full
       }
       starting = nil
@@ -94,23 +108,33 @@ public final class WatchLiveRelay {
       activeIsLocked = locked
       lockedProblem = nil
       channel = relay
+      began = .now
       armExpiry(.seconds(30))
+      Self.log.info("watch live start: \(locked ? "locked" : "unlocked", privacy: .public)")
       do {
         let request = LiveSessionRequest(turnId: id.uuidString, locale: locale, surface: .watch, voice: selectedVoice())
-        let info = try await relay.open(request) { [weak self] event in
-          guard self?.active == id else { return }
-          self?.receive(event)
+        // Bounded: a Mac that never answers still gets the Watch a reply.
+        let info = try await WatchLiveLimit.run(startLimit) { [weak self] in
+          let info = try await relay.open(request) { [weak self] event in
+            guard self?.active == id else { return }
+            self?.receive(event)
+          }
+          // Opened after the start was given up or ended: close it.
+          if self?.active != id { relay.send(.close) }
+          return info
         }
-        guard active == id else { relay.send(.close); return .failed(takeSuspended(id) ? .phoneSuspended : .unreachable) }
+        guard active == id else { return refuse(takeSuspended(id) ? .phoneSuspended : .unreachable, "ended while the Mac was opening") }
         armExpiry(.seconds(8))
+        Self.log.info("watch live started")
         return .started(info)
       } catch {
+        let timedOut = error is WatchLiveLimit.TimedOut
         let problem = error as? LiveUnavailable ?? .unreachable
         if active == id {
           lockedProblem = problem
-          end()
+          end(LiveEndCause(ended: problem))
         }
-        return .failed(takeSuspended(id) ? .phoneSuspended : problem)
+        return refuse(takeSuspended(id) ? .phoneSuspended : problem, timedOut ? "the Mac did not answer in \(startLimit.components.seconds) s" : "the Mac refused or was unreachable")
       }
     case let .exchange(id, messages):
       // iOS ended background time under this session: say so, so the watch
@@ -119,9 +143,9 @@ public final class WatchLiveRelay {
       guard active == id, messages.count <= VoiceMethod.sendMax else { return .failed(.unreachable) }
       // Opened on the full session and now locked: never carried over to
       // the voice-only login. It ends; the watch may start a fresh one.
-      if !activeIsLocked, routes.isLocked() { end(); return .failed(.needsUnlock) }
+      if !activeIsLocked, routes.isLocked() { end(.phoneLocked); return .failed(.needsUnlock) }
       // Talk while locked turned off during a locked session: it ends now.
-      if activeIsLocked, !routes.lockedEnabled() { end(); return .failed(.lockedDisabled) }
+      if activeIsLocked, !routes.lockedEnabled() { end(.phoneLocked); return .failed(.lockedDisabled) }
       armExpiry(.seconds(8))
       for message in messages {
         if case .interrupt = message {
@@ -135,12 +159,12 @@ public final class WatchLiveRelay {
       for event in batch {
         guard case let .ended(reason) = event else { continue }
         lockedProblem = LiveUnavailable.ended(reason)
-        end()
+        end(LiveEndCause(ended: lockedProblem))
         break
       }
       return .messages(batch)
     case let .end(id):
-      if active == id { end() }
+      if active == id { end(.user) }
       if starting == id { starting = nil }
       return .messages([])
     }
@@ -158,7 +182,7 @@ public final class WatchLiveRelay {
       return
     }
     guard let id = active else { return }
-    end()
+    end(.phonePaused)
     suspended = id
   }
 
@@ -191,11 +215,24 @@ public final class WatchLiveRelay {
     expiry?.cancel()
     expiry = Task { [weak self] in
       do { try await Task.sleep(for: duration) } catch { return }
-      self?.end()
+      // The Watch stopped asking: out of reach, asleep or closed.
+      self?.end(.watchSilent)
     }
   }
 
-  public func end() {
+  private func refuse(_ problem: LiveUnavailable, _ why: String) -> WatchLiveAnswer {
+    Self.log.error("watch live start refused: \(problem.rawValue, privacy: .public), \(why, privacy: .public)")
+    return .failed(problem)
+  }
+
+  /// Ends the open session and logs why with its length.
+  public func end(_ cause: LiveEndCause = .phoneEnded) {
+    if active != nil {
+      let seconds = began.map { Int((ContinuousClock.now - $0).components.seconds) } ?? 0
+      lastEnded = Ended(cause: cause, seconds: seconds)
+      Self.log.info("watch live ended: \(cause.rawValue, privacy: .public) after \(seconds, privacy: .public) s")
+    }
+    began = nil
     starting = nil
     expiry?.cancel()
     expiry = nil

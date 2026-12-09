@@ -1,4 +1,5 @@
 import AVFoundation
+import OSLog
 import SwiftUI
 import SWCLiveAudio
 import SWCWatchCore
@@ -17,7 +18,7 @@ struct WatchLiveView: View {
           .font(.largeTitle).foregroundStyle(WatchTheme.iris)
         Text(run.status).font(.body).multilineTextAlignment(.center)
         if run.busy {
-          Button("End conversation", role: .destructive) { run.end() }
+          Button("End conversation", role: .destructive) { run.end(.user) }
         } else {
           Button("Start live voice") { run.start() }.buttonStyle(.borderedProminent)
         }
@@ -29,33 +30,45 @@ struct WatchLiveView: View {
       started = true
       run.start()
     }
-    .onDisappear { run.end() }
-    .onChange(of: phase) { _, value in if value == .background { run.end() } }
-    .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
-      if run.busy { run.end("Audio was interrupted.") }
+    .onDisappear { run.end(.leftScreen) }
+    // A lowered wrist no longer ends a running conversation (1742 AC-05):
+    // background audio keeps the app going. Only a start still waiting ends.
+    .onChange(of: phase) { _, value in run.sceneChanged(active: value == .active) }
+    .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { note in
+      // Only an interruption that begins ends it, not the note that one is over.
+      let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+      guard raw == AVAudioSession.InterruptionType.began.rawValue, run.busy else { return }
+      run.end(.audioInterrupted)
     }
   }
 }
 
 @MainActor @Observable
 private final class WatchLiveRun {
+  private static let log = Logger(subsystem: "com.specwithcode.live", category: "watch")
   var status = "Talk through OpenAI using your Mac’s voice budget."
   var busy = false
   var listening = false
   private var attempt = UUID()
   private var turn: LiveTurn?
   private var channel: WatchLiveChannel?
+  private var began: ContinuousClock.Instant?
+  /// The screen turned off at some point in this conversation.
+  private var wentDark = false
 
   func start() {
     guard !busy else { return }
     let id = UUID()
     attempt = id
     busy = true
+    wentDark = false
+    began = .now
     status = "Connecting…"
+    Self.log.info("live start")
     Task {
       let allowed = await AVAudioApplication.requestRecordPermission()
       guard attempt == id else { return }
-      guard allowed else { return end("Allow microphone access for SpecWithCode on your Watch.") }
+      guard allowed else { return finish(.unsupported, "Allow microphone access for SpecWithCode on your Watch.") }
       do {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playAndRecord, mode: .voiceChat)
@@ -66,22 +79,55 @@ private final class WatchLiveRun {
         self.turn = turn
         self.channel = channel
         turn.onEnd = { [weak self] problem in
-          guard self?.attempt == id else { return }
-          self?.end(problem.map(Self.message) ?? "Conversation ended.")
+          guard let self, self.attempt == id else { return }
+          self.finish(LiveEndCause(ended: problem), self.ended(problem))
         }
         _ = try await turn.start(.init(turnId: id.uuidString, locale: Locale.current.identifier, surface: .watch))
         guard attempt == id else { turn.stop(); return }
         listening = true
         status = "Listening. Speak anytime, even while Persi answers."
+        Self.log.info("live listening after \(self.seconds, privacy: .public) s")
       } catch {
         guard attempt == id else { return }
-        end((error as? LiveUnavailable).map(Self.message) ?? error.localizedDescription)
+        if let problem = error as? LiveUnavailable {
+          finish(LiveEndCause(ended: problem), Self.message(problem, stall: channel?.stall))
+        } else {
+          // The audio session or engine refused: say what the system said.
+          finish(.unsupported, "Live audio could not start: \(error.localizedDescription)")
+        }
       }
     }
   }
 
-  func end(_ message: String = "Conversation ended.") {
+  /// The person, the screen or the system ended it.
+  func end(_ cause: LiveEndCause = .user) {
+    switch cause {
+    case .audioInterrupted: finish(cause, "Another sound or a call interrupted the conversation. Start again to continue.")
+    default: finish(cause, "Conversation ended.")
+    }
+  }
+
+  func sceneChanged(active: Bool) {
+    guard busy, !active else { return }
+    // Still connecting with the screen off: nothing is running to keep.
+    if listening { wentDark = true } else { finish(.leftScreen, "The Watch screen turned off before live voice connected. Start again.") }
+  }
+
+  private var seconds: Int { began.map { Int((ContinuousClock.now - $0).components.seconds) } ?? 0 }
+
+  /// What to say when the session's last message arrived.
+  private func ended(_ problem: LiveUnavailable?) -> String {
+    guard let problem else { return "Persi ended the conversation after a quiet pause. Start again to continue." }
+    if wentDark, problem == .phoneUnreachable || problem == .unreachable {
+      return "The conversation stopped while the Watch screen was off\(Self.code(channel?.stall)). Start again to continue."
+    }
+    return Self.message(problem, stall: channel?.stall)
+  }
+
+  private func finish(_ cause: LiveEndCause, _ message: String) {
     guard busy else { return }
+    let stall = channel?.stall.map { String(describing: $0) } ?? "none"
+    Self.log.info("live ended: \(cause.rawValue, privacy: .public) after \(self.seconds, privacy: .public) s, screen off \(self.wentDark, privacy: .public), link \(stall, privacy: .public)")
     attempt = UUID()
     turn?.onEnd = nil
     if turn?.isRunning == true { turn?.stop() } else { channel?.cancel() }
@@ -90,11 +136,27 @@ private final class WatchLiveRun {
     try? AVAudioSession.sharedInstance().setActive(false)
     listening = false
     busy = false
+    began = nil
     status = message
   }
 
-  private static func message(_ problem: LiveUnavailable) -> String {
-    switch problem {
+  private static func code(_ stall: WatchLiveStall?) -> String {
+    if case let .link(_, code) = stall { " (WatchConnectivity error \(code))" } else { "" }
+  }
+
+  private static func message(_ problem: LiveUnavailable, stall: WatchLiveStall? = nil) -> String {
+    // The Watch's own link failed: name the step, with the system's code (1742 AC-02).
+    switch stall {
+    case let .noReply(seconds): return "Your iPhone did not answer in \(seconds) seconds. Open SpecWithCode on it and try again."
+    case .notActivated: return "The Watch’s link to your iPhone has not started. Open SpecWithCode on your iPhone and try again."
+    case let .link(_, code):
+      // 7007: the companion app is not reachable.
+      return code == 7007
+        ? "Your iPhone is out of reach (WatchConnectivity error 7007). Bring it near and open SpecWithCode."
+        : "The Watch could not reach your iPhone (WatchConnectivity error \(code)). Open SpecWithCode on it and try again."
+    case nil: break
+    }
+    return switch problem {
     case .notSetUp: "No live voice key on Persi’s Mac. Add one in Voice settings."
     case .phoneUnreachable: "Your iPhone didn’t answer. Bring it nearby and open SpecWithCode."
     case .phoneIncompatible: "Update SpecWithCode on your iPhone and Watch."
@@ -105,7 +167,7 @@ private final class WatchLiveRun {
     case .lockedOff: "Locked-phone voice is off on Persi’s Mac. Unlock your iPhone, or turn it on in SpecWithCode on the Mac."
     case .needsUnlock: "Locked voice needs renewing. Unlock your iPhone and open SpecWithCode once."
     case .phoneSuspended: "Your iPhone paused live voice in the background. Start again to continue."
-    case .unreachable: "Your iPhone answered. Persi’s Mac may be offline or out of date."
+    case .unreachable: "Your iPhone answered, but Persi’s Mac did not. It may be offline or out of date."
     case .unsupported: "Live audio is unavailable. Check your audio route and your Mac’s app version."
     }
   }

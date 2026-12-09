@@ -50,7 +50,7 @@ import SWCWire
     let voice = FakeVoiceRpc()
   }
 
-  func make() -> (WatchLiveRelay, World) {
+  func make(startLimit: Duration = .seconds(12)) -> (WatchLiveRelay, World) {
     let world = World()
     let relay = WatchLiveRelay(
       routes: .init(
@@ -65,6 +65,7 @@ import SWCWire
         lockedEnded: { world.released.append($0) }
       ),
       selectedVoice: { world.voiceId },
+      startLimit: startLimit,
       makeChannel: { rpc in
         let channel = FakeLiveChannel(login: rpc === world.voice ? "voice" : "full")
         channel.openError = world.openError
@@ -298,5 +299,56 @@ import SWCWire
     other.opened[0].onMessage?(.ended(reason: "notSetUp"))
     let answer = await unlocked.handle(.exchange(id, []))
     if case let .messages(batch) = answer { #expect(batch == [.ended(reason: "notSetUp")]) } else { Issue.record("expected messages") }
+  }
+
+  /// 1742 AC-02: a Mac that never answers still gets the Watch a reply.
+  @Test func aMacThatNeverAnswersIsReportedInsideTheLimit() async throws {
+    let (relay, world) = make(startLimit: .milliseconds(80))
+    var held: CheckedContinuation<Void, Never>?
+    world.whileOpening = { await withCheckedContinuation { held = $0 } }
+    let began = ContinuousClock.now
+    #expect(failed(await relay.handle(.start(UUID(), locale: "en_US"))) == .unreachable)
+    #expect(ContinuousClock.now - began < .seconds(2))
+    #expect(!relay.isActive)
+    #expect(relay.lastEnded?.cause == .macEnded)
+    // The Mac answers late: that session is closed, and a new start works.
+    held?.resume()
+    let deadline = ContinuousClock.now + .seconds(3)
+    while world.opened[0].sent.last != .close, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(world.opened[0].sent.last == .close)
+    world.whileOpening = nil
+    #expect(started(await relay.handle(.start(UUID(), locale: "en_US"))) == "live-full")
+  }
+
+  /// 1742 AC-03: the iPhone records why each session ended.
+  @Test func theIPhoneRecordsWhyASessionEnded() async {
+    let (relay, world) = make()
+    var id = UUID()
+    _ = await relay.handle(.start(id, locale: "en_US"))
+    _ = await relay.handle(.end(id))
+    #expect(relay.lastEnded?.cause == .user)
+
+    id = UUID()
+    _ = await relay.handle(.start(id, locale: "en_US"))
+    world.opened[1].onMessage?(.ended(reason: nil))
+    _ = await relay.handle(.exchange(id, []))
+    #expect(relay.lastEnded?.cause == .quiet)
+
+    id = UUID()
+    _ = await relay.handle(.start(id, locale: "en_US"))
+    world.opened[2].onMessage?(.ended(reason: "sessionLimit"))
+    _ = await relay.handle(.exchange(id, []))
+    #expect(relay.lastEnded?.cause == .timeLimit)
+
+    id = UUID()
+    _ = await relay.handle(.start(id, locale: "en_US"))
+    relay.suspend()
+    #expect(relay.lastEnded?.cause == .phonePaused)
+
+    id = UUID()
+    _ = await relay.handle(.start(id, locale: "en_US"))
+    world.locked = true
+    #expect(failed(await relay.handle(.exchange(id, []))) == .needsUnlock)
+    #expect(relay.lastEnded?.cause == .phoneLocked)
   }
 }
