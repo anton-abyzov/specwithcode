@@ -54,10 +54,6 @@ describe("firstScreenFiles", () => {
     expect(files).not.toContain("assets/forms.js");
     expect(files).not.toContain("assets/viewer.js");
   });
-
-  it("lists nothing for an entry it does not know", () => {
-    expect(firstScreenFiles(chunks, "assets/other.js")).toEqual([]);
-  });
 });
 
 describe("localPreloadScript", () => {

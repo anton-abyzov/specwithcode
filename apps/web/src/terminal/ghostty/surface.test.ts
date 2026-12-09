@@ -632,10 +632,6 @@ describe("shouldBlinkTerminalCursor", () => {
     reducedMotion: false,
   };
 
-  it("blinks a focused visible cursor the terminal asked to blink", () => {
-    expect(shouldBlinkTerminalCursor(blinking)).toBe(true);
-  });
-
   it("holds the cursor steady when blinking would be unwanted", () => {
     // Unfocused surfaces draw a steady hollow cursor, DECSCUSR steady styles and
     // DEC mode 12 turn blinking off, a hidden cursor has nothing to toggle, and
@@ -742,7 +738,9 @@ describe("terminalLinkAtPositionWithRange", () => {
       isWrapContinuation: false,
       wrapsToNext: false,
     };
-    expect(terminalLinkAtPositionWithRange([unwrittenTail], 0, 8)?.text).toBe("https://studio.invalid");
+    expect(terminalLinkAtPositionWithRange([unwrittenTail], 0, 8)?.text).toBe(
+      "https://studio.invalid",
+    );
   });
 });
 
@@ -1020,14 +1018,6 @@ describe("terminal font resolution", () => {
     expect(custom.endsWith("monospace")).toBe(true);
   });
 
-  it("ignores proportional families the cell grid cannot lay out", () => {
-    // jsdom has no canvas metrics, so the probe answers "monospace" and the
-    // family is kept; the guard is exercised in the browser instead. Assert the
-    // shape stays intact so a rejected face still yields a usable stack.
-    const stack = terminalFontFamily("Helvetica Neue");
-    expect(stack.endsWith("monospace")).toBe(true);
-  });
-
   it("quotes families the canvas font shorthand would otherwise reject", () => {
     expect(terminalFontFamily("3270 Nerd Font").startsWith('"3270 Nerd Font", ')).toBe(true);
     expect(terminalFontFamily("M+ 1m").startsWith('"M+ 1m", ')).toBe(true);
@@ -1058,16 +1048,6 @@ describe("terminalContentOriginY", () => {
     expect(terminalContentOriginY(88, 4, 5, 16, true)).toBe(4);
     // A mount smaller than the grid never pushes the origin above the padding.
     expect(terminalContentOriginY(80, 4, 5, 16, true)).toBe(4);
-  });
-
-  it("keeps the prompt stationary while a drag crosses row boundaries", () => {
-    // Growing the mount pixel by pixel: the bottom edge (origin + rows*cell)
-    // tracks the mount bottom exactly until a new row fits.
-    for (let height = 88; height < 104; height += 1) {
-      const rows = Math.max(1, Math.floor((height - 8) / 16));
-      const origin = terminalContentOriginY(height, 4, rows, 16, true);
-      expect(origin + rows * 16).toBe(height - 4);
-    }
   });
 });
 

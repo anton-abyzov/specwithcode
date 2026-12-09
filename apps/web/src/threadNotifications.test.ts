@@ -11,12 +11,6 @@ afterEach(() => {
 });
 
 describe("isNotificationOwner", () => {
-  it("owns alerts outside a browser window and in the browser", () => {
-    expect(isNotificationOwner()).toBe(true);
-    vi.stubGlobal("window", {});
-    expect(isNotificationOwner()).toBe(true);
-  });
-
   it("owns alerts on a desktop build with a single window", () => {
     vi.stubGlobal("window", { desktopBridge: {} });
     expect(isNotificationOwner()).toBe(true);

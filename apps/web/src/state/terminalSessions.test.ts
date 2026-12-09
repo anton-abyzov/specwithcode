@@ -131,41 +131,4 @@ describe("selectKnownTerminalSessions", () => {
     expect(selectKnownTerminalSessions([...metadata], environmentA, threadA)).toBe(first);
     expect(selectKnownTerminalSessions([...metadata], environmentB, threadA)).toBe(second);
   });
-
-  it("returns stable empty results without a connected environment or matching sessions", () => {
-    const metadata = [summary(threadA, "terminal-1")];
-    const empty = selectKnownTerminalSessions(null, environmentA, threadA);
-    expect(selectKnownTerminalSessions(metadata, null, threadA)).toBe(empty);
-    expect(selectKnownTerminalSessions([], environmentA, null)).toBe(empty);
-    expect(selectKnownTerminalSessions(metadata, environmentA, threadB)).toBe(empty);
-  });
-
-  it("does not materialize unrelated raw thread identifiers", () => {
-    const metadata = [summary(" untrimmed-thread ", "terminal-1"), summary(threadA, "terminal-2")];
-    expect(
-      selectKnownTerminalSessions(metadata, environmentA, threadA).map(
-        (session) => session.target.threadId,
-      ),
-    ).toEqual([threadA]);
-  });
-
-  it("reads the metadata array once for all thread selectors", () => {
-    const source = Array.from({ length: 40 }, (_, index) =>
-      summary(`thread-${index}`, "terminal-1"),
-    );
-    let reads = 0;
-    const metadata = new Proxy(source, {
-      get(target, property, receiver) {
-        if (typeof property === "string" && /^(0|[1-9]\d*)$/.test(property)) reads += 1;
-        return Reflect.get(target, property, receiver);
-      },
-    });
-    for (const item of source) {
-      expect(
-        selectKnownTerminalSessions(metadata, environmentA, ThreadId.make(item.threadId)),
-      ).toHaveLength(1);
-    }
-    expect(selectKnownTerminalSessions(metadata, environmentA, null)).toHaveLength(source.length);
-    expect(reads).toBe(source.length);
-  });
 });

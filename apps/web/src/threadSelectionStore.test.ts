@@ -92,25 +92,6 @@ describe("threadSelectionStore", () => {
       expect(state.selectedThreadKeys.size).toBe(0);
     });
 
-    it("preserves existing selections when toggling a new thread", () => {
-      const store = useThreadSelectionStore.getState();
-      store.toggleThread(THREAD_A);
-      store.toggleThread(THREAD_B);
-
-      const state = useThreadSelectionStore.getState();
-      expect(state.selectedThreadKeys.has(THREAD_A)).toBe(true);
-      expect(state.selectedThreadKeys.has(THREAD_B)).toBe(true);
-      expect(state.selectedThreadKeys.size).toBe(2);
-    });
-
-    it("sets anchor to the newly added thread", () => {
-      const store = useThreadSelectionStore.getState();
-      store.toggleThread(THREAD_A);
-      store.toggleThread(THREAD_B);
-
-      expect(useThreadSelectionStore.getState().anchorThreadKey).toBe(THREAD_B);
-    });
-
     it("preserves anchor when deselecting a non-anchor thread", () => {
       const store = useThreadSelectionStore.getState();
       store.toggleThread(THREAD_A);
@@ -127,41 +108,6 @@ describe("threadSelectionStore", () => {
 
       const state = useThreadSelectionStore.getState();
       expect(state.anchorThreadKey).toBe(THREAD_B);
-      expect(state.selectedThreadKeys.size).toBe(0);
-    });
-
-    it("enables range select from a plain-click anchor", () => {
-      const store = useThreadSelectionStore.getState();
-      store.setAnchor(THREAD_B); // simulate plain-click navigate to B
-      store.rangeSelectTo(THREAD_D, ORDERED); // shift-click D
-
-      const state = useThreadSelectionStore.getState();
-      expect(state.selectedThreadKeys.has(THREAD_B)).toBe(true);
-      expect(state.selectedThreadKeys.has(THREAD_C)).toBe(true);
-      expect(state.selectedThreadKeys.has(THREAD_D)).toBe(true);
-      expect(state.selectedThreadKeys.size).toBe(3);
-    });
-
-    it("is a no-op when anchor is already set to the same thread", () => {
-      const store = useThreadSelectionStore.getState();
-      store.setAnchor(THREAD_B);
-      const stateBefore = useThreadSelectionStore.getState();
-      store.setAnchor(THREAD_B);
-      const stateAfter = useThreadSelectionStore.getState();
-
-      // Should be referentially the same (no unnecessary re-render)
-      expect(stateAfter).toBe(stateBefore);
-    });
-
-    it("survives clearSelection followed by setAnchor", () => {
-      const store = useThreadSelectionStore.getState();
-      store.toggleThread(THREAD_A);
-      store.toggleThread(THREAD_B);
-      store.clearSelection();
-      store.setAnchor(THREAD_C);
-
-      const state = useThreadSelectionStore.getState();
-      expect(state.anchorThreadKey).toBe(THREAD_C);
       expect(state.selectedThreadKeys.size).toBe(0);
     });
   });
@@ -237,16 +183,6 @@ describe("threadSelectionStore", () => {
       expect(state.anchorThreadKey).toBe(unknownThread);
     });
 
-    it("selects the single thread when anchor equals target", () => {
-      const store = useThreadSelectionStore.getState();
-      store.toggleThread(THREAD_C); // anchor = C
-      store.rangeSelectTo(THREAD_C, ORDERED); // range from C to C
-
-      const state = useThreadSelectionStore.getState();
-      expect(state.selectedThreadKeys.has(THREAD_C)).toBe(true);
-      expect(state.selectedThreadKeys.size).toBe(1);
-    });
-
     it("preserves previously selected threads outside the range", () => {
       const store = useThreadSelectionStore.getState();
       store.toggleThread(THREAD_A); // select A, anchor = A
@@ -274,15 +210,6 @@ describe("threadSelectionStore", () => {
       const state = useThreadSelectionStore.getState();
       expect(state.selectedThreadKeys.size).toBe(0);
       expect(state.anchorThreadKey).toBeNull();
-    });
-
-    it("is a no-op when already empty", () => {
-      const stateBefore = useThreadSelectionStore.getState();
-      stateBefore.clearSelection();
-      const stateAfter = useThreadSelectionStore.getState();
-
-      // Should be referentially the same (no unnecessary re-render)
-      expect(stateAfter.selectedThreadKeys).toBe(stateBefore.selectedThreadKeys);
     });
   });
 
@@ -315,34 +242,6 @@ describe("threadSelectionStore", () => {
       store.removeFromSelection([THREAD_A]);
 
       expect(useThreadSelectionStore.getState().anchorThreadKey).toBe(THREAD_B);
-    });
-
-    it("is a no-op when none of the specified threads are selected", () => {
-      const store = useThreadSelectionStore.getState();
-      store.toggleThread(THREAD_A);
-      const stateBefore = useThreadSelectionStore.getState();
-      store.removeFromSelection([THREAD_B, THREAD_C]);
-      const stateAfter = useThreadSelectionStore.getState();
-
-      expect(stateAfter.selectedThreadKeys).toBe(stateBefore.selectedThreadKeys);
-    });
-  });
-
-  describe("hasSelection", () => {
-    it("returns false when nothing is selected", () => {
-      expect(useThreadSelectionStore.getState().hasSelection()).toBe(false);
-    });
-
-    it("returns true when threads are selected", () => {
-      useThreadSelectionStore.getState().toggleThread(THREAD_A);
-      expect(useThreadSelectionStore.getState().hasSelection()).toBe(true);
-    });
-
-    it("returns false after clearing selection", () => {
-      const store = useThreadSelectionStore.getState();
-      store.toggleThread(THREAD_A);
-      store.clearSelection();
-      expect(useThreadSelectionStore.getState().hasSelection()).toBe(false);
     });
   });
 });

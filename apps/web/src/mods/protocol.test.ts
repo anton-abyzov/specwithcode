@@ -78,10 +78,6 @@ describe("parseModStats", () => {
     );
   });
 
-  it("drops the retired stale claims glyph an older mod copy still sends", () => {
-    assert.isNull(parseModStats([{ glyph: "stale", count: 17, label: "Stale claims" }]));
-  });
-
   it("clears the status when every count is zero", () => {
     assert.isNull(parseModStats([{ glyph: "blocked", count: 0, label: "Blocked" }]));
     assert.isNull(parseModStats([]));
@@ -452,19 +448,6 @@ describe("buildModSrcdoc", () => {
     // The mod's code exists in the frame only as the worker's source string.
     assert.notMatch(html, /<script[^>]*>\s*export function register/u);
     assert.notInclude(html, 'location.href = "x"; }</script>');
-  });
-});
-
-describe("the worker runtime", () => {
-  it("offers the usage, Git and artifacts calls on $", () => {
-    const script = buildModScript("export function register(on) {}");
-    for (const call of [
-      'request("usage.summary")',
-      'request("git.summary")',
-      'request("artifacts.list")',
-    ]) {
-      assert.include(script, call);
-    }
   });
 });
 

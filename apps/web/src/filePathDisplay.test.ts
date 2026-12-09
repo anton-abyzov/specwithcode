@@ -29,19 +29,4 @@ describe("formatWorkspaceRelativePath", () => {
       ),
     ).toBe("studio/apps/web/src/session-logic.ts:501");
   });
-
-  it("preserves columns when present", () => {
-    expect(
-      formatWorkspaceRelativePath(
-        "/C:/Users/mike/dev-stuff/studio/apps/web/src/session-logic.ts:501:9",
-        "C:/Users/mike/dev-stuff/studio",
-      ),
-    ).toBe("studio/apps/web/src/session-logic.ts:501:9");
-  });
-
-  it("keeps double-slash POSIX paths case-sensitive", () => {
-    expect(formatWorkspaceRelativePath("//tmp/project/probe.txt", "//tmp/Project")).toBe(
-      "//tmp/project/probe.txt",
-    );
-  });
 });

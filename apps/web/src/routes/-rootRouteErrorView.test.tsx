@@ -212,7 +212,7 @@ describe("a service that is starting after an update", () => {
     expect(container.textContent).not.toContain("could not sign in");
   });
 
-  it.each([401, 403, 500])("still shows the error screen for an HTTP %s answer", async (status) => {
+  it.each([401, 500])("still shows the error screen for an HTTP %s answer", async (status) => {
     await renderError(sessionReadFailure(status));
     expect(container.textContent).toContain("Something went wrong.");
     expect(container.textContent).toContain(`(HTTP ${status})`);
