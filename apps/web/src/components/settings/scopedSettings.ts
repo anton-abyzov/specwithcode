@@ -169,7 +169,7 @@ export function scopedSettingsSource(
  * Keys a project overrides field by field: the override stores only the
  * fields the project changed, and every other field follows the machine.
  */
-export const PROJECT_FIELD_SETTING_KEYS = ["advisor"] as const;
+export const PROJECT_FIELD_SETTING_KEYS = ["advisor", "modelLanes", "adversarialReview"] as const;
 export type ProjectFieldSettingKey = (typeof PROJECT_FIELD_SETTING_KEYS)[number];
 
 export function isProjectFieldSettingKey(key: string): key is ProjectFieldSettingKey {
@@ -479,6 +479,158 @@ export function planScopedSettingsClear(
   };
 }
 
+type MemberCapabilities =
+  | NonNullable<
+      NonNullable<ScopedSettingsEnvironment["serverConfig"]>["environment"]
+    >["capabilities"]
+  | undefined;
+
+/**
+ * Whether this server stores a project's value for `key` whole. Tracks and
+ * the review policy are stored field by field only by servers with
+ * `projectTrackOverrides`; an older one fills the fields a partial value
+ * leaves out with defaults (an empty list, Off), so it never gets one.
+ */
+function storesWholeValue(key: ProjectFieldSettingKey, capabilities: MemberCapabilities): boolean {
+  return key !== "advisor" && capabilities?.projectTrackOverrides !== true;
+}
+
+/** One field of a field-wise key, such as the Daily lane of `modelLanes`. */
+export interface ProjectPartField {
+  readonly key: ProjectFieldSettingKey;
+  readonly field: string;
+}
+
+/** A machine where resetting one part reset the whole key, and the other parts that went with it. */
+export interface WholeKeyReset {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly key: ProjectFieldSettingKey;
+  /** The project's other fields of the key on that machine, which follow the machine again too. */
+  readonly alsoReset: readonly string[];
+}
+
+function writableMembers(
+  scope: ResolvedSettingsScope,
+  environments: readonly ScopedSettingsEnvironment[],
+) {
+  if (scope.kind !== "project" && scope.kind !== "checkout") return [];
+  return scope.members.flatMap((member) => {
+    const environment = environments.find(
+      (candidate) => candidate.environmentId === member.environmentId,
+    );
+    return environment?.serverConfig &&
+      environment.connection.phase === "connected" &&
+      environment.serverConfig.environment?.capabilities.projectSettingsOverrides === true
+      ? [{ member, environment }]
+      : [];
+  });
+}
+
+/**
+ * The machines of a project scope that a write cannot reach now: offline,
+ * still loading, or on a server without project overrides. Named after a
+ * save so nobody assumes they changed.
+ */
+export function unreachableScopeMachines(
+  scope: ResolvedSettingsScope,
+  environments: readonly ScopedSettingsEnvironment[],
+): readonly string[] {
+  if (scope.kind !== "project" && scope.kind !== "checkout") return [];
+  const reachable = new Set(
+    writableMembers(scope, environments).map(({ member }) => member.environmentId),
+  );
+  return [
+    ...new Set(
+      scope.members
+        .filter((member) => !reachable.has(member.environmentId))
+        .map(
+          (member) =>
+            environments.find((candidate) => candidate.environmentId === member.environmentId)
+              ?.label ??
+            member.environmentLabel ??
+            member.environmentId,
+        ),
+    ),
+  ];
+}
+
+/**
+ * Remove the named fields from each member's project override, so they
+ * follow the machine again and the project's other fields stay. Several
+ * fields of one key are removed in one change, so they cannot undo each
+ * other. Members whose override holds none of them are left alone. A server
+ * that stores the key whole gets the key cleared instead of a partial value;
+ * `wholeKeyResets` names those machines and what else reset there.
+ */
+export function planProjectPartsClear(
+  scope: ResolvedSettingsScope,
+  environments: readonly ScopedSettingsEnvironment[],
+  parts: readonly ProjectPartField[],
+) {
+  const wholeKeyResets: WholeKeyReset[] = [];
+  const labels = new Map(
+    environments.map((environment) => [environment.environmentId, environment.label]),
+  );
+  const byMember = new Map(
+    writableMembers(scope, environments).map(({ member }) => [member.id, member.environmentId]),
+  );
+  const serverWrites =
+    scope.kind === "project" || scope.kind === "checkout"
+      ? projectOverrideWrites(scope, environments, (settings, projectId, capabilities) => {
+          const entry = settings.projectSettingsOverrides[projectId];
+          const set: Record<string, unknown> = {};
+          const clear = new Set<string>();
+          for (const key of new Set(parts.map((part) => part.key))) {
+            const own: unknown = entry?.[key];
+            if (!isPlainObject(own)) continue;
+            const fields = parts
+              .filter((part) => part.key === key && ownsField(own, part.field))
+              .map((part) => part.field);
+            if (fields.length === 0) continue;
+            const rest = Object.fromEntries(
+              Object.entries(own).filter(
+                ([name, value]) => !fields.includes(name) && value !== undefined,
+              ),
+            );
+            if (Object.keys(rest).length === 0) {
+              clear.add(key);
+            } else if (storesWholeValue(key, capabilities)) {
+              clear.add(key);
+              const environmentId = byMember.get(projectId);
+              if (environmentId !== undefined)
+                wholeKeyResets.push({
+                  environmentId,
+                  label: labels.get(environmentId) ?? environmentId,
+                  key,
+                  alsoReset: Object.keys(rest),
+                });
+            } else {
+              set[key] = rest;
+            }
+          }
+          return Object.keys(set).length === 0 && clear.size === 0
+            ? null
+            : {
+                ...(Object.keys(set).length > 0 ? { set: set as ProjectSettingsOverrides } : {}),
+                ...(clear.size > 0 ? { clear: [...clear] } : {}),
+              };
+        })
+      : [];
+  const writable = writableMembers(scope, environments).length > 0;
+  return {
+    clientPatch: {} as ClientSettingsPatch,
+    hasClientWrite: false,
+    serverWrites,
+    wholeKeyResets,
+    // Nothing to remove is not an error; only an unreachable project is.
+    unavailableReason:
+      serverWrites.length > 0 || writable
+        ? null
+        : "Connect the selected checkouts, or update their environments, to reset this override.",
+  };
+}
+
 /**
  * Remove one field of a field-wise key from each member's project override,
  * so that field follows the machine again and the project's other fields stay.
@@ -490,32 +642,73 @@ export function planScopedSettingFieldClear(
   key: ProjectFieldSettingKey,
   field: string,
 ) {
+  return planProjectPartsClear(scope, environments, [{ key, field }]);
+}
+
+/**
+ * Save `fields` of a field-wise key as the project's own on every reachable
+ * member, also where a value equals what that machine resolves to now. A
+ * plain settings patch skips those machines (`changedFields`), which leaves
+ * the project owning the part on some machines and following on others.
+ * A server that stores the key whole gets the complete value.
+ */
+export function planProjectPartSet(
+  scope: ResolvedSettingsScope,
+  environments: readonly ScopedSettingsEnvironment[],
+  key: ProjectFieldSettingKey,
+  fields: Readonly<Record<string, unknown>>,
+) {
   const serverWrites =
     scope.kind === "project" || scope.kind === "checkout"
-      ? projectOverrideWrites(scope, environments, (settings, projectId) =>
-          projectOverrideFieldClearChange(settings.projectSettingsOverrides[projectId], key, field),
-        )
+      ? projectOverrideWrites(scope, environments, (settings, projectId, capabilities) => {
+          const own: unknown = settings.projectSettingsOverrides[projectId]?.[key];
+          const base: unknown = storesWholeValue(key, capabilities)
+            ? resolveProjectSettings(settings, projectId).settings[key]
+            : own;
+          return {
+            set: {
+              [key]: { ...(isPlainObject(base) ? base : {}), ...fields },
+            } as ProjectSettingsOverrides,
+          };
+        })
       : [];
-  const writable =
-    (scope.kind === "project" || scope.kind === "checkout") &&
-    scope.members.some((member) =>
-      environments.some(
-        (environment) =>
-          environment.environmentId === member.environmentId &&
-          environment.connection.phase === "connected" &&
-          environment.serverConfig?.environment?.capabilities.projectSettingsOverrides === true,
-      ),
-    );
   return {
     clientPatch: {} as ClientSettingsPatch,
     hasClientWrite: false,
     serverWrites,
-    // Nothing to remove is not an error; only an unreachable project is.
     unavailableReason:
-      serverWrites.length > 0 || writable
+      serverWrites.length > 0
         ? null
-        : "Connect the selected checkouts, or update their environments, to reset this override.",
+        : "Connect the selected checkouts, or update their environments, to save a project override.",
   };
+}
+
+/**
+ * Edits that put back what each reachable member holds for `keys` now, for
+ * the Undo of a part save or reset.
+ */
+export function snapshotProjectOverrideEdits(
+  scope: ResolvedSettingsScope,
+  environments: readonly ScopedSettingsEnvironment[],
+  keys: readonly ProjectScopedServerSettingKey[],
+): ProjectOverrideEdit[] {
+  return writableMembers(scope, environments).map(({ member, environment }) => {
+    const entry = environment.serverConfig?.settings.projectSettingsOverrides[member.id];
+    const held = keys.filter((key) => entry?.[key] !== undefined);
+    const clear = keys.filter((key) => !held.includes(key));
+    return {
+      environmentId: member.environmentId,
+      projectId: member.id,
+      ...(held.length > 0
+        ? {
+            set: Object.fromEntries(
+              held.map((key) => [key, entry?.[key]]),
+            ) as ProjectSettingsOverrides,
+          }
+        : {}),
+      ...(clear.length > 0 ? { clear } : {}),
+    };
+  });
 }
 
 export interface ProjectOverrideEntry {
