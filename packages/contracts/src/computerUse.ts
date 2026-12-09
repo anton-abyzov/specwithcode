@@ -218,7 +218,7 @@ export const COMPUTER_USE_PERMISSION_ERROR_PHRASES: Record<ComputerUsePermission
   accessibility: "Persi needs Accessibility",
 };
 
-// Desktop builds up to 1.0.43 wrote "The user did not allow Screen Recording for Persi".
+// Desktop builds up to 1.0.43 wrote "The user did not allow Screen Recording for SpecWithCode".
 const LEGACY_PERMISSION_ERROR = /did not allow (Screen Recording|Accessibility) for SpecWithCode/;
 
 /** Which permission a computer-use error says is missing, if any. */

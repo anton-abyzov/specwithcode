@@ -1111,7 +1111,7 @@ describe("workEntryComputerUsePermission", () => {
       workEntryComputerUsePermission({
         toolData: {
           output:
-            "The user did not allow Screen Recording for Persi within two minutes, so it cannot see the screen.",
+            "The user did not allow Screen Recording for SpecWithCode within two minutes, so it cannot see the screen.",
         },
       }),
     ).toBe("screen-recording");

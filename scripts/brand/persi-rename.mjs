@@ -66,6 +66,7 @@ export const LINE_RULES = [
   [/user-agent|clientInfo|serverInfo|user agent|agent_name_hint/i, "protocol identity"],
   [/SpecWithCode Desktop/, "session label that saved sessions carry"],
   [/SpecWithCode Display/, "font family name"],
+  [/did not allow (Screen Recording|Accessibility) for SpecWithCode/, "wording of old builds"],
   [/SpecWithCode-Page/, "meta tag name, in another letter case"],
   [/SpecWithCode Apps/, "installed pages folder"],
   [/Persi\|SpecWithCode/, "pattern that reads both names"],
