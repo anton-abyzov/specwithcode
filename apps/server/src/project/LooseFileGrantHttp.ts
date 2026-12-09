@@ -34,7 +34,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import { parseJson } from "../json.ts";
 import * as LooseFileGrants from "./LooseFileGrants.ts";
-import { makeServerProjectPathResolver } from "./ProjectPathRpc.ts";
+import { SharedProjectPathResolver } from "./SharedProjectPathResolver.ts";
 
 /** A path of 4,096 characters, escaped, with room to spare. */
 const MAX_BODY_BYTES = 32 * 1024;
@@ -132,8 +132,8 @@ export const routeLayer = HttpRouter.use((router) =>
     const grants = yield* LooseFileGrants.LooseFileGrants;
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const config = yield* ServerConfig.ServerConfig;
-    // Its own view of the projects: it reads them, and creates nothing on disk.
-    const resolver = yield* makeServerProjectPathResolver;
+    // The server's one list of project folders; empty until the WebSocket layer has started.
+    const sharedResolver = yield* SharedProjectPathResolver;
     const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
     const verifierNow = secrets.get(DESKTOP_OWNER_VERIFIER_SECRET).pipe(
       Effect.map(Option.getOrNull),
@@ -184,6 +184,9 @@ export const routeLayer = HttpRouter.use((router) =>
             body,
             inspect: (path) => runPromise(grants.inspect(path)),
             owner: async (realPath) => {
+              const resolver = sharedResolver.get();
+              // Not knowing the projects yet is no reason to make a grant.
+              if (resolver === null) return "protected";
               const resolution = await resolver.resolve(realPath);
               if (resolution.kind !== "resolved") return "protected";
               return resolution.matches.length > 0 ? "owned" : "free";

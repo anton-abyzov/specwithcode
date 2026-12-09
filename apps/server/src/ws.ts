@@ -2,6 +2,7 @@ import { teamRulesReachRefusal } from "@specweave-studio/shared/teamRules";
 import { runtimeRootOf } from "./project/ProjectRuntimeRoot.ts";
 import * as ProjectPathRpc from "./project/ProjectPathRpc.ts";
 import * as LooseFileGrants from "./project/LooseFileGrants.ts";
+import { SharedProjectPathResolver } from "./project/SharedProjectPathResolver.ts";
 import { isOwnAppSession } from "./auth/personDevice.ts";
 import * as OfficeWriteRoots from "./workspace/OfficeWriteRoots.ts";
 import { officeWriteRefusalOf } from "./workspace/OfficeWriteRoots.ts";
@@ -3789,6 +3790,7 @@ const inferredWebSocketLayer = Layer.unwrap(
     // One list of project folders for the server (1728): the file writer asks it before a
     // sheet, whiteboard or form is saved, and `projects.resolvePath` answers from it.
     const projectPathResolver = yield* ProjectPathRpc.makeServerProjectPathResolver;
+    (yield* SharedProjectPathResolver).set(projectPathResolver);
     (yield* OfficeWriteRoots.OfficeWriteRoots).register(
       projectPathResolver.isProjectFolder,
       forgetOfficeScans,
