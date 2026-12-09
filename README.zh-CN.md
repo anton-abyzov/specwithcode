@@ -23,6 +23,8 @@
 
 ## 安装
 
+当前安装包、应用商店条目和文件名仍使用旧名称 SpecWithCode，改名后的应用将在后续版本发布。<!-- persi-rename-keep -->
+
 1. 在 [Releases](https://github.com/anton-abyzov/specwithcode/releases/latest) 下载安装包。macOS 版需要 Apple 芯片和 macOS 13 或更高版本，已签名并公证；不支持 Intel Mac。Windows 10/11 安装包由 EasyChamp, Inc. 签名；Linux 安装包附带独立的 GPG 签名，校验方法见[安装说明](docs/user/install.md)。
 2. 安装并登录至少一个编程智能体，例如 Claude Code 或 Codex。还需要 git。
 3. 打开一个项目文件夹，选择服务和模型，先交给它一个便于检查的小改动。

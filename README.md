@@ -22,6 +22,8 @@
 curl -fsSL https://specwithcode.com/install.sh | bash
 ```
 
+<p align="center"><sub>Current builds, store listings and file names still use the earlier name SpecWithCode; the renamed app comes in a later release.</sub></p>
+
 <p align="center"><sub>On an Apple silicon Mac with macOS 13 or later: if the app is already in Applications it is opened; otherwise the line downloads the desktop app from the latest release, checks it against the release's SHA256SUMS and the Apple Developer ID signature, and opens it, and the app offers to install itself into Applications. On Linux it runs the release's server installer (x64 or arm64, with glibc and systemd), not the desktop app. Add <code>-s -- --dry-run</code> after <code>bash</code> to see the plan. <a href="docs/user/install.md">Install details</a>.</sub></p>
 
 <p align="center">
@@ -48,7 +50,8 @@ curl -fsSL https://specwithcode.com/install.sh | bash
 <tr>
 <td colspan="2">
 <h3>A personal assistant in the same app</h3>
-<p>Persi briefs you each morning on the mail that needs a reply and on your day, with drafts ready, and sends only the replies you approve. Talk to it on the desktop, on your iPhone or through your own Telegram bot. It runs on your computer, so it answers while that computer is awake.</p>
+<p>Persi briefs you each morning on the mail that needs a reply and on your day, with drafts ready, and sends only the replies you approve. Talk to it on the desktop, on your phone (iPhone or Android) or through your own Telegram bot. It runs on your computer, so it answers while that computer is awake.</p>
+<p><a href="docs/studio/google-account.md">Docs</a> · <a href="docs/studio/telegram-channel.md">Telegram</a></p>
 </td>
 </tr>
 <tr>
@@ -156,6 +159,7 @@ specwithcode apply           # make the machine match the file
 - **Continuing on another provider** is a project rule ("Switch automatically" is the default; the others are "Offer the fallback" and "Wait for the reset"). It continues on the fallback model you chose, or without one on another eligible signed-in provider that is not full. A Claude sign-in billed per token is never picked that way, and an ACP agent whose billing is unknown takes over only when you named it. A limit that resets within the project's wait window, 30 minutes by default, is waited out on the same provider. The new provider starts a new turn with the recent conversation, not the old turn's reasoning or tool state. [All the rules](docs/user/usage.md#when-a-provider-runs-out).
 - **Review** is started by hand or turned on per project. It needs a signed-in reviewer from another family.
 - **The record in git** needs SpecWeave set up in the project, and you commit the files.
+- **The mail briefing** reads Gmail only through your own Google OAuth client; the built-in client can send a reply you approve but cannot read mail. Replies are approved in the app, not from Telegram. [Google setup](docs/studio/google-account.md).
 - **Other machines** are each paired separately. Being reachable is not permission.
 
 ## How it compares
