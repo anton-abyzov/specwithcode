@@ -297,6 +297,60 @@ describe("resolveUpdateFeed across the repository rename", () => {
     expect(persiCalls()).toBe(2);
   });
 
+  it.each([
+    [
+      "a build GitHub still flags as a prerelease",
+      apiRelease("v1.2.0", ["latest-linux.yml"], true),
+    ],
+    ["a nightly build", apiRelease("v1.2.0-nightly.20261209.1", ["latest-linux.yml"])],
+  ])("does not move to the new name for %s", async (_label, only) => {
+    const { fetchImpl } = byRepository({
+      "anton-abyzov/persi": { status: 200, body: [only] },
+      "anton-abyzov/specwithcode": {
+        status: 200,
+        body: [apiRelease("v1.1.66", ["latest-linux.yml"])],
+      },
+    });
+    const result = await resolveUpdateFeed({ ...built, platform: "linux", fetchImpl, ...caches() });
+    expect(result.feed).toMatchObject({ repo: "specwithcode" });
+  });
+
+  it("asks again at the next check after a request that failed", async () => {
+    const answers: Record<string, { status: number; body: unknown } | "offline"> = {
+      "anton-abyzov/persi": "offline",
+      "anton-abyzov/specwithcode": "offline",
+    };
+    const { fetchImpl } = byRepository(answers);
+    const shared = caches();
+    const check = () => resolveUpdateFeed({ ...built, platform: "linux", fetchImpl, ...shared });
+    expect((await check()).feed).toMatchObject({ repo: "specwithcode" });
+    // Back online a moment later: the failed request was not kept as an answer.
+    answers["anton-abyzov/persi"] = {
+      status: 200,
+      body: [apiRelease("v1.2.0", ["latest-linux.yml"])],
+    };
+    expect((await check()).feed).toMatchObject({ repo: "persi" });
+  });
+
+  it("stays on the new name when a later request for it fails", async () => {
+    const answers: Record<string, { status: number; body: unknown } | "offline"> = {
+      "anton-abyzov/persi": { status: 200, body: [apiRelease("v1.2.0", ["latest-linux.yml"])] },
+    };
+    const { fetchImpl } = byRepository(answers);
+    const shared = caches();
+    let time = 1_000_000;
+    const check = () =>
+      resolveUpdateFeed({ ...built, platform: "linux", fetchImpl, now: () => time, ...shared });
+    expect((await check()).feed).toMatchObject({ repo: "persi" });
+    time += 7 * 60 * 60_000;
+    answers["anton-abyzov/persi"] = { status: 502, body: {} };
+    expect((await check()).feed).toMatchObject({ repo: "persi" });
+    // Gone for real: that is an answer.
+    answers["anton-abyzov/persi"] = { status: 404, body: {} };
+    answers["anton-abyzov/specwithcode"] = { status: 200, body: [] };
+    expect((await check()).feed).toMatchObject({ repo: "specwithcode" });
+  });
+
   it("asks nothing extra once the build itself names the new repository", async () => {
     const { calls, fetchImpl } = byRepository({});
     const result = await resolveUpdateFeed({

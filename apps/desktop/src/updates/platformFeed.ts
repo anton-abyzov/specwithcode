@@ -118,11 +118,10 @@ export async function resolveUpdateFeed(input: {
   const manifestName = platformManifestName(input.platform, input.arch, "latest");
   if (manifestName === null) return github;
   const anonymous: GitHubFeed = { owner, repo, token: null };
-  const releases = await fetchReleases(
-    anonymous,
-    input.fetchImpl,
-    input.cache ? { cache: input.cache } : {},
-  ).catch(() => null);
+  const releases = await fetchReleases(anonymous, input.fetchImpl, {
+    ...(input.cache ? { cache: input.cache } : {}),
+    ...(input.now ? { now: input.now } : {}),
+  }).catch(() => null);
   const selected = releases === null ? null : selectFeedRelease(releases, manifestName);
   if (selected === null) return github;
   return {

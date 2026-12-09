@@ -1,5 +1,6 @@
 import {
   fetchReleases,
+  GitHubFeedError,
   versionFromTag,
   type GitHubFeed,
   type GitHubRelease,
@@ -49,17 +50,21 @@ export function isProductReleaseRepository(repository: ReleaseRepository): boole
   return PRODUCT_RELEASE_REPOSITORIES.some((known) => sameRepository(known, repository));
 }
 
-/** A published release with a version tag that carries `manifestName`. */
+/**
+ * A stable, published release that carries `manifestName`: not a draft, not a build GitHub still
+ * flags as a prerelease, and not a suffixed version. Those are the releases every updater here
+ * installs from, so a repository with only nightly or unpromoted builds does not count.
+ */
 export function hasInstallableRelease(
   releases: ReadonlyArray<GitHubRelease>,
   manifestName: string,
 ): boolean {
-  return releases.some(
-    (release) =>
-      !release.draft &&
-      versionFromTag(release.tagName) !== null &&
-      release.assets.some((asset) => asset.name === manifestName),
-  );
+  return releases.some((release) => {
+    if (release.draft || release.prerelease) return false;
+    const version = versionFromTag(release.tagName);
+    if (version === null || version.includes("-")) return false;
+    return release.assets.some((asset) => asset.name === manifestName);
+  });
 }
 
 export interface ReleaseRepositoryCache {
@@ -78,7 +83,8 @@ type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 /**
  * The repository to read: the new name when it lists an installable release, otherwise the one
  * the build names. Never rejects. The new name is asked without the sign-in, as the release list
- * is in platformFeed, and at most once per RELEASE_REPOSITORY_RECHECK_MS.
+ * is in platformFeed. An answer (it serves releases, it does not, or it does not exist) is kept
+ * for RELEASE_REPOSITORY_RECHECK_MS; a failed request is not an answer and is not kept.
  */
 export async function resolveReleaseRepository(input: {
   readonly built: ReleaseRepository;
@@ -110,14 +116,20 @@ export async function resolveReleaseRepository(input: {
     token: null,
     ...(input.apiUrl ? { apiUrl: input.apiUrl } : {}),
   };
-  let canonical = false;
+  let canonical: boolean;
   try {
     const releases = await fetchReleases(feed, input.fetchImpl, {
       ...(input.feedCache ? { cache: input.feedCache } : {}),
       now,
     });
     canonical = hasInstallableRelease(releases, input.manifestName);
-  } catch {
+  } catch (error) {
+    // Only "there is no such repository" is an answer. Offline, a rate limit or a server error
+    // says nothing about the name, so the last answer stands (the build's repository when there
+    // is none) and the next check asks again. githubReleaseFeed holds back after a rate limit.
+    if (!(error instanceof GitHubFeedError) || error.status !== 404) {
+      return cached?.canonical ? CANONICAL_RELEASE_REPOSITORY : built;
+    }
     canonical = false;
   }
   cache.answers.set(key, { canonical, checkedAt: now() });
