@@ -28,10 +28,13 @@ import serverPackageJson from "../apps/server/package.json" with { type: "json" 
 import { applyWebBrandAssets } from "./apply-web-brand-assets.ts";
 import {
   DESKTOP_APP_DESCRIPTION,
+  DESKTOP_ARTIFACT_NAME_TEMPLATE,
   LINUX_DEB_MAINTAINER,
   MAC_USAGE_DESCRIPTIONS,
+  resolveDesktopArtifactFileName,
   resolveDesktopProductNameFor,
   resolveLinuxDesktopEntryName,
+  resolveStableDmgAssetNames,
   resolveWindowsExecutableName,
   type DesktopNamingPlatform,
 } from "./desktop-naming.ts";
@@ -2998,19 +3001,6 @@ export function resolveDesktopWindowsExecutableName(version: string): string {
   return resolveWindowsExecutableName(resolveDesktopUpdateChannel(version));
 }
 
-/**
- * A download name without the version, so a link to
- * `releases/latest/download/<name>` always fetches the newest installer.
- * Updaters never read it: they follow the zip named in latest-mac.yml.
- * Only a plain X.Y.Z build gets one; nightly, preview, PR and dev builds are
- * never Latest and their publish steps expect exactly one DMG.
- */
-export function resolveStableDmgAssetName(version: string, arch: string): string | undefined {
-  return /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/.test(version)
-    ? `SpecWithCode-${arch}.dmg`
-    : undefined;
-}
-
 export const DESKTOP_COPYRIGHT = "Copyright (c) 2026 Anton Abyzov";
 
 /** The one document type the app opens from Finder, Explorer or a file manager (1728). */
@@ -3070,7 +3060,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     // The app's Info.plist and Windows file properties name the LICENSE holder;
     // electron-builder would otherwise derive "Copyright © <year> Studio Tools".
     copyright: DESKTOP_COPYRIGHT,
-    artifactName: "SpecWithCode-${version}-${arch}.${ext}",
+    artifactName: DESKTOP_ARTIFACT_NAME_TEMPLATE,
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
     files: [
       ...DESKTOP_FILE_EXCLUSIONS,
@@ -4500,16 +4490,16 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
     const to = path.join(options.outputDir, entry);
     yield* fs.copyFile(from, to);
     copiedArtifacts.push(to);
-    const stableDmgName = resolveStableDmgAssetName(appVersion, options.arch);
     if (
-      stableDmgName !== undefined &&
       options.platform === "mac" &&
       options.target === "dmg" &&
-      entry === `SpecWithCode-${appVersion}-${options.arch}.dmg`
+      entry === resolveDesktopArtifactFileName(appVersion, options.arch, "dmg")
     ) {
-      const stable = path.join(options.outputDir, stableDmgName);
-      yield* fs.copyFile(from, stable);
-      copiedArtifacts.push(stable);
+      for (const stableDmgName of resolveStableDmgAssetNames(appVersion, options.arch)) {
+        const stable = path.join(options.outputDir, stableDmgName);
+        yield* fs.copyFile(from, stable);
+        copiedArtifacts.push(stable);
+      }
     }
   }
 

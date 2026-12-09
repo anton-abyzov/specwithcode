@@ -85,3 +85,41 @@ export const DESKTOP_APP_DESCRIPTION = `${DESKTOP_PRODUCT_NAME} is a desktop app
 
 /** The .deb `Maintainer` field, required by the control file. */
 export const LINUX_DEB_MAINTAINER = `${DESKTOP_PRODUCT_NAME} <hello@studio.invalid>`;
+
+/**
+ * The first word of every release asset file name from the Persi rename on:
+ * `Persi-<version>-<arch>.<ext>` for the dmg, zip, exe, AppImage and deb and
+ * their blockmaps. The update manifests (latest-mac.yml and the rest) keep
+ * their names and simply name these files.
+ */
+export const DESKTOP_ASSET_PREFIX = DESKTOP_PRODUCT_NAME;
+
+/**
+ * The asset prefix before the rename. Older releases carry it, so every reader
+ * accepts both, and the version-free copies (`SpecWithCode-arm64.dmg` and
+ * the rest) keep being published under it, because links already shared point
+ * at `releases/latest/download/SpecWithCode-<arch>.<ext>`.
+ */
+export const LEGACY_DESKTOP_ASSET_PREFIX = LEGACY_DESKTOP_PRODUCT_NAME;
+
+/** electron-builder's `artifactName` template for every platform and target. */
+export const DESKTOP_ARTIFACT_NAME_TEMPLATE = `${DESKTOP_ASSET_PREFIX}-\${version}-\${arch}.\${ext}`;
+
+/** The file electron-builder writes for one version, arch and extension. */
+export function resolveDesktopArtifactFileName(version: string, arch: string, ext: string): string {
+  return `${DESKTOP_ASSET_PREFIX}-${version}-${arch}.${ext}`;
+}
+
+/**
+ * The DMG again under names without the version, so a link to
+ * `releases/latest/download/<name>` always fetches the newest installer:
+ * `Persi-<arch>.dmg`, and `SpecWithCode-<arch>.dmg` for links already shared.
+ * Updaters never read them: they follow the zip named in latest-mac.yml.
+ * Only a plain X.Y.Z build gets them; nightly, preview, PR and dev builds are
+ * never Latest and their publish steps expect exactly one DMG.
+ */
+export function resolveStableDmgAssetNames(version: string, arch: string): string[] {
+  return /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/.test(version)
+    ? [`${DESKTOP_ASSET_PREFIX}-${arch}.dmg`, `${LEGACY_DESKTOP_ASSET_PREFIX}-${arch}.dmg`]
+    : [];
+}

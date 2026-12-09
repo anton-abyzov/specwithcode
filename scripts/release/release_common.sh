@@ -99,7 +99,7 @@ stub_value() {
     desktop-installed | desktop-fresh) printf 'SpecWithCode.app\n' ;;  # release-desktop.sh's app names
     verify-result) printf 'passed\n' ;;
     release-draft) printf 'false\n' ;;
-    release-assets) printf 'studio-update.json\nSHA256SUMS\nSpecWithCode-%s-arm64.dmg\n' "$VERSION" ;;
+    release-assets) printf 'studio-update.json\nSHA256SUMS\nPersi-%s-arm64.dmg\n' "$VERSION" ;;
     release-merged) printf 'behind\n' ;;
     pr-required-buckets) printf 'skipping\n' ;;
     pinned-objects) printf '%s\n' "$LAZY_FETCH_PROBE" ;;

@@ -184,13 +184,20 @@ jobs:
           [ "$(node -p 'require("./apps/desktop/package.json").version')" = "$v" ] || { echo "::error::checked-out source is not $v"; exit 1; }
           # A clean folder, so only the downloaded files are checked and installed.
           rm -rf release && mkdir release && cd release
-          for name in SHA256SUMS-windows-linux "SpecWithCode-$v-x86_64.AppImage" "SpecWithCode-$v-amd64.deb"; do
+          curl -fsSL --retry 3 -o SHA256SUMS-windows-linux "$PUBLIC_RELEASES/$RELEASE_TAG/SHA256SUMS-windows-linux"
+          # Persi-<v>-* from the rename on, SpecWithCode-<v>-* before it.
+          prefix=""
+          for candidate in Persi SpecWithCode; do
+            if grep -q "  $candidate-$v-amd64.deb$" SHA256SUMS-windows-linux; then prefix="$candidate"; break; fi
+          done
+          [ -n "$prefix" ] || { echo "::error::no amd64 .deb listed in SHA256SUMS-windows-linux"; exit 1; }
+          for name in "$prefix-$v-x86_64.AppImage" "$prefix-$v-amd64.deb"; do
             curl -fsSL --retry 3 -o "$name" "$PUBLIC_RELEASES/$RELEASE_TAG/$name"
           done
           sha256sum -c --ignore-missing SHA256SUMS-windows-linux
-          grep -q "  SpecWithCode-$v-x86_64.AppImage$" SHA256SUMS-windows-linux
-          grep -q "  SpecWithCode-$v-amd64.deb$" SHA256SUMS-windows-linux
-          [ "$(dpkg-deb -f "SpecWithCode-$v-amd64.deb" Version)" = "$v" ]
+          grep -q "  $prefix-$v-x86_64.AppImage$" SHA256SUMS-windows-linux
+          grep -q "  $prefix-$v-amd64.deb$" SHA256SUMS-windows-linux
+          [ "$(dpkg-deb -f "$prefix-$v-amd64.deb" Version)" = "$v" ]
 
       - name: Install the .deb
         run: |
@@ -595,11 +602,18 @@ jobs:
           v="${RELEASE_TAG#v}"
           [ "$(node -p 'require("./apps/desktop/package.json").version')" = "$v" ] || { echo "::error::checked-out source is not $v"; exit 1; }
           mkdir -p release release-cli
-          for name in SHA256SUMS-windows-linux "SpecWithCode-$v-x64.exe" "studio-$v-win32-x64.zip"; do
+          curl -fsSL --retry 3 -o release/SHA256SUMS-windows-linux "$PUBLIC_RELEASES/$RELEASE_TAG/SHA256SUMS-windows-linux"
+          # Persi-<v>-x64.exe from the rename on, SpecWithCode-<v>-x64.exe before it.
+          exe=""
+          for candidate in "Persi-$v-x64.exe" "SpecWithCode-$v-x64.exe"; do
+            if grep -q "  $candidate$" release/SHA256SUMS-windows-linux; then exe="$candidate"; break; fi
+          done
+          [ -n "$exe" ] || { echo "::error::no x64 installer listed in SHA256SUMS-windows-linux"; exit 1; }
+          for name in "$exe" "studio-$v-win32-x64.zip"; do
             curl -fsSL --retry 3 -o "release/$name" "$PUBLIC_RELEASES/$RELEASE_TAG/$name"
           done
           (cd release && sha256sum -c --ignore-missing SHA256SUMS-windows-linux)
-          grep -q "  SpecWithCode-$v-x64.exe$" release/SHA256SUMS-windows-linux
+          grep -q "  $exe$" release/SHA256SUMS-windows-linux
           grep -q "  studio-$v-win32-x64.zip$" release/SHA256SUMS-windows-linux
           mv "release/studio-$v-win32-x64.zip" release-cli/
           node scripts/smoke-cli-archive.ts --archive "release-cli/studio-$v-win32-x64.zip" --expect-version "$v"

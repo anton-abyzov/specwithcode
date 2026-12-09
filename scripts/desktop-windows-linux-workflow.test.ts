@@ -357,14 +357,16 @@ describe("the built-app verify on every desktop OS", () => {
     expect(verify?.if).toBe("${{ success() || failure() }}");
     expect(verify?.run).toContain("set -euo pipefail");
     expect(verify?.run).toContain(
-      'node scripts/release/verify-built-app.mjs --mode fresh --no-proofs --archive "$(ls release/SpecWithCode-*-arm64.zip | head -1)"',
+      'node scripts/release/verify-built-app.mjs --mode fresh --no-proofs --archive "$(ls release/*-arm64.zip | head -1)"',
     );
     expect(macos.steps.get("Launch the unpacked app")?.run).toContain("ditto -x -k");
     expect(macos.steps.get("Download the published zip")?.run).toContain(
       "shasum -a 256 -c --ignore-missing SHA256SUMS",
     );
     // The voice helper needs the macOS 26 SDK: a macOS 26 image, and Xcode 26 or later selected.
-    expect(original).toMatch(/\n {2}macos:\n {4}name: [^\n]+\n(?: {4}#[^\n]*\n)* {4}if: [^\n]+\n {4}runs-on: macos-26\n/);
+    expect(original).toMatch(
+      /\n {2}macos:\n {4}name: [^\n]+\n(?: {4}#[^\n]*\n)* {4}if: [^\n]+\n {4}runs-on: macos-26\n/,
+    );
     const names = [...macos.steps.keys()];
     expect(names.indexOf("Select Xcode 26")).toBeGreaterThan(-1);
     expect(names.indexOf("Select Xcode 26")).toBeLessThan(names.indexOf("Build the unsigned app"));
@@ -378,7 +380,9 @@ describe("the built-app verify on every desktop OS", () => {
       '--version "$v" --out "$RUNNER_TEMP/verify-macos" || true\n',
     );
     expect(masked).not.toBe(original);
-    expect(gateProblems(masked, "macos", "source")).toContain("Verify the unpacked app: masks failure");
+    expect(gateProblems(masked, "macos", "source")).toContain(
+      "Verify the unpacked app: masks failure",
+    );
     const skipped = original.replace(
       "      - name: Verify the unpacked app\n        if: ${{ success() || failure() }}\n",
       "      - name: Verify the unpacked app\n        if: env.RELEASE_TAG == ''\n",
@@ -392,23 +396,26 @@ describe("the built-app verify on every desktop OS", () => {
   it.each([
     ["windows", '--app "$RUNNER_TEMP/installer/app/SpecWithCode.exe"', "verify-windows"],
     ["linux", '--app "$exe"', "verify-linux"],
-  ] as const)("runs the same verify in the %s release job before its assets are collected", (name, app, out) => {
-    const release = job(releaseWorkflow, name);
-    const names = [...release.steps.keys()];
-    const verify = release.steps.get("Verify the built app");
-    expect(verify).toBeDefined();
-    expect(verify?.if).toBeUndefined();
-    expect(verify?.continueOnError).toBe(false);
-    expect(verify?.run).toContain("set -euo pipefail");
-    expect(verify?.run).toContain(
-      `node scripts/release/verify-built-app.mjs --mode fresh --no-proofs ${app}`,
-    );
-    expect(verify?.run).toContain(`--version "$VERSION" --out "$RUNNER_TEMP/${out}"`);
-    expect(verify?.run).not.toMatch(/\|\|\s*(?:true|:)\s*$/m);
-    // After the unpacked app exists, before anything is collected for upload.
-    expect(names.indexOf("Verify the built app")).toBeGreaterThan(
-      names.findIndex((step) => step.startsWith("Check the")),
-    );
-    expect(names.indexOf("Verify the built app")).toBeLessThan(names.indexOf("Collect assets"));
-  });
+  ] as const)(
+    "runs the same verify in the %s release job before its assets are collected",
+    (name, app, out) => {
+      const release = job(releaseWorkflow, name);
+      const names = [...release.steps.keys()];
+      const verify = release.steps.get("Verify the built app");
+      expect(verify).toBeDefined();
+      expect(verify?.if).toBeUndefined();
+      expect(verify?.continueOnError).toBe(false);
+      expect(verify?.run).toContain("set -euo pipefail");
+      expect(verify?.run).toContain(
+        `node scripts/release/verify-built-app.mjs --mode fresh --no-proofs ${app}`,
+      );
+      expect(verify?.run).toContain(`--version "$VERSION" --out "$RUNNER_TEMP/${out}"`);
+      expect(verify?.run).not.toMatch(/\|\|\s*(?:true|:)\s*$/m);
+      // After the unpacked app exists, before anything is collected for upload.
+      expect(names.indexOf("Verify the built app")).toBeGreaterThan(
+        names.findIndex((step) => step.startsWith("Check the")),
+      );
+      expect(names.indexOf("Verify the built app")).toBeLessThan(names.indexOf("Collect assets"));
+    },
+  );
 });

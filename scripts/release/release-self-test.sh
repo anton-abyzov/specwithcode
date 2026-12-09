@@ -398,11 +398,12 @@ candidates_pruned() {
 }
 check 'a published release removes the folders of candidates it replaced, never the published one' candidates_pruned
 uploads_ok() {
-  awk -F '\t' '$2 == "upload-private"' "$STUB_LOG" | grep -q 'SpecWithCode-1.2.0-arm64.dmg' &&
-    ! awk -F '\t' '$2 == "upload-private"' "$STUB_LOG" | grep -q '/SpecWithCode-arm64.dmg' &&
+  awk -F '\t' '$2 == "upload-private"' "$STUB_LOG" | grep -q 'Persi-1.2.0-arm64.dmg' &&
+    ! awk -F '\t' '$2 == "upload-private"' "$STUB_LOG" | grep -qE '/(Persi|SpecWithCode)-arm64\.dmg' &&
+    awk -F '\t' '$2 == "upload-public"' "$STUB_LOG" | grep -q '/Persi-arm64.dmg' &&
     awk -F '\t' '$2 == "upload-public"' "$STUB_LOG" | grep -q '/SpecWithCode-arm64.dmg'
 }
-check 'the private draft gets every asset but the version-free DMG; the public one gets it too' uploads_ok
+check 'the private draft gets every asset but the version-free DMGs; the public one gets both names too' uploads_ok
 stub_set RELEASE_STUB_OUTPUT=
 
 BEFORE="$(lines)"
@@ -1330,7 +1331,7 @@ verify_order_ok() {
   stage_line verify verify-prev-app | grep -q '^gh release download v1\.1\.0 .* -p SpecWithCode-1\.1\.0-arm64\.zip ' &&
     stage_line verify verify-prev-app-sums | grep -q -- "--digests $STAGE/prev/assets.json SpecWithCode-1.1.0-arm64.zip$" || return 1
   case "$(stage_line verify verify-app)" in
-    "env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN PWDEBUG=0 PLAYWRIGHT_HTML_OPEN=never node scripts/release/verify-built-app.mjs --mode all --archive $STAGE/assets-aaaaaaaaaaaa/SpecWithCode-1.7.0-arm64.zip --version 1.7.0 --out $STAGE/app-verify-aaaaaaaaaaaa --previous-archive $STAGE/prev/SpecWithCode-1.1.0-arm64.zip --fixture-out $STAGE/verify/state-fixture.tar.gz") ;;
+    "env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN PWDEBUG=0 PLAYWRIGHT_HTML_OPEN=never node scripts/release/verify-built-app.mjs --mode all --archive $STAGE/assets-aaaaaaaaaaaa/Persi-1.7.0-arm64.zip --version 1.7.0 --out $STAGE/app-verify-aaaaaaaaaaaa --previous-archive $STAGE/prev/SpecWithCode-1.1.0-arm64.zip --fixture-out $STAGE/verify/state-fixture.tar.gz") ;;
     *) return 1 ;;
   esac
   [ "$(cat "$STAGE/markers/verify")" = "$SHA_A" ] && [ -f "$STAGE/markers/drafts" ]
@@ -1406,7 +1407,8 @@ single_repo_ok() {
   stage_line drafts draft-public | grep -qF -- "-R anton-abyzov/specwithcode --draft --target $SHA_A " &&
     stage_line drafts draft-public | grep -qF 'notes-public.md' &&
     stage_line drafts upload-public | grep -qF '/SpecWithCode-arm64.dmg' &&
-    stage_line drafts upload-public | grep -qF 'SpecWithCode-1.6.2-arm64.dmg' &&
+    stage_line drafts upload-public | grep -qF '/Persi-arm64.dmg' &&
+    stage_line drafts upload-public | grep -qF 'Persi-1.6.2-arm64.dmg' &&
     stage_line publish-private notes-public | grep -qF 'notes-public.md' &&
     stage_line publish-private publish-public | grep -qF 'v1.6.2 -R anton-abyzov/specwithcode --draft=false' &&
     case "$(labels_of publish-public)" in *fetch-sums* | *publish-* | *notes*) false ;; esac &&

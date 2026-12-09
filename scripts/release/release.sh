@@ -97,8 +97,10 @@ TREES="${RELEASE_TREES:-$HOME/.specwithcode/release.noindex}"
 APP_DIR="${RELEASE_DESKTOP_APP_DIR:-/Applications}"
 # The earlier setting named the app itself; its folder is where the app is looked for.
 [ -z "${RELEASE_DESKTOP_APP:-}" ] || APP_DIR="$(dirname "$RELEASE_DESKTOP_APP")"
-# The prefix of the macOS assets this build makes (artifactName in scripts/build-desktop-artifact.ts).
-MAC_ASSET_PREFIX=SpecWithCode
+# The prefix of the macOS assets this build makes (DESKTOP_ASSET_PREFIX in scripts/desktop-naming.ts),
+# and the one builds before the Persi rename made (mac_asset in release-desktop.sh takes either).
+MAC_ASSET_PREFIX=Persi
+LEGACY_MAC_ASSET_PREFIX=SpecWithCode
 STAGE_NAMES="preflight trees prev bump candidate stage1 build bundle sign verify helpers plan drafts server-wait quit-desktop publish-candidate publish-private publish-public fleet-m4 desktop canary-soak fleet-workers promote-stable merge fleet-linux"
 VERSION_RE='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 POLICY_RE='^1\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
@@ -894,7 +896,9 @@ stage_helpers() {
 
 desktop_assets() {
   printf '%s\n' "$(mac_asset "$VERSION" dmg)" "$(mac_asset "$VERSION" dmg.blockmap)" \
-    "$(mac_asset "$VERSION" zip)" "$(mac_asset "$VERSION" zip.blockmap)" SpecWithCode-arm64.dmg latest-mac.yml
+    "$(mac_asset "$VERSION" zip)" "$(mac_asset "$VERSION" zip.blockmap)"
+  mac_latest_dmgs
+  printf '%s\n' latest-mac.yml
 }
 
 linux_assets() {
@@ -981,9 +985,9 @@ drop_drafts() {
 upload_assets() {  # upload_assets REPO LABEL
   local files=() name
   while read -r name; do
-    # The version-free DMG is only for the public releases/latest/download link; SHA256SUMS
-    # still lists it, and nothing downloads it from the private repo.
-    if [ "$2" = private ] && [ "$name" = SpecWithCode-arm64.dmg ]; then continue; fi
+    # The version-free DMGs are only for the public releases/latest/download links; SHA256SUMS
+    # still lists them, and nothing downloads them from the private repo.
+    if [ "$2" = private ] && is_mac_latest_dmg "$name"; then continue; fi
     files+=("$ASSETS/$name")
   done << EOF
 $(release_assets)

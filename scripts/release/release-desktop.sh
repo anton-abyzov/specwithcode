@@ -1,7 +1,7 @@
 # Sourced by release.sh: the quit-desktop and desktop stages, which put the release on this Mac's
 # own desktop app, and the names of the macOS release assets. Uses release.sh's x, q, t, die, say,
 # need_output, stub_value and its globals (MODE, APP_DIR, ASSETS, BUILD, STAGE, VERSION,
-# MAC_ASSET_PREFIX).
+# MAC_ASSET_PREFIX, LEGACY_MAC_ASSET_PREFIX).
 #
 # The installed app may carry any of three names: Persi.app from the rename on, SpecWithCode.app
 # before it, and SpecWeave Studio (Alpha).app before 1.0.0. An old app's own updater installs a
@@ -15,8 +15,32 @@ DESKTOP_APP_ID=com.specweave.studio
 DESKTOP_APP_NAMES=("Persi.app" "SpecWithCode.app" "SpecWeave Studio (Alpha).app")
 DESKTOP_EXECUTABLES=("Persi" "SpecWithCode")
 
-mac_asset() {  # mac_asset VERSION EXT: the versioned macOS asset this build makes (zip, dmg, ...)
+# mac_asset VERSION EXT: the versioned macOS asset this build makes (zip, dmg, ...):
+# Persi-<v>-arm64.<ext>, or SpecWithCode-<v>-arm64.<ext> when only that one is in ASSETS (a
+# candidate built before the Persi rename, resumed by this script).
+mac_asset() {
+  local prefix
+  for prefix in "$MAC_ASSET_PREFIX" "$LEGACY_MAC_ASSET_PREFIX"; do
+    if [ -e "${ASSETS:-}/$prefix-$1-arm64.$2" ]; then
+      printf '%s-%s-arm64.%s\n' "$prefix" "$1" "$2"
+      return 0
+    fi
+  done
   printf '%s-%s-arm64.%s\n' "$MAC_ASSET_PREFIX" "$1" "$2"
+}
+
+# The DMG again without its version, for releases/latest/download links: Persi-arm64.dmg and
+# SpecWithCode-arm64.dmg, which links shared before the rename name (scripts/desktop-naming.ts
+# resolveStableDmgAssetNames). A build before the rename made only the old one.
+mac_latest_dmgs() {
+  case "$(mac_asset "$VERSION" dmg)" in
+    "$MAC_ASSET_PREFIX"-*) printf '%s-arm64.dmg\n' "$MAC_ASSET_PREFIX" "$LEGACY_MAC_ASSET_PREFIX" ;;
+    *) printf '%s-arm64.dmg\n' "$LEGACY_MAC_ASSET_PREFIX" ;;
+  esac
+}
+
+is_mac_latest_dmg() {  # is_mac_latest_dmg NAME: NAME is a version-free DMG under either prefix
+  [ "$1" = "$MAC_ASSET_PREFIX-arm64.dmg" ] || [ "$1" = "$LEGACY_MAC_ASSET_PREFIX-arm64.dmg" ]
 }
 
 # The installed app in APP_DIR: the first of DESKTOP_APP_NAMES that is a folder whose Info.plist

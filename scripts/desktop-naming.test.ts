@@ -5,12 +5,15 @@ import { describe, expect, it } from "vite-plus/test";
 
 import desktopPackageJson from "../apps/desktop/package.json" with { type: "json" };
 import {
+  DESKTOP_ARTIFACT_NAME_TEMPLATE,
   DESKTOP_PRODUCT_NAME,
   LEGACY_DESKTOP_PRODUCT_NAME,
   MAC_USAGE_DESCRIPTIONS,
+  resolveDesktopArtifactFileName,
   resolveDesktopDisplayName,
   resolveDesktopProductNameFor,
   resolveLinuxDesktopEntryName,
+  resolveStableDmgAssetNames,
   resolveWindowsExecutableName,
 } from "./desktop-naming.ts";
 
@@ -71,6 +74,30 @@ describe("desktop naming", () => {
         `!insertmacro specwithcodeRepairShortcut "\${DIR}" "${name}" "\${MAY_REMOVE}"`,
       );
       expect(nsh).toContain(`Delete "\${DIR}\\${name}.lnk"`);
+    }
+  });
+
+  // Release assets are Persi-<version>-<arch>.<ext>; the version-free DMG is also published under
+  // its old name, because shared links point at releases/latest/download/SpecWithCode-arm64.dmg.
+  it("names release assets Persi and keeps the old version-free DMG name", () => {
+    expect(DESKTOP_ARTIFACT_NAME_TEMPLATE).toBe("Persi-${version}-${arch}.${ext}");
+    expect(resolveDesktopArtifactFileName("1.2.3", "arm64", "dmg")).toBe("Persi-1.2.3-arm64.dmg");
+    expect(resolveStableDmgAssetNames("1.0.0", "arm64")).toEqual([
+      "Persi-arm64.dmg",
+      "SpecWithCode-arm64.dmg",
+    ]);
+    expect(resolveStableDmgAssetNames("1.2.10", "x64")).toEqual([
+      "Persi-x64.dmg",
+      "SpecWithCode-x64.dmg",
+    ]);
+    for (const version of [
+      "1.0.1-nightly.20261012.1",
+      "1.0.1-preview.20261012.3",
+      "1.0.0-pr.123.abcdef0",
+      "1.0.1-dev.20261012.gabcdef0",
+      "1.0.0-rc.1",
+    ]) {
+      expect(resolveStableDmgAssetNames(version, "arm64")).toEqual([]);
     }
   });
 });

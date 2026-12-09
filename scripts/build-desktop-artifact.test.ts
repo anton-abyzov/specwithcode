@@ -61,7 +61,6 @@ import {
   resolveDesktopProductName,
   resolveDesktopWindowsExecutableName,
   WINDOWS_NSIS_INCLUDE,
-  resolveStableDmgAssetName,
   STAGE_PACKAGE_NAME,
   assertStagePackageKeepsKeychainIdentity,
   resolveDesktopUpdateChannel,
@@ -269,23 +268,6 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       resolveDesktopWindowsExecutableName("1.0.1-nightly.20260413.42"),
       "SpecWithCode (Nightly)",
     );
-  });
-
-  it("names a version-free installer for releases/latest download links", () => {
-    assert.equal(resolveStableDmgAssetName("1.0.0", "arm64"), "SpecWithCode-arm64.dmg");
-    assert.equal(resolveStableDmgAssetName("1.2.10", "x64"), "SpecWithCode-x64.dmg");
-  });
-
-  it("adds no version-free installer to nightly, preview, PR or dev builds", () => {
-    for (const version of [
-      "1.0.1-nightly.20261012.1",
-      "1.0.1-preview.20261012.3",
-      "1.0.0-pr.123.abcdef0",
-      "1.0.1-dev.20261012.gabcdef0",
-      "1.0.0-rc.1",
-    ]) {
-      assert.equal(resolveStableDmgAssetName(version, "arm64"), undefined);
-    }
   });
 
   it("keeps the packaged package identity that names the macOS Keychain item", () => {

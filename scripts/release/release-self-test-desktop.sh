@@ -69,3 +69,19 @@ verify_prev_persi_ok() {
 }
 check "verify fetches the previous release's Persi-named zip when its asset list has one" verify_prev_persi_ok
 stub_set RELEASE_STUB_OUTPUT=
+
+# The macOS asset names: Persi-<v>-arm64.* from the rename on, both version-free DMG names, and the
+# old names for a candidate built before the rename and resumed by this script.
+mac_names_ok() (
+  ASSETS="$(mktemp -d)" VERSION=1.9.0 MAC_ASSET_PREFIX=Persi LEGACY_MAC_ASSET_PREFIX=SpecWithCode
+  trap 'rm -rf "$ASSETS"' EXIT
+  . "$HERE/release-desktop.sh"
+  [ "$(mac_asset 1.9.0 zip)" = Persi-1.9.0-arm64.zip ] &&
+    [ "$(mac_latest_dmgs | tr '\n' ' ')" = 'Persi-arm64.dmg SpecWithCode-arm64.dmg ' ] &&
+    is_mac_latest_dmg Persi-arm64.dmg && is_mac_latest_dmg SpecWithCode-arm64.dmg &&
+    ! is_mac_latest_dmg Persi-1.9.0-arm64.dmg &&
+    touch "$ASSETS/SpecWithCode-1.9.0-arm64.dmg" "$ASSETS/SpecWithCode-1.9.0-arm64.zip" &&
+    [ "$(mac_asset 1.9.0 zip)" = SpecWithCode-1.9.0-arm64.zip ] &&
+    [ "$(mac_latest_dmgs)" = SpecWithCode-arm64.dmg ]
+)
+check 'macOS assets are Persi-named with both version-free DMGs; a pre-rename build keeps its names' mac_names_ok
