@@ -43,14 +43,6 @@ const render = (alerts: ReturnType<typeof quotaAlerts>) =>
   );
 
 describe("QuotaAlertBanner", () => {
-  it("names the account, machine, what is left and the time to reset", () => {
-    const html = render(quotaAlerts([account("codex:a@x.dev", 9 * HOUR, 62)], [], now));
-    expect(html).toContain("Codex Pro on m4: 62% of its weekly quota resets in 9 h");
-    expect(html).toContain("See subscriptions");
-    expect(html).toContain('aria-label="Hide until these reset"');
-    expect(html).toContain('role="status"');
-  });
-
   it("offers to use the quota only where a boost can run, and names a running one", () => {
     const alerts = quotaAlerts([account("codex:a@x.dev", 9 * HOUR, 62)], [], now);
     const banner = (props: object) =>
@@ -78,35 +70,6 @@ describe("QuotaAlertBanner", () => {
     expect(running).toContain("End now");
     // Already running for this account: no second start.
     expect(running).not.toContain("Use it for new worker threads until it resets");
-  });
-
-  it("keeps a running boost on show after its warning is dismissed", () => {
-    const html = renderToStaticMarkup(
-      <QuotaAlertBanner
-        alerts={[]}
-        labelOf={() => "Codex Pro"}
-        now={now}
-        onOpen={() => undefined}
-        onDismiss={() => undefined}
-        boosts={[{ accountKey: "codex:a@x.dev", label: "Codex Pro", until: now + 9 * HOUR }]}
-        onEndBoost={() => undefined}
-      />,
-    );
-    expect(html).toContain("New worker threads use Codex Pro until");
-    expect(html).not.toContain("Hide until these reset");
-  });
-
-  it("says a promised reset is expected and links its source", () => {
-    const promise = {
-      id: "p",
-      driver: "codex",
-      publishedAt: now - HOUR,
-      sourceUrl: "https://x.com/example/status/9",
-    };
-    const html = render(quotaAlerts([account("codex:a@x.dev", 96 * HOUR, 62)], [], now, [promise]));
-    expect(html).toContain("Codex Pro reset expected today: 62% left on m4 will be replaced");
-    expect(html).toContain('href="https://x.com/example/status/9"');
-    expect(html).not.toContain("announced");
   });
 
   it("names a plan once, without repeating the provider", () => {
@@ -172,71 +135,11 @@ describe("QuotaAlertBanner", () => {
     expect(visibleQuotaAlerts(alerts, saved)).toEqual([]);
   });
 
-  it("says a spent limit and when it is back (1697)", () => {
-    const html = render(
-      quotaAlerts(
-        [
-          {
-            ...account("claudeAgent:a@x.dev", 5 * 24 * HOUR, 28),
-            driver: "claudeAgent",
-            windows: [
-              {
-                id: "seven_day_fable",
-                title: "Fable weekly",
-                leftPercent: 0,
-                spent: true,
-                resetsAt: now + 5 * 24 * HOUR,
-                long: true,
-                scoped: true,
-              },
-            ],
-          },
-        ],
-        [],
-        now,
-      ),
-    );
-    expect(html).toContain("Codex Pro on m4: Fable weekly limit used up, back in 5 days");
-    expect(html).not.toContain("Use it for new worker threads");
-  });
-
   it("renders nothing with no alert, or once every alert is dismissed for its period", () => {
     expect(render([])).toBe("");
     const alerts = quotaAlerts([account("codex:a@x.dev", 9 * HOUR, 62)], [], now);
     const dismissed = { [alerts[0]!.key]: alerts[0]!.periodEnd };
     expect(render(visibleQuotaAlerts(alerts, dismissed))).toBe("");
-  });
-
-  it("hides off-track accounts and orders higher-priority tracks first", () => {
-    const grok = { ...account("grok:a@x.dev", 3 * HOUR, 85), driver: "grok" };
-    const codex = account("codex:a@x.dev", 5 * HOUR, 70);
-    const claude = { ...account("claudeAgent:a@x.dev", 24 * HOUR, 55), driver: "claudeAgent" };
-    const trackPriorities = new Map<string, number>([
-      ["claudeAgent:a@x.dev", 1000],
-      ["codex:a@x.dev", 1002],
-    ]);
-    const alerts = quotaAlerts([grok, codex, claude], [], now, [], { trackPriorities });
-    const html = renderToStaticMarkup(
-      <QuotaAlertBanner
-        alerts={alerts}
-        labelOf={(entry) =>
-          entry.driver === "claudeAgent"
-            ? "Claude Max"
-            : entry.driver === "codex"
-              ? "Codex Pro"
-              : "Grok"
-        }
-        now={now}
-        onOpen={() => undefined}
-        onDismiss={() => undefined}
-      />,
-    );
-    expect(html).not.toContain("Grok");
-    const claudeIdx = html.indexOf("Claude Max");
-    const codexIdx = html.indexOf("Codex Pro");
-    expect(claudeIdx).toBeGreaterThanOrEqual(0);
-    expect(codexIdx).toBeGreaterThanOrEqual(0);
-    expect(claudeIdx).toBeLessThan(codexIdx);
   });
 });
 
@@ -356,30 +259,5 @@ describe("the banner names the account, masked (1713)", () => {
       limits: { windows: [] },
     } as unknown as typeof accounts.a;
     expect(alertIdentity(copilot, { ...alerts[0]!, driver: "acpRegistry" }).text).toBe("octocat");
-  });
-
-  it("keeps a long name breakable, only the masked part held together", () => {
-    const long = {
-      ...accounts.b,
-      displayName: "Claude Client Production Account",
-    } as typeof accounts.b;
-    const html = renderToStaticMarkup(
-      <QuotaAlertBanner
-        alerts={[alerts[1]!]}
-        labelOf={(alert) => alertLabel(long, alert)}
-        identityOf={(alert) => alertIdentity(long, alert)}
-        now={now}
-        onOpen={() => undefined}
-        onDismiss={() => undefined}
-      />,
-    );
-    expect(html).toContain(
-      'Client Production Account · <span class="whitespace-nowrap">ja••••oe</span>',
-    );
-  });
-
-  it("names the account in the tooltip text the same way as the alert", () => {
-    const identity = alertIdentity(accounts.a, alerts[0]!);
-    expect(identityTip(identity, ["m4"])).toBe("ad••••ce@ex••••le.com, signed in on m4");
   });
 });

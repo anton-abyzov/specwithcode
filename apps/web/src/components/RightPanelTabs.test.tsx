@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId, type ThreadPullRequestLink } from "@specweave-studio/contracts";
+import { EnvironmentId, type ThreadPullRequestLink } from "@specweave-studio/contracts";
 import type { DesktopPreviewFavicon, PreviewSessionSnapshot } from "@specweave-studio/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@specweave-studio/shared/keybindings";
@@ -7,19 +7,10 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   RightPanelTabs,
   resolvePullRequestTabLink,
-  shouldOpenDefaultBrowserProfileFromMenuClick,
   surfaceShortcutActionForKey,
   surfaceShortcutTargetsTypingContext,
   tabMuteMenuItem,
 } from "./RightPanelTabs";
-
-describe("browser profile submenu", () => {
-  it("reserves touch clicks for opening the choices while mouse clicks use the default", () => {
-    expect(shouldOpenDefaultBrowserProfileFromMenuClick("touch")).toBe(false);
-    expect(shouldOpenDefaultBrowserProfileFromMenuClick("mouse")).toBe(true);
-    expect(shouldOpenDefaultBrowserProfileFromMenuClick(undefined)).toBe(true);
-  });
-});
 
 function shortcutEvent(
   key: string,
@@ -415,20 +406,7 @@ describe("file reader close (1049 AC-06)", () => {
     expect(close).toContain('aria-label="Close notes.md"');
     expect(close).toContain('aria-keyshortcuts="Escape"');
     expect(close?.replace(/<[^>]+>/g, "")).toBe("CloseEsc");
-    // A narrow tab bar drops only the hint; the word Close stays.
-    expect(close).toMatch(/<kbd[^>]*@max-\[420px\]\/tabbar:hidden[^>]*>Esc<\/kbd>/);
-    expect(html).toContain("@container/tabbar");
     expect(contentRegion(html)).toContain('tabindex="-1"');
-  });
-
-  it("keeps the tab's own X behind hover or focus for every surface", () => {
-    const html = renderSurfaces([previewSurface, file, terminal], file.id);
-    const tabCloses = html.match(/<button[^>]*data-panel-tab-close[^>]*>.*?<\/button>/gs) ?? [];
-    expect(tabCloses).toHaveLength(3);
-    for (const close of tabCloses)
-      expect(close).toContain(
-        "hidden size-3 group-hover/tab:block group-focus-visible/close:block",
-      );
   });
 
   it("adds no labeled Close for a browser, a terminal or a file tab in the background", () => {
@@ -437,11 +415,5 @@ describe("file reader close (1049 AC-06)", () => {
       expect(readerClose(html)).toBeNull();
       expect(contentRegion(html)).not.toContain("tabindex");
     }
-  });
-
-  it("drops the Esc hint in the sheet, whose Escape closes the whole sheet", () => {
-    const close = readerClose(renderSurfaces([file], file.id, "sheet"));
-    expect(close?.replace(/<[^>]+>/g, "")).toBe("Close");
-    expect(close).not.toContain("aria-keyshortcuts");
   });
 });

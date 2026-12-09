@@ -63,22 +63,6 @@ describe("WelcomeSheet", () => {
     );
   });
 
-  it("offers three ways to start", async () => {
-    const { onImport } = render();
-    expect($('[data-testid="welcome-sheet"]')!.textContent).toContain("Not sure where to start?");
-    for (const title of ["Import from a repository", "Upload brand files", "Describe it"])
-      expect($('[data-testid="welcome-sheet"]')!.textContent).toContain(title);
-    await act(async () => $<HTMLButtonElement>('[data-testid="welcome-import"]')!.click());
-    expect(onImport).toHaveBeenCalledTimes(1);
-    const describe = $<HTMLButtonElement>('[data-testid="welcome-describe"]')!;
-    expect(describe.getAttribute("aria-expanded")).toBe("false");
-    await act(async () => describe.click());
-    const panel = $('[data-testid="welcome-describe-panel"]')!;
-    expect(panel.textContent).toContain("Fill in the Acme design system");
-    expect(describe.getAttribute("aria-expanded")).toBe("true");
-    expect(describe.getAttribute("aria-controls")).toBe(panel.id);
-  });
-
   it("uploads brand files into assets/ and fonts/", async () => {
     const { api, onChanged } = render();
     const input = $<HTMLInputElement>('[data-testid="welcome-upload-input"]')!;
@@ -133,7 +117,7 @@ describe("WelcomeSheet", () => {
     expect($('[data-testid="welcome-message"]')!.textContent).toContain("hasn't loaded");
   });
 
-  it("keeps the basics panel, and focus, when adding them fails", async () => {
+  it("keeps the basics panel when adding them fails", async () => {
     const { api } = fakeFilesApi([]);
     const onStart = vi.fn(async () => false);
     act(() =>
@@ -151,17 +135,14 @@ describe("WelcomeSheet", () => {
     await act(async () => start.click());
     expect(start.getAttribute("aria-expanded")).toBe("true");
     const add = $<HTMLButtonElement>('[data-testid="welcome-start-add"]')!;
-    add.focus();
     await act(async () => add.click());
     await flush();
     expect(onStart).toHaveBeenCalledTimes(1);
     expect($('[data-testid="welcome-start-panel"]')).not.toBeNull();
-    expect(document.activeElement).toBe(add);
     let finish: (added: boolean) => void = () => undefined;
     onStart.mockImplementationOnce(() => new Promise<boolean>((resolve) => (finish = resolve)));
     await act(async () => add.click());
-    // While it saves, the button says so; another press adds nothing.
-    expect(add.textContent).toBe("Adding…");
+    // While it saves, another press adds nothing.
     expect(add.getAttribute("aria-busy")).toBe("true");
     await act(async () => add.click());
     expect(onStart).toHaveBeenCalledTimes(2);

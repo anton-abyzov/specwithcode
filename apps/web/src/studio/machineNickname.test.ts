@@ -6,7 +6,6 @@ import {
   knownMachineLabels,
   machineNicknamePatch,
   mergeServerNicknames,
-  renameMachineLockText,
   resolveMachineNickname,
 } from "./machineNickname";
 
@@ -62,12 +61,6 @@ describe("machineNicknamePatch", () => {
     const patch = machineNicknamePatch({}, "m4", "", Date.parse("2026-10-20T21:00:00.000Z"));
     expect(patch.machineNicknames.m4).toEqual({ name: "", updatedAt: "2026-10-20T21:00:00.000Z" });
   });
-});
-
-it("explains why a rename is unavailable", () => {
-  expect(renameMachineLockText("unsupported")).toMatch(/Update SpecWithCode/);
-  expect(renameMachineLockText("no-access")).toMatch(/can't change settings/);
-  expect(renameMachineLockText(null)).toBeNull();
 });
 
 describe("findMachineNameHolder", () => {

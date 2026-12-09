@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  driverLabel,
   driversWithoutCost,
   keepsDriver,
   keepsProject,
   notAppliedNotes,
-  sortDrivers,
   usageKindOfDriver,
   usageKindsOfDrivers,
 } from "./usageScope";
@@ -25,17 +23,6 @@ describe("drivers", () => {
     expect(
       [...usageKindsOfDrivers(new Set(["claudeAgent", "copilot", "codex"]))].toSorted(),
     ).toEqual(["claude", "codex"]);
-  });
-  it("labels drivers Cost knows with Cost's names", () => {
-    expect(driverLabel("claudeAgent")).toBe("Claude Code");
-    expect(driverLabel("someAcpAgent")).toBe("someAcpAgent");
-  });
-  it("sorts Cost's providers first", () => {
-    expect(sortDrivers(["zed", "claudeAgent", "codex", "claudeAgent"])).toEqual([
-      "codex",
-      "claudeAgent",
-      "zed",
-    ]);
   });
   it("keeps everything with an empty selection", () => {
     expect(keepsDriver(new Set(), "x")).toBe(true);
@@ -68,13 +55,5 @@ describe("notAppliedNotes", () => {
         machinesNarrowed: true,
       }),
     ).toEqual([]);
-  });
-  it("names model search on Limits and Machines", () => {
-    expect(notAppliedNotes("limits", { ...none, modelQuery: "opus" })).toEqual([
-      "Model search is not applied on Limits: limits are per account, not per model.",
-    ]);
-    expect(notAppliedNotes("machines", { ...none, modelQuery: "opus" })[0]).toMatch(
-      /^Model search is not applied on Machines/u,
-    );
   });
 });

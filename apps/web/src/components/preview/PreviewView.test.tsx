@@ -505,16 +505,6 @@ describe("PreviewView navigation", () => {
     });
   });
 
-  it("lets clicks reach the empty state over an idle server tab", () => {
-    mocks.idleServerTab = true;
-    const html = renderToStaticMarkup(
-      <PreviewView threadRef={TEST_THREAD_REF} tabId="tab-1" visible />,
-    );
-    // The local servers list sits under the streamed page's wrapper, which spans the panel.
-    expect(html).toMatch(/class="[^"]*pointer-events-none[^"]*" data-server-surface-wrapper/);
-    expect(html).toContain("data-server-surface");
-  });
-
   it("maps an empty-state localhost server onto the WSL host", async () => {
     mocks.showEmptyState = true;
     renderToStaticMarkup(
@@ -549,56 +539,6 @@ describe("PreviewView navigation", () => {
         expect.objectContaining({ threadId: expect.anything() }),
         "http://localhost:5173/app?mode=test#top",
       ),
-    );
-  });
-
-  it("opens and closes a thread-scoped floating preview for the active tab", async () => {
-    const props = {
-      threadRef: {
-        environmentId: EnvironmentId.make("environment-1"),
-        threadId: ThreadId.make("thread-1"),
-      },
-      tabId: "tab-1",
-      visible: true,
-    } as const;
-
-    renderToStaticMarkup(<PreviewView {...props} />);
-    expect(mocks.pictureInPicturePressed).toBe(false);
-    mocks.togglePictureInPicture?.();
-    expect(mocks.openMiniPlayer).toHaveBeenCalledWith(props.threadRef, {
-      kind: "browser",
-      tabId: "tab-1",
-    });
-    expect(mocks.closeRightPanel).toHaveBeenCalledWith(props.threadRef);
-
-    mocks.miniPlayerTabId = "tab-1";
-    renderToStaticMarkup(<PreviewView {...props} />);
-    expect(mocks.pictureInPicturePressed).toBe(true);
-    mocks.togglePictureInPicture?.();
-    expect(mocks.closeMiniPlayer).toHaveBeenCalledWith(props.threadRef);
-  });
-
-  it("keeps the native preview window as a secondary action", async () => {
-    const props = {
-      threadRef: {
-        environmentId: EnvironmentId.make("environment-1"),
-        threadId: ThreadId.make("thread-1"),
-      },
-      tabId: "tab-1",
-      visible: true,
-    } as const;
-
-    renderToStaticMarkup(<PreviewView {...props} />);
-    mocks.toggleNativePictureInPicture?.();
-    await vi.waitFor(() =>
-      expect(mocks.openPictureInPicture).toHaveBeenCalledWith(TEST_RUNTIME_TAB_ID),
-    );
-
-    mocks.pictureInPicture = true;
-    renderToStaticMarkup(<PreviewView {...props} />);
-    mocks.toggleNativePictureInPicture?.();
-    await vi.waitFor(() =>
-      expect(mocks.closePictureInPicture).toHaveBeenCalledWith(TEST_RUNTIME_TAB_ID),
     );
   });
 

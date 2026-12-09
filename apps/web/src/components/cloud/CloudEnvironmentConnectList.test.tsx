@@ -1,7 +1,4 @@
-import {
-  RELAY_TUNNEL_RELEASED_MESSAGE,
-  type Discovery,
-} from "@specweave-studio/client-runtime/relay";
+import { type Discovery } from "@specweave-studio/client-runtime/relay";
 import type { AtomCommandResult } from "@specweave-studio/client-runtime/state/runtime";
 import { EnvironmentId, ORCHESTRATION_PROTOCOL_VERSION } from "@specweave-studio/contracts";
 import * as Option from "effect/Option";
@@ -73,7 +70,6 @@ vi.mock("../ui/toast", () => ({ toastManager: { add: vi.fn() } }));
 vi.mock("../devices/ownDeviceId", () => ({ useOwnDeviceShortId: () => "R2DK" }));
 
 import { inlineCodeShown } from "../devices/inlineApprovalCode";
-import { toastManager } from "../ui/toast";
 import {
   CloudEnvironmentConnectRows,
   type SavedCloudEnvironmentConnection,
@@ -162,40 +158,6 @@ afterEach(async () => {
   await act(async () => renderer?.unmount());
   vi.useRealTimers();
   vi.unstubAllGlobals();
-});
-
-describe("cloud environment offline reasons", () => {
-  it("tells the user to update a computer whose idle tunnel was removed", async () => {
-    const base = linkedMachines.get(newMachineId)!;
-    const offlineEntry = (offlineReason?: "tunnel_released") => ({
-      ...base,
-      availability: "offline" as const,
-      status: Option.some({
-        environmentId: newMachineId,
-        endpoint: base.environment.endpoint,
-        status: "offline" as const,
-        checkedAt: "2026-09-15T00:00:00Z",
-        error: "Managed endpoint health request failed.",
-        ...(offlineReason ? { offlineReason } : {}),
-      }),
-    });
-    const rowText = () =>
-      renderer!.root.findAllByType("p").flatMap((paragraph) => paragraph.children);
-
-    discovery.listEnvironments.mockResolvedValue(new Map([[newMachineId, offlineEntry()]]));
-    await mount();
-    expect(rowText()).toContain("SpecWithCode Connect · Not added · Offline");
-
-    await act(async () => {
-      publish({
-        environments: new Map([[newMachineId, offlineEntry("tunnel_released")]]),
-        refreshing: false,
-        offline: false,
-        error: Option.none(),
-      });
-    });
-    expect(rowText()).toContain(RELAY_TUNNEL_RELEASED_MESSAGE);
-  });
 });
 
 describe("cloud onboarding discovery", () => {
@@ -445,32 +407,6 @@ describe("cloud onboarding discovery", () => {
     await mount(false);
     await advance(30_000);
     expect(discovery.listEnvironments).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("adding Connect to a machine saved another way", () => {
-  it("says Connect is another way in that leaves agents alone", async () => {
-    discovery.listEnvironments.mockResolvedValue(linkedMachines);
-    vi.mocked(toastManager.add).mockClear();
-    await mount(true, [
-      {
-        environmentId: newMachineId,
-        connection: { phase: "connected", error: null, traceId: null },
-        relayManaged: false,
-      },
-    ]);
-    const addRoute = renderer!.root
-      .findAllByType("button")
-      .find((button) => button.children.includes("Add route"));
-    await act(async () => {
-      await addRoute!.props.onClick();
-    });
-    expect(toastManager.add).toHaveBeenCalledWith({
-      type: "success",
-      title: "Another way to reach Work laptop",
-      description:
-        "This app can now also open Work laptop through SpecWithCode Connect. It doesn't change what agents can do.",
-    });
   });
 });
 

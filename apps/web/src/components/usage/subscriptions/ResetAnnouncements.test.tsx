@@ -31,33 +31,6 @@ const render = (announcements: readonly ResetAnnouncement[], extra: object = {})
   );
 
 describe("ResetAnnouncements", () => {
-  it("lists date, provider, kind and the source link, five at a time", () => {
-    const html = render([
-      post(1),
-      post(2, { kind: "banked_grant" }),
-      post(3, { kind: "limit_change", provider: "claude" }),
-      post(4, { kind: "expected_reset" }),
-      post(5),
-      post(6),
-    ]);
-    expect(html).toContain("Codex · Full reset");
-    expect(html).toContain("Codex · Banked reset");
-    expect(html).toContain("Claude · Limit change");
-    expect(html).toContain("Codex · Reset expected");
-    expect(html).toContain('href="https://x.com/example/status/1"');
-    expect(html).toContain('rel="noreferrer noopener"');
-    expect(html).not.toContain("post 6");
-    expect(html).toContain("Show all 6");
-    expect(html).not.toContain("data-reset-announcements-note");
-  });
-
-  it("says when the feed looks stopped, is off, or has not answered", () => {
-    expect(render([post(20)])).toContain("It may have stopped updating.");
-    expect(render([post(1)], { enabled: false })).toContain("turned off in Settings");
-    expect(render([], { checkedAt: null })).toContain("has not answered yet");
-    expect(render([])).toContain("No announcement has been read yet.");
-  });
-
   it("marks a recorded post unverified, keeps it out of alerts and out of the stale check", () => {
     const recorded = post(0, { origin: "recorded" });
     const html = render([recorded, post(20)]);

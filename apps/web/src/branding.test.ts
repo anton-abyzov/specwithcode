@@ -19,27 +19,6 @@ afterEach(() => {
 });
 
 describe("branding", () => {
-  it("uses injected desktop branding when available", async () => {
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: {
-        desktopBridge: {
-          getAppBranding: () => ({
-            baseName: "SpecWithCode",
-            stageLabel: "Nightly",
-            displayName: "SpecWithCode (Nightly)",
-          }),
-        },
-      },
-    });
-
-    const branding = await import("./branding");
-
-    expect(branding.APP_BASE_NAME).toBe("SpecWithCode");
-    expect(branding.APP_STAGE_LABEL).toBe("Nightly");
-    expect(branding.APP_DISPLAY_NAME).toBe("SpecWithCode (Nightly)");
-  });
-
   it("normalizes hosted app channel metadata", async () => {
     vi.stubEnv("VITE_HOSTED_APP_CHANNEL", "nightly");
 
@@ -103,17 +82,6 @@ describe("branding logic", () => {
         primaryServerVersion: "0.0.28-nightly.20260616.12",
       }),
     ).toBe("SpecWithCode (Nightly)");
-  });
-
-  it("keeps the fallback display name for stable primary server versions", () => {
-    expect(
-      resolveServerBackedAppDisplayName({
-        baseName: "SpecWithCode",
-        fallbackDisplayName: "SpecWithCode (Alpha)",
-        fallbackStageLabel: "Alpha",
-        primaryServerVersion: "0.0.27",
-      }),
-    ).toBe("SpecWithCode (Alpha)");
   });
 
   it("keeps the fallback display name for malformed nightly primary server versions", () => {

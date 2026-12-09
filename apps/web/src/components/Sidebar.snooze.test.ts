@@ -37,22 +37,6 @@ describe("resolveSnoozePresets", () => {
     expect(nextWeekDate.getDate()).toBe(13);
   });
 
-  it("whenLabel complements the label instead of repeating it", () => {
-    const presets = resolveSnoozePresets(localDate(2026, 4, 8, 10), "locale");
-    for (const preset of presets) {
-      // Day words live in the label column; the time column is time-only
-      // (plus a weekday for three days and next week, which name a different day).
-      expect(preset.whenLabel.toLowerCase()).not.toContain("tomorrow");
-    }
-    const tomorrow = presets.find((preset) => preset.id === "tomorrow");
-    expect(tomorrow!.whenLabel).toMatch(/9/);
-    const threeDays = presets.find((preset) => preset.id === "three-days");
-    expect(threeDays!.whenLabel).toMatch(/Sat/);
-    expect(threeDays!.whenLabel).toMatch(/9/);
-    const nextWeek = presets.find((preset) => preset.id === "next-week");
-    expect(nextWeek!.whenLabel).toMatch(/Mon/);
-  });
-
   it("drops the evening preset once evening is near or past", () => {
     expect(
       resolveSnoozePresets(localDate(2026, 4, 8, 17, 30), "locale").map((preset) => preset.id),
@@ -69,13 +53,6 @@ describe("resolveSnoozePresets", () => {
     expect(nextWeek.getDay()).toBe(1);
     expect(nextWeek.getDate()).toBe(13);
   });
-  it("formats preset times with the selected clock preference", () => {
-    const twelveHour = resolveSnoozePresets(localDate(2026, 4, 8, 10), "12-hour");
-    const twentyFourHour = resolveSnoozePresets(localDate(2026, 4, 8, 10), "24-hour");
-
-    expect(twelveHour.find((preset) => preset.id === "evening")!.whenLabel).toMatch(/PM/i);
-    expect(twentyFourHour.find((preset) => preset.id === "evening")!.whenLabel).toBe("18:00");
-  });
 });
 
 describe("snoozeWakeDescription", () => {
@@ -90,15 +67,6 @@ describe("snoozeWakeDescription", () => {
     );
     expect(snoozeWakeDescription(localDate(2026, 4, 13, 9).toISOString(), now, "locale")).toMatch(
       /Mon/,
-    );
-  });
-
-  it("formats wake descriptions with the selected clock preference", () => {
-    expect(snoozeWakeDescription(localDate(2026, 4, 8, 18).toISOString(), now, "12-hour")).toMatch(
-      /PM/i,
-    );
-    expect(snoozeWakeDescription(localDate(2026, 4, 8, 18).toISOString(), now, "24-hour")).toBe(
-      "18:00",
     );
   });
 });

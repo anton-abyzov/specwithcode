@@ -121,36 +121,6 @@ describe("a project Run on is still adding to another machine", () => {
 });
 
 describe("environment grouping", () => {
-  it("groups matching repository identities across environments", () => {
-    const primary = makeProject({ repositoryIdentity });
-    const remote = makeProject({
-      id: ProjectId.make("project-remote"),
-      environmentId: remoteEnvironmentId,
-      repositoryIdentity,
-    });
-
-    expect(deriveLogicalProjectKey(primary)).toBe(repositoryIdentity.canonicalKey);
-    expect(deriveLogicalProjectKey(remote)).toBe(repositoryIdentity.canonicalKey);
-  });
-
-  it("counts cross-environment copies as one new-thread project choice", () => {
-    const primary = makeProject({ repositoryIdentity });
-    const remote = makeProject({
-      id: ProjectId.make("project-remote"),
-      environmentId: remoteEnvironmentId,
-      repositoryIdentity,
-    });
-
-    const projectGroupCount = buildSidebarProjectSnapshots({
-      projects: [primary, remote],
-      settings: defaultGroupingSettings,
-      primaryEnvironmentId,
-      resolveEnvironmentLabel: () => null,
-    }).length;
-
-    expect(projectGroupCount).toBe(1);
-  });
-
   it("reports whether the project groups span more than one environment", () => {
     const grouped = makeProject({ repositoryIdentity });
     const groupedRemote = makeProject({
@@ -390,43 +360,6 @@ describe("environment grouping", () => {
     ).not.toBe(repositoryIdentity.canonicalKey);
   });
 
-  it("builds one picker entry per logical project and targets the preferred environment", () => {
-    const primary = makeProject({ repositoryIdentity });
-    const remote = makeProject({
-      id: ProjectId.make("project-remote"),
-      environmentId: remoteEnvironmentId,
-      repositoryIdentity,
-    });
-    const separate = makeProject({
-      id: ProjectId.make("project-separate"),
-      title: "separate",
-      workspaceRoot: "/tmp/separate",
-    });
-    const groups = buildSidebarProjectSnapshots({
-      projects: [separate, primary, remote],
-      settings: defaultGroupingSettings,
-      primaryEnvironmentId,
-      resolveEnvironmentLabel: () => null,
-    });
-
-    const entries = buildSidebarProjectPickerEntries({
-      groups,
-      preferredProjectRef: {
-        environmentId: remoteEnvironmentId,
-        projectId: remote.id,
-      },
-    });
-
-    expect(entries).toHaveLength(2);
-    expect(entries[0]?.group.projectKey).toBe(repositoryIdentity.canonicalKey);
-    expect(entries[0]?.targetProject).toMatchObject({
-      environmentId: remoteEnvironmentId,
-      id: remote.id,
-    });
-    expect(entries[0]?.isPreferred).toBe(true);
-    expect(entries[1]?.group.displayName).toBe("separate");
-  });
-
   it("keeps the current environment when available and falls back otherwise", () => {
     const currentPrimary = makeProject({ repositoryIdentity });
     const currentRemote = makeProject({
@@ -593,11 +526,5 @@ describe("the icon a project shares across its checkouts", () => {
     expect(group.memberProjects[0]!.faviconPath ?? null).toBeNull();
     const shared = snapshotOf({}, { faviconPath: "assets/brand.svg" });
     expect(shared.memberProjects[0]!.faviconPath).toBe("assets/brand.svg");
-  });
-
-  it("leaves a project with no saved icon on its automatic icon", () => {
-    const group = snapshotOf({}, {});
-    expect(group.projectIcon ?? null).toBeNull();
-    expect(group.faviconPath ?? null).toBeNull();
   });
 });

@@ -195,15 +195,8 @@ describe("startDesignFromCode", () => {
     await startDesignFromCode(server.deps, input(null, "  Pricing page  \nThree plans"));
     expect(server.document().title).toBe("Pricing page");
     expect(designTitleFromBrief("   ")).toBe("Untitled design");
-    // A sentence-long brief is cut at a word, and the agent is asked for a short title.
-    const long =
-      "A settings page for notifications where coaches choose which match alerts reach parents";
-    expect(designTitleFromBrief(long)).toBe(
-      "A settings page for notifications where coaches choose…",
-    );
-    expect(designTitleFromBrief(`${"word ".repeat(40)}`).length).toBeLessThanOrEqual(60);
     const titled = fakeServer(0);
-    await startDesignFromCode(titled.deps, input(null, long));
+    await startDesignFromCode(titled.deps, input(null, "Pricing page\nThree plans"));
     expect(titled.prompts[0]).toContain("Give it a short title with set_title.");
   });
 

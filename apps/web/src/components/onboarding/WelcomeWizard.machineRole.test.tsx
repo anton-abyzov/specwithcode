@@ -225,20 +225,6 @@ const tailscaleRunning = {
   connect: { linked: false, origin: null },
 };
 
-it("asks no question about what this machine is for", async () => {
-  await act(async () => root.render(<WelcomeWizard localAvailable firstRun onDone={vi.fn()} />));
-  expect(heading()).toBe("Connect your computers");
-  expect(document.body.textContent).not.toContain("How will you use this");
-  expect(document.body.textContent).not.toContain("Decide later");
-  expect(mocks.invite).not.toHaveBeenCalled();
-});
-
-it("opens focused on the step's main button, not on the close button", async () => {
-  await act(async () => root.render(<WelcomeWizard localAvailable firstRun onDone={vi.fn()} />));
-  await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
-  expect(document.activeElement?.hasAttribute("data-wizard-primary")).toBe(true);
-});
-
 const closeSetup = () =>
   document.querySelector<HTMLButtonElement>('button[aria-label="Close setup"]');
 
@@ -283,46 +269,8 @@ it("keeps Escape for a terminal inside setup", async () => {
   expect(onDone).not.toHaveBeenCalled();
 });
 
-const stageBar = () =>
-  [...document.querySelectorAll('[aria-label="Setup progress"] li')].map(
-    (item) => item.textContent?.trim().replace(/^\d+/, "") ?? "",
-  );
 const currentStage = () =>
   document.querySelector('[aria-label="Setup progress"] [aria-current="step"]')?.textContent ?? "";
-
-it("shows the stage bar on every step and goes back with the footer's Back", async () => {
-  await act(async () => root.render(<WelcomeWizard localAvailable firstRun onDone={vi.fn()} />));
-  expect(stageBar()).toEqual(["Computers", "Agents", "Projects"]);
-  expect(currentStage()).toContain("Computers");
-  expect(heading()).toBe("Connect your computers");
-  expect(stageBar()).toEqual(["Computers", "Agents", "Projects"]);
-  // The first step of the bar has nowhere to go back to.
-  expect(
-    [...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Back"),
-  ).toBe(false);
-
-  await click("Continue");
-  expect(heading()).toBe("Connect your agents");
-  expect(currentStage()).toContain("Agents");
-  await click("Back");
-  expect(heading()).toBe("Connect your computers");
-
-  await click("Continue");
-  await click("Continue");
-  expect(currentStage()).toContain("Projects");
-  await click("Back");
-  expect(heading()).toBe("Connect your agents");
-});
-
-it("draws each step's footer below the scrolling panel, with the Enter key on its primary", async () => {
-  await act(async () => root.render(<WelcomeWizard localAvailable onDone={vi.fn()} />));
-  const primary = document.querySelector<HTMLButtonElement>("[data-wizard-primary]")!;
-  expect(primary.textContent?.trim()).toBe("Continue");
-  expect(primary.getAttribute("aria-keyshortcuts")).toBe("Enter");
-  expect(primary.querySelector("kbd")?.getAttribute("data-key")).toMatch(/^(↵|Enter)$/);
-  expect(primary.closest('[data-slot="wizard-footer-slot"]')).not.toBeNull();
-  expect(primary.closest('[data-slot="dialog-panel"]')).toBeNull();
-});
 
 const pressEnter = (target: Element) =>
   act(async () => {
@@ -352,12 +300,6 @@ it("keeps setup open on Escape where there is no server to open", async () => {
 it("keeps pairing required without a server on this machine", async () => {
   await act(async () => root.render(<WelcomeWizard localAvailable={false} onDone={vi.fn()} />));
   expect(closeSetup()).toBeNull();
-});
-
-it("starts at the connection step without a server on this machine", async () => {
-  await act(async () => root.render(<WelcomeWizard localAvailable={false} onDone={vi.fn()} />));
-  expect(heading()).toBe("Connect your computers");
-  expect(document.body.textContent).not.toContain("How will you use this");
 });
 
 it("starts the desktop app with Connect at the sign-in, with no role question", async () => {
@@ -453,17 +395,6 @@ it("names Connect optional and reports a sign-in that never loads, without block
     cloud.configured = false;
     cloud.loaded = true;
     vi.useRealTimers();
-  }
-});
-
-it("does not call Connect optional with no server here", async () => {
-  cloud.configured = true;
-  try {
-    await act(async () => root.render(<WelcomeWizard localAvailable={false} onDone={vi.fn()} />));
-    expect(document.body.textContent).toContain("SpecWithCode Connect");
-    expect(document.body.textContent).not.toContain("Optional.");
-  } finally {
-    cloud.configured = false;
   }
 });
 

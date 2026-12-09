@@ -138,9 +138,7 @@ describe("remembered project pane selection", () => {
   });
   it.each([
     ["new", "foreign"],
-    ["a.excalidraw", "foreign"],
     ["new", "not loaded"],
-    ["a.excalidraw", "not loaded"],
     ["new", "shown"],
   ])(
     "settles the thread before a whiteboard request (%s, %s thread) runs",

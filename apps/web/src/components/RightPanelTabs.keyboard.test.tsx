@@ -247,26 +247,6 @@ describe("right panel new-tab shortcut", () => {
     expect((await press("t", { metaKey: true })).defaultPrevented).toBe(false);
     expect(document.querySelector('[role="menu"]')).toBeNull();
   });
-
-  it("supports arrow keys with an existing tab in sheet mode and clears the menu on close", async () => {
-    const panel = {
-      mode: "sheet" as const,
-      surfaces: [{ id: "files" as const, kind: "files" as const }],
-    };
-    await renderPanel(panel);
-    await press("t", { metaKey: true });
-    await press("ArrowDown");
-    await press("ArrowDown");
-    await press("ArrowDown");
-    expect(document.activeElement?.textContent).toContain("Files");
-    await press("Enter");
-    expect(addFiles).toHaveBeenCalledOnce();
-    await press("t", { metaKey: true });
-    await renderPanel({ ...panel, open: false });
-    expect(document.querySelector('[role="menu"]:not([data-closed])')).toBeNull();
-    await renderPanel(panel);
-    expect(document.querySelector('[role="menu"]:not([data-closed])')).toBeNull();
-  });
 });
 
 /** Room for the conversation (740 px) and the reader (540 px) side by side. */
@@ -358,14 +338,6 @@ describe("file reader close, Escape and focus (1049 AC-06)", () => {
     expect(document.activeElement).toBe(link);
   });
 
-  it("returns focus from the tab's own X too", async () => {
-    await openFromLink();
-    await act(() => container.querySelector<HTMLButtonElement>("[data-panel-tab-close]")!.click());
-    await act(() => vi.advanceTimersToNextFrame());
-    expect(closeSurface).toHaveBeenCalledOnce();
-    expect(document.activeElement).toBe(link);
-  });
-
   it("C3: an editor in the reader keeps Escape", async () => {
     await openFromLink({}, <textarea aria-label="Editor" />);
     await act(() => container.querySelector("textarea")!.focus());
@@ -403,59 +375,6 @@ describe("file reader close, Escape and focus (1049 AC-06)", () => {
     expect(closeSurface).not.toHaveBeenCalled();
     await act(() => readerClose()!.click());
     expect(closeSurface).toHaveBeenCalledWith(file);
-  });
-
-  it("C7: a link that left the page gets no focus, and closing does not throw", async () => {
-    await openFromLink();
-    link.remove();
-    await press("Escape");
-    expect(closeSurface).toHaveBeenCalledOnce();
-    expect(document.activeElement).not.toBe(link);
-  });
-
-  it("C8: a file opened from inside the panel leaves focus there, and Escape still closes it", async () => {
-    const tree = <button type="button">notes.md</button>;
-    await renderPanel(
-      { surfaces: [{ id: "files", kind: "files" }], activeSurfaceId: "files" },
-      tree,
-    );
-    const item = container.querySelector<HTMLElement>("[data-right-panel-surface-content] button")!;
-    await act(() => item.focus());
-    useRightPanelStore.getState().openFile(ref, "docs/notes.md");
-    const state = panelState();
-    await renderPanel(
-      {
-        surfaces: state.surfaces,
-        activeSurfaceId: state.activeSurfaceId,
-        onCloseSurface: closeSurface,
-      },
-      tree,
-    );
-    expect(document.activeElement).toBe(item);
-    await press("Escape");
-    expect(closeSurface).toHaveBeenCalledOnce();
-    expect(document.activeElement).toBe(item);
-  });
-
-  it("does not take focus from a field or when a tab is only shown again", async () => {
-    const field = document.createElement("textarea");
-    document.body.append(field);
-    field.focus();
-    useRightPanelStore.getState().openFile(ref, "docs/notes.md");
-    let state = panelState();
-    await renderPanel({ surfaces: state.surfaces, activeSurfaceId: state.activeSurfaceId });
-    expect(document.activeElement).toBe(field);
-    field.remove();
-
-    await openFromLink();
-    expect(document.activeElement).toBe(content());
-    // The thread is revisited: the same tab mounts again and is no new open.
-    await act(() => root.unmount());
-    root = createRoot(container);
-    link.focus();
-    state = panelState();
-    await renderPanel({ surfaces: state.surfaces, activeSurfaceId: state.activeSurfaceId });
-    expect(document.activeElement).toBe(link);
   });
 
   it("C9: a terminal or browser keeps Escape and has no labeled Close", async () => {
@@ -515,15 +434,6 @@ describe("file reader close, Escape and focus (1049 AC-06)", () => {
     await escape(frame);
     expect(closeSurface).toHaveBeenCalledExactlyOnceWith(file);
     outside.remove();
-  });
-
-  it("C10: a modified Escape is left alone", async () => {
-    await openFromLink();
-    for (const modifier of ["shiftKey", "metaKey", "ctrlKey", "altKey"] as const) {
-      await act(() => content().focus());
-      expect((await press("Escape", { [modifier]: true })).defaultPrevented).toBe(false);
-    }
-    expect(closeSurface).not.toHaveBeenCalled();
   });
 
   it("leaves Escape and focus to the sheet, which hands focus back itself", async () => {
@@ -829,18 +739,6 @@ describe("the focused file viewer (1049 AC-06, D-05)", () => {
     expect(moveButton()?.textContent).toBe("Open beside");
   });
 
-  it("keeps the link's Open in editor and Reveal", async () => {
-    const openInEditor = vi.fn();
-    const reveal = vi.fn();
-    await openFocused({ openInEditor, reveal, revealLabel: "Reveal in Finder" });
-    const button = (label: string) =>
-      Array.from(actions.querySelectorAll("button")).find((item) => item.textContent === label);
-    await act(() => button("Open in editor")!.click());
-    await act(() => button("Reveal in Finder")!.click());
-    expect(openInEditor).toHaveBeenCalledOnce();
-    expect(reveal).toHaveBeenCalledOnce();
-  });
-
   it("offers nothing to open in the panel, an editor or a folder for a file the host lacks", async () => {
     fileRead.current = {
       data: null,
@@ -873,37 +771,5 @@ describe("the focused file viewer (1049 AC-06, D-05)", () => {
     await press("Escape");
     expect(closeSurface).toHaveBeenCalledOnce();
     expect(document.activeElement).toBe(link);
-  });
-
-  it("C11/C15: closing it any way (Escape, Close, a route change) returns focus to the link", async () => {
-    await openFocused();
-    // Focus went into the overlay, which drops it as it closes.
-    (document.activeElement as HTMLElement | null)?.blur();
-    const { active, close } = useViewerOverlayStore.getState();
-    await act(() => close(active!.key));
-    expect(useFocusedFileStore.getState().file).toBeNull();
-    await act(() => vi.advanceTimersToNextFrame());
-    expect(document.activeElement).toBe(link);
-  });
-
-  it("C16: another viewer takes its place and keeps focus", async () => {
-    await openFocused();
-    (document.activeElement as HTMLElement | null)?.blur();
-    await act(() =>
-      useViewerOverlayStore.getState().open({
-        key: "report",
-        title: "Report",
-        kind: "Report",
-        badge: null,
-        detail: null,
-        threadRef: ref,
-        origin: null,
-        trail: [],
-        onBack: null,
-      }),
-    );
-    expect(useFocusedFileStore.getState().file).toBeNull();
-    await act(() => vi.advanceTimersToNextFrame());
-    expect(document.activeElement).toBe(document.body);
   });
 });

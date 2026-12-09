@@ -85,6 +85,7 @@ const unitTestProject = {
     include: [
       "src/**/*.test.{ts,tsx}",
       "scripts/studio-module-preload.test.ts",
+      "vite/excalidrawAssets.test.ts",
       "vite/localModulePreload.test.ts",
     ],
     // The web runtime suite exercises auth bootstrap, saved environments,

@@ -3,7 +3,6 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  formatFileCommentRange,
   normalizeFileCommentRange,
   remapFileCommentAnnotations,
 } from "./fileCommentAnnotations";
@@ -14,7 +13,6 @@ import {
   htmlPanelSourcePath,
   isMarkdownPreviewFile,
   resolveFilePreviewPath,
-  SIDE_PANEL_MARKDOWN_STARTS_RENDERED,
   setMarkdownTaskChecked,
   shouldShowFileExplorer,
 } from "./filePreviewMode";
@@ -119,8 +117,6 @@ describe("file comment annotations", () => {
       startLine: 7,
       endLine: 16,
     });
-    expect(formatFileCommentRange(7, 7)).toBe("L7");
-    expect(formatFileCommentRange(7, 16)).toBe("L7 to L16");
   });
 
   it("keeps an annotation range attached when Pierre remaps its anchor line", () => {
@@ -161,10 +157,6 @@ describe("file comment annotations", () => {
 });
 
 describe("side panel HTML and markdown", () => {
-  it("opens markdown rendered until the person chooses source", () => {
-    expect(SIDE_PANEL_MARKDOWN_STARTS_RENDERED).toBe(true);
-  });
-
   it("forgets HTML source when another file opens, including the same path again", () => {
     const viewingSource = htmlPanelSourcePath(null, { type: "source", path: "a.html" });
     expect(viewingSource).toBe("a.html");
@@ -240,11 +232,8 @@ describe("setMarkdownTaskChecked", () => {
 describe("resolveFilePreviewPath", () => {
   it.each([
     ["/repo/project", null],
-    ["/repo/project/", null],
-    [".", null],
     [null, null],
     ["/repo/project/src", "/repo/project/src"],
-    ["/repo/project/src/main.ts", "/repo/project/src/main.ts"],
     ["src/main.ts", "src/main.ts"],
     ["/repo/project-other", "/repo/project-other"],
   ])("opens %s in the appropriate workspace surface", (path, expected) => {

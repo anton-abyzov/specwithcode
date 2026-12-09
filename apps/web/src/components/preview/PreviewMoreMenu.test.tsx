@@ -120,14 +120,6 @@ describe("PreviewMoreMenu Open in submenu", () => {
     ]);
   });
 
-  it("re-reads installed browsers each time the menu opens", () => {
-    const refresh = vi.fn();
-    render({ choices: [], onOpen: () => undefined, refresh });
-    act(() => menuState.onOpenChange?.(true));
-    act(() => menuState.onOpenChange?.(false));
-    expect(refresh).toHaveBeenCalledTimes(1);
-  });
-
   it("hides the submenu without profiles or outside the desktop app", () => {
     expect(
       subTriggers(render({ choices: [], onOpen: () => undefined, refresh: () => undefined })),

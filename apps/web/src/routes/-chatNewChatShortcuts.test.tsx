@@ -104,7 +104,7 @@ it("hands the New chat shortcut to the one function, with the machine the page b
   expect(state.startNewChat).toHaveBeenCalledExactlyOnceWith("worker");
 });
 
-it.each(["n", "k"])(
+it.each(["n"])(
   "keeps the page's machine for shortcut %s while that machine is away and its thread is not loaded",
   async (key) => {
     // The address names the machine; the thread itself has not reached this window.

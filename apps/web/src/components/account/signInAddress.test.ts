@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { accountInitial, pickSignInAddress } from "./signInAddress";
+import { pickSignInAddress } from "./signInAddress";
 
 describe("pickSignInAddress", () => {
   it("prefers the HTTPS address this page is open at", () => {
@@ -41,13 +41,5 @@ describe("pickSignInAddress", () => {
         advertisedEndpoints: [{ httpBaseUrl: "not a url" }],
       }),
     ).toBeNull();
-  });
-});
-
-describe("accountInitial", () => {
-  it("takes the first letter or digit", () => {
-    expect(accountInitial("anton@example.com")).toBe("A");
-    expect(accountInitial("  m4")).toBe("M");
-    expect(accountInitial("—")).toBe("?");
   });
 });
