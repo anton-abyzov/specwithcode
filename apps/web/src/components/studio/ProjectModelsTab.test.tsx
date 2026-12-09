@@ -295,7 +295,7 @@ describe("Project settings > Models", () => {
     await render([machine("M5", { own }), machine("m4", { own }), machine("win")]);
     const daily = part("daily");
     expect(daily.textContent).toContain(
-      "Not the same on every machine: this project's own on M5 and m4; win follow global.",
+      "Not the same on every machine: this project's own on M5 and m4; following global on win.",
     );
     await click(button(daily, "Use this on all 3 machines"));
     expect(lastWrites()).toEqual({

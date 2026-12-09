@@ -1,5 +1,6 @@
 import type { PhraseCatalog } from "../phrases";
 import { sharedModelSetupJa } from "./sharedModelSetup/ja";
+import { projectModelsJa } from "./projectModels/ja";
 import { settingsAreasJa } from "./settingsAreas/ja";
 import { syncJa } from "./sync/ja";
 import { handoffJa } from "./handoff/ja";
@@ -26,6 +27,7 @@ import { connectAdminFiltersJa } from "./connectAdminFilters/ja";
 /** Japanese Settings titles and labels. "スレッド" for thread, as in the message catalog. */
 export const ja: PhraseCatalog = {
   ...sharedModelSetupJa,
+  ...projectModelsJa,
   ...settingsAreasJa,
   ...syncJa,
   ...skillInstallScopeJa,

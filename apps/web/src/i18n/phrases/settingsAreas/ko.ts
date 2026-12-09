@@ -20,14 +20,9 @@ export const settingsAreasKo: PhraseCatalog = {
   "Set with the other shortcuts on the Keybindings page.":
     "다른 단축키와 함께 Keybindings 페이지에서 설정합니다.",
   "On for {on} of {total} machines": "기기 {total}대 중 {on}대에서 켜짐",
-  "On for {on} of {total} copies": "사본 {total}개 중 {on}개에서 켜짐",
   "Your machines differ: on for {onNames}, off for {offNames}. Switching sets it on for every machine.":
     "기기마다 다릅니다: {onNames}에서 켜짐, {offNames}에서 꺼짐. 전환하면 모든 기기에서 켜집니다.",
-  "This project's copies differ: on for {onNames}, off for {offNames}. Switching sets it on for every copy.":
-    "이 프로젝트의 사본마다 다릅니다: {onNames}에서 켜짐, {offNames}에서 꺼짐. 전환하면 모든 사본에서 켜집니다.",
   Differs: "서로 다름",
-  "The machines or copies this page changes have different values. Switching sets the same value on all of them.":
-    "이 페이지가 바꾸는 기기나 사본의 값이 서로 다릅니다. 전환하면 모두 같은 값으로 설정됩니다.",
   Tracks: "트랙",
   "Sign in needed": "로그인 필요",
   "Sign-in not checked yet": "로그인 아직 확인 안 됨",

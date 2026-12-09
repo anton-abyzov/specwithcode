@@ -88,7 +88,11 @@ import {
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
   useRelativeTimeTick,
 } from "./settingsLayout";
-import { ADVERSARIAL_REVIEW_TIME_NOTE, SLOWER_WORK_NOTE_LABEL } from "./slowerWorkNotes";
+import {
+  ADVERSARIAL_REVIEW_TIME_NOTE,
+  AUTO_REVIEW_COVERAGE_NOTE,
+  SLOWER_WORK_NOTE_LABEL,
+} from "./slowerWorkNotes";
 import {
   useScopedSettings,
   useScopedSettingsMixed,
@@ -1267,9 +1271,9 @@ export function ModelTracksSettings(
               <span className="flex items-center gap-1">
                 <label
                   className="flex items-center gap-2 text-xs text-muted-foreground"
-                  title={tx(
-                    "When a thread a person started, or any thread whose own review is On, finishes and every task of its increment is done or skipped, a model from another family reviews the work in a new thread, once per increment. Applies to this machine's projects unless a project sets its own. Reviews you or an agent ask for, and the review at increment close, run either way.",
-                  )}
+                  title={`${tx(
+                    "When a thread you started finishes and every task of its increment is done or skipped, a model from another family reviews the work in a new thread, once per increment. Applies to this machine's projects unless a project overrides it. Reviews you or an agent ask for, and the review at increment close, run either way.",
+                  )} ${tx(AUTO_REVIEW_COVERAGE_NOTE)}`}
                 >
                   {tx("Review each finished increment")}
                   <Switch

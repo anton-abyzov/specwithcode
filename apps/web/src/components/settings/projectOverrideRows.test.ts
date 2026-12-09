@@ -54,9 +54,10 @@ describe("groupProjectSettingOverrides", () => {
     );
     expect(groups).toEqual([
       expect.objectContaining({
+        id: "providerLimitAction",
         key: "providerLimitAction",
-        label: "When a provider runs out",
-        page: "Providers",
+        label: "When a limit hits",
+        page: "Models",
         lines: [
           expect.objectContaining({
             value: "Ask",
@@ -68,6 +69,39 @@ describe("groupProjectSettingOverrides", () => {
         ],
       }),
     ]);
+  });
+
+  it("lists the model parts one per row, with the names Models uses", () => {
+    const opus = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-5-5" };
+    const neon = { instanceId: ProviderInstanceId.make("copilot"), model: "gemini-4-neon" };
+    const groups = groupProjectSettingOverrides(
+      [checkout(m4), checkout(m1)],
+      [
+        environment(m4, "M4", {
+          [project]: {
+            modelLanes: { routine: [opus] } as never,
+            adversarialReview: { reviewers: [neon, opus], autoOnFeatureComplete: true } as never,
+          },
+        }),
+        environment(m1, "M1", { [project]: { modelLanes: { routine: [opus] } as never } }),
+      ],
+    );
+    expect(groups.map((group) => [group.id, group.label, group.page])).toEqual([
+      ["modelLanes.routine", "Daily track", "Models"],
+      ["adversarialReview.reviewers", "Reviewer order", "Models"],
+      ["adversarialReview.autoOnFeatureComplete", "Automatic review", "Models"],
+    ]);
+    const daily = groups[0]!;
+    expect(daily.field).toBe("routine");
+    expect(daily.lines).toHaveLength(1);
+    expect(daily.lines[0]).toMatchObject({ value: "claude-opus-5-5", appValue: "Built-in order" });
+    // Undo needs the whole stored key, not the one field.
+    expect(daily.lines[0]!.machines.map((machine) => machine.rawKeyValue)).toEqual([
+      { routine: [opus] },
+      { routine: [opus] },
+    ]);
+    expect(groups[1]!.lines[0]!.value).toBe("gemini-4-neon → claude-opus-5-5");
+    expect(groups[2]!.lines[0]).toMatchObject({ value: "On", appValue: "Off", rawValue: true });
   });
 
   it("shows one row per setting, grouping machines with the same values", () => {

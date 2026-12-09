@@ -20,14 +20,9 @@ export const settingsAreasDe: PhraseCatalog = {
   "Set with the other shortcuts on the Keybindings page.":
     "Wird mit den anderen Kürzeln auf der Seite Keybindings festgelegt.",
   "On for {on} of {total} machines": "An auf {on} von {total} Rechnern",
-  "On for {on} of {total} copies": "An in {on} von {total} Kopien",
   "Your machines differ: on for {onNames}, off for {offNames}. Switching sets it on for every machine.":
     "Deine Rechner unterscheiden sich: an auf {onNames}, aus auf {offNames}. Umschalten schaltet es auf allen Rechnern an.",
-  "This project's copies differ: on for {onNames}, off for {offNames}. Switching sets it on for every copy.":
-    "Die Kopien dieses Projekts unterscheiden sich: an auf {onNames}, aus auf {offNames}. Umschalten schaltet es in allen Kopien an.",
   Differs: "Unterschiedlich",
-  "The machines or copies this page changes have different values. Switching sets the same value on all of them.":
-    "Die Rechner oder Kopien, die diese Seite ändert, haben unterschiedliche Werte. Umschalten setzt auf allen denselben Wert.",
   Tracks: "Spuren",
   "Sign in needed": "Anmeldung nötig",
   "Sign-in not checked yet": "Anmeldung noch nicht geprüft",

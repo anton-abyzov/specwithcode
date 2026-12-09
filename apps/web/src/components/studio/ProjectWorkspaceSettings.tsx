@@ -736,7 +736,10 @@ export function ProjectWorkspaceSettings({
                     </button>
                   </div>
                   <div className="mt-6">
-                    <ProjectOverrides checkouts={iconCheckouts ?? [project]} />
+                    <ProjectOverrides
+                      checkouts={iconCheckouts ?? [project]}
+                      onOpenModels={() => setTab("models")}
+                    />
                   </div>
                   <section className="project-danger-zone">
                     <h3>Danger zone</h3>

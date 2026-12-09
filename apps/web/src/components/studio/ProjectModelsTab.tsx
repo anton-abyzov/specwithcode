@@ -18,6 +18,7 @@ import {
   type ScopedSettingsPatch,
 } from "../settings/scopedSettings";
 import { SettingsGroup } from "../settings/SettingsGroup";
+import { AUTO_REVIEW_COVERAGE_NOTE } from "../settings/slowerWorkNotes";
 import { useSettingsScope } from "../settings/SettingsScopeContext";
 import { formatSettingValueFor } from "../settings/settingValueLabels";
 import { ThreadModelModeSetting } from "../settings/ThreadModelModeSetting";
@@ -321,9 +322,7 @@ export function ProjectModelsTab(props: {
             onOpenGlobal={() => props.onOpenGlobal(true)}
             {...(auto
               ? {
-                  note: tx(
-                    "Covers threads a person starts, and any thread whose own review is On. Reviews you or an agent ask for run either way.",
-                  ),
+                  note: tx(AUTO_REVIEW_COVERAGE_NOTE),
                 }
               : {})}
             {...(auto && customizing

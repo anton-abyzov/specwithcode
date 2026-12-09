@@ -226,3 +226,28 @@ Choose an environment default or a project override. The mobile Source control s
 Background refresh never moves HEAD, modifies files, or merges branches. Use **Pull** to update a checkout;
 Pull remains fast-forward-only and refuses diverged history. The saved `defaultAutoPull` key remains for compatibility.
 See [Workspaces, branches and storage](../studio/workspaces-and-consolidation.md) for local mode, worktree costs and cleanup safeguards.
+
+## Models for one project
+
+Open a project's settings and choose **Models** in the side list. A project follows the model
+setup of the machine it runs on, part by part: the Daily and Complex tracks, the reviewer order,
+automatic review, review depth, what happens when a limit hits, and the advisor. While nothing is
+changed the page shows **Using your global setup** and one line per part with a **Global** chip.
+A change in **Settings > Models** applies to the project at once.
+
+Turn on **Customize for this project**, then press **Customize** on the part you want to change.
+The editor opens with the global value; nothing is saved until you change it. A changed part
+shows **This project**, the global value beside it, and **Reset to global**. It is saved on every
+connected machine that holds the project, and it no longer follows changes made in global
+settings. Turning **Customize for this project** off resets every part after one confirmation,
+with Undo.
+
+**Automatic review** has three choices: **Follow global**, **On** and **Off**. It covers threads
+a person starts, and any thread whose own review is On.
+
+Global settings are kept per machine. When machines differ, the row names them and links to
+**Settings > Models**, where one setup can be shared with all of them. A machine that is offline
+is named after a save and keeps its old value until it is connected again.
+
+The coordinator model and **New threads use** are always the project's own. **Settings >
+Projects > Overrides** lists each changed part on its own row.

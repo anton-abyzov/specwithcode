@@ -20,14 +20,9 @@ export const settingsAreasRu: PhraseCatalog = {
   "Set with the other shortcuts on the Keybindings page.":
     "Задаётся вместе с другими сочетаниями на странице Keybindings.",
   "On for {on} of {total} machines": "Вкл. на {on} из {total} машин",
-  "On for {on} of {total} copies": "Вкл. в {on} из {total} копий",
   "Your machines differ: on for {onNames}, off for {offNames}. Switching sets it on for every machine.":
     "Машины расходятся: включено на {onNames}, выключено на {offNames}. Переключение включит на всех машинах.",
-  "This project's copies differ: on for {onNames}, off for {offNames}. Switching sets it on for every copy.":
-    "Копии проекта расходятся: включено на {onNames}, выключено на {offNames}. Переключение включит во всех копиях.",
   Differs: "Различается",
-  "The machines or copies this page changes have different values. Switching sets the same value on all of them.":
-    "У машин или копий, которые меняет эта страница, разные значения. Переключение задаст всем одно значение.",
   Tracks: "Треки",
   "Sign in needed": "Нужно войти",
   "Sign-in not checked yet": "Вход ещё не проверен",

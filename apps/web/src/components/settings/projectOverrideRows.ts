@@ -19,9 +19,9 @@ export const PROJECT_OVERRIDE_LABELS: Readonly<
   worktreeCleanup: { label: "Worktree cleanup", page: "Storage" },
   worktreeLocationMode: { label: "Worktree storage", page: "Storage" },
   worktreesDirectory: { label: "Custom worktree folder", page: "Storage" },
-  defaultModelSelection: { label: "Model for new threads", page: "Defaults" },
+  defaultModelSelection: { label: "Model for new threads", page: "Models" },
   threadModelMode: { label: "New threads use", page: "Models" },
-  defaultModelProviders: { label: "Providers for the recommended model", page: "General" },
+  defaultModelProviders: { label: "Providers for the recommended model", page: "Models" },
   defaultRuntimeMode: { label: "Permissions for new threads", page: "General" },
   defaultThreadEnvMode: { label: "Workspace for new threads", page: "General" },
   newWorktreesStartFromOrigin: { label: "New worktrees start from origin", page: "General" },
@@ -44,32 +44,75 @@ export const PROJECT_OVERRIDE_LABELS: Readonly<
   sidebarAutoSettleAfterDays: { label: "Resolve idle threads", page: "General" },
   continueThreadsAfterServerUpdate: { label: "Continue after restart", page: "General" },
   responseStreamingMode: { label: "Response streaming", page: "General" },
-  providerLimitAction: { label: "When a provider runs out", page: "Providers" },
-  providerLimitFallbackModelSelection: { label: "Fallback model", page: "Providers" },
-  providerLimitFallbackModels: { label: "Fallback order", page: "Providers" },
-  providerLimitFallbackListOnly: { label: "Only the fallback order", page: "Providers" },
-  providerLimitExcludedModels: { label: "Excluded fallback models", page: "Providers" },
-  providerLimitSwitchAtPercent: { label: "Switch before the limit", page: "Providers" },
-  providerLimitWaitUnderMinutes: { label: "Wait when reset is under", page: "Providers" },
-  providerLimitRedeemResets: { label: "Redeem resets", page: "Providers" },
-  autoApproveSubscriptionChange: { label: "Approve subscription changes", page: "Providers" },
-  providerLimitSpendCredits: { label: "Spend credits", page: "Providers" },
-  providerLimitUseApiCredits: { label: "Use API credits", page: "Providers" },
-  providerLimitMachineTargets: { label: "Other machines", page: "Providers" },
-  providerLimitTargetOrder: { label: "Try first", page: "Providers" },
+  providerLimitAction: { label: "When a limit hits", page: "Models" },
+  providerLimitFallbackModelSelection: { label: "Fallback model", page: "Models" },
+  providerLimitFallbackModels: { label: "Fallback order", page: "Models" },
+  providerLimitFallbackListOnly: { label: "Only the fallback order", page: "Models" },
+  providerLimitExcludedModels: { label: "Excluded fallback models", page: "Models" },
+  providerLimitSwitchAtPercent: { label: "Switch before the limit", page: "Models" },
+  providerLimitWaitUnderMinutes: { label: "Wait when reset is under", page: "Models" },
+  providerLimitRedeemResets: { label: "Redeem resets", page: "Models" },
+  autoApproveSubscriptionChange: { label: "Approve subscription changes", page: "Models" },
+  providerLimitSpendCredits: { label: "Spend credits", page: "Models" },
+  providerLimitUseApiCredits: { label: "Use API credits", page: "Models" },
+  providerLimitMachineTargets: { label: "Other machines", page: "Models" },
+  providerLimitTargetOrder: { label: "Try first", page: "Models" },
   providerLimitUnknownUsageEligible: {
     label: "Use machines with unknown usage",
-    page: "Providers",
+    page: "Models",
   },
   taskRouting: { label: "Auto model routing", page: "Providers" },
-  modelLanes: { label: "Model tiers", page: "Providers" },
+  modelLanes: { label: "Model tiers", page: "Models" },
   modelTiers: { label: "Regular and frontier models", page: "Providers" },
-  adversarialReview: { label: "Adversarial review", page: "Providers" },
+  adversarialReview: { label: "Adversarial review", page: "Models" },
   advisor: { label: "Advisor", page: "Models" },
   learnedModelPreferences: { label: "Learned model preferences", page: "Providers" },
   keepActiveThreadsPerProject: { label: "Keep active chats per project", page: "Storage" },
   skillInstallScope: { label: "Where new skills install", page: "Skills" },
 };
+
+/**
+ * The parts of a key a project overrides field by field, listed one per row
+ * with the names Project settings > Models uses (1733). A field of these keys
+ * that is not listed here has no row.
+ */
+export const PROJECT_OVERRIDE_PARTS: Partial<
+  Record<
+    ProjectScopedServerSettingKey,
+    readonly { readonly field: string; readonly label: string }[]
+  >
+> = {
+  modelLanes: [
+    { field: "routine", label: "Daily track" },
+    { field: "complex", label: "Complex track" },
+  ],
+  adversarialReview: [
+    { field: "reviewers", label: "Reviewer order" },
+    { field: "autoOnFeatureComplete", label: "Automatic review" },
+    { field: "tier", label: "Review depth" },
+  ],
+};
+
+const REVIEW_DEPTH: Readonly<Record<string, string>> = {
+  regular: "Regular model",
+  frontier: "Frontier model",
+};
+
+/** One part's value as people read it: model names in order, On or Off, the depth's name. */
+export function formatOverridePartValue(value: unknown): string {
+  if (Array.isArray(value))
+    return value.length === 0
+      ? "Built-in order"
+      : value
+          .map((item) =>
+            typeof item === "object" && item !== null && "model" in item
+              ? String(item.model)
+              : String(item),
+          )
+          .join(" → ");
+  if (typeof value === "boolean") return value ? "On" : "Off";
+  return typeof value === "string" ? (REVIEW_DEPTH[value] ?? value) : "Not set";
+}
 
 export interface ProjectOverrideMachine {
   readonly environmentId: EnvironmentId;
@@ -77,6 +120,8 @@ export interface ProjectOverrideMachine {
   readonly projectId: ProjectId;
   /** The stored override, kept raw for undo and edit. */
   readonly rawValue: unknown;
+  /** For a part row: the whole stored value of its key, which Undo puts back. */
+  readonly rawKeyValue?: unknown;
 }
 
 /** Machines that share the same project value and the same app value. */
@@ -91,7 +136,11 @@ export interface ProjectOverrideLine {
 
 /** One setting this project overrides, with its machines grouped by value. */
 export interface ProjectOverrideGroup {
+  /** Unique per row: the key, or `key.field` for one part of a key. */
+  readonly id: string;
   readonly key: ProjectScopedServerSettingKey;
+  /** Set when the row is one part of a key that is overridden field by field. */
+  readonly field?: string;
   readonly label: string;
   readonly page: string;
   readonly lines: readonly ProjectOverrideLine[];
@@ -118,42 +167,69 @@ export function groupProjectSettingOverrides(
 ): ProjectOverrideGroup[] {
   const groups: ProjectOverrideGroup[] = [];
   for (const key of PROJECT_SCOPED_SERVER_SETTING_KEYS) {
-    const lines: Array<ProjectOverrideLine & { machines: ProjectOverrideMachine[] }> = [];
-    for (const checkout of checkouts) {
-      const environment = environments.find(
-        (candidate) => candidate.environmentId === checkout.environmentId,
-      );
-      const settings = environment?.serverConfig?.settings;
-      const entry = settings?.projectSettingsOverrides[checkout.id];
-      if (!environment || !settings || !entry || !Object.hasOwn(entry, key)) continue;
-      const rawValue: unknown = entry[key];
-      const rawAppValue: unknown = settings[key];
-      const machine = {
-        environmentId: checkout.environmentId,
-        environmentLabel: environment.label,
-        projectId: checkout.id,
-        rawValue,
-      };
-      const line = lines.find(
-        (candidate) =>
-          Equal.equals(candidate.rawValue, rawValue) &&
-          Equal.equals(candidate.rawAppValue, rawAppValue),
-      );
-      if (line) {
-        line.machines.push(machine);
-        continue;
+    const parts = PROJECT_OVERRIDE_PARTS[key];
+    for (const part of parts ?? [undefined]) {
+      const lines: Array<ProjectOverrideLine & { machines: ProjectOverrideMachine[] }> = [];
+      const read = (value: unknown) =>
+        part === undefined
+          ? value
+          : (value as Record<string, unknown> | null | undefined)?.[part.field];
+      for (const checkout of checkouts) {
+        const environment = environments.find(
+          (candidate) => candidate.environmentId === checkout.environmentId,
+        );
+        const settings = environment?.serverConfig?.settings;
+        const entry = settings?.projectSettingsOverrides[checkout.id];
+        if (!environment || !settings || !entry || !Object.hasOwn(entry, key)) continue;
+        const rawValue = read(entry[key]);
+        if (part !== undefined && rawValue === undefined) continue;
+        const rawAppValue = read(settings[key]);
+        const machine = {
+          environmentId: checkout.environmentId,
+          environmentLabel: environment.label,
+          projectId: checkout.id,
+          rawValue,
+          ...(part === undefined ? {} : { rawKeyValue: entry[key] as unknown }),
+        };
+        const line = lines.find(
+          (candidate) =>
+            Equal.equals(candidate.rawValue, rawValue) &&
+            Equal.equals(candidate.rawAppValue, rawAppValue),
+        );
+        if (line) {
+          line.machines.push(machine);
+          continue;
+        }
+        const namer = name ? (item: string) => name(checkout.environmentId, item) : undefined;
+        lines.push({
+          machines: [machine],
+          rawValue,
+          rawAppValue,
+          value:
+            part === undefined
+              ? formatSettingValueFor(key, rawValue, namer)
+              : formatOverridePartValue(rawValue),
+          appValue:
+            part === undefined
+              ? formatSettingValueFor(key, rawAppValue, namer)
+              : formatOverridePartValue(rawAppValue),
+          sameAsApp: Equal.equals(rawValue, rawAppValue),
+        });
       }
-      const namer = name ? (item: string) => name(checkout.environmentId, item) : undefined;
-      lines.push({
-        machines: [machine],
-        rawValue,
-        rawAppValue,
-        value: formatSettingValueFor(key, rawValue, namer),
-        appValue: formatSettingValueFor(key, rawAppValue, namer),
-        sameAsApp: Equal.equals(rawValue, rawAppValue),
-      });
+      if (lines.length === 0) continue;
+      groups.push(
+        part === undefined
+          ? { id: key, key, ...PROJECT_OVERRIDE_LABELS[key], lines }
+          : {
+              id: `${key}.${part.field}`,
+              key,
+              field: part.field,
+              label: part.label,
+              page: PROJECT_OVERRIDE_LABELS[key].page,
+              lines,
+            },
+      );
     }
-    if (lines.length > 0) groups.push({ key, ...PROJECT_OVERRIDE_LABELS[key], lines });
   }
   return groups;
 }

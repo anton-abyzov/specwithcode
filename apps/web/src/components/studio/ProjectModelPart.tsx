@@ -119,7 +119,7 @@ export function ProjectModelPart(props: {
           <span title={`${owners.title}; ${followers.title}`}>
             {state.followers.length > 0
               ? tx(
-                  "Not the same on every machine: this project's own on {owners}; {followers} follow global.",
+                  "Not the same on every machine: this project's own on {owners}; following global on {followers}.",
                   { owners: owners.text, followers: followers.text },
                 )
               : tx("Not the same on every machine: {owners} hold different values.", {
