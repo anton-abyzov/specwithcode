@@ -18,7 +18,6 @@
  */
 import { teamRulesOutgoingCarried } from "@specweave-studio/shared/teamRules";
 import { teamRulesForFolder } from "../teamRules/TeamRules.ts";
-import * as NodeFSP from "node:fs/promises";
 
 /** What a set thread's check said before a worktree set could travel; the Away plan still reads it. */
 export const WORKTREE_SET_HANDOFF_MESSAGE =

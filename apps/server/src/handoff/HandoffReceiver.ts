@@ -21,7 +21,6 @@ import { teamRulesForFolder } from "../teamRules/TeamRules.ts";
 import { FLEET_ORIGIN_APP_LABEL } from "../mcp/threadOrigin.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import {
@@ -69,24 +68,17 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import {
-  applyBundle,
   applyCheckpointInPlace,
   applyCheckpointToWorktree,
   availableBranch,
   BundleError,
   copyRequiredFiles,
   incomingRef,
-  fetchOrigin,
-  type IncomingBundle,
-  isEmptyBundle,
-  knownCommits,
-  locateRepository,
   missingFiles,
-  pinCommit,
   refCommit,
   resolveRepositoryPath,
 } from "./bundleGit.ts";
-import { makeBundleUploads } from "./bundleParts.ts";
+import { makeBundleReceiver } from "./handoffBundleReceiver.ts";
 import { refComponent } from "./checkpointGit.ts";
 import { HandoffMode } from "./HandoffMode.ts";
 import * as HandoffTransferStore from "./HandoffTransferStore.ts";
@@ -156,7 +148,6 @@ import { EXECUTION_REASON, IN_PLACE_REFUSAL, noticeOf } from "./handoffReceiverT
 import {
   capabilityFailure,
   HANDOFF_APP_VERSION,
-  HANDOFF_CAPABILITIES,
   HANDOFF_PROTOCOL_VERSION,
   versionFailure,
 } from "./handoffWire.ts";
@@ -356,7 +347,7 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const grants = yield* WorkGrants.WorkGrants;
   const sets = makeSetReceiver(config, handoff.document, (cause) => fromBundleError(label, cause));
-  const uploads = makeBundleUploads();
+  const bundles = makeBundleReceiver((cause) => fromBundleError(label, cause));
   const locks = yield* KeyedLock.make<string>();
   const transfers = yield* HandoffTransferStore.fromContext;
   // Read where the server provides it; without it a thread's existence is unknown.
@@ -441,28 +432,7 @@ export const make = Effect.gen(function* () {
     Effect.gen(function* () {
       yield* sameSource(caller, request.sourceEnvironmentId);
       const project = yield* requireProject(caller, request.sourceProjectId);
-      return yield* Effect.tryPromise({
-        try: async () => {
-          const located = await locateRepository({
-            projectRoot: project.workspaceRoot,
-            repositoryPath: request.repositoryPath,
-            origin: request.origin,
-          });
-          let known = await knownCommits(located.root, request.candidates);
-          // The base commit is the first candidate. Without it, commits that are
-          // already pushed would travel in the bundle: ask this machine's origin first.
-          const base = request.candidates[0];
-          if (base !== undefined && !known.includes(base) && (await fetchOrigin(located.root))) {
-            known = await knownCommits(located.root, request.candidates);
-          }
-          return {
-            known,
-            repositoryPath: located.repositoryPath,
-            capabilities: HANDOFF_CAPABILITIES,
-          } satisfies NegotiateResponse;
-        },
-        catch: (cause) => fromBundleError(label, cause),
-      });
+      return yield* bundles.negotiate(project.workspaceRoot, request);
     });
 
   const bundlePart = (caller: ReceiverCaller, part: BundlePartMeta, bytes: Uint8Array) =>
@@ -470,70 +440,20 @@ export const make = Effect.gen(function* () {
       yield* sameSource(caller, part.sourceEnvironmentId);
       // Only a source this machine would take the thread from may leave bytes here.
       yield* requireProject(caller, part.sourceProjectId);
-      return yield* Effect.tryPromise({
-        try: () =>
-          uploads.append({
-            sourceEnvironmentId: part.sourceEnvironmentId,
-            sourceThreadId: part.sourceThreadId,
-            id: part.upload,
-            offset: part.offset,
-            total: part.total,
-            bytes,
-          }),
-        catch: (cause) => fromBundleError(label, cause),
-      });
+      return yield* bundles.part(part, bytes);
     });
 
   const replicate = (caller: ReceiverCaller, sent: ReplicateMeta, framed: Uint8Array | null) =>
     Effect.gen(function* () {
       yield* sameSource(caller, sent.sourceEnvironmentId);
-      // A bundle that arrived in parts is this frame's bundle; it is removed when the frame is settled.
-      const upload = sent.bundleUpload;
-      const bundle: IncomingBundle | null =
-        upload === undefined
-          ? framed
-          : yield* Effect.acquireRelease(
-              Effect.tryPromise({
-                try: () =>
-                  uploads.take({
-                    sourceEnvironmentId: sent.sourceEnvironmentId,
-                    sourceThreadId: sent.sourceThreadId,
-                    ...upload,
-                  }),
-                catch: (cause) => fromBundleError(label, cause),
-              }),
-              (held) => Effect.promise(() => held.dispose()),
-            );
+      const bundle = yield* bundles.incoming(sent, framed);
       const linked = requireProject(caller, sent.sourceProjectId);
       const { meta, landed, project } = yield* sets.take(caller, linked, sent, bundle);
       if (meta === null) return { sequence: sent.checkpoint.sequence };
       const root = yield* repositoryRoot(project.workspaceRoot, meta.repositoryPath);
       const targetRef = incomingRef(meta.sourceEnvironmentId, meta.sourceThreadId);
       const commit = meta.checkpoint.commit;
-      yield* Effect.tryPromise({
-        try: async () => {
-          if (landed) return;
-          if (isEmptyBundle(bundle)) {
-            await pinCommit({ root, commit, targetRef });
-            return;
-          }
-          if (!(bundle instanceof Uint8Array)) {
-            await applyBundle({ root, bundlePath: bundle.file, commit, targetRef });
-            return;
-          }
-          const scratch = await NodeFSP.mkdtemp(
-            NodePath.join(NodeOS.tmpdir(), "swc-handoff-incoming-"),
-          );
-          try {
-            const bundlePath = NodePath.join(scratch, "checkpoint.bundle");
-            await NodeFSP.writeFile(bundlePath, bundle, { mode: 0o600 });
-            await applyBundle({ root, bundlePath, commit, targetRef });
-          } finally {
-            await NodeFSP.rm(scratch, { recursive: true, force: true });
-          }
-        },
-        catch: (cause) => fromBundleError(label, cause),
-      });
+      if (!landed) yield* bundles.land({ root, bundle, commit, targetRef });
       const now = yield* nowIso;
       const verdict = yield* updateDocument((current) => {
         const result = upsertIncoming(current, {
