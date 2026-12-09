@@ -12,7 +12,9 @@ import OrchestrationV2 from "./Migrations/055_OrchestrationV2.ts";
 
 /** What a preview runs on upgrade: every migration from 53 on, except V2 (55), which it already has. */
 const afterPreview = () =>
-  migrationManifest.filter(([id]) => id >= 53 && id !== 55).map(([id, name]) => [id, name]);
+  migrationManifest
+    .filter(([id]) => id >= 53 && id !== 55)
+    .map(([id, name]): readonly [number, string] => [id, name]);
 
 // The V2 schema is unchanged from the published September 15–16 previews.
 const seedPreview = Effect.gen(function* () {

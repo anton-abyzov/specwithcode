@@ -1,6 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off - real processes contend for a real lock file; each held command ends only when the test lets it.
 import * as NodeChildProcess from "node:child_process";
-import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
@@ -79,6 +78,12 @@ let runner: string;
 let control: Control;
 const started: Array<NodeChildProcess.ChildProcess> = [];
 
+/** Resolves on the first `event` of `emitter`. */
+const once = (
+  emitter: { once: (event: string, listener: () => void) => unknown },
+  event: string,
+): Promise<void> => new Promise((resolve) => void emitter.once(event, () => resolve()));
+
 /** The held commands: each reports when it runs and ends when it is released. */
 interface Control {
   readonly port: number;
@@ -104,7 +109,7 @@ async function makeControl(): Promise<Control> {
     });
   });
   server.listen(0, "127.0.0.1");
-  await NodeEvents.once(server, "listening");
+  await once(server, "listening");
   return {
     port: (server.address() as NodeNet.AddressInfo).port,
     running: (name) =>
@@ -117,7 +122,7 @@ async function makeControl(): Promise<Control> {
     close: async () => {
       for (const socket of sockets.values()) socket.destroy();
       server.close();
-      await NodeEvents.once(server, "close");
+      await once(server, "close");
     },
   };
 }
@@ -135,9 +140,7 @@ beforeEach(async () => {
 afterEach(async () => {
   const children = started.splice(0);
   const exits = children.map((child) =>
-    child.exitCode !== null || child.signalCode !== null
-      ? Promise.resolve()
-      : NodeEvents.once(child, "exit"),
+    child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : once(child, "exit"),
   );
   for (const child of children) if (child.exitCode === null) child.kill("SIGKILL");
   await Promise.all(exits);
@@ -328,7 +331,7 @@ describe("heavy-check gate", () => {
   it("keeps a lock whose holder exited while the command it started still runs", async () => {
     const command = NodeChildProcess.spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"]);
     started.push(command);
-    await NodeEvents.once(command, "spawn");
+    await once(command, "spawn");
     const record = writeLock({
       pid: exitedPid(),
       startedAt: null,
@@ -343,7 +346,7 @@ describe("heavy-check gate", () => {
       pollMs: 20,
     });
     assert.strictEqual(waiting.status, "timeout");
-    const exited = NodeEvents.once(command, "exit");
+    const exited = once(command, "exit");
     command.kill("SIGKILL");
     await exited;
     const acquired = await acquireHeavyCheckLock({
