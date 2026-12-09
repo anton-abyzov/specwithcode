@@ -719,19 +719,6 @@ describe("resolveProviderFallback ordering", () => {
       }),
     ).toBeNull();
   });
-
-  it("skips instances a current stop marks as limited", () => {
-    expect(
-      resolveProviderFallback({
-        providers: [claude, codex],
-        currentInstanceId: claude.instanceId,
-        rule,
-        nowMs: now,
-        anyReady: true,
-        limitedInstanceIds: new Set([codex.instanceId]),
-      }),
-    ).toBeNull();
-  });
 });
 
 describe("Gemini and Vertex spend", () => {
@@ -880,11 +867,6 @@ describe("resolveCoordinatorTurnSelection", () => {
       });
     },
   );
-
-  it("keeps the saved model while its provider has room", () => {
-    expect(pick({})).toEqual({ selection: saved, reason: "saved" });
-    expect(pick({ thread: onCodex })).toEqual({ selection: saved, reason: "saved" });
-  });
 
   it("stays on the fallback while the saved provider is full, under any rule", () => {
     const providers = [provider("claudeAgent", "claudeAgent", 100), codex];

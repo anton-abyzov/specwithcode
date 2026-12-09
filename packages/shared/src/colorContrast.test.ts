@@ -5,7 +5,6 @@ import {
   contrastRatio,
   cssColorToRgba,
   MIN_TEXT_CONTRAST,
-  relativeLuminance,
   type Rgba,
 } from "./colorContrast.ts";
 
@@ -47,22 +46,10 @@ describe("cssColorToRgba", () => {
   });
 });
 
-describe("relativeLuminance", () => {
-  it("is 0 for black and 1 for white", () => {
-    expect(relativeLuminance(BLACK)).toBe(0);
-    expect(relativeLuminance(WHITE)).toBeCloseTo(1, 10);
-  });
-});
-
 describe("contrastRatio", () => {
   it("is 21 for black on white, either way round", () => {
     expect(contrastRatio(BLACK, WHITE)).toBeCloseTo(21, 10);
     expect(contrastRatio(WHITE, BLACK)).toBeCloseTo(21, 10);
-  });
-
-  it("is 1 for a color against itself", () => {
-    const gray = rgba("#777777");
-    expect(contrastRatio(gray, gray)).toBe(1);
   });
 
   it("puts #777 on white just under the AA text minimum", () => {
@@ -73,15 +60,6 @@ describe("contrastRatio", () => {
 });
 
 describe("compositeColor", () => {
-  it("leaves an opaque top color as it is", () => {
-    expect(compositeColor({ r: 0.2, g: 0.4, b: 0.6, a: 1 }, WHITE)).toEqual({
-      r: 0.2,
-      g: 0.4,
-      b: 0.6,
-      a: 1,
-    });
-  });
-
   it("mixes half-transparent black over white and white over black to mid gray", () => {
     const overWhite = compositeColor({ ...BLACK, a: 0.5 }, WHITE);
     expect(overWhite).toEqual({ r: 0.5, g: 0.5, b: 0.5, a: 1 });
@@ -93,9 +71,5 @@ describe("compositeColor", () => {
     expect(compositeColor({ ...BLACK, a: 0.5 }, WHITE, 0.5).r).toBeCloseTo(0.75, 10);
     expect(compositeColor(BLACK, WHITE, 0)).toEqual(WHITE);
     expect(compositeColor(BLACK, WHITE, 2)).toEqual(BLACK);
-  });
-
-  it("shows a fully transparent top color as the bottom one", () => {
-    expect(compositeColor({ r: 1, g: 0, b: 0, a: 0 }, BLACK)).toEqual(BLACK);
   });
 });

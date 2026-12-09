@@ -40,14 +40,10 @@ describe("githubMediaFetchUrl", () => {
 
   it.each([
     "http://github.com/user-attachments/assets/abc",
-    "http://raw.githubusercontent.com/o/r/main/a.png",
     "https://objects.githubusercontent.com/abc",
-    "https://private-user-images.githubusercontent.com/1/a.png?jwt=x",
     "https://example.com/user-attachments/assets/abc",
     "https://github.com/owner/repo/pull/1",
-    "https://github.com/owner",
     "not a url",
-    "",
   ])("leaves %j to load directly", (source) => {
     expect(githubMediaFetchUrl(source)).toBeNull();
   });

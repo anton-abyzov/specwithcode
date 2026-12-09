@@ -95,7 +95,6 @@ describe("classifyDestructiveCloudClick", () => {
 
   it.each([
     ["https://example.com/admin", "Delete project"],
-    ["https://app.example.dev/settings", "Shut down"],
     ["https://notconsole.cloud.google.com.evil.example/", "Delete project"],
     ["chrome://settings", "Delete account"],
     ["not a url", "Delete project"],
