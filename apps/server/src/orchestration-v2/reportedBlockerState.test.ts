@@ -26,6 +26,7 @@ describe("reportedBlockerState", () => {
         verdictReport: report(decisions, 3),
         latestUserMessageAt: at(1),
         dismissedAt: null,
+        carries: true,
       }),
     ).toContain("two decisions are yours");
   });
@@ -37,6 +38,7 @@ describe("reportedBlockerState", () => {
         verdictReport: report(decisions, 3),
         latestUserMessageAt: at(22),
         dismissedAt: null,
+        carries: true,
       }),
     ).toContain("Hero: Glass, Molten or Metal?");
   });
@@ -48,6 +50,7 @@ describe("reportedBlockerState", () => {
         verdictReport: report(decisions, 3),
         latestUserMessageAt: at(39),
         dismissedAt: null,
+        carries: true,
       }),
     ).toContain("App icon: refine D, or stay with A?");
   });
@@ -60,6 +63,7 @@ describe("reportedBlockerState", () => {
         verdictReport: report(restated, 45),
         latestUserMessageAt: at(44),
         dismissedAt: null,
+        carries: true,
       }),
     ).toBe("App icon: refine D, or stay with A?");
     const settled = "Glass and icon D are in.\n\n**Blockers:** none";
@@ -69,6 +73,7 @@ describe("reportedBlockerState", () => {
         verdictReport: report(settled, 50),
         latestUserMessageAt: at(49),
         dismissedAt: null,
+        carries: true,
       }),
     ).toBeNull();
   });
@@ -80,6 +85,7 @@ describe("reportedBlockerState", () => {
         verdictReport: report(decisions, 3),
         latestUserMessageAt: at(22),
         dismissedAt: at(30),
+        carries: true,
       }),
     ).toBeNull();
     const next = "Done.\n\n**Blockers:** Ship today, or wait?";
@@ -89,6 +95,7 @@ describe("reportedBlockerState", () => {
         verdictReport: report(next, 35),
         latestUserMessageAt: at(34),
         dismissedAt: at(30),
+        carries: true,
       }),
     ).toBe("Ship today, or wait?");
   });
@@ -99,11 +106,25 @@ describe("reportedBlockerState", () => {
       latest: report(wait, 3),
       verdictReport: report(wait, 3),
       dismissedAt: null,
+      carries: true,
     };
     expect(reportedBlockerState({ ...input, latestUserMessageAt: at(1) })).toContain(
       "Waiting for CI",
     );
     expect(reportedBlockerState({ ...input, latestUserMessageAt: at(4) })).toBeNull();
+  });
+
+  it("ends at the next message for a thread whose report an agent reads", () => {
+    const input = {
+      latest: report(sideAnswer, 23),
+      verdictReport: report(decisions, 3),
+      dismissedAt: null,
+      carries: false,
+    };
+    expect(reportedBlockerState({ ...input, latestUserMessageAt: at(1) })).toContain(
+      "two decisions are yours",
+    );
+    expect(reportedBlockerState({ ...input, latestUserMessageAt: at(22) })).toBeNull();
   });
 
   it("reads a report from before the carry under the rule it was written under", () => {
@@ -113,7 +134,7 @@ describe("reportedBlockerState", () => {
       createdAt: "2026-11-02T10:00:00.000Z",
     };
     expect(old.createdAt < REPORT_BLOCKER_CARRY_SINCE).toBe(true);
-    const input = { latest: old, verdictReport: null, dismissedAt: null };
+    const input = { latest: old, verdictReport: null, dismissedAt: null, carries: true };
     expect(
       reportedBlockerState({ ...input, latestUserMessageAt: "2026-11-02T09:00:00.000Z" }),
     ).toContain("two decisions");
@@ -140,6 +161,7 @@ describe("reportedBlockerState", () => {
         verdictReport: null,
         latestUserMessageAt: at(22),
         dismissedAt: null,
+        carries: true,
       }),
     ).toBeNull();
     expect(
@@ -148,6 +170,7 @@ describe("reportedBlockerState", () => {
         verdictReport: null,
         latestUserMessageAt: null,
         dismissedAt: null,
+        carries: true,
       }),
     ).toBeNull();
   });

@@ -1945,6 +1945,31 @@ effectIt.effect("says an agent's message is not the answer to the open decision"
   }),
 );
 
+effectIt.effect("does not take a server continuation for the person's word on the decision", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Continue where you left off.",
+      startsRootRun: true,
+      reportedBlocker: OPEN_DECISION,
+    });
+    // Recovery workers store their continuation as the user's message.
+    harness.editProjection((value) => ({
+      ...value,
+      messages: value.messages.map((message) => ({
+        ...message,
+        createdBy: "user",
+        creationSource: "server",
+      })) as typeof value.messages,
+    }));
+
+    yield* harness.start;
+
+    const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+    expect(sent).toContain(JSON.stringify(OPEN_DECISION));
+    expect(sent).toContain("not from the user");
+  }),
+);
+
 effectIt.effect("puts no note in front of a command the provider runs in a waiting thread", () =>
   Effect.gen(function* () {
     const harness = makeLocalCommandHarness({

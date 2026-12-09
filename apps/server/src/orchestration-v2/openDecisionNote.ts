@@ -1,9 +1,23 @@
 import type { OrchestrationV2ThreadShell } from "@specweave-studio/contracts";
 import { reportWaitReason } from "@specweave-studio/shared/reportDocument";
 
-type DecisionThread = Pick<OrchestrationV2ThreadShell, "reportedBlocker" | "lineage"> & {
+type ReportingThread = Pick<OrchestrationV2ThreadShell, "lineage"> & {
   readonly creationSource?: OrchestrationV2ThreadShell["creationSource"] | undefined;
 };
+type DecisionThread = ReportingThread & Pick<OrchestrationV2ThreadShell, "reportedBlocker">;
+
+/**
+ * Whether an agent, not the person, reads this thread's report: a
+ * provider's own subagent, or a child of a thread that is not a project
+ * coordinator. Its parent settles what it asks, so its blocker is never a
+ * decision the person owes and never outlives the next message.
+ */
+export function reportGoesToParentAgent(thread: ReportingThread): boolean {
+  if (thread.lineage?.relationshipToParent !== "subagent") return false;
+  if (thread.creationSource === "provider") return true;
+  const parent = thread.lineage.parentThreadId;
+  return typeof parent === "string" && !parent.startsWith("project-coordinator:");
+}
 
 /**
  * The decision a thread still shows the person, from its shell: the report
@@ -14,12 +28,7 @@ type DecisionThread = Pick<OrchestrationV2ThreadShell, "reportedBlocker" | "line
 export function openDecisionOf(thread: DecisionThread | null | undefined): string | null {
   const blocker = thread?.reportedBlocker?.trim();
   if (!thread || !blocker || reportWaitReason(blocker) !== null) return null;
-  if (thread.lineage?.relationshipToParent === "subagent") {
-    if (thread.creationSource === "provider") return null;
-    const parent = thread.lineage.parentThreadId;
-    if (typeof parent === "string" && !parent.startsWith("project-coordinator:")) return null;
-  }
-  return blocker;
+  return reportGoesToParentAgent(thread) ? null : blocker;
 }
 
 /**
@@ -38,6 +47,11 @@ const COMMAND_LINE = /^\s*[/$]/u;
  * (correct) and never learn it may close it. Only the text sent to the
  * provider carries the note; the stored message keeps its words.
  */
+/** Whether a turn of this thread with this text could get the note at all. */
+export function canCarryOpenDecisionNote(thread: ReportingThread, text: string): boolean {
+  return !reportGoesToParentAgent(thread) && !COMMAND_LINE.test(text);
+}
+
 export function withOpenDecisionNote(input: {
   readonly text: string;
   readonly openDecision: string | null;

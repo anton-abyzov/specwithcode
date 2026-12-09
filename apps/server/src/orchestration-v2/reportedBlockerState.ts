@@ -24,6 +24,12 @@ interface ReportedBlockerInput {
   readonly latestUserMessageAt: string | null;
   /** When the person last dismissed the thread's open decision. */
   readonly dismissedAt: string | null;
+  /**
+   * False for a thread whose report an agent reads (reportGoesToParentAgent):
+   * nobody can dismiss its blocker and no note asks it for a verdict, so it
+   * ends at the next message, as it always did, and the thread can settle.
+   */
+  readonly carries: boolean;
 }
 
 const atOrAfter = (later: string | null, earlier: string): boolean =>
@@ -48,7 +54,7 @@ export function reportedBlockerState(input: ReportedBlockerInput): string | null
       if (verdict.kind === "none") return null;
       if (atOrAfter(input.dismissedAt, input.verdictReport.reportedAt)) return null;
       if (
-        reportWaitReason(verdict.text) !== null &&
+        (!input.carries || reportWaitReason(verdict.text) !== null) &&
         atOrAfter(input.latestUserMessageAt, input.verdictReport.reportedAt)
       )
         return null;

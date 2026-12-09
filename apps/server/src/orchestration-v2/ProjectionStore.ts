@@ -91,6 +91,7 @@ import * as ShellSnapshotCache from "./ShellSnapshotCache.ts";
 import { cancelledForUpdate } from "./RestartQueueHold.ts";
 import { isDismissedAtTurnEnd, isDismissedTurnEndCard } from "./ClaudeFormResponses.ts";
 import { parsePendingQuestionSource, pendingRequestPrompt } from "./pendingQuestionPrompt.ts";
+import { reportGoesToParentAgent } from "./openDecisionNote.ts";
 import {
   REPORT_BLOCKER_CARRY_SINCE,
   reportedBlockerState,
@@ -1765,11 +1766,14 @@ export function threadShellFromProjection(
         DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
     );
   const latestUserMessage = userMessages[0] ?? null;
+  // Newest first, with the id breaking a tie the way the list queries do
+  // (`created_at DESC, message_id DESC`), so both pick the same report.
   const assistantMessages = projection.messages
     .filter((message) => message.role === "assistant" && !message.streaming)
     .toSorted(
       (left, right) =>
-        DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt),
+        DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt) ||
+        (String(right.id) > String(left.id) ? 1 : String(right.id) < String(left.id) ? -1 : 0),
     );
   const latestAssistantMessage = assistantMessages[0] ?? null;
   const blockerVerdictMessage = newestBlockerVerdictMessage(assistantMessages);
@@ -1925,6 +1929,7 @@ export function threadShellFromProjection(
       latestUserMessageAt:
         latestUserMessage === null ? null : DateTime.formatIso(latestUserMessage.updatedAt),
       dismissedAt: dismissedAtOf(projection.thread),
+      carries: !reportGoesToParentAgent(projection.thread),
     }),
     reportedWait: shellReportedWait({
       text: latestAssistantMessage?.text ?? null,
@@ -2161,7 +2166,9 @@ function shellRowReportedBlocker(
     | "blocker_verdict_message_at"
     | "latest_user_message_at"
   >,
-  thread: { readonly reportBlockerDismissedAt?: DateTime.Utc | null | undefined },
+  thread: Parameters<typeof reportGoesToParentAgent>[0] & {
+    readonly reportBlockerDismissedAt?: DateTime.Utc | null | undefined;
+  },
 ): string | null {
   return reportedBlockerState({
     latest:
@@ -2180,6 +2187,7 @@ function shellRowReportedBlocker(
         : { text: row.blocker_verdict_text, reportedAt: row.blocker_verdict_message_at },
     latestUserMessageAt: row.latest_user_message_at,
     dismissedAt: dismissedAtOf(thread),
+    carries: !reportGoesToParentAgent(thread),
   });
 }
 

@@ -172,7 +172,7 @@ function OpenDecisionWhileRunning() {
         </span>
       </div>
       {decision !== null ? (
-        <ThreadBlockerNote blocker={decision} onDismiss={() => setDismissed(true)} />
+        <ThreadBlockerNote blocker={decision} decision onDismiss={() => setDismissed(true)} />
       ) : null}
       <pre className="whitespace-pre-wrap rounded-lg border p-3 text-xs text-muted-foreground">
         Message from coordinator: Question from Anton, answer only. Persi or Persi Studio?

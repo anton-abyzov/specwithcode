@@ -1,6 +1,10 @@
 import * as HandoffMode from "../handoff/HandoffMode.ts";
 import { isProviderContinuationMessage, noteTurnPolicy } from "../project/narrowTurns.ts";
-import { openDecisionOf, withOpenDecisionNote } from "./openDecisionNote.ts";
+import {
+  canCarryOpenDecisionNote,
+  openDecisionOf,
+  withOpenDecisionNote,
+} from "./openDecisionNote.ts";
 import {
   childContinuationContext,
   childContinuationPointer,
@@ -1504,21 +1508,33 @@ export const layer: Layer.Layer<
       // A decision the thread still shows the person outlives this turn unless
       // its report says otherwise, so the agent is told what is open. An
       // unreadable shell costs only the note.
-      const openDecision = openDecisionOf(
-        yield* projectionStore
-          .getThreadShell(projection.thread.id)
-          .pipe(Effect.orElseSucceed(() => null)),
-      );
+      const providerText = projectComposerContextForProvider({
+        text: message.text,
+        records: message.context?.records ?? [],
+      });
+      // The shell is read only when a note could be added: not for a thread
+      // whose report an agent reads, and not in front of a command.
+      const openDecision = canCarryOpenDecisionNote(projection.thread, providerText)
+        ? openDecisionOf(
+            yield* projectionStore
+              .getThreadShell(projection.thread.id)
+              .pipe(Effect.orElseSucceed(() => null)),
+          )
+        : null;
+      // A server continuation and a card an agent answered are stored as the
+      // person's message; neither is the person's word on the open decision.
+      const typedByPerson =
+        openDecision !== null &&
+        messageSentByPerson(message) &&
+        message.creationSource !== "server" &&
+        (yield* answeredCardByPerson(projectionStore, message));
       // An agent's, a routine's or a tool's message names its sender to the model.
       const composedUserText = withMessageSenderNote(
         message,
         withOpenDecisionNote({
-          text: projectComposerContextForProvider({
-            text: message.text,
-            records: message.context?.records ?? [],
-          }),
+          text: providerText,
           openDecision,
-          sentByPerson: messageSentByPerson(message),
+          sentByPerson: typedByPerson,
         }),
         messageSentByPerson(message)
           ? undefined

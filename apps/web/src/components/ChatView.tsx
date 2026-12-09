@@ -16378,7 +16378,12 @@ export default function ChatView(props: ChatViewProps) {
                   {activeThreadBlocker !== null ? (
                     <ThreadBlockerNote
                       blocker={activeThreadBlocker}
-                      onDismiss={activeOpenDecision === null ? undefined : dismissOpenDecision}
+                      decision={activeOpenDecision !== null}
+                      onDismiss={
+                        activeOpenDecision !== null && canOperateThread && !transcriptOnly
+                          ? dismissOpenDecision
+                          : undefined
+                      }
                     />
                   ) : null}
                 </ThreadProgressDock>

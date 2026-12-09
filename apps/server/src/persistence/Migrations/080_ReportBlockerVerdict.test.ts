@@ -26,6 +26,30 @@ const insertMessage = (input: {
     `;
   });
 
+const insertThread = (id: string, updatedAt: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const columns = yield* sql<{
+      readonly name: string;
+      readonly notnull: number;
+      readonly dflt_value: string | null;
+    }>`
+      SELECT name, "notnull", dflt_value FROM pragma_table_info('orchestration_v2_projection_threads')
+    `;
+    const values: Record<string, string> = { thread_id: id, updated_at: updatedAt };
+    const names = columns
+      .filter(
+        (column) => column.name in values || (column.notnull === 1 && column.dflt_value === null),
+      )
+      .map((column) => column.name);
+    yield* sql.unsafe(
+      `INSERT INTO orchestration_v2_projection_threads (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`,
+      names.map(
+        (name) => values[name] ?? (name === "payload_json" ? "{}" : "2026-12-01T00:00:00.000Z"),
+      ),
+    );
+  });
+
 const verdicts = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ readonly message_id: string; readonly blocker_verdict: string | null }>`
@@ -77,6 +101,17 @@ layer()("080_ReportBlockerVerdict", (it) => {
         createdAt: "2026-12-10T11:00:00.000Z",
         text: asks,
       });
+      // A payload that is not JSON must not stop the migration.
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_messages
+          (message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json)
+        VALUES ('g-broken', 'thread:a', NULL, NULL, 'assistant', 0,
+          '2026-12-10T12:00:00.000Z', '2026-12-10T12:00:00.000Z', '{not json')
+      `;
+      yield* insertThread("thread:a", "2026-12-10T12:00:00.000Z");
+      // A thread nothing touched since the carry began is not read at all.
+      yield* insertThread("thread:quiet", "2026-12-01T00:00:00.000Z");
       yield* runMigrations({ toMigrationInclusive: 80 });
       assert.deepEqual(yield* verdicts, {
         "a-old": null,
@@ -85,8 +120,8 @@ layer()("080_ReportBlockerVerdict", (it) => {
         "d-silent": null,
         "e-streaming": null,
         "f-user": null,
+        "g-broken": null,
       });
-      const sql = yield* SqlClient.SqlClient;
       const plan = yield* sql<{ readonly detail: string }>`
         EXPLAIN QUERY PLAN
         SELECT message.updated_at FROM orchestration_v2_projection_messages message
