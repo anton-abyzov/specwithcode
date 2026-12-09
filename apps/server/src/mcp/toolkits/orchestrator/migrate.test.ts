@@ -410,8 +410,9 @@ it.effect(
       expect(legacy.handoffCalls()).toHaveLength(1);
       // A single-hop worker moves nothing to a further machine, even under such a grant.
       const singleHop = setup({ grant: "legacy", singleHop: true });
+      // Refused at the tool layer, before the move's own grant checks run.
       expect(yield* singleHop.call({ machine: "mini", threadIds: ["w1"] })).toMatchObject({
-        code: "outside_grant_scope",
+        code: "capability_denied",
       });
       expect(singleHop.calls).toEqual([]);
     });

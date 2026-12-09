@@ -25,6 +25,7 @@ import * as ServerConfig from "../config.ts";
 import { DesignSystemProposals } from "../design/systems/DesignSystemService.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as WorkGrants from "../fleet/WorkGrants.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -50,6 +51,9 @@ import { THREAD_CONTENT_TOOLS } from "./studioReadOnlyTools.ts";
 const environmentId = EnvironmentId.make("environment-advisor-guard");
 const advisorThreadId = ThreadId.make("thread-advisor-child");
 const ordinaryThreadId = ThreadId.make("thread-ordinary");
+/** A worker another machine started here that must stay on this machine. */
+const singleHopThreadId = ThreadId.make("thread-single-hop");
+const senderId = EnvironmentId.make("environment-sender");
 
 const threadScope = (threadId: ThreadId): McpInvocationContext.McpThreadInvocationScope => ({
   environmentId,
@@ -76,6 +80,7 @@ const clientScope: McpInvocationContext.McpInvocationScope = {
 const tokens = {
   advisor: "advisorTokenWithoutDots",
   ordinary: "ordinaryTokenWithoutDots",
+  singleHop: "singleHopTokenWithoutDots",
   client: "client-payload.client-signature",
 } as const;
 
@@ -115,6 +120,23 @@ const layerStubServices = Layer.mergeAll(
     getEnvironmentId: Effect.succeed(environmentId),
   }),
 );
+
+/** Work grants are on, and only the single-hop worker has a work origin. */
+const layerWorkGrants = Layer.succeed(WorkGrants.WorkGrants, {
+  ...WorkGrants.WorkGrants.defaultValue(),
+  enabled: true,
+  originOf: (thread) =>
+    Effect.succeed(
+      thread.id === singleHopThreadId
+        ? {
+            coordinatorEnvironmentId: senderId,
+            path: [senderId],
+            hops: 1,
+            singleHop: true as const,
+          }
+        : undefined,
+    ),
+});
 
 const ToolsListPayload = Schema.fromJsonString(
   Schema.Struct({
@@ -191,7 +213,9 @@ it.effect(
                     ? threadScope(advisorThreadId)
                     : token === tokens.ordinary
                       ? threadScope(ordinaryThreadId)
-                      : undefined,
+                      : token === tokens.singleHop
+                        ? threadScope(singleHopThreadId)
+                        : undefined,
                 ),
             }),
           ),
@@ -225,6 +249,7 @@ it.effect(
           ),
           Layer.provide(layerStubServices),
           Layer.provide(layerThreads),
+          Layer.provide(layerWorkGrants),
           Layer.build,
         );
 
@@ -264,6 +289,7 @@ it.effect(
         const asAdvisor = yield* session(tokens.advisor);
         const asOrdinary = yield* session(tokens.ordinary);
         const asClient = yield* session(tokens.client);
+        const asSingleHop = yield* session(tokens.singleHop);
 
         const listed = (yield* asOrdinary("tools/list", {})).match(/\{.*\}/s)![0];
         const tools = (yield* Schema.decodeUnknownEffect(ToolsListPayload)(listed)).result.tools;
@@ -274,6 +300,7 @@ it.effect(
         expect(changing.length).toBeGreaterThan(40);
 
         const refusedAdvisor: Array<string> = [];
+        const refusedSingleHop: Array<string> = [];
         const reachedPastDecoding: Array<string> = [];
         for (const tool of changing) {
           const params = {
@@ -293,7 +320,14 @@ it.effect(
           expect(ordinary, tool.name).not.toContain(McpToolAccess.ADVISOR_CALLER_REFUSAL);
           expect(ordinary, tool.name).not.toContain(ADVISOR_UNKNOWN);
 
+          const singleHop = yield* asSingleHop("tools/call", params);
+          if (singleHop.includes(McpToolAccess.SINGLE_HOP_CALLER_REFUSAL))
+            refusedSingleHop.push(tool.name);
+          expect(ordinary, tool.name).not.toContain(McpToolAccess.SINGLE_HOP_CALLER_REFUSAL);
+          expect(advisor, tool.name).not.toContain(McpToolAccess.SINGLE_HOP_CALLER_REFUSAL);
+
           const client = yield* asClient("tools/call", params);
+          expect(client, tool.name).not.toContain(McpToolAccess.SINGLE_HOP_CALLER_REFUSAL);
           expect(client, tool.name).not.toContain(McpToolAccess.ADVISOR_CALLER_REFUSAL);
           expect(client, tool.name).not.toContain(ADVISOR_UNKNOWN);
         }
@@ -320,6 +354,34 @@ it.effect(
           ...THREAD_CONTENT_TOOLS,
         ])
           expect(refusedAdvisor, name).toContain(name);
+        // A single-hop worker is refused every tool that changes something, whatever the
+        // tool's own checks, except starting and steering its own work and asking the user.
+        const changes = (name: string) =>
+          tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint !== true;
+        expect(refusedSingleHop.toSorted()).toEqual(
+          reachedPastDecoding
+            .filter((name) => changes(name) && !McpToolAccess.SINGLE_HOP_TOOLS.has(name))
+            .toSorted(),
+        );
+        const missing: Array<string> = [];
+        for (const name of [
+          "studio_project_memory_write",
+          "studio_project_connection_call",
+          "studio_model_preference",
+          "studio_worktree_handoff",
+          "studio_worktree_add_repository",
+          "studio_project_plan_claim",
+          "design_create",
+          "update_scheduled_task",
+          "studio_file_transfer",
+          "studio_thread_migrate",
+          "chrome_open",
+          "preview_open",
+        ])
+          missing.push(...(refusedSingleHop.includes(name) ? [] : [name]));
+        expect(missing).toEqual([]);
+        for (const name of McpToolAccess.SINGLE_HOP_TOOLS)
+          expect(refusedSingleHop, name).not.toContain(name);
         // Read-only tools such as studio_thread_list never reach the guard.
         expect(changing.map((tool) => tool.name)).not.toContain("studio_thread_list");
       }),
