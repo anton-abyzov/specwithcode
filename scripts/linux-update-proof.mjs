@@ -120,12 +120,13 @@ const pointInstallAtFeed = () => {
   sudo("cp", join(evidence, "app-update.yml"), FEED_CONFIG);
 };
 
-const appPid = () => {
+const appPids = () => {
   const out = spawnSync("pgrep", ["-f", `^${APP}( --remote-debugging-port=${CDP_PORT})?$`], {
     encoding: "utf8",
   }).stdout.trim();
-  return out === "" ? null : Number(out.split("\n")[0]);
+  return out === "" ? [] : out.split("\n").map(Number);
 };
+const appPid = () => appPids()[0] ?? null;
 /** As a desktop session does, the app's output goes to the journal, where the failure review reads it. */
 const SESSION_ENV = {
   DISPLAY,
@@ -265,6 +266,16 @@ const pkexecRunsOf = (command) =>
     .stdout.split("\n")
     .filter((line) => line.includes(`COMMAND=${command}`)).length;
 const pkexecRuns = () => pkexecRunsOf("/bin/bash");
+/** Chromium's own line, from that process, when --remote-debugging-port could not be bound. */
+const devtoolsPortRefused = (pid) =>
+  spawnSync("journalctl", ["-t", "specweave-studio-desktop.desktop", "--no-pager", "-q", "-o", "cat"], {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  })
+    .stdout.split("\n")
+    .some(
+      (line) => line.startsWith(`[${pid}:`) && line.includes("Cannot start http server for devtools"),
+    );
 const helperRuns = () => pkexecRunsOf(HELPER);
 const hasHelper = (deb) =>
   execFileSync("dpkg-deb", ["-c", deb], {
@@ -569,6 +580,34 @@ const prove = async () => {
     if (!link.endsWith(" (deleted)")) fail(`Binary not replaced: ${link}`);
     const runs = pkexecRuns();
     await install();
+    // The app's own relaunch is a new process on the new binary; the old one's link says "(deleted)".
+    const relaunched = await until("the app to relaunch itself", 120_000, () =>
+      appPids().find((pid) => {
+        try {
+          return pid !== before && readlinkSync(`/proc/${pid}/exe`) === APP;
+        } catch {
+          return false;
+        }
+      }),
+    );
+    if (pkexecRuns() !== runs) fail("The relaunch ran the updater's install");
+    await until("the replaced process to exit", 60_000, () => !existsSync(`/proc/${before}`));
+    // The app starts its successor before it exits, so the successor can find the DevTools port
+    // still held and run without it. Only then, with that process alive and its own log line as
+    // proof, does the proof start the app again to read the version; any other silence fails below.
+    const portLost = await until("the relaunched app's window or its DevTools error", 120_000, () =>
+      updateState().then(
+        () => "answers",
+        () => {
+          if (!existsSync(`/proc/${relaunched}`)) fail(`The relaunched app (pid ${relaunched}) exited`);
+          return devtoolsPortRefused(relaunched) ? "lost" : false;
+        },
+      ),
+    );
+    if (portLost === "lost") {
+      log(`relaunched app (pid ${relaunched}) could not bind DevTools port ${CDP_PORT}; starting it again to read it`);
+      await relaunchOnFeed(previous);
+    }
     const after = await waitForApp(previous);
     if (after.pid === before) fail("The app did not relaunch");
     if (pkexecRuns() !== runs) fail("The relaunch ran the updater's install");
