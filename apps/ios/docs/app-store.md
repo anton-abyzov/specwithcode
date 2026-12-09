@@ -15,7 +15,7 @@ Character counts below are Unicode characters, counted with Python `len()` on th
 
 ## App name
 
-Limit 30. Count: 28. Owner decision, December 7, 2026: the app is Persi. The record, bundle id and SKU do not change; the listing is renamed in place.
+Limit 30. Count: 28.
 
 ```text
 Persi: AI Agents & Assistant
@@ -25,7 +25,7 @@ If App Store Connect says the name is taken, use `Persi: AI Assistant & Agents` 
 
 ## Subtitle
 
-Limit 30. Count: 21. Keep it for 90 days after the rename ships, then use `Assistant and coding agents` (27).
+Limit 30. Count: 21.
 
 ```text
 Formerly SpecWithCode
@@ -33,7 +33,7 @@ Formerly SpecWithCode
 
 ## Promotional text
 
-Limit 170. Count: 166. It can change at any time without a new build.
+Limit 170. Count: 166.
 
 ```text
 Your personal assistant and your coding agents, on the machines you already run. Answer an approval or check a project from your phone. Try it first with sample data.
@@ -78,7 +78,7 @@ Learn more at persi.dev.
 
 ## Keywords
 
-Limit 100. Count: 95. Comma separated, no spaces, no competitor names. Words in the name ("Persi") are indexed without being repeated; "specwithcode" stays so people searching the old name still find the app.
+Limit 100. Count: 95.
 
 ```text
 specwithcode,coding,agents,ai,assistant,remote,coordinator,developer,approval,spec,workflow,git
@@ -135,7 +135,7 @@ The app uses only standard HTTP, HTTPS/TLS and WebSocket connections through App
 
 ## App Review notes
 
-Limit 4000. Count: 2086.
+Limit 4000. Count: 2078.
 
 The VPN paragraph answers App Review's automated VPN check, which rejected 0.1.0 (2) under 2.1.0 on 19 October 2026 because the app recognizes Tailscale addresses. Keep it in the notes for every submission.
 
@@ -159,7 +159,7 @@ VPN: the app has no VPN functionality. It does not use the NetworkExtension fram
 
 ## What to Test (TestFlight)
 
-Limit 4000. Count: 1049.
+Limit 4000. Count: 1026.
 
 ```text
 This is a TestFlight build of Persi for iPhone (formerly SpecWithCode).
@@ -196,7 +196,7 @@ The shots use neutral sample names: the main machine is "Office Mac" and the coo
 
 Every build includes Connect, so this section applies to every submission and replaces what the notes above say about needing no account. Connect lets people create an account and sign in, which changes the submission:
 
-- Demo account (guideline 2.1): App Review needs a working sign-in. Create a dedicated Clerk user (email and password, or an email code App Review can receive) and link it to a Mac that stays online with SpecWithCode running during review, with a sample project. Put the credentials in App Store Connect > App Review Information > Sign-in required, not in the notes text. Sign in with Apple cannot be used as a demo account.
+- Demo account (guideline 2.1): App Review needs a working sign-in. Create a dedicated Clerk user (email and password, or an email code App Review can receive) and link it to a Mac that stays online with Persi running during review, with a sample project. Put the credentials in App Store Connect > App Review Information > Sign-in required, not in the notes text. Sign in with Apple cannot be used as a demo account.
 - Review notes: replace the first paragraph with one that says sign-in is required for real use, names the demo account fields, and says the demo Mac is linked to that account. Keep the sample-data steps (they still work without signing in) and the VPN paragraph, and add: "Sign in with Apple is offered alongside Google and GitHub (guideline 4.8). Settings > Account > Delete account deletes the account in the app (guideline 5.1.1(v))."
 - Sign in with Apple (4.8): it is the first sign-in method in a build with `STUDIO_CODE_SIGN_ENTITLEMENTS`, and an archive without that setting fails (`ConnectSignInMethod.offered`).
 - Account deletion (5.1.1(v)): Settings > Account > Delete account calls `DELETE /v1/client/account` on the relay (`RelayClient.deleteAccount`). The relay unlinks the account's Macs, deletes their tunnels and DNS, its mobile devices and push registrations, then the Clerk user; the app then signs out locally. It needs the relay deployed with that endpoint and `CLERK_SECRET_KEY` set.
