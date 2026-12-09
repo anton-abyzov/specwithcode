@@ -1,6 +1,4 @@
-import { act } from "react";
-import { type ReactTestRenderer } from "react-test-renderer";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { macAppsRowState } from "./MacAppsRow";
 
@@ -34,12 +32,7 @@ describe("macAppsRowState", () => {
   });
 });
 
-let renderer: ReactTestRenderer;
-beforeEach(() => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-});
-afterEach(async () => {
-  await act(() => renderer?.unmount());
+afterEach(() => {
   vi.unstubAllGlobals();
 });
 
