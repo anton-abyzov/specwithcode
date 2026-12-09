@@ -61,12 +61,17 @@ const grant = (overrides: Partial<EffectiveWorkGrant> = {}): EffectiveWorkGrant 
 });
 
 /** M4's worker client changes a routine in `projectId` here, under `current`. */
-const change = (current: EffectiveWorkGrant | undefined, projectId: ProjectId) =>
+const change = (
+  current: EffectiveWorkGrant | undefined,
+  projectId: ProjectId,
+  /** The caller is a thread M4 started here that must stay on this machine. */
+  singleHop = false,
+) =>
   Effect.exit(
     refuseGrantRoutineChange(
       {
         scope: { client: { sessionId: "s", label: "worker", access: "full-access" } as never },
-        caller: undefined,
+        caller: singleHop ? ({ id: ThreadId.make("worker") } as never) : undefined,
       },
       projectId,
     ).pipe(
@@ -76,6 +81,14 @@ const change = (current: EffectiveWorkGrant | undefined, projectId: ProjectId) =
             ...WorkGrants.WorkGrants.defaultValue(),
             enabled: true,
             forClient: () => Effect.succeed(current),
+            originOf: () =>
+              Effect.succeed({
+                coordinatorEnvironmentId: M4,
+                path: [M4],
+                hops: 1,
+                singleHop: true as const,
+              }),
+            forCoordinator: () => Effect.succeed(current as EffectiveWorkGrant),
           }),
           Layer.mock(Project.ProjectService)({
             getById: (id) =>
@@ -97,6 +110,17 @@ describe("routines under a work grant", () => {
       const exit = yield* change(grant(), linkedProject);
       expect(Exit.isSuccess(exit)).toBe(true);
       if (Exit.isSuccess(exit)) expect(exit.value?.grant.coordinatorEnvironmentId).toBe(M4);
+    }),
+  );
+
+  it.effect("keeps a single-hop worker off routines, under a legacy grant too", () =>
+    Effect.gen(function* () {
+      // A routine records no single-hop limit: its runs could reach another machine.
+      for (const current of [grant(), grant({ legacy: true })]) {
+        const failure = failureOf(yield* change(current, linkedProject, true));
+        expect(failure).toContain("outside_grant_scope");
+        expect(failure).toContain("cannot create, change, delete or run scheduled routines");
+      }
     }),
   );
 

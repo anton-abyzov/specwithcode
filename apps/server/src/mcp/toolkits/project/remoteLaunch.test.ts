@@ -886,20 +886,24 @@ it.effect("refuses to send work back to the machine it came from, before sending
   });
 });
 
-it.effect("keeps a personal assistant's work on this machine", () => {
+it.effect("starts a separate supervised worker for the assistant", () => {
   const household = setup({ personal: true });
   const code = setup();
   return Effect.gen(function* () {
-    // Its coordinator cannot start a thread on another machine, in its own project or another.
-    for (const params of [
-      { title: "Errands", message: "go", machine: "M1" },
-      { title: "Fix CI", message: "go", machine: "M1", projectId: codeProjectId },
-    ]) {
-      const refused = yield* household.launch(params);
-      expect(refused, params.title).toMatchObject({ code: "invalid_request" });
-      expect(String(refused.message).startsWith(PERSONAL_ASSISTANT_PRIVATE_MESSAGE)).toBe(true);
-    }
-    expect(household.remoteLaunches).toEqual([]);
+    expect(
+      yield* household.launch({ title: "Errands", message: "go", machine: "M1" }),
+    ).toMatchObject({ threadId: "b-thread" });
+    expect(household.remoteLaunches[0]).toMatchObject({
+      localProject: undefined,
+      listedUnder: projectId,
+      delegation: { singleHop: true, carried: { ceiling: "approval-required" } },
+    });
+    const refused = yield* household.launch({
+      title: "Fix CI",
+      machine: "M1",
+      projectId: codeProjectId,
+    });
+    expect(String(refused.message)).toContain(PERSONAL_ASSISTANT_PRIVATE_MESSAGE);
     // Here it still launches.
     expect(
       yield* household.launch({ title: "Errands", message: "go", machine: "local" }),

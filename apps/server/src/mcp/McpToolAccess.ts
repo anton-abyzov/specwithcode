@@ -19,6 +19,7 @@ import {
   DispatchModeLimit,
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
+import * as WorkGrants from "../fleet/WorkGrants.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
@@ -455,6 +456,86 @@ const markFinalRefusals = <Tools extends Record<string, Tool.Any>>(
     ]),
   ) as unknown as Toolkit.HandlersFrom<Tools>;
 
+/**
+ * The tools that change something and that a single-hop worker may still call: starting,
+ * reading and steering its own work on this machine (each keeps the limit: a thread it
+ * starts records the same origin, it steers only such threads, and a read on another
+ * machine is refused by the grant checks), and asking the person.
+ */
+export const SINGLE_HOP_TOOLS: ReadonlySet<string> = new Set([
+  "delegate_task",
+  "task_cancel",
+  // Not annotated read-only: reading a child's result acknowledges its delivery.
+  "task_status",
+  "studio_thread_read",
+  "studio_thread_launch",
+  "create_threads",
+  "studio_thread_send",
+  "studio_thread_interrupt",
+  "advisor",
+  "ask_user",
+  "studio_decide",
+]);
+
+export const SINGLE_HOP_CALLER_REFUSAL =
+  "This worker was started from another machine to do one task here and report back, so of the SpecWithCode tools that change something it may only start and steer its own work and ask the user. Do the task with the files and shell this thread has, and put the result in your reply.";
+
+/**
+ * A worker that must stay on this machine (a single-hop work origin) reads with
+ * SpecWithCode's tools and changes nothing through them beyond `SINGLE_HOP_TOOLS`.
+ * Whatever a tool wrote for it (memory, a plan, a routine, a project's settings,
+ * another thread) would act later without the limit, on this machine or on one it
+ * syncs to, so the rule is one list here and not a check in each tool. A caller
+ * outside a thread, and every thread while work grants are off, passes.
+ */
+export const refuseSingleHopCaller = (
+  threadsAtBuild: Option.Option<
+    ThreadManagement.ThreadManagementService["Service"]
+  > = Option.none(),
+): Effect.Effect<void, OrchestratorMcpFailure> =>
+  Effect.gen(function* () {
+    const grants = yield* WorkGrants.WorkGrants;
+    if (!grants.enabled) return;
+    const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
+    const caller = Option.getOrUndefined(scope)?.thread;
+    if (caller === undefined) return;
+    const threads = Option.orElse(
+      yield* Effect.serviceOption(ThreadManagement.ThreadManagementService),
+      () => threadsAtBuild,
+    );
+    // Without the thread there is no origin to read: refuse, as the advisor check does.
+    if (Option.isNone(threads)) return yield* advisorCallerUnknown;
+    const shell = yield* threads.value
+      .getThreadShell(caller.threadId)
+      .pipe(Effect.mapError(unavailable));
+    if (shell === null) return;
+    const origin = yield* grants.originOf(shell).pipe(Effect.mapError(unavailable));
+    if (origin?.singleHop === true)
+      return yield* new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message: SINGLE_HOP_CALLER_REFUSAL,
+      });
+  });
+
+/** Puts `refuseSingleHopCaller` in front of every tool that changes something and is not listed. */
+const guardSingleHopCallers = <Tools extends Record<string, Tool.Any>>(
+  toolkit: Toolkit.Toolkit<Tools>,
+  handlers: Toolkit.HandlersFrom<Tools>,
+  threadsAtBuild: Option.Option<ThreadManagement.ThreadManagementService["Service"]>,
+): Toolkit.HandlersFrom<Tools> =>
+  Object.fromEntries(
+    Object.entries(handlers as unknown as Record<string, AnyToolHandler>).map(([name, handler]) => [
+      name,
+      isReadOnlyTool(toolkit, name) || SINGLE_HOP_TOOLS.has(name)
+        ? handler
+        : (...args: ReadonlyArray<unknown>) =>
+            Effect.andThen(
+              refuseSingleHopCaller(threadsAtBuild),
+              Effect.suspend(() => handler(...args)),
+            ),
+    ]),
+  ) as unknown as Toolkit.HandlersFrom<Tools>;
+
 /** `Toolkit.toLayer` for handlers that all declare their access. */
 export const toLayer = <Tools extends Record<string, Tool.Any>, EX = never, RX = never>(
   toolkit: Toolkit.Toolkit<Tools>,
@@ -471,7 +552,9 @@ export const toLayer = <Tools extends Record<string, Tool.Any>, EX = never, RX =
         const handlers = Effect.isEffect(build)
           ? checkedHandlers<Toolkit.HandlersFrom<Tools>>(yield* build)
           : checked!;
-        return markFinalRefusals(guardAdvisorCallers(toolkit, handlers, threads));
+        return markFinalRefusals(
+          guardSingleHopCallers(toolkit, guardAdvisorCallers(toolkit, handlers, threads), threads),
+        );
       }),
     ),
   );
@@ -520,10 +603,17 @@ export const toWorkerLayer = <Tools extends Record<string, Tool.Any>, EX = never
       Effect.gen(function* () {
         const projects = yield* ProjectService.ProjectService;
         const declarations = Effect.isEffect(build) ? yield* build : build;
-        const handlers = guardAdvisorCallers(
+        const threadsAtBuild = yield* Effect.serviceOption(
+          ThreadManagement.ThreadManagementService,
+        );
+        const handlers = guardSingleHopCallers(
           toolkit,
-          checkedHandlers<Toolkit.HandlersFrom<Tools>>(declarations),
-          yield* Effect.serviceOption(ThreadManagement.ThreadManagementService),
+          guardAdvisorCallers(
+            toolkit,
+            checkedHandlers<Toolkit.HandlersFrom<Tools>>(declarations),
+            threadsAtBuild,
+          ),
+          threadsAtBuild,
         );
         const guard = refuseCoordinatorCaller(projects);
         type AnyHandler = (

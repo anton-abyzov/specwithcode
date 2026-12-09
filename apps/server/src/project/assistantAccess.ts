@@ -194,7 +194,7 @@ export const NARROW_CONVERSATION_ROUTING_MESSAGE =
   "This personal assistant's narrow mode holds only on providers that enforce it, so an agent may not steer which provider or model its conversations run on - not with taskClass, taskLane or tier, and not by recording model preferences or saving model defaults. Leave those out; the user picks providers and models in settings.";
 
 export const NARROW_CONVERSATION_TRANSFER_MESSAGE =
-  "This personal assistant writes files only inside its own folder, and a file transfer writes to other folders or machines. Ask the user to move the file, or route the request to a project with studio_project_route.";
+  "A Persi conversation can fetch a file into the transfer inbox. Use direction get and omit destinationPath. Its delegated workers cannot transfer files.";
 
 export const NARROW_WORKER_FORK_MESSAGE =
   "This personal assistant's narrow mode keeps shell work in delegate_task workers, and a fork of a worker would be a conversation on the worker's provider, holding its shell and the conversation's tools together. Fork a conversation, or let the worker finish and report.";
@@ -256,9 +256,19 @@ export const refuseNarrowConversationRouting = (
   steered: boolean,
 ) => (steered ? refuseNarrowProject(projectId, NARROW_CONVERSATION_ROUTING_MESSAGE) : Effect.void);
 
-/** Refuses a file transfer from a narrow personal project's thread. */
-export const refuseNarrowProjectFileTransfer = (projectId: ProjectId | undefined) =>
-  refuseNarrowProject(projectId, NARROW_CONVERSATION_TRANSFER_MESSAGE);
+/** Permit narrow conversations to receive into the app-managed inbox only. */
+export const refuseNarrowProjectFileTransfer = Effect.fn("project.checkFileTransfer")(function* (
+  projectId: ProjectId | undefined,
+  inboxGetByConversation = false,
+) {
+  if (projectId === undefined) return;
+  const project = yield* readProject(projectId);
+  if (project === null || (projectKeepsConversationsNarrow(project) && !inboxGetByConversation))
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: NARROW_CONVERSATION_TRANSFER_MESSAGE,
+    });
+});
 
 /**
  * Refuses forking a `delegate_task` worker of a narrow personal project: the

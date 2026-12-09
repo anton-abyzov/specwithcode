@@ -216,6 +216,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   designCommentReplies: Schema.optionalKey(Schema.Boolean),
   /** Enforces a ceiling carried with work from another machine; older servers omit it. */
   teamRulesCarried: Schema.optionalKey(Schema.Boolean),
+  /** Keeps a single-hop worker from starting work on a further machine; older servers omit it. */
+  singleHopWorkers: Schema.optionalKey(Schema.Boolean),
   /** Keeps a review thread's reviewer lock when one is handed to it (the
       `reviewLock` of a handoff checkpoint). Older servers omit it and are
       never sent a review thread. */

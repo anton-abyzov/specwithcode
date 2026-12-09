@@ -22,6 +22,7 @@ import { connectFake, setup } from "../../../browserExtension/fakeChrome.testkit
 import { OTHER_BROWSERS_LAST } from "../../../browserExtension/relayHub.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
+import * as WorkGrants from "../../../fleet/WorkGrants.ts";
 import { workerClientName } from "../../../fleet/workerGrantMint.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -459,6 +460,36 @@ describe("Chrome on another machine", () => {
         ["Home", undefined],
         ["Work", "b"],
       ]);
+    }),
+  );
+
+  it.effect("never forwards a single-hop worker's Chrome call to another machine", () =>
+    Effect.gen(function* () {
+      // The tool layer already refuses Chrome to a single-hop worker (McpToolAccess); this is
+      // the handler's own second line, called here without that layer.
+      const b = machineB();
+      const a = machineA(b, true);
+      // The thread is a worker another machine's assistant started here.
+      const singleHop = Layer.succeed(WorkGrants.WorkGrants, {
+        ...WorkGrants.WorkGrants.defaultValue(),
+        enabled: true,
+        originOf: () =>
+          Effect.succeed({
+            coordinatorEnvironmentId: EnvironmentId.make("env-origin"),
+            path: [EnvironmentId.make("env-origin")],
+            hops: 1,
+            singleHop: true as const,
+          }),
+      });
+      const here = yield* a
+        .call("t1", "chrome_open", { url: "https://example.com/" })
+        .pipe(Effect.provide(singleHop));
+      expect(here.profile).toBe("Home");
+      const there = yield* a
+        .exit("t1", "chrome_open", { url: "https://example.com/", machine: "b" })
+        .pipe(Effect.provide(singleHop));
+      expect(String(there)).toContain("cannot use Chrome on");
+      expect(b.calls).toHaveLength(0);
     }),
   );
 

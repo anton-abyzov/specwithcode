@@ -38,6 +38,7 @@ import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
 import { workerClientName } from "../../../fleet/workerGrantMint.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import * as WorkGrants from "../../../fleet/WorkGrants.ts";
 import { readCaller } from "../../threadAccess.ts";
 import { settleHeldCloudClick } from "./cloudDeleteApproval.ts";
 import { signInNeeded } from "./signInTool.ts";
@@ -212,6 +213,25 @@ const forward = <N extends ChromeToolName>(
     const environment = yield* ServerEnvironment.ServerEnvironment;
     const descriptor = yield* environment.getDescriptor;
     const context = yield* readCaller().pipe(Effect.orElseSucceed(() => undefined));
+    // A single-hop worker stays on the machine it was started on: no other machine's Chrome.
+    const grants = yield* WorkGrants.WorkGrants;
+    const origin =
+      context?.caller === undefined || !grants.enabled
+        ? undefined
+        : yield* grants.originOf(context.caller).pipe(
+            Effect.mapError(
+              () =>
+                new OrchestratorMcpFailure({
+                  code: "orchestration_error",
+                  message: "This machine could not read where this thread's work came from.",
+                }),
+            ),
+          );
+    if (origin?.singleHop === true)
+      return yield* new OrchestratorMcpFailure({
+        code: "delegation_limit",
+        message: `This worker stays on this machine, so it cannot use Chrome on ${machine.label}. Use a Chrome profile paired here, or report back to the conversation that started this work.`,
+      });
     const caller: ChromePeerInput["caller"] = {
       environmentId: descriptor.environmentId,
       machine: descriptor.label.slice(0, 100),
