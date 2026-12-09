@@ -1,10 +1,8 @@
 <p align="center">
-  <img src="assets/prod/black-macos-1024.png" width="88" height="88" alt="Persi app icon" />
+  <img src="assets/prod/black-macos-1024.png" width="88" height="88" alt="SpecWithCode app icon" />
 </p>
 
-<h1 align="center">Persi</h1>
-
-<p align="center"><sub>formerly SpecWithCode</sub></p>
+<h1 align="center">SpecWithCode</h1>
 
 <p align="center">English | <a href="README.zh-CN.md">简体中文</a></p>
 
@@ -25,7 +23,7 @@ curl -fsSL https://specwithcode.com/install.sh | bash
 <p align="center"><sub>On an Apple silicon Mac with macOS 13 or later: if the app is already in Applications it is opened; otherwise the line downloads the desktop app from the latest release, checks it against the release's SHA256SUMS and the Apple Developer ID signature, and opens it, and the app offers to install itself into Applications. On Linux it runs the release's server installer (x64 or arm64, with glibc and systemd), not the desktop app. Add <code>-s -- --dry-run</code> after <code>bash</code> to see the plan. <a href="docs/user/install.md">Install details</a>.</sub></p>
 
 <p align="center">
-  <img src="assets/readme/hero.webp" width="880" alt="A real Persi run. A goal is typed to the project coordinator, it starts a Claude Code worker and a Codex worker, both finish, a Codex review starts and its findings come back." />
+  <img src="assets/readme/hero.webp" width="880" alt="A real SpecWithCode run. A goal is typed to the project coordinator, it starts a Claude Code worker and a Codex worker, both finish, a Codex review starts and its findings come back." />
   <br/><sub>Real run on the 1.1.28 build, time-compressed, demonstration project. One goal, two workers on two providers, then a review. <a href="assets/readme/hero.mp4">MP4</a>.</sub>
 </p>
 
@@ -38,7 +36,7 @@ curl -fsSL https://specwithcode.com/install.sh | bash
   <a href="https://specwithcode.com/?utm_source=github&utm_medium=readme&utm_campaign=stars-dec4"><img alt="Website" src="https://img.shields.io/badge/specwithcode.com-7C3AED" /></a>
 </p>
 
-<p align="center">Open source under MIT. No account needed on one machine. Your own subscriptions or API keys; Persi sells no inference.</p>
+<p align="center">Open source under MIT. No account needed on one machine. Your own subscriptions or API keys; SpecWithCode sells no inference.</p>
 
 <p align="center"><b>If it is useful to you, <a href="https://github.com/anton-abyzov/specwithcode">star the repository</a>.</b> It is how other people find it.</p>
 
@@ -154,9 +152,9 @@ specwithcode apply           # make the machine match the file
 
 ## How it compares
 
-Checked December 4, 2026, by reading each project's source and docs: [T3 Code](https://github.com/pingdotgg/t3code) at tag `v0.1.13`, [Orca](https://github.com/stablyai/orca) `main` at commit `a3a55ca` and [bb](https://github.com/get-bb/bb) `main` at commit `a4c237e`. Persi is 1.1.28. Every cell about another product links to the file it was read from. An empty cell means it was not checked; no cell claims that a product cannot do something. All three move fast.
+Checked December 4, 2026, by reading each project's source and docs: [T3 Code](https://github.com/pingdotgg/t3code) at tag `v0.1.13`, [Orca](https://github.com/stablyai/orca) `main` at commit `a3a55ca` and [bb](https://github.com/get-bb/bb) `main` at commit `a4c237e`. SpecWithCode is 1.1.28. Every cell about another product links to the file it was read from. An empty cell means it was not checked; no cell claims that a product cannot do something. All three move fast.
 
-|                                          | Persi                                                                                                     | T3 Code                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Orca                                                                                                                                                                                                                                                                                               | bb                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+|                                          | SpecWithCode                                                                                              | T3 Code                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Orca                                                                                                                                                                                                                                                                                               | bb                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | When a plan hits its limit               | The thread can continue on another provider by itself, under [the conditions](#the-conditions)            | The thread is marked limited. With a known reset time you [resume it once the reset has passed, or opt in to "Resume at reset"; without one you retry by hand](https://github.com/pingdotgg/t3code/blob/v0.1.13/apps/web/src/components/chat/UsageLimitRecoveryBanner.tsx). An eligible configured [fallback model](https://github.com/pingdotgg/t3code/blob/v0.1.13/packages/shared/src/usageLimits.ts) can be used for new threads that inherit the exhausted default model | An optional setting [sends "continue" when the limit resets](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/src/renderer/src/components/settings/chat/chat-behavior-search.ts), when the reset time is known                                                       | A plugin [retries after the reported reset](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/provider-retry/PLUGIN_OVERVIEW.md), within its configured wait. An [Experimental](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/docs/configuration.md) [Account Pooler](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/account-pool/PLUGIN_OVERVIEW.md) switches between your accounts of one provider |
 | Review of a change                       | By a different model family, by hand or by itself when an increment finishes (off by default)             | [Review guides](https://github.com/pingdotgg/t3code/blob/v0.1.13/docs/user/source-control.md), on request                                                                                                                                                                                                                                                                                                                                                                     | [Line notes sent to an agent you pick](https://github.com/stablyai/orca/blob/a3a55cab9d18d895c282a2c33b97b4c86f2787c0/docs/site/content/docs/review/annotate-ai-diff.mdx)                                                                                                                          | ["Review with agent"](https://github.com/get-bb/bb/blob/a4c237e1aa09b59d5b262dc059b5a404f431cb80/plugins/github/PLUGIN_OVERVIEW.md) on a pull request                                                                                                                                                                                                                                                                                                                                                  |
@@ -173,11 +171,11 @@ All four are MIT-licensed. Star counts are from the GitHub API on December 4, 20
 
 ## Built with itself
 
-Persi is developed in Persi. Between November 7 and December 4, 2026: 1,171 pull requests merged into this repository and 400 releases, both countable on the [pull requests](https://github.com/anton-abyzov/specwithcode/pulls?q=is%3Apr+is%3Amerged) and [releases](https://github.com/anton-abyzov/specwithcode/releases) pages. The public planning repository holds 1,305 completed increments, each a spec with numbered acceptance criteria and a task record: [`.specweave/increments`](https://github.com/anton-abyzov/specweave-umb/tree/main/.specweave/increments).
+SpecWithCode is developed in SpecWithCode. Between November 7 and December 4, 2026: 1,171 pull requests merged into this repository and 400 releases, both countable on the [pull requests](https://github.com/anton-abyzov/specwithcode/pulls?q=is%3Apr+is%3Amerged) and [releases](https://github.com/anton-abyzov/specwithcode/releases) pages. The public planning repository holds 1,305 completed increments, each a spec with numbered acceptance criteria and a task record: [`.specweave/increments`](https://github.com/anton-abyzov/specweave-umb/tree/main/.specweave/increments).
 
 ## Install
 
-1. **Mac.** Download [SpecWithCode-arm64.dmg](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg) and drag **Persi** to Applications. Apple silicon, macOS 13 or later. Signed with an Apple Developer ID and notarized. Intel Macs are not supported.
+1. **Mac.** Download [SpecWithCode-arm64.dmg](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg) and drag **SpecWithCode** to Applications. Apple silicon, macOS 13 or later. Signed with an Apple Developer ID and notarized. Intel Macs are not supported.
 2. **Windows and Linux.** Take the installer from the [latest release](https://github.com/anton-abyzov/specwithcode/releases/latest). Windows 10 and 11, x64 and arm64, signed by EasyChamp, Inc. Linux x64 and arm64 as AppImage and .deb, each with a detached GPG signature. [How to verify a download](docs/user/install.md).
 3. **An agent.** Install and sign in to at least one coding agent, for example Claude Code or Codex. You also need git.
 
@@ -203,7 +201,7 @@ For app-only work, `pnpm run install:lane` skips the relay's deploy toolchain. C
 
 ## Status
 
-Early access, in daily use. Live project runs are recorded with Codex and Claude Code; Grok Build (Cursor account) and Antigravity workers have no recorded project run yet. Persi is not a cloud service: work runs on the machine you choose and stops when it sleeps. See the [changelog](CHANGELOG.md).
+Early access, in daily use. Live project runs are recorded with Codex and Claude Code; Grok Build (Cursor account) and Antigravity workers have no recorded project run yet. SpecWithCode is not a cloud service: work runs on the machine you choose and stops when it sleeps. See the [changelog](CHANGELOG.md).
 
 ## Contributing
 
@@ -211,4 +209,4 @@ Contributions are welcome. Start with an issue labelled [good first issue](https
 
 ## License
 
-Persi is open source under the [MIT License](LICENSE). Third-party code and assets keep their own licenses and notices in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Provider names and logos belong to their owners; Persi is an independent project, not affiliated with or endorsed by them.
+SpecWithCode is open source under the [MIT License](LICENSE). Third-party code and assets keep their own licenses and notices in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Provider names and logos belong to their owners; SpecWithCode is an independent project, not affiliated with or endorsed by them.
