@@ -11,7 +11,7 @@ public enum VoiceEngineResolver {
   public static func notice(for reason: LiveUnavailable) -> String {
     switch reason {
     case .phoneUnreachable: "Your iPhone didn’t answer. Using built-in voice."
-    case .phoneIncompatible: "Update SpecWithCode on your iPhone and Watch. Using built-in voice."
+    case .phoneIncompatible: "Update Persi on your iPhone and Watch. Using built-in voice."
     case .notSetUp: "GPT-Live is not set up on your computer. Using built-in voice."
     case .unreachable: "Your computer is not reachable for GPT-Live. Using built-in voice."
     case .spendLimit: "You reached this month's GPT-Live limit. Using built-in voice."

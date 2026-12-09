@@ -278,6 +278,11 @@ export const makeRig = (
       } else {
         git(base, "clone", "-q", NodePath.join(base, `${shape[0]!.name}-repo`), root);
       }
+      // A bundle fetch would otherwise start Git's own maintenance as a detached
+      // process that repacks objects after the case has ended, so the temporary
+      // folder could not be removed (ENOTEMPTY). The servers' own Git runs here.
+      git(root, "config", "maintenance.auto", "false");
+      git(root, "config", "gc.auto", "0");
       return {
         environmentId: EnvironmentId.make(`env-${entry.name}`),
         label: entry.name.toUpperCase(),

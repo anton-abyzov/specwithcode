@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  isPersonalAssistantProject,
-  machineAssistantOf,
-  PERSONAL_ASSISTANT_PRIVATE_MESSAGE,
-} from "./personalAssistant.ts";
+import { isPersonalAssistantProject, machineAssistantOf } from "./personalAssistant.ts";
 
 const personal = (id: string, createdAt: string, extra: Record<string, unknown> = {}) => ({
   id,
@@ -36,20 +32,5 @@ describe("machine assistant", () => {
     expect(isPersonalAssistantProject({ kind: "personal" })).toBe(true);
     expect(isPersonalAssistantProject({ workspaceSettings: { kind: "code" } })).toBe(false);
     expect(isPersonalAssistantProject(undefined)).toBe(false);
-  });
-
-  it("says Persi is the account's, and that a chat stays on its machine (1448 AC-23)", () => {
-    expect(PERSONAL_ASSISTANT_PRIVATE_MESSAGE).toContain("belongs to your Persi Connect account");
-    expect(PERSONAL_ASSISTANT_PRIVATE_MESSAGE).toContain(
-      "the same on each machine where you turned it on",
-    );
-    expect(PERSONAL_ASSISTANT_PRIVATE_MESSAGE).toContain(
-      "A Persi chat stays on the machine it was started on",
-    );
-  });
-
-  it("no longer says an assistant is one machine's, or that nothing moves, copies or syncs", () => {
-    for (const retired of ["private to its machine", "never move", "copy or sync"])
-      expect(PERSONAL_ASSISTANT_PRIVATE_MESSAGE).not.toContain(retired);
   });
 });

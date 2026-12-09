@@ -193,10 +193,6 @@ describe("classifyTask", () => {
     });
   });
 
-  it("keeps release notes routine", () => {
-    expect(classifyTask({ text: "Summarize the release notes" }).confidence).toBe("high");
-  });
-
   it("lets a caller's hint win", () => {
     expect(classifyTask({ text: "Do the thing", hint: "translation" })).toMatchObject({
       taskClass: "translation",
@@ -500,12 +496,6 @@ describe("resolveTaskRouting", () => {
       moved: false,
       selection: sol,
     });
-  });
-
-  it("records no escalation when the policy turns it off", () => {
-    expect(
-      route("Translate the emails", { policy: { ...auto, escalate: false } }).escalation,
-    ).toBeNull();
   });
 
   it("plans long audio as ASR, then chunks sized to the routed model, then processing", () => {

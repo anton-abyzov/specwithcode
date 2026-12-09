@@ -483,7 +483,7 @@ class LiveEngine(
         val default = ReplyStyle.fromRaw(settings.responseStyle) ?: return null
         val capable = entry.config?.environment?.capabilities?.projectSettingsOverrideChanges == true
         val reason = when {
-            !capable -> "Update SpecWithCode on ${entry.label} to change this from the phone."
+            !capable -> "Update Persi on ${entry.label} to change this from the phone."
             !entry.online -> "${entry.label} is offline."
             !entry.settingsWritable -> "This phone's pairing with ${entry.label} can't change settings."
             else -> null
@@ -842,7 +842,7 @@ internal fun connectionErrorText(error: TransportException?, state: MachineConne
     return when (error) {
         is TransportException.TeamRules, is TransportException.NeedsRepair, is TransportException.AwaitingApproval -> null
         is TransportException.Unreachable ->
-            if (viaConnect) "The computer could not be reached through SpecWithCode Connect. Check that it is awake and online." else error.message
+            if (viaConnect) "The computer could not be reached through Persi Connect. Check that it is awake and online." else error.message
         else -> error.message
     }
 }

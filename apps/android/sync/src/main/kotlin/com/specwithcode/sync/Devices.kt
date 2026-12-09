@@ -58,9 +58,9 @@ data class MachineDevices(
         const val DEFAULT_HUB_PATH = "/api/device-hub"
         val loading = MachineDevices(DeviceSupport.Loading)
 
-        const val DISABLED_MESSAGE = "Device support is off on this computer. Turn it on in SpecWithCode on the computer."
+        const val DISABLED_MESSAGE = "Device support is off on this computer. Turn it on in Persi on the computer."
         const val NOT_ALLOWED_MESSAGE = "This pairing can't see devices. Pair the phone again to allow it."
-        const val UNSUPPORTED_MESSAGE = "This computer's SpecWithCode doesn't share devices yet. Update it on the computer."
+        const val UNSUPPORTED_MESSAGE = "Persi on this computer doesn't share devices yet. Update it on the computer."
 
         /** The sessions in a `subscribeDeviceState` value, one per device. */
         fun of(environmentId: String, state: DeviceServiceState): MachineDevices {

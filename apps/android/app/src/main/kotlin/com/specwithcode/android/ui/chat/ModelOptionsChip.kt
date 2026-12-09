@@ -146,7 +146,7 @@ fun ModelOptionsChip(
 
 @Composable
 private fun PendingDot() {
-    Box(Modifier.size(6.dp).clip(CircleShape).background(Weave.colors.iris).testTag("chat.model-pending"))
+    Box(Modifier.size(6.dp).clip(CircleShape).background(Weave.colors.gold).testTag("chat.model-pending"))
 }
 
 /** The model's options and the thread's access, as the desktop's options menu lists them. */

@@ -131,14 +131,18 @@ export function mergeClaudeWorkflowSettings(
 /**
  * What reaches Claude Code for ultracode: Disabled always wins (the CLI needs
  * workflows for it), then the thread's toggle, then the launch alias or mode.
+ * Automatic turns it on only for a model that offers Ultracode; unknown
+ * (`offersUltracode` undefined) keeps the mode's answer.
  */
 export function resolveClaudeUltracode(
   mode: ClaudeWorkflowMode | undefined,
   toggle: boolean | undefined,
   launchUltracode = false,
+  offersUltracode?: boolean,
 ): boolean {
   const effective = mode ?? "on-request";
-  return effective !== "disabled" && (toggle ?? (launchUltracode || effective === "automatic"));
+  const automatic = effective === "automatic" && offersUltracode !== false;
+  return effective !== "disabled" && (toggle ?? (launchUltracode || automatic));
 }
 
 /**
@@ -185,6 +189,8 @@ export function compileClaudeWorkflowPolicy(input: {
   readonly coordinator?: boolean | undefined;
   /** The thread's Ultracode toggle; unset follows the mode. */
   readonly ultracode?: boolean | undefined;
+  /** Whether the model offers Ultracode; false keeps Automatic from turning it on. */
+  readonly offersUltracode?: boolean | undefined;
   readonly agentInstructions?: string | undefined;
   readonly responseStyle?: ResponseStyle | undefined;
   /**
@@ -242,7 +248,12 @@ export function compileClaudeWorkflowPolicy(input: {
   const openModelEnv = openModelSettingsEnvironment(input.environment);
   const settings = {
     enableWorkflows: mode !== "disabled",
-    ultracode: resolveClaudeUltracode(mode, input.ultracode, launchUltracode),
+    ultracode: resolveClaudeUltracode(
+      mode,
+      input.ultracode,
+      launchUltracode,
+      input.offersUltracode,
+    ),
     ...(openModelEnv === undefined ? {} : { env: openModelEnv }),
   } satisfies ClaudeSdkSettings;
   const environment = { ...input.environment };

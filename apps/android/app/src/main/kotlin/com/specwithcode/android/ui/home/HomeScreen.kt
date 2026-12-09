@@ -111,7 +111,7 @@ fun HomeScreen(
                             }
                         }
                     },
-                    title = { Text("SpecWithCode") },
+                    title = { Text("Persi") },
                     actions = {
                         TextButton(onClick = onMachines, modifier = Modifier.heightIn(min = WeaveSize.minTap).testTag("home.machines")) {
                             val online = state.machines.count { it.status.isOnline }
@@ -185,7 +185,7 @@ fun HomeScreen(
                     item("empty") {
                         EmptyState(
                             "No projects yet",
-                            if (state.machines.isEmpty()) "Pair a computer to see its projects here." else "Projects you create in SpecWithCode on your computer show up here.",
+                            if (state.machines.isEmpty()) "Pair a computer to see its projects here." else "Projects you create in Persi on your computer show up here.",
                         )
                     }
                 }

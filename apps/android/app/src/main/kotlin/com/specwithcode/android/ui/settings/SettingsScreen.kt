@@ -127,7 +127,7 @@ fun SettingsScreen(
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         Divider()
-                        SwitchRow("Use wallpaper colors", "Off keeps the SpecWithCode colors.", ui.dynamicColor, "settings.dynamicColor", onDynamicColor)
+                        SwitchRow("Use wallpaper colors", "Off keeps the Persi colors.", ui.dynamicColor, "settings.dynamicColor", onDynamicColor)
                     }
                 }
             }
@@ -254,7 +254,7 @@ fun SettingsScreen(
             text = {
                 Text(
                     if (ui.signedIn) {
-                        "Computers reached through SpecWithCode Connect disconnect until you sign in again. Paired computers stay."
+                        "Computers reached through Persi Connect disconnect until you sign in again. Paired computers stay."
                     } else {
                         "You go back to the start, where you can sign in or pair a computer."
                     },

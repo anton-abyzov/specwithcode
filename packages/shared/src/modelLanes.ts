@@ -609,20 +609,6 @@ export function resolveLaneRouting(input: ResolveLaneRoutingInput): LaneRoutingR
 
 // ── Recording preferences ────────────────────────────────────────────
 
-/** Short topic words from a task title, for a preference's keywords. */
-export function suggestPreferenceKeywords(title: string, max = 3): ReadonlyArray<string> {
-  const STOP = new Set(
-    "a an the and or of for to in on with from into at by is are be this that these those it its my our your new add make fix update run use".split(
-      " ",
-    ),
-  );
-  const words = title
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}-]+/u)
-    .filter((word) => word.length >= 4 && !STOP.has(word));
-  return [...new Set(words)].slice(0, max);
-}
-
 /**
  * The project's preference list with `next` added: a rule for the same
  * match and kind replaces the older one, and the oldest rules drop off

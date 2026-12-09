@@ -231,6 +231,10 @@ function readUnifiedWindows(
 const validFraction = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
 
+/** A finite reading past the whole window, which only a rejection may report. */
+const overshoot = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value > 1;
+
 /** undefined when absent, null when supplied but unusable, else the ISO reset. */
 function eventReset(value: unknown): string | null | undefined {
   if (value === undefined) return undefined;
@@ -291,7 +295,9 @@ export function claudeRateLimitEventToUpdate(
     const own = unified[type];
     const utilization = info.utilization !== undefined ? info.utilization : own?.utilization;
     resetsAt = eventReset(info.resetsAt !== undefined ? info.resetsAt : own?.resetsAt);
-    // A supplied but malformed reading is not normalized into evidence.
+    // A supplied but malformed reading is not normalized into evidence. A
+    // rejected window can report past its limit (1.02 on the Fable weekly of
+    // December 9 2026): that is a spent window, not a malformed one.
     const fraction =
       utilization === undefined
         ? rejected
@@ -299,7 +305,9 @@ export function claudeRateLimitEventToUpdate(
           : undefined
         : validFraction(utilization)
           ? utilization
-          : undefined;
+          : rejected && overshoot(utilization)
+            ? 1
+            : undefined;
     const window =
       fraction === undefined || resetsAt === null
         ? undefined

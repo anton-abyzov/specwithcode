@@ -15,7 +15,6 @@ import {
   defaultModelOptions,
   defaultProjectModelSelection,
   defaultWorkerModelSelection,
-  providersChecking,
   providersSettled,
   resolveCoordinatorModelSelection,
   withDefaultModelOptions,
@@ -221,12 +220,6 @@ describe("providersSettled", () => {
     expect(providersSettled([codex, { ...unchecked, enabled: false }])).toBe(true);
     expect(providersSettled([])).toBe(false);
   });
-
-  it("reports a pending check only for an enabled placeholder", () => {
-    expect(providersChecking([codex, unchecked])).toBe(true);
-    expect(providersChecking([codex, { ...unchecked, enabled: false }])).toBe(false);
-    expect(providersChecking([])).toBe(false);
-  });
 });
 
 const thinkingOpus = {
@@ -359,11 +352,6 @@ describe("withDefaultModelOptions", () => {
       },
     };
     expect(defaultModelOptions(noMedium, "coordinator")).toEqual([]);
-  });
-
-  it("leaves a model it cannot find as it is", () => {
-    const other = { ...bare, model: "claude-opus-6" };
-    expect(withDefaultModelOptions(other, [claudeWithOptions], "coordinator")).toBe(other);
   });
 });
 

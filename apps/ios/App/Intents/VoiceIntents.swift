@@ -2,12 +2,12 @@ import AppIntents
 import SWCFeatures
 import SWCWatchCore
 
-/// "Ask SpecWithCode" and "Talk to SpecWithCode": one voice turn with Persi.
+/// "Ask Persi" and "Talk to Persi": one voice turn with Persi.
 /// An `AudioRecordingIntent`, so the microphone may stay open with the app in
 /// the background while the turn's Live Activity shows.
 struct AskPercyIntent: AudioRecordingIntent {
   static let title: LocalizedStringResource = "Ask Persi"
-  static let description = IntentDescription("Talk to Persi, your SpecWithCode assistant, and hear the answer.")
+  static let description = IntentDescription("Talk to Persi, your assistant, and hear the answer.")
   static let openAppWhenRun = false
   // Runs locked: the turn uses the voice-only login when the owner allowed
   // talk while locked, on either engine, and otherwise says how to turn it on
@@ -23,7 +23,7 @@ struct AskPercyIntent: AudioRecordingIntent {
   }
 }
 
-/// "What needs me in SpecWithCode": asks Persi without waiting for words.
+/// "What needs me in Persi": asks Persi without waiting for words.
 struct WhatNeedsMeIntent: AudioRecordingIntent {
   static let title: LocalizedStringResource = "What Needs Me"
   static let description = IntentDescription("Asks Persi what needs you and reads the answer.")
@@ -41,7 +41,7 @@ struct WhatNeedsMeIntent: AudioRecordingIntent {
   }
 }
 
-/// "Ask a question in SpecWithCode": Siri takes the question itself, so a
+/// "Ask a question in Persi": Siri takes the question itself, so a
 /// daily question or a find request is one exchange and the app never opens
 /// its microphone or a finder (1702 AC-06). The answer is read like any other.
 struct AskPersiQuestionIntent: AudioRecordingIntent {
@@ -71,7 +71,7 @@ enum VoiceIntentError: Error, CustomLocalizedStringResourceConvertible {
   case notReady
 
   var localizedStringResource: LocalizedStringResource {
-    "SpecWithCode is still starting. Open it once, then ask again."
+    "Persi is still starting. Open it once, then ask again."
   }
 }
 
@@ -79,7 +79,7 @@ struct SpecWithCodeShortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
     AppShortcut(
       intent: AskPercyIntent(),
-      phrases: ["Ask \(.applicationName)", "Talk to \(.applicationName)", "Ask Persi in \(.applicationName)"],
+      phrases: ["Ask \(.applicationName)", "Talk to \(.applicationName)"],
       shortTitle: "Ask Persi",
       systemImageName: "mic"
     )

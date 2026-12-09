@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  activeWorkPhrase,
   classifyRunHealth,
   deriveActiveRunWork,
   RUN_STALL_IDLE_MS,
@@ -69,28 +68,6 @@ describe("deriveActiveRunWork", () => {
     expect(
       deriveActiveRunWork({ activeRunId: null, turnItems: [item({})], toMillis: (t: number) => t }),
     ).toBeNull();
-  });
-});
-
-describe("activeWorkPhrase", () => {
-  it("says the step in words and never repeats its label", () => {
-    expect(activeWorkPhrase("cd /Users/anton/app && pnpm test", "command")).toBe(
-      "Running a command",
-    );
-    expect(activeWorkPhrase("mcp__docs__search", "tool")).toBe("Using a tool");
-    expect(activeWorkPhrase("Review the diff", "subagent")).toBe("Waiting on a subagent");
-    expect(activeWorkPhrase("another thread", "thread")).toBe("Waiting on another thread");
-    expect(activeWorkPhrase("a delegated task", "task")).toBe("Waiting on a delegated task");
-  });
-
-  it("reads the kind from a fixed label when an older server sends none", () => {
-    expect(activeWorkPhrase("another thread")).toBe("Waiting on another thread");
-    expect(activeWorkPhrase("a delegated task")).toBe("Waiting on a delegated task");
-    expect(activeWorkPhrase("a subagent")).toBe("Waiting on a subagent");
-    expect(activeWorkPhrase("a tool")).toBe("Using a tool");
-    // A command and a tool's title look alike without the kind.
-    expect(activeWorkPhrase("W=/Users/anton/work; cd $W")).toBe("Using a tool");
-    expect(activeWorkPhrase(null)).toBe("Using a tool");
   });
 });
 

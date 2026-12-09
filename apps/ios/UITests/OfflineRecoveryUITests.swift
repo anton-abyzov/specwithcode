@@ -28,7 +28,7 @@ final class OfflineRecoveryUITests: SWCUITestCase {
     let title = text(startingWith: "MacBook Pro M1Max")
     assertWithinPhone(title)
     assertWithinPhone(button("Menu"))
-    let connect = button("SpecWithCode Connect")
+    let connect = button("Persi Connect")
     waitForHittable(connect)
     tap(connect)
     waitForHittable(button("Sign in with Apple"))
@@ -102,7 +102,7 @@ final class OfflineRecoveryUITests: SWCUITestCase {
 
   func testConnectIsPrimaryBeforeAnyCachedChatLoads() {
     launch(fixture: "offline-startup")
-    let connect = button("SpecWithCode Connect")
+    let connect = button("Persi Connect")
     waitForHittable(connect)
     XCTAssertLessThan(connect.frame.minY, button("Reconnect").frame.minY)
     tap(connect)

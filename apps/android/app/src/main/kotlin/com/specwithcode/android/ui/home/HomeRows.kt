@@ -72,7 +72,7 @@ internal fun SharedProjectGlyph(badge: SharedProjectBadge, modifier: Modifier = 
     Icon(
         if (badge.role == SharedProjectBadge.Role.Coordinator) Icons.Filled.Share else Icons.AutoMirrored.Filled.ArrowForward,
         contentDescription = null,
-        tint = Weave.colors.iris,
+        tint = Weave.colors.gold,
         modifier = modifier.size(14.dp),
     )
 }

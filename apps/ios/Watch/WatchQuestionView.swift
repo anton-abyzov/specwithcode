@@ -35,10 +35,10 @@ struct WatchQuestionView: View {
             } label: {
               HStack(alignment: .firstTextBaseline, spacing: 7) {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                  .foregroundStyle(selected ? WatchTheme.iris : WatchTheme.muted)
+                  .foregroundStyle(selected ? WatchTheme.gold : WatchTheme.muted)
                 VStack(alignment: .leading, spacing: 3) {
                   Text(option.label).font(.body.weight(.medium))
-                  if option.recommended == true { Text("Recommended").font(.caption2).foregroundStyle(WatchTheme.iris) }
+                  if option.recommended == true { Text("Recommended").font(.caption2).foregroundStyle(WatchTheme.gold) }
                 }
               }
               .fixedSize(horizontal: false, vertical: true)

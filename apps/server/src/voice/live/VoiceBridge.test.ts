@@ -1122,7 +1122,7 @@ describe("GPT-Live: how a session ends", () => {
     }),
   );
 
-  it.effect("when nothing is said for 30 seconds", () =>
+  it.effect("when nothing is said for 2 minutes", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({});
       yield* Effect.gen(function* () {
@@ -1131,13 +1131,14 @@ describe("GPT-Live: how a session ends", () => {
         const phone = yield* listen(bridge, sessionId);
         yield* tick(10_000);
         yield* bridge.liveSend(PHONE, { sessionId, messages: [audio(0, tone())] });
-        yield* tick(25_000);
+        // Quiet for 115 s: past the old 30 s limit, and still open.
+        yield* tick(115_000);
         expect(harness.toOpenAi.filter((sent) => sent.type === "session.close")).toEqual([]);
         expect(harness.closedSockets).toEqual([]);
-        // The 30 s idle limit (checked every 5 s) drops the socket at once.
+        // The 2 minute idle limit (checked every 5 s) drops the socket at once.
         yield* tick(10_000);
         expect(harness.closedSockets).toEqual([1]);
-        expect(harness.commits).toEqual([{ id: "reservation-1", wallSeconds: 40 }]);
+        expect(harness.commits).toEqual([{ id: "reservation-1", wallSeconds: 130 }]);
         yield* Fiber.join(phone.fiber);
         expect(phone.heard).toEqual([{ ended: {} }]);
         expect(yield* bridge.liveEnd(PHONE, sessionId)).toMatchObject({ endedBy: "idle" });

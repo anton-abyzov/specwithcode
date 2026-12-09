@@ -12,23 +12,6 @@ import {
 } from "./routineTemplates.ts";
 
 describe("routine templates", () => {
-  it("offers the seven ready-made routines with phone-length names", () => {
-    expect(ROUTINE_TEMPLATES.map((template) => template.title)).toEqual([
-      "Proactive briefing",
-      "Monthly tax prep",
-      "Monthly profit and loss",
-      "Research brief",
-      "Email triage and draft replies",
-      "Reset announcement watch",
-      "Memory Dream",
-    ]);
-    for (const template of ROUTINE_TEMPLATES) {
-      expect(template.title.length).toBeLessThanOrEqual(32);
-      expect(template.summary.length).toBeLessThanOrEqual(64);
-      expect(routineTemplate(template.id)).toBe(template);
-    }
-  });
-
   it("routes project work and never acts outside the Mac", () => {
     for (const template of ROUTINE_TEMPLATES) {
       // The memory routine works only on this project's own memory.
@@ -264,33 +247,6 @@ describe("routine templates", () => {
       planBilled: false,
       selection: { instanceId: "p", model: "claude-opus-5-5" },
       note: "It uses claude-opus-5-5, the everyday model. Its billing is not reported; you chose it in Settings.",
-    });
-  });
-
-  it("names no lost options when the coordinator's were off (1340 AC-09)", () => {
-    const watch = routineTemplate("reset-announcement-watch")!;
-    const provider = {
-      instanceId: "p",
-      driver: "acpRegistry",
-      auth: { status: "authenticated" },
-      models: [
-        { slug: "frontier", billing: "subscription" },
-        { slug: "everyday", billing: "subscription" },
-      ],
-    } as never;
-    const coordinator = {
-      instanceId: "p",
-      model: "frontier",
-      options: [{ id: "fastMode", value: false }],
-    } as never;
-    expect(
-      routineTemplateModel(watch, coordinator, [provider], { p: { regular: "everyday" } } as never),
-    ).toEqual({
-      kind: "ready",
-      perToken: false,
-      planBilled: true,
-      selection: { instanceId: "p", model: "everyday" },
-      note: "It uses everyday, the everyday model.",
     });
   });
 

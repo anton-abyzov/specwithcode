@@ -385,15 +385,15 @@ public final class FixtureEngine: AppEngine {
     let trimmed = link.trimmingCharacters(in: .whitespacesAndNewlines)
     await pause(latency)
     guard !trimmed.isEmpty, !trimmed.lowercased().contains("bad") else {
-      throw FixtureFailure("This pairing link didn't work. It may have expired or been used already. Create a new one in SpecWithCode on your computer and try again.")
+      throw FixtureFailure("This pairing link didn't work. It may have expired or been used already. Create a new one in Persi on your computer and try again.")
     }
-    guard let model else { throw FixtureFailure("SpecWithCode isn't ready yet. Try again in a moment.") }
+    guard let model else { throw FixtureFailure("Persi isn't ready yet. Try again in a moment.") }
     let url = URL(string: trimmed)
     let host = url?.host()
     let address = host.map { h in "\(url?.scheme ?? "https")://\(h)\(url?.port.map { ":\($0)" } ?? "")" }
     if let expectedEnvironmentId, address == nil || model.machines.first(where: { $0.address == address })?.id != expectedEnvironmentId {
       let label = model.machine(expectedEnvironmentId)?.label ?? "this machine"
-      throw FixtureFailure("This pairing link is for a different machine. Create one in SpecWithCode on \(label) and try again.")
+      throw FixtureFailure("This pairing link is for a different machine. Create one in Persi on \(label) and try again.")
     }
     if let address, let index = model.machines.firstIndex(where: { $0.address == address }) {
       model.machines[index].status = .connected
@@ -506,7 +506,7 @@ public final class FixtureEngine: AppEngine {
   }
 
   public func send(_ text: String, images: [OutgoingImage], to target: ChatTarget) async throws {
-    guard let model else { throw FixtureFailure("SpecWithCode isn't ready yet. Try again in a moment.") }
+    guard let model else { throw FixtureFailure("Persi isn't ready yet. Try again in a moment.") }
     if case let .thread(ref) = target, continuedThreads[ref] != nil { throw FixtureFailure(LiveEngine.handedOffReason) }
     let machine = model.machine(target.environmentId)
     guard machine?.status.isOnline == true else {
@@ -619,7 +619,7 @@ public final class FixtureEngine: AppEngine {
   }
 
   public func setupAide() async throws -> ProjectRef {
-    guard let model else { throw FixtureFailure("SpecWithCode isn't ready yet. Try again in a moment.") }
+    guard let model else { throw FixtureFailure("Persi isn't ready yet. Try again in a moment.") }
     guard aideEnabled else { throw SyncError.aideDisabled }
     if let aide = model.aide { return aide.ref }
     // Every client puts Persi on the machine with the lowest environment id,

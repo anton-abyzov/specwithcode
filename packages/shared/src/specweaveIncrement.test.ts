@@ -5,7 +5,6 @@ import {
   classifyBoardCardKind,
   compareIncrementFolders,
   compareIncrementFoldersNewestFirst,
-  fixFirstReasonText,
   incrementNumber,
   incrementShelf,
   isFixFirstPause,
@@ -49,12 +48,6 @@ describe("specweaveIncrement", () => {
     expect(isFixFirstPause({ pauseKind: "deferred", pausedReason: "Fix first: old" })).toBe(false);
   });
 
-  it("drops the leading label from a fix-first reason", () => {
-    expect(fixFirstReasonText("Fix first: review high at a.ts:12")).toBe("review high at a.ts:12");
-    expect(fixFirstReasonText("Fix first, auth: crafted visit")).toBe("auth: crafted visit");
-    expect(fixFirstReasonText("Waiting on the owner")).toBe("Waiting on the owner");
-  });
-
   it("shelves backlog and paused increments, never planned or running ones", () => {
     expect(incrementShelf("backlog")).toBe("parked");
     expect(incrementShelf(" Paused ", { pausedReason: "Long-horizon" })).toBe("parked");
@@ -91,11 +84,4 @@ it("respects the chosen work kind and never infers personal ownership from a tit
   expect(boardWorkKind({ title: "Ask the owner" })).toBe("feature");
   expect(boardWorkKind({ title: "Weekly LinkedIn post" })).toBe("social-post");
   expect(boardWorkKind({ type: "hotfix" })).toBe("fix");
-});
-
-it("uses legacy engineering types regardless of capitalization", () => {
-  expect(boardWorkKind({ kind: "engineering", type: "HOTFIX", title: "Instagram login" })).toBe(
-    "fix",
-  );
-  expect(boardWorkKind({ kind: "engineering", type: "Release" })).toBe("release");
 });

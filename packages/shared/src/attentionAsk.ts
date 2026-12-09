@@ -19,7 +19,7 @@ const capitalize = (text: string): string =>
   text.length === 0 ? text : text[0]!.toLocaleUpperCase() + text.slice(1);
 
 /** Cut at a word boundary and mark the cut, so a row never ends mid-word. */
-export function capAsk(text: string, max = ATTENTION_ASK_MAX_LENGTH): string {
+function capAsk(text: string, max = ATTENTION_ASK_MAX_LENGTH): string {
   if (text.length <= max) return text;
   const cut = text.slice(0, max - 1);
   const space = cut.lastIndexOf(" ");

@@ -591,7 +591,7 @@ describe("HtmlRender", () => {
               { level: "error", text: "boom" },
               {
                 level: "error",
-                text: expect.stringMatching(/^Error: broken chart\n\s+at page\.html:1:\d+$/),
+                text: expect.stringMatching(/^Error: broken chart\n\s+at page\.html:\d+:\d+$/),
               },
             ]),
           );

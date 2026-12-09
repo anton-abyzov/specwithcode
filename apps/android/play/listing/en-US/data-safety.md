@@ -6,8 +6,8 @@ Answers for Play Console > App content > Data safety, derived from this app's co
 
 | Destination | When | What goes there | Code |
 | --- | --- | --- | --- |
-| The user's own machines (SpecWithCode desktop) | Always, after pairing or Connect sign-in | Messages, pictures, dictated text, approvals, thread actions, pairing token | `transport/.../MachineHttp.kt`, `RpcSocket.kt` |
-| SpecWithCode Connect relay (`relay.spec-weave.com`) | Only when signed in to Connect | Phone registration (below), account deletion; when a machine is reached through Connect, the traffic to that machine passes through the relay | `transport/.../RelayClient.kt`, `sync/.../LivePush.kt` |
+| The user's own machines (Persi desktop) | Always, after pairing or Connect sign-in | Messages, pictures, dictated text, approvals, thread actions, pairing token | `transport/.../MachineHttp.kt`, `RpcSocket.kt` |
+| Persi Connect relay (`relay.spec-weave.com`) | Only when signed in to Connect | Phone registration (below), account deletion; when a machine is reached through Connect, the traffic to that machine passes through the relay | `transport/.../RelayClient.kt`, `sync/.../LivePush.kt` |
 | The Connect sign-in service (Clerk frontend API, in a Custom Tab) | Only when signing in to Connect | OAuth sign-in (Google by default); the app keeps the session id and the account's primary email | `app/.../connect/ClerkConnectAccount.kt` |
 | Firebase Cloud Messaging | In a build with the owner's Firebase config, whenever notifications are allowed (also before Connect sign-in) | The Firebase installation id and the FCM token; the token reaches the relay only after sign-in | `app/.../push/FirebasePush.kt` |
 | ML Kit barcode scanning (Google) | Mainly when the QR scanner is open; its SDK also initializes when the app starts, so some diagnostics may go out without a scan | The model runs on the device, but the SDK may send Google diagnostics and usage data (device and app identifiers, performance) | `app/.../ui/pairing/QrScanner.kt`, [ML Kit data disclosure](https://developers.google.com/ml-kit/android-data-disclosure) |

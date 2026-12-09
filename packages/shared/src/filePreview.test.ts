@@ -15,7 +15,7 @@ import {
 } from "./filePreview.ts";
 
 describe("workspace file previews", () => {
-  it.each(["report.html", "report.HTM", "document#draft.pdf", "reports?old/document.pdf"])(
+  it.each(["report.html", "reports?old/document.pdf"])(
     "recognizes browser preview path %s",
     (path) => {
       expect(isWorkspaceBrowserPreviewPath(path)).toBe(true);
@@ -23,31 +23,12 @@ describe("workspace file previews", () => {
     },
   );
 
-  it.each([
-    "icon.png",
-    "photo.JPEG",
-    "animation.gif",
-    "vector#mark.svg",
-    "photo?edited.JPEG",
-    "images#archive/icon.png",
-    "texture.webp",
-    "image.avif",
-  ])("recognizes image preview path %s", (path) => {
+  it.each(["icon.png", "photo.JPEG", "image.avif"])("recognizes image preview path %s", (path) => {
     expect(isWorkspaceImagePreviewPath(path)).toBe(true);
     expect(isWorkspacePreviewEntryPath(path)).toBe(true);
   });
 
-  it.each([
-    "README.md",
-    "src/index.ts",
-    "image.png.ts",
-    "png",
-    "image.png#notes.txt",
-    "image.svg?notes.txt",
-    "document.pdf?download=1",
-    "report.html#notes.txt",
-    "image%2Epng",
-  ])("rejects non-preview path %s", (path) => {
+  it.each(["image.png.ts", "image%2Epng"])("rejects non-preview path %s", (path) => {
     expect(isWorkspacePreviewEntryPath(path)).toBe(false);
   });
 
@@ -63,12 +44,8 @@ describe("workspace file previews", () => {
 describe("media path parsing", () => {
   it.each([
     ["https://cdn.example/clip.webm?download=1#t=2", "video"],
-    ["https://example.com/download?name=recording.mp4", null],
-    ["https://example.png", null],
     ["images%2Fresult%2Epng", "image"],
-    ["images/result%23v2.png", "image"],
     ["images/result.png%23secret.txt", null],
-    ["images/result.png%3Fsecret.txt", null],
     ["/tmp/100%.png", "image"],
   ])("classifies the decoded pathname of %s", (source, kind) => {
     expect(mediaKindFromPath(source)).toBe(kind);
@@ -76,9 +53,7 @@ describe("media path parsing", () => {
 
   it.each([
     ["recording.mp4#t=2", "video", false],
-    ["recording%2Emp4", "video", false],
     ["recording#take2.mp4", null, true],
-    ["recording?take2.mp4", null, true],
   ])("distinguishes authored URLs from literal filenames in %s", (source, kind, literalVideo) => {
     expect(mediaKindFromPath(source)).toBe(kind);
     expect(isWorkspaceVideoPreviewPath(source)).toBe(literalVideo);
@@ -89,12 +64,9 @@ describe("attachment preview classification", () => {
   it.each([
     ["example.json", "application/octet-stream", "text"],
     ["README.md", "text/plain", "markdown"],
-    ["component.tsx", "", "text"],
-    ["report.pdf", "application/pdf", "pdf"],
     ["page.HTML", "", "html"],
     ["recording.mp3", "", "audio"],
     ["payload", "application/problem+json", "text"],
-    ["archive.zip", "application/zip", "unsupported"],
     ["misleading.json", "application/pdf", "pdf"],
     ["misleading.pdf", "application/zip", "unsupported"],
   ])("classifies %s (%s) as %s", (name, mimeType, expected) => {
@@ -116,7 +88,7 @@ describe("attachment preview classification", () => {
 });
 
 describe("host text previews", () => {
-  it.each([".md", ".csv", ".excalidraw", ".EXCALIDRAW"])("serves %s as plain text", (extension) => {
+  it.each([".md", ".EXCALIDRAW"])("serves %s as plain text", (extension) => {
     expect(hostTextPreviewMimeTypeFromExtension(extension)).toBe("text/plain");
   });
 

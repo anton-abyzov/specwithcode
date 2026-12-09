@@ -82,7 +82,7 @@ class ConnectRuntime(
 
 /** Signs in to Connect, then lists the account's machines and connects to them. */
 suspend fun LiveEngine.connectSignIn() {
-    val runtime = connect ?: throw SyncError.SendBlocked("SpecWithCode Connect is not set up in this build.")
+    val runtime = connect ?: throw SyncError.SendBlocked("Persi Connect is not set up in this build.")
     runtime.account.signIn()
     // Reading the account touches encrypted storage: never on the caller's (main) thread.
     withContext(Dispatchers.IO) {

@@ -3145,6 +3145,8 @@ export const ru: PhraseCatalog = {
   "Sent to the agent": "Отправлено агенту",
   replied: "ответил",
   chose: "выбрал",
+  "Recommended: {value}": "Рекомендовано: {value}",
+  "Not the recommended choice": "Не по рекомендации",
   "Choose a project": "Выберите проект",
   "or start without a project": "или начните без проекта",
   "What should we work on?": "Над чем поработаем?",

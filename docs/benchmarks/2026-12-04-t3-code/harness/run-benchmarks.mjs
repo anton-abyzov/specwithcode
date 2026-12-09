@@ -22,7 +22,11 @@ const OUT_MERGED = path.join(REPORTS_DIR, "raw-results.json");
 const mergeOnly = process.argv.includes("--merge-only");
 
 if (!mergeOnly) {
-  const suites = ["bench-server-rpc.mjs", "bench-ui-chromium.mjs", "bench-provider-overhead.mjs"];
+  const suites = [
+    "bench-server-rpc.mjs",
+    "bench-ui-chromium.mjs",
+    "bench-provider-overhead.mjs",
+  ];
   for (const script of suites) {
     console.log(`\n>>> Running ${script}`);
     execFileSync(process.execPath, [path.join(__dirname, script)], {
@@ -34,9 +38,7 @@ if (!mergeOnly) {
 
 const srv = JSON.parse(fs.readFileSync(path.join(RAW_DIR, "results-server-rpc.json"), "utf8"));
 const ui = JSON.parse(fs.readFileSync(path.join(RAW_DIR, "results-ui-chromium.json"), "utf8"));
-const prov = JSON.parse(
-  fs.readFileSync(path.join(RAW_DIR, "results-provider-overhead.json"), "utf8"),
-);
+const prov = JSON.parse(fs.readFileSync(path.join(RAW_DIR, "results-provider-overhead.json"), "utf8"));
 
 const merged = {
   schemaVersion: 1,

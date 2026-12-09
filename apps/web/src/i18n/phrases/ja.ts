@@ -3149,6 +3149,8 @@ export const ja: PhraseCatalog = {
   "Sent to the agent": "エージェントに送信済み",
   replied: "返信しました",
   chose: "選択しました",
+  "Recommended: {value}": "おすすめ: {value}",
+  "Not the recommended choice": "おすすめ以外",
   "Choose a project": "プロジェクトを選択",
   "or start without a project": "またはプロジェクトなしで開始",
   "What should we work on?": "何に取り組みますか？",

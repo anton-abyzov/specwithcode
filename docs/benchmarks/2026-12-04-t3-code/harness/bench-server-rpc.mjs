@@ -25,10 +25,8 @@ const OUT_FILE = path.join(SCRATCH, "results-server-rpc.json");
 
 const wsPath = execSync(
   `find "${CHECKOUT}/node_modules/.pnpm" -name 'wrapper.mjs' -path '*/ws/*'`,
-  { encoding: "utf8" },
-)
-  .trim()
-  .split("\n")[0];
+  { encoding: "utf8" }
+).trim().split("\n")[0];
 const { default: WebSocket } = await import(wsPath);
 
 const TARGETS = {
@@ -115,26 +113,13 @@ async function startServerTimed(targetKey, baseDir, { reset = false } = {}) {
   const t0 = performance.now();
   const proc = spawn(
     target.cmd[0],
-    [
-      ...target.cmd.slice(1),
-      "serve",
-      "--no-browser",
-      "--host",
-      "127.0.0.1",
-      "--port",
-      String(port),
-      "--base-dir",
-      baseDir,
-    ],
-    { env: { ...process.env, ...target.env }, stdio: ["ignore", "pipe", "pipe"] },
+    [...target.cmd.slice(1), "serve", "--no-browser", "--host", "127.0.0.1", "--port", String(port), "--base-dir", baseDir],
+    { env: { ...process.env, ...target.env }, stdio: ["ignore", "pipe", "pipe"] }
   );
   let token = null;
   let outBuf = "";
   const tokenPromise = new Promise((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error(`${targetKey} token timeout: ${outBuf.slice(-400)}`)),
-      25000,
-    );
+    const timer = setTimeout(() => reject(new Error(`${targetKey} token timeout: ${outBuf.slice(-400)}`)), 25000);
     const onData = (c) => {
       outBuf += c.toString();
       const m = outBuf.match(/Token:\s*(\S+)/);
@@ -172,16 +157,8 @@ async function stopServer(proc) {
   if (!proc || proc.exitCode !== null) return;
   proc.kill("SIGTERM");
   await new Promise((r) => {
-    const t = setTimeout(() => {
-      try {
-        proc.kill("SIGKILL");
-      } catch {}
-      r();
-    }, 3000);
-    proc.once("exit", () => {
-      clearTimeout(t);
-      r();
-    });
+    const t = setTimeout(() => { try { proc.kill("SIGKILL"); } catch {} r(); }, 3000);
+    proc.once("exit", () => { clearTimeout(t); r(); });
   });
 }
 
@@ -189,10 +166,7 @@ async function connectRpc(port, cookie, query = "orchestrationProtocol=2") {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?${query}`, {
     headers: { Cookie: cookie, Origin: `http://127.0.0.1:${port}` },
   });
-  await new Promise((res, rej) => {
-    ws.once("open", res);
-    ws.once("error", rej);
-  });
+  await new Promise((res, rej) => { ws.once("open", res); ws.once("error", rej); });
   let nextId = 1;
   const pending = new Map();
   const streamListeners = new Map();
@@ -201,11 +175,7 @@ async function connectRpc(port, cookie, query = "orchestrationProtocol=2") {
     const byteLen = Buffer.byteLength(raw, "utf8");
     const text = raw.startsWith("\x1e") ? raw.slice(1) : raw;
     let msg;
-    try {
-      msg = JSON.parse(text);
-    } catch {
-      return;
-    }
+    try { msg = JSON.parse(text); } catch { return; }
     const id = msg.requestId;
     if (id !== undefined && streamListeners.has(id)) {
       streamListeners.get(id)(msg, byteLen);
@@ -219,12 +189,11 @@ async function connectRpc(port, cookie, query = "orchestrationProtocol=2") {
       }
     }
   });
-  const call = (tag, payload) =>
-    new Promise((resolve, reject) => {
-      const id = nextId++;
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ _tag: "Request", id, tag, payload, headers: [] }));
-    });
+  const call = (tag, payload) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
+    ws.send(JSON.stringify({ _tag: "Request", id, tag, payload, headers: [] }));
+  });
   const subscribe = (tag, payload, onMsg) => {
     const id = nextId++;
     streamListeners.set(id, (msg, byteLen) => {
@@ -246,8 +215,7 @@ function getProcessTreePids(rootPid) {
     const children = new Map();
     for (const line of out.trim().split("\n")) {
       const [pidStr, ppidStr] = line.trim().split(/\s+/);
-      const pid = Number(pidStr),
-        ppid = Number(ppidStr);
+      const pid = Number(pidStr), ppid = Number(ppidStr);
       if (!children.has(ppid)) children.set(ppid, []);
       children.get(ppid).push(pid);
     }
@@ -255,10 +223,7 @@ function getProcessTreePids(rootPid) {
     while (queue.length) {
       const cur = queue.shift();
       for (const ch of children.get(cur) || []) {
-        if (!pids.has(ch)) {
-          pids.add(ch);
-          queue.push(ch);
-        }
+        if (!pids.has(ch)) { pids.add(ch); queue.push(ch); }
       }
     }
   } catch {}
@@ -288,8 +253,7 @@ function measureTreeMemoryAndCpu(rootPid) {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"],
       });
-      const m =
-        out.match(/phys_footprint:\s*([\d,]+)\s*B/i) || out.match(/Footprint:\s*([\d,]+)\s*B/i);
+      const m = out.match(/phys_footprint:\s*([\d,]+)\s*B/i) || out.match(/Footprint:\s*([\d,]+)\s*B/i);
       if (m) {
         sumBytes += Number(m[1].replace(/,/g, ""));
         ok = true;
@@ -338,27 +302,16 @@ const results = {
 console.log("=== B11: Bundle & Package Size Footprint ===");
 results.benchmarks.B11_bundle_footprint = {
   specwithcode_app_mb: Number((dirSizeBytes(SW_APP) / 1024 ** 2).toFixed(1)),
-  specwithcode_asar_mb: Number(
-    (fs.statSync(path.join(SW_APP, "Contents/Resources/app.asar")).size / 1024 ** 2).toFixed(1),
-  ),
+  specwithcode_asar_mb: Number((fs.statSync(path.join(SW_APP, "Contents/Resources/app.asar")).size / 1024 ** 2).toFixed(1)),
   t3code_app_mb: Number((dirSizeBytes(T3_APP) / 1024 ** 2).toFixed(1)),
-  t3code_asar_mb: Number(
-    (fs.statSync(path.join(T3_APP, "Contents/Resources/app.asar")).size / 1024 ** 2).toFixed(1),
-  ),
-  t3code_server_compile_cache_mb: Number(
-    (
-      dirSizeBytes(path.join(T3_APP, "Contents/Resources/server-compile-cache")) /
-      1024 ** 2
-    ).toFixed(1),
-  ),
+  t3code_asar_mb: Number((fs.statSync(path.join(T3_APP, "Contents/Resources/app.asar")).size / 1024 ** 2).toFixed(1)),
+  t3code_server_compile_cache_mb: Number((dirSizeBytes(path.join(T3_APP, "Contents/Resources/server-compile-cache")) / 1024 ** 2).toFixed(1)),
   t3code_cli_dir_mb: Number((dirSizeBytes(path.dirname(T3_CLI)) / 1024 ** 2).toFixed(1)),
   claude_desktop_app_mb: Number((dirSizeBytes("/Applications/Claude.app") / 1024 ** 2).toFixed(1)),
 };
 console.log(results.benchmarks.B11_bundle_footprint);
 
-console.log(
-  "\n=== B1a: Server Cold Start — Fresh DB (includes migrations, 10 interleaved samples + 1 warmup) ===",
-);
+console.log("\n=== B1a: Server Cold Start — Fresh DB (includes migrations, 10 interleaved samples + 1 warmup) ===");
 {
   const keys = ["specwithcode", "t3code_desktop_cached", "t3code_desktop_nocache", "t3code_cli"];
   const samples = Object.fromEntries(keys.map((k) => [k, []]));
@@ -371,9 +324,7 @@ console.log(
     const order = i % 2 === 0 ? keys : [...keys].reverse();
     loads.push(Number(os.loadavg()[0].toFixed(2)));
     for (const k of order) {
-      const s = await startServerTimed(k, path.join(SCRATCH, `b1-fresh-${k}-${i}`), {
-        reset: true,
-      });
+      const s = await startServerTimed(k, path.join(SCRATCH, `b1-fresh-${k}-${i}`), { reset: true });
       samples[k].push(s.httpReadyMs);
       await stopServer(s.proc);
     }
@@ -384,10 +335,7 @@ console.log(
     loadAvgRange: [Math.min(...loads), Math.max(...loads)],
     results: Object.fromEntries(keys.map((k) => [k, stats(samples[k])])),
   };
-  for (const k of keys)
-    console.log(
-      `  ${k}: median=${results.benchmarks.B1a_server_start_fresh_db_ms.results[k].median}ms p95=${results.benchmarks.B1a_server_start_fresh_db_ms.results[k].p95}ms`,
-    );
+  for (const k of keys) console.log(`  ${k}: median=${results.benchmarks.B1a_server_start_fresh_db_ms.results[k].median}ms p95=${results.benchmarks.B1a_server_start_fresh_db_ms.results[k].p95}ms`);
 }
 
 console.log("\n=== B1b: Server Cold Start — Warm Existing DB (20 interleaved samples) ===");
@@ -410,10 +358,7 @@ console.log("\n=== B1b: Server Cold Start — Warm Existing DB (20 interleaved s
     loadAvgRange: [Math.min(...loads), Math.max(...loads)],
     results: Object.fromEntries(keys.map((k) => [k, stats(samples[k])])),
   };
-  for (const k of keys)
-    console.log(
-      `  ${k}: median=${results.benchmarks.B1b_server_start_warm_db_ms.results[k].median}ms p95=${results.benchmarks.B1b_server_start_warm_db_ms.results[k].p95}ms`,
-    );
+  for (const k of keys) console.log(`  ${k}: median=${results.benchmarks.B1b_server_start_warm_db_ms.results[k].median}ms p95=${results.benchmarks.B1b_server_start_warm_db_ms.results[k].p95}ms`);
 }
 
 console.log("\n=== B1d: Claude Code CLI Cold Startup (20 samples) ===");
@@ -430,9 +375,7 @@ console.log("\n=== B1d: Claude Code CLI Cold Startup (20 samples) ===");
     command: "claude --version",
     results: { claude_cli: stats(samples) },
   };
-  console.log(
-    `  claude --version: median=${results.benchmarks.B1d_claude_cli_version_ms.results.claude_cli.median}ms p95=${results.benchmarks.B1d_claude_cli_version_ms.results.claude_cli.p95}ms`,
-  );
+  console.log(`  claude --version: median=${results.benchmarks.B1d_claude_cli_version_ms.results.claude_cli.median}ms p95=${results.benchmarks.B1d_claude_cli_version_ms.results.claude_cli.p95}ms`);
 }
 
 console.log("\n=== Start persistent isolated servers for B3, B4, B5, B6, B7, B10 ===");
@@ -476,20 +419,12 @@ try {
   const swProjId = `proj-small-sw`;
   const t3ProjId = `proj-small-t3`;
   await swRpc.call("projects.mutate", {
-    type: "project.create",
-    commandId: `cmd-${crypto.randomUUID()}`,
-    projectId: swProjId,
-    title: "BenchSmall",
-    workspaceRoot: REPO_SMALL,
-    createdAt: new Date().toISOString(),
+    type: "project.create", commandId: `cmd-${crypto.randomUUID()}`, projectId: swProjId,
+    title: "BenchSmall", workspaceRoot: REPO_SMALL, createdAt: new Date().toISOString(),
   });
   await t3Rpc.call("projects.mutate", {
-    type: "project.create",
-    commandId: `cmd-${crypto.randomUUID()}`,
-    projectId: t3ProjId,
-    title: "BenchSmall",
-    workspaceRoot: REPO_SMALL,
-    createdAt: new Date().toISOString(),
+    type: "project.create", commandId: `cmd-${crypto.randomUUID()}`, projectId: t3ProjId,
+    title: "BenchSmall", workspaceRoot: REPO_SMALL, createdAt: new Date().toISOString(),
   });
 
   const createdThreads = { specwithcode: [], t3code: [] };
@@ -527,12 +462,8 @@ try {
     unit: "ms",
     results: { specwithcode: stats(threadCreate.specwithcode), t3code: stats(threadCreate.t3code) },
   };
-  console.log(
-    `  project.create: sw=${results.benchmarks.B3a_project_create_rpc_ms.results.specwithcode.median}ms t3=${results.benchmarks.B3a_project_create_rpc_ms.results.t3code.median}ms`,
-  );
-  console.log(
-    `  thread.create:  sw=${results.benchmarks.B3b_thread_create_rpc_ms.results.specwithcode.median}ms t3=${results.benchmarks.B3b_thread_create_rpc_ms.results.t3code.median}ms`,
-  );
+  console.log(`  project.create: sw=${results.benchmarks.B3a_project_create_rpc_ms.results.specwithcode.median}ms t3=${results.benchmarks.B3a_project_create_rpc_ms.results.t3code.median}ms`);
+  console.log(`  thread.create:  sw=${results.benchmarks.B3b_thread_create_rpc_ms.results.specwithcode.median}ms t3=${results.benchmarks.B3b_thread_create_rpc_ms.results.t3code.median}ms`);
 
   console.log("\n=== B5: Model Switch RPC Latency (25 interleaved samples) ===");
   const modelSwitch = { specwithcode: [], t3code: [] };
@@ -557,9 +488,7 @@ try {
     unit: "ms",
     results: { specwithcode: stats(modelSwitch.specwithcode), t3code: stats(modelSwitch.t3code) },
   };
-  console.log(
-    `  model-switch: sw=${results.benchmarks.B5_model_switch_rpc_ms.results.specwithcode.median}ms t3=${results.benchmarks.B5_model_switch_rpc_ms.results.t3code.median}ms`,
-  );
+  console.log(`  model-switch: sw=${results.benchmarks.B5_model_switch_rpc_ms.results.specwithcode.median}ms t3=${results.benchmarks.B5_model_switch_rpc_ms.results.t3code.median}ms`);
 
   console.log("\n=== B6: Second-Client Loopback Propagation (25 interleaved samples) ===");
   {
@@ -577,16 +506,8 @@ try {
         }
       }
     };
-    swClient2.subscribe(
-      "orchestration.subscribeShell",
-      { afterSequence: 0, requestCompletionMarker: true },
-      onShell("specwithcode"),
-    );
-    t3Client2.subscribe(
-      "orchestration.subscribeShell",
-      { afterSequence: 0, requestCompletionMarker: true },
-      onShell("t3code"),
-    );
+    swClient2.subscribe("orchestration.subscribeShell", { afterSequence: 0, requestCompletionMarker: true }, onShell("specwithcode"));
+    t3Client2.subscribe("orchestration.subscribeShell", { afterSequence: 0, requestCompletionMarker: true }, onShell("t3code"));
     await new Promise((r) => setTimeout(r, 400));
 
     for (let i = 0; i < 25; i++) {
@@ -597,13 +518,7 @@ try {
         const needle = `PropTitle-${app}-${i}-${crypto.randomUUID().slice(0, 6)}`;
         const p = new Promise((resolve, reject) => {
           const t = setTimeout(() => reject(new Error(`prop timeout ${app} ${i}`)), 5000);
-          waiters[app] = {
-            needle,
-            resolve: (ts) => {
-              clearTimeout(t);
-              resolve(ts);
-            },
-          };
+          waiters[app] = { needle, resolve: (ts) => { clearTimeout(t); resolve(ts); } };
         });
         const t0 = performance.now();
         await rpc.call("orchestration.dispatchCommand", {
@@ -620,36 +535,26 @@ try {
     t3Client2.ws.close();
     results.benchmarks.B6_second_client_propagation_ms = {
       unit: "ms",
-      description:
-        "Client A thread.metadata.update -> Client B orchestration.subscribeShell push received over loopback",
+      description: "Client A thread.metadata.update -> Client B orchestration.subscribeShell push received over loopback",
       results: { specwithcode: stats(prop.specwithcode), t3code: stats(prop.t3code) },
     };
-    console.log(
-      `  2nd-client prop: sw=${results.benchmarks.B6_second_client_propagation_ms.results.specwithcode.median}ms t3=${results.benchmarks.B6_second_client_propagation_ms.results.t3code.median}ms`,
-    );
+    console.log(`  2nd-client prop: sw=${results.benchmarks.B6_second_client_propagation_ms.results.specwithcode.median}ms t3=${results.benchmarks.B6_second_client_propagation_ms.results.t3code.median}ms`);
   }
 
-  console.log(
-    "\n=== B4a: Worktree Creation — Small Repo (100 files, 20 interleaved samples + raw git baseline) ===",
-  );
+  console.log("\n=== B4a: Worktree Creation — Small Repo (100 files, 20 interleaved samples + raw git baseline) ===");
   {
     const wtSmall = { specwithcode: [], t3code: [], raw_git: [] };
     for (let i = 0; i < 20; i++) {
-      const order =
-        i % 2 === 0 ? ["specwithcode", "t3code", "raw_git"] : ["raw_git", "t3code", "specwithcode"];
+      const order = i % 2 === 0 ? ["specwithcode", "t3code", "raw_git"] : ["raw_git", "t3code", "specwithcode"];
       for (const app of order) {
         const br = `bench-wt-s-${app}-${i}-${Date.now()}`;
         if (app === "raw_git") {
           const wtPath = path.join(SCRATCH, `raw-wt-s-${i}`);
           fs.rmSync(wtPath, { recursive: true, force: true });
           const t0 = performance.now();
-          execFileSync("git", ["-C", REPO_SMALL, "worktree", "add", "-b", br, wtPath, "main"], {
-            stdio: "ignore",
-          });
+          execFileSync("git", ["-C", REPO_SMALL, "worktree", "add", "-b", br, wtPath, "main"], { stdio: "ignore" });
           wtSmall.raw_git.push(performance.now() - t0);
-          execFileSync("git", ["-C", REPO_SMALL, "worktree", "remove", "--force", wtPath], {
-            stdio: "ignore",
-          });
+          execFileSync("git", ["-C", REPO_SMALL, "worktree", "remove", "--force", wtPath], { stdio: "ignore" });
           execFileSync("git", ["-C", REPO_SMALL, "branch", "-D", br], { stdio: "ignore" });
         } else {
           const rpc = app === "specwithcode" ? swRpc : t3Rpc;
@@ -662,13 +567,9 @@ try {
           });
           wtSmall[app].push(performance.now() - t0);
           if (res?.worktree?.path) {
-            await rpc
-              .call("vcs.removeWorktree", { cwd: REPO_SMALL, path: res.worktree.path, force: true })
-              .catch(() => {});
+            await rpc.call("vcs.removeWorktree", { cwd: REPO_SMALL, path: res.worktree.path, force: true }).catch(() => {});
           }
-          try {
-            execFileSync("git", ["-C", REPO_SMALL, "branch", "-D", br], { stdio: "ignore" });
-          } catch {}
+          try { execFileSync("git", ["-C", REPO_SMALL, "branch", "-D", br], { stdio: "ignore" }); } catch {}
         }
       }
     }
@@ -681,39 +582,24 @@ try {
         raw_git: stats(wtSmall.raw_git),
       },
     };
-    console.log(
-      `  wt-small: sw=${stats(wtSmall.specwithcode).median}ms t3=${stats(wtSmall.t3code).median}ms raw_git=${stats(wtSmall.raw_git).median}ms`,
-    );
+    console.log(`  wt-small: sw=${stats(wtSmall.specwithcode).median}ms t3=${stats(wtSmall.t3code).median}ms raw_git=${stats(wtSmall.raw_git).median}ms`);
   }
 
-  console.log(
-    "\n=== B4b: Worktree Creation — Large Repo (34,467 files, 10 interleaved samples + raw git baseline) ===",
-  );
+  console.log("\n=== B4b: Worktree Creation — Large Repo (34,467 files, 10 interleaved samples + raw git baseline) ===");
   {
-    const largeBranch = execFileSync(
-      "git",
-      ["-C", REPO_LARGE, "rev-parse", "--abbrev-ref", "HEAD"],
-      { encoding: "utf8" },
-    ).trim();
+    const largeBranch = execFileSync("git", ["-C", REPO_LARGE, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }).trim();
     const wtLarge = { specwithcode: [], t3code: [], raw_git: [] };
     for (let i = 0; i < 10; i++) {
-      const order =
-        i % 2 === 0 ? ["specwithcode", "t3code", "raw_git"] : ["raw_git", "t3code", "specwithcode"];
+      const order = i % 2 === 0 ? ["specwithcode", "t3code", "raw_git"] : ["raw_git", "t3code", "specwithcode"];
       for (const app of order) {
         const br = `bench-wt-l-${app}-${i}-${Date.now()}`;
         if (app === "raw_git") {
           const wtPath = path.join(SCRATCH, `raw-wt-l-${i}`);
           fs.rmSync(wtPath, { recursive: true, force: true });
           const t0 = performance.now();
-          execFileSync(
-            "git",
-            ["-C", REPO_LARGE, "worktree", "add", "-b", br, wtPath, largeBranch],
-            { stdio: "ignore" },
-          );
+          execFileSync("git", ["-C", REPO_LARGE, "worktree", "add", "-b", br, wtPath, largeBranch], { stdio: "ignore" });
           wtLarge.raw_git.push(performance.now() - t0);
-          execFileSync("git", ["-C", REPO_LARGE, "worktree", "remove", "--force", wtPath], {
-            stdio: "ignore",
-          });
+          execFileSync("git", ["-C", REPO_LARGE, "worktree", "remove", "--force", wtPath], { stdio: "ignore" });
           execFileSync("git", ["-C", REPO_LARGE, "branch", "-D", br], { stdio: "ignore" });
         } else {
           const rpc = app === "specwithcode" ? swRpc : t3Rpc;
@@ -726,21 +612,11 @@ try {
           });
           wtLarge[app].push(performance.now() - t0);
           if (res?.worktree?.path) {
-            try {
-              execFileSync(
-                "git",
-                ["-C", REPO_LARGE, "worktree", "remove", "--force", res.worktree.path],
-                { stdio: "ignore" },
-              );
-            } catch {}
+            try { execFileSync("git", ["-C", REPO_LARGE, "worktree", "remove", "--force", res.worktree.path], { stdio: "ignore" }); } catch {}
             fs.rmSync(res.worktree.path, { recursive: true, force: true });
           }
-          try {
-            execFileSync("git", ["-C", REPO_LARGE, "worktree", "prune"], { stdio: "ignore" });
-          } catch {}
-          try {
-            execFileSync("git", ["-C", REPO_LARGE, "branch", "-D", br], { stdio: "ignore" });
-          } catch {}
+          try { execFileSync("git", ["-C", REPO_LARGE, "worktree", "prune"], { stdio: "ignore" }); } catch {}
+          try { execFileSync("git", ["-C", REPO_LARGE, "branch", "-D", br], { stdio: "ignore" }); } catch {}
         }
       }
     }
@@ -753,9 +629,7 @@ try {
         raw_git: stats(wtLarge.raw_git),
       },
     };
-    console.log(
-      `  wt-large: sw=${stats(wtLarge.specwithcode).median}ms t3=${stats(wtLarge.t3code).median}ms raw_git=${stats(wtLarge.raw_git).median}ms`,
-    );
+    console.log(`  wt-large: sw=${stats(wtLarge.specwithcode).median}ms t3=${stats(wtLarge.t3code).median}ms raw_git=${stats(wtLarge.raw_git).median}ms`);
   }
 
   if (process.env.SKIP_500_SEED === "1") {
@@ -770,9 +644,7 @@ try {
     process.exit(0);
   }
 
-  console.log(
-    "\n=== B7: Seed 500 Threads via RPC & Measure Shell Snapshot Sync + Wire Bytes (20 samples) ===",
-  );
+  console.log("\n=== B7: Seed 500 Threads via RPC & Measure Shell Snapshot Sync + Wire Bytes (20 samples) ===");
   {
     const seedTime = { specwithcode: 0, t3code: 0 };
     for (const app of ["specwithcode", "t3code"]) {
@@ -798,7 +670,7 @@ try {
               creationSource: "web",
               createdAt: new Date(Date.now() - (500 - idx) * 60000).toISOString(),
             });
-          }),
+          })
         );
       }
       seedTime[app] = Number((performance.now() - t0).toFixed(1));
@@ -817,24 +689,20 @@ try {
         const t0 = performance.now();
         await new Promise((resolve, reject) => {
           const timer = setTimeout(() => reject(new Error(`shell sync timeout ${app}`)), 10000);
-          c.subscribe(
-            "orchestration.subscribeShell",
-            { afterSequence: 0, requestCompletionMarker: true },
-            (msg, bLen) => {
-              bytes += bLen;
-              if (msg._tag === "Chunk") {
-                const vals = msg.values || [];
-                for (const v of vals) {
-                  const k = v?.kind || "unknown";
-                  syncKinds[app][k] = (syncKinds[app][k] || 0) + 1;
-                }
-                if (vals.some((v) => v?.kind === "synchronized")) {
-                  clearTimeout(timer);
-                  resolve();
-                }
+          c.subscribe("orchestration.subscribeShell", { afterSequence: 0, requestCompletionMarker: true }, (msg, bLen) => {
+            bytes += bLen;
+            if (msg._tag === "Chunk") {
+              const vals = msg.values || [];
+              for (const v of vals) {
+                const k = v?.kind || "unknown";
+                syncKinds[app][k] = (syncKinds[app][k] || 0) + 1;
               }
-            },
-          );
+              if (vals.some((v) => v?.kind === "synchronized")) {
+                clearTimeout(timer);
+                resolve();
+              }
+            }
+          });
         });
         syncMs[app].push(performance.now() - t0);
         syncBytes[app].push(bytes);
@@ -854,9 +722,7 @@ try {
         t3code: stats(syncMs.t3code),
       },
     };
-    console.log(
-      `  500-thread shell sync: sw=${stats(syncMs.specwithcode).median}ms (${stats(syncBytes.specwithcode).median} B) t3=${stats(syncMs.t3code).median}ms (${stats(syncBytes.t3code).median} B)`,
-    );
+    console.log(`  500-thread shell sync: sw=${stats(syncMs.specwithcode).median}ms (${stats(syncBytes.specwithcode).median} B) t3=${stats(syncMs.t3code).median}ms (${stats(syncBytes.t3code).median} B)`);
 
     await new Promise((r) => setTimeout(r, 3000));
     const idle500 = {
@@ -867,9 +733,7 @@ try {
       emptyDb: idleEmpty,
       threads500Db: idle500,
     };
-    console.log(
-      `  Idle 500-thread footprint: sw=${JSON.stringify(idle500.specwithcode)} t3=${JSON.stringify(idle500.t3code)}`,
-    );
+    console.log(`  Idle 500-thread footprint: sw=${JSON.stringify(idle500.specwithcode)} t3=${JSON.stringify(idle500.t3code)}`);
   }
 
   swRpc.ws.close();
@@ -883,10 +747,9 @@ console.log("\n=== B1c: Server Cold Start — Large 500-Thread DB (15 interleave
 {
   const samples = { specwithcode: [], t3code_desktop_cached: [], t3code_desktop_nocache: [] };
   for (let i = 0; i < 15; i++) {
-    const order =
-      i % 2 === 0
-        ? ["specwithcode", "t3code_desktop_cached", "t3code_desktop_nocache"]
-        : ["t3code_desktop_nocache", "t3code_desktop_cached", "specwithcode"];
+    const order = i % 2 === 0
+      ? ["specwithcode", "t3code_desktop_cached", "t3code_desktop_nocache"]
+      : ["t3code_desktop_nocache", "t3code_desktop_cached", "specwithcode"];
     for (const k of order) {
       const dir = k === "specwithcode" ? swDir : t3Dir;
       const s = await startServerTimed(k, dir, { reset: false });
@@ -903,9 +766,7 @@ console.log("\n=== B1c: Server Cold Start — Large 500-Thread DB (15 interleave
       t3code_desktop_nocache: stats(samples.t3code_desktop_nocache),
     },
   };
-  for (const [k, v] of Object.entries(
-    results.benchmarks.B1c_server_start_500thread_db_ms.results,
-  )) {
+  for (const [k, v] of Object.entries(results.benchmarks.B1c_server_start_500thread_db_ms.results)) {
     console.log(`  ${k}: median=${v.median}ms p95=${v.p95}ms`);
   }
 }

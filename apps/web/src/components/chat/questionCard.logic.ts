@@ -1,5 +1,11 @@
 import type { UserInputAttachmentAnswerPayload } from "@specweave-studio/contracts";
-import { getQuestionAnswerText } from "@specweave-studio/client-runtime/work-log/user-input";
+import {
+  isRecommendedOption,
+  questionAnswerValues,
+  questionRecommendation,
+  stripRecommendedSuffix,
+  type QuestionRecommendation,
+} from "@specweave-studio/shared/questionRecommendation";
 
 interface QuestionOptionLike {
   readonly label: string;
@@ -12,6 +18,7 @@ interface QuestionLike {
   readonly id: string;
   readonly question: string;
   readonly options: ReadonlyArray<QuestionOptionLike>;
+  readonly multiSelect?: boolean | undefined;
 }
 
 /** A, B, C … Z, then the 1-based number for anything past the alphabet. */
@@ -69,8 +76,6 @@ export function deriveQuestionStep(input: {
   };
 }
 
-const RECOMMENDED_SUFFIX = /\s*[([]\s*recommended\s*[)\]]\s*$/i;
-
 /**
  * Providers mark a recommended choice either with a flag or, as Claude's
  * AskUserQuestion convention does, with a "(Recommended)" label suffix.
@@ -80,10 +85,7 @@ export function presentQuestionOption(option: QuestionOptionLike): {
   readonly description: string | null;
   readonly recommended: boolean;
 } {
-  const suffixed = RECOMMENDED_SUFFIX.test(option.label);
-  const label = suffixed
-    ? option.label.replace(RECOMMENDED_SUFFIX, "") || option.label
-    : option.label;
+  const label = stripRecommendedSuffix(option.label);
   const description = option.description?.trim() ?? "";
   return {
     label,
@@ -91,7 +93,7 @@ export function presentQuestionOption(option: QuestionOptionLike): {
       description.length > 0 && description !== option.label && description !== label
         ? description
         : null,
-    recommended: option.recommended === true || suffixed,
+    recommended: isRecommendedOption(option),
   };
 }
 
@@ -121,12 +123,16 @@ export interface DecisionChoice {
   /** The option's letter, or null for a typed answer. */
   readonly letter: string | null;
   readonly label: string;
+  /** The asker recommended this option. */
+  readonly recommended: boolean;
 }
 
 export interface DecisionQuestion {
   readonly id: string;
   readonly question: string;
   readonly choices: ReadonlyArray<DecisionChoice>;
+  /** What the asker recommended and whether the answer followed it (1746). */
+  readonly recommendation: QuestionRecommendation;
 }
 
 /** What the user chose for each question, matched back to the options' letters. */
@@ -142,20 +148,24 @@ export function deriveDecision(
   return ids.flatMap((id) => {
     const question = known.get(id);
     const raw = answer.answers[id];
-    const values = Array.isArray(raw) ? raw : [raw];
-    const choices = values.flatMap((value): DecisionChoice[] => {
-      const text = getQuestionAnswerText(value).trim();
-      if (text.length === 0) return [];
+    // Each value on its own, a `{ answers }` list included, as the recommendation reads them.
+    const choices = questionAnswerValues(raw).flatMap((text): DecisionChoice[] => {
       const index =
         question?.options.findIndex((option) => (option.value ?? option.label) === text) ?? -1;
       const option = index === -1 ? undefined : question?.options[index];
       return [
         option
-          ? { letter: questionOptionLetter(index), label: presentQuestionOption(option).label }
-          : { letter: null, label: text },
+          ? {
+              letter: questionOptionLetter(index),
+              label: presentQuestionOption(option).label,
+              recommended: isRecommendedOption(option),
+            }
+          : { letter: null, label: text, recommended: false },
       ];
     });
     const text = question?.question ?? answer.questionTextById?.[id] ?? "";
-    return choices.length === 0 && text.length === 0 ? [] : [{ id, question: text, choices }];
+    return choices.length === 0 && text.length === 0
+      ? []
+      : [{ id, question: text, choices, recommendation: questionRecommendation(question, raw) }];
   });
 }
